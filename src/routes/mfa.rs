@@ -270,14 +270,15 @@ async fn start_totp_enrollment(claims: Claims, State(state): State<AppState>) ->
         Ok(uri) => uri,
         Err(_) => return Err(bad_request_response("Unable to create TOTP enrollment")),
     };
-    match save_pending_totp_credential_with_version(
-        db, &user_id, &encrypted_seed,
-    )
-    .await
-    {
+    match save_pending_totp_credential_with_version(db, &user_id, &encrypted_seed).await {
         Ok(Some(_version)) => {}
         Ok(None) => return Err(conflict_response("TOTP is already enabled")),
-        Err(error) => return Err(internal_error_response("Failed to save MFA enrollment", &error)),
+        Err(error) => {
+            return Err(internal_error_response(
+                "Failed to save MFA enrollment",
+                &error,
+            ))
+        }
     };
     if let Err(error) = create_audit_log(
         db,
