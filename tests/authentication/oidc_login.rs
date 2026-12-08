@@ -626,18 +626,22 @@ async fn policy_and_session_storage_failures_do_not_clear_login_failures() {
     let previous_failures = context.login_failures(&user.username).await;
     // Only this generated user's session insert is rejected; other fixtures
     // sharing the test database remain valid.
+    // DDL identifiers and CHECK definitions cannot use bind parameters.
+    // Validate the generated suffix and render the user ID as a canonical UUID.
+    assert_eq!(context.suffix.len(), 32);
+    assert!(context.suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let user_id = uuid::Uuid::parse_str(&user.id).expect("Synthetic user ID must be a UUID");
     let constraint = format!("oidc_session_failure_{}", context.suffix);
-    sqlx::raw_sql(&format!(
-        "ALTER TABLE oidc_browser_sessions ADD CONSTRAINT {constraint} CHECK (user_id <> '{}')",
-        user.id
-    ))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "ALTER TABLE oidc_browser_sessions ADD CONSTRAINT {constraint} CHECK (user_id <> '{user_id}')"
+    )))
     .execute(&context.pool)
     .await
     .expect("Synthetic session storage failure must be installed");
     let failed = context.oidc_login(&user.username, USER_PASSWORD).await;
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "ALTER TABLE oidc_browser_sessions DROP CONSTRAINT {constraint}"
-    ))
+    )))
     .execute(&context.pool)
     .await
     .expect("Synthetic session storage failure must be removed");

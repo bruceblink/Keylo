@@ -40,11 +40,22 @@ mod database_tests {
         Ok(url.to_string())
     }
 
+    // PostgreSQL does not accept bind parameters for database identifiers.
+    // Restrict dynamic DDL to the exact generated test database namespace.
+    fn assert_legacy_test_database_name(name: &str) {
+        let suffix = name
+            .strip_prefix("keylo_legacy_")
+            .expect("Only generated legacy test databases may be modified");
+        assert_eq!(suffix.len(), 32);
+        assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
+
     /// Drops one generated migration-test database after terminating its pooled connections.
     async fn drop_temporary_database(
         maintenance_url: &str,
         database_name: &str,
     ) -> anyhow::Result<()> {
+        assert_legacy_test_database_name(database_name);
         let maintenance_pool = db::init_db_pool(maintenance_url).await?;
         sqlx::query(
             "SELECT pg_terminate_backend(pid)
@@ -54,9 +65,11 @@ mod database_tests {
         .bind(database_name)
         .execute(&maintenance_pool)
         .await?;
-        sqlx::raw_sql(&format!("DROP DATABASE IF EXISTS \"{database_name}\""))
-            .execute(&maintenance_pool)
-            .await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "DROP DATABASE IF EXISTS \"{database_name}\""
+        )))
+        .execute(&maintenance_pool)
+        .await?;
         maintenance_pool.close().await;
         Ok(())
     }
@@ -174,10 +187,13 @@ mod database_tests {
         let maintenance_pool = db::init_db_pool(&maintenance_url)
             .await
             .expect("TEST_DATABASE_URL credentials must create local Docker test databases");
-        sqlx::raw_sql(&format!("CREATE DATABASE \"{database_name}\""))
-            .execute(&maintenance_pool)
-            .await
-            .expect("Temporary legacy migration database should be created");
+        assert_legacy_test_database_name(&database_name);
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "CREATE DATABASE \"{database_name}\""
+        )))
+        .execute(&maintenance_pool)
+        .await
+        .expect("Temporary legacy migration database should be created");
         maintenance_pool.close().await;
 
         let pool = db::init_db_pool(&temporary_database_url)
