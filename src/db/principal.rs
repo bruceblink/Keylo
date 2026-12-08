@@ -14,10 +14,6 @@ fn subject(principal_type: &str, ref_id: &str) -> String {
     format!("{}:{}", principal_type, ref_id)
 }
 
-fn select_principal_sql() -> &'static str {
-    "SELECT id, principal_type, subject, ref_id, display_name, active, created_at, updated_at FROM principals"
-}
-
 pub async fn upsert_principal(
     pool: &PgPool,
     principal_type: &str,
@@ -53,8 +49,7 @@ pub async fn upsert_principal(
 }
 
 pub async fn get_principal_by_id(pool: &PgPool, principal_id: &str) -> Result<Option<Principal>> {
-    let sql = format!("{} WHERE id = $1", select_principal_sql());
-    Ok(sqlx::query_as::<_, Principal>(&sql)
+    Ok(sqlx::query_as::<_, Principal>("SELECT id, principal_type, subject, ref_id, display_name, active, created_at, updated_at FROM principals WHERE id = $1")
         .bind(principal_id)
         .fetch_optional(pool)
         .await?)
@@ -65,11 +60,7 @@ pub async fn get_principal_by_ref(
     principal_type: &str,
     ref_id: &str,
 ) -> Result<Option<Principal>> {
-    let sql = format!(
-        "{} WHERE principal_type = $1 AND ref_id = $2",
-        select_principal_sql()
-    );
-    Ok(sqlx::query_as::<_, Principal>(&sql)
+    Ok(sqlx::query_as::<_, Principal>("SELECT id, principal_type, subject, ref_id, display_name, active, created_at, updated_at FROM principals WHERE principal_type = $1 AND ref_id = $2")
         .bind(principal_type)
         .bind(ref_id)
         .fetch_optional(pool)
@@ -77,8 +68,7 @@ pub async fn get_principal_by_ref(
 }
 
 pub async fn get_principal_by_subject(pool: &PgPool, subject: &str) -> Result<Option<Principal>> {
-    let sql = format!("{} WHERE subject = $1", select_principal_sql());
-    Ok(sqlx::query_as::<_, Principal>(&sql)
+    Ok(sqlx::query_as::<_, Principal>("SELECT id, principal_type, subject, ref_id, display_name, active, created_at, updated_at FROM principals WHERE subject = $1")
         .bind(subject)
         .fetch_optional(pool)
         .await?)

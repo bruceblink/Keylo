@@ -26,10 +26,6 @@ pub struct UpdateResourceParams<'a> {
     pub expected_version: i64,
 }
 
-fn select_resource_sql() -> &'static str {
-    "SELECT id, organization_id, app, resource_type, code, name, parent_id, display_order, description, metadata, active, version, created_at, updated_at FROM resources"
-}
-
 /// Creates or reactivates a platform resource for callers that use the original API.
 pub async fn create_resource(pool: &PgPool, params: CreateResourceParams<'_>) -> Result<Resource> {
     create_resource_in_organization(pool, None, params).await
@@ -321,8 +317,7 @@ pub async fn list_resources_for_admin_page(
 }
 
 pub async fn get_resource_by_id(pool: &PgPool, resource_id: &str) -> Result<Option<Resource>> {
-    let sql = format!("{} WHERE id = $1", select_resource_sql());
-    Ok(sqlx::query_as::<_, Resource>(&sql)
+    Ok(sqlx::query_as::<_, Resource>("SELECT id, organization_id, app, resource_type, code, name, parent_id, display_order, description, metadata, active, version, created_at, updated_at FROM resources WHERE id = $1")
         .bind(resource_id)
         .fetch_optional(pool)
         .await?)
@@ -345,11 +340,7 @@ pub async fn get_resource_by_code_in_organization(
     resource_type: &str,
     code: &str,
 ) -> Result<Option<Resource>> {
-    let sql = format!(
-        "{} WHERE app = $1 AND resource_type = $2 AND code = $3 AND organization_id IS NOT DISTINCT FROM $4",
-        select_resource_sql()
-    );
-    Ok(sqlx::query_as::<_, Resource>(&sql)
+    Ok(sqlx::query_as::<_, Resource>("SELECT id, organization_id, app, resource_type, code, name, parent_id, display_order, description, metadata, active, version, created_at, updated_at FROM resources WHERE app = $1 AND resource_type = $2 AND code = $3 AND organization_id IS NOT DISTINCT FROM $4")
         .bind(app)
         .bind(resource_type)
         .bind(code)
