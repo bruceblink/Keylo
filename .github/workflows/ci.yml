@@ -119,7 +119,7 @@ jobs:
     - name: Validate production Compose and image
       env:
         OIDC_PUBLIC_ISSUER: https://identity.example.com
-        MFA_SECRET_KEY: 01234567890123456789012345678901
+        MFA_SECRET_KEY: '01234567890123456789012345678901'
         ADMIN_CLIENT_ID: cli-admin-root
         ENVIRONMENT: production
       run: |
