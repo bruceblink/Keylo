@@ -1,5 +1,5 @@
 # ---------- Build Stage ----------
-FROM lukemathwalker/cargo-chef:latest-rust-1.88 AS chef
+FROM lukemathwalker/cargo-chef:latest-rust-1.100 AS chef
 WORKDIR /app
 RUN apt update && apt install -y lld clang
 
