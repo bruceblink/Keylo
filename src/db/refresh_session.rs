@@ -143,11 +143,7 @@ async fn lock_active_organization_session_context(
         return Ok(false);
     };
     let membership_status: String = membership.get("status");
-    if membership_status != "active" {
-        return Ok(false);
-    }
-
-    Ok(true)
+    Ok(membership_status == "active")
 }
 
 /// Creates a refresh session plus its first hashed token record.
