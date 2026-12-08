@@ -19,18 +19,14 @@ mod database_tests {
     /// The test uses SQLx's original checksums and ledger behavior, so an upgrade
     /// from this prefix exercises the same migration engine as production startup.
     fn migrations_before(version: i64) -> sqlx::migrate::Migrator {
-        let all = sqlx::migrate!("./migrations");
-        sqlx::migrate::Migrator {
-            migrations: Cow::Owned(
-                all.iter()
-                    .filter(|migration| migration.version < version)
-                    .cloned()
-                    .collect(),
-            ),
-            ignore_missing: false,
-            locking: true,
-            no_tx: false,
-        }
+        let mut all = sqlx::migrate!("./migrations");
+        all.migrations = Cow::Owned(
+            all.iter()
+                .filter(|migration| migration.version < version)
+                .cloned()
+                .collect(),
+        );
+        all
     }
 
     /// Replaces only the database component of a configured PostgreSQL URL.
