@@ -527,6 +527,219 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn interrupted_process_preserves_original_keyset_for_manual_recovery() {
+        use crate::models::Keys;
+        use std::process::{self, Command};
+
+        const CHILD_MODE: &str = "KEYLO_TEST_STORAGE_CHILD_MODE";
+        const ROOT: &str = "KEYLO_TEST_STORAGE_CHILD_ROOT";
+        const CASE: &str =
+            "jwt_key_storage::tests::interrupted_process_preserves_original_keyset_for_manual_recovery";
+        const NAMES: [&str; 7] = [
+            "private.pem",
+            "public.pem",
+            "key-id",
+            "passive-private.pem",
+            "passive-public.pem",
+            "passive-key-id",
+            "passive-key-expires-at",
+        ];
+        const ENV_PATHS: [&str; 7] = [
+            "JWT_PRIVATE_KEY_PATH",
+            "JWT_PUBLIC_KEY_PATH",
+            "JWT_KEY_ID_PATH",
+            "JWT_PASSIVE_PRIVATE_KEY_PATH",
+            "JWT_PASSIVE_PUBLIC_KEY_PATH",
+            "JWT_PASSIVE_KEY_ID_PATH",
+            "JWT_PASSIVE_KEY_EXPIRES_AT_PATH",
+        ];
+
+        if let Ok(mode) = std::env::var(CHILD_MODE) {
+            // This branch exists only in the test executable. Never use a
+            // configured application directory as a crash-injection fixture.
+            let root = PathBuf::from(std::env::var_os(ROOT).unwrap());
+            let canonical = fs::canonicalize(&root).unwrap();
+            assert_eq!(
+                canonical.parent(),
+                Some(fs::canonicalize(std::env::temp_dir()).unwrap().as_path())
+            );
+            assert!(canonical
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("keylo-storage-fixture-"));
+            assert!(
+                fs::read(canonical.join("crash-fixture")).unwrap() == b"synthetic-keyset-crash"
+            );
+            let config = Config::from_env();
+            for (path, name) in configured_paths(&config).iter().zip(NAMES) {
+                assert_eq!(Path::new(path), root.join(name));
+            }
+            if mode == "verify" {
+                let keys = Keys::from_config(&config).unwrap();
+                assert_eq!(keys.active_key_id(), "fixture-active");
+                assert!(
+                    keys.passive_key_ids().is_empty(),
+                    "expired key must not revive"
+                );
+                assert_eq!(keys.jwks().keys.len(), 1);
+                return;
+            }
+            assert_eq!(mode, "interrupt");
+            let (next_private, next_public) = crate::config::generate_rsa_key_pair().unwrap();
+            let expires = (chrono::Utc::now().timestamp() + 300).to_string();
+            let changes = [
+                KeyFileChange {
+                    path: &config.jwt_private_key_path,
+                    contents: Some(&next_private),
+                    private: true,
+                },
+                KeyFileChange {
+                    path: &config.jwt_public_key_path,
+                    contents: Some(&next_public),
+                    private: false,
+                },
+                KeyFileChange {
+                    path: &config.jwt_key_id_path,
+                    contents: Some("fixture-next"),
+                    private: false,
+                },
+                KeyFileChange {
+                    path: &config.jwt_passive_private_key_path,
+                    contents: Some(&config.jwt_private_key_pem),
+                    private: true,
+                },
+                KeyFileChange {
+                    path: &config.jwt_passive_public_key_path,
+                    contents: Some(&config.jwt_public_key_pem),
+                    private: false,
+                },
+                KeyFileChange {
+                    path: &config.jwt_passive_key_id_path,
+                    contents: Some("fixture-active"),
+                    private: false,
+                },
+                KeyFileChange {
+                    path: &config.jwt_passive_key_expires_at_path,
+                    contents: Some(&expires),
+                    private: false,
+                },
+            ];
+            persist_with(&config, &changes, |index| {
+                if index == 1 {
+                    // The first replacement and directory sync completed.
+                    // Exit without unwinding: no restore or Drop runs.
+                    process::exit(86);
+                }
+                Ok(())
+            })
+            .unwrap();
+            panic!("child did not reach the interruption boundary");
+        }
+
+        let fixture = Fixture::new();
+        let (private, public) = crate::config::generate_rsa_key_pair().unwrap();
+        let (passive_private, passive_public) = crate::config::generate_rsa_key_pair().unwrap();
+        let expired = (chrono::Utc::now().timestamp() - 10).to_string();
+        let original = [
+            private.as_bytes(),
+            public.as_bytes(),
+            b"fixture-active",
+            passive_private.as_bytes(),
+            passive_public.as_bytes(),
+            b"fixture-expired",
+            expired.as_bytes(),
+        ];
+        for (name, value) in NAMES.iter().zip(original) {
+            fs::write(fixture.root.join(name), value).unwrap();
+        }
+        create_staged_file(
+            &fixture.root.join("crash-fixture"),
+            b"synthetic-keyset-crash",
+            true,
+        )
+        .unwrap();
+
+        let launch = |mode: &str| {
+            let mut command = Command::new(std::env::current_exe().unwrap());
+            command
+                .env_clear()
+                .env("ENVIRONMENT", "production")
+                .env("TMPDIR", std::env::temp_dir())
+                .env(CHILD_MODE, mode)
+                .env(ROOT, &fixture.root)
+                .env("LLVM_PROFILE_FILE", fixture.root.join("child-%p.profraw"))
+                .current_dir(&fixture.root)
+                .args(["--exact", CASE, "--test-threads=1"]);
+            for (variable, name) in ENV_PATHS.iter().zip(NAMES) {
+                command.env(variable, fixture.root.join(name));
+            }
+            command
+                .output()
+                .expect("launch isolated storage test subprocess")
+        };
+        let result = launch("interrupt");
+        assert_eq!(
+            result.status.code(),
+            Some(86),
+            "child must exit at the commit boundary"
+        );
+        let marker = marker_path(&fixture.config.jwt_key_id_path);
+        assert!(marker.is_file());
+        assert!(fs::read(fixture.root.join(NAMES[0])).unwrap() != original[0]);
+        assert!(fs::read(fixture.root.join(NAMES[1])).unwrap() == original[1]);
+        let rejected = launch("verify");
+        assert!(
+            !rejected.status.success(),
+            "pending marker must reject config loading"
+        );
+        let diagnostic = "JWT key persistence requires operator recovery before startup";
+        assert!(
+            String::from_utf8_lossy(&rejected.stdout).contains(diagnostic)
+                || String::from_utf8_lossy(&rejected.stderr).contains(diagnostic),
+            "startup must reject the unresolved persistence marker"
+        );
+
+        // Exercise the documented operator rollback for this known interruption.
+        // Do not implement a general recovery tool by guessing missing files.
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(&marker).unwrap()).unwrap();
+        assert_eq!(manifest["version"], 1);
+        let entries = manifest["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), NAMES.len());
+        let root = fs::canonicalize(&fixture.root).unwrap();
+        for (index, (entry, name)) in entries.iter().zip(NAMES).enumerate() {
+            let target = PathBuf::from(entry["target"].as_str().unwrap());
+            let staging = PathBuf::from(entry["staging"].as_str().unwrap());
+            assert_eq!(target, root.join(name));
+            assert_eq!(staging.parent(), Some(root.as_path()));
+            assert_eq!(entry["original_present"], true);
+            let old = staging.join("old");
+            if index == 0 {
+                assert!(fs::read(&old).unwrap() == original[index]);
+                fs::remove_file(&target).unwrap();
+                fs::rename(&old, &target).unwrap();
+            } else {
+                assert!(!old.exists());
+            }
+            assert!(
+                fs::read(&target).unwrap() == original[index],
+                "original key file not restored: {name}"
+            );
+            fs::remove_dir_all(&staging).unwrap();
+        }
+        fs::remove_file(marker).unwrap();
+        let verified = launch("verify");
+        assert!(
+            verified.status.success(),
+            "fresh configuration must load restored keyset"
+        );
+        // Recovery preserves the absolute expired passive timestamp, not a new overlap.
+        assert!(fs::read(fixture.root.join(NAMES[6])).unwrap() == expired.as_bytes());
+    }
+
     #[test]
     fn successful_commit_and_retirement_remove_transaction_artifacts() {
         let fixture = Fixture::new();

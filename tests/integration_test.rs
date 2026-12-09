@@ -1032,6 +1032,27 @@ mod tests {
         assert_eq!(response.status_code(), StatusCode::UNAUTHORIZED);
     }
 
+    // Load actual persisted files through the same key parser as service startup.
+    fn read_persisted_jwt_keyset(config: &Config) -> Keys {
+        let read_optional = |path: &str| match std::fs::read_to_string(path) {
+            Ok(value) => Some(value),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => panic!("persisted key file read failed: {error}"),
+        };
+        let restored = Config {
+            jwt_private_key_pem: std::fs::read_to_string(&config.jwt_private_key_path).unwrap(),
+            jwt_public_key_pem: std::fs::read_to_string(&config.jwt_public_key_path).unwrap(),
+            jwt_key_id: std::fs::read_to_string(&config.jwt_key_id_path).unwrap(),
+            jwt_passive_private_key_pem: read_optional(&config.jwt_passive_private_key_path),
+            jwt_passive_public_key_pem: read_optional(&config.jwt_passive_public_key_path),
+            jwt_passive_key_id: read_optional(&config.jwt_passive_key_id_path),
+            jwt_passive_key_expires_at: read_optional(&config.jwt_passive_key_expires_at_path)
+                .map(|value| value.parse().unwrap()),
+            ..config.clone()
+        };
+        Keys::from_config(&restored).expect("persisted keyset must load")
+    }
+
     #[tokio::test]
     async fn test_platform_admin_can_rotate_retain_and_retire_jwt_keys() {
         let suffix = uuid::Uuid::new_v4().simple().to_string();
@@ -1049,7 +1070,7 @@ mod tests {
         config.jwt_passive_key_expires_at_path =
             key_dir.join("passive-key-expires-at").display().to_string();
         config.jwt_key_overlap_seconds = 300;
-        let server = setup_database_test_server_with_config(config).await;
+        let server = setup_database_test_server_with_config(config.clone()).await;
 
         let admin_login = self::admin_login(&server).await;
         admin_login.assert_status_ok();
@@ -1337,7 +1358,180 @@ mod tests {
         .await
         .expect("rotation audit query should succeed");
         assert!(audit_count >= 1);
+
+        // Competing rollback and retirement target the same live passive
+        // key. The shared management lock must permit exactly one transition.
+        let race_id = format!("cross-operation-{suffix}");
+        server
+            .post("/v1/admin/security/jwt-keys/rotate")
+            .add_header("Authorization", format!("Bearer {rollback_token}"))
+            .json(&json!({"key_id": race_id, "overlap_seconds": 300}))
+            .await
+            .assert_status_ok();
+        let race_login = self::admin_login(&server).await;
+        let race_token = race_login.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let (rolled, retired) = tokio::join!(
+            async {
+                server
+                    .post("/v1/admin/security/jwt-keys/rollback")
+                    .add_header("Authorization", format!("Bearer {race_token}"))
+                    .json(&json!({"key_id": first_key_id}))
+                    .await
+            },
+            async {
+                server
+                    .post("/v1/admin/security/jwt-keys/retire")
+                    .add_header("Authorization", format!("Bearer {race_token}"))
+                    .json(&json!({"key_id": first_key_id}))
+                    .await
+            }
+        );
+        let persisted = read_persisted_jwt_keyset(&config);
+        match (rolled.status_code(), retired.status_code()) {
+            (StatusCode::OK, StatusCode::NOT_FOUND) => {
+                assert_eq!(persisted.active_key_id(), first_key_id);
+                assert_eq!(persisted.passive_key_ids(), vec![race_id]);
+                assert!(persisted.decode_token(&rollback_token).is_ok());
+            }
+            (StatusCode::CONFLICT, StatusCode::OK) => {
+                assert_eq!(persisted.active_key_id(), race_id);
+                assert!(persisted.passive_key_ids().is_empty());
+                assert!(persisted.decode_token(&rollback_token).is_err());
+            }
+            statuses => panic!("incompatible lifecycle outcomes: {statuses:?}"),
+        }
+        let jwks: serde_json::Value = server.get("/.well-known/jwks.json").await.json();
+        assert_eq!(serde_json::to_value(persisted.jwks()).unwrap(), jwks);
+        assert!(persisted.decode_token(&race_token).is_ok());
+        server
+            .get("/protected")
+            .add_header("Authorization", format!("Bearer {race_token}"))
+            .await
+            .assert_status_ok();
+        assert!(!key_dir.join("key-id.keylo-pending").exists());
         let _ = std::fs::remove_dir_all(key_dir);
+    }
+
+    #[tokio::test]
+    async fn test_jwt_lifecycle_audit_failure_reports_error_after_commit() {
+        let fixture_id = uuid::Uuid::new_v4();
+        let suffix = fixture_id.simple().to_string();
+        let key_dir = std::env::temp_dir().join(format!("keylo-jwt-audit-{suffix}"));
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            std::fs::DirBuilder::new()
+                .mode(0o700)
+                .create(&key_dir)
+                .unwrap();
+        }
+        #[cfg(not(unix))]
+        std::fs::create_dir(&key_dir).unwrap();
+        let _cleanup = Cleanup(key_dir.clone());
+
+        let path = |name: &str| key_dir.join(name).display().to_string();
+        let initial_id = format!("audit-initial-{suffix}");
+        let next_id = format!("audit-next-{suffix}");
+        let config = Config {
+            jwt_key_id: initial_id.clone(),
+            jwt_private_key_path: path("private.pem"),
+            jwt_public_key_path: path("public.pem"),
+            jwt_key_id_path: path("key-id"),
+            jwt_passive_private_key_path: path("passive-private.pem"),
+            jwt_passive_public_key_path: path("passive-public.pem"),
+            jwt_passive_key_id_path: path("passive-key-id"),
+            jwt_passive_key_expires_at_path: path("passive-key-expires-at"),
+            jwt_key_overlap_seconds: 300,
+            ..test_config()
+        };
+        let server = setup_database_test_server_with_config(config.clone()).await;
+        let pool = setup_organization_test_pool().await;
+        let login = self::admin_login(&server).await;
+        let token = login.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        // Restrict the real database fault to audit rows belonging to this
+        // generated fixture; remove the constraint before asserting outcomes.
+        for (operation, payload, active, passive) in [
+            (
+                "rotate",
+                json!({"key_id": next_id, "overlap_seconds": 300}),
+                &next_id,
+                Some(&initial_id),
+            ),
+            (
+                "rollback",
+                json!({"key_id": initial_id}),
+                &initial_id,
+                Some(&next_id),
+            ),
+            ("retire", json!({"key_id": next_id}), &initial_id, None),
+        ] {
+            let constraint = format!("jwt_audit_fixture_{}", uuid::Uuid::new_v4().simple());
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "ALTER TABLE audit_logs ADD CONSTRAINT {constraint}
+                 CHECK (event_type NOT LIKE 'jwt_signing_key.%' OR detail NOT LIKE '%{suffix}%')"
+            )))
+            .execute(&pool)
+            .await
+            .unwrap();
+            let response = server
+                .post(&format!("/v1/admin/security/jwt-keys/{operation}"))
+                .add_header("Authorization", format!("Bearer {token}"))
+                .json(&payload)
+                .await;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "ALTER TABLE audit_logs DROP CONSTRAINT {constraint}"
+            )))
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            assert_eq!(response.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+            let error: serde_json::Value = response.json();
+            assert_eq!(error["error"], "database_error");
+            let persisted = read_persisted_jwt_keyset(&config);
+            assert_eq!(persisted.active_key_id(), *active);
+            assert_eq!(
+                persisted.passive_key_ids(),
+                passive.cloned().into_iter().collect::<Vec<_>>()
+            );
+            let jwks: serde_json::Value = server.get("/.well-known/jwks.json").await.json();
+            assert_eq!(serde_json::to_value(persisted.jwks()).unwrap(), jwks);
+            assert!(persisted.decode_token(&token).is_ok());
+            server
+                .get("/protected")
+                .add_header("Authorization", format!("Bearer {token}"))
+                .await
+                .assert_status_ok();
+            assert!(!key_dir.join("key-id.keylo-pending").exists());
+        }
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM audit_logs WHERE event_type LIKE 'jwt_signing_key.%' AND detail LIKE $1",
+        ).bind(format!("%{suffix}%")).fetch_one(&pool).await.unwrap();
+        assert_eq!(
+            count, 0,
+            "the injected audit failures must actually prevent audit rows"
+        );
+
+        // The original signer was restored; the retired key must not
+        // reappear in the persisted verification set.
+        let persisted = read_persisted_jwt_keyset(&config);
+        assert_eq!(persisted.active_key_id(), initial_id);
+        assert!(persisted.passive_key_ids().is_empty());
+        assert!(!key_dir.join("passive-private.pem").exists());
+        assert!(!key_dir.join("passive-key-expires-at").exists());
     }
 
     #[test]

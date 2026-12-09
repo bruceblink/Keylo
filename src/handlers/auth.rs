@@ -1556,14 +1556,23 @@ async fn audit_jwt_key_event(
     actor: &str,
     detail: &str,
 ) -> Result<(), AuthError> {
-    let Some(db) = state.db.as_deref() else {
-        return Err(AuthError::DatabaseError(
+    let result = match state.db.as_deref() {
+        Some(db) => crate::db::create_audit_log(db, event_type, Some(actor), Some(detail))
+            .await
+            .map_err(|error| AuthError::DatabaseError(error.to_string())),
+        None => Err(AuthError::DatabaseError(
             "Database not available".to_string(),
-        ));
+        )),
     };
-    crate::db::create_audit_log(db, event_type, Some(actor), Some(detail))
-        .await
-        .map_err(|error| AuthError::DatabaseError(error.to_string()))
+    if result.is_err() {
+        // Every caller invokes this only after disk and memory commit.
+        // Do not log the database error, actor, key material, or audit detail.
+        tracing::error!(
+            event_type,
+            "JWT key lifecycle committed; audit record not persisted"
+        );
+    }
+    result
 }
 
 /// Persist the seven existing files as one recoverable lifecycle change.

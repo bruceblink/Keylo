@@ -271,6 +271,55 @@ def verify(image):
             started = run(["docker", "inspect", "--format", "{{.State.StartedAt}}", container_id],
                           "Read start time").strip()
             cmd(["stop"], "Stop isolated services")
+
+            # Recreate the precise on-disk boundary of an interrupted commit
+            # using only this disposable fixture. The Rust subprocess test
+            # exercises the actual writer; this check uses the production
+            # executable and real Compose restart, not a test-only switch.
+            key_dir = work / "keys"
+            active_private = key_dir / "private.pem"
+            marker = key_dir / "key-id.keylo-pending"
+            staging = key_dir / ".keylo-rotation-compose-fixture-0"
+            backup = staging / "old"
+            original_stat = active_private.stat()
+            check(not marker.exists(), "Unexpected pending keyset after rotation")
+            staging.mkdir(mode=0o700)
+            manifest = json.dumps({"version": 1, "entries": [{
+                "target": "/app/keys/private.pem",
+                "staging": "/app/keys/.keylo-rotation-compose-fixture-0",
+                "original_present": True, "replacement_present": True,
+            }]}).encode()
+            with os.fdopen(os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as pending_file:
+                pending_file.write(manifest)
+                pending_file.flush()
+                os.fsync(pending_file.fileno())
+            active_private.rename(backup)
+            try:
+                replacement = b"synthetic interrupted replacement"
+                with os.fdopen(os.open(active_private, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as key_file:
+                    key_file.write(replacement)
+                    key_file.flush()
+                    os.fsync(key_file.fileno())
+                rejected = subprocess.run(
+                    compose + ["run", "--rm", "--no-deps", "-T", "keylo"],
+                    cwd=work, env=env, capture_output=True, text=True, timeout=30,
+                )
+                check(rejected.returncode != 0, "Interrupted keyset must reject production startup")
+                check("JWT key persistence requires operator recovery before startup" in
+                      (rejected.stdout + rejected.stderr), "Startup did not reject the pending marker")
+                check(marker.read_bytes() == manifest, "Startup altered pending marker")
+                check(active_private.read_bytes() == replacement, "Startup replaced interrupted key file")
+                check(backup.stat().st_ino == original_stat.st_ino, "Startup altered original backup")
+                print("Production process rejects interrupted JWT keyset", flush=True)
+            finally:
+                # Known fixture rollback: restore exactly the original inode.
+                # Never read or print the root-owned private key material.
+                active_private.unlink(missing_ok=True)
+                backup.rename(active_private)
+                staging.rmdir()
+                marker.unlink()
+            check(active_private.stat().st_ino == original_stat.st_ino, "Original signing key not restored")
+
             cmd(["up", "-d", "--no-build", "--wait", "--wait-timeout", "180"],
                 "Restart isolated production services", 210)
             container_id = cmd(["ps", "-q", "keylo"], "Identify restarted Keylo").strip()
@@ -283,6 +332,14 @@ def verify(image):
                 "Verify restarted built-in readiness probe", 15)
             check(keys(base) == rotated, "Signing key set not restored after restart")
             request(base, "/protected", token=admin)
+            recovered_admin = request(base, "/v1/admin/token", payload={
+                "client_id": ADMIN_ID, "client_secret": admin_fixture,
+            })["access_token"]
+            header = recovered_admin.split(".", 1)[0]
+            kid = json.loads(base64.urlsafe_b64decode(header + "=" * (-len(header) % 4)))["kid"]
+            check(kid == next_kid, "Recovered signer did not issue with the active kid")
+            request(base, "/protected", token=recovered_admin)
+            print("Production process restarts after operator rollback with restored active and passive keys", flush=True)
             # Verify the enabled factor from its persisted encrypted seed,
             # without replaying the enrollment's TOTP time step.
             deadline = time.monotonic() + 35
