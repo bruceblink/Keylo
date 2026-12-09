@@ -251,7 +251,7 @@ fn format_headers_for_log(headers: &HeaderMap) -> String {
 
 fn redact_location_header(value: &str) -> String {
     let Ok(uri) = value.parse::<Uri>() else {
-        return value.to_string();
+        return "[invalid location omitted]".to_string();
     };
     redact_uri(&uri)
 }
@@ -281,7 +281,9 @@ fn format_body_for_log(
                 redact_json_value(&mut value, redact_generic_code);
                 serde_json::to_string(&value).unwrap_or_else(|_| "[invalid json]".to_string())
             }
-            Err(_) => text_body(body).unwrap_or_else(|| non_text_body(body.len())),
+            // A partially valid JSON body can still contain raw credentials.
+            // Never fall back to logging it verbatim when parsing fails.
+            Err(_) => "[invalid json body omitted]".to_string(),
         }
     } else if content_type.contains("application/x-www-form-urlencoded") {
         text_body(body)
@@ -414,7 +416,10 @@ fn is_sensitive_key(key: &str, redact_generic_code: bool) -> bool {
 }
 
 fn is_sensitive_query_or_form_key(key: &str) -> bool {
-    let lower = key.to_ascii_lowercase();
+    // Match the same percent-decoded field name accepted by form extractors.
+    // Preserve the original encoding of non-sensitive fields in the log.
+    let decoded = urlencoding::decode(key);
+    let lower = decoded.as_deref().unwrap_or(key).to_ascii_lowercase();
     let lower = lower.trim_end_matches("[]");
 
     is_sensitive_key(lower, true) || matches!(lower, "code" | "authorization_code")
@@ -505,6 +510,31 @@ mod tests {
         assert_eq!(
             format_body_for_log(&headers, &body, 2048, false),
             "client_id=cli&client_secret=***&code=***&scope=read"
+        );
+    }
+
+    #[test]
+    fn encoded_sensitive_form_keys_and_invalid_json_are_not_logged() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "content-type",
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        );
+        let body = Bytes::from("%63ode=private-code&code%5Fverifier=private-verifier&state=keep");
+        assert_eq!(
+            format_body_for_log(&headers, &body, 2048, false),
+            "%63ode=***&code%5Fverifier=***&state=keep"
+        );
+
+        headers.insert("content-type", HeaderValue::from_static("application/json"));
+        let body = Bytes::from(r#"{"code":"private-code""#);
+        assert_eq!(
+            format_body_for_log(&headers, &body, 2048, true),
+            "[invalid json body omitted]"
+        );
+        assert_eq!(
+            redact_location_header("https://client.example/callback?code=private code"),
+            "[invalid location omitted]"
         );
     }
 
