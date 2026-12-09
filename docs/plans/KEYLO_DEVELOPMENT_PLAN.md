@@ -49,8 +49,8 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 | 15 | 默认生产 Compose 的启动与回归闭环 | 已完成 | R6、R11：隔离生产 Compose 启动、首启初始化、readiness、全服务重启、MFA/JWT 恢复及 Debian Trixie 静态编译、scratch 运行镜像验证通过；PR #8 已合并。 |
 | 16 | MFA 因子启用的并发一致性 | 已完成 | R8：确认写入同时匹配代次与原加密种子；真实 PostgreSQL 受控交错、重置后重登记及恢复码原子提交与回滚回归通过；PR #8 已合并。 |
 | 17 | 角色类型变更的组织绑定检查 | 已完成 | R9：角色 update/restore 与授予共用角色行锁；三类绑定、历史恢复和并发写入回归通过 CI，PR #6 已合并。 |
-| 18 | 委派成员管理的 OIDC 授权码撤销 | 进行中 | R10：恢复 PR #7，平台与委派成员状态写入共享事务内撤销；组织授权码签发与状态写入使用相容行锁；HTTP 及 PostgreSQL 并发回归在最新 main 基线上重新验收。 |
-| 19 | 工具链与维护文档对齐 | 后续候选 | 按当前规则统一 Go 1.27.3、Rust stable 和开发说明；不把版本差异直接判定为运行漏洞。 |
+| 18 | 委派成员管理的 OIDC 授权码撤销 | 已完成 | R10：平台与委派成员状态写入共享事务内撤销；组织授权码签发与状态写入使用相容行锁；真实 HTTP 和 PostgreSQL 并发回归、前置专项及完整 CI 通过，PR #7 已合并。 |
+| 19 | 工具链与维护文档对齐 | 进行中 | 优先执行 CI 去重与编译缓存优化，保留全部现行验收项；其余工具链和维护文档对齐仍待复核。 |
 
 阶段 8–12 来自第 11 节的原始审查。阶段 13 来自本轮新增 R12，已完成实现并等待依赖环境验证；阶段 14 已完成，阶段 15 进入实现，不改变已完成阶段编号。阶段 16–18 把原有 R8–R10 明确列入顺序。每项须在前一项结束后复核范围，不同时启动多个产品切片；新增协议和控制台功能仍遵守第 8.2 节的进入条件。
 
@@ -70,6 +70,15 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 - 阶段 15：ELF 静态链接检查、scratch 可执行文件、生产模板及缺变量拒绝、实际启动/setup/readiness、全服务重启、MFA seed/恢复码与 JWT keyset 恢复全部通过。当前只确认 CI 实际覆盖的 linux/amd64 镜像，不推断其他架构、外部 TLS/SMTP 或生产部署结果。
 - 阶段 16：`database_tests::test_mfa_enrollment_generation_interleavings_and_atomic_recovery_codes` 实际运行并返回 ok；数据库集成测试 31 项通过、0 项失败。
 - 阶段 18：原 PR #7 的 [CI 48200622671](https://github.com/bruceblink/Keylo/actions/runs/48200622671) 已通过，但对应旧基线 `3511373d78319e905a26e8126388f48120cd240e`。现保留原有 R10 实现和回归，基于最新 main 重放，协调计划记录，不覆盖已验收的阶段 13、15、16；须以新 head 的 CI 为准。阶段 19 等待阶段 18 完成。
+
+2026-12-09 阶段 18 最终验收：PR #7 的 head `af4e99faa6a7e23aaf3a9301cb7d5f4e56f24f25` 在 [CI 48215386461](https://github.com/bruceblink/Keylo/actions/runs/48215386461) 的 Run Tests、Security Audit、Code Coverage 全部成功，真实 HTTP `test_delegated_membership_changes_permanently_revoke_oidc_codes` 和数据库 `test_organization_oidc_codes_are_revoked_by_lifecycle_changes` 均实际运行通过，前置阶段 13、15、16 回归也通过。PR 已 Rebase 合并至 `c0dc977a6d363d5c65b64f577971398a99a758dc`，原分支已删除。
+
+阶段 19 的首个维护切片按用户要求优化 CI，而不是减少安全或功能验收范围。历史基线 [CI 48206110993](https://github.com/bruceblink/Keylo/actions/runs/48206110993)：总耗时约 30 分 52 秒，Run Tests job 约 20 分 33 秒，Code Coverage job 约 30 分 47 秒，其中 Tarpaulin 安装约 175 秒、重复编译/执行覆盖率测试约 1635 秒。新 CI 设计：
+
+- 四个并行 job：Run Tests（合并功能测试与 Code Coverage）、Production Compose、Security Audit、Integration Examples。Code Coverage 从独立重复执行 job 转为 Run Tests 内必需步骤，生成新 LCOV 报告并检查非空行覆盖率；不新增覆盖率阈值，也不将历史 Tarpaulin 百分比直接与 LLVM 比较。
+- Rustfmt、严格 Clippy、全部 Rust 单元/集成测试、真实依赖故障探针、受控/真实 Chromium、生产镜像启停和前置专项、原样例与安全审计全部保留。真实依赖测试继续串行，避免共享数据库 fixture 竞态；故障探针和真实浏览器复用同一次编译产物。移除重复的 Tarpaulin 执行、前端/后端重复构建、宿主机 release 构建和无界 PostgreSQL 等待；真实生产 release 静态镜像仍执行完整验收。
+- Rust 编译缓存以工具链、依赖及构建配置隔离，使用 rust-cache 仅复用依赖构建产物；每次清理工作区旧覆盖率数据。Docker BuildKit 缓存、Node/Go/Gradle 依赖缓存各自生效。工具安装使用固定版本的预编译 cargo-audit/cargo-llvm-cov。CI 只取消同一分支或 PR 被后续提交取代的旧运行；保留 main 独立验证和纯文档不触发完整 CI 的规则。
+- 新流水线的验收必须核对四个 job 与必要步骤的实际结果，确认阶段 13、15、16、18 的专项测试均运行、正常 Rust 测试数量不低于旧基线 320（既有 1 项故障探针按设计 ignored 并由专用脚本执行）、覆盖率文件有效、缓存恢复和保存日志、完整冷/热缓存耗时。实际收益以新 CI 运行数据为准；此切片尚未验收，不提前关闭整个阶段 19。
 
 阶段 3 源于用户对账户恢复 UI 集成测试的明确要求。Playwright/Chromium 回归、Computer Use 本地可见窗口验收和 CI 检查均已完成。2026-10-03 的 CI run `37089762986`（提交 `1d0b616`）中，Security Audit、Run Tests 和 Code Coverage 全部通过；Run Tests 包含 `Test account recovery UI`，Codecov 上传也成功。Computer Use 检查未提交真实密码变更。浏览器测试中使用受控 API 响应的场景只证明 UI 交互约定，不替代真实 HTTP、PostgreSQL 和 Mailpit 集成测试。2026-10-03 源码核对发现 OIDC 登录页尚未提供恢复入口，因此选择阶段 4；阶段 5 只解决已有功能的验证缺口，不扩展新协议。
 
