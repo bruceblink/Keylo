@@ -43,9 +43,17 @@
 
 ## 📋 前置要求
 
-* Rust 1.70+ ([安装 Rust](https://rustup.rs/))
-* PostgreSQL 17+ (或使用 Docker)
-* Docker & Docker Compose (可选，用于本地开发)
+* Rust 1.100.1（通过 [Rustup](https://rustup.rs/) 使用仓库的 `rust-toolchain.toml`，这是当前开发、CI 和镜像构建基线，不代表已验证的最低支持版本）。
+* 本地开发检查需要 Rustfmt 和 Clippy；执行 LLVM 覆盖率时还需要 `llvm-tools-preview`。
+* PostgreSQL 17+；完整真实依赖测试需要 Docker 与 Docker Compose，生产部署还需要 Redis。
+* Node.js 24（构建托管 Web UI）；Go 1.27.3 和 JDK 21 只用于对应第三方接入样例的验证。
+
+```bash
+rustup show active-toolchain
+rustup component add rustfmt clippy
+```
+
+工具链升级须同步 `rust-toolchain.toml`、CI 和两个 Dockerfile 的固定版本，并完成当前生产镜像与测试回归；不再依赖浮动的 Rust stable 标签。
 
 ---
 
@@ -499,7 +507,7 @@ docker run --rm -p 2345:2345 \
 docker build -t keylo:latest .
 ```
 
-Rust 和 Node.js 构建阶段统一使用 Debian 13（Trixie）稳定版。Rust 按容器原生架构编译为 musl 静态可执行文件；镜像构建会检查 ELF 不含动态解释器及共享库依赖。当前 Release 工作流发布 linux/amd64。
+Rust 1.100.1 和 Node.js 24 构建阶段统一使用 Debian 13（Trixie）稳定版。Rust 按容器原生架构编译为 musl 静态可执行文件；镜像构建检查编译器版本与 ELF 动态依赖。当前 Release 工作流与 CI 镜像验收目标均为 linux/amd64；arm64 构建路径不等于已验收的发布支持。
 
 运行阶段使用 `scratch`，仅复制 Keylo 可执行文件、CA 信任根、UTC 时区信息、必需目录和 `web/dist` 前端资源。不安装 Shell、OpenSSL、curl 或包管理器。容器内健康检查执行 `/app/keylo healthcheck`，以本机 `/readyz` 返回 HTTP 200 为成功条件。排障使用宿主机的 `docker compose logs keylo`、`docker inspect` 与 HTTP 探针，不依赖进入容器执行 Shell。
 

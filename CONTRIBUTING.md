@@ -6,9 +6,10 @@
 
 ### 前置要求
 
-- Rust 1.70+ ([安装 Rust](https://rustup.rs/))
-- PostgreSQL 17+ 或 Docker
-- Git
+- Rust 1.100.1（安装 [Rustup](https://rustup.rs/)，由仓库根目录的 `rust-toolchain.toml` 选择开发基线）。
+- Rustfmt、Clippy；执行覆盖率时安装 `llvm-tools-preview`。
+- PostgreSQL 17 和 Docker（完整真实依赖测试），Node.js 24（托管 Web UI）。
+- Git；Go 1.27.3 与 JDK 21 仅在验证对应接入样例时需要。
 
 ### 本地开发
 
@@ -26,22 +27,29 @@ cp .env.example .env
 # 编辑 .env 文件以配置你的开发环境
 ```
 
-3. **启动开发数据库**
+3. **配置开发工具与服务**
 
 ```bash
-docker-compose up -d
+rustup show active-toolchain
+rustup component add rustfmt clippy
 ```
+
+按 [端到端快速开始](docs/guides/END_TO_END_QUICKSTART.md) 准备数据库、Redis、密文凭据及 JWT 密钥。生产 Compose 还要求明确配置 issuer 和 MFA 加密密钥；不要将测试凭据用于生产环境。
 
 4. **构建和运行**
 
 ```bash
-cargo run
+npm --prefix web ci
+npm --prefix web run build
+cargo run --locked
 ```
 
 5. **运行测试**
 
 ```bash
-cargo test
+# Linux/macOS，自动创建和清理隔离 PostgreSQL/Mailpit
+./scripts/run_tests.sh
+# Windows 使用 scripts/run_tests.ps1
 ```
 
 ## 开发工作流
@@ -61,8 +69,8 @@ git checkout -b fix/your-bug-fix
 - 使用 `cargo clippy` 检查常见问题
 
 ```bash
-cargo fmt
-cargo clippy -- -D warnings
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
 ```
 
 ### 提交信息
@@ -106,9 +114,7 @@ git push origin feature/your-feature-name
 
 ### 运行所有测试
 
-```bash
-cargo test
-```
+真实数据库和邮件依赖必须可用。优先使用前面的隔离测试脚本；手动执行前按 [README 的测试配置](README.md#手动运行测试) 设置环境变量。仅运行无外部依赖的测试时，可以使用 `cargo test --locked --lib`。
 
 ### 运行特定测试
 
@@ -119,9 +125,9 @@ cargo test test_auth_token
 ### 生成覆盖率
 
 ```bash
-# 使用 tarpaulin（需要安装）
-cargo install cargo-tarpaulin
-cargo tarpaulin --out Html
+rustup component add llvm-tools-preview
+cargo install cargo-llvm-cov --version 0.9.2 --locked
+cargo llvm-cov --locked --lib --tests --html -- --test-threads=1
 ```
 
 ## 文档
