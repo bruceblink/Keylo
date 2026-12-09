@@ -121,7 +121,8 @@ def verify(image):
               "Host port mapping")
         mount = next(v for v in service["volumes"] if v["target"] == "/app/keys")
         check(mount.get("read_only") is not True, "Managed signing keys must be writable")
-        check(service["healthcheck"]["test"][-1] == "http://127.0.0.1:2345/readyz", "Readiness probe")
+        check(service["healthcheck"]["test"] == ["CMD", "/app/keylo", "healthcheck"],
+              "Shell-free readiness probe")
         for required in ("OIDC_PUBLIC_ISSUER", "MFA_SECRET_KEY"):
             incomplete = env.copy()
             del incomplete[required]
@@ -131,7 +132,12 @@ def verify(image):
             )
             check(result.returncode != 0 and required in result.stderr,
                   f"Missing {required} must fail")
-        print("Production template and missing-variable checks passed", flush=True)
+        # A scratch image must execute without a dynamic loader or an OS
+        # command. This also distinguishes a built image from a usable one.
+        version = run(["docker", "run", "--rm", image, "--version"],
+                      "Run the scratch image's standalone binary", 30).strip()
+        check(version.startswith("keylo "), "Unexpected executable version")
+        print("Scratch executable and production template checks passed", flush=True)
 
         # Keep the resolved production configuration, changing only names,
         # host port exposure and selection of the prebuilt runtime image.
@@ -221,8 +227,15 @@ def verify(image):
                     time.sleep(2)
             pending = request(base, "/readyz", status=503)
             check(pending["error_code"] == "setup_incomplete", "Fresh setup must not report ready")
+            unhealthy = subprocess.run(
+                compose + ["exec", "-T", "keylo", "/app/keylo", "healthcheck"],
+                cwd=work, env=env, capture_output=True, text=True, timeout=15,
+            )
+            check(unhealthy.returncode != 0, "Built-in probe must reject incomplete setup")
             check(request(base, "/setup/initialize", payload={})["completed"], "Setup failed")
             ready(base)
+            cmd(["exec", "-T", "keylo", "/app/keylo", "healthcheck"],
+                "Verify built-in readiness probe", 15)
             cmd(["up", "-d", "--no-build", "--wait", "--wait-timeout", "180"],
                 "Wait for production health checks", 210)
             print("Production startup, setup and readiness passed", flush=True)
@@ -266,6 +279,8 @@ def verify(image):
             check(restarted != started, "No actual restart occurred")
             base = base_url()
             ready(base)
+            cmd(["exec", "-T", "keylo", "/app/keylo", "healthcheck"],
+                "Verify restarted built-in readiness probe", 15)
             check(keys(base) == rotated, "Signing key set not restored after restart")
             request(base, "/protected", token=admin)
             # Verify the enabled factor from its persisted encrypted seed,

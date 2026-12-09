@@ -72,7 +72,7 @@ services:
     ports:
       - "${SERVER_PORT:-2345}:2345"
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://127.0.0.1:2345/readyz"]
+      test: ["CMD", "/app/keylo", "healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 12
