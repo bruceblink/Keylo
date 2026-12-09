@@ -133,9 +133,16 @@ filesystem. A conservative pending marker may remain after an interruption
 even when the disk state is already coherent.
 
 The audit write follows state commit. If the audit operation fails after a
-successful commit, an HTTP error does not mean the keyset was rolled back.
-Inspect JWKS and persisted state before retrying a management operation.
-A successful audit-failure recovery policy remains a separate acceptance item.
+successful commit, the management request returns HTTP 500 with
+`database_error`; this does not mean the keyset was rolled back. The service
+logs the lifecycle event type and the fixed diagnostic
+`JWT key lifecycle committed; audit record not persisted`, without the
+database error, actor, key material, or audit detail. Inspect JWKS and
+persisted state before retrying a management operation. Investigate the
+missing audit record and record the incident through the approved operational
+process. Do not automatically replay a transition to repair an audit gap:
+that could rotate or retire another key. This design does not provide an
+atomic transaction with the database audit log or an automatic audit outbox.
 
 ## Recovery checklist
 
