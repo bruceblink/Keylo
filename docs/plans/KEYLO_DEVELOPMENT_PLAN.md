@@ -44,17 +44,24 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 | 10 | OIDC 登录的限流与账号锁定 | 已完成 | 与已有密码登录入口共用失败计数、账号锁定及来源限流，阻止改用浏览器登录绕过限制。 |
 | 11 | MFA 验证的猜码保护 | 已完成 | TOTP、恢复码和 enrollment 确认共享稳定用户 ID 与来源 IP 请求额度，并在解密和 bcrypt 之前限流。 |
 | 12 | 改密后撤销旧恢复链接 | 已完成 | 修复已随 `1e5a15f` 进入远端；本轮 Windows MSVC 检查、WSL Docker 全量测试和故障检查通过，补齐真实数据库与 SMTP 验收。 |
-| 13 | 认证日志敏感值脱敏 | 进行中 | 新 R12：MFA seed、恢复码、验证码和 OIDC 重定向授权码已从 HTTP 访问日志字段中脱敏；待可用 Rust 依赖环境完成真实 Router 回归。 |
+| 13 | 认证日志敏感值脱敏 | 进行中 | R12：补齐真实 PostgreSQL Router 日志捕获、MFA 与 OIDC 响应完整性、编码字段及非法 JSON 脱敏回归；待专项 CI 验收。 |
 | 14 | JWT 轮换状态的持久化与恢复 | 已完成 | R5：passive key 绝对到期时间已持久化，重启不会重新激活过期旧 key；真实 PostgreSQL 管理轮换、保留、下线、全量测试和故障探针通过。 |
-| 15 | 默认生产 Compose 的启动与回归闭环 | 进行中 | R6、R11：正在对齐必需配置、密钥卷权限、部署文件触发规则和实际镜像检查。 |
-| 16 | MFA 因子启用的并发一致性 | 进行中 | R8：确认种子的同一代次后才能启用，迟到的启用准备请求不得覆盖已启用因子。 |
-| 17 | 角色类型变更的组织绑定检查 | 进行中 | R9：角色 update/restore 与授予共用角色行锁；统一检查三类绑定，并补齐真实 PostgreSQL 组织角色、历史恢复和并发写入回归；待完整 CI 验收。 |
-| 18 | 委派成员管理的 OIDC 授权码撤销 | 后续候选 | R10：补齐组织管理员路径；成员恢复后，失效前的旧 code 仍须拒绝。 |
+| 15 | 默认生产 Compose 的启动与回归闭环 | 进行中 | R6、R11：新增隔离生产 Compose 启动、首启初始化、readiness、服务重启、MFA/JWT 恢复检查；修正宿主端口映射及 Docker 构建凭据排除规则；待专项 CI 验收。 |
+| 16 | MFA 因子启用的并发一致性 | 进行中 | R8：确认写入同时匹配代次与原加密种子，补齐真实 PostgreSQL 受控交错、重置后重登记、恢复码原子提交与回滚回归；待专项 CI 验收。 |
+| 17 | 角色类型变更的组织绑定检查 | 已完成 | R9：角色 update/restore 与授予共用角色行锁；三类绑定、历史恢复和并发写入回归通过 CI，PR #6 已合并。 |
+| 18 | 委派成员管理的 OIDC 授权码撤销 | 后续候选 | R10：保留 Draft PR #7 的已有实现；阶段 13、15、16 专项验收全部通过并合并后，重新同步主线和执行 CI，再恢复阶段 18。 |
 | 19 | 工具链与维护文档对齐 | 后续候选 | 按当前规则统一 Go 1.27.3、Rust stable 和开发说明；不把版本差异直接判定为运行漏洞。 |
 
 阶段 8–12 来自第 11 节的原始审查。阶段 13 来自本轮新增 R12，已完成实现并等待依赖环境验证；阶段 14 已完成，阶段 15 进入实现，不改变已完成阶段编号。阶段 16–18 把原有 R8–R10 明确列入顺序。每项须在前一项结束后复核范围，不同时启动多个产品切片；新增协议和控制台功能仍遵守第 8.2 节的进入条件。
 
 2026-12-09 主线复核：PR #5 已在 [完整 CI 48185987441](https://github.com/bruceblink/Keylo/actions/runs/48185987441) 三个 job 均成功且必要步骤通过后，以 Rebase 合并到 `135868887c1e614a2f87df77ca1063a1706cd19d`，原分支已删除。此轮覆盖 Rust 安全审计、Clippy、单元与集成测试、浏览器回归、生产 Compose 配置与镜像构建；SQLx 0.9.1 与 Rust 1.100 镜像构建兼容性已经验证。阶段 13 的真实 Router 日志捕获、阶段 15 的生产 Compose 启动与重启恢复、阶段 16 的受控 MFA 并发交错仍须分别补齐定向证据，不以普通全量 CI 替代。本轮依据用户继续主线开发的要求，实施阶段 17 的最小缺陷修复，不新增产品功能、API 或数据库迁移；保留历史阶段状态，不提前标记为已完成。
+
+2026-12-09 专项验收优先级调整：PR #6 经 [完整 CI 48192212558](https://github.com/bruceblink/Keylo/actions/runs/48192212558) 通过后，以 Rebase 合并至 `3511373d78319e905a26e8126388f48120cd240e`，原分支已删除。用户要求先关闭阶段 13、15、16 的专项证据缺口，再恢复阶段 18；因此 [PR #7](https://github.com/bruceblink/Keylo/pull/7) 转为 Draft，不再推进其代码。本轮专项修复以当前 main 为基线，分别提交独立变更：
+
+- 阶段 13：`tests/authentication/log_redaction.rs` 通过真实数据库 Router 捕获 HTTP 访问日志，检查 MFA 登记、确认、近期验证、OIDC consent 与 token 交换，以及普通资源 code、请求指标和原始响应。补齐百分号编码字段、非法 JSON 及非法 Location 的安全脱敏；不改变客户端消息。
+- 阶段 15：`scripts/check_production_compose.py` 使用独立临时 Compose 项目、生成的测试凭据和预构建生产镜像，检验缺少必需变量时拒绝、非默认宿主端口、首启 setup、真实 PostgreSQL/Redis readiness、全服务停止再启动、MFA 加密种子与恢复码、JWT active/passive keyset 恢复和隔离清理。CI 新增实际运行门禁；Docker 构建排除运行凭据。只修复部署边界，不放松生产检查。
+- 阶段 16：`test_mfa_enrollment_generation_interleavings_and_atomic_recovery_codes` 控制两种真实 PostgreSQL 请求交错，并覆盖删除重建导致数字代次复用的边界以及恢复码插入失败回滚。启用条件同时匹配原加密种子和代次，无新迁移或外部 API 变更。
+- 专项验收以本轮新 PR 的实际 GitHub Actions 日志为准。未执行 Docker 或 PostgreSQL 的环境不得声称通过；三项均未标记为已完成。只有相应定向测试成功且完整 CI 通过、合并后，才能恢复 Draft PR #7。
 
 阶段 3 源于用户对账户恢复 UI 集成测试的明确要求。Playwright/Chromium 回归、Computer Use 本地可见窗口验收和 CI 检查均已完成。2026-10-03 的 CI run `37089762986`（提交 `1d0b616`）中，Security Audit、Run Tests 和 Code Coverage 全部通过；Run Tests 包含 `Test account recovery UI`，Codecov 上传也成功。Computer Use 检查未提交真实密码变更。浏览器测试中使用受控 API 响应的场景只证明 UI 交互约定，不替代真实 HTTP、PostgreSQL 和 Mailpit 集成测试。2026-10-03 源码核对发现 OIDC 登录页尚未提供恢复入口，因此选择阶段 4；阶段 5 只解决已有功能的验证缺口，不扩展新协议。
 
