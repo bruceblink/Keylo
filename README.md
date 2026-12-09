@@ -142,23 +142,24 @@ python3 scripts/check_test_failures.py
 
 ### 测试覆盖率
 
-生成测试覆盖率报告：
+使用 LLVM 源码覆盖率，确保真实依赖测试所需的 PostgreSQL 和 Mailpit 已启动，并配置相应测试环境变量：
 
 ```bash
-cargo install cargo-tarpaulin
-cargo tarpaulin --out Html
+rustup component add llvm-tools-preview
+cargo install cargo-llvm-cov --version 0.9.2 --locked
+cargo llvm-cov --locked --lib --tests --html -- --test-threads=1
 ```
 
 ### CI/CD
 
-项目包含 GitHub Actions CI/CD 配置，自动运行：
+GitHub Actions 质量流水线包含四个并行 job：
 
-* 代码格式检查 (`cargo fmt`)
-* 代码质量检查 (`cargo clippy`)
-* 安全审计 (`cargo audit`)
-* 完整测试套件
-* 覆盖率报告
-* Node、Go、Rust、Spring 标准 OIDC RP 样例构建回归
+* Run Tests：Rustfmt、严格 Clippy、真实依赖的完整 Rust 测试及 LLVM 覆盖率、故障探针和受控/真实服务 Chromium 回归。功能测试与覆盖率只运行一遍；真实浏览器回归复用本次编译的 Keylo 和前端产物。
+* Production Compose：构建静态链接 scratch 镜像，执行实际生产 Compose 首启、readiness、重启及 MFA/JWT 恢复回归。
+* Security Audit：使用预编译 cargo-audit 检查锁定依赖，保留既有安全审计规则。
+* Integration Examples：Markdown 相对链接检查、Node、Go、Rust、Spring 接入样例回归。
+
+Rust 依赖编译缓存根据工具链、依赖锁文件和 CI 构建配置隔离；Docker BuildKit 缓存依赖构建层，Node、Go 和 Gradle 复用对应依赖缓存。旧覆盖率数据不得作为新提交的验收证据。所有 job 及必要步骤必须通过；仅取消同一 PR 或同一分支中被新提交取代的旧 CI，不取消独立的 main 验收。纯文档改动仍不触发完整 CI。LLVM 与历史 Tarpaulin 覆盖率的统计口径可能不同。
 
 ### 第三方集成
 

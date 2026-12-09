@@ -10,6 +10,9 @@ on:
       - 'migrations/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'rust-toolchain'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
       - 'audit.toml'
       - 'Dockerfile'
       - 'Dockerfile-local'
@@ -20,6 +23,7 @@ on:
       - 'scripts/*.sh'
       - 'scripts/*.py'
       - 'web/src/**'
+      - 'web/public/**'
       - 'web/tests/**'
       - 'web/index.html'
       - 'web/*.json'
@@ -37,10 +41,13 @@ on:
       - 'examples/spring-boot-oidc/build.gradle'
       - 'examples/spring-boot-oidc/settings.gradle'
       - 'examples/spring-boot-oidc/gradlew*'
+      - 'examples/spring-boot-oidc/gradle/wrapper/**'
+      - 'examples/spring-boot-oidc/gradle.properties'
       - 'examples/spring-boot-resource-server/src/**'
       - 'examples/spring-boot-resource-server/build.gradle'
       - 'examples/spring-boot-resource-server/settings.gradle'
       - 'examples/spring-boot-resource-server/gradlew*'
+      - 'examples/spring-boot-resource-server/gradle.properties'
       - 'examples/spring-boot-resource-server/gradle/wrapper/**'
   pull_request:
     branches: [ main, dev ]
@@ -51,6 +58,9 @@ on:
       - 'migrations/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'rust-toolchain'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
       - 'audit.toml'
       - 'Dockerfile'
       - 'Dockerfile-local'
@@ -61,6 +71,7 @@ on:
       - 'scripts/*.sh'
       - 'scripts/*.py'
       - 'web/src/**'
+      - 'web/public/**'
       - 'web/tests/**'
       - 'web/index.html'
       - 'web/*.json'
@@ -78,24 +89,39 @@ on:
       - 'examples/spring-boot-oidc/build.gradle'
       - 'examples/spring-boot-oidc/settings.gradle'
       - 'examples/spring-boot-oidc/gradlew*'
+      - 'examples/spring-boot-oidc/gradle/wrapper/**'
+      - 'examples/spring-boot-oidc/gradle.properties'
       - 'examples/spring-boot-resource-server/src/**'
       - 'examples/spring-boot-resource-server/build.gradle'
       - 'examples/spring-boot-resource-server/settings.gradle'
       - 'examples/spring-boot-resource-server/gradlew*'
+      - 'examples/spring-boot-resource-server/gradle.properties'
       - 'examples/spring-boot-resource-server/gradle/wrapper/**'
+
+# Cancel only superseded runs of the same branch or pull request.
+# Keep the post-merge main verification independent of the PR run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
-  DATABASE_URL: postgres://postgres:password@localhost:5432/keylo_test
-  TEST_DATABASE_URL: postgres://postgres:password@localhost:5432/keylo_test
-  SMTP_TEST_HOST: 127.0.0.1
-  SMTP_TEST_PORT: 1025
-  SMTP_TEST_API_URL: http://127.0.0.1:8025/api/v1/messages
+  CARGO_INCREMENTAL: '0'
 
 jobs:
   test:
     name: Run Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgres://postgres:password@localhost:5432/keylo_test
+      TEST_DATABASE_URL: postgres://postgres:password@localhost:5432/keylo_test
+      SMTP_TEST_HOST: 127.0.0.1
+      SMTP_TEST_PORT: 1025
+      SMTP_TEST_API_URL: http://127.0.0.1:8025/api/v1/messages
 
     services:
       postgres:
@@ -120,64 +146,90 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v7
 
-    - name: Validate production Compose and image
-      timeout-minutes: 25
-      run: docker build --target runtime --tag keylo-ci:compose-check .
-
-    - name: Verify production Compose startup and restart
-      timeout-minutes: 15
-      run: |
-        python3 -m venv "$RUNNER_TEMP/keylo-compose-venv"
-        "$RUNNER_TEMP/keylo-compose-venv/bin/python" -m pip install cryptography
-        "$RUNNER_TEMP/keylo-compose-venv/bin/python" scripts/check_production_compose.py --image keylo-ci:compose-check
-
-    - name: Validate Markdown relative links
-      shell: pwsh
-      run: ./scripts/check_markdown_links.ps1
-
     - name: Install Rust
       uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy, llvm-tools-preview
+
+    - name: Check code formatting
+      run: cargo fmt --all -- --check
+
+    - name: Restore Rust compilation cache
+      uses: Swatinem/rust-cache@v2.9.3
+      with:
+        key: keylo-llvm-cov-0.9.2
+        workspaces: ". -> target"
+        cache-bin: false
+
+    - name: Install prebuilt coverage tool
+      uses: taiki-e/install-action@v2.90.8
+      with:
+        tool: cargo-llvm-cov@0.9.2
 
     - name: Set up Node.js
       uses: actions/setup-node@v7
       with:
         node-version: 24
         cache: npm
-        cache-dependency-path: |
-          web/package-lock.json
-          examples/node-express-oidc/package-lock.json
+        cache-dependency-path: web/package-lock.json
 
-    - name: Set up Go
-      uses: actions/setup-go@v7
-      with:
-        go-version-file: examples/go-net-http-oidc/go.mod
-        cache-dependency-path: examples/go-net-http-oidc/go.sum
-
-    - name: Set up JDK 21
-      uses: actions/setup-java@v6
-      with:
-        distribution: temurin
-        java-version: '21'
-
-    - name: Cache dependencies
-      uses: actions/cache@v6
-      with:
-        path: |
-          ~/.cargo/registry
-          ~/.cargo/git
-          target
-        key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-        restore-keys: |
-          ${{ runner.os }}-cargo-
-
-    - name: Check code formatting
-      run: cargo fmt --all -- --check
-
-    - name: Build setup web UI
+    - name: Build setup web UI once
       working-directory: web
       run: |
         npm ci
         npm run build
+
+    # Compile the same instrumented test artifacts once. Keep the dependency
+    # cache, but remove workspace artifacts/profile data from prior runs.
+    - name: Prepare fresh coverage environment and run Clippy
+      shell: bash
+      run: |
+        set -euo pipefail
+        cargo llvm-cov show-env --sh --no-cfg-coverage > "$RUNNER_TEMP/keylo-coverage-env.sh"
+        source "$RUNNER_TEMP/keylo-coverage-env.sh"
+        cargo llvm-cov clean --workspace
+        time cargo clippy --locked --workspace --all-targets -- -D warnings
+
+    # The service container health check already waits for PostgreSQL.
+    # Verify the actual version and connection without an unbounded wait loop.
+    - name: Verify PostgreSQL version
+      env:
+        PGPASSWORD: password
+      run: |
+        psql -h localhost -U postgres -d keylo_test -v ON_ERROR_STOP=1 -c "SHOW server_version;"
+
+    - name: Run all Rust tests and collect coverage
+      shell: bash
+      env:
+        SMTP_TEST_CONTAINER_NAME: ${{ job.services.mailpit.id }}
+      run: |
+        set -euo pipefail
+        source "$RUNNER_TEMP/keylo-coverage-env.sh"
+        # Keep serial execution: several suites share and reset the same DB.
+        time cargo test --locked --lib --tests -- --test-threads=1
+
+    - name: Code Coverage
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$RUNNER_TEMP/keylo-coverage-env.sh"
+        time cargo llvm-cov report --lcov --output-path lcov.info
+        # Require real, nonempty line coverage; never reuse a cached report.
+        awk -F: '/^LF:/ { total += $2 } /^LH:/ { hit += $2 } END {
+          if (total <= 0 || hit <= 0 || hit > total) exit 1
+          printf "LLVM line coverage: %.2f%% (%d/%d)\n", hit * 100 / total, hit, total
+        }' lcov.info
+
+    - name: Verify integration tests fail on dependency and authentication faults
+      shell: bash
+      env:
+        TEST_POSTGRES_CONTAINER_NAME: ${{ job.services.postgres.id }}
+      run: |
+        set -euo pipefail
+        source "$RUNNER_TEMP/keylo-coverage-env.sh"
+        # Reuse the compiled integration binaries. Exclude intentional fault
+        # executions from the already-produced normal-test coverage report.
+        python3 scripts/check_test_failures.py
 
     - name: Test account recovery UI with controlled responses
       working-directory: web
@@ -186,64 +238,120 @@ jobs:
         npm run test:e2e
 
     - name: Test account recovery against isolated Docker services
-      working-directory: web
+      shell: bash
       timeout-minutes: 15
-      run: npm run test:e2e:real
-
-    - name: Wait for Postgres
-      env:
-        PGPASSWORD: password
       run: |
-        until pg_isready -h localhost -p 5432 -U postgres; do
-          echo "Waiting for postgres..."
-          sleep 1
-        done
+        set -euo pipefail
+        source "$RUNNER_TEMP/keylo-coverage-env.sh"
+        # Cargo builds the Keylo binary for integration tests. Require the
+        # same current build and frontend output instead of rebuilding both.
+        test -x target/debug/keylo
+        test -s web/dist/index.html
+        npm --prefix web run test:e2e:real -- --skip-build
 
-    - name: Verify PostgreSQL version
-      env:
-        PGPASSWORD: password
+    - name: Upload coverage to Codecov
+      uses: codecov/codecov-action@v7
+      with:
+        files: lcov.info
+        fail_ci_if_error: false
+
+  production:
+    name: Production Compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Validate production Compose and image
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        target: runtime
+        platforms: linux/amd64
+        tags: keylo-ci:compose-check
+        load: true
+        push: false
+        cache-from: type=gha,scope=keylo-runtime-amd64
+        cache-to: type=gha,scope=keylo-runtime-amd64,mode=max,ignore-error=true
+
+    - name: Verify production Compose startup and restart
+      timeout-minutes: 15
       run: |
-        psql -h localhost -U postgres -d keylo_test -v ON_ERROR_STOP=1 -c "SHOW server_version;"
+        python3 -m venv "$RUNNER_TEMP/keylo-compose-venv"
+        "$RUNNER_TEMP/keylo-compose-venv/bin/python" -m pip install cryptography
+        "$RUNNER_TEMP/keylo-compose-venv/bin/python" scripts/check_production_compose.py --image keylo-ci:compose-check
 
-    - name: Run clippy
-      run: cargo clippy --workspace --all-targets -- -D warnings
+  security-audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
 
-    - name: Run unit tests
-      run: cargo test --lib -- --test-threads=1
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
 
-    - name: Run dependency-free HTTP and load tests
-      run: |
-        cargo test --test integration_test tests::dependency_free:: -- --test-threads=1
-        cargo test --test load_test -- --test-threads=1
+    - name: Install prebuilt cargo-audit
+      uses: taiki-e/install-action@v2.90.8
+      with:
+        tool: cargo-audit@0.23.0
 
-    - name: Run integration tests
-      run: |
-        cargo test --test integration_test -- --skip tests::dependency_free:: --test-threads=1
+    - name: Run security audit
+      run: cargo audit --ignore RUSTSEC-2023-0071
 
-    - name: Run customer support integration tests
-      run: cargo test --test customer_support_integration_test -- --test-threads=1
+  examples:
+    name: Integration Examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
 
-    - name: Run user integration tests
-      run: cargo test --test user_integration_test -- --test-threads=1
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
 
-    - name: Run SMTP integration tests
-      env:
-        SMTP_TEST_CONTAINER_NAME: ${{ job.services.mailpit.id }}
-      run: cargo test --test smtp_integration_test -- --test-threads=1
+    - name: Validate Markdown relative links
+      shell: pwsh
+      run: ./scripts/check_markdown_links.ps1
 
-    - name: Run RBAC integration tests
-      run: cargo test --test rbac_integration_test -- --test-threads=1
+    - name: Set up Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: examples/node-express-oidc/package-lock.json
 
-    - name: Run OAuth integration tests
-      run: cargo test --test oauth_integration_test -- --test-threads=1
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: examples/go-net-http-oidc/go.mod
+        cache-dependency-path: examples/go-net-http-oidc/go.sum
 
-    - name: Run database integration tests
-      run: cargo test --test database_integration_test -- --test-threads=1
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
 
-    - name: Verify integration tests fail on dependency and authentication faults
-      env:
-        TEST_POSTGRES_CONTAINER_NAME: ${{ job.services.postgres.id }}
-      run: python3 scripts/check_test_failures.py
+    - name: Restore Rust example compilation cache
+      uses: Swatinem/rust-cache@v2.9.3
+      with:
+        key: oidc-example
+        workspaces: "examples/rust-axum-oidc -> target"
+        cache-bin: false
+
+    - name: Set up JDK 21 and Gradle cache
+      uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: '21'
+        cache: gradle
+        cache-dependency-path: |
+          examples/spring-boot-oidc/**/*.gradle*
+          examples/spring-boot-oidc/gradle/wrapper/gradle-wrapper.properties
+          examples/spring-boot-oidc/gradle.properties
+          examples/spring-boot-resource-server/**/*.gradle*
+          examples/spring-boot-resource-server/gradle/wrapper/gradle-wrapper.properties
+          examples/spring-boot-resource-server/gradle.properties
 
     - name: Validate OIDC relying party examples
       run: |
@@ -251,9 +359,9 @@ jobs:
         npm ci --ignore-scripts
         npm run check
         cd ../go-net-http-oidc
-        go test ./...
+        go test -count=1 ./...
         cd ../rust-axum-oidc
-        cargo test
+        cargo test --locked
         cd ../spring-boot-oidc
         chmod +x gradlew
         ./gradlew test --no-daemon
@@ -263,97 +371,3 @@ jobs:
         cd examples/spring-boot-resource-server
         chmod +x gradlew
         ./gradlew test --no-daemon
-
-    - name: Build release binary
-      run: cargo build --release
-
-  security-audit:
-    name: Security Audit
-    runs-on: ubuntu-latest
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v7
-
-    - name: Install Rust
-      uses: dtolnay/rust-toolchain@stable
-
-    - name: Install cargo-audit
-      run: cargo install cargo-audit
-
-    - name: Run security audit
-      run: cargo audit --ignore RUSTSEC-2023-0071
-
-  coverage:
-    name: Code Coverage
-    runs-on: ubuntu-latest
-    env:
-      RUST_TEST_THREADS: 1
-
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_PASSWORD: password
-          POSTGRES_DB: keylo_test
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
-      mailpit:
-        image: axllent/mailpit:v1.21.8
-        ports:
-          - 1025:1025
-          - 8025:8025
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v7
-
-    - name: Set up Node.js
-      uses: actions/setup-node@v7
-      with:
-        node-version: 24
-        cache: npm
-        cache-dependency-path: web/package-lock.json
-
-    - name: Build setup web UI
-      working-directory: web
-      run: |
-        npm ci
-        npm run build
-
-    - name: Install Rust
-      uses: dtolnay/rust-toolchain@stable
-
-    - name: Install cargo-tarpaulin
-      run: cargo install cargo-tarpaulin
-
-    - name: Wait for Postgres
-      env:
-        PGPASSWORD: password
-      run: |
-        until pg_isready -h localhost -p 5432 -U postgres; do
-          echo "Waiting for postgres..."
-          sleep 1
-        done
-
-    - name: Verify PostgreSQL version
-      env:
-        PGPASSWORD: password
-      run: |
-        psql -h localhost -U postgres -d keylo_test -v ON_ERROR_STOP=1 -c "SHOW server_version;"
-
-    - name: Run tests with coverage
-      env:
-        SMTP_TEST_CONTAINER_NAME: ${{ job.services.mailpit.id }}
-      run: cargo tarpaulin --out Xml
-
-    - name: Upload coverage to Codecov
-      uses: codecov/codecov-action@v7
-      with:
-        files: cobertura.xml
-        fail_ci_if_error: false
