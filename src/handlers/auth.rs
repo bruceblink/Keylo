@@ -1624,6 +1624,7 @@ pub async fn auth_rotate_jwt_key(
     State(state): State<AppState>,
     Json(request): Json<RotateJwtKeyRequest>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
+    let _lifecycle = state.jwt_keys.lock_lifecycle().await;
     let key_id = request.key_id.unwrap_or_else(|| {
         format!(
             "{}-{}",
@@ -1651,6 +1652,11 @@ pub async fn auth_rotate_jwt_key(
         ));
     }
     let old_key_id = state.jwt_keys.active_key_id();
+    if key_id == old_key_id {
+        return Err(AuthError::InvalidRequest(
+            "JWT key id must differ from the active key".to_string(),
+        ));
+    }
     let (old_private, old_public) = state.jwt_keys.active_key_material();
     let (new_private, new_public) =
         crate::config::generate_rsa_key_pair().map_err(AuthError::InternalServerError)?;
@@ -1700,6 +1706,7 @@ pub async fn auth_retire_jwt_key(
     State(state): State<AppState>,
     Json(request): Json<RetireJwtKeyRequest>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
+    let _lifecycle = state.jwt_keys.lock_lifecycle().await;
     if !state.jwt_keys.retire_passive(&request.key_id) {
         return Err(AuthError::NotFound);
     }
@@ -1726,6 +1733,7 @@ pub async fn auth_rollback_jwt_key(
     State(state): State<AppState>,
     Json(request): Json<RetireJwtKeyRequest>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
+    let _lifecycle = state.jwt_keys.lock_lifecycle().await;
     let (passive_private, passive_public) = state
         .jwt_keys
         .passive_key_material(&request.key_id)
