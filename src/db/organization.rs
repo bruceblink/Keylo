@@ -469,6 +469,53 @@ pub async fn set_organization_status(
     }))
 }
 
+/// Revoke only the inactive member's credentials in this organization, inside
+/// the same transaction that changes membership. Both management paths must
+/// permanently invalidate pending OIDC grants, even after membership recovery.
+async fn revoke_inactive_membership_credentials(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    organization_id: &str,
+    principal_id: &str,
+    status: &str,
+) -> Result<()> {
+    if status == MEMBERSHIP_STATUS_ACTIVE {
+        return Ok(());
+    }
+    let revoke_reason = format!("organization_membership_{status}");
+    sqlx::query(
+        r#"
+        UPDATE refresh_sessions
+        SET revoked_at = NOW(),
+            revoke_reason = COALESCE(revoke_reason, $3)
+        WHERE organization_id = $1
+          AND principal_id = $2
+          AND revoked_at IS NULL
+          AND expires_at > NOW()
+        "#,
+    )
+    .bind(organization_id)
+    .bind(principal_id)
+    .bind(revoke_reason)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        r#"
+        DELETE FROM oidc_authorization_codes AS auth_code
+        USING principals AS principal
+        WHERE auth_code.organization_id = $1
+          AND auth_code.consumed_at IS NULL
+          AND principal.principal_type = 'user'
+          AND principal.ref_id = auth_code.user_id
+          AND principal.id = $2
+        "#,
+    )
+    .bind(organization_id)
+    .bind(principal_id)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
 /// Inserts or updates one explicit membership; callers decide whether it is an invite or activation.
 pub async fn upsert_organization_membership(
     pool: &PgPool,
@@ -566,44 +613,8 @@ pub async fn upsert_organization_membership(
     .bind(management_role)
     .fetch_one(&mut *transaction)
     .await?;
-    if status != MEMBERSHIP_STATUS_ACTIVE {
-        // An inactive membership must invalidate only that person's scoped
-        // tenant sessions; their platform and other-organization sessions stay intact.
-        let revoke_reason = format!("organization_membership_{status}");
-        sqlx::query(
-            r#"
-            UPDATE refresh_sessions
-            SET revoked_at = NOW(),
-                revoke_reason = COALESCE(revoke_reason, $3)
-            WHERE organization_id = $1
-              AND principal_id = $2
-              AND revoked_at IS NULL
-              AND expires_at > NOW()
-            "#,
-        )
-        .bind(organization_id)
-        .bind(principal_id)
-        .bind(revoke_reason)
-        .execute(&mut *transaction)
+    revoke_inactive_membership_credentials(&mut transaction, organization_id, principal_id, status)
         .await?;
-        // The same membership transition invalidates any pending OIDC grant
-        // for this user, preventing a suspended invite from being exchanged.
-        sqlx::query(
-            r#"
-            DELETE FROM oidc_authorization_codes AS auth_code
-            USING principals AS principal
-            WHERE auth_code.organization_id = $1
-              AND auth_code.consumed_at IS NULL
-              AND principal.principal_type = 'user'
-              AND principal.ref_id = auth_code.user_id
-              AND principal.id = $2
-            "#,
-        )
-        .bind(organization_id)
-        .bind(principal_id)
-        .execute(&mut *transaction)
-        .await?;
-    }
     transaction.commit().await?;
     Ok(membership)
 }
@@ -767,27 +778,13 @@ pub async fn upsert_organization_membership_as_manager(
     .bind(management_role)
     .fetch_one(&mut *transaction)
     .await?;
-    if status != MEMBERSHIP_STATUS_ACTIVE {
-        // Delegated member updates share the same revocation rule as platform
-        // updates, while retaining the manager authorization transaction above.
-        let revoke_reason = format!("organization_membership_{status}");
-        sqlx::query(
-            r#"
-            UPDATE refresh_sessions
-            SET revoked_at = NOW(),
-                revoke_reason = COALESCE(revoke_reason, $3)
-            WHERE organization_id = $1
-              AND principal_id = $2
-              AND revoked_at IS NULL
-              AND expires_at > NOW()
-            "#,
-        )
-        .bind(organization_id)
-        .bind(target_principal_id)
-        .bind(revoke_reason)
-        .execute(&mut *transaction)
-        .await?;
-    }
+    revoke_inactive_membership_credentials(
+        &mut transaction,
+        organization_id,
+        target_principal_id,
+        status,
+    )
+    .await?;
     transaction.commit().await?;
     Ok(membership)
 }
