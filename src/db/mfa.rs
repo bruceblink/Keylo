@@ -63,11 +63,13 @@ pub async fn enable_totp_credential(pool: &PgPool, user_id: &str, step: i64) -> 
     let result = sqlx::query(
         "UPDATE mfa_totp_credentials
          SET enabled_at = NOW(), last_verified_step = $2, updated_at = NOW()
-         WHERE user_id = $1 AND enabled_at IS NULL AND enrollment_version = $3",
+         WHERE user_id = $1 AND enabled_at IS NULL AND enrollment_version = $3
+           AND encrypted_seed = $4",
     )
     .bind(user_id)
     .bind(step)
     .bind(credential.enrollment_version)
+    .bind(&credential.encrypted_seed)
     .execute(pool)
     .await?;
 
@@ -75,11 +77,14 @@ pub async fn enable_totp_credential(pool: &PgPool, user_id: &str, step: i64) -> 
 }
 
 /// Enable a verified TOTP seed and replace recovery codes in one database transaction.
+/// Match both the observed version and encrypted seed, because deleting and
+/// recreating a pending enrollment can reuse the initial version number.
 pub async fn enable_totp_credential_with_recovery_codes(
     pool: &PgPool,
     user_id: &str,
     step: i64,
     enrollment_version: i64,
+    expected_encrypted_seed: &str,
     recovery_codes: &[String],
 ) -> Result<bool> {
     if recovery_codes.len() != RECOVERY_CODE_COUNT {
@@ -96,11 +101,13 @@ pub async fn enable_totp_credential_with_recovery_codes(
     let enabled = sqlx::query(
         "UPDATE mfa_totp_credentials
          SET enabled_at = NOW(), last_verified_step = $2, updated_at = NOW()
-         WHERE user_id = $1 AND enabled_at IS NULL AND enrollment_version = $3",
+         WHERE user_id = $1 AND enabled_at IS NULL AND enrollment_version = $3
+           AND encrypted_seed = $4",
     )
     .bind(user_id)
     .bind(step)
     .bind(enrollment_version)
+    .bind(expected_encrypted_seed)
     .execute(&mut *transaction)
     .await?
     .rows_affected()

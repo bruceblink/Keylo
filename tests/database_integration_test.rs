@@ -715,6 +715,221 @@ mod database_tests {
         assert_eq!(change_succeeded, !reset_succeeded);
     }
 
+    async fn mfa_recovery_hashes(pool: &PgPool, user_id: &str) -> Vec<String> {
+        sqlx::query_scalar(
+            "SELECT code_hash FROM mfa_recovery_codes WHERE user_id = $1 ORDER BY id",
+        )
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_mfa_enrollment_generation_interleavings_and_atomic_recovery_codes() {
+        let _guard = DB_TEST_LOCK.lock().await;
+        let pool = setup_test_db().await.expect("PostgreSQL fixture");
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let user = db::create_user(
+            &pool,
+            &format!("mfa-generation-{suffix}"),
+            &format!("mfa-generation-{suffix}@example.test"),
+            None,
+        )
+        .await
+        .unwrap();
+        let fixture_key = b"01234567890123456789012345678901";
+        let encrypted_seed = || {
+            keylo::models::encrypt_totp_seed(&keylo::models::generate_totp_seed(), fixture_key)
+                .unwrap()
+        };
+        let seed_a = encrypted_seed();
+        let seed_b = encrypted_seed();
+        let seed_c = encrypted_seed();
+        let late_seed = encrypted_seed();
+        let stale_codes = keylo::models::generate_recovery_codes();
+        let fresh_codes = keylo::models::generate_recovery_codes();
+
+        let version_a = db::save_pending_totp_credential_with_version(&pool, &user.id, &seed_a)
+            .await
+            .unwrap()
+            .unwrap();
+
+        // Coordinate the exact request interleaving: confirmation reads A,
+        // a second enrollment commits B, and only then confirmation attempts
+        // its conditional write using the previously observed credential.
+        let (observed_tx, observed_rx) = tokio::sync::oneshot::channel();
+        let (replaced_tx, replaced_rx) = tokio::sync::oneshot::channel();
+        let (stale_confirmed, version_b) =
+            tokio::time::timeout(std::time::Duration::from_secs(120), async {
+                tokio::join!(
+                    async {
+                        let observed = db::get_totp_credential(&pool, &user.id)
+                            .await
+                            .unwrap()
+                            .unwrap();
+                        assert_eq!(observed.enrollment_version, version_a);
+                        observed_tx.send(()).unwrap();
+                        replaced_rx.await.unwrap();
+                        db::enable_totp_credential_with_recovery_codes(
+                            &pool,
+                            &user.id,
+                            100,
+                            observed.enrollment_version,
+                            &observed.encrypted_seed,
+                            &stale_codes,
+                        )
+                        .await
+                        .unwrap()
+                    },
+                    async {
+                        observed_rx.await.unwrap();
+                        let version =
+                            db::save_pending_totp_credential_with_version(&pool, &user.id, &seed_b)
+                                .await
+                                .unwrap()
+                                .unwrap();
+                        replaced_tx.send(()).unwrap();
+                        version
+                    },
+                )
+            })
+            .await
+            .expect("Enrollment replacement and confirmation must complete");
+        assert!(!stale_confirmed, "Confirmation of A must not enable B");
+        assert_ne!(version_a, version_b);
+        let pending = db::get_totp_credential(&pool, &user.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(pending.encrypted_seed, seed_b);
+        assert!(pending.enabled_at.is_none());
+        assert!(mfa_recovery_hashes(&pool, &user.id).await.is_empty());
+
+        // Reset and re-enroll can reuse the initial numerical version. The
+        // observed encrypted seed must also match, preventing an ABA race.
+        assert!(db::delete_totp_credential(&pool, &user.id).await.unwrap());
+        let version_c = db::save_pending_totp_credential_with_version(&pool, &user.id, &seed_c)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!db::enable_totp_credential_with_recovery_codes(
+            &pool,
+            &user.id,
+            101,
+            version_a,
+            &seed_a,
+            &stale_codes,
+        )
+        .await
+        .unwrap());
+        let pending = db::get_totp_credential(&pool, &user.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(pending.encrypted_seed, seed_c);
+        assert!(pending.enabled_at.is_none());
+        assert!(mfa_recovery_hashes(&pool, &user.id).await.is_empty());
+
+        // Inject a database write failure only for the synthetic test user.
+        // Validate the UUID before constructing the test-only DDL, and remove
+        // the constraint before making assertions about the failed operation.
+        let fixture_user = uuid::Uuid::parse_str(&user.id).unwrap();
+        let constraint = format!("mfa_recovery_fixture_{}", uuid::Uuid::new_v4().simple());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE mfa_recovery_codes ADD CONSTRAINT {constraint}
+             CHECK (user_id <> '{fixture_user}')"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let failed = db::enable_totp_credential_with_recovery_codes(
+            &pool,
+            &user.id,
+            102,
+            version_c,
+            &seed_c,
+            &fresh_codes,
+        )
+        .await;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "ALTER TABLE mfa_recovery_codes DROP CONSTRAINT {constraint}"
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(failed.is_err(), "Recovery write failure must propagate");
+        let pending = db::get_totp_credential(&pool, &user.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(pending.enrollment_version, version_c);
+        assert_eq!(pending.encrypted_seed, seed_c);
+        assert!(pending.enabled_at.is_none());
+        assert!(pending.last_verified_step.is_none());
+        assert!(mfa_recovery_hashes(&pool, &user.id).await.is_empty());
+
+        // A prepare request has observed the pending row, but waits until the
+        // real confirmation transaction commits before attempting replacement.
+        let (prepared_tx, prepared_rx) = tokio::sync::oneshot::channel();
+        let (enabled_tx, enabled_rx) = tokio::sync::oneshot::channel();
+        let (late_version, original_hashes) =
+            tokio::time::timeout(std::time::Duration::from_secs(120), async {
+                tokio::join!(
+                    async {
+                        let observed = db::get_totp_credential(&pool, &user.id)
+                            .await
+                            .unwrap()
+                            .unwrap();
+                        assert!(observed.enabled_at.is_none());
+                        prepared_tx.send(()).unwrap();
+                        enabled_rx.await.unwrap();
+                        db::save_pending_totp_credential_with_version(&pool, &user.id, &late_seed)
+                            .await
+                            .unwrap()
+                    },
+                    async {
+                        prepared_rx.await.unwrap();
+                        assert!(db::enable_totp_credential_with_recovery_codes(
+                            &pool,
+                            &user.id,
+                            103,
+                            version_c,
+                            &seed_c,
+                            &fresh_codes,
+                        )
+                        .await
+                        .unwrap());
+                        let hashes = mfa_recovery_hashes(&pool, &user.id).await;
+                        enabled_tx.send(()).unwrap();
+                        hashes
+                    },
+                )
+            })
+            .await
+            .expect("Confirmation and delayed prepare must complete");
+        assert!(
+            late_version.is_none(),
+            "Delayed prepare must not overwrite enabled factor"
+        );
+        let enabled = db::get_totp_credential(&pool, &user.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(enabled.enrollment_version, version_c);
+        assert_eq!(enabled.encrypted_seed, seed_c);
+        assert!(enabled.enabled_at.is_some());
+        assert_eq!(enabled.last_verified_step, Some(103));
+        assert_eq!(original_hashes.len(), keylo::models::RECOVERY_CODE_COUNT);
+        assert_eq!(mfa_recovery_hashes(&pool, &user.id).await, original_hashes);
+        assert!(db::consume_recovery_code(&pool, &user.id, &fresh_codes[0])
+            .await
+            .unwrap());
+        assert!(!db::consume_recovery_code(&pool, &user.id, &fresh_codes[0])
+            .await
+            .unwrap());
+    }
+
     #[tokio::test]
     async fn test_organization_domain_tracks_explicit_human_classes_and_memberships() {
         let _guard = DB_TEST_LOCK.lock().await;
