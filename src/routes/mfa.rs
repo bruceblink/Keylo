@@ -341,6 +341,7 @@ async fn verify_totp_enrollment(
         &user_id,
         step,
         credential.enrollment_version,
+        &credential.encrypted_seed,
         &recovery_codes,
     )
     .await
