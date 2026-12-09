@@ -1138,6 +1138,64 @@ mod tests {
                 .assert_status_ok();
         }
 
+        // The live passive kid must not be reused as the identity of a new pair.
+        let duplicate_passive = server
+            .post("/v1/admin/security/jwt-keys/rotate")
+            .add_header("Authorization", format!("Bearer {new_token}"))
+            .json(&json!({"key_id": old_key_id, "overlap_seconds": 300}))
+            .await;
+        assert_eq!(duplicate_passive.status_code(), StatusCode::BAD_REQUEST);
+
+        // A real filesystem obstruction at a configured key path must reject
+        // every management operation before it changes any other key file.
+        let obstructed = key_dir.join("passive-key-expires-at");
+        let saved_expiry = key_dir.join("fixture-saved-expiry");
+        std::fs::rename(&obstructed, &saved_expiry).unwrap();
+        std::fs::create_dir(&obstructed).unwrap();
+        for (endpoint, request) in [
+            (
+                "rotate",
+                json!({"key_id": format!("failed-write-{suffix}"), "overlap_seconds": 300}),
+            ),
+            ("rollback", json!({"key_id": old_key_id})),
+            ("retire", json!({"key_id": old_key_id})),
+        ] {
+            let response = server
+                .post(&format!("/v1/admin/security/jwt-keys/{endpoint}"))
+                .add_header("Authorization", format!("Bearer {new_token}"))
+                .json(&request)
+                .await;
+            assert_eq!(response.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+            for (file, before) in key_files.iter().zip(persisted.iter()) {
+                if *file != "passive-key-expires-at" {
+                    let after = std::fs::read(key_dir.join(file)).unwrap();
+                    assert!(
+                        after.as_slice() == before.as_slice(),
+                        "changed file: {file}"
+                    );
+                }
+            }
+            let current_jwks: serde_json::Value = server.get("/.well-known/jwks.json").await.json();
+            assert_eq!(current_jwks, jwks_before);
+            for token in [&old_token, &new_token] {
+                server
+                    .get("/protected")
+                    .add_header("Authorization", format!("Bearer {token}"))
+                    .await
+                    .assert_status_ok();
+            }
+        }
+        std::fs::remove_dir(&obstructed).unwrap();
+        std::fs::rename(&saved_expiry, &obstructed).unwrap();
+        for (file, before) in key_files.iter().zip(persisted.iter()) {
+            let after = std::fs::read(key_dir.join(file)).unwrap();
+            assert!(
+                after.as_slice() == before.as_slice(),
+                "changed file: {file}"
+            );
+        }
+        assert_eq!(std::fs::read_dir(&key_dir).unwrap().count(), 7);
+
         let restored = Config {
             jwt_private_key_pem: String::from_utf8(persisted[0].clone()).unwrap(),
             jwt_public_key_pem: String::from_utf8(persisted[1].clone()).unwrap(),
@@ -1280,6 +1338,36 @@ mod tests {
         .expect("rotation audit query should succeed");
         assert!(audit_count >= 1);
         let _ = std::fs::remove_dir_all(key_dir);
+    }
+
+    #[test]
+    fn test_keylo_process_refuses_unresolved_jwt_keyset_before_startup() {
+        let root = std::env::temp_dir().join(format!(
+            "keylo-pending-startup-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let marker = root.join("key-id.keylo-pending");
+        std::fs::write(&marker, b"synthetic interrupted transaction").unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_keylo"))
+            .env_clear()
+            .env("ENVIRONMENT", "production")
+            .env("JWT_KEY_ID_PATH", root.join("key-id"))
+            .env("LLVM_PROFILE_FILE", root.join("startup-%p.profraw"))
+            .current_dir(&root)
+            .output()
+            .expect("launch actual Keylo executable");
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("JWT key persistence requires operator recovery before startup"),
+            "unresolved keyset must be the reason for startup rejection"
+        );
+        assert!(std::fs::read(&marker).unwrap() == b"synthetic interrupted transaction");
+        assert!(!root.join("key-id").exists());
+        assert!(!root.join("keys").exists());
+        assert!(!root.join("private.pem").exists());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]

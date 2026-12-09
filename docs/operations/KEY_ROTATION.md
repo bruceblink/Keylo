@@ -84,6 +84,59 @@ persistent passive files and expiry marker, and records `jwt_signing_key.retired
 with the retired key are rejected even if their normal JWT expiry has not been
 reached.
 
+## Managed file persistence and interruption recovery
+
+Managed rotate, rollback and retire operations use a single-process lifecycle
+lock. The existing seven configured file paths remain the startup format.
+Use distinct regular files in service-owned, writable directories. Managed
+rotation requires file-based startup configuration; inline key material or
+key-id environment overrides can shadow persisted changes on restart and
+must not be used as a managed rotation configuration.
+
+Before changing live files, Keylo validates the requested in-memory transition
+and stages replacements in protected sibling directories. An interruption
+marker at `<JWT_KEY_ID_PATH>.keylo-pending` records target paths, staging
+directories and original/replacement presence, without embedding private keys.
+The original files are moved to `old` within each staging directory before
+replacement; on a normal write failure, Keylo restores the originals in
+reverse order. The new signer is published only after persistence succeeds.
+
+On Unix, staging directories are created with mode 0700 and newly staged
+private keys and the marker with mode 0600; file and directory sync is used.
+On non-Unix systems, protection depends on the parent directory ACL and
+directory durability is not asserted. Keep the entire key directory private,
+including original files, backups and temporary artifacts.
+
+If a rollback fails or a process is interrupted during commit:
+
+1. Stop the service and prevent concurrent writers. Do not remove the pending
+   marker merely to make startup succeed. Keylo refuses startup before loading
+   or generating keys while this marker exists.
+2. Retain a protected backup of the affected key directory and the marker.
+   Inspect its manifest and the referenced staging directories; an `old` file
+   is retained original material, while `new` is a staged replacement.
+3. Restore one verified coherent keyset from protected original material or a
+   known-good backup. For an originally absent path, restore absence when
+   rolling back. Never combine a private key with another public key or kid.
+   Preserve the absolute passive expiry; do not extend an expired overlap.
+   If the marker or backup is incomplete, use the known-good backup rather
+   than infer state from missing files. Manual recovery is required.
+4. Verify matching RSA pairs, distinct active/passive ids, valid key file
+   permissions and coherent expiry before removing the marker. Restart Keylo,
+   verify readiness, JWKS, signing and verification, and then clean protected
+   abandoned staging directories. Do not expose key material in diagnostics.
+
+This is a recoverable multi-file commit protocol, not an atomic multi-file
+rename. The current implementation does not claim automatic crash recovery,
+multi-instance storage coordination, or verified power-loss durability on every
+filesystem. A conservative pending marker may remain after an interruption
+even when the disk state is already coherent.
+
+The audit write follows state commit. If the audit operation fails after a
+successful commit, an HTTP error does not mean the keyset was rolled back.
+Inspect JWKS and persisted state before retrying a management operation.
+A successful audit-failure recovery policy remains a separate acceptance item.
+
 ## Recovery checklist
 
 1. Confirm the active and passive ids from `/.well-known/jwks.json`.
