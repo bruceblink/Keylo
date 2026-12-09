@@ -25,7 +25,8 @@ COPY web/ ./
 RUN npm run build
 
 # ---------- Runtime Stage ----------
-FROM debian:bookworm-slim AS runtime
+# Match the Debian Trixie userspace of the Rust 1.100 cargo-chef builder.
+FROM debian:trixie-slim AS runtime
 WORKDIR /app
 
 # Install runtime dependencies
@@ -36,6 +37,11 @@ RUN apt-get update -y \
 
 # Copy binary and configuration
 COPY --from=builder /app/target/release/keylo /app/keylo
+# Fail the image build if the compiled executable cannot resolve its runtime libraries.
+RUN ldd -r /app/keylo > /tmp/keylo-runtime-linkage 2>&1 \
+    && cat /tmp/keylo-runtime-linkage \
+    && ! grep -Eq 'not found|undefined symbol' /tmp/keylo-runtime-linkage \
+    && rm /tmp/keylo-runtime-linkage
 COPY --from=web-builder /app/web/dist /app/web/dist
 #COPY configuration /app/configuration
 

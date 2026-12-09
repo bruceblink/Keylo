@@ -155,6 +155,59 @@ def verify(image):
             check(address.startswith("127.0.0.1:"), "Test port must be isolated")
             return "http://" + address
 
+        def report_failure():
+            # Do not print raw container logs, inspect output, or resolved
+            # environment variables. Report only allowlisted diagnostics.
+            markers = {
+                "GLIBC_": "Runtime libc ABI mismatch",
+                "not found (required by": "Missing runtime library version",
+                "error while loading shared libraries": "Runtime shared library loading failed",
+                "Permission denied": "Permission denied",
+                "permission denied": "Permission denied",
+                "Failed to initialize Keylo": "Keylo initialization failed",
+                "Redis not ready": "Redis dependency not ready",
+                "Postgres not ready": "PostgreSQL dependency not ready",
+                "Production requires explicitly configured persistent JWT RSA keys": "Persistent JWT keys unavailable",
+                "OIDC_PUBLIC_ISSUER must be": "Issuer validation failed",
+                "MFA_SECRET_KEY must be": "MFA key validation failed",
+                "failed to decrypt": "Encrypted credential decryption failed",
+                "WRONGPASS": "Dependency authentication failed",
+                "password authentication failed": "Dependency authentication failed",
+                "NOAUTH": "Dependency authentication required",
+                "NOPERM": "Dependency ACL denied an operation",
+                "Address already in use": "Listener address already in use",
+            }
+            for name in services:
+                try:
+                    container = cmd(["ps", "-a", "-q", name], f"Inspect {name}").strip()
+                    if not container:
+                        print(f"Diagnostic {name}: no container", flush=True)
+                        continue
+                    state = json.loads(run(
+                        ["docker", "inspect", "--format", "{{json .State}}", container],
+                        f"Read {name} state", 20,
+                    ))
+                    print(
+                        f"Diagnostic {name}: running={state.get('Running') is True}, "
+                        f"exit={int(state.get('ExitCode', -1))}, "
+                        f"health={state.get('Health', {}).get('Status', 'none')}",
+                        flush=True,
+                    )
+                    logs = subprocess.run(
+                        ["docker", "logs", "--tail", "150", container],
+                        cwd=work, env=env, capture_output=True, text=True, timeout=20,
+                    )
+                    detected = sorted({
+                        description for marker, description in markers.items()
+                        if marker in logs.stdout or marker in logs.stderr
+                    })
+                    print(
+                        f"Diagnostic {name}: " + (", ".join(detected) or "no classified error"),
+                        flush=True,
+                    )
+                except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired):
+                    print(f"Diagnostic {name}: unavailable", flush=True)
+
         try:
             cmd(["up", "-d", "--no-build"], "Start production containers", 240)
             base = base_url()
@@ -230,6 +283,9 @@ def verify(image):
                             payload={"recovery_code": enabled["recovery_codes"][0]})["data"]
             check(proof["method"] == "recovery_code", "Recovery verification failed")
             print("Restart, persisted MFA seed, recovery codes and restored JWT key set passed", flush=True)
+        except Exception:
+            report_failure()
+            raise
         finally:
             cmd(["down", "--volumes", "--remove-orphans"], "Clean only the isolated project", 120)
 
