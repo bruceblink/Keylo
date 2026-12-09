@@ -37,3 +37,11 @@ docs
 *.md
 *.tar
 secrets
+
+# Runtime credentials and state must never enter a Docker build context.
+.secrets
+keys
+logs
+.env
+.env.*
+!.env.example
