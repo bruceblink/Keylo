@@ -215,6 +215,7 @@ impl KeyPair {
 pub struct Keys {
     active: Arc<RwLock<KeyPair>>,
     passive: Arc<RwLock<Vec<KeyPair>>>,
+    lifecycle: Arc<tokio::sync::Mutex<()>>,
     algorithm: Algorithm,
     issuer: String,
     audiences: Vec<String>,
@@ -255,10 +256,17 @@ impl Keys {
         Ok(Self {
             active: Arc::new(RwLock::new(active)),
             passive: Arc::new(RwLock::new(passive)),
+            lifecycle: Arc::new(tokio::sync::Mutex::new(())),
             algorithm: Algorithm::RS256,
             issuer: config.jwt_issuer.clone(),
             audiences: config.jwt_audiences.clone(),
         })
+    }
+
+    /// Serialize administrative key lifecycle operations across cloned request state.
+    /// The caller holds this guard from state inspection through persistence and publication.
+    pub(crate) async fn lock_lifecycle(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.lifecycle.lock().await
     }
 
     pub fn sign_token<T: Serialize>(&self, claims: &T) -> Result<String, AuthError> {
