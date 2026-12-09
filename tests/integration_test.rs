@@ -733,6 +733,281 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_delegated_membership_changes_permanently_revoke_oidc_codes() {
+        use base64::Engine as _;
+        use sha2::Digest as _;
+
+        const REDIRECT_URI: &str = "https://client.example.test/callback";
+        const VERIFIER: &str = "membership-revocation-verifier-012345678901234567890123456789";
+
+        async fn issue_code(server: &TestServer, client_id: &str, cookie: &str) -> String {
+            let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .encode(sha2::Sha256::digest(VERIFIER.as_bytes()));
+            let response = server
+                .post("/v1/oidc/consent")
+                .add_header("content-type", "application/x-www-form-urlencoded")
+                .add_header("Cookie", cookie)
+                .bytes(Bytes::from(format!(
+                    "response_type=code&client_id={}&redirect_uri={}&scope=openid&state=revocation-state&nonce=revocation-nonce&code_challenge={}&code_challenge_method=S256&decision=approve",
+                    urlencoding::encode(client_id),
+                    urlencoding::encode(REDIRECT_URI),
+                    urlencoding::encode(&challenge),
+                )))
+                .await;
+            assert_eq!(response.status_code(), StatusCode::SEE_OTHER);
+            url::Url::parse(response.header("location").to_str().unwrap())
+                .unwrap()
+                .query_pairs()
+                .find(|(key, _)| key == "code")
+                .expect("Consent must issue a real authorization code")
+                .1
+                .into_owned()
+        }
+
+        async fn redeem(
+            server: &TestServer,
+            client_id: &str,
+            code: &str,
+        ) -> axum_test::TestResponse {
+            server
+                .post("/v1/oidc/token")
+                .add_header("content-type", "application/x-www-form-urlencoded")
+                .bytes(Bytes::from(format!(
+                    "grant_type=authorization_code&code={}&redirect_uri={}&client_id={}&code_verifier={}",
+                    urlencoding::encode(code),
+                    urlencoding::encode(REDIRECT_URI),
+                    urlencoding::encode(client_id),
+                    urlencoding::encode(VERIFIER),
+                )))
+                .await
+        }
+
+        fn assert_revoked(response: axum_test::TestResponse) {
+            assert_eq!(response.status_code(), StatusCode::BAD_REQUEST);
+            assert_eq!(
+                response.json::<serde_json::Value>()["error"],
+                "invalid_grant"
+            );
+        }
+
+        let pool = setup_organization_test_pool().await;
+        let server = setup_database_test_server().await;
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let mut organizations = Vec::new();
+        for label in ["a", "b"] {
+            organizations.push(
+                db::create_organization(
+                    &pool,
+                    &format!("code-revocation-{label}-{suffix}"),
+                    "OIDC membership revocation fixture",
+                    keylo::models::ORGANIZATION_KIND_CUSTOMER,
+                )
+                .await
+                .unwrap(),
+            );
+        }
+        let organization_a = &organizations[0];
+        let organization_b = &organizations[1];
+
+        let password = "CodeRevocationFixture#123";
+        let mut users = Vec::new();
+        for label in ["owner", "member"] {
+            let username = format!("code-revocation-{label}-{suffix}");
+            let user = db::create_user(
+                &pool,
+                &username,
+                &format!("{username}@example.test"),
+                Some(password),
+            )
+            .await
+            .unwrap();
+            let principal = db::get_principal_by_ref(&pool, "user", &user.id)
+                .await
+                .unwrap()
+                .unwrap();
+            for organization in &organizations {
+                db::upsert_organization_membership(
+                    &pool,
+                    &organization.id,
+                    &principal.id,
+                    "active",
+                    None,
+                    Some(if label == "owner" { "owner" } else { "member" }),
+                )
+                .await
+                .unwrap();
+            }
+            users.push((user, principal));
+        }
+        let (owner, owner_principal) = &users[0];
+        let (member, member_principal) = &users[1];
+
+        let mut clients = Vec::new();
+        for (label, scope) in [
+            ("a", Some(organization_a.id.as_str())),
+            ("b", Some(organization_b.id.as_str())),
+            ("platform", None),
+        ] {
+            let request = keylo::models::CreateOidcClientRequest {
+                client_id: format!("code-revocation-client-{label}-{suffix}"),
+                client_secret: None,
+                name: "OIDC revocation test client".to_string(),
+                description: None,
+                client_type: "public".to_string(),
+                redirect_uris: vec![REDIRECT_URI.to_string()],
+                grant_types: None,
+                scopes: None,
+            };
+            let client = match scope {
+                Some(organization_id) => db::create_oidc_client_as_organization_manager(
+                    &pool,
+                    organization_id,
+                    &owner_principal.id,
+                    &request,
+                )
+                .await
+                .unwrap(),
+                None => db::create_oidc_client(&pool, &request).await.unwrap(),
+            };
+            clients.push(client.client_id);
+        }
+        let client_a = &clients[0];
+        let client_b = &clients[1];
+        let platform_client = &clients[2];
+
+        let login = server
+            .post("/v1/auth/token")
+            .json(&json!({"client_id": owner.username, "client_secret": password}))
+            .await;
+        login.assert_status_ok();
+        let owner_token = login.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let context = server
+            .post("/v1/auth/organization-context")
+            .add_header("Authorization", format!("Bearer {owner_token}"))
+            .json(&json!({"organization_id": organization_a.id}))
+            .await;
+        context.assert_status_ok();
+        let manager_token = context.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let manager_header = format!("Bearer {manager_token}");
+        let membership_path = format!(
+            "/v1/organizations/{}/memberships/{}",
+            organization_a.id, member_principal.id,
+        );
+
+        let mut cookies = Vec::new();
+        for user in [owner, member] {
+            let login = post_oidc_browser_login(&server, client_a, &user.username, password).await;
+            login.assert_status_ok();
+            cookies.push(
+                login
+                    .header("set-cookie")
+                    .to_str()
+                    .unwrap()
+                    .split(';')
+                    .next()
+                    .unwrap()
+                    .to_string(),
+            );
+        }
+        let owner_cookie = &cookies[0];
+        let member_cookie = &cookies[1];
+
+        // Control grants must survive changes to only this member in organization A.
+        let other_org_code = issue_code(&server, client_b, member_cookie).await;
+        let other_member_code = issue_code(&server, client_a, owner_cookie).await;
+        let platform_code = issue_code(&server, platform_client, member_cookie).await;
+
+        // A repeated invitation to an active member is an idempotent read,
+        // not a transition to pending, and must not revoke a valid grant.
+        let still_active_code = issue_code(&server, client_a, member_cookie).await;
+        let invite = server
+            .post(&format!(
+                "/v1/organizations/{}/memberships/invitations",
+                organization_a.id,
+            ))
+            .add_header("Authorization", manager_header.clone())
+            .json(&json!({"principal_id": member_principal.id}))
+            .await;
+        invite.assert_status_ok();
+        assert_eq!(
+            invite.json::<serde_json::Value>()["data"]["status"],
+            "active"
+        );
+        redeem(&server, client_a, &still_active_code)
+            .await
+            .assert_status_ok();
+
+        for status in ["suspended", "removed", "pending"] {
+            let old_code = issue_code(&server, client_a, member_cookie).await;
+            if status == "pending" {
+                // Model a retained legacy grant for an inactive membership.
+                // A pending invite cannot downgrade a currently active member.
+                let changed = sqlx::query(
+                    "UPDATE organization_memberships SET status = 'suspended'
+                     WHERE organization_id = $1 AND principal_id = $2",
+                )
+                .bind(&organization_a.id)
+                .bind(&member_principal.id)
+                .execute(&pool)
+                .await
+                .unwrap();
+                assert_eq!(changed.rows_affected(), 1);
+            }
+            let changed = server
+                .put(&membership_path)
+                .add_header("Authorization", manager_header.clone())
+                .json(&json!({"status": status}))
+                .await;
+            changed.assert_status_ok();
+            assert_eq!(
+                changed.json::<serde_json::Value>()["data"]["status"],
+                status
+            );
+            assert!(
+                db::get_active_authorization_code(&pool, &old_code)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                "Inactive membership must remove the pending grant"
+            );
+            assert_revoked(redeem(&server, client_a, &old_code).await);
+
+            let restored = server
+                .put(&membership_path)
+                .add_header("Authorization", manager_header.clone())
+                .json(&json!({"status": "active"}))
+                .await;
+            restored.assert_status_ok();
+            assert_eq!(
+                restored.json::<serde_json::Value>()["data"]["status"],
+                "active"
+            );
+            assert_revoked(redeem(&server, client_a, &old_code).await);
+
+            let fresh_code = issue_code(&server, client_a, member_cookie).await;
+            let fresh = redeem(&server, client_a, &fresh_code).await;
+            fresh.assert_status_ok();
+            assert!(fresh.json::<serde_json::Value>()["access_token"].is_string());
+        }
+
+        redeem(&server, client_b, &other_org_code)
+            .await
+            .assert_status_ok();
+        redeem(&server, client_a, &other_member_code)
+            .await
+            .assert_status_ok();
+        redeem(&server, platform_client, &platform_code)
+            .await
+            .assert_status_ok();
+    }
+
+    #[tokio::test]
     async fn test_readiness_endpoint() {
         let server = setup_database_test_server().await;
 

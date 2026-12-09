@@ -1992,7 +1992,7 @@ mod database_tests {
 
     /// Wait for a real PostgreSQL lock dependency rather than relying on sleeps
     /// to guess that a concurrent operation has reached its critical section.
-    async fn wait_for_role_lock_wait(pool: &PgPool, blocker_pid: i32) {
+    async fn wait_for_database_lock_wait(pool: &PgPool, blocker_pid: i32) {
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
             loop {
                 let waiting: bool = sqlx::query_scalar(
@@ -2013,7 +2013,7 @@ mod database_tests {
             }
         })
         .await
-        .expect("The competing operation must wait on the role row");
+        .expect("The competing operation must wait on the locked database row");
     }
 
     #[tokio::test]
@@ -2083,7 +2083,7 @@ mod database_tests {
                         Some(role.version),
                     ),
                     async {
-                        wait_for_role_lock_wait(&pool, blocker_pid).await;
+                        wait_for_database_lock_wait(&pool, blocker_pid).await;
                         grant.commit().await.unwrap();
                     },
                 )
@@ -2141,7 +2141,7 @@ mod database_tests {
                     &[],
                 ),
                 async {
-                    wait_for_role_lock_wait(&pool, blocker_pid).await;
+                    wait_for_database_lock_wait(&pool, blocker_pid).await;
                     update.commit().await.unwrap();
                 },
             )
@@ -2624,9 +2624,9 @@ mod database_tests {
             &pool,
             &suspended_code,
             &keylo::models::OidcAuthorizationCode {
-                client_id: client.client_id,
+                client_id: client.client_id.clone(),
                 organization_id: Some(organization.id.clone()),
-                user_id: user.id,
+                user_id: user.id.clone(),
                 redirect_uri: "https://example.test/callback".to_string(),
                 scopes: vec!["openid".to_string()],
                 nonce: Some("suspended-nonce".to_string()),
@@ -2653,6 +2653,89 @@ mod database_tests {
                 .is_none(),
             "suspended membership must revoke pending OIDC codes"
         );
+
+        // Control the real PostgreSQL interleaving: an issuance request begins
+        // while a membership writer owns the organization lock and has changed
+        // the membership, but before that change is committed.
+        db::upsert_organization_membership(
+            &pool,
+            &organization.id,
+            &principal.id,
+            "active",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let mut transition = pool.begin().await.unwrap();
+        let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *transition)
+            .await
+            .unwrap();
+        sqlx::query("SELECT 1 FROM organizations WHERE id = $1 FOR UPDATE")
+            .bind(&organization.id)
+            .fetch_one(&mut *transition)
+            .await
+            .unwrap();
+        let changed = sqlx::query(
+            "UPDATE organization_memberships SET status = 'suspended'
+             WHERE organization_id = $1 AND principal_id = $2",
+        )
+        .bind(&organization.id)
+        .bind(&principal.id)
+        .execute(&mut *transition)
+        .await
+        .unwrap();
+        assert_eq!(changed.rows_affected(), 1);
+
+        let racing_code = format!("oidc-lifecycle-racing-{suffix}");
+        let grant = keylo::models::OidcAuthorizationCode {
+            client_id: client.client_id,
+            organization_id: Some(organization.id.clone()),
+            user_id: user.id,
+            redirect_uri: "https://example.test/callback".to_string(),
+            scopes: vec!["openid".to_string()],
+            nonce: Some("racing-nonce".to_string()),
+            code_challenge: "c".repeat(43),
+            expires_at: chrono::Utc::now().timestamp() + 300,
+        };
+        let (issued, ()) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            tokio::join!(
+                db::create_authorization_code(&pool, &racing_code, &grant),
+                async {
+                    wait_for_database_lock_wait(&pool, blocker_pid).await;
+                    transition.commit().await.unwrap();
+                },
+            )
+        })
+        .await
+        .expect("Issuance and membership transition must not deadlock");
+        let error = issued.expect_err("Issuance must recheck the committed membership");
+        assert!(error
+            .to_string()
+            .contains("oidc_client_user_context_inactive"));
+        db::upsert_organization_membership(
+            &pool,
+            &organization.id,
+            &principal.id,
+            "active",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(db::get_active_authorization_code(&pool, &racing_code)
+            .await
+            .unwrap()
+            .is_none());
+        let fresh_code = format!("oidc-lifecycle-fresh-{suffix}");
+        db::create_authorization_code(&pool, &fresh_code, &grant)
+            .await
+            .unwrap();
+        assert!(db::get_active_authorization_code(&pool, &fresh_code)
+            .await
+            .unwrap()
+            .is_some());
     }
 
     #[tokio::test]

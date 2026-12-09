@@ -457,6 +457,22 @@ pub async fn create_authorization_code(
     raw_code: &str,
     authorization: &OidcAuthorizationCode,
 ) -> Result<()> {
+    let mut transaction = pool.begin().await?;
+    if let Some(organization_id) = authorization.organization_id.as_deref() {
+        // Membership writers lock the organization exclusively before revoking
+        // pending codes. Serialize issuance with that transaction so an INSERT
+        // cannot appear after its revocation scan using an older live snapshot.
+        let active: Option<bool> = sqlx::query_scalar(
+            "SELECT status = 'active' FROM organizations WHERE id = $1 FOR SHARE",
+        )
+        .bind(organization_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if active != Some(true) {
+            anyhow::bail!("oidc_client_user_context_inactive");
+        }
+    }
+
     let result = sqlx::query(
         r#"
         INSERT INTO oidc_authorization_codes
@@ -502,11 +518,12 @@ pub async fn create_authorization_code(
     .bind(&authorization.nonce)
     .bind(&authorization.code_challenge)
     .bind(authorization.expires_at)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
     if result.rows_affected() != 1 {
         anyhow::bail!("oidc_client_user_context_inactive");
     }
+    transaction.commit().await?;
     Ok(())
 }
 
