@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Run a production Compose regression in a disposable CI project.
+
+Only the supplied test image, generated fixture credentials, temporary paths,
+and isolated loopback ports are used. Never print response bodies or secrets.
+"""
+import argparse
+import base64
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+ISSUER = "https://identity.example.test"
+ADMIN_ID = "compose-smoke-admin"
+
+
+def check(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def request(base, path, payload=None, token=None, status=200):
+    headers = {"Accept": "application/json"}
+    body = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(payload).encode()
+    if token is not None:
+        headers["Authorization"] = "Bearer " + token
+    req = urllib.request.Request(base + path, data=body, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as res:
+            actual, response = res.status, res.read()
+            content_type = res.headers.get_content_type()
+    except urllib.error.HTTPError as res:
+        actual, response = res.code, res.read()
+        content_type = res.headers.get_content_type()
+    check(actual == status, f"{req.get_method()} {path}: expected {status}, got {actual}")
+    return json.loads(response) if response and (content_type == "application/json" or content_type.endswith("+json")) else {}
+
+
+def ready(base):
+    result = request(base, "/readyz")
+    check(result["status"] == "ok", "Readiness failed")
+    check(result["checks"]["database"] == "ok", "PostgreSQL not ready")
+    check(result["checks"]["redis"] == "ok", "Redis not ready")
+    check(result["checks"]["setup"]["completed"] is True, "Setup not persisted")
+
+
+def keys(base):
+    return {item["kid"]: item for item in request(base, "/.well-known/jwks.json")["keys"]}
+
+
+def current_totp(seed):
+    step = int(time.time()) // 30
+    raw = base64.b32decode(seed + "=" * (-len(seed) % 8), casefold=True)
+    digest = hmac.new(raw, struct.pack(">Q", step), hashlib.sha1).digest()
+    offset = digest[-1] & 15
+    number = struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF
+    return step, f"{number % 1000000:06d}"
+
+
+def verify(image):
+    project = "keylo-ci-" + uuid.uuid4().hex[:12]
+    with tempfile.TemporaryDirectory(prefix=project + "-") as directory:
+        work = Path(directory)
+        shutil.copyfile(ROOT / "docker-compose.yml", work / "docker-compose.yml")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
+        admin_fixture = secrets.token_urlsafe(24) + "Aa1!"
+        user_fixture = secrets.token_urlsafe(24) + "Aa1!"
+        env.update(
+            ENVIRONMENT="production",
+            OIDC_PUBLIC_ISSUER=ISSUER,
+            MFA_SECRET_KEY=secrets.token_hex(16),
+            ADMIN_CLIENT_ID=ADMIN_ID,
+            ADMIN_CLIENT_SECRET=admin_fixture,
+            ENABLE_SETUP_WIZARD="true",
+            SERVER_PORT="18435",
+            POSTGRES_PORT="18432",
+            JWT_KEYS_DIR="./keys",
+            LOG_TO_FILE="false",
+            KEYLO_RUST_LOG="keylo=info",
+        )
+
+        def run(args, label, timeout=180, **kwargs):
+            result = subprocess.run(
+                args, cwd=work, env=kwargs.get("env", env),
+                capture_output=True, text=True, timeout=timeout,
+            )
+            check(result.returncode == 0, f"{label} failed (exit {result.returncode})")
+            return result.stdout
+
+        fixture_tool = [sys.executable, str(ROOT / "scripts/secret_tool.py")]
+        run(fixture_tool + ["generate-deployment", "--keep-database-plain"], "Generate CI fixtures")
+        run(fixture_tool + ["generate-rsa"], "Generate CI signing keys")
+        (work / "logs").mkdir()
+        compose = [
+            "docker", "compose", "--project-name", project, "--project-directory",
+            str(work), "--env-file", "/dev/null", "-f", str(work / "docker-compose.yml"),
+        ]
+        config = json.loads(run(compose + ["config", "--format", "json"], "Render Compose"))
+        services = config["services"]
+        service = services["keylo"]
+        check(service["environment"]["OIDC_PUBLIC_ISSUER"] == ISSUER, "Issuer mapping")
+        check(service["environment"]["MFA_SECRET_KEY"] == env["MFA_SECRET_KEY"], "MFA key mapping")
+        check(str(service["environment"]["SERVER_PORT"]) == "2345", "Container listener port")
+        check(any(str(p["published"]) == "18435" and p["target"] == 2345 for p in service["ports"]),
+              "Host port mapping")
+        mount = next(v for v in service["volumes"] if v["target"] == "/app/keys")
+        check(mount.get("read_only") is not True, "Managed signing keys must be writable")
+        check(service["healthcheck"]["test"][-1] == "http://127.0.0.1:2345/readyz", "Readiness probe")
+        for required in ("OIDC_PUBLIC_ISSUER", "MFA_SECRET_KEY"):
+            incomplete = env.copy()
+            del incomplete[required]
+            result = subprocess.run(
+                compose + ["config", "--quiet"], cwd=work, env=incomplete,
+                capture_output=True, text=True, timeout=30,
+            )
+            check(result.returncode != 0 and required in result.stderr,
+                  f"Missing {required} must fail")
+        print("Production template and missing-variable checks passed", flush=True)
+
+        # Keep the resolved production configuration, changing only names,
+        # host port exposure and selection of the prebuilt runtime image.
+        for name, definition in services.items():
+            definition["container_name"] = project + "-" + name
+        services["postgres"].pop("ports", None)
+        service.pop("build", None)
+        service["image"] = image
+        service["ports"] = [{"target": 2345, "published": "0",
+                             "host_ip": "127.0.0.1", "protocol": "tcp"}]
+        runtime = work / "compose.runtime.json"
+        runtime.write_text(json.dumps(config), encoding="utf-8")
+        runtime.chmod(0o600)
+        compose[-1] = str(runtime)
+
+        def cmd(args, label, timeout=180):
+            return run(compose + args, label, timeout)
+
+        def base_url():
+            address = cmd(["port", "keylo", "2345"], "Resolve loopback port").strip()
+            check(address.startswith("127.0.0.1:"), "Test port must be isolated")
+            return "http://" + address
+
+        try:
+            cmd(["up", "-d", "--no-build"], "Start production containers", 240)
+            base = base_url()
+            deadline = time.monotonic() + 180
+            while True:
+                try:
+                    request(base, "/healthz")
+                    break
+                except (OSError, RuntimeError):
+                    check(time.monotonic() < deadline, "Process never became healthy")
+                    time.sleep(2)
+            pending = request(base, "/readyz", status=503)
+            check(pending["error_code"] == "setup_incomplete", "Fresh setup must not report ready")
+            check(request(base, "/setup/initialize", payload={})["completed"], "Setup failed")
+            ready(base)
+            cmd(["up", "-d", "--no-build", "--wait", "--wait-timeout", "180"],
+                "Wait for production health checks", 210)
+            print("Production startup, setup and readiness passed", flush=True)
+
+            before = keys(base)
+            check(len(before) == 1, "Expected initial signing key")
+            initial_kid = next(iter(before))
+            admin = request(base, "/v1/admin/token", payload={
+                "client_id": ADMIN_ID, "client_secret": admin_fixture,
+            })["access_token"]
+            username = "compose-fixture-" + uuid.uuid4().hex[:12]
+            request(base, "/v1/auth/register", payload={
+                "username": username, "email": username + "@example.test", "password": user_fixture,
+            })
+            user = request(base, "/v1/auth/token", payload={
+                "client_id": username, "client_secret": user_fixture,
+            })["access_token"]
+            enrollment = request(base, "/v1/user/mfa/totp/enroll", payload={}, token=user)["data"]
+            step, code = current_totp(enrollment["manual_entry_key"])
+            enabled = request(base, "/v1/user/mfa/totp/verify", token=user,
+                              payload={"code": code})["data"]
+            check(enabled["enabled"] is True and len(enabled["recovery_codes"]) == 10,
+                  "MFA enrollment failed before restart")
+            next_kid = "compose-rotation-" + uuid.uuid4().hex[:12]
+            rotation = request(base, "/v1/admin/security/jwt-keys/rotate", token=admin,
+                               payload={"key_id": next_kid, "overlap_seconds": 900})["data"]
+            check(rotation["active_key_id"] == next_kid, "Signing key rotation failed")
+            rotated = keys(base)
+            check(set(rotated) == {initial_kid, next_kid}, "Wrong rotated JWKS")
+            check(rotated[initial_kid] == before[initial_kid], "Passive public key changed")
+
+            container_id = cmd(["ps", "-q", "keylo"], "Identify Keylo").strip()
+            started = run(["docker", "inspect", "--format", "{{.State.StartedAt}}", container_id],
+                          "Read start time").strip()
+            cmd(["stop"], "Stop isolated services")
+            cmd(["up", "-d", "--no-build", "--wait", "--wait-timeout", "180"],
+                "Restart isolated production services", 210)
+            container_id = cmd(["ps", "-q", "keylo"], "Identify restarted Keylo").strip()
+            restarted = run(["docker", "inspect", "--format", "{{.State.StartedAt}}", container_id],
+                            "Read restart time").strip()
+            check(restarted != started, "No actual restart occurred")
+            base = base_url()
+            ready(base)
+            check(keys(base) == rotated, "Signing key set not restored after restart")
+            request(base, "/protected", token=admin)
+            # Verify the enabled factor from its persisted encrypted seed,
+            # without replaying the enrollment's TOTP time step.
+            deadline = time.monotonic() + 35
+            while int(time.time()) // 30 <= step:
+                check(time.monotonic() < deadline, "Fresh TOTP step unavailable")
+                time.sleep(1)
+            fresh_step, fresh_code = current_totp(enrollment["manual_entry_key"])
+            check(fresh_step > step, "TOTP replay")
+            proof = request(base, "/v1/user/mfa/verify", token=user,
+                            payload={"totp_code": fresh_code})["data"]
+            check(proof["method"] == "totp", "Persisted MFA seed verification failed")
+            proof = request(base, "/v1/user/mfa/verify", token=user,
+                            payload={"recovery_code": enabled["recovery_codes"][0]})["data"]
+            check(proof["method"] == "recovery_code", "Recovery verification failed")
+            print("Restart, persisted MFA seed, recovery codes and restored JWT key set passed", flush=True)
+        finally:
+            cmd(["down", "--volumes", "--remove-orphans"], "Clean only the isolated project", 120)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--image", required=True)
+    args = parser.parse_args()
+    try:
+        verify(args.image)
+    except (RuntimeError, OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+        message = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+        print("Production Compose check failed: " + message, file=sys.stderr)
+        raise SystemExit(1) from None

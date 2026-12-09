@@ -52,7 +52,8 @@ services:
       DATABASE_URL: postgres://keylo_user@postgres:5432/keylo
       OIDC_PUBLIC_ISSUER: ${OIDC_PUBLIC_ISSUER:?OIDC_PUBLIC_ISSUER must be set for production Compose}
       MFA_SECRET_KEY: ${MFA_SECRET_KEY:?MFA_SECRET_KEY must be set for production Compose}
-      SERVER_PORT: ${SERVER_PORT:-2345}
+      # SERVER_PORT selects the published host port; the container listens on 2345.
+      SERVER_PORT: "2345"
       ENVIRONMENT: ${ENVIRONMENT:-production}
       ADMIN_CLIENT_ID: ${ADMIN_CLIENT_ID}
       ADMIN_CLIENT_SECRET: ${ADMIN_CLIENT_SECRET:-}

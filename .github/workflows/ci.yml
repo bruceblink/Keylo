@@ -12,6 +12,7 @@ on:
       - 'Cargo.lock'
       - 'audit.toml'
       - 'Dockerfile'
+      - '.dockerignore'
       - 'docker-compose.yml'
       - '.env.example'
       - 'scripts/*.ps1'
@@ -51,6 +52,7 @@ on:
       - 'Cargo.lock'
       - 'audit.toml'
       - 'Dockerfile'
+      - '.dockerignore'
       - 'docker-compose.yml'
       - '.env.example'
       - 'scripts/*.ps1'
@@ -117,31 +119,15 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Validate production Compose and image
-      env:
-        OIDC_PUBLIC_ISSUER: https://identity.example.com
-        MFA_SECRET_KEY: '01234567890123456789012345678901'
-        ADMIN_CLIENT_ID: cli-admin-root
-        ENVIRONMENT: production
+      timeout-minutes: 25
+      run: docker build --target runtime --tag keylo-ci:compose-check .
+
+    - name: Verify production Compose startup and restart
+      timeout-minutes: 15
       run: |
-        set -euo pipefail
-        trap 'rm -rf .secrets /tmp/keylo-compose.json' EXIT
-        mkdir -p .secrets
-        for secret_file in .database_password .database_password.enc .database_password.key .redis.acl .redis_password.enc .redis_password.key; do
-          printf 'ci-placeholder' > ".secrets/${secret_file}"
-        done
-        docker compose config --format json > /tmp/keylo-compose.json
-        python3 - <<'PY'
-        import json
-        config = json.load(open('/tmp/keylo-compose.json', encoding='utf-8'))
-        service = config['services']['keylo']
-        assert service['environment']['OIDC_PUBLIC_ISSUER'] == 'https://identity.example.com'
-        assert service['environment']['MFA_SECRET_KEY'] == '01234567890123456789012345678901'
-        keys_mount = next(item for item in service['volumes'] if item['target'] == '/app/keys')
-        assert keys_mount.get('read_only') is not True
-        healthcheck = service['healthcheck']
-        assert healthcheck['test'][-1] == 'http://127.0.0.1:2345/readyz'
-        PY
-        docker build --target runtime --tag keylo-ci:compose-check .
+        python3 -m venv "$RUNNER_TEMP/keylo-compose-venv"
+        "$RUNNER_TEMP/keylo-compose-venv/bin/python" -m pip install cryptography
+        "$RUNNER_TEMP/keylo-compose-venv/bin/python" scripts/check_production_compose.py --image keylo-ci:compose-check
 
     - name: Validate Markdown relative links
       shell: pwsh
