@@ -50,7 +50,8 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 | 16 | MFA 因子启用的并发一致性 | 已完成 | R8：确认写入同时匹配代次与原加密种子；真实 PostgreSQL 受控交错、重置后重登记及恢复码原子提交与回滚回归通过；PR #8 已合并。 |
 | 17 | 角色类型变更的组织绑定检查 | 已完成 | R9：角色 update/restore 与授予共用角色行锁；三类绑定、历史恢复和并发写入回归通过 CI，PR #6 已合并。 |
 | 18 | 委派成员管理的 OIDC 授权码撤销 | 已完成 | R10：平台与委派成员状态写入共享事务内撤销；组织授权码签发与状态写入使用相容行锁；真实 HTTP 和 PostgreSQL 并发回归、前置专项及完整 CI 通过，PR #7 已合并。 |
-| 19 | 工具链与维护文档对齐 | 进行中 | CI 去重优化已通过完整验收并合并；统一 Go 1.27.3、Rust 1.100.1、Debian Trixie 静态镜像构建及当前维护说明，待新基线完整 CI 和缓存效果核验。 |
+| 19 | 工具链与维护文档对齐 | 已完成 | PR #9、#10 已通过完整 CI 并 Rebase 合并；固定 Go 1.27.3、Rust 1.100.1，保留 Debian Trixie/musl/scratch 生产镜像，验证缓存恢复、纯文档过滤与全部既有门禁（实际纯文档事件验证见后续记录）。 |
+| 20 | JWT 密钥生命周期持久化一致性补齐 | 待实施 | R5 剩余缺口：先补齐重复 kid、并发管理操作、中途写入失败及重启回归，再实施最小一致性修复；不改变现有协议和配置。 |
 
 阶段 8–12 来自第 11 节的原始审查。阶段 13 来自本轮新增 R12，已完成实现并等待依赖环境验证；阶段 14 已完成，阶段 15 进入实现，不改变已完成阶段编号。阶段 16–18 把原有 R8–R10 明确列入顺序。每项须在前一项结束后复核范围，不同时启动多个产品切片；新增协议和控制台功能仍遵守第 8.2 节的进入条件。
 
@@ -82,7 +83,11 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 
 2026-12-09 阶段 19 CI 性能切片验收：PR #9 的 head `70f7fb184cb739e180c9eb9adfabcba752b3b495` 在 [CI 48219874432](https://github.com/bruceblink/Keylo/actions/runs/48219874432) 中四个 job 全部通过，无必要步骤失败或跳过，已 Rebase 合并至 `42326766aafbd13c430fb9ed5778c280d740a5aa`，原分支已删除。完整流水线从历史 30 分 52 秒降至 17 分 32 秒，实际减少 13 分 20 秒（43.2%）；正常 Rust 测试 320 项通过、0 项失败、1 项既有专用故障探针按设计 ignored 后由故障脚本单独执行，受控浏览器 7 项和真实服务浏览器 6 项通过。LLVM 行覆盖率 74.30%（22421/30178），保留阶段 13、15、16、18 专项回归。首次 Rust 缓存未命中，Docker 层缓存导出约 205.5 秒；不将该结果宣称为热缓存收益。独立 [主线 CI 48222418951](https://github.com/bruceblink/Keylo/actions/runs/48222418951) 已启动，本轮核查时仍在执行。
 
-阶段 19 工具链切片：以 `42326766aafbd13c430fb9ed5778c280d740a5aa` 为基线，Go RP 模块由 1.25.0 调整为 1.27.3；Sprite 的 Go 1.27.3 已实际通过 `go test -mod=readonly -count=1 ./...`（无独立测试文件）、`go build -mod=readonly` 和 `go mod tidy -diff`，依赖版本及 go.sum 不变。Rust 采用已验证的稳定版 1.100.1 作为本轮固定开发基线；根目录 `rust-toolchain.toml`、CI 和两个 Dockerfile 一致。Docker Registry 返回的 `latest-rust-1.100.1-trixie` 标签与先前 1.100-trixie 标签同一清单摘要，构建增加编译器版本检查；保留 Debian Trixie 构建、musl 静态链接、scratch 运行和原健康检查。README、CONTRIBUTING、Rust/Go 示例及本地样例验证脚本同步当前依赖、LLVM 覆盖率和锁文件规则。当前只有 linux/amd64 已通过生产镜像 CI，不宣称最低 Rust 支持版本或其他架构已验收。本切片不修改业务 API、协议、数据库、发布工作流或任何测试门禁。待新提交完整 CI 及缓存结果核实后关闭阶段 19；不提前引入第 8.2 节尚未排期的产品功能。
+阶段 19 工具链切片：以 `42326766aafbd13c430fb9ed5778c280d740a5aa` 为基线，Go RP 模块由 1.25.0 调整为 1.27.3；Sprite 的 Go 1.27.3 已实际通过 `go test -mod=readonly -count=1 ./...`（无独立测试文件）、`go build -mod=readonly` 和 `go mod tidy -diff`，依赖版本及 go.sum 不变。Rust 采用已验证的稳定版 1.100.1 作为本轮固定开发基线；根目录 `rust-toolchain.toml`、CI 和两个 Dockerfile 一致。Docker Registry 返回的 `latest-rust-1.100.1-trixie` 标签与先前 1.100-trixie 标签同一清单摘要，构建增加编译器版本检查；保留 Debian Trixie 构建、musl 静态链接、scratch 运行和原健康检查。README、CONTRIBUTING、Rust/Go 示例及本地样例验证脚本同步当前依赖、LLVM 覆盖率和锁文件规则。当前只有 linux/amd64 已通过生产镜像 CI，不宣称最低 Rust 支持版本或其他架构已验收。本切片不修改业务 API、协议、数据库、发布工作流或任何测试门禁。本段为实施时记录；最终验收见下文。不提前引入第 8.2 节尚未排期的产品功能。
+
+2026-12-09 阶段 19 最终验收：PR #10 的 head `94d792fe27a437c3388ac6e3800f7d3605c03a18`、base `42326766aafbd13c430fb9ed5778c280d740a5aa` 在 [CI 48224155481](https://github.com/bruceblink/Keylo/actions/runs/48224155481) 四个 job 及全部步骤成功后，以 expected head SHA 执行 Rebase 合并至 `0f4493e56c0e53485420ba1413756e9e6e986089`；核对 main 的 tree 与验收 head 一致，原分支已删除。[Run Tests 日志](https://github.com/bruceblink/Keylo/actions/runs/48224155481/job/148031656177)：320 项 Rust 测试通过、0 项失败，1 项既有专用故障探针按设计 ignored 并由独立脚本验证；21 项故障检查通过（另有清理成功记录）；受控浏览器 7 项、真实 Docker 浏览器 6 项通过；LLVM 行覆盖率 74.30%（22421/30178）。真实 PostgreSQL 17.12、阶段 13 日志脱敏、阶段 16 MFA 并发、阶段 18 委派成员授权码撤销定向测试均有 ok 日志。[Production Compose](https://github.com/bruceblink/Keylo/actions/runs/48224155481/job/148031656467) 验证 linux/amd64 scratch 可执行文件、生产配置、启动/readiness、重启及 MFA/JWT 恢复；[Integration Examples](https://github.com/bruceblink/Keylo/actions/runs/48224155481/job/148031656525) 确认 Go 1.27.3、Rust 1.100.1、Gradle 样例；[Security Audit](https://github.com/bruceblink/Keylo/actions/runs/48224155481/job/148031656562) 按原政策通过，仍存在 9 项允许的警告及原有 RUSTSEC-2023-0071 排除项，不等于不存在供应链风险。
+
+CI 实际耗时 13 分 15 秒（历史 30 分 52 秒，减少 17 分 37 秒，约 57.0%）；此前 [PR #9 合并后主线 CI 48222418951](https://github.com/bruceblink/Keylo/actions/runs/48222418951) 13 分 01 秒且全部成功。本轮 Rust 命中 restore-key（并非精确主键命中），Node 缓存命中，Docker 18 层 CACHED、缓存导出约 1.2 秒；不将全部耗时改善归因于缓存。本轮合并后独立 [主线 CI 48230387987](https://github.com/bruceblink/Keylo/actions/runs/48230387987) 已排队，尚无结果。纯文档规则通过 Actionlint 与 22 项本地路径模拟；此时尚未进行独立 GitHub 纯文档事件实测。保持发布工作流与全部质量门禁不变。
 
 阶段 3 源于用户对账户恢复 UI 集成测试的明确要求。Playwright/Chromium 回归、Computer Use 本地可见窗口验收和 CI 检查均已完成。2026-10-03 的 CI run `37089762986`（提交 `1d0b616`）中，Security Audit、Run Tests 和 Code Coverage 全部通过；Run Tests 包含 `Test account recovery UI`，Codecov 上传也成功。Computer Use 检查未提交真实密码变更。浏览器测试中使用受控 API 响应的场景只证明 UI 交互约定，不替代真实 HTTP、PostgreSQL 和 Mailpit 集成测试。2026-10-03 源码核对发现 OIDC 登录页尚未提供恢复入口，因此选择阶段 4；阶段 5 只解决已有功能的验证缺口，不扩展新协议。
 
@@ -363,6 +368,18 @@ SMTP 运维文档均已完成并通过本机 Docker 全量验证。`/metrics` �
 - 阶段 17 / R9：角色 update/restore 与授予使用相同角色行锁，在同一事务中联合 `user_roles`、`principal_roles` 和 `organization_role_bindings` 检查主体类型；覆盖组织 user/service/device、restore 及并发授予，拒绝后角色和绑定不变。优先复用现有表；回滚会恢复不兼容授权关系的风险。
 - 阶段 18 / R10：保留平台路径现有的 code 删除，补齐委派组织管理员路径；两者在成员变为 pending/suspended/removed 的事务中删除待兑换 OIDC code。通过真实 HTTP 证明暂停再恢复后旧 code 仍拒绝，新授权流程可用；不恢复已撤销证明，不新增表或授权协议。
 - 阶段 19 / 工具链：以第 2 节的最新阶段状态与验收记录为准。Go 样例固定使用 1.27.3 作为本轮基线；Rust 使用仓库声明的 1.100.1，与 CI 和 Debian Trixie 构建镜像一致。维护时同步工具链版本、必要组件、编译缓存和文档，实际验证接入样例与生产镜像。历史版本差异不自动视为安全漏洞。仅确认有实际验收证据的平台支持，不因服务器项目存在前端而引入桌面打包。
+
+### 8.7 下一维护切片：JWT 密钥生命周期持久化一致性
+
+阶段 20 是阶段 14 / R5 剩余风险的独立补齐，不重新打开已验收的旧 key 过期重启修复。已读 `src/handlers/auth.rs` 的 `auth_rotate_jwt_key`：先逐文件持久化，再调用 `src/models/jwt.rs` 的 `Keys::rotate_at`；后者拒绝与当前 active 相同的 kid，故拒绝可能发生在磁盘写入之后。当前不宣称已复现或修复该缺陷。
+
+先写失败可复现测试，再做最小实现。验收条件：
+
+1. 真实 PostgreSQL 管理 HTTP 测试提交重复 active kid，检查非成功响应、全部持久文件内容不变、当前 signer/JWKS/旧 token 状态及重启后的验证结果不变；验证新合法 kid 仍可轮换。
+2. 轮换、回滚、退役共享单进程管理互斥边界；控制交错并检查内存与持久状态一致。提交前验证参数、key pair、当前状态和绝对到期时间，拒绝不触发文件修改。
+3. 在隔离临时目录注入只读路径和可确定的中途写入失败，验证旧有效 signer、keyset、权限和到期时间保留；失败后重启能恢复一致状态或明确失败关闭，不能生成混合密钥或恢复已经过期/退役的 key。若无法保证旧格式多文件事务一致性，先明确可恢复提交协议和兼容迁移、崩溃边界，再实现；不以逐个 rename 的原子性冒充整个 keyset 的原子性。
+4. 保留现行 rotate/rollback/retire HTTP 语义、配置及旧持久文件兼容性；无新增认证协议、数据库迁移或发布。临时文件和备份保护私钥，日志和审计不得泄露密钥或 token；明确审计失败语义及回滚策略。
+5. 验收必须包含真实 HTTP 故障注入、重启、既有绝对到期/退役回归和完整 CI；仅本地模拟不算真实环境通过。只针对单进程既有部署，不承诺多实例共享密钥事务或外部存储。本切片尚未实施，不启动并行研发写入者。
 
 ## 9. 每个功能的发布前检查
 
