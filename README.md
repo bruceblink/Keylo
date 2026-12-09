@@ -167,7 +167,7 @@ GitHub Actions 质量流水线包含四个并行 job：
 * Security Audit：使用预编译 cargo-audit 检查锁定依赖，保留既有安全审计规则。
 * Integration Examples：Markdown 相对链接检查、Node、Go、Rust、Spring 接入样例回归。
 
-Rust 依赖编译缓存根据工具链、依赖锁文件和 CI 构建配置隔离；Docker BuildKit 缓存依赖构建层，Node、Go 和 Gradle 复用对应依赖缓存。旧覆盖率数据不得作为新提交的验收证据。所有 job 及必要步骤必须通过；仅取消同一 PR 或同一分支中被新提交取代的旧 CI，不取消独立的 main 验收。纯文档改动仍不触发完整 CI。LLVM 与历史 Tarpaulin 覆盖率的统计口径可能不同。
+Rust 依赖编译缓存根据工具链、依赖锁文件和 CI 构建配置隔离；Docker BuildKit 缓存依赖构建层，Node、Go 和 Gradle 复用对应依赖缓存。旧覆盖率数据不得作为新提交的验收证据。所有 job 及必要步骤必须通过；仅取消同一 PR 或同一分支中被新提交取代的旧 CI，不取消独立的 main 验收。纯文档改动不触发质量 CI：排除根目录 `docs/`、Markdown/MDX、reStructuredText、AsciiDoc 和无扩展名的 README、CHANGELOG、CONTRIBUTING。代码、依赖、测试或构建配置与文档同时变更时，仍触发完整 CI。发布 Tag 继续使用独立 Release 工作流。LLVM 与历史 Tarpaulin 覆盖率的统计口径可能不同。
 
 ### 第三方集成
 
