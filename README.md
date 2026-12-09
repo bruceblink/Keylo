@@ -498,7 +498,11 @@ docker run --rm -p 2345:2345 \
 docker build -t keylo:latest .
 ```
 
-镜像构建会执行 `web` 前端构建，并把 `web/dist` 复制到运行镜像内用于 `/setup` 安装向导。
+Rust 和 Node.js 构建阶段统一使用 Debian 13（Trixie）稳定版。Rust 按容器原生架构编译为 musl 静态可执行文件；镜像构建会检查 ELF 不含动态解释器及共享库依赖。当前 Release 工作流发布 linux/amd64。
+
+运行阶段使用 `scratch`，仅复制 Keylo 可执行文件、CA 信任根、UTC 时区信息、必需目录和 `web/dist` 前端资源。不安装 Shell、OpenSSL、curl 或包管理器。容器内健康检查执行 `/app/keylo healthcheck`，以本机 `/readyz` 返回 HTTP 200 为成功条件。排障使用宿主机的 `docker compose logs keylo`、`docker inspect` 与 HTTP 探针，不依赖进入容器执行 Shell。
+
+JWT 密钥、加密凭据、数据库及日志仍通过原有挂载和服务提供，不写入运行镜像。完整生产 Compose 启动及重启测试由 CI 验收。
 
 ### Docker Compose 开发依赖
 

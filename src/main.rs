@@ -73,8 +73,40 @@ use keylo::startup;
 use std::net::SocketAddr;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
+/// Probe the local readiness endpoint without loading service configuration,
+/// opening key files, connecting to the database, or starting a second server.
+/// No shell, curl executable, or externally configurable probe URL is needed.
+async fn healthcheck() -> Result<(), anyhow::Error> {
+    let port = std::env::var("SERVER_PORT")
+        .unwrap_or_else(|_| "2345".to_string())
+        .parse::<u16>()?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(4))
+        .build()?;
+    let response = client
+        .get(format!("http://127.0.0.1:{port}/readyz"))
+        .send()
+        .await?;
+    anyhow::ensure!(
+        response.status() == reqwest::StatusCode::OK,
+        "Keylo readiness probe returned {}",
+        response.status()
+    );
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
+    match std::env::args_os().nth(1).as_deref() {
+        Some(argument) if argument == "healthcheck" => return healthcheck().await,
+        Some(argument) if argument == "--version" => {
+            println!("keylo {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        _ => {}
+    }
     keylo::config::load_dotenv();
 
     // Load configuration

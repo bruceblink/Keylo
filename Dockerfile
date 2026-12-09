@@ -1,58 +1,77 @@
-# ---------- Build Stage ----------
-FROM lukemathwalker/cargo-chef:latest-rust-1.100 AS chef
+# ---------- Debian stable build toolchain ----------
+FROM lukemathwalker/cargo-chef:latest-rust-1.100-trixie AS chef
 WORKDIR /app
-RUN apt update && apt install -y lld clang
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        build-essential binutils ca-certificates clang cmake lld musl-tools pkg-config tzdata \
+    && rm -rf /var/lib/apt/lists/*
+# Build the native container architecture as a fully static musl executable.
+# The release workflow currently publishes linux/amd64.
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+        amd64) target=x86_64-unknown-linux-musl ;; \
+        arm64) target=aarch64-unknown-linux-musl ;; \
+        *) echo "Unsupported Keylo container build architecture" >&2; exit 1 ;; \
+    esac; \
+    printf '%s' "$target" > /tmp/keylo-target; \
+    rustup target add "$target"
+ENV CC_x86_64_unknown_linux_musl=musl-gcc \
+    CC_aarch64_unknown_linux_musl=musl-gcc \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=musl-gcc \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+crt-static" \
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+crt-static"
 
-# Planner: prepare dependency recipe
+# ---------- Dependency cache ----------
 FROM chef AS planner
 COPY . .
 RUN cargo chef prepare --recipe-path recipe.json
 
-# Builder: build dependencies and project
 FROM chef AS builder
 COPY --from=planner /app/recipe.json recipe.json
-RUN cargo chef cook --release --recipe-path recipe.json
+RUN cargo chef cook --release --target "$(cat /tmp/keylo-target)" --recipe-path recipe.json
 COPY . .
 ENV SQLX_OFFLINE=true
-RUN cargo build --release --bin keylo
+RUN cargo build --locked --release --bin keylo --target "$(cat /tmp/keylo-target)"
 
-# Frontend builder: build React setup wizard assets
-FROM node:24-bookworm-slim AS web-builder
+# Assemble the minimal rootfs in the Debian builder. Fail closed if the
+# executable requires any dynamic loader or shared library.
+RUN set -eu; \
+    binary="/app/target/$(cat /tmp/keylo-target)/release/keylo"; \
+    readelf -lW "$binary" > /tmp/keylo-program-headers; \
+    readelf -dW "$binary" > /tmp/keylo-dynamic-section; \
+    if grep -q 'INTERP' /tmp/keylo-program-headers \
+        || grep -q '(NEEDED)' /tmp/keylo-dynamic-section; then \
+        echo "Keylo is not fully statically linked" >&2; exit 1; \
+    fi; \
+    install -D -m 0755 "$binary" /runtime/app/keylo; \
+    strip --strip-unneeded /runtime/app/keylo; \
+    install -D -m 0644 /etc/ssl/certs/ca-certificates.crt /runtime/etc/ssl/certs/ca-certificates.crt; \
+    install -D -m 0644 /usr/share/zoneinfo/Etc/UTC /runtime/etc/localtime; \
+    install -d -m 0755 /runtime/app/keys /runtime/app/logs; \
+    install -d -m 1777 /runtime/tmp; \
+    /runtime/app/keylo --version; \
+    echo "Verified static Keylo ELF: no interpreter or shared libraries"
+
+# ---------- Debian stable frontend build ----------
+FROM node:24-trixie-slim AS web-builder
 WORKDIR /app/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-# ---------- Runtime Stage ----------
-# Match the Debian Trixie userspace of the Rust 1.100 cargo-chef builder.
-FROM debian:trixie-slim AS runtime
+# ---------- Empty runtime image ----------
+FROM scratch AS runtime
 WORKDIR /app
-
-# Install runtime dependencies
-RUN apt-get update -y \
-    && apt-get install -y --no-install-recommends openssl ca-certificates curl \
-    && apt-get clean -y \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy binary and configuration
-COPY --from=builder /app/target/release/keylo /app/keylo
-# Fail the image build if the compiled executable cannot resolve its runtime libraries.
-RUN ldd -r /app/keylo > /tmp/keylo-runtime-linkage 2>&1 \
-    && cat /tmp/keylo-runtime-linkage \
-    && ! grep -Eq 'not found|undefined symbol' /tmp/keylo-runtime-linkage \
-    && rm /tmp/keylo-runtime-linkage
+COPY --from=builder /runtime/ /
 COPY --from=web-builder /app/web/dist /app/web/dist
-#COPY configuration /app/configuration
-
-# Set environment variables
-ENV APP_ENV=production
-ENV ENVIRONMENT=production
-ENV SERVER_ADDR=0.0.0.0
-ENV RUST_LOG=keylo=info,axum=info
-
-# Expose the port your app listens on
+ENV APP_ENV=production \
+    ENVIRONMENT=production \
+    SERVER_ADDR=0.0.0.0 \
+    TZ=UTC \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    RUST_LOG=keylo=info,axum=info
 EXPOSE 2345
-
-# Start the application
+HEALTHCHECK --interval=10s --timeout=5s --retries=12 --start-period=20s CMD ["/app/keylo", "healthcheck"]
 ENTRYPOINT ["/app/keylo"]

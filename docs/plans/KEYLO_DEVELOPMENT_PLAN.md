@@ -61,6 +61,7 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 - 阶段 13：`tests/authentication/log_redaction.rs` 通过真实数据库 Router 捕获 HTTP 访问日志，检查 MFA 登记、确认、近期验证、OIDC consent 与 token 交换，以及普通资源 code、请求指标和原始响应。补齐百分号编码字段、非法 JSON 及非法 Location 的安全脱敏；不改变客户端消息。
 - 阶段 15：`scripts/check_production_compose.py` 使用独立临时 Compose 项目、生成的测试凭据和预构建生产镜像，检验缺少必需变量时拒绝、非默认宿主端口、首启 setup、真实 PostgreSQL/Redis readiness、全服务停止再启动、MFA 加密种子与恢复码、JWT active/passive keyset 恢复和隔离清理。CI 新增实际运行门禁；Docker 构建排除运行凭据。只修复部署边界，不放松生产检查。
 - 阶段 16：`test_mfa_enrollment_generation_interleavings_and_atomic_recovery_codes` 控制两种真实 PostgreSQL 请求交错，并覆盖删除重建导致数字代次复用的边界以及恢复码插入失败回滚。启用条件同时匹配原加密种子和代次，无新迁移或外部 API 变更。
+- 镜像构建约束：用户要求使用当前 Debian 稳定版作为构建基线，运行镜像在无特殊运行依赖时采用 `scratch`。Rust 与 Node.js 构建统一为 Trixie，musl 静态链接必须通过 ELF 动态依赖检查；CA 信任根、UTC、前端资源和持久化挂载边界保持。内置 `keylo healthcheck` 替代容器 curl，不改变 readiness 判定；真实镜像进程、生产启动和重启为必需验收项。当前发布目标保持 linux/amd64。
 - 专项验收以本轮新 PR 的实际 GitHub Actions 日志为准。未执行 Docker 或 PostgreSQL 的环境不得声称通过；三项均未标记为已完成。只有相应定向测试成功且完整 CI 通过、合并后，才能恢复 Draft PR #7。
 
 阶段 3 源于用户对账户恢复 UI 集成测试的明确要求。Playwright/Chromium 回归、Computer Use 本地可见窗口验收和 CI 检查均已完成。2026-10-03 的 CI run `37089762986`（提交 `1d0b616`）中，Security Audit、Run Tests 和 Code Coverage 全部通过；Run Tests 包含 `Test account recovery UI`，Codecov 上传也成功。Computer Use 检查未提交真实密码变更。浏览器测试中使用受控 API 响应的场景只证明 UI 交互约定，不替代真实 HTTP、PostgreSQL 和 Mailpit 集成测试。2026-10-03 源码核对发现 OIDC 登录页尚未提供恢复入口，因此选择阶段 4；阶段 5 只解决已有功能的验证缺口，不扩展新协议。
