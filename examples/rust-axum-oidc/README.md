@@ -4,7 +4,7 @@
 
 ## 前置条件
 
-- Rust 1.85 或更高版本。
+- Rust 1.100.1（使用仓库根目录的 `rust-toolchain.toml`，与 CI 一致）。
 - 在 Keylo 注册允许 `openid profile email` 的 OIDC client，并登记 `http://127.0.0.1:3000/oidc/callback`。
 - 生产部署使用 HTTPS。内网 HTTP 仅限浏览器、RP 和 Keylo 都在受控网络且不向不受信任网络暴露的场景。
 
@@ -23,7 +23,7 @@ cargo run
 ## 验证
 
 ```powershell
-cargo test
+cargo test --locked
 ```
 
 完整浏览器验证需要运行中的 Keylo 与已登记 client。应确认成功登录、拒绝授权、错误 `state`/`nonce`/`iss` 和回调重放都不会建立应用会话。

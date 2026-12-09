@@ -28,10 +28,10 @@ Invoke-ExampleCheck "Node Express OIDC RP" (Join-Path $repositoryRoot "examples\
     npm run check
 }
 Invoke-ExampleCheck "Go net/http OIDC RP" (Join-Path $repositoryRoot "examples\go-net-http-oidc") {
-    go test ./...
+    go test -mod=readonly -count=1 ./...
 }
 Invoke-ExampleCheck "Rust Axum OIDC RP" (Join-Path $repositoryRoot "examples\rust-axum-oidc") {
-    cargo test
+    cargo test --locked
 }
 Invoke-ExampleCheck "Spring Boot OIDC RP" (Join-Path $repositoryRoot "examples\spring-boot-oidc") {
     .\gradlew.bat test --no-daemon

@@ -4,7 +4,7 @@
 
 ## 前置条件
 
-- Go 1.24 或更高版本。
+- Go 1.27.3（与 `go.mod` 和 CI 使用同一版本；未声明更低版本兼容性）。
 - 在 Keylo 注册允许 `openid profile email` 的 OIDC client，并登记 `http://127.0.0.1:3000/oidc/callback`。
 - 生产环境使用 HTTPS。内网 HTTP 只能用于浏览器、RP 与 Keylo 同处完全受控网络的部署，不能暴露给不受信任网络。
 
@@ -23,7 +23,8 @@ go run .
 ## 验证
 
 ```powershell
-go test ./...
+go test -mod=readonly -count=1 ./...
+go build -mod=readonly ./...
 ```
 
 完整浏览器验证需要可访问的 Keylo 与已登记 client；应分别检查成功登录、拒绝授权、错误 state/nonce、错误 issuer 和回调重放均不能建立应用会话。

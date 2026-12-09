@@ -147,8 +147,9 @@ jobs:
       uses: actions/checkout@v7
 
     - name: Install Rust
-      uses: dtolnay/rust-toolchain@stable
+      uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
       with:
+        toolchain: '1.100.1'
         components: rustfmt, clippy, llvm-tools-preview
 
     - name: Check code formatting
@@ -307,6 +308,8 @@ jobs:
     name: Integration Examples
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
 
     steps:
     - name: Checkout code
@@ -330,7 +333,9 @@ jobs:
         cache-dependency-path: examples/go-net-http-oidc/go.sum
 
     - name: Install Rust
-      uses: dtolnay/rust-toolchain@stable
+      uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+      with:
+        toolchain: '1.100.1'
 
     - name: Restore Rust example compilation cache
       uses: Swatinem/rust-cache@v2.9.3
@@ -359,7 +364,7 @@ jobs:
         npm ci --ignore-scripts
         npm run check
         cd ../go-net-http-oidc
-        go test -count=1 ./...
+        go test -mod=readonly -count=1 ./...
         cd ../rust-axum-oidc
         cargo test --locked
         cd ../spring-boot-oidc

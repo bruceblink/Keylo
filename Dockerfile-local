@@ -1,6 +1,7 @@
 # ---------- Debian stable build toolchain ----------
-FROM lukemathwalker/cargo-chef:latest-rust-1.100-trixie AS chef
+FROM lukemathwalker/cargo-chef:latest-rust-1.100.1-trixie AS chef
 WORKDIR /app
+RUN test "$(rustc --version | cut -d ' ' -f 2)" = "1.100.1"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential binutils ca-certificates clang cmake lld musl-tools pkg-config tzdata \
