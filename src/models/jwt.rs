@@ -11,9 +11,10 @@ use base64::Engine;
 use http::request::Parts;
 use jsonwebtoken::errors::ErrorKind;
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
-use rsa::pkcs8::DecodePublicKey;
+use rsa::pkcs1::DecodeRsaPrivateKey;
+use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
 use rsa::traits::PublicKeyParts;
-use rsa::RsaPublicKey;
+use rsa::{RsaPrivateKey, RsaPublicKey};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fmt::Display;
@@ -184,6 +185,13 @@ impl KeyPair {
             .map_err(|err| format!("failed to parse RSA public key for JWKS: {err}"))?;
         let encoding = private_key_pem
             .map(|pem| {
+                // Parsing each half separately does not establish that it is a pair.
+                let private = RsaPrivateKey::from_pkcs8_pem(pem)
+                    .or_else(|_| RsaPrivateKey::from_pkcs1_pem(pem))
+                    .map_err(|_| "invalid RSA private key".to_string())?;
+                if private.n() != public_key.n() || private.e() != public_key.e() {
+                    return Err("JWT RSA private and public keys do not match".to_string());
+                }
                 EncodingKey::from_rsa_pem(pem.as_bytes())
                     .map_err(|err| format!("invalid RSA private key: {err}"))
             })
@@ -224,6 +232,9 @@ pub struct Keys {
 impl Keys {
     /// Load the active signer and any configured passive verifier from startup configuration.
     pub fn from_config(config: &Config) -> Result<Self, String> {
+        crate::jwt_key_storage::ensure_no_pending(&config.jwt_key_id_path).map_err(|_| {
+            "JWT key persistence requires operator recovery before startup".to_string()
+        })?;
         let active = KeyPair::from_pem(
             config.jwt_key_id.clone(),
             Some(&config.jwt_private_key_pem),
@@ -238,6 +249,9 @@ impl Keys {
             (Some(key_id), Some(public_key_pem), Some(expires_at))
                 if expires_at > chrono::Utc::now().timestamp() =>
             {
+                if key_id == active.key_id {
+                    return Err("JWT passive key id must differ from active key id".to_string());
+                }
                 vec![KeyPair::from_pem(
                     key_id.to_string(),
                     config.jwt_passive_private_key_pem.as_deref(),
@@ -349,6 +363,25 @@ impl Keys {
         public_key_pem: &str,
         passive_expires_at: i64,
     ) -> Result<(), String> {
+        self.rotate_at_with_persistence(
+            key_id,
+            private_key_pem,
+            public_key_pem,
+            passive_expires_at,
+            || Ok(()),
+        )
+    }
+
+    /// Validate and prepare the complete in-memory transition before persistence.
+    /// Hold both locks until persistence succeeds; publication cannot fail afterward.
+    pub(crate) fn rotate_at_with_persistence(
+        &self,
+        key_id: &str,
+        private_key_pem: &str,
+        public_key_pem: &str,
+        passive_expires_at: i64,
+        persist: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         if key_id.trim().is_empty() {
             return Err("JWT key id must not be empty".to_string());
         }
@@ -374,6 +407,13 @@ impl Keys {
             .passive
             .write()
             .map_err(|_| "JWT passive key lock poisoned".to_string())?;
+        if passive
+            .iter()
+            .any(|key| key.key_id == key_id && key.is_live(chrono::Utc::now().timestamp()))
+        {
+            return Err("JWT key id must differ from a live passive key".to_string());
+        }
+        persist()?;
         *active = next;
         *passive = vec![previous];
         Ok(())
@@ -381,10 +421,25 @@ impl Keys {
 
     /// Retire one passive key before its normal overlap expiry.
     pub fn retire_passive(&self, key_id: &str) -> bool {
-        let mut passive = self.passive.write().expect("JWT passive key lock poisoned");
-        let before = passive.len();
+        self.retire_with_persistence(key_id, || Ok(()))
+            .expect("JWT passive key lock poisoned")
+    }
+
+    pub(crate) fn retire_with_persistence(
+        &self,
+        key_id: &str,
+        persist: impl FnOnce() -> Result<(), String>,
+    ) -> Result<bool, String> {
+        let mut passive = self
+            .passive
+            .write()
+            .map_err(|_| "JWT passive key lock poisoned".to_string())?;
+        if !passive.iter().any(|key| key.key_id == key_id) {
+            return Ok(false);
+        }
+        persist()?;
         passive.retain(|key| key.key_id != key_id);
-        passive.len() != before
+        Ok(true)
     }
 
     /// Restore the passive private key as the signer while retaining the current signer for overlap.
@@ -394,6 +449,15 @@ impl Keys {
 
     /// Restore a retained passive key with an explicitly persisted absolute expiry.
     pub fn rollback_at(&self, key_id: &str, passive_expires_at: i64) -> Result<(), String> {
+        self.rollback_at_with_persistence(key_id, passive_expires_at, || Ok(()))
+    }
+
+    pub(crate) fn rollback_at_with_persistence(
+        &self,
+        key_id: &str,
+        passive_expires_at: i64,
+        persist: impl FnOnce() -> Result<(), String>,
+    ) -> Result<(), String> {
         if passive_expires_at <= chrono::Utc::now().timestamp() {
             return Err("JWT passive key expiry must be in the future".to_string());
         }
@@ -414,8 +478,9 @@ impl Keys {
         }
         let mut previous = active.clone();
         previous.expires_at = Some(passive_expires_at);
-        let mut promoted = passive.remove(index);
+        let mut promoted = passive[index].clone();
         promoted.expires_at = None;
+        persist()?;
         *active = promoted;
         passive.clear();
         passive.push(previous);
@@ -649,6 +714,49 @@ mod tests {
             keys.decode_token(&new_token),
             Err(AuthError::InvalidToken)
         ));
+    }
+
+    #[test]
+    fn rotation_validates_pair_and_expiry_before_persistence_and_preserves_failed_state() {
+        let state = AppState::default();
+        let keys = state.jwt_keys.clone();
+        let claims = sample_claims(&state);
+        let old_token = keys.sign_token(&claims).unwrap();
+        let old_jwks = serde_json::to_value(keys.jwks()).unwrap();
+        let old_id = keys.active_key_id();
+        let (_, old_public) = keys.active_key_material();
+        let (new_private, new_public) = crate::config::generate_rsa_key_pair().unwrap();
+        let now = chrono::Utc::now().timestamp();
+
+        assert!(keys
+            .rotate_at_with_persistence(
+                "mismatched-pair",
+                &new_private,
+                &old_public,
+                now + 300,
+                || panic!("mismatched RSA pair must not reach persistence"),
+            )
+            .is_err());
+        assert!(keys
+            .rotate_at_with_persistence(
+                "expired-rotation",
+                &new_private,
+                &new_public,
+                now - 1,
+                || panic!("invalid expiry must not reach persistence"),
+            )
+            .is_err());
+        let result = keys.rotate_at_with_persistence(
+            "failed-rotation",
+            &new_private,
+            &new_public,
+            now + 300,
+            || Err("synthetic persistence failure".to_string()),
+        );
+        assert_eq!(result.unwrap_err(), "synthetic persistence failure");
+        assert_eq!(keys.active_key_id(), old_id);
+        assert_eq!(serde_json::to_value(keys.jwks()).unwrap(), old_jwks);
+        assert!(keys.decode_token(&old_token).is_ok());
     }
 
     #[test]

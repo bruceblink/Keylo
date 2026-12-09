@@ -788,6 +788,11 @@ impl Config {
 
         let environment = env::var("ENVIRONMENT").unwrap_or_else(|_| "development".to_string());
         let allow_generated_jwt_keys = !environment.eq_ignore_ascii_case("production");
+        // Refuse interrupted keyset writes before loading or auto-generating any key.
+        let jwt_key_id_path = env_or_default_path("JWT_KEY_ID_PATH", DEFAULT_JWT_KEY_ID_PATH);
+        crate::jwt_key_storage::ensure_no_pending(&jwt_key_id_path).unwrap_or_else(|_| {
+            panic!("JWT key persistence requires operator recovery before startup")
+        });
         let jwt_issuer = env::var("JWT_ISSUER").unwrap_or_else(|_| DEFAULT_JWT_ISSUER.to_string());
         let jwt_key_id = read_key_id(
             "JWT_KEY_ID",
@@ -804,7 +809,6 @@ impl Config {
             env_or_default_path("JWT_PRIVATE_KEY_PATH", DEFAULT_JWT_PRIVATE_KEY_PATH);
         let jwt_public_key_path =
             env_or_default_path("JWT_PUBLIC_KEY_PATH", DEFAULT_JWT_PUBLIC_KEY_PATH);
-        let jwt_key_id_path = env_or_default_path("JWT_KEY_ID_PATH", DEFAULT_JWT_KEY_ID_PATH);
         let jwt_passive_private_key_path = env_or_default_path(
             "JWT_PASSIVE_PRIVATE_KEY_PATH",
             DEFAULT_JWT_PASSIVE_PRIVATE_KEY_PATH,
