@@ -1099,13 +1099,134 @@ mod tests {
             "test-config keys must not verify rotated tokens"
         );
 
-        let second_key_id = format!("rotation-http-second-{suffix}");
-        let second_rotation = server
+        // Stage 20: a rejected rotation must preserve all seven persisted files,
+        // both live verifiers, and the state reconstructed from persisted material.
+        let key_files = [
+            "private.pem",
+            "public.pem",
+            "key-id",
+            "passive-private.pem",
+            "passive-public.pem",
+            "passive-key-id",
+            "passive-key-expires-at",
+        ];
+        let persisted = key_files.map(|file| {
+            std::fs::read(key_dir.join(file)).expect("rotation must persist all key files")
+        });
+        let jwks_before: serde_json::Value = server.get("/.well-known/jwks.json").await.json();
+        let duplicate = server
             .post("/v1/admin/security/jwt-keys/rotate")
             .add_header("Authorization", format!("Bearer {new_token}"))
-            .json(&json!({"key_id": second_key_id, "overlap_seconds": 300}))
+            .json(&json!({"key_id": first_key_id, "overlap_seconds": 300}))
             .await;
-        second_rotation.assert_status_ok();
+        assert_eq!(duplicate.status_code(), StatusCode::BAD_REQUEST);
+        for (file, before) in key_files.iter().zip(persisted.iter()) {
+            let after = std::fs::read(key_dir.join(file)).expect("key file must remain present");
+            // Do not print private key bytes in assertion failure output.
+            assert!(
+                after.as_slice() == before.as_slice(),
+                "changed key file: {file}"
+            );
+        }
+        let jwks_after: serde_json::Value = server.get("/.well-known/jwks.json").await.json();
+        assert_eq!(jwks_after, jwks_before);
+        for token in [&old_token, &new_token] {
+            server
+                .get("/protected")
+                .add_header("Authorization", format!("Bearer {token}"))
+                .await
+                .assert_status_ok();
+        }
+
+        let restored = Config {
+            jwt_private_key_pem: String::from_utf8(persisted[0].clone()).unwrap(),
+            jwt_public_key_pem: String::from_utf8(persisted[1].clone()).unwrap(),
+            jwt_key_id: String::from_utf8(persisted[2].clone()).unwrap(),
+            jwt_passive_private_key_pem: Some(String::from_utf8(persisted[3].clone()).unwrap()),
+            jwt_passive_public_key_pem: Some(String::from_utf8(persisted[4].clone()).unwrap()),
+            jwt_passive_key_id: Some(String::from_utf8(persisted[5].clone()).unwrap()),
+            jwt_passive_key_expires_at: Some(
+                String::from_utf8(persisted[6].clone())
+                    .unwrap()
+                    .parse()
+                    .unwrap(),
+            ),
+            ..test_config()
+        };
+        let restored_keys = Keys::from_config(&restored).expect("persisted keyset must load");
+        assert_eq!(
+            serde_json::to_value(restored_keys.jwks()).unwrap(),
+            jwks_before
+        );
+        assert!(restored_keys.decode_token(&old_token).is_ok());
+        assert!(restored_keys.decode_token(&new_token).is_ok());
+
+        let second_key_id = format!("rotation-http-second-{suffix}");
+        let (second_rotation, competing_rotation) = tokio::join!(
+            async {
+                server
+                    .post("/v1/admin/security/jwt-keys/rotate")
+                    .add_header("Authorization", format!("Bearer {new_token}"))
+                    .json(&json!({"key_id": second_key_id, "overlap_seconds": 300}))
+                    .await
+            },
+            async {
+                server
+                    .post("/v1/admin/security/jwt-keys/rotate")
+                    .add_header("Authorization", format!("Bearer {new_token}"))
+                    .json(&json!({"key_id": second_key_id, "overlap_seconds": 300}))
+                    .await
+            }
+        );
+        let statuses = [
+            second_rotation.status_code(),
+            competing_rotation.status_code(),
+        ];
+        assert_eq!(
+            statuses
+                .iter()
+                .filter(|&&status| status == StatusCode::OK)
+                .count(),
+            1
+        );
+        assert_eq!(
+            statuses
+                .iter()
+                .filter(|&&status| status == StatusCode::BAD_REQUEST)
+                .count(),
+            1
+        );
+        let persisted_key_id = std::fs::read_to_string(key_dir.join("key-id")).unwrap();
+        assert_eq!(persisted_key_id, second_key_id);
+        let persisted_keys = Keys::from_config(&Config {
+            jwt_private_key_pem: std::fs::read_to_string(key_dir.join("private.pem")).unwrap(),
+            jwt_public_key_pem: std::fs::read_to_string(key_dir.join("public.pem")).unwrap(),
+            jwt_key_id: persisted_key_id,
+            jwt_passive_private_key_pem: Some(
+                std::fs::read_to_string(key_dir.join("passive-private.pem")).unwrap(),
+            ),
+            jwt_passive_public_key_pem: Some(
+                std::fs::read_to_string(key_dir.join("passive-public.pem")).unwrap(),
+            ),
+            jwt_passive_key_id: Some(
+                std::fs::read_to_string(key_dir.join("passive-key-id")).unwrap(),
+            ),
+            jwt_passive_key_expires_at: Some(
+                std::fs::read_to_string(key_dir.join("passive-key-expires-at"))
+                    .unwrap()
+                    .parse()
+                    .unwrap(),
+            ),
+            ..test_config()
+        })
+        .expect("competing rotations must leave a loadable keyset");
+        let jwks_after_race: serde_json::Value = server.get("/.well-known/jwks.json").await.json();
+        assert_eq!(
+            serde_json::to_value(persisted_keys.jwks()).unwrap(),
+            jwks_after_race
+        );
+        assert!(persisted_keys.decode_token(&new_token).is_ok());
+
         let rollback = server
             .post("/v1/admin/security/jwt-keys/rollback")
             .add_header("Authorization", format!("Bearer {new_token}"))
