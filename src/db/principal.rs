@@ -251,24 +251,41 @@ pub async fn sync_user_roles_to_principal(pool: &PgPool, user_id: &str) -> Resul
         return Ok(());
     };
 
+    let mut transaction = pool.begin().await?;
+    // Follow the user-first lock order of grant and revoke. Synchronization
+    // must not recreate a revoked binding or race a role type change.
+    let user_class: Option<String> =
+        sqlx::query_scalar("SELECT user_class FROM users WHERE id = $1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+    if user_class.as_deref() != Some(crate::models::USER_CLASS_INTERNAL_EMPLOYEE) {
+        transaction.commit().await?;
+        return Ok(());
+    }
+
     sqlx::query(
         r#"
+        WITH compatible_roles AS (
+            SELECT ur.role_id, ur.assigned_at
+            FROM user_roles ur
+            INNER JOIN roles r ON r.id = ur.role_id
+            WHERE ur.user_id = $2
+              AND r.assignable_to IN ('all', 'user')
+              AND r.scope = 'platform'
+            ORDER BY r.id
+            FOR SHARE OF r
+        )
         INSERT INTO principal_roles (principal_id, role_id, assigned_at)
-        SELECT $1, ur.role_id, ur.assigned_at
-        FROM user_roles ur
-        INNER JOIN roles r ON r.id = ur.role_id
-        INNER JOIN users u ON u.id = ur.user_id
-        WHERE ur.user_id = $2
-          AND r.assignable_to IN ('all', 'user')
-          AND r.scope = 'platform'
-          AND u.user_class = 'internal_employee'
+        SELECT $1, role_id, assigned_at FROM compatible_roles
         ON CONFLICT DO NOTHING
         "#,
     )
     .bind(&principal.id)
     .bind(user_id)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(())
 }

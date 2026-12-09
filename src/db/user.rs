@@ -1001,6 +1001,8 @@ pub async fn provision_user_with_roles_as_class(
             SELECT id, assignable_to, scope
             FROM roles
             WHERE id = ANY($1)
+            ORDER BY id
+            FOR SHARE
             "#,
         )
         .bind(&normalized_role_ids)

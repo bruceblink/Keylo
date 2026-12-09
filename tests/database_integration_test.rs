@@ -1610,6 +1610,345 @@ mod database_tests {
     }
 
     #[tokio::test]
+    async fn test_organization_role_type_update_and_restore_keep_existing_bindings_compatible() {
+        let _guard = DB_TEST_LOCK.lock().await;
+        let pool = setup_test_db().await.expect("PostgreSQL fixture");
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let organization = db::create_organization(
+            &pool,
+            &format!("role-types-{suffix}"),
+            "Role type regression",
+            keylo::models::ORGANIZATION_KIND_CUSTOMER,
+        )
+        .await
+        .unwrap();
+        let user = db::create_user(
+            &pool,
+            &format!("role-types-user-{suffix}"),
+            &format!("role-types-user-{suffix}@example.test"),
+            None,
+        )
+        .await
+        .unwrap();
+        let user_principal = db::ensure_user_principal(&pool, &user.id)
+            .await
+            .unwrap()
+            .unwrap();
+        db::upsert_organization_membership(
+            &pool,
+            &organization.id,
+            &user_principal.id,
+            "active",
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+        let service_id = format!("role-types-service-{suffix}");
+        db::create_service_client(
+            &pool,
+            db::CreateServiceClientParams {
+                service_id: &service_id,
+                service_secret: "RoleTypeFixture#123",
+                name: "Role type service",
+                description: None,
+                organization_id: Some(&organization.id),
+                allowed_scopes: &[],
+                allowed_audiences: &[],
+                integration_type: "job",
+                introspection_allowed: true,
+                token_ttl_seconds: None,
+                owner: None,
+                contact: None,
+            },
+        )
+        .await
+        .unwrap();
+        let service = db::get_principal_by_ref(&pool, "service", &service_id)
+            .await
+            .unwrap()
+            .unwrap();
+        let device = db::create_device(
+            &pool,
+            db::CreateDeviceParams {
+                device_id: &format!("role-types-device-{suffix}"),
+                display_name: "Role type device",
+                organization_id: Some(&organization.id),
+            },
+        )
+        .await
+        .unwrap();
+
+        for (principal_type, principal_id, incompatible_type) in [
+            ("user", user_principal.id.as_str(), "service"),
+            ("service", service.id.as_str(), "device"),
+            ("device", device.principal_id.as_str(), "user"),
+        ] {
+            // Record a real historical role configuration before widening it.
+            let original = db::create_organization_role(
+                &pool,
+                &format!("role-type-{principal_type}-{suffix}"),
+                None,
+                incompatible_type,
+            )
+            .await
+            .unwrap();
+            let widened = db::update_role(
+                &pool,
+                &original.id,
+                None,
+                None,
+                Some("all"),
+                None,
+                Some(original.version),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            db::assign_organization_role(&pool, &organization.id, principal_id, &original.id, None)
+                .await
+                .unwrap();
+
+            if principal_type == "user" {
+                // A retained suspended membership must still constrain the role.
+                db::upsert_organization_membership(
+                    &pool,
+                    &organization.id,
+                    principal_id,
+                    "suspended",
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+            }
+
+            let update_error = db::update_role(
+                &pool,
+                &original.id,
+                None,
+                Some("must not be saved"),
+                Some(incompatible_type),
+                None,
+                Some(widened.version),
+            )
+            .await
+            .expect_err("Incompatible type update must be rejected");
+            assert!(update_error
+                .to_string()
+                .starts_with("role_assignable_to_conflicts_with_existing_assignments"));
+            let restore_error = db::restore_role(&pool, &original.id, &original, widened.version)
+                .await
+                .expect_err("Incompatible historical type must not be restored");
+            assert!(restore_error
+                .to_string()
+                .starts_with("role_assignable_to_conflicts_with_existing_assignments"));
+            let unchanged = db::get_role_by_id(&pool, &original.id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(unchanged.assignable_to, "all");
+            assert_eq!(unchanged.description, widened.description);
+            assert_eq!(unchanged.version, widened.version);
+            let bindings =
+                db::get_organization_role_bindings(&pool, &organization.id, principal_id)
+                    .await
+                    .unwrap();
+            assert!(bindings
+                .iter()
+                .any(|binding| binding.role_id == original.id));
+
+            let compatible = db::update_role(
+                &pool,
+                &original.id,
+                None,
+                None,
+                Some(principal_type),
+                None,
+                Some(widened.version),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(compatible.assignable_to, principal_type);
+        }
+    }
+
+    /// Wait for a real PostgreSQL lock dependency rather than relying on sleeps
+    /// to guess that a concurrent operation has reached its critical section.
+    async fn wait_for_role_lock_wait(pool: &PgPool, blocker_pid: i32) {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (
+                        SELECT 1 FROM pg_stat_activity
+                        WHERE datname = current_database()
+                          AND $1 = ANY(pg_blocking_pids(pid))
+                    )",
+                )
+                .bind(blocker_pid)
+                .fetch_one(pool)
+                .await
+                .expect("Inspect real PostgreSQL lock dependencies");
+                if waiting {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("The competing operation must wait on the role row");
+    }
+
+    #[tokio::test]
+    async fn test_role_type_update_rechecks_bindings_after_concurrent_grant_commits() {
+        let _guard = DB_TEST_LOCK.lock().await;
+        let pool = setup_test_db().await.expect("PostgreSQL fixture");
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let user = db::create_user_with_email_verified_as_class(
+            &pool,
+            &format!("role-race-{suffix}"),
+            &format!("role-race-{suffix}@example.test"),
+            None,
+            false,
+            keylo::models::USER_CLASS_INTERNAL_EMPLOYEE,
+        )
+        .await
+        .unwrap();
+        let principal = db::ensure_user_principal(&pool, &user.id)
+            .await
+            .unwrap()
+            .unwrap();
+
+        // Exercise each platform binding representation independently, including
+        // a legacy row that has not yet been copied into principal_roles.
+        for principal_binding in [false, true] {
+            let role = db::create_role(
+                &pool,
+                &format!("grant-race-{principal_binding}-{suffix}"),
+                None,
+            )
+            .await
+            .unwrap();
+            let mut grant = pool.begin().await.unwrap();
+            let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(&mut *grant)
+                .await
+                .unwrap();
+            sqlx::query("SELECT 1 FROM roles WHERE id = $1 FOR SHARE")
+                .bind(&role.id)
+                .fetch_one(&mut *grant)
+                .await
+                .unwrap();
+            if principal_binding {
+                sqlx::query("INSERT INTO principal_roles (principal_id, role_id) VALUES ($1, $2)")
+                    .bind(&principal.id)
+                    .bind(&role.id)
+                    .execute(&mut *grant)
+                    .await
+                    .unwrap();
+            } else {
+                sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)")
+                    .bind(&user.id)
+                    .bind(&role.id)
+                    .execute(&mut *grant)
+                    .await
+                    .unwrap();
+            }
+            let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+                tokio::join!(
+                    db::update_role(
+                        &pool,
+                        &role.id,
+                        None,
+                        None,
+                        Some("service"),
+                        None,
+                        Some(role.version),
+                    ),
+                    async {
+                        wait_for_role_lock_wait(&pool, blocker_pid).await;
+                        grant.commit().await.unwrap();
+                    },
+                )
+            })
+            .await
+            .expect("Grant and role update must not deadlock");
+            let error = result.expect_err("Update must observe the newly committed binding");
+            assert!(error
+                .to_string()
+                .starts_with("role_assignable_to_conflicts_with_existing_assignments"));
+            let unchanged = db::get_role_by_id(&pool, &role.id).await.unwrap().unwrap();
+            assert_eq!(unchanged.assignable_to, "all");
+            assert_eq!(unchanged.version, role.version);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_user_provisioning_rechecks_role_type_after_concurrent_update_commits() {
+        let _guard = DB_TEST_LOCK.lock().await;
+        let pool = setup_test_db().await.expect("PostgreSQL fixture");
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let role = db::create_role(&pool, &format!("provision-race-{suffix}"), None)
+            .await
+            .unwrap();
+        let username = format!("provision-race-{suffix}");
+        let email = format!("{username}@example.test");
+        let role_ids = [role.id.clone()];
+        let mut update = pool.begin().await.unwrap();
+        let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *update)
+            .await
+            .unwrap();
+        sqlx::query("SELECT 1 FROM roles WHERE id = $1 FOR UPDATE")
+            .bind(&role.id)
+            .fetch_one(&mut *update)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE roles SET assignable_to = 'service', version = version + 1 WHERE id = $1",
+        )
+        .bind(&role.id)
+        .execute(&mut *update)
+        .await
+        .unwrap();
+
+        let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            tokio::join!(
+                db::provision_user_with_roles_as_class(
+                    &pool,
+                    &username,
+                    &email,
+                    None,
+                    keylo::models::USER_CLASS_INTERNAL_EMPLOYEE,
+                    &role_ids,
+                    &[],
+                ),
+                async {
+                    wait_for_role_lock_wait(&pool, blocker_pid).await;
+                    update.commit().await.unwrap();
+                },
+            )
+        })
+        .await
+        .expect("Role update and provisioning must not deadlock");
+        let error = result.expect_err("Provisioning must reject the committed service-only role");
+        assert!(error
+            .to_string()
+            .starts_with("role_not_assignable_to_principal_type"));
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE username = $1")
+            .bind(&username)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            count, 0,
+            "Rejected provisioning must roll back account creation"
+        );
+    }
+
+    #[tokio::test]
     async fn test_platform_roles_require_internal_employee_and_fail_closed_for_legacy_bindings() {
         let _guard = DB_TEST_LOCK.lock().await;
         let pool = setup_test_db()

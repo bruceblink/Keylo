@@ -70,45 +70,61 @@ pub fn ensure_user_can_receive_platform_role(
     Ok(())
 }
 
+/// Role writers take an exclusive row lock before checking existing bindings.
+/// Every grant holds a conflicting role lock until its binding transaction commits.
+async fn lock_role_for_update(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    role_id: &str,
+) -> Result<bool> {
+    Ok(sqlx::query("SELECT 1 FROM roles WHERE id = $1 FOR UPDATE")
+        .bind(role_id)
+        .fetch_optional(&mut **transaction)
+        .await?
+        .is_some())
+}
+
 async fn ensure_role_assignable_to_update_is_compatible(
-    pool: &PgPool,
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     role_id: &str,
     assignable_to: &str,
 ) -> Result<()> {
+    if !valid_role_assignable_to(assignable_to) {
+        anyhow::bail!("invalid_assignable_to");
+    }
     if assignable_to == "all" {
         return Ok(());
     }
 
-    if assignable_to != "user" {
-        let user_role = sqlx::query("SELECT 1 FROM user_roles WHERE role_id = $1 LIMIT 1")
-            .bind(role_id)
-            .fetch_optional(pool)
-            .await?;
-        if user_role.is_some() {
-            anyhow::bail!(
-                "role_assignable_to_conflicts_with_existing_assignments: role={}, assignable_to={}, existing_principal_type=user",
-                role_id,
-                assignable_to
-            );
-        }
-    }
-
-    let conflicting_principal = sqlx::query(
+    // Include inactive memberships: a retained binding must remain compatible
+    // if its organization or Principal is reactivated later.
+    let conflicting_principal: Option<String> = sqlx::query_scalar(
         r#"
-        SELECT p.principal_type
-        FROM principal_roles pr
-        INNER JOIN principals p ON p.id = pr.principal_id
-        WHERE pr.role_id = $1 AND p.principal_type <> $2
+        SELECT principal_type
+        FROM (
+            SELECT 'user'::TEXT AS principal_type
+            FROM user_roles
+            WHERE role_id = $1
+            UNION ALL
+            SELECT p.principal_type
+            FROM principal_roles pr
+            INNER JOIN principals p ON p.id = pr.principal_id
+            WHERE pr.role_id = $1
+            UNION ALL
+            SELECT p.principal_type
+            FROM organization_role_bindings binding
+            INNER JOIN principals p ON p.id = binding.principal_id
+            WHERE binding.role_id = $1
+        ) AS bindings
+        WHERE principal_type <> $2
         LIMIT 1
         "#,
     )
     .bind(role_id)
     .bind(assignable_to)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **transaction)
     .await?;
 
-    if let Some(row) = conflicting_principal {
-        let principal_type: String = row.get("principal_type");
+    if let Some(principal_type) = conflicting_principal {
         anyhow::bail!(
             "role_assignable_to_conflicts_with_existing_assignments: role={}, assignable_to={}, existing_principal_type={}",
             role_id,
@@ -266,11 +282,17 @@ pub async fn update_role(
     system: Option<bool>,
     expected_version: Option<i64>,
 ) -> Result<Option<Role>> {
+    if assignable_to.is_some_and(|value| !valid_role_assignable_to(value)) {
+        anyhow::bail!("invalid_assignable_to");
+    }
+    let mut transaction = pool.begin().await?;
+    if !lock_role_for_update(&mut transaction, role_id).await? {
+        transaction.commit().await?;
+        return Ok(None);
+    }
     if let Some(assignable_to) = assignable_to {
-        if !valid_role_assignable_to(assignable_to) {
-            anyhow::bail!("invalid_assignable_to");
-        }
-        ensure_role_assignable_to_update_is_compatible(pool, role_id, assignable_to).await?;
+        ensure_role_assignable_to_update_is_compatible(&mut transaction, role_id, assignable_to)
+            .await?;
     }
 
     let now = chrono::Local::now().naive_utc();
@@ -295,9 +317,10 @@ pub async fn update_role(
     .bind(system)
     .bind(now)
     .bind(expected_version)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
 
+    transaction.commit().await?;
     Ok(role)
 }
 
@@ -378,9 +401,19 @@ pub async fn restore_role(
     target: &Role,
     expected_version: i64,
 ) -> Result<Option<Role>> {
-    ensure_role_assignable_to_update_is_compatible(pool, role_id, &target.assignable_to).await?;
+    let mut transaction = pool.begin().await?;
+    if !lock_role_for_update(&mut transaction, role_id).await? {
+        transaction.commit().await?;
+        return Ok(None);
+    }
+    ensure_role_assignable_to_update_is_compatible(
+        &mut transaction,
+        role_id,
+        &target.assignable_to,
+    )
+    .await?;
 
-    Ok(sqlx::query_as::<_, Role>(
+    let role = sqlx::query_as::<_, Role>(
         r#"
         UPDATE roles
         SET name = $2,
@@ -399,8 +432,10 @@ pub async fn restore_role(
     .bind(&target.assignable_to)
     .bind(target.system)
     .bind(expected_version)
-    .fetch_optional(pool)
-    .await?)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(role)
 }
 
 /// 删除角色
@@ -698,6 +733,7 @@ pub async fn assign_roles_to_user_batch(
         SELECT id, assignable_to, scope
         FROM roles
         WHERE id = ANY($1)
+        ORDER BY id
         FOR SHARE
         "#,
     )
