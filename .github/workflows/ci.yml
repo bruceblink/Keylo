@@ -49,6 +49,17 @@ on:
       - 'examples/spring-boot-resource-server/gradlew*'
       - 'examples/spring-boot-resource-server/gradle.properties'
       - 'examples/spring-boot-resource-server/gradle/wrapper/**'
+      # Documentation-only edits must not start the quality pipeline.
+      - '!docs/**'
+      - '!**/*.[mM][dD]'
+      - '!**/*.[mM][dD][xX]'
+      - '!**/*.markdown'
+      - '!**/*.rst'
+      - '!**/*.adoc'
+      - '!**/*.asciidoc'
+      - '!**/README'
+      - '!**/CHANGELOG'
+      - '!**/CONTRIBUTING'
   pull_request:
     branches: [ main, dev ]
     paths:
@@ -97,6 +108,17 @@ on:
       - 'examples/spring-boot-resource-server/gradlew*'
       - 'examples/spring-boot-resource-server/gradle.properties'
       - 'examples/spring-boot-resource-server/gradle/wrapper/**'
+      # Documentation-only edits must not start the quality pipeline.
+      - '!docs/**'
+      - '!**/*.[mM][dD]'
+      - '!**/*.[mM][dD][xX]'
+      - '!**/*.markdown'
+      - '!**/*.rst'
+      - '!**/*.adoc'
+      - '!**/*.asciidoc'
+      - '!**/README'
+      - '!**/CHANGELOG'
+      - '!**/CONTRIBUTING'
 
 # Cancel only superseded runs of the same branch or pull request.
 # Keep the post-merge main verification independent of the PR run.
