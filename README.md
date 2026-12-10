@@ -486,8 +486,10 @@ curl http://127.0.0.1:2345/metrics
 
 ### 使用 GitHub Container Registry 镜像
 
+以下镜像标签在 v2.2.0 正式发布后可用。已有部署请先阅读 [v2.2.0 升级与发布前检查](docs/operations/UPGRADE_2_2_0.md)，完成备份和恢复演练。
+
 ```bash
-docker pull ghcr.io/bruceblink/keylo:v2.1.1
+docker pull ghcr.io/bruceblink/keylo:v2.2.0
 ```
 
 ### 运行容器
@@ -500,7 +502,7 @@ docker run --rm -p 2345:2345 \
   -e REDIS_HOST="redis" \
   -e REDIS_PASSWORD_ENC_FILE="/run/secrets/.redis_password.enc" \
   -e REDIS_PASSWORD_KEY_FILE="/run/secrets/.redis_password.key" \
-  ghcr.io/bruceblink/keylo:v2.1.1
+  ghcr.io/bruceblink/keylo:v2.2.0
 ```
 
 ### 本地构建镜像

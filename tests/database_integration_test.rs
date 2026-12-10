@@ -359,6 +359,243 @@ mod database_tests {
         cleanup_result.expect("Temporary legacy migration database should be removed");
     }
 
+    /// Verify the exact v2.1.2 migration prefix, existing MFA state, and a
+    /// same-cluster PostgreSQL snapshot restore before upgrading to v2.2.0.
+    /// All databases are uniquely generated fixtures; no production data is used.
+    #[tokio::test]
+    async fn test_v2_1_2_mfa_database_upgrade_and_snapshot_restore() {
+        let _guard = DB_TEST_LOCK.lock().await;
+        const MFA_GENERATION_MIGRATION: i64 = 20261107100000;
+        const OLD_MIGRATION_COUNT: usize = 44;
+        const ENABLED_USER: &str = "release-fixture-enabled";
+        const PENDING_USER: &str = "release-fixture-pending";
+        let configured_url = std::env::var("TEST_DATABASE_URL")
+            .expect("TEST_DATABASE_URL must be set for release migration tests");
+        let maintenance_url = database_url_for_name(&configured_url, "postgres")
+            .expect("TEST_DATABASE_URL must be a valid PostgreSQL URL");
+        let names = std::array::from_fn::<_, 3, _>(|_| {
+            format!("keylo_legacy_{}", uuid::Uuid::new_v4().simple())
+        });
+        for name in &names {
+            assert_legacy_test_database_name(name);
+        }
+        let [source, snapshot, restored] = &names;
+        let maintenance = db::init_db_pool(&maintenance_url)
+            .await
+            .expect("Local Docker PostgreSQL maintenance connection must succeed");
+
+        let result: anyhow::Result<()> = async {
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE DATABASE \"{source}\"")))
+                .execute(&maintenance)
+                .await?;
+            let source_url = database_url_for_name(&configured_url, source)?;
+            let pool = db::init_db_pool(&source_url).await?;
+            let legacy = migrations_before(MFA_GENERATION_MIGRATION);
+            anyhow::ensure!(legacy.iter().count() == OLD_MIGRATION_COUNT);
+            legacy.run(&pool).await?;
+
+            let key = b"01234567890123456789012345678901";
+            let enabled_seed = keylo::models::generate_totp_seed();
+            let pending_seed = keylo::models::generate_totp_seed();
+            let enabled_ciphertext =
+                keylo::models::encrypt_totp_seed(&enabled_seed, key).map_err(anyhow::Error::msg)?;
+            let pending_ciphertext =
+                keylo::models::encrypt_totp_seed(&pending_seed, key).map_err(anyhow::Error::msg)?;
+            for user_id in [ENABLED_USER, PENDING_USER] {
+                sqlx::query(
+                    "INSERT INTO users (id, username, email, active, user_class)
+                     VALUES ($1, $1, $2, TRUE, 'external_customer')",
+                )
+                .bind(user_id)
+                .bind(format!("{user_id}@example.test"))
+                .execute(&pool)
+                .await?;
+            }
+            sqlx::query(
+                "INSERT INTO mfa_totp_credentials
+                    (user_id, encrypted_seed, enabled_at, last_verified_step)
+                 VALUES ($1, $2, TIMESTAMP '2026-09-01 00:00:00', 123456),
+                        ($3, $4, NULL, NULL)",
+            )
+            .bind(ENABLED_USER)
+            .bind(&enabled_ciphertext)
+            .bind(PENDING_USER)
+            .bind(&pending_ciphertext)
+            .execute(&pool)
+            .await?;
+
+            let codes = keylo::models::generate_recovery_codes();
+            let used_code = &codes[0];
+            let unused_code = &codes[1];
+            for (id, code, used) in [
+                ("release-fixture-used", used_code, true),
+                ("release-fixture-unused", unused_code, false),
+            ] {
+                let normalized = keylo::models::normalize_recovery_code(code)
+                    .context("generated recovery code must be valid")?;
+                let hash = bcrypt::hash(normalized, 4)?;
+                sqlx::query(
+                    "INSERT INTO mfa_recovery_codes (id, user_id, code_hash, used_at)
+                     VALUES ($1, $2, $3, CASE WHEN $4 THEN NOW() ELSE NULL END)",
+                )
+                .bind(id)
+                .bind(ENABLED_USER)
+                .bind(hash)
+                .bind(used)
+                .execute(&pool)
+                .await?;
+            }
+
+            async fn check_legacy_schema(pool: &PgPool) -> anyhow::Result<()> {
+                let status = db::migration_status(pool).await?;
+                anyhow::ensure!(status.applied == OLD_MIGRATION_COUNT && !status.current);
+                let has_generation: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                     WHERE table_schema = 'public'
+                       AND table_name = 'mfa_totp_credentials'
+                       AND column_name = 'enrollment_version')",
+                )
+                .fetch_one(pool)
+                .await?;
+                anyhow::ensure!(!has_generation);
+                Ok(())
+            }
+
+            async fn check_legacy_mfa(
+                pool: &PgPool,
+                enabled_ciphertext: &str,
+                pending_ciphertext: &str,
+            ) -> anyhow::Result<()> {
+                let enabled: (String, bool, Option<i64>) = sqlx::query_as(
+                    "SELECT encrypted_seed, enabled_at IS NOT NULL, last_verified_step
+                     FROM mfa_totp_credentials WHERE user_id = $1",
+                )
+                .bind(ENABLED_USER)
+                .fetch_one(pool)
+                .await?;
+                let pending: (String, bool, Option<i64>) = sqlx::query_as(
+                    "SELECT encrypted_seed, enabled_at IS NOT NULL, last_verified_step
+                     FROM mfa_totp_credentials WHERE user_id = $1",
+                )
+                .bind(PENDING_USER)
+                .fetch_one(pool)
+                .await?;
+                anyhow::ensure!(
+                    enabled.0 == enabled_ciphertext && enabled.1 && enabled.2 == Some(123456),
+                    "enabled MFA credential must survive upgrade or restore"
+                );
+                anyhow::ensure!(
+                    pending.0 == pending_ciphertext && !pending.1 && pending.2.is_none(),
+                    "pending MFA credential must survive upgrade or restore"
+                );
+                let recovery: (i64, i64) = sqlx::query_as(
+                    "SELECT COUNT(*), COUNT(used_at)
+                     FROM mfa_recovery_codes WHERE user_id = $1",
+                )
+                .bind(ENABLED_USER)
+                .fetch_one(pool)
+                .await?;
+                anyhow::ensure!(recovery == (2, 1), "recovery-code usage must survive");
+                Ok(())
+            }
+
+            check_legacy_schema(&pool).await?;
+            check_legacy_mfa(&pool, &enabled_ciphertext, &pending_ciphertext).await?;
+            pool.close().await;
+
+            // PostgreSQL requires all connections to the template database to
+            // be closed. The fixture is quiescent before copying its snapshot.
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "CREATE DATABASE \"{snapshot}\" TEMPLATE \"{source}\""
+            )))
+            .execute(&maintenance)
+            .await?;
+            let pool = db::init_db_pool(&source_url).await?;
+            db::run_migrations(&pool).await?;
+            db::run_migrations(&pool).await?;
+            let status = db::migration_status(&pool).await?;
+            anyhow::ensure!(status.current && status.applied == status.expected);
+            check_legacy_mfa(&pool, &enabled_ciphertext, &pending_ciphertext).await?;
+            let enabled = db::get_totp_credential(&pool, ENABLED_USER)
+                .await?
+                .context("enabled MFA must be readable by the new code")?;
+            let pending = db::get_totp_credential(&pool, PENDING_USER)
+                .await?
+                .context("pending MFA must be readable by the new code")?;
+            anyhow::ensure!(enabled.enrollment_version == 0 && pending.enrollment_version == 0);
+            anyhow::ensure!(
+                keylo::models::decrypt_totp_seed(&enabled.encrypted_seed, key)
+                    .map_err(anyhow::Error::msg)?
+                    == enabled_seed
+            );
+            anyhow::ensure!(
+                keylo::models::decrypt_totp_seed(&pending.encrypted_seed, key)
+                    .map_err(anyhow::Error::msg)?
+                    == pending_seed
+            );
+            anyhow::ensure!(
+                !db::consume_recovery_code(&pool, ENABLED_USER, used_code).await?,
+                "a previously consumed code must not become usable"
+            );
+            anyhow::ensure!(db::consume_recovery_code(&pool, ENABLED_USER, unused_code).await?);
+            anyhow::ensure!(!db::consume_recovery_code(&pool, ENABLED_USER, unused_code).await?);
+            anyhow::ensure!(
+                db::save_pending_totp_credential_with_version(
+                    &pool,
+                    PENDING_USER,
+                    &pending_ciphertext
+                )
+                .await?
+                    == Some(1),
+                "a legacy pending credential must support a new enrollment generation"
+            );
+            pool.close().await;
+
+            // Restore the unchanged pre-upgrade snapshot into a separate
+            // database, confirm its original schema/data, and upgrade it again.
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "CREATE DATABASE \"{restored}\" TEMPLATE \"{snapshot}\""
+            )))
+            .execute(&maintenance)
+            .await?;
+            let restored_url = database_url_for_name(&configured_url, restored)?;
+            let recovered = db::init_db_pool(&restored_url).await?;
+            check_legacy_schema(&recovered).await?;
+            check_legacy_mfa(&recovered, &enabled_ciphertext, &pending_ciphertext).await?;
+            legacy.run(&recovered).await?;
+            db::run_migrations(&recovered).await?;
+            let status = db::migration_status(&recovered).await?;
+            anyhow::ensure!(status.current && status.applied == status.expected);
+            check_legacy_mfa(&recovered, &enabled_ciphertext, &pending_ciphertext).await?;
+            anyhow::ensure!(
+                db::get_totp_credential(&recovered, PENDING_USER)
+                    .await?
+                    .context("restored pending MFA must be readable")?
+                    .enrollment_version
+                    == 0
+            );
+            anyhow::ensure!(!db::consume_recovery_code(&recovered, ENABLED_USER, used_code).await?);
+            anyhow::ensure!(
+                db::consume_recovery_code(&recovered, ENABLED_USER, unused_code).await?
+            );
+            recovered.close().await;
+            Ok(())
+        }
+        .await;
+
+        maintenance.close().await;
+        // Always attempt cleanup of all generated databases, even after a
+        // failed assertion or migration. Never terminate unrelated sessions.
+        let mut cleanup = Ok(());
+        for name in names.iter().rev() {
+            if let Err(error) = drop_temporary_database(&maintenance_url, name).await {
+                cleanup = Err(error);
+            }
+        }
+        result.expect("v2.1.2 MFA data must upgrade and restore safely");
+        cleanup.expect("All isolated release migration databases must be removed");
+    }
+
     #[tokio::test]
     async fn test_email_verification_is_idempotent_and_resets_on_email_change() {
         let _guard = DB_TEST_LOCK.lock().await;
