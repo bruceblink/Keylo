@@ -1,6 +1,8 @@
 # Keylo 线性开发主线与功能清单
 
-> 更新时间：2026-11-07
+> 更新时间：2026-12-10
+>
+> 最新复核：2026-12-10。当前主线与未合并阶段 23 的状态、阻塞和后续候选顺序以第 13 节为准。阶段 0–22 保留原验收记录；PR #20 未合并，阶段 23 不得提前关闭。本轮只更新计划，不改变产品代码、CI、部署或发布配置。第 1–12 节的过程记录按各自历史日期理解。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -522,3 +524,57 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 本轮没有确认新的前端缺陷。React 页面保持 fragment 清理和不持久化 token；构建通过不等于浏览器或真实窗口验收。本轮不重做 UI。
 - 历史审查发现 Go 1.25.0、Dockerfile 的 Rust 1.88 及开发文档中的 Rust 1.70+ 与当时目标不一致，列为阶段 19 的维护工作。历史观察不代表当前版本；实际修复与验证见第 2 节的最新阶段记录。
 - 外部 IdP/TLS、真实 SMTP 供应商、Redis 故障/多实例、完整生产镜像和本轮浏览器矩阵仍没有新增证据。既有测试通过不能关闭 R5、R6、R8–R12 的缺失回归。
+
+## 13. 2026-12-10 全项目风险审查与后续开发路线
+
+### 13.1 审查基线、实际证据与限制
+
+- [主线提交](https://github.com/bruceblink/Keylo/commit/04dea3c2cca1e57539ecaf7b0f8f07831e7c3bf2)：`04dea3c2cca1e57539ecaf7b0f8f07831e7c3bf2`。远端唯一开放 PR 为 [#20](https://github.com/bruceblink/Keylo/pull/20)，head `1738c1852c6a9c819638de6830cb4c056e05a2a9`，base 与上述 main 一致。独立只读 checkout 与远端 SHA 一致。PR 改动涉及 OAuth state、OAuth handler、Compose fixture 和三份文档，不包含依赖升级。
+- 按全项目风险面梳理源文件、45 个 SQL 迁移、12 个测试文件、React 前端及浏览器测试、样例、生产镜像、CI 和 Release。重点追踪认证、账号锁定、MFA、OAuth/OIDC、JWT/refresh、组织与 RBAC、存储一致性、敏感信息、依赖和部署边界。源码清单不等于每个文件逐行审计；本次是跨模块风险导向静态审查，不是外部渗透测试。未检查实际生产数据、凭据、历史密钥或在线系统。
+- 独立 Sprite checkout：Rust 1.100.1，`cargo metadata --locked --no-deps`、`cargo fmt --all -- --check`、四个 Python 源文件 AST 解析、PR 差异 whitespace 检查通过。该环境未发现 Docker、PostgreSQL 客户端或 Redis 服务端；没有重新执行全量 Rust/Clippy、真实数据库、浏览器或 Compose。不能把历史 CI 当本轮新运行。未使用 Codex。
+- [修复 head 的 CI 48514779078](https://github.com/bruceblink/Keylo/actions/runs/48514779078)：Run Tests、Production Compose、Integration Examples 成功，Security Audit 失败。检查四个 job 的实际步骤；[测试日志](https://github.com/bruceblink/Keylo/actions/runs/48514779078/job/149041911515) 两项新增 state 单元测试均 ok，正常 Rust 测试 336 项、0 失败、1 项既有 ignored 探针；LLVM 行覆盖率 74.82%（23332/31184），受控 Chromium 7 项、真实服务 Chromium 6 项通过。严格 Clippy、故障探针步骤、样例步骤通过。
+- [Production Compose 日志](https://github.com/bruceblink/Keylo/actions/runs/48514779078/job/149041911431) 确认三项定向输出：`Production OAuth state issuance and consumption fail closed during Redis outage`、`Production OAuth state recovers, consumes once, rejects replay and expiry`、`Production OAuth state rejects a real Redis command error`；原 Redis 命令矩阵、MFA/JWT 重启恢复通过。合成 provider 交换失败只证明通过 state 门禁，不代表真实外部认证或 TLS 成功。
+- [Security Audit 日志](https://github.com/bruceblink/Keylo/actions/runs/48514779078/job/149041910838) 确认 `lettre 0.11.24` 的 RUSTSEC-2026-0665、RUSTSEC-2026-0666、RUSTSEC-2026-0667、RUSTSEC-2026-0668、RUSTSEC-2026-0669 五项漏洞，日志给出的修复版本均为 >=0.11.26。main 的 Cargo.lock 同样锁定 0.11.24。真实业务可利用性未逐项验证，依赖安全门禁失败本身已足够阻止合并。现有审计排除项和允许警告不等于零供应链风险；不得通过新增 ignore、弱化审计或旧 CI 合并。
+- 当前结论：阶段 0–22 各自的历史有限验收保持有效；阶段 23 实现已提交，专项功能有通过证据，但全门禁未通过，PR #20 尚未合并。原失败 CI 48507072691 不作为合并依据。实际 Redis 命令超时、SET 权限拒绝、浏览器会话/provider 绑定、外部 TLS、多实例协调均未验收。第 2 节的历史表格与 PR 内待合并阶段记录不应覆盖此实时判定。
+
+### 13.2 当前安全与正确性风险登记（按修复优先级）
+
+优先级 P0 表示当前合并阻塞，P1 表示认证/凭据边界优先处理，P2 表示可靠性与工程治理候选。以下静态发现必须在各自切片中先补能失败的真实回归；不宣称已经复现攻击或造成实际泄漏。
+
+**R13 / P0：依赖安全门禁失败（已确认 CI）。** 见 13.1，锁文件与审计实际证据一致。升级 lettre 至经审计确认的最小兼容安全版本，保持当前 SMTP/Rustls/Tokio feature 和锁文件范围，完成真实 Mailpit 邮件验证、密码恢复、SMTP 故障及完整 CI。不修改审计政策。
+
+**R14 / P1：Redis 登录锁定的错误语义不一致（静态确认）。** [state.rs](../../src/state.rs) 中 `is_login_locked`、`record_login_failure`、`clear_login_failures`（基线 531–622 行）仍在 Redis 读取失败时回退本地状态，忽略 INCR/EXPIRE/SET/DEL 的部分失败，并有 i64 到 u32 的截断；连接和命令没有与新 state 一致的明确应用级总预算。[auth.rs](../../src/handlers/auth.rs) 490–565 行及管理/OIDC 登录调用这些方法。阶段 22 限流计数和阶段 23 state 的修复不覆盖账号锁定。正常限流仍是独立防护；不能据此声称全部认证绕过。还需核验并发成功清除与失败写入、规范化身份键、过期行为。
+
+**R15 / P1：旧 OAuth state 缺少完整授权事务绑定（静态确认）。** [oauth.rs](../../src/routes/oauth.rs) 277–326、567–591 行的签发/消费接口只传 state 和过期时间；修复 head 仍只保留固定 marker，而非 provider、用途、浏览器事务或账户上下文。登录授权 URL 使用手工拼接并接收任意额外查询参数。需定义保留参数、正确编码、provider/config 版本、登录/关联用途及用户/浏览器事务绑定和一次性语义。既有 HTTPS 规则不得放宽。现有 OIDC upstream 的 nonce、PKCE 和数据库消费机制不等于旧 OAuth 已获得相同保证。
+
+**R16 / P1：旧 OAuth 外部凭据与会话边界不统一（静态确认）。** [OAuth 数据模型](../../src/models/oauth.rs) 49–63、100–108 行含外部 access/refresh token；[OAuth 路由](../../src/routes/oauth.rs) 381–528、543–555、641–671 行使用数据库账户模型作为响应并将上游 refresh token 放入登录响应。[初始迁移](../../migrations/20260405120000_create_schema.sql) 定义外部 token 和 provider secret 的 TEXT 字段，[数据库实现](../../src/db/oauth.rs) 直接绑定这些值；已存在的 provider secret 序列化排除应保留。存储与响应暴露、保留必要性、密钥管理、备份风险必须分别评估，不读取实际值。旧 callback 独立签发固定时长 JWT，而 [统一外部会话签发](../../src/handlers/auth.rs) 309 行起执行 Principal、组织和 refresh session 策略。核验兼容性与外部 token/Keylo token 类型边界，不能简单宣称旧路径等价于现有统一会话。
+
+**R17 / P1：旧 OAuth 出站 HTTP 策略弱于 OIDC upstream（静态确认）。** [OAuth handler](../../src/routes/oauth.rs) 739–790 行使用默认 reqwest 客户端，没有显式拒绝重定向或与 upstream 一致的应用级时间预算；[URL 校验](../../src/db/oauth.rs) 8–13 行仅检查字符串前缀；[OIDC upstream](../../src/handlers/identity.rs) 32–37 行已有显式超时和禁止重定向。OAuth provider 配置属于受保护管理入口，不能把它描述为匿名 SSRF 已复现。需验证解析、可信目的地、协议、重定向、响应大小、错误脱敏及明确的内部部署例外。禁止访问真实外部服务作为日常 CI。
+
+**R18 / P2：旧 OAuth 生命周期、授权与数据一致性（静态候选）。** 首次 callback 分开创建用户、关联外部身份和签发 token；需验证重复/并发登录、唯一约束失败、事务回滚、停用/解除关联、provider 变更。现有用户 OAuth 管理路由与 provider 管理一起由 admin middleware 挂载（[startup.rs](../../src/startup.rs) 349–355 行）；先用真实 HTTP 验证期望角色矩阵，再决定保持管理专用还是拆分 self 路由，不自动扩大权限。日志已有 code/token/secret 脱敏，但现行测试明确保留 state（[http_log.rs](../../src/middleware/http_log.rs) 470–477、575–582 行）；在 R15 威胁模型确定后复核 state、错误返回和日志输出，不改普通业务字段语义。
+
+**R19 / P2：过期数据、资源上界与发布前治理（待复现/设计）。** [db/mod.rs](../../src/db/mod.rs) 有旧 refresh/blacklist 清理函数但源码未见调用；需先区分现代 refresh_session、OIDC transaction、恢复/验证 token、审计数据的实际保留政策、索引和引用关系，不直接删除。现有生产 Compose 和 CI 质量门禁保留；[Release 工作流](../../.github/workflows/release.yml) 支持 tag 与手工发布，后续核验发布提交与安全审计的绑定、镜像产物证据和恢复流程；本次不修改 workflow、不触发发布。任何现有审计警告/排除应逐项确认影响、负责人和退出条件，不静默降低门禁。
+
+### 13.3 其他风险面的现状与验证重点
+
+- 认证与账户恢复：密码/OIDC 共用限流，改密和恢复 token 撤销已有事务、行锁与历史回归。MFA 启用代次及恢复码原子性、日志脱敏已有专项。继续按相应场景回归，不重复实施历史阶段；真实外部 SMTP/TLS、更多跨入口调度和账户锁定失败语义待验证。
+- JWT 与 refresh session：密钥来源约束、文件事务 marker、人工恢复与退役已经按阶段 20–21 验收；refresh 轮换源码对 session/token 行锁和重放撤销有保护。继续检查异常退出、组织/客户端/用户生命周期与并发线性化；不将单进程人工恢复描述为分布式原子提交。
+- 组织、RBAC、机器凭据、服务 token 与 customer support：入口有分离的 middleware、主体及组织实时状态检查，组织成员变更和 code 撤销已有专项。需建立 endpoint × token type × role × tenant × lifecycle 的否定矩阵，覆盖跨组织、委派、停用、权限变更、审计故障；本轮只梳理主要入口和代表性事务，不声称完成逐 handler 验证。
+- 数据库和运维：检查迁移从空库与已支持历史版本升级、约束/锁顺序、备份恢复、保留策略。保持 PostgreSQL、Redis 和 Docker 真实依赖失败非零；不得用内存 fallback 代替。生产镜像继续使用已验收 linux/amd64、Debian Trixie 构建与 scratch 运行边界。
+- 前端与接入：恢复页面从 URL fragment 读取后清除，已有受控与真实服务浏览器回归；后续按真实使用场景补齐 OAuth/OIDC 互操作、错误/取消、桌面和移动视口、Go/Rust/Node/Spring 示例及文档契约。未验收的 provider、平台和浏览器不得标称支持。
+- 供应链和发布：保持四个质量 job、strict Clippy、正常测试数量基线、非空 LLVM 覆盖、真实故障探针及样例；现有 release 触发和配置不在本轮修改范围。覆盖率不是认证正确性证明。性能基准须有负载、测量环境、样本及复跑命令，不设未经测量的绝对阈值。
+
+### 13.4 线性开发优先顺序（唯一当前执行门禁）
+
+本轮用户授权的是审查、更新计划与纯文档合并。以下顺序为后续开发规划，不代表开始实现；不新增编号阶段 24，不开新产品切片。阶段 23 保留原约定范围，不追加 unrelated gate 或提前关闭。
+
+1. **紧急维护前置：修复 lettre 安全审计（R13）。** 后续执行时优先以最新 main 为基线，通过独立最小依赖 PR 修复项目主线与完整 CI；核查现有 PR #20 不存在并行写入，随后按新的 main 重新对齐、重新审查 head/base 并完整重跑四个 job。不要在依赖修复中混入 OAuth/RBAC 重构。不修改 Redis ACL、CI 门禁、历史 Tag 或其他定时任务。若最小安全版本不兼容，报告阻塞，不绕过。
+2. **完成阶段 23 原范围（进行中、阻塞）。** 只有实际日志显示两项新增 Rust 测试、三项 Production Compose state 回归、既有 Redis/JWT/MFA、严格 Clippy、至少 336 项正常 Rust、LLVM 覆盖、故障探针、浏览器、样例和安全审计全部通过，且对应最新 head/base，才使用 expected_head_sha Rebase 合并；验证 main tree 与验收 head 一致、PR 合并、删除合并分支。若他人已合并，只核验。独立纯文档 PR 记录实际 SHA/CI/job/测试证据并关闭阶段 23；先前明确未验收项保持开放候选。
+3. **后续候选 A：Redis 账号锁定的一致性（R14）。** 先冻结错误契约和 Redis 权威来源；将已确认命令错误/超时、过期与写入/清除交错纳入最小切片。实际 Redis 与真实 HTTP 测试验证密码、管理员、OIDC 入口共享保护；错误不被解释为未锁定，计数和清除有明确成功条件，合法用户在恢复后可登录。仅隔离 fixture；ACL 拒绝、真实命令超时若无法安全复现必须明确待验收，不更改生产 ACL。回滚不重置真实锁定记录。
+4. **后续候选 B：OAuth 授权事务绑定（R15，关联 R18 日志/权限）。** 先定义 provider、用途、浏览器/账户上下文、配置变更、保留参数及兼容/迁移规则；合法授权成功、不同 provider/用途/浏览器、重放、过期、恶意或重复参数、并发消费、回调错误必须有正负真实 HTTP/隔离 TLS fixture 验收。先消除未绑定状态，不增加 OAuth 新协议。
+5. **后续候选 C：OAuth 凭据最小化和统一会话策略（R16、R18）。** 将数据库模型与响应 DTO 分离；先确认是否需要长期保留上游 token，明确加密/删除/迁移及备份恢复，禁止回显无必要凭据。对齐现有 Keylo session、token 类型及 TTL、Principal/组织状态与撤销；首次创建/关联使用清晰原子边界，覆盖并发、冲突、回滚和旧客户端兼容。将凭据最小化与会话改造拆成独立 PR，逐一验收；不恢复已撤销凭据。
+6. **后续候选 D：OAuth 出站安全与真实互操作（R17）。** 显式 URL 结构、目的地与重定向策略、有界连接/请求/响应、TLS 验证与脱敏错误。使用隔离可信测试 CA 及合成 IdP，覆盖正常交换、证书错误、重定向拒绝、超时/非成功状态、畸形及过大响应；内部 IdP 例外须经过威胁模型、明确配置和审核。没有真实外部 IdP 证据则不宣称外部互操作完成。
+7. **后续候选 E：授权矩阵与生命周期回归。** 按真实端点清单建立 token/角色/租户/生命周期矩阵，先补否定测试；只有真实失败才选择一个最小修复。保留已有阶段的证据并新增可复现回归；不得引入通用策略语言或重构全部授权模块。
+8. **后续候选 F：运行维护与发布证据（R19）。** 先测量数据增长、索引/查询计划、备份恢复、连接池/超时与负载上界；明确保留策略及回滚，再做一项实际验证。发布证据绑定和供应链警告复核独立评估，未经授权不改 CI 或发布流程。HA、多实例、跨区域和新协议仍按第 8.2 节真实需求进入条件保持未排期，不把单进程结果外推。
+
+每次只选择一个切片；先核实当前 main、开放 PR、写入者及原验收记录。冻结场景、权限、接口、数据、失败语义、审计、迁移/回滚和测试矩阵；先以真实受控回归证明缺陷，再最小修复。通过全量门禁后按 expected head SHA Rebase 合并，验证 tree、删除原分支，独立文档记录证据。计划维护 PR 仅改变本文，不触发完整质量流水线，不创建功能 Issue、发布或改变运行时。若实际证据不足，明确阻塞，不将静态观察标为已修复。
