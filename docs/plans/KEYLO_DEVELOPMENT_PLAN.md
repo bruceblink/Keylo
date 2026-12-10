@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-10
 >
-> 最新复核：2026-12-10。当前主线与未合并阶段 23 的状态、阻塞和后续候选顺序以第 13 节为准。阶段 0–22 保留原验收记录；PR #20 未合并，阶段 23 不得提前关闭。本轮只更新计划，不改变产品代码、CI、部署或发布配置。第 1–12 节的过程记录按各自历史日期理解。
+> 最新复核：2026-12-10。阶段 0–23 已完成各自约定验收范围；R13 依赖安全维护已完成。最新验收与唯一后续切片见第 13.5 节；历史审查快照和实施过程不覆盖该结论。本次归档仅修改计划，不改变产品代码、CI、部署或发布配置。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -56,7 +56,7 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 | 20 | JWT 密钥生命周期持久化一致性补齐 | 已完成 | PR #12、#13、#14 均已通过完整 CI 并 Rebase 合并；单进程七文件提交、失败回滚、未完成事务拒绝启动、人工恢复、跨操作竞争及审计失败语义通过专项验证。 |
 | 21 | JWT 密钥来源与管理操作一致性 | 已完成 | PR #15 已通过完整 CI 并 Rebase 合并；显式文件路径不回退，固定密钥来源仍可签发验签，三个管理操作写盘前拒绝。 |
 | 22 | Redis 认证限流失败关闭与恢复验证 | 已完成 | PR #16、#18 已通过完整 CI 并 Rebase 合并；真实 Redis 断连恢复、非整数、i64 溢出、大计数与缺失 TTL 恢复专项通过；ACL 拒绝及真实命令超时仍属于未验证边界。 |
-| 23 | OAuth state 存储来源一致性与失败关闭 | 进行中 | 修复 Redis 写入或消费失败时跨后端回退；保留未配置 Redis 的非生产内存模式，补齐过期、一次性消费、真实 Redis 断连恢复及命令错误回归；待完整 CI。 |
+| 23 | OAuth state 存储来源一致性与失败关闭 | 已完成 | PR #20 在依赖安全修复后对齐主线，完整 CI 48531746592 和真实 Redis 专项均通过，已 Rebase 合并；有限验收边界见第 13.5 节。 |
 
 阶段 8–12 来自第 11 节的原始审查。阶段 13 来自本轮新增 R12，已完成实现并等待依赖环境验证；阶段 14 已完成，阶段 15 进入实现，不改变已完成阶段编号。阶段 16–18 把原有 R8–R10 明确列入顺序。每项须在前一项结束后复核范围，不同时启动多个产品切片；新增协议和控制台功能仍遵守第 8.2 节的进入条件。
 
@@ -542,7 +542,7 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 
 ## 13. 2026-12-10 全项目风险审查与后续开发路线
 
-### 13.1 审查基线、实际证据与限制
+### 13.1 审查基线、实际证据与限制（历史快照；最新结论见 13.5）
 
 - [主线提交](https://github.com/bruceblink/Keylo/commit/04dea3c2cca1e57539ecaf7b0f8f07831e7c3bf2)：`04dea3c2cca1e57539ecaf7b0f8f07831e7c3bf2`。远端唯一开放 PR 为 [#20](https://github.com/bruceblink/Keylo/pull/20)，head `1738c1852c6a9c819638de6830cb4c056e05a2a9`，base 与上述 main 一致。独立只读 checkout 与远端 SHA 一致。PR 改动涉及 OAuth state、OAuth handler、Compose fixture 和三份文档，不包含依赖升级。
 - 按全项目风险面梳理源文件、45 个 SQL 迁移、12 个测试文件、React 前端及浏览器测试、样例、生产镜像、CI 和 Release。重点追踪认证、账号锁定、MFA、OAuth/OIDC、JWT/refresh、组织与 RBAC、存储一致性、敏感信息、依赖和部署边界。源码清单不等于每个文件逐行审计；本次是跨模块风险导向静态审查，不是外部渗透测试。未检查实际生产数据、凭据、历史密钥或在线系统。
@@ -579,7 +579,7 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 前端与接入：恢复页面从 URL fragment 读取后清除，已有受控与真实服务浏览器回归；后续按真实使用场景补齐 OAuth/OIDC 互操作、错误/取消、桌面和移动视口、Go/Rust/Node/Spring 示例及文档契约。未验收的 provider、平台和浏览器不得标称支持。
 - 供应链和发布：保持四个质量 job、strict Clippy、正常测试数量基线、非空 LLVM 覆盖、真实故障探针及样例；现有 release 触发和配置不在本轮修改范围。覆盖率不是认证正确性证明。性能基准须有负载、测量环境、样本及复跑命令，不设未经测量的绝对阈值。
 
-### 13.4 线性开发优先顺序（唯一当前执行门禁）
+### 13.4 线性开发优先顺序（原排期；执行状态以 13.5 为准）
 
 本轮用户授权的是审查、更新计划与纯文档合并。以下顺序为后续开发规划，不代表开始实现；不新增编号阶段 24，不开新产品切片。阶段 23 保留原约定范围，不追加 unrelated gate 或提前关闭。
 
@@ -593,3 +593,16 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 8. **后续候选 F：运行维护与发布证据（R19）。** 先测量数据增长、索引/查询计划、备份恢复、连接池/超时与负载上界；明确保留策略及回滚，再做一项实际验证。发布证据绑定和供应链警告复核独立评估，未经授权不改 CI 或发布流程。HA、多实例、跨区域和新协议仍按第 8.2 节真实需求进入条件保持未排期，不把单进程结果外推。
 
 每次只选择一个切片；先核实当前 main、开放 PR、写入者及原验收记录。冻结场景、权限、接口、数据、失败语义、审计、迁移/回滚和测试矩阵；先以真实受控回归证明缺陷，再最小修复。通过全量门禁后按 expected head SHA Rebase 合并，验证 tree、删除原分支，独立文档记录证据。计划维护 PR 仅改变本文，不触发完整质量流水线，不创建功能 Issue、发布或改变运行时。若实际证据不足，明确阻塞，不将静态观察标为已修复。
+
+### 13.5 2026-12-10 R13 与阶段 23 最终验收及下一切片
+
+**R13 已完成。** [PR #22](https://github.com/bruceblink/Keylo/pull/22) 基于 `7752b8ec5a5298d6bf6de9f061c1e425d9899790`，head `a3269a6c2d5d86ff2ecd1c2569e409cbaacb8af2`，在 [CI 48528771066](https://github.com/bruceblink/Keylo/actions/runs/48528771066) 四个 job 及全部必要步骤成功后 Rebase 合并为 `aedf84f0ae51a84ebeb5c45f3d530e796ad63ed4`。远端 tree `ee9e96533f9e8efc3c8d9ac7fa3a04dfc43df18d` 与验收 head 一致，分支已删除。仅升级 lettre 0.11.24→0.11.26 和 email-encoding 0.4.3→0.4.4。实际 Rust 334 项通过、LLVM 行覆盖率 74.72%（23183/31026），Mailpit 投递与重启、邮箱验证、密码恢复、严格 Clippy、Redis/JWT/MFA 与浏览器通过；[Security Audit](https://github.com/bruceblink/Keylo/actions/runs/48528771066/job/149090391435) 未再报告原五项阻塞，仍有十项现行允许警告。不改变安全审计规则。
+
+**阶段 23 已完成。** [PR #20](https://github.com/bruceblink/Keylo/pull/20) 两笔原提交经 range-diff 等价核查，重放到上述 main；新的验收 head `0099301438ea8aceafbf39cb6b67a3bc4a528025`、base `aedf84f0ae51a84ebeb5c45f3d530e796ad63ed4`。[完整 CI 48531746592](https://github.com/bruceblink/Keylo/actions/runs/48531746592) 四个 job 及全部必要步骤成功后，使用 expected_head_sha Rebase 合并为 `1f6db0b3032ff7eca588439bb240b40a4ec8bcb7`。main tree 与验收 head 均为 `e21c41536c577c4a38fb3e7cae295e27fb4442a1`，PR 已合并，远端原分支已删除。
+
+- [Run Tests](https://github.com/bruceblink/Keylo/actions/runs/48531746592/job/149100645856) 实际日志：`local_oauth_state_rejects_expired_and_duplicate_values_and_consumes_once`、`required_oauth_state_backend_never_falls_back_to_process_memory` 均 ok；正常 Rust 336 项通过、0 失败，1 项既有专用故障探针按设计 ignored 后由脚本独立执行；LLVM 行覆盖率 74.82%（23332/31184）；21 项故障探针通过并清理，受控浏览器 7 项、真实服务浏览器 6 项通过，严格 Clippy、JWT/MFA、日志脱敏、组织撤销、真实 SMTP 回归通过。
+- [Production Compose](https://github.com/bruceblink/Keylo/actions/runs/48531746592/job/149100645745) 实际日志：`Production OAuth state issuance and consumption fail closed during Redis outage`、`Production OAuth state recovers, consumes once, rejects replay and expiry`、`Production OAuth state rejects a real Redis command error`。原 Redis 断连拒绝认证及命令错误恢复矩阵、JWT 中断人工恢复、MFA 持久化及生产启动通过。合成 provider 交换失败只证明到达交换边界，不是外部认证成功或实际外部 TLS 验收。
+- [Security Audit](https://github.com/bruceblink/Keylo/actions/runs/48531746592/job/149100645907) 扫描 406 个依赖并按现行策略通过，10 项允许警告保留治理候选；[Integration Examples](https://github.com/bruceblink/Keylo/actions/runs/48531746592/job/149100645237) 全部必要步骤通过。独立 [main CI 48555875729](https://github.com/bruceblink/Keylo/actions/runs/48555875729) 在归档核查时已排队，不能提前声称通过。
+- 本次关闭原约定范围，不宣称实际 Redis 命令超时、SET 权限拒绝、浏览器会话/provider 绑定、外部 TLS、账号锁定、OIDC upstream、全部 Redis 崩溃恢复或多实例协调已验收。失败 CI 48507072691、48514779078 均只作为历史失败证据。
+
+**唯一下一切片：候选 A / R14 Redis 账号锁定一致性。** 用户要求按最新计划继续；在阶段 23 归档合并后，复核最新 main、独立 main CI 及写入者，再冻结最小实现范围。优先处理已配置 Redis 时锁定查询/失败记录/清除的错误确认及后端固定，明确定义错误返回、时间预算、计数宽度、过期与并发清除语义；真实隔离 Redis 和密码、管理员、OIDC HTTP 回归须先证明问题并验证修复。实际 ACL 拒绝与命令超时无证据则保留未验证，不修改生产 ACL。候选 B–F 保持候选状态，不新建编号阶段 24、不新增产品能力或发布，不变更其他定时任务。执行单一切片和独立 PR，沿用完整四 job 门禁。
