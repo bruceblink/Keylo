@@ -8,6 +8,7 @@ import argparse
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -81,6 +82,14 @@ def verify(image):
         env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
         admin_fixture = secrets.token_urlsafe(24) + "Aa1!"
         user_fixture = secrets.token_urlsafe(24) + "Aa1!"
+        # Supply a generated credential to the existing fixture generator.
+        # Keep it only in memory after the generator consumes the input.
+        redis_fixture = secrets.token_urlsafe(32)
+        fixture_secrets = work / ".secrets"
+        fixture_secrets.mkdir(mode=0o700)
+        with os.fdopen(os.open(fixture_secrets / ".redis_password",
+                               os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as fixture_file:
+            fixture_file.write(redis_fixture)
         env.update(
             ENVIRONMENT="production",
             OIDC_PUBLIC_ISSUER=ISSUER,
@@ -105,6 +114,8 @@ def verify(image):
 
         fixture_tool = [sys.executable, str(ROOT / "scripts/secret_tool.py")]
         run(fixture_tool + ["generate-deployment", "--keep-database-plain"], "Generate CI fixtures")
+        check(not (fixture_secrets / ".redis_password").exists(),
+              "Fixture generator must remove its plaintext input")
         run(fixture_tool + ["generate-rsa"], "Generate CI signing keys")
         (work / "logs").mkdir()
         compose = [
@@ -404,6 +415,108 @@ def verify(image):
             check(recovered_id == serving_id and recovered_started == serving_started,
                   "Redis recovery unexpectedly restarted Keylo")
             print("Production authentication recovers after Redis outage without Keylo restart", flush=True)
+
+            # Redis is still running and its original generated ACL remains
+            # unchanged. Use only scoped counters created by this project's
+            # synthetic principals. No global counters or external keys.
+            redis_env = {**env, "REDISCLI_AUTH": redis_fixture}
+            redis_command = compose + ["exec", "-T", "-e", "REDISCLI_AUTH", "redis",
+                                       "redis-cli", "--user", "keylo", "--raw", "-e"]
+
+            def redis_fixture_command(args, label):
+                return run(redis_command + args, label, timeout=15, env=redis_env).strip()
+
+            def scoped_fixture_counter(principal):
+                prefix = "keylo:auth:rate:"
+                suffix = ":" + principal
+                found = redis_fixture_command(
+                    ["--scan", "--pattern", prefix + "*" + suffix + ":*"],
+                    "Locate synthetic principal counters",
+                ).splitlines()
+                bases = set()
+                for key in found:
+                    base_key, separator, bucket = key.rpartition(":")
+                    check(separator and bucket.isdecimal()
+                          and base_key.startswith(prefix) and base_key.endswith(suffix),
+                          "Unexpected scoped fixture counter")
+                    address = base_key[len(prefix):-len(suffix)]
+                    ipaddress.ip_address(address)
+                    bases.add(base_key)
+                check(len(bases) == 1, "Expected one synthetic principal counter scope")
+                return next(iter(bases))
+
+            # Both HTTP entry points exercise the real Redis pipeline.
+            # Touch current and next fixed time buckets to tolerate rollover
+            # during a request. These keys belong exclusively to this test.
+            for endpoint, credentials in (
+                ("/v1/auth/token", user_credentials),
+                ("/v1/admin/token", admin_credentials),
+            ):
+                principal = credentials["client_id"]
+                request(base, endpoint, payload=credentials)
+                counter_base = scoped_fixture_counter(principal)
+                touched = set()
+                try:
+                    for label, value in (
+                        ("non-integer", "fixture-not-an-integer"),
+                        ("integer-overflow", "9223372036854775807"),
+                        ("exhausted-large-count", "4294967296"),
+                    ):
+                        bucket = int(time.time()) // 60
+                        fixture_keys = [f"{counter_base}:{bucket + offset}" for offset in (0, 1)]
+                        for fixture_key in fixture_keys:
+                            touched.add(fixture_key)
+                            check(redis_fixture_command(
+                                ["SET", fixture_key, value, "EX", "120"],
+                                "Create scoped synthetic counter case",
+                            ) == "OK", "Fixture counter setup failed")
+                            if label != "exhausted-large-count":
+                                outcome = subprocess.run(
+                                    redis_command + ["INCR", fixture_key],
+                                    cwd=work, env=redis_env, capture_output=True, text=True, timeout=15,
+                                )
+                                check(outcome.returncode != 0
+                                      and ("integer" in outcome.stdout.lower()
+                                           or "overflow" in outcome.stdout.lower()
+                                           or "integer" in outcome.stderr.lower()
+                                           or "overflow" in outcome.stderr.lower()),
+                                      "Fixture must produce a real Redis integer command error")
+                        ready(base)
+                        denied = request(base, endpoint, payload=credentials, status=429)
+                        check(denied.get("error") == "too_many_requests",
+                              "Counter failure changed the public error contract")
+                        print(f"Production {endpoint} rejects Redis {label} counter case", flush=True)
+                finally:
+                    if touched:
+                        redis_fixture_command(["DEL", *sorted(touched)],
+                                              "Remove only synthetic scoped counters")
+
+                # A successful update must restore a missing expiry, not
+                # silently retain an unbounded rate counter.
+                bucket = int(time.time()) // 60
+                repair_keys = [f"{counter_base}:{bucket + offset}" for offset in (0, 1)]
+                try:
+                    for fixture_key in repair_keys:
+                        check(redis_fixture_command(["SET", fixture_key, "1"],
+                                                    "Create synthetic counter without expiry") == "OK",
+                              "Expiry fixture setup failed")
+                    request(base, endpoint, payload=credentials)
+                    repaired = []
+                    for fixture_key in repair_keys:
+                        ttl = int(redis_fixture_command(["TTL", fixture_key],
+                                                        "Check repaired counter expiry"))
+                        count = redis_fixture_command(["GET", fixture_key],
+                                                      "Check repaired counter value")
+                        if 0 < ttl <= 60 and count == "2":
+                            repaired.append(fixture_key)
+                    check(len(repaired) == 1,
+                          "A successful Redis update must increment and repair one active bucket")
+                    print(f"Production {endpoint} recovers and repairs Redis counter expiry", flush=True)
+                finally:
+                    redis_fixture_command(["DEL", *repair_keys],
+                                          "Remove only synthetic expiry fixtures")
+            ready(base)
+            print("Production Redis command failure and counter recovery matrix passed", flush=True)
         except Exception:
             report_failure()
             raise

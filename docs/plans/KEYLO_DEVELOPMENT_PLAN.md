@@ -53,7 +53,7 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 | 19 | 工具链与维护文档对齐 | 已完成 | PR #9、#10 已通过完整 CI 并 Rebase 合并；固定 Go 1.27.3、Rust 1.100.1，保留 Debian Trixie/musl/scratch 生产镜像，验证缓存恢复、纯文档过滤与全部既有门禁（实际纯文档事件验证见后续记录）。 |
 | 20 | JWT 密钥生命周期持久化一致性补齐 | 已完成 | PR #12、#13、#14 均已通过完整 CI 并 Rebase 合并；单进程七文件提交、失败回滚、未完成事务拒绝启动、人工恢复、跨操作竞争及审计失败语义通过专项验证。 |
 | 21 | JWT 密钥来源与管理操作一致性 | 已完成 | PR #15 已通过完整 CI 并 Rebase 合并；显式文件路径不回退，固定密钥来源仍可签发验签，三个管理操作写盘前拒绝。 |
-| 22 | Redis 认证限流失败关闭与恢复验证 | 进行中 | 针对既有 Redis 故障验证缺口，修复 INCR/EXPIRE 错误被视为允许请求的问题，限制等待时间，补齐隔离生产环境断连与恢复回归；PR #16 已通过完整 CI 并 Rebase 合并，真实 Redis 命令级失败矩阵仍待验证。 |
+| 22 | Redis 认证限流失败关闭与恢复验证 | 进行中 | PR #16 已验收合并；第二个切片在既有隔离生产 Compose 中增加实际 Redis 非整数、溢出、大计数与缺失 TTL 恢复回归，等待完整 CI。 |
 
 阶段 8–12 来自第 11 节的原始审查。阶段 13 来自本轮新增 R12，已完成实现并等待依赖环境验证；阶段 14 已完成，阶段 15 进入实现，不改变已完成阶段编号。阶段 16–18 把原有 R8–R10 明确列入顺序。每项须在前一项结束后复核范围，不同时启动多个产品切片；新增协议和控制台功能仍遵守第 8.2 节的进入条件。
 
@@ -433,6 +433,12 @@ SMTP 运维文档均已完成并通过本机 Docker 全量验证。`/metrics` �
 2026-12-10 阶段 22 首个切片验收：PR #16 的 head `1eb4fce5250b62d0b88d1fb654b9881486155fa9`、base `71c511c613dcace80e7db9b204a6072d56c1ba3f` 在 [CI 48481292320](https://github.com/bruceblink/Keylo/actions/runs/48481292320) 四个 job 与全部必要步骤成功后，使用 expected head SHA 执行 Rebase 合并至 `e304f9878172a3063b2703652691fb4f0782eb2f`；main tree 与验收 head 一致，原分支已删除。[Run Tests](https://github.com/bruceblink/Keylo/actions/runs/48481292320/job/148929269645) 确认严格 Clippy、`redis_rate_counter_requires_confirmed_increment_and_expiry`、阶段 20/21 及前置专项回归通过；正常 Rust 测试 334 项通过、0 项失败，1 项既有专用故障探针按设计 ignored 并由独立脚本运行，21 项故障检查通过（另有清理成功记录）；受控浏览器 7 项、真实服务浏览器 6 项通过；LLVM 行覆盖率 74.72%（23183/31026）。[Production Compose](https://github.com/bruceblink/Keylo/actions/runs/48481292320/job/148929269975) 实际验证 Redis 停止后拒绝密码和管理认证、恢复后无需重启 Keylo 即恢复认证，原有 MFA/JWT 人工恢复与重启回归通过。Integration Examples 与 Security Audit 按原门禁通过；独立 [主线 CI 48489669003](https://github.com/bruceblink/Keylo/actions/runs/48489669003) 在记录时仍在运行。此结果仅验收首个切片；真实 Redis 命令级失败矩阵尚未验收，阶段 22 保持进行中。
 
 下一切片仅使用隔离测试数据补齐真实 Redis 命令错误与恢复验证，不修改 Redis ACL，不接触真实生产数据，不增加多实例能力或扩大至其他认证机制。合成响应及断连实测不能替代真实命令级失败证据。
+
+2026-12-10 阶段 22 首个切片主线复验：[CI 48489669003](https://github.com/bruceblink/Keylo/actions/runs/48489669003) 对已合并的主线提交 `e304f9878172a3063b2703652691fb4f0782eb2f` 已结束且成功，开发计划验收记录随纯文档更新进入最新基线 `8df9d37aa37c04a47a7201015b769fc729adca68`。
+
+阶段 22 第二个切片以该基线继续，复用现有 Production Compose，不增加工作流、服务容器、依赖或产品代码。采用既有 fixture 生成器和仅在本次临时项目生成的 Redis 凭据，保持生成器原有 ACL 不变。只定位由本次合成用户及管理客户端产生的 scoped counter，确认匹配命名空间、主体和来源地址；不操作全局计数或其他部署数据。对实际 Redis 注入非整数和 i64 溢出两种 INCR 错误，以及超过 u32 上限的大计数；Redis 仍在线且 readiness 正常时，用户和管理员 token 请求均必须返回 HTTP 429/too_many_requests。故障数据清理后，正常请求须恢复，且实际计数加一并补齐缺失 TTL。测试覆盖当前及下一时间桶以降低时间边界波动，清理仅限合成 scoped counter 和本轮 Compose 资源。仍保留阶段 22 首个切片的完整断连/恢复及全部原有验收。
+
+Sprite 中实际通过独立临时凭据生成与输入清理检查、Python 语法/参数及 Git 差异检查；当前环境没有 Docker/Redis，未执行生产 Compose 命令级回归。实际 ACL 命令拒绝未实施，不以非整数/溢出场景宣称覆盖所有 Redis 命令错误；EXPIRE 未确认及超时仍保留合成响应测试。阶段 22 的有限命令错误与恢复矩阵须由新 CI 实际验证，不提前关闭阶段，不扩展账号锁定、OAuth state、多实例协调或 HA。
 
 ## 9. 每个功能的发布前检查
 
