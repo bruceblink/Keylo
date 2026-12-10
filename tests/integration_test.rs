@@ -1054,10 +1054,87 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_inline_jwt_sources_allow_signing_but_reject_managed_file_changes() {
+        let root = std::env::temp_dir().join(format!(
+            "keylo-fixed-jwt-source-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        std::fs::create_dir(&root).unwrap();
+        let _cleanup = Cleanup(root.clone());
+        let path = |name: &str| root.join(name).display().to_string();
+        let (passive_private, passive_public) = keylo::config::generate_rsa_key_pair().unwrap();
+        let config = Config {
+            jwt_key_id: "fixture-fixed-active".to_string(),
+            jwt_inline_key_overrides: true,
+            jwt_private_key_path: path("private.pem"),
+            jwt_public_key_path: path("public.pem"),
+            jwt_key_id_path: path("key-id"),
+            jwt_passive_private_key_path: path("passive-private.pem"),
+            jwt_passive_public_key_path: path("passive-public.pem"),
+            jwt_passive_key_id_path: path("passive-key-id"),
+            jwt_passive_key_expires_at_path: path("passive-key-expires-at"),
+            jwt_passive_key_id: Some("fixture-fixed-passive".to_string()),
+            jwt_passive_private_key_pem: Some(passive_private),
+            jwt_passive_public_key_pem: Some(passive_public),
+            jwt_passive_key_expires_at: Some(chrono::Utc::now().timestamp() + 300),
+            ..test_config()
+        };
+        let server = setup_database_test_server_with_config(config).await;
+        let login = self::admin_login(&server).await;
+        let token = login.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let jwks_before: serde_json::Value = server.get("/.well-known/jwks.json").await.json();
+        assert_eq!(jwks_before["keys"].as_array().unwrap().len(), 2);
+        assert_eq!(jwks_before["keys"][0]["kid"], "fixture-fixed-active");
+
+        for (operation, payload) in [
+            (
+                "rotate",
+                json!({"key_id": "fixture-new", "overlap_seconds": 300}),
+            ),
+            ("rollback", json!({"key_id": "fixture-fixed-passive"})),
+            ("retire", json!({"key_id": "fixture-fixed-passive"})),
+        ] {
+            let result = server
+                .post(&format!("/v1/admin/security/jwt-keys/{operation}"))
+                .add_header("Authorization", format!("Bearer {token}"))
+                .json(&payload)
+                .await;
+            assert_eq!(result.status_code(), StatusCode::CONFLICT);
+            let error: serde_json::Value = result.json();
+            assert_eq!(error["error"], "conflict");
+            assert_eq!(
+                error["message"],
+                "JWT key management requires file-based startup configuration"
+            );
+            assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+            let jwks_after: serde_json::Value = server.get("/.well-known/jwks.json").await.json();
+            assert_eq!(jwks_after, jwks_before);
+            server
+                .get("/protected")
+                .add_header("Authorization", format!("Bearer {token}"))
+                .await
+                .assert_status_ok();
+        }
+        let new_login = self::admin_login(&server).await;
+        new_login.assert_status_ok();
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
     async fn test_platform_admin_can_rotate_retain_and_retire_jwt_keys() {
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let key_dir = std::env::temp_dir().join(format!("keylo-jwt-rotation-{suffix}"));
         let mut config = test_config();
+        config.jwt_inline_key_overrides = false;
         let old_key_id = config.jwt_key_id.clone();
         config.jwt_private_key_path = key_dir.join("private.pem").display().to_string();
         config.jwt_public_key_path = key_dir.join("public.pem").display().to_string();
@@ -1443,6 +1520,7 @@ mod tests {
         let next_id = format!("audit-next-{suffix}");
         let config = Config {
             jwt_key_id: initial_id.clone(),
+            jwt_inline_key_overrides: false,
             jwt_private_key_path: path("private.pem"),
             jwt_public_key_path: path("public.pem"),
             jwt_key_id_path: path("key-id"),

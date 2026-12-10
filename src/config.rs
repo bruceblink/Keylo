@@ -126,35 +126,48 @@ fn any_default_file_exists(paths: &[&str]) -> bool {
     })
 }
 
-fn read_env_or_file_with_default_path(
-    value_key: &str,
-    path_key: &str,
-    default_path: &str,
-) -> Option<String> {
-    read_env_or_file(value_key, path_key).or_else(|| read_first_existing_file(&[default_path]))
+/// JWT file sources have exactly one resolved path. An explicit path must
+/// never silently fall back to a different file, and unreadable or empty
+/// existing key files must not be treated as absent.
+fn read_jwt_source(value_key: &str, path_key: &str, default_path: &str) -> Option<String> {
+    if let Some(value) = nonempty_environment_value(value_key) {
+        return Some(value);
+    }
+    let path = env_or_default_path(path_key, default_path);
+    match fs::read_to_string(path) {
+        Ok(contents) if !contents.trim().is_empty() => Some(contents),
+        Ok(_) => panic!("{path_key} refers to an empty JWT key file"),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => panic!("{path_key} refers to an unreadable JWT key file"),
+    }
 }
 
-/// Read a trimmed, non-empty key-id file while treating missing files as unset.
-fn read_non_empty_file(path: &str) -> Option<String> {
-    fs::read_to_string(path)
-        .ok()
-        .filter(|contents| !contents.trim().is_empty())
+fn nonempty_environment_value(key: &str) -> Option<String> {
+    env::var(key).ok().filter(|value| !value.trim().is_empty())
 }
 
-/// Resolve a key id from an explicit value, configured file, default file, or fallback.
+const JWT_INLINE_OVERRIDE_NAMES: [&str; 7] = [
+    "JWT_PRIVATE_KEY_PEM",
+    "JWT_PUBLIC_KEY_PEM",
+    "JWT_KEY_ID",
+    "JWT_PASSIVE_PRIVATE_KEY_PEM",
+    "JWT_PASSIVE_PUBLIC_KEY_PEM",
+    "JWT_PASSIVE_KEY_ID",
+    "JWT_PASSIVE_KEY_EXPIRES_AT",
+];
+
+fn jwt_inline_overrides_configured() -> bool {
+    JWT_INLINE_OVERRIDE_NAMES
+        .iter()
+        .any(|name| nonempty_environment_value(name).is_some())
+}
+
+/// The fallback id is a literal bootstrap default, not an alternate file.
 fn read_key_id(value_key: &str, path_key: &str, default_path: &str, fallback: &str) -> String {
-    let value = env::var(value_key)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| {
-            env::var(path_key)
-                .ok()
-                .filter(|value| !value.trim().is_empty())
-                .and_then(|path| read_non_empty_file(&path))
-        })
-        .or_else(|| read_non_empty_file(default_path))
-        .unwrap_or_else(|| fallback.to_string());
-    value.trim().to_string()
+    read_jwt_source(value_key, path_key, default_path)
+        .unwrap_or_else(|| fallback.to_string())
+        .trim()
+        .to_string()
 }
 
 fn env_or_default_path(path_key: &str, default_path: &str) -> String {
@@ -228,12 +241,12 @@ fn generate_and_store_rsa_key_pair(
 }
 
 fn load_or_generate_jwt_keys(allow_generation: bool) -> (String, String, bool) {
-    let private_key = read_env_or_file_with_default_path(
+    let private_key = read_jwt_source(
         "JWT_PRIVATE_KEY_PEM",
         "JWT_PRIVATE_KEY_PATH",
         DEFAULT_JWT_PRIVATE_KEY_PATH,
     );
-    let public_key = read_env_or_file_with_default_path(
+    let public_key = read_jwt_source(
         "JWT_PUBLIC_KEY_PEM",
         "JWT_PUBLIC_KEY_PATH",
         DEFAULT_JWT_PUBLIC_KEY_PATH,
@@ -621,6 +634,9 @@ pub struct Config {
     pub jwt_issuer: String,
     /// JWT Key ID
     pub jwt_key_id: String,
+    /// Captures startup source precedence, without retaining any secret values.
+    /// Inline key overrides support fixed signing but not managed persistence.
+    pub jwt_inline_key_overrides: bool,
     /// JWT audiences accepted for user/admin access tokens
     pub jwt_audiences: Vec<String>,
     /// JWT 私钥 PEM（RS256）
@@ -794,6 +810,7 @@ impl Config {
             panic!("JWT key persistence requires operator recovery before startup")
         });
         let jwt_issuer = env::var("JWT_ISSUER").unwrap_or_else(|_| DEFAULT_JWT_ISSUER.to_string());
+        let jwt_inline_key_overrides = jwt_inline_overrides_configured();
         let jwt_key_id = read_key_id(
             "JWT_KEY_ID",
             "JWT_KEY_ID_PATH",
@@ -831,18 +848,18 @@ impl Config {
         );
         let jwt_passive_key_id =
             (!jwt_passive_key_id.trim().is_empty()).then_some(jwt_passive_key_id);
-        let jwt_passive_key_expires_at = read_env_or_file_with_default_path(
+        let jwt_passive_key_expires_at = read_jwt_source(
             "JWT_PASSIVE_KEY_EXPIRES_AT",
             "JWT_PASSIVE_KEY_EXPIRES_AT_PATH",
             &jwt_passive_key_expires_at_path,
         )
         .and_then(|value| value.trim().parse::<i64>().ok());
-        let jwt_passive_public_key_pem = read_env_or_file_with_default_path(
+        let jwt_passive_public_key_pem = read_jwt_source(
             "JWT_PASSIVE_PUBLIC_KEY_PEM",
             "JWT_PASSIVE_PUBLIC_KEY_PATH",
             &jwt_passive_public_key_path,
         );
-        let jwt_passive_private_key_pem = read_env_or_file_with_default_path(
+        let jwt_passive_private_key_pem = read_jwt_source(
             "JWT_PASSIVE_PRIVATE_KEY_PEM",
             "JWT_PASSIVE_PRIVATE_KEY_PATH",
             &jwt_passive_private_key_path,
@@ -941,6 +958,7 @@ impl Config {
         Self {
             jwt_issuer,
             jwt_key_id,
+            jwt_inline_key_overrides,
             jwt_audiences,
             jwt_private_key_pem,
             jwt_public_key_pem,
@@ -1462,6 +1480,7 @@ mod tests {
         Config {
             jwt_issuer: "keylo".to_string(),
             jwt_key_id: "keylo-rs256-1".to_string(),
+            jwt_inline_key_overrides: false,
             jwt_audiences: vec!["admin-backend".to_string(), "crawler".to_string()],
             jwt_private_key_pem: "private-key".to_string(),
             jwt_public_key_pem: "public-key".to_string(),
@@ -1545,6 +1564,145 @@ mod tests {
         let url = build_database_url(url_with_password.clone(), Some("ignored".to_string()));
 
         assert_eq!(url, url_with_password);
+    }
+
+    #[test]
+    fn explicit_jwt_path_never_falls_back_to_another_key_file() {
+        let _guard = test_process_env_lock();
+        const VALUE: &str = "KEYLO_TEST_JWT_SOURCE_VALUE";
+        const PATH: &str = "KEYLO_TEST_JWT_SOURCE_PATH";
+        let previous_value = env::var(VALUE).ok();
+        let previous_path = env::var(PATH).ok();
+        let root = env::temp_dir().join(format!(
+            "keylo-jwt-source-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir(&root).unwrap();
+        let default_path = root.join("default-key");
+        let selected_path = root.join("selected-key");
+        fs::write(&default_path, "fixture-default").unwrap();
+        env::remove_var(VALUE);
+        env::set_var(PATH, &selected_path);
+        let default_path = default_path.to_str().unwrap();
+
+        // A different default file must not be selected if the explicit
+        // path is missing, unreadable, or empty.
+        let missing = read_jwt_source(VALUE, PATH, default_path);
+        let missing_id = read_key_id(VALUE, PATH, default_path, "bootstrap-id");
+        fs::create_dir(&selected_path).unwrap();
+        let unreadable = std::panic::catch_unwind(|| read_jwt_source(VALUE, PATH, default_path));
+        fs::remove_dir(&selected_path).unwrap();
+        fs::write(&selected_path, "  ").unwrap();
+        let empty = std::panic::catch_unwind(|| read_jwt_source(VALUE, PATH, default_path));
+        fs::write(&selected_path, "fixture-selected").unwrap();
+        let selected = read_jwt_source(VALUE, PATH, default_path);
+        env::set_var(VALUE, "fixture-inline");
+        let inline = read_jwt_source(VALUE, PATH, default_path);
+        env::remove_var(VALUE);
+        env::remove_var(PATH);
+        let conventional = read_jwt_source(VALUE, PATH, default_path);
+
+        restore_env(VALUE, previous_value);
+        restore_env(PATH, previous_path);
+        fs::remove_dir_all(root).unwrap();
+        assert!(missing.is_none());
+        assert_eq!(missing_id, "bootstrap-id");
+        assert!(unreadable.is_err());
+        assert!(empty.is_err());
+        assert_eq!(selected.as_deref(), Some("fixture-selected"));
+        assert_eq!(inline.as_deref(), Some("fixture-inline"));
+        assert_eq!(conventional.as_deref(), Some("fixture-default"));
+    }
+
+    #[test]
+    fn every_inline_jwt_override_disables_managed_file_configuration() {
+        let _guard = test_process_env_lock();
+        // Load dotenv before inspecting and temporarily clearing the seven
+        // effective startup variables; restore them before assertions.
+        load_dotenv();
+        let previous = JWT_INLINE_OVERRIDE_NAMES.map(|name| env::var(name).ok());
+        for name in JWT_INLINE_OVERRIDE_NAMES {
+            env::remove_var(name);
+        }
+        let no_overrides = jwt_inline_overrides_configured();
+        let blank_overrides = JWT_INLINE_OVERRIDE_NAMES.map(|name| {
+            env::set_var(name, "  ");
+            let result = jwt_inline_overrides_configured();
+            env::remove_var(name);
+            result
+        });
+        let configured_overrides = JWT_INLINE_OVERRIDE_NAMES.map(|name| {
+            env::set_var(name, "synthetic-inline-value");
+            let result = jwt_inline_overrides_configured();
+            env::remove_var(name);
+            result
+        });
+        // Use isolated file paths so the actual Config loader does not
+        // depend on, or create, keys in the developer's working directory.
+        let root = env::temp_dir().join(format!(
+            "keylo-inline-source-mode-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        }
+        #[cfg(not(unix))]
+        fs::create_dir(&root).unwrap();
+        let (private, public) = generate_rsa_key_pair().unwrap();
+        let private_path = root.join("private.pem");
+        let public_path = root.join("public.pem");
+        let key_id_path = root.join("key-id");
+        fs::write(&private_path, private).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&private_path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        fs::write(&public_path, public).unwrap();
+        fs::write(&key_id_path, "fixture-file-kid").unwrap();
+        let paths = [
+            ("JWT_PRIVATE_KEY_PATH", private_path),
+            ("JWT_PUBLIC_KEY_PATH", public_path),
+            ("JWT_KEY_ID_PATH", key_id_path),
+            (
+                "JWT_PASSIVE_PRIVATE_KEY_PATH",
+                root.join("passive-private.pem"),
+            ),
+            (
+                "JWT_PASSIVE_PUBLIC_KEY_PATH",
+                root.join("passive-public.pem"),
+            ),
+            ("JWT_PASSIVE_KEY_ID_PATH", root.join("passive-key-id")),
+            (
+                "JWT_PASSIVE_KEY_EXPIRES_AT_PATH",
+                root.join("passive-key-expires-at"),
+            ),
+        ];
+        let previous_paths = paths.each_ref().map(|(name, _)| env::var(name).ok());
+        for (name, path) in &paths {
+            env::set_var(name, path);
+        }
+        let file_config = std::panic::catch_unwind(Config::from_env);
+        env::set_var("JWT_KEY_ID", "fixture-fixed-kid");
+        let captured = std::panic::catch_unwind(Config::from_env);
+        for ((name, _), value) in paths.into_iter().zip(previous_paths) {
+            restore_env(name, value);
+        }
+        for (name, value) in JWT_INLINE_OVERRIDE_NAMES.into_iter().zip(previous) {
+            restore_env(name, value);
+        }
+        fs::remove_dir_all(root).unwrap();
+        assert!(!no_overrides);
+        assert!(blank_overrides.into_iter().all(|present| !present));
+        assert!(configured_overrides.into_iter().all(|present| present));
+        let config = file_config.expect("file-based key configuration must load");
+        assert!(!config.jwt_inline_key_overrides);
+        assert_eq!(config.jwt_key_id, "fixture-file-kid");
+        let config = captured.expect("fixed-key configuration must load");
+        assert!(config.jwt_inline_key_overrides);
+        assert_eq!(config.jwt_key_id, "fixture-fixed-kid");
     }
 
     #[test]
