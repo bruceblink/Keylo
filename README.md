@@ -213,7 +213,7 @@ cp .env.example .env
 
 ```bash
 JWT_ISSUER=keylo
-JWT_KEY_ID=keylo-rs256-1
+JWT_KEY_ID_PATH=./keys/key-id
 # 生产环境建议使用路径方式加载 RSA 密钥
 JWT_PRIVATE_KEY_PATH=./keys/private.pem
 JWT_PUBLIC_KEY_PATH=./keys/public.pem
@@ -225,7 +225,9 @@ SERVER_PORT=2345
 ENVIRONMENT=development
 ```
 
-开发和生产环境都建议显式提供 RSA 私钥和公钥。未配置密钥时服务会初始化失败，不应依赖隐式开发密钥。
+生产环境必须提供有效 RSA 密钥；开发环境仍保留原有自动生成规则。指定 JWT 文件路径后，不会回退读取另一个默认文件。已有文件为空或无法读取时拒绝启动。
+
+托管 JWT 密钥轮换要求文件是唯一密钥来源。不要设置内联 PEM、active/passive kid 或 passive 到期时间覆盖变量；固定密钥部署仍可正常签发和验证，但管理轮换、回滚和退役将返回 HTTP 409。迁移前应备份密钥并把当前实际 kid 和密钥材料完整保存到对应文件，再取消环境覆盖。详见 [JWT 密钥轮换](docs/operations/KEY_ROTATION.md)。
 
 ### 3. 启动 PostgreSQL (使用 Docker Compose)
 
@@ -346,7 +348,7 @@ Cargo.toml           # 项目依赖配置
 | 变量 | 默认值 | 说明 |
 | ------ | -------- | ------ |
 | `JWT_ISSUER` | `keylo` | JWT 签发方 |
-| `JWT_KEY_ID` | `keylo-rs256-1` | JWKS 中公开的当前密钥 ID |
+| `JWT_KEY_ID` | `keylo-rs256-1`（未配置时的初始回退值） | 显式设置时覆盖文件中的 active kid，仅用于固定密钥部署；不允许管理轮换 |
 | `JWT_AUDIENCES` | `admin-backend,crawler` | 用户/管理 access token 可接受的 audience 白名单 |
 | `JWT_PRIVATE_KEY_PATH` | `./keys/private.pem` | RSA 私钥文件路径 |
 | `JWT_PUBLIC_KEY_PATH` | `./keys/public.pem` | RSA 公钥文件路径 |
@@ -440,7 +442,7 @@ chmod 644 keys/public.pem
 随后配置环境变量：
 
 ```env
-JWT_KEY_ID=keylo-rs256-1
+JWT_KEY_ID_PATH=./keys/key-id
 JWT_PRIVATE_KEY_PATH=./keys/private.pem
 JWT_PUBLIC_KEY_PATH=./keys/public.pem
 ```

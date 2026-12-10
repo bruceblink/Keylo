@@ -1632,6 +1632,11 @@ pub async fn auth_rotate_jwt_key(
     Json(request): Json<RotateJwtKeyRequest>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
     let _lifecycle = state.jwt_keys.lock_lifecycle().await;
+    if state.config.jwt_inline_key_overrides {
+        return Err(AuthError::Conflict(
+            "JWT key management requires file-based startup configuration".to_string(),
+        ));
+    }
     let key_id = request.key_id.unwrap_or_else(|| {
         format!(
             "{}-{}",
@@ -1714,6 +1719,11 @@ pub async fn auth_retire_jwt_key(
     Json(request): Json<RetireJwtKeyRequest>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
     let _lifecycle = state.jwt_keys.lock_lifecycle().await;
+    if state.config.jwt_inline_key_overrides {
+        return Err(AuthError::Conflict(
+            "JWT key management requires file-based startup configuration".to_string(),
+        ));
+    }
     let config = &state.config;
     let retired = state
         .jwt_keys
@@ -1769,6 +1779,11 @@ pub async fn auth_rollback_jwt_key(
     Json(request): Json<RetireJwtKeyRequest>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
     let _lifecycle = state.jwt_keys.lock_lifecycle().await;
+    if state.config.jwt_inline_key_overrides {
+        return Err(AuthError::Conflict(
+            "JWT key management requires file-based startup configuration".to_string(),
+        ));
+    }
     let (passive_private, passive_public) = state
         .jwt_keys
         .passive_key_material(&request.key_id)

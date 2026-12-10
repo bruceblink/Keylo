@@ -89,9 +89,27 @@ reached.
 Managed rotate, rollback and retire operations use a single-process lifecycle
 lock. The existing seven configured file paths remain the startup format.
 Use distinct regular files in service-owned, writable directories. Managed
-rotation requires file-based startup configuration; inline key material or
-key-id environment overrides can shadow persisted changes on restart and
-must not be used as a managed rotation configuration.
+rotation requires file-based startup configuration. Nonempty overrides in
+`JWT_PRIVATE_KEY_PEM`, `JWT_PUBLIC_KEY_PEM`, `JWT_KEY_ID`,
+`JWT_PASSIVE_PRIVATE_KEY_PEM`, `JWT_PASSIVE_PUBLIC_KEY_PEM`,
+`JWT_PASSIVE_KEY_ID`, or `JWT_PASSIVE_KEY_EXPIRES_AT` select fixed-key
+configuration. Keylo still signs and verifies tokens with the configured
+keys, but rotate, rollback, and retire return HTTP 409 (`conflict`) before
+generating key material or modifying any file. The source mode is captured
+at startup; changing the deployment configuration requires a restart.
+
+When an explicit key file path is configured, Keylo reads that path only.
+It does not fall back to a different conventional key file. An existing
+empty or unreadable key file rejects startup; an absent active key id uses
+the existing bootstrap default if no inline id is supplied.
+
+To move from fixed to managed operation, stop the service, take a protected
+backup, persist the actual active key pair and its existing kid to the
+configured files, and preserve any live passive pair/id and absolute
+expiry. Remove all seven inline overrides from both the environment and
+.env configuration. Restart and verify JWKS and token continuity before
+using the management endpoints. Do not change the current kid merely to
+enable management, or copy an expired passive key as a new live key.
 
 Before changing live files, Keylo validates the requested in-memory transition
 and stages replacements in protected sibling directories. An interruption
