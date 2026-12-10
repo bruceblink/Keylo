@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::RwLock;
 
 #[derive(Clone)]
@@ -352,6 +353,47 @@ impl Default for AppState {
     }
 }
 
+// Bound the Redis connection and each command batch. A failed or
+// ambiguous counter update must never be interpreted as an allowance.
+const REDIS_RATE_LIMIT_TIMEOUT: Duration = Duration::from_secs(3);
+
+fn accepted_redis_rate_count(reply: Option<redis::RedisResult<(i64, bool)>>) -> Option<i64> {
+    match reply {
+        Some(Ok((count, true))) if count > 0 => Some(count),
+        _ => None,
+    }
+}
+
+async fn redis_auth_rate_count(
+    conn: &mut redis::aio::MultiplexedConnection,
+    key: &str,
+    window_seconds: i64,
+) -> Option<i64> {
+    // A non-transactional pipeline uses the existing Redis ACL permissions.
+    // Both replies are required: an ACL/command error cannot grant quota.
+    // Refreshing the TTL cannot extend the rate window because the key
+    // contains the fixed time bucket. It also repairs an absent TTL after
+    // a previous partial command failure.
+    let mut commands = redis::pipe();
+    commands
+        .cmd("INCR")
+        .arg(key)
+        .cmd("EXPIRE")
+        .arg(key)
+        .arg(window_seconds.max(1));
+    let reply = tokio::time::timeout(
+        REDIS_RATE_LIMIT_TIMEOUT,
+        commands.query_async::<(i64, bool)>(conn),
+    )
+    .await
+    .ok();
+    let count = accepted_redis_rate_count(reply);
+    if count.is_none() {
+        tracing::warn!("Redis rate counter update failed; denying request");
+    }
+    count
+}
+
 impl AppState {
     fn redis_key(&self, suffix: &str) -> String {
         format!("{}:{}", self.config.redis_key_prefix, suffix)
@@ -586,38 +628,29 @@ impl AppState {
         max_requests: u32,
     ) -> bool {
         if let Some(redis_client) = &self.redis_client {
-            if let Ok(mut conn) = redis_client.get_multiplexed_async_connection().await {
+            if let Ok(Ok(mut conn)) = tokio::time::timeout(
+                REDIS_RATE_LIMIT_TIMEOUT,
+                redis_client.get_multiplexed_async_connection(),
+            )
+            .await
+            {
                 let now = chrono::Utc::now().timestamp();
                 let bucket = now / window_seconds.max(1);
                 let key = format!("auth:rate:{}:{}", principal, bucket);
                 let namespaced_key = self.redis_key(&key);
-                let count = conn
-                    .incr::<_, _, i64>(&namespaced_key, 1)
+                return redis_auth_rate_count(&mut conn, &namespaced_key, window_seconds)
                     .await
-                    .unwrap_or(1);
-                if count == 1 {
-                    let _ = conn
-                        .expire::<_, bool>(&namespaced_key, window_seconds)
-                        .await;
-                }
-                return (count as u32) <= max_requests;
+                    .is_some_and(|count| count <= i64::from(max_requests));
             }
 
-            // Redis client exists but connection failed in production:
-            // deny the request to prevent brute-force via Redis outage.
+            // Local development may retain its connection-failure fallback.
+            // Never grant quota via a production Redis connection failure.
             if self.config.is_production() {
-                tracing::warn!(
-                    "Rate limit Redis connection failed for '{}'; denying request in production",
-                    principal
-                );
+                tracing::warn!("Redis rate limit connection failed; denying request in production");
                 return false;
             }
         } else if self.config.is_production() {
-            // No Redis configured in production; deny to prevent bypass via in-memory fallback.
-            tracing::warn!(
-                "Rate limiting has no Redis in production for '{}'; denying request",
-                principal
-            );
+            tracing::warn!("Rate limiting has no Redis in production; denying request");
             return false;
         }
 
@@ -645,43 +678,38 @@ impl AppState {
         window_seconds: i64,
     ) -> bool {
         if let Some(redis_client) = &self.redis_client {
-            if let Ok(mut conn) = redis_client.get_multiplexed_async_connection().await {
+            if let Ok(Ok(mut conn)) = tokio::time::timeout(
+                REDIS_RATE_LIMIT_TIMEOUT,
+                redis_client.get_multiplexed_async_connection(),
+            )
+            .await
+            {
                 let now = chrono::Utc::now().timestamp();
                 let bucket = now / window_seconds.max(1);
-
                 let key_a = self.redis_key(&format!("auth:rate:{}:{}", principal_a, bucket));
                 let key_b = self.redis_key(&format!("auth:rate:{}:{}", principal_b, bucket));
 
-                let count_a = conn.incr::<_, _, i64>(&key_a, 1).await.unwrap_or(1);
-                if count_a == 1 {
-                    let _ = conn.expire::<_, bool>(&key_a, window_seconds).await;
-                }
-
-                let count_b = conn.incr::<_, _, i64>(&key_b, 1).await.unwrap_or(1);
-                if count_b == 1 {
-                    let _ = conn.expire::<_, bool>(&key_b, window_seconds).await;
-                }
-
-                return (count_a as u32) <= max_requests_a && (count_b as u32) <= max_requests_b;
+                // Both counters must be acknowledged. If only one succeeds,
+                // its consumption remains conservative; never compensate by
+                // decrementing a counter whose state may be uncertain.
+                let Some(count_a) = redis_auth_rate_count(&mut conn, &key_a, window_seconds).await
+                else {
+                    return false;
+                };
+                let Some(count_b) = redis_auth_rate_count(&mut conn, &key_b, window_seconds).await
+                else {
+                    return false;
+                };
+                return count_a <= i64::from(max_requests_a)
+                    && count_b <= i64::from(max_requests_b);
             }
 
-            // Redis client exists but connection failed in production:
-            // deny the request to prevent brute-force via Redis outage.
             if self.config.is_production() {
-                tracing::warn!(
-                    "Rate limit Redis connection failed for '{}', '{}'; denying request in production",
-                    principal_a,
-                    principal_b
-                );
+                tracing::warn!("Redis rate limit connection failed; denying request in production");
                 return false;
             }
         } else if self.config.is_production() {
-            // No Redis configured in production; deny to prevent bypass via in-memory fallback.
-            tracing::warn!(
-                "Rate limiting has no Redis in production for '{}', '{}'; denying request",
-                principal_a,
-                principal_b
-            );
+            tracing::warn!("Rate limiting has no Redis in production; denying request");
             return false;
         }
 
@@ -713,8 +741,29 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use super::RuntimeMetrics;
+    use super::{accepted_redis_rate_count, RuntimeMetrics};
     use crate::mail::MailDeliveryError;
+
+    #[test]
+    fn redis_rate_counter_requires_confirmed_increment_and_expiry() {
+        assert_eq!(accepted_redis_rate_count(Some(Ok((1, true)))), Some(1));
+        assert_eq!(accepted_redis_rate_count(Some(Ok((42, true)))), Some(42));
+        assert_eq!(accepted_redis_rate_count(Some(Ok((1, false)))), None);
+        assert_eq!(accepted_redis_rate_count(Some(Ok((0, true)))), None);
+        assert_eq!(accepted_redis_rate_count(Some(Ok((-1, true)))), None);
+        // Preserve the signed 64-bit Redis count. Never truncate it to
+        // u32, which could turn a large exhausted counter into a low count.
+        let large = i64::from(u32::MAX) + 1;
+        let count = accepted_redis_rate_count(Some(Ok((large, true)))).unwrap();
+        assert!(count > i64::from(u32::MAX));
+        let failed = redis::RedisError::from((
+            redis::ErrorKind::Server(redis::ServerErrorKind::ResponseError),
+            "synthetic command failure",
+        ));
+        assert_eq!(accepted_redis_rate_count(Some(Err(failed))), None);
+        // The timeout branch provides no reply.
+        assert_eq!(accepted_redis_rate_count(None), None);
+    }
 
     #[test]
     fn prometheus_metrics_count_authentication_and_authorization_outcomes() {

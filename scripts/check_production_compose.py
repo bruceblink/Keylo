@@ -355,6 +355,55 @@ def verify(image):
                             payload={"recovery_code": enabled["recovery_codes"][0]})["data"]
             check(proof["method"] == "recovery_code", "Recovery verification failed")
             print("Restart, persisted MFA seed, recovery codes and restored JWT key set passed", flush=True)
+
+
+            # This check affects only the temporary Compose project created
+            # above; it never accesses a deployed Keylo or external Redis.
+            admin_credentials = {"client_id": ADMIN_ID, "client_secret": admin_fixture}
+            user_credentials = {"client_id": username, "client_secret": user_fixture}
+            for endpoint, credentials in (
+                ("/v1/admin/token", admin_credentials),
+                ("/v1/auth/token", user_credentials),
+            ):
+                request(base, endpoint, payload=credentials)
+            serving_id = cmd(["ps", "-q", "keylo"], "Identify serving Keylo").strip()
+            serving_started = run(["docker", "inspect", "--format", "{{.State.StartedAt}}", serving_id],
+                                  "Read serving Keylo start time").strip()
+            cmd(["stop", "redis"], "Stop disposable Redis fixture", 45)
+            try:
+                unavailable = request(base, "/readyz", status=503)
+                check(unavailable["error_code"] == "redis_not_ready",
+                      "Readiness did not report the Redis outage")
+                request(base, "/healthz")
+                for endpoint, credentials in (
+                    ("/v1/admin/token", admin_credentials),
+                    ("/v1/auth/token", user_credentials),
+                ):
+                    denied = request(base, endpoint, payload=credentials, status=429)
+                    check(denied.get("error") == "too_many_requests",
+                          f"{endpoint} did not preserve the rate limit error contract")
+                print("Production Redis outage denies password and admin authentication", flush=True)
+            finally:
+                cmd(["start", "redis"], "Restore disposable Redis fixture", 45)
+            deadline = time.monotonic() + 40
+            while True:
+                try:
+                    ready(base)
+                    break
+                except (OSError, RuntimeError):
+                    check(time.monotonic() < deadline, "Redis readiness did not recover")
+                    time.sleep(1)
+            for endpoint, credentials in (
+                ("/v1/admin/token", admin_credentials),
+                ("/v1/auth/token", user_credentials),
+            ):
+                request(base, endpoint, payload=credentials)
+            recovered_id = cmd(["ps", "-q", "keylo"], "Identify recovered Keylo").strip()
+            recovered_started = run(["docker", "inspect", "--format", "{{.State.StartedAt}}", recovered_id],
+                                    "Read recovered Keylo start time").strip()
+            check(recovered_id == serving_id and recovered_started == serving_started,
+                  "Redis recovery unexpectedly restarted Keylo")
+            print("Production authentication recovers after Redis outage without Keylo restart", flush=True)
         except Exception:
             report_failure()
             raise
