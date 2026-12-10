@@ -560,6 +560,7 @@ wwIDAQAB
         Config {
             jwt_issuer: "keylo".to_string(),
             jwt_key_id: "keylo-rs256-1".to_string(),
+            jwt_inline_key_overrides: false,
             jwt_audiences: vec!["admin-backend".to_string(), "crawler".to_string()],
             jwt_private_key_pem: TEST_JWT_PRIVATE_KEY_PEM.to_string(),
             jwt_public_key_pem: TEST_JWT_PUBLIC_KEY_PEM.to_string(),
