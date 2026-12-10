@@ -82,7 +82,7 @@ def issue_oauth_state(base, provider, status=303):
     check(location is not None, "OAuth login omitted its redirect")
     parsed = urllib.parse.urlsplit(location)
     check((parsed.scheme, parsed.netloc, parsed.path) ==
-          ("http", "127.0.0.1:1", "/authorize"),
+          ("https", "127.0.0.1:1", "/authorize"),
           "Unexpected synthetic OAuth provider redirect")
     states = urllib.parse.parse_qs(parsed.query).get("state", [])
     check(len(states) == 1, "OAuth login must issue exactly one state")
@@ -424,15 +424,16 @@ def verify(image):
             serving_started = run(["docker", "inspect", "--format", "{{.State.StartedAt}}", serving_id],
                                   "Read serving Keylo start time").strip()
             # A synthetic provider lives only in this disposable database.
-            # Its loopback token endpoint is deliberately not a real provider.
+            # All provider endpoints must meet Keylo's existing HTTPS policy.
+            # The unused loopback port is not a real provider or TLS test.
             oauth_provider = "compose-state-" + uuid.uuid4().hex
             created = request(base, "/api/oauth/providers", token=recovered_admin, payload={
                 "name": oauth_provider,
                 "client_id": "fixture-oauth-client",
                 "client_secret": secrets.token_urlsafe(24),
-                "authorization_url": "http://127.0.0.1:1/authorize",
-                "token_url": "http://127.0.0.1:1/token",
-                "user_info_url": "http://127.0.0.1:1/user",
+                "authorization_url": "https://127.0.0.1:1/authorize",
+                "token_url": "https://127.0.0.1:1/token",
+                "user_info_url": "https://127.0.0.1:1/user",
                 "scope": "profile",
                 "redirect_url": "http://127.0.0.1/callback",
             })
