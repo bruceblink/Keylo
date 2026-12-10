@@ -463,6 +463,8 @@ Sprite 中实际通过独立临时凭据生成与输入清理检查、Python 语
 - 验收条件：完整四任务 CI、两个新增 Rust 单元测试、Production Compose 的 OAuth 断连失败关闭、恢复一次性消费/拒绝重放及过期、真实 Redis 命令错误日志实际通过；原 Redis 限流、JWT/MFA 及前置回归保持通过。当前 Sprite Rustfmt、Cargo metadata、Python 语法/参数、本地 HTTP fixture 及 Git 差异检查通过，完整真实依赖验证待 CI。
 - 边界：只处理旧 OAuth state 的存储选择、失败语义和过期/消费机制；不宣称覆盖实际 Redis 命令超时或 SET 权限拒绝、外部 OAuth provider/TLS、浏览器会话或提供商绑定、账号锁定计数、OIDC upstream、Redis 持久化的全部崩溃场景及多实例协调。无新增依赖、公开端点、数据库迁移、CI 门禁变更或发布。完整验收前保持阶段 23 进行中。
 
+2026-12-10 阶段 23 首次 CI 复核：[CI 48507072691](https://github.com/bruceblink/Keylo/actions/runs/48507072691) 对 head `67bdccdb6b36ee81cd16607242537a3df6f0ecbc` 执行。Run Tests、Security Audit、Integration Examples 实际通过；新增两个 OAuth state 单元测试通过，Rust 正常测试 336 项通过、0 项失败、1 项既有故障探针按设计 ignored 并由专用脚本执行，LLVM 行覆盖率 74.82%（23332/31184），受控浏览器 7 项、真实服务浏览器 6 项通过。Production Compose 在创建合成 OAuth provider 时返回 HTTP 500，尚未执行新增 state 故障回归。源码复核确认 `src/db/oauth.rs` 的 provider 创建逻辑要求 authorization_url、token_url、user_info_url 均使用 HTTPS，而首轮 fixture 使用 HTTP，违反既有校验规则。本次仅将合成 provider 三个端点及跳转断言改为 HTTPS 未使用的 loopback 端口，保留 redirect_url 和现有服务端 HTTPS 校验，不建立外部连接或宣称通过 TLS 互操作测试；原失败 CI 不能作为合并依据，必须以修复提交的完整新 CI 验收。阶段 23 保持进行中。
+
 ## 9. 每个功能的发布前检查
 
 代码或配置变更完成后，至少执行与影响范围匹配的检查；Rust 仓库的提交前检查固定为：
