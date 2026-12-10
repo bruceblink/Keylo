@@ -76,7 +76,16 @@ async fn require_valid_oauth_state(
         }
     };
 
-    if !state.consume_oauth_state(callback_state).await {
+    let consumed = state
+        .consume_oauth_state(callback_state)
+        .await
+        .map_err(|_| {
+            oauth_err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "OAuth state storage unavailable",
+            )
+        })?;
+    if !consumed {
         return Err(oauth_err(
             StatusCode::BAD_REQUEST,
             "Invalid or expired OAuth state",
@@ -296,7 +305,13 @@ async fn oauth_login(
     let state_exp = chrono::Utc::now().timestamp() + 600;
     state
         .store_oauth_state(oauth_state.clone(), state_exp)
-        .await;
+        .await
+        .map_err(|_| {
+            oauth_err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "OAuth state storage unavailable",
+            )
+        })?;
 
     // 构建授权URL
     let mut auth_url = format!(

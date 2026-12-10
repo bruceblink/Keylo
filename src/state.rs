@@ -353,6 +353,13 @@ impl Default for AppState {
     }
 }
 
+/// OAuth state is unavailable when its selected storage cannot confirm an
+/// operation. Never expose a Redis diagnostic or the state value to callers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OAuthStateStorageError;
+
+const REDIS_OAUTH_STATE_TIMEOUT: Duration = Duration::from_secs(3);
+
 // Bound the Redis connection and each command batch. A failed or
 // ambiguous counter update must never be interpreted as an allowance.
 const REDIS_RATE_LIMIT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -480,52 +487,81 @@ impl AppState {
         }
     }
 
-    pub async fn store_oauth_state(&self, state: String, expires_at: i64) {
-        if let Some(redis_client) = &self.redis_client {
-            let ttl = (expires_at - chrono::Utc::now().timestamp()).max(1) as u64;
-            if let Ok(mut conn) = redis_client.get_multiplexed_async_connection().await {
-                let key = format!("oauth:state:{}", state);
-                let namespaced_key = self.redis_key(&key);
-                if conn
-                    .set_ex::<_, _, ()>(&namespaced_key, "1", ttl)
-                    .await
-                    .is_ok()
-                {
-                    return;
-                }
-            }
-        }
-
-        let mut states = self.oauth_states.write().await;
-        states.insert(state, expires_at);
+    /// Select the OAuth state backend from startup configuration, not from
+    /// the outcome of a particular Redis operation.
+    fn oauth_state_requires_redis(&self) -> bool {
+        self.config.is_production() || self.config.redis_url.is_some()
     }
 
-    pub async fn consume_oauth_state(&self, state: &str) -> bool {
-        if let Some(redis_client) = &self.redis_client {
-            if let Ok(mut conn) = redis_client.get_multiplexed_async_connection().await {
-                let key = format!("oauth:state:{}", state);
-                let namespaced_key = self.redis_key(&key);
-                // GETDEL is atomic: returns the value and deletes it in one operation,
-                // preventing TOCTOU race conditions between EXISTS and DEL.
-                let result: redis::RedisResult<Option<String>> =
-                    conn.get_del(&namespaced_key).await;
-                return result.unwrap_or(None).is_some();
-            }
+    pub async fn store_oauth_state(
+        &self,
+        state: String,
+        expires_at: i64,
+    ) -> Result<(), OAuthStateStorageError> {
+        if expires_at <= Utc::now().timestamp() {
+            return Err(OAuthStateStorageError);
         }
 
-        let now = chrono::Utc::now().timestamp();
+        if self.oauth_state_requires_redis() {
+            let client = self.redis_client.as_ref().ok_or(OAuthStateStorageError)?;
+            let key = self.redis_key(&format!("oauth:state:{state}"));
+            // Keep the established stored marker and use an absolute expiry.
+            // Only an acknowledged insertion can authorize a redirect.
+            let result = tokio::time::timeout(REDIS_OAUTH_STATE_TIMEOUT, async {
+                let mut conn = client.get_multiplexed_async_connection().await?;
+                redis::cmd("SET")
+                    .arg(&key)
+                    .arg("1")
+                    .arg("EXAT")
+                    .arg(expires_at)
+                    .arg("NX")
+                    .query_async::<Option<String>>(&mut conn)
+                    .await
+            })
+            .await;
+            return match result {
+                Ok(Ok(Some(ack))) if ack == "OK" => Ok(()),
+                _ => {
+                    tracing::warn!("OAuth state storage did not confirm insertion");
+                    Err(OAuthStateStorageError)
+                }
+            };
+        }
+
         let mut states = self.oauth_states.write().await;
-
-        // 清理过期 state
-        states.retain(|_, exp| *exp > now);
-
-        match states.get(state).copied() {
-            Some(exp) if exp > now => {
-                states.remove(state);
-                true
-            }
-            _ => false,
+        let now = Utc::now().timestamp();
+        states.retain(|_, expiry| *expiry > now);
+        if expires_at <= now || states.contains_key(&state) {
+            return Err(OAuthStateStorageError);
         }
+        states.insert(state, expires_at);
+        Ok(())
+    }
+
+    pub async fn consume_oauth_state(&self, state: &str) -> Result<bool, OAuthStateStorageError> {
+        if self.oauth_state_requires_redis() {
+            let client = self.redis_client.as_ref().ok_or(OAuthStateStorageError)?;
+            let key = self.redis_key(&format!("oauth:state:{state}"));
+            // GETDEL atomically consumes the stored marker. A timeout is
+            // ambiguous, so fail closed and do not consult local state.
+            let result = tokio::time::timeout(REDIS_OAUTH_STATE_TIMEOUT, async {
+                let mut conn = client.get_multiplexed_async_connection().await?;
+                conn.get_del::<_, Option<String>>(&key).await
+            })
+            .await;
+            return match result {
+                Ok(Ok(value)) => Ok(value.as_deref() == Some("1")),
+                _ => {
+                    tracing::warn!("OAuth state storage could not confirm consumption");
+                    Err(OAuthStateStorageError)
+                }
+            };
+        }
+
+        let mut states = self.oauth_states.write().await;
+        let now = Utc::now().timestamp();
+        states.retain(|_, expiry| *expiry > now);
+        Ok(states.remove(state).is_some_and(|expiry| expiry > now))
     }
 
     pub async fn is_login_locked(&self, principal: &str) -> Option<i64> {
@@ -741,8 +777,111 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use super::{accepted_redis_rate_count, RuntimeMetrics};
+    use super::{accepted_redis_rate_count, AppState, OAuthStateStorageError, RuntimeMetrics};
+    use crate::config::Config;
     use crate::mail::MailDeliveryError;
+    use chrono::Utc;
+
+    fn oauth_state_fixture(environment: &str, redis_url: Option<String>) -> AppState {
+        AppState::new(
+            Config {
+                environment: environment.to_owned(),
+                redis_url,
+                mail_provider: "disabled".to_owned(),
+                ..Config::default()
+            },
+            None,
+        )
+        .expect("isolated OAuth state fixture must initialize")
+    }
+
+    #[tokio::test]
+    async fn local_oauth_state_rejects_expired_and_duplicate_values_and_consumes_once() {
+        let state = oauth_state_fixture("development", None);
+        let now = Utc::now().timestamp();
+        assert_eq!(
+            state
+                .store_oauth_state("expired-fixture".to_owned(), now - 1)
+                .await,
+            Err(OAuthStateStorageError)
+        );
+        assert_eq!(
+            state.consume_oauth_state("expired-fixture").await,
+            Ok(false)
+        );
+
+        state
+            .store_oauth_state("single-use-fixture".to_owned(), now + 300)
+            .await
+            .unwrap();
+        assert_eq!(
+            state
+                .store_oauth_state("single-use-fixture".to_owned(), now + 600)
+                .await,
+            Err(OAuthStateStorageError)
+        );
+        assert_eq!(
+            state
+                .oauth_states
+                .read()
+                .await
+                .get("single-use-fixture")
+                .copied(),
+            Some(now + 300)
+        );
+        let (first, second) = tokio::join!(
+            state.consume_oauth_state("single-use-fixture"),
+            state.consume_oauth_state("single-use-fixture")
+        );
+        assert!(matches!(
+            (first, second),
+            (Ok(true), Ok(false)) | (Ok(false), Ok(true))
+        ));
+        assert_eq!(
+            state.consume_oauth_state("single-use-fixture").await,
+            Ok(false)
+        );
+        state
+            .oauth_states
+            .write()
+            .await
+            .insert("stale-fixture".to_owned(), now - 1);
+        assert_eq!(state.consume_oauth_state("stale-fixture").await, Ok(false));
+        assert!(state.oauth_states.read().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn required_oauth_state_backend_never_falls_back_to_process_memory() {
+        for (environment, redis_url) in [
+            ("production", None),
+            ("production", Some("invalid-redis-fixture-url".to_owned())),
+            ("development", Some("invalid-redis-fixture-url".to_owned())),
+        ] {
+            let state = oauth_state_fixture(environment, redis_url);
+            assert!(state.redis_client.is_none());
+            let expiry = Utc::now().timestamp() + 300;
+            // The local map may contain an old fixture, but it is not the
+            // selected authority when Redis is configured or required.
+            state
+                .oauth_states
+                .write()
+                .await
+                .insert("existing-fixture".to_owned(), expiry);
+            assert_eq!(
+                state
+                    .store_oauth_state("new-fixture".to_owned(), expiry)
+                    .await,
+                Err(OAuthStateStorageError)
+            );
+            assert_eq!(
+                state.consume_oauth_state("existing-fixture").await,
+                Err(OAuthStateStorageError)
+            );
+            let local = state.oauth_states.read().await;
+            assert_eq!(local.len(), 1);
+            assert_eq!(local.get("existing-fixture").copied(), Some(expiry));
+        }
+    }
 
     #[test]
     fn redis_rate_counter_requires_confirmed_increment_and_expiry() {
