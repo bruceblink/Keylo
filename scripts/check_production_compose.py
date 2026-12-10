@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -49,8 +50,50 @@ def request(base, path, payload=None, token=None, status=200):
     except urllib.error.HTTPError as res:
         actual, response = res.code, res.read()
         content_type = res.headers.get_content_type()
-    check(actual == status, f"{req.get_method()} {path}: expected {status}, got {actual}")
+    # Never include OAuth state, codes, or other query values in diagnostics.
+    public_path = urllib.parse.urlsplit(path).path
+    check(actual == status, f"{req.get_method()} {public_path}: expected {status}, got {actual}")
     return json.loads(response) if response and (content_type == "application/json" or content_type.endswith("+json")) else {}
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def issue_oauth_state(base, provider, status=303):
+    # The synthetic provider is never contacted by this redirect check.
+    opener = urllib.request.build_opener(NoRedirect())
+    url = base + "/v1/auth/oauth/login/" + provider
+    try:
+        with opener.open(url, timeout=15) as res:
+            actual, location, body = res.status, res.headers.get("Location"), res.read()
+    except urllib.error.HTTPError as res:
+        with res:
+            actual, location, body = res.code, res.headers.get("Location"), res.read()
+    check(actual == status, f"OAuth login: expected {status}, got {actual}")
+    if status == 503:
+        check(location is None, "Unavailable OAuth state storage must not redirect")
+        error = json.loads(body)
+        check(error.get("success") is False
+              and error.get("error") == "OAuth state storage unavailable",
+              "OAuth state storage failure must use its stable public error")
+        return None
+    check(location is not None, "OAuth login omitted its redirect")
+    parsed = urllib.parse.urlsplit(location)
+    check((parsed.scheme, parsed.netloc, parsed.path) ==
+          ("http", "127.0.0.1:1", "/authorize"),
+          "Unexpected synthetic OAuth provider redirect")
+    states = urllib.parse.parse_qs(parsed.query).get("state", [])
+    check(len(states) == 1, "OAuth login must issue exactly one state")
+    check(str(uuid.UUID(states[0])) == states[0], "Unexpected OAuth state format")
+    return states[0]
+
+
+def oauth_callback_result(base, provider, state, status):
+    query = urllib.parse.urlencode({"code": "fixture-code", "state": state})
+    return request(base, "/v1/auth/oauth/callback/" + provider + "?" + query,
+                   status=status)
 
 
 def ready(base):
@@ -380,6 +423,21 @@ def verify(image):
             serving_id = cmd(["ps", "-q", "keylo"], "Identify serving Keylo").strip()
             serving_started = run(["docker", "inspect", "--format", "{{.State.StartedAt}}", serving_id],
                                   "Read serving Keylo start time").strip()
+            # A synthetic provider lives only in this disposable database.
+            # Its loopback token endpoint is deliberately not a real provider.
+            oauth_provider = "compose-state-" + uuid.uuid4().hex
+            created = request(base, "/api/oauth/providers", token=recovered_admin, payload={
+                "name": oauth_provider,
+                "client_id": "fixture-oauth-client",
+                "client_secret": secrets.token_urlsafe(24),
+                "authorization_url": "http://127.0.0.1:1/authorize",
+                "token_url": "http://127.0.0.1:1/token",
+                "user_info_url": "http://127.0.0.1:1/user",
+                "scope": "profile",
+                "redirect_url": "http://127.0.0.1/callback",
+            })
+            check(created.get("success") is True, "Synthetic OAuth provider creation failed")
+            pending_oauth_state = issue_oauth_state(base, oauth_provider)
             cmd(["stop", "redis"], "Stop disposable Redis fixture", 45)
             try:
                 unavailable = request(base, "/readyz", status=503)
@@ -394,6 +452,13 @@ def verify(image):
                     check(denied.get("error") == "too_many_requests",
                           f"{endpoint} did not preserve the rate limit error contract")
                 print("Production Redis outage denies password and admin authentication", flush=True)
+                issue_oauth_state(base, oauth_provider, status=503)
+                callback = oauth_callback_result(base, oauth_provider, pending_oauth_state, 503)
+                check(callback.get("success") is False
+                      and callback.get("error") == "OAuth state storage unavailable",
+                      "OAuth callback must fail closed when Redis is unavailable")
+                print("Production OAuth state issuance and consumption fail closed during Redis outage",
+                      flush=True)
             finally:
                 cmd(["start", "redis"], "Restore disposable Redis fixture", 45)
             deadline = time.monotonic() + 40
@@ -425,6 +490,66 @@ def verify(image):
 
             def redis_fixture_command(args, label):
                 return run(redis_command + args, label, timeout=15, env=redis_env).strip()
+
+            pending_key = "keylo:oauth:state:" + pending_oauth_state
+            check(redis_fixture_command(["GET", pending_key],
+                                        "Check pending OAuth fixture marker") == "1",
+                  "Redis outage must not replace or silently consume the issued state")
+            ttl = int(redis_fixture_command(["TTL", pending_key], "Check OAuth state TTL"))
+            check(0 < ttl <= 600, "OAuth state must have a bounded lifetime")
+
+            # Reaching the synthetic loopback exchange failure proves the
+            # state gate passed, not that a real provider authenticated anyone.
+            callback = oauth_callback_result(base, oauth_provider, pending_oauth_state, 400)
+            check(callback.get("error", "").startswith("Failed to exchange code for token:"),
+                  "Restored state did not reach the controlled exchange boundary")
+            check(redis_fixture_command(["EXISTS", pending_key], "Check consumed OAuth state") == "0",
+                  "OAuth state was not atomically consumed")
+            replay = oauth_callback_result(base, oauth_provider, pending_oauth_state, 400)
+            check(replay.get("error") == "Invalid or expired OAuth state",
+                  "Consumed OAuth state must not be reusable")
+            fresh_state = issue_oauth_state(base, oauth_provider)
+            fresh_key = "keylo:oauth:state:" + fresh_state
+            check(redis_fixture_command(["EXPIRE", fresh_key, "1"],
+                                        "Set synthetic state expiry fixture") == "1",
+                  "OAuth expiry fixture could not be prepared")
+            expiry_deadline = time.monotonic() + 5
+            while redis_fixture_command(["EXISTS", fresh_key], "Wait for fixture expiry") != "0":
+                check(time.monotonic() < expiry_deadline, "OAuth state fixture did not expire")
+                time.sleep(0.2)
+            expired = oauth_callback_result(base, oauth_provider, fresh_state, 400)
+            check(expired.get("error") == "Invalid or expired OAuth state",
+                  "Expired OAuth state must be rejected")
+            print("Production OAuth state recovers, consumes once, rejects replay and expiry",
+                  flush=True)
+
+            # Inject one wrong-type value into a state just issued for this
+            # fixture. Redis stays healthy; the real GETDEL command must
+            # report an error, not trigger an in-memory fallback.
+            malformed_state = issue_oauth_state(base, oauth_provider)
+            malformed_key = "keylo:oauth:state:" + malformed_state
+            try:
+                check(redis_fixture_command(["DEL", malformed_key],
+                                            "Prepare synthetic OAuth state type fixture") == "1",
+                      "Expected one newly issued state")
+                check(redis_fixture_command(["LPUSH", malformed_key, "fixture-value"],
+                                            "Create synthetic state with wrong data type") == "1",
+                      "Unexpected synthetic state list size")
+                check(redis_fixture_command(["EXPIRE", malformed_key, "60"],
+                                            "Bound synthetic state fixture lifetime") == "1",
+                      "Synthetic state fixture must expire")
+                ready(base)
+                rejected = oauth_callback_result(base, oauth_provider, malformed_state, 503)
+                check(rejected.get("success") is False
+                      and rejected.get("error") == "OAuth state storage unavailable",
+                      "Real Redis command error must fail closed")
+                check(redis_fixture_command(["TYPE", malformed_key],
+                                            "Check synthetic state type") == "list",
+                      "Failed GETDEL unexpectedly changed the fixture")
+                print("Production OAuth state rejects a real Redis command error", flush=True)
+            finally:
+                redis_fixture_command(["DEL", malformed_key], "Remove synthetic state type fixture")
+            ready(base)
 
             def scoped_fixture_counter(principal):
                 prefix = "keylo:auth:rate:"

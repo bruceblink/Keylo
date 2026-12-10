@@ -830,6 +830,8 @@ Keylo 2.0 使用 refresh session 作为稳定会话索引：
 | GET | `/v1/auth/oauth/login/{provider}` | 否 | 跳转到 OAuth 提供方 |
 | GET | `/v1/auth/oauth/callback/{provider}` | 否 | OAuth 回调并签发系统 token |
 
+OAuth state 的存储来源在启动配置时确定。生产环境或已配置 Redis 的环境必须由 Redis 确认写入和消费；Redis 连接、命令错误或超时不回退进程内存。登录入口在 state 写入成功后才返回跳转。state 不存在、已过期或已经消费时，回调保持 HTTP 400；存储不可用时，登录、回调和账户关联的 state 检查返回 HTTP 503，响应为 `{"success":false,"error":"OAuth state storage unavailable"}`。未配置 Redis 的非生产环境保留进程内存一次性消费。该规则仅描述 state 存储可用性和消费边界，不改变提供商交换授权码的接口。
+
 ### 8.2 OAuth 管理接口（admin）
 
 > 路径前缀：`/api/oauth`

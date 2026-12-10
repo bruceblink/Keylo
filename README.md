@@ -32,7 +32,7 @@
 * ✅ 生产环境强制 Redis 限流，连接、计数更新或超时失败时拒绝认证限流请求，禁止降级为内存模式
 * ✅ 密码复杂度策略（大写、小写、数字、特殊字符）
 * ✅ 可配置 SMTP 账户邮件投递，支持一次性令牌失败撤销和生产密文密码校验
-* ✅ OAuth state 原子消费（GETDEL），消除 TOCTOU 竞态
+* ✅ OAuth state 原子消费（GETDEL）；生产环境或已配置 Redis 时固定使用 Redis，存储不可用返回 HTTP 503，不降级为进程内存
 * ✅ 服务 Token audience 严格校验
 * ✅ 数据库连接池大小可通过 `DB_POOL_SIZE` 环境变量配置
 * ✅ 启动默认 fail-fast：数据库初始化失败不会静默降级，除非显式启用 `ALLOW_IN_MEMORY_FALLBACK`
