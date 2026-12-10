@@ -53,7 +53,7 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 | 19 | 工具链与维护文档对齐 | 已完成 | PR #9、#10 已通过完整 CI 并 Rebase 合并；固定 Go 1.27.3、Rust 1.100.1，保留 Debian Trixie/musl/scratch 生产镜像，验证缓存恢复、纯文档过滤与全部既有门禁（实际纯文档事件验证见后续记录）。 |
 | 20 | JWT 密钥生命周期持久化一致性补齐 | 已完成 | PR #12、#13、#14 均已通过完整 CI 并 Rebase 合并；单进程七文件提交、失败回滚、未完成事务拒绝启动、人工恢复、跨操作竞争及审计失败语义通过专项验证。 |
 | 21 | JWT 密钥来源与管理操作一致性 | 已完成 | PR #15 已通过完整 CI 并 Rebase 合并；显式文件路径不回退，固定密钥来源仍可签发验签，三个管理操作写盘前拒绝。 |
-| 22 | Redis 认证限流失败关闭与恢复验证 | 进行中 | 针对既有 Redis 故障验证缺口，修复 INCR/EXPIRE 错误被视为允许请求的问题，限制等待时间，补齐隔离生产环境断连与恢复回归；实际 CI 待验收。 |
+| 22 | Redis 认证限流失败关闭与恢复验证 | 进行中 | 针对既有 Redis 故障验证缺口，修复 INCR/EXPIRE 错误被视为允许请求的问题，限制等待时间，补齐隔离生产环境断连与恢复回归；PR #16 已通过完整 CI 并 Rebase 合并，真实 Redis 命令级失败矩阵仍待验证。 |
 
 阶段 8–12 来自第 11 节的原始审查。阶段 13 来自本轮新增 R12，已完成实现并等待依赖环境验证；阶段 14 已完成，阶段 15 进入实现，不改变已完成阶段编号。阶段 16–18 把原有 R8–R10 明确列入顺序。每项须在前一项结束后复核范围，不同时启动多个产品切片；新增协议和控制台功能仍遵守第 8.2 节的进入条件。
 
@@ -426,9 +426,13 @@ SMTP 运维文档均已完成并通过本机 Docker 全量验证。`/metrics` �
 
 - 两类 Redis 限流路径共用计数更新函数；使用原有 INCR/EXPIRE 权限，非事务 pipeline 同批发送并检查两项响应。拒绝错误、超时、缺失确认、非正计数和超过额度的计数；以 i64 比较，避免截断为 u32。每次更新固定桶 key 的 TTL 不改变其限流时间窗口；部分成功不减计数，不宣称 Redis 多命令事务原子性。
 - Redis 连接与每个计数命令批次分别设置 3 秒超时。生产无 Redis 或连接失败拒绝，不回退内存；开发保留原连接失败时的本地回退。已经连通但命令更新失败时，两种环境均拒绝。日志使用固定错误描述，不写用户标识或 Redis 错误详情。现有 HTTP 429/too_many_requests 语义保持。
-- 单元测试验证合成 Redis 命令错误、超时、EXPIRE 未确认、非正和大计数。隔离生产 Compose 测试只停止本轮 Redis 服务，验证 readiness 503、healthz 仍可用、有效用户和管理认证均拒绝，Redis 恢复后 readiness 与认证恢复且 Keylo 不重启。该真实依赖测试仍待 GitHub CI。
+- 单元测试验证合成 Redis 命令错误、超时、EXPIRE 未确认、非正和大计数。隔离生产 Compose 测试只停止本轮 Redis 服务，验证 readiness 503、healthz 仍可用、有效用户和管理认证均拒绝，Redis 恢复后 readiness 与认证恢复且 Keylo 不重启。该真实依赖测试已由 PR #16 的 Production Compose 实际验证。
 - 当前执行环境未允许生成 Redis ACL 命令拒绝专项 fixture；本轮不修改 Redis ACL，合成响应测试不能替代真实 Redis 命令拒绝或故障恢复证据。真实 Redis 命令级失败矩阵仍是待验证项。OAuth state、账号锁定计数、Redis 持久化和多实例 HA 不属于本轮关闭范围。
 - 验收：保持原四项完整 CI 门禁；核对新增单元回归、生产断连/恢复记录及阶段 20、21 原有专项均执行成功后才允许合并。若真实命令故障缺口仍未取得证据，则保留阶段 22 未完整验收状态。
+
+2026-12-10 阶段 22 首个切片验收：PR #16 的 head `1eb4fce5250b62d0b88d1fb654b9881486155fa9`、base `71c511c613dcace80e7db9b204a6072d56c1ba3f` 在 [CI 48481292320](https://github.com/bruceblink/Keylo/actions/runs/48481292320) 四个 job 与全部必要步骤成功后，使用 expected head SHA 执行 Rebase 合并至 `e304f9878172a3063b2703652691fb4f0782eb2f`；main tree 与验收 head 一致，原分支已删除。[Run Tests](https://github.com/bruceblink/Keylo/actions/runs/48481292320/job/148929269645) 确认严格 Clippy、`redis_rate_counter_requires_confirmed_increment_and_expiry`、阶段 20/21 及前置专项回归通过；正常 Rust 测试 334 项通过、0 项失败，1 项既有专用故障探针按设计 ignored 并由独立脚本运行，21 项故障检查通过（另有清理成功记录）；受控浏览器 7 项、真实服务浏览器 6 项通过；LLVM 行覆盖率 74.72%（23183/31026）。[Production Compose](https://github.com/bruceblink/Keylo/actions/runs/48481292320/job/148929269975) 实际验证 Redis 停止后拒绝密码和管理认证、恢复后无需重启 Keylo 即恢复认证，原有 MFA/JWT 人工恢复与重启回归通过。Integration Examples 与 Security Audit 按原门禁通过；独立 [主线 CI 48489669003](https://github.com/bruceblink/Keylo/actions/runs/48489669003) 在记录时仍在运行。此结果仅验收首个切片；真实 Redis 命令级失败矩阵尚未验收，阶段 22 保持进行中。
+
+下一切片仅使用隔离测试数据补齐真实 Redis 命令错误与恢复验证，不修改 Redis ACL，不接触真实生产数据，不增加多实例能力或扩大至其他认证机制。合成响应及断连实测不能替代真实命令级失败证据。
 
 ## 9. 每个功能的发布前检查
 
