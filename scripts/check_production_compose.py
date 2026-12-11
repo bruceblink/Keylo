@@ -6,6 +6,7 @@ and isolated loopback ports are used. Never print response bodies or secrets.
 """
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import hmac
 import ipaddress
@@ -126,15 +127,29 @@ def check_login_lockout(base, redis_command, admin_token, user_credentials, admi
         "client_type": "public", "redirect_uris": [redirect],
     })
     check(created.get("success") is True, "Synthetic OIDC client creation failed")
+    service_id = "compose-service-lockout-" + uuid.uuid4().hex
+    service_secret = secrets.token_urlsafe(32)
+    registered = request(base, "/v1/admin/services", token=admin_token, payload={
+        "service_id": service_id, "service_secret": service_secret,
+        "name": "Compose service lockout regression",
+        "allowed_scopes": ["read"], "allowed_audiences": ["fixture-api"],
+    })
+    check(registered.get("service_id") == service_id, "Synthetic service registration failed")
+    service_credentials = {"client_id": service_id, "client_secret": service_secret}
     wrong_secret = secrets.token_urlsafe(32)
     failures = []
 
     def login(endpoint, credentials, correct, status, error=None):
         password = credentials["client_secret"] if correct else wrong_secret
         if endpoint != "/v1/oidc/login":
-            response = request(base, endpoint, payload={
-                "client_id": credentials["client_id"], "client_secret": password,
-            }, status=status)
+            if endpoint == "/v1/service/token":
+                payload = {
+                    "service_id": credentials["client_id"], "service_secret": password,
+                    "scope": "read", "audience": "fixture-api",
+                }
+            else:
+                payload = {"client_id": credentials["client_id"], "client_secret": password}
+            response = request(base, endpoint, payload=payload, status=status)
             if status == 200:
                 check(bool(response.get("access_token")), "Expected an access token")
             if error:
@@ -184,8 +199,11 @@ def check_login_lockout(base, redis_command, admin_token, user_credentials, admi
         ("/v1/auth/token", user_credentials),
         ("/v1/admin/token", admin_credentials),
         ("/v1/oidc/login", user_credentials),
+        ("/v1/service/token", service_credentials),
     ):
         principal = credentials["client_id"]
+        if endpoint == "/v1/service/token":
+            principal = "service-token:failure:" + hashlib.sha256(principal.encode()).hexdigest()
         lock_key = "keylo:auth:lock:" + principal
         fail_key = "keylo:auth:fail:" + principal
         wrong_status = 200 if endpoint == "/v1/oidc/login" else 401
@@ -276,6 +294,56 @@ def check_login_lockout(base, redis_command, admin_token, user_credentials, admi
         login("/v1/oidc/login", user_credentials, True, 200)
 
     case("API/OIDC shared lock and expiry", shared_lock, lock_key, fail_key)
+    # Exercise the exact Lua program embedded in AppState with the real
+    # generated ACL. A deterministic check -> failure -> clear ordering
+    # proves a success cannot erase a lock installed during authentication.
+    script = (ROOT / "src" / "redis" / "login_lockout.lua").read_text(encoding="utf-8")
+    race_principal = "compose-lockout-race-" + uuid.uuid4().hex
+    race_lock = "keylo:auth:lock:" + race_principal
+    race_fail = "keylo:auth:fail:" + race_principal
+
+    def operation(name, threshold=5):
+        now = int(time.time())
+        return redis_command(
+            ["EVAL", script, "2", race_lock, race_fail, name, str(now),
+             str(threshold), "300", str(now + 300)], "Execute lockout transition",
+        )
+
+    def clear_race():
+        check(operation("check") == "0", "Fixture must initially be unlocked")
+        check(operation("record", 1) == "0", "Failure must establish a lock")
+        marker = redis_command(["GET", race_lock], "Read installed lock")
+        check(operation("clear") == "1", "Concurrent lock must deny success clear")
+        check(redis_command(["GET", race_lock], "Read preserved lock") == marker,
+              "Denied clear must retain the active lock")
+
+    def concurrent_failures():
+        # All calls use independent connections and the same synthetic keys.
+        # A script serializes each transition; exactly the threshold creates
+        # one lock, and later failures do not extend it or recreate a counter.
+        with ThreadPoolExecutor(max_workers=6) as workers:
+            results = list(workers.map(lambda _: operation("record"), range(8)))
+        check(results.count("0") == 5 and results.count("1") == 3,
+              "Concurrent failures did not serialize at the threshold")
+        check(operation("check") == "1", "Concurrent failures must establish a lock")
+        check(redis_command(["EXISTS", race_fail], "Check retired counter") == "0",
+              "Threshold transition must retire the failure counter")
+        marker = redis_command(["GET", race_lock], "Read concurrent lock")
+        check(operation("record") == "1", "An active lock must remain active")
+        check(redis_command(["GET", race_lock], "Check lock deadline") == marker,
+              "Later failures must not extend an active lock")
+        check(operation("clear") == "1", "Clear must preserve the concurrent lock")
+
+    def stale_marker():
+        redis_command(["SET", race_lock, str(int(time.time()) - 1), "EX", "120"],
+                      "Install expired timestamp fixture")
+        check(operation("check") == "0", "Expired timestamp must not lock a principal")
+        check(operation("record", 1) == "0", "A new failure must install a fresh lock")
+        check(operation("clear") == "1", "Stale success must not remove the new lock")
+
+    case("Redis check/failure/clear ordering", clear_race, race_lock, race_fail)
+    case("Redis concurrent threshold transition", concurrent_failures, race_lock, race_fail)
+    case("Redis stale marker/new lock ordering", stale_marker, race_lock, race_fail)
     check(not failures, f"{len(failures)} lockout regression cases failed")
 
 

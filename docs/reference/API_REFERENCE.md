@@ -45,8 +45,11 @@
 - `role_not_bound`
 - `service_client_not_authorized`
 - `too_many_requests`
+- `login_lockout_unavailable`（HTTP 503，`code=1023`）
 
 ---
+
+账号锁定保护覆盖 `POST /v1/auth/token`、`POST /v1/admin/token`、`POST /v1/oidc/login` 和 `POST /v1/service/token`。生产环境或已配置 Redis 时，锁定状态仅以 Redis 为权威来源；单次锁定存储操作（含连接）的总预算为 3 秒。无法确认锁定查询、失败记录或成功清除时，返回 HTTP 503 和 `login_lockout_unavailable`，不签发新的 Token 或浏览器 Cookie，也不泄露 Redis 原始错误。正常的活动锁、成功清除期间发现的新活动锁以及独立限流拒绝仍返回 HTTP 429 和 `too_many_requests`。非生产且未配置 Redis 时才使用本地锁定状态。Redis 现有键格式保留；需允许已有部署 ACL 中的脚本执行和对应键的 GET、SET、DEL。超时结果可能不确定，不能把 HTTP 503 解释为写入一定没有发生，也不能通过清空真实锁定记录恢复服务。
 
 ## 2. 系统与公开接口
 

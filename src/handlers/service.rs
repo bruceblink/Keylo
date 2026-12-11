@@ -83,7 +83,7 @@ pub async fn service_token(
     }
 
     let failure_key = format!("service-token:failure:{service_id_hash}");
-    if state.is_login_locked(&failure_key).await.is_some() {
+    if state.is_login_locked(&failure_key).await? {
         let detail = service_token_audit_detail(
             &client_ip_hash,
             "Service token login is locked due to repeated failures",
@@ -107,7 +107,7 @@ pub async fn service_token(
                         state.config.max_failed_login_attempts,
                         state.config.login_lockout_seconds,
                     )
-                    .await;
+                    .await?;
                 let detail = service_token_audit_detail(
                     &client_ip_hash,
                     "Service client is not registered or active",
@@ -128,7 +128,7 @@ pub async fn service_token(
                         state.config.max_failed_login_attempts,
                         state.config.login_lockout_seconds,
                     )
-                    .await;
+                    .await?;
                 let detail =
                     service_token_audit_detail(&client_ip_hash, "Invalid service credentials");
                 audit_service_event(&state, "service.token.failed", service_actor, Some(&detail))
@@ -136,7 +136,7 @@ pub async fn service_token(
                 return Err(AuthError::WrongCredentials);
             }
             svc_db::ServiceCredentialVerification::Authorized(policy) => {
-                state.clear_login_failures(&failure_key).await;
+                state.clear_login_failures(&failure_key).await?;
                 let granted_scopes = resolve_scopes(&payload.scope, &policy.allowed_scopes)?;
                 let audience = resolve_audience(&payload.audience, &policy.allowed_audiences)?;
                 let expires_in = policy

@@ -34,9 +34,19 @@ pub enum AuthError {
     RoleNotBound,
     ServiceClientNotAuthorized,
     TooManyRequests,
+    LoginLockoutUnavailable,
     Conflict(String),
     InvalidRequest(String),
     InternalServerError(String),
+}
+
+impl From<crate::state::LoginLockoutError> for AuthError {
+    fn from(error: crate::state::LoginLockoutError) -> Self {
+        match error {
+            crate::state::LoginLockoutError::Locked => Self::TooManyRequests,
+            crate::state::LoginLockoutError::Unavailable => Self::LoginLockoutUnavailable,
+        }
+    }
 }
 
 impl fmt::Display for AuthError {
@@ -63,6 +73,7 @@ impl fmt::Display for AuthError {
                 write!(f, "Service client not authorized")
             }
             AuthError::TooManyRequests => write!(f, "Too many requests"),
+            AuthError::LoginLockoutUnavailable => write!(f, "Login lockout unavailable"),
             AuthError::Conflict(msg) => write!(f, "Conflict: {}", msg),
             AuthError::InvalidRequest(msg) => write!(f, "Invalid request: {}", msg),
             AuthError::InternalServerError(msg) => write!(f, "Internal server error: {}", msg),
@@ -194,6 +205,12 @@ impl IntoResponse for AuthError {
                 "too_many_requests",
                 "Too many requests".to_string(),
             ),
+            AuthError::LoginLockoutUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                1023,
+                "login_lockout_unavailable",
+                "Login lockout unavailable".to_string(),
+            ),
             AuthError::Conflict(message) => (StatusCode::CONFLICT, 1020, "conflict", message),
             AuthError::InvalidRequest(message) => {
                 (StatusCode::BAD_REQUEST, 1021, "invalid_request", message)
@@ -244,6 +261,23 @@ mod tests {
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
 
         assert_eq!(json["error"], "invalid_audience");
+    }
+
+    #[tokio::test]
+    async fn login_lockout_errors_preserve_distinct_public_contracts() {
+        let locked = AuthError::from(crate::state::LoginLockoutError::Locked).into_response();
+        assert_eq!(locked.status(), StatusCode::TOO_MANY_REQUESTS);
+        let unavailable =
+            AuthError::from(crate::state::LoginLockoutError::Unavailable).into_response();
+        assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = unavailable.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "code": 1023, "error": "login_lockout_unavailable", "message": "Login lockout unavailable"
+            })
+        );
     }
 
     #[tokio::test]

@@ -358,6 +358,16 @@ impl Default for AppState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OAuthStateStorageError;
 
+/// Distinguish a confirmed active lock from an unavailable authority.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginLockoutError {
+    Locked,
+    Unavailable,
+}
+
+const REDIS_LOGIN_LOCKOUT_TIMEOUT: Duration = Duration::from_secs(3);
+const LOGIN_LOCKOUT_SCRIPT: &str = include_str!("redis/login_lockout.lua");
+
 const REDIS_OAUTH_STATE_TIMEOUT: Duration = Duration::from_secs(3);
 
 // Bound the Redis connection and each command batch. A failed or
@@ -564,35 +574,76 @@ impl AppState {
         Ok(states.remove(state).is_some_and(|expiry| expiry > now))
     }
 
-    pub async fn is_login_locked(&self, principal: &str) -> Option<i64> {
-        if let Some(redis_client) = &self.redis_client {
-            if let Ok(mut conn) = redis_client.get_multiplexed_async_connection().await {
-                let key = format!("auth:lock:{}", principal);
-                let namespaced_key = self.redis_key(&key);
-                if let Ok(Some(locked_until)) = conn.get::<_, Option<i64>>(&namespaced_key).await {
-                    let now = chrono::Utc::now().timestamp();
-                    if locked_until > now {
-                        return Some(locked_until - now);
-                    }
-                    let _ = conn.del::<_, i32>(&namespaced_key).await;
-                    return None;
-                }
+    fn login_lockout_requires_redis(&self) -> bool {
+        self.config.is_production() || self.config.redis_url.is_some()
+    }
+
+    /// One budget includes both connection establishment and the operation.
+    /// A missing connection, invalid reply, or ambiguous timeout never
+    /// selects the process-local store or grants authentication.
+    async fn redis_login_lockout(
+        &self,
+        principal: &str,
+        operation: &str,
+        max_failed_attempts: u32,
+        lockout_seconds: i64,
+    ) -> Result<bool, LoginLockoutError> {
+        let client = self
+            .redis_client
+            .as_ref()
+            .ok_or(LoginLockoutError::Unavailable)?;
+        let lock_key = self.redis_key(&format!("auth:lock:{principal}"));
+        let fail_key = self.redis_key(&format!("auth:fail:{principal}"));
+        let result = tokio::time::timeout(REDIS_LOGIN_LOCKOUT_TIMEOUT, async {
+            let mut conn = client.get_multiplexed_async_connection().await?;
+            let now = Utc::now().timestamp();
+            // Only record uses the threshold and expiry. Its caller
+            // validated positivity; check timestamp overflow here.
+            let expires = now.checked_add(lockout_seconds).ok_or_else(|| {
+                redis::RedisError::from((
+                    redis::ErrorKind::Server(redis::ServerErrorKind::ResponseError),
+                    "Invalid login lockout expiry",
+                ))
+            })?;
+            redis::cmd("EVAL")
+                .arg(LOGIN_LOCKOUT_SCRIPT)
+                .arg(2)
+                .arg(&lock_key)
+                .arg(&fail_key)
+                .arg(operation)
+                .arg(now)
+                .arg(max_failed_attempts)
+                .arg(lockout_seconds)
+                .arg(expires)
+                .query_async::<i64>(&mut conn)
+                .await
+        })
+        .await;
+        match result {
+            Ok(Ok(0)) => Ok(false),
+            Ok(Ok(1)) => Ok(true),
+            _ => {
+                tracing::warn!("Login lockout storage did not confirm operation");
+                Err(LoginLockoutError::Unavailable)
             }
         }
+    }
 
-        let now = chrono::Utc::now().timestamp();
+    pub async fn is_login_locked(&self, principal: &str) -> Result<bool, LoginLockoutError> {
+        if self.login_lockout_requires_redis() {
+            return self.redis_login_lockout(principal, "check", 0, 0).await;
+        }
+
         let mut attempts = self.login_attempts.write().await;
-
-        // 清理过期且无失败计数的记录
+        let now = Utc::now().timestamp();
         attempts.retain(|_, (count, locked_until)| *locked_until > now || *count > 0);
-
         match attempts.get(principal).copied() {
-            Some((_, locked_until)) if locked_until > now => Some(locked_until - now),
-            Some((_, locked_until)) if locked_until <= now && locked_until > 0 => {
+            Some((_, locked_until)) if locked_until > now => Ok(true),
+            Some((_, locked_until)) if locked_until > 0 => {
                 attempts.remove(principal);
-                None
+                Ok(false)
             }
-            _ => None,
+            _ => Ok(false),
         }
     }
 
@@ -601,60 +652,54 @@ impl AppState {
         principal: &str,
         max_failed_attempts: u32,
         lockout_seconds: i64,
-    ) {
-        if let Some(redis_client) = &self.redis_client {
-            if let Ok(mut conn) = redis_client.get_multiplexed_async_connection().await {
-                let now = chrono::Utc::now().timestamp();
-                let lock_key = self.redis_key(&format!("auth:lock:{}", principal));
-                let fail_key = self.redis_key(&format!("auth:fail:{}", principal));
-
-                if conn.exists::<_, bool>(&lock_key).await.unwrap_or(false) {
-                    return;
-                }
-
-                let failures = conn.incr::<_, _, i64>(&fail_key, 1).await.unwrap_or(1);
-                let _ = conn.expire::<_, bool>(&fail_key, lockout_seconds).await;
-                if failures as u32 >= max_failed_attempts {
-                    let locked_until = now + lockout_seconds;
-                    let _ = conn
-                        .set_ex::<_, _, ()>(&lock_key, locked_until, lockout_seconds as u64)
-                        .await;
-                    let _ = conn.del::<_, i32>(&fail_key).await;
-                }
-                return;
-            }
+    ) -> Result<(), LoginLockoutError> {
+        if lockout_seconds <= 0 || max_failed_attempts == 0 {
+            return Err(LoginLockoutError::Unavailable);
+        }
+        if self.login_lockout_requires_redis() {
+            self.redis_login_lockout(principal, "record", max_failed_attempts, lockout_seconds)
+                .await?;
+            return Ok(());
         }
 
-        let now = chrono::Utc::now().timestamp();
         let mut attempts = self.login_attempts.write().await;
-
+        let now = Utc::now().timestamp();
+        let locked_until = now
+            .checked_add(lockout_seconds)
+            .ok_or(LoginLockoutError::Unavailable)?;
         let entry = attempts.entry(principal.to_string()).or_insert((0, 0));
-
-        // 仍在锁定中，不重复累计
         if entry.1 > now {
-            return;
+            return Ok(());
         }
-
-        entry.0 += 1;
+        if entry.1 > 0 {
+            *entry = (0, 0);
+        }
+        entry.0 = entry.0.saturating_add(1);
         if entry.0 >= max_failed_attempts {
-            entry.0 = 0;
-            entry.1 = now + lockout_seconds;
+            *entry = (0, locked_until);
         }
+        Ok(())
     }
 
-    pub async fn clear_login_failures(&self, principal: &str) {
-        if let Some(redis_client) = &self.redis_client {
-            if let Ok(mut conn) = redis_client.get_multiplexed_async_connection().await {
-                let fail_key = format!("auth:fail:{}", principal);
-                let lock_key = format!("auth:lock:{}", principal);
-                let _ = conn.del::<_, i32>(&self.redis_key(&fail_key)).await;
-                let _ = conn.del::<_, i32>(&self.redis_key(&lock_key)).await;
-                return;
+    /// A success clears failures only if no active lock exists at the
+    /// linearization point. An intervening threshold crossing denies success.
+    pub async fn clear_login_failures(&self, principal: &str) -> Result<(), LoginLockoutError> {
+        if self.login_lockout_requires_redis() {
+            if self.redis_login_lockout(principal, "clear", 0, 0).await? {
+                return Err(LoginLockoutError::Locked);
             }
+            return Ok(());
         }
 
         let mut attempts = self.login_attempts.write().await;
+        if attempts
+            .get(principal)
+            .is_some_and(|(_, until)| *until > Utc::now().timestamp())
+        {
+            return Err(LoginLockoutError::Locked);
+        }
         attempts.remove(principal);
+        Ok(())
     }
 
     pub async fn allow_auth_request(
@@ -957,5 +1002,131 @@ mod tests {
         assert!(text.contains("keylo_http_requests_in_flight 0"));
         assert!(text.contains("keylo_http_request_duration_milliseconds_bucket{le=\"10\"} 3"));
         assert!(text.contains("keylo_http_request_duration_milliseconds_bucket{le=\"+Inf\"} 3"));
+    }
+}
+
+#[cfg(test)]
+mod login_lockout_tests {
+    use super::*;
+
+    fn development_state() -> AppState {
+        AppState::new(Config::default(), None).unwrap()
+    }
+
+    #[tokio::test]
+    async fn required_redis_lockout_never_falls_back_to_local_state() {
+        for (environment, redis_url) in [
+            ("production", None),
+            ("production", Some("invalid-redis-fixture-url".to_owned())),
+            ("development", Some("invalid-redis-fixture-url".to_owned())),
+        ] {
+            let state = AppState::new(
+                Config {
+                    environment: environment.to_owned(),
+                    redis_url,
+                    mail_provider: "disabled".to_owned(),
+                    ..Config::default()
+                },
+                None,
+            )
+            .unwrap();
+            assert!(state.redis_client.is_none());
+            let principal = "synthetic-existing";
+            let before = (2, Utc::now().timestamp() + 300);
+            state
+                .login_attempts
+                .write()
+                .await
+                .insert(principal.into(), before);
+            assert_eq!(
+                state.is_login_locked(principal).await,
+                Err(LoginLockoutError::Unavailable)
+            );
+            assert_eq!(
+                state.record_login_failure(principal, 3, 300).await,
+                Err(LoginLockoutError::Unavailable)
+            );
+            assert_eq!(
+                state.clear_login_failures(principal).await,
+                Err(LoginLockoutError::Unavailable)
+            );
+            let local = state.login_attempts.read().await;
+            assert_eq!(local.len(), 1);
+            assert_eq!(local.get(principal), Some(&before));
+        }
+    }
+
+    #[tokio::test]
+    async fn stalled_redis_connection_denies_operations_within_total_budget() {
+        // A synthetic loopback listener accepts TCP connections but sends no
+        // Redis reply. This exercises the application-level timeout, not a
+        // claim that a real Redis command timeout has been reproduced.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let state = AppState::new(
+            Config {
+                environment: "development".to_owned(),
+                redis_url: Some(format!("redis://{}/", listener.local_addr().unwrap())),
+                mail_provider: "disabled".to_owned(),
+                ..Config::default()
+            },
+            None,
+        )
+        .unwrap();
+        let principal = "synthetic-timeout";
+        let before = (2, 0);
+        state
+            .login_attempts
+            .write()
+            .await
+            .insert(principal.into(), before);
+        let (check, record, clear) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(
+                state.is_login_locked(principal),
+                state.record_login_failure(principal, 3, 300),
+                state.clear_login_failures(principal),
+            )
+        })
+        .await
+        .expect("All operations must respect the three-second budget");
+        assert_eq!(check, Err(LoginLockoutError::Unavailable));
+        assert_eq!(record, Err(LoginLockoutError::Unavailable));
+        assert_eq!(clear, Err(LoginLockoutError::Unavailable));
+        assert_eq!(
+            state.login_attempts.read().await.get(principal),
+            Some(&before)
+        );
+        drop(listener);
+    }
+
+    #[tokio::test]
+    async fn local_clear_never_erases_a_lock_created_after_credential_check_started() {
+        let state = development_state();
+        let principal = "synthetic-race";
+        assert_eq!(state.is_login_locked(principal).await, Ok(false));
+        state.record_login_failure(principal, 1, 300).await.unwrap();
+        assert_eq!(
+            state.clear_login_failures(principal).await,
+            Err(LoginLockoutError::Locked)
+        );
+        assert_eq!(state.is_login_locked(principal).await, Ok(true));
+    }
+
+    #[tokio::test]
+    async fn local_lock_expires_and_success_clears_partial_failures() {
+        let state = development_state();
+        let principal = "synthetic-expiry";
+        state.record_login_failure(principal, 2, 300).await.unwrap();
+        assert_eq!(state.clear_login_failures(principal).await, Ok(()));
+        state.record_login_failure(principal, 2, 300).await.unwrap();
+        assert_eq!(state.is_login_locked(principal).await, Ok(false));
+        state.record_login_failure(principal, 2, 300).await.unwrap();
+        assert_eq!(state.is_login_locked(principal).await, Ok(true));
+        state
+            .login_attempts
+            .write()
+            .await
+            .insert(principal.into(), (0, Utc::now().timestamp() - 1));
+        assert_eq!(state.is_login_locked(principal).await, Ok(false));
+        assert_eq!(state.clear_login_failures(principal).await, Ok(()));
     }
 }
