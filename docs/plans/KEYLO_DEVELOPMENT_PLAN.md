@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-11
 >
-> 最新复核：2026-12-10。阶段 0–23 已完成各自约定验收范围；R13 依赖安全维护已完成。最新验收见第 13.5 节，R14 当前切片见第 13.6 节；历史审查快照和实施过程不覆盖该结论。本次归档仅修改计划，不改变产品代码、CI、部署或发布配置。
+> 最新复核：2026-12-11。阶段 0–23 已完成各自约定验收范围；R13 依赖安全维护已完成。R14 正在修复生产 ACL 兼容性，最新实现及验收状态以第 13.6 节末尾记录为准；历史快照和未通过方案不覆盖该结论。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -618,3 +618,8 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 修复切片：保留 Redis 键与配置，使用现有生成 ACL 的脚本权限；Lua 在 Redis 内串行执行锁定查询、失败状态迁移和成功清除，拒绝异常锁和非法/溢出计数，比较十进制整数时不经 Lua 浮点数窄化；阈值以下以 SET EX 同时确认写入与 TTL，达到阈值时先写锁后清除计数。成功清除遇到并发新锁返回 429，不发新 token/cookie。独立限流仍保留 429；无法确认锁存储操作为 503（1023 / login_lockout_unavailable）。OIDC 保持数据库插入成功才尝试清除，清除拒绝时不返回 cookie，并尝试撤销本次未签发会话。Redis Lua 不是回滚事务，超时或部分命令失败可能已有写入；不自动清空锁状态。Redis Cluster 跨 slot、真实 ACL 拒绝/命令超时、多实例 HA 与跨 PostgreSQL/Redis 原子事务均不在本轮验收范围。
 - 追加覆盖：服务凭据真实 HTTP（相同七组），实际 Redis 三组同脚本交错/并发测试，缺失或无效 Redis 配置、本地锁定及合成 TCP 停滞预算测试、稳定机读错误响应、真实 PostgreSQL OIDC session insert 阻塞期间新锁出现时不返回 cookie 并撤销未签发会话。以上为实现及待验收范围，不代表绿测试通过；R14 保持进行中，候选 B–F 仍冻结。仅在最新 head 的完整门禁通过后合并并独立记录最终证据。
 - 本地增量验证：2026-12-11 Sprite 中临时解包 Redis 8.0.5 与运行库，使用仅绑定 loopback 的隔离 Redis 进程及等效生成 ACL；九组真实脚本回归全部通过，覆盖正常计数/TTL/清除、非法锁标记、非法/负数/溢出计数、宽整数阈值、TTL 修复、清除竞争、并发阈值、不续锁、过期及真实 WRONGTYPE。停止临时实例；未修改系统 Redis 服务或生产 ACL。Python 语法/CLI、Cargo 锁定依赖元数据、Rustfmt 与 Git 差异检查通过。该本地脚本实测不替代生产 Compose HTTP、Rust 测试或完整 CI 门禁。
+
+- **生产 ACL 兼容性纠正（此前 Lua 方案不通过）**：[CI 48725886015](https://github.com/bruceblink/Keylo/actions/runs/48725886015) head `5f79d6e5ed44c16eca7c94b9149ca3d6e0094f47` 的 Run Tests、Security Audit、Integration Examples 通过，[Production Compose 149783161456](https://github.com/bruceblink/Keylo/actions/runs/48725886015/job/149783161456) 在首次管理员登录返回 503，未进入 R14 绿测试矩阵。根因是 `generate-deployment` 实际使用 `write_keylo_redis_secret`，其 ACL 不含脚本权限；此前本地使用带脚本权限的手工 ACL，不能作为生产兼容性证据。撤销此前 Lua 方案，不更改实际 ACL、密钥工具或部署配置。
+- 修正实现：使用现有 GET、INCR、EXPIRE、SET NX EX、DEL；64 个有界分片互斥锁由同一 AppState 的所有克隆共享，Redis 仍是唯一权威数据源。总预算 3 秒包含等待分片、连接和命令。INCR 与 EXPIRE 必须都确认；若达到阈值但锁创建失败，保留计数，后续正确凭据不能清除已达到阈值的失败计数并获得 token。成功清除只删除失败计数，不删除或覆盖已有 Redis 锁定键；若锁时间戳过期但键仍存在，阈值迁移失败关闭，待自然过期或明确运维修复。单实例正常完成的操作串行化，不承诺超时后延迟执行的命令或多实例跨连接原子性；INCR/EXPIRE 部分失败和其他不确定结果不能视为回滚。HTTP 429/503、OIDC 未签发会话撤销等已冻结契约保留。
+- 修正验收矩阵：保留 29 组既有密码/管理员/OIDC/服务 HTTP 与共享锁过期回归；将三组依赖 EVAL 的脚本测试替换为四组真实 HTTP/Redis/PostgreSQL 回归（并发阈值、OIDC 插入阻塞时产生新锁、未完成阈值迁移、异常旧锁过期后恢复），共 33 组；新增实际生产 ACL 拒绝 EVAL 探针。没有降低 CI 门禁。另新增三个 Rust 专项单元测试，检查规范整数、共享有界分片和等待分片的超时预算。
+- 本地实测：Sprite Redis 8.0.5 使用仓库真实 `generate-deployment --keep-database-plain` 生成临时 ACL，确认 EVAL/MULTI 被拒绝，GET/INCR/EXPIRE/SET NX EX/DEL 可执行，三组命令与权限验证通过。Cargo 全目标 check、严格 Clippy、Rustfmt、Python 编译及 Git 差异检查通过。八项 login_lockout Rust 专项测试全部通过（首次编译窗口超时后复跑成功）。另临时 Rust 集成探针直接调用本次 AppState 实现，以同一实际生成 ACL 和隔离 Redis 验证八组场景：正常状态、非法锁、非法/溢出计数、缺失 TTL、宽整数、八个并发操作/拒绝误清除、未完成阈值/过期恢复、真实 WRONGTYPE，全部通过。探针与 Redis 实例已清理。本地证据不是生产 Compose 或完整 CI 证据；最新修正提交必须重新完成四项门禁才允许合并。

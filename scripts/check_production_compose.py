@@ -7,6 +7,7 @@ and isolated loopback ports are used. Never print response bodies or secrets.
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import hashlib
 import hmac
 import ipaddress
@@ -53,7 +54,8 @@ def request(base, path, payload=None, token=None, status=200):
         content_type = res.headers.get_content_type()
     # Never include OAuth state, codes, or other query values in diagnostics.
     public_path = urllib.parse.urlsplit(path).path
-    check(actual == status, f"{req.get_method()} {public_path}: expected {status}, got {actual}")
+    allowed = status if isinstance(status, tuple) else (status,)
+    check(actual in allowed, f"{req.get_method()} {public_path}: expected {status}, got {actual}")
     return json.loads(response) if response and (content_type == "application/json" or content_type.endswith("+json")) else {}
 
 
@@ -118,7 +120,8 @@ def current_totp(seed):
     return step, f"{number % 1000000:06d}"
 
 
-def check_login_lockout(base, redis_command, admin_token, user_credentials, admin_credentials):
+def check_login_lockout(base, redis_command, postgres_query, session_gate, admin_token,
+                        user_credentials, admin_credentials):
     """Exercise the real lock store with only disposable Compose principals."""
     client_id = "compose-lockout-" + uuid.uuid4().hex
     redirect = "https://client.example.test/callback"
@@ -294,56 +297,122 @@ def check_login_lockout(base, redis_command, admin_token, user_credentials, admi
         login("/v1/oidc/login", user_credentials, True, 200)
 
     case("API/OIDC shared lock and expiry", shared_lock, lock_key, fail_key)
-    # Exercise the exact Lua program embedded in AppState with the real
-    # generated ACL. A deterministic check -> failure -> clear ordering
-    # proves a success cannot erase a lock installed during authentication.
-    script = (ROOT / "src" / "redis" / "login_lockout.lua").read_text(encoding="utf-8")
+    # A distinct disposable user keeps the concurrency cases independent
+    # of the existing scoped rate-limit counters.
     race_principal = "compose-lockout-race-" + uuid.uuid4().hex
+    race_password = secrets.token_urlsafe(24) + "Aa1!"
+    request(base, "/v1/auth/register", payload={
+        "username": race_principal, "email": race_principal + "@example.test",
+        "password": race_password,
+    })
+    race_credentials = {"client_id": race_principal, "client_secret": race_password}
     race_lock = "keylo:auth:lock:" + race_principal
     race_fail = "keylo:auth:fail:" + race_principal
 
-    def operation(name, threshold=5):
-        now = int(time.time())
-        return redis_command(
-            ["EVAL", script, "2", race_lock, race_fail, name, str(now),
-             str(threshold), "300", str(now + 300)], "Execute lockout transition",
-        )
-
-    def clear_race():
-        check(operation("check") == "0", "Fixture must initially be unlocked")
-        check(operation("record", 1) == "0", "Failure must establish a lock")
-        marker = redis_command(["GET", race_lock], "Read installed lock")
-        check(operation("clear") == "1", "Concurrent lock must deny success clear")
-        check(redis_command(["GET", race_lock], "Read preserved lock") == marker,
-              "Denied clear must retain the active lock")
+    def wait_for_expiry(key):
+        check(redis_command(["EXPIRE", key, "1"], "Shorten synthetic expiry") == "1",
+              "Expected an existing synthetic key")
+        deadline = time.monotonic() + 5
+        while redis_command(["EXISTS", key], "Wait for synthetic expiry") != "0":
+            check(time.monotonic() < deadline, "Synthetic key did not expire")
+            time.sleep(0.2)
 
     def concurrent_failures():
-        # All calls use independent connections and the same synthetic keys.
-        # A script serializes each transition; exactly the threshold creates
-        # one lock, and later failures do not extend it or recreate a counter.
-        with ThreadPoolExecutor(max_workers=6) as workers:
-            results = list(workers.map(lambda _: operation("record"), range(8)))
-        check(results.count("0") == 5 and results.count("1") == 3,
-              "Concurrent failures did not serialize at the threshold")
-        check(operation("check") == "1", "Concurrent failures must establish a lock")
+        # All requests exercise the actual server, including its shared
+        # per-principal guard. Requests that reach the initial lock check
+        # after the threshold may receive 429 rather than 401.
+        def wrong(_):
+            response = request(base, "/v1/auth/token", payload={
+                "client_id": race_principal, "client_secret": wrong_secret,
+            }, status=(401, 429))
+            check(response.get("error") in ("wrong_credentials", "too_many_requests")
+                  and not response.get("access_token"), "Unexpected concurrent response")
+            return response["error"]
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            results = list(workers.map(wrong, range(8)))
+        check(results.count("wrong_credentials") >= 5, "Threshold was not exercised")
+        marker = redis_command(["GET", race_lock], "Read concurrent lock")
+        check(marker.isdecimal() and int(marker) > int(time.time()),
+              "Concurrent failures must establish a lock")
         check(redis_command(["EXISTS", race_fail], "Check retired counter") == "0",
               "Threshold transition must retire the failure counter")
-        marker = redis_command(["GET", race_lock], "Read concurrent lock")
-        check(operation("record") == "1", "An active lock must remain active")
-        check(redis_command(["GET", race_lock], "Check lock deadline") == marker,
-              "Later failures must not extend an active lock")
-        check(operation("clear") == "1", "Clear must preserve the concurrent lock")
+        login("/v1/auth/token", race_credentials, False, 429, "too_many_requests")
+        login("/v1/oidc/login", race_credentials, True, 429, "too_many_requests")
+        check(redis_command(["GET", race_lock], "Check preserved deadline") == marker,
+              "Later requests must not extend or remove the active lock")
+        wait_for_expiry(race_lock)
+        login("/v1/auth/token", race_credentials, True, 200)
+
+    def inflight_oidc_clear():
+        # Observe a real PostgreSQL insert waiting behind a test-owned lock.
+        # Correct credentials already passed the initial Redis check. Install
+        # the lock through actual failed API logins before allowing the
+        # browser session insert to complete.
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            with session_gate() as blocker:
+                pending = workers.submit(login, "/v1/oidc/login", race_credentials,
+                                         True, 429, "too_many_requests")
+                deadline = time.monotonic() + 10
+                while postgres_query(
+                    "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation = "
+                    "'oidc_browser_sessions'::regclass AND mode = 'RowExclusiveLock' "
+                    f"AND NOT granted AND {blocker} = ANY(pg_blocking_pids(pid)))",
+                    "Observe blocked OIDC insert",
+                ) != "t":
+                    check(not pending.done() and time.monotonic() < deadline,
+                          "OIDC request did not reach the gated insert")
+                    time.sleep(0.1)
+                for _ in range(5):
+                    login("/v1/auth/token", race_credentials, False, 401, "wrong_credentials")
+                marker = redis_command(["GET", race_lock], "Read intervening lock")
+                check(marker.isdecimal() and int(marker) > int(time.time()),
+                      "Concurrent failure did not establish a lock")
+            pending.result(timeout=15)
+        check(redis_command(["GET", race_lock], "Read retained lock") == marker,
+              "Denied OIDC clear must retain the new active lock")
+        # The generated username consists only of a fixed prefix and a UUID.
+        check(race_principal.isascii() and race_principal.replace("-", "").isalnum(),
+              "Unexpected synthetic principal format")
+        active = postgres_query(
+            "SELECT COUNT(*) FROM oidc_browser_sessions s JOIN users u ON u.id = s.user_id "
+            f"WHERE u.username = '{race_principal}' AND s.revoked_at IS NULL",
+            "Check unissued browser session was revoked",
+        )
+        check(active == "0", "An unissued browser session remained active")
+
+    def incomplete_transition():
+        # An already exhausted counter can survive a failed lock write.
+        # A valid credential must not clear it and obtain a token.
+        redis_command(["SET", race_fail, "5", "EX", "120"],
+                      "Install incomplete threshold fixture")
+        login("/v1/auth/token", race_credentials, True, 429, "too_many_requests")
+        check(redis_command(["EXISTS", race_lock], "Check recovered lock") == "1",
+              "Threshold recovery must install a lock")
+        check(redis_command(["EXISTS", race_fail], "Check retired counter") == "0",
+              "Recovered transition must retire the counter")
 
     def stale_marker():
+        # Existing keys are never overwritten or deleted by a successful
+        # login. An inconsistent stale marker must not let a threshold
+        # crossing grant access; physical expiry permits recovery.
         redis_command(["SET", race_lock, str(int(time.time()) - 1), "EX", "120"],
-                      "Install expired timestamp fixture")
-        check(operation("check") == "0", "Expired timestamp must not lock a principal")
-        check(operation("record", 1) == "0", "A new failure must install a fresh lock")
-        check(operation("clear") == "1", "Stale success must not remove the new lock")
+                      "Install stale marker with inconsistent TTL")
+        login("/v1/auth/token", race_credentials, True, 200)
+        redis_command(["SET", race_fail, "4", "EX", "120"],
+                      "Install near-threshold fixture")
+        login("/v1/auth/token", race_credentials, False, 503, "login_lockout_unavailable")
+        login("/v1/auth/token", race_credentials, True, 503, "login_lockout_unavailable")
+        check(redis_command(["GET", race_fail], "Check retained exhausted count") == "5",
+              "Failed lock installation must retain the exhausted counter")
+        wait_for_expiry(race_lock)
+        login("/v1/auth/token", race_credentials, True, 429, "too_many_requests")
+        wait_for_expiry(race_lock)
+        login("/v1/auth/token", race_credentials, True, 200)
 
-    case("Redis check/failure/clear ordering", clear_race, race_lock, race_fail)
-    case("Redis concurrent threshold transition", concurrent_failures, race_lock, race_fail)
-    case("Redis stale marker/new lock ordering", stale_marker, race_lock, race_fail)
+    case("Redis concurrent HTTP threshold transition", concurrent_failures, race_lock, race_fail)
+    case("Redis in-flight OIDC clear preserves new lock", inflight_oidc_clear, race_lock, race_fail)
+    case("Redis incomplete threshold recovery", incomplete_transition, race_lock, race_fail)
+    case("Redis inconsistent stale marker recovery", stale_marker, race_lock, race_fail)
     check(not failures, f"{len(failures)} lockout regression cases failed")
 
 
@@ -722,6 +791,65 @@ def verify(image):
             def redis_fixture_command(args, label):
                 return run(redis_command + args, label, timeout=15, env=redis_env).strip()
 
+            # Verify the actual generated ACL, not a handcrafted superset.
+            # The harmless command must be denied by the production user.
+            scripting_probe = subprocess.run(
+                redis_command + ["EVAL", "return 1", "0"], cwd=work,
+                env=redis_env, capture_output=True, text=True, timeout=15,
+            )
+            check(scripting_probe.returncode != 0
+                  and "NOPERM" in (scripting_probe.stdout + scripting_probe.stderr).upper(),
+                  "The production Redis ACL must reject EVAL")
+            print("Production generated Redis ACL denies EVAL; unchanged permissions", flush=True)
+
+            postgres_command = compose + [
+                "exec", "-T", "postgres", "psql", "-X", "-qAt",
+                "-U", "keylo_user", "-d", "keylo", "-v", "ON_ERROR_STOP=1",
+            ]
+
+            def postgres_query(sql, label):
+                return run(postgres_command + ["-c", sql], label, timeout=10).strip()
+
+            @contextmanager
+            def session_gate():
+                # This connection is scoped to the disposable Compose DB.
+                # Keep stdin open while the transaction holds the SHARE lock.
+                with subprocess.Popen(
+                    postgres_command, cwd=work, env=env, stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True,
+                ) as gate:
+                    try:
+                        gate.stdin.write(
+                            "SET application_name = 'keylo-r14-session-gate';\n"
+                            "BEGIN;\nLOCK TABLE oidc_browser_sessions IN SHARE MODE;\n"
+                        )
+                        gate.stdin.flush()
+                        deadline = time.monotonic() + 10
+                        while True:
+                            pid = postgres_query(
+                                "SELECT a.pid FROM pg_stat_activity a JOIN pg_locks l ON l.pid = a.pid "
+                                "WHERE a.application_name = 'keylo-r14-session-gate' "
+                                "AND l.relation = 'oidc_browser_sessions'::regclass "
+                                "AND l.mode = 'ShareLock' AND l.granted",
+                                "Observe fixture transaction gate",
+                            )
+                            if pid.isdecimal():
+                                break
+                            check(gate.poll() is None and time.monotonic() < deadline,
+                                  "Could not acquire disposable session gate")
+                            time.sleep(0.1)
+                        yield int(pid)
+                    finally:
+                        if gate.poll() is None:
+                            try:
+                                gate.stdin.write("ROLLBACK;\n\\q\n")
+                                gate.stdin.flush()
+                                gate.stdin.close()
+                                gate.wait(timeout=10)
+                            except (OSError, subprocess.TimeoutExpired):
+                                gate.kill()
+                                gate.wait(timeout=5)
+
             pending_key = "keylo:oauth:state:" + pending_oauth_state
             check(redis_fixture_command(["GET", pending_key],
                                         "Check pending OAuth fixture marker") == "1",
@@ -873,8 +1001,8 @@ def verify(image):
                                           "Remove only synthetic expiry fixtures")
             ready(base)
             print("Production Redis command failure and counter recovery matrix passed", flush=True)
-            check_login_lockout(base, redis_fixture_command, recovered_admin,
-                                user_credentials, admin_credentials)
+            check_login_lockout(base, redis_fixture_command, postgres_query, session_gate,
+                                recovered_admin, user_credentials, admin_credentials)
             ready(base)
             print("Production Redis login lockout matrix passed", flush=True)
         except Exception:
