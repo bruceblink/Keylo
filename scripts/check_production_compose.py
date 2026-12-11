@@ -8,6 +8,7 @@ import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from http.cookies import CookieError, SimpleCookie
 import hashlib
 import hmac
 import ipaddress
@@ -97,6 +98,149 @@ def oauth_callback_result(base, provider, state, status):
     query = urllib.parse.urlencode({"code": "fixture-code", "state": state})
     return request(base, "/v1/auth/oauth/callback/" + provider + "?" + query,
                    status=status)
+
+
+def check_oauth_authorization_contract(base, redis_command, admin_token):
+    """Check ordinary authorization redirects in the disposable Compose fixture.
+
+    Never follow the provider redirect. This is an issuance contract test, not
+    a successful upstream OAuth exchange or an actual browser TLS test.
+    """
+    prefix = "compose-r15-" + uuid.uuid4().hex
+    issued_states = set()
+    failures = []
+
+    def create_fixture(label, client_id, authorization_query="", scope="profile"):
+        name = prefix + "-" + label
+        redirect = "https://keylo.example.test/callback/" + name
+        created = request(base, "/api/oauth/providers", token=admin_token, payload={
+            "name": name,
+            "client_id": client_id,
+            "client_secret": secrets.token_urlsafe(24),
+            "authorization_url": "https://127.0.0.1:1/authorize" + authorization_query,
+            "token_url": "https://127.0.0.1:1/token",
+            "user_info_url": "https://127.0.0.1:1/user",
+            "scope": scope,
+            "redirect_url": redirect,
+        })
+        check(created.get("success") is True, "R15 synthetic provider creation failed")
+        return name, redirect
+
+    def issue(name, parameters=None):
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        url = base + "/v1/auth/oauth/login/" + name
+        if parameters:
+            url += "?" + urllib.parse.urlencode(parameters)
+        try:
+            response = opener.open(url, timeout=15)
+        except urllib.error.HTTPError as response_error:
+            response = response_error
+        with response:
+            check(response.status == 303, "Ordinary authorization must redirect")
+            location = response.headers.get("Location")
+            check(location is not None, "Authorization redirect omitted Location")
+            parsed = urllib.parse.urlsplit(location)
+            check((parsed.scheme, parsed.netloc, parsed.path) ==
+                  ("https", "127.0.0.1:1", "/authorize"),
+                  "Unexpected synthetic provider redirect")
+            pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+            states = [value for key, value in pairs if key == "state"]
+            for value in states:
+                try:
+                    canonical = str(uuid.UUID(value))
+                except ValueError:
+                    continue
+                if canonical == value:
+                    issued_states.add(value)
+            check(len(states) == 1 and states[0] in issued_states,
+                  "Authorization must issue one canonical transaction state")
+            jar = SimpleCookie()
+            try:
+                for value in response.headers.get_all("Set-Cookie", []):
+                    jar.load(value)
+            except CookieError:
+                raise RuntimeError("Invalid authorization cookie syntax") from None
+            state = states[0]
+            # Missing cookies remain a separate red-test assertion so the
+            # ordinary URL tests can run on the unchanged implementation.
+            cookie = jar.get("__Host-keylo_oauth_tx_" + uuid.UUID(state).hex)
+            return state, pairs, cookie
+
+    def case(label, operation):
+        try:
+            operation()
+        except RuntimeError as error:
+            failures.append(label)
+            print(f"OAuth authorization contract FAILED: {label}: {error}", flush=True)
+        else:
+            print(f"OAuth authorization contract passed: {label}", flush=True)
+
+    try:
+        name, redirect = create_fixture("normal", "fixture-client")
+
+        def normal_redirect():
+            state, pairs, _ = issue(name)
+            query = dict(pairs)
+            check(len(query) == len(pairs)
+                  and query.get("client_id") == "fixture-client"
+                  and query.get("redirect_uri") == redirect
+                  and query.get("response_type") == "code"
+                  and query.get("scope") == "profile"
+                  and query.get("state") == state, "Ordinary authorization query is incorrect")
+            ttl = int(redis_command(["TTL", "keylo:oauth:state:" + state],
+                                    "Check authorization fixture expiry"))
+            check(0 < ttl <= 600, "Authorization transaction must have a bounded TTL")
+
+        case("ordinary redirect and transaction lifetime", normal_redirect)
+
+        def encoded_redirect():
+            client_id = "fixture+client"
+            encoded_name, encoded_callback = create_fixture(
+                "encoded", client_id, "?tenant=fixture%20tenant", "profile email")
+            _, pairs, _ = issue(encoded_name, {
+                "prompt": "select_account", "login_hint": "fixture+browser@example.test",
+            })
+            query = dict(pairs)
+            check(len(query) == len(pairs)
+                  and query.get("tenant") == "fixture tenant"
+                  and query.get("client_id") == client_id
+                  and query.get("redirect_uri") == encoded_callback
+                  and query.get("scope") == "profile email"
+                  and query.get("prompt") == "select_account"
+                  and query.get("login_hint") == "fixture+browser@example.test"
+                  and query.get("response_type") == "code",
+                  "Configured query and ordinary parameters did not round trip")
+
+        case("existing query and standard URL encoding", encoded_redirect)
+
+        def cookie_attributes():
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing authorization transaction cookie")
+            check(cookie["secure"] and cookie["httponly"] and
+                  cookie["samesite"].lower() == "lax" and cookie["path"] == "/" and
+                  not cookie["domain"] and cookie["max-age"].isdecimal() and
+                  0 < int(cookie["max-age"]) <= 600,
+                  "Authorization cookie attributes are incorrect")
+            check(len(cookie.value) >= 32 and cookie.value != state,
+                  "Authorization requires independent browser transaction material")
+
+        case("secure independent browser transaction cookie", cookie_attributes)
+
+        def distinct_transactions():
+            first_state, _, first = issue(name)
+            second_state, _, second = issue(name)
+            check(first_state != second_state and first is not None and second is not None,
+                  "Independent authorization requests require separate transaction cookies")
+            check(first.key != second.key and first.value != second.value,
+                  "Concurrent browser authorization transactions must remain distinct")
+
+        case("separate authorization transactions", distinct_transactions)
+    finally:
+        # Only state keys issued to this disposable synthetic fixture are touched.
+        for state in sorted(issued_states):
+            redis_command(["DEL", "keylo:oauth:state:" + state], "Clean authorization fixture")
+    check(not failures, f"{len(failures)} OAuth authorization contract cases failed")
+    print("Production OAuth authorization issuance contract passed", flush=True)
 
 
 def ready(base):
@@ -1005,6 +1149,8 @@ def verify(image):
                                 recovered_admin, user_credentials, admin_credentials)
             ready(base)
             print("Production Redis login lockout matrix passed", flush=True)
+            check_oauth_authorization_contract(base, redis_fixture_command, recovered_admin)
+            ready(base)
         except Exception:
             report_failure()
             raise
