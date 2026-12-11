@@ -117,6 +117,168 @@ def current_totp(seed):
     return step, f"{number % 1000000:06d}"
 
 
+def check_login_lockout(base, redis_command, admin_token, user_credentials, admin_credentials):
+    """Exercise the real lock store with only disposable Compose principals."""
+    client_id = "compose-lockout-" + uuid.uuid4().hex
+    redirect = "https://client.example.test/callback"
+    created = request(base, "/v1/admin/oidc/clients", token=admin_token, payload={
+        "client_id": client_id, "name": "Compose lockout regression",
+        "client_type": "public", "redirect_uris": [redirect],
+    })
+    check(created.get("success") is True, "Synthetic OIDC client creation failed")
+    wrong_secret = secrets.token_urlsafe(32)
+    failures = []
+
+    def login(endpoint, credentials, correct, status, error=None):
+        password = credentials["client_secret"] if correct else wrong_secret
+        if endpoint != "/v1/oidc/login":
+            response = request(base, endpoint, payload={
+                "client_id": credentials["client_id"], "client_secret": password,
+            }, status=status)
+            if status == 200:
+                check(bool(response.get("access_token")), "Expected an access token")
+            if error:
+                check(response.get("error") == error, "Unexpected login error contract")
+            return
+
+        form = urllib.parse.urlencode({
+            "response_type": "code", "client_id": client_id,
+            "redirect_uri": redirect, "scope": "openid profile",
+            "state": "lockout-fixture", "nonce": "lockout-fixture",
+            "code_challenge": "a" * 43, "code_challenge_method": "S256",
+            "username": credentials["client_id"], "password": password,
+        }).encode()
+        req = urllib.request.Request(base + endpoint, data=form, headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+        })
+        opener = urllib.request.build_opener(NoRedirect())
+        try:
+            response = opener.open(req, timeout=15)
+        except urllib.error.HTTPError as response_error:
+            response = response_error
+        with response:
+            check(response.status == status,
+                  f"OIDC login: expected {status}, got {response.status}")
+            check(bool(response.headers.get("Set-Cookie")) == (correct and status == 200),
+                  "OIDC login returned an unexpected session cookie")
+            body = response.read()
+            if error:
+                check(json.loads(body).get("error") == error,
+                      "Unexpected OIDC login error contract")
+
+    def case(label, callback, lock_key, fail_key):
+        # Isolate cases so the old implementation's first failure cannot
+        # conceal the other defects. Never include credentials or bodies.
+        redis_command(["DEL", lock_key, fail_key], "Reset synthetic lockout fixture")
+        try:
+            callback()
+        except RuntimeError as error:
+            failures.append(label)
+            print(f"Lockout regression FAILED: {label}: {error}", flush=True)
+        else:
+            print(f"Lockout regression passed: {label}", flush=True)
+        finally:
+            redis_command(["DEL", lock_key, fail_key], "Clean synthetic lockout fixture")
+
+    for endpoint, credentials in (
+        ("/v1/auth/token", user_credentials),
+        ("/v1/admin/token", admin_credentials),
+        ("/v1/oidc/login", user_credentials),
+    ):
+        principal = credentials["client_id"]
+        lock_key = "keylo:auth:lock:" + principal
+        fail_key = "keylo:auth:fail:" + principal
+        wrong_status = 200 if endpoint == "/v1/oidc/login" else 401
+        wrong_error = None if endpoint == "/v1/oidc/login" else "wrong_credentials"
+
+        def control():
+            login(endpoint, credentials, False, wrong_status, wrong_error)
+            check(redis_command(["GET", fail_key], "Read failure fixture") == "1",
+                  "A credential failure must increment the shared counter")
+            ttl = int(redis_command(["TTL", fail_key], "Read failure fixture expiry"))
+            check(0 < ttl <= 300, "Failure counter must expire")
+            login(endpoint, credentials, True, 200)
+            check(redis_command(["EXISTS", lock_key, fail_key],
+                                "Check cleared lockout fixture") == "0",
+                  "Successful login must clear the failure counter")
+
+        def active_lock():
+            redis_command(["SET", lock_key, str(int(time.time()) + 60), "EX", "60"],
+                          "Install active synthetic lock")
+            login(endpoint, credentials, True, 429, "too_many_requests")
+
+        def malformed_lock():
+            redis_command(["SET", lock_key, "fixture-not-an-integer", "EX", "120"],
+                          "Install malformed lock fixture")
+            login(endpoint, credentials, True, 503, "login_lockout_unavailable")
+
+        def invalid_counter(value):
+            redis_command(["SET", fail_key, value, "EX", "120"],
+                          "Install synthetic failure counter")
+            login(endpoint, credentials, False, 503, "login_lockout_unavailable")
+
+        def wide_counter():
+            redis_command(["SET", fail_key, "4294967296", "EX", "120"],
+                          "Install wide failure counter")
+            login(endpoint, credentials, False, wrong_status, wrong_error)
+            marker = redis_command(["GET", lock_key], "Read synthetic lock marker")
+            check(marker.isdecimal() and int(marker) > int(time.time()),
+                  "A large count must cross the threshold without narrowing")
+            ttl = int(redis_command(["TTL", lock_key], "Read lock expiry"))
+            check(0 < ttl <= 300, "Account lock must expire")
+            login(endpoint, credentials, True, 429, "too_many_requests")
+
+        def repair_expiry():
+            redis_command(["SET", fail_key, "1"], "Install counter without TTL")
+            login(endpoint, credentials, False, wrong_status, wrong_error)
+            check(redis_command(["GET", fail_key], "Read repaired counter") == "2",
+                  "Counter increment was not confirmed")
+            ttl = int(redis_command(["TTL", fail_key], "Read repaired expiry"))
+            check(0 < ttl <= 300, "Counter expiry was not repaired")
+            login(endpoint, credentials, True, 200)
+            check(redis_command(["EXISTS", lock_key, fail_key],
+                                "Read cleared fixture") == "0",
+                  "Successful login must clear both keys")
+
+        for label, callback in (
+            ("control", control),
+            ("active lock", active_lock),
+            ("malformed lock", malformed_lock),
+            ("non-integer counter", lambda: invalid_counter("fixture-not-an-integer")),
+            ("overflow counter", lambda: invalid_counter("9223372036854775807")),
+            ("wide counter", wide_counter),
+            ("expiry repair and clear", repair_expiry),
+        ):
+            case(f"{endpoint} {label}", callback, lock_key, fail_key)
+
+    principal = user_credentials["client_id"]
+    lock_key = "keylo:auth:lock:" + principal
+    fail_key = "keylo:auth:fail:" + principal
+
+    def shared_lock():
+        # Default threshold is five. Two different password entry points
+        # must contribute to the same principal's failure count.
+        for _ in range(3):
+            login("/v1/auth/token", user_credentials, False, 401, "wrong_credentials")
+        for _ in range(2):
+            login("/v1/oidc/login", user_credentials, False, 200)
+        login("/v1/auth/token", user_credentials, True, 429, "too_many_requests")
+        login("/v1/oidc/login", user_credentials, True, 429, "too_many_requests")
+        # Shorten only this synthetic lock's TTL to exercise actual expiry
+        # without sleeping for the full production lockout duration.
+        check(redis_command(["EXPIRE", lock_key, "1"], "Shorten synthetic lock TTL") == "1",
+              "Expected an existing shared lock")
+        deadline = time.monotonic() + 5
+        while redis_command(["EXISTS", lock_key], "Wait for fixture expiry") != "0":
+            check(time.monotonic() < deadline, "Synthetic lock did not expire")
+            time.sleep(0.2)
+        login("/v1/auth/token", user_credentials, True, 200)
+        login("/v1/oidc/login", user_credentials, True, 200)
+
+    case("API/OIDC shared lock and expiry", shared_lock, lock_key, fail_key)
+    check(not failures, f"{len(failures)} lockout regression cases failed")
+
+
 def verify(image):
     project = "keylo-ci-" + uuid.uuid4().hex[:12]
     with tempfile.TemporaryDirectory(prefix=project + "-") as directory:
@@ -643,6 +805,10 @@ def verify(image):
                                           "Remove only synthetic expiry fixtures")
             ready(base)
             print("Production Redis command failure and counter recovery matrix passed", flush=True)
+            check_login_lockout(base, redis_fixture_command, recovered_admin,
+                                user_credentials, admin_credentials)
+            ready(base)
+            print("Production Redis login lockout matrix passed", flush=True)
         except Exception:
             report_failure()
             raise
