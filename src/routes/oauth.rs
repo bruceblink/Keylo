@@ -1,8 +1,8 @@
 use anyhow::Result;
 use axum::{
     extract::{Path, Query, RawQuery, State},
-    http::StatusCode,
-    response::{Json, Redirect},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Json, Redirect, Response},
     routing::{delete, get, post, put},
     Router,
 };
@@ -36,6 +36,7 @@ pub fn oauth_admin_routes() -> Router<AppState> {
         )
         // 用户OAuth账户管理路由
         .route("/accounts", get(get_user_oauth_accounts_handler))
+        .route("/link/start/{provider}", post(begin_oauth_account_link))
         .route("/link", post(link_oauth_account_handler))
         .route("/unlink/{provider}", delete(unlink_oauth_account_handler))
 }
@@ -67,34 +68,105 @@ fn oauth_db_err(e: impl std::fmt::Display) -> (StatusCode, Json<serde_json::Valu
     )
 }
 
-async fn require_valid_oauth_state(
+const INVALID_OAUTH_STATE: &str = "Invalid or expired OAuth state";
+
+fn invalid_oauth_transaction() -> (StatusCode, Json<serde_json::Value>) {
+    oauth_err(StatusCode::BAD_REQUEST, INVALID_OAUTH_STATE)
+}
+
+fn transaction_cookie_name(state: &str) -> Option<String> {
+    canonical_oauth_state(state).map(|value| format!("__Host-keylo_oauth_tx_{}", value.simple()))
+}
+
+fn browser_transaction_proof(headers: &HeaderMap, state: &str) -> Option<String> {
+    let expected = transaction_cookie_name(state)?;
+    let mut found = None;
+    for header in headers.get_all(header::COOKIE) {
+        for pair in header.to_str().ok()?.split(';') {
+            if let Some((name, value)) = pair.trim().split_once('=') {
+                if name == expected {
+                    if found.is_some() || !valid_browser_proof(value) {
+                        return None;
+                    }
+                    found = Some(value.to_owned());
+                }
+            }
+        }
+    }
+    found
+}
+
+fn transaction_cookie(state: &str, proof: &str, max_age: i64) -> Option<HeaderValue> {
+    let name = transaction_cookie_name(state)?;
+    if max_age != 0 && !valid_browser_proof(proof) {
+        return None;
+    }
+    HeaderValue::from_str(&format!(
+        "{name}={proof}; Path=/; Max-Age={max_age}; Secure; HttpOnly; SameSite=Lax"
+    ))
+    .ok()
+}
+
+fn protect_oauth_response(response: &mut Response) {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+}
+
+fn finish_oauth_transaction(mut response: Response, state: Option<&str>) -> Response {
+    protect_oauth_response(&mut response);
+    // A temporary storage outage may allow a retry of the same transaction.
+    // All confirmed terminal outcomes retire this browser's transaction cookie.
+    if response.status() != StatusCode::SERVICE_UNAVAILABLE {
+        if let Some(cookie) = state.and_then(|state| transaction_cookie(state, "", 0)) {
+            response.headers_mut().append(header::SET_COOKIE, cookie);
+        }
+    }
+    response
+}
+
+fn oauth_storage_unavailable() -> (StatusCode, Json<serde_json::Value>) {
+    oauth_err(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "OAuth state storage unavailable",
+    )
+}
+
+async fn consume_bound_oauth_transaction(
     state: &AppState,
     state_value: Option<&str>,
-) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
-    let callback_state = match state_value {
-        Some(value) => value,
-        None => {
-            return Err(oauth_err(StatusCode::BAD_REQUEST, "Missing OAuth state"));
-        }
-    };
+    headers: &HeaderMap,
+    provider_name: &str,
+    purpose: &OAuthTransactionPurpose,
+) -> Result<OAuthProvider, (StatusCode, Json<serde_json::Value>)> {
+    let callback_state =
+        state_value.ok_or_else(|| oauth_err(StatusCode::BAD_REQUEST, "Missing OAuth state"))?;
+    let transaction = state
+        .consume_oauth_transaction(callback_state)
+        .await
+        .map_err(|_| oauth_storage_unavailable())?
+        .ok_or_else(invalid_oauth_transaction)?;
 
-    let consumed = state
-        .consume_oauth_state(callback_state)
+    let proof =
+        browser_transaction_proof(headers, callback_state).ok_or_else(invalid_oauth_transaction)?;
+    let db = require_db(state)?;
+    let provider = get_oauth_provider_by_name(db, provider_name)
         .await
         .map_err(|_| {
             oauth_err(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "OAuth state storage unavailable",
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "OAuth provider lookup failed",
             )
-        })?;
-    if !consumed {
-        return Err(oauth_err(
-            StatusCode::BAD_REQUEST,
-            "Invalid or expired OAuth state",
-        ));
+        })?
+        .ok_or_else(invalid_oauth_transaction)?;
+    if !transaction.matches_context(&provider, purpose, &proof) {
+        return Err(invalid_oauth_transaction());
     }
-
-    Ok(())
+    Ok(provider)
 }
 
 async fn audit_event(state: &AppState, event_type: &str, actor: Option<&str>, detail: String) {
@@ -412,89 +484,166 @@ fn build_authorization_url(
     Ok(url)
 }
 
+async fn issue_bound_oauth_transaction(
+    state: &AppState,
+    provider_name: &str,
+    extra_query: Option<&str>,
+    purpose: OAuthTransactionPurpose,
+    expires_by: Option<i64>,
+) -> Result<(Url, HeaderValue), (StatusCode, Json<serde_json::Value>)> {
+    let db = require_db(state)?;
+    let provider = get_oauth_provider_by_name(db, provider_name)
+        .await
+        .map_err(|_| {
+            oauth_err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "OAuth provider lookup failed",
+            )
+        })?
+        .ok_or_else(|| oauth_err(StatusCode::NOT_FOUND, "OAuth provider not found"))?;
+
+    let oauth_state = Uuid::new_v4().to_string();
+    let auth_url = build_authorization_url(&provider, &oauth_state, extra_query)
+        .map_err(|error| oauth_err(StatusCode::BAD_REQUEST, error))?;
+    let now = chrono::Utc::now().timestamp();
+    let expiry = (now + OAUTH_TRANSACTION_TTL_SECONDS).min(expires_by.unwrap_or(i64::MAX));
+    if expiry <= now {
+        return Err(oauth_err(
+            StatusCode::UNAUTHORIZED,
+            "OAuth authorization context expired",
+        ));
+    }
+    // Independent random browser material, never placed in the redirect URL.
+    let proof = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let cookie = transaction_cookie(&oauth_state, &proof, expiry - now)
+        .ok_or_else(oauth_storage_unavailable)?;
+    let transaction =
+        OAuthAuthorizationTransaction::new(oauth_state, expiry, &provider, purpose, &proof);
+    state
+        .store_oauth_transaction(transaction)
+        .await
+        .map_err(|_| oauth_storage_unavailable())?;
+    Ok((auth_url, cookie))
+}
+
 /// 发起OAuth登录
 async fn oauth_login(
     State(state): State<AppState>,
     Path(provider_name): Path<String>,
     RawQuery(params): RawQuery,
-) -> Result<Redirect, (StatusCode, Json<serde_json::Value>)> {
-    let db = require_db(&state)?;
-    // 获取OAuth提供商配置
-    let provider = match get_oauth_provider_by_name(db, &provider_name).await {
-        Ok(Some(p)) => p,
-        Ok(None) => {
-            return Err(oauth_err(StatusCode::NOT_FOUND, "OAuth provider not found"));
-        }
-        Err(e) => {
-            return Err(oauth_db_err(e));
-        }
-    };
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    let (url, cookie) = issue_bound_oauth_transaction(
+        &state,
+        &provider_name,
+        params.as_deref(),
+        OAuthTransactionPurpose::Login,
+        None,
+    )
+    .await?;
+    let mut response = Redirect::to(url.as_str()).into_response();
+    protect_oauth_response(&mut response);
+    response.headers_mut().append(header::SET_COOKIE, cookie);
+    Ok(response)
+}
 
-    // 生成state参数用于CSRF保护
-    let oauth_state = Uuid::new_v4().to_string();
-    // Validate the complete redirect before creating the state record.
-    let auth_url = build_authorization_url(&provider, &oauth_state, params.as_deref())
-        .map_err(|error| oauth_err(StatusCode::BAD_REQUEST, error))?;
-    let state_exp = chrono::Utc::now().timestamp() + 600;
-    state
-        .store_oauth_state(oauth_state.clone(), state_exp)
-        .await
-        .map_err(|_| {
-            oauth_err(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "OAuth state storage unavailable",
-            )
-        })?;
+/// Start a distinct account-link transaction under the existing admin policy.
+/// The browser receives a URL to navigate to, never a login-purpose state.
+async fn begin_oauth_account_link(
+    claims: Claims,
+    State(state): State<AppState>,
+    Path(provider_name): Path<String>,
+    RawQuery(params): RawQuery,
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    let user_id = require_uid(&claims)?;
+    let purpose = link_transaction_purpose(&claims, user_id);
+    let (url, cookie) = issue_bound_oauth_transaction(
+        &state,
+        &provider_name,
+        params.as_deref(),
+        purpose,
+        Some(claims.exp),
+    )
+    .await?;
+    let mut response = Json(json!({
+        "success": true, "data": {"authorization_url": url.as_str()}
+    }))
+    .into_response();
+    protect_oauth_response(&mut response);
+    response.headers_mut().append(header::SET_COOKIE, cookie);
+    Ok(response)
+}
 
-    // 重定向到OAuth提供商
-    Ok(Redirect::to(auth_url.as_str()))
+fn link_transaction_purpose(claims: &Claims, user_id: String) -> OAuthTransactionPurpose {
+    OAuthTransactionPurpose::Link {
+        user_id,
+        principal_id: claims.principal_id.clone(),
+        organization_id: claims.organization_id.clone(),
+        token_id: claims.jti.clone(),
+    }
 }
 
 /// OAuth回调处理
 async fn oauth_callback(
     State(state): State<AppState>,
     Path(provider_name): Path<String>,
+    headers: HeaderMap,
     Query(query): Query<OAuthAuthorizeQuery>,
-) -> Result<Json<OAuthLoginResponse>, (StatusCode, Json<serde_json::Value>)> {
-    require_valid_oauth_state(&state, query.state.as_deref()).await?;
+) -> Response {
+    let callback_state = query.state.clone();
+    let result = complete_oauth_login(state, provider_name, headers, query).await;
+    finish_oauth_transaction(result.into_response(), callback_state.as_deref())
+}
 
-    let db = require_db(&state)?;
-    // 获取OAuth提供商配置
-    let provider = match get_oauth_provider_by_name(db, &provider_name).await {
-        Ok(Some(p)) => p,
-        Ok(None) => {
-            return Err(oauth_err(StatusCode::NOT_FOUND, "OAuth provider not found"));
+async fn complete_oauth_login(
+    state: AppState,
+    provider_name: String,
+    headers: HeaderMap,
+    query: OAuthAuthorizeQuery,
+) -> Result<Json<OAuthLoginResponse>, (StatusCode, Json<serde_json::Value>)> {
+    let provider = consume_bound_oauth_transaction(
+        &state,
+        query.state.as_deref(),
+        &headers,
+        &provider_name,
+        &OAuthTransactionPurpose::Login,
+    )
+    .await?;
+    let code = match (query.code.as_deref(), query.error.as_deref()) {
+        (Some(code), None) if !code.is_empty() => code,
+        (None, Some(_)) => {
+            return Err(oauth_err(
+                StatusCode::BAD_REQUEST,
+                "OAuth authorization cancelled",
+            ))
         }
-        Err(e) => {
-            return Err(oauth_db_err(e));
+        _ => {
+            return Err(oauth_err(
+                StatusCode::BAD_REQUEST,
+                "Invalid OAuth callback parameters",
+            ))
         }
     };
+    let db = require_db(&state)?;
 
     // 交换授权码获取访问令牌
-    let token_response = match exchange_code_for_token(&provider, &query.code).await {
+    let token_response = match exchange_code_for_token(&provider, code).await {
         Ok(token) => token,
-        Err(e) => {
-            return Err((
+        Err(_) => {
+            return Err(oauth_err(
                 StatusCode::BAD_REQUEST,
-                Json(json!({
-                    "success": false,
-                    "error": format!("Failed to exchange code for token: {}", e)
-                })),
-            ));
+                "Failed to exchange code for token: upstream request failed",
+            ))
         }
     };
 
     // 获取用户信息
     let user_info = match get_oauth_user_info(&provider, &token_response.access_token).await {
         Ok(info) => info,
-        Err(e) => {
-            return Err((
+        Err(_) => {
+            return Err(oauth_err(
                 StatusCode::BAD_REQUEST,
-                Json(json!({
-                    "success": false,
-                    "error": format!("Failed to get user info: {}", e)
-                })),
-            ));
+                "Failed to get user info: upstream request failed",
+            ))
         }
     };
 
@@ -700,51 +849,58 @@ async fn get_user_oauth_accounts_handler(
 async fn link_oauth_account_handler(
     claims: Claims,
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(req): Json<LinkOAuthAccountRequest>,
+) -> Response {
+    let callback_state = req.state.clone();
+    let result = complete_oauth_account_link(claims, state, headers, req).await;
+    finish_oauth_transaction(result.into_response(), callback_state.as_deref())
+}
+
+async fn complete_oauth_account_link(
+    claims: Claims,
+    state: AppState,
+    headers: HeaderMap,
+    req: LinkOAuthAccountRequest,
 ) -> ApiResponse {
     let actor = claims.sub.clone();
     let user_id = require_uid(&claims)?;
-
-    require_valid_oauth_state(&state, req.state.as_deref()).await?;
-
-    // 获取OAuth提供商
+    let purpose = link_transaction_purpose(&claims, user_id.clone());
+    let provider = consume_bound_oauth_transaction(
+        &state,
+        req.state.as_deref(),
+        &headers,
+        &req.provider,
+        &purpose,
+    )
+    .await?;
     let db = require_db(&state)?;
-    let provider = match get_oauth_provider_by_name(db, &req.provider).await {
-        Ok(Some(p)) => p,
-        Ok(None) => {
-            return Err(oauth_err(StatusCode::NOT_FOUND, "OAuth provider not found"));
-        }
-        Err(e) => {
-            return Err(oauth_db_err(e));
-        }
-    };
+    if req.code.is_empty() {
+        return Err(oauth_err(
+            StatusCode::BAD_REQUEST,
+            "Invalid OAuth callback parameters",
+        ));
+    }
 
     // 交换授权码获取访问令牌
-    let db = require_db(&state)?;
     let token_response = match exchange_code_for_token(&provider, &req.code).await {
         Ok(token) => token,
-        Err(e) => {
-            return Err((
+        Err(_) => {
+            return Err(oauth_err(
                 StatusCode::BAD_REQUEST,
-                Json(json!({
-                    "success": false,
-                    "error": format!("Failed to exchange code for token: {}", e)
-                })),
-            ));
+                "Failed to exchange code for token: upstream request failed",
+            ))
         }
     };
 
     // 获取用户信息
     let user_info = match get_oauth_user_info(&provider, &token_response.access_token).await {
         Ok(info) => info,
-        Err(e) => {
-            return Err((
+        Err(_) => {
+            return Err(oauth_err(
                 StatusCode::BAD_REQUEST,
-                Json(json!({
-                    "success": false,
-                    "error": format!("Failed to get user info: {}", e)
-                })),
-            ));
+                "Failed to get user info: upstream request failed",
+            ))
         }
     };
 
@@ -1056,5 +1212,103 @@ mod authorization_url_tests {
                 Err(INVALID_AUTHORIZATION_URL)
             );
         }
+    }
+
+    #[test]
+    fn oauth_transaction_context_requires_matching_provider_revision_purpose_and_browser() {
+        let provider = provider_fixture();
+        let state = Uuid::new_v4().to_string();
+        let proof = "a".repeat(64);
+        let purpose = OAuthTransactionPurpose::Login;
+        let record = OAuthAuthorizationTransaction::new(
+            state,
+            chrono::Utc::now().timestamp() + 300,
+            &provider,
+            purpose.clone(),
+            &proof,
+        );
+        assert!(record.matches_context(&provider, &purpose, &proof));
+        assert!(!record.matches_context(&provider, &purpose, &"b".repeat(64)));
+        let mut changed = provider.clone();
+        changed.updated_at += chrono::Duration::microseconds(1);
+        assert!(!record.matches_context(&changed, &purpose, &proof));
+        changed = provider.clone();
+        changed.id = "another-fixture-provider".into();
+        assert!(!record.matches_context(&changed, &purpose, &proof));
+        changed = provider.clone();
+        changed.active = false;
+        assert!(!record.matches_context(&changed, &purpose, &proof));
+        let link = OAuthTransactionPurpose::Link {
+            user_id: "synthetic-user".into(),
+            principal_id: Some("synthetic-principal".into()),
+            organization_id: None,
+            token_id: "synthetic-token".into(),
+        };
+        assert!(!record.matches_context(&provider, &link, &proof));
+        let link_record = OAuthAuthorizationTransaction::new(
+            Uuid::new_v4().to_string(),
+            chrono::Utc::now().timestamp() + 300,
+            &provider,
+            link.clone(),
+            &proof,
+        );
+        assert!(link_record.matches_context(&provider, &link, &proof));
+        assert!(!link_record.matches_context(&provider, &purpose, &proof));
+        let changed_context = OAuthTransactionPurpose::Link {
+            user_id: "synthetic-user".into(),
+            principal_id: Some("synthetic-principal".into()),
+            organization_id: None,
+            token_id: "new-synthetic-token".into(),
+        };
+        assert!(!link_record.matches_context(&provider, &changed_context, &proof));
+    }
+
+    #[test]
+    fn oauth_transaction_cookie_is_independent_secure_and_canonical() {
+        let state = Uuid::new_v4().to_string();
+        let other = Uuid::new_v4().to_string();
+        let proof = "a".repeat(64);
+        let name = transaction_cookie_name(&state).unwrap();
+        assert_ne!(name, transaction_cookie_name(&other).unwrap());
+        let cookie = transaction_cookie(&state, &proof, 600).unwrap();
+        assert!(cookie
+            .to_str()
+            .unwrap()
+            .ends_with("; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Lax"));
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_str(&format!("{name}={proof}")).unwrap(),
+        );
+        assert_eq!(
+            browser_transaction_proof(&headers, &state).as_deref(),
+            Some(proof.as_str())
+        );
+        assert!(browser_transaction_proof(&headers, &other).is_none());
+        headers.append(
+            header::COOKIE,
+            HeaderValue::from_str(&format!("{name}={proof}")).unwrap(),
+        );
+        assert!(browser_transaction_proof(&headers, &state).is_none());
+        assert!(transaction_cookie_name("invalid-fixture").is_none());
+    }
+
+    #[test]
+    fn oauth_transaction_response_retires_cookie_only_on_terminal_outcome() {
+        let state = Uuid::new_v4().to_string();
+        let response =
+            finish_oauth_transaction(StatusCode::BAD_REQUEST.into_response(), Some(&state));
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert!(response.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .contains("Max-Age=0"));
+        let response = finish_oauth_transaction(
+            StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            Some(&state),
+        );
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     }
 }

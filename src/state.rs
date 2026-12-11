@@ -1,7 +1,10 @@
 use crate::config::Config;
 use crate::mail::{provider_from_config, MailDeliveryError, MailMessage, MailProvider};
 use crate::models::MigrationBatchJob;
-use crate::models::{Keys, OidcUpstreamDiscovery, OidcUpstreamJwks};
+use crate::models::{
+    canonical_oauth_state, Keys, OAuthAuthorizationTransaction, OidcUpstreamDiscovery,
+    OidcUpstreamJwks,
+};
 use bcrypt::verify;
 use chrono::{DateTime, Utc};
 use redis::AsyncCommands;
@@ -38,8 +41,8 @@ pub struct AppState {
     /// after delivery failure.
     pub mail_provider: Arc<dyn MailProvider>,
 
-    /// OAuth state 临时存储（用于防止 CSRF/replay）
-    pub oauth_states: Arc<RwLock<HashMap<String, i64>>>,
+    /// Local OAuth transaction storage for explicitly non-Redis development.
+    oauth_states: Arc<RwLock<HashMap<String, OAuthAuthorizationTransaction>>>,
 
     /// 登录失败记录：client_id/username -> (failed_count, locked_until_unix_ts)
     pub login_attempts: Arc<RwLock<HashMap<String, (u32, i64)>>>,
@@ -684,27 +687,28 @@ impl AppState {
         self.config.is_production() || self.config.redis_url.is_some()
     }
 
-    pub async fn store_oauth_state(
+    pub(crate) async fn store_oauth_transaction(
         &self,
-        state: String,
-        expires_at: i64,
+        transaction: OAuthAuthorizationTransaction,
     ) -> Result<(), OAuthStateStorageError> {
-        if expires_at <= Utc::now().timestamp() {
+        if !transaction.valid_at(&transaction.state, Utc::now().timestamp()) {
             return Err(OAuthStateStorageError);
         }
 
         if self.oauth_state_requires_redis() {
             let client = self.redis_client.as_ref().ok_or(OAuthStateStorageError)?;
-            let key = self.redis_key(&format!("oauth:state:{state}"));
-            // Keep the established stored marker and use an absolute expiry.
-            // Only an acknowledged insertion can authorize a redirect.
+            let key = self.redis_key(&format!("oauth:state:{}", transaction.state));
+            let encoded =
+                serde_json::to_string(&transaction).map_err(|_| OAuthStateStorageError)?;
+            // Preserve the released key format, ACL and bounded SET NX EXAT
+            // contract. The value is now a versioned, bound transaction.
             let result = tokio::time::timeout(REDIS_OAUTH_STATE_TIMEOUT, async {
                 let mut conn = client.get_multiplexed_async_connection().await?;
                 redis::cmd("SET")
                     .arg(&key)
-                    .arg("1")
+                    .arg(encoded)
                     .arg("EXAT")
-                    .arg(expires_at)
+                    .arg(transaction.expires_at)
                     .arg("NX")
                     .query_async::<Option<String>>(&mut conn)
                     .await
@@ -713,7 +717,7 @@ impl AppState {
             return match result {
                 Ok(Ok(Some(ack))) if ack == "OK" => Ok(()),
                 _ => {
-                    tracing::warn!("OAuth state storage did not confirm insertion");
+                    tracing::warn!("OAuth transaction storage did not confirm insertion");
                     Err(OAuthStateStorageError)
                 }
             };
@@ -721,29 +725,40 @@ impl AppState {
 
         let mut states = self.oauth_states.write().await;
         let now = Utc::now().timestamp();
-        states.retain(|_, expiry| *expiry > now);
-        if expires_at <= now || states.contains_key(&state) {
+        states.retain(|_, record| record.expires_at > now);
+        if !transaction.valid_at(&transaction.state, now) || states.contains_key(&transaction.state)
+        {
             return Err(OAuthStateStorageError);
         }
-        states.insert(state, expires_at);
+        states.insert(transaction.state.clone(), transaction);
         Ok(())
     }
 
-    pub async fn consume_oauth_state(&self, state: &str) -> Result<bool, OAuthStateStorageError> {
+    pub(crate) async fn consume_oauth_transaction(
+        &self,
+        state: &str,
+    ) -> Result<Option<OAuthAuthorizationTransaction>, OAuthStateStorageError> {
+        if canonical_oauth_state(state).is_none() {
+            return Ok(None);
+        }
         if self.oauth_state_requires_redis() {
             let client = self.redis_client.as_ref().ok_or(OAuthStateStorageError)?;
             let key = self.redis_key(&format!("oauth:state:{state}"));
-            // GETDEL atomically consumes the stored marker. A timeout is
-            // ambiguous, so fail closed and do not consult local state.
+            // GETDEL is the sole consumption point. Legacy markers, unknown
+            // versions and invalid records cannot authorize a callback.
             let result = tokio::time::timeout(REDIS_OAUTH_STATE_TIMEOUT, async {
                 let mut conn = client.get_multiplexed_async_connection().await?;
                 conn.get_del::<_, Option<String>>(&key).await
             })
             .await;
             return match result {
-                Ok(Ok(value)) => Ok(value.as_deref() == Some("1")),
+                Ok(Ok(value)) => Ok(value
+                    .and_then(|value| {
+                        serde_json::from_str::<OAuthAuthorizationTransaction>(&value).ok()
+                    })
+                    .filter(|record| record.valid_at(state, Utc::now().timestamp()))),
                 _ => {
-                    tracing::warn!("OAuth state storage could not confirm consumption");
+                    tracing::warn!("OAuth transaction storage could not confirm consumption");
                     Err(OAuthStateStorageError)
                 }
             };
@@ -751,8 +766,10 @@ impl AppState {
 
         let mut states = self.oauth_states.write().await;
         let now = Utc::now().timestamp();
-        states.retain(|_, expiry| *expiry > now);
-        Ok(states.remove(state).is_some_and(|expiry| expiry > now))
+        states.retain(|_, record| record.expires_at > now);
+        Ok(states
+            .remove(state)
+            .filter(|record| record.valid_at(state, now)))
     }
 
     fn login_lockout_requires_redis(&self) -> bool {
@@ -1003,7 +1020,10 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use super::{accepted_redis_rate_count, AppState, OAuthStateStorageError, RuntimeMetrics};
+    use super::{
+        accepted_redis_rate_count, AppState, OAuthAuthorizationTransaction, OAuthStateStorageError,
+        RuntimeMetrics,
+    };
     use crate::config::Config;
     use crate::mail::MailDeliveryError;
     use chrono::Utc;
@@ -1021,29 +1041,55 @@ mod tests {
         .expect("isolated OAuth state fixture must initialize")
     }
 
+    fn oauth_transaction_fixture(expires_at: i64) -> OAuthAuthorizationTransaction {
+        use crate::models::{OAuthProvider, OAuthTransactionPurpose};
+        let now = Utc::now().naive_utc();
+        let provider = OAuthProvider {
+            id: "synthetic-provider".into(),
+            name: "synthetic-provider".into(),
+            client_id: "synthetic-client".into(),
+            client_secret: "synthetic-credential".into(),
+            authorization_url: "https://idp.example.test/authorize".into(),
+            token_url: "https://idp.example.test/token".into(),
+            user_info_url: "https://idp.example.test/userinfo".into(),
+            scope: "profile".into(),
+            redirect_url: "https://keylo.example.test/callback".into(),
+            active: true,
+            created_at: now,
+            updated_at: now,
+        };
+        OAuthAuthorizationTransaction::new(
+            uuid::Uuid::new_v4().to_string(),
+            expires_at,
+            &provider,
+            OAuthTransactionPurpose::Login,
+            &"a".repeat(64),
+        )
+    }
+
     #[tokio::test]
     async fn local_oauth_state_rejects_expired_and_duplicate_values_and_consumes_once() {
         let state = oauth_state_fixture("development", None);
         let now = Utc::now().timestamp();
+        let expired = oauth_transaction_fixture(now - 1);
+        let expired_id = expired.state.clone();
         assert_eq!(
-            state
-                .store_oauth_state("expired-fixture".to_owned(), now - 1)
-                .await,
+            state.store_oauth_transaction(expired).await,
             Err(OAuthStateStorageError)
         );
-        assert_eq!(
-            state.consume_oauth_state("expired-fixture").await,
-            Ok(false)
-        );
-
-        state
-            .store_oauth_state("single-use-fixture".to_owned(), now + 300)
+        assert!(state
+            .consume_oauth_transaction(&expired_id)
             .await
-            .unwrap();
+            .unwrap()
+            .is_none());
+
+        let record = oauth_transaction_fixture(now + 300);
+        let id = record.state.clone();
+        state.store_oauth_transaction(record.clone()).await.unwrap();
+        let mut duplicate = record.clone();
+        duplicate.expires_at = now + 600;
         assert_eq!(
-            state
-                .store_oauth_state("single-use-fixture".to_owned(), now + 600)
-                .await,
+            state.store_oauth_transaction(duplicate).await,
             Err(OAuthStateStorageError)
         );
         assert_eq!(
@@ -1051,28 +1097,38 @@ mod tests {
                 .oauth_states
                 .read()
                 .await
-                .get("single-use-fixture")
-                .copied(),
+                .get(&id)
+                .map(|record| record.expires_at),
             Some(now + 300)
         );
         let (first, second) = tokio::join!(
-            state.consume_oauth_state("single-use-fixture"),
-            state.consume_oauth_state("single-use-fixture")
+            state.consume_oauth_transaction(&id),
+            state.consume_oauth_transaction(&id)
         );
+        let first = first.unwrap();
+        let second = second.unwrap();
         assert!(matches!(
-            (first, second),
-            (Ok(true), Ok(false)) | (Ok(false), Ok(true))
+            (&first, &second),
+            (Some(_), None) | (None, Some(_))
         ));
-        assert_eq!(
-            state.consume_oauth_state("single-use-fixture").await,
-            Ok(false)
-        );
+        assert!(first.or(second).is_some_and(|consumed| consumed == record));
+        assert!(state
+            .consume_oauth_transaction(&id)
+            .await
+            .unwrap()
+            .is_none());
+        let stale = oauth_transaction_fixture(now - 1);
+        let stale_id = stale.state.clone();
         state
             .oauth_states
             .write()
             .await
-            .insert("stale-fixture".to_owned(), now - 1);
-        assert_eq!(state.consume_oauth_state("stale-fixture").await, Ok(false));
+            .insert(stale_id.clone(), stale);
+        assert!(state
+            .consume_oauth_transaction(&stale_id)
+            .await
+            .unwrap()
+            .is_none());
         assert!(state.oauth_states.read().await.is_empty());
     }
 
@@ -1086,27 +1142,47 @@ mod tests {
             let state = oauth_state_fixture(environment, redis_url);
             assert!(state.redis_client.is_none());
             let expiry = Utc::now().timestamp() + 300;
-            // The local map may contain an old fixture, but it is not the
-            // selected authority when Redis is configured or required.
+            let existing = oauth_transaction_fixture(expiry);
+            let existing_id = existing.state.clone();
             state
                 .oauth_states
                 .write()
                 .await
-                .insert("existing-fixture".to_owned(), expiry);
+                .insert(existing_id.clone(), existing.clone());
             assert_eq!(
                 state
-                    .store_oauth_state("new-fixture".to_owned(), expiry)
+                    .store_oauth_transaction(oauth_transaction_fixture(expiry))
                     .await,
                 Err(OAuthStateStorageError)
             );
-            assert_eq!(
-                state.consume_oauth_state("existing-fixture").await,
+            assert!(matches!(
+                state.consume_oauth_transaction(&existing_id).await,
                 Err(OAuthStateStorageError)
-            );
+            ));
             let local = state.oauth_states.read().await;
             assert_eq!(local.len(), 1);
-            assert_eq!(local.get("existing-fixture").copied(), Some(expiry));
+            assert!(local
+                .get(&existing_id)
+                .is_some_and(|record| record == &existing));
         }
+    }
+
+    #[test]
+    fn oauth_transaction_records_are_versioned_and_bound_to_their_key() {
+        let now = Utc::now().timestamp();
+        let record = oauth_transaction_fixture(now + 300);
+        let encoded = serde_json::to_value(&record).unwrap();
+        assert_eq!(encoded["version"], 1);
+        assert_ne!(encoded["browser_digest"], "a".repeat(64));
+        let other = uuid::Uuid::new_v4().to_string();
+        assert!(record.valid_at(&record.state, now));
+        assert!(!record.valid_at(&other, now));
+        assert!(!record.valid_at(&record.state, now + 300));
+        assert!(serde_json::from_str::<OAuthAuthorizationTransaction>("1").is_err());
+        let mut unknown = encoded;
+        unknown["version"] = serde_json::json!(2);
+        let unknown: OAuthAuthorizationTransaction = serde_json::from_value(unknown).unwrap();
+        assert!(!unknown.valid_at(&unknown.state, now));
     }
 
     #[test]

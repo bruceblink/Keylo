@@ -833,9 +833,9 @@ Keylo 2.0 使用 refresh session 作为稳定会话索引：
 | GET | `/v1/auth/oauth/login/{provider}` | 否 | 跳转到 OAuth 提供方 |
 | GET | `/v1/auth/oauth/callback/{provider}` | 否 | OAuth 回调并签发系统 token |
 
-OAuth state 的存储来源在启动配置时确定。生产环境或已配置 Redis 的环境必须由 Redis 确认写入和消费；Redis 连接、命令错误或超时不回退进程内存。登录入口在 state 写入成功后才返回跳转。state 不存在、已过期或已经消费时，回调保持 HTTP 400；存储不可用时，登录、回调和账户关联的 state 检查返回 HTTP 503，响应为 `{"success":false,"error":"OAuth state storage unavailable"}`。未配置 Redis 的非生产环境保留进程内存一次性消费。该规则仅描述 state 存储可用性和消费边界，不改变提供商交换授权码的接口。
+OAuth state 现在对应版本化授权事务记录，包含提供商 ID、配置版本、有效期、授权用途和独立浏览器证明的摘要。每次签发使用独立的 `__Host-keylo_oauth_tx_<state 的 UUID 无连字符形式>` Cookie，属性为 Secure、HttpOnly、SameSite=Lax、Path=/，不设置 Domain，有效期不超过 600 秒。生产环境或已配置 Redis 时继续使用现有 state 键、SET NX EXAT 和 GETDEL，连接及命令总预算 3 秒，不回退进程内存。仅未配置 Redis 的非生产环境使用本地存储。回调必须携带原始事务的 Cookie，且提供商身份、当前配置版本和授权用途必须匹配；合法格式的 state 在上下文检查前一次性消费。无效、过期、已消费、旧 marker 或上下文不匹配返回 HTTP 400，`Invalid or expired OAuth state`；存储不可用返回 HTTP 503，`OAuth state storage unavailable`。用户取消授权消费匹配事务并返回 HTTP 400，`OAuth authorization cancelled`。终态响应清除对应事务 Cookie；503 保留 Cookie 供恢复后尝试，不能保证不确定的 Redis 操作未消费状态。回调响应不缓存，禁止 Referrer 传播；OAuth 事务请求和响应的查询、头及正文不进入常规 HTTP 日志。升级后旧版本签发但尚未完成的 OAuth 事务必须重新发起；禁止混合部署旧版和新版回调处理程序作为已验收的兼容方式。
 
-授权跳转地址采用结构化 URL 构造。提供商 authorization_url 必须为包含主机的 HTTPS URL，不允许 URL 凭据或 fragment。允许保留合法固定查询及普通请求附加参数；名称必须由非空 ASCII unreserved 字符组成（字母、数字、连字符、点、下划线、波浪号）。固定查询与附加查询之间及各自内部均不允许重名（ASCII 不区分大小写），也不得提供由服务端控制的 OAuth/OIDC 协议字段。所有参数值按表单规则严格解码并重新编码，拒绝非法百分号编码、非法 UTF-8 和控制字符。校验在创建 state 之前完成；错误返回 HTTP 400，错误消息为 Invalid OAuth authorization URL 或 Invalid OAuth authorization parameters，不返回原始参数值。原来使用重复参数、保留字段或非规范参数名的调用方需要调整。此处仅描述 URL 签发契约，不代表浏览器、provider 或账户事务绑定已完成。
+授权跳转地址采用结构化 URL 构造。提供商 authorization_url 必须为包含主机的 HTTPS URL，不允许 URL 凭据或 fragment。允许保留合法固定查询及普通请求附加参数；名称必须由非空 ASCII unreserved 字符组成（字母、数字、连字符、点、下划线、波浪号）。固定查询与附加查询之间及各自内部均不允许重名（ASCII 不区分大小写），也不得提供由服务端控制的 OAuth/OIDC 协议字段。所有参数值按表单规则严格解码并重新编码，拒绝非法百分号编码、非法 UTF-8 和控制字符。校验在创建 state 之前完成；错误返回 HTTP 400，错误消息为 Invalid OAuth authorization URL 或 Invalid OAuth authorization parameters，不返回原始参数值。原来使用重复参数、保留字段或非规范参数名的调用方需要调整。该契约仍在 R15 草稿 PR 中验收。
 
 ### 8.2 OAuth 管理接口（admin）
 
@@ -849,8 +849,11 @@ OAuth state 的存储来源在启动配置时确定。生产环境或已配置 R
 | PUT | `/api/oauth/providers/{provider_id}` |
 | DELETE | `/api/oauth/providers/{provider_id}` |
 | GET | `/api/oauth/accounts` |
+| POST | `/api/oauth/link/start/{provider}` |
 | POST | `/api/oauth/link` |
 | DELETE | `/api/oauth/unlink/{provider}` |
+
+账户关联使用独立的 `POST /api/oauth/link/start/{provider}`，仍受现有 admin 权限及人类用户 uid 要求保护，并在启用 MFA 时沿用已有中间件校验。调用成功返回 `data.authorization_url`，同时设置该事务 Cookie。浏览器应在 Keylo HTTPS origin 接收 Cookie，再导航到授权 URL；返回后由已配置的账户关联回调客户端将 provider、code 和 state 提交到 `POST /api/oauth/link`，并携带同一浏览器 Cookie 和开始关联时使用的同一 access token。事务与用户、Principal、组织上下文和 access token JTI 绑定，且有效期不超过该 token 的有效期。公开登录事务不能用于账户关联，关联事务不能用于公开登录。原先直接使用公开登录 state 进行关联的调用方式不再支持。不同站点的浏览器回调、成功的真实 HTTPS 提供商交换、完整账户关联端到端验证仍属于 R15 草稿 PR 的验收事项；不能将当前局部实现视为正式发布的接口契约。
 
 ### 8.3 统一身份源注册中心（admin）
 

@@ -19,6 +19,107 @@ pub struct OAuthProvider {
     pub updated_at: chrono::NaiveDateTime,
 }
 
+/// Versioned server-side OAuth authorization state. Only a digest of the
+/// independent browser proof is retained; no upstream token or secret is stored.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OAuthAuthorizationTransaction {
+    version: u8,
+    pub(crate) state: String,
+    pub(crate) expires_at: i64,
+    provider_id: String,
+    provider_updated_at: chrono::NaiveDateTime,
+    purpose: OAuthTransactionPurpose,
+    browser_digest: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum OAuthTransactionPurpose {
+    Login,
+    Link {
+        user_id: String,
+        principal_id: Option<String>,
+        organization_id: Option<String>,
+        token_id: String,
+    },
+}
+
+pub(crate) const OAUTH_TRANSACTION_TTL_SECONDS: i64 = 600;
+
+impl OAuthAuthorizationTransaction {
+    pub(crate) fn new(
+        state: String,
+        expires_at: i64,
+        provider: &OAuthProvider,
+        purpose: OAuthTransactionPurpose,
+        browser_proof: &str,
+    ) -> Self {
+        use sha2::{Digest, Sha256};
+        Self {
+            version: 1,
+            state,
+            expires_at,
+            provider_id: provider.id.clone(),
+            provider_updated_at: provider.updated_at,
+            purpose,
+            browser_digest: hex::encode(Sha256::digest(browser_proof.as_bytes())),
+        }
+    }
+
+    pub(crate) fn valid_at(&self, state: &str, now: i64) -> bool {
+        self.version == 1
+            && self.state == state
+            && canonical_oauth_state(state).is_some()
+            && self.expires_at > now
+            && self.expires_at <= now.saturating_add(OAUTH_TRANSACTION_TTL_SECONDS)
+            && !self.provider_id.is_empty()
+            && valid_browser_proof(&self.browser_digest)
+    }
+
+    pub(crate) fn matches_context(
+        &self,
+        provider: &OAuthProvider,
+        purpose: &OAuthTransactionPurpose,
+        browser_proof: &str,
+    ) -> bool {
+        use sha2::{Digest, Sha256};
+        if !provider.active
+            || self.provider_id != provider.id
+            || self.provider_updated_at != provider.updated_at
+            || &self.purpose != purpose
+            || !valid_browser_proof(browser_proof)
+        {
+            return false;
+        }
+        let digest = hex::encode(Sha256::digest(browser_proof.as_bytes()));
+        // Compare the fixed-size digest without early exit on unequal bytes.
+        self.browser_digest.len() == digest.len()
+            && self
+                .browser_digest
+                .as_bytes()
+                .iter()
+                .zip(digest.as_bytes())
+                .fold(0_u8, |difference, (left, right)| {
+                    difference | (left ^ right)
+                })
+                == 0
+    }
+}
+
+pub(crate) fn canonical_oauth_state(state: &str) -> Option<uuid::Uuid> {
+    let parsed = uuid::Uuid::parse_str(state).ok()?;
+    (parsed.to_string() == state && parsed.get_version() == Some(uuid::Version::Random))
+        .then_some(parsed)
+}
+
+pub(crate) fn valid_browser_proof(proof: &str) -> bool {
+    proof.len() == 64
+        && proof
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 /// 创建OAuth提供商的请求
 #[derive(Debug, Deserialize)]
 pub struct CreateOAuthProviderRequest {
@@ -85,8 +186,9 @@ pub struct OAuthTokenResponse {
 /// OAuth授权URL查询参数
 #[derive(Debug, Deserialize)]
 pub struct OAuthAuthorizeQuery {
-    pub code: String,
+    pub code: Option<String>,
     pub state: Option<String>,
+    pub error: Option<String>,
 }
 
 /// 关联OAuth账户的请求

@@ -32,17 +32,25 @@ pub async fn request_response_logging_middleware(
         state.config.trust_proxy_headers,
     );
     let max_body_bytes = state.config.http_log_body_max_bytes;
+    let oauth_transaction = is_oauth_transaction_path(uri.path());
 
     let (parts, body) = request.into_parts();
-    let (request, request_body) = match collect_body_for_logging(
-        body,
-        &headers,
-        max_body_bytes,
-        "request",
-        uri.path().starts_with("/v1/user/mfa/"),
-    )
-    .await
-    {
+    let captured = if oauth_transaction {
+        BodyLogResult::Skipped {
+            body,
+            log: "[request body omitted: OAuth transaction]".to_owned(),
+        }
+    } else {
+        collect_body_for_logging(
+            body,
+            &headers,
+            max_body_bytes,
+            "request",
+            uri.path().starts_with("/v1/user/mfa/"),
+        )
+        .await
+    };
+    let (request, request_body) = match captured {
         BodyLogResult::Collected { body, log } => {
             (Request::from_parts(parts, Body::from(body)), log)
         }
@@ -61,12 +69,13 @@ pub async fn request_response_logging_middleware(
             return StatusCode::BAD_REQUEST.into_response();
         }
     };
-    let request_headers = format_headers_for_log(&headers);
+    let request_headers = format_transaction_headers_for_log(&headers, oauth_transaction);
 
     let response = next.run(request).await;
     let status = response.status();
     let response_headers = response.headers().clone();
-    let response_body_logging_allowed = should_log_response_body(&uri, &response_headers);
+    let response_body_logging_allowed =
+        !oauth_transaction && should_log_response_body(&uri, &response_headers);
     let (response_parts, response_body) = response.into_parts();
     let (response, response_body) = if response_body_logging_allowed {
         match collect_body_for_logging(
@@ -102,10 +111,14 @@ pub async fn request_response_logging_middleware(
     } else {
         (
             Response::from_parts(response_parts, response_body),
-            "[response body omitted: static/front-end asset]".to_string(),
+            if oauth_transaction {
+                "[response body omitted: OAuth transaction]".to_owned()
+            } else {
+                "[response body omitted: static/front-end asset]".to_owned()
+            },
         )
     };
-    let response_headers = format_headers_for_log(&response_headers);
+    let response_headers = format_transaction_headers_for_log(&response_headers, oauth_transaction);
     let duration_ms = started_at.elapsed().as_millis();
     state
         .runtime_metrics
@@ -219,10 +232,29 @@ fn normalize_ip(ip: IpAddr) -> IpAddr {
     }
 }
 
+// Authorization URLs and request bodies carry transaction-specific values.
+// Keep ordinary application field logging unchanged outside these routes.
+fn is_oauth_transaction_path(path: &str) -> bool {
+    path.starts_with("/v1/auth/oauth/")
+        || path == "/api/oauth/link"
+        || path.starts_with("/api/oauth/link/")
+}
+
+fn format_transaction_headers_for_log(headers: &HeaderMap, oauth_transaction: bool) -> String {
+    if oauth_transaction {
+        return "[headers omitted: OAuth transaction]".to_owned();
+    }
+    format_headers_for_log(headers)
+}
+
 fn redact_uri(uri: &Uri) -> String {
     let Some(query) = uri.query() else {
         return uri.path().to_string();
     };
+
+    if is_oauth_transaction_path(uri.path()) {
+        return format!("{}?{}", uri.path(), REDACTED);
+    }
 
     format!("{}?{}", uri.path(), redact_query_or_form_body(query))
 }
@@ -581,5 +613,32 @@ mod tests {
         assert!(formatted.contains("code=***"));
         assert!(formatted.contains("state=keep"));
         assert!(!formatted.contains("one-time-code"));
+    }
+
+    #[test]
+    fn oauth_transaction_logging_omits_query_and_headers_only_on_transaction_routes() {
+        for path in [
+            "/v1/auth/oauth/login/fixture",
+            "/v1/auth/oauth/callback/fixture",
+            "/api/oauth/link",
+            "/api/oauth/link/start/fixture",
+        ] {
+            let uri: Uri = format!("{path}?state=synthetic&code=synthetic-code")
+                .parse()
+                .unwrap();
+            assert_eq!(redact_uri(&uri), format!("{path}?***"));
+            assert!(is_oauth_transaction_path(path));
+        }
+        let uri: Uri = "/v1/ordinary?state=visible".parse().unwrap();
+        assert_eq!(redact_uri(&uri), "/v1/ordinary?state=visible");
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "location",
+            HeaderValue::from_static("https://idp.example.test/?state=synthetic"),
+        );
+        assert_eq!(
+            format_transaction_headers_for_log(&headers, true),
+            "[headers omitted: OAuth transaction]"
+        );
     }
 }
