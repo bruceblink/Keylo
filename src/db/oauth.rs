@@ -147,7 +147,7 @@ pub async fn update_oauth_provider(
             scope = COALESCE($8, scope),
             redirect_url = COALESCE($9, redirect_url),
             active = COALESCE($10, active),
-            updated_at = $11
+            updated_at = GREATEST($11::timestamp, updated_at + INTERVAL '1 microsecond')
         WHERE id = $1
         RETURNING id, name, client_id, client_secret, authorization_url,
                   token_url, user_info_url, scope, redirect_url, active, created_at, updated_at

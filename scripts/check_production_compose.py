@@ -37,7 +37,7 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def request(base, path, payload=None, token=None, status=200):
+def request(base, path, payload=None, token=None, status=200, cookie=None, method=None):
     headers = {"Accept": "application/json"}
     body = None
     if payload is not None:
@@ -45,7 +45,9 @@ def request(base, path, payload=None, token=None, status=200):
         body = json.dumps(payload).encode()
     if token is not None:
         headers["Authorization"] = "Bearer " + token
-    req = urllib.request.Request(base + path, data=body, headers=headers)
+    if cookie is not None:
+        headers["Cookie"] = cookie
+    req = urllib.request.Request(base + path, data=body, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=15) as res:
             actual, response = res.status, res.read()
@@ -66,18 +68,21 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def issue_oauth_state(base, provider, status=303):
-    # The synthetic provider is never contacted by this redirect check.
-    opener = urllib.request.build_opener(NoRedirect())
+    # Redirects are never followed. Explicit Cookie header transport models
+    # a browser's return of the secure proof in this loopback HTTP harness;
+    # actual browser HTTPS navigation is a separate acceptance requirement.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     url = base + "/v1/auth/oauth/login/" + provider
     try:
-        with opener.open(url, timeout=15) as res:
-            actual, location, body = res.status, res.headers.get("Location"), res.read()
-    except urllib.error.HTTPError as res:
-        with res:
-            actual, location, body = res.code, res.headers.get("Location"), res.read()
+        response = opener.open(url, timeout=15)
+    except urllib.error.HTTPError as response_error:
+        response = response_error
+    with response:
+        actual, location, body = response.status, response.headers.get("Location"), response.read()
+        cookies = response.headers.get_all("Set-Cookie", [])
     check(actual == status, f"OAuth login: expected {status}, got {actual}")
     if status == 503:
-        check(location is None, "Unavailable OAuth state storage must not redirect")
+        check(location is None and not cookies, "Unavailable OAuth state storage must not issue a transaction")
         error = json.loads(body)
         check(error.get("success") is False
               and error.get("error") == "OAuth state storage unavailable",
@@ -91,13 +96,23 @@ def issue_oauth_state(base, provider, status=303):
     states = urllib.parse.parse_qs(parsed.query).get("state", [])
     check(len(states) == 1, "OAuth login must issue exactly one state")
     check(str(uuid.UUID(states[0])) == states[0], "Unexpected OAuth state format")
-    return states[0]
+    jar = SimpleCookie()
+    for value in cookies:
+        jar.load(value)
+    proof = jar.get("__Host-keylo_oauth_tx_" + uuid.UUID(states[0]).hex)
+    check(proof is not None and len(proof.value) == 64, "OAuth login omitted the bound browser proof")
+    return states[0], proof.key + "=" + proof.value
 
 
-def oauth_callback_result(base, provider, state, status):
-    query = urllib.parse.urlencode({"code": "fixture-code", "state": state})
+def oauth_callback_result(base, provider, state, status, cookie=None, *, cancelled=False):
+    fields = {"state": state}
+    if cancelled:
+        fields["error"] = "access_denied"
+    else:
+        fields["code"] = "fixture-code"
+    query = urllib.parse.urlencode(fields)
     return request(base, "/v1/auth/oauth/callback/" + provider + "?" + query,
-                   status=status)
+                   status=status, cookie=cookie)
 
 
 def check_oauth_authorization_contract(base, redis_command, admin_token):
@@ -108,6 +123,7 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
     """
     prefix = "compose-r15-" + uuid.uuid4().hex
     issued_states = set()
+    provider_ids = {}
     failures = []
 
     def create_fixture(label, client_id, authorization_query="", scope="profile"):
@@ -124,6 +140,7 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
             "redirect_url": redirect,
         })
         check(created.get("success") is True, "R15 synthetic provider creation failed")
+        provider_ids[name] = created["data"]["id"]
         return name, redirect
 
     def issue(name, parameters=None):
@@ -235,6 +252,73 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
                   "Concurrent browser authorization transactions must remain distinct")
 
         case("separate authorization transactions", distinct_transactions)
+
+        def bound_transaction_record():
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing browser proof")
+            key = "keylo:oauth:state:" + state
+            record = json.loads(redis_command(["GET", key], "Read synthetic transaction record"))
+            check(record.get("version") == 1 and record.get("state") == state
+                  and record.get("purpose") == {"kind": "login"}
+                  and record.get("provider_id") == provider_ids[name]
+                  and record.get("browser_digest") == hashlib.sha256(cookie.value.encode()).hexdigest(),
+                  "Issued transaction record is not bound to its browser and provider")
+            check(cookie.value not in json.dumps(record), "Raw browser proof was stored")
+            browser = cookie.key + "=" + cookie.value
+            result = oauth_callback_result(base, name, state, 400, browser)
+            check(result.get("error", "").startswith("Failed to exchange code for token:"),
+                  "Bound transaction did not reach the controlled exchange boundary")
+            check(redis_command(["EXISTS", key], "Confirm consumed synthetic transaction") == "0",
+                  "Bound transaction was not consumed")
+            replay = oauth_callback_result(base, name, state, 400, browser)
+            check(replay.get("error") == "Invalid or expired OAuth state",
+                  "Consumed transaction was not rejected")
+
+        case("versioned transaction record and single consumption", bound_transaction_record)
+
+        def missing_browser_context():
+            state, _, _ = issue(name)
+            result = oauth_callback_result(base, name, state, 400)
+            check(result.get("error") == "Invalid or expired OAuth state",
+                  "Missing browser context must be rejected before exchange")
+
+        case("browser context required", missing_browser_context)
+
+        def provider_revision_changed():
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing browser proof")
+            updated = request(base, "/api/oauth/providers/" + provider_ids[name],
+                              payload={"scope": "profile email"}, token=admin_token, method="PUT")
+            check(updated.get("success") is True, "Synthetic provider revision update failed")
+            result = oauth_callback_result(base, name, state, 400, cookie.key + "=" + cookie.value)
+            check(result.get("error") == "Invalid or expired OAuth state",
+                  "Changed provider configuration must invalidate pending transaction")
+
+        case("provider revision bound to issuance", provider_revision_changed)
+
+        def cancelled_transaction():
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing browser proof")
+            browser = cookie.key + "=" + cookie.value
+            result = oauth_callback_result(base, name, state, 400, browser, cancelled=True)
+            check(result.get("error") == "OAuth authorization cancelled",
+                  "Authorization cancellation must terminate the matching transaction")
+            replay = oauth_callback_result(base, name, state, 400, browser)
+            check(replay.get("error") == "Invalid or expired OAuth state",
+                  "Cancelled transaction was not consumed")
+
+        case("provider cancellation terminates transaction", cancelled_transaction)
+
+        def independent_bound_transactions():
+            first_state, _, first = issue(name)
+            second_state, _, second = issue(name)
+            check(first is not None and second is not None, "Missing browser proof")
+            for state, proof in ((first_state, first), (second_state, second)):
+                result = oauth_callback_result(base, name, state, 400, proof.key + "=" + proof.value)
+                check(result.get("error", "").startswith("Failed to exchange code for token:"),
+                      "Independent transaction did not reach its controlled exchange boundary")
+
+        case("independent bound transactions remain usable", independent_bound_transactions)
     finally:
         # Only state keys issued to this disposable synthetic fixture are touched.
         for state in sorted(issued_states):
@@ -881,7 +965,7 @@ def verify(image):
                 "redirect_url": "http://127.0.0.1/callback",
             })
             check(created.get("success") is True, "Synthetic OAuth provider creation failed")
-            pending_oauth_state = issue_oauth_state(base, oauth_provider)
+            pending_oauth_state, pending_oauth_cookie = issue_oauth_state(base, oauth_provider)
             cmd(["stop", "redis"], "Stop disposable Redis fixture", 45)
             try:
                 unavailable = request(base, "/readyz", status=503)
@@ -897,7 +981,7 @@ def verify(image):
                           f"{endpoint} did not preserve the rate limit error contract")
                 print("Production Redis outage denies password and admin authentication", flush=True)
                 issue_oauth_state(base, oauth_provider, status=503)
-                callback = oauth_callback_result(base, oauth_provider, pending_oauth_state, 503)
+                callback = oauth_callback_result(base, oauth_provider, pending_oauth_state, 503, pending_oauth_cookie)
                 check(callback.get("success") is False
                       and callback.get("error") == "OAuth state storage unavailable",
                       "OAuth callback must fail closed when Redis is unavailable")
@@ -995,23 +1079,28 @@ def verify(image):
                                 gate.wait(timeout=5)
 
             pending_key = "keylo:oauth:state:" + pending_oauth_state
-            check(redis_fixture_command(["GET", pending_key],
-                                        "Check pending OAuth fixture marker") == "1",
-                  "Redis outage must not replace or silently consume the issued state")
+            pending_record = json.loads(redis_fixture_command(["GET", pending_key],
+                                                               "Check pending OAuth fixture record"))
+            expected_digest = hashlib.sha256(pending_oauth_cookie.split("=", 1)[1].encode()).hexdigest()
+            check(pending_record.get("version") == 1
+                  and pending_record.get("state") == pending_oauth_state
+                  and pending_record.get("browser_digest") == expected_digest
+                  and pending_record.get("purpose") == {"kind": "login"},
+                  "Redis outage must not replace or silently consume the issued transaction")
             ttl = int(redis_fixture_command(["TTL", pending_key], "Check OAuth state TTL"))
             check(0 < ttl <= 600, "OAuth state must have a bounded lifetime")
 
             # Reaching the synthetic loopback exchange failure proves the
             # state gate passed, not that a real provider authenticated anyone.
-            callback = oauth_callback_result(base, oauth_provider, pending_oauth_state, 400)
+            callback = oauth_callback_result(base, oauth_provider, pending_oauth_state, 400, pending_oauth_cookie)
             check(callback.get("error", "").startswith("Failed to exchange code for token:"),
                   "Restored state did not reach the controlled exchange boundary")
             check(redis_fixture_command(["EXISTS", pending_key], "Check consumed OAuth state") == "0",
                   "OAuth state was not atomically consumed")
-            replay = oauth_callback_result(base, oauth_provider, pending_oauth_state, 400)
+            replay = oauth_callback_result(base, oauth_provider, pending_oauth_state, 400, pending_oauth_cookie)
             check(replay.get("error") == "Invalid or expired OAuth state",
                   "Consumed OAuth state must not be reusable")
-            fresh_state = issue_oauth_state(base, oauth_provider)
+            fresh_state, fresh_cookie = issue_oauth_state(base, oauth_provider)
             fresh_key = "keylo:oauth:state:" + fresh_state
             check(redis_fixture_command(["EXPIRE", fresh_key, "1"],
                                         "Set synthetic state expiry fixture") == "1",
@@ -1020,7 +1109,7 @@ def verify(image):
             while redis_fixture_command(["EXISTS", fresh_key], "Wait for fixture expiry") != "0":
                 check(time.monotonic() < expiry_deadline, "OAuth state fixture did not expire")
                 time.sleep(0.2)
-            expired = oauth_callback_result(base, oauth_provider, fresh_state, 400)
+            expired = oauth_callback_result(base, oauth_provider, fresh_state, 400, fresh_cookie)
             check(expired.get("error") == "Invalid or expired OAuth state",
                   "Expired OAuth state must be rejected")
             print("Production OAuth state recovers, consumes once, rejects replay and expiry",
@@ -1029,7 +1118,7 @@ def verify(image):
             # Inject one wrong-type value into a state just issued for this
             # fixture. Redis stays healthy; the real GETDEL command must
             # report an error, not trigger an in-memory fallback.
-            malformed_state = issue_oauth_state(base, oauth_provider)
+            malformed_state, malformed_cookie = issue_oauth_state(base, oauth_provider)
             malformed_key = "keylo:oauth:state:" + malformed_state
             try:
                 check(redis_fixture_command(["DEL", malformed_key],
@@ -1042,7 +1131,7 @@ def verify(image):
                                             "Bound synthetic state fixture lifetime") == "1",
                       "Synthetic state fixture must expire")
                 ready(base)
-                rejected = oauth_callback_result(base, oauth_provider, malformed_state, 503)
+                rejected = oauth_callback_result(base, oauth_provider, malformed_state, 503, malformed_cookie)
                 check(rejected.get("success") is False
                       and rejected.get("error") == "OAuth state storage unavailable",
                       "Real Redis command error must fail closed")
