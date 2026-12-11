@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-11
 >
-> 最新复核：2026-12-11。阶段 0–23 已完成各自约定验收范围；R13 依赖安全维护已完成。R14 正在修复生产 ACL 兼容性，最新实现及验收状态以第 13.6 节末尾记录为准；历史快照和未通过方案不覆盖该结论。
+> 最新复核：2026-12-11。阶段 0–23 已完成各自约定验收范围；R13 依赖安全维护已完成。R14 已通过完整 PR 验收并合并；独立 main CI 尚待复核。最新实现、验收证据和下一切片 R15 的进入条件见第 13.6 节末尾；历史快照和未通过方案不覆盖该结论。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -579,7 +579,7 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 前端与接入：恢复页面从 URL fragment 读取后清除，已有受控与真实服务浏览器回归；后续按真实使用场景补齐 OAuth/OIDC 互操作、错误/取消、桌面和移动视口、Go/Rust/Node/Spring 示例及文档契约。未验收的 provider、平台和浏览器不得标称支持。
 - 供应链和发布：保持四个质量 job、strict Clippy、正常测试数量基线、非空 LLVM 覆盖、真实故障探针及样例；现有 release 触发和配置不在本轮修改范围。覆盖率不是认证正确性证明。性能基准须有负载、测量环境、样本及复跑命令，不设未经测量的绝对阈值。
 
-### 13.4 线性开发优先顺序（原排期；执行状态以 13.5 为准）
+### 13.4 线性开发优先顺序（原排期；执行状态以 13.5–13.6 为准）
 
 本轮用户授权的是审查、更新计划与纯文档合并。以下顺序为后续开发规划，不代表开始实现；不新增编号阶段 24，不开新产品切片。阶段 23 保留原约定范围，不追加 unrelated gate 或提前关闭。
 
@@ -605,9 +605,9 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - [Security Audit](https://github.com/bruceblink/Keylo/actions/runs/48531746592/job/149100645907) 扫描 406 个依赖并按现行策略通过，10 项允许警告保留治理候选；[Integration Examples](https://github.com/bruceblink/Keylo/actions/runs/48531746592/job/149100645237) 全部必要步骤通过。独立 [main CI 48555875729](https://github.com/bruceblink/Keylo/actions/runs/48555875729) 在归档核查时已排队，不能提前声称通过。
 - 本次关闭原约定范围，不宣称实际 Redis 命令超时、SET 权限拒绝、浏览器会话/provider 绑定、外部 TLS、账号锁定、OIDC upstream、全部 Redis 崩溃恢复或多实例协调已验收。失败 CI 48507072691、48514779078 均只作为历史失败证据。
 
-**唯一下一切片：候选 A / R14 Redis 账号锁定一致性。** 用户要求按最新计划继续；在阶段 23 归档合并后，复核最新 main、独立 main CI 及写入者，再冻结最小实现范围。优先处理已配置 Redis 时锁定查询/失败记录/清除的错误确认及后端固定，明确定义错误返回、时间预算、计数宽度、过期与并发清除语义；真实隔离 Redis 和密码、管理员、OIDC HTTP 回归须先证明问题并验证修复。实际 ACL 拒绝与命令超时无证据则保留未验证，不修改生产 ACL。候选 B–F 保持候选状态，不新建编号阶段 24、不新增产品能力或发布，不变更其他定时任务。执行单一切片和独立 PR，沿用完整四 job 门禁。
+**历史下一切片（已完成 PR 验收）：候选 A / R14 Redis 账号锁定一致性。** 用户要求按最新计划继续；在阶段 23 归档合并后，复核最新 main、独立 main CI 及写入者，再冻结最小实现范围。优先处理已配置 Redis 时锁定查询/失败记录/清除的错误确认及后端固定，明确定义错误返回、时间预算、计数宽度、过期与并发清除语义；真实隔离 Redis 和密码、管理员、OIDC HTTP 回归须先证明问题并验证修复。实际 ACL 拒绝与命令超时无证据则保留未验证，不修改生产 ACL。候选 B–F 保持候选状态，不新建编号阶段 24、不新增产品能力或发布，不变更其他定时任务。执行单一切片和独立 PR，沿用完整四 job 门禁。
 
-### 13.6 2026-12-11 R14 验收切片：Redis 账号锁定一致性（进行中）
+### 13.6 2026-12-11 R14 验收切片：Redis 账号锁定一致性（PR 验收并合并，独立 main CI 待复核）
 
 - 发布基线为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0) / `cf3b1da47c43e1160372e82d2e80ed8ed87ad9e1`。独立 [main CI 48658845341](https://github.com/bruceblink/Keylo/actions/runs/48658845341) 与 [Release 48680084010](https://github.com/bruceblink/Keylo/actions/runs/48680084010) 均已成功；远端只有 main，无开放 PR/Issue。继续第 13.5 节唯一 R14 切片，不新增阶段编号。
 - 冻结契约：已配置 Redis 或 production 时不得访问本地锁定状态；连接加操作总预算 3 秒。真实锁定仍为 HTTP 429 / `too_many_requests`；锁定存储错误为 HTTP 503 / `login_lockout_unavailable`，不返回原始 Redis 诊断、主体或凭据。原有独立限流拒绝契约保持不变。合法凭据只有在确认成功清除失败记录且没有更新的活动锁时才可返回 token 或浏览器 cookie；清除与失败写入必须具有明确顺序，不能误删新的活动锁。保留现有 `auth:lock:`、`auth:fail:` 键格式和部署配置；计数按 i64 比较，不截断为 u32；有效失败计数保持有限 TTL，过期锁不能误删并发新锁。不改变已有身份键规范化、授权或会话政策。
@@ -623,3 +623,14 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 修正实现：使用现有 GET、INCR、EXPIRE、SET NX EX、DEL；64 个有界分片互斥锁由同一 AppState 的所有克隆共享，Redis 仍是唯一权威数据源。总预算 3 秒包含等待分片、连接和命令。INCR 与 EXPIRE 必须都确认；若达到阈值但锁创建失败，保留计数，后续正确凭据不能清除已达到阈值的失败计数并获得 token。成功清除只删除失败计数，不删除或覆盖已有 Redis 锁定键；若锁时间戳过期但键仍存在，阈值迁移失败关闭，待自然过期或明确运维修复。单实例正常完成的操作串行化，不承诺超时后延迟执行的命令或多实例跨连接原子性；INCR/EXPIRE 部分失败和其他不确定结果不能视为回滚。HTTP 429/503、OIDC 未签发会话撤销等已冻结契约保留。
 - 修正验收矩阵：保留 29 组既有密码/管理员/OIDC/服务 HTTP 与共享锁过期回归；将三组依赖 EVAL 的脚本测试替换为四组真实 HTTP/Redis/PostgreSQL 回归（并发阈值、OIDC 插入阻塞时产生新锁、未完成阈值迁移、异常旧锁过期后恢复），共 33 组；新增实际生产 ACL 拒绝 EVAL 探针。没有降低 CI 门禁。另新增三个 Rust 专项单元测试，检查规范整数、共享有界分片和等待分片的超时预算。
 - 本地实测：Sprite Redis 8.0.5 使用仓库真实 `generate-deployment --keep-database-plain` 生成临时 ACL，确认 EVAL/MULTI 被拒绝，GET/INCR/EXPIRE/SET NX EX/DEL 可执行，三组命令与权限验证通过。Cargo 全目标 check、严格 Clippy、Rustfmt、Python 编译及 Git 差异检查通过。八项 login_lockout Rust 专项测试全部通过（首次编译窗口超时后复跑成功）。另临时 Rust 集成探针直接调用本次 AppState 实现，以同一实际生成 ACL 和隔离 Redis 验证八组场景：正常状态、非法锁、非法/溢出计数、缺失 TTL、宽整数、八个并发操作/拒绝误清除、未完成阈值/过期恢复、真实 WRONGTYPE，全部通过。探针与 Redis 实例已清理。本地证据不是生产 Compose 或完整 CI 证据；最新修正提交必须重新完成四项门禁才允许合并。
+
+#### 13.6.1 R14 最终 PR 验收与合并（2026-12-11）
+
+**R14 在本次明确的单实例和真实生产 ACL 范围内已验收并合并。** [PR #25](https://github.com/bruceblink/Keylo/pull/25) 的验收 head `a59d6f5e4d2b2bbf8938d16b41905556c6ab2a9b`、base `cf3b1da47c43e1160372e82d2e80ed8ed87ad9e1`；[CI 48810828614](https://github.com/bruceblink/Keylo/actions/runs/48810828614) 四个 job 与必要步骤全部成功。以 expected_head_sha Rebase 合并后，main 为 `4b16308e652f5604f18a78b1c0e14ce006a06571`；验收 head 与合并后 main 的 tree 均为 `37387e3e3eae89e13d9625d304ca351f6daa953c`，实际 git diff 为空，PR 已关闭且 merged=true，原分支已自动删除，远端仅有 main。
+
+- [Run Tests](https://github.com/bruceblink/Keylo/actions/runs/48810828614/job/150073433505)：Rust 346 项通过、0 失败，1 项既有专用故障探针按设计 ignored 并独立运行；LLVM 行覆盖率 74.91%（23666/31593）；严格 Clippy、故障探针及隔离清理、受控浏览器 7 项和真实服务浏览器 6 项通过。
+- [Production Compose](https://github.com/bruceblink/Keylo/actions/runs/48810828614/job/150073432923)：33 组锁定回归全部通过，覆盖四种登录入口、共享锁过期、异常状态、宽整数及 TTL、并发阈值、OIDC 插入阻塞与新锁、未完成阈值迁移、旧锁自然过期。生产生成 ACL 实测拒绝 EVAL；原启动、重启、Redis/JWT/MFA 等必要步骤通过。历史 Lua 方案的失败 CI 仅作为反例，不是有效实现。
+- [Security Audit](https://github.com/bruceblink/Keylo/actions/runs/48810828614/job/150073433564)：扫描 406 个依赖，按现行策略通过，保留 10 项允许警告；[Integration Examples](https://github.com/bruceblink/Keylo/actions/runs/48810828614/job/150073433629) 全部成功。
+- 合并后独立 [main CI 48814546382](https://github.com/bruceblink/Keylo/actions/runs/48814546382) 已启动，归档时尚未全部结束；不得提前声称通过。R14 不宣称多实例原子性、Redis 延迟命令的回滚、业务命令真实超时或所有 ACL 拒绝场景均已验收。未更改生产 ACL、依赖、CI、发布配置、Tag 或真实锁定数据。版本发布线仍为 v2.2.0，本次 main 未发布。
+
+**唯一后续切片：候选 B / R15 OAuth 授权事务绑定（待进入）。** 先核对独立 main CI 全部通过、最新主线和开放 PR/写入者，再冻结 provider、用途、浏览器/账户上下文、配置版本、保留参数、兼容迁移和失败关闭规则。依据第 13.4 节先完成可复现的红测试，再最小修复；合法授权、错 provider/用途/浏览器、重放、过期、并发消费、恶意/重复参数和回调错误均须按受控真实 HTTP 与隔离 TLS fixture 验收。既有 HTTPS 约束不放宽，不自动扩大权限、增加新协议或混入 R16–R19；候选 C–F 保持冻结，不新建编号阶段 24，不修改其他项目或定时任务。继续使用独立 PR、完整四 job 门禁、expected_head_sha Rebase、合并后 tree 复核和独立文档归档。
