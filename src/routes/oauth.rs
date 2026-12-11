@@ -1,12 +1,14 @@
 use anyhow::Result;
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Path, Query, RawQuery, State},
     http::StatusCode,
     response::{Json, Redirect},
     routing::{delete, get, post, put},
     Router,
 };
 use serde_json::json;
+use std::collections::HashSet;
+use url::Url;
 use uuid::Uuid;
 
 use crate::{
@@ -282,11 +284,139 @@ async fn delete_oauth_provider_handler(
     }
 }
 
+const INVALID_AUTHORIZATION_URL: &str = "Invalid OAuth authorization URL";
+const INVALID_AUTHORIZATION_PARAMETERS: &str = "Invalid OAuth authorization parameters";
+
+// These fields belong to the server-owned authorization request or to other
+// protocol steps. Do not let provider defaults or optional request parameters
+// redefine them.
+const RESERVED_AUTHORIZATION_PARAMETERS: &[&str] = &[
+    "client_id",
+    "client_secret",
+    "redirect_uri",
+    "response_type",
+    "response_mode",
+    "scope",
+    "state",
+    "code",
+    "grant_type",
+    "code_challenge",
+    "code_challenge_method",
+    "code_verifier",
+    "nonce",
+    "request",
+    "request_uri",
+    "error",
+    "error_description",
+    "error_uri",
+    "access_token",
+    "refresh_token",
+    "id_token",
+];
+
+fn decode_authorization_component(raw: &str) -> Result<String, &'static str> {
+    // Form encoding uses '+' for spaces. Validate percent encoding before
+    // decoding; malformed input must not silently acquire another meaning.
+    let bytes = raw.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if index + 2 >= bytes.len()
+                || !bytes[index + 1].is_ascii_hexdigit()
+                || !bytes[index + 2].is_ascii_hexdigit()
+            {
+                return Err(INVALID_AUTHORIZATION_PARAMETERS);
+            }
+            index += 3;
+        } else {
+            index += 1;
+        }
+    }
+
+    let form_component = raw.replace('+', " ");
+    let decoded = urlencoding::decode(&form_component)
+        .map_err(|_| INVALID_AUTHORIZATION_PARAMETERS)?
+        .into_owned();
+    if decoded.chars().any(char::is_control) {
+        return Err(INVALID_AUTHORIZATION_PARAMETERS);
+    }
+    Ok(decoded)
+}
+
+fn collect_authorization_parameters(
+    query: Option<&str>,
+    seen: &mut HashSet<String>,
+    pairs: &mut Vec<(String, String)>,
+) -> Result<(), &'static str> {
+    let Some(query) = query.filter(|query| !query.is_empty()) else {
+        return Ok(());
+    };
+
+    for pair in query.split('&') {
+        let (raw_name, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
+        let name = decode_authorization_component(raw_name)?;
+        let value = decode_authorization_component(raw_value)?;
+        let canonical_name = name.to_ascii_lowercase();
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"-._~".contains(&byte))
+            || RESERVED_AUTHORIZATION_PARAMETERS.contains(&canonical_name.as_str())
+            || !seen.insert(canonical_name)
+        {
+            return Err(INVALID_AUTHORIZATION_PARAMETERS);
+        }
+        pairs.push((name, value));
+    }
+    Ok(())
+}
+
+fn build_authorization_url(
+    provider: &OAuthProvider,
+    oauth_state: &str,
+    extra_query: Option<&str>,
+) -> Result<Url, &'static str> {
+    if !provider.authorization_url.starts_with("https://")
+        || provider.authorization_url.chars().any(char::is_control)
+    {
+        return Err(INVALID_AUTHORIZATION_URL);
+    }
+    let mut url = Url::parse(&provider.authorization_url).map_err(|_| INVALID_AUTHORIZATION_URL)?;
+    if url.scheme() != "https"
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(INVALID_AUTHORIZATION_URL);
+    }
+
+    // Keep all decoded pairs until duplicate and reserved-name checks finish.
+    // Using a HashMap extractor here would discard repeated request fields.
+    let mut seen = HashSet::new();
+    let mut pairs = Vec::new();
+    collect_authorization_parameters(url.query(), &mut seen, &mut pairs)?;
+    collect_authorization_parameters(extra_query, &mut seen, &mut pairs)?;
+
+    url.set_query(None);
+    {
+        let mut query = url.query_pairs_mut();
+        query.extend_pairs(pairs);
+        query
+            .append_pair("client_id", &provider.client_id)
+            .append_pair("redirect_uri", &provider.redirect_url)
+            .append_pair("scope", &provider.scope)
+            .append_pair("response_type", "code")
+            .append_pair("state", oauth_state);
+    }
+    Ok(url)
+}
+
 /// 发起OAuth登录
 async fn oauth_login(
     State(state): State<AppState>,
     Path(provider_name): Path<String>,
-    Query(params): Query<std::collections::HashMap<String, String>>,
+    RawQuery(params): RawQuery,
 ) -> Result<Redirect, (StatusCode, Json<serde_json::Value>)> {
     let db = require_db(&state)?;
     // 获取OAuth提供商配置
@@ -302,6 +432,9 @@ async fn oauth_login(
 
     // 生成state参数用于CSRF保护
     let oauth_state = Uuid::new_v4().to_string();
+    // Validate the complete redirect before creating the state record.
+    let auth_url = build_authorization_url(&provider, &oauth_state, params.as_deref())
+        .map_err(|error| oauth_err(StatusCode::BAD_REQUEST, error))?;
     let state_exp = chrono::Utc::now().timestamp() + 600;
     state
         .store_oauth_state(oauth_state.clone(), state_exp)
@@ -313,23 +446,8 @@ async fn oauth_login(
             )
         })?;
 
-    // 构建授权URL
-    let mut auth_url = format!(
-        "{}?client_id={}&redirect_uri={}&scope={}&response_type=code&state={}",
-        provider.authorization_url,
-        provider.client_id,
-        urlencoding::encode(&provider.redirect_url),
-        urlencoding::encode(&provider.scope),
-        oauth_state
-    );
-
-    // 添加额外的查询参数
-    for (key, value) in params {
-        auth_url.push_str(&format!("&{}={}", key, urlencoding::encode(&value)));
-    }
-
     // 重定向到OAuth提供商
-    Ok(Redirect::to(&auth_url))
+    Ok(Redirect::to(auth_url.as_str()))
 }
 
 /// OAuth回调处理
@@ -803,4 +921,140 @@ async fn get_oauth_user_info(
 
     let user_info: OAuthUserInfo = response.json().await?;
     Ok(user_info)
+}
+
+#[cfg(test)]
+mod authorization_url_tests {
+    use super::*;
+
+    fn provider_fixture() -> OAuthProvider {
+        let now = chrono::Utc::now().naive_utc();
+        OAuthProvider {
+            id: "fixture-provider-id".into(),
+            name: "fixture-provider".into(),
+            client_id: "fixture+client".into(),
+            client_secret: "synthetic-test-credential".into(),
+            authorization_url: "https://identity.example.test/authorize?tenant=fixture%20tenant"
+                .into(),
+            token_url: "https://identity.example.test/token".into(),
+            user_info_url: "https://identity.example.test/userinfo".into(),
+            scope: "profile email".into(),
+            redirect_url: "https://keylo.example.test/callback/fixture-provider".into(),
+            active: true,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn oauth_authorization_url_preserves_ordinary_query_and_encoding() {
+        let provider = provider_fixture();
+        let state = Uuid::new_v4().to_string();
+        let params = "prompt=select_account&login_hint=fixture%2Bbrowser%40example.test";
+        let url = build_authorization_url(&provider, &state, Some(params)).unwrap();
+        let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(
+            query.get("tenant").map(String::as_str),
+            Some("fixture tenant")
+        );
+        assert_eq!(
+            query.get("client_id").map(String::as_str),
+            Some(provider.client_id.as_str())
+        );
+        assert_eq!(
+            query.get("redirect_uri").map(String::as_str),
+            Some(provider.redirect_url.as_str())
+        );
+        assert_eq!(
+            query.get("scope").map(String::as_str),
+            Some("profile email")
+        );
+        assert_eq!(query.get("response_type").map(String::as_str), Some("code"));
+        assert_eq!(query.get("state").map(String::as_str), Some(state.as_str()));
+        assert_eq!(
+            query.get("prompt").map(String::as_str),
+            Some("select_account")
+        );
+        assert_eq!(
+            query.get("login_hint").map(String::as_str),
+            Some("fixture+browser@example.test")
+        );
+    }
+
+    #[test]
+    fn ordinary_authorization_without_extra_query_preserves_required_fields() {
+        let mut provider = provider_fixture();
+        provider.authorization_url = "https://identity.example.test/authorize".into();
+        let state = Uuid::new_v4().to_string();
+        let url = build_authorization_url(&provider, &state, None).unwrap();
+        let pairs: Vec<_> = url.query_pairs().into_owned().collect();
+        assert_eq!(pairs.len(), 5);
+        assert!(pairs.contains(&("client_id".into(), provider.client_id)));
+        assert!(pairs.contains(&("redirect_uri".into(), provider.redirect_url)));
+        assert!(pairs.contains(&("state".into(), state)));
+    }
+
+    #[test]
+    fn authorization_parameters_require_unique_non_reserved_names() {
+        let provider = provider_fixture();
+        let state = Uuid::new_v4().to_string();
+        for query in [
+            "scope=profile",
+            "prompt=login&prompt=login",
+            "tenant=fixture",
+        ] {
+            assert_eq!(
+                build_authorization_url(&provider, &state, Some(query)),
+                Err(INVALID_AUTHORIZATION_PARAMETERS)
+            );
+        }
+
+        let mut provider = provider;
+        provider.authorization_url =
+            "https://identity.example.test/authorize?client_id=registered-client".into();
+        assert_eq!(
+            build_authorization_url(&provider, &state, None),
+            Err(INVALID_AUTHORIZATION_PARAMETERS)
+        );
+    }
+
+    #[test]
+    fn authorization_parameters_validate_encoding_and_preserve_unicode_values() {
+        let provider = provider_fixture();
+        let state = Uuid::new_v4().to_string();
+        let url = build_authorization_url(
+            &provider,
+            &state,
+            Some("login_hint=Jos%C3%A9%2Bfixture%40example.test"),
+        )
+        .unwrap();
+        let pairs: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(
+            pairs.get("login_hint").map(String::as_str),
+            Some("José+fixture@example.test")
+        );
+        for query in ["prompt=%", "prompt=%ZZ", "prompt=%FF", "=fixture"] {
+            assert_eq!(
+                build_authorization_url(&provider, &state, Some(query)),
+                Err(INVALID_AUTHORIZATION_PARAMETERS)
+            );
+        }
+    }
+
+    #[test]
+    fn authorization_endpoint_requires_https_without_fragment_or_credentials() {
+        let mut provider = provider_fixture();
+        let state = Uuid::new_v4().to_string();
+        for endpoint in [
+            "http://identity.example.test/authorize",
+            "https://identity.example.test/authorize#section",
+            "https://fixture@identity.example.test/authorize",
+        ] {
+            provider.authorization_url = endpoint.into();
+            assert_eq!(
+                build_authorization_url(&provider, &state, None),
+                Err(INVALID_AUTHORIZATION_URL)
+            );
+        }
+    }
 }
