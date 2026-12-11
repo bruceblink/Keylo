@@ -528,7 +528,7 @@ pub(crate) async fn enforce_password_login_limits(
         return Err(AuthError::TooManyRequests);
     }
 
-    if state.is_login_locked(principal).await.is_some() {
+    if state.is_login_locked(principal).await? {
         audit_event(
             state,
             &format!("{audit_prefix}.locked"),
@@ -547,14 +547,14 @@ pub(crate) async fn record_password_login_failure(
     state: &AppState,
     principal: &str,
     audit_prefix: &'static str,
-) {
+) -> Result<(), AuthError> {
     state
         .record_login_failure(
             principal,
             state.config.max_failed_login_attempts,
             state.config.login_lockout_seconds,
         )
-        .await;
+        .await?;
     audit_event(
         state,
         &format!("{audit_prefix}.failed"),
@@ -562,6 +562,7 @@ pub(crate) async fn record_password_login_failure(
         Some("Wrong credentials"),
     )
     .await;
+    Ok(())
 }
 
 pub async fn auth_token(
@@ -607,7 +608,7 @@ pub async fn auth_token(
     };
 
     if !is_user_valid {
-        record_password_login_failure(&state, &payload.client_id, "auth.token").await;
+        record_password_login_failure(&state, &payload.client_id, "auth.token").await?;
         return Err(AuthError::WrongCredentials);
     }
 
@@ -642,7 +643,7 @@ pub async fn auth_token(
             .await?;
     }
 
-    state.clear_login_failures(&payload.client_id).await;
+    state.clear_login_failures(&payload.client_id).await?;
     let audit_detail = organization_id.as_deref().map_or_else(
         || "Access token issued".to_string(),
         |organization_id| format!("Access token issued; organization_id={organization_id}"),
@@ -762,7 +763,7 @@ pub async fn admin_token(
         return Err(AuthError::TooManyRequests);
     }
 
-    if state.is_login_locked(&payload.client_id).await.is_some() {
+    if state.is_login_locked(&payload.client_id).await? {
         return Err(AuthError::TooManyRequests);
     }
 
@@ -781,7 +782,7 @@ pub async fn admin_token(
                         state.config.max_failed_login_attempts,
                         state.config.login_lockout_seconds,
                     )
-                    .await;
+                    .await?;
                 return Err(AuthError::WrongCredentials);
             }
             Err(_) => return Err(AuthError::DatabaseError("Failed to get client".to_string())),
@@ -794,7 +795,7 @@ pub async fn admin_token(
                 state.config.max_failed_login_attempts,
                 state.config.login_lockout_seconds,
             )
-            .await;
+            .await?;
         audit_event_background(
             &state,
             "admin.token.failed",
@@ -814,7 +815,7 @@ pub async fn admin_token(
         return Err(AuthError::InsufficientRole);
     }
 
-    state.clear_login_failures(&payload.client_id).await;
+    state.clear_login_failures(&payload.client_id).await?;
 
     let now = Utc::now().timestamp();
     let subject_prefix = "client";

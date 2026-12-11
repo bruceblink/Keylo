@@ -831,7 +831,7 @@ pub async fn login(
         .await
         .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
     let Some(user) = user.filter(|user| user.active) else {
-        record_password_login_failure(&state, &request.username, "oidc.login").await;
+        record_password_login_failure(&state, &request.username, "oidc.login").await?;
         return Ok(login_retry_page(
             &request.authorization,
             &client.name,
@@ -839,7 +839,7 @@ pub async fn login(
         ));
     };
     let Some(password_hash) = user.password_hash.as_deref() else {
-        record_password_login_failure(&state, &request.username, "oidc.login").await;
+        record_password_login_failure(&state, &request.username, "oidc.login").await?;
         return Ok(login_retry_page(
             &request.authorization,
             &client.name,
@@ -847,7 +847,7 @@ pub async fn login(
         ));
     };
     if !verify(&request.password, password_hash).unwrap_or(false) {
-        record_password_login_failure(&state, &request.username, "oidc.login").await;
+        record_password_login_failure(&state, &request.username, "oidc.login").await?;
         return Ok(login_retry_page(
             &request.authorization,
             &client.name,
@@ -895,7 +895,18 @@ pub async fn login(
             AuthError::InternalServerError("Failed to construct session cookie".to_string())
         })?,
     );
-    state.clear_login_failures(&request.username).await;
+    if let Err(error) = state.clear_login_failures(&request.username).await {
+        // The session was persisted before the clear to preserve the
+        // existing policy on insert failure. Do not expose its cookie;
+        // revoke this newly created session on a denied/ambiguous clear.
+        if crate::db::revoke_browser_session(db, &raw_session)
+            .await
+            .is_err()
+        {
+            tracing::warn!("Could not revoke an unissued OIDC browser session");
+        }
+        return Err(error.into());
+    }
     Ok(response)
 }
 
