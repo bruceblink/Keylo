@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-12
 >
-> 最新复核：2026-12-12。阶段 0–23 已完成各自约定验收范围；R13 依赖安全维护已完成。R14 已通过完整 PR 验收、合并及独立 main CI；R15 的 URL 构造修复已通过生产 HTTP 对应回归，版本化授权事务与浏览器绑定已通过本地验证，完整生产验收仍在进行中。最新证据与适用范围见第 13.6–13.7 节；历史快照和未通过方案不覆盖该结论。
+> 最新复核：2026-12-12。阶段 0–23 已完成各自约定验收范围；R13 依赖安全维护已完成。R14 已通过完整 PR 验收、合并及独立 main CI；R15 的版本化授权事务与浏览器绑定已通过九组生产 HTTP/Redis 专项及四项 CI；真实上游 HTTPS 传输已通过本地专项，完整 R15 验收仍在进行中。最新证据与适用范围见第 13.6–13.7 节；历史快照和未通过方案不覆盖该结论。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -658,3 +658,10 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 每次签发采用独立 Secure/HttpOnly/SameSite=Lax/__Host- Cookie；绑定验证后才进入上游交换。提供商通过现有管理 API 更新时确保 updated_at 单调递增，包括快速连续更新；回调匹配当前查询得到的配置快照，不承诺跨上游网络请求持有数据库事务或解决外部直接修改数据库的全部竞争问题。返回取消/模糊回调的稳定错误，终态清除该 Cookie。通过独立认证 POST /api/oauth/link/start/{provider} 发起关联，保留原 admin+uid/MFA 边界，关联记录绑定用户、Principal、组织上下文和 token JTI，不接受公开登录事务；既有客户端需迁移到独立开始入口并使用原 access token。旧未完成事务需重启授权，不能宣称混合版本滚动升级已验收。
 - OAuth 事务路由不记录查询、头、请求和响应正文；上游交换及用户信息请求错误不回显底层诊断。保留非 OAuth 业务日志规则。新增五项 Rust 单元测试或专项测试，并对原有 state 测试按新记录契约迁移；本地 OAuth 相关测试 12/12 通过，完整 lib 测试 189/189 通过，严格 Clippy 全目标、Rustfmt、Python 语法与差异检查通过。Production Compose 原有四组签发用例保留，新增五组真实 HTTP/Redis 回归，共九组，且适配原 stage 23 的 outage/恢复/过期/错误类型测试以携带正确事务 Cookie 并检查实际版本化记录。隔离端点仍为不可达 HTTPS loopback；到达交换边界不等于成功登录。
 - 本轮新增完整账户关联端到端测试的执行操作未通过环境检查，故未落地该测试。真实账户关联正向、真实浏览器 HTTPS 与提供商 TLS 成功交换、更广的上下文负向矩阵、迁移及并发验收尚未完成。本地通过不替代最新 CI；PR 保持草稿，继续独立真实回归。未更改 CI、生产 ACL、依赖、数据库 schema 或发布版本。
+
+#### 13.7.3 2026-12-12 真实 OAuth HTTPS 上游传输回归（本地验收通过，PR CI 待复核）
+
+- [CI 48879593221](https://github.com/bruceblink/Keylo/actions/runs/48879593221) 对绑定实现 head `826b153337bba54a0883ad6490fc83f24267500c` 的四个 job 均成功；[Production Compose 150317336893](https://github.com/bruceblink/Keylo/actions/runs/48879593221/job/150317336893) 原 R14 回归、OAuth Redis outage/恢复/过期/错误类型和新增九组 R15 HTTP/Redis 回归全部通过。[Run Tests 150317336814](https://github.com/bruceblink/Keylo/actions/runs/48879593221/job/150317336814) 正常 Rust 测试 356 项通过、0 失败；LLVM 行覆盖率 75.03%（24158/32197），故障探针、受控浏览器 7 项和真实服务浏览器 6 项通过。此前两组 Cookie 签发缺口已取得真实生产回归证据。
+- 抽出私有授权码交换和 userinfo 传输辅助函数，生产调用继续使用原 reqwest 默认客户端。新增 `tests/fixtures/legacy_oauth_https.py` 和 Rust 专项测试，使用临时独立 CA、localhost DNS SAN 证书、仅 loopback HTTPS 服务及合成事务凭据；测试客户端单独信任该 CA，不修改系统或生产信任链，不关闭 TLS/主机名校验。生成材料随测试临时目录清理，服务进程受测试生命周期和超时约束。需要 Python 3（python3）及支持 req -addext 的 OpenSSL 命令，README 已记录。
+- 本地实际执行：默认信任链拒绝独立私有 CA，显式信任该 CA 后仍拒绝不匹配的主机名，正确 CA/主机名下 Keylo 私有传输函数成功交换授权码并读取合成用户资料；上游计数恰为一次 token 交换及一次 userinfo 请求，确认两个 TLS 拒绝未到达应用请求处理。专项测试 1/1 通过，完整库测试 190/190 通过，严格 Clippy 全目标、Rustfmt、Python 编译及 Git 差异检查通过。
+- 本切片只验证实际 Keylo 上游传输函数，不等于浏览器 HTTPS 导航、完整公开登录 handler、真实账户关联持久化或外部提供商验收。真实账户关联正向、浏览器 HTTPS、扩大上下文负向/并发矩阵及升级兼容性仍未闭环；PR #27 保持草稿，不因上一 head 全绿而提前合并。新 head 仍须完整四项 CI。未修改生产 TLS 配置、CI、ACL、数据库 schema、依赖和发布版本。

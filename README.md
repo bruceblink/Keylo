@@ -63,7 +63,7 @@ Keylo 包含单元、HTTP、数据库、SMTP 和负载测试。真实依赖测�
 `TEST_DATABASE_URL` 和所需的 Mailpit 参数；缺配置、连接、迁移或初始化失败都会使测试失败，
 不会跳过断言或回退内存路由。
 
-以下分组无需 PostgreSQL 或 Mailpit：
+以下分组无需 PostgreSQL 或 Mailpit。完整库测试中的真实 OAuth HTTPS 回归需要 PATH 中可执行的 Python 3（`python3`）和支持 `req -addext` 的 OpenSSL 命令行工具；仅在测试期间使用本地临时 CA 和 loopback 服务，不修改系统信任库或生产 TLS 配置。
 
 ```bash
 cargo test --lib

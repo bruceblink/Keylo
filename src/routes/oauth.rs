@@ -1029,7 +1029,14 @@ async fn exchange_code_for_token(
     provider: &OAuthProvider,
     code: &str,
 ) -> Result<OAuthTokenResponse, anyhow::Error> {
-    let client = reqwest::Client::new();
+    exchange_code_with_client(&reqwest::Client::new(), provider, code).await
+}
+
+async fn exchange_code_with_client(
+    client: &reqwest::Client,
+    provider: &OAuthProvider,
+    code: &str,
+) -> Result<OAuthTokenResponse, anyhow::Error> {
     let params = [
         ("client_id", &provider.client_id),
         ("client_secret", &provider.client_secret),
@@ -1060,7 +1067,14 @@ async fn get_oauth_user_info(
     provider: &OAuthProvider,
     access_token: &str,
 ) -> Result<OAuthUserInfo, anyhow::Error> {
-    let client = reqwest::Client::new();
+    get_oauth_user_info_with_client(&reqwest::Client::new(), provider, access_token).await
+}
+
+async fn get_oauth_user_info_with_client(
+    client: &reqwest::Client,
+    provider: &OAuthProvider,
+    access_token: &str,
+) -> Result<OAuthUserInfo, anyhow::Error> {
     let response = client
         .get(&provider.user_info_url)
         .header("Authorization", format!("Bearer {}", access_token))
@@ -1310,5 +1324,140 @@ mod authorization_url_tests {
         );
         assert!(!response.headers().contains_key(header::SET_COOKIE));
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+
+    /// Real loopback HTTPS with a temporary CA. Test-only trust is passed
+    /// directly to the private transport helpers; runtime clients still use
+    /// their existing default trust configuration.
+    #[tokio::test]
+    async fn legacy_oauth_transport_exchanges_code_and_reads_profile_over_verified_tls() {
+        use std::{net::SocketAddr, path::PathBuf, process::Stdio, time::Duration};
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        use tokio::process::Command;
+        use tokio::time::timeout;
+
+        struct FixtureDirectory(PathBuf);
+        impl Drop for FixtureDirectory {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let path = std::env::temp_dir().join(format!("keylo-oauth-https-{}", Uuid::new_v4()));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder
+            .create(&path)
+            .expect("Create isolated HTTPS fixture directory");
+        let directory = FixtureDirectory(path);
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/legacy_oauth_https.py");
+        let mut child = Command::new("python3")
+            .arg(fixture)
+            .arg(&directory.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("Launch isolated HTTPS fixture (requires Python 3 and OpenSSL)");
+        let mut lines = BufReader::new(child.stdout.take().expect("Fixture stdout")).lines();
+        let ready = timeout(Duration::from_secs(45), lines.next_line())
+            .await
+            .expect("HTTPS fixture startup exceeded its deadline")
+            .expect("Read HTTPS fixture readiness")
+            .expect("HTTPS fixture exited before readiness");
+        let fixture: serde_json::Value =
+            serde_json::from_str(&ready).expect("Parse HTTPS fixture manifest");
+        let port = u16::try_from(fixture["port"].as_u64().expect("Fixture port"))
+            .expect("Valid fixture port");
+        let address = SocketAddr::from(([127, 0, 0, 1], port));
+        let mut provider = provider_fixture();
+        provider.client_id = fixture["client_id"]
+            .as_str()
+            .expect("Fixture client ID")
+            .to_owned();
+        provider.client_secret = fixture["client_secret"]
+            .as_str()
+            .expect("Fixture credential")
+            .to_owned();
+        provider.redirect_url = fixture["redirect_uri"]
+            .as_str()
+            .expect("Fixture callback")
+            .to_owned();
+        provider.token_url = format!("https://localhost:{port}/token");
+        provider.user_info_url = format!("https://localhost:{port}/userinfo");
+        let code = fixture["code"]
+            .as_str()
+            .expect("Fixture authorization code");
+
+        let default_client = reqwest::Client::builder()
+            .no_proxy()
+            .resolve("localhost", address)
+            .timeout(Duration::from_secs(5))
+            .build()
+            .expect("Build client with default certificate roots");
+        assert!(
+            exchange_code_with_client(&default_client, &provider, code)
+                .await
+                .is_err(),
+            "An untrusted private CA must not authorize the provider"
+        );
+
+        let certificate = reqwest::Certificate::from_pem(
+            &std::fs::read(directory.0.join("ca.pem")).expect("Read temporary CA"),
+        )
+        .expect("Parse temporary CA");
+        let trusted = reqwest::Client::builder()
+            .no_proxy()
+            .resolve("localhost", address)
+            .timeout(Duration::from_secs(5))
+            .tls_built_in_root_certs(false)
+            .add_root_certificate(certificate)
+            .build()
+            .expect("Build explicitly trusted fixture client");
+        let mut different_host = provider.clone();
+        different_host.token_url = format!("https://127.0.0.1:{port}/token");
+        assert!(
+            exchange_code_with_client(&trusted, &different_host, code)
+                .await
+                .is_err(),
+            "A trusted CA must not bypass hostname verification"
+        );
+
+        let tokens = exchange_code_with_client(&trusted, &provider, code)
+            .await
+            .expect("Keylo exchange helper must receive a token over verified TLS");
+        assert!(!tokens.access_token.is_empty());
+        assert_eq!(tokens.token_type.as_deref(), Some("Bearer"));
+        assert_eq!(tokens.expires_in, Some(60));
+        let profile = get_oauth_user_info_with_client(&trusted, &provider, &tokens.access_token)
+            .await
+            .expect("Keylo userinfo helper must receive a profile over verified TLS");
+        assert_eq!(profile.id, "isolated-fixture-subject");
+        assert_eq!(profile.login.as_deref(), Some("fixture-user"));
+        assert_eq!(profile.email.as_deref(), Some("fixture-user@example.test"));
+
+        // End the fixture gracefully and check the actual upstream request
+        // count. TLS failures must not have delivered application requests.
+        drop(child.stdin.take());
+        let counts = timeout(Duration::from_secs(10), lines.next_line())
+            .await
+            .expect("HTTPS fixture shutdown exceeded its deadline")
+            .expect("Read HTTPS fixture request counts")
+            .expect("HTTPS fixture omitted its request counts");
+        let counts: serde_json::Value =
+            serde_json::from_str(&counts).expect("Parse HTTPS fixture request counts");
+        assert_eq!(counts, json!({"exchange": 1, "userinfo": 1}));
+        assert!(timeout(Duration::from_secs(10), child.wait())
+            .await
+            .expect("HTTPS fixture exit exceeded its deadline")
+            .expect("Wait for HTTPS fixture")
+            .success());
+        println!("Verified legacy OAuth TLS transport: one exchange and one userinfo request");
     }
 }
