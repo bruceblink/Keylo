@@ -54,8 +54,10 @@ def main():
     code = secrets.token_urlsafe(24)
     token = secrets.token_urlsafe(32)
     redirect_uri = "https://keylo.example.test/callback"
-    profile = {"id": "isolated-fixture-subject", "login": "fixture-user",
-               "email": "fixture-user@example.test", "name": "Fixture User"}
+    suffix = "-" + sys.argv[2] if len(sys.argv) == 3 else ""
+    username = "fixture-user" + suffix
+    profile = {"id": "isolated-fixture-subject" + suffix, "login": username,
+               "email": username + "@example.test", "name": "Fixture User"}
     counters = {"exchange": 0, "userinfo": 0}
     lock = Lock()
     issued = False

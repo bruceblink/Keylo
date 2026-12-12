@@ -589,8 +589,20 @@ async fn oauth_callback(
     headers: HeaderMap,
     Query(query): Query<OAuthAuthorizeQuery>,
 ) -> Response {
+    oauth_callback_with_client(state, provider_name, headers, query, None).await
+}
+
+// Keep client selection private. The runtime always selects its default trust
+// roots; an explicit client is only used by the in-process HTTPS test fixture.
+async fn oauth_callback_with_client(
+    state: AppState,
+    provider_name: String,
+    headers: HeaderMap,
+    query: OAuthAuthorizeQuery,
+    client: Option<&reqwest::Client>,
+) -> Response {
     let callback_state = query.state.clone();
-    let result = complete_oauth_login(state, provider_name, headers, query).await;
+    let result = complete_oauth_login(state, provider_name, headers, query, client).await;
     finish_oauth_transaction(result.into_response(), callback_state.as_deref())
 }
 
@@ -599,6 +611,7 @@ async fn complete_oauth_login(
     provider_name: String,
     headers: HeaderMap,
     query: OAuthAuthorizeQuery,
+    client: Option<&reqwest::Client>,
 ) -> Result<Json<OAuthLoginResponse>, (StatusCode, Json<serde_json::Value>)> {
     let provider = consume_bound_oauth_transaction(
         &state,
@@ -625,8 +638,18 @@ async fn complete_oauth_login(
     };
     let db = require_db(&state)?;
 
+    // Select the HTTP client only after the bound transaction was validated.
+    let default_client;
+    let client = match client {
+        Some(client) => client,
+        None => {
+            default_client = reqwest::Client::new();
+            &default_client
+        }
+    };
+
     // 交换授权码获取访问令牌
-    let token_response = match exchange_code_for_token(&provider, code).await {
+    let token_response = match exchange_code_with_client(client, &provider, code).await {
         Ok(token) => token,
         Err(_) => {
             return Err(oauth_err(
@@ -637,7 +660,13 @@ async fn complete_oauth_login(
     };
 
     // 获取用户信息
-    let user_info = match get_oauth_user_info(&provider, &token_response.access_token).await {
+    let user_info = match get_oauth_user_info_with_client(
+        client,
+        &provider,
+        &token_response.access_token,
+    )
+    .await
+    {
         Ok(info) => info,
         Err(_) => {
             return Err(oauth_err(
@@ -1326,138 +1355,369 @@ mod authorization_url_tests {
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     }
 
-    /// Real loopback HTTPS with a temporary CA. Test-only trust is passed
-    /// directly to the private transport helpers; runtime clients still use
-    /// their existing default trust configuration.
-    #[tokio::test]
-    async fn legacy_oauth_transport_exchanges_code_and_reads_profile_over_verified_tls() {
-        use std::{net::SocketAddr, path::PathBuf, process::Stdio, time::Duration};
-        use tokio::io::{AsyncBufReadExt, BufReader};
-        use tokio::process::Command;
-        use tokio::time::timeout;
+    /// Test-only HTTPS fixture; owns its private CA and child process.
+    struct HttpsFixtureDirectory(std::path::PathBuf);
 
-        struct FixtureDirectory(PathBuf);
-        impl Drop for FixtureDirectory {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
+    impl Drop for HttpsFixtureDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    struct HttpsFixture {
+        child: tokio::process::Child,
+        lines: tokio::io::Lines<tokio::io::BufReader<tokio::process::ChildStdout>>,
+        directory: HttpsFixtureDirectory,
+        provider: OAuthProvider,
+        code: String,
+        address: std::net::SocketAddr,
+    }
+
+    impl HttpsFixture {
+        async fn start(suffix: Option<&str>) -> Self {
+            use std::{net::SocketAddr, process::Stdio, time::Duration};
+            use tokio::io::{AsyncBufReadExt, BufReader};
+            use tokio::process::Command;
+            use tokio::time::timeout;
+
+            let path = std::env::temp_dir().join(format!("keylo-oauth-https-{}", Uuid::new_v4()));
+            let mut builder = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                builder.mode(0o700);
+            }
+            builder
+                .create(&path)
+                .expect("Create isolated HTTPS fixture directory");
+            let directory = HttpsFixtureDirectory(path);
+            let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/legacy_oauth_https.py");
+            let mut command = Command::new("python3");
+            command.arg(script).arg(&directory.0);
+            if let Some(suffix) = suffix {
+                command.arg(suffix);
+            }
+            let mut child = command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .kill_on_drop(true)
+                .spawn()
+                .expect("Launch isolated HTTPS fixture (requires Python 3 and OpenSSL)");
+            let mut lines = BufReader::new(child.stdout.take().expect("Fixture stdout")).lines();
+            let ready = timeout(Duration::from_secs(45), lines.next_line())
+                .await
+                .expect("HTTPS fixture startup exceeded its deadline")
+                .expect("Read HTTPS fixture readiness")
+                .expect("HTTPS fixture exited before readiness");
+            let fixture: serde_json::Value =
+                serde_json::from_str(&ready).expect("Parse HTTPS fixture manifest");
+            let port = u16::try_from(fixture["port"].as_u64().expect("Fixture port"))
+                .expect("Valid fixture port");
+            let address = SocketAddr::from(([127, 0, 0, 1], port));
+            let mut provider = provider_fixture();
+            provider.client_id = fixture["client_id"]
+                .as_str()
+                .expect("Fixture client ID")
+                .to_owned();
+            provider.client_secret = fixture["client_secret"]
+                .as_str()
+                .expect("Fixture credential")
+                .to_owned();
+            provider.redirect_url = fixture["redirect_uri"]
+                .as_str()
+                .expect("Fixture callback")
+                .to_owned();
+            provider.authorization_url = format!("https://localhost:{port}/authorize");
+            provider.token_url = format!("https://localhost:{port}/token");
+            provider.user_info_url = format!("https://localhost:{port}/userinfo");
+            let code = fixture["code"]
+                .as_str()
+                .expect("Fixture authorization code")
+                .to_owned();
+
+            Self {
+                child,
+                lines,
+                directory,
+                provider,
+                code,
+                address,
             }
         }
 
-        let path = std::env::temp_dir().join(format!("keylo-oauth-https-{}", Uuid::new_v4()));
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
+        fn client(&self, trust_fixture: bool) -> reqwest::Client {
+            let builder = reqwest::Client::builder()
+                .no_proxy()
+                .resolve("localhost", self.address)
+                .timeout(std::time::Duration::from_secs(5));
+            let builder = if trust_fixture {
+                let certificate = reqwest::Certificate::from_pem(
+                    &std::fs::read(self.directory.0.join("ca.pem")).expect("Read temporary CA"),
+                )
+                .expect("Parse temporary CA");
+                builder
+                    .tls_built_in_root_certs(false)
+                    .add_root_certificate(certificate)
+            } else {
+                builder
+            };
+            builder
+                .build()
+                .expect("Build verified HTTPS fixture client")
         }
-        builder
-            .create(&path)
-            .expect("Create isolated HTTPS fixture directory");
-        let directory = FixtureDirectory(path);
-        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/legacy_oauth_https.py");
-        let mut child = Command::new("python3")
-            .arg(fixture)
-            .arg(&directory.0)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .expect("Launch isolated HTTPS fixture (requires Python 3 and OpenSSL)");
-        let mut lines = BufReader::new(child.stdout.take().expect("Fixture stdout")).lines();
-        let ready = timeout(Duration::from_secs(45), lines.next_line())
-            .await
-            .expect("HTTPS fixture startup exceeded its deadline")
-            .expect("Read HTTPS fixture readiness")
-            .expect("HTTPS fixture exited before readiness");
-        let fixture: serde_json::Value =
-            serde_json::from_str(&ready).expect("Parse HTTPS fixture manifest");
-        let port = u16::try_from(fixture["port"].as_u64().expect("Fixture port"))
-            .expect("Valid fixture port");
-        let address = SocketAddr::from(([127, 0, 0, 1], port));
-        let mut provider = provider_fixture();
-        provider.client_id = fixture["client_id"]
-            .as_str()
-            .expect("Fixture client ID")
-            .to_owned();
-        provider.client_secret = fixture["client_secret"]
-            .as_str()
-            .expect("Fixture credential")
-            .to_owned();
-        provider.redirect_url = fixture["redirect_uri"]
-            .as_str()
-            .expect("Fixture callback")
-            .to_owned();
-        provider.token_url = format!("https://localhost:{port}/token");
-        provider.user_info_url = format!("https://localhost:{port}/userinfo");
-        let code = fixture["code"]
-            .as_str()
-            .expect("Fixture authorization code");
 
-        let default_client = reqwest::Client::builder()
-            .no_proxy()
-            .resolve("localhost", address)
-            .timeout(Duration::from_secs(5))
-            .build()
-            .expect("Build client with default certificate roots");
+        async fn finish(mut self) {
+            use std::time::Duration;
+            use tokio::time::timeout;
+            drop(self.child.stdin.take());
+            let counts = timeout(Duration::from_secs(10), self.lines.next_line())
+                .await
+                .expect("HTTPS fixture shutdown exceeded its deadline")
+                .expect("Read HTTPS fixture request counts")
+                .expect("HTTPS fixture omitted its request counts");
+            let counts: serde_json::Value =
+                serde_json::from_str(&counts).expect("Parse HTTPS fixture request counts");
+            assert_eq!(counts, json!({"exchange": 1, "userinfo": 1}));
+            assert!(timeout(Duration::from_secs(10), self.child.wait())
+                .await
+                .expect("HTTPS fixture exit exceeded its deadline")
+                .expect("Wait for HTTPS fixture")
+                .success());
+        }
+    }
+
+    /// Real loopback HTTPS with a temporary CA. The runtime still uses its
+    /// existing default certificate trust configuration.
+    #[tokio::test]
+    async fn legacy_oauth_transport_exchanges_code_and_reads_profile_over_verified_tls() {
+        let fixture = HttpsFixture::start(None).await;
         assert!(
-            exchange_code_with_client(&default_client, &provider, code)
+            exchange_code_with_client(&fixture.client(false), &fixture.provider, &fixture.code)
                 .await
                 .is_err(),
             "An untrusted private CA must not authorize the provider"
         );
 
-        let certificate = reqwest::Certificate::from_pem(
-            &std::fs::read(directory.0.join("ca.pem")).expect("Read temporary CA"),
-        )
-        .expect("Parse temporary CA");
-        let trusted = reqwest::Client::builder()
-            .no_proxy()
-            .resolve("localhost", address)
-            .timeout(Duration::from_secs(5))
-            .tls_built_in_root_certs(false)
-            .add_root_certificate(certificate)
-            .build()
-            .expect("Build explicitly trusted fixture client");
-        let mut different_host = provider.clone();
-        different_host.token_url = format!("https://127.0.0.1:{port}/token");
+        let trusted = fixture.client(true);
+        let mut different_host = fixture.provider.clone();
+        different_host.token_url = format!("https://127.0.0.1:{}/token", fixture.address.port());
         assert!(
-            exchange_code_with_client(&trusted, &different_host, code)
+            exchange_code_with_client(&trusted, &different_host, &fixture.code)
                 .await
                 .is_err(),
             "A trusted CA must not bypass hostname verification"
         );
 
-        let tokens = exchange_code_with_client(&trusted, &provider, code)
+        let tokens = exchange_code_with_client(&trusted, &fixture.provider, &fixture.code)
             .await
             .expect("Keylo exchange helper must receive a token over verified TLS");
         assert!(!tokens.access_token.is_empty());
         assert_eq!(tokens.token_type.as_deref(), Some("Bearer"));
         assert_eq!(tokens.expires_in, Some(60));
-        let profile = get_oauth_user_info_with_client(&trusted, &provider, &tokens.access_token)
-            .await
-            .expect("Keylo userinfo helper must receive a profile over verified TLS");
+        let profile =
+            get_oauth_user_info_with_client(&trusted, &fixture.provider, &tokens.access_token)
+                .await
+                .expect("Keylo userinfo helper must receive a profile over verified TLS");
         assert_eq!(profile.id, "isolated-fixture-subject");
         assert_eq!(profile.login.as_deref(), Some("fixture-user"));
         assert_eq!(profile.email.as_deref(), Some("fixture-user@example.test"));
-
-        // End the fixture gracefully and check the actual upstream request
-        // count. TLS failures must not have delivered application requests.
-        drop(child.stdin.take());
-        let counts = timeout(Duration::from_secs(10), lines.next_line())
-            .await
-            .expect("HTTPS fixture shutdown exceeded its deadline")
-            .expect("Read HTTPS fixture request counts")
-            .expect("HTTPS fixture omitted its request counts");
-        let counts: serde_json::Value =
-            serde_json::from_str(&counts).expect("Parse HTTPS fixture request counts");
-        assert_eq!(counts, json!({"exchange": 1, "userinfo": 1}));
-        assert!(timeout(Duration::from_secs(10), child.wait())
-            .await
-            .expect("HTTPS fixture exit exceeded its deadline")
-            .expect("Wait for HTTPS fixture")
-            .success());
+        fixture.finish().await;
         println!("Verified legacy OAuth TLS transport: one exchange and one userinfo request");
+    }
+
+    /// Separate, explicit database-dependent acceptance. Keep dependency-free
+    /// cargo test --lib working; the full integration suite must run this test.
+    #[tokio::test]
+    #[ignore = "requires an explicitly isolated TEST_DATABASE_URL and the HTTPS fixture"]
+    async fn legacy_oauth_public_callback_persists_user_and_signs_jwt() {
+        use std::sync::Arc;
+
+        let database_url = std::env::var("TEST_DATABASE_URL")
+            .expect("OAuth callback acceptance requires TEST_DATABASE_URL");
+        let pool = crate::db::init_db_pool(&database_url)
+            .await
+            .expect("Connect to isolated OAuth acceptance database");
+        crate::db::run_migrations(&pool)
+            .await
+            .expect("Migrate isolated OAuth acceptance database");
+
+        let suffix = Uuid::new_v4().simple().to_string();
+        let username = format!("fixture-user-{suffix}");
+        let email = format!("{username}@example.test");
+        let subject = format!("isolated-fixture-subject-{suffix}");
+        let fixture = HttpsFixture::start(Some(&suffix)).await;
+        let provider = crate::db::create_oauth_provider(
+            &pool,
+            &format!("oauth-login-fixture-{suffix}"),
+            &fixture.provider.client_id,
+            &fixture.provider.client_secret,
+            &fixture.provider.authorization_url,
+            &fixture.provider.token_url,
+            &fixture.provider.user_info_url,
+            &fixture.provider.scope,
+            &fixture.provider.redirect_url,
+        )
+        .await
+        .expect("Create only the synthetic provider");
+
+        let state = AppState::new(
+            crate::config::Config {
+                environment: "test".to_owned(),
+                mail_provider: "disabled".to_owned(),
+                redis_url: None,
+                ..Default::default()
+            },
+            Some(Arc::new(pool.clone())),
+        )
+        .expect("Create isolated application state");
+        let trusted = fixture.client(true);
+
+        // Only the test router supplies a fixture-trusted client. The public
+        // runtime route calls this same callback with default certificate roots.
+        let router = Router::new()
+            .route("/v1/auth/oauth/login/{provider}", get(oauth_login))
+            .route(
+                "/v1/auth/oauth/callback/{provider}",
+                get(
+                    move |State(state): State<AppState>,
+                          Path(provider_name): Path<String>,
+                          headers: HeaderMap,
+                          Query(query): Query<OAuthAuthorizeQuery>| {
+                        let trusted = trusted.clone();
+                        async move {
+                            oauth_callback_with_client(
+                                state,
+                                provider_name,
+                                headers,
+                                query,
+                                Some(&trusted),
+                            )
+                            .await
+                        }
+                    },
+                ),
+            )
+            .with_state(state.clone());
+        let server = axum_test::TestServer::builder()
+            .http_transport()
+            .do_not_save_cookies()
+            .build(router);
+
+        let start = server
+            .get(&format!("/v1/auth/oauth/login/{}", provider.name))
+            .await;
+        assert_eq!(start.status_code(), StatusCode::SEE_OTHER);
+        let location = Url::parse(
+            start
+                .header("location")
+                .to_str()
+                .expect("Authorization redirect"),
+        )
+        .expect("Parse authorization redirect");
+        let state_value = location
+            .query_pairs()
+            .find(|(name, _)| name == "state")
+            .expect("Issued transaction state")
+            .1
+            .into_owned();
+        let cookie_header = start.header("set-cookie");
+        let cookie = cookie_header
+            .to_str()
+            .expect("Browser transaction cookie")
+            .split(';')
+            .next()
+            .expect("Browser cookie pair")
+            .to_owned();
+
+        // This HTTP fixture models browser cookie transport explicitly. It
+        // does not replace the separate real HTTPS browser navigation gate.
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("state", &state_value)
+            .append_pair("code", &fixture.code)
+            .finish();
+        let callback_path = format!("/v1/auth/oauth/callback/{}?{}", provider.name, query);
+        let response = server
+            .get(&callback_path)
+            .add_header("Cookie", &cookie)
+            .await;
+        assert_eq!(response.status_code(), StatusCode::OK);
+        assert_eq!(response.header("cache-control"), "no-store");
+        assert_eq!(response.header("referrer-policy"), "no-referrer");
+        assert!(response
+            .header("set-cookie")
+            .to_str()
+            .unwrap()
+            .contains("Max-Age=0"));
+
+        let body: serde_json::Value = response.json();
+        let user_id = body["user"]["id"].as_str().expect("OAuth response user ID");
+        let access_token = body["access_token"].as_str().expect("Keylo access token");
+        assert_eq!(body["user"]["username"], username);
+        assert_eq!(body["user"]["email"], email);
+        assert_eq!(body["token_type"], "Bearer");
+        assert_eq!(body["user"]["linked_providers"], json!([provider.id]));
+        let claims = state
+            .jwt_keys
+            .decode_token(access_token)
+            .expect("Verify locally signed OAuth access token");
+        assert_eq!(claims.uid.as_deref(), Some(user_id));
+        assert_eq!(claims.principal_type.as_deref(), Some("user"));
+        assert_eq!(claims.role, vec!["user".to_owned()]);
+        assert_eq!(claims.token_type, "access");
+
+        let user = crate::db::get_user_by_id(&pool, user_id)
+            .await
+            .expect("Read persisted OAuth user")
+            .expect("OAuth user exists");
+        assert_eq!(user.username, username);
+        assert_eq!(user.email, email);
+        assert!(user.active);
+        assert!(!user.email_verified);
+        assert!(user.password_hash.is_none());
+        let account =
+            crate::db::find_oauth_account_by_provider_user_id(&pool, &provider.id, &subject)
+                .await
+                .expect("Read persisted OAuth account")
+                .expect("OAuth account exists");
+        assert_eq!(account.user_id, user_id);
+        assert!(account
+            .access_token
+            .as_ref()
+            .is_some_and(|token| !token.is_empty()));
+        assert!(account.token_expires_at.is_some());
+        let principal_id: String = sqlx::query_scalar(
+            "SELECT id FROM principals WHERE principal_type = 'user' AND ref_id = $1 AND active = TRUE"
+        ).bind(user_id).fetch_one(&pool).await.expect("Read persisted user Principal");
+        assert_eq!(claims.principal_id.as_deref(), Some(principal_id.as_str()));
+
+        let replay = server
+            .get(&callback_path)
+            .add_header("Cookie", &cookie)
+            .await;
+        assert_eq!(replay.status_code(), StatusCode::BAD_REQUEST);
+        let rejection: serde_json::Value = replay.json();
+        assert_eq!(rejection["error"], "Invalid or expired OAuth state");
+        assert!(rejection.get("access_token").is_none());
+        let account_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM user_oauth_accounts WHERE provider_id = $1")
+                .bind(&provider.id)
+                .fetch_one(&pool)
+                .await
+                .expect("Count synthetic provider accounts");
+        assert_eq!(account_count, 1);
+        fixture.finish().await;
+
+        // Exact synthetic IDs only; never reset a shared test database.
+        assert!(
+            crate::db::delete_user(&pool, user_id, Some("oauth-test-fixture"))
+                .await
+                .expect("Remove synthetic OAuth user")
+        );
+        assert!(crate::db::delete_oauth_provider(&pool, &provider.id)
+            .await
+            .expect("Remove synthetic OAuth provider"));
+        println!("Verified public OAuth callback, PostgreSQL persistence, signed JWT and single exchange");
     }
 }
