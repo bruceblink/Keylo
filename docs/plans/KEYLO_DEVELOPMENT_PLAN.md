@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-12
 >
-> 最新复核：2026-12-12。阶段 0–23 已完成各自约定验收范围；R13 依赖安全维护已完成。R14 已通过完整 PR 验收、合并及独立 main CI；R15 的版本化授权事务与浏览器绑定已通过九组生产 HTTP/Redis 专项及四项 CI；真实上游 HTTPS 传输已通过专项及 CI；公开 OAuth 登录回调和独立账户关联的 PostgreSQL 持久化均已通过显式数据库专项，完整 R15 验收仍在进行中。最新证据与适用范围见第 13.6–13.7 节；历史快照和未通过方案不覆盖该结论。
+> 最新复核：2026-12-12。阶段 0–23 已完成各自约定验收范围；R13 依赖安全维护已完成。R14 已通过完整 PR 验收、合并及独立 main CI；R15 的版本化授权事务与浏览器绑定已通过九组生产 HTTP/Redis 专项及四项 CI；真实上游 HTTPS 传输已通过专项及 CI；公开 OAuth 登录回调和独立账户关联的 PostgreSQL 持久化及真实 Chromium HTTPS 公开登录导航均已通过显式专项，完整 R15 验收仍在进行中。最新证据与适用范围见第 13.6–13.7 节；历史快照和未通过方案不覆盖该结论。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -679,3 +679,11 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 账户关联完成处理复用私有上游 HTTP client 边界，与公开登录一致；正式路由始终使用默认 reqwest 信任链，在匹配已认证账户及事务上下文后才创建客户端，授权码交换和 userinfo 使用同一客户端。仅进程内隔离测试传入信任临时 CA 的客户端；没有添加生产配置开关、关闭 TLS 校验或改变现有管理鉴权/MFA 策略。
 - 新增 `legacy_oauth_account_link_persists_existing_user` 数据库专项。实际 HTTP 测试路由保留正式密码认证与管理鉴权中间件，使用真实数据库中的合成操作员和普通用户；未认证及普通用户访问被拒绝。关联开始、同账户与同 Cookie 完成、HTTPS 交换与用户资料读取、原用户 OAuth account 持久化及账户列表返回、Cookie 终态清除和不缓存、重复提交拒绝、唯一关联记录与唯一关联审计事件均实测通过。通过上游计数确认恰好一次 exchange 和一次 userinfo，不额外创建用户。测试不宣称已完成真实浏览器 HTTPS 导航、启用 MFA 的端到端场景或所有跨上下文负向回归。
 - 使用独立临时 PostgreSQL 18.3 loopback 实例，在本轮修改后的同一源文件树上，账户关联专项 1/1 通过、公开登录回调专项复跑 1/1 通过；普通库测试 190 项通过、0 失败、2 项显式数据库专项 ignored，严格 Clippy 全目标、Rustfmt、Python 编译及 Git 差异检查通过。实例已停止清理。README 记录两个完整显式执行命令。两项数据库测试仍不在默认 CI 中执行，最终 R15 验收须在最终 head 上分别实际运行；不以零测试或 ignored 替代。剩余真实浏览器 HTTPS 导航、扩大跨账户/用途/提供商上下文与并发消费的负向矩阵、旧 marker/升级兼容性验证及最终四项 CI。PR #27 保持 Draft；未修改 CI、生产 ACL、TLS 信任配置、数据库 schema、依赖或发布版本。
+
+#### 13.7.6 2026-12-12 真实 Chromium HTTPS 跨站公开登录导航（隔离专项通过）
+
+- 上轮 head `a9c62db32044705c7a153390d351de4730c1998b` 的 [CI 48913048074](https://github.com/bruceblink/Keylo/actions/runs/48913048074) 四个 job 全部通过；[Run Tests 150433047283](https://github.com/bruceblink/Keylo/actions/runs/48913048074/job/150433047283) 正常 Rust 测试 357 项通过、0 失败，LLVM 行覆盖率 74.27%（24334/32764）；[Production Compose 150433047099](https://github.com/bruceblink/Keylo/actions/runs/48913048074/job/150433047099) 九组 OAuth HTTP/Redis 回归通过。两个显式数据库专项仍在普通 CI 中 ignored。
+- 新增 `legacy_oauth_browser_https_navigation` 和 `web/tests/legacy-oauth-browser.mjs`，扩展隔离 HTTPS fixture，仅监听 loopback，通过 HTTPS 测试代理转发真实 Keylo 公开登录与回调 handler；上游站点和 Keylo 站点分别使用 provider-r15.test 和 keylo-r15.test，不属于同一站点。Chromium 不拦截/模拟响应、不手动注入 Cookie、不忽略证书错误。临时 CA 仅导入独立测试 HOME 下的 NSS 库，首次未信任浏览器访问必须证书失败；测试上游 HTTP 客户端仍显式验证临时 CA。
+- 实际 Chromium 153.0.8010.12（Playwright 1.63.0）执行：两次授权页面导航、普通登录与取消授权均通过；浏览器保存 Secure/HttpOnly/SameSite=Lax/host-only Cookie，未向上游站点泄露；真实跨站回调两次自动携带 Cookie，代理核对 Sec-Fetch-Site 为 cross-site；成功和取消的终态均实际清除 Cookie，两次重复回调被拒绝。数据库检查确认登录用户及关联记录持久化；上游计数恰好 1 次 exchange、1 次 userinfo、2 次授权导航、2 次跨站 Cookie 回传。
+- 本地临时 PostgreSQL 18.3 实测浏览器专项 1/1 通过；同一源文件树上三项显式数据库测试完整复跑 3/3 通过，普通库测试 190 项通过、0 失败、3 项显式专项 ignored，严格 Clippy 全目标、Rustfmt、Python/Node 语法及 Git 差异检查通过。首次浏览器运行因重复初始化 NSS 库失败，修正为空库复用；随后缺少字体导致点击区域不可用，补齐隔离字体及浏览器动态库后实际点击成功。失败运行不计入验收；无生产信任、系统证书或系统包配置修改。
+- README 记录 Linux NSS certutil、Node、Playwright Chromium、正常浏览器动态库及字体前提与完整显式执行命令。该专项为真实浏览器公开 OAuth 登录/取消流程与测试 HTTPS 代理验收，非生产反向代理配置、独立账户关联 UI 浏览器导航、启用 MFA 全流程或外部实际 IdP 验收。当前三项显式数据库/浏览器测试未进入默认 CI；最终 head 必须复跑且真实执行 3 项通过。仍需跨账户/用途/提供商、并发消费、旧 marker/升级兼容性负向矩阵及最终四项 CI；PR #27 保持 Draft。未修改生产运行逻辑、CI、ACL、数据库 schema、依赖锁定版本或发布版本。

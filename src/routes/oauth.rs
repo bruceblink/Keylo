@@ -1385,10 +1385,16 @@ mod authorization_url_tests {
         provider: OAuthProvider,
         code: String,
         address: std::net::SocketAddr,
+        keylo_origin: Option<String>,
+        provider_origin: Option<String>,
     }
 
     impl HttpsFixture {
         async fn start(suffix: Option<&str>) -> Self {
+            Self::start_mode(suffix, false).await
+        }
+
+        async fn start_mode(suffix: Option<&str>, browser_mode: bool) -> Self {
             use std::{net::SocketAddr, process::Stdio, time::Duration};
             use tokio::io::{AsyncBufReadExt, BufReader};
             use tokio::process::Command;
@@ -1411,6 +1417,10 @@ mod authorization_url_tests {
             command.arg(script).arg(&directory.0);
             if let Some(suffix) = suffix {
                 command.arg(suffix);
+            }
+            if browser_mode {
+                assert!(suffix.is_some());
+                command.arg("browser");
             }
             let mut child = command
                 .stdin(Stdio::piped())
@@ -1443,7 +1453,12 @@ mod authorization_url_tests {
                 .as_str()
                 .expect("Fixture callback")
                 .to_owned();
-            provider.authorization_url = format!("https://localhost:{port}/authorize");
+            let keylo_origin = fixture["keylo_origin"].as_str().map(str::to_owned);
+            let provider_origin = fixture["provider_origin"].as_str().map(str::to_owned);
+            provider.authorization_url = provider_origin
+                .as_ref()
+                .map(|origin| format!("{origin}/authorize"))
+                .unwrap_or_else(|| format!("https://localhost:{port}/authorize"));
             provider.token_url = format!("https://localhost:{port}/token");
             provider.user_info_url = format!("https://localhost:{port}/userinfo");
             let code = fixture["code"]
@@ -1458,7 +1473,26 @@ mod authorization_url_tests {
                 provider,
                 code,
                 address,
+                keylo_origin,
+                provider_origin,
             }
+        }
+
+        async fn configure_browser(&mut self, target: &str) {
+            use tokio::io::AsyncWriteExt;
+            let stdin = self.child.stdin.as_mut().expect("Fixture stdin");
+            stdin
+                .write_all(format!("{target}\n").as_bytes())
+                .await
+                .expect("Configure loopback browser proxy");
+            stdin.flush().await.expect("Flush proxy configuration");
+            let ready =
+                tokio::time::timeout(std::time::Duration::from_secs(5), self.lines.next_line())
+                    .await
+                    .expect("Browser proxy readiness deadline")
+                    .expect("Read proxy readiness")
+                    .expect("Browser proxy exited");
+            assert_eq!(ready, "browser-ready");
         }
 
         fn client(&self, trust_fixture: bool) -> reqwest::Client {
@@ -1482,7 +1516,12 @@ mod authorization_url_tests {
                 .expect("Build verified HTTPS fixture client")
         }
 
-        async fn finish(mut self) {
+        async fn finish(self) {
+            self.finish_with_counts(json!({"exchange": 1, "userinfo": 1}))
+                .await;
+        }
+
+        async fn finish_with_counts(mut self, expected: serde_json::Value) {
             use std::time::Duration;
             use tokio::time::timeout;
             drop(self.child.stdin.take());
@@ -1493,7 +1532,7 @@ mod authorization_url_tests {
                 .expect("HTTPS fixture omitted its request counts");
             let counts: serde_json::Value =
                 serde_json::from_str(&counts).expect("Parse HTTPS fixture request counts");
-            assert_eq!(counts, json!({"exchange": 1, "userinfo": 1}));
+            assert_eq!(counts, expected);
             assert!(timeout(Duration::from_secs(10), self.child.wait())
                 .await
                 .expect("HTTPS fixture exit exceeded its deadline")
@@ -2010,5 +2049,160 @@ mod authorization_url_tests {
             .await
             .expect("Remove exact synthetic provider"));
         println!("Verified authenticated OAuth account-link persistence and one-time consumption");
+    }
+
+    /// Actual cross-site Chromium navigation with a private browser CA.
+    /// Kept explicit because this test additionally requires PostgreSQL,
+    /// Linux NSS certutil, Node and installed Playwright Chromium.
+    #[tokio::test]
+    #[ignore = "requires isolated PostgreSQL and Linux Playwright/NSS browser dependencies"]
+    async fn legacy_oauth_browser_https_navigation() {
+        use std::sync::Arc;
+
+        let database_url = std::env::var("TEST_DATABASE_URL")
+            .expect("OAuth browser acceptance requires TEST_DATABASE_URL");
+        let pool = crate::db::init_db_pool(&database_url)
+            .await
+            .expect("Connect to isolated OAuth browser database");
+        crate::db::run_migrations(&pool)
+            .await
+            .expect("Migrate isolated OAuth browser database");
+
+        let suffix = Uuid::new_v4().simple().to_string();
+        let provider_name = format!("oauth-browser-fixture-{suffix}");
+        let mut fixture = HttpsFixture::start_mode(Some(&suffix), true).await;
+        let provider = crate::db::create_oauth_provider(
+            &pool,
+            &provider_name,
+            &fixture.provider.client_id,
+            &fixture.provider.client_secret,
+            &fixture.provider.authorization_url,
+            &fixture.provider.token_url,
+            &fixture.provider.user_info_url,
+            &fixture.provider.scope,
+            &fixture.provider.redirect_url,
+        )
+        .await
+        .expect("Create synthetic browser provider");
+
+        let state = AppState::new(
+            crate::config::Config {
+                environment: "test".into(),
+                mail_provider: "disabled".into(),
+                redis_url: None,
+                ..Default::default()
+            },
+            Some(Arc::new(pool.clone())),
+        )
+        .expect("Create isolated browser application state");
+        let trusted = fixture.client(true);
+        // Only the test router supplies the temporary upstream CA. The HTTPS
+        // fixture proxies actual HTTP requests to the Keylo handler, preserving
+        // the browser-generated Cookie and the handler's Set-Cookie response.
+        let router = Router::new()
+            .route("/v1/auth/oauth/login/{provider}", get(oauth_login))
+            .route(
+                "/v1/auth/oauth/callback/{provider}",
+                get(
+                    move |State(state): State<AppState>,
+                          Path(provider_name): Path<String>,
+                          headers: HeaderMap,
+                          Query(query): Query<OAuthAuthorizeQuery>| {
+                        let trusted = trusted.clone();
+                        async move {
+                            oauth_callback_with_client(
+                                state,
+                                provider_name,
+                                headers,
+                                query,
+                                Some(&trusted),
+                            )
+                            .await
+                        }
+                    },
+                ),
+            )
+            .with_state(state);
+        let server = axum_test::TestServer::builder()
+            .http_transport()
+            .do_not_save_cookies()
+            .build(router);
+        let backend = server.server_url("/").expect("Actual test HTTP listener");
+        fixture.configure_browser(backend.as_str()).await;
+
+        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("web/tests/legacy-oauth-browser.mjs");
+        let output = tokio::time::timeout(
+            std::time::Duration::from_secs(100),
+            tokio::process::Command::new("node")
+                .arg(script)
+                .arg(&fixture.directory.0)
+                .arg(fixture.keylo_origin.as_deref().expect("Keylo HTTPS origin"))
+                .arg(
+                    fixture
+                        .provider_origin
+                        .as_deref()
+                        .expect("Provider HTTPS origin"),
+                )
+                .arg(&provider.name)
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .expect("Browser acceptance deadline")
+        .expect("Execute Chromium browser acceptance");
+        assert!(
+            output.status.success(),
+            "Browser acceptance failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+                .lines()
+                .take(18)
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        let report: serde_json::Value =
+            serde_json::from_slice(&output.stdout).expect("Parse browser acceptance result");
+        for field in [
+            "tls_verified",
+            "login",
+            "cancelled",
+            "replay_rejected",
+            "cookie_cleared",
+        ] {
+            assert_eq!(
+                report[field], true,
+                "Browser acceptance did not establish {field}"
+            );
+        }
+        let user_id = report["user_id"].as_str().expect("Synthetic user ID");
+        let user = crate::db::get_user_by_id(&pool, user_id)
+            .await
+            .expect("Read browser-created user")
+            .expect("Browser-created user exists");
+        assert_eq!(user.username, format!("fixture-user-{suffix}"));
+        let account = crate::db::find_oauth_account_by_provider_user_id(
+            &pool,
+            &provider.id,
+            &format!("isolated-fixture-subject-{suffix}"),
+        )
+        .await
+        .expect("Read browser-created OAuth account")
+        .expect("Account exists");
+        assert_eq!(account.user_id, user_id);
+        fixture
+            .finish_with_counts(json!({
+                "exchange": 1, "userinfo": 1,
+                "browser_cross_site_cookie_returns": 2, "browser_authorizations": 2
+            }))
+            .await;
+        assert!(
+            crate::db::delete_user(&pool, user_id, Some("oauth-test-fixture"))
+                .await
+                .expect("Remove exact synthetic browser user")
+        );
+        assert!(crate::db::delete_oauth_provider(&pool, &provider.id)
+            .await
+            .expect("Remove exact synthetic browser provider"));
+        println!("Verified Chromium HTTPS cross-site login/cancellation, host-only cookies, replay and database persistence");
     }
 }
