@@ -1,6 +1,6 @@
 use anyhow::Result;
 use axum::{
-    extract::{Path, Query, RawQuery, State},
+    extract::{Path, RawQuery, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Json, Redirect, Response},
     routing::{delete, get, post, put},
@@ -582,14 +582,48 @@ fn link_transaction_purpose(claims: &Claims, user_id: String) -> OAuthTransactio
     }
 }
 
+const INVALID_CALLBACK_PARAMETERS: &str = "Invalid OAuth callback parameters";
+
+// Parse the raw query before consuming any state. Duplicate fields and
+// malformed form encoding are structural errors: they cannot select a
+// transaction to consume or a cookie to retire. Unknown, unique extension
+// fields are accepted but not used by this legacy OAuth callback.
+fn parse_oauth_callback_query(raw: Option<&str>) -> Result<OAuthAuthorizeQuery, &'static str> {
+    let mut query = OAuthAuthorizeQuery {
+        code: None,
+        state: None,
+        error: None,
+    };
+    let Some(raw) = raw.filter(|raw| !raw.is_empty()) else {
+        return Ok(query);
+    };
+    let mut seen = HashSet::new();
+    for pair in raw.split('&') {
+        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+        let name = decode_authorization_component(name).map_err(|_| INVALID_CALLBACK_PARAMETERS)?;
+        let value =
+            decode_authorization_component(value).map_err(|_| INVALID_CALLBACK_PARAMETERS)?;
+        if name.is_empty() || !seen.insert(name.clone()) {
+            return Err(INVALID_CALLBACK_PARAMETERS);
+        }
+        match name.as_str() {
+            "state" => query.state = Some(value),
+            "code" => query.code = Some(value),
+            "error" => query.error = Some(value),
+            _ => {}
+        }
+    }
+    Ok(query)
+}
+
 /// OAuth回调处理
 async fn oauth_callback(
     State(state): State<AppState>,
     Path(provider_name): Path<String>,
     headers: HeaderMap,
-    Query(query): Query<OAuthAuthorizeQuery>,
+    RawQuery(query): RawQuery,
 ) -> Response {
-    oauth_callback_with_client(state, provider_name, headers, query, None).await
+    oauth_callback_with_client(state, provider_name, headers, query.as_deref(), None).await
 }
 
 // Keep client selection private. The runtime always selects its default trust
@@ -598,9 +632,18 @@ async fn oauth_callback_with_client(
     state: AppState,
     provider_name: String,
     headers: HeaderMap,
-    query: OAuthAuthorizeQuery,
+    raw_query: Option<&str>,
     client: Option<&reqwest::Client>,
 ) -> Response {
+    let query = match parse_oauth_callback_query(raw_query) {
+        Ok(query) => query,
+        Err(error) => {
+            return finish_oauth_transaction(
+                oauth_err(StatusCode::BAD_REQUEST, error).into_response(),
+                None,
+            )
+        }
+    };
     let callback_state = query.state.clone();
     let result = complete_oauth_login(state, provider_name, headers, query, client).await;
     finish_oauth_transaction(result.into_response(), callback_state.as_deref())
@@ -622,8 +665,8 @@ async fn complete_oauth_login(
     )
     .await?;
     let code = match (query.code.as_deref(), query.error.as_deref()) {
-        (Some(code), None) if !code.is_empty() => code,
-        (None, Some(_)) => {
+        (Some(code), None) if !code.trim().is_empty() => code,
+        (None, Some(error)) if !error.trim().is_empty() => {
             return Err(oauth_err(
                 StatusCode::BAD_REQUEST,
                 "OAuth authorization cancelled",
@@ -632,7 +675,7 @@ async fn complete_oauth_login(
         _ => {
             return Err(oauth_err(
                 StatusCode::BAD_REQUEST,
-                "Invalid OAuth callback parameters",
+                INVALID_CALLBACK_PARAMETERS,
             ))
         }
     };
@@ -917,7 +960,7 @@ async fn complete_oauth_account_link(
     )
     .await?;
     let db = require_db(&state)?;
-    if req.code.is_empty() {
+    if req.code.trim().is_empty() {
         return Err(oauth_err(
             StatusCode::BAD_REQUEST,
             "Invalid OAuth callback parameters",
@@ -1268,6 +1311,35 @@ mod authorization_url_tests {
                 build_authorization_url(&provider, &state, None),
                 Err(INVALID_AUTHORIZATION_URL)
             );
+        }
+    }
+
+    #[test]
+    fn oauth_callback_query_preserves_opaque_values_and_unique_extensions() {
+        let query = parse_oauth_callback_query(Some(
+            "code=fixture%2Bcode%3D&state=fixture-state&provider_extension=normal%20metadata",
+        ))
+        .unwrap();
+        assert_eq!(query.code.as_deref(), Some("fixture+code="));
+        assert_eq!(query.state.as_deref(), Some("fixture-state"));
+        assert!(query.error.is_none());
+    }
+
+    #[test]
+    fn oauth_callback_query_rejects_structural_ambiguity() {
+        for raw in [
+            "state=one&state=two",
+            "code=one&code=two",
+            "error=one&error=two",
+            "provider_extension=%",
+            "provider_extension=%FF",
+            "provider_extension=%00",
+            "state=one&&code=two",
+        ] {
+            assert!(matches!(
+                parse_oauth_callback_query(Some(raw)),
+                Err(INVALID_CALLBACK_PARAMETERS)
+            ));
         }
     }
 
@@ -1637,14 +1709,14 @@ mod authorization_url_tests {
                     move |State(state): State<AppState>,
                           Path(provider_name): Path<String>,
                           headers: HeaderMap,
-                          Query(query): Query<OAuthAuthorizeQuery>| {
+                          RawQuery(query): RawQuery| {
                         let trusted = trusted.clone();
                         async move {
                             oauth_callback_with_client(
                                 state,
                                 provider_name,
                                 headers,
-                                query,
+                                query.as_deref(),
                                 Some(&trusted),
                             )
                             .await
@@ -2107,14 +2179,14 @@ mod authorization_url_tests {
                     move |State(state): State<AppState>,
                           Path(provider_name): Path<String>,
                           headers: HeaderMap,
-                          Query(query): Query<OAuthAuthorizeQuery>| {
+                          RawQuery(query): RawQuery| {
                         let trusted = trusted.clone();
                         async move {
                             oauth_callback_with_client(
                                 state,
                                 provider_name,
                                 headers,
-                                query,
+                                query.as_deref(),
                                 Some(&trusted),
                             )
                             .await
