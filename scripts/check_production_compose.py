@@ -386,6 +386,57 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
                   "Concurrent callback did not atomically consume state")
 
         case("Redis concurrent callbacks consume exactly once", concurrent_consumption)
+
+        def reject_incompatible_record(transform):
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing browser proof")
+            key = "keylo:oauth:state:" + state
+            record = json.loads(redis_command(["GET", key], "Read owned synthetic transaction"))
+            check(record.get("version") == 1 and record.get("state") == state,
+                  "Invalid current-version fixture")
+            value = transform(record)
+            # Only replace a state issued by this disposable test. Keep the
+            # Redis key live so rejection tests the record, not a missing key.
+            check(redis_command(["SET", key, value, "XX", "EX", "120"],
+                                "Install incompatible synthetic transaction") == "OK",
+                  "Could not prepare incompatible transaction fixture")
+            check(0 < int(redis_command(["TTL", key],
+                                        "Confirm incompatible fixture is live")) <= 120,
+                  "Incompatible record fixture expired before callback")
+            assert_rejected(name, state, cookie.key + "=" + cookie.value)
+
+        def changed_record(field, value):
+            def transform(record):
+                return json.dumps({**record, field: value}, separators=(",", ":"))
+            return transform
+
+        # The released pre-R15 implementation stores exactly the string "1".
+        # A legacy marker cannot be accepted as a bound transaction, even
+        # when the caller otherwise has the correct new browser proof.
+        case("legacy marker requires authorization restart",
+             lambda: reject_incompatible_record(lambda _record: "1"))
+        case("malformed versioned record rejected",
+             lambda: reject_incompatible_record(lambda _record: "{"))
+        case("unsupported transaction record version rejected",
+             lambda: reject_incompatible_record(changed_record("version", 2)))
+        case("transaction record must match its storage key",
+             lambda: reject_incompatible_record(changed_record("state", str(uuid.uuid4()))))
+        case("expired record rejected even before Redis key expiry",
+             lambda: reject_incompatible_record(changed_record("expires_at", int(time.time()) - 1)))
+        case("record lifetime cannot exceed issuance contract",
+             lambda: reject_incompatible_record(changed_record("expires_at", int(time.time()) + 3600)))
+
+        def fresh_transaction_after_incompatible_records():
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing browser proof after incompatible records")
+            result = oauth_callback_result(base, name, state, 400, cookie.key + "=" + cookie.value)
+            check(result.get("error", "").startswith("Failed to exchange code for token:"),
+                  "Fresh versioned transaction failed after incompatible records")
+            check(redis_command(["EXISTS", "keylo:oauth:state:" + state],
+                                "Confirm fresh fixture was consumed") == "0",
+                  "Fresh transaction was not consumed")
+
+        case("fresh versioned authorization remains usable", fresh_transaction_after_incompatible_records)
     finally:
         # Only state keys issued to this disposable synthetic fixture are touched.
         for state in sorted(issued_states):
