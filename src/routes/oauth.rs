@@ -881,7 +881,7 @@ async fn complete_oauth_login(
         access_token: token,
         token_type: "Bearer".to_string(),
         expires_in: token_expires_in,
-        refresh_token: token_response.refresh_token,
+        refresh_token: None,
         user: OAuthUserResponse {
             id: user_id,
             username: user_info.login,
@@ -914,10 +914,16 @@ async fn get_user_oauth_accounts_handler(
     let user_id = require_uid(&claims)?;
 
     match get_user_oauth_accounts(db, &user_id).await {
-        Ok(accounts) => Ok(Json(json!({
-            "success": true,
-            "data": accounts
-        }))),
+        Ok(accounts) => {
+            let metadata: Vec<UserOAuthAccountResponse> = accounts
+                .into_iter()
+                .map(UserOAuthAccountResponse::from)
+                .collect();
+            Ok(Json(json!({
+                "success": true,
+                "data": metadata
+            })))
+        }
         Err(e) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({
@@ -1067,7 +1073,7 @@ async fn complete_oauth_account_link(
             .await;
             Ok(Json(json!({
                 "success": true,
-                "data": account
+                "data": UserOAuthAccountResponse::from(account)
             })))
         }
         Err(e) => Err((
@@ -1793,6 +1799,11 @@ mod authorization_url_tests {
         assert_eq!(body["user"]["username"], username);
         assert_eq!(body["user"]["email"], email);
         assert_eq!(body["token_type"], "Bearer");
+        assert!(
+            body.get("refresh_token")
+                .is_some_and(serde_json::Value::is_null),
+            "Legacy OAuth login must not return an upstream refresh token"
+        );
         assert_eq!(body["user"]["linked_providers"], json!([provider.id]));
         let claims = state
             .jwt_keys
@@ -1823,6 +1834,10 @@ mod authorization_url_tests {
             .as_ref()
             .is_some_and(|token| !token.is_empty()));
         assert!(account.token_expires_at.is_some());
+        assert!(account
+            .refresh_token
+            .as_ref()
+            .is_some_and(|token| !token.is_empty()));
         let principal_id: String = sqlx::query_scalar(
             "SELECT id FROM principals WHERE principal_type = 'user' AND ref_id = $1 AND active = TRUE"
         ).bind(user_id).fetch_one(&pool).await.expect("Read persisted user Principal");
@@ -2072,6 +2087,12 @@ mod authorization_url_tests {
         assert_eq!(linked_body["data"]["provider_id"], provider.id);
         let subject = format!("isolated-fixture-subject-{suffix}");
         assert_eq!(linked_body["data"]["provider_user_id"], subject);
+        for field in ["access_token", "refresh_token"] {
+            assert!(
+                linked_body["data"].get(field).is_none(),
+                "Account-link metadata must omit upstream credential fields"
+            );
+        }
 
         let persisted =
             crate::db::find_oauth_account_by_provider_user_id(&pool, &provider.id, &subject)
@@ -2080,6 +2101,14 @@ mod authorization_url_tests {
                 .expect("OAuth link exists");
         assert_eq!(persisted.user_id, operator.id);
         assert!(persisted.token_expires_at.is_some());
+        assert!(persisted
+            .access_token
+            .as_ref()
+            .is_some_and(|token| !token.is_empty()));
+        assert!(persisted
+            .refresh_token
+            .as_ref()
+            .is_some_and(|token| !token.is_empty()));
         assert!(
             crate::db::get_user_by_username(&pool, &format!("fixture-user-{suffix}"))
                 .await
@@ -2095,6 +2124,12 @@ mod authorization_url_tests {
         let accounts = listed_body["data"].as_array().expect("Listed accounts");
         assert_eq!(accounts.len(), 1);
         assert_eq!(accounts[0]["id"], persisted.id);
+        for field in ["access_token", "refresh_token"] {
+            assert!(
+                accounts[0].get(field).is_none(),
+                "Account-list metadata must omit upstream credential fields"
+            );
+        }
 
         let replay = server
             .post("/api/oauth/link")

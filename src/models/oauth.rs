@@ -147,8 +147,8 @@ pub struct UpdateOAuthProviderRequest {
     pub active: Option<bool>,
 }
 
-/// 用户OAuth账户关联
-#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+/// Internal OAuth account row, including upstream credentials.
+#[derive(Debug, Clone, FromRow)]
 pub struct UserOAuthAccount {
     pub id: String,
     pub user_id: String,
@@ -161,6 +161,36 @@ pub struct UserOAuthAccount {
     pub token_expires_at: Option<chrono::NaiveDateTime>,
     pub linked_at: chrono::NaiveDateTime,
     pub last_login_at: Option<chrono::NaiveDateTime>,
+}
+
+/// Public account metadata. The internal row is deliberately not serializable.
+#[derive(Debug, Serialize)]
+pub struct UserOAuthAccountResponse {
+    pub id: String,
+    pub user_id: String,
+    pub provider_id: String,
+    pub provider_user_id: String,
+    pub provider_username: Option<String>,
+    pub provider_email: Option<String>,
+    pub token_expires_at: Option<chrono::NaiveDateTime>,
+    pub linked_at: chrono::NaiveDateTime,
+    pub last_login_at: Option<chrono::NaiveDateTime>,
+}
+
+impl From<UserOAuthAccount> for UserOAuthAccountResponse {
+    fn from(account: UserOAuthAccount) -> Self {
+        Self {
+            id: account.id,
+            user_id: account.user_id,
+            provider_id: account.provider_id,
+            provider_user_id: account.provider_user_id,
+            provider_username: account.provider_username,
+            provider_email: account.provider_email,
+            token_expires_at: account.token_expires_at,
+            linked_at: account.linked_at,
+            last_login_at: account.last_login_at,
+        }
+    }
 }
 
 /// OAuth用户信息（从提供商获取）
@@ -205,6 +235,8 @@ pub struct OAuthLoginResponse {
     pub access_token: String,
     pub token_type: String,
     pub expires_in: i64,
+    // Reserved for a Keylo-issued refresh token. Legacy OAuth login currently
+    // does not create a refresh session; this field must remain null.
     pub refresh_token: Option<String>,
     pub user: OAuthUserResponse,
 }

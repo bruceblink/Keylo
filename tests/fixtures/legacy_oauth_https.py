@@ -106,6 +106,7 @@ def main():
                     issued = True
             if valid:
                 self.reply(200, {"access_token": token, "token_type": "Bearer",
+                                 "refresh_token": "synthetic-fixture-refresh",
                                  "scope": "profile email", "expires_in": 60})
             else:
                 self.reply(400, {"error": "invalid_grant"})
