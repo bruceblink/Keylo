@@ -110,14 +110,32 @@ cargo test --locked --lib routes::oauth::authorization_url_tests::legacy_oauth_b
 临时 CA 仅写入测试 HOME 的独立 NSS 库，不修改系统信任库，不跳过证书验证。
 测试通过 HTTPS 测试代理访问实际 Keylo handler，不验证生产反向代理配置或账户关联 UI。
 
+### 统一 OAuth 专项验收入口（推荐）
+
 为保持无需数据库的普通库测试入口，以上三项专项不包含在默认 `cargo test --lib` 或当前默认 CI
-执行项中；完整 R15 验收时必须实际执行全部三项并确认通过。也可在具备全部前提时合并执行：
+执行项中。完整 R15 验收必须显式执行。具备上述 Linux、PostgreSQL 17+、浏览器依赖及
+`psql` 后，设置 `TEST_DATABASE_URL` 为专用测试 PostgreSQL 实例的连接 URL，在仓库根目录执行：
 
 ```bash
-cargo test --locked --lib routes::oauth::authorization_url_tests::legacy_oauth_ -- --ignored --test-threads=1
+python3 scripts/check_oauth_acceptance.py
 ```
 
-预期结果为 3 项通过，0 项失败；不能将零测试或 ignored 视为验收。
+连接 URL 必须使用 `127.0.0.1` 或 `::1`、显式端口、用户名、密码和数据库名，不允许
+查询选项或 fragment。连接角色须能够在该专用测试实例创建数据库并删除自己创建的数据库。
+禁止使用生产实例、生产转发端口或共享业务数据库。脚本从 template0 创建随机命名的
+`keylo_oauth_acceptance_<uuid>` 数据库，复用编译后的 Keylo lib 测试二进制，在独立临时
+目录内逐项运行三个既有专项，不修改连接 URL 原指定的数据库。只有确认创建成功的本次
+数据库才允许清理；创建或清理命令结果不确定时报告数据库名，需在专用测试实例检查。
+测试失败、零测试执行、ignored、名称或数量不符及清理失败均返回非零退出码。
+正常验收结果为 3/3 项通过且数据库清理成功；不输出原始响应或凭据。
+
+验收脚本自身的快速自检无需 PostgreSQL 或浏览器：
+
+```bash
+python3 -m unittest discover -s scripts -p test_check_oauth_acceptance.py -v
+```
+
+手动的三个精确测试命令仍可用于独立调试，但必须使用隔离测试数据库。
 
 ### 运行所有测试
 
