@@ -881,8 +881,20 @@ async fn link_oauth_account_handler(
     headers: HeaderMap,
     Json(req): Json<LinkOAuthAccountRequest>,
 ) -> Response {
+    oauth_account_link_with_client(claims, state, headers, req, None).await
+}
+
+// The normal protected handler always uses the default HTTP client. Only
+// private in-process tests supply a client trusting their temporary CA.
+async fn oauth_account_link_with_client(
+    claims: Claims,
+    state: AppState,
+    headers: HeaderMap,
+    req: LinkOAuthAccountRequest,
+    client: Option<&reqwest::Client>,
+) -> Response {
     let callback_state = req.state.clone();
-    let result = complete_oauth_account_link(claims, state, headers, req).await;
+    let result = complete_oauth_account_link(claims, state, headers, req, client).await;
     finish_oauth_transaction(result.into_response(), callback_state.as_deref())
 }
 
@@ -891,6 +903,7 @@ async fn complete_oauth_account_link(
     state: AppState,
     headers: HeaderMap,
     req: LinkOAuthAccountRequest,
+    client: Option<&reqwest::Client>,
 ) -> ApiResponse {
     let actor = claims.sub.clone();
     let user_id = require_uid(&claims)?;
@@ -911,8 +924,17 @@ async fn complete_oauth_account_link(
         ));
     }
 
+    let default_client;
+    let client = match client {
+        Some(client) => client,
+        None => {
+            default_client = reqwest::Client::new();
+            &default_client
+        }
+    };
+
     // 交换授权码获取访问令牌
-    let token_response = match exchange_code_for_token(&provider, &req.code).await {
+    let token_response = match exchange_code_with_client(client, &provider, &req.code).await {
         Ok(token) => token,
         Err(_) => {
             return Err(oauth_err(
@@ -923,7 +945,13 @@ async fn complete_oauth_account_link(
     };
 
     // 获取用户信息
-    let user_info = match get_oauth_user_info(&provider, &token_response.access_token).await {
+    let user_info = match get_oauth_user_info_with_client(
+        client,
+        &provider,
+        &token_response.access_token,
+    )
+    .await
+    {
         Ok(info) => info,
         Err(_) => {
             return Err(oauth_err(
@@ -1054,13 +1082,6 @@ async fn unlink_oauth_account_handler(
 }
 
 /// 交换授权码获取访问令牌
-async fn exchange_code_for_token(
-    provider: &OAuthProvider,
-    code: &str,
-) -> Result<OAuthTokenResponse, anyhow::Error> {
-    exchange_code_with_client(&reqwest::Client::new(), provider, code).await
-}
-
 async fn exchange_code_with_client(
     client: &reqwest::Client,
     provider: &OAuthProvider,
@@ -1092,13 +1113,6 @@ async fn exchange_code_with_client(
 }
 
 /// 获取OAuth用户信息
-async fn get_oauth_user_info(
-    provider: &OAuthProvider,
-    access_token: &str,
-) -> Result<OAuthUserInfo, anyhow::Error> {
-    get_oauth_user_info_with_client(&reqwest::Client::new(), provider, access_token).await
-}
-
 async fn get_oauth_user_info_with_client(
     client: &reqwest::Client,
     provider: &OAuthProvider,
@@ -1719,5 +1733,282 @@ mod authorization_url_tests {
             .await
             .expect("Remove synthetic OAuth provider"));
         println!("Verified public OAuth callback, PostgreSQL persistence, signed JWT and single exchange");
+    }
+
+    /// Verify the independent, authenticated account-link path with real
+    /// middleware, the normal password-token endpoint, PostgreSQL and HTTPS.
+    #[tokio::test]
+    #[ignore = "requires an explicitly isolated TEST_DATABASE_URL and the HTTPS fixture"]
+    async fn legacy_oauth_account_link_persists_existing_user() {
+        use axum::middleware::from_fn_with_state;
+        use axum_test::TestServer;
+        use std::sync::Arc;
+
+        let database_url = std::env::var("TEST_DATABASE_URL")
+            .expect("OAuth account-link acceptance requires TEST_DATABASE_URL");
+        let pool = crate::db::init_db_pool(&database_url)
+            .await
+            .expect("Connect to isolated account-link database");
+        crate::db::run_migrations(&pool)
+            .await
+            .expect("Migrate isolated account-link database");
+
+        let suffix = Uuid::new_v4().simple().to_string();
+        let username = format!("link-operator-{suffix}");
+        let email = format!("{username}@example.test");
+        let password = format!("Fixture#1-{suffix}");
+        let ordinary_name = format!("link-customer-{suffix}");
+        let ordinary_email = format!("{ordinary_name}@example.test");
+        let config = crate::config::Config {
+            environment: "test".to_owned(),
+            mail_provider: "disabled".to_owned(),
+            redis_url: None,
+            session_policy: "multi_session".to_owned(),
+            enable_super_admin_bootstrap: true,
+            super_admin_username: Some(username.clone()),
+            super_admin_email: Some(email.clone()),
+            super_admin_password: Some(password.clone()),
+            ..Default::default()
+        };
+        // Use the same supported bootstrap and password authentication as
+        // the application, only for synthetic accounts in the isolated DB.
+        crate::db::seed_super_admin_user(&pool, &config)
+            .await
+            .expect("Create isolated operator fixture");
+        let operator = crate::db::get_user_by_username(&pool, &username)
+            .await
+            .expect("Read operator fixture")
+            .expect("Operator exists");
+        assert!(crate::db::user_is_platform_admin(&pool, &operator.id)
+            .await
+            .expect("Check operator role"));
+        let ordinary =
+            crate::db::create_user(&pool, &ordinary_name, &ordinary_email, Some(&password))
+                .await
+                .expect("Create isolated ordinary user");
+        assert!(!crate::db::user_is_platform_admin(&pool, &ordinary.id)
+            .await
+            .expect("Check ordinary user role"));
+
+        let fixture = HttpsFixture::start(Some(&suffix)).await;
+        let provider = crate::db::create_oauth_provider(
+            &pool,
+            &format!("oauth-link-fixture-{suffix}"),
+            &fixture.provider.client_id,
+            &fixture.provider.client_secret,
+            &fixture.provider.authorization_url,
+            &fixture.provider.token_url,
+            &fixture.provider.user_info_url,
+            &fixture.provider.scope,
+            &fixture.provider.redirect_url,
+        )
+        .await
+        .expect("Create synthetic provider");
+        let state = AppState::new(config, Some(Arc::new(pool.clone())))
+            .expect("Create isolated application state");
+
+        let trusted = fixture.client(true);
+        // Match the protected router's authentication and authorization
+        // layer order. Only the outbound TLS client is supplied by the test.
+        let protected = Router::new()
+            .route(
+                "/api/oauth/link/start/{provider}",
+                post(begin_oauth_account_link),
+            )
+            .route("/api/oauth/accounts", get(get_user_oauth_accounts_handler))
+            .route(
+                "/api/oauth/link",
+                post(
+                    move |claims: Claims,
+                          State(state): State<AppState>,
+                          headers: HeaderMap,
+                          Json(req): Json<LinkOAuthAccountRequest>| {
+                        let trusted = trusted.clone();
+                        async move {
+                            oauth_account_link_with_client(
+                                claims,
+                                state,
+                                headers,
+                                req,
+                                Some(&trusted),
+                            )
+                            .await
+                        }
+                    },
+                ),
+            )
+            .route_layer(from_fn_with_state(
+                state.clone(),
+                crate::middleware::auth::admin_authorization_middleware,
+            ))
+            .layer(from_fn_with_state(
+                state.clone(),
+                crate::middleware::auth::auth_middleware,
+            ));
+        let router = Router::new()
+            .route("/v1/auth/token", post(crate::handlers::auth_token))
+            .merge(protected)
+            .with_state(state.clone());
+        let server = TestServer::builder()
+            .http_transport()
+            .do_not_save_cookies()
+            .build(router);
+
+        async fn password_token(server: &TestServer, username: &str, password: &str) -> String {
+            let response = server
+                .post("/v1/auth/token")
+                .json(&json!({"client_id": username, "client_secret": password}))
+                .await;
+            assert_eq!(response.status_code(), StatusCode::OK);
+            response.json::<serde_json::Value>()["access_token"]
+                .as_str()
+                .expect("Issued access token")
+                .to_owned()
+        }
+
+        let operator_token = password_token(&server, &username, &password).await;
+        let ordinary_token = password_token(&server, &ordinary_name, &password).await;
+        let operator_auth = format!("Bearer {operator_token}");
+        let ordinary_auth = format!("Bearer {ordinary_token}");
+        let operator_claims = state
+            .jwt_keys
+            .decode_token(&operator_token)
+            .expect("Verify normal operator access token");
+        assert_eq!(operator_claims.uid.as_deref(), Some(operator.id.as_str()));
+        assert!(operator_claims.role.iter().any(|role| role == "admin"));
+        let start_path = format!("/api/oauth/link/start/{}", provider.name);
+
+        let unauthenticated = server.post(&start_path).await;
+        assert_eq!(unauthenticated.status_code(), StatusCode::UNAUTHORIZED);
+        let forbidden = server
+            .post(&start_path)
+            .add_header("Authorization", &ordinary_auth)
+            .await;
+        assert_eq!(forbidden.status_code(), StatusCode::FORBIDDEN);
+        let initial_accounts = server
+            .get("/api/oauth/accounts")
+            .add_header("Authorization", &operator_auth)
+            .await;
+        assert_eq!(initial_accounts.status_code(), StatusCode::OK);
+        assert_eq!(
+            initial_accounts.json::<serde_json::Value>()["data"],
+            json!([])
+        );
+
+        let start = server
+            .post(&start_path)
+            .add_header("Authorization", &operator_auth)
+            .await;
+        assert_eq!(start.status_code(), StatusCode::OK);
+        assert_eq!(start.header("cache-control"), "no-store");
+        let body: serde_json::Value = start.json();
+        assert_eq!(body["success"], true);
+        let location = Url::parse(
+            body["data"]["authorization_url"]
+                .as_str()
+                .expect("Account-link authorization URL"),
+        )
+        .expect("Parse account-link URL");
+        let state_value = location
+            .query_pairs()
+            .find(|(name, _)| name == "state")
+            .expect("Issued link state")
+            .1
+            .into_owned();
+        let cookie_header = start.header("set-cookie");
+        let cookie = cookie_header
+            .to_str()
+            .expect("Account-link transaction cookie")
+            .split(';')
+            .next()
+            .expect("Browser cookie pair")
+            .to_owned();
+        let link_payload = json!({
+            "provider": provider.name,
+            "state": state_value,
+            "code": fixture.code,
+        });
+
+        // The protected completion uses the same authenticated account and
+        // cookie. The synthetic upstream profile must not create another user.
+        let linked = server
+            .post("/api/oauth/link")
+            .add_header("Authorization", &operator_auth)
+            .add_header("Cookie", &cookie)
+            .json(&link_payload)
+            .await;
+        assert_eq!(linked.status_code(), StatusCode::OK);
+        assert_eq!(linked.header("cache-control"), "no-store");
+        assert!(linked
+            .header("set-cookie")
+            .to_str()
+            .unwrap()
+            .contains("Max-Age=0"));
+        let linked_body: serde_json::Value = linked.json();
+        assert_eq!(linked_body["success"], true);
+        assert_eq!(linked_body["data"]["user_id"], operator.id);
+        assert_eq!(linked_body["data"]["provider_id"], provider.id);
+        let subject = format!("isolated-fixture-subject-{suffix}");
+        assert_eq!(linked_body["data"]["provider_user_id"], subject);
+
+        let persisted =
+            crate::db::find_oauth_account_by_provider_user_id(&pool, &provider.id, &subject)
+                .await
+                .expect("Read persisted link")
+                .expect("OAuth link exists");
+        assert_eq!(persisted.user_id, operator.id);
+        assert!(persisted.token_expires_at.is_some());
+        assert!(
+            crate::db::get_user_by_username(&pool, &format!("fixture-user-{suffix}"))
+                .await
+                .expect("Verify no new OAuth user")
+                .is_none()
+        );
+        let listed = server
+            .get("/api/oauth/accounts")
+            .add_header("Authorization", &operator_auth)
+            .await;
+        assert_eq!(listed.status_code(), StatusCode::OK);
+        let listed_body: serde_json::Value = listed.json();
+        let accounts = listed_body["data"].as_array().expect("Listed accounts");
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(accounts[0]["id"], persisted.id);
+
+        let replay = server
+            .post("/api/oauth/link")
+            .add_header("Authorization", &operator_auth)
+            .add_header("Cookie", &cookie)
+            .json(&link_payload)
+            .await;
+        assert_eq!(replay.status_code(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            replay.json::<serde_json::Value>()["error"],
+            "Invalid or expired OAuth state"
+        );
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM user_oauth_accounts WHERE provider_id = $1")
+                .bind(&provider.id)
+                .fetch_one(&pool)
+                .await
+                .expect("Count synthetic links");
+        assert_eq!(count, 1);
+        let audit_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM audit_logs WHERE event_type = 'oauth.account.linked' AND actor = $1 AND detail LIKE $2"
+        ).bind(&operator_claims.sub).bind(format!("%provider_id={}", provider.id))
+            .fetch_one(&pool).await.expect("Read synthetic link audit evidence");
+        assert_eq!(audit_count, 1);
+        fixture.finish().await;
+
+        for user in [operator, ordinary] {
+            assert!(
+                crate::db::delete_user(&pool, &user.id, Some("oauth-test-fixture"))
+                    .await
+                    .expect("Remove exact synthetic user")
+            );
+        }
+        assert!(crate::db::delete_oauth_provider(&pool, &provider.id)
+            .await
+            .expect("Remove exact synthetic provider"));
+        println!("Verified authenticated OAuth account-link persistence and one-time consumption");
     }
 }
