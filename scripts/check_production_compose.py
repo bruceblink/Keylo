@@ -296,6 +296,77 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
 
         case("provider revision bound to issuance", provider_revision_changed)
 
+        def provider_disable_and_reenable():
+            lifecycle_name, _ = create_fixture("lifecycle", "fixture-lifecycle")
+            provider_path = "/api/oauth/providers/" + provider_ids[lifecycle_name]
+            pending_state, _, pending_cookie = issue(lifecycle_name)
+            disabled_state, _, disabled_cookie = issue(lifecycle_name)
+            check(pending_cookie is not None and disabled_cookie is not None,
+                  "Missing lifecycle transaction cookies")
+
+            disabled = request(base, provider_path, payload={"active": False},
+                               token=admin_token, method="PUT")
+            check(disabled.get("success") is True, "Synthetic provider disable failed")
+            result = oauth_callback_result(
+                base, lifecycle_name, disabled_state, 400,
+                disabled_cookie.key + "=" + disabled_cookie.value)
+            check(result.get("error") == "Invalid or expired OAuth state",
+                  "Disabled provider must reject its pending transaction")
+            check(redis_command(["EXISTS", "keylo:oauth:state:" + disabled_state],
+                                "Check disabled provider fixture") == "0",
+                  "Disabled provider callback must consume its matched state")
+
+            reenabled = request(base, provider_path, payload={"active": True},
+                                token=admin_token, method="PUT")
+            check(reenabled.get("success") is True, "Synthetic provider reenable failed")
+            result = oauth_callback_result(
+                base, lifecycle_name, pending_state, 400,
+                pending_cookie.key + "=" + pending_cookie.value)
+            check(result.get("error") == "Invalid or expired OAuth state",
+                  "Reenabling a provider must not revive an earlier transaction")
+            check(redis_command(["EXISTS", "keylo:oauth:state:" + pending_state],
+                                "Check reenabled provider fixture") == "0",
+                  "Stale provider transaction must be consumed")
+            fresh_state, _, fresh_cookie = issue(lifecycle_name)
+            check(fresh_cookie is not None, "Missing fresh lifecycle cookie")
+            fresh = oauth_callback_result(
+                base, lifecycle_name, fresh_state, 400,
+                fresh_cookie.key + "=" + fresh_cookie.value, cancelled=True)
+            check(fresh.get("error") == "OAuth authorization cancelled",
+                  "Reenabled provider must accept newly issued transactions")
+
+        case("provider disable and reenable invalidate pending transactions",
+             provider_disable_and_reenable)
+
+        def provider_delete_and_recreate():
+            lifecycle_name, _ = create_fixture("replacement", "fixture-replacement")
+            old_id = provider_ids[lifecycle_name]
+            state, _, cookie = issue(lifecycle_name)
+            check(cookie is not None, "Missing replacement transaction cookie")
+            deleted = request(base, "/api/oauth/providers/" + old_id,
+                              token=admin_token, method="DELETE")
+            check(deleted.get("success") is True, "Synthetic provider deletion failed")
+            replacement_name, _ = create_fixture("replacement", "fixture-replacement")
+            check(replacement_name == lifecycle_name and provider_ids[lifecycle_name] != old_id,
+                  "Replacement provider must have a new identity")
+            result = oauth_callback_result(
+                base, lifecycle_name, state, 400, cookie.key + "=" + cookie.value)
+            check(result.get("error") == "Invalid or expired OAuth state",
+                  "Recreating a provider name must not revive an earlier transaction")
+            check(redis_command(["EXISTS", "keylo:oauth:state:" + state],
+                                "Check replaced provider fixture") == "0",
+                  "Replaced provider transaction must be consumed")
+            fresh_state, _, fresh_cookie = issue(lifecycle_name)
+            check(fresh_cookie is not None, "Missing replacement provider cookie")
+            fresh = oauth_callback_result(
+                base, lifecycle_name, fresh_state, 400,
+                fresh_cookie.key + "=" + fresh_cookie.value, cancelled=True)
+            check(fresh.get("error") == "OAuth authorization cancelled",
+                  "Replacement provider must accept newly issued transactions")
+
+        case("provider deletion and same-name recreation invalidate pending transactions",
+             provider_delete_and_recreate)
+
         def cancelled_transaction():
             state, _, cookie = issue(name)
             check(cookie is not None, "Missing browser proof")
