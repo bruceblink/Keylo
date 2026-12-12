@@ -319,6 +319,73 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
                       "Independent transaction did not reach its controlled exchange boundary")
 
         case("independent bound transactions remain usable", independent_bound_transactions)
+
+
+        def assert_rejected(provider, state, cookie):
+            result = oauth_callback_result(base, provider, state, 400, cookie)
+            check(result.get("error") == "Invalid or expired OAuth state",
+                  "Mismatched authorization context did not fail before exchange")
+            check(not result.get("access_token"),
+                  "Rejected authorization context returned token material")
+            check(redis_command(["EXISTS", "keylo:oauth:state:" + state],
+                                "Check terminal synthetic transaction") == "0",
+                  "Rejected transaction must be consumed")
+
+        def mismatched_browser():
+            first_state, _, first = issue(name)
+            second_state, _, second = issue(name)
+            check(first is not None and second is not None, "Missing browser proof")
+            assert_rejected(name, first_state, first.key + "=" + second.value)
+            # A rejected transaction must not consume the other transaction.
+            result = oauth_callback_result(base, name, second_state, 400,
+                                           second.key + "=" + second.value)
+            check(result.get("error", "").startswith("Failed to exchange code for token:"),
+                  "Mismatched browser invalidated an independent transaction")
+
+        case("browser proof bound to exact transaction", mismatched_browser)
+
+        def duplicate_browser_proof():
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing browser proof")
+            browser = cookie.key + "=" + cookie.value
+            assert_rejected(name, state, browser + "; " + browser)
+
+        case("duplicate browser proof rejected", duplicate_browser_proof)
+
+        def mismatched_provider():
+            another, _ = create_fixture("other-provider", "fixture-client")
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing browser proof")
+            assert_rejected(another, state, cookie.key + "=" + cookie.value)
+
+        case("provider identity bound to exact transaction", mismatched_provider)
+
+        def concurrent_consumption():
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing browser proof")
+            browser = cookie.key + "=" + cookie.value
+            from threading import Barrier
+            barrier = Barrier(4, timeout=10)
+
+            def callback(_index):
+                barrier.wait()
+                return oauth_callback_result(base, name, state, 400, browser)
+
+            with ThreadPoolExecutor(max_workers=4) as workers:
+                replies = list(workers.map(callback, range(4)))
+            reached = sum(item.get("error", "").startswith("Failed to exchange code for token:")
+                          for item in replies)
+            rejected = sum(item.get("error") == "Invalid or expired OAuth state"
+                           for item in replies)
+            check(reached == 1 and rejected == 3,
+                  "Exactly one concurrent callback must reach the controlled exchange boundary")
+            check(all(not item.get("access_token") for item in replies),
+                  "Unreachable synthetic upstream unexpectedly returned token material")
+            check(redis_command(["EXISTS", "keylo:oauth:state:" + state],
+                                "Check concurrently consumed synthetic transaction") == "0",
+                  "Concurrent callback did not atomically consume state")
+
+        case("Redis concurrent callbacks consume exactly once", concurrent_consumption)
     finally:
         # Only state keys issued to this disposable synthetic fixture are touched.
         for state in sorted(issued_states):
