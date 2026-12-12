@@ -526,12 +526,21 @@ async fn issue_bound_oauth_transaction(
     Ok((auth_url, cookie))
 }
 
+struct ProtectedOAuthIssuanceError((StatusCode, Json<serde_json::Value>));
+
+impl IntoResponse for ProtectedOAuthIssuanceError {
+    fn into_response(self) -> Response {
+        // Issuance errors have no successful transaction to retire.
+        finish_oauth_transaction(self.0.into_response(), None)
+    }
+}
+
 /// 发起OAuth登录
 async fn oauth_login(
     State(state): State<AppState>,
     Path(provider_name): Path<String>,
     RawQuery(params): RawQuery,
-) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+) -> Result<Response, ProtectedOAuthIssuanceError> {
     let (url, cookie) = issue_bound_oauth_transaction(
         &state,
         &provider_name,
@@ -539,7 +548,8 @@ async fn oauth_login(
         OAuthTransactionPurpose::Login,
         None,
     )
-    .await?;
+    .await
+    .map_err(ProtectedOAuthIssuanceError)?;
     let mut response = Redirect::to(url.as_str()).into_response();
     protect_oauth_response(&mut response);
     response.headers_mut().append(header::SET_COOKIE, cookie);
@@ -553,8 +563,8 @@ async fn begin_oauth_account_link(
     State(state): State<AppState>,
     Path(provider_name): Path<String>,
     RawQuery(params): RawQuery,
-) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
-    let user_id = require_uid(&claims)?;
+) -> Result<Response, ProtectedOAuthIssuanceError> {
+    let user_id = require_uid(&claims).map_err(ProtectedOAuthIssuanceError)?;
     let purpose = link_transaction_purpose(&claims, user_id);
     let (url, cookie) = issue_bound_oauth_transaction(
         &state,
@@ -563,7 +573,8 @@ async fn begin_oauth_account_link(
         purpose,
         Some(claims.exp),
     )
-    .await?;
+    .await
+    .map_err(ProtectedOAuthIssuanceError)?;
     let mut response = Json(json!({
         "success": true, "data": {"authorization_url": url.as_str()}
     }))

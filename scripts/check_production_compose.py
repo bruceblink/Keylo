@@ -230,6 +230,37 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
 
         case("existing query and standard URL encoding", encoded_redirect)
 
+        def invalid_authorization_request(provider_name, query, status=400,
+                                          error="Invalid OAuth authorization parameters"):
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+            url = base + "/v1/auth/oauth/login/" + provider_name
+            if query is not None:
+                url += "?" + query
+            try:
+                response = opener.open(url, timeout=15)
+            except urllib.error.HTTPError as response_error:
+                response = response_error
+            with response:
+                check(response.status == status,
+                      "Invalid authorization request must return its expected HTTP status")
+                check(not response.headers.get("Location")
+                      and not response.headers.get_all("Set-Cookie", []),
+                      "Invalid authorization request must not issue a redirect or transaction cookie")
+                result = json.loads(response.read())
+                check(result.get("success") is False and result.get("error") == error,
+                      "Invalid authorization request omitted its stable error")
+                check(response.headers.get("Cache-Control") == "no-store"
+                      and response.headers.get("Referrer-Policy") == "no-referrer",
+                      "Authorization error omitted protective response headers")
+
+        case("duplicate ordinary authorization option rejected",
+             lambda: invalid_authorization_request(name, "prompt=login&prompt=login"))
+        case("incomplete ordinary authorization encoding rejected",
+             lambda: invalid_authorization_request(name, "prompt=%"))
+        case("unknown provider authorization has protected error response",
+             lambda: invalid_authorization_request(prefix + "-missing", None, 404,
+                                                   "OAuth provider not found"))
+
         def cookie_attributes():
             state, _, cookie = issue(name)
             check(cookie is not None, "Missing authorization transaction cookie")
