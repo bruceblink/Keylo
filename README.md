@@ -86,8 +86,38 @@ JWT 验签与一次性事务消费。独立账户关联专项验证正式认证�
 关联审计、账户列表以及重复提交拒绝。仅使用隔离测试数据库，不使用生产数据库；
 测试会创建合成账户、角色及提供商等测试记录。
 
-为保持无需数据库的普通库测试入口，两项测试不包含在默认 `cargo test --lib` 或当前默认 CI
-执行项中；完整 R15 验收时必须分别显式运行并确认各实际执行 1 项且通过。
+### OAuth 公开登录的真实浏览器 HTTPS 验收
+
+在隔离 Linux 测试环境准备上述 PostgreSQL、Python 3、OpenSSL，并安装 Node.js、NSS
+`certutil`（Ubuntu/Debian 的 `libnss3-tools`）、Chromium 所需动态库及可用字体。
+安装仓库锁定版本的 Playwright 和 Chromium：
+
+```bash
+cd web
+npm ci
+npx playwright install --with-deps chromium
+cd ..
+```
+
+配置隔离的 `TEST_DATABASE_URL`，在仓库根目录执行：
+
+```bash
+cargo test --locked --lib routes::oauth::authorization_url_tests::legacy_oauth_browser_https_navigation -- --ignored --exact --test-threads=1
+```
+
+测试使用真实 Chromium 顶层导航，在两个独立 HTTPS 测试站点间完成正常登录与取消授权；
+检查浏览器自动保存、限制发送范围、跨站回传和终态清除事务 Cookie，以及重复回调拒绝。
+临时 CA 仅写入测试 HOME 的独立 NSS 库，不修改系统信任库，不跳过证书验证。
+测试通过 HTTPS 测试代理访问实际 Keylo handler，不验证生产反向代理配置或账户关联 UI。
+
+为保持无需数据库的普通库测试入口，以上三项专项不包含在默认 `cargo test --lib` 或当前默认 CI
+执行项中；完整 R15 验收时必须实际执行全部三项并确认通过。也可在具备全部前提时合并执行：
+
+```bash
+cargo test --locked --lib routes::oauth::authorization_url_tests::legacy_oauth_ -- --ignored --test-threads=1
+```
+
+预期结果为 3 项通过，0 项失败；不能将零测试或 ignored 视为验收。
 
 ### 运行所有测试
 
