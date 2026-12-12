@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-12
 >
-> 最新复核：2026-12-12。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已完成红绿回归及本地专项，进入独立 PR 验收；存储与统一会话切片尚未实现。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
+> 最新复核：2026-12-12。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已通过本地专项及四项 PR CI，已 Rebase 合并，独立 main CI 正在执行；R16-B 存储与 R16-C 统一会话切片尚未实现。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -757,3 +757,15 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 最小修复：内部 `UserOAuthAccount` 不再派生 Serialize/Deserialize，新增显式白名单 `UserOAuthAccountResponse`，保持九个原有账户元数据字段（包括上游到期元数据），两个账户管理响应仅序列化该 DTO。公开登录仍签发原有 Keylo access token，refresh_token 保留字段形状但固定 null。未实现新的 refresh session；未改数据库凭据持久化、保留期、加密、更新或实际会话签发/撤销。外部依赖被移除字段的调用方需要调整；仓库内 web/src 和 examples 未见直接消费者，仓库外部兼容性未知。
 - 最终 Rust 文件树已通过隔离 PostgreSQL 18.3 与实际 Chromium 的统一验收入口，三项均通过，原两个失败转绿；核实验收数据库已删除。补充断言确认合成上游凭据仍持久化，响应缩减不改变存储。普通 lib 测试 192 项通过、0 失败、3 项显式专项 ignored；验收脚本自检 8/8；严格 Clippy 全目标、Rustfmt、Python 编译与差异检查均通过。实际重新构建 production-mode Keylo，以隔离 PostgreSQL 18.3、Redis 8.0.5、生成 ACL/加密配置执行原三十三组 OAuth 回归，全部通过；本地实测不替代完整 Docker 镜像 CI。API 参考更新 R15 已合并状态及 R16-A 候选接口兼容性规则。
 - R16-A 代码、原有专项增强及文档进入独立 PR，待该 head 的四项 CI 验收后再合并。R16-B 上游凭据存储/保留策略、R16-C 统一 Keylo session 与 refresh 签发策略均未实现，不提前改变数据库 schema、认证权限、生产 TLS、ACL、依赖、工作流或发布版本。未部署或推送 Tag。
+
+#### 13.8.2 2026-12-12 R16-A 最终 PR 验收与合并
+
+**R16-A 在响应模型与外部凭据分离的约定范围内已验收并合并。** [PR #29](https://github.com/bruceblink/Keylo/pull/29) 验收 head `d3639ddceeeb981e672d239e31a53d78a09b65b0`、base `67a32a6e16001a5354e997a51ed772d8d7a49562`、tree `09edc7854a81824e283a5aeb7c4373d43edef6e6`。[CI 48969585927](https://github.com/bruceblink/Keylo/actions/runs/48969585927) 四个 job 均成功。
+
+- [Run Tests 150617099277](https://github.com/bruceblink/Keylo/actions/runs/48969585927/job/150617099277)：正常 Rust 测试 359 项通过、0 失败，LLVM 行覆盖率 73.89%（24397/33020），严格 Clippy、Rustfmt、故障探针及真实服务浏览器 6 项通过。三项显式数据库/浏览器专项不计入普通 CI 测试通过数量。
+- [Production Compose 150617099322](https://github.com/bruceblink/Keylo/actions/runs/48969585927/job/150617099322)：原三十三组 OAuth 回归全部通过；[Security Audit 150617099279](https://github.com/bruceblink/Keylo/actions/runs/48969585927/job/150617099279) 与 [Integration Examples 150617098999](https://github.com/bruceblink/Keylo/actions/runs/48969585927/job/150617098999) 成功。
+- 2026-12-12 12:27 UTC 在精确验收文件树上复跑统一专项入口，PostgreSQL 18.3 与 Chromium 三项实际 3/3 通过；验收脚本自检 8/8 通过，Python/Node 语法、Rustfmt、Git 差异检查通过；隔离验收数据库已删除且 catalog 核实无残留，临时依赖链接已移除。最终本地完整文件树与远端 head 一致。
+- 使用 expected_head_sha 执行 Rebase 合并，运行时代码 main 为 `f1da09d912f9ef9d2ff8be125fa8aa7f1e095a8f`，tree 与验收 head 完全一致，PR 已关闭且 merged=true，已合并分支自动删除；归档前远端仅有 main。[独立 main CI 48974248381](https://github.com/bruceblink/Keylo/actions/runs/48974248381) 已启动，归档时尚未全部完成；不得将其提前记为通过。未推送 Tag、发布或部署，v2.2.0 Tag 保持不变。
+- 已合并行为：账户关联与列表返回明确的账户元数据 DTO，不返回上游 access/refresh token；旧公开 OAuth 登录 refresh_token 固定 null，Keylo 自身 access token、数据库凭据持久化、现有会话签发策略不变。外部客户端字段兼容性未知；R15 维护者明确豁免的补充端到端专项仍为未覆盖项，不扩展结论。
+
+**下一切片 R16-B：上游 OAuth 凭据存储、必要性、保留期限与加密策略。** 先核查独立 main CI 全部通过、唯一主线及开放 PR，再审查仓库中外部凭据实际使用者、兼容性和现有数据处理边界，冻结可验证的最小实现。未确认保留必要性与迁移/备份风险前不批量删除现有记录；R16-C 统一会话与刷新策略、R17 出站策略保持独立。此次只归档验收，不启动 R16-B 实现。
