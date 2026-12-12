@@ -837,7 +837,7 @@ OAuth state 现在对应版本化授权事务记录，包含提供商 ID、配�
 
 公开 OAuth 回调严格解析原始查询参数，拒绝空名称、重复解码后名称、非法百分号编码、非法 UTF-8 和控制字符。参数名称按大小写精确匹配；合法且唯一的未知扩展字段不参与处理。结构不明确的请求返回 HTTP 400 和稳定 JSON 错误 `Invalid OAuth callback parameters`，不选择或消费 state，也不清除事务 Cookie；响应仍带有 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer`。对于结构明确且通过事务绑定校验的回调，必须恰有一个非空白的 code 或 error。缺少结果、空白结果、同时提供 code 和 error 均返回上述参数错误，并按终态消费事务及清除对应 Cookie。非空错误表示授权取消，保留 `OAuth authorization cancelled`；非空授权码按原值处理，不因空白检测而改写。账户关联完成接口同样拒绝空白 code。调用方不应重复附加回调字段；这些收紧规则属于 R15 候选变更。
 
-授权跳转地址采用结构化 URL 构造。提供商 authorization_url 必须为包含主机的 HTTPS URL，不允许 URL 凭据或 fragment。允许保留合法固定查询及普通请求附加参数；名称必须由非空 ASCII unreserved 字符组成（字母、数字、连字符、点、下划线、波浪号）。固定查询与附加查询之间及各自内部均不允许重名（ASCII 不区分大小写），也不得提供由服务端控制的 OAuth/OIDC 协议字段。所有参数值按表单规则严格解码并重新编码，拒绝非法百分号编码、非法 UTF-8 和控制字符。校验在创建 state 之前完成；错误返回 HTTP 400，错误消息为 Invalid OAuth authorization URL 或 Invalid OAuth authorization parameters，不返回原始参数值。原来使用重复参数、保留字段或非规范参数名的调用方需要调整。该契约仍在 R15 草稿 PR 中验收。
+授权跳转地址采用结构化 URL 构造。提供商 authorization_url 必须为包含主机的 HTTPS URL，不允许 URL 凭据或 fragment。允许保留合法固定查询及普通请求附加参数；名称必须由非空 ASCII unreserved 字符组成（字母、数字、连字符、点、下划线、波浪号）。固定查询与附加查询之间及各自内部均不允许重名（ASCII 不区分大小写），也不得提供由服务端控制的 OAuth/OIDC 协议字段。所有参数值按表单规则严格解码并重新编码，拒绝非法百分号编码、非法 UTF-8 和控制字符。校验在创建 state 之前完成；错误返回 HTTP 400，错误消息为 Invalid OAuth authorization URL 或 Invalid OAuth authorization parameters，不返回原始参数值。原来使用重复参数、保留字段或非规范参数名的调用方需要调整。两个授权开始 handler 的内部签发错误响应同样设置 Cache-Control: no-store 与 Referrer-Policy: no-referrer；失败不签发重定向或事务 Cookie，也不清除其他事务 Cookie。此规则不改变鉴权中间件自身的拒绝响应。该契约仍在 R15 草稿 PR 中验收。
 
 ### 8.2 OAuth 管理接口（admin）
 
