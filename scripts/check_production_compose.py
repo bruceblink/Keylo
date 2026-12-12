@@ -437,6 +437,82 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
                   "Fresh transaction was not consumed")
 
         case("fresh versioned authorization remains usable", fresh_transaction_after_incompatible_records)
+
+        def invalid_callback_outcome(extra_fields):
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing callback transaction cookie")
+            query = urllib.parse.urlencode([("state", state), *extra_fields])
+            result = request(base, "/v1/auth/oauth/callback/" + name + "?" + query,
+                             status=400, cookie=cookie.key + "=" + cookie.value)
+            check(result.get("error") == "Invalid OAuth callback parameters",
+                  "Invalid callback outcome must use the stable parameter error")
+            check(not result.get("access_token"), "Invalid outcome returned token material")
+            check(redis_command(["EXISTS", "keylo:oauth:state:" + state],
+                                "Check terminal callback state") == "0",
+                  "Unambiguous terminal callback must consume its transaction")
+
+        case("callback outcome must be present",
+             lambda: invalid_callback_outcome([]))
+        case("callback outcome cannot contain an empty code",
+             lambda: invalid_callback_outcome([("code", "")]))
+        case("callback outcome cannot contain an empty error",
+             lambda: invalid_callback_outcome([("error", "")]))
+        case("callback code and error are mutually exclusive",
+             lambda: invalid_callback_outcome([("code", "fixture-code"), ("error", "access_denied")]))
+        case("callback outcome cannot be whitespace only",
+             lambda: invalid_callback_outcome([("error", " ")]))
+
+        def valid_extension_on_cancellation():
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing callback transaction cookie")
+            query = urllib.parse.urlencode({"state": state, "error": "access_denied",
+                                           "error_description": "Fixture cancelled",
+                                           "provider_extension": "ordinary metadata"})
+            result = request(base, "/v1/auth/oauth/callback/" + name + "?" + query,
+                             status=400, cookie=cookie.key + "=" + cookie.value)
+            check(result.get("error") == "OAuth authorization cancelled",
+                  "Valid extension metadata must not prevent cancellation")
+            check(redis_command(["EXISTS", "keylo:oauth:state:" + state],
+                                "Check cancelled extension fixture") == "0",
+                  "Valid cancellation must consume its transaction")
+
+        case("ordinary callback extension metadata is accepted", valid_extension_on_cancellation)
+
+        def reject_structural_callback(extra_query):
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing callback transaction cookie")
+            key = "keylo:oauth:state:" + state
+            browser = cookie.key + "=" + cookie.value
+            query = urllib.parse.urlencode({"state": state}) + "&" + extra_query
+            path = "/v1/auth/oauth/callback/" + name + "?" + query
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+            req = urllib.request.Request(base + path, headers={"Cookie": browser})
+            try:
+                response = opener.open(req, timeout=15)
+            except urllib.error.HTTPError as response_error:
+                response = response_error
+            with response:
+                check(response.status == 400, "Structurally invalid callback must fail")
+                check(response.headers.get("Cache-Control") == "no-store"
+                      and response.headers.get("Referrer-Policy") == "no-referrer",
+                      "Invalid callback omitted protective response headers")
+                check(not response.headers.get_all("Set-Cookie", []),
+                      "Structural error must not retire an ambiguous transaction cookie")
+                result = json.loads(response.read())
+                check(result.get("error") == "Invalid OAuth callback parameters",
+                      "Invalid callback omitted its stable JSON error")
+            check(redis_command(["EXISTS", key], "Check unconsumed callback fixture") == "1",
+                  "Structural error must not consume a transaction")
+            cancelled = oauth_callback_result(base, name, state, 400, browser, cancelled=True)
+            check(cancelled.get("error") == "OAuth authorization cancelled",
+                  "Corrected callback could not finish the transaction")
+            check(redis_command(["EXISTS", key], "Check corrected callback fixture") == "0",
+                  "Corrected callback must consume its transaction")
+
+        case("duplicate callback fields rejected before consumption",
+             lambda: reject_structural_callback("error=access_denied&error=access_denied"))
+        case("malformed callback form encoding rejected before consumption",
+             lambda: reject_structural_callback("error=access_denied&provider_extension=%"))
     finally:
         # Only state keys issued to this disposable synthetic fixture are touched.
         for state in sorted(issued_states):
