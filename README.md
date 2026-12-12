@@ -71,19 +71,23 @@ cargo test --test load_test
 cargo test --test integration_test tests::dependency_free::
 ```
 
-### OAuth 登录回调的显式数据库验收
+### OAuth 登录与独立账户关联的显式数据库验收
 
-真实 PostgreSQL 回调专项依赖已准备好的隔离测试数据库、Python 3 和 OpenSSL。
-配置 `TEST_DATABASE_URL` 后，在仓库根目录单独执行：
+真实 PostgreSQL 专项依赖已准备好的隔离测试数据库、Python 3 和 OpenSSL。
+配置 `TEST_DATABASE_URL` 后，在仓库根目录分别执行：
 
 ```bash
 cargo test --locked --lib routes::oauth::authorization_url_tests::legacy_oauth_public_callback_persists_user_and_signs_jwt -- --ignored --exact --test-threads=1
+cargo test --locked --lib routes::oauth::authorization_url_tests::legacy_oauth_account_link_persists_existing_user -- --ignored --exact --test-threads=1
 ```
 
-该测试验证真实 HTTPS 上游通信、公开登录回调、用户及 OAuth account 和 Principal 持久化、
-JWT 验签与一次性事务消费。仅使用隔离测试数据库，不使用生产数据库。
-为保持无需数据库的普通库测试入口，该测试不包含在默认 `cargo test --lib` 或当前默认 CI
-执行项中；完整 R15 验收时必须显式运行并确认实际执行 1 项且通过。
+公开登录专项验证真实 HTTPS 上游通信、公开登录回调、用户及 OAuth account 和 Principal 持久化、
+JWT 验签与一次性事务消费。独立账户关联专项验证正式认证及管理鉴权、关联现有用户、
+关联审计、账户列表以及重复提交拒绝。仅使用隔离测试数据库，不使用生产数据库；
+测试会创建合成账户、角色及提供商等测试记录。
+
+为保持无需数据库的普通库测试入口，两项测试不包含在默认 `cargo test --lib` 或当前默认 CI
+执行项中；完整 R15 验收时必须分别显式运行并确认各实际执行 1 项且通过。
 
 ### 运行所有测试
 

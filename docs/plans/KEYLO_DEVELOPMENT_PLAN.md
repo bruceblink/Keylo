@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-12
 >
-> 最新复核：2026-12-12。阶段 0–23 已完成各自约定验收范围；R13 依赖安全维护已完成。R14 已通过完整 PR 验收、合并及独立 main CI；R15 的版本化授权事务与浏览器绑定已通过九组生产 HTTP/Redis 专项及四项 CI；真实上游 HTTPS 传输已通过专项及 CI；公开 OAuth 登录回调与 PostgreSQL 持久化已通过独立数据库专项，完整 R15 验收仍在进行中。最新证据与适用范围见第 13.6–13.7 节；历史快照和未通过方案不覆盖该结论。
+> 最新复核：2026-12-12。阶段 0–23 已完成各自约定验收范围；R13 依赖安全维护已完成。R14 已通过完整 PR 验收、合并及独立 main CI；R15 的版本化授权事务与浏览器绑定已通过九组生产 HTTP/Redis 专项及四项 CI；真实上游 HTTPS 传输已通过专项及 CI；公开 OAuth 登录回调和独立账户关联的 PostgreSQL 持久化均已通过显式数据库专项，完整 R15 验收仍在进行中。最新证据与适用范围见第 13.6–13.7 节；历史快照和未通过方案不覆盖该结论。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -672,3 +672,10 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 公开登录回调复用私有 callback/HTTP client 边界；生产路由始终使用默认 reqwest 信任链，且只在事务验证通过后创建客户端，交换授权码和读取 userinfo 共享同一客户端。仅私有 Rust 测试直接传入临时 CA 的验证客户端，无生产配置开关、无 TLS 校验关闭、无外部服务依赖。重构可复用 HTTPS fixture，支持独立合成用户名和 subject。
 - 新增 `legacy_oauth_public_callback_persists_user_and_signs_jwt` 显式 PostgreSQL 依赖测试。通过真实 HTTP 测试路由签发并提交正确的浏览器事务 Cookie，经已验证 TLS 上游获取用户信息，检查实际数据库用户、OAuth account、Principal、JWT 签名和身份角色、Cookie 清除及不缓存响应；再次提交相同事务须被拒绝，上游调用计数仍为一次 exchange 和一次 userinfo。隔离 PostgreSQL 18.3（临时 loopback 进程、独立数据库）实测 1/1 通过，正常库测试 190/190 通过，严格 Clippy 全目标、Rustfmt、Python 编译及差异检查通过。首次精确过滤器名称未匹配，运行数为零；已改用完整名称实际执行 1 项并通过，零测试不计为验收证据。
 - 为维持既有无需 PostgreSQL 的库测试入口及本轮 CI 配置冻结，新增 DB 测试标记为显式执行，README 记录完整命令及测试数据库约束；默认 CI 不自动执行该项，不可将后续四项 job 绿灯等同于该专项已运行。测试仅使用指定隔离 TEST_DATABASE_URL 和合成记录；本地实例已停止清理。最终 R15 验收仍须显式复跑该项并完成独立账户关联流程、真实浏览器 HTTPS 导航、更广的上下文负向/并发及升级兼容性验证。当前测试为公开登录的自动账户持久化，非显式账户关联 API 完整验收；Cookie 在 HTTP fixture 中显式传递，未宣称已完成浏览器 HTTPS 导航。PR 保持 Draft；未修改 CI、生产 ACL、数据库 schema、依赖或发布版本。
+
+#### 13.7.5 2026-12-12 独立 OAuth 账户关联与真实数据库持久化（隔离专项通过）
+
+- 上轮 head `03fa28a5ab6750e49001c19cc79376b1b3854ff1` 的 [CI 48908244409](https://github.com/bruceblink/Keylo/actions/runs/48908244409) 四个 job 全部通过；[Run Tests 150416645599](https://github.com/bruceblink/Keylo/actions/runs/48908244409/job/150416645599) 正常 Rust 测试 357 项通过、0 失败，LLVM 行覆盖率 74.79%（24323/32521）；[Production Compose 150416645568](https://github.com/bruceblink/Keylo/actions/runs/48908244409/job/150416645568) 九组 OAuth 专项继续通过。CI 明确显示公开回调数据库专项为 ignored，不能用该 CI 绿灯代替显式验收。
+- 账户关联完成处理复用私有上游 HTTP client 边界，与公开登录一致；正式路由始终使用默认 reqwest 信任链，在匹配已认证账户及事务上下文后才创建客户端，授权码交换和 userinfo 使用同一客户端。仅进程内隔离测试传入信任临时 CA 的客户端；没有添加生产配置开关、关闭 TLS 校验或改变现有管理鉴权/MFA 策略。
+- 新增 `legacy_oauth_account_link_persists_existing_user` 数据库专项。实际 HTTP 测试路由保留正式密码认证与管理鉴权中间件，使用真实数据库中的合成操作员和普通用户；未认证及普通用户访问被拒绝。关联开始、同账户与同 Cookie 完成、HTTPS 交换与用户资料读取、原用户 OAuth account 持久化及账户列表返回、Cookie 终态清除和不缓存、重复提交拒绝、唯一关联记录与唯一关联审计事件均实测通过。通过上游计数确认恰好一次 exchange 和一次 userinfo，不额外创建用户。测试不宣称已完成真实浏览器 HTTPS 导航、启用 MFA 的端到端场景或所有跨上下文负向回归。
+- 使用独立临时 PostgreSQL 18.3 loopback 实例，在本轮修改后的同一源文件树上，账户关联专项 1/1 通过、公开登录回调专项复跑 1/1 通过；普通库测试 190 项通过、0 失败、2 项显式数据库专项 ignored，严格 Clippy 全目标、Rustfmt、Python 编译及 Git 差异检查通过。实例已停止清理。README 记录两个完整显式执行命令。两项数据库测试仍不在默认 CI 中执行，最终 R15 验收须在最终 head 上分别实际运行；不以零测试或 ignored 替代。剩余真实浏览器 HTTPS 导航、扩大跨账户/用途/提供商上下文与并发消费的负向矩阵、旧 marker/升级兼容性验证及最终四项 CI。PR #27 保持 Draft；未修改 CI、生产 ACL、TLS 信任配置、数据库 schema、依赖或发布版本。
