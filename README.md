@@ -258,6 +258,7 @@ Keylo 当前的本地部署、密钥和运行边界见文档导航；历史发�
 * [传统 OAuth Provider 凭据密钥环与加密契约](docs/operations/PROVIDER_CREDENTIAL_KEYRING.md)
 * [历史凭据事务迁移](docs/operations/OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md)
 * [事务轮换与密文备份恢复（未发布开发线）](docs/operations/OAUTH_PROVIDER_CREDENTIAL_ROTATION.md)
+* [历史 OAuth 上游凭据处置离线预审（未发布开发候选）](docs/operations/OAUTH_DISPOSITION_PREFLIGHT.md)
 * [生产部署手册](docs/operations/DEPLOYMENT.md)
 * [Release 规范](docs/operations/RELEASE_POLICY.md)
 * [CHANGELOG.md](CHANGELOG.md)

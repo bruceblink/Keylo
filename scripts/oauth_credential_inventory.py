@@ -114,6 +114,7 @@ def validate_report(payload):
     if (t != a + r + b + n or any_token != a + r + b
             or ea > a + b or er > r + b
             or not max(ea, er) <= e <= min(ea + er, any_token)
+            or ea + er - e > b
             or expiry != c["expiry_with_token"] + c["expiry_without_token"]
             or c["expiry_with_token"] > any_token or c["expiry_without_token"] > n):
         raise InventoryError("Inventory partition invariants failed")

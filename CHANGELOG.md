@@ -14,7 +14,9 @@
 - [PR #39](https://github.com/bruceblink/Keylo/pull/39) 已通过四项 PR CI 并 Rebase 合并：显式凭据格式、AES-256-GCM 新建及替换、单向持久化加密要求，新增不兼容 SQL 迁移。详见 [存储与升级契约](docs/operations/OAUTH_PROVIDER_CREDENTIAL_STORAGE.md)。独立 main CI 已通过，不自动迁移历史明文。
 - [PR #40](https://github.com/bruceblink/Keylo/pull/40) 已合并且独立 main CI 通过：显式只读检查及历史凭据事务写入、回滚、幂等、完整账本及目标数据库验证。不自动执行，不处置真实数据。详见 [历史凭据事务迁移](docs/operations/OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md)。
 - 本次 [事务轮换候选](docs/operations/OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 增加已迁移加密库的 rotate-check/rotate-apply、活动密钥与聚合预期、认证重加密、原生回滚及幂等门禁。PR #41 已通过 PR CI、Rebase 合并及独立 main CI；不自动生成或退役密钥，不执行生产操作，跨轮换密文备份恢复另行验收。
-- 新增密文跨轮换逻辑备份恢复候选专项：真实维护 CLI、三随机库、轮换前后 pg_dump/pg_restore、缺失或错误密钥拒绝、恢复库独立重加密、零转换、源库隔离、恢复后策略防降级及清理失败回归；本地 PostgreSQL 18.3 专项与 Python 15 项生命周期测试通过，独立 PR CI 和 main CI 待验收。
+- 新增密文跨轮换逻辑备份恢复候选专项：真实维护 CLI、三随机库、轮换前后 pg_dump/pg_restore、缺失或错误密钥拒绝、恢复库独立重加密、零转换、源库隔离、恢复后策略防降级及清理失败回归；本地 PostgreSQL 18.3 专项、Python 15 项生命周期测试及 PR #44 PostgreSQL 17 CI 通过，已 Rebase 合并并通过独立 main CI。
+
+- 新增[历史 OAuth 上游凭据处置离线预审候选](docs/operations/OAUTH_DISPOSITION_PREFLIGHT.md)，核对聚合盘点计数、输入 SHA-256、六类审批证据引用与潜在受影响账户，保留 token_expires_at 兼容性审查；所有结果均不授权执行。加强空凭据交集计数校验，复用现有 PostgreSQL 盘点门禁。
 
 ### 原 RC1 计划（历史范围，未发布）
 

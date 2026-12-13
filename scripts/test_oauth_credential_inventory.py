@@ -72,6 +72,14 @@ class InventoryTests(unittest.TestCase):
             with self.assertRaises(inventory.InventoryError):
                 inventory.validate_report(invalid)
 
+    def test_reject_impossible_empty_token_intersection(self):
+        data = payload()
+        data["counts"].update(access_only=3, refresh_only=3, both_tokens=0,
+                              empty_access_token=2, empty_refresh_token=2,
+                              with_any_empty_token=3)
+        with self.assertRaises(inventory.InventoryError):
+            inventory.validate_report(data)
+
     def test_fixed_sql_and_output_only(self):
         def run(command, **kw):
             self.assertEqual(command, ["psql", "-X", "-q", "-w", "-A", "-t", "-v", "ON_ERROR_STOP=1"])
