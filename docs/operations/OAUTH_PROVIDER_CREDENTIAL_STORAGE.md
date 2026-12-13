@@ -64,4 +64,4 @@
 
 原显式 OAuth 元数据兼容专项仍执行。真实 HTTPS 登录、账户关联、Chromium 导航专项使用合成加密 Provider。原生只读盘点与合成备份恢复仍执行完整迁移链（现为 46 个 SQL 文件）。新增 CI 步骤通过既有隔离数据库生命周期执行器创建独立随机库，执行明确命名测试，并清理自有资源。必须待前置切片及本切片各自的 PR CI 和独立 main CI 后才能合并。
 
-[历史凭据事务迁移](OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 已随 PR #40 合并且独立 main CI 通过，不会自动执行。后续 [事务轮换](OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 为独立开发候选。真实生产迁移、生产恢复及旧二进制实际回退仍不在本轮验收范围。
+[历史凭据事务迁移](OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 已随 PR #40 合并且独立 main CI 通过，不会自动执行。后续 [事务轮换](OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 已随 PR #41 合并并通过独立 main CI。真实生产迁移、生产恢复及旧二进制实际回退仍不在本轮验收范围。

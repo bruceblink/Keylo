@@ -2,7 +2,7 @@
 
 ## 1. 范围与状态
 
-本切片依赖传统 OAuth Provider 元数据与凭据分离（PR #36），提供可测试的 Rust 密钥环与认证加密原语（src/provider_credentials.rs）以及显式密钥文件加载器（src/provider_keyring_file.rs）。可选启动配置快照、传统 OAuth Provider 加密持久化与显式历史迁移均已合并并通过独立 main CI。事务轮换为当前开发候选，OIDC upstream、密文备份恢复及实际部署仍待验收。
+本切片依赖传统 OAuth Provider 元数据与凭据分离（PR #36），提供可测试的 Rust 密钥环与认证加密原语（src/provider_credentials.rs）以及显式密钥文件加载器（src/provider_keyring_file.rs）。可选启动配置快照、传统 OAuth Provider 加密持久化与显式历史迁移均已合并并通过独立 main CI。事务轮换 PR #41 已通过 PR CI、Rebase 合并及独立 main CI；密文跨轮换逻辑备份恢复候选已通过本地 PostgreSQL 18.3 验收。OIDC upstream、远端恢复专项及实际部署仍待验收。
 
 传统 OAuth Provider 新存储格式及兼容边界见 [凭据加密持久化与升级边界](OAUTH_PROVIDER_CREDENTIAL_STORAGE.md)。本切片不表示历史凭据已加密，也未改变真实生产 ACL、数据库、Compose 或发布版本。禁止把测试材料用作生产密钥。
 
@@ -58,7 +58,7 @@ Rust 测试必须能认证解密该固定信封。随机 nonce 的加密路径�
 
 密钥退役前必须先验证在用数据、备份、恢复点及回滚要求；后续迁移切片须设计独立格式标记、事务性迁移、审计、停机或兼容策略以及恢复验证。禁止复用旧 key_id 表示新密钥，禁止无条件自动退役。
 
-[显式历史凭据事务迁移](OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 已验收合并。当前 [事务轮换候选](OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 复用维护边界，只允许完成迁移的加密库进行认证重加密；不提供自动密钥生成、文件修改或删除。正式合并、密文备份跨轮换恢复、生产启用与旧密钥退役必须另行验收。
+[显式历史凭据事务迁移](OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 已验收合并。当前 [事务轮换](OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 复用维护边界，只允许完成迁移的加密库进行认证重加密；不提供自动密钥生成、文件修改或删除。密文备份跨轮换恢复候选的远端验收、生产启用与旧密钥退役仍是独立门禁。
 
 ## 6. 验收
 

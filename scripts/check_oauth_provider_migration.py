@@ -26,6 +26,10 @@ def main():
     run_acceptance(parsed, binary,
                    test_names=("unix::native_rotation_is_atomic_authenticated_and_idempotent",))
     print("[PASS] 1/1 provider rotation acceptance case.", flush=True)
+    run_acceptance(parsed, binary,
+                   test_names=("unix::native_encrypted_backup_restores_across_rotation",),
+                   restore_snapshots=True)
+    print("[PASS] 1/1 encrypted backup/restore acceptance case.", flush=True)
 
 
 if __name__ == "__main__":

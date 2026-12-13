@@ -127,15 +127,17 @@ def fixture_environment(directory, database_url):
     return env
 
 
-def run_acceptance(parsed, binary, test_names=None):
+def run_acceptance(parsed, binary, test_names=None, *, restore_snapshots=False):
     if test_names is None:
         test_names = tuple(PREFIX + case for case in CASES)
     if not test_names:
         raise RuntimeError('At least one explicit OAuth acceptance test is required')
-    name = DATABASE_PREFIX + uuid.uuid4().hex
-    if not DATABASE_NAME.fullmatch(name):
-        raise RuntimeError("Generated database name is invalid")
-    database_url = urlunsplit(parsed._replace(path="/" + name))
+    if restore_snapshots and len(test_names) != 1:
+        raise RuntimeError("Restore fixtures require exactly one explicit test")
+    names = [DATABASE_PREFIX + uuid.uuid4().hex for _ in range(3 if restore_snapshots else 1)]
+    if len(set(names)) != len(names) or not all(DATABASE_NAME.fullmatch(name) for name in names):
+        raise RuntimeError("Generated database names are invalid")
+    database_urls = [urlunsplit(parsed._replace(path="/" + name)) for name in names]
     pg_env = {key: value for key, value in os.environ.items()
               if not key.startswith("PG")}
     pg_env.update(
@@ -156,19 +158,27 @@ def run_acceptance(parsed, binary, test_names=None):
             # ownership after an ambiguous CREATE; identify the database
             # for inspection on the dedicated test instance.
             raise RuntimeError(f"{label} timed out; outcome unconfirmed") from None
+        except (OSError, UnicodeError):
+            raise RuntimeError(f"{label}: process unavailable or output unreadable; outcome unconfirmed") from None
         if result.returncode:
             raise RuntimeError(f"{label} failed (exit {result.returncode})")
 
-    created = False
+    created = []
     with tempfile.TemporaryDirectory(prefix="keylo-oauth-acceptance-") as tmp:
         directory = Path(tmp)
-        env = fixture_environment(directory, database_url)
+        env = fixture_environment(directory, database_urls[0])
+        if restore_snapshots:
+            env.update(
+                KEYLO_OAUTH_RESTORE_PRE_URL=database_urls[1],
+                KEYLO_OAUTH_RESTORE_POST_URL=database_urls[2],
+            )
         try:
             # A freshly generated name and successful CREATE are required
             # before ownership permits cleanup.
-            psql(f'CREATE DATABASE "{name}" TEMPLATE template0;',
-                 f"Create disposable acceptance database {name}")
-            created = True
+            for name in names:
+                psql(f'CREATE DATABASE "{name}" TEMPLATE template0;',
+                     f"Create disposable acceptance database {name}")
+                created.append(name)
             for full_name in test_names:
                 result = execute(
                     [str(binary), "--ignored", "--exact", "--test-threads=1", full_name],
@@ -177,11 +187,24 @@ def run_acceptance(parsed, binary, test_names=None):
                 require_exact_test(result, full_name)
                 print(f"[PASS] {full_name.rsplit('::', 1)[-1]}", flush=True)
         finally:
+            cleanup_failures = []
+            for name in reversed(created):
+                try:
+                    psql(f'DROP DATABASE "{name}" WITH (FORCE);',
+                         f"Remove disposable acceptance database {name}")
+                except RuntimeError as error:
+                    cleanup_failures.append(str(error))
+            if cleanup_failures:
+                raise RuntimeError("; ".join(cleanup_failures))
             if created:
-                psql(f'DROP DATABASE "{name}" WITH (FORCE);',
-                     f"Remove disposable acceptance database {name}")
-    print(f"[PASS] {len(test_names)}/{len(test_names)} explicit OAuth tests; disposable database removed.",
-          flush=True)
+                owned = ", ".join(f"'{name}'" for name in created)
+                psql(
+                    "DO $$ BEGIN IF EXISTS (SELECT FROM pg_database WHERE datname IN ("
+                    + owned + ")) THEN RAISE EXCEPTION 'Owned fixture databases remain'; END IF; END; $$;",
+                    "Verify disposable database cleanup",
+                )
+    print(f"[PASS] {len(test_names)}/{len(test_names)} explicit OAuth tests; "
+          f"{len(names)} disposable database(s) removed.", flush=True)
 
 
 def main():

@@ -110,14 +110,90 @@ class AcceptanceRunnerTests(unittest.TestCase):
             self.assertEqual(len(commands), 1)
             self.assertEqual(targets, [])
         else:
-            self.assertEqual(len(commands), 2)
+            self.assertEqual(len(commands), 2 if failure == "drop" else 3)
             name = commands[0].split('"')[1]
             self.assertEqual(commands[1], f'DROP DATABASE "{name}" WITH (FORCE);')
+            if failure != "drop":
+                self.assertIn(f"datname IN ('{name}')", commands[2])
         if failure:
             self.assertNotIn("3/3 explicit OAuth tests", output.getvalue())
         else:
             self.assertEqual(targets, [runner.PREFIX + case for case in runner.CASES])
-            self.assertIn("3/3 explicit OAuth tests; disposable database removed.", output.getvalue())
+            self.assertIn("3/3 explicit OAuth tests; 1 disposable database(s) removed.", output.getvalue())
+
+    def exercise_restore_lifecycle(self, *, fail_create=None, fail_drop=None,
+                                   ambiguous_create=False, drop_unavailable=False, fail_catalog=False):
+        creates, drops, catalog_checks, executions = [], [], [], []
+
+        def fake_execute(command, *, cwd=runner.ROOT, env=None, sql=None, timeout=180):
+            if sql is None:
+                executions.append(env)
+                return passing(command[-1])
+            if sql.startswith("CREATE"):
+                creates.append(sql.split('"')[1])
+                if len(creates) == fail_create and ambiguous_create:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                return completed(status=int(len(creates) == fail_create))
+            if sql.startswith("DROP"):
+                drops.append(sql.split('"')[1])
+                if len(drops) == fail_drop and drop_unavailable:
+                    raise FileNotFoundError("synthetic missing psql")
+                return completed(status=int(len(drops) == fail_drop))
+            catalog_checks.append(sql)
+            return completed(status=int(fail_catalog))
+
+        output = io.StringIO()
+        with patch.object(runner, "execute", side_effect=fake_execute), redirect_stdout(output):
+            args = (self.url, Path("/tmp/synthetic-test-binary"), (self.full_name,))
+            if fail_create or fail_drop or fail_catalog:
+                with self.assertRaises(RuntimeError):
+                    runner.run_acceptance(*args, restore_snapshots=True)
+            else:
+                runner.run_acceptance(*args, restore_snapshots=True)
+        if fail_create or fail_drop or fail_catalog:
+            self.assertNotIn("explicit OAuth tests;", output.getvalue())
+        owned = creates[:-1] if fail_create else creates
+        self.assertEqual(len(set(creates)), len(creates))
+        self.assertTrue(all(runner.DATABASE_NAME.fullmatch(name) for name in creates))
+        self.assertEqual(drops, list(reversed(owned)))
+        self.assertNotIn("configured_test_db", "".join(creates + drops))
+        if fail_create:
+            self.assertEqual(executions, [])
+        else:
+            self.assertEqual(len(executions), 1)
+            env = executions[0]
+            urls = [env["TEST_DATABASE_URL"], env["KEYLO_OAUTH_RESTORE_PRE_URL"],
+                    env["KEYLO_OAUTH_RESTORE_POST_URL"]]
+            self.assertEqual([urlsplit(value).path.lstrip("/") for value in urls], creates)
+        self.assertEqual(len(catalog_checks), int(bool(owned) and not fail_drop))
+        if catalog_checks:
+            for name in owned:
+                self.assertIn(name, catalog_checks[0])
+
+    def test_restore_creates_three_distinct_databases(self):
+        self.exercise_restore_lifecycle()
+
+    def test_restore_partial_creation_cleans_only_confirmed_databases(self):
+        self.exercise_restore_lifecycle(fail_create=3)
+
+    def test_restore_cleanup_attempts_all_owned_databases(self):
+        self.exercise_restore_lifecycle(fail_drop=1)
+
+    def test_restore_ambiguous_creation_does_not_drop_unconfirmed_database(self):
+        self.exercise_restore_lifecycle(fail_create=2, ambiguous_create=True)
+
+    def test_restore_missing_cleanup_process_still_attempts_other_databases(self):
+        self.exercise_restore_lifecycle(fail_drop=1, drop_unavailable=True)
+
+    def test_restore_catalog_cleanup_failure_is_not_success(self):
+        self.exercise_restore_lifecycle(fail_catalog=True)
+
+    def test_restore_rejects_multiple_cases(self):
+        with patch.object(runner, "execute") as execute:
+            with self.assertRaises(RuntimeError):
+                runner.run_acceptance(self.url, Path("/tmp/synthetic-test-binary"),
+                                      (self.full_name, self.full_name), restore_snapshots=True)
+            execute.assert_not_called()
 
     def test_success_cleans_only_owned_database(self):
         self.exercise_lifecycle()
