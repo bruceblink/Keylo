@@ -477,6 +477,14 @@ pub async fn setup_initialize(
         .await
         .map_err(|err| AuthError::DatabaseError(err.to_string()))?;
 
+    db::require_oauth_provider_keyring(&pool, state.config.provider_credential_keyring.as_deref())
+        .await
+        .map_err(|_| {
+            AuthError::InvalidRequest(
+                "OAuth provider credential keyring is required or unavailable".to_string(),
+            )
+        })?;
+
     // Validate the loaded key pair before taking the session-scoped advisory lock.
     // This keeps a rejected setup request retryable when non-production key loading
     // or production configuration is incomplete.

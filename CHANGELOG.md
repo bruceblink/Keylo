@@ -9,8 +9,9 @@
 ### R16 后续收敛
 
 - [PR #36](https://github.com/bruceblink/Keylo/pull/36) 已验收并 Rebase 合并，独立 main CI 通过：传统 OAuth Provider 元数据与交换凭据分离，保留 11 字段 HTTP 响应。
-- [PR #37](https://github.com/bruceblink/Keylo/pull/37) 已通过四项 PR CI 并 Rebase 合并：独立密钥环、AES-256-GCM 及固定测试向量；独立 main CI 待核验，未启用数据库加密。
-- 本次安全文件候选提供可选 `PROVIDER_CREDENTIAL_KEYRING_FILE`、Unix 受保护文件读取及启动配置快照；尚待独立 PR 与 main CI。加密持久化及历史迁移仍须分别收敛，不提前宣称已合并。
+- [PR #37](https://github.com/bruceblink/Keylo/pull/37) 已 Rebase 合并且独立 main CI 通过：独立密钥环、AES-256-GCM 及固定测试向量。
+- [PR #38](https://github.com/bruceblink/Keylo/pull/38) 已通过四项 PR CI 并 Rebase 合并：可选 `PROVIDER_CREDENTIAL_KEYRING_FILE`、Unix 受保护文件读取及启动配置快照；独立 main CI 待核验，尚未启用数据库加密。
+- 本次加密持久化候选：显式凭据格式、AES-256-GCM 新建及替换、单向持久化加密要求，新增不兼容 SQL 迁移。详见 [存储与升级契约](docs/operations/OAUTH_PROVIDER_CREDENTIAL_STORAGE.md)。须完成独立 CI 才能合并；不自动迁移历史明文，历史迁移切片另行收敛。
 
 ### 原 RC1 计划（历史范围，未发布）
 

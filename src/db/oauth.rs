@@ -3,6 +3,41 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::models::*;
+use crate::provider_credentials::{ProviderCredentialDomain::LegacyOAuth, ProviderKeyring};
+
+const LEGACY_FORMAT: &str = "plaintext-v0";
+const ENCRYPTED_FORMAT: &str = "aes-256-gcm-v1";
+
+fn credential_for_write(
+    provider_id: &str,
+    secret: &str,
+    keyring: Option<&ProviderKeyring>,
+) -> Result<(String, &'static str)> {
+    match keyring {
+        Some(keyring) => Ok((
+            keyring.encrypt(LegacyOAuth, provider_id, secret)?,
+            ENCRYPTED_FORMAT,
+        )),
+        None => Ok((secret.to_owned(), LEGACY_FORMAT)),
+    }
+}
+
+/// The durable policy is not inferred from row count or credential prefixes.
+pub async fn require_oauth_provider_keyring(
+    pool: &PgPool,
+    keyring: Option<&ProviderKeyring>,
+) -> Result<()> {
+    let required = sqlx::query_scalar::<_, bool>(
+        "SELECT encryption_required FROM oauth_provider_credential_policy WHERE singleton = TRUE",
+    )
+    .fetch_one(pool)
+    .await?;
+    anyhow::ensure!(
+        !required || keyring.is_some(),
+        "OAuth provider credential encryption requires the configured keyring"
+    );
+    Ok(())
+}
 
 /// OAuth提供商相关数据库操作
 fn validate_https_url(label: &str, url: &str) -> Result<()> {
@@ -24,21 +59,25 @@ pub async fn create_oauth_provider(
     user_info_url: &str,
     scope: &str,
     redirect_url: &str,
+    keyring: Option<&ProviderKeyring>,
 ) -> Result<OAuthProvider> {
     validate_https_url("authorization_url", authorization_url)?;
     validate_https_url("token_url", token_url)?;
     validate_https_url("user_info_url", user_info_url)?;
 
     let id = Uuid::new_v4().to_string();
+    require_oauth_provider_keyring(pool, keyring).await?;
+    let (stored_secret, secret_format) = credential_for_write(&id, client_secret, keyring)?;
     let now = chrono::Local::now().naive_utc();
 
     let provider = sqlx::query_as::<_, OAuthProvider>(
         r#"
         INSERT INTO oauth_providers (
-            id, name, client_id, client_secret, authorization_url,
-            token_url, user_info_url, scope, redirect_url, active, created_at, updated_at
+            id, name, client_id, client_secret_value, authorization_url,
+            token_url, user_info_url, scope, redirect_url, active, created_at, updated_at,
+            client_secret_format
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         RETURNING id, name, client_id, authorization_url,
                   token_url, user_info_url, scope, redirect_url, active, created_at, updated_at
         "#,
@@ -46,7 +85,7 @@ pub async fn create_oauth_provider(
     .bind(id)
     .bind(name)
     .bind(client_id)
-    .bind(client_secret)
+    .bind(stored_secret)
     .bind(authorization_url)
     .bind(token_url)
     .bind(user_info_url)
@@ -55,6 +94,7 @@ pub async fn create_oauth_provider(
     .bind(true)
     .bind(now)
     .bind(now)
+    .bind(secret_format)
     .fetch_one(pool)
     .await?;
 
@@ -114,19 +154,40 @@ pub async fn get_oauth_provider_by_name(
 pub(crate) async fn get_oauth_provider_exchange_secret(
     pool: &PgPool,
     provider: &OAuthProvider,
+    keyring: Option<&ProviderKeyring>,
 ) -> Result<Option<OAuthProviderSecret>> {
     if !provider.active {
         return Ok(None);
     }
-    let secret = sqlx::query_scalar::<_, String>(
-        "SELECT client_secret FROM oauth_providers
-         WHERE id = $1 AND updated_at = $2 AND active = TRUE",
+    // Read the policy and credential in the same statement/snapshot. Missing
+    // policy rows are errors, not permission to return legacy plaintext.
+    let stored = sqlx::query_as::<_, (String, String, Option<bool>)>(
+        "SELECT client_secret_format, client_secret_value,
+                (SELECT encryption_required FROM oauth_provider_credential_policy WHERE singleton = TRUE)
+         FROM oauth_providers WHERE id = $1 AND updated_at = $2 AND active = TRUE",
     )
     .bind(&provider.id)
     .bind(provider.updated_at)
     .fetch_optional(pool)
     .await?;
-    Ok(secret.map(OAuthProviderSecret::new))
+    let Some((format, value, required)) = stored else {
+        return Ok(None);
+    };
+    anyhow::ensure!(
+        required.is_some_and(|required| !required || keyring.is_some()),
+        "OAuth provider credential keyring or storage policy unavailable"
+    );
+    // Only the explicit persisted discriminator selects the legacy path.
+    // Failed authentication, missing keys, and malformed envelopes never do.
+    let secret = match format.as_str() {
+        LEGACY_FORMAT => value,
+        ENCRYPTED_FORMAT => keyring
+            .ok_or_else(|| anyhow::anyhow!("OAuth provider credential keyring is required"))?
+            .decrypt(LegacyOAuth, &provider.id, &value)?
+            .into_string(),
+        _ => anyhow::bail!("Unsupported OAuth provider credential storage format"),
+    };
+    Ok(Some(OAuthProviderSecret::new(secret)))
 }
 
 /// 更新OAuth提供商
@@ -143,6 +204,7 @@ pub async fn update_oauth_provider(
     scope: Option<&str>,
     redirect_url: Option<&str>,
     active: Option<bool>,
+    keyring: Option<&ProviderKeyring>,
 ) -> Result<Option<OAuthProvider>> {
     let now = chrono::Local::now().naive_utc();
 
@@ -156,12 +218,21 @@ pub async fn update_oauth_provider(
         validate_https_url("user_info_url", u)?;
     }
 
+    require_oauth_provider_keyring(pool, keyring).await?;
+    let (stored_secret, secret_format) = match client_secret {
+        Some(secret) => {
+            let (value, format) = credential_for_write(provider_id, secret, keyring)?;
+            (Some(value), Some(format))
+        }
+        None => (None, None),
+    };
     let provider = sqlx::query_as::<_, OAuthProvider>(
         r#"
         UPDATE oauth_providers
         SET name = COALESCE($2, name),
             client_id = COALESCE($3, client_id),
-            client_secret = COALESCE($4, client_secret),
+            client_secret_value = COALESCE($4, client_secret_value),
+            client_secret_format = COALESCE($12, client_secret_format),
             authorization_url = COALESCE($5, authorization_url),
             token_url = COALESCE($6, token_url),
             user_info_url = COALESCE($7, user_info_url),
@@ -177,7 +248,7 @@ pub async fn update_oauth_provider(
     .bind(provider_id)
     .bind(name)
     .bind(client_id)
-    .bind(client_secret)
+    .bind(stored_secret)
     .bind(authorization_url)
     .bind(token_url)
     .bind(user_info_url)
@@ -185,6 +256,7 @@ pub async fn update_oauth_provider(
     .bind(redirect_url)
     .bind(active)
     .bind(now)
+    .bind(secret_format)
     .fetch_optional(pool)
     .await?;
 
@@ -401,6 +473,7 @@ mod provider_projection_tests {
             "https://idp.example.test/userinfo",
             "profile",
             "https://keylo.example.test/callback",
+            None,
         )
         .await
         .expect("Create only the synthetic provider");
@@ -440,7 +513,7 @@ mod provider_projection_tests {
         let all = get_all_oauth_providers(&pool).await.unwrap();
         assert_metadata(all.iter().find(|item| item.id == id).unwrap());
         assert!(
-            get_oauth_provider_exchange_secret(&pool, &provider)
+            get_oauth_provider_exchange_secret(&pool, &provider, None)
                 .await
                 .unwrap()
                 .unwrap()
@@ -460,18 +533,19 @@ mod provider_projection_tests {
             Some("profile email"),
             None,
             None,
+            None,
         )
         .await
         .unwrap()
         .unwrap();
         assert_metadata(&renamed);
         assert!(renamed.updated_at > provider.updated_at);
-        assert!(get_oauth_provider_exchange_secret(&pool, &provider)
+        assert!(get_oauth_provider_exchange_secret(&pool, &provider, None)
             .await
             .unwrap()
             .is_none());
         assert!(
-            get_oauth_provider_exchange_secret(&pool, &renamed)
+            get_oauth_provider_exchange_secret(&pool, &renamed, None)
                 .await
                 .unwrap()
                 .unwrap()
@@ -491,17 +565,18 @@ mod provider_projection_tests {
             None,
             None,
             None,
+            None,
         )
         .await
         .unwrap()
         .unwrap();
         assert_metadata(&rotated);
-        assert!(get_oauth_provider_exchange_secret(&pool, &renamed)
+        assert!(get_oauth_provider_exchange_secret(&pool, &renamed, None)
             .await
             .unwrap()
             .is_none());
         assert!(
-            get_oauth_provider_exchange_secret(&pool, &rotated)
+            get_oauth_provider_exchange_secret(&pool, &rotated, None)
                 .await
                 .unwrap()
                 .unwrap()
@@ -521,6 +596,7 @@ mod provider_projection_tests {
             None,
             None,
             Some(false),
+            None,
         )
         .await
         .unwrap()
@@ -530,11 +606,11 @@ mod provider_projection_tests {
             .await
             .unwrap()
             .is_none());
-        assert!(get_oauth_provider_exchange_secret(&pool, &rotated)
+        assert!(get_oauth_provider_exchange_secret(&pool, &rotated, None)
             .await
             .unwrap()
             .is_none());
-        assert!(get_oauth_provider_exchange_secret(&pool, &disabled)
+        assert!(get_oauth_provider_exchange_secret(&pool, &disabled, None)
             .await
             .unwrap()
             .is_none());
@@ -550,27 +626,473 @@ mod provider_projection_tests {
             None,
             None,
             Some(true),
+            None,
         )
         .await
         .unwrap()
         .unwrap();
         assert!(
-            get_oauth_provider_exchange_secret(&pool, &enabled)
+            get_oauth_provider_exchange_secret(&pool, &enabled, None)
                 .await
                 .unwrap()
                 .unwrap()
                 .expose()
                 == next
         );
-        assert!(get_oauth_provider_exchange_secret(&pool, &rotated)
+        assert!(get_oauth_provider_exchange_secret(&pool, &rotated, None)
             .await
             .unwrap()
             .is_none());
         assert!(delete_oauth_provider(&pool, &id).await.unwrap());
-        assert!(get_oauth_provider_exchange_secret(&pool, &enabled)
+        assert!(get_oauth_provider_exchange_secret(&pool, &enabled, None)
             .await
             .unwrap()
             .is_none());
+        pool.close().await;
+    }
+}
+
+#[cfg(test)]
+mod provider_storage_tests {
+    use super::*;
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
+    fn ring(byte: u8, key_id: &str) -> ProviderKeyring {
+        let config = serde_json::json!({
+            "version":1, "active_key_id":key_id,
+            "keys":[{"key_id":key_id,"key":URL_SAFE_NO_PAD.encode([byte;32])}]
+        });
+        ProviderKeyring::parse(&serde_json::to_vec(&config).unwrap()).unwrap()
+    }
+
+    async fn create(
+        pool: &PgPool,
+        name: &str,
+        secret: &str,
+        keyring: Option<&ProviderKeyring>,
+    ) -> Result<OAuthProvider> {
+        create_oauth_provider(
+            pool,
+            name,
+            "synthetic-client",
+            secret,
+            "https://idp.example.test/authorize",
+            "https://idp.example.test/token",
+            "https://idp.example.test/userinfo",
+            "profile",
+            "https://keylo.example.test/callback",
+            keyring,
+        )
+        .await
+    }
+
+    async fn replace_secret(
+        pool: &PgPool,
+        id: &str,
+        secret: Option<&str>,
+        keyring: Option<&ProviderKeyring>,
+    ) -> Result<Option<OAuthProvider>> {
+        update_oauth_provider(
+            pool, id, None, None, secret, None, None, None, None, None, None, keyring,
+        )
+        .await
+    }
+
+    async fn required(pool: &PgPool) -> bool {
+        sqlx::query_scalar("SELECT encryption_required FROM oauth_provider_credential_policy WHERE singleton = TRUE")
+            .fetch_one(pool).await.unwrap()
+    }
+
+    async fn stored(pool: &PgPool, id: &str) -> (String, String) {
+        sqlx::query_as(
+            "SELECT client_secret_format, client_secret_value FROM oauth_providers WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn rejected_sql(pool: &PgPool, sql: &'static str, expected_code: &str) {
+        let error = sqlx::query(sql).execute(pool).await.unwrap_err();
+        assert!(error
+            .as_database_error()
+            .and_then(|e| e.code())
+            .is_some_and(|c| c == expected_code));
+    }
+
+    /// This test owns an empty, randomly named DB allocated by the explicit
+    /// acceptance runner. It permanently activates that DB's test policy.
+    #[tokio::test]
+    #[ignore = "requires a newly created disposable OAuth acceptance database"]
+    async fn encrypted_provider_storage_upgrade_and_no_downgrade() {
+        let url = std::env::var("TEST_DATABASE_URL").expect("Isolated storage test URL required");
+        let pool = crate::db::init_db_pool(&url).await.unwrap();
+        let database: String = sqlx::query_scalar("SELECT current_database()")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let suffix = database
+            .strip_prefix("keylo_oauth_acceptance_")
+            .expect("Disposable database prefix required");
+        assert_eq!(suffix.len(), 32);
+        assert!(suffix
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        let tables: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(tables, 0, "Storage upgrade test requires an empty database");
+
+        let full = sqlx::migrate!("./migrations");
+        let prior = sqlx::migrate::Migrator::with_migrations(
+            full.iter()
+                .filter(|m| m.version < 20261213160000)
+                .cloned()
+                .collect(),
+        );
+        assert_eq!(prior.iter().count(), 45);
+        prior.run(&pool).await.unwrap();
+        // A legacy value resembling an envelope must remain literal by marker.
+        let historical = "provider-secret:v1:legacy-literal";
+        sqlx::query(
+            "INSERT INTO oauth_providers
+            (id,name,client_id,client_secret,authorization_url,token_url,user_info_url,scope,redirect_url,updated_at)
+            VALUES ('legacy-provider','legacy-provider','legacy-client',$1,
+            'https://idp.example.test/authorize','https://idp.example.test/token',
+            'https://idp.example.test/userinfo','profile','https://keylo.example.test/callback','2026-01-01')"
+        ).bind(historical).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO users (id,username,email,password_hash) VALUES ('storage-user','storage-user','storage@example.test','synthetic-hash')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO user_oauth_accounts (id,user_id,provider_id,provider_user_id) VALUES ('storage-account','storage-user','legacy-provider','synthetic-upstream')")
+            .execute(&pool).await.unwrap();
+        crate::db::run_migrations(&pool).await.unwrap();
+        assert!(crate::db::migration_status(&pool).await.unwrap().current);
+        assert!(full.version_exists(20261213160000));
+        let legacy = get_oauth_provider_by_id(&pool, "legacy-provider")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            stored(&pool, &legacy.id).await == (LEGACY_FORMAT.to_owned(), historical.to_owned())
+        );
+        assert_eq!(legacy.updated_at.to_string(), "2026-01-01 00:00:00");
+        assert!(get_oauth_account_with_provider(&pool, "storage-account")
+            .await
+            .unwrap()
+            .is_some());
+        assert!(!required(&pool).await);
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &legacy, None)
+                .await
+                .unwrap()
+                .unwrap()
+                .expose()
+                == historical
+        );
+        rejected_sql(&pool, "SELECT client_secret FROM oauth_providers", "42703").await;
+        rejected_sql(&pool,"UPDATE oauth_providers SET client_secret='synthetic-old-write' WHERE id='legacy-provider'","42703").await;
+        println!("PASS existing values, account links, revision and SQLx ledger preserved; old column readers/writers rejected");
+
+        let keyring = ring(7, "active");
+        let wrong = ring(8, "active");
+        let missing = ring(9, "other");
+        let first = "synthetic-encrypted-secret";
+        // The BEFORE trigger runs before uniqueness checking; an aborted
+        // INSERT must roll back both the row and policy activation.
+        assert!(create(&pool, &legacy.name, first, Some(&keyring))
+            .await
+            .is_err());
+        assert!(!required(&pool).await);
+        // Observe a real conflicting PostgreSQL lock before committing the
+        // encryption activation. This tests the DB guard independently of the
+        // application's preliminary policy read, which alone cannot stop races.
+        let mut activation = pool.begin().await.unwrap();
+        let envelope = keyring
+            .encrypt(LegacyOAuth, "race-encrypted", first)
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO oauth_providers
+             (id,name,client_id,client_secret_value,client_secret_format,authorization_url,token_url,user_info_url,scope,redirect_url)
+             VALUES ('race-encrypted','race-encrypted','fixture',$1,'aes-256-gcm-v1',
+             'https://idp.example.test/auth','https://idp.example.test/token','https://idp.example.test/user','profile','https://keylo.example.test/callback')"
+        ).bind(envelope).execute(&mut *activation).await.unwrap();
+        let mut competing = pool.acquire().await.unwrap();
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *competing)
+            .await
+            .unwrap();
+        let writer = tokio::spawn(async move {
+            sqlx::query(
+                "INSERT INTO oauth_providers
+                 (id,name,client_id,client_secret_value,client_secret_format,authorization_url,token_url,user_info_url,scope,redirect_url)
+                 VALUES ('race-plaintext','race-plaintext','fixture','synthetic-plaintext','plaintext-v0',
+                 'https://idp.example.test/auth','https://idp.example.test/token','https://idp.example.test/user','profile','https://keylo.example.test/callback')"
+            ).execute(&mut *competing).await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock')"
+                ).bind(pid).fetch_one(&pool).await.unwrap();
+                if blocked { break; }
+                assert!(!writer.is_finished(), "competing credential write must wait for policy lock");
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        }).await.expect("observe competing credential write waiting on PostgreSQL lock");
+        activation.commit().await.unwrap();
+        let error = tokio::time::timeout(std::time::Duration::from_secs(5), writer)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
+        assert!(error
+            .as_database_error()
+            .and_then(|e| e.code())
+            .is_some_and(|c| c == "23514"));
+        assert!(get_oauth_provider_by_id(&pool, "race-plaintext")
+            .await
+            .unwrap()
+            .is_none());
+        assert!(delete_oauth_provider(&pool, "race-encrypted")
+            .await
+            .unwrap());
+        assert!(required(&pool).await);
+        println!(
+            "PASS concurrent plaintext writer blocks on activation and is rejected after commit"
+        );
+
+        let encrypted = create(&pool, "encrypted-provider", first, Some(&keyring))
+            .await
+            .unwrap();
+        assert!(required(&pool).await);
+        let original = stored(&pool, &encrypted.id).await;
+        assert_eq!(original.0, ENCRYPTED_FORMAT);
+        assert!(original.1.starts_with("provider-secret:v1:active:"));
+        assert!(!original.1.contains(first));
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &encrypted, Some(&keyring))
+                .await
+                .unwrap()
+                .unwrap()
+                .expose()
+                == first
+        );
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &legacy, Some(&keyring))
+                .await
+                .unwrap()
+                .unwrap()
+                .expose()
+                == historical
+        );
+        assert!(get_oauth_provider_exchange_secret(&pool, &encrypted, None)
+            .await
+            .is_err());
+        assert!(get_oauth_provider_exchange_secret(&pool, &legacy, None)
+            .await
+            .is_err());
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &encrypted, Some(&wrong))
+                .await
+                .is_err()
+        );
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &encrypted, Some(&missing))
+                .await
+                .is_err()
+        );
+        assert!(require_oauth_provider_keyring(&pool, None).await.is_err());
+        require_oauth_provider_keyring(&pool, Some(&keyring))
+            .await
+            .unwrap();
+        println!(
+            "PASS encrypted creation and atomic policy activation; wrong/missing keys fail closed"
+        );
+
+        let metadata_only = replace_secret(&pool, &encrypted.id, None, Some(&keyring))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(stored(&pool, &encrypted.id).await == original);
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &encrypted, Some(&keyring))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let second = "synthetic-replacement";
+        let replaced = replace_secret(&pool, &metadata_only.id, Some(second), Some(&keyring))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(stored(&pool, &replaced.id).await.1 != original.1);
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &replaced, Some(&keyring))
+                .await
+                .unwrap()
+                .unwrap()
+                .expose()
+                == second
+        );
+        assert!(
+            stored(&pool, &legacy.id).await == (LEGACY_FORMAT.to_owned(), historical.to_owned())
+        );
+        assert!(create(&pool, "denied-plaintext", first, None)
+            .await
+            .is_err());
+        assert!(replace_secret(&pool, &legacy.id, Some(first), None)
+            .await
+            .is_err());
+        rejected_sql(&pool,"UPDATE oauth_providers SET client_secret_value='new-plaintext' WHERE id='legacy-provider'","23514").await;
+        rejected_sql(&pool,"UPDATE oauth_providers SET client_secret_format='plaintext-v0',client_secret_value='downgraded' WHERE name='encrypted-provider'","23514").await;
+        rejected_sql(
+            &pool,
+            "UPDATE oauth_providers SET id='changed-id' WHERE name='encrypted-provider'",
+            "23514",
+        )
+        .await;
+        rejected_sql(&pool,"UPDATE oauth_providers SET client_secret_format='unknown' WHERE name='encrypted-provider'","23514").await;
+        println!("PASS metadata-only preservation, explicit replacement, immutable ID and database downgrade guards");
+
+        // Privileged synthetic damage: the explicit encrypted marker is kept.
+        // Authentication failure must never cause legacy fallback.
+        sqlx::query("UPDATE oauth_providers SET client_secret_value='synthetic-not-an-envelope' WHERE id=$1")
+            .bind(&replaced.id).execute(&pool).await.unwrap();
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &replaced, Some(&keyring))
+                .await
+                .is_err()
+        );
+        assert!(delete_oauth_provider(&pool, &replaced.id).await.unwrap());
+        assert!(required(&pool).await);
+        rejected_sql(
+            &pool,
+            "UPDATE oauth_provider_credential_policy SET encryption_required=FALSE WHERE singleton",
+            "23514",
+        )
+        .await;
+        rejected_sql(
+            &pool,
+            "DELETE FROM oauth_provider_credential_policy",
+            "23514",
+        )
+        .await;
+        rejected_sql(&pool, "TRUNCATE oauth_provider_credential_policy", "23514").await;
+        assert!(create(&pool, "still-denied", first, None).await.is_err());
+        assert!(require_oauth_provider_keyring(&pool, None).await.is_err());
+        let promoted = replace_secret(&pool, &legacy.id, Some(second), Some(&keyring))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored(&pool, &promoted.id).await.0, ENCRYPTED_FORMAT);
+        assert!(get_oauth_account_with_provider(&pool, "storage-account")
+            .await
+            .unwrap()
+            .is_some());
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &promoted, Some(&keyring))
+                .await
+                .unwrap()
+                .unwrap()
+                .expose()
+                == second
+        );
+        println!("PASS corrupt encrypted record fails closed; deleting last encrypted row does not deactivate policy; explicit replacement upgrades legacy row");
+
+        // Test the normal startup adapter and authenticated HTTP management
+        // endpoints, not just the DB helpers. The fixture is isolated by the
+        // acceptance runner and uses no real provider endpoint or credential.
+        let mut config = crate::config::Config {
+            environment: "test".to_owned(),
+            mail_provider: "disabled".to_owned(),
+            redis_url: None,
+            provider_credential_keyring: None,
+            ..Default::default()
+        };
+        assert!(crate::startup::init_app_router_with_db_and_admin(
+            config.clone(),
+            &url,
+            "storage-admin",
+            "synthetic-admin-secret"
+        )
+        .await
+        .is_err());
+        config.provider_credential_keyring = Some(std::sync::Arc::new(ring(7, "active")));
+        let app = crate::startup::init_app_router_with_db_and_admin(
+            config,
+            &url,
+            "storage-admin",
+            "synthetic-admin-secret",
+        )
+        .await
+        .unwrap();
+        let server = axum_test::TestServer::new(app);
+        let response = server
+            .post("/v1/admin/token")
+            .json(&serde_json::json!({
+                "client_id":"storage-admin","client_secret":"synthetic-admin-secret"
+            }))
+            .await;
+        response.assert_status_ok();
+        let auth: serde_json::Value = response.json();
+        let bearer = format!("Bearer {}", auth["access_token"].as_str().unwrap());
+        let response=server.post("/api/oauth/providers").add_header("Authorization",&bearer).json(&serde_json::json!({
+            "name":"http-encrypted","client_id":"synthetic-client","client_secret":"synthetic-http-first",
+            "authorization_url":"https://idp.example.test/auth","token_url":"https://idp.example.test/token",
+            "user_info_url":"https://idp.example.test/user","scope":"profile","redirect_url":"https://keylo.example.test/callback"
+        })).await;
+        response.assert_status_ok();
+        let body: serde_json::Value = response.json();
+        assert_eq!(body["data"].as_object().unwrap().len(), 11);
+        assert!(!body.to_string().contains("synthetic-http-first"));
+        let id = body["data"]["id"].as_str().unwrap();
+        let value = stored(&pool, id).await;
+        assert_eq!(value.0, ENCRYPTED_FORMAT);
+        assert!(
+            keyring.decrypt(LegacyOAuth, id, &value.1).unwrap().expose() == "synthetic-http-first"
+        );
+        let response = server
+            .put(&format!("/api/oauth/providers/{id}"))
+            .add_header("Authorization", &bearer)
+            .json(&serde_json::json!({
+                "client_secret":"synthetic-http-replacement"
+            }))
+            .await;
+        response.assert_status_ok();
+        let updated: serde_json::Value = response.json();
+        assert_eq!(updated["data"].as_object().unwrap().len(), 11);
+        assert!(!updated.to_string().contains("synthetic-http-replacement"));
+        let value = stored(&pool, id).await;
+        assert_eq!(value.0, ENCRYPTED_FORMAT);
+        assert!(
+            keyring.decrypt(LegacyOAuth, id, &value.1).unwrap().expose()
+                == "synthetic-http-replacement"
+        );
+        let response = server
+            .get(&format!("/api/oauth/providers/{id}"))
+            .add_header("Authorization", &bearer)
+            .await;
+        response.assert_status_ok();
+        let detail: serde_json::Value = response.json();
+        assert_eq!(detail["data"], updated["data"]);
+        let response = server
+            .get("/api/oauth/providers")
+            .add_header("Authorization", &bearer)
+            .await;
+        response.assert_status_ok();
+        let list: serde_json::Value = response.json();
+        assert!(list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v.as_object().unwrap().len() == 11));
+        assert!(!list.to_string().contains("provider-secret:v1:"));
+        drop(server);
+        println!("PASS activated database startup rejects absent keyring; authenticated HTTP creation/replacement/list/detail persist encrypted credentials and preserve response shape");
         pool.close().await;
     }
 }

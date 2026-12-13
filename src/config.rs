@@ -684,7 +684,7 @@ pub struct Config {
     /// AES-256 key for encrypting user MFA seeds at rest.
     pub mfa_secret_key: Option<String>,
     /// Optional, explicitly loaded upstream provider keyring snapshot.
-    /// This does not enable database credential encryption by itself.
+    /// New or replaced OAuth provider credentials use this keyring when configured.
     pub provider_credential_keyring: Option<Arc<ProviderKeyring>>,
     /// Require all human administrators to enroll and verify MFA before management writes.
     pub mfa_require_for_admins: bool,

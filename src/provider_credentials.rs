@@ -126,6 +126,10 @@ impl ProviderCredentialSecret {
     pub fn expose(&self) -> &str {
         &self.0
     }
+
+    pub(crate) fn into_string(self) -> String {
+        self.0
+    }
 }
 
 impl fmt::Debug for ProviderCredentialSecret {
