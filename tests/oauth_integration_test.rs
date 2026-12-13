@@ -128,7 +128,9 @@ wwIDAQAB
         assert_eq!(updated["data"]["scope"], "read:user user:email");
         assert_eq!(updated["data"].as_object().unwrap().len(), 11);
         assert!(updated["data"].get("client_secret").is_none());
-        assert!(!updated.to_string().contains("synthetic-new-provider-secret"));
+        assert!(!updated
+            .to_string()
+            .contains("synthetic-new-provider-secret"));
         let invalid = server
             .put(&format!("/api/oauth/providers/{provider_id}"))
             .add_header("Authorization", format!("Bearer {}", token))

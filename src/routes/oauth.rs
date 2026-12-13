@@ -175,10 +175,12 @@ async fn load_exchange_secret(
 ) -> Result<OAuthProviderSecret, (StatusCode, Json<serde_json::Value>)> {
     get_oauth_provider_exchange_secret(db, provider)
         .await
-        .map_err(|_| oauth_err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "OAuth provider credential lookup failed",
-        ))?
+        .map_err(|_| {
+            oauth_err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "OAuth provider credential lookup failed",
+            )
+        })?
         .ok_or_else(invalid_oauth_transaction)
 }
 
@@ -1000,15 +1002,16 @@ async fn complete_oauth_account_link(
     };
 
     // 交换授权码获取访问令牌
-    let token_response = match exchange_code_with_client(client, &provider, &secret, &req.code).await {
-        Ok(token) => token,
-        Err(_) => {
-            return Err(oauth_err(
-                StatusCode::BAD_REQUEST,
-                "Failed to exchange code for token: upstream request failed",
-            ))
-        }
-    };
+    let token_response =
+        match exchange_code_with_client(client, &provider, &secret, &req.code).await {
+            Ok(token) => token,
+            Err(_) => {
+                return Err(oauth_err(
+                    StatusCode::BAD_REQUEST,
+                    "Failed to exchange code for token: upstream request failed",
+                ))
+            }
+        };
 
     drop(secret);
 
@@ -1644,9 +1647,14 @@ mod authorization_url_tests {
     async fn legacy_oauth_transport_exchanges_code_and_reads_profile_over_verified_tls() {
         let fixture = HttpsFixture::start(None).await;
         assert!(
-            exchange_code_with_client(&fixture.client(false), &fixture.provider, &fixture.client_secret, &fixture.code)
-                .await
-                .is_err(),
+            exchange_code_with_client(
+                &fixture.client(false),
+                &fixture.provider,
+                &fixture.client_secret,
+                &fixture.code
+            )
+            .await
+            .is_err(),
             "An untrusted private CA must not authorize the provider"
         );
 
@@ -1654,15 +1662,25 @@ mod authorization_url_tests {
         let mut different_host = fixture.provider.clone();
         different_host.token_url = format!("https://127.0.0.1:{}/token", fixture.address.port());
         assert!(
-            exchange_code_with_client(&trusted, &different_host, &fixture.client_secret, &fixture.code)
-                .await
-                .is_err(),
+            exchange_code_with_client(
+                &trusted,
+                &different_host,
+                &fixture.client_secret,
+                &fixture.code
+            )
+            .await
+            .is_err(),
             "A trusted CA must not bypass hostname verification"
         );
 
-        let tokens = exchange_code_with_client(&trusted, &fixture.provider, &fixture.client_secret, &fixture.code)
-            .await
-            .expect("Keylo exchange helper must receive a token over verified TLS");
+        let tokens = exchange_code_with_client(
+            &trusted,
+            &fixture.provider,
+            &fixture.client_secret,
+            &fixture.code,
+        )
+        .await
+        .expect("Keylo exchange helper must receive a token over verified TLS");
         assert!(!tokens.access_token.is_empty());
         assert_eq!(tokens.token_type.as_deref(), Some("Bearer"));
         assert_eq!(tokens.expires_in, Some(60));
