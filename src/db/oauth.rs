@@ -408,66 +408,169 @@ mod provider_projection_tests {
         fn assert_metadata(provider: &OAuthProvider) {
             let value = serde_json::to_value(provider).unwrap();
             let expected = [
-                "id", "name", "client_id", "authorization_url", "token_url",
-                "user_info_url", "scope", "redirect_url", "active", "created_at",
+                "id",
+                "name",
+                "client_id",
+                "authorization_url",
+                "token_url",
+                "user_info_url",
+                "scope",
+                "redirect_url",
+                "active",
+                "created_at",
                 "updated_at",
             ];
             let object = value.as_object().unwrap();
             assert_eq!(object.len(), expected.len());
             assert!(expected.iter().all(|field| object.contains_key(*field)));
             assert!(!format!("{provider:?}").contains("synthetic-initial-provider-secret"));
-            assert!(!value.to_string().contains("synthetic-replacement-provider-secret"));
+            assert!(!value
+                .to_string()
+                .contains("synthetic-replacement-provider-secret"));
         }
 
         assert_metadata(&provider);
-        let by_name = get_oauth_provider_by_name(&pool, &name).await.unwrap().unwrap();
+        let by_name = get_oauth_provider_by_name(&pool, &name)
+            .await
+            .unwrap()
+            .unwrap();
         assert_metadata(&by_name);
         let by_id = get_oauth_provider_by_id(&pool, &id).await.unwrap().unwrap();
         assert_metadata(&by_id);
         let all = get_all_oauth_providers(&pool).await.unwrap();
         assert_metadata(all.iter().find(|item| item.id == id).unwrap());
-        assert!(get_oauth_provider_exchange_secret(&pool, &provider)
-            .await.unwrap().unwrap().expose() == first);
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &provider)
+                .await
+                .unwrap()
+                .unwrap()
+                .expose()
+                == first
+        );
 
         let renamed = update_oauth_provider(
-            &pool, &id, None, None, None, None, None, None,
-            Some("profile email"), None, None,
-        ).await.unwrap().unwrap();
+            &pool,
+            &id,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some("profile email"),
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_metadata(&renamed);
         assert!(renamed.updated_at > provider.updated_at);
         assert!(get_oauth_provider_exchange_secret(&pool, &provider)
-            .await.unwrap().is_none());
-        assert!(get_oauth_provider_exchange_secret(&pool, &renamed)
-            .await.unwrap().unwrap().expose() == first);
+            .await
+            .unwrap()
+            .is_none());
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &renamed)
+                .await
+                .unwrap()
+                .unwrap()
+                .expose()
+                == first
+        );
 
         let rotated = update_oauth_provider(
-            &pool, &id, None, None, Some(next), None, None, None, None, None, None,
-        ).await.unwrap().unwrap();
+            &pool,
+            &id,
+            None,
+            None,
+            Some(next),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_metadata(&rotated);
         assert!(get_oauth_provider_exchange_secret(&pool, &renamed)
-            .await.unwrap().is_none());
-        assert!(get_oauth_provider_exchange_secret(&pool, &rotated)
-            .await.unwrap().unwrap().expose() == next);
+            .await
+            .unwrap()
+            .is_none());
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &rotated)
+                .await
+                .unwrap()
+                .unwrap()
+                .expose()
+                == next
+        );
 
         let disabled = update_oauth_provider(
-            &pool, &id, None, None, None, None, None, None, None, None, Some(false),
-        ).await.unwrap().unwrap();
+            &pool,
+            &id,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(false),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_metadata(&disabled);
-        assert!(get_oauth_provider_by_name(&pool, &name).await.unwrap().is_none());
+        assert!(get_oauth_provider_by_name(&pool, &name)
+            .await
+            .unwrap()
+            .is_none());
         assert!(get_oauth_provider_exchange_secret(&pool, &rotated)
-            .await.unwrap().is_none());
+            .await
+            .unwrap()
+            .is_none());
         assert!(get_oauth_provider_exchange_secret(&pool, &disabled)
-            .await.unwrap().is_none());
+            .await
+            .unwrap()
+            .is_none());
         let enabled = update_oauth_provider(
-            &pool, &id, None, None, None, None, None, None, None, None, Some(true),
-        ).await.unwrap().unwrap();
-        assert!(get_oauth_provider_exchange_secret(&pool, &enabled)
-            .await.unwrap().unwrap().expose() == next);
+            &pool,
+            &id,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(true),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(
+            get_oauth_provider_exchange_secret(&pool, &enabled)
+                .await
+                .unwrap()
+                .unwrap()
+                .expose()
+                == next
+        );
         assert!(get_oauth_provider_exchange_secret(&pool, &rotated)
-            .await.unwrap().is_none());
+            .await
+            .unwrap()
+            .is_none());
         assert!(delete_oauth_provider(&pool, &id).await.unwrap());
         assert!(get_oauth_provider_exchange_secret(&pool, &enabled)
-            .await.unwrap().is_none());
+            .await
+            .unwrap()
+            .is_none());
         pool.close().await;
     }
 }
