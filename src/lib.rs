@@ -6,6 +6,7 @@ mod jwt_key_storage;
 pub mod mail;
 pub mod middleware;
 pub mod models;
+pub mod provider_credentials;
 pub mod routes;
 pub mod startup;
 pub mod state;

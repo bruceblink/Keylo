@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-13
 >
-> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项、四项 PR CI 及独立 main CI；Release 治理 PR 已验收合并。R16-B2 只读盘点工具的 PR 及独立 main CI 已通过；合成处置与恢复演练 PR #34 四项 CI 通过并已合并。当前冻结 v3.0.0-rc.1 发布准备，真实数据处置、Provider 加密及 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
+> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项、四项 PR CI 及独立 main CI；Release 治理 PR 已验收合并。R16-B2 只读盘点工具的 PR 及独立 main CI 已通过；合成处置与恢复演练 PR #34 四项 CI 通过并已合并。维护者已解除 v3.0.0-rc.1 发布冻结；PR #36 已 Rebase 合并，精确 main CI 待核验。停止扩展功能，按既有依赖顺序逐个收敛密钥环、文件加载、加密持久化与历史迁移。真实数据处置和 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -31,7 +31,7 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 
 ### 1.1 交付与发布边界（2026-12-13）
 
-- 稳定版本为 `v2.2.0`；本源码准备 `v3.0.0-rc.1`，冻结范围见 [CHANGELOG](../../CHANGELOG.md) 对应版本章节与 [候选版本升级说明](../operations/UPGRADE_3_0_0_RC_1.md)。不将版本号、合并、CI 通过或候选镜像等同正式发布。
+- 稳定版本为 `v2.2.0`；原 `v3.0.0-rc.1` 准备已解除冻结且未发布。暂保留包版本，不授权创建 Tag；[CHANGELOG](../../CHANGELOG.md) 将原计划归入 Unreleased。[候选版本升级说明](../operations/UPGRADE_3_0_0_RC_1.md) 仅为原历史范围。下一版本需独立准备和验收。不将版本号、合并、CI 通过或候选镜像等同正式发布。
 - R16-A 运行时提交 `f1da09d912f9ef9d2ff8be125fa8aa7f1e095a8f` 的 [独立 main CI 48974248381](https://github.com/bruceblink/Keylo/actions/runs/48974248381) 四个 job 已全部成功；其后的 `63abe67f0a1d9e8793b153b99d84a89416ea5cb7` 仅修改本计划。R16-B1 [PR #31](https://github.com/bruceblink/Keylo/pull/31) 已通过四项 PR CI 并 Rebase 合并为 `8f6750b84d13c672be8fd23ea906ec63be1c8a2f`；独立 [main CI 49052892348](https://github.com/bruceblink/Keylo/actions/runs/49052892348) 已通过四项检查。状态变化以实际 CI 与最新阶段记录为准。
 - 版本号须根据实际变更和公开 API 兼容性确定；R16-A 移除凭据字段的客户端影响必须在版本冻结前复核。R16-B/R16-C 不因发布治理自动完成或合并。
 - 版本准备提交统一同步 Cargo.toml、Cargo.lock、README、CHANGELOG、开发计划和生产部署手册，并通过 PR 及精确版本提交的独立 main CI 后才可创建正式 Tag。只改文档的提交不继承其他 SHA 的发布资格。
@@ -835,3 +835,16 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - OAuthProvider 改为 11 字段无凭据模型，普通列表、详情、授权签发、关联查询、创建和更新 RETURNING 不读取 client_secret。单独的 crate-private 非序列化凭据模型只供验证了事务和合法回调结果的授权码交换使用；查询以 provider id + updated_at + active 为条件，配置变化或禁用时拒绝。只约束数据库读取时的版本，不承诺与远端 HTTP 交换的分布式原子性。原公开 HTTP 响应及事务语义保持，Rust 数据模型变动需注明兼容性。
 - 管理请求 Debug 与交换凭据 Debug 固定脱敏；Provider CRUD 对外错误不回显数据库细节、URL 或凭据。保留重复名称等原状态码。存储仍为明文，不能称为已完成加密；后续独立密钥环、认证加密、迁移及轮换；OIDC upstream 另行处理。
 - 专项候选验收：模型 Debug、真实 API 元数据、创建/更新与无凭据响应、原生 PostgreSQL 版本绑定/轮换/禁用/删除显式测试，既有 OAuth TLS、授权状态、生产 Compose 和全部 CI。无 schema、版本号或依赖改动。实际测试与 CI 结果另行记录，暂不宣称已验收。
+
+#### 13.8.11 独立 Provider 密钥环与认证加密原语（叠加候选）
+
+- PR #36 的精确候选 head ff1b703a1d5d3d3096697ea23fb990e2b7cd93c0、tree c3e6bf78be236f41a04052af6ad968f7381c852c 已通过 [PR CI 49069263393](https://github.com/bruceblink/Keylo/actions/runs/49069263393) 四项作业及显式 PostgreSQL 门禁；360 项常规 Rust 测试、73.77% LLVM 行覆盖率、33 组 OAuth 回归。未合并：RC1 Tag/Release 尚未查询到，保留已验收发布基线。
+- 以该候选 head 为父提交，独立实现 src/provider_credentials.rs：严格版本 1 JSON 密钥环、明确活动/历史密钥、AES-256-GCM、12 字节 OS 随机 nonce、规范 Base64URL 信封、四字段长度前缀 AAD 绑定域/不可变 ID/格式/key_id、严格拒绝认证失败与明文回退。配置、密钥、诊断和信封边界见 [Provider 凭据密钥环与认证加密契约](../operations/PROVIDER_CREDENTIAL_KEYRING.md)。
+- 此叠加候选只提供原语，不改变运行时、数据库、配置入口、版本或部署。使用现有锁定依赖，不接入任何真实密钥；独立 Python AESGCM 固定向量和九项 Rust 专项通过，严格 Clippy 与 Rustfmt 通过。待 PR #36 合并且独立 main CI 通过后，必须将该切片以独立提交重新基于已验收主线并重新取得 CI，不能把叠加分支结果当作正式 main 验收。
+- 下一项独立工作为安全密钥文件加载、权限与启动策略；随后分别实现传统 OAuth 持久化、历史迁移和轮换验收、OIDC upstream 集成。尚不承诺内存零化、生产密钥管理、历史密文迁移、实际数据保护或生产可用性。
+
+#### 13.8.15 2026-12-13 解除发布冻结与已有候选收敛
+
+- 维护者明确批准解除 RC1 发布冻结并继续收敛合并验收。原发布准备提交 `ddb1540b74cb62c9069bd904fda5edda5af76f5c` 的独立 CI 49065114120 已通过，但 Tag 与 Release 查询均为 404；不创建或移动 Tag，不发布镜像。撤回原未发布的带日期版本标题，将内容保留于 Unreleased，以现有 `validate_version` 拒绝未重新准备的开发快照。包版本暂保持 `3.0.0-rc.1`；下一版本号和冻结范围另行评估，不改已发布历史。
+- [PR #36](https://github.com/bruceblink/Keylo/pull/36) 精确 head `ff1b703a1d5d3d3096697ea23fb990e2b7cd93c0`、tree `c3e6bf78be236f41a04052af6ad968f7381c852c`，[PR CI 49069263393](https://github.com/bruceblink/Keylo/actions/runs/49069263393) 四项及必要步骤成功，360 项常规 Rust 测试、73.77% LLVM 行覆盖率、33 组 OAuth 生产回归及显式 Provider 原生门禁成功，无未解决审查线程。已 Rebase 合并为 `2c13828a3de5bdabbf5eacd0f5b2053380f2131d`，tree 完全一致，原分支已删除。独立 [main CI 49089128111](https://github.com/bruceblink/Keylo/actions/runs/49089128111) 待验收。
+- 复用密钥环候选分支，以合并后的 main 为父提交，保留已验证的 Rust 实现和测试文件，单独同步本次发布状态。其余候选按密钥环、文件加载、加密持久化、历史迁移顺序逐一重建基于已验收 main 的独立 PR；前一个 main CI 成功且本 PR 四项 CI 成功才合并。合并后核验精确 tree、独立 main CI 并清理已合并分支。不得使用叠加分支通过代替独立验收，不增添新功能切片。

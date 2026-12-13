@@ -4,26 +4,31 @@
 
 ## [Unreleased]
 
-暂无冻结范围之外的已合并功能。Provider 凭据加密、真实历史凭据处置、R16-C 及 R17 属于后续开发，不计入本候选版本。
+当前为研发收敛阶段。2026-12-13 维护者明确解除原 `v3.0.0-rc.1` 发布冻结；原准备提交 `ddb1540b74cb62c9069bd904fda5edda5af76f5c` 未创建 Tag 或 GitHub Release。包版本暂保留，不允许据此创建正式 Tag。下方保留原计划内容并归入 Unreleased；移除带日期的未发布版本标题，使现行版本一致性门禁拒绝该开发快照。下一版本在所有既定切片逐一验收后另行准备。
 
-## [3.0.0-rc.1] - 2026-12-13
+### R16 后续收敛
 
-预发布候选；本章记录冻结范围，不证明 Tag、镜像或 GitHub Release 已经发布。稳定版本仍为 v2.2.0。升级前必须阅读 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)。
+- [PR #36](https://github.com/bruceblink/Keylo/pull/36) 已验收并 Rebase 合并：传统 OAuth Provider 元数据与交换凭据分离，保留 11 字段 HTTP 响应，独立 main CI 待核验。
+- 本 PR 候选新增独立密钥环、AES-256-GCM 及固定测试向量；未接入生产配置或数据库加密。后续保护文件、加密持久化及历史迁移须分别验收，不提前宣称已合并。
 
-### 安全与修复
+### 原 RC1 计划（历史范围，未发布）
+
+以下记录为原冻结范围，不能作为当前源码的发布或生产部署授权。历史说明见 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)。
+
+#### 安全与修复
 
 - R14：Redis 登录锁定计数、状态更新和清除具有权威性和原子性，保持生产 Redis ACL 兼容性。
 - R15：严格构造 OAuth 授权 URL、验证回调参数；版本化一次性授权事务绑定 provider、浏览器证明、授权用途和账户关联上下文，改进授权错误响应与日志保护。
 - R16-A：公开 OAuth 登录仅返回 Keylo 自身 access token，refresh_token 字段固定为 null；账户关联与列表只返回账户元数据，不再返回上游 access_token 或 refresh_token。
 - R16-B1：停止新上游 token 与 expiry 留存；重复登录仅更新 last_login_at，正常账户查询不读取历史 token。历史数据库列及历史值保持原状。
 
-### 运维与验证
+#### 运维与验证
 
 - R16-B2：新增隔离快照历史凭据只读聚合盘点及原生 PostgreSQL 验收门禁。
 - 新增使用完整 45 个 SQL 文件的合成处置、事务回滚、幂等、原生 pg_dump/pg_restore 恢复演练；不提供生产清理 CLI 或自动清理迁移。
 - Release 工作流新增精确 main SHA CI 门禁、候选 GHCR digest、生产 Compose 复验、SBOM/provenance、Cosign 签名和 GitHub Release 核验。预发布不更新稳定浮动标签。
 
-### 不兼容变更
+#### 不兼容变更
 
 - 旧版未完成的 OAuth state/授权事务必须重新发起。不可混合新旧运行时处理授权签发与回调。
 - 浏览器必须保留独立的事务 Cookie。账户关联必须通过 POST /api/oauth/link/start/{provider} 创建独立事务，再以同一浏览器及对应 access token 完成关联。旧公开登录 state 不可用于账户关联。
@@ -31,7 +36,7 @@
 - 公开 OAuth 登录的 refresh_token 固定为 null，关联和列表不再提供上游凭据。新关联账户的 token_expires_at 为 null，历史值仅为元数据，不能视为当前会话或上游凭据有效性证明。
 - 内部公开 Rust 数据访问 API 和模型有变化。外部消费者兼容性尚未验证。
 
-### 适用范围与已知限制
+#### 适用范围与已知限制
 
 - 相对 v2.2.0 无新增、删除或修改 SQL 迁移文件。仅支持已验收的 linux/amd64 单实例配置；不宣称混合版本滚动升级、真实第三方 IdP 或实际生产升级/恢复已经验证。
 - R15 按维护者调整的范围未执行补充跨账户、同账户不同 token、跨用途端到端专项；明确保留该未覆盖项。
@@ -57,7 +62,6 @@
 
 参见 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 与 [历史发布说明](docs/archive/releases/README.md)。
 
-[Unreleased]: https://github.com/bruceblink/Keylo/compare/e424e3a3d27f122dea471dc5ab4b76f3b1cdb054...main
-[3.0.0-rc.1]: https://github.com/bruceblink/Keylo/compare/v2.2.0...e424e3a3d27f122dea471dc5ab4b76f3b1cdb054
+[Unreleased]: https://github.com/bruceblink/Keylo/compare/v2.2.0...main
 [2.2.0]: https://github.com/bruceblink/Keylo/compare/v2.1.2...v2.2.0
 [2.1.2]: https://github.com/bruceblink/Keylo/releases/tag/v2.1.2

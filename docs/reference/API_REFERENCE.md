@@ -2,7 +2,7 @@
 
 # Keylo API 接口文档（完整）
 
-> 基于当前代码路由整理，覆盖认证、用户、RBAC、OAuth、服务间认证与系统健康检查。本源码目标为 `v3.0.0-rc.1`，与稳定 v2.2.0 的 OAuth 不兼容变更见 [候选版专用升级说明](../operations/UPGRADE_3_0_0_RC_1.md)。下文“已合并，未发布”等阶段记录描述稳定发行边界，不表示预发布候选已发布或已部署。
+> 基于当前代码路由整理，覆盖认证、用户、RBAC、OAuth、服务间认证与系统健康检查。原 `v3.0.0-rc.1` 发布冻结已解除，当前为研发收敛阶段；与稳定 v2.2.0 的原 OAuth 不兼容变更见 [历史候选版升级说明](../operations/UPGRADE_3_0_0_RC_1.md)，不是当前 main 的完整升级契约。下文“已合并，未发布”等阶段记录描述稳定发行边界，不表示预发布候选已发布或已部署。
 
 > 从初始化到用户/RBAC/服务客户端的完整实操流程，请参考：[端到端快速开始](../guides/END_TO_END_QUICKSTART.md)
 
@@ -863,7 +863,7 @@ R16-A 响应契约（已合并，未发布）：GET /api/oauth/accounts 的 data
 
 R16-B1 存储契约（已合并，未发布）：公开 OAuth 登录和独立账户关联仅在当前 userinfo 请求中使用提供商 access token，不再持久化新签发的上游 access token 或 refresh token。新账户的 token_expires_at 为 null；历史账户保留原有凭据及其历史到期元数据，重复登录仅更新 last_login_at。正常账户数据库查询不再载入已保存的上游 token。原数据库列仍保留，本次不迁移、删除或加密历史凭据，不改变 provider client secret 的存储策略。外部客户端不得将历史 token_expires_at 当作当前可用凭据或会话有效性的证明。回滚旧运行时可能恢复旧留存行为，须在部署决策中明确此边界。
 
-后续开发候选（不纳入已冻结 v3.0.0-rc.1）：传统 OAuth Provider 的创建、更新、列表与详情继续返回原 11 个元数据字段，不包含 client_secret。普通读取、授权签发及取消关联不再选择该列。完成合法授权事务及回调结果校验后才按 provider ID、当前 updated_at 和 active 状态单独读取交换凭据；在读取前发生配置变化则拒绝，不保证读取后与外部 HTTP 请求之间的跨系统原子性。创建/更新/读取错误不返回数据库原始错误或无效 URL。内部公开 Rust OAuthProvider 变为无凭据模型，外部 Rust 调用方需调整。此切片不改变凭据数据库存储格式、不加密历史值、不更改生产数据库权限，OIDC upstream 独立处理。
+[PR #36](https://github.com/bruceblink/Keylo/pull/36) 已合并、独立 main CI 待核验，尚未发布：传统 OAuth Provider 的创建、更新、列表与详情继续返回原 11 个元数据字段，不包含 client_secret。普通读取、授权签发及取消关联不再选择该列。完成合法授权事务及回调结果校验后才按 provider ID、当前 updated_at 和 active 状态单独读取交换凭据；在读取前发生配置变化则拒绝，不保证读取后与外部 HTTP 请求之间的跨系统原子性。创建/更新/读取错误不返回数据库原始错误或无效 URL。内部公开 Rust OAuthProvider 变为无凭据模型，外部 Rust 调用方需调整。此切片不改变凭据数据库存储格式、不加密历史值、不更改生产数据库权限，OIDC upstream 独立处理。
 
 ### 8.3 统一身份源注册中心（admin）
 

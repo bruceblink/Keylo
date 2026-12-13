@@ -12,7 +12,7 @@
 * 多客户端权限建模见 [docs/integrations/MULTI_CLIENT_RBAC_INTEGRATION.md](docs/integrations/MULTI_CLIENT_RBAC_INTEGRATION.md)
 * 统一密文配置格式见 [docs/operations/SECRET_ENCRYPTION.md](docs/operations/SECRET_ENCRYPTION.md)
 * 版本变更见 [CHANGELOG.md](CHANGELOG.md)，发布门禁见 [Release 规范](docs/operations/RELEASE_POLICY.md)。
-* 当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)（2026-12-11）；本源码的目标版本为 `v3.0.0-rc.1`（预发布候选）。是否已发布以 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 及镜像验收证据为准。候选版本包含 OAuth 接口不兼容变更，先阅读 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)；生产部署见 [生产部署手册](docs/operations/DEPLOYMENT.md)。
+* 当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)（2026-12-11）。维护者已解除原 `v3.0.0-rc.1` 发布冻结，当前为未发布的研发收敛阶段，包版本暂保留 `3.0.0-rc.1` 但不再构成发布授权。下一版本须重新冻结范围及验收；历史候选说明见 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)，生产部署见 [生产部署手册](docs/operations/DEPLOYMENT.md)。实际发布以 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 及镜像验收证据为准。
 
 ---
 
@@ -562,7 +562,7 @@ curl http://127.0.0.1:2345/metrics
 docker pull ghcr.io/bruceblink/keylo:v2.2.0
 ```
 
-`v3.0.0-rc.1` 是单独的预发布线，不覆盖稳定 `latest` 或 `2.2` 标签。仅在 GitHub Release 已发布且候选镜像 digest、签名和验收证据全部核实后，在隔离环境按专用升级说明试用；不要把未验收的候选镜像用于生产。
+原 `v3.0.0-rc.1` 发布准备已解除冻结且没有正式发布。不要使用原发布命令创建 Tag；新版本须重新准备并验收。预发布不得覆盖稳定 `latest` 或 `2.2` 标签，不得将未验收的候选镜像用于生产。
 
 ### 运行容器
 

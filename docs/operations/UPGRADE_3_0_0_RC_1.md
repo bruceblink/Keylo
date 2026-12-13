@@ -2,7 +2,7 @@
 
 ## 1. 适用范围
 
-从稳定 v2.2.0 到 v3.0.0-rc.1 的单实例、linux/amd64 隔离环境验证。目标是验证安全改进和不兼容 API；不是生产升级授权。当前候选源码已冻结，Tag 和镜像是否存在以 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 与实际 Release 验收证据为准。不得凭版本准备提交推断已发布。
+从稳定 v2.2.0 到 v3.0.0-rc.1 的单实例、linux/amd64 隔离环境验证。目标是验证安全改进和不兼容 API；不是生产升级授权。维护者已解除原候选冻结；本文件仅记录准备提交 `ddb1540b74cb62c9069bd904fda5edda5af76f5c` 的历史范围，未创建 Tag/Release。不得将本说明用于当前 main 的实际升级或发布；新的版本须重新冻结并验收。实际发布状态以 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 与 Release 证据为准。
 
 本候选相对 v2.2.0 的 45 个 SQL 迁移文件没有变化。该事实不意味着新旧认证语义兼容，也不能替代 SQLx 迁移账本检查与真实业务备份恢复。
 
