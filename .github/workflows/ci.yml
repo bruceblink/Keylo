@@ -4,9 +4,8 @@ on:
   push:
     branches: [ main ]
     paths:
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/release.yml'
-      - '.github/scripts/generate_release_notes.py'
+      - '.github/workflows/**'
+      - '.github/scripts/**'
       - 'src/**'
       - 'tests/**'
       - 'migrations/**'
@@ -21,38 +20,12 @@ on:
       - '.dockerignore'
       - 'docker-compose.yml'
       - '.env.example'
-      - 'scripts/*.ps1'
-      - 'scripts/*.sh'
-      - 'scripts/*.py'
+      - 'scripts/**'
+      - 'web/**'
+      - 'examples/**'
       - '!scripts/install-hooks.sh'
       - '!scripts/install-hooks.ps1'
-      - 'web/src/**'
-      - 'web/public/**'
-      - 'web/tests/**'
-      - 'web/index.html'
-      - 'web/*.json'
-      - 'web/*.ts'
-      - 'examples/go-net-http-oidc/*.go'
-      - 'examples/go-net-http-oidc/go.mod'
-      - 'examples/go-net-http-oidc/go.sum'
-      - 'examples/node-express-oidc/*.mjs'
-      - 'examples/node-express-oidc/package.json'
-      - 'examples/node-express-oidc/package-lock.json'
-      - 'examples/rust-axum-oidc/src/**'
-      - 'examples/rust-axum-oidc/Cargo.toml'
-      - 'examples/rust-axum-oidc/Cargo.lock'
-      - 'examples/spring-boot-oidc/src/**'
-      - 'examples/spring-boot-oidc/build.gradle'
-      - 'examples/spring-boot-oidc/settings.gradle'
-      - 'examples/spring-boot-oidc/gradlew*'
-      - 'examples/spring-boot-oidc/gradle/wrapper/**'
-      - 'examples/spring-boot-oidc/gradle.properties'
-      - 'examples/spring-boot-resource-server/src/**'
-      - 'examples/spring-boot-resource-server/build.gradle'
-      - 'examples/spring-boot-resource-server/settings.gradle'
-      - 'examples/spring-boot-resource-server/gradlew*'
-      - 'examples/spring-boot-resource-server/gradle.properties'
-      - 'examples/spring-boot-resource-server/gradle/wrapper/**'
+      - '!scripts/pre-commit.hook'
       # Documentation-only edits must not start the quality pipeline.
       - '!docs/**'
       - '!**/*.[mM][dD]'
@@ -67,9 +40,8 @@ on:
   pull_request:
     branches: [ main ]
     paths:
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/release.yml'
-      - '.github/scripts/generate_release_notes.py'
+      - '.github/workflows/**'
+      - '.github/scripts/**'
       - 'src/**'
       - 'tests/**'
       - 'migrations/**'
@@ -84,38 +56,12 @@ on:
       - '.dockerignore'
       - 'docker-compose.yml'
       - '.env.example'
-      - 'scripts/*.ps1'
-      - 'scripts/*.sh'
-      - 'scripts/*.py'
+      - 'scripts/**'
+      - 'web/**'
+      - 'examples/**'
       - '!scripts/install-hooks.sh'
       - '!scripts/install-hooks.ps1'
-      - 'web/src/**'
-      - 'web/public/**'
-      - 'web/tests/**'
-      - 'web/index.html'
-      - 'web/*.json'
-      - 'web/*.ts'
-      - 'examples/go-net-http-oidc/*.go'
-      - 'examples/go-net-http-oidc/go.mod'
-      - 'examples/go-net-http-oidc/go.sum'
-      - 'examples/node-express-oidc/*.mjs'
-      - 'examples/node-express-oidc/package.json'
-      - 'examples/node-express-oidc/package-lock.json'
-      - 'examples/rust-axum-oidc/src/**'
-      - 'examples/rust-axum-oidc/Cargo.toml'
-      - 'examples/rust-axum-oidc/Cargo.lock'
-      - 'examples/spring-boot-oidc/src/**'
-      - 'examples/spring-boot-oidc/build.gradle'
-      - 'examples/spring-boot-oidc/settings.gradle'
-      - 'examples/spring-boot-oidc/gradlew*'
-      - 'examples/spring-boot-oidc/gradle/wrapper/**'
-      - 'examples/spring-boot-oidc/gradle.properties'
-      - 'examples/spring-boot-resource-server/src/**'
-      - 'examples/spring-boot-resource-server/build.gradle'
-      - 'examples/spring-boot-resource-server/settings.gradle'
-      - 'examples/spring-boot-resource-server/gradlew*'
-      - 'examples/spring-boot-resource-server/gradle.properties'
-      - 'examples/spring-boot-resource-server/gradle/wrapper/**'
+      - '!scripts/pre-commit.hook'
       # Documentation-only edits must not start the quality pipeline.
       - '!docs/**'
       - '!**/*.[mM][dD]'
@@ -144,6 +90,8 @@ env:
 jobs:
   test:
     name: Run Tests
+    needs: security-audit
+    if: github.event_name == 'push' || needs.security-audit.outputs.test != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -175,26 +123,17 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
-      with:
-        fetch-depth: 2
-
-    - name: Select applicable CI checks
-      id: scope
-      run: python3 scripts/ci_scope.py test
 
     - name: Install Rust
-      if: steps.scope.outputs.run == 'true'
       uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
       with:
         toolchain: '1.100.1'
         components: rustfmt, clippy, llvm-tools-preview
 
     - name: Check code formatting
-      if: steps.scope.outputs.run == 'true'
       run: cargo fmt --all -- --check
 
     - name: Restore Rust compilation cache
-      if: steps.scope.outputs.run == 'true'
       uses: Swatinem/rust-cache@v2.9.3
       with:
         key: keylo-llvm-cov-0.9.2
@@ -202,13 +141,11 @@ jobs:
         cache-bin: false
 
     - name: Install prebuilt coverage tool
-      if: steps.scope.outputs.run == 'true'
       uses: taiki-e/install-action@v2.90.8
       with:
         tool: cargo-llvm-cov@0.9.2
 
     - name: Set up Node.js
-      if: steps.scope.outputs.run == 'true'
       uses: actions/setup-node@v7
       with:
         node-version: 24
@@ -216,7 +153,6 @@ jobs:
         cache-dependency-path: web/package-lock.json
 
     - name: Build setup web UI once
-      if: steps.scope.outputs.run == 'true'
       working-directory: web
       run: |
         npm ci
@@ -225,7 +161,6 @@ jobs:
     # Compile the same instrumented test artifacts once. Keep the dependency
     # cache, but remove workspace artifacts/profile data from prior runs.
     - name: Prepare fresh coverage environment and run Clippy
-      if: steps.scope.outputs.run == 'true'
       shell: bash
       run: |
         set -euo pipefail
@@ -237,14 +172,12 @@ jobs:
     # The service container health check already waits for PostgreSQL.
     # Verify the actual version and connection without an unbounded wait loop.
     - name: Verify PostgreSQL version
-      if: steps.scope.outputs.run == 'true'
       env:
         PGPASSWORD: password
       run: |
         psql -h localhost -U postgres -d keylo_test -v ON_ERROR_STOP=1 -c "SHOW server_version;"
 
     - name: Validate OAuth credential inventory on native PostgreSQL
-      if: steps.scope.outputs.run == 'true'
       env:
         KEYLO_INVENTORY_FIXTURE_PORT: "5432"
         KEYLO_INVENTORY_FIXTURE_PASSWORD: password
@@ -254,7 +187,6 @@ jobs:
         python3 scripts/check_oauth_disposition_rehearsal.py --confirm-disposable-server
 
     - name: Run all Rust tests and collect coverage
-      if: steps.scope.outputs.run == 'true'
       shell: bash
       env:
         SMTP_TEST_CONTAINER_NAME: ${{ job.services.mailpit.id }}
@@ -265,7 +197,6 @@ jobs:
         time cargo test --locked --lib --tests -- --test-threads=1
 
     - name: Code Coverage
-      if: steps.scope.outputs.run == 'true'
       shell: bash
       run: |
         set -euo pipefail
@@ -278,7 +209,6 @@ jobs:
         }' lcov.info
 
     - name: Verify OAuth provider metadata and exchange revision on native PostgreSQL
-      if: steps.scope.outputs.run == 'true'
       shell: bash
       run: |
         set -euo pipefail
@@ -287,7 +217,6 @@ jobs:
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-provider-projection.log"
 
     - name: Verify encrypted OAuth provider storage upgrade in an isolated PostgreSQL database
-      if: steps.scope.outputs.run == 'true'
       shell: bash
       env:
         TEST_DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/keylo_test
@@ -297,7 +226,6 @@ jobs:
         python3 scripts/check_oauth_provider_storage.py --confirm-disposable-server
 
     - name: Verify transactional OAuth provider migration and explicit maintenance CLI
-      if: steps.scope.outputs.run == 'true'
       shell: bash
       env:
         TEST_DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/keylo_test
@@ -307,7 +235,6 @@ jobs:
         python3 scripts/check_oauth_provider_migration.py --confirm-disposable-server
 
     - name: Verify integration tests fail on dependency and authentication faults
-      if: steps.scope.outputs.run == 'true'
       shell: bash
       env:
         TEST_POSTGRES_CONTAINER_NAME: ${{ job.services.postgres.id }}
@@ -319,14 +246,12 @@ jobs:
         python3 scripts/check_test_failures.py
 
     - name: Test account recovery UI with controlled responses
-      if: steps.scope.outputs.run == 'true'
       working-directory: web
       run: |
         npx playwright install --with-deps chromium
         npm run test:e2e
 
     - name: Test account recovery against isolated Docker services
-      if: steps.scope.outputs.run == 'true'
       shell: bash
       timeout-minutes: 15
       run: |
@@ -339,7 +264,7 @@ jobs:
         npm --prefix web run test:e2e:real -- --skip-build
 
     - name: Upload coverage to Codecov
-      if: steps.scope.outputs.run == 'true' && github.event_name == 'push'
+      if: github.event_name == 'push'
       uses: codecov/codecov-action@v7
       with:
         files: lcov.info
@@ -347,25 +272,19 @@ jobs:
 
   production:
     name: Production Compose
+    needs: security-audit
+    if: github.event_name == 'push' || needs.security-audit.outputs.production != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
-      with:
-        fetch-depth: 2
-
-    - name: Select applicable CI checks
-      id: scope
-      run: python3 scripts/ci_scope.py production
 
     - name: Set up Docker Buildx
-      if: steps.scope.outputs.run == 'true'
       uses: docker/setup-buildx-action@v3
 
     - name: Validate production Compose and image
-      if: steps.scope.outputs.run == 'true'
       uses: docker/build-push-action@v6
       with:
         context: .
@@ -378,7 +297,6 @@ jobs:
         cache-to: type=gha,scope=keylo-runtime-amd64,mode=max,ignore-error=true
 
     - name: Verify production Compose startup and restart
-      if: steps.scope.outputs.run == 'true'
       timeout-minutes: 15
       run: |
         python3 -m venv "$RUNNER_TEMP/keylo-compose-venv"
@@ -387,6 +305,10 @@ jobs:
 
   security-audit:
     name: Security Audit
+    outputs:
+      test: ${{ steps.scope.outputs.test }}
+      production: ${{ steps.scope.outputs.production }}
+      examples: ${{ steps.scope.outputs.examples }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -398,20 +320,25 @@ jobs:
 
     - name: Select applicable CI checks
       id: scope
-      run: python3 scripts/ci_scope.py security-audit
+      run: python3 scripts/ci_scope.py
+
+    - name: Validate CI scope rules
+      run: python3 -m unittest discover -s scripts -p test_ci_scope.py
 
     - name: Install prebuilt cargo-audit
-      if: steps.scope.outputs.run == 'true'
+      if: github.event_name == 'push' || steps.scope.outputs.security_audit != 'false'
       uses: taiki-e/install-action@v2.90.8
       with:
         tool: cargo-audit@0.23.0
 
     - name: Run security audit
-      if: steps.scope.outputs.run == 'true'
+      if: github.event_name == 'push' || steps.scope.outputs.security_audit != 'false'
       run: cargo audit --ignore RUSTSEC-2023-0071
 
   examples:
     name: Integration Examples
+    needs: security-audit
+    if: github.event_name == 'push' || needs.security-audit.outputs.examples != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -420,28 +347,15 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
-      with:
-        fetch-depth: 2
-
-    - name: Select applicable CI checks
-      id: scope
-      run: python3 scripts/ci_scope.py examples
 
     - name: Validate Markdown relative links
-      if: steps.scope.outputs.run == 'true'
       shell: pwsh
       run: ./scripts/check_markdown_links.ps1
 
     - name: Validate release gate
-      if: steps.scope.outputs.run == 'true'
       run: python3 -m unittest discover -s scripts -p test_release_gate.py
 
-    - name: Validate CI scope rules
-      if: steps.scope.outputs.run == 'true'
-      run: python3 -m unittest discover -s scripts -p test_ci_scope.py
-
     - name: Set up Node.js
-      if: steps.scope.outputs.run == 'true'
       uses: actions/setup-node@v7
       with:
         node-version: 24
@@ -449,20 +363,17 @@ jobs:
         cache-dependency-path: examples/node-express-oidc/package-lock.json
 
     - name: Set up Go
-      if: steps.scope.outputs.run == 'true'
       uses: actions/setup-go@v7
       with:
         go-version-file: examples/go-net-http-oidc/go.mod
         cache-dependency-path: examples/go-net-http-oidc/go.sum
 
     - name: Install Rust
-      if: steps.scope.outputs.run == 'true'
       uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
       with:
         toolchain: '1.100.1'
 
     - name: Restore Rust example compilation cache
-      if: steps.scope.outputs.run == 'true'
       uses: Swatinem/rust-cache@v2.9.3
       with:
         key: oidc-example
@@ -470,7 +381,6 @@ jobs:
         cache-bin: false
 
     - name: Set up JDK 21 and Gradle cache
-      if: steps.scope.outputs.run == 'true'
       uses: actions/setup-java@v6
       with:
         distribution: temurin
@@ -485,7 +395,6 @@ jobs:
           examples/spring-boot-resource-server/gradle.properties
 
     - name: Validate OIDC relying party examples
-      if: steps.scope.outputs.run == 'true'
       run: |
         cd examples/node-express-oidc
         npm ci --ignore-scripts
@@ -499,7 +408,6 @@ jobs:
         ./gradlew test --no-daemon
 
     - name: Validate Spring Boot resource server example
-      if: steps.scope.outputs.run == 'true'
       run: |
         cd examples/spring-boot-resource-server
         chmod +x gradlew
