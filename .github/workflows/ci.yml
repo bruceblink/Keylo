@@ -273,6 +273,15 @@ jobs:
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
         python3 scripts/check_oauth_provider_storage.py --confirm-disposable-server
 
+    - name: Verify transactional OAuth provider migration and explicit maintenance CLI
+      shell: bash
+      env:
+        TEST_DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/keylo_test
+      run: |
+        set -euo pipefail
+        source "$RUNNER_TEMP/keylo-coverage-env.sh"
+        python3 scripts/check_oauth_provider_migration.py --confirm-disposable-server
+
     - name: Verify integration tests fail on dependency and authentication faults
       shell: bash
       env:

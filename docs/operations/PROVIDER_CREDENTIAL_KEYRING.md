@@ -58,7 +58,7 @@ Rust 测试必须能认证解密该固定信封。随机 nonce 的加密路径�
 
 密钥退役前必须先验证在用数据、备份、恢复点及回滚要求；后续迁移切片须设计独立格式标记、事务性迁移、审计、停机或兼容策略以及恢复验证。禁止复用旧 key_id 表示新密钥，禁止无条件自动退役。
 
-本切片不提供生产生成、轮换、删除或数据库迁移命令。传统 OAuth Provider 新写入加密已作为独立叠加候选实现；旧记录处置必须另行验收。
+本切片不提供生产密钥生成、轮换或删除命令。传统 OAuth Provider 新写入加密已随 PR #39 合并，独立 main CI 待验收；[显式历史凭据事务迁移](OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 是最后一个收敛候选。正式合并、生产启用与旧密钥退役必须另行验收。
 
 ## 6. 验收
 
@@ -68,7 +68,7 @@ Rust 测试必须能认证解密该固定信封。随机 nonce 的加密路径�
 - 篡改、跨 Provider、跨域、错误 key_id、错误密钥、明文回退拒绝。
 - 显式密钥保留、新活动密钥写入及退役拒绝。
 
-密钥环已随 [PR #37](https://github.com/bruceblink/Keylo/pull/37) 合并且独立 main CI 通过；安全文件加载已随 [PR #38](https://github.com/bruceblink/Keylo/pull/38) 通过 PR CI 并合并至 `8924eb8423e6d2dfee951aad46da5dec2b2ae223`，独立 main CI 待验收。本次加密持久化候选重基后仍须独立 PR 与 main CI。不宣称真实历史凭据已完成加密。
+密钥环 [PR #37](https://github.com/bruceblink/Keylo/pull/37) 和安全文件加载 [PR #38](https://github.com/bruceblink/Keylo/pull/38) 已合并且独立 main CI 通过；加密持久化 [PR #39](https://github.com/bruceblink/Keylo/pull/39) 通过 PR CI 并 Rebase 合并至 `e9da867c894dc4578512c1b9846c9c7d781049c0`，独立 main CI 待验收。历史事务迁移候选仍须独立 PR 与 main CI。不宣称真实历史凭据已完成加密。
 
 ## 7. 受保护文件与启动策略
 

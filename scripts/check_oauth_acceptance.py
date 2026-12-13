@@ -58,29 +58,32 @@ def execute(command, *, cwd=ROOT, env=None, sql=None, timeout=180):
     )
 
 
-def build_test_binary():
+def build_test_binary(test_target=None):
+    target_args = ["--test", test_target] if test_target else ["--lib"]
+    expected_name = test_target or "keylo"
+    expected_kind = "test" if test_target else "lib"
     result = execute(
-        ["cargo", "test", "--locked", "--lib", "--no-run", "--message-format=json"],
+        ["cargo", "test", "--locked", *target_args, "--no-run", "--message-format=json"],
         timeout=600,
     )
     if result.returncode:
-        raise RuntimeError(f"Building the OAuth library test binary failed (exit {result.returncode})")
+        raise RuntimeError(f"Building the requested OAuth test binary failed (exit {result.returncode})")
     binaries = set()
     for line in result.stdout.splitlines():
         if not line.startswith("{"):
             continue
         event = json.loads(line)
         if (event.get("reason") == "compiler-artifact"
-                and event.get("target", {}).get("name") == "keylo"
-                and "lib" in event.get("target", {}).get("kind", [])
+                and event.get("target", {}).get("name") == expected_name
+                and expected_kind in event.get("target", {}).get("kind", [])
                 and event.get("profile", {}).get("test")
                 and event.get("executable")):
             binaries.add(event["executable"])
     if len(binaries) != 1:
-        raise RuntimeError("Cargo did not identify exactly one Keylo library test binary")
+        raise RuntimeError("Cargo did not identify exactly one requested Keylo test binary")
     binary = Path(binaries.pop()).resolve()
     if not binary.is_file():
-        raise RuntimeError("The compiled Keylo library test binary is missing")
+        raise RuntimeError("The compiled Keylo test binary is missing")
     return binary
 
 

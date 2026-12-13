@@ -193,7 +193,7 @@ mod unix {
             && before.ctime_nsec() == after.ctime_nsec()
     }
 
-    pub(super) fn load(path: &Path) -> Result<ProviderKeyring, ProviderKeyringFileError> {
+    pub(super) fn read(path: &Path) -> Result<Vec<u8>, ProviderKeyringFileError> {
         use ProviderKeyringFileError::*;
         if !path.is_absolute() {
             return Err(InvalidPath);
@@ -242,7 +242,7 @@ mod unix {
         if bytes.len() as u64 != before.len() || !unchanged(&before, &after) {
             return Err(ChangedDuringRead);
         }
-        ProviderKeyring::parse(&bytes).map_err(InvalidConfig)
+        Ok(bytes)
     }
 }
 
@@ -250,7 +250,20 @@ mod unix {
 /// The path itself and underlying I/O error are deliberately not disclosed.
 #[cfg(unix)]
 pub fn load_provider_keyring(path: &Path) -> Result<ProviderKeyring, ProviderKeyringFileError> {
-    unix::load(path)
+    ProviderKeyring::parse(&read_protected_file(path)?)
+        .map_err(ProviderKeyringFileError::InvalidConfig)
+}
+
+// Reuse the exact bounded, descriptor-based protection for the explicit
+// encrypted database password and its key in the offline maintenance command.
+#[cfg(unix)]
+pub(crate) fn read_protected_file(path: &Path) -> Result<Vec<u8>, ProviderKeyringFileError> {
+    unix::read(path)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn read_protected_file(_: &Path) -> Result<Vec<u8>, ProviderKeyringFileError> {
+    Err(ProviderKeyringFileError::UnsupportedPlatform)
 }
 
 #[cfg(all(test, unix))]
