@@ -1,0 +1,57 @@
+# Keylo Release 规范
+
+## 1. 版本与状态
+
+- 采用 SemVer：MAJOR.MINOR.PATCH；公开接口不兼容变更增加 MAJOR，向后兼容功能增加 MINOR，兼容修复增加 PATCH。安全修复中的不兼容行为也必须记录并评估，不自动认定为 PATCH。允许预发布后缀，不使用 Docker tag 不支持的 build metadata。
+- 正式 Tag 为 `vX.Y.Z`，预发布为 `vX.Y.Z-rc.N` 等。一个版本对应唯一提交与唯一正式镜像 digest；禁止移动、强推、重建覆盖已有正式 Tag 或镜像。已发布版本不得改写 CHANGELOG 历史。
+- 状态严格区分：开发中、已合并、PR CI 通过、版本准备提交 main CI 通过、已创建 Tag、候选镜像已验收、已发布、发布后核验通过。最后一个状态必须有实际远端证据。
+- 本规范不追溯伪造历史证据。`v2.2.0` 已发布，但历史 Release 未执行 Cosign 签名，Git Tag 未签名。
+
+## 2. 版本准备（创建 Tag 之前）
+
+1. 冻结范围：确认 main、开放 PR、版本差异、API 兼容性、迁移和部署风险。无并行发布者；不要纳入未验收 PR。
+2. 在独立 release preparation PR 中同步 `Cargo.toml`、`Cargo.lock` 中 keylo 包版本、README、[CHANGELOG](../../CHANGELOG.md)、[开发计划](../plans/KEYLO_DEVELOPMENT_PLAN.md) 和 [部署手册](DEPLOYMENT.md)。将 Unreleased 中本次发布内容移至带日期的版本标题，保留新的 Unreleased。版本日期为准备时拟定日期，正式发布日期以 GitHub Release 为准。标注计划发布，不提前声称镜像已存在。
+3. 保留四项 PR CI：Run Tests、Production Compose、Security Audit、Integration Examples，以及与变更相关的显式专项。核对失败、跳过和取消；不以旧缓存、祖先 SHA 或 PR head 的结果代替合并后的提交。
+4. 合并后独立 main push CI 必须在精确 SHA 上四项全成功。版本文件变更触发完整 CI；如果其后有新提交（包括纯文档），重新冻结并取得该 SHA 的独立 main push CI，不能借用旧结果。必要时提交包含实际发布准备变更的 PR；不要制造虚假测试结果或修改门禁。
+5. 确认目标 Tag、GitHub Release 及版本镜像未被占用，无并行发布任务。检查并记录签名身份、迁移与备份恢复演练、linux/amd64 支持边界。
+
+在已同步的 main 工作树执行（将 VERSION 替换为已冻结的版本）：
+
+```bash
+git fetch origin main --tags
+test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+VERSION=填写已冻结版本
+python3 scripts/release_gate.py --pre-tag "v$VERSION"
+```
+
+预检需要 GitHub CLI 已登录且可读取 Actions。预检失败不得创建 Tag。预检成功后，优先使用已配置并可验证的 Git 签名密钥执行 `git tag -s "v$VERSION" -m "Keylo v$VERSION"` 并用 `git verify-tag` 验证。未配置 Git 签名密钥时，记录 Git Tag 未签名状态，仍须使用附注 Tag（`git tag -a`）；镜像签名不可豁免。再次确认远端 main SHA 与冻结 SHA 一致，只推送该 Tag：
+
+```bash
+git push origin "refs/tags/v$VERSION"
+```
+
+禁止 `git push --tags`、移动已有 Tag、先推 Tag 再等待 CI。本地预检是 Tag 创建门禁；Release 工作流只能在 Tag 已存在后再次拒绝非法发布，不能阻止有权限的维护者直接创建远端 Tag。强制远端 Tag 创建权限需要另行配置仓库 ruleset。
+
+## 3. Release 工作流（Tag 之后）
+
+[独立 Release 工作流](../../.github/workflows/release.yml)：
+
+1. 校验附注 Tag、Cargo.toml/Cargo.lock/CHANGELOG 版本一致、Tag 提交可达 main、精确 SHA 的最新 main push CI 及四项 job 成功；拒绝已存在的 Release 和不递增的稳定版本。手动运行只允许选中目标 Tag 本身，避免以其他 ref 的工作流签名。
+2. 构建 linux/amd64 scratch 运行镜像，先推唯一 candidate 标签；开启 BuildKit SBOM 和 provenance。不得在此阶段推正式版本或 latest。
+3. 从 GHCR 以 digest 拉取候选镜像，检查可执行文件报告的版本与 Tag 一致，并使用现有隔离生产 Compose 验收脚本验证真实 PostgreSQL、Redis、启动、readiness、重启、OAuth/MFA/JWT 等既有用例。失败即停止。
+4. 对镜像 index digest 执行 Cosign keyless 签名与验签。限制 GitHub OIDC issuer 为 `https://token.actions.githubusercontent.com`，证书身份为 `https://github.com/bruceblink/Keylo/.github/workflows/release.yml@refs/tags/<tag>`。不得使用宽泛正则替代身份约束。
+5. 校验 amd64 运行 manifest 及 SBOM/provenance 数据存在；只有通过后才按同一 digest 提升正式 v 版本、无 v 版本和完整 SHA 标签，确认远端解析一致；不覆盖已有版本标签。稳定版本继续提升 major.minor 与 latest，预发布不提升浮动稳定标签。
+6. 生成 GitHub Release，记录版本、源码 SHA、CI run、镜像 digest、签名身份、SBOM/provenance 和发布流水线。核验 GitHub Release 已公开（非 draft）、标签、预发布状态以及证据字段，重新核验正式镜像 digest 和签名。记录 Git Tag 自身的签名状态，它与镜像签名是两种证据。
+
+任何一步失败均不得标记已完成。若正式镜像已部分提升但 Release 失败，应从同一次成功验证的 candidate digest 核对并恢复，禁止盲目重跑构建覆盖版本。保留日志和原 Tag，待明确修复方案；候选标签不是发布版本。跨 GHCR 与 GitHub Release 不是原子事务，必须检查部分发布状态。不得回退生产数据库或重新生成 JWT/MFA 密钥以解决发布错误。
+
+## 4. 发布后核验清单
+
+- Tag 指向已验收的完整 main SHA；记录 Git Tag 签名核验状态。
+- PR 与独立 main CI 的 run URL、四个 job 结论、专项验收与未覆盖项。
+- GHCR 正式 Tag 与 digest、linux/amd64 运行 manifest、版本输出；镜像签名验证通过。
+- SBOM/provenance 可读取且对应同一镜像；其存在不等于通过独立内容审计。
+- GitHub Release URL、日期、版本、变更记录和镜像证据一致；部署说明指向已验收 digest。
+- 生产部署另按 [部署手册](DEPLOYMENT.md) 验收；Release 通过不表示已部署。
+
+无容器的未来交付物也必须核对构建产物、校验和与签名；当前 Keylo 有 GHCR 镜像，镜像步骤全部适用。

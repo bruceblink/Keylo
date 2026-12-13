@@ -11,7 +11,8 @@
 * 线性开发主线与功能清单见 [docs/plans/KEYLO_DEVELOPMENT_PLAN.md](docs/plans/KEYLO_DEVELOPMENT_PLAN.md)
 * 多客户端权限建模见 [docs/integrations/MULTI_CLIENT_RBAC_INTEGRATION.md](docs/integrations/MULTI_CLIENT_RBAC_INTEGRATION.md)
 * 统一密文配置格式见 [docs/operations/SECRET_ENCRYPTION.md](docs/operations/SECRET_ENCRYPTION.md)
-* 发布说明见 [docs/archive/releases/RELEASE_2_1_1.md](docs/archive/releases/RELEASE_2_1_1.md)
+* 版本变更见 [CHANGELOG.md](CHANGELOG.md)，发布门禁见 [Release 规范](docs/operations/RELEASE_POLICY.md)。
+* 当前正式发布为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)（2026-12-11）；主线尚未发布的变更见 CHANGELOG 的 Unreleased。生产部署见 [生产部署手册](docs/operations/DEPLOYMENT.md)。
 
 ---
 
@@ -233,7 +234,7 @@ GitHub Actions 质量流水线包含四个并行 job：
 * Security Audit：使用预编译 cargo-audit 检查锁定依赖，保留既有安全审计规则。
 * Integration Examples：Markdown 相对链接检查、Node、Go、Rust、Spring 接入样例回归。
 
-Rust 依赖编译缓存根据工具链、依赖锁文件和 CI 构建配置隔离；Docker BuildKit 缓存依赖构建层，Node、Go 和 Gradle 复用对应依赖缓存。旧覆盖率数据不得作为新提交的验收证据。所有 job 及必要步骤必须通过；仅取消同一 PR 或同一分支中被新提交取代的旧 CI，不取消独立的 main 验收。纯文档改动不触发质量 CI：排除根目录 `docs/`、Markdown/MDX、reStructuredText、AsciiDoc 和无扩展名的 README、CHANGELOG、CONTRIBUTING。代码、依赖、测试或构建配置与文档同时变更时，仍触发完整 CI。发布 Tag 继续使用独立 Release 工作流。LLVM 与历史 Tarpaulin 覆盖率的统计口径可能不同。
+Rust 依赖编译缓存根据工具链、依赖锁文件和 CI 构建配置隔离；Docker BuildKit 缓存依赖构建层，Node、Go 和 Gradle 复用对应依赖缓存。旧覆盖率数据不得作为新提交的验收证据。所有 job 及必要步骤必须通过；仅取消同一 PR 或同一分支中被新提交取代的旧 CI，不取消独立的 main 验收。纯文档改动不触发质量 CI：排除根目录 `docs/`、Markdown/MDX、reStructuredText、AsciiDoc 和无扩展名的 README、CHANGELOG、CONTRIBUTING。代码、依赖、测试或构建配置与文档同时变更时，仍触发完整 CI。Release 工作流与发布门禁脚本变更也触发质量 CI。正式 Tag 只能指向版本一致且精确 SHA 的独立 main CI 已通过的提交；独立 Release 工作流负责候选镜像验收、签名、digest 核验和 GitHub Release。详见 [Release 规范](docs/operations/RELEASE_POLICY.md)。LLVM 与历史 Tarpaulin 覆盖率的统计口径可能不同。
 
 ### 第三方集成
 
@@ -254,6 +255,9 @@ Keylo 当前的本地部署、密钥和运行边界见文档导航；历史发�
 * [docs/README.md](docs/README.md)
 * [docs/operations/SECRET_ENCRYPTION.md](docs/operations/SECRET_ENCRYPTION.md)
 * [docs/operations/KEY_ROTATION.md](docs/operations/KEY_ROTATION.md)
+* [生产部署手册](docs/operations/DEPLOYMENT.md)
+* [Release 规范](docs/operations/RELEASE_POLICY.md)
+* [CHANGELOG.md](CHANGELOG.md)
 * [docs/archive/releases/README.md](docs/archive/releases/README.md)
 
 ---
@@ -402,7 +406,7 @@ Cargo.toml           # 项目依赖配置
 | Web 框架 | Axum | 0.8 |
 | 异步运行时 | Tokio | 1.0 |
 | JWT | jsonwebtoken | 10 |
-| 数据库 | SQLx | 0.8 |
+| 数据库 | SQLx | 0.9.1 |
 | 数据库系统 | PostgreSQL | 17+ |
 | 日志 | tracing | 0.1 |
 | 序列化 | serde | 1.0 |
@@ -552,7 +556,7 @@ curl http://127.0.0.1:2345/metrics
 
 ### 使用 GitHub Container Registry 镜像
 
-以下镜像标签在 v2.2.0 正式发布后可用。已有部署请先阅读 [v2.2.0 升级与发布前检查](docs/operations/UPGRADE_2_2_0.md)，完成备份和恢复演练。
+`v2.2.0` 已于 2026-12-11 正式发布；历史流水线没有 Cosign 签名步骤，不得声称其满足新 Release 规范。以下命令仅用于获取历史发布标签，生产部署应先核验实际 digest、完成备份和恢复演练，并采用 [生产部署手册](docs/operations/DEPLOYMENT.md) 中的 digest 固定流程。升级自 v2.1.2 时另读 [v2.2.0 升级与发布前检查](docs/operations/UPGRADE_2_2_0.md)。
 
 ```bash
 docker pull ghcr.io/bruceblink/keylo:v2.2.0
@@ -560,16 +564,7 @@ docker pull ghcr.io/bruceblink/keylo:v2.2.0
 
 ### 运行容器
 
-```bash
-docker run --rm -p 2345:2345 \
-  -v $(pwd)/keys:/app/keys:ro \
-  -v $(pwd)/.secrets:/run/secrets:ro \
-  -e DATABASE_URL="postgres://keylo_user@db:5432/keylo" \
-  -e REDIS_HOST="redis" \
-  -e REDIS_PASSWORD_ENC_FILE="/run/secrets/.redis_password.enc" \
-  -e REDIS_PASSWORD_KEY_FILE="/run/secrets/.redis_password.key" \
-  ghcr.io/bruceblink/keylo:v2.2.0
-```
+生产环境请使用 [生产部署手册](docs/operations/DEPLOYMENT.md) 的 Compose 流程；该流程包含 PostgreSQL、Redis、OIDC 公开 issuer、MFA 稳定密钥、JWT 密钥、加密凭据及数据卷。不要直接使用缺少这些前提的简化 docker run 命令。
 
 ### 本地构建镜像
 
@@ -603,13 +598,7 @@ docker-compose logs -f postgres
 * Redis 不映射宿主机端口，只加入 `keylo_redis_network` 专用内部网络；不要让其他服务加入该网络
 * Redis 通过 `./.secrets/.redis.acl` 启用 ACL，Keylo 通过 `./.secrets/.redis_password.enc` 和 `./.secrets/.redis_password.key` 在内存中解密 Redis 密码
 
-首次在服务器部署时，建议先准备 `.env` 或 shell 环境变量，再执行：
-
-```bash
-docker compose down -v --remove-orphans
-docker compose up -d --build
-docker compose logs -f keylo-service
-```
+本地源码构建可使用 `docker compose up -d --build`。生产首次部署或升级必须使用已核验镜像 digest、保留持久卷并执行 [生产部署手册](docs/operations/DEPLOYMENT.md)；不得把 `docker compose down -v` 用于常规部署。Compose 服务名为 `keylo`（容器名为 `keylo-service`），查看日志使用 `docker compose logs -f keylo`。
 
 ---
 
@@ -724,4 +713,4 @@ MIT License - 查看 [LICENSE](LICENSE) 文件
 
 ---
 
-**Last Updated**: 2026年09月19日
+**Last Updated**: 2026年12月13日

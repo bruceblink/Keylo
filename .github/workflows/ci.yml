@@ -5,6 +5,8 @@ on:
     branches: [ main, dev ]
     paths:
       - '.github/workflows/ci.yml'
+      - '.github/workflows/release.yml'
+      - '.github/scripts/generate_release_notes.py'
       - 'src/**'
       - 'tests/**'
       - 'migrations/**'
@@ -64,6 +66,8 @@ on:
     branches: [ main, dev ]
     paths:
       - '.github/workflows/ci.yml'
+      - '.github/workflows/release.yml'
+      - '.github/scripts/generate_release_notes.py'
       - 'src/**'
       - 'tests/**'
       - 'migrations/**'
@@ -340,6 +344,9 @@ jobs:
     - name: Validate Markdown relative links
       shell: pwsh
       run: ./scripts/check_markdown_links.ps1
+
+    - name: Validate release gate
+      run: python3 -m unittest discover -s scripts -p test_release_gate.py
 
     - name: Set up Node.js
       uses: actions/setup-node@v7

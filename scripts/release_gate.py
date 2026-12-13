@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Validate a Keylo release candidate against its exact main push CI."""
+import argparse
+import json
+import os
+import re
+import subprocess
+import tomllib
+from pathlib import Path
+
+REQUIRED_JOBS = {"Run Tests", "Production Compose", "Security Audit", "Integration Examples"}
+TAG_RE = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?")
+
+
+def version_tuple(tag):
+    match = TAG_RE.fullmatch(tag)
+    if not match:
+        raise ValueError("Invalid release tag")
+    prerelease = match.group(4)
+    if prerelease and any(x.isdigit() and len(x) > 1 and x.startswith("0") for x in prerelease.split(".")):
+        raise ValueError("Invalid numeric prerelease identifier")
+    return tuple(map(int, match.groups()[:3])), bool(prerelease)
+
+
+def validate_version(tag, manifest, lock, changelog):
+    version_tuple(tag)
+    version = tag[1:]
+    packages = [p for p in lock["package"] if p["name"] == "keylo"]
+    if manifest["package"]["name"] != "keylo" or manifest["package"]["version"] != version:
+        raise ValueError("Cargo.toml does not match release tag")
+    if len(packages) != 1 or packages[0]["version"] != version:
+        raise ValueError("Cargo.lock does not match release tag")
+    heading = r"(?m)^## \[" + re.escape(version) + r"\] - \d{4}-\d{2}-\d{2}$"
+    if len(re.findall(heading, changelog)) != 1 or "## [Unreleased]" not in changelog:
+        raise ValueError("CHANGELOG lacks unique version heading or Unreleased")
+
+
+def select_run(runs, sha):
+    matches = [r for r in runs if r["head_sha"] == sha and r["head_branch"] == "main" and r["event"] == "push"]
+    if not matches:
+        raise ValueError("No exact main push CI run")
+    run = max(matches, key=lambda r: r["id"])
+    if run["status"] != "completed" or run["conclusion"] != "success":
+        raise ValueError("Latest exact main push CI is not successful")
+    return run
+
+
+def validate_jobs(jobs):
+    if len(jobs) != len(REQUIRED_JOBS) or {j["name"] for j in jobs} != REQUIRED_JOBS:
+        raise ValueError("Missing, unexpected or duplicate CI jobs")
+    if any(j["status"] != "completed" or j["conclusion"] != "success" for j in jobs):
+        raise ValueError("Required CI job not successful")
+
+
+def validate_releases(releases, tag):
+    version, prerelease = version_tuple(tag)
+    for release in releases:
+        if release["tag_name"] == tag:
+            raise ValueError("GitHub Release already exists for this tag")
+        if release["draft"] or release["prerelease"]:
+            continue
+        try:
+            previous, previous_prerelease = version_tuple(release["tag_name"])
+        except ValueError:
+            continue
+        if not previous_prerelease and version <= previous:
+            raise ValueError("Release would not advance the stable version line")
+
+
+def command(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def api(path, *args):
+    return json.loads(command("gh", "api", path, *args))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tag")
+    parser.add_argument("--pre-tag", action="store_true")
+    args = parser.parse_args()
+    tag = args.tag
+    version, prerelease = version_tuple(tag)
+    repo = os.environ.get("GITHUB_REPOSITORY", "bruceblink/Keylo")
+    sha = command("git", "rev-parse", "HEAD")
+    if args.pre_tag:
+        if command("git", "rev-parse", "origin/main") != sha:
+            raise ValueError("Pre-tag HEAD is not origin/main")
+        if command("git", "status", "--porcelain"):
+            raise ValueError("Pre-tag worktree is not clean")
+        if command("git", "ls-remote", "--tags", "origin", "refs/tags/" + tag):
+            raise ValueError("Remote tag already exists")
+        if command("git", "tag", "--list", tag):
+            raise ValueError("Local tag already exists")
+    else:
+        ref = "refs/tags/" + tag
+        if command("git", "cat-file", "-t", ref) != "tag":
+            raise ValueError("Release requires an annotated tag")
+        if command("git", "rev-parse", ref + "^{commit}") != sha:
+            raise ValueError("Tag does not point to checked-out commit")
+        subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"], check=True)
+        if os.environ.get("GITHUB_REF") != ref:
+            raise ValueError("Workflow must execute on the selected tag ref")
+    validate_version(tag, tomllib.loads(Path("Cargo.toml").read_text()),
+                     tomllib.loads(Path("Cargo.lock").read_text()),
+                     Path("CHANGELOG.md").read_text())
+    prefix = "repos/" + repo
+    runs = api(prefix + "/actions/workflows/ci.yml/runs", "--method", "GET",
+               "-f", "head_sha=" + sha, "-f", "branch=main", "-f", "event=push",
+               "-F", "per_page=100")["workflow_runs"]
+    run = select_run(runs, sha)
+    jobs = api(prefix + f"/actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
+    if jobs["total_count"] != len(REQUIRED_JOBS):
+        raise ValueError("Unexpected total CI job count")
+    validate_jobs(jobs["jobs"])
+    pages = api(prefix + "/releases?per_page=100", "--paginate", "--slurp")
+    validate_releases([r for page in pages for r in page], tag)
+    result = {"tag": tag, "version": tag[1:], "sha": sha, "ci_run": str(run["id"]),
+              "prerelease": str(prerelease).lower(),
+              "major_minor": ".".join(map(str, version[:2]))}
+    print(json.dumps(result, indent=2))
+    if not args.pre_tag and os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            for key, value in result.items():
+                output.write(f"{key}={value}\n")
+
+
+if __name__ == "__main__":
+    main()

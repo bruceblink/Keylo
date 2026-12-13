@@ -118,12 +118,14 @@ cargo run
 
 启动后默认地址：`http://127.0.0.1:2345`
 
-如果使用 Docker Compose 直接运行 Keylo：
+如果使用 Docker Compose 从源码运行 Keylo（仅本地开发/验证），先按 [生产部署手册](../operations/DEPLOYMENT.md) 准备 Compose 必需的 OIDC_PUBLIC_ISSUER 和 MFA_SECRET_KEY：
 
 ```bash
 docker compose up -d --build
-docker compose logs -f keylo-service
+docker compose logs -f keylo
 ```
+
+正式生产部署及升级请使用已验收的 GHCR 镜像 digest，见 [生产部署手册](../operations/DEPLOYMENT.md)，不要删除数据库或 Redis 持久卷。
 
 Keylo 会在启动早期校验数据库 URL、Token 时长等关键配置；缺少 RSA 密钥配置时会自动生成并持久化密钥文件。只有本地临时调试且明确接受数据库能力不可用时，才设置 `ALLOW_IN_MEMORY_FALLBACK=true`；该模式仍会校验基础配置。
 

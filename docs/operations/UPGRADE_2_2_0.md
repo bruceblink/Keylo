@@ -1,6 +1,6 @@
 # Keylo v2.2.0 升级与发布前检查
 
-本文适用于从 `v2.1.2` 升级到 `v2.2.0` 的单实例 PostgreSQL + Redis 生产部署。新版本尚未发布时，不应使用不存在的镜像标签。正式发布由维护者推送经过验收的 Tag 触发。
+本文适用于从 `v2.1.2` 升级到 `v2.2.0` 的单实例 PostgreSQL + Redis 生产部署。`v2.2.0` 已于 2026-12-11 [正式发布](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。这是特定历史版本的升级说明；该版本历史发布流程未包含 Cosign 签名。新版本适用 [Release 规范](RELEASE_POLICY.md)，实际部署步骤以 [生产部署手册](DEPLOYMENT.md) 为准。
 
 ## 发布范围
 
