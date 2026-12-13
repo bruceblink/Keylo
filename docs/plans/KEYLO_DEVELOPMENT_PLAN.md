@@ -803,8 +803,8 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 
 - [R16-B1 main CI 49052892348](https://github.com/bruceblink/Keylo/actions/runs/49052892348) 四项及必要步骤全部通过。发布治理 [PR #32](https://github.com/bruceblink/Keylo/pull/32) 的验收 head `12eb86dcb20f281e8dd822f38f3caf03fae7738a` 在 [CI 49053060178](https://github.com/bruceblink/Keylo/actions/runs/49053060178) 四项通过，359 常规 Rust 测试、73.80% LLVM 行覆盖率、33 组 OAuth、5 项 Release 门禁测试通过。以 expected head Rebase 至 `fa0c966a47fa05a9401e1950999aec188224a5d9`，tree `ddf749a4b178369d00dd62894173b7d68a3d0265` 与验收一致，原分支删除。[独立发布治理 main CI 49055587810](https://github.com/bruceblink/Keylo/actions/runs/49055587810) 已启动，必须核对成功后才能合并新业务 PR。未发布新版本。
 
-#### 13.8.6 R16-B2 只读盘点候选实现（未验收）
+#### 13.8.6 R16-B2 只读盘点候选实现（本地验收通过，远端 CI 待验证）
 
 - 实现 `scripts/oauth_credential_inventory.py`：固定 PostgreSQL 聚合契约，隔离快照、明确回环连接、非特权非写入角色、只读事务、RLS 失败关闭、固定超时、严格计数校验、脱敏错误及无部分结果。仅盘点历史凭据存在性与空值，不输出实际凭据、账户标识或 provider secret。不增加业务 API、不修改 schema 或生产数据。
-- 上一轮 PGlite 0.6.3 合成原型 6/6 为 SQL 语义证据，不替代原生 PostgreSQL。新增独立 Python 单元测试、真实 PostgreSQL 合成数据库/角色测试，并接入原 Run Tests job（复用既有服务）。详见 [历史 OAuth 上游凭据盘点](../operations/OAUTH_CREDENTIAL_INVENTORY.md)。CI 与真实依赖测试尚待实际执行；本节不提前记录通过。
+- 上一轮 PGlite 0.6.3 合成原型 6/6 为 SQL 语义证据，不替代原生 PostgreSQL。新增独立 Python 单元测试、真实 PostgreSQL 合成数据库/角色测试，并接入原 Run Tests job（复用既有服务）。详见 [历史 OAuth 上游凭据盘点](../operations/OAUTH_CREDENTIAL_INVENTORY.md)。在精确代码提交 `cc6cc79a04b9e74d9da01425430ea9c755986a89` 上，隔离 Sprite 实际通过 7/7 Python 单元测试、Python 语法和 Actionlint。使用临时分发包 `@embedded-postgres/linux-x64@17.12.0-beta.19` 的 PostgreSQL 17.12 原生服务与 `pgserver==0.1.4` 提供的 psql 16.2 客户端，补齐包内 ICU/libpq SONAME 链接（仅临时目录，不修改系统库）后，6/6 原生 PostgreSQL 组全部通过：空表、精确混合计数与复测、特权角色与列写权限拒绝、RLS 失败关闭、缺少列读取权限及原值保留、缺少列和表。catalog 确认临时数据库与角色均为零；隔离服务停止，临时目录移除。前两次启动失败仅为临时包缺少 SONAME 链接，不计入通过。本地原生测试不是 Docker CI，远端 PR 与独立 main CI 仍需核验。此记录只追加文档，未修改上述验收代码。
 - 历史凭据清理/迁移、真实上游撤销、provider secret 加密和保留期限尚未决策。R16-C 与 R17 不提前启动。不改版本或 Tag。
