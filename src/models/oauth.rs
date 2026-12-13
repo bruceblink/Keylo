@@ -147,7 +147,7 @@ pub struct UpdateOAuthProviderRequest {
     pub active: Option<bool>,
 }
 
-/// Internal OAuth account row, including upstream credentials.
+/// Internal OAuth account metadata; persisted legacy token values are not loaded.
 #[derive(Debug, Clone, FromRow)]
 pub struct UserOAuthAccount {
     pub id: String,
@@ -156,8 +156,7 @@ pub struct UserOAuthAccount {
     pub provider_user_id: String,
     pub provider_username: Option<String>,
     pub provider_email: Option<String>,
-    pub access_token: Option<String>,
-    pub refresh_token: Option<String>,
+    /// Historical expiry metadata, if retained from an older version.
     pub token_expires_at: Option<chrono::NaiveDateTime>,
     pub linked_at: chrono::NaiveDateTime,
     pub last_login_at: Option<chrono::NaiveDateTime>,
@@ -209,7 +208,6 @@ pub struct OAuthTokenResponse {
     pub access_token: String,
     pub token_type: Option<String>,
     pub scope: Option<String>,
-    pub refresh_token: Option<String>,
     pub expires_in: Option<i64>,
 }
 

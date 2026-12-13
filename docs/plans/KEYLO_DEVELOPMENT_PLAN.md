@@ -1,8 +1,8 @@
 # Keylo 线性开发主线与功能清单
 
-> 更新时间：2026-12-12
+> 更新时间：2026-12-13
 >
-> 最新复核：2026-12-12。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已通过本地专项及四项 PR CI，已 Rebase 合并，独立 main CI 正在执行；R16-B 存储与 R16-C 统一会话切片尚未实现。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
+> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项，历史数据处理、加密及 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -769,3 +769,12 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 已合并行为：账户关联与列表返回明确的账户元数据 DTO，不返回上游 access/refresh token；旧公开 OAuth 登录 refresh_token 固定 null，Keylo 自身 access token、数据库凭据持久化、现有会话签发策略不变。外部客户端字段兼容性未知；R15 维护者明确豁免的补充端到端专项仍为未覆盖项，不扩展结论。
 
 **下一切片 R16-B：上游 OAuth 凭据存储、必要性、保留期限与加密策略。** 先核查独立 main CI 全部通过、唯一主线及开放 PR，再审查仓库中外部凭据实际使用者、兼容性和现有数据处理边界，冻结可验证的最小实现。未确认保留必要性与迁移/备份风险前不批量删除现有记录；R16-C 统一会话与刷新策略、R17 出站策略保持独立。此次只归档验收，不启动 R16-B 实现。
+
+#### 13.8.3 2026-12-13 R16-B1 上游 OAuth 凭据持久化与读取最小化（本地验收通过）
+
+- R16-A 合并后的独立 [main CI 48974248381](https://github.com/bruceblink/Keylo/actions/runs/48974248381) 四项均通过：[Run Tests 150631868643](https://github.com/bruceblink/Keylo/actions/runs/48974248381/job/150631868643) 正常 Rust 测试 359 项通过、0 失败，LLVM 行覆盖率 73.89%（24399/33020）；[Production Compose 150631868668](https://github.com/bruceblink/Keylo/actions/runs/48974248381/job/150631868668) 原三十三组 OAuth 回归通过。归档 PR #30 已合并为 main `63abe67f0a1d9e8793b153b99d84a89416ea5cb7`，tree `dc7aa4dcb31479322838bd96d313e83d7e8dd6ba`，相对于运行时代码提交仅修改本开发计划。远端仅有 main，未发现开放 PR 或活跃 Sprite exec。R16-B1 以该精确 main 为基线。
+- 源码使用审查：`src/routes/oauth.rs` 的公开登录和账户关联只需当前上游 access token 调用 userinfo；仓库内未发现后续业务消费者需要持久化的上游 access/refresh token。`src/db/oauth.rs` 原先插入、更新并读取两类凭据；已有 `get_oauth_account_with_provider` 在仓库内无调用者。初始 schema 中这两列及 token_expires_at 均允许 NULL。仅核对源码及合成隔离记录，未读取生产数据库、实际凭据或备份。不把仓库内无调用者外推为所有外部集成均无依赖。
+- 最小实现：新账户关联仅写账户身份、关联与登录时间，三列上游凭据及到期信息使用原 schema 的 NULL 默认行为；重复登录通过 `record_oauth_account_login` 仅更新 last_login_at。内部账户模型及相应查询投影不再读取已保存的上游 access/refresh token；上游响应模型不再接收 refresh_token 字段，当前 access token 完成 userinfo 后释放，不承诺内存安全擦除。既有公开响应 DTO 形状保持不变，token_expires_at 对新账户为 null，对历史账户仍为原留存凭据的历史到期元数据，不表示当前 Keylo 会话或可用上游凭据。Keylo 自身 access token 签发及 refresh_token=null 的契约保持不变。内部 Rust 数据访问 API 签名/模型有变化，外部 Rust 调用方需核对兼容性。
+- 先扩展三个已有显式专项，通过 PostgreSQL 布尔断言检查新账户不保存三列数据，旧运行时代码实际三项均因持久化凭据而失败。最终实现经统一专项入口实测 3/3 通过：公开首次登录、独立账户关联、真实 Chromium HTTPS 公开登录；在公开登录专项内以独立第二个 HTTPS fixture 复验同一合成账户重复登录，确认历史合成凭据和到期值未被修改、last_login_at 前进、账户数量仍为一。所有断言不输出凭据，独立验收数据库已清理，catalog 确认无残留。
+- 普通 Rust lib 测试 192 项通过、0 失败、3 项显式专项 ignored；验收入口自检 8/8；严格 Clippy 全目标、Rustfmt、Python 语法及 Git 差异检查通过。重新构建实际 production-mode Keylo，与独立 PostgreSQL 18.3、Redis 8.0.5、生成的 ACL 和加密配置执行同一 Compose OAuth 验收函数，原三十三组全部通过。本地实测不替代完整 Docker 镜像 CI。
+- R16-B1 仅停止新增留存及正常读取；现有数据库 schema、历史行和备份未执行清理、迁移、撤销或加密，provider client secret 仍为独立必需的上游交换配置，不混同于用户上游 token。本次不声称历史凭据已消除，也不声称已完成凭据加密。升级后不得把旧版二进制回滚理解为继续满足停止留存策略。下一步 R16-B2 应明确历史数据盘点（仅聚合计数，不读取值）、外部消费者核实、上游撤销、备份恢复与保留期限、迁移及回滚验收，再确定是否清理历史 token；对必须保留的 provider secret 独立设计密钥管理、加密及轮换。不得直接批量清理真实记录。本次候选 PR 待四项 CI 通过后合并；R16-C 会话策略、R17 出站策略未启动，不改生产 ACL、TLS、依赖、CI、发布版本或 Tag。

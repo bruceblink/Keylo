@@ -180,9 +180,7 @@ pub async fn delete_oauth_provider(pool: &PgPool, provider_id: &str) -> Result<b
     Ok(result.rows_affected() > 0)
 }
 
-/// 用户OAuth账户关联操作
-/// 关联用户OAuth账户
-#[allow(clippy::too_many_arguments)]
+/// Link an OAuth identity without retaining upstream access or refresh tokens.
 pub async fn link_oauth_account(
     pool: &PgPool,
     user_id: &str,
@@ -190,9 +188,6 @@ pub async fn link_oauth_account(
     provider_user_id: &str,
     provider_username: Option<&str>,
     provider_email: Option<&str>,
-    access_token: Option<&str>,
-    refresh_token: Option<&str>,
-    token_expires_at: Option<chrono::NaiveDateTime>,
 ) -> Result<UserOAuthAccount> {
     let id = Uuid::new_v4().to_string();
     let now = chrono::Local::now().naive_utc();
@@ -201,13 +196,11 @@ pub async fn link_oauth_account(
         r#"
         INSERT INTO user_oauth_accounts (
             id, user_id, provider_id, provider_user_id, provider_username,
-            provider_email, access_token, refresh_token, token_expires_at,
-            linked_at, last_login_at
+            provider_email, linked_at, last_login_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
         RETURNING id, user_id, provider_id, provider_user_id, provider_username,
-                  provider_email, access_token, refresh_token, token_expires_at,
-                  linked_at, last_login_at
+                  provider_email, token_expires_at, linked_at, last_login_at
         "#,
     )
     .bind(id)
@@ -216,10 +209,6 @@ pub async fn link_oauth_account(
     .bind(provider_user_id)
     .bind(provider_username)
     .bind(provider_email)
-    .bind(access_token)
-    .bind(refresh_token)
-    .bind(token_expires_at)
-    .bind(now)
     .bind(now)
     .fetch_one(pool)
     .await?;
@@ -227,33 +216,22 @@ pub async fn link_oauth_account(
     Ok(account)
 }
 
-/// 更新OAuth账户token信息
-pub async fn update_oauth_account_tokens(
+/// Record a login without reading or changing previously retained credentials.
+pub async fn record_oauth_account_login(
     pool: &PgPool,
     account_id: &str,
-    access_token: Option<&str>,
-    refresh_token: Option<&str>,
-    token_expires_at: Option<chrono::NaiveDateTime>,
 ) -> Result<Option<UserOAuthAccount>> {
     let now = chrono::Local::now().naive_utc();
-
     let account = sqlx::query_as::<_, UserOAuthAccount>(
         r#"
         UPDATE user_oauth_accounts
-        SET access_token = COALESCE($2, access_token),
-            refresh_token = COALESCE($3, refresh_token),
-            token_expires_at = COALESCE($4, token_expires_at),
-            last_login_at = $5
+        SET last_login_at = $2
         WHERE id = $1
         RETURNING id, user_id, provider_id, provider_user_id, provider_username,
-                  provider_email, access_token, refresh_token, token_expires_at,
-                  linked_at, last_login_at
+                  provider_email, token_expires_at, linked_at, last_login_at
         "#,
     )
     .bind(account_id)
-    .bind(access_token)
-    .bind(refresh_token)
-    .bind(token_expires_at)
     .bind(now)
     .fetch_optional(pool)
     .await?;
@@ -269,7 +247,7 @@ pub async fn find_oauth_account_by_provider_user_id(
 ) -> Result<Option<UserOAuthAccount>> {
     let account = sqlx::query_as::<_, UserOAuthAccount>(
         "SELECT id, user_id, provider_id, provider_user_id, provider_username,
-                provider_email, access_token, refresh_token, token_expires_at,
+                provider_email, token_expires_at,
                 linked_at, last_login_at
          FROM user_oauth_accounts
          WHERE provider_id = $1 AND provider_user_id = $2",
@@ -289,7 +267,7 @@ pub async fn get_user_oauth_accounts(
 ) -> Result<Vec<UserOAuthAccount>> {
     let accounts = sqlx::query_as::<_, UserOAuthAccount>(
         "SELECT id, user_id, provider_id, provider_user_id, provider_username,
-                provider_email, access_token, refresh_token, token_expires_at,
+                provider_email, token_expires_at,
                 linked_at, last_login_at
          FROM user_oauth_accounts
          WHERE user_id = $1
@@ -323,7 +301,7 @@ pub async fn get_oauth_account_with_provider(
         r#"
         SELECT
             uoa.id, uoa.user_id, uoa.provider_id, uoa.provider_user_id, uoa.provider_username,
-            uoa.provider_email, uoa.access_token, uoa.refresh_token, uoa.token_expires_at,
+            uoa.provider_email, uoa.token_expires_at,
             uoa.linked_at, uoa.last_login_at,
             op.name as provider_name, op.client_id, op.client_secret, op.authorization_url,
             op.token_url, op.user_info_url, op.scope, op.redirect_url, op.active,
@@ -347,8 +325,6 @@ pub async fn get_oauth_account_with_provider(
                 provider_user_id: row.get("provider_user_id"),
                 provider_username: row.get("provider_username"),
                 provider_email: row.get("provider_email"),
-                access_token: row.get("access_token"),
-                refresh_token: row.get("refresh_token"),
                 token_expires_at: row.get("token_expires_at"),
                 linked_at: row.get("linked_at"),
                 last_login_at: row.get("last_login_at"),
