@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-13
 >
-> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项、四项 PR CI 及独立 main CI；Release 治理 PR 已验收合并。R16-B2 只读盘点工具为当前候选切片，历史数据处置、加密及 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
+> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项、四项 PR CI 及独立 main CI；Release 治理 PR 已验收合并。R16-B2 只读盘点工具已通过四项 PR CI 并合并，独立 main CI 待核查；当前只进行历史数据处置决策及合成恢复演练，真实数据处置、加密及 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -808,3 +808,14 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 实现 `scripts/oauth_credential_inventory.py`：固定 PostgreSQL 聚合契约，隔离快照、明确回环连接、非特权非写入角色、只读事务、RLS 失败关闭、固定超时、严格计数校验、脱敏错误及无部分结果。仅盘点历史凭据存在性与空值，不输出实际凭据、账户标识或 provider secret。不增加业务 API、不修改 schema 或生产数据。
 - 上一轮 PGlite 0.6.3 合成原型 6/6 为 SQL 语义证据，不替代原生 PostgreSQL。新增独立 Python 单元测试、真实 PostgreSQL 合成数据库/角色测试，并接入原 Run Tests job（复用既有服务）。详见 [历史 OAuth 上游凭据盘点](../operations/OAUTH_CREDENTIAL_INVENTORY.md)。在精确代码提交 `cc6cc79a04b9e74d9da01425430ea9c755986a89` 上，隔离 Sprite 实际通过 7/7 Python 单元测试、Python 语法和 Actionlint。使用临时分发包 `@embedded-postgres/linux-x64@17.12.0-beta.19` 的 PostgreSQL 17.12 原生服务与 `pgserver==0.1.4` 提供的 psql 16.2 客户端，补齐包内 ICU/libpq SONAME 链接（仅临时目录，不修改系统库）后，6/6 原生 PostgreSQL 组全部通过：空表、精确混合计数与复测、特权角色与列写权限拒绝、RLS 失败关闭、缺少列读取权限及原值保留、缺少列和表。catalog 确认临时数据库与角色均为零；隔离服务停止，临时目录移除。前两次启动失败仅为临时包缺少 SONAME 链接，不计入通过。本地原生测试不是 Docker CI，远端 PR 与独立 main CI 仍需核验。此记录只追加文档，未修改上述验收代码。
 - 历史凭据清理/迁移、真实上游撤销、provider secret 加密和保留期限尚未决策。R16-C 与 R17 不提前启动。不改版本或 Tag。
+
+#### 13.8.7 2026-12-13 R16-B2 PR 验收与合并
+
+- Release 治理 [main CI 49055587810](https://github.com/bruceblink/Keylo/actions/runs/49055587810) 已全部通过。[PR #33](https://github.com/bruceblink/Keylo/pull/33) 精确验收 head `7d3cc262cd03427ba30155336ef708048dbfbaed`，tree `a0fb58aa060890cbcda144f172d4a729338b5739`，[CI 49056281242](https://github.com/bruceblink/Keylo/actions/runs/49056281242) 四项及必要步骤全部成功；[Run Tests](https://github.com/bruceblink/Keylo/actions/runs/49056281242/job/150897021010) 实际执行 7 项盘点单元测试与 6 组原生 PostgreSQL 专项并成功，359 项常规 Rust 测试通过、0 失败、LLVM 行覆盖率 73.80%（24397/33060），真实服务浏览器 6 项通过。无未解决审查线程。
+- Rebase 合并至 `6f2f1c8d50af19cb1b6560aac944b4ffecc3f35a`，远端 main tree 与验收 tree 完全一致，原开发分支已删除。[独立 main CI 49062281513](https://github.com/bruceblink/Keylo/actions/runs/49062281513) 已启动，需核实成功才能合并后续候选。未推送 Tag、未发布或部署。
+
+#### 13.8.8 历史凭据处置决策与合成恢复演练（候选，未完成验收）
+
+- 当前仅执行风险收敛：复核真实 SQL 迁移及数据边界，新增测试专用原生 PostgreSQL 演练，使用随机命名数据库与合成记录；真实业务数据库不连接，历史值不读取，不新增生产迁移或可直接清理真实记录的工具。
+- 测试覆盖：完整当前 SQL migration 文件链（非 SQLx migration ledger）、显式回滚及注入失败、逻辑置空三列、关联及其他认证表指纹不变、重复处置幂等、原生 pg_dump/pg_restore 恢复原数据至独立库，以及模拟旧版再次留存风险。必须使用实际数据库与备份工具执行并检查所有资源清理；无依赖时失败，不以原型替代。复用现有 PostgreSQL CI 服务，不新增常驻服务。
+- 详细决策前提、保留政策、外部消费者、上游撤销、备份/WAL/日志、回滚限制见 [历史 OAuth 上游凭据盘点](../operations/OAUTH_CREDENTIAL_INVENTORY.md)。当前无生产盘点、外部消费者确认、真实上游撤销、保留期限审批或真实数据恢复证据；不能启动生产清理或宣称历史数据处置完成。R16-C 与 R17 仍按计划后续推进。不改版本、Tag 或发布策略。

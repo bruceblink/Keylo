@@ -232,6 +232,7 @@ jobs:
       run: |
         python3 -m unittest discover -s scripts -p test_oauth_credential_inventory.py
         python3 scripts/check_oauth_inventory_postgres.py --confirm-disposable-server
+        python3 scripts/check_oauth_disposition_rehearsal.py --confirm-disposable-server
 
     - name: Run all Rust tests and collect coverage
       shell: bash
