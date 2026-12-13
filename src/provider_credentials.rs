@@ -14,7 +14,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::Deserialize;
 use std::{collections::BTreeMap, fmt};
 
-const MAX_CONFIG_BYTES: usize = 8192;
+pub(crate) const MAX_CONFIG_BYTES: usize = 8192;
 const MAX_KEYS: usize = 8;
 const MAX_PROVIDER_ID_BYTES: usize = 256;
 const MAX_SECRET_BYTES: usize = 4096;

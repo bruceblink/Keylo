@@ -583,6 +583,7 @@ wwIDAQAB
             oidc_public_issuer: None,
             allow_insecure_internal_http: false,
             mfa_secret_key: None,
+            provider_credential_keyring: None,
             mfa_require_for_admins: false,
             environment: "development".to_string(),
             token_expiry_seconds: 900,

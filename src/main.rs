@@ -110,7 +110,7 @@ async fn main() -> Result<(), anyhow::Error> {
     keylo::config::load_dotenv();
 
     // Load configuration
-    let config = Config::from_env();
+    let config = Config::from_env_checked()?;
 
     // Initialize logging
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()

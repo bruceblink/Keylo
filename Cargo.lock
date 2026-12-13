@@ -1645,6 +1645,7 @@ dependencies = [
  "hyper-util",
  "jsonwebtoken",
  "lettre",
+ "libc",
  "mime",
  "oauth2",
  "openidconnect",

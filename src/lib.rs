@@ -7,6 +7,7 @@ pub mod mail;
 pub mod middleware;
 pub mod models;
 pub mod provider_credentials;
+pub mod provider_keyring_file;
 pub mod routes;
 pub mod startup;
 pub mod state;

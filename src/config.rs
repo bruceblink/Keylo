@@ -1,3 +1,5 @@
+use crate::provider_credentials::ProviderKeyring;
+use crate::provider_keyring_file::{load_optional_provider_keyring, ProviderKeyringFileError};
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -14,7 +16,7 @@ use std::io;
 use std::path::Path;
 #[cfg(test)]
 use std::sync::LazyLock;
-use std::sync::Once;
+use std::sync::{Arc, Once};
 use urlencoding::encode;
 
 static DOTENV_INIT: Once = Once::new();
@@ -681,6 +683,9 @@ pub struct Config {
     pub allow_insecure_internal_http: bool,
     /// AES-256 key for encrypting user MFA seeds at rest.
     pub mfa_secret_key: Option<String>,
+    /// Optional, explicitly loaded upstream provider keyring snapshot.
+    /// This does not enable database credential encryption by itself.
+    pub provider_credential_keyring: Option<Arc<ProviderKeyring>>,
     /// Require all human administrators to enroll and verify MFA before management writes.
     pub mfa_require_for_admins: bool,
     /// 环境
@@ -781,6 +786,10 @@ impl fmt::Debug for Config {
             .field("smtp_from", &self.smtp_from)
             .field("smtp_tls_mode", &self.smtp_tls_mode)
             .field("smtp_timeout_seconds", &self.smtp_timeout_seconds)
+            .field(
+                "provider_keyring_configured",
+                &self.provider_credential_keyring.is_some(),
+            )
             .field("redis_configured", &self.redis_url.is_some())
             .field("log_to_file", &self.log_to_file)
             .field("log_dir", &self.log_dir)
@@ -798,9 +807,21 @@ impl Default for Config {
 
 impl Config {
     pub fn from_env() -> Self {
+        Self::from_env_checked()
+            .unwrap_or_else(|error| panic!("Failed to load provider keyring: {error}"))
+    }
+
+    /// Return explicit provider keyring file errors before initializing other
+    /// runtime configuration. Existing legacy configuration failure behavior
+    /// is unchanged; normal service startup uses this checked entry point.
+    pub fn from_env_checked() -> Result<Self, ProviderKeyringFileError> {
         #[cfg(test)]
         let _process_env_guard = test_process_env_lock();
         load_dotenv();
+        let provider_keyring_path = env::var_os("PROVIDER_CREDENTIAL_KEYRING_FILE");
+        let provider_credential_keyring =
+            load_optional_provider_keyring(provider_keyring_path.as_deref().map(Path::new))?
+                .map(Arc::new);
 
         let environment = env::var("ENVIRONMENT").unwrap_or_else(|_| "development".to_string());
         let allow_generated_jwt_keys = !environment.eq_ignore_ascii_case("production");
@@ -955,7 +976,7 @@ impl Config {
         let enable_setup_wizard = parse_bool_env("ENABLE_SETUP_WIZARD", true);
         let setup_keys_dir = env::var("SETUP_KEYS_DIR").unwrap_or_else(|_| "./keys".to_string());
 
-        Self {
+        Ok(Self {
             jwt_issuer,
             jwt_key_id,
             jwt_inline_key_overrides,
@@ -981,6 +1002,7 @@ impl Config {
             oidc_public_issuer,
             allow_insecure_internal_http,
             mfa_secret_key,
+            provider_credential_keyring,
             mfa_require_for_admins,
             environment,
             token_expiry_seconds,
@@ -1018,7 +1040,7 @@ impl Config {
             allow_in_memory_fallback,
             enable_setup_wizard,
             setup_keys_dir,
-        }
+        })
     }
 
     /// 获取完整的服务器地址
@@ -1503,6 +1525,7 @@ mod tests {
             oidc_public_issuer: Some("https://identity.example.com".to_string()),
             allow_insecure_internal_http: false,
             mfa_secret_key: Some("01234567890123456789012345678901".to_string()),
+            provider_credential_keyring: None,
             mfa_require_for_admins: false,
             environment: "development".to_string(),
             token_expiry_seconds: 900,
