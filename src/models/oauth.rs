@@ -1,14 +1,12 @@
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
-/// OAuth提供商模型
+/// OAuth provider metadata. No upstream client credential is loaded or serialized.
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct OAuthProvider {
     pub id: String,
     pub name: String,
     pub client_id: String,
-    #[serde(skip_serializing)]
-    pub client_secret: String,
     pub authorization_url: String,
     pub token_url: String,
     pub user_info_url: String,
@@ -17,6 +15,26 @@ pub struct OAuthProvider {
     pub active: bool,
     pub created_at: chrono::NaiveDateTime,
     pub updated_at: chrono::NaiveDateTime,
+}
+
+/// A credential obtained only for an authorized, current provider exchange.
+/// Deliberately not Clone, Serialize or Deserialize; Debug never reveals bytes.
+pub(crate) struct OAuthProviderSecret(String);
+
+impl OAuthProviderSecret {
+    pub(crate) fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    pub(crate) fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for OAuthProviderSecret {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("OAuthProviderSecret([REDACTED])")
+    }
 }
 
 /// Versioned server-side OAuth authorization state. Only a digest of the
@@ -121,7 +139,7 @@ pub(crate) fn valid_browser_proof(proof: &str) -> bool {
 }
 
 /// 创建OAuth提供商的请求
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct CreateOAuthProviderRequest {
     pub name: String,
     pub client_id: String,
@@ -134,7 +152,7 @@ pub struct CreateOAuthProviderRequest {
 }
 
 /// 更新OAuth提供商的请求
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 pub struct UpdateOAuthProviderRequest {
     pub name: Option<String>,
     pub client_id: Option<String>,
@@ -145,6 +163,19 @@ pub struct UpdateOAuthProviderRequest {
     pub scope: Option<String>,
     pub redirect_url: Option<String>,
     pub active: Option<bool>,
+}
+
+// Avoid formatting any request input: even a malformed URL can contain a credential.
+impl std::fmt::Debug for CreateOAuthProviderRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("CreateOAuthProviderRequest([REDACTED])")
+    }
+}
+
+impl std::fmt::Debug for UpdateOAuthProviderRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("UpdateOAuthProviderRequest([REDACTED])")
+    }
 }
 
 /// Internal OAuth account metadata; persisted legacy token values are not loaded.
@@ -246,4 +277,34 @@ pub struct OAuthUserResponse {
     pub username: Option<String>,
     pub email: Option<String>,
     pub linked_providers: Vec<String>,
+}
+
+#[cfg(test)]
+mod provider_credential_tests {
+    use super::*;
+
+    #[test]
+    fn provider_credentials_and_requests_have_redacted_debug() {
+        let sentinel = "synthetic-provider-debug-secret";
+        let secret = OAuthProviderSecret::new(sentinel.to_owned());
+        assert!(!format!("{secret:?}").contains(sentinel));
+        assert!(secret.expose() == sentinel);
+        let create: CreateOAuthProviderRequest = serde_json::from_value(serde_json::json!({
+            "name": "fixture",
+            "client_id": "client",
+            "client_secret": sentinel,
+            "authorization_url": "https://idp.example.test/authorize",
+            "token_url": "https://idp.example.test/token",
+            "user_info_url": "https://idp.example.test/userinfo",
+            "scope": "profile",
+            "redirect_url": "https://keylo.example.test/callback"
+        }))
+        .unwrap();
+        let update: UpdateOAuthProviderRequest = serde_json::from_value(serde_json::json!({
+            "client_secret": sentinel
+        }))
+        .unwrap();
+        assert!(!format!("{create:?}").contains(sentinel));
+        assert!(!format!("{update:?}").contains(sentinel));
+    }
 }

@@ -828,3 +828,10 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 发布范围以该合并提交冻结；相对 v2.2.0 共 26 个提交、33 个文件，无迁移文件变化。OAuth 授权事务及响应字段存在不兼容变化，采用 SemVer 主版本递增，先准备 `v3.0.0-rc.1`，不提前准备稳定 v3.0.0。同步 Cargo.toml、Cargo.lock、README、CHANGELOG、开发计划、部署及专用升级说明；私有 web 子包具有独立版本，不更改。此 PR 仅版本与文档准备，不修改业务代码、依赖版本、CI 或 Release 门禁。
 - 版本准备 PR 必须等上述独立 main CI 成功，并通过自己的全部 CI 才能 Rebase 合并；合并后必须核验精确版本准备 main SHA 的独立 CI，随后执行 release_gate.py --pre-tag 才允许创建附注 Tag。预发布不覆盖 latest 或稳定 major.minor。GHCR digest、生产 Compose、签名、SBOM/provenance、GitHub Release 仍待实际发布验证。
 - Provider 加密原型不属于候选交付；真实历史凭据清理、保留审批、R16-C、R17 同样不纳入冻结范围。在候选版本发布验收前不并行扩展业务切片。后续稳定版本需新的版本准备及验收，明确已知兼容性和未覆盖项。升级/回退按 [专用升级说明](../operations/UPGRADE_3_0_0_RC_1.md)，不对真实数据或生产环境执行操作。
+
+#### 13.8.10 RC1 发布边界与下一切片：传统 OAuth Provider 元数据分离（候选）
+
+- 精确 RC1 版本准备 main ddb1540b74cb62c9069bd904fda5edda5af76f5c 的 [独立 CI 49065114120](https://github.com/bruceblink/Keylo/actions/runs/49065114120) 已全部通过。用户要求继续开发；远端 RC1 Tag/Release 尚未核实，不移动发布基线。下一切片只在独立候选分支开发，直到发布证据及精确候选 CI 完成才考虑合并；不创建或覆盖 Tag、不改稳定版本。
+- OAuthProvider 改为 11 字段无凭据模型，普通列表、详情、授权签发、关联查询、创建和更新 RETURNING 不读取 client_secret。单独的 crate-private 非序列化凭据模型只供验证了事务和合法回调结果的授权码交换使用；查询以 provider id + updated_at + active 为条件，配置变化或禁用时拒绝。只约束数据库读取时的版本，不承诺与远端 HTTP 交换的分布式原子性。原公开 HTTP 响应及事务语义保持，Rust 数据模型变动需注明兼容性。
+- 管理请求 Debug 与交换凭据 Debug 固定脱敏；Provider CRUD 对外错误不回显数据库细节、URL 或凭据。保留重复名称等原状态码。存储仍为明文，不能称为已完成加密；后续独立密钥环、认证加密、迁移及轮换；OIDC upstream 另行处理。
+- 专项候选验收：模型 Debug、真实 API 元数据、创建/更新与无凭据响应、原生 PostgreSQL 版本绑定/轮换/禁用/删除显式测试，既有 OAuth TLS、授权状态、生产 Compose 和全部 CI。无 schema、版本号或依赖改动。实际测试与 CI 结果另行记录，暂不宣称已验收。

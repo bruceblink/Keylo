@@ -256,6 +256,14 @@ jobs:
           printf "LLVM line coverage: %.2f%% (%d/%d)\n", hit * 100 / total, hit, total
         }' lcov.info
 
+    - name: Verify OAuth provider metadata and exchange revision on native PostgreSQL
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$RUNNER_TEMP/keylo-coverage-env.sh"
+        cargo test --locked --lib db::oauth::provider_projection_tests::provider_metadata_and_exchange_revision -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-provider-projection.log"
+        grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-provider-projection.log"
+
     - name: Verify integration tests fail on dependency and authentication faults
       shell: bash
       env:

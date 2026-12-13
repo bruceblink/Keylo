@@ -106,6 +106,38 @@ wwIDAQAB
         let body: serde_json::Value = response.json();
         assert!(body["success"].as_bool().unwrap());
         assert_eq!(body["data"]["name"], provider_name);
+        let data = body["data"].as_object().unwrap();
+        assert_eq!(data.len(), 11);
+        assert!(!data.contains_key("client_secret"));
+        assert!(!body.to_string().contains("test_client_secret"));
+        let provider_id = data["id"].as_str().unwrap();
+        let detail = server
+            .get(&format!("/api/oauth/providers/{provider_id}"))
+            .add_header("Authorization", format!("Bearer {}", token))
+            .await;
+        detail.assert_status_ok();
+        let detail_body: serde_json::Value = detail.json();
+        assert_eq!(detail_body["data"], body["data"]);
+        let changed = server
+            .put(&format!("/api/oauth/providers/{provider_id}"))
+            .add_header("Authorization", format!("Bearer {}", token))
+            .json(&json!({"scope": "read:user user:email", "client_secret": "synthetic-new-provider-secret"}))
+            .await;
+        changed.assert_status_ok();
+        let updated: serde_json::Value = changed.json();
+        assert_eq!(updated["data"]["scope"], "read:user user:email");
+        assert_eq!(updated["data"].as_object().unwrap().len(), 11);
+        assert!(updated["data"].get("client_secret").is_none());
+        assert!(!updated.to_string().contains("synthetic-new-provider-secret"));
+        let invalid = server
+            .put(&format!("/api/oauth/providers/{provider_id}"))
+            .add_header("Authorization", format!("Bearer {}", token))
+            .json(&json!({"token_url": "http://idp.example.test/synthetic-invalid-url-secret"}))
+            .await;
+        assert_eq!(invalid.status_code(), 500);
+        let error: serde_json::Value = invalid.json();
+        assert_eq!(error["error"], "Failed to update OAuth provider");
+        assert!(!error.to_string().contains("synthetic-invalid-url-secret"));
     }
 
     #[tokio::test]
@@ -123,6 +155,10 @@ wwIDAQAB
         let body: serde_json::Value = response.json();
         assert!(body["success"].as_bool().unwrap());
         assert!(body["data"].is_array());
+        for provider in body["data"].as_array().unwrap() {
+            assert_eq!(provider.as_object().unwrap().len(), 11);
+            assert!(provider.get("client_secret").is_none());
+        }
     }
 
     #[tokio::test]
