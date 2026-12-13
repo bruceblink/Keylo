@@ -1,6 +1,6 @@
 # Keylo 生产部署手册
 
-适用范围：单实例 Keylo、PostgreSQL、Redis，linux/amd64 scratch 镜像。当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。本源码目标 `v3.0.0-rc.1` 为预发布候选，仅限隔离验收，是否发布以 GitHub Releases 及实际验收证据为准；参见 [候选版专用升级说明](UPGRADE_3_0_0_RC_1.md)。历史版本没有新规范的 Cosign 签名证据，使用前需记录遗留风险；新版本必须满足 [Release 规范](RELEASE_POLICY.md)。不承诺多实例滚动升级、arm64 或跨区域高可用。
+适用范围：单实例 Keylo、PostgreSQL、Redis，linux/amd64 scratch 镜像。当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。原 `v3.0.0-rc.1` 发布准备已解除冻结、未发布，当前 main 为研发收敛阶段；不得按原准备说明直接部署或创建 Tag。参见 [原候选版升级说明](UPGRADE_3_0_0_RC_1.md)，仅保留历史范围，新的版本须重新准备及验收。历史版本没有新规范的 Cosign 签名证据，使用前需记录遗留风险；新版本必须满足 [Release 规范](RELEASE_POLICY.md)。不承诺多实例滚动升级、arm64 或跨区域高可用。
 
 ## 1. 选择发布产物
 
@@ -65,6 +65,6 @@ docker compose -f docker-compose.yml -f compose.release.yml logs --tail=100 keyl
 ## 5. 升级与回退
 
 1. 暂停写入，备份 PostgreSQL（含 SQLx 账本）、Redis、JWT/MFA 密钥、凭据与实际配置，在隔离环境完成恢复演练。
-2. 阅读目标版本 CHANGELOG、Release 及特定升级说明。v2.1.2 到 v2.2.0 见 [专用升级说明](UPGRADE_2_2_0.md)；v2.2.0 到 v3.0.0-rc.1 见 [候选版专用升级说明](UPGRADE_3_0_0_RC_1.md)，先排空旧版 OAuth 流程，不允许混合版本处理授权事务。
+2. 阅读目标版本 CHANGELOG、Release 及特定升级说明。v2.1.2 到 v2.2.0 见 [专用升级说明](UPGRADE_2_2_0.md)；原 v2.2.0 到 v3.0.0-rc.1 的 [候选版专用升级说明](UPGRADE_3_0_0_RC_1.md) 仅为未发布的历史准备范围；新版本须重新评估全部迁移和兼容性。先排空旧版 OAuth 流程，不允许混合版本处理授权事务。
 3. 停止旧实例，保持项目名、数据卷、密钥及 issuer，使用新 digest 重建 keylo 服务，执行迁移与运行验收。避免混合版本写入。
 4. 若失败，停止新版本，保留脱敏诊断，按经过演练的恢复点恢复旧数据库、Redis、密钥和配置，再启动旧 digest。不要直接让旧二进制连接已迁移数据库；评估恢复点后的写入损失。

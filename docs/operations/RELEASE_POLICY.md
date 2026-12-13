@@ -14,6 +14,7 @@
 3. 保留四项 PR CI：Run Tests、Production Compose、Security Audit、Integration Examples，以及与变更相关的显式专项。核对失败、跳过和取消；不以旧缓存、祖先 SHA 或 PR head 的结果代替合并后的提交。
 4. 合并后独立 main push CI 必须在精确 SHA 上四项全成功。版本文件变更触发完整 CI；如果其后有新提交（包括纯文档），重新冻结并取得该 SHA 的独立 main push CI，不能借用旧结果。必要时提交包含实际发布准备变更的 PR；不要制造虚假测试结果或修改门禁。
 5. 确认目标 Tag、GitHub Release 及版本镜像未被占用，无并行发布任务。检查并记录签名身份、迁移与备份恢复演练、linux/amd64 支持边界。
+6. 维护者取消尚未发布的冻结时，将原带日期的版本章节撤回至 Unreleased（保留内容及准备提交证据），同步 README、开发计划和部署手册。包版本可暂留，但不得创建旧 Tag；现有版本一致性门禁应拒绝未重新准备的开发快照。已发布章节和 Tag 不得改写。此操作不撤销历史 Git 提交的可达性，不能代替仓库 Tag 创建权限控制。
 
 在已同步的 main 工作树执行（将 VERSION 替换为已冻结的版本）：
 
