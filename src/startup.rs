@@ -154,6 +154,8 @@ async fn connect_postgres_with_retry(database_url: &str) -> Result<sqlx::PgPool,
 
 async fn initialize_database(pool: &sqlx::PgPool, config: &Config) -> Result<(), anyhow::Error> {
     crate::db::run_migrations(pool).await?;
+    crate::db::require_oauth_provider_keyring(pool, config.provider_credential_keyring.as_deref())
+        .await?;
     tracing::info!("Database migrations completed");
 
     crate::db::seed_default_clients(pool, config).await?;
@@ -478,6 +480,8 @@ pub async fn init_app_router_with_db_and_admin_and_mail_provider(
     let database_url = resolve_database_url(database_url)?;
     let db = crate::db::init_db_pool(&database_url).await?;
     crate::db::run_migrations(&db).await?;
+    crate::db::require_oauth_provider_keyring(&db, config.provider_credential_keyring.as_deref())
+        .await?;
     crate::db::seed_default_clients_with_admin(
         &db,
         Some(admin_client_id),

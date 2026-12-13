@@ -172,8 +172,9 @@ async fn consume_bound_oauth_transaction(
 async fn load_exchange_secret(
     db: &sqlx::PgPool,
     provider: &OAuthProvider,
+    keyring: Option<&crate::provider_credentials::ProviderKeyring>,
 ) -> Result<OAuthProviderSecret, (StatusCode, Json<serde_json::Value>)> {
-    get_oauth_provider_exchange_secret(db, provider)
+    get_oauth_provider_exchange_secret(db, provider, keyring)
         .await
         .map_err(|_| {
             oauth_err(
@@ -228,6 +229,7 @@ async fn create_oauth_provider_handler(
         &req.user_info_url,
         &req.scope,
         &req.redirect_url,
+        state.config.provider_credential_keyring.as_deref(),
     )
     .await
     {
@@ -306,6 +308,7 @@ async fn update_oauth_provider_handler(
         req.scope.as_deref(),
         req.redirect_url.as_deref(),
         req.active,
+        state.config.provider_credential_keyring.as_deref(),
     )
     .await
     {
@@ -707,7 +710,12 @@ async fn complete_oauth_login(
     };
     let db = require_db(&state)?;
 
-    let secret = load_exchange_secret(db, &provider).await?;
+    let secret = load_exchange_secret(
+        db,
+        &provider,
+        state.config.provider_credential_keyring.as_deref(),
+    )
+    .await?;
 
     // Select the HTTP client only after the bound transaction was validated.
     let default_client;
@@ -991,7 +999,12 @@ async fn complete_oauth_account_link(
         ));
     }
 
-    let secret = load_exchange_secret(db, &provider).await?;
+    let secret = load_exchange_secret(
+        db,
+        &provider,
+        state.config.provider_credential_keyring.as_deref(),
+    )
+    .await?;
     let default_client;
     let client = match client {
         Some(client) => client,
@@ -1207,6 +1220,20 @@ async fn get_oauth_user_info_with_client(
 #[cfg(test)]
 mod authorization_url_tests {
     use super::*;
+
+    fn fixture_provider_keyring() -> std::sync::Arc<crate::provider_credentials::ProviderKeyring> {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+        let config = json!({
+            "version":1, "active_key_id":"fixture-key",
+            "keys":[{"key_id":"fixture-key","key":URL_SAFE_NO_PAD.encode([7u8;32])}]
+        });
+        std::sync::Arc::new(
+            crate::provider_credentials::ProviderKeyring::parse(
+                &serde_json::to_vec(&config).unwrap(),
+            )
+            .unwrap(),
+        )
+    }
 
     fn provider_fixture() -> OAuthProvider {
         let now = chrono::Utc::now().naive_utc();
@@ -1717,6 +1744,7 @@ mod authorization_url_tests {
     #[ignore = "requires an explicitly isolated TEST_DATABASE_URL and the HTTPS fixture"]
     async fn legacy_oauth_public_callback_persists_user_and_signs_jwt() {
         use std::sync::Arc;
+        let provider_keyring = fixture_provider_keyring();
 
         let database_url = std::env::var("TEST_DATABASE_URL")
             .expect("OAuth callback acceptance requires TEST_DATABASE_URL");
@@ -1742,6 +1770,7 @@ mod authorization_url_tests {
             &fixture.provider.user_info_url,
             &fixture.provider.scope,
             &fixture.provider.redirect_url,
+            Some(provider_keyring.as_ref()),
         )
         .await
         .expect("Create only the synthetic provider");
@@ -1751,6 +1780,7 @@ mod authorization_url_tests {
                 environment: "test".to_owned(),
                 mail_provider: "disabled".to_owned(),
                 redis_url: None,
+                provider_credential_keyring: Some(provider_keyring.clone()),
                 ..Default::default()
             },
             Some(Arc::new(pool.clone())),
@@ -1935,6 +1965,7 @@ mod authorization_url_tests {
             None,
             Some(&next_fixture.provider.redirect_url),
             None,
+            Some(provider_keyring.as_ref()),
         )
         .await
         .expect("Configure the second isolated HTTPS fixture")
@@ -1997,6 +2028,7 @@ mod authorization_url_tests {
         use axum::middleware::from_fn_with_state;
         use axum_test::TestServer;
         use std::sync::Arc;
+        let provider_keyring = fixture_provider_keyring();
 
         let database_url = std::env::var("TEST_DATABASE_URL")
             .expect("OAuth account-link acceptance requires TEST_DATABASE_URL");
@@ -2017,6 +2049,7 @@ mod authorization_url_tests {
             environment: "test".to_owned(),
             mail_provider: "disabled".to_owned(),
             redis_url: None,
+            provider_credential_keyring: Some(provider_keyring.clone()),
             session_policy: "multi_session".to_owned(),
             enable_super_admin_bootstrap: true,
             super_admin_username: Some(username.clone()),
@@ -2055,6 +2088,7 @@ mod authorization_url_tests {
             &fixture.provider.user_info_url,
             &fixture.provider.scope,
             &fixture.provider.redirect_url,
+            Some(provider_keyring.as_ref()),
         )
         .await
         .expect("Create synthetic provider");
@@ -2287,6 +2321,7 @@ mod authorization_url_tests {
     #[ignore = "requires isolated PostgreSQL and Linux Playwright/NSS browser dependencies"]
     async fn legacy_oauth_browser_https_navigation() {
         use std::sync::Arc;
+        let provider_keyring = fixture_provider_keyring();
 
         let database_url = std::env::var("TEST_DATABASE_URL")
             .expect("OAuth browser acceptance requires TEST_DATABASE_URL");
@@ -2310,6 +2345,7 @@ mod authorization_url_tests {
             &fixture.provider.user_info_url,
             &fixture.provider.scope,
             &fixture.provider.redirect_url,
+            Some(provider_keyring.as_ref()),
         )
         .await
         .expect("Create synthetic browser provider");
@@ -2319,6 +2355,7 @@ mod authorization_url_tests {
                 environment: "test".into(),
                 mail_provider: "disabled".into(),
                 redis_url: None,
+                provider_credential_keyring: Some(provider_keyring.clone()),
                 ..Default::default()
             },
             Some(Arc::new(pool.clone())),

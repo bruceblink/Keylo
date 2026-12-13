@@ -124,7 +124,11 @@ def fixture_environment(directory, database_url):
     return env
 
 
-def run_acceptance(parsed, binary):
+def run_acceptance(parsed, binary, test_names=None):
+    if test_names is None:
+        test_names = tuple(PREFIX + case for case in CASES)
+    if not test_names:
+        raise RuntimeError('At least one explicit OAuth acceptance test is required')
     name = DATABASE_PREFIX + uuid.uuid4().hex
     if not DATABASE_NAME.fullmatch(name):
         raise RuntimeError("Generated database name is invalid")
@@ -162,19 +166,18 @@ def run_acceptance(parsed, binary):
             psql(f'CREATE DATABASE "{name}" TEMPLATE template0;',
                  f"Create disposable acceptance database {name}")
             created = True
-            for case in CASES:
-                full_name = PREFIX + case
+            for full_name in test_names:
                 result = execute(
                     [str(binary), "--ignored", "--exact", "--test-threads=1", full_name],
                     cwd=directory, env=env, timeout=180,
                 )
                 require_exact_test(result, full_name)
-                print(f"[PASS] {case}", flush=True)
+                print(f"[PASS] {full_name.rsplit('::', 1)[-1]}", flush=True)
         finally:
             if created:
                 psql(f'DROP DATABASE "{name}" WITH (FORCE);',
                      f"Remove disposable acceptance database {name}")
-    print(f"[PASS] {len(CASES)}/{len(CASES)} explicit OAuth tests; disposable database removed.",
+    print(f"[PASS] {len(test_names)}/{len(test_names)} explicit OAuth tests; disposable database removed.",
           flush=True)
 
 

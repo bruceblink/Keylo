@@ -19,7 +19,7 @@ import oauth_credential_inventory as inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLES = (
-    "users", "clients", "oauth_providers", "principals",
+    "users", "clients", "oauth_providers", "oauth_provider_credential_policy", "principals",
     "sessions", "refresh_tokens", "refresh_sessions", "refresh_session_tokens",
     "mfa_totp_credentials", "mfa_recovery_codes", "user_oauth_accounts",
 )
@@ -41,8 +41,8 @@ VALUES ('fixture-user','fixture-user','fixture@example.test','synthetic-password
 INSERT INTO public.clients (id,secret,name)
 VALUES ('fixture-client','synthetic-client-secret','Fixture client');
 INSERT INTO public.oauth_providers
-    (id,name,client_id,client_secret,authorization_url,token_url,user_info_url,scope,redirect_url)
-VALUES ('fixture-provider','fixture-provider','fixture-upstream','synthetic-provider-secret',
+    (id,name,client_id,client_secret_value,client_secret_format,authorization_url,token_url,user_info_url,scope,redirect_url)
+VALUES ('fixture-provider','fixture-provider','fixture-upstream','synthetic-provider-secret','plaintext-v0',
         'https://provider.example.test/authorize','https://provider.example.test/token',
         'https://provider.example.test/user','read','https://keylo.example.test/callback');
 INSERT INTO public.principals (id,principal_type,subject,ref_id,display_name)
