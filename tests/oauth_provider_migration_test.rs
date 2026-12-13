@@ -77,6 +77,15 @@ mod unix {
         }
 
         fn configured(&self, raw_url: &str, byte: u8) -> (Command, ProviderKeyring) {
+            self.with_ring(raw_url, "fixture-key", &[("fixture-key", byte)])
+        }
+
+        fn with_ring(
+            &self,
+            raw_url: &str,
+            active: &str,
+            keys: &[(&str, u8)],
+        ) -> (Command, ProviderKeyring) {
             let mut url = url::Url::parse(raw_url).unwrap();
             let password = urlencoding::decode(url.password().unwrap())
                 .unwrap()
@@ -84,9 +93,16 @@ mod unix {
             url.set_password(None).unwrap();
             url.set_query(Some("sslmode=disable"));
             let suffix = uuid::Uuid::new_v4().simple().to_string();
+            let entries: Vec<Value> = keys
+                .iter()
+                .map(|(id, byte)| {
+                    json!({
+                        "key_id":id,"key":URL_SAFE_NO_PAD.encode([*byte;32])
+                    })
+                })
+                .collect();
             let raw = serde_json::to_vec(&json!({
-                "version":1,"active_key_id":"fixture-key",
-                "keys":[{"key_id":"fixture-key","key":URL_SAFE_NO_PAD.encode([byte;32])}]
+                "version":1,"active_key_id":active,"keys":entries
             }))
             .unwrap();
             let ring = ProviderKeyring::parse(&raw).unwrap();
@@ -544,6 +560,249 @@ mod unix {
         let (mut command, _) = fixture.configured(&raw, 7);
         let repeated = report(command.args(apply_args(&name, after)).output().unwrap());
         assert_eq!(repeated["after"], snapshot_json(after));
+        assert_eq!(fingerprint(&pool).await, current);
+        fixture.no_service_side_effects();
+        pool.close().await;
+    }
+
+    fn rotation_args(database: &str, key: &str, active: u64, retained: u64) -> Vec<String> {
+        vec![
+            "rotate-apply".into(),
+            "--database".into(),
+            database.into(),
+            "--expect-active-key".into(),
+            key.into(),
+            "--expect-active".into(),
+            active.to_string(),
+            "--expect-retained".into(),
+            retained.to_string(),
+            "--confirm-offline-and-backup".into(),
+        ]
+    }
+
+    fn rotation_snapshot(key: &str, active: u64, retained: u64) -> Value {
+        json!({"active_key_id":key,"active":active,"retained":retained})
+    }
+
+    async fn stored_envelopes(pool: &PgPool) -> Vec<(String, String, chrono::NaiveDateTime)> {
+        sqlx::query_as("SELECT id,client_secret_value,updated_at FROM oauth_providers ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn seed_encrypted(
+        pool: &PgPool,
+        ring: &ProviderKeyring,
+        id: &str,
+        secret: &str,
+        active: bool,
+    ) {
+        let envelope = ring.encrypt(LegacyOAuth, id, secret).unwrap();
+        sqlx::query(
+            "INSERT INTO oauth_providers
+             (id,name,client_id,client_secret_value,client_secret_format,authorization_url,token_url,user_info_url,scope,redirect_url,active,updated_at)
+             VALUES ($1,$1,'fixture',$2,'aes-256-gcm-v1','https://idp.example.test/auth','https://idp.example.test/token','https://idp.example.test/user','profile','https://keylo.example.test/callback',$3,'2026-01-01')"
+        ).bind(id).bind(envelope).bind(active).execute(pool).await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a new disposable PostgreSQL acceptance database"]
+    async fn native_rotation_is_atomic_authenticated_and_idempotent() {
+        let (pool, raw, name) = isolated_pool().await;
+        let fixture = Fixture::new();
+        let old_keys = [("old-key", 7)];
+        let new_keys = [("new-key", 8)];
+        let both = [("old-key", 7), ("new-key", 8)];
+        let (_, old_ring) = fixture.with_ring(&raw, "old-key", &old_keys);
+        let (_, new_ring) = fixture.with_ring(&raw, "new-key", &new_keys);
+
+        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        rejected(
+            command
+                .args(["rotate-check", "--database", &name])
+                .output()
+                .unwrap(),
+            "fully migrated encrypted store",
+        );
+        sqlx::query(
+            "INSERT INTO oauth_providers (id,name,client_id,client_secret_value,client_secret_format,authorization_url,token_url,user_info_url,scope,redirect_url)
+             VALUES ('legacy','legacy','fixture','synthetic-sensitive-legacy','plaintext-v0','https://idp.example.test/auth','https://idp.example.test/token','https://idp.example.test/user','profile','https://keylo.example.test/callback')"
+        ).execute(&pool).await.unwrap();
+        let legacy_before = fingerprint(&pool).await;
+        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        rejected(
+            command
+                .args(rotation_args(&name, "new-key", 0, 0))
+                .output()
+                .unwrap(),
+            "fully migrated encrypted store",
+        );
+        assert_eq!(fingerprint(&pool).await, legacy_before);
+        assert!(db::delete_oauth_provider(&pool, "legacy").await.unwrap());
+
+        let secrets = [
+            ("a-old", "synthetic-sensitive-old", true),
+            ("b-old", "", false),
+            ("c-new", "synthetic-sensitive-new", true),
+        ];
+        for (id, secret, active) in secrets {
+            let ring = if id == "c-new" { &new_ring } else { &old_ring };
+            seed_encrypted(&pool, ring, id, secret, active).await;
+        }
+        sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES('rotation-user','rotation-user','rotation@example.test','synthetic-hash')").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO user_oauth_accounts(id,user_id,provider_id,provider_user_id) VALUES('rotation-account','rotation-user','b-old','fixture-subject')").execute(&pool).await.unwrap();
+        let before = fingerprint(&pool).await;
+        let original = stored_envelopes(&pool).await;
+        let metadata = metadata_fingerprint(&pool).await;
+        let state = rotation_snapshot("new-key", 1, 2);
+        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        assert_eq!(
+            report(
+                command
+                    .args(["rotate-check", "--database", &name])
+                    .output()
+                    .unwrap()
+            ),
+            json!({"before":state,"after":state,"rotated":0,"applied":false})
+        );
+        assert_eq!(fingerprint(&pool).await, before);
+
+        for (key, active, retained) in [("old-key", 1, 2), ("new-key", 2, 1)] {
+            let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+            rejected(
+                command
+                    .args(rotation_args(&name, key, active, retained))
+                    .output()
+                    .unwrap(),
+                "aggregate expectation changed",
+            );
+        }
+        let (mut missing, _) = fixture.with_ring(&raw, "new-key", &new_keys);
+        rejected(
+            missing
+                .args(rotation_args(&name, "new-key", 1, 2))
+                .output()
+                .unwrap(),
+            "credential authentication failed",
+        );
+        let (mut wrong, _) = fixture.with_ring(&raw, "new-key", &[("old-key", 9), ("new-key", 8)]);
+        rejected(
+            wrong
+                .args(rotation_args(&name, "new-key", 1, 2))
+                .output()
+                .unwrap(),
+            "credential authentication failed",
+        );
+        assert_eq!(fingerprint(&pool).await, before);
+
+        sqlx::query("UPDATE oauth_providers SET client_secret_value=$1 WHERE id='b-old'")
+            .bind(&original[0].1)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let tampered = fingerprint(&pool).await;
+        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        rejected(
+            command
+                .args(rotation_args(&name, "new-key", 1, 2))
+                .output()
+                .unwrap(),
+            "credential authentication failed",
+        );
+        assert_eq!(fingerprint(&pool).await, tampered);
+        sqlx::query("UPDATE oauth_providers SET client_secret_value=$1 WHERE id='b-old'")
+            .bind(&original[1].1)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(fingerprint(&pool).await, before);
+
+        let mut writer = pool.begin().await.unwrap();
+        sqlx::query("LOCK TABLE public.oauth_providers IN ROW EXCLUSIVE MODE")
+            .execute(&mut *writer)
+            .await
+            .unwrap();
+        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        rejected(
+            command
+                .args(rotation_args(&name, "new-key", 1, 2))
+                .output()
+                .unwrap(),
+            "locks unavailable",
+        );
+        writer.rollback().await.unwrap();
+
+        sqlx::raw_sql(
+            "CREATE SEQUENCE public.fixture_rotation_probe;
+             CREATE FUNCTION public.fixture_rotation_fail() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+                IF OLD.id='a-old' THEN PERFORM nextval('public.fixture_rotation_probe');
+                ELSIF OLD.id='b-old' THEN RAISE EXCEPTION 'synthetic-sensitive-injected-failure'; END IF;
+                RETURN NEW;
+             END; $$;
+             CREATE TRIGGER zz_fixture_rotation_fail BEFORE UPDATE ON oauth_providers
+             FOR EACH ROW EXECUTE FUNCTION public.fixture_rotation_fail();"
+        ).execute(&pool).await.unwrap();
+        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        rejected(
+            command
+                .args(rotation_args(&name, "new-key", 1, 2))
+                .output()
+                .unwrap(),
+            "rejected or rolled back",
+        );
+        let observed: bool =
+            sqlx::query_scalar("SELECT is_called FROM public.fixture_rotation_probe")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(observed, "first rotation update must have occurred");
+        assert_eq!(fingerprint(&pool).await, before);
+        sqlx::raw_sql("DROP TRIGGER zz_fixture_rotation_fail ON oauth_providers; DROP FUNCTION public.fixture_rotation_fail(); DROP SEQUENCE public.fixture_rotation_probe;").execute(&pool).await.unwrap();
+
+        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        let after = rotation_snapshot("new-key", 3, 0);
+        assert_eq!(
+            report(
+                command
+                    .args(rotation_args(&name, "new-key", 1, 2))
+                    .output()
+                    .unwrap()
+            ),
+            json!({"before":state,"after":after,"rotated":2,"applied":true})
+        );
+        let actual = stored_envelopes(&pool).await;
+        assert_eq!(metadata_fingerprint(&pool).await, metadata);
+        for (index, (id, secret, _)) in secrets.into_iter().enumerate() {
+            assert_eq!(actual[index].0, id);
+            assert!(
+                new_ring
+                    .decrypt(LegacyOAuth, id, &actual[index].1)
+                    .unwrap()
+                    .expose()
+                    == secret
+            );
+            if id == "c-new" {
+                assert!(actual[index] == original[index]);
+            } else {
+                assert!(
+                    actual[index].1 != original[index].1 && actual[index].2 > original[index].2
+                );
+                assert!(old_ring.decrypt(LegacyOAuth, id, &actual[index].1).is_err());
+            }
+        }
+        let current = fingerprint(&pool).await;
+        let (mut command, _) = fixture.with_ring(&raw, "new-key", &new_keys);
+        assert_eq!(
+            report(
+                command
+                    .args(rotation_args(&name, "new-key", 3, 0))
+                    .output()
+                    .unwrap()
+            ),
+            json!({"before":after,"after":after,"rotated":0,"applied":true})
+        );
         assert_eq!(fingerprint(&pool).await, current);
         fixture.no_service_side_effects();
         pool.close().await;

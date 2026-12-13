@@ -36,6 +36,48 @@ pub enum ProviderMigrationMode {
     Apply { expected: ProviderMigrationSnapshot },
 }
 
+/// Rotation reports only aggregate counts, never individual IDs or values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProviderRotationSnapshot {
+    pub active_key_id: String,
+    pub active: u64,
+    pub retained: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProviderRotationReport {
+    pub before: ProviderRotationSnapshot,
+    pub after: ProviderRotationSnapshot,
+    pub rotated: u64,
+    pub applied: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProviderRotationMode {
+    Check,
+    Apply { expected: ProviderRotationSnapshot },
+}
+
+enum Operation {
+    Migration(ProviderMigrationMode),
+    Rotation(ProviderRotationMode),
+}
+
+impl Operation {
+    fn read_only(&self) -> bool {
+        matches!(
+            self,
+            Self::Migration(ProviderMigrationMode::Check)
+                | Self::Rotation(ProviderRotationMode::Check)
+        )
+    }
+}
+
+enum OperationReport {
+    Migration(ProviderMigrationReport),
+    Rotation(ProviderRotationReport),
+}
+
 // Do not wrap a driver, parser, or crypto error carrying values or SQL details.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderMigrationError {
@@ -50,6 +92,7 @@ pub enum ProviderMigrationError {
     InvalidStoredCredential,
     CredentialAuthenticationFailed,
     SnapshotMismatch,
+    RotationRequiresMigratedStore,
     WriteFailed,
     VerificationFailed,
     TimedOut,
@@ -71,7 +114,8 @@ impl fmt::Display for ProviderMigrationError {
             CapacityExceeded => "Provider migration exceeds supported transaction capacity",
             InvalidStoredCredential => "Invalid provider credential storage value or identifier",
             CredentialAuthenticationFailed => "Provider credential authentication failed; verify retained keys",
-            SnapshotMismatch => "Provider migration aggregate expectation no longer matches",
+            SnapshotMismatch => "Provider maintenance aggregate expectation no longer matches",
+            RotationRequiresMigratedStore => "Provider rotation requires a fully migrated encrypted store",
             WriteFailed => "Provider credential migration write failed",
             VerificationFailed => "Provider credential migration verification failed",
             TimedOut => "Provider credential migration exceeded its transaction budget",
@@ -158,17 +202,15 @@ async fn snapshot(
     })
 }
 
-async fn run_locked(
+async fn prepare_transaction(
     tx: &mut Transaction<'_, Postgres>,
-    keyring: &ProviderKeyring,
     target: &str,
-    mode: ProviderMigrationMode,
-) -> MigrationResult<ProviderMigrationReport> {
+    read_only: bool,
+) -> MigrationResult<()> {
     use ProviderMigrationError::*;
     // These settings are transaction-local. Apply does not share this pool
     // with the service in the maintenance CLI. Check is an actual read-only
     // repeatable-read transaction, not an apply followed by rollback.
-    let read_only = matches!(mode, ProviderMigrationMode::Check);
     let isolation = if read_only {
         "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
     } else {
@@ -224,13 +266,15 @@ async fn run_locked(
         }
     }
     verify_ledger(tx).await?;
-    let before = snapshot(tx).await?;
-    if let ProviderMigrationMode::Apply { expected } = mode {
-        if expected != before {
-            return Err(SnapshotMismatch);
-        }
-    }
+    Ok(())
+}
 
+async fn verified_rows(
+    tx: &mut Transaction<'_, Postgres>,
+    keyring: &ProviderKeyring,
+    before: &ProviderMigrationSnapshot,
+) -> MigrationResult<Vec<(String, String, String)>> {
+    use ProviderMigrationError::*;
     // Includes disabled providers. The bounded snapshot is stable under the
     // apply lock or the check transaction's repeatable-read snapshot.
     let rows: Vec<(String, String, String)> = sqlx::query_as(
@@ -259,6 +303,24 @@ async fn run_locked(
             _ => return Err(InvalidStoredCredential),
         }
     }
+    Ok(rows)
+}
+
+async fn run_migration(
+    tx: &mut Transaction<'_, Postgres>,
+    keyring: &ProviderKeyring,
+    mode: ProviderMigrationMode,
+) -> MigrationResult<ProviderMigrationReport> {
+    use ProviderMigrationError::*;
+    let read_only = matches!(mode, ProviderMigrationMode::Check);
+    let before = snapshot(tx).await?;
+    if let ProviderMigrationMode::Apply { expected } = mode {
+        if expected != before {
+            return Err(SnapshotMismatch);
+        }
+    }
+
+    let rows = verified_rows(tx, keyring, &before).await?;
     if read_only {
         return Ok(ProviderMigrationReport {
             before,
@@ -324,24 +386,133 @@ async fn run_locked(
     })
 }
 
-/// Caller must provide a dedicated maintenance connection pool, explicit
-/// target database, protected keyring, and current aggregate expectation.
-/// This function never applies schema migrations or commits a partial batch.
-/// A failed COMMIT is reported as uncertain; do not infer rollback.
-pub async fn migrate_oauth_provider_credentials(
+async fn rotation_snapshot(
+    tx: &mut Transaction<'_, Postgres>,
+    keyring: &ProviderKeyring,
+) -> MigrationResult<(ProviderRotationSnapshot, Vec<(String, String)>)> {
+    use ProviderMigrationError::*;
+    let state = snapshot(tx).await?;
+    if state.legacy != 0 || !state.encryption_required {
+        return Err(RotationRequiresMigratedStore);
+    }
+    let rows = verified_rows(tx, keyring, &state).await?;
+    let mut retained = Vec::new();
+    let active_key_id = keyring.active_key_id();
+    let mut active = 0;
+    for (id, _, envelope) in rows {
+        let (_, key_id) = keyring
+            .decrypt_with_key_id(LegacyOAuth, &id, &envelope)
+            .map_err(|_| CredentialAuthenticationFailed)?;
+        if key_id == active_key_id {
+            active += 1;
+        } else {
+            retained.push((id, envelope));
+        }
+    }
+    Ok((
+        ProviderRotationSnapshot {
+            active_key_id: active_key_id.to_owned(),
+            active,
+            retained: retained.len() as u64,
+        },
+        retained,
+    ))
+}
+
+async fn run_rotation(
+    tx: &mut Transaction<'_, Postgres>,
+    keyring: &ProviderKeyring,
+    mode: ProviderRotationMode,
+) -> MigrationResult<ProviderRotationReport> {
+    use ProviderMigrationError::*;
+    let (before, retained) = rotation_snapshot(tx, keyring).await?;
+    let ProviderRotationMode::Apply { expected } = mode else {
+        return Ok(ProviderRotationReport {
+            before: before.clone(),
+            after: before,
+            rotated: 0,
+            applied: false,
+        });
+    };
+    if expected != before {
+        return Err(SnapshotMismatch);
+    }
+    let mut rotated = 0u64;
+    for (id, envelope) in retained {
+        let (secret, _) = keyring
+            .decrypt_with_key_id(LegacyOAuth, &id, &envelope)
+            .map_err(|_| CredentialAuthenticationFailed)?;
+        let replacement = keyring
+            .encrypt(LegacyOAuth, &id, secret.expose())
+            .map_err(|_| InvalidStoredCredential)?;
+        let (format, value): (String, String) = sqlx::query_as(
+            "UPDATE public.oauth_providers SET client_secret_value = $2,
+                    updated_at = GREATEST(clock_timestamp() AT TIME ZONE 'UTC', updated_at + INTERVAL '1 microsecond')
+             WHERE id = $1 AND client_secret_format = 'aes-256-gcm-v1' AND client_secret_value = $3
+             RETURNING client_secret_format, client_secret_value",
+        ).bind(&id).bind(replacement).bind(&envelope).fetch_one(&mut **tx).await
+            .map_err(|_| WriteFailed)?;
+        let (verified, key_id) = keyring
+            .decrypt_with_key_id(LegacyOAuth, &id, &value)
+            .map_err(|_| VerificationFailed)?;
+        if format != ENCRYPTED
+            || key_id != keyring.active_key_id()
+            || verified.expose() != secret.expose()
+        {
+            return Err(VerificationFailed);
+        }
+        rotated += 1;
+    }
+    // Re-authenticate the complete post-write set, including unchanged rows.
+    let (after, remaining) = rotation_snapshot(tx, keyring).await?;
+    if rotated != before.retained
+        || !remaining.is_empty()
+        || after.active != before.active + before.retained
+        || after.retained != 0
+        || after.active_key_id != before.active_key_id
+    {
+        return Err(VerificationFailed);
+    }
+    Ok(ProviderRotationReport {
+        before,
+        after,
+        rotated,
+        applied: true,
+    })
+}
+
+async fn run_locked(
+    tx: &mut Transaction<'_, Postgres>,
+    keyring: &ProviderKeyring,
+    target: &str,
+    operation: Operation,
+) -> MigrationResult<OperationReport> {
+    prepare_transaction(tx, target, operation.read_only()).await?;
+    match operation {
+        Operation::Migration(mode) => run_migration(tx, keyring, mode)
+            .await
+            .map(OperationReport::Migration),
+        Operation::Rotation(mode) => run_rotation(tx, keyring, mode)
+            .await
+            .map(OperationReport::Rotation),
+    }
+}
+
+async fn execute_maintenance(
     pool: &PgPool,
     keyring: &ProviderKeyring,
     target: &str,
-    mode: ProviderMigrationMode,
-) -> MigrationResult<ProviderMigrationReport> {
+    operation: Operation,
+) -> MigrationResult<OperationReport> {
     use ProviderMigrationError::*;
     if !valid_target(target) {
         return Err(InvalidTarget);
     }
+    let read_only = operation.read_only();
     let mut tx = pool.begin().await.map_err(|_| DatabaseUnavailable)?;
     let result = match tokio::time::timeout(
         OPERATION_TIMEOUT,
-        run_locked(&mut tx, keyring, target, mode),
+        run_locked(&mut tx, keyring, target, operation),
     )
     .await
     {
@@ -349,26 +520,47 @@ pub async fn migrate_oauth_provider_credentials(
         Err(_) => Err(TimedOut),
     };
     match result {
-        Ok(report) if report.applied => {
+        Ok(report) if !read_only => {
             tokio::time::timeout(Duration::from_secs(15), tx.commit())
                 .await
                 .map_err(|_| CommitUnconfirmed)?
                 .map_err(|_| CommitUnconfirmed)?;
             Ok(report)
         }
-        Ok(report) => {
+        result => {
             tokio::time::timeout(Duration::from_secs(15), tx.rollback())
                 .await
                 .map_err(|_| RollbackUnconfirmed)?
                 .map_err(|_| RollbackUnconfirmed)?;
-            Ok(report)
+            result
         }
-        Err(error) => {
-            tokio::time::timeout(Duration::from_secs(15), tx.rollback())
-                .await
-                .map_err(|_| RollbackUnconfirmed)?
-                .map_err(|_| RollbackUnconfirmed)?;
-            Err(error)
-        }
+    }
+}
+
+/// Dedicated maintenance pool, explicit target, protected keyring and
+/// aggregate expectation. Never applies schema migrations or partial batches.
+pub async fn migrate_oauth_provider_credentials(
+    pool: &PgPool,
+    keyring: &ProviderKeyring,
+    target: &str,
+    mode: ProviderMigrationMode,
+) -> MigrationResult<ProviderMigrationReport> {
+    match execute_maintenance(pool, keyring, target, Operation::Migration(mode)).await? {
+        OperationReport::Migration(report) => Ok(report),
+        _ => Err(ProviderMigrationError::VerificationFailed),
+    }
+}
+
+/// Rotate authenticated envelopes to the configured active key in a fully
+/// migrated store. Never removes keys or modifies keyring files.
+pub async fn rotate_oauth_provider_credentials(
+    pool: &PgPool,
+    keyring: &ProviderKeyring,
+    target: &str,
+    mode: ProviderRotationMode,
+) -> MigrationResult<ProviderRotationReport> {
+    match execute_maintenance(pool, keyring, target, Operation::Rotation(mode)).await? {
+        OperationReport::Rotation(report) => Ok(report),
+        _ => Err(ProviderMigrationError::VerificationFailed),
     }
 }

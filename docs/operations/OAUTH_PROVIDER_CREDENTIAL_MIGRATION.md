@@ -1,10 +1,10 @@
-# 传统 OAuth Provider 历史凭据事务迁移（开发候选）
+# 传统 OAuth Provider 历史凭据事务迁移（已合并、未发布）
 
 ## 1. 使用边界
 
 本切片依赖传统 OAuth Provider 元数据分离、独立密钥环、受保护密钥文件加载和加密持久化候选。它只处理 public.oauth_providers 中的 client secret，不处理 user_oauth_accounts 历史上游 token、OIDC upstream identity_sources.config、备份清除或密钥轮换。
 
-本候选属于解除原 RC1 发布冻结后的研发收敛阶段，不会在服务启动、HTTP 请求或 SQLx schema 迁移时自动执行。现阶段只允许在专用隔离环境验收；生产命令启用前须完成前置切片的正式 CI、加密备份恢复与轮换验证，并由维护者确认维护窗口及恢复点。
+[PR #40](https://github.com/bruceblink/Keylo/pull/40) 已合并且独立 main CI 通过，尚未发布。不会在服务启动、HTTP 请求或 SQLx schema 迁移时自动执行。现阶段只允许在专用隔离环境验收；生产命令启用前须完成前置切片的正式 CI、加密备份恢复与轮换验证，并由维护者确认维护窗口及恢复点。
 
 ## 2. 显式维护入口
 
@@ -63,4 +63,4 @@
 
 独立门禁 scripts/check_oauth_provider_migration.py 使用既有随机数据库生命周期，分别执行两个精确命名的集成测试，要求真实通过且删除自有库。前置加密持久化、OAuth metadata、真实 HTTPS 登录/关联/Chromium、只读盘点和既有合成备份恢复均须继续回归。
 
-生产迁移、实际运行时停机、远程 TLS、生产角色下的全部权限、密文备份恢复与密钥轮换、容量边界 1024 条的压力及提交应答丢失故障注入尚未完成实测。SQLx ledger 验证和 RLS 设置是本模块实现，不能把既有库存 RLS 测试误报为本模块独立角色专项。
+生产迁移、实际运行时停机、远程 TLS、生产角色下的全部权限、密文备份恢复、容量边界 1024 条的压力及提交应答丢失故障注入尚未完成实测。[事务轮换](OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 已作为后续独立候选在合成库实现，仍需正式 CI 及密文恢复验收。SQLx ledger 验证和 RLS 设置是本模块实现，不能把既有库存 RLS 测试误报为本模块独立角色专项。
