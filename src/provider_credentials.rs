@@ -268,6 +268,18 @@ impl ProviderKeyring {
         provider_id: &str,
         envelope: &str,
     ) -> Result<ProviderCredentialSecret, ProviderCredentialError> {
+        self.decrypt_with_key_id(domain, provider_id, envelope)
+            .map(|(secret, _)| secret)
+    }
+
+    /// Return the envelope key identifier only after authenticating its value,
+    /// domain and provider binding. Rotation never trusts an unverified header.
+    pub(crate) fn decrypt_with_key_id<'a>(
+        &self,
+        domain: ProviderCredentialDomain,
+        provider_id: &str,
+        envelope: &'a str,
+    ) -> Result<(ProviderCredentialSecret, &'a str), ProviderCredentialError> {
         use ProviderCredentialError::*;
         if envelope.len() > MAX_ENVELOPE_BYTES {
             return Err(InvalidEnvelope);
@@ -313,7 +325,7 @@ impl ProviderKeyring {
             )
             .map_err(|_| AuthenticationFailed)?;
         let secret = String::from_utf8(plaintext).map_err(|_| InvalidSecretEncoding)?;
-        Ok(ProviderCredentialSecret(secret))
+        Ok((ProviderCredentialSecret(secret), key_id))
     }
 }
 

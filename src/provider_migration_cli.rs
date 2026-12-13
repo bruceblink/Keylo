@@ -5,7 +5,9 @@
 use crate::{
     config::decrypt_database_password,
     db::oauth_provider_migration::{
-        migrate_oauth_provider_credentials, ProviderMigrationMode, ProviderMigrationSnapshot,
+        migrate_oauth_provider_credentials, rotate_oauth_provider_credentials,
+        ProviderMigrationMode, ProviderMigrationSnapshot, ProviderRotationMode,
+        ProviderRotationSnapshot,
     },
     provider_keyring_file::{load_provider_keyring, read_protected_file},
 };
@@ -15,18 +17,26 @@ use sqlx::{
 };
 use std::{env, ffi::OsString, net::IpAddr, path::Path, time::Duration};
 
-const USAGE: &str = "Usage: keylo oauth-provider-credentials check --database NAME; or apply --database NAME --expect-legacy N --expect-encrypted N --expect-policy enabled|disabled --confirm-offline-and-backup";
+const USAGE: &str = "Usage: keylo oauth-provider-credentials check --database NAME; or apply --database NAME --expect-legacy N --expect-encrypted N --expect-policy enabled|disabled --confirm-offline-and-backup; or rotate-check --database NAME; or rotate-apply --database NAME --expect-active-key ID --expect-active N --expect-retained N --confirm-offline-and-backup";
+
+enum MaintenanceMode {
+    Migration(ProviderMigrationMode),
+    Rotation(ProviderRotationMode),
+}
 
 fn parse_args(
     args: impl IntoIterator<Item = OsString>,
-) -> Result<(String, ProviderMigrationMode), &'static str> {
+) -> Result<(String, MaintenanceMode), &'static str> {
     let args: Vec<String> = args
         .into_iter()
         .map(|s| s.into_string().map_err(|_| USAGE))
         .collect::<Result<_, _>>()?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let (target, mode) = match args.as_slice() {
-        ["check", "--database", database] => (*database, ProviderMigrationMode::Check),
+        ["check", "--database", database] => (
+            *database,
+            MaintenanceMode::Migration(ProviderMigrationMode::Check),
+        ),
         ["apply", "--database", database, "--expect-legacy", legacy, "--expect-encrypted", encrypted, "--expect-policy", policy, "--confirm-offline-and-backup"] =>
         {
             let legacy = legacy.parse::<u64>().map_err(|_| USAGE)?;
@@ -41,13 +51,41 @@ fn parse_args(
             };
             (
                 *database,
-                ProviderMigrationMode::Apply {
+                MaintenanceMode::Migration(ProviderMigrationMode::Apply {
                     expected: ProviderMigrationSnapshot {
                         legacy,
                         encrypted,
                         encryption_required,
                     },
-                },
+                }),
+            )
+        }
+        ["rotate-check", "--database", database] => (
+            *database,
+            MaintenanceMode::Rotation(ProviderRotationMode::Check),
+        ),
+        ["rotate-apply", "--database", database, "--expect-active-key", key_id, "--expect-active", active, "--expect-retained", retained, "--confirm-offline-and-backup"] =>
+        {
+            let active = active.parse::<u64>().map_err(|_| USAGE)?;
+            let retained = retained.parse::<u64>().map_err(|_| USAGE)?;
+            if active.checked_add(retained).is_none_or(|n| n > 1024)
+                || key_id.is_empty()
+                || key_id.len() > 32
+                || !key_id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+            {
+                return Err(USAGE);
+            }
+            (
+                *database,
+                MaintenanceMode::Rotation(ProviderRotationMode::Apply {
+                    expected: ProviderRotationSnapshot {
+                        active_key_id: (*key_id).to_owned(),
+                        active,
+                        retained,
+                    },
+                }),
             )
         }
         _ => return Err(USAGE),
@@ -165,7 +203,18 @@ pub async fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), &'stati
         .connect_with(options)
         .await
         .map_err(|_| "Maintenance database connection failed")?;
-    let result = migrate_oauth_provider_credentials(&pool, &keyring, &target, mode).await;
+    let result = match mode {
+        MaintenanceMode::Migration(mode) => {
+            migrate_oauth_provider_credentials(&pool, &keyring, &target, mode)
+                .await
+                .map(|report| serde_json::to_string(&report))
+        }
+        MaintenanceMode::Rotation(mode) => {
+            rotate_oauth_provider_credentials(&pool, &keyring, &target, mode)
+                .await
+                .map(|report| serde_json::to_string(&report))
+        }
+    };
     pool.close().await;
     // Error Display is deliberately static, but keep a typed mapping at the
     // executable boundary instead of retaining a formatted SQL error.
@@ -177,12 +226,12 @@ pub async fn run(args: impl IntoIterator<Item = OsString>) -> Result<(), &'stati
         crate::db::oauth_provider_migration::ProviderMigrationError::LedgerMismatch => "Provider migration requires exact successful SQLx ledger",
         crate::db::oauth_provider_migration::ProviderMigrationError::CredentialAuthenticationFailed => "Provider credential authentication failed; verify retained keys",
         crate::db::oauth_provider_migration::ProviderMigrationError::TargetMismatch => "Connected database does not match maintenance target",
+        crate::db::oauth_provider_migration::ProviderMigrationError::RotationRequiresMigratedStore => "Provider rotation requires a fully migrated encrypted store",
         _ => "Provider credential migration rejected or rolled back",
     })?;
     println!(
         "{}",
-        serde_json::to_string(&report)
-            .map_err(|_| "Provider migration report unavailable; run check")?
+        report.map_err(|_| "Provider maintenance report unavailable; run check")?
     );
     Ok(())
 }
@@ -196,7 +245,7 @@ mod tests {
         let parse = |a: &[&str]| parse_args(a.iter().map(OsString::from));
         assert!(matches!(
             parse(&["check", "--database", "fixture"]).unwrap().1,
-            ProviderMigrationMode::Check
+            MaintenanceMode::Migration(ProviderMigrationMode::Check)
         ));
         let good = [
             "apply",
@@ -212,7 +261,7 @@ mod tests {
         ];
         assert!(matches!(
             parse(&good).unwrap().1,
-            ProviderMigrationMode::Apply { .. }
+            MaintenanceMode::Migration(ProviderMigrationMode::Apply { .. })
         ));
         assert!(parse(&good[..good.len() - 1]).is_err());
         assert!(parse(&["check", "--database", "fixture", "--apply"]).is_err());
@@ -220,6 +269,38 @@ mod tests {
         let mut overflow = good;
         overflow[4] = "18446744073709551615";
         assert!(parse(&overflow).is_err());
+    }
+
+    #[test]
+    fn rotation_requires_explicit_key_counts_and_confirmation() {
+        let parse = |a: &[&str]| parse_args(a.iter().map(OsString::from));
+        assert!(matches!(
+            parse(&["rotate-check", "--database", "fixture"]).unwrap().1,
+            MaintenanceMode::Rotation(ProviderRotationMode::Check)
+        ));
+        let good = [
+            "rotate-apply",
+            "--database",
+            "fixture",
+            "--expect-active-key",
+            "key-new",
+            "--expect-active",
+            "1",
+            "--expect-retained",
+            "2",
+            "--confirm-offline-and-backup",
+        ];
+        assert!(matches!(
+            parse(&good).unwrap().1,
+            MaintenanceMode::Rotation(ProviderRotationMode::Apply { .. })
+        ));
+        assert!(parse(&good[..good.len() - 1]).is_err());
+        let mut bad = good;
+        bad[4] = "KEY/NEW";
+        assert!(parse(&bad).is_err());
+        bad = good;
+        bad[6] = "1024";
+        assert!(parse(&bad).is_err());
     }
 
     #[test]

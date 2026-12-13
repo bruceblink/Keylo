@@ -4,15 +4,16 @@
 
 ## [Unreleased]
 
-当前为研发收敛阶段。2026-12-13 维护者明确解除原 `v3.0.0-rc.1` 发布冻结；原准备提交 `ddb1540b74cb62c9069bd904fda5edda5af76f5c` 未创建 Tag 或 GitHub Release。包版本暂保留，不允许据此创建正式 Tag。下方保留原计划内容并归入 Unreleased；移除带日期的未发布版本标题，使现行版本一致性门禁拒绝该开发快照。下一版本在所有既定切片逐一验收后另行准备。
+五个既有切片已完成代码收敛及独立 main CI，现恢复线性研发。2026-12-13 维护者明确解除原 `v3.0.0-rc.1` 发布冻结；原准备提交 `ddb1540b74cb62c9069bd904fda5edda5af76f5c` 未创建 Tag 或 GitHub Release。包版本暂保留，不允许据此创建正式 Tag。下方保留原计划内容并归入 Unreleased；移除带日期的未发布版本标题，使现行版本一致性门禁拒绝该开发快照。下一版本在所有既定切片逐一验收后另行准备。
 
 ### R16 后续收敛
 
 - [PR #36](https://github.com/bruceblink/Keylo/pull/36) 已验收并 Rebase 合并，独立 main CI 通过：传统 OAuth Provider 元数据与交换凭据分离，保留 11 字段 HTTP 响应。
 - [PR #37](https://github.com/bruceblink/Keylo/pull/37) 已 Rebase 合并且独立 main CI 通过：独立密钥环、AES-256-GCM 及固定测试向量。
 - [PR #38](https://github.com/bruceblink/Keylo/pull/38) 已 Rebase 合并且独立 main CI 通过：可选 `PROVIDER_CREDENTIAL_KEYRING_FILE`、Unix 受保护文件读取及启动配置快照。
-- [PR #39](https://github.com/bruceblink/Keylo/pull/39) 已通过四项 PR CI 并 Rebase 合并：显式凭据格式、AES-256-GCM 新建及替换、单向持久化加密要求，新增不兼容 SQL 迁移。详见 [存储与升级契约](docs/operations/OAUTH_PROVIDER_CREDENTIAL_STORAGE.md)。独立 main CI 待验收，不自动迁移历史明文。
-- 最后一个历史凭据事务迁移候选：显式只读检查及事务写入、回滚、幂等、完整账本及目标数据库验证。详见 [历史凭据事务迁移](docs/operations/OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md)。尚待独立 CI 与合并，不自动执行，不处置真实数据。
+- [PR #39](https://github.com/bruceblink/Keylo/pull/39) 已通过四项 PR CI 并 Rebase 合并：显式凭据格式、AES-256-GCM 新建及替换、单向持久化加密要求，新增不兼容 SQL 迁移。详见 [存储与升级契约](docs/operations/OAUTH_PROVIDER_CREDENTIAL_STORAGE.md)。独立 main CI 已通过，不自动迁移历史明文。
+- [PR #40](https://github.com/bruceblink/Keylo/pull/40) 已合并且独立 main CI 通过：显式只读检查及历史凭据事务写入、回滚、幂等、完整账本及目标数据库验证。不自动执行，不处置真实数据。详见 [历史凭据事务迁移](docs/operations/OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md)。
+- 本次 [事务轮换候选](docs/operations/OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 增加已迁移加密库的 rotate-check/rotate-apply、活动密钥与聚合预期、认证重加密、原生回滚及幂等门禁。尚待正式 PR 和 main CI；不自动生成或退役密钥，不执行生产操作，跨轮换密文备份恢复另行验收。
 
 ### 原 RC1 计划（历史范围，未发布）
 

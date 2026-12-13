@@ -23,6 +23,9 @@ def main():
     for case in CASES:
         run_acceptance(parsed, binary, test_names=(case,))
     print(f"[PASS] {len(CASES)}/{len(CASES)} provider maintenance CLI acceptance cases.", flush=True)
+    run_acceptance(parsed, binary,
+                   test_names=("unix::native_rotation_is_atomic_authenticated_and_idempotent",))
+    print("[PASS] 1/1 provider rotation acceptance case.", flush=True)
 
 
 if __name__ == "__main__":

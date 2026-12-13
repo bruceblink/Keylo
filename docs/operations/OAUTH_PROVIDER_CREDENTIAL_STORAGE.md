@@ -4,7 +4,7 @@
 
 本切片仅覆盖传统 OAuth Provider 的 client secret。它依赖前置 Provider 元数据分离、独立密钥环与受保护文件加载。OIDC upstream 的 identity_sources.config 不在本次存储改造范围。
 
-本切片属于解除原 RC1 发布冻结后的研发收敛阶段；[PR #39](https://github.com/bruceblink/Keylo/pull/39) 已通过四项 PR CI 并 Rebase 合并，独立 main CI 待验收。没有执行实际生产数据库迁移或读取真实凭据。
+本切片属于解除原 RC1 发布冻结后的研发收敛阶段；[PR #39](https://github.com/bruceblink/Keylo/pull/39) 已通过四项 PR CI、Rebase 合并及独立 main CI。没有执行实际生产数据库迁移或读取真实凭据。
 
 ## 2. 数据结构与迁移
 
@@ -64,4 +64,4 @@
 
 原显式 OAuth 元数据兼容专项仍执行。真实 HTTPS 登录、账户关联、Chromium 导航专项使用合成加密 Provider。原生只读盘点与合成备份恢复仍执行完整迁移链（现为 46 个 SQL 文件）。新增 CI 步骤通过既有隔离数据库生命周期执行器创建独立随机库，执行明确命名测试，并清理自有资源。必须待前置切片及本切片各自的 PR CI 和独立 main CI 后才能合并。
 
-后续独立候选已实现 [历史凭据事务迁移](OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md)，该功能不会自动执行，尚未正式合并。真实生产迁移、生产恢复及旧二进制实际回退仍不在本轮验收范围。
+[历史凭据事务迁移](OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 已随 PR #40 合并且独立 main CI 通过，不会自动执行。后续 [事务轮换](OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 为独立开发候选。真实生产迁移、生产恢复及旧二进制实际回退仍不在本轮验收范围。

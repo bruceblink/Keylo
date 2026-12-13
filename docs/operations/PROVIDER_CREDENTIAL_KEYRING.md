@@ -2,7 +2,7 @@
 
 ## 1. 范围与状态
 
-本切片依赖传统 OAuth Provider 元数据与凭据分离（PR #36），提供可测试的 Rust 密钥环与认证加密原语（src/provider_credentials.rs）以及显式密钥文件加载器（src/provider_keyring_file.rs）。已实现可选启动配置快照，以及传统 OAuth Provider 新建和显式凭据替换的加密持久化候选。OIDC upstream、历史凭据迁移及实际部署仍待验收。
+本切片依赖传统 OAuth Provider 元数据与凭据分离（PR #36），提供可测试的 Rust 密钥环与认证加密原语（src/provider_credentials.rs）以及显式密钥文件加载器（src/provider_keyring_file.rs）。可选启动配置快照、传统 OAuth Provider 加密持久化与显式历史迁移均已合并并通过独立 main CI。事务轮换为当前开发候选，OIDC upstream、密文备份恢复及实际部署仍待验收。
 
 传统 OAuth Provider 新存储格式及兼容边界见 [凭据加密持久化与升级边界](OAUTH_PROVIDER_CREDENTIAL_STORAGE.md)。本切片不表示历史凭据已加密，也未改变真实生产 ACL、数据库、Compose 或发布版本。禁止把测试材料用作生产密钥。
 
@@ -15,7 +15,7 @@
 - 密钥数量为 1–8。禁止重复 key_id、禁止同一密钥材料使用不同标识。
 - active_key_id 必须明确指向其中一个密钥。禁止隐式选择、自动生成或回退到 JWT、MFA 或配置加密密钥。
 
-文件来源及启动策略见第 7 节。生产密钥分发、备份恢复及数据库迁移仍待独立验收；本版本不承诺内存零化。
+文件来源及启动策略见第 7 节。生产密钥分发、真实数据迁移及密文备份恢复仍待独立验收；本版本不承诺内存零化。
 
 ## 3. 加密信封版本 1
 
@@ -58,7 +58,7 @@ Rust 测试必须能认证解密该固定信封。随机 nonce 的加密路径�
 
 密钥退役前必须先验证在用数据、备份、恢复点及回滚要求；后续迁移切片须设计独立格式标记、事务性迁移、审计、停机或兼容策略以及恢复验证。禁止复用旧 key_id 表示新密钥，禁止无条件自动退役。
 
-本切片不提供生产密钥生成、轮换或删除命令。传统 OAuth Provider 新写入加密已随 PR #39 合并，独立 main CI 待验收；[显式历史凭据事务迁移](OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 是最后一个收敛候选。正式合并、生产启用与旧密钥退役必须另行验收。
+[显式历史凭据事务迁移](OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 已验收合并。当前 [事务轮换候选](OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 复用维护边界，只允许完成迁移的加密库进行认证重加密；不提供自动密钥生成、文件修改或删除。正式合并、密文备份跨轮换恢复、生产启用与旧密钥退役必须另行验收。
 
 ## 6. 验收
 
@@ -68,7 +68,7 @@ Rust 测试必须能认证解密该固定信封。随机 nonce 的加密路径�
 - 篡改、跨 Provider、跨域、错误 key_id、错误密钥、明文回退拒绝。
 - 显式密钥保留、新活动密钥写入及退役拒绝。
 
-密钥环 [PR #37](https://github.com/bruceblink/Keylo/pull/37) 和安全文件加载 [PR #38](https://github.com/bruceblink/Keylo/pull/38) 已合并且独立 main CI 通过；加密持久化 [PR #39](https://github.com/bruceblink/Keylo/pull/39) 通过 PR CI 并 Rebase 合并至 `e9da867c894dc4578512c1b9846c9c7d781049c0`，独立 main CI 待验收。历史事务迁移候选仍须独立 PR 与 main CI。不宣称真实历史凭据已完成加密。
+密钥环 [PR #37](https://github.com/bruceblink/Keylo/pull/37)、安全文件加载 [PR #38](https://github.com/bruceblink/Keylo/pull/38)、加密持久化 [PR #39](https://github.com/bruceblink/Keylo/pull/39) 及历史事务迁移 [PR #40](https://github.com/bruceblink/Keylo/pull/40) 均已合并且独立 main CI 通过。最终基线 5f82af62c2e33d6273b8a8c29f8287f63c867950。轮换候选仍须独立 PR 与 main CI。不宣称真实历史凭据已完成加密。
 
 ## 7. 受保护文件与启动策略
 
@@ -77,6 +77,6 @@ Rust 测试必须能认证解密该固定信封。随机 nonce 的加密路径�
 - 仅接受 regular file，所有者为 root 或服务有效 UID，实际打开权限必须允许服务读取，POSIX 模式严格为 0400 或 0600，硬链接数为 1。文件大小最大 8192 字节，读取也限制为上限加 1。拒绝 FIFO、目录、设备等特殊文件；读取使用已验证的文件描述符，前后核查文件属性与时间戳，拒绝可检测的原地修改。POSIX mode 检查不等同于跨平台 ACL、SELinux 或容器挂载策略审计。
 - 正常服务入口先加载配置快照，再初始化 JWT、日志及数据库。Config 克隆共享同一 Arc 密钥环，不把路径、密钥内容或底层 I/O 异常放入错误/Debug。通过受保护的文件替换及重启才能采用新快照，不进行自动热加载。原地修改不受支持；描述符打开后的可信管理者替换可能仍读取旧文件快照，这不是跨进程轮换事务。
 - 非 Unix 平台不支持配置该文件；未配置时不影响既有运行。Linux 实测；其他 Unix 平台、实际容器文件挂载模式与服务 UID 仍须验证。Kubernetes 常见符号链接投影和默认可公开读取的 secret mount 不符合本契约，不能直接使用。部署时须另行审查以普通受保护文件提供密钥的方式。
-- --version 和健康探针保持轻量，不加载密钥文件或启动服务。本候选只在首次成功写入密文时启用持久化加密要求。之后缺失密钥环将拒绝数据库支持的初始化。加载有效文件不会批量迁移历史凭据；OIDC upstream 尚未接入。
+- --version 和健康探针保持轻量，不加载密钥文件或启动服务。首次成功写入密文或显式历史迁移可启用持久化加密要求。之后缺失密钥环将拒绝数据库支持的初始化。加载有效文件不会批量迁移历史凭据；OIDC upstream 尚未接入。
 
 新增直接 Unix 依赖 libc 0.2.191，使用 Cargo.lock 中已经锁定的同一版本；无第三方依赖版本升级。必要 unsafe 仅用于 POSIX 描述符和文件属性系统调用。新增原生文件权限、链接、容量、格式和快照测试，以及真实二进制的启动失败/版本探针回归。
