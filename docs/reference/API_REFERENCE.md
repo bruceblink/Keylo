@@ -861,7 +861,7 @@ R16-A 响应契约（已合并，未发布）：公开 OAuth 登录响应的 acc
 
 R16-A 响应契约（已合并，未发布）：GET /api/oauth/accounts 的 data 数组元素及 POST /api/oauth/link 成功响应的 data 对象均使用独立账户元数据模型，保留 id、user_id、provider_id、provider_user_id、provider_username、provider_email、token_expires_at、linked_at 和 last_login_at，不再包含上游 access_token 或 refresh_token 字段。token_expires_at 为可空的历史上游凭据到期元数据，不表示 Keylo 会话有效期。依赖被移除字段的客户端须调整；仓库外部调用方兼容性尚未验证。
 
-R16-B1 存储契约（候选变更，未发布）：公开 OAuth 登录和独立账户关联仅在当前 userinfo 请求中使用提供商 access token，不再持久化新签发的上游 access token 或 refresh token。新账户的 token_expires_at 为 null；历史账户保留原有凭据及其历史到期元数据，重复登录仅更新 last_login_at。正常账户数据库查询不再载入已保存的上游 token。原数据库列仍保留，本次不迁移、删除或加密历史凭据，不改变 provider client secret 的存储策略。外部客户端不得将历史 token_expires_at 当作当前可用凭据或会话有效性的证明。回滚旧运行时可能恢复旧留存行为，须在部署决策中明确此边界。
+R16-B1 存储契约（已合并，未发布）：公开 OAuth 登录和独立账户关联仅在当前 userinfo 请求中使用提供商 access token，不再持久化新签发的上游 access token 或 refresh token。新账户的 token_expires_at 为 null；历史账户保留原有凭据及其历史到期元数据，重复登录仅更新 last_login_at。正常账户数据库查询不再载入已保存的上游 token。原数据库列仍保留，本次不迁移、删除或加密历史凭据，不改变 provider client secret 的存储策略。外部客户端不得将历史 token_expires_at 当作当前可用凭据或会话有效性的证明。回滚旧运行时可能恢复旧留存行为，须在部署决策中明确此边界。
 
 ### 8.3 统一身份源注册中心（admin）
 

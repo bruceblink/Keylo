@@ -20,6 +20,10 @@
 - [端到端快速开始](guides/END_TO_END_QUICKSTART.md)
 - [密文配置](operations/SECRET_ENCRYPTION.md)
 - [JWT 密钥轮换](operations/KEY_ROTATION.md)
+- [生产部署手册](operations/DEPLOYMENT.md)
+- [Release 规范](operations/RELEASE_POLICY.md)
+- [v2.2.0 升级与发布前检查](operations/UPGRADE_2_2_0.md)
+- [统一版本变更记录](../CHANGELOG.md)
 
 ### 集成
 

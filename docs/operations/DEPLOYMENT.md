@@ -1,0 +1,70 @@
+# Keylo 生产部署手册
+
+适用范围：单实例 Keylo、PostgreSQL、Redis，linux/amd64 scratch 镜像。当前正式发布为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。历史版本没有新规范的 Cosign 签名证据，使用前需记录遗留风险；新版本必须满足 [Release 规范](RELEASE_POLICY.md)。不承诺多实例滚动升级、arm64 或跨区域高可用。
+
+## 1. 选择发布产物
+
+从 GitHub Release 的验收记录获取完整镜像 digest，不将 `latest`、候选标签或仓库 main 当成已发布版本。以下示例必须将 TAG、DIGEST 替换为实际已验收值；不要把占位符当成镜像。
+
+```bash
+TAG=填写正式Tag
+DIGEST=sha256:填写已核验的摘要
+export KEYLO_IMAGE="ghcr.io/bruceblink/keylo@$DIGEST"
+docker buildx imagetools inspect "ghcr.io/bruceblink/keylo:$TAG"
+docker pull --platform linux/amd64 "$KEYLO_IMAGE"
+docker run --rm "$KEYLO_IMAGE" --version
+cosign verify \
+  --certificate-identity "https://github.com/bruceblink/Keylo/.github/workflows/release.yml@refs/tags/$TAG" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  "$KEYLO_IMAGE"
+```
+
+确认正式标签解析到同一 digest，版本输出匹配 Tag。Cosign 命令用于执行新规范的版本；不把历史无签名版本的失败伪装为通过。新版本任何核验失败均停止部署。
+
+## 2. 准备配置与密钥
+
+获取与 Tag 匹配的 [Compose 模板](../../docker-compose.yml)，保留实际部署目录及既有项目名。首次部署生成并保护稳定 RSA 密钥、PostgreSQL 密码和加密凭据、Redis ACL/加密凭据、MFA_SECRET_KEY。只在全新环境生成；升级时不得重新生成或替换旧密钥。
+
+```bash
+cp .env.example .env
+python3 -m venv .venv
+.venv/bin/python -m pip install cryptography
+.venv/bin/python scripts/secret_tool.py generate-deployment --keep-database-plain
+.venv/bin/python scripts/secret_tool.py generate-rsa
+```
+
+根据 [密文配置](SECRET_ENCRYPTION.md) 与 [JWT 密钥轮换](KEY_ROTATION.md) 设置文件权限和备份。为 Compose 设置 ENVIRONMENT=production、OIDC_PUBLIC_ISSUER（公开 HTTPS issuer）、稳定 MFA_SECRET_KEY、ADMIN_CLIENT_ID、JWT_KEYS_DIR。MFA_SECRET_KEY 的格式以 .env.example 和实现为准。首次 PostgreSQL 启动需要受保护的 .secrets/.database_password 文件，保留 Compose 模板声明的所有 secret 来源，直至明确调整部署配置。Redis 不暴露宿主机端口；PostgreSQL 模板映射宿主机端口，生产必须通过防火墙或经验证的本地绑定限制访问。托管 JWT 轮换要求密钥目录可写；固定密钥部署不可调用托管轮换。
+
+## 3. 使用已核验镜像启动
+
+仓库基础 Compose 的 keylo 服务默认从源码构建且镜像名为 keylo-local:dev。生产必须覆盖为确切 digest，并禁止现场构建。保存以下文件为 compose.release.yml（使用 Docker Compose 2.24.4+ 支持的 !reset）：
+
+```yaml
+services:
+  keylo:
+    build: !reset null
+    image: ${KEYLO_IMAGE:?Set an approved image digest}
+```
+
+```bash
+docker compose -f docker-compose.yml -f compose.release.yml config --quiet
+docker compose -f docker-compose.yml -f compose.release.yml up -d --no-build --wait
+docker compose -f docker-compose.yml -f compose.release.yml ps
+docker compose -f docker-compose.yml -f compose.release.yml logs --tail=100 keylo
+```
+
+首次按 setup 向导完成管理员初始化；若 readiness 因首次 setup 未完成导致 wait 失败，先完成 setup 再重新检查。保持数据库和 Redis 持久卷。禁止生产使用 `docker compose down -v`、删除迁移账本或在未备份时重新初始化服务。日志与渲染配置可能包含敏感信息，禁止公开未脱敏内容。scratch 容器无 Shell，排障使用宿主机 Docker 和 HTTP 探针。
+
+## 4. 运行验收
+
+- 确认 /healthz、/readyz 返回 HTTP 200，/metrics 可读取，数据库迁移和 Redis 连接正常；setup 已完成。
+- 验证既有账号、MFA、JWT/JWKS、OIDC issuer 与登录、授权、SMTP/账户恢复（已配置时）及审计日志；检查未授权请求被拒绝。
+- 核对 Docker 实际运行的镜像 ID 与已拉取 digest 的本地镜像 ID 一致；记录镜像、Tag、配置基线、备份和检查时间。
+- 实际生产验收不可由 CI 替代；不宣称真实第三方 IdP 或多实例未经执行的测试通过。
+
+## 5. 升级与回退
+
+1. 暂停写入，备份 PostgreSQL（含 SQLx 账本）、Redis、JWT/MFA 密钥、凭据与实际配置，在隔离环境完成恢复演练。
+2. 阅读目标版本 CHANGELOG、Release 及特定升级说明。v2.1.2 到 v2.2.0 见 [专用升级说明](UPGRADE_2_2_0.md)。
+3. 停止旧实例，保持项目名、数据卷、密钥及 issuer，使用新 digest 重建 keylo 服务，执行迁移与运行验收。避免混合版本写入。
+4. 若失败，停止新版本，保留脱敏诊断，按经过演练的恢复点恢复旧数据库、Redis、密钥和配置，再启动旧 digest。不要直接让旧二进制连接已迁移数据库；评估恢复点后的写入损失。

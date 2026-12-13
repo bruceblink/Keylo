@@ -7,85 +7,50 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Existing git tag to publish, for example v1.0.0
+        description: Existing annotated tag; select this exact tag as the workflow ref
         required: true
-      publish_latest:
-        description: Also publish the latest image tag
-        required: false
-        default: 'true'
+        type: string
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: keylo-release
   cancel-in-progress: false
+
+permissions: {}
 
 jobs:
   publish:
-    name: Publish GitHub Release And GHCR Image
+    name: Validate, Sign And Publish GitHub Release And GHCR Image
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
+      actions: read
       contents: write
       packages: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref }}
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
 
-      - name: Resolve release tag
+      - name: Require exact main CI and version consistency
         id: version
-        shell: bash
         env:
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
-          PUBLISH_LATEST: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_latest || 'true' }}
-        run: |
-          version="${RELEASE_TAG#v}"
-          major_minor="$(echo "$version" | awk -F. 'NF >= 2 { print $1 "." $2 }')"
-          is_prerelease="false"
-          publish_latest="false"
-          publish_major_minor="false"
-
-          if [[ "$RELEASE_TAG" == *-* ]]; then
-            is_prerelease="true"
-          fi
-
-          if [[ "$PUBLISH_LATEST" == "true" && "$is_prerelease" == "false" ]]; then
-            publish_latest="true"
-          fi
-
-          if [[ "$is_prerelease" == "false" && -n "$major_minor" ]]; then
-            publish_major_minor="true"
-          fi
-
-          echo "tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "major_minor=${major_minor}" >> "$GITHUB_OUTPUT"
-          echo "is_prerelease=${is_prerelease}" >> "$GITHUB_OUTPUT"
-          echo "publish_latest=${publish_latest}" >> "$GITHUB_OUTPUT"
-          echo "publish_major_minor=${publish_major_minor}" >> "$GITHUB_OUTPUT"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Build setup web UI
-        working-directory: web
-        run: |
-          npm ci
-          npm run build
+        run: python3 scripts/release_gate.py "$RELEASE_TAG"
 
       - name: Derive image coordinates
         id: image
-        shell: bash
         run: |
-          owner="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
-          repo="$(echo "${GITHUB_REPOSITORY#*/}" | tr '[:upper:]' '[:lower:]')"
-          echo "image=ghcr.io/${owner}/${repo}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "candidate=$image:candidate-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -97,51 +62,161 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract Docker metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ steps.image.outputs.image }}
-          tags: |
-            type=raw,value=${{ steps.version.outputs.tag }}
-            type=raw,value=${{ steps.version.outputs.version }}
-            type=raw,value=${{ steps.version.outputs.major_minor }},enable=${{ steps.version.outputs.publish_major_minor == 'true' }}
-            type=sha,prefix=sha-
-            type=raw,value=latest,enable=${{ steps.version.outputs.publish_latest == 'true' }}
-          labels: |
-            org.opencontainers.image.title=Keylo
-            org.opencontainers.image.description=Unified authentication and authorization service built with Rust and Axum
-            org.opencontainers.image.vendor=bruceblink
+      - name: Refuse existing immutable image tags
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          set -euo pipefail
+          for suffix in "$TAG" "$VERSION" "sha-$SHA"; do
+            if output=$(docker buildx imagetools inspect "$IMAGE:$suffix" 2>&1); then
+              echo "::error::Immutable image tag already exists: $suffix"
+              exit 1
+            elif ! grep -Eiq 'not found|manifest unknown' <<<"$output"; then
+              echo "::error::Could not establish absence of image tag: $suffix"
+              exit 1
+            fi
+          done
 
-      - name: Build and push image
+      - name: Build and push candidate with SBOM and provenance
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
+          target: runtime
           push: true
           platforms: linux/amd64
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          tags: ${{ steps.image.outputs.candidate }}
+          labels: |
+            org.opencontainers.image.title=Keylo
+            org.opencontainers.image.description=Unified authentication and authorization service built with Rust and Axum
+            org.opencontainers.image.vendor=bruceblink
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.version.outputs.sha }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=keylo-runtime-amd64
+          cache-to: type=gha,scope=keylo-runtime-amd64,mode=max,ignore-error=true
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-
-      - name: Generate release notes
+      - name: Verify exact candidate digest and production Compose
+        timeout-minutes: 20
         env:
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          IMAGE: ${{ steps.image.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          python3 .github/scripts/generate_release_notes.py \
-            --tag "$RELEASE_TAG" \
-            --output release-notes.md
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          ref="$IMAGE@$DIGEST"
+          docker pull --platform linux/amd64 "$ref"
+          test "$(docker run --rm "$ref" --version)" = "keylo $VERSION"
+          docker buildx imagetools inspect --raw "$ref" | jq -e '.manifests | map(select(.platform.os == "linux" and .platform.architecture == "amd64")) | length == 1'
+          docker buildx imagetools inspect --format '{{json .SBOM}}' "$ref" > "$RUNNER_TEMP/keylo-sbom.json"
+          docker buildx imagetools inspect --format '{{json .Provenance}}' "$ref" > "$RUNNER_TEMP/keylo-provenance.json"
+          jq -e 'type == "object" and length > 0' "$RUNNER_TEMP/keylo-sbom.json"
+          jq -e 'type == "object" and length > 0' "$RUNNER_TEMP/keylo-provenance.json"
+          python3 -m venv "$RUNNER_TEMP/keylo-compose-venv"
+          "$RUNNER_TEMP/keylo-compose-venv/bin/python" -m pip install cryptography
+          "$RUNNER_TEMP/keylo-compose-venv/bin/python" scripts/check_production_compose.py --image "$ref"
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v4.1.0
+
+      - name: Sign and verify candidate digest
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ref="$IMAGE@$DIGEST"
+          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG"
+          cosign sign --yes "$ref"
+          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" > "$RUNNER_TEMP/keylo-signature.json"
+          jq -e 'type == "array" and length > 0' "$RUNNER_TEMP/keylo-signature.json"
+
+      - name: Promote verified digest and check every alias
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ steps.version.outputs.sha }}
+          MAJOR_MINOR: ${{ steps.version.outputs.major_minor }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          ref="$IMAGE@$DIGEST"
+          tags=("$TAG" "$VERSION" "sha-$SHA")
+          if [[ "$PRERELEASE" == false ]]; then
+            tags+=("$MAJOR_MINOR" latest)
+          fi
+          for suffix in "$TAG" "$VERSION" "sha-$SHA"; do
+            if output=$(docker buildx imagetools inspect "$IMAGE:$suffix" 2>&1); then
+              echo "::error::Immutable image tag appeared during release: $suffix"
+              exit 1
+            elif ! grep -Eiq 'not found|manifest unknown' <<<"$output"; then
+              exit 1
+            fi
+          done
+          for suffix in "${tags[@]}"; do
+            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$suffix" "$ref"
+            actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$suffix" | jq -er '.digest')
+            test "$actual" = "$DIGEST"
+          done
+          cosign verify --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" > /dev/null
+
+      - name: Generate release notes and evidence
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.version.outputs.sha }}
+          CI_RUN: ${{ steps.version.outputs.ci_run }}
+          IMAGE: ${{ steps.image.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/generate_release_notes.py --tag "$TAG" --output release-notes.md
+          tag_object=$(git rev-parse "refs/tags/$TAG")
+          git_tag_signature=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" --jq '.verification.reason')
+          {
+            printf '\n## Release evidence\n\n'
+            printf -- '- Source commit: %s\n' "$SHA"
+            printf -- '- Main CI: https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$CI_RUN"
+            printf -- '- Release run: https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+            printf -- '- Image: %s@%s (linux/amd64)\n' "$IMAGE" "$DIGEST"
+            printf -- '- Git tag signature status: %s\n' "$git_tag_signature"
+            printf -- '- Cosign identity: https://github.com/%s/.github/workflows/release.yml@refs/tags/%s\n' "$GITHUB_REPOSITORY" "$TAG"
+            printf -- '- Production Compose and digest smoke: passed\n- BuildKit SBOM and provenance: retrieved\n- Cosign verification: passed\n'
+          } >> release-notes.md
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          prerelease: ${{ steps.version.outputs.is_prerelease == 'true' }}
-          body_path: release-notes.md
-          generate_release_notes: false
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease --latest=false); else flags+=(--latest); fi
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md "${flags[@]}" \
+            "$RUNNER_TEMP/keylo-sbom.json" "$RUNNER_TEMP/keylo-provenance.json" "$RUNNER_TEMP/keylo-signature.json"
+
+      - name: Verify public Release and immutable image again
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.version.outputs.sha }}
+          IMAGE: ${{ steps.image.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json tagName,isDraft,isPrerelease,body,assets,url | jq -e --arg tag "$TAG" --arg sha "$SHA" --arg image "$IMAGE@$DIGEST" --argjson pre "$PRERELEASE" '
+            .tagName == $tag and .isDraft == false and .isPrerelease == $pre and
+            (.body | contains($sha) and contains($image)) and
+            ([.assets[].name] | sort == ["keylo-provenance.json","keylo-sbom.json","keylo-signature.json"])'
+          actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$TAG" | jq -er '.digest')
+          test "$actual" = "$DIGEST"
+          cosign verify --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$IMAGE@$DIGEST" > /dev/null

@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-13
 >
-> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项，历史数据处理、加密及 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
+> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项与四项 PR CI，已 Rebase 合并，独立 main CI 待最终核查；历史数据处理、加密及 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -28,6 +28,14 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 - `后续候选`：已有代码或验证缺口，但必须等当前切片完成后再确认实现范围。
 - `未排期`：不是当前主线任务；除非出现真实使用信号，否则不得转入实现。
 - `待环境验证`：功能边界已经写清，但验证所需的外部环境本次没有执行。
+
+### 1.1 交付与发布边界（2026-12-13）
+
+- 正式发布版本为 `v2.2.0`，后续主线变更记录在 [CHANGELOG](../../CHANGELOG.md) 的 Unreleased 区域；不将合并、CI 通过或候选镜像等同正式发布。
+- R16-A 运行时提交 `f1da09d912f9ef9d2ff8be125fa8aa7f1e095a8f` 的 [独立 main CI 48974248381](https://github.com/bruceblink/Keylo/actions/runs/48974248381) 四个 job 已全部成功；其后的 `63abe67f0a1d9e8793b153b99d84a89416ea5cb7` 仅修改本计划。R16-B1 [PR #31](https://github.com/bruceblink/Keylo/pull/31) 已通过四项 PR CI 并 Rebase 合并为 `8f6750b84d13c672be8fd23ea906ec63be1c8a2f`；独立 [main CI 49052892348](https://github.com/bruceblink/Keylo/actions/runs/49052892348) 在核查时仍执行中。状态变化以实际 CI 与最新阶段记录为准。
+- 版本号须根据实际变更和公开 API 兼容性确定；R16-A 移除凭据字段的客户端影响必须在版本冻结前复核。R16-B/R16-C 不因发布治理自动完成或合并。
+- 版本准备提交统一同步 Cargo.toml、Cargo.lock、README、CHANGELOG、开发计划和生产部署手册，并通过 PR 及精确版本提交的独立 main CI 后才可创建正式 Tag。只改文档的提交不继承其他 SHA 的发布资格。
+- Release 规范及验收证据清单见 [Release 规范](../operations/RELEASE_POLICY.md)，部署与回退见 [生产部署手册](../operations/DEPLOYMENT.md)。发布门禁失败时禁止补发未验收的镜像或移动正式 Tag；保持现有安全和功能 CI。
 
 ## 2. 线性路线
 
@@ -778,3 +786,15 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 先扩展三个已有显式专项，通过 PostgreSQL 布尔断言检查新账户不保存三列数据，旧运行时代码实际三项均因持久化凭据而失败。最终实现经统一专项入口实测 3/3 通过：公开首次登录、独立账户关联、真实 Chromium HTTPS 公开登录；在公开登录专项内以独立第二个 HTTPS fixture 复验同一合成账户重复登录，确认历史合成凭据和到期值未被修改、last_login_at 前进、账户数量仍为一。所有断言不输出凭据，独立验收数据库已清理，catalog 确认无残留。
 - 普通 Rust lib 测试 192 项通过、0 失败、3 项显式专项 ignored；验收入口自检 8/8；严格 Clippy 全目标、Rustfmt、Python 语法及 Git 差异检查通过。重新构建实际 production-mode Keylo，与独立 PostgreSQL 18.3、Redis 8.0.5、生成的 ACL 和加密配置执行同一 Compose OAuth 验收函数，原三十三组全部通过。本地实测不替代完整 Docker 镜像 CI。
 - R16-B1 仅停止新增留存及正常读取；现有数据库 schema、历史行和备份未执行清理、迁移、撤销或加密，provider client secret 仍为独立必需的上游交换配置，不混同于用户上游 token。本次不声称历史凭据已消除，也不声称已完成凭据加密。升级后不得把旧版二进制回滚理解为继续满足停止留存策略。下一步 R16-B2 应明确历史数据盘点（仅聚合计数，不读取值）、外部消费者核实、上游撤销、备份恢复与保留期限、迁移及回滚验收，再确定是否清理历史 token；对必须保留的 provider secret 独立设计密钥管理、加密及轮换。不得直接批量清理真实记录。本次候选 PR 待四项 CI 通过后合并；R16-C 会话策略、R17 出站策略未启动，不改生产 ACL、TLS、依赖、CI、发布版本或 Tag。
+
+#### 13.8.4 2026-12-13 R16-B1 PR 验收、合并及下一切片入口
+
+- [PR #31](https://github.com/bruceblink/Keylo/pull/31) 验收 head `2731a8014d83fa8a333ea4ce863b8caab736bf3c`，base `63abe67f0a1d9e8793b153b99d84a89416ea5cb7`，tree `6e10a53fbe2c2f3210b6b6d7c7ca593cb01344f3`；[CI 49044300603](https://github.com/bruceblink/Keylo/actions/runs/49044300603) 四个 job 及必要步骤均成功。[Run Tests](https://github.com/bruceblink/Keylo/actions/runs/49044300603/job/150857825140) 日志确认 359 项常规 Rust 测试通过、0 失败，LLVM 行覆盖率 73.80%（24399/33060），受控 Chromium 7 项、真实服务 Chromium 6 项通过；[Production Compose](https://github.com/bruceblink/Keylo/actions/runs/49044300603/job/150857825343) 原三十三组 OAuth 回归通过。默认 CI 的三项显式 OAuth 专项与既有专用故障探针 ignored 不计入常规测试数量。
+- 本轮在独立 Sprite 临时目录克隆并核实精确 head/tree、Git 差异检查和调用点；本轮 Sprite 没有 PostgreSQL、NSS certutil 等专项前提，三项显式专项以第 13.8.3 节的原有真实测试记录为依据，不宣称本轮再次运行。无未解决审查线程。已写入 [PR 审计说明](https://github.com/bruceblink/Keylo/pull/31#issuecomment-7663874950)。
+- 以 expected head SHA 执行 Rebase 合并，远端 main 为 `8f6750b84d13c672be8fd23ea906ec63be1c8a2f`，tree 与 PR 验收 tree 完全一致，原分支已自动删除。[独立 main CI 49052892348](https://github.com/bruceblink/Keylo/actions/runs/49052892348) 已启动，记录时仍未完成。发布治理 PR #32 重新基于该 main，旧 PR CI 不能替代新 head 的验收；不推送 Tag、不发布或部署。
+
+**下一切片 R16-B2：历史上游凭据盘点与保留策略（只读预审，未实现）。** 在新独立 main CI 和发布治理 PR 完成后进入独立业务 PR。
+
+- 已核对实际 schema：`migrations/20260405120000_create_schema.sql` 中 `user_oauth_accounts.access_token`、`refresh_token` 为可空 TEXT，`token_expires_at` 为可空 TIMESTAMP；唯一约束为 provider_id/provider_user_id，账户与用户、provider 外键级联删除。后续索引迁移不改变这些列；R16-B1 正常登录、关联与读取路径不再保留或加载两类 token。
+- 拟采用独立离线、只读聚合盘点，不增加在线 API，不查询实际 token、用户名、邮箱、账户标识或 provider secret，不连接生产库。定义单一快照中的总行数、含任一历史 token 的行数、access-only/refresh-only/both/none 四个互斥计数、非空历史 expiry 及其与凭据存在性的交叉计数；空字符串应作为非 NULL 留存单独识别，不能当作不存在；不得用 expiry 推断 refresh token 可用性。先在合成数据中验证计数互斥、覆盖、空表、NULL、空字符串及错误退出，无真实数据输出。
+- 后续独立决策：外部消费者与 provider 撤销能力核实、备份与日志留存边界、恢复演练、清理的不可逆影响、旧运行时回滚重新写入风险。只有完成明确风险评估后才能另开清理/迁移切片；不得把只读盘点等同历史数据已删除，也不得自动撤销真实上游授权。provider client secret 加密及密钥轮换独立设计，不混入 R16-B2；R16-C 和 R17 仍待后续。
