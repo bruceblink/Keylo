@@ -1,24 +1,43 @@
 # Keylo CHANGELOG
 
-本文件记录用户可见变更、安全修复、兼容性与运维影响。Unreleased 只记录已合并且尚未正式发布的内容；进行中的 PR 不作为已发布功能。历史详情以 GitHub Release 和对应 Tag 为准。版本选择、冻结、签名和验收规则见 [Release 规范](docs/operations/RELEASE_POLICY.md)。
+本文件记录用户可见变更、安全修复、兼容性与运维影响。Unreleased 记录未纳入已冻结版本的变更；带日期的候选版本章节可以在发布准备时建立，日期为拟定日期，是否发布及实际发布日期以 GitHub Release 和对应 Tag 为准。版本选择、冻结、签名和验收规则见 [Release 规范](docs/operations/RELEASE_POLICY.md)。
 
 ## [Unreleased]
 
+暂无冻结范围之外的已合并功能。Provider 凭据加密、真实历史凭据处置、R16-C 及 R17 属于后续开发，不计入本候选版本。
+
+## [3.0.0-rc.1] - 2026-12-13
+
+预发布候选；本章记录冻结范围，不证明 Tag、镜像或 GitHub Release 已经发布。稳定版本仍为 v2.2.0。升级前必须阅读 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)。
+
 ### 安全与修复
 
-- R14：使 Redis 登录锁定计数及状态更新具有权威性和原子性，保留现有生产 Redis ACL 兼容性。
-- R15：验证 OAuth 授权 URL 和回调参数，将版本化授权事务绑定到浏览器及 provider 上下文；补充受信 TLS、真实数据库和跨站浏览器回归。
-- R16-A：旧公开 OAuth 登录响应仍签发 Keylo access token，refresh_token 字段保留但固定为 null；账户关联与列表仅返回明确的账户元数据，不再返回上游 access_token 或 refresh_token。上游凭据存储和统一 Keylo refresh session 不在 R16-A 范围。
+- R14：Redis 登录锁定计数、状态更新和清除具有权威性和原子性，保持生产 Redis ACL 兼容性。
+- R15：严格构造 OAuth 授权 URL、验证回调参数；版本化一次性授权事务绑定 provider、浏览器证明、授权用途和账户关联上下文，改进授权错误响应与日志保护。
+- R16-A：公开 OAuth 登录仅返回 Keylo 自身 access token，refresh_token 字段固定为 null；账户关联与列表只返回账户元数据，不再返回上游 access_token 或 refresh_token。
+- R16-B1：停止新上游 token 与 expiry 留存；重复登录仅更新 last_login_at，正常账户查询不读取历史 token。历史数据库列及历史值保持原状。
 
-- R16-B1：新关联账户不再保留上游 access/refresh token 或 expiry；重复登录只更新 last_login_at，正常账户查询不读取历史 token。原数据库列及历史值保留，尚未执行迁移、删除、加密或上游撤销。
+### 运维与验证
 
-- R16-B2：新增隔离快照历史 OAuth 上游凭据只读聚合盘点工具及原生 PostgreSQL 门禁，固定 JSON 计数契约，拒绝特权/写权限角色与静默 RLS 过滤；只统计，不清理或撤销历史凭据。
+- R16-B2：新增隔离快照历史凭据只读聚合盘点及原生 PostgreSQL 验收门禁。
+- 新增使用完整 45 个 SQL 文件的合成处置、事务回滚、幂等、原生 pg_dump/pg_restore 恢复演练；不提供生产清理 CLI 或自动清理迁移。
+- Release 工作流新增精确 main SHA CI 门禁、候选 GHCR digest、生产 Compose 复验、SBOM/provenance、Cosign 签名和 GitHub Release 核验。预发布不更新稳定浮动标签。
 
-### 兼容性与验收边界
+### 不兼容变更
 
-- 依赖旧 OAuth 响应凭据字段的外部客户端须调整；仓库外消费者兼容性尚未验证，冻结版本前必须评估 SemVer 影响。
-- R15 的补充跨账户、同账户不同 token、跨用途端到端专项按维护者调整范围未执行；真实第三方 IdP、生产 TLS 部署及混合版本滚动部署不可宣称已验收。
-- R16-B1 已合并，未发布；外部 Rust 数据访问 API 及历史 token_expires_at 语义需要兼容性评估。回滚旧版可能重新引入凭据留存。历史凭据盘点、保留与处置是后续切片；不声称历史凭据已消除。发布治理 PR #32 已通过四项 CI 并合并；新正式发布仍须验证版本准备提交的独立 main CI、候选镜像、签名和 GitHub Release。R16-B2 只读盘点工具已通过四项 PR CI 并合并；生产盘点、处置授权、保留期限、实际备份恢复与真实上游撤销仍未完成。
+- 旧版未完成的 OAuth state/授权事务必须重新发起。不可混合新旧运行时处理授权签发与回调。
+- 浏览器必须保留独立的事务 Cookie。账户关联必须通过 POST /api/oauth/link/start/{provider} 创建独立事务，再以同一浏览器及对应 access token 完成关联。旧公开登录 state 不可用于账户关联。
+- 重复或格式非法的授权/回调参数将被拒绝。不得依赖旧版宽松解析。
+- 公开 OAuth 登录的 refresh_token 固定为 null，关联和列表不再提供上游凭据。新关联账户的 token_expires_at 为 null，历史值仅为元数据，不能视为当前会话或上游凭据有效性证明。
+- 内部公开 Rust 数据访问 API 和模型有变化。外部消费者兼容性尚未验证。
+
+### 适用范围与已知限制
+
+- 相对 v2.2.0 无新增、删除或修改 SQL 迁移文件。仅支持已验收的 linux/amd64 单实例配置；不宣称混合版本滚动升级、真实第三方 IdP 或实际生产升级/恢复已经验证。
+- R15 按维护者调整的范围未执行补充跨账户、同账户不同 token、跨用途端到端专项；明确保留该未覆盖项。
+- R16-B1 不清除历史上游凭据；备份、WAL、日志及上游授权不因停止留存而消失。Provider client secret 的数据库加密与密钥管理尚未实现。
+- 真实历史数据盘点、保留期限审批、生产处置、实际业务备份恢复和真实上游撤销尚未完成。R16-C 统一会话及 R17 出站策略不在本版本范围。
+- 必须等待版本准备提交的四项 PR CI 及精确独立 main CI；发布后的镜像、签名和 GitHub Release 证据另行核验。
 
 ## [2.2.0] - 2026-12-11
 
@@ -38,6 +57,7 @@
 
 参见 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 与 [历史发布说明](docs/archive/releases/README.md)。
 
-[Unreleased]: https://github.com/bruceblink/Keylo/compare/v2.2.0...main
+[Unreleased]: https://github.com/bruceblink/Keylo/compare/e424e3a3d27f122dea471dc5ab4b76f3b1cdb054...main
+[3.0.0-rc.1]: https://github.com/bruceblink/Keylo/compare/v2.2.0...e424e3a3d27f122dea471dc5ab4b76f3b1cdb054
 [2.2.0]: https://github.com/bruceblink/Keylo/compare/v2.1.2...v2.2.0
 [2.1.2]: https://github.com/bruceblink/Keylo/releases/tag/v2.1.2

@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-13
 >
-> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项、四项 PR CI 及独立 main CI；Release 治理 PR 已验收合并。R16-B2 只读盘点工具已通过四项 PR CI 并合并，独立 main CI 待核查；当前只进行历史数据处置决策及合成恢复演练，真实数据处置、加密及 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
+> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项、四项 PR CI 及独立 main CI；Release 治理 PR 已验收合并。R16-B2 只读盘点工具的 PR 及独立 main CI 已通过；合成处置与恢复演练 PR #34 四项 CI 通过并已合并。当前冻结 v3.0.0-rc.1 发布准备，真实数据处置、Provider 加密及 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -31,8 +31,8 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 
 ### 1.1 交付与发布边界（2026-12-13）
 
-- 正式发布版本为 `v2.2.0`，后续主线变更记录在 [CHANGELOG](../../CHANGELOG.md) 的 Unreleased 区域；不将合并、CI 通过或候选镜像等同正式发布。
-- R16-A 运行时提交 `f1da09d912f9ef9d2ff8be125fa8aa7f1e095a8f` 的 [独立 main CI 48974248381](https://github.com/bruceblink/Keylo/actions/runs/48974248381) 四个 job 已全部成功；其后的 `63abe67f0a1d9e8793b153b99d84a89416ea5cb7` 仅修改本计划。R16-B1 [PR #31](https://github.com/bruceblink/Keylo/pull/31) 已通过四项 PR CI 并 Rebase 合并为 `8f6750b84d13c672be8fd23ea906ec63be1c8a2f`；独立 [main CI 49052892348](https://github.com/bruceblink/Keylo/actions/runs/49052892348) 在核查时仍执行中。状态变化以实际 CI 与最新阶段记录为准。
+- 稳定版本为 `v2.2.0`；本源码准备 `v3.0.0-rc.1`，冻结范围见 [CHANGELOG](../../CHANGELOG.md) 对应版本章节与 [候选版本升级说明](../operations/UPGRADE_3_0_0_RC_1.md)。不将版本号、合并、CI 通过或候选镜像等同正式发布。
+- R16-A 运行时提交 `f1da09d912f9ef9d2ff8be125fa8aa7f1e095a8f` 的 [独立 main CI 48974248381](https://github.com/bruceblink/Keylo/actions/runs/48974248381) 四个 job 已全部成功；其后的 `63abe67f0a1d9e8793b153b99d84a89416ea5cb7` 仅修改本计划。R16-B1 [PR #31](https://github.com/bruceblink/Keylo/pull/31) 已通过四项 PR CI 并 Rebase 合并为 `8f6750b84d13c672be8fd23ea906ec63be1c8a2f`；独立 [main CI 49052892348](https://github.com/bruceblink/Keylo/actions/runs/49052892348) 已通过四项检查。状态变化以实际 CI 与最新阶段记录为准。
 - 版本号须根据实际变更和公开 API 兼容性确定；R16-A 移除凭据字段的客户端影响必须在版本冻结前复核。R16-B/R16-C 不因发布治理自动完成或合并。
 - 版本准备提交统一同步 Cargo.toml、Cargo.lock、README、CHANGELOG、开发计划和生产部署手册，并通过 PR 及精确版本提交的独立 main CI 后才可创建正式 Tag。只改文档的提交不继承其他 SHA 的发布资格。
 - Release 规范及验收证据清单见 [Release 规范](../operations/RELEASE_POLICY.md)，部署与回退见 [生产部署手册](../operations/DEPLOYMENT.md)。发布门禁失败时禁止补发未验收的镜像或移动正式 Tag；保持现有安全和功能 CI。
@@ -821,3 +821,10 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 详细决策前提、保留政策、外部消费者、上游撤销、备份/WAL/日志、回滚限制见 [历史 OAuth 上游凭据盘点](../operations/OAUTH_CREDENTIAL_INVENTORY.md)。当前无生产盘点、外部消费者确认、真实上游撤销、保留期限审批或真实数据恢复证据；不能启动生产清理或宣称历史数据处置完成。R16-C 与 R17 仍按计划后续推进。不改版本、Tag 或发布策略。
 
 - 2026-12-13 在精确候选提交 `dbfe23ff984f6c1bc922804abe166cb69d60e873`、tree `69ef670dc6bb549b3a99d9af7f22e00be355307a` 上完成隔离 Sprite 原生验证：PostgreSQL server 17.12，psql/pg_dump/pg_restore 均为 17.12。服务使用临时 `@embedded-postgres/linux-x64@17.12.0-beta.19` 二进制分发包，客户端从 PostgreSQL APT 仓库 trixie-pgdg 的 Packages 元数据取得 postgresql-client-17 与 libpq5，下载文件 SHA-256 与元数据匹配；此处未独立验证 APT 元数据的签名，不把本地工具获取等同正式供应链验收。所有二进制、动态库链接、数据库、凭据、合成备份均位于临时目录，不安装系统软件或接触生产数据。实际执行完整 45 个 SQL 迁移文件，原盘点 7/7 单元测试、6/6 原生 PostgreSQL 专项、新增处置与备份恢复 6/6 组全部通过，Python 编译、Actionlint 与 Git diff 检查通过；catalog 确认临时数据库和角色零残留，临时服务及目录已清理。明确验证事务失败后恢复、置空仅影响三列、关联及相关认证表指纹不变、重复执行零更新、pg_dump/pg_restore 在独立数据库恢复原合成数据、模拟旧版本写入后盘点重新发现留存。此证据仅针对合成数据与 raw SQL 迁移链，不是 SQLx 账本、真实业务备份恢复、上游撤销、实际旧二进制回滚或生产处置验收。远端 CI 与独立 main CI 仍需核验。
+
+#### 13.8.9 2026-12-13 合成处置演练验收及 v3.0.0-rc.1 发布冻结
+
+- R16-B2 独立 [main CI 49062281513](https://github.com/bruceblink/Keylo/actions/runs/49062281513) 已完成四项检查。[PR #34](https://github.com/bruceblink/Keylo/pull/34) 精确验收 head `8cb0e84e854c8872abdb4aab8a2a13c3408bb6b0`、tree `3c21722a173c6ed87f67a57f81372bccd176df22`，[CI 49062570695](https://github.com/bruceblink/Keylo/actions/runs/49062570695) 四项及必要步骤均通过。Run Tests 实际通过 7/7 单元测试、6/6 原生盘点组、6/6 合成处置及备份恢复组、359 项常规 Rust 测试，LLVM 行覆盖率 73.80%（24397/33060）；合成库执行 45 个 SQL 文件，真实服务浏览器 6 项通过。已 Rebase 合并至 `e424e3a3d27f122dea471dc5ab4b76f3b1cdb054`，合并 tree 与验收一致。其独立 [main CI 49063887435](https://github.com/bruceblink/Keylo/actions/runs/49063887435) 在版本准备时尚待核验。
+- 发布范围以该合并提交冻结；相对 v2.2.0 共 26 个提交、33 个文件，无迁移文件变化。OAuth 授权事务及响应字段存在不兼容变化，采用 SemVer 主版本递增，先准备 `v3.0.0-rc.1`，不提前准备稳定 v3.0.0。同步 Cargo.toml、Cargo.lock、README、CHANGELOG、开发计划、部署及专用升级说明；私有 web 子包具有独立版本，不更改。此 PR 仅版本与文档准备，不修改业务代码、依赖版本、CI 或 Release 门禁。
+- 版本准备 PR 必须等上述独立 main CI 成功，并通过自己的全部 CI 才能 Rebase 合并；合并后必须核验精确版本准备 main SHA 的独立 CI，随后执行 release_gate.py --pre-tag 才允许创建附注 Tag。预发布不覆盖 latest 或稳定 major.minor。GHCR digest、生产 Compose、签名、SBOM/provenance、GitHub Release 仍待实际发布验证。
+- Provider 加密原型不属于候选交付；真实历史凭据清理、保留审批、R16-C、R17 同样不纳入冻结范围。在候选版本发布验收前不并行扩展业务切片。后续稳定版本需新的版本准备及验收，明确已知兼容性和未覆盖项。升级/回退按 [专用升级说明](../operations/UPGRADE_3_0_0_RC_1.md)，不对真实数据或生产环境执行操作。

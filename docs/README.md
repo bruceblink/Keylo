@@ -24,6 +24,7 @@
 - [Release 规范](operations/RELEASE_POLICY.md)
 - [历史 OAuth 上游凭据盘点](operations/OAUTH_CREDENTIAL_INVENTORY.md)
 - [v2.2.0 升级与发布前检查](operations/UPGRADE_2_2_0.md)
+- [v3.0.0-rc.1 升级与验收说明](operations/UPGRADE_3_0_0_RC_1.md)
 - [统一版本变更记录](../CHANGELOG.md)
 
 ### 集成

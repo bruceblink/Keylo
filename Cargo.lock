@@ -1628,7 +1628,7 @@ dependencies = [
 
 [[package]]
 name = "keylo"
-version = "2.2.0"
+version = "3.0.0-rc.1"
 dependencies = [
  "aes-gcm",
  "anyhow",
