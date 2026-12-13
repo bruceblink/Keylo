@@ -814,8 +814,10 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - Release 治理 [main CI 49055587810](https://github.com/bruceblink/Keylo/actions/runs/49055587810) 已全部通过。[PR #33](https://github.com/bruceblink/Keylo/pull/33) 精确验收 head `7d3cc262cd03427ba30155336ef708048dbfbaed`，tree `a0fb58aa060890cbcda144f172d4a729338b5739`，[CI 49056281242](https://github.com/bruceblink/Keylo/actions/runs/49056281242) 四项及必要步骤全部成功；[Run Tests](https://github.com/bruceblink/Keylo/actions/runs/49056281242/job/150897021010) 实际执行 7 项盘点单元测试与 6 组原生 PostgreSQL 专项并成功，359 项常规 Rust 测试通过、0 失败、LLVM 行覆盖率 73.80%（24397/33060），真实服务浏览器 6 项通过。无未解决审查线程。
 - Rebase 合并至 `6f2f1c8d50af19cb1b6560aac944b4ffecc3f35a`，远端 main tree 与验收 tree 完全一致，原开发分支已删除。[独立 main CI 49062281513](https://github.com/bruceblink/Keylo/actions/runs/49062281513) 已启动，需核实成功才能合并后续候选。未推送 Tag、未发布或部署。
 
-#### 13.8.8 历史凭据处置决策与合成恢复演练（候选，未完成验收）
+#### 13.8.8 历史凭据处置决策与合成恢复演练（本地验收通过，远端 CI 待验证）
 
 - 当前仅执行风险收敛：复核真实 SQL 迁移及数据边界，新增测试专用原生 PostgreSQL 演练，使用随机命名数据库与合成记录；真实业务数据库不连接，历史值不读取，不新增生产迁移或可直接清理真实记录的工具。
 - 测试覆盖：完整当前 SQL migration 文件链（非 SQLx migration ledger）、显式回滚及注入失败、逻辑置空三列、关联及其他认证表指纹不变、重复处置幂等、原生 pg_dump/pg_restore 恢复原数据至独立库，以及模拟旧版再次留存风险。必须使用实际数据库与备份工具执行并检查所有资源清理；无依赖时失败，不以原型替代。复用现有 PostgreSQL CI 服务，不新增常驻服务。
 - 详细决策前提、保留政策、外部消费者、上游撤销、备份/WAL/日志、回滚限制见 [历史 OAuth 上游凭据盘点](../operations/OAUTH_CREDENTIAL_INVENTORY.md)。当前无生产盘点、外部消费者确认、真实上游撤销、保留期限审批或真实数据恢复证据；不能启动生产清理或宣称历史数据处置完成。R16-C 与 R17 仍按计划后续推进。不改版本、Tag 或发布策略。
+
+- 2026-12-13 在精确候选提交 `dbfe23ff984f6c1bc922804abe166cb69d60e873`、tree `69ef670dc6bb549b3a99d9af7f22e00be355307a` 上完成隔离 Sprite 原生验证：PostgreSQL server 17.12，psql/pg_dump/pg_restore 均为 17.12。服务使用临时 `@embedded-postgres/linux-x64@17.12.0-beta.19` 二进制分发包，客户端从 PostgreSQL APT 仓库 trixie-pgdg 的 Packages 元数据取得 postgresql-client-17 与 libpq5，下载文件 SHA-256 与元数据匹配；此处未独立验证 APT 元数据的签名，不把本地工具获取等同正式供应链验收。所有二进制、动态库链接、数据库、凭据、合成备份均位于临时目录，不安装系统软件或接触生产数据。实际执行完整 45 个 SQL 迁移文件，原盘点 7/7 单元测试、6/6 原生 PostgreSQL 专项、新增处置与备份恢复 6/6 组全部通过，Python 编译、Actionlint 与 Git diff 检查通过；catalog 确认临时数据库和角色零残留，临时服务及目录已清理。明确验证事务失败后恢复、置空仅影响三列、关联及相关认证表指纹不变、重复执行零更新、pg_dump/pg_restore 在独立数据库恢复原合成数据、模拟旧版本写入后盘点重新发现留存。此证据仅针对合成数据与 raw SQL 迁移链，不是 SQLx 账本、真实业务备份恢复、上游撤销、实际旧二进制回滚或生产处置验收。远端 CI 与独立 main CI 仍需核验。
