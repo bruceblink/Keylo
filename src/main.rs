@@ -100,6 +100,11 @@ async fn healthcheck() -> Result<(), anyhow::Error> {
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     match std::env::args_os().nth(1).as_deref() {
+        Some(argument) if argument == "oauth-provider-credentials" => {
+            return keylo::provider_migration_cli::run(std::env::args_os().skip(2))
+                .await
+                .map_err(anyhow::Error::msg);
+        }
         Some(argument) if argument == "healthcheck" => return healthcheck().await,
         Some(argument) if argument == "--version" => {
             println!("keylo {}", env!("CARGO_PKG_VERSION"));

@@ -16,9 +16,9 @@ use std::{collections::BTreeMap, fmt};
 
 pub(crate) const MAX_CONFIG_BYTES: usize = 8192;
 const MAX_KEYS: usize = 8;
-const MAX_PROVIDER_ID_BYTES: usize = 256;
-const MAX_SECRET_BYTES: usize = 4096;
-const MAX_ENVELOPE_BYTES: usize = 5600;
+pub(crate) const MAX_PROVIDER_ID_BYTES: usize = 256;
+pub(crate) const MAX_SECRET_BYTES: usize = 4096;
+pub(crate) const MAX_ENVELOPE_BYTES: usize = 5600;
 const AAD_DOMAIN: &[u8] = b"keylo/provider-client-secret/v1";
 const PREFIX: &str = "provider-secret";
 const VERSION: &str = "v1";

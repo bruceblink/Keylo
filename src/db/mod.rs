@@ -15,6 +15,7 @@ pub mod identity;
 pub mod machine;
 pub mod mfa;
 pub mod oauth;
+pub mod oauth_provider_migration;
 pub mod oidc;
 pub mod oidc_upstream;
 pub mod organization;
