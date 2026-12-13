@@ -839,7 +839,7 @@ OAuth state 现在对应版本化授权事务记录，包含提供商 ID、配�
 
 授权跳转地址采用结构化 URL 构造。提供商 authorization_url 必须为包含主机的 HTTPS URL，不允许 URL 凭据或 fragment。允许保留合法固定查询及普通请求附加参数；名称必须由非空 ASCII unreserved 字符组成（字母、数字、连字符、点、下划线、波浪号）。固定查询与附加查询之间及各自内部均不允许重名（ASCII 不区分大小写），也不得提供由服务端控制的 OAuth/OIDC 协议字段。所有参数值按表单规则严格解码并重新编码，拒绝非法百分号编码、非法 UTF-8 和控制字符。校验在创建 state 之前完成；错误返回 HTTP 400，错误消息为 Invalid OAuth authorization URL 或 Invalid OAuth authorization parameters，不返回原始参数值。原来使用重复参数、保留字段或非规范参数名的调用方需要调整。两个授权开始 handler 的内部签发错误响应同样设置 Cache-Control: no-store 与 Referrer-Policy: no-referrer；失败不签发重定向或事务 Cookie，也不清除其他事务 Cookie。此规则不改变鉴权中间件自身的拒绝响应。该契约已在 R15 约定验收范围内通过。
 
-R16-A 响应契约（候选变更，未发布）：公开 OAuth 登录响应的 access_token 是 Keylo 自身签发的 access token，refresh_token 保留 JSON 字段但当前固定为 null。该旧登录流程尚未创建 Keylo refresh session，不返回或接受上游提供商的 refresh token 作为 Keylo 刷新凭据。调用方不得依赖该字段返回上游 token。现有用户信息、token_type、expires_in 及 access token 签发行为不变。
+R16-A 响应契约（已合并，未发布）：公开 OAuth 登录响应的 access_token 是 Keylo 自身签发的 access token，refresh_token 保留 JSON 字段但当前固定为 null。该旧登录流程尚未创建 Keylo refresh session，不返回或接受上游提供商的 refresh token 作为 Keylo 刷新凭据。调用方不得依赖该字段返回上游 token。现有用户信息、token_type、expires_in 及 access token 签发行为不变。
 
 ### 8.2 OAuth 管理接口（admin）
 
@@ -859,7 +859,9 @@ R16-A 响应契约（候选变更，未发布）：公开 OAuth 登录响应的 
 
 账户关联使用独立的 `POST /api/oauth/link/start/{provider}`，仍受现有 admin 权限及人类用户 uid 要求保护，并在启用 MFA 时沿用已有中间件校验。调用成功返回 `data.authorization_url`，同时设置该事务 Cookie。浏览器应在 Keylo HTTPS origin 接收 Cookie，再导航到授权 URL；返回后由已配置的账户关联回调客户端将 provider、code 和 state 提交到 `POST /api/oauth/link`，并携带同一浏览器 Cookie 和开始关联时使用的同一 access token。事务与用户、Principal、组织上下文和 access token JTI 绑定，且有效期不超过该 token 的有效期。公开登录事务不能用于账户关联，关联事务不能用于公开登录。原先直接使用公开登录 state 进行关联的调用方式不再支持。隔离环境中的真实 HTTPS 提供商交换、Chromium 跨站公开登录及账户关联正向流程已经通过专项验收。补充跨账户、不同 access token 和跨用途的负向端到端测试按维护者决定不作为 R15 退出条件，仍属明确未覆盖项。启用 MFA 的账户关联浏览器 UI、真实第三方 IdP 和生产混合版本部署未获专项验收。上述 R15 变更已合并，尚未正式发布。
 
-R16-A 响应契约（候选变更，未发布）：GET /api/oauth/accounts 的 data 数组元素及 POST /api/oauth/link 成功响应的 data 对象均使用独立账户元数据模型，保留 id、user_id、provider_id、provider_user_id、provider_username、provider_email、token_expires_at、linked_at 和 last_login_at，不再包含上游 access_token 或 refresh_token 字段。token_expires_at 仍表示现有上游凭据到期元数据。此次仅缩减对外响应，不改变现有数据库凭据存储、更新、迁移或会话撤销策略。依赖被移除字段的客户端须调整；仓库外部调用方兼容性尚未验证。
+R16-A 响应契约（已合并，未发布）：GET /api/oauth/accounts 的 data 数组元素及 POST /api/oauth/link 成功响应的 data 对象均使用独立账户元数据模型，保留 id、user_id、provider_id、provider_user_id、provider_username、provider_email、token_expires_at、linked_at 和 last_login_at，不再包含上游 access_token 或 refresh_token 字段。token_expires_at 为可空的历史上游凭据到期元数据，不表示 Keylo 会话有效期。依赖被移除字段的客户端须调整；仓库外部调用方兼容性尚未验证。
+
+R16-B1 存储契约（候选变更，未发布）：公开 OAuth 登录和独立账户关联仅在当前 userinfo 请求中使用提供商 access token，不再持久化新签发的上游 access token 或 refresh token。新账户的 token_expires_at 为 null；历史账户保留原有凭据及其历史到期元数据，重复登录仅更新 last_login_at。正常账户数据库查询不再载入已保存的上游 token。原数据库列仍保留，本次不迁移、删除或加密历史凭据，不改变 provider client secret 的存储策略。外部客户端不得将历史 token_expires_at 当作当前可用凭据或会话有效性的证明。回滚旧运行时可能恢复旧留存行为，须在部署决策中明确此边界。
 
 ### 8.3 统一身份源注册中心（admin）
 

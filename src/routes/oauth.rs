@@ -729,6 +729,7 @@ async fn complete_oauth_login(
             ))
         }
     };
+    drop(token_response);
 
     // 检查是否已有关联账户
     let existing_account = find_oauth_account_by_provider_user_id(db, &provider.id, &user_info.id)
@@ -744,26 +745,18 @@ async fn complete_oauth_login(
         })?;
 
     let user_id = if let Some(account) = existing_account {
-        // 更新token信息
-        update_oauth_account_tokens(
-            db,
-            &account.id,
-            Some(&token_response.access_token),
-            token_response.refresh_token.as_deref(),
-            token_response.expires_in.map(|expires| {
-                chrono::Local::now().naive_utc() + chrono::Duration::seconds(expires)
-            }),
-        )
-        .await
-        .map_err(|e| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({
-                    "success": false,
-                    "error": format!("Failed to update tokens: {}", e)
-                })),
-            )
-        })?;
+        // Upstream credentials are needed only for the current userinfo request.
+        record_oauth_account_login(db, &account.id)
+            .await
+            .map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({
+                        "success": false,
+                        "error": format!("Failed to record OAuth login: {}", e)
+                    })),
+                )
+            })?;
 
         account.user_id
     } else {
@@ -800,11 +793,6 @@ async fn complete_oauth_login(
             &user_info.id,
             user_info.login.as_deref(),
             user_info.email.as_deref(),
-            Some(&token_response.access_token),
-            token_response.refresh_token.as_deref(),
-            token_response.expires_in.map(|expires| {
-                chrono::Local::now().naive_utc() + chrono::Duration::seconds(expires)
-            }),
         )
         .await
         .map_err(|e| {
@@ -1020,6 +1008,7 @@ async fn complete_oauth_account_link(
             ))
         }
     };
+    drop(token_response);
 
     // 检查是否已被其他用户关联
     if (find_oauth_account_by_provider_user_id(db, &provider.id, &user_info.id)
@@ -1052,11 +1041,6 @@ async fn complete_oauth_account_link(
         &user_info.id,
         user_info.login.as_deref(),
         user_info.email.as_deref(),
-        Some(&token_response.access_token),
-        token_response.refresh_token.as_deref(),
-        token_response
-            .expires_in
-            .map(|expires| chrono::Local::now().naive_utc() + chrono::Duration::seconds(expires)),
     )
     .await
     {
@@ -1669,6 +1653,22 @@ mod authorization_url_tests {
         println!("Verified legacy OAuth TLS transport: one exchange and one userinfo request");
     }
 
+    // Check only presence, never read or print a stored credential value.
+    async fn assert_oauth_account_has_no_stored_credentials(pool: &sqlx::PgPool, account_id: &str) {
+        let empty: bool = sqlx::query_scalar(
+            "SELECT access_token IS NULL AND refresh_token IS NULL AND token_expires_at IS NULL
+             FROM user_oauth_accounts WHERE id = $1",
+        )
+        .bind(account_id)
+        .fetch_one(pool)
+        .await
+        .expect("Check synthetic account storage contract");
+        assert!(
+            empty,
+            "New OAuth account must not retain upstream credentials or expiry"
+        );
+    }
+
     /// Separate, explicit database-dependent acceptance. Keep dependency-free
     /// cargo test --lib working; the full integration suite must run this test.
     #[tokio::test]
@@ -1714,72 +1714,83 @@ mod authorization_url_tests {
             Some(Arc::new(pool.clone())),
         )
         .expect("Create isolated application state");
-        let trusted = fixture.client(true);
+        fn login_server(state: AppState, trusted: reqwest::Client) -> axum_test::TestServer {
+            // Only the test router supplies a fixture-trusted client. The public
+            // runtime route calls this same callback with default certificate roots.
+            let router = Router::new()
+                .route("/v1/auth/oauth/login/{provider}", get(oauth_login))
+                .route(
+                    "/v1/auth/oauth/callback/{provider}",
+                    get(
+                        move |State(state): State<AppState>,
+                              Path(provider_name): Path<String>,
+                              headers: HeaderMap,
+                              RawQuery(query): RawQuery| {
+                            let trusted = trusted.clone();
+                            async move {
+                                oauth_callback_with_client(
+                                    state,
+                                    provider_name,
+                                    headers,
+                                    query.as_deref(),
+                                    Some(&trusted),
+                                )
+                                .await
+                            }
+                        },
+                    ),
+                )
+                .with_state(state);
+            axum_test::TestServer::builder()
+                .http_transport()
+                .do_not_save_cookies()
+                .build(router)
+        }
 
-        // Only the test router supplies a fixture-trusted client. The public
-        // runtime route calls this same callback with default certificate roots.
-        let router = Router::new()
-            .route("/v1/auth/oauth/login/{provider}", get(oauth_login))
-            .route(
-                "/v1/auth/oauth/callback/{provider}",
-                get(
-                    move |State(state): State<AppState>,
-                          Path(provider_name): Path<String>,
-                          headers: HeaderMap,
-                          RawQuery(query): RawQuery| {
-                        let trusted = trusted.clone();
-                        async move {
-                            oauth_callback_with_client(
-                                state,
-                                provider_name,
-                                headers,
-                                query.as_deref(),
-                                Some(&trusted),
-                            )
-                            .await
-                        }
-                    },
-                ),
+        async fn issue_login_callback(
+            server: &axum_test::TestServer,
+            provider_name: &str,
+            code: &str,
+        ) -> (String, String) {
+            let start = server
+                .get(&format!("/v1/auth/oauth/login/{}", provider_name))
+                .await;
+            assert_eq!(start.status_code(), StatusCode::SEE_OTHER);
+            let location = Url::parse(
+                start
+                    .header("location")
+                    .to_str()
+                    .expect("Authorization redirect"),
             )
-            .with_state(state.clone());
-        let server = axum_test::TestServer::builder()
-            .http_transport()
-            .do_not_save_cookies()
-            .build(router);
-
-        let start = server
-            .get(&format!("/v1/auth/oauth/login/{}", provider.name))
-            .await;
-        assert_eq!(start.status_code(), StatusCode::SEE_OTHER);
-        let location = Url::parse(
-            start
-                .header("location")
+            .expect("Parse authorization redirect");
+            let state_value = location
+                .query_pairs()
+                .find(|(name, _)| name == "state")
+                .expect("Issued transaction state")
+                .1
+                .into_owned();
+            let cookie_header = start.header("set-cookie");
+            let cookie = cookie_header
                 .to_str()
-                .expect("Authorization redirect"),
-        )
-        .expect("Parse authorization redirect");
-        let state_value = location
-            .query_pairs()
-            .find(|(name, _)| name == "state")
-            .expect("Issued transaction state")
-            .1
-            .into_owned();
-        let cookie_header = start.header("set-cookie");
-        let cookie = cookie_header
-            .to_str()
-            .expect("Browser transaction cookie")
-            .split(';')
-            .next()
-            .expect("Browser cookie pair")
-            .to_owned();
+                .expect("Browser transaction cookie")
+                .split(';')
+                .next()
+                .expect("Browser cookie pair")
+                .to_owned();
 
-        // This HTTP fixture models browser cookie transport explicitly. It
-        // does not replace the separate real HTTPS browser navigation gate.
-        let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("state", &state_value)
-            .append_pair("code", &fixture.code)
-            .finish();
-        let callback_path = format!("/v1/auth/oauth/callback/{}?{}", provider.name, query);
+            // This HTTP fixture models browser cookie transport explicitly. It
+            // does not replace the separate real HTTPS browser navigation gate.
+            let query = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("state", &state_value)
+                .append_pair("code", code)
+                .finish();
+            let callback_path = format!("/v1/auth/oauth/callback/{}?{}", provider_name, query);
+            (callback_path, cookie)
+        }
+
+        let server = login_server(state.clone(), fixture.client(true));
+        let (callback_path, cookie) =
+            issue_login_callback(&server, &provider.name, &fixture.code).await;
         let response = server
             .get(&callback_path)
             .add_header("Cookie", &cookie)
@@ -1829,15 +1840,7 @@ mod authorization_url_tests {
                 .expect("Read persisted OAuth account")
                 .expect("OAuth account exists");
         assert_eq!(account.user_id, user_id);
-        assert!(account
-            .access_token
-            .as_ref()
-            .is_some_and(|token| !token.is_empty()));
-        assert!(account.token_expires_at.is_some());
-        assert!(account
-            .refresh_token
-            .as_ref()
-            .is_some_and(|token| !token.is_empty()));
+        assert_oauth_account_has_no_stored_credentials(&pool, &account.id).await;
         let principal_id: String = sqlx::query_scalar(
             "SELECT id FROM principals WHERE principal_type = 'user' AND ref_id = $1 AND active = TRUE"
         ).bind(user_id).fetch_one(&pool).await.expect("Read persisted user Principal");
@@ -1860,6 +1863,76 @@ mod authorization_url_tests {
         assert_eq!(account_count, 1);
         fixture.finish().await;
 
+        // Represent a pre-upgrade row using only synthetic test material.
+        // Re-login must not overwrite or silently delete historical data.
+        let historical = chrono::Utc::now().naive_utc() - chrono::Duration::days(1);
+        let historical_access = "synthetic-historical-access";
+        let historical_refresh = "synthetic-historical-refresh";
+        sqlx::query(
+            "UPDATE user_oauth_accounts SET access_token = $2, refresh_token = $3,
+             token_expires_at = $4, last_login_at = $4 WHERE id = $1",
+        )
+        .bind(&account.id)
+        .bind(historical_access)
+        .bind(historical_refresh)
+        .bind(historical)
+        .execute(&pool)
+        .await
+        .expect("Prepare only this synthetic historical account");
+
+        let next_fixture = HttpsFixture::start(Some(&suffix)).await;
+        crate::db::update_oauth_provider(
+            &pool,
+            &provider.id,
+            None,
+            Some(&next_fixture.provider.client_id),
+            Some(&next_fixture.provider.client_secret),
+            Some(&next_fixture.provider.authorization_url),
+            Some(&next_fixture.provider.token_url),
+            Some(&next_fixture.provider.user_info_url),
+            None,
+            Some(&next_fixture.provider.redirect_url),
+            None,
+        )
+        .await
+        .expect("Configure the second isolated HTTPS fixture")
+        .expect("Synthetic provider exists");
+        let next_server = login_server(state.clone(), next_fixture.client(true));
+        let (next_callback, next_cookie) =
+            issue_login_callback(&next_server, &provider.name, &next_fixture.code).await;
+        let next_response = next_server
+            .get(&next_callback)
+            .add_header("Cookie", &next_cookie)
+            .await;
+        assert_eq!(next_response.status_code(), StatusCode::OK);
+        let next_body: serde_json::Value = next_response.json();
+        assert_eq!(next_body["user"]["id"], user_id);
+        assert!(next_body["refresh_token"].is_null());
+        let preserved: bool = sqlx::query_scalar(
+            "SELECT access_token = $2 AND refresh_token = $3
+                 AND token_expires_at = $4 AND last_login_at > $4
+             FROM user_oauth_accounts WHERE id = $1",
+        )
+        .bind(&account.id)
+        .bind(historical_access)
+        .bind(historical_refresh)
+        .bind(historical)
+        .fetch_one(&pool)
+        .await
+        .expect("Check historical synthetic account and updated login timestamp");
+        assert!(
+            preserved,
+            "Re-login must preserve historical storage and advance last_login_at"
+        );
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM user_oauth_accounts WHERE provider_id = $1")
+                .bind(&provider.id)
+                .fetch_one(&pool)
+                .await
+                .expect("Count accounts after repeat login");
+        assert_eq!(count, 1);
+        next_fixture.finish().await;
+
         // Exact synthetic IDs only; never reset a shared test database.
         assert!(
             crate::db::delete_user(&pool, user_id, Some("oauth-test-fixture"))
@@ -1869,7 +1942,9 @@ mod authorization_url_tests {
         assert!(crate::db::delete_oauth_provider(&pool, &provider.id)
             .await
             .expect("Remove synthetic OAuth provider"));
-        println!("Verified public OAuth callback, PostgreSQL persistence, signed JWT and single exchange");
+        println!(
+            "Verified public OAuth login, repeat login, signed JWT and minimized account storage"
+        );
     }
 
     /// Verify the independent, authenticated account-link path with real
@@ -2100,15 +2175,8 @@ mod authorization_url_tests {
                 .expect("Read persisted link")
                 .expect("OAuth link exists");
         assert_eq!(persisted.user_id, operator.id);
-        assert!(persisted.token_expires_at.is_some());
-        assert!(persisted
-            .access_token
-            .as_ref()
-            .is_some_and(|token| !token.is_empty()));
-        assert!(persisted
-            .refresh_token
-            .as_ref()
-            .is_some_and(|token| !token.is_empty()));
+        assert_oauth_account_has_no_stored_credentials(&pool, &persisted.id).await;
+        assert!(linked_body["data"]["token_expires_at"].is_null());
         assert!(
             crate::db::get_user_by_username(&pool, &format!("fixture-user-{suffix}"))
                 .await
@@ -2124,6 +2192,7 @@ mod authorization_url_tests {
         let accounts = listed_body["data"].as_array().expect("Listed accounts");
         assert_eq!(accounts.len(), 1);
         assert_eq!(accounts[0]["id"], persisted.id);
+        assert!(accounts[0]["token_expires_at"].is_null());
         for field in ["access_token", "refresh_token"] {
             assert!(
                 accounts[0].get(field).is_none(),
@@ -2307,6 +2376,7 @@ mod authorization_url_tests {
         .expect("Read browser-created OAuth account")
         .expect("Account exists");
         assert_eq!(account.user_id, user_id);
+        assert_oauth_account_has_no_stored_credentials(&pool, &account.id).await;
         fixture
             .finish_with_counts(json!({
                 "exchange": 1, "userinfo": 1,
