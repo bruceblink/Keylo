@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-13
 >
-> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项与四项 PR CI，已 Rebase 合并，独立 main CI 待最终核查；历史数据处理、加密及 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
+> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项、四项 PR CI 及独立 main CI；Release 治理 PR 已验收合并。R16-B2 只读盘点工具为当前候选切片，历史数据处置、加密及 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -798,3 +798,13 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 已核对实际 schema：`migrations/20260405120000_create_schema.sql` 中 `user_oauth_accounts.access_token`、`refresh_token` 为可空 TEXT，`token_expires_at` 为可空 TIMESTAMP；唯一约束为 provider_id/provider_user_id，账户与用户、provider 外键级联删除。后续索引迁移不改变这些列；R16-B1 正常登录、关联与读取路径不再保留或加载两类 token。
 - 拟采用独立离线、只读聚合盘点，不增加在线 API，不查询实际 token、用户名、邮箱、账户标识或 provider secret，不连接生产库。定义单一快照中的总行数、含任一历史 token 的行数、access-only/refresh-only/both/none 四个互斥计数、非空历史 expiry 及其与凭据存在性的交叉计数；空字符串应作为非 NULL 留存单独识别，不能当作不存在；不得用 expiry 推断 refresh token 可用性。先在合成数据中验证计数互斥、覆盖、空表、NULL、空字符串及错误退出，无真实数据输出。
 - 后续独立决策：外部消费者与 provider 撤销能力核实、备份与日志留存边界、恢复演练、清理的不可逆影响、旧运行时回滚重新写入风险。只有完成明确风险评估后才能另开清理/迁移切片；不得把只读盘点等同历史数据已删除，也不得自动撤销真实上游授权。provider client secret 加密及密钥轮换独立设计，不混入 R16-B2；R16-C 和 R17 仍待后续。
+
+#### 13.8.5 2026-12-13 R16-B1 独立 CI 与发布治理合并
+
+- [R16-B1 main CI 49052892348](https://github.com/bruceblink/Keylo/actions/runs/49052892348) 四项及必要步骤全部通过。发布治理 [PR #32](https://github.com/bruceblink/Keylo/pull/32) 的验收 head `12eb86dcb20f281e8dd822f38f3caf03fae7738a` 在 [CI 49053060178](https://github.com/bruceblink/Keylo/actions/runs/49053060178) 四项通过，359 常规 Rust 测试、73.80% LLVM 行覆盖率、33 组 OAuth、5 项 Release 门禁测试通过。以 expected head Rebase 至 `fa0c966a47fa05a9401e1950999aec188224a5d9`，tree `ddf749a4b178369d00dd62894173b7d68a3d0265` 与验收一致，原分支删除。[独立发布治理 main CI 49055587810](https://github.com/bruceblink/Keylo/actions/runs/49055587810) 已启动，必须核对成功后才能合并新业务 PR。未发布新版本。
+
+#### 13.8.6 R16-B2 只读盘点候选实现（未验收）
+
+- 实现 `scripts/oauth_credential_inventory.py`：固定 PostgreSQL 聚合契约，隔离快照、明确回环连接、非特权非写入角色、只读事务、RLS 失败关闭、固定超时、严格计数校验、脱敏错误及无部分结果。仅盘点历史凭据存在性与空值，不输出实际凭据、账户标识或 provider secret。不增加业务 API、不修改 schema 或生产数据。
+- 上一轮 PGlite 0.6.3 合成原型 6/6 为 SQL 语义证据，不替代原生 PostgreSQL。新增独立 Python 单元测试、真实 PostgreSQL 合成数据库/角色测试，并接入原 Run Tests job（复用既有服务）。详见 [历史 OAuth 上游凭据盘点](../operations/OAUTH_CREDENTIAL_INVENTORY.md)。CI 与真实依赖测试尚待实际执行；本节不提前记录通过。
+- 历史凭据清理/迁移、真实上游撤销、provider secret 加密和保留期限尚未决策。R16-C 与 R17 不提前启动。不改版本或 Tag。

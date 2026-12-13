@@ -22,6 +22,7 @@
 - [JWT 密钥轮换](operations/KEY_ROTATION.md)
 - [生产部署手册](operations/DEPLOYMENT.md)
 - [Release 规范](operations/RELEASE_POLICY.md)
+- [历史 OAuth 上游凭据盘点](operations/OAUTH_CREDENTIAL_INVENTORY.md)
 - [v2.2.0 升级与发布前检查](operations/UPGRADE_2_2_0.md)
 - [统一版本变更记录](../CHANGELOG.md)
 

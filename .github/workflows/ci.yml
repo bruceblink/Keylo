@@ -225,6 +225,14 @@ jobs:
       run: |
         psql -h localhost -U postgres -d keylo_test -v ON_ERROR_STOP=1 -c "SHOW server_version;"
 
+    - name: Validate OAuth credential inventory on native PostgreSQL
+      env:
+        KEYLO_INVENTORY_FIXTURE_PORT: "5432"
+        KEYLO_INVENTORY_FIXTURE_PASSWORD: password
+      run: |
+        python3 -m unittest discover -s scripts -p test_oauth_credential_inventory.py
+        python3 scripts/check_oauth_inventory_postgres.py --confirm-disposable-server
+
     - name: Run all Rust tests and collect coverage
       shell: bash
       env:
