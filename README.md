@@ -234,7 +234,7 @@ GitHub Actions 质量流水线包含四个并行 job：
 * Security Audit：使用预编译 cargo-audit 检查锁定依赖，保留既有安全审计规则。
 * Integration Examples：Markdown 相对链接检查、Node、Go、Rust、Spring 接入样例回归。
 
-Rust 依赖编译缓存根据工具链、依赖锁文件和 CI 构建配置隔离；Docker BuildKit 缓存依赖构建层，Node、Go 和 Gradle 复用对应依赖缓存。旧覆盖率数据不得作为新提交的验收证据。所有 job 及必要步骤必须通过；仅取消同一 PR 或同一分支中被新提交取代的旧 CI，不取消独立的 main 验收。纯文档改动不触发质量 CI：排除根目录 `docs/`、Markdown/MDX、reStructuredText、AsciiDoc 和无扩展名的 README、CHANGELOG、CONTRIBUTING。代码、依赖、测试或构建配置与文档同时变更时，仍触发完整 CI。Release 工作流与发布门禁脚本变更也触发质量 CI。正式 Tag 只能指向版本一致且精确 SHA 的独立 main CI 已通过的提交；独立 Release 工作流负责候选镜像验收、签名、digest 核验和 GitHub Release。详见 [Release 规范](docs/operations/RELEASE_POLICY.md)。LLVM 与历史 Tarpaulin 覆盖率的统计口径可能不同。
+Rust 依赖编译缓存根据工具链、依赖锁文件和 CI 构建配置隔离；Docker BuildKit 缓存依赖构建层，Node、Go 和 Gradle 复用对应依赖缓存。旧覆盖率数据不得作为新提交的验收证据。`main` 的 push 仍要求四个 job 及全部必要步骤通过；仅取消同一 PR 或同一分支中被新提交取代的旧 CI，不取消独立的 main 验收。纯文档改动不触发质量 CI：排除根目录 `docs/`、Markdown/MDX、reStructuredText、AsciiDoc 和无扩展名的 README、CHANGELOG、CONTRIBUTING。仅向 `main` 提交的 push 与以 `main` 为目标的 PR 触发质量 CI；本地 Git Hook 安装脚本单独变更不触发。PR 根据合并树与其第一父提交的差异选择验收范围：仅接入样例变更执行 Integration Examples，仅审计配置变更执行 Security Audit，仅测试代码变更执行 Run Tests，Web 运行代码变更执行 Run Tests 和 Production Compose，Rust 服务或迁移变更执行 Run Tests、Production Compose 和 Integration Examples。依赖、工具链、CI、Release、Docker、脚本及无法可靠分类的变更执行完整验收。多个范围取并集；无可靠差异时执行完整验收。未涉及的 PR Job 记录不适用并跳过实际检查步骤，不代表已执行测试。PR 仍验证当前覆盖率，但仅 main push 上传 Codecov。Release 工作流与发布门禁脚本变更也触发质量 CI。正式 Tag 只能指向版本一致且精确 SHA 的独立 main CI 已通过的提交；独立 Release 工作流负责候选镜像验收、签名、digest 核验和 GitHub Release。详见 [Release 规范](docs/operations/RELEASE_POLICY.md)。LLVM 与历史 Tarpaulin 覆盖率的统计口径可能不同。
 
 ### 第三方集成
 
