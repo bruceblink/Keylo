@@ -807,4 +807,340 @@ mod unix {
         fixture.no_service_side_effects();
         pool.close().await;
     }
+
+    fn owned_database_name(url: &url::Url) -> &str {
+        let name = url.path().strip_prefix('/').expect("fixture database path");
+        let suffix = name
+            .strip_prefix("keylo_oauth_acceptance_")
+            .expect("owned fixture database name required");
+        assert_eq!(suffix.len(), 32);
+        assert!(suffix
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        name
+    }
+
+    async fn empty_restore_pool(source: &str, target: &str) -> PgPool {
+        let source = url::Url::parse(source).unwrap();
+        let url = url::Url::parse(target).unwrap();
+        assert!(matches!(url.host_str(), Some("127.0.0.1" | "[::1]")));
+        assert!(
+            url.scheme() == source.scheme()
+                && url.host_str() == source.host_str()
+                && url.port() == source.port()
+                && url.username() == source.username()
+                && url.password() == source.password()
+        );
+        assert!(url.query().is_none() && url.fragment().is_none());
+        let name = owned_database_name(&url);
+        assert_ne!(name, owned_database_name(&source));
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect(target)
+            .await
+            .expect("restore fixture database unavailable");
+        let actual: String = sqlx::query_scalar("SELECT current_database()")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(actual, name);
+        let tables: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(tables, 0, "restore target must be empty");
+        pool
+    }
+
+    fn archive_command(tool: &str, raw: &str, fixture: &Fixture) -> Command {
+        let url = url::Url::parse(raw).unwrap();
+        assert!(matches!(url.host_str(), Some("127.0.0.1" | "[::1]")));
+        let name = owned_database_name(&url);
+        let host = url.host_str().unwrap().trim_matches(&['[', ']'][..]);
+        let mut command = Command::new(tool);
+        command
+            .env_clear()
+            .current_dir(&fixture.root)
+            .env("HOME", &fixture.root)
+            .env(
+                "PATH",
+                std::env::var_os("PATH").expect("PostgreSQL tools on PATH"),
+            )
+            .env("PGHOST", host)
+            .env(
+                "PGPORT",
+                url.port().expect("explicit fixture port").to_string(),
+            )
+            .env("PGDATABASE", name)
+            .env(
+                "PGUSER",
+                urlencoding::decode(url.username()).unwrap().into_owned(),
+            )
+            .env(
+                "PGPASSWORD",
+                urlencoding::decode(url.password().unwrap())
+                    .unwrap()
+                    .into_owned(),
+            )
+            .env("PGCONNECT_TIMEOUT", "5")
+            .env("PGSSLMODE", "disable")
+            .env("PGPASSFILE", "/dev/null");
+        if let Some(path) = std::env::var_os("LD_LIBRARY_PATH") {
+            command.env("LD_LIBRARY_PATH", path);
+        }
+        command
+    }
+
+    fn dump_fixture(raw: &str, fixture: &Fixture, name: &str) -> PathBuf {
+        let archive = fixture.file(name, b"");
+        let output = archive_command("pg_dump", raw, fixture)
+            .args([
+                "--format=custom",
+                "--no-owner",
+                "--no-privileges",
+                "--no-password",
+                "--file",
+            ])
+            .arg(&archive)
+            .output()
+            .expect("pg_dump required");
+        assert!(output.status.success(), "synthetic pg_dump failed");
+        let meta = fs::metadata(&archive).unwrap();
+        assert!(meta.len() > 0 && meta.permissions().mode() & 0o077 == 0);
+        archive
+    }
+
+    fn restore_fixture(raw: &str, fixture: &Fixture, archive: &std::path::Path) {
+        let url = url::Url::parse(raw).unwrap();
+        let name = owned_database_name(&url);
+        let output = archive_command("pg_restore", raw, fixture)
+            .args([
+                "--exit-on-error",
+                "--single-transaction",
+                "--no-owner",
+                "--no-privileges",
+                "--no-password",
+                "--dbname",
+                name,
+            ])
+            .arg(archive)
+            .output()
+            .expect("pg_restore required");
+        assert!(output.status.success(), "synthetic pg_restore failed");
+    }
+
+    async fn ledger_fingerprint(pool: &PgPool) -> String {
+        sqlx::query_scalar(
+            "SELECT md5(coalesce(jsonb_agg(to_jsonb(m) ORDER BY version)::text,'[]')) FROM _sqlx_migrations m",
+        ).fetch_one(pool).await.unwrap()
+    }
+
+    async fn assert_restored_encryption_policy(pool: &PgPool) {
+        let before = fingerprint(pool).await;
+        let required: bool = sqlx::query_scalar(
+            "SELECT encryption_required FROM oauth_provider_credential_policy WHERE singleton = TRUE",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert!(required, "restored encryption policy must be enabled");
+
+        for statement in [
+            "UPDATE public.oauth_provider_credential_policy SET encryption_required = FALSE WHERE singleton = TRUE",
+            "UPDATE public.oauth_providers SET client_secret_format = 'plaintext-v0', client_secret_value = 'synthetic-sensitive-downgrade' WHERE id = 'backup-enabled'",
+            "DELETE FROM public.oauth_provider_credential_policy WHERE singleton = TRUE",
+            "TRUNCATE public.oauth_provider_credential_policy",
+        ] {
+            let error = sqlx::query(statement).execute(pool).await
+                .expect_err("restored policy must reject downgrade or removal");
+            assert_eq!(error.as_database_error().and_then(|e| e.code()).as_deref(), Some("23514"));
+            assert_eq!(fingerprint(pool).await, before);
+        }
+    }
+
+    async fn verify_backup_secrets(pool: &PgPool, ring: &ProviderKeyring) {
+        let rows = stored_envelopes(pool).await;
+        assert_eq!(rows.len(), 2);
+        for ((id, envelope, _), (expected_id, expected_secret)) in rows.iter().zip(
+            [
+                ("backup-enabled", "synthetic-sensitive-backup"),
+                ("backup-disabled", ""),
+            ]
+            .into_iter()
+            .rev(),
+        ) {
+            assert_eq!(id, expected_id);
+            assert!(ring.decrypt(LegacyOAuth, id, envelope).unwrap().expose() == expected_secret);
+        }
+    }
+
+    fn assert_rotation_check(
+        fixture: &Fixture,
+        raw: &str,
+        active_key: &str,
+        keys: &[(&str, u8)],
+        active: u64,
+        retained: u64,
+    ) {
+        let url = url::Url::parse(raw).unwrap();
+        let name = owned_database_name(&url);
+        let (mut command, _) = fixture.with_ring(raw, active_key, keys);
+        let expected = rotation_snapshot(active_key, active, retained);
+        assert_eq!(
+            report(
+                command
+                    .args(["rotate-check", "--database", name])
+                    .output()
+                    .unwrap()
+            ),
+            json!({"before":expected,"after":expected,"rotated":0,"applied":false})
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires three newly allocated disposable PostgreSQL acceptance databases"]
+    async fn native_encrypted_backup_restores_across_rotation() {
+        let pre_raw = std::env::var("KEYLO_OAUTH_RESTORE_PRE_URL")
+            .expect("isolated pre-rotation target required");
+        let post_raw = std::env::var("KEYLO_OAUTH_RESTORE_POST_URL")
+            .expect("isolated post-rotation target required");
+        let (source, raw, name) = isolated_pool().await;
+        let pre_url = url::Url::parse(&pre_raw).unwrap();
+        let post_url = url::Url::parse(&post_raw).unwrap();
+        assert_ne!(
+            owned_database_name(&pre_url),
+            owned_database_name(&post_url)
+        );
+        let pre = empty_restore_pool(&raw, &pre_raw).await;
+        let post = empty_restore_pool(&raw, &post_raw).await;
+        let fixture = Fixture::new();
+        let old_keys = [("backup-old", 17)];
+        let new_keys = [("backup-new", 18)];
+        let both = [("backup-old", 17), ("backup-new", 18)];
+        let (_, old_ring) = fixture.with_ring(&raw, "backup-old", &old_keys);
+        let (_, new_ring) = fixture.with_ring(&raw, "backup-new", &new_keys);
+
+        seed_encrypted(
+            &source,
+            &old_ring,
+            "backup-enabled",
+            "synthetic-sensitive-backup",
+            true,
+        )
+        .await;
+        seed_encrypted(&source, &old_ring, "backup-disabled", "", false).await;
+        sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES('backup-user','backup-user','backup@example.test','synthetic-hash')")
+            .execute(&source).await.unwrap();
+        sqlx::query("INSERT INTO user_oauth_accounts(id,user_id,provider_id,provider_user_id) VALUES('backup-account','backup-user','backup-disabled','synthetic-subject')")
+            .execute(&source).await.unwrap();
+        verify_backup_secrets(&source, &old_ring).await;
+        assert_rotation_check(&fixture, &raw, "backup-old", &old_keys, 2, 0);
+        let before = fingerprint(&source).await;
+        let metadata = metadata_fingerprint(&source).await;
+        let ledger = ledger_fingerprint(&source).await;
+        let before_archive = dump_fixture(&raw, &fixture, "before.dump");
+
+        let (mut command, _) = fixture.with_ring(&raw, "backup-new", &both);
+        assert_eq!(
+            report(
+                command
+                    .args(rotation_args(&name, "backup-new", 0, 2))
+                    .output()
+                    .unwrap()
+            ),
+            json!({"before":rotation_snapshot("backup-new",0,2),
+                   "after":rotation_snapshot("backup-new",2,0),"rotated":2,"applied":true})
+        );
+        let after = fingerprint(&source).await;
+        assert_ne!(before, after);
+        assert_eq!(metadata_fingerprint(&source).await, metadata);
+        assert_eq!(ledger_fingerprint(&source).await, ledger);
+        verify_backup_secrets(&source, &new_ring).await;
+        let after_archive = dump_fixture(&raw, &fixture, "after.dump");
+
+        restore_fixture(&pre_raw, &fixture, &before_archive);
+        restore_fixture(&post_raw, &fixture, &after_archive);
+        assert_eq!(fingerprint(&pre).await, before);
+        assert_eq!(fingerprint(&post).await, after);
+        for pool in [&pre, &post] {
+            assert_eq!(metadata_fingerprint(pool).await, metadata);
+            assert_eq!(ledger_fingerprint(pool).await, ledger);
+            assert_restored_encryption_policy(pool).await;
+        }
+
+        // A restored pre-rotation backup needs the old key. Missing and wrong
+        // material must fail authentication, not fall back to plaintext.
+        for (target, active, keys) in [
+            (&pre_raw, "backup-new", new_keys.as_slice()),
+            (&pre_raw, "backup-old", &[("backup-old", 99)][..]),
+            (&post_raw, "backup-old", old_keys.as_slice()),
+            (&post_raw, "backup-new", &[("backup-new", 99)][..]),
+        ] {
+            let url = url::Url::parse(target).unwrap();
+            let (mut command, _) = fixture.with_ring(target, active, keys);
+            rejected(
+                command
+                    .args(["rotate-check", "--database", owned_database_name(&url)])
+                    .output()
+                    .unwrap(),
+                "credential authentication failed",
+            );
+        }
+        assert_rotation_check(&fixture, &pre_raw, "backup-old", &old_keys, 2, 0);
+        assert_rotation_check(&fixture, &pre_raw, "backup-new", &both, 0, 2);
+        assert_rotation_check(&fixture, &post_raw, "backup-new", &new_keys, 2, 0);
+        verify_backup_secrets(&pre, &old_ring).await;
+        verify_backup_secrets(&post, &new_ring).await;
+        assert_eq!(fingerprint(&pre).await, before);
+        assert_eq!(fingerprint(&post).await, after);
+
+        // Recover the old snapshot by rotating only its isolated target.
+        let (mut command, _) = fixture.with_ring(&pre_raw, "backup-new", &both);
+        assert_eq!(
+            report(
+                command
+                    .args(rotation_args(
+                        owned_database_name(&pre_url),
+                        "backup-new",
+                        0,
+                        2
+                    ))
+                    .output()
+                    .unwrap()
+            ),
+            json!({"before":rotation_snapshot("backup-new",0,2),
+                   "after":rotation_snapshot("backup-new",2,0),"rotated":2,"applied":true})
+        );
+        verify_backup_secrets(&pre, &new_ring).await;
+        assert_rotation_check(&fixture, &pre_raw, "backup-new", &new_keys, 2, 0);
+        assert_eq!(metadata_fingerprint(&pre).await, metadata);
+        assert_eq!(ledger_fingerprint(&pre).await, ledger);
+        let recovered = fingerprint(&pre).await;
+        for (target, url, pool, expected) in [
+            (&pre_raw, &pre_url, &pre, &recovered),
+            (&post_raw, &post_url, &post, &after),
+        ] {
+            let (mut command, _) = fixture.with_ring(target, "backup-new", &new_keys);
+            let snapshot = rotation_snapshot("backup-new", 2, 0);
+            assert_eq!(
+                report(
+                    command
+                        .args(rotation_args(owned_database_name(url), "backup-new", 2, 0))
+                        .output()
+                        .unwrap()
+                ),
+                json!({"before":snapshot,"after":snapshot,"rotated":0,"applied":true})
+            );
+            assert_eq!(&fingerprint(pool).await, expected);
+        }
+        assert_eq!(fingerprint(&source).await, after);
+        assert_eq!(ledger_fingerprint(&source).await, ledger);
+        fixture.no_service_side_effects();
+        pre.close().await;
+        post.close().await;
+        source.close().await;
+    }
 }
