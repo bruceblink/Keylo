@@ -4,7 +4,7 @@
 
 本切片只处理已经完成明文迁移的传统 OAuth Provider 凭据。它与 JWT 签名密钥轮换、MFA 密钥、数据库密码加密、OIDC upstream 凭据及上游 client secret 自身的撤销/变更相互独立。轮换的是 Keylo 数据库存储加密密钥，不改变上游凭据内容。
 
-前置 [历史凭据事务迁移](OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 已随 PR #40 合并且独立 main CI 通过。事务轮换 PR #41 已通过独立 [main CI 49114958395](https://github.com/bruceblink/Keylo/actions/runs/49114958395)。当前未发布开发线不自动启动、不修改密钥文件、不生成或删除密钥，不修改 SQL schema，不执行任何真实生产操作。密文备份跨轮换恢复候选专项已通过本地 PostgreSQL 18.3 验收，尚待独立远端验收；真实部署仍未验收；本说明中的命令仅用于经授权的隔离环境验证。
+前置 [历史凭据事务迁移](OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 已随 PR #40 合并且独立 main CI 通过。事务轮换 PR #41 已通过独立 [main CI 49114958395](https://github.com/bruceblink/Keylo/actions/runs/49114958395)。当前未发布开发线不自动启动、不修改密钥文件、不生成或删除密钥，不修改 SQL schema，不执行任何真实生产操作。密文备份跨轮换恢复候选专项已通过本地 PostgreSQL 18.3 验收，PR #44 已通过 PostgreSQL 17 完整 PR CI 并合并，独立 main CI 已通过；真实部署仍未验收；本说明中的命令仅用于经授权的隔离环境验证。
 
 ## 2. 显式维护命令
 
@@ -46,7 +46,7 @@ before 和 after 包含 active_key_id、active、retained 三个字段。active 
 
 必须另行验证轮换前和轮换后的密文备份、WAL 恢复点、恢复环境的密钥集合、真实部署的密钥分发、服务启动和第三方上游流程。轮换前的备份可能仍依赖旧密钥；删除密钥文件不会删除已有备份或其他密钥副本。禁止自动删除、覆盖旧 key_id 对应材料或为恢复而重置加密要求。
 
-实时数据库内的合成记录轮换与认证回归已通过。跨轮换的密文 pg_dump/pg_restore 候选专项已通过本地 PostgreSQL 18.3 隔离验收，尚未取得完整远端验收证据；此前历史明文/合成处置恢复测试不能代替此专项。生产启用及旧密钥退役仍禁止提前宣称通过。
+实时数据库内的合成记录轮换与认证回归已通过。跨轮换的密文 pg_dump/pg_restore 候选专项已通过本地 PostgreSQL 18.3 隔离验收，已通过 PR #44 PostgreSQL 17 远端专项并合并，独立 main CI 已通过；此前历史明文/合成处置恢复测试不能代替此专项。生产启用及旧密钥退役仍禁止提前宣称通过。
 
 ## 5. 验收门禁
 
@@ -70,4 +70,4 @@ before 和 after 包含 active_key_id、active、retained 三个字段。active 
 - 在轮换前恢复库执行认证重加密，验证新密钥独立解密、聚合状态、业务元数据与迁移账本。对两份恢复库再次执行零转换检查，确认不改变原密文和版本；源库保持轮换后快照不变。
 - 本专项只覆盖 PostgreSQL 逻辑备份和隔离恢复，不覆盖 WAL/PITR、物理备份、密钥备份介质、生产权限、停机与实际密钥分发。不能据此自动删除旧密钥。
 
-本地 PostgreSQL 18.3 实际验收：历史迁移 2/2、轮换 1/1、密文备份恢复 1/1；临时数据库遗留 0。Rustfmt、锁定依赖编译、专项严格 Clippy 和 Python 生命周期测试 15/15 通过。专项合入前须取得精确 PR CI 证据；合入后须取得独立 main CI。未完成上述验收之前，不得标记已验收或恢复发布冻结。
+本地 PostgreSQL 18.3 实际验收：历史迁移 2/2、轮换 1/1、密文备份恢复 1/1；临时数据库遗留 0。Rustfmt、锁定依赖编译、专项严格 Clippy 和 Python 生命周期测试 15/15 通过。专项已通过精确 [PR CI 49121062095](https://github.com/bruceblink/Keylo/actions/runs/49121062095)，合入后独立 [main CI 49123976550](https://github.com/bruceblink/Keylo/actions/runs/49123976550) 四项作业及全部步骤通过。本专项完成代码验收，不恢复发布冻结，不授权生产恢复或密钥退役。

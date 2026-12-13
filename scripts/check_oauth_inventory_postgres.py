@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Native PostgreSQL acceptance on an explicitly disposable local test server."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import secrets
 import subprocess
 import sys
+import tempfile
 import uuid
 
 import oauth_credential_inventory as inventory
+import oauth_disposition_preflight as preflight
 
 
 def check(condition, message):
@@ -46,14 +49,81 @@ def main():
         check(result.returncode == 0, "Synthetic fixture SQL failed")
         return result.stdout.strip()
 
-    def report(source):
+    def report_bytes(source):
         result = subprocess.run(
             [sys.executable, str(Path(__file__).with_name("oauth_credential_inventory.py")),
-             "--confirm-snapshot"], env=source, text=True, stdout=subprocess.PIPE,
+             "--confirm-snapshot"], env=source, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, timeout=40, check=False,
         )
         check(result.returncode == 0 and not result.stderr, "Inventory command failed")
-        return json.loads(result.stdout)
+        return result.stdout
+
+    def report(source):
+        return json.loads(report_bytes(source))
+
+    def verify_preflight(raw, expected):
+        # Exercise the actual offline CLI on bytes from the native inventory,
+        # with synthetic evidence references only. Do not inherit DB credentials.
+        with tempfile.TemporaryDirectory(prefix="keylo-inventory-preflight-") as directory:
+            root = Path(directory)
+            inventory_path, manifest_path = root / "inventory.json", root / "evidence.json"
+            inventory_path.write_bytes(raw)
+            inventory_path.chmod(0o600)
+            manifest = {
+                "schema_version": 1,
+                "snapshot": {
+                    "id": "synthetic-native-fixture",
+                    "captured_at_utc": "2026-12-13T00:00:00Z",
+                    "code_revision": "a" * 40,
+                    "inventory_sha256": hashlib.sha256(raw).hexdigest(),
+                },
+                "evidence_sha256": dict.fromkeys(preflight.EVIDENCE),
+            }
+            command = [
+                sys.executable, str(Path(__file__).with_name("oauth_disposition_preflight.py").resolve()),
+                "--inventory", str(inventory_path), "--evidence", str(manifest_path),
+            ]
+            env = {"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C"}
+            for complete, exit_code, status in (
+                (False, 2, "blocked_missing_references"),
+                (True, 0, "references_present_manual_review_required"),
+            ):
+                if complete:
+                    # A digest is only a reference, not proof of evidence validity.
+                    manifest["evidence_sha256"] = dict.fromkeys(preflight.EVIDENCE, "b" * 64)
+                manifest_raw = json.dumps(manifest).encode("utf-8")
+                manifest_path.write_bytes(manifest_raw)
+                manifest_path.chmod(0o600)
+                result = subprocess.run(command, env=env, cwd=directory,
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        timeout=30, check=False)
+                check(result.returncode == exit_code and not result.stderr, "Preflight exit mismatch")
+                output = json.loads(result.stdout)
+                check(output == {
+                    "schema_version": 1,
+                    "scope": "legacy_upstream_user_oauth_retention",
+                    "status": status,
+                    "execution_authorized": False,
+                    "inventory_sha256": hashlib.sha256(raw).hexdigest(),
+                    "evidence_manifest_sha256": hashlib.sha256(manifest_raw).hexdigest(),
+                    "code_revision": "a" * 40,
+                    "total_accounts": expected["total_accounts"],
+                    "token_value_accounts": expected["with_any_token"],
+                    "expiry_metadata_accounts": expected["with_expiry"],
+                    "expiry_only_accounts": expected["expiry_without_token"],
+                    "potentially_affected_accounts": expected["with_any_token"] + expected["expiry_without_token"],
+                    "missing_evidence_references": [] if complete else list(preflight.EVIDENCE),
+                }, "Native inventory preflight output mismatch")
+                check(inventory_path.read_bytes() == raw
+                      and manifest_path.read_bytes() == manifest_raw,
+                      "Offline preflight modified its input")
+            inventory_path.write_bytes(raw + b" ")
+            rejected = subprocess.run(command, env=env, cwd=directory,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      timeout=30, check=False)
+            check(rejected.returncode == 1 and not rejected.stdout
+                  and b"digest does not match" in rejected.stderr,
+                  "Changed inventory bytes must fail closed")
 
     def rejected(source):
         result = subprocess.run(
@@ -99,6 +169,9 @@ def main():
                     "with_expiry": 4, "expiry_with_token": 3, "expiry_without_token": 1}
         check(report(source) == expected and report(source) == expected, "Mixed fixture mismatch")
         print("[PASS] exact mixed counts and repeatability", flush=True)
+        verify_preflight(report_bytes(source), expected)
+        check(report(source) == expected, "Offline preflight changed inventory state")
+        print("[PASS] native inventory to offline disposition preflight", flush=True)
         # A superuser and a column-level writer must be rejected.
         rejected(fixture)
         sql(fixture, f'GRANT UPDATE (access_token) ON public.user_oauth_accounts TO "{reader}";')
@@ -125,7 +198,7 @@ def main():
             sql(admin, f'DROP DATABASE "{database}" WITH (FORCE);')
         if owned_role:
             sql(admin, f'DROP ROLE "{reader}";')
-    print("6/6 native PostgreSQL inventory groups passed; disposable resources removed.")
+    print("7/7 native PostgreSQL inventory/preflight groups passed; disposable resources removed.")
 
 
 if __name__ == "__main__":

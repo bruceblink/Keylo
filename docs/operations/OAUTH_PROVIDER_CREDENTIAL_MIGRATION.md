@@ -63,4 +63,4 @@
 
 独立门禁 scripts/check_oauth_provider_migration.py 使用既有随机数据库生命周期，分别执行两个精确命名的集成测试，要求真实通过且删除自有库。前置加密持久化、OAuth metadata、真实 HTTPS 登录/关联/Chromium、只读盘点和既有合成备份恢复均须继续回归。
 
-生产迁移、实际运行时停机、远程 TLS、生产角色下的全部权限、密文备份恢复、容量边界 1024 条的压力及提交应答丢失故障注入尚未完成实测。[事务轮换](OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 已随 PR #41 通过 PR CI、Rebase 合并及独立 main CI；密文跨轮换逻辑备份恢复候选已通过本地 PostgreSQL 18.3 验收，仍需独立远端验收。SQLx ledger 验证和 RLS 设置是本模块实现，不能把既有库存 RLS 测试误报为本模块独立角色专项。
+生产迁移、实际运行时停机、远程 TLS、生产角色下的全部权限、密文备份恢复、容量边界 1024 条的压力及提交应答丢失故障注入尚未完成实测。[事务轮换](OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 已随 PR #41 通过 PR CI、Rebase 合并及独立 main CI；密文跨轮换逻辑备份恢复已通过本地 PostgreSQL 18.3 和 PR #44 PostgreSQL 17 完整 CI 并合并，独立 main CI 已通过。SQLx ledger 验证和 RLS 设置是本模块实现，不能把既有库存 RLS 测试误报为本模块独立角色专项。
