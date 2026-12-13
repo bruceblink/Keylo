@@ -1048,7 +1048,6 @@ mod tests {
             id: "synthetic-provider".into(),
             name: "synthetic-provider".into(),
             client_id: "synthetic-client".into(),
-            client_secret: "synthetic-credential".into(),
             authorization_url: "https://idp.example.test/authorize".into(),
             token_url: "https://idp.example.test/token".into(),
             user_info_url: "https://idp.example.test/userinfo".into(),

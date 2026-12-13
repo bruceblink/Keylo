@@ -169,6 +169,19 @@ async fn consume_bound_oauth_transaction(
     Ok(provider)
 }
 
+async fn load_exchange_secret(
+    db: &sqlx::PgPool,
+    provider: &OAuthProvider,
+) -> Result<OAuthProviderSecret, (StatusCode, Json<serde_json::Value>)> {
+    get_oauth_provider_exchange_secret(db, provider)
+        .await
+        .map_err(|_| oauth_err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "OAuth provider credential lookup failed",
+        ))?
+        .ok_or_else(invalid_oauth_transaction)
+}
+
 async fn audit_event(state: &AppState, event_type: &str, actor: Option<&str>, detail: String) {
     if let Some(db) = &state.db {
         if let Err(err) = create_audit_log(db, event_type, actor, Some(&detail)).await {
@@ -186,11 +199,11 @@ async fn get_oauth_providers(State(state): State<AppState>) -> ApiResponse {
             "success": true,
             "data": providers
         }))),
-        Err(e) => Err((
+        Err(_) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({
                 "success": false,
-                "error": format!("Failed to get OAuth providers: {}", e)
+                "error": "Failed to get OAuth providers"
             })),
         )),
     }
@@ -234,7 +247,7 @@ async fn create_oauth_provider_handler(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!({
                         "success": false,
-                        "error": format!("Failed to create OAuth provider: {}", e)
+                        "error": "Failed to create OAuth provider"
                     })),
                 ))
             }
@@ -261,11 +274,11 @@ async fn get_oauth_provider(
                 "error": "OAuth provider not found"
             })),
         )),
-        Err(e) => Err((
+        Err(_) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({
                 "success": false,
-                "error": format!("Failed to get OAuth provider: {}", e)
+                "error": "Failed to get OAuth provider"
             })),
         )),
     }
@@ -319,7 +332,7 @@ async fn update_oauth_provider_handler(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     Json(json!({
                         "success": false,
-                        "error": format!("Failed to update OAuth provider: {}", e)
+                        "error": "Failed to update OAuth provider"
                     })),
                 ))
             }
@@ -346,11 +359,11 @@ async fn delete_oauth_provider_handler(
                 "error": "OAuth provider not found"
             })),
         )),
-        Err(e) => Err((
+        Err(_) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({
                 "success": false,
-                "error": format!("Failed to delete OAuth provider: {}", e)
+                "error": "Failed to delete OAuth provider"
             })),
         )),
     }
@@ -692,6 +705,8 @@ async fn complete_oauth_login(
     };
     let db = require_db(&state)?;
 
+    let secret = load_exchange_secret(db, &provider).await?;
+
     // Select the HTTP client only after the bound transaction was validated.
     let default_client;
     let client = match client {
@@ -703,7 +718,7 @@ async fn complete_oauth_login(
     };
 
     // 交换授权码获取访问令牌
-    let token_response = match exchange_code_with_client(client, &provider, code).await {
+    let token_response = match exchange_code_with_client(client, &provider, &secret, code).await {
         Ok(token) => token,
         Err(_) => {
             return Err(oauth_err(
@@ -712,6 +727,8 @@ async fn complete_oauth_login(
             ))
         }
     };
+
+    drop(secret);
 
     // 获取用户信息
     let user_info = match get_oauth_user_info_with_client(
@@ -972,6 +989,7 @@ async fn complete_oauth_account_link(
         ));
     }
 
+    let secret = load_exchange_secret(db, &provider).await?;
     let default_client;
     let client = match client {
         Some(client) => client,
@@ -982,7 +1000,7 @@ async fn complete_oauth_account_link(
     };
 
     // 交换授权码获取访问令牌
-    let token_response = match exchange_code_with_client(client, &provider, &req.code).await {
+    let token_response = match exchange_code_with_client(client, &provider, &secret, &req.code).await {
         Ok(token) => token,
         Err(_) => {
             return Err(oauth_err(
@@ -991,6 +1009,8 @@ async fn complete_oauth_account_link(
             ))
         }
     };
+
+    drop(secret);
 
     // 获取用户信息
     let user_info = match get_oauth_user_info_with_client(
@@ -1129,14 +1149,15 @@ async fn unlink_oauth_account_handler(
 async fn exchange_code_with_client(
     client: &reqwest::Client,
     provider: &OAuthProvider,
+    secret: &OAuthProviderSecret,
     code: &str,
 ) -> Result<OAuthTokenResponse, anyhow::Error> {
     let params = [
-        ("client_id", &provider.client_id),
-        ("client_secret", &provider.client_secret),
-        ("code", &code.to_string()),
-        ("grant_type", &"authorization_code".to_string()),
-        ("redirect_uri", &provider.redirect_url),
+        ("client_id", provider.client_id.as_str()),
+        ("client_secret", secret.expose()),
+        ("code", code),
+        ("grant_type", "authorization_code"),
+        ("redirect_uri", provider.redirect_url.as_str()),
     ];
 
     let response = client
@@ -1190,7 +1211,6 @@ mod authorization_url_tests {
             id: "fixture-provider-id".into(),
             name: "fixture-provider".into(),
             client_id: "fixture+client".into(),
-            client_secret: "synthetic-test-credential".into(),
             authorization_url: "https://identity.example.test/authorize?tenant=fixture%20tenant"
                 .into(),
             token_url: "https://identity.example.test/token".into(),
@@ -1456,6 +1476,7 @@ mod authorization_url_tests {
         lines: tokio::io::Lines<tokio::io::BufReader<tokio::process::ChildStdout>>,
         directory: HttpsFixtureDirectory,
         provider: OAuthProvider,
+        client_secret: OAuthProviderSecret,
         code: String,
         address: std::net::SocketAddr,
         keylo_origin: Option<String>,
@@ -1518,10 +1539,12 @@ mod authorization_url_tests {
                 .as_str()
                 .expect("Fixture client ID")
                 .to_owned();
-            provider.client_secret = fixture["client_secret"]
-                .as_str()
-                .expect("Fixture credential")
-                .to_owned();
+            let client_secret = OAuthProviderSecret::new(
+                fixture["client_secret"]
+                    .as_str()
+                    .expect("Fixture credential")
+                    .to_owned(),
+            );
             provider.redirect_url = fixture["redirect_uri"]
                 .as_str()
                 .expect("Fixture callback")
@@ -1544,6 +1567,7 @@ mod authorization_url_tests {
                 lines,
                 directory,
                 provider,
+                client_secret,
                 code,
                 address,
                 keylo_origin,
@@ -1620,7 +1644,7 @@ mod authorization_url_tests {
     async fn legacy_oauth_transport_exchanges_code_and_reads_profile_over_verified_tls() {
         let fixture = HttpsFixture::start(None).await;
         assert!(
-            exchange_code_with_client(&fixture.client(false), &fixture.provider, &fixture.code)
+            exchange_code_with_client(&fixture.client(false), &fixture.provider, &fixture.client_secret, &fixture.code)
                 .await
                 .is_err(),
             "An untrusted private CA must not authorize the provider"
@@ -1630,13 +1654,13 @@ mod authorization_url_tests {
         let mut different_host = fixture.provider.clone();
         different_host.token_url = format!("https://127.0.0.1:{}/token", fixture.address.port());
         assert!(
-            exchange_code_with_client(&trusted, &different_host, &fixture.code)
+            exchange_code_with_client(&trusted, &different_host, &fixture.client_secret, &fixture.code)
                 .await
                 .is_err(),
             "A trusted CA must not bypass hostname verification"
         );
 
-        let tokens = exchange_code_with_client(&trusted, &fixture.provider, &fixture.code)
+        let tokens = exchange_code_with_client(&trusted, &fixture.provider, &fixture.client_secret, &fixture.code)
             .await
             .expect("Keylo exchange helper must receive a token over verified TLS");
         assert!(!tokens.access_token.is_empty());
@@ -1694,7 +1718,7 @@ mod authorization_url_tests {
             &pool,
             &format!("oauth-login-fixture-{suffix}"),
             &fixture.provider.client_id,
-            &fixture.provider.client_secret,
+            fixture.client_secret.expose(),
             &fixture.provider.authorization_url,
             &fixture.provider.token_url,
             &fixture.provider.user_info_url,
@@ -1886,7 +1910,7 @@ mod authorization_url_tests {
             &provider.id,
             None,
             Some(&next_fixture.provider.client_id),
-            Some(&next_fixture.provider.client_secret),
+            Some(next_fixture.client_secret.expose()),
             Some(&next_fixture.provider.authorization_url),
             Some(&next_fixture.provider.token_url),
             Some(&next_fixture.provider.user_info_url),
@@ -2007,7 +2031,7 @@ mod authorization_url_tests {
             &pool,
             &format!("oauth-link-fixture-{suffix}"),
             &fixture.provider.client_id,
-            &fixture.provider.client_secret,
+            fixture.client_secret.expose(),
             &fixture.provider.authorization_url,
             &fixture.provider.token_url,
             &fixture.provider.user_info_url,
@@ -2262,7 +2286,7 @@ mod authorization_url_tests {
             &pool,
             &provider_name,
             &fixture.provider.client_id,
-            &fixture.provider.client_secret,
+            fixture.client_secret.expose(),
             &fixture.provider.authorization_url,
             &fixture.provider.token_url,
             &fixture.provider.user_info_url,

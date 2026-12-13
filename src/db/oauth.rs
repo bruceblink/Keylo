@@ -7,7 +7,7 @@ use crate::models::*;
 /// OAuth提供商相关数据库操作
 fn validate_https_url(label: &str, url: &str) -> Result<()> {
     if !url.starts_with("https://") {
-        anyhow::bail!("{} must use the https scheme, got: {}", label, url);
+        anyhow::bail!("{} must use the https scheme", label);
     }
     Ok(())
 }
@@ -39,7 +39,7 @@ pub async fn create_oauth_provider(
             token_url, user_info_url, scope, redirect_url, active, created_at, updated_at
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-        RETURNING id, name, client_id, client_secret, authorization_url,
+        RETURNING id, name, client_id, authorization_url,
                   token_url, user_info_url, scope, redirect_url, active, created_at, updated_at
         "#,
     )
@@ -64,7 +64,7 @@ pub async fn create_oauth_provider(
 /// 获取所有OAuth提供商
 pub async fn get_all_oauth_providers(pool: &PgPool) -> Result<Vec<OAuthProvider>> {
     let providers = sqlx::query_as::<_, OAuthProvider>(
-        "SELECT id, name, client_id, client_secret, authorization_url,
+        "SELECT id, name, client_id, authorization_url,
                 token_url, user_info_url, scope, redirect_url, active, created_at, updated_at
          FROM oauth_providers WHERE active = TRUE ORDER BY name",
     )
@@ -80,7 +80,7 @@ pub async fn get_oauth_provider_by_id(
     provider_id: &str,
 ) -> Result<Option<OAuthProvider>> {
     let provider = sqlx::query_as::<_, OAuthProvider>(
-        "SELECT id, name, client_id, client_secret, authorization_url,
+        "SELECT id, name, client_id, authorization_url,
                 token_url, user_info_url, scope, redirect_url, active, created_at, updated_at
          FROM oauth_providers WHERE id = $1 AND active = TRUE",
     )
@@ -97,7 +97,7 @@ pub async fn get_oauth_provider_by_name(
     name: &str,
 ) -> Result<Option<OAuthProvider>> {
     let provider = sqlx::query_as::<_, OAuthProvider>(
-        "SELECT id, name, client_id, client_secret, authorization_url,
+        "SELECT id, name, client_id, authorization_url,
                 token_url, user_info_url, scope, redirect_url, active, created_at, updated_at
          FROM oauth_providers WHERE name = $1 AND active = TRUE",
     )
@@ -106,6 +106,27 @@ pub async fn get_oauth_provider_by_name(
     .await?;
 
     Ok(provider)
+}
+
+/// Load the credential only after the callback has validated its transaction
+/// and outcome. Reject a disabled, removed or changed provider rather than
+/// pairing older metadata with a newer credential.
+pub(crate) async fn get_oauth_provider_exchange_secret(
+    pool: &PgPool,
+    provider: &OAuthProvider,
+) -> Result<Option<OAuthProviderSecret>> {
+    if !provider.active {
+        return Ok(None);
+    }
+    let secret = sqlx::query_scalar::<_, String>(
+        "SELECT client_secret FROM oauth_providers
+         WHERE id = $1 AND updated_at = $2 AND active = TRUE",
+    )
+    .bind(&provider.id)
+    .bind(provider.updated_at)
+    .fetch_optional(pool)
+    .await?;
+    Ok(secret.map(OAuthProviderSecret::new))
 }
 
 /// 更新OAuth提供商
@@ -149,7 +170,7 @@ pub async fn update_oauth_provider(
             active = COALESCE($10, active),
             updated_at = GREATEST($11::timestamp, updated_at + INTERVAL '1 microsecond')
         WHERE id = $1
-        RETURNING id, name, client_id, client_secret, authorization_url,
+        RETURNING id, name, client_id, authorization_url,
                   token_url, user_info_url, scope, redirect_url, active, created_at, updated_at
         "#,
     )
@@ -303,7 +324,7 @@ pub async fn get_oauth_account_with_provider(
             uoa.id, uoa.user_id, uoa.provider_id, uoa.provider_user_id, uoa.provider_username,
             uoa.provider_email, uoa.token_expires_at,
             uoa.linked_at, uoa.last_login_at,
-            op.name as provider_name, op.client_id, op.client_secret, op.authorization_url,
+            op.name as provider_name, op.client_id, op.authorization_url,
             op.token_url, op.user_info_url, op.scope, op.redirect_url, op.active,
             op.created_at as provider_created_at, op.updated_at as provider_updated_at
         FROM user_oauth_accounts uoa
@@ -334,7 +355,6 @@ pub async fn get_oauth_account_with_provider(
                 id: provider_id,
                 name: row.get("provider_name"),
                 client_id: row.get("client_id"),
-                client_secret: row.get("client_secret"),
                 authorization_url: row.get("authorization_url"),
                 token_url: row.get("token_url"),
                 user_info_url: row.get("user_info_url"),
@@ -348,5 +368,106 @@ pub async fn get_oauth_account_with_provider(
             Ok(Some((account, provider)))
         }
         None => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod provider_projection_tests {
+    use super::*;
+
+    // Requires a disposable CI or explicitly isolated local database.
+    // Only this test's randomly named provider is modified.
+    #[tokio::test]
+    #[ignore = "requires explicitly isolated PostgreSQL TEST_DATABASE_URL"]
+    async fn provider_metadata_and_exchange_revision() {
+        let url = std::env::var("TEST_DATABASE_URL")
+            .expect("Provider projection acceptance requires TEST_DATABASE_URL");
+        let pool = crate::db::init_db_pool(&url)
+            .await
+            .expect("Connect to isolated provider fixture database");
+        crate::db::run_migrations(&pool)
+            .await
+            .expect("Apply actual SQLx migrations");
+        let name = format!("projection-fixture-{}", Uuid::new_v4().simple());
+        let first = "synthetic-initial-provider-secret";
+        let next = "synthetic-replacement-provider-secret";
+        let provider = create_oauth_provider(
+            &pool,
+            &name,
+            "fixture-client",
+            first,
+            "https://idp.example.test/authorize",
+            "https://idp.example.test/token",
+            "https://idp.example.test/userinfo",
+            "profile",
+            "https://keylo.example.test/callback",
+        )
+        .await
+        .expect("Create only the synthetic provider");
+        let id = provider.id.clone();
+        fn assert_metadata(provider: &OAuthProvider) {
+            let value = serde_json::to_value(provider).unwrap();
+            let expected = [
+                "id", "name", "client_id", "authorization_url", "token_url",
+                "user_info_url", "scope", "redirect_url", "active", "created_at",
+                "updated_at",
+            ];
+            let object = value.as_object().unwrap();
+            assert_eq!(object.len(), expected.len());
+            assert!(expected.iter().all(|field| object.contains_key(*field)));
+            assert!(!format!("{provider:?}").contains("synthetic-initial-provider-secret"));
+            assert!(!value.to_string().contains("synthetic-replacement-provider-secret"));
+        }
+
+        assert_metadata(&provider);
+        let by_name = get_oauth_provider_by_name(&pool, &name).await.unwrap().unwrap();
+        assert_metadata(&by_name);
+        let by_id = get_oauth_provider_by_id(&pool, &id).await.unwrap().unwrap();
+        assert_metadata(&by_id);
+        let all = get_all_oauth_providers(&pool).await.unwrap();
+        assert_metadata(all.iter().find(|item| item.id == id).unwrap());
+        assert!(get_oauth_provider_exchange_secret(&pool, &provider)
+            .await.unwrap().unwrap().expose() == first);
+
+        let renamed = update_oauth_provider(
+            &pool, &id, None, None, None, None, None, None,
+            Some("profile email"), None, None,
+        ).await.unwrap().unwrap();
+        assert_metadata(&renamed);
+        assert!(renamed.updated_at > provider.updated_at);
+        assert!(get_oauth_provider_exchange_secret(&pool, &provider)
+            .await.unwrap().is_none());
+        assert!(get_oauth_provider_exchange_secret(&pool, &renamed)
+            .await.unwrap().unwrap().expose() == first);
+
+        let rotated = update_oauth_provider(
+            &pool, &id, None, None, Some(next), None, None, None, None, None, None,
+        ).await.unwrap().unwrap();
+        assert_metadata(&rotated);
+        assert!(get_oauth_provider_exchange_secret(&pool, &renamed)
+            .await.unwrap().is_none());
+        assert!(get_oauth_provider_exchange_secret(&pool, &rotated)
+            .await.unwrap().unwrap().expose() == next);
+
+        let disabled = update_oauth_provider(
+            &pool, &id, None, None, None, None, None, None, None, None, Some(false),
+        ).await.unwrap().unwrap();
+        assert_metadata(&disabled);
+        assert!(get_oauth_provider_by_name(&pool, &name).await.unwrap().is_none());
+        assert!(get_oauth_provider_exchange_secret(&pool, &rotated)
+            .await.unwrap().is_none());
+        assert!(get_oauth_provider_exchange_secret(&pool, &disabled)
+            .await.unwrap().is_none());
+        let enabled = update_oauth_provider(
+            &pool, &id, None, None, None, None, None, None, None, None, Some(true),
+        ).await.unwrap().unwrap();
+        assert!(get_oauth_provider_exchange_secret(&pool, &enabled)
+            .await.unwrap().unwrap().expose() == next);
+        assert!(get_oauth_provider_exchange_secret(&pool, &rotated)
+            .await.unwrap().is_none());
+        assert!(delete_oauth_provider(&pool, &id).await.unwrap());
+        assert!(get_oauth_provider_exchange_secret(&pool, &enabled)
+            .await.unwrap().is_none());
+        pool.close().await;
     }
 }
