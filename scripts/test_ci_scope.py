@@ -1,8 +1,11 @@
+import os
 import subprocess
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from ci_scope import JOBS, jobs_for_paths, selected_jobs
+from ci_scope import JOBS, jobs_for_paths, main, scope_outputs, selected_jobs
 
 
 class CIScopeTests(unittest.TestCase):
@@ -52,6 +55,62 @@ class CIScopeTests(unittest.TestCase):
             with self.subTest(result=result), patch("ci_scope.subprocess.check_output",
                                                      side_effect=result if isinstance(result, list) else result):
                 self.assertEqual(selected_jobs("pull_request"), JOBS)
+
+
+    def test_dispatch_outputs(self):
+        self.assertEqual(scope_outputs({"examples"}),
+                         {"test": "false", "production": "false",
+                          "security_audit": "false", "examples": "true"})
+        self.assertEqual(set(scope_outputs(JOBS).values()), {"true"})
+
+    def test_main_cli_outputs_all_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "github-output"
+            with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push", "GITHUB_OUTPUT": str(output)}):
+                main()
+            self.assertEqual(dict(line.split("=", 1) for line in output.read_text().splitlines()),
+                             scope_outputs(JOBS))
+
+    def test_real_shallow_merge_and_rename(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            origin, shallow = root / "origin", root / "shallow"
+            origin.mkdir()
+
+            def git(*args, cwd=origin):
+                subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True)
+
+            git("init", "-b", "main")
+            git("config", "user.email", "ci@example.test")
+            git("config", "user.name", "CI Test")
+            (origin / "src").mkdir()
+            (origin / "src/lib.rs").write_text("base")
+            git("add", ".")
+            git("commit", "-m", "base")
+            git("switch", "-c", "example")
+            (origin / "examples").mkdir()
+            (origin / "examples/test.go").write_text("example")
+            git("add", ".")
+            git("commit", "-m", "example")
+            git("switch", "main")
+            git("merge", "--no-ff", "example", "-m", "merge")
+            subprocess.run(["git", "clone", "--depth=2", "--branch=main", origin.as_uri(), str(shallow)],
+                           check=True, capture_output=True)
+            previous = Path.cwd()
+            try:
+                os.chdir(shallow)
+                self.assertEqual(selected_jobs("pull_request"), {"examples"})
+                git("switch", "-c", "rename")
+                (origin / "docs").mkdir()
+                git("mv", "src/lib.rs", "docs/lib.md")
+                git("commit", "-m", "rename")
+                git("switch", "main")
+                git("merge", "--no-ff", "rename", "-m", "merge")
+                git("fetch", "--depth=2", "origin", "main", cwd=shallow)
+                git("reset", "--hard", "FETCH_HEAD", cwd=shallow)
+                self.assertEqual(selected_jobs("pull_request"), {"test", "production", "examples"})
+            finally:
+                os.chdir(previous)
 
 
 if __name__ == "__main__":

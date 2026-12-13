@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Select PR checks from the checked-out merge tree; main remains a full gate."""
-import argparse
 import os
 from pathlib import PurePosixPath
 import subprocess
@@ -59,15 +58,18 @@ def selected_jobs(event):
         return JOBS
 
 
+def scope_outputs(selected):
+    """Stable GitHub Actions output keys for all four checks."""
+    return {job.replace("-", "_"): str(job in selected).lower()
+            for job in sorted(JOBS)}
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("job", choices=sorted(JOBS))
-    job = parser.parse_args().job
     selected = selected_jobs(os.environ.get("GITHUB_EVENT_NAME", ""))
-    run = job in selected
-    print(f"CI scope: {job}={'run' if run else 'not applicable'}; selected={', '.join(sorted(selected)) or 'none'}")
+    print(f"CI scope: selected={', '.join(sorted(selected)) or 'none'}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-        output.write(f"run={str(run).lower()}\n")
+        for key, value in scope_outputs(selected).items():
+            output.write(f"{key}={value}\n")
 
 
 if __name__ == "__main__":

@@ -227,14 +227,14 @@ cargo llvm-cov --locked --lib --tests --html -- --test-threads=1
 
 ### CI/CD
 
-GitHub Actions 质量流水线包含四个并行 job：
+GitHub Actions 质量流水线保留四个 job。Security Audit 先执行范围判定，其他三个适用的 job 随后并行执行：
 
 * Run Tests：Rustfmt、严格 Clippy、真实依赖的完整 Rust 测试及 LLVM 覆盖率、故障探针和受控/真实服务 Chromium 回归。功能测试与覆盖率只运行一遍；真实浏览器回归复用本次编译的 Keylo 和前端产物。
 * Production Compose：构建静态链接 scratch 镜像，执行实际生产 Compose 首启、readiness、重启及 MFA/JWT 恢复回归。
-* Security Audit：使用预编译 cargo-audit 检查锁定依赖，保留既有安全审计规则。
+* Security Audit：统一判定 PR 验收范围并验证范围规则；需要安全审计时使用预编译 cargo-audit 检查锁定依赖，保留既有安全审计规则。main push 始终执行安全审计。
 * Integration Examples：Markdown 相对链接检查、Node、Go、Rust、Spring 接入样例回归。
 
-Rust 依赖编译缓存根据工具链、依赖锁文件和 CI 构建配置隔离；Docker BuildKit 缓存依赖构建层，Node、Go 和 Gradle 复用对应依赖缓存。旧覆盖率数据不得作为新提交的验收证据。`main` 的 push 仍要求四个 job 及全部必要步骤通过；仅取消同一 PR 或同一分支中被新提交取代的旧 CI，不取消独立的 main 验收。纯文档改动不触发质量 CI：排除根目录 `docs/`、Markdown/MDX、reStructuredText、AsciiDoc 和无扩展名的 README、CHANGELOG、CONTRIBUTING。仅向 `main` 提交的 push 与以 `main` 为目标的 PR 触发质量 CI；本地 Git Hook 安装脚本单独变更不触发。PR 根据合并树与其第一父提交的差异选择验收范围：仅接入样例变更执行 Integration Examples，仅审计配置变更执行 Security Audit，仅测试代码变更执行 Run Tests，Web 运行代码变更执行 Run Tests 和 Production Compose，Rust 服务或迁移变更执行 Run Tests、Production Compose 和 Integration Examples。依赖、工具链、CI、Release、Docker、脚本及无法可靠分类的变更执行完整验收。多个范围取并集；无可靠差异时执行完整验收。未涉及的 PR Job 记录不适用并跳过实际检查步骤，不代表已执行测试。PR 仍验证当前覆盖率，但仅 main push 上传 Codecov。Release 工作流与发布门禁脚本变更也触发质量 CI。正式 Tag 只能指向版本一致且精确 SHA 的独立 main CI 已通过的提交；独立 Release 工作流负责候选镜像验收、签名、digest 核验和 GitHub Release。详见 [Release 规范](docs/operations/RELEASE_POLICY.md)。LLVM 与历史 Tarpaulin 覆盖率的统计口径可能不同。
+Rust 依赖编译缓存根据工具链、依赖锁文件和 CI 构建配置隔离；Docker BuildKit 缓存依赖构建层，Node、Go 和 Gradle 复用对应依赖缓存。旧覆盖率数据不得作为新提交的验收证据。`main` 的 push 仍要求四个 job 及全部必要步骤通过；仅取消同一 PR 或同一分支中被新提交取代的旧 CI，不取消独立的 main 验收。纯文档改动不触发质量 CI：排除根目录 `docs/`、Markdown/MDX、reStructuredText、AsciiDoc 和无扩展名的 README、CHANGELOG、CONTRIBUTING。仅向 `main` 提交的 push 与以 `main` 为目标的 PR 触发质量 CI；本地 Git Hook 安装脚本单独变更不触发。PR 根据合并树与其第一父提交的差异选择验收范围：仅接入样例变更执行 Integration Examples，仅审计配置变更执行 Security Audit，仅测试代码变更执行 Run Tests，Web 运行代码变更执行 Run Tests 和 Production Compose，Rust 服务或迁移变更执行 Run Tests、Production Compose 和 Integration Examples。依赖、工具链、CI、Release、Docker、脚本及无法可靠分类的变更执行完整验收。多个范围取并集；无可靠差异时执行完整验收。不适用的 Run Tests、Production Compose 和 Integration Examples 在 Job 调度层跳过，不申请 Runner、不启动服务容器；Security Audit 保留轻量范围判定，按需执行审计。只有明确的 false 输出允许跳过；缺失或异常范围输出按需执行检查，范围判定失败阻止验收。main push 强制四项全部执行。触发路径覆盖现有代码、构建配置、样例和脚本目录内的新文件；其他根路径不在触发范围。跳过不代表已执行测试。PR 仍验证当前覆盖率，但仅 main push 上传 Codecov。Release 工作流与发布门禁脚本变更也触发质量 CI。正式 Tag 只能指向版本一致且精确 SHA 的独立 main CI 已通过的提交；独立 Release 工作流负责候选镜像验收、签名、digest 核验和 GitHub Release。详见 [Release 规范](docs/operations/RELEASE_POLICY.md)。LLVM 与历史 Tarpaulin 覆盖率的统计口径可能不同。
 
 ### 第三方集成
 
