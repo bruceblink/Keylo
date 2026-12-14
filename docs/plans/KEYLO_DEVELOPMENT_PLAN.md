@@ -1,5 +1,7 @@
 # Keylo 线性开发主线与功能清单
 
+> 2026-12-14：新增研发调度切换至 [Keylo 与 Keystone Phoenix 合并迁移开发计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)（K0–K11）及 [总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)。本文件保留历史验收、现有能力及未决安全证据，不再作为并行功能路线。未关闭安全项须在 K0/K1 盘点并纳入相应门禁；旧发布候选不自动恢复授权。
+
 > 更新时间：2026-12-13
 >
 > 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项、四项 PR CI 及独立 main CI；Release 治理 PR 已验收合并。R16-B2 只读盘点工具的 PR 及独立 main CI 已通过；合成处置与恢复演练 PR #34 四项 CI 通过并已合并。维护者已解除 v3.0.0-rc.1 发布冻结；PR #36 已 Rebase 合并并通过独立 main CI；PR #37 密钥环与认证加密已通过四项 PR CI、Rebase 合并及独立 main CI；PR #38 安全密钥文件加载已通过四项 PR CI、Rebase 合并及独立 main CI；PR #39 加密持久化及 PR #40 历史凭据事务迁移已通过各自 PR CI、Rebase 合并及独立 main CI。五切片收敛完成，恢复线性研发。传统 OAuth Provider 事务轮换 PR #41 已通过 PR CI、Rebase 合并及独立 main CI；密文跨轮换逻辑备份恢复 PR #44 已通过完整 PR CI、Rebase 合并及独立 main CI。历史凭据处置离线预审 PR #45 已通过 PR CI、Rebase 合并及独立 main CI。当前唯一候选为离线聚合结果核对，不授权真实数据处置。真实数据处置和 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
