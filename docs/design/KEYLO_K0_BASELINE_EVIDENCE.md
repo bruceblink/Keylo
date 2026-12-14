@@ -38,6 +38,39 @@ Keylo 在新建 PostgreSQL 17.12 测试库实际执行 46 项 SQLx 迁移并读�
 
 该数据是初始短时负载证据，并非最终性能门禁。尚缺连接池等待、数据库锁等待分布、受控资源/重复实验、完整故障拒绝率及统一可复跑执行器；须补齐后再冻结目标阈值。不以三轮短时实验推断生产容量。
 
-## 4. 阶段门禁
+## 4. 可复跑执行器与第二次隔离验收
+
+新增 [K0 运行基线执行器](../../scripts/check_k0_runtime_baseline.py) 及 [单元测试](../../scripts/test_check_k0_runtime_baseline.py)。该工具仅针对现行 PostgreSQL + Redis 运行时的隔离基线，不接收外部服务地址或真实凭据。要求 Linux、固定 Rust 工具链、本地 Docker 及独立测试资源；构建指定的干净源码 SHA。使用随机回环端口、随机 fixture 标记、临时合成凭据、固定镜像 digest、CPU affinity、退出时按标签清理并确认无遗留容器。证据仅在成功清理后以不可覆盖的方式发布；不写入令牌或凭据。CI 只增加其 10 项无 Docker 单元测试，真实性能实验在独立环境手工执行，不能用 CI 模拟代替。
+
+在独立 Linux 验收环境准备如下依赖：
+
+```bash
+python3 -m venv .baseline-venv
+.baseline-venv/bin/python -m pip install 'psycopg[binary]==3.3.10' 'redis==8.2.1' 'cryptography==51.0.1'
+docker pull postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+docker pull redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17
+git worktree add --detach /tmp/keylo-k0-source 55b7ea758d1892a84533fc4485d16e11a7ebec2f
+.baseline-venv/bin/python scripts/check_k0_runtime_baseline.py \
+  --source /tmp/keylo-k0-source \
+  --expected-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f \
+  --output /tmp/keylo-k0-result.json \
+  --confirm-disposable-local-docker
+```
+
+需要 sudo 的专用环境可在上述命令中追加 `--docker-sudo`（非交互式）。不得在生产宿主机或连接远程 Docker 的环境运行；输出目标必须不存在。
+
+本次精确执行器 SHA-256 为 `35be1021b90420e75847ed5528dcbeb45f1674042f9f3b9675f241adb03bb427`，运行二进制 SHA-256 与初始基线一致；最终命令退出码 0。真实 PostgreSQL 17.12、Redis 8.6.2；Keylo 与两个依赖容器均限制在 CPU 0–3（共享 CPU，不保证独占）；四个并发 HTTP 请求、数据库池 10、3 轮固定种子，每轮 100 个请求。原始聚合证据见 [可复跑结果](fixtures/K0_RUNTIME_BASELINE_REPRODUCIBLE.json)。
+
+| 轮次 | req/s | p50 ms | p95 ms | p99 ms | 锁等待正样本/总样本 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 53.101 | 1.268 | 329.461 | 379.335 | 0/51 |
+| 2 | 54.433 | 1.708 | 331.748 | 366.266 | 0/50 |
+| 3 | 22.058 | 1.946 | 406.759 | 2818.678 | 49/136 |
+
+300/300 请求响应符合预期；5/5 Redis 停机请求返回 429 且无 access token，恢复后认证请求重新到达原路径；错误计数拒绝及恢复、阈值锁定、46 项数据库迁移均验证。通过 `pg_blocking_pids` 实际确认 users 表锁阻塞一条 HTTP 登录请求，释放后该请求返回 401；总请求耗时 15.633 ms，检测至响应的上界 4.349 ms。两项均不是数据库锁等待时长的精确分位数。验收后本次容器遗留为 0。
+
+第三轮观测到真实锁等待样本及吞吐下降，不删除样本、不假定唯一原因。PostgreSQL 计数差值包含采样连接和异步统计误差；当前实验不能支撑性能优化目标阈值冻结。仍需实际 SQLx 连接池获取时间分布、真实数据库锁持续时间分布、受控重复实验与剩余安全向量证据。第一轮执行器原型及本次精确执行器均实际运行，但只有本节链接的结果对应已提交脚本。
+
+## 5. 阶段门禁
 
 K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。下一项工作是复核完整文件分类、逐项固定向量证据状态、补齐性能/契约缺口，再进行本 PR 验收。K1.2 不提前进入。
