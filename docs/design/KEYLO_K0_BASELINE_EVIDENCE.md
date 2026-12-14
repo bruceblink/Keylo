@@ -8,7 +8,7 @@
 - Keystone Phoenix：`284fed58a37ebfcc8a01feeedb83b5e56bf11945`，冻结说明已在 main；[PR #60](https://github.com/bruceblink/keystone-phoenix/pull/60) 是在用 ForgeLab 会话续期与注销并发测试，属于可单独评估的迁移兼容证据，不代表允许合并或发布。未修改 Keystone。
 - Keystone Native：`35888288540031fa3dfac2b3f4099878da6f271f`；Keystone Admin Web：`20441fed1e3082d73ac0645461c2f46b6c0b20f3`；ForgeLab：`3d1203b420afdaa49c9d8eb428fcf60439b09cf8`。均实际检出并检查认证相关源码/文档，不等于完整消费者清单或契约验收。
 
-Keylo 精确基线有 297 个跟踪文件，git grep（文本文件，Redis 及安全状态方法名称）匹配 53 个路径，src/state.rs 之外共 27 个直接安全状态调用点。迁移责任见 [K1.1 契约](KEYLO_K1_SECURITY_STATE_CONTRACT.md)。完整扫描已执行，但每个文件的分类、动态调用与配置消费者核查仍需复核。前端 web/src 未命中 Redis/readiness 关键词，web/tests 有 readiness 消费；不能据此断言 UI 无间接依赖。
+Keylo 精确基线有 297 个跟踪文件，git grep（文本文件，Redis 及安全状态方法名称）匹配 53 个路径，src/state.rs 之外共 27 个直接安全状态调用点。迁移责任见 [K1.1 契约](KEYLO_K1_SECURITY_STATE_CONTRACT.md)。扩大关键词后的 60 个匹配路径已逐项分配责任，见 [Redis 依赖与固定向量证据清单](KEYLO_K1_REDIS_EVIDENCE_MATRIX.md)；动态调用与外部配置消费者仍需核查。前端 web/src 未命中 Redis/readiness 关键词，web/tests 有 readiness 消费；不能据此断言 UI 无间接依赖。
 
 Keylo 在新建 PostgreSQL 17.12 测试库实际执行 46 项 SQLx 迁移并读取 public 表名，见[原始聚合结果](fixtures/K0_RUNTIME_BASELINE_20261214.json)。Keystone Phoenix 有 58 个 Ecto 迁移源码文件（不含 .formatter.exs）；尚未在真实隔离库执行 Keystone 迁移或核对最终约束。生产 schema、行数、账号冲突与凭据迁移数据未读取。
 
@@ -73,4 +73,4 @@ git worktree add --detach /tmp/keylo-k0-source 55b7ea758d1892a84533fc4485d16e11a
 
 ## 5. 阶段门禁
 
-K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。下一项工作是复核完整文件分类、逐项固定向量证据状态、补齐性能/契约缺口，再进行本 PR 验收。K1.2 不提前进入。
+K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；下一项工作是补齐性能/契约缺口，再进行本 PR 验收。K1.2 不提前进入。
