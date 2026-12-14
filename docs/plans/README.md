@@ -1,7 +1,10 @@
 # 开发计划入口
 
-本目录只维护一份基于当前代码和设计边界的线性开发主线与功能清单。
+2026-12-14：Keylo Platform 3.0 使用唯一新增研发调度路线，不并行推进历史路线。
 
-- [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)
+- [Keylo 与 Keystone Phoenix 合并迁移开发计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)：K0–K11 的线性实施与验收。
+- [Keylo Platform 3.0 总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)：目标架构与安全边界。
+- [K1.1 安全状态契约与 Redis 依赖审计](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)：当前静态审计与向量候选，不代表阶段已验收。
+- [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)：历史交付、现有能力及未决安全证据；不作为并行新增路线。
 
-产品定位、授权模型和能力取舍见 [主线设计](../design/KEYLO_DEVELOPMENT_BLUEPRINT.md)。接口约定、集成步骤和运维说明不在本目录重复定义。
+现有 API、生产部署和发布规则在替代实现实际验收前保持有效；不因文档合并获得发布或生产切换权限。
