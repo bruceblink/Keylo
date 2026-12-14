@@ -1,5 +1,7 @@
 # Keylo 主线设计与能力边界
 
+> 2026-12-14：新增功能方向以 [Platform 3.0 总体架构设计规范](KEYLO_PLATFORM_3_ARCHITECTURE.md) 及 [合并迁移开发计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md) 为准。本文保留现有实现、历史验收及仍有效的安全契约；旧未排期清单不阻止新规范已批准的 ABAC、Passkey、管理控制台及多实例目标。尚未完成的功能不得宣称已交付。
+
 > 当前基线：2026-09-19
 >
 > 本文只负责产品定位、能力取舍、当前代码基线和核心安全模型。线性开发顺序与功能状态统一维护在 [KEYLO_DEVELOPMENT_PLAN.md](../plans/KEYLO_DEVELOPMENT_PLAN.md)。`docs/archive/` 只保留历史上下文，不作为新的开发或部署依据。
