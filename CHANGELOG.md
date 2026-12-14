@@ -16,7 +16,9 @@
 - 本次 [事务轮换候选](docs/operations/OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 增加已迁移加密库的 rotate-check/rotate-apply、活动密钥与聚合预期、认证重加密、原生回滚及幂等门禁。PR #41 已通过 PR CI、Rebase 合并及独立 main CI；不自动生成或退役密钥，不执行生产操作，跨轮换密文备份恢复另行验收。
 - 新增密文跨轮换逻辑备份恢复候选专项：真实维护 CLI、三随机库、轮换前后 pg_dump/pg_restore、缺失或错误密钥拒绝、恢复库独立重加密、零转换、源库隔离、恢复后策略防降级及清理失败回归；本地 PostgreSQL 18.3 专项、Python 15 项生命周期测试及 PR #44 PostgreSQL 17 CI 通过，已 Rebase 合并并通过独立 main CI。
 
-- 新增[历史 OAuth 上游凭据处置离线预审候选](docs/operations/OAUTH_DISPOSITION_PREFLIGHT.md)，核对聚合盘点计数、输入 SHA-256、六类审批证据引用与潜在受影响账户，保留 token_expires_at 兼容性审查；所有结果均不授权执行。加强空凭据交集计数校验，复用现有 PostgreSQL 盘点门禁。
+- 新增[历史 OAuth 上游凭据处置离线预审候选](docs/operations/OAUTH_DISPOSITION_PREFLIGHT.md)，核对聚合盘点计数、输入 SHA-256、六类审批证据引用与潜在受影响账户，保留 token_expires_at 兼容性审查；所有结果均不授权执行。加强空凭据交集计数校验，复用现有 PostgreSQL 盘点门禁。PR #45 已通过 PR CI、Rebase 合并及独立 main CI。
+
+- 新增历史凭据处置聚合结果核对候选：原始报告及证据清单、后续报告的摘要绑定，字段级聚合差异、引用缺失阻塞及人工复核边界；不授权执行或声明实际处置成功。
 
 ### 原 RC1 计划（历史范围，未发布）
 

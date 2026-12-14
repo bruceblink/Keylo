@@ -2,7 +2,7 @@
 
 > 更新时间：2026-12-13
 >
-> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项、四项 PR CI 及独立 main CI；Release 治理 PR 已验收合并。R16-B2 只读盘点工具的 PR 及独立 main CI 已通过；合成处置与恢复演练 PR #34 四项 CI 通过并已合并。维护者已解除 v3.0.0-rc.1 发布冻结；PR #36 已 Rebase 合并并通过独立 main CI；PR #37 密钥环与认证加密已通过四项 PR CI、Rebase 合并及独立 main CI；PR #38 安全密钥文件加载已通过四项 PR CI、Rebase 合并及独立 main CI；PR #39 加密持久化及 PR #40 历史凭据事务迁移已通过各自 PR CI、Rebase 合并及独立 main CI。五切片收敛完成，恢复线性研发。传统 OAuth Provider 事务轮换 PR #41 已通过 PR CI、Rebase 合并及独立 main CI；密文跨轮换逻辑备份恢复 PR #44 已通过完整 PR CI、Rebase 合并及独立 main CI。当前仅准备历史凭据处置离线预审候选，不授权真实数据处置。真实数据处置和 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
+> 最新复核：2026-12-13。阶段 0–23、R13 和 R14 已完成各自约定验收。R15 按维护者调整后的验收范围通过四项 PR CI、三十三组生产 OAuth 回归及三项显式数据库/浏览器专项，已 Rebase 合并；补充账户上下文及跨用途端到端测试明确未执行、不作为本轮退出条件。合并后的独立 main CI 四项均已通过。R16-A 外部凭据与响应模型分离已合并，独立 main CI 四项均通过；R16-B1 停止新上游凭据留存和正常读取已通过本地红绿专项、四项 PR CI 及独立 main CI；Release 治理 PR 已验收合并。R16-B2 只读盘点工具的 PR 及独立 main CI 已通过；合成处置与恢复演练 PR #34 四项 CI 通过并已合并。维护者已解除 v3.0.0-rc.1 发布冻结；PR #36 已 Rebase 合并并通过独立 main CI；PR #37 密钥环与认证加密已通过四项 PR CI、Rebase 合并及独立 main CI；PR #38 安全密钥文件加载已通过四项 PR CI、Rebase 合并及独立 main CI；PR #39 加密持久化及 PR #40 历史凭据事务迁移已通过各自 PR CI、Rebase 合并及独立 main CI。五切片收敛完成，恢复线性研发。传统 OAuth Provider 事务轮换 PR #41 已通过 PR CI、Rebase 合并及独立 main CI；密文跨轮换逻辑备份恢复 PR #44 已通过完整 PR CI、Rebase 合并及独立 main CI。历史凭据处置离线预审 PR #45 已通过 PR CI、Rebase 合并及独立 main CI。当前唯一候选为离线聚合结果核对，不授权真实数据处置。真实数据处置和 R16-C 统一会话仍待后续切片。历史记录以第 13.7.13–13.8 节最新状态为准；已合并不等于已发布。
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
@@ -907,3 +907,9 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - [PR #44](https://github.com/bruceblink/Keylo/pull/44) head c17c93617fef8c96d14b794f7d163160f3539767、tree 06d1e9164e104929a0fb9c226bf787e23eb025ff，[PR CI 49121062095](https://github.com/bruceblink/Keylo/actions/runs/49121062095) 四项均成功，按规则仅跳过 PR Codecov 上传。PostgreSQL 17 实际维护迁移 2/2、轮换 1/1、密文恢复 1/1；生命周期 15/15，LLVM 行覆盖率 72.47%（25448/35116）。Rebase 合并至 d43da975365e137b9ea4abad27fcd112fccbbbe8，tree 一致，旧分支已删除；独立 [main CI 49123976550](https://github.com/bruceblink/Keylo/actions/runs/49123976550) 四项作业及全部步骤通过。
 - 唯一后续候选：历史凭据处置离线预审。复核 src/db/oauth.rs 和公开响应仍投影历史 token_expires_at，置空该元数据需确认兼容性。输入仅为聚合盘点与六类证据引用清单；校验格式、计数、原始字节摘要、受影响账户并集。引用齐全仅意味着可以人工核实，不等于审批、实际证据核验或授权。所有报告 execution_authorized=false；无 SQL、生产 API、上游撤销、自动处置、schema 或应用代码变更。
 - 复用现有 CI 原生盘点，增加离线 CLI 对真实盘点输出的集成检查。本地 Python 全量回归 52/52、PostgreSQL 18.3 原生盘点/预审 7/7、46 个 SQL 迁移及合成处置/恢复 6/6，临时数据库和角色遗留为 0；前置独立 main CI 已全部成功，提交远端候选。生产保留期限、外部消费者、实际撤销及恢复证据仍需责任方明确审批。不进入 R16-C，不恢复 RC1 冻结，不创建 Tag 或 Release。
+
+#### 13.8.22 2026-12-13 离线预审合并与聚合结果核对候选
+
+- [PR #45](https://github.com/bruceblink/Keylo/pull/45) head aa40310967450dbdcf5556fa07f44a2a0057682f、tree 9fbe7a9e0c271a35bedf567987a947b615df35ec，[PR CI 49125738667](https://github.com/bruceblink/Keylo/actions/runs/49125738667) 四项成功；PostgreSQL 原生盘点/预审 7/7、合成处置/恢复 6/6、历史迁移 2/2、轮换 1/1、密文恢复 1/1，LLVM 行覆盖率 72.46%（25446/35116）。已 Rebase 合并至 5d97273874dca1c05efaa1662299187e85cef1be，tree 一致，分支已删除；独立 [main CI 49127547772](https://github.com/bruceblink/Keylo/actions/runs/49127547772) 四项作业及全部步骤通过。
+- 当前唯一后续候选：离线聚合结果核对。校验处置前后聚合计数、证据引用和输入字节摘要，差异与缺失引用均阻塞；所有输出均不授权执行或确认实际处置成功。新增专项 11/11、Python 全量 63/63、Actionlint、语法与差异检查通过。CI 复用现有验收步骤。证据文件内容验证、真实数据处置和新数据库集成测试不在本候选完成范围内。
+- 前置独立 main CI 已全部通过；提交独立候选 PR。保留人工审批边界，不修改生产数据、数据库 schema、公开 API、发布版本或 Release 门禁。
