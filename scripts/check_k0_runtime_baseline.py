@@ -1,0 +1,442 @@
+#!/usr/bin/env python3
+"""Manual, isolated K0 runtime baseline; never point this tool at existing services.
+
+Requires Linux, local Docker, Python with cryptography/psycopg[binary]/redis,
+and the pinned Rust toolchain. Builds the exact clean --source checkout.
+Outputs only aggregate measurements, after confirmed fixture cleanup.
+"""
+import argparse
+import base64
+import concurrent.futures
+from collections import Counter
+import hashlib
+import http.client
+import json
+import math
+import os
+from pathlib import Path
+import random
+import secrets
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+IMAGES = {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17",
+}
+SEEDS = (20261214, 20261215, 20261216)
+
+
+def run(args, *, timeout=60, cwd=None, env=None):
+    # Do not propagate process output: even local fixture diagnostics can contain secrets.
+    result = subprocess.run(args, cwd=cwd, env=env, capture_output=True,
+                            text=True, timeout=timeout, check=False)
+    if result.returncode:
+        raise RuntimeError(f"{Path(args[0]).name} failed (exit {result.returncode})")
+    return result.stdout.strip()
+
+
+def reserve_ports():
+    sockets = []
+    try:
+        for _ in range(3):
+            sock = socket.socket()
+            sockets.append(sock)
+            sock.bind(("127.0.0.1", 0))
+        return tuple(sock.getsockname()[1] for sock in sockets)
+    finally:
+        for sock in sockets:
+            sock.close()
+
+
+def poll(fn, timeout=45):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if fn():
+            return
+        time.sleep(.05)
+    raise RuntimeError("fixture readiness or controlled interleaving not confirmed")
+
+
+def percentile(samples, p):
+    if not samples or not 0 < p <= 1:
+        raise ValueError("invalid percentile input")
+    return round(sorted(samples)[math.ceil(len(samples) * p) - 1], 3)
+
+
+def metrics(rows, elapsed):
+    if elapsed <= 0 or not rows:
+        raise ValueError("invalid measurement")
+    result = {"count": len(rows), "elapsed_seconds": round(elapsed, 4),
+              "throughput_rps": round(len(rows) / elapsed, 3),
+              "http_status": dict(Counter(str(row[1]) for row in rows))}
+    for label, values in [("all", rows)] + [
+        (kind, [row for row in rows if row[0] == kind])
+        for kind in sorted({row[0] for row in rows})
+    ]:
+        samples = [row[2] for row in values]
+        result[label] = {"count": len(samples), **{
+            f"p{int(p * 100)}_ms": percentile(samples, p)
+            for p in (.50, .95, .99)}}
+    return result
+
+
+def workload(seed, accounts):
+    jobs = [("login_ok", accounts[i % len(accounts)], 200) for i in range(20)]
+    jobs += [("login_unknown", f"unknown-{seed}-{i}", 401) for i in range(20)]
+    jobs += [("readyz", None, 200)] * 30 + [("jwks", None, 200)] * 30
+    random.Random(seed).shuffle(jobs)
+    return jobs
+
+
+def assert_response(result, expected, credential=False):
+    status, body, _ = result
+    if status != expected:
+        raise RuntimeError(f"unexpected HTTP status: {status}, expected {expected}")
+    if bool(body.get("access_token")) != credential:
+        raise RuntimeError("unexpected credential issuance")
+
+
+def request(port, path, data=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=12)
+    start = time.perf_counter_ns()
+    try:
+        conn.request("GET" if data is None else "POST", path,
+                     None if data is None else json.dumps(data),
+                     {"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        raw = resp.read()
+        try:
+            body = json.loads(raw)
+        except (ValueError, UnicodeError):
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        return resp.status, body, (time.perf_counter_ns() - start) / 1e6
+    finally:
+        conn.close()
+
+
+def usage(pid):
+    status = dict(line.split(":", 1) for line in
+                  Path(f"/proc/{pid}/status").read_text().splitlines() if ":" in line)
+    stat = Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1].split()
+    return {"cpu_seconds": (int(stat[11]) + int(stat[12])) / os.sysconf("SC_CLK_TCK"),
+            "rss_kib": int(status["VmRSS"].split()[0]),
+            "peak_rss_kib": int(status["VmHWM"].split()[0])}
+
+
+class Docker:
+    def __init__(self, sudo, identity):
+        self.prefix = (["sudo", "-n"] if sudo else []) + [
+            "docker", "--host", "unix:///var/run/docker.sock"]
+        self.label = f"keylo.k0.fixture={identity}"
+
+    def call(self, *args, timeout=60):
+        return run(self.prefix + list(args), timeout=timeout)
+
+    def create(self, name, *args):
+        # A unique label also locates a partially created fixture after run fails.
+        return self.call("run", "-d", "--network", "host", "--label", self.label,
+                         "--name", name, *args, timeout=120)
+
+    def owned(self):
+        return self.call("ps", "-aq", "--filter", f"label={self.label}").splitlines()
+
+    def cleanup(self):
+        for cid in self.owned():
+            self.call("rm", "-f", "-v", cid)
+        if self.owned():
+            raise RuntimeError("fixture containers remain")
+
+
+def publish(path, result):
+    # Never replace existing evidence, even if another process races the run.
+    # Publish an already complete JSON file; link is atomic and fails if the
+    # destination exists. Never leave an apparently valid partial result.
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
+                                     dir=path.parent, delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            json.dump(result, file, indent=2, sort_keys=True, allow_nan=False)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+            os.link(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def benchmark(args):
+    import psycopg
+    import redis
+
+    source = args.source.resolve()
+    revision = run(["git", "rev-parse", "HEAD"], cwd=source)
+    if revision != args.expected_sha or run(["git", "status", "--porcelain"], cwd=source):
+        raise RuntimeError("source must be clean and at the requested full SHA")
+    build_env = dict(os.environ, CARGO_TARGET_DIR=str(source / "target"))
+    run(["cargo", "build", "--locked", "--release", "--bin", "keylo"],
+        cwd=source, env=build_env, timeout=1800)
+    if run(["git", "rev-parse", "HEAD"], cwd=source) != revision or run(
+            ["git", "status", "--porcelain"], cwd=source):
+        raise RuntimeError("source changed while building")
+    binary = source / "target/release/keylo"
+    with binary.open("rb") as file:
+        binary_hash = hashlib.file_digest(file, "sha256").hexdigest()
+    identity = secrets.token_hex(12)
+    docker = Docker(args.docker_sudo, identity)
+    docker_version = docker.call("info", "--format", "{{.ServerVersion}}")
+    available = sorted(os.sched_getaffinity(0))
+    if len(available) < 4:
+        raise RuntimeError("need at least four allowed CPUs for this baseline")
+    # Match four-client concurrency; isolate application and dependency affinity
+    # on the first four CPUs. No claim of exclusive physical CPUs.
+    cpus = ",".join(str(cpu) for cpu in available[:4])
+    for image in IMAGES.values():
+        docker.call("image", "inspect", image)
+    pg_port, redis_port, http_port = reserve_ports()
+    process = None
+    with tempfile.TemporaryDirectory(prefix="keylo-k0-") as directory:
+        root = Path(directory)
+        sec = root / ".secrets"
+        sec.mkdir(mode=0o700)
+        redis_password = secrets.token_urlsafe(32)
+        (sec / ".redis_password").write_text(redis_password, encoding="utf-8")
+        run([sys.executable, str(source / "scripts/secret_tool.py"),
+             "generate-deployment", "--secret-dir", str(sec), "--keep-database-plain"])
+        run([sys.executable, str(source / "scripts/secret_tool.py"),
+             "generate-rsa", "--out-private", str(root / "private.pem"),
+             "--out-public", str(root / "public.pem")])
+        pg_password = (sec / ".database_password").read_text().strip()
+        pg_env = root / "postgres.env"
+        pg_env.write_text(f"POSTGRES_PASSWORD={pg_password}\nPOSTGRES_DB=keylo_k0\n")
+        pg_env.chmod(0o600)
+        acl = sec / ".redis.acl"
+        acl.chmod(0o644)
+        env = {"PATH": os.environ["PATH"], "HOME": str(root), "ENVIRONMENT": "production",
+               "SERVER_ADDR": "127.0.0.1", "SERVER_PORT": str(http_port),
+               "DATABASE_URL": f"postgres://postgres@127.0.0.1:{pg_port}/keylo_k0",
+               "DATABASE_PASSWORD_ENC_FILE": str(sec / ".database_password.enc"),
+               "DATABASE_PASSWORD_KEY_FILE": str(sec / ".database_password.key"),
+               "REDIS_HOST": "127.0.0.1", "REDIS_PORT": str(redis_port),
+               "REDIS_USERNAME": "keylo", "REDIS_PASSWORD_ENC_FILE": str(sec / ".redis_password.enc"),
+               "REDIS_PASSWORD_KEY_FILE": str(sec / ".redis_password.key"),
+               "JWT_PRIVATE_KEY_PATH": str(root / "private.pem"),
+               "JWT_PUBLIC_KEY_PATH": str(root / "public.pem"),
+               "MFA_SECRET_KEY": base64.b64encode(os.urandom(32)).decode(),
+               "OIDC_PUBLIC_ISSUER": f"http://127.0.0.1:{http_port}",
+               "ALLOW_INSECURE_INTERNAL_HTTP": "true", "ENABLE_SETUP_WIZARD": "false",
+               "MAIL_PROVIDER": "disabled", "LOG_TO_FILE": "false", "RUST_LOG": "warn",
+               "HTTP_LOG_BODY_MAX_BYTES": "0", "DB_POOL_SIZE": "10",
+               "ADMIN_CLIENT_ID": "fixture-admin", "ADMIN_CLIENT_SECRET": secrets.token_urlsafe(32)}
+        db_options = dict(host="127.0.0.1", port=pg_port, user="postgres",
+                          password=pg_password, dbname="keylo_k0", connect_timeout=2,
+                          application_name="keylo-k0-observer")
+        def sql(query, parameters=()):
+            with psycopg.connect(**db_options, autocommit=True) as conn:
+                return conn.execute(query, parameters).fetchall()
+
+        def pg_ready():
+            try:
+                return sql("select 1") == [(1,)]
+            except psycopg.Error:
+                return False
+
+        def redis_conn():
+            return redis.Redis(host="127.0.0.1", port=redis_port, username="keylo",
+                               password=redis_password, decode_responses=True,
+                               socket_timeout=2, socket_connect_timeout=2)
+
+        def redis_ready():
+            try:
+                with redis_conn() as conn:
+                    return conn.ping()
+            except redis.RedisError:
+                return False
+
+        def ready():
+            if process.poll() is not None:
+                raise RuntimeError("Keylo terminated before readiness")
+            try:
+                return request(http_port, "/readyz")[0] == 200
+            except OSError:
+                return False
+
+        def login(user, password):
+            return request(http_port, "/v1/auth/token",
+                           {"client_id": user, "client_secret": password})
+
+        def db_stats():
+            return sql("select row_to_json(s) from (select xact_commit,xact_rollback,"
+                       "tup_inserted,tup_updated,tup_deleted,deadlocks,blk_read_time,"
+                       "blk_write_time from pg_stat_database where datname=current_database()) s")[0][0]
+
+        try:
+            pg = docker.create(f"keylo-k0-pg-{identity}", "--cpuset-cpus", cpus,
+                               "--env-file", str(pg_env), IMAGES["postgres"], "postgres",
+                               "-c", "listen_addresses=127.0.0.1", "-c", f"port={pg_port}",
+                               "-c", "track_io_timing=on")
+            red = docker.create(f"keylo-k0-redis-{identity}", "--cpuset-cpus", cpus,
+                                "-v", f"{acl}:/tmp/keylo.acl:ro", IMAGES["redis"],
+                                "redis-server", "--bind", "127.0.0.1", "--port", str(redis_port),
+                                "--aclfile", "/tmp/keylo.acl", "--appendonly", "yes")
+            poll(pg_ready)
+            poll(redis_ready)
+            with (root / "keylo.log").open("w") as log:
+                process = subprocess.Popen(["taskset", "-c", cpus, str(binary)], cwd=root,
+                                           env=env, stdout=log, stderr=subprocess.STDOUT)
+            poll(ready)
+            with redis_conn() as conn:
+                redis_version = conn.info("server")["redis_version"]
+            migrations = sql("select count(*) from _sqlx_migrations where success")[0][0]
+            tables = [row[0] for row in sql("select tablename from pg_tables where "
+                                          "schemaname='public' order by tablename")]
+            password = "Synthetic-Fixture9!" + secrets.token_hex(8)
+            accounts = [f"baseline-user-{i}" for i in range(8)]
+            for user in accounts:
+                assert_response(request(http_port, "/v1/auth/register", {
+                    "username": user, "email": user + "@example.test", "password": password}), 200)
+                assert_response(login(user, password), 200, credential=True)
+            for _ in range(4):
+                assert_response(request(http_port, "/readyz"), 200)
+                assert_response(request(http_port, "/.well-known/jwks.json"), 200)
+            trials = []
+            for seed in SEEDS:
+                before = usage(process.pid)
+                stats_before = db_stats()
+                def work(job):
+                    kind, user, expected = job
+                    if kind.startswith("login"):
+                        response = login(user, password if kind == "login_ok" else "wrong-fixture")
+                    else:
+                        response = request(http_port, "/readyz" if kind == "readyz"
+                                           else "/.well-known/jwks.json")
+                    assert_response(response, expected, credential=kind == "login_ok")
+                    return kind, response[0], response[2], time.perf_counter()
+
+                # Track database lock-wait snapshots during each trial. The sampler
+                # records counts, not SQL, IDs, or connection details. Sampling is
+                # not a per-request database lock duration distribution.
+                snapshots = []
+                start = time.perf_counter()
+                with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+                    futures = [executor.submit(work, job) for job in workload(seed, accounts)]
+                    while not all(future.done() for future in futures):
+                        snapshots.append(sql("select count(*) from pg_stat_activity where "
+                                             "datname=current_database() and backend_type='client backend' "
+                                             "and wait_event_type='Lock' and pid <> pg_backend_pid()")[0][0])
+                        time.sleep(.02)
+                    rows = [future.result() for future in futures]
+                elapsed = max(row[3] for row in rows) - start
+                after = usage(process.pid)
+                time.sleep(1.1)
+                stats_after = db_stats()
+                trials.append({"seed": seed, **metrics(rows, elapsed),
+                               "keylo_cpu_seconds": round(after["cpu_seconds"] - before["cpu_seconds"], 4),
+                               "keylo_peak_rss_kib": after["peak_rss_kib"],
+                               "database_stats_delta": {key: round(stats_after[key] - value, 3)
+                                                        for key, value in stats_before.items()},
+                               "lock_wait_sample_count": len(snapshots),
+                               "lock_wait_positive_samples": sum(value > 0 for value in snapshots),
+                               "lock_wait_max_backends": max(snapshots, default=0)})
+            # Force and observe one real database lock wait; do not infer wait
+            # duration from the end-to-end request or an arbitrary sleep.
+            with psycopg.connect(**db_options) as blocker:
+                blocker_pid = blocker.info.backend_pid
+                blocker.execute("lock table users in access exclusive mode")
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                    future = executor.submit(login, "baseline-lock-probe", "wrong-fixture")
+                    try:
+                        poll(lambda: bool(sql("select 1 from pg_stat_activity where "
+                                              "%s = any(pg_blocking_pids(pid))", (blocker_pid,))),
+                             timeout=5)
+                        detected = time.monotonic()
+                    finally:
+                        blocker.rollback()
+                    response = future.result(timeout=12)
+                    assert_response(response, 401)
+                    lock_probe = {"blocking_observed": True, "http_status": response[0],
+                                  "request_elapsed_ms": round(response[2], 3),
+                                  "release_to_response_ms_upper_bound":
+                                      round((time.monotonic() - detected) * 1000, 3)}
+            for _ in range(5):
+                assert_response(login("baseline-lock-user", "wrong-fixture"), 401)
+            assert_response(login("baseline-lock-user", "wrong-fixture"), 429)
+            # Use a controlled key in the current fixed bucket. Reject a boundary
+            # crossing rather than treating an unrelated bucket as recovery.
+            bucket = int(time.time()) // 60
+            key = f"keylo:auth:rate:127.0.0.1:baseline-corrupt:{bucket}"
+            with redis_conn() as conn:
+                conn.set(key, "not-an-integer", ex=60)
+                assert_response(login("baseline-corrupt", "wrong-fixture"), 429)
+                if int(time.time()) // 60 != bucket:
+                    raise RuntimeError("fixed bucket crossed during corrupt counter probe")
+                conn.delete(key)
+            assert_response(login("baseline-corrupt", "wrong-fixture"), 401)
+            docker.call("stop", "-t", "2", red)
+            try:
+                failures = [login(f"baseline-outage-{i}", "wrong-fixture") for i in range(5)]
+                for failure in failures:
+                    assert_response(failure, 429)
+            finally:
+                docker.call("start", red)
+                poll(redis_ready)
+            assert_response(login("baseline-recovery", "wrong-fixture"), 401)
+            result = {"schema_version": 1, "keylo_sha": revision,
+                      "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                      "measurement_notes": [
+                          "nearest-rank percentiles; throughput ends at the last response",
+                          "PostgreSQL counter deltas include observer connections and asynchronous statistics",
+                          "CPU affinity is shared, not an exclusive allocation",
+                          "sampled lock counts do not measure every lock duration"],
+                      "runtime_binary_sha256": binary_hash,
+                      "rustc": run(["rustc", "--version"], cwd=source),
+                      "docker_version": docker_version, "images": IMAGES,
+                      "postgres_version": sql("show server_version")[0][0],
+                      "redis_version": redis_version, "database_migrations": migrations,
+                      "public_tables": tables, "affinity_cpus": cpus, "concurrency": 4,
+                      "database_pool_size": 10, "trials": trials, "lock_probe": lock_probe,
+                      "security_checks": {"lock_threshold": 5, "malformed_counter": "denied_then_recovered",
+                                          "redis_outage_requests": len(failures),
+                                          "redis_outage_denied": sum(f[0] == 429 for f in failures),
+                                          "redis_outage_max_ms": round(max(f[2] for f in failures), 3),
+                                          "redis_recovery": True},
+                      "unobserved": ["actual SQLx acquisition duration distribution",
+                                     "database lock duration distribution", "exclusive host resources",
+                                     "production traffic", "full vector adapters"]}
+        finally:
+            try:
+                if process is not None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=8)
+            finally:
+                docker.cleanup()
+        result["fixture_cleanup_confirmed"] = True
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", required=True, type=Path)
+    parser.add_argument("--expected-sha", required=True)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--docker-sudo", action="store_true")
+    parser.add_argument("--confirm-disposable-local-docker", action="store_true", required=True)
+    args = parser.parse_args()
+    if args.output.exists() or len(args.expected_sha) != 40:
+        parser.error("require a new output file and full expected SHA")
+    result = benchmark(args)
+    publish(args.output, result)
+    print("K0 baseline complete; fixture cleanup confirmed; 300 requests measured")
+
+
+if __name__ == "__main__":
+    main()
