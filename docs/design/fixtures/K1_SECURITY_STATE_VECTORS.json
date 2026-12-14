@@ -1,0 +1,967 @@
+{
+  "schema_version": 1,
+  "status": "candidate_unexecuted",
+  "baseline_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "time_unit": "unix_seconds",
+  "fixture_notes": [
+    "All identifiers are synthetic; OAuth record labels are aliases for distinct canonical UUID fixtures constructed by adapters with valid provider/purpose/proof defaults.",
+    "Each case resets state; steps within a case are ordered unless parallel or schedule is specified. A count is the committed count; expected HTTP is an adapter assertion, not a storage API return.",
+    "All unspecified valid input defaults must be fixed by the adapter; unknown commit cases check allowed state sets and no credential issuance. Legacy differences are explicit; no mock is accepted as backend evidence."
+  ],
+  "cases": [
+    {
+      "id": "RATE-01",
+      "domain": "rate",
+      "scenario": "固定桶与包含阈值",
+      "initial": {
+        "counts": {}
+      },
+      "steps": [
+        {
+          "op": "consume",
+          "key": "source-A",
+          "time": 120,
+          "window": 60,
+          "limit": 2,
+          "expect": {
+            "outcome": "Allowed",
+            "bucket": 2,
+            "count": 1
+          }
+        },
+        {
+          "op": "consume",
+          "key": "source-A",
+          "time": 159,
+          "window": 60,
+          "limit": 2,
+          "expect": {
+            "outcome": "Allowed",
+            "bucket": 2,
+            "count": 2
+          }
+        },
+        {
+          "op": "consume",
+          "key": "source-A",
+          "time": 179,
+          "window": 60,
+          "limit": 2,
+          "expect": {
+            "outcome": "Exhausted",
+            "bucket": 2,
+            "count": 3,
+            "http": 429
+          }
+        },
+        {
+          "op": "consume",
+          "key": "source-A",
+          "time": 180,
+          "window": 60,
+          "limit": 2,
+          "expect": {
+            "outcome": "Allowed",
+            "bucket": 3,
+            "count": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "RATE-02",
+      "domain": "rate",
+      "scenario": "独立额度键与时间桶",
+      "initial": {
+        "counts": {
+          "source-A@2": 2
+        }
+      },
+      "steps": [
+        {
+          "op": "consume",
+          "key": "source-B",
+          "time": 150,
+          "window": 60,
+          "limit": 2,
+          "expect": {
+            "outcome": "Allowed",
+            "bucket": 2,
+            "count": 1
+          }
+        },
+        {
+          "op": "consume",
+          "key": "source-A",
+          "time": 150,
+          "window": 60,
+          "limit": 2,
+          "expect": {
+            "outcome": "Exhausted",
+            "bucket": 2,
+            "count": 3,
+            "http": 429
+          }
+        }
+      ]
+    },
+    {
+      "id": "RATE-03",
+      "domain": "rate",
+      "scenario": "成对额度任一超限时两项仍计数",
+      "initial": {
+        "counts": {
+          "account-A@2": 2,
+          "source-A@2": 0
+        }
+      },
+      "steps": [
+        {
+          "op": "consume_pair",
+          "time": 150,
+          "window": 60,
+          "a": {
+            "key": "account-A",
+            "limit": 2
+          },
+          "b": {
+            "key": "source-A",
+            "limit": 5
+          },
+          "expect": {
+            "outcome": "Exhausted",
+            "bucket": 2,
+            "count_a": 3,
+            "count_b": 1,
+            "http": 429
+          }
+        }
+      ]
+    },
+    {
+      "id": "RATE-04",
+      "domain": "rate",
+      "scenario": "顺序额度首项拒绝则不执行后项",
+      "initial": {
+        "counts": {
+          "source-A@2": 5,
+          "account-A@2": 0
+        }
+      },
+      "steps": [
+        {
+          "op": "consume_sequential",
+          "time": 150,
+          "window": 60,
+          "a": {
+            "key": "source-A",
+            "limit": 5
+          },
+          "b": {
+            "key": "account-A",
+            "limit": 2
+          },
+          "expect": {
+            "outcome": "Exhausted",
+            "bucket": 2,
+            "count_a": 6,
+            "count_b": 0,
+            "http": 429
+          }
+        }
+      ]
+    },
+    {
+      "id": "RATE-05",
+      "domain": "rate",
+      "scenario": "存储断连/连接池耗尽/超时",
+      "legacy_difference": "旧限流 bool 导致 429；目标区分 503",
+      "initial": {
+        "counts": {}
+      },
+      "steps": [
+        {
+          "op": "consume",
+          "key": "source-A",
+          "time": 150,
+          "window": 60,
+          "limit": 2,
+          "fault": "unavailable_before_write",
+          "expect": {
+            "outcome": "Unavailable",
+            "http": 503,
+            "credential_issued": false,
+            "count": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "RATE-06",
+      "domain": "rate",
+      "scenario": "成对计数确定回滚与未知提交",
+      "legacy_difference": "Redis 非事务 pipeline 可能保留首项；SQL 确认回滚必须无半写",
+      "initial": {
+        "counts": {
+          "account-A@2": 0,
+          "source-A@2": 0
+        }
+      },
+      "steps": [
+        {
+          "op": "consume_pair",
+          "time": 150,
+          "window": 60,
+          "a": {
+            "key": "account-A",
+            "limit": 2
+          },
+          "b": {
+            "key": "source-A",
+            "limit": 5
+          },
+          "fault": "confirmed_rollback",
+          "expect": {
+            "outcome": "Unavailable",
+            "http": 503,
+            "count_a": 0,
+            "count_b": 0,
+            "credential_issued": false
+          }
+        },
+        {
+          "op": "consume_pair",
+          "time": 151,
+          "window": 60,
+          "a": {
+            "key": "account-A",
+            "limit": 2
+          },
+          "b": {
+            "key": "source-A",
+            "limit": 5
+          },
+          "fault": "commit_ack_lost",
+          "expect": {
+            "outcome": "Unavailable",
+            "http": 503,
+            "allowed_final_counts": [
+              [
+                0,
+                0
+              ],
+              [
+                1,
+                1
+              ]
+            ],
+            "credential_issued": false,
+            "no_compensating_decrement": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "RATE-07",
+      "domain": "rate",
+      "scenario": "两个实例同桶竞争",
+      "initial": {
+        "counts": {}
+      },
+      "parallel": {
+        "requests": 5,
+        "instances": 2,
+        "key": "account-A",
+        "time": 150,
+        "window": 60,
+        "limit": 2
+      },
+      "expect": {
+        "allowed": 2,
+        "exhausted": 3,
+        "final_count": 5,
+        "unavailable": 0
+      }
+    },
+    {
+      "id": "RATE-08",
+      "domain": "rate",
+      "scenario": "无效配置与溢出拒绝",
+      "initial": {
+        "counts": {
+          "overflow@2": "9223372036854775807"
+        }
+      },
+      "steps": [
+        {
+          "op": "consume",
+          "key": "x",
+          "time": 150,
+          "window": 0,
+          "limit": 2,
+          "expect": {
+            "outcome": "Unavailable",
+            "http": 503,
+            "no_write": true
+          }
+        },
+        {
+          "op": "consume",
+          "key": "x",
+          "time": 150,
+          "window": 60,
+          "limit": 0,
+          "expect": {
+            "outcome": "Unavailable",
+            "http": 503,
+            "no_write": true
+          }
+        },
+        {
+          "op": "consume",
+          "key": "overflow",
+          "time": 150,
+          "window": 60,
+          "limit": 2,
+          "expect": {
+            "outcome": "Unavailable",
+            "http": 503,
+            "no_write": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "RATE-09",
+      "domain": "rate",
+      "scenario": "内省独立固定额度",
+      "initial": {
+        "counts": {
+          "introspect:source-A@2": 59
+        }
+      },
+      "steps": [
+        {
+          "op": "consume",
+          "key": "introspect:source-A",
+          "time": 150,
+          "window": 60,
+          "limit": 60,
+          "expect": {
+            "outcome": "Allowed",
+            "count": 60,
+            "bucket": 2
+          }
+        },
+        {
+          "op": "consume",
+          "key": "introspect:source-A",
+          "time": 150,
+          "window": 60,
+          "limit": 60,
+          "expect": {
+            "outcome": "Exhausted",
+            "count": 61,
+            "bucket": 2,
+            "http": 429
+          }
+        }
+      ]
+    },
+    {
+      "id": "LOCK-01",
+      "domain": "lock",
+      "scenario": "阈值失败原子建立锁；边界到期",
+      "initial": {
+        "failure_count": 0
+      },
+      "steps": [
+        {
+          "op": "record_failure",
+          "key": "principal-A",
+          "time": 100,
+          "threshold": 2,
+          "ttl": 30,
+          "expect": {
+            "outcome": "Recorded",
+            "failure_count": 1,
+            "failures_expire_at": 130
+          }
+        },
+        {
+          "op": "record_failure",
+          "key": "principal-A",
+          "time": 110,
+          "threshold": 2,
+          "ttl": 30,
+          "expect": {
+            "outcome": "Recorded",
+            "failure_count": 0,
+            "locked_until": 140
+          }
+        },
+        {
+          "op": "check",
+          "key": "principal-A",
+          "time": 139,
+          "expect": {
+            "outcome": "Locked",
+            "http": 429
+          }
+        },
+        {
+          "op": "check",
+          "key": "principal-A",
+          "time": 140,
+          "expect": {
+            "outcome": "Unlocked"
+          }
+        },
+        {
+          "op": "record_failure",
+          "key": "principal-A",
+          "time": 140,
+          "threshold": 2,
+          "ttl": 30,
+          "expect": {
+            "outcome": "Recorded",
+            "failure_count": 1,
+            "failures_expire_at": 170
+          }
+        }
+      ]
+    },
+    {
+      "id": "LOCK-02",
+      "domain": "lock",
+      "scenario": "低于阈值的失败计数续期",
+      "initial": {
+        "failure_count": 1,
+        "failures_expire_at": 130
+      },
+      "steps": [
+        {
+          "op": "record_failure",
+          "key": "principal-A",
+          "time": 129,
+          "threshold": 3,
+          "ttl": 30,
+          "expect": {
+            "outcome": "Recorded",
+            "failure_count": 2,
+            "failures_expire_at": 159
+          }
+        },
+        {
+          "op": "record_failure",
+          "key": "principal-A",
+          "time": 159,
+          "threshold": 3,
+          "ttl": 30,
+          "expect": {
+            "outcome": "Recorded",
+            "failure_count": 1,
+            "failures_expire_at": 189
+          }
+        }
+      ]
+    },
+    {
+      "id": "LOCK-03",
+      "domain": "lock",
+      "scenario": "活动锁不被成功清除或失败延长",
+      "initial": {
+        "locked_until": 140,
+        "failure_count": 0
+      },
+      "steps": [
+        {
+          "op": "record_failure",
+          "key": "principal-A",
+          "time": 120,
+          "threshold": 2,
+          "ttl": 30,
+          "expect": {
+            "outcome": "Locked",
+            "locked_until": 140
+          }
+        },
+        {
+          "op": "complete_success",
+          "key": "principal-A",
+          "time": 121,
+          "subject_active": true,
+          "verified_version": 7,
+          "current_version": 7,
+          "expect": {
+            "outcome": "Locked",
+            "http": 429,
+            "locked_until": 140,
+            "credential_issued": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "LOCK-04",
+      "domain": "lock",
+      "scenario": "确认凭据成功可清除未锁定计数",
+      "initial": {
+        "failure_count": 1,
+        "failures_expire_at": 130
+      },
+      "steps": [
+        {
+          "op": "complete_success",
+          "key": "principal-A",
+          "time": 110,
+          "subject_active": true,
+          "verified_version": 7,
+          "current_version": 7,
+          "expect": {
+            "outcome": "Cleared",
+            "failure_count": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "LOCK-05",
+      "domain": "lock",
+      "scenario": "迟到密码验证不能越过版本变化或主体停用",
+      "legacy_difference": "目标新增领域事务复核",
+      "initial": {
+        "failure_count": 1,
+        "failures_expire_at": 130
+      },
+      "steps": [
+        {
+          "op": "complete_success",
+          "key": "principal-A",
+          "time": 110,
+          "subject_active": true,
+          "verified_version": 7,
+          "current_version": 8,
+          "expect": {
+            "outcome": "StaleCredentialOrSubject",
+            "credential_issued": false,
+            "failure_count": 1
+          }
+        },
+        {
+          "op": "complete_success",
+          "key": "principal-A",
+          "time": 111,
+          "subject_active": false,
+          "verified_version": 8,
+          "current_version": 8,
+          "expect": {
+            "outcome": "StaleCredentialOrSubject",
+            "credential_issued": false,
+            "failure_count": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "LOCK-06",
+      "domain": "lock",
+      "scenario": "失败计数已达阈值但无锁的迁移异常",
+      "initial": {
+        "failure_count": 2,
+        "failures_expire_at": 130,
+        "locked_until": null
+      },
+      "steps": [
+        {
+          "op": "complete_success",
+          "key": "principal-A",
+          "time": 110,
+          "threshold": 2,
+          "ttl": 30,
+          "subject_active": true,
+          "verified_version": 7,
+          "current_version": 7,
+          "expect": {
+            "allowed_outcomes": [
+              "Locked",
+              "Unavailable"
+            ],
+            "credential_issued": false,
+            "must_not_clear_and_allow": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "LOCK-07",
+      "domain": "lock",
+      "scenario": "竞争时先确认阈值失败、后完成成功",
+      "initial": {
+        "failure_count": 1,
+        "failures_expire_at": 130
+      },
+      "schedule": [
+        "instance-B verifies correct old password outside lock",
+        "instance-A commits threshold failure at time 110",
+        "instance-B completes success transaction at time 111"
+      ],
+      "expect": {
+        "locked_until": 140,
+        "instance_b_outcome": "Locked",
+        "instance_b_credential_issued": false
+      }
+    },
+    {
+      "id": "LOCK-08",
+      "domain": "lock",
+      "scenario": "锁定权威不可用",
+      "initial": {
+        "failure_count": 1,
+        "failures_expire_at": 130
+      },
+      "steps": [
+        {
+          "op": "check",
+          "key": "principal-A",
+          "time": 110,
+          "fault": "timeout",
+          "expect": {
+            "outcome": "Unavailable",
+            "http": 503,
+            "credential_issued": false
+          }
+        },
+        {
+          "op": "complete_success",
+          "key": "principal-A",
+          "time": 111,
+          "fault": "commit_ack_lost",
+          "expect": {
+            "outcome": "Unavailable",
+            "http": 503,
+            "credential_issued": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "OAUTH-01",
+      "domain": "oauth",
+      "scenario": "插入、重复插入及一次性消费",
+      "initial": {
+        "records": []
+      },
+      "steps": [
+        {
+          "op": "insert",
+          "record": "login-A",
+          "time": 100,
+          "expires_at": 700,
+          "expect": {
+            "outcome": "Stored"
+          }
+        },
+        {
+          "op": "insert",
+          "record": "login-A",
+          "time": 101,
+          "expires_at": 600,
+          "expect": {
+            "outcome": "Rejected",
+            "no_overwrite": true,
+            "no_redirect": true
+          }
+        },
+        {
+          "op": "consume",
+          "record": "login-A",
+          "time": 102,
+          "expect": {
+            "outcome": "Consumed",
+            "original_expires_at": 700
+          }
+        },
+        {
+          "op": "consume",
+          "record": "login-A",
+          "time": 103,
+          "expect": {
+            "outcome": "InvalidOrMissing",
+            "http": 400
+          }
+        }
+      ]
+    },
+    {
+      "id": "OAUTH-02",
+      "domain": "oauth",
+      "scenario": "精确过期边界与最大 TTL",
+      "initial": {
+        "records": [
+          {
+            "id": "login-A",
+            "expires_at": 700
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "consume",
+          "record": "login-A",
+          "time": 700,
+          "expect": {
+            "outcome": "InvalidOrMissing",
+            "http": 400
+          }
+        },
+        {
+          "op": "insert",
+          "record": "login-B",
+          "time": 700,
+          "expires_at": 1301,
+          "expect": {
+            "outcome": "Rejected",
+            "no_redirect": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "OAUTH-03",
+      "domain": "oauth",
+      "scenario": "合法 state 先消费，证明错误仍不可重放",
+      "initial": {
+        "records": [
+          {
+            "id": "login-A",
+            "expires_at": 700
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "callback",
+          "record": "login-A",
+          "time": 110,
+          "browser_proof": "mismatch",
+          "expect": {
+            "store_outcome": "Consumed",
+            "http": 400,
+            "credential_issued": false
+          }
+        },
+        {
+          "op": "callback",
+          "record": "login-A",
+          "time": 111,
+          "browser_proof": "match",
+          "expect": {
+            "store_outcome": "InvalidOrMissing",
+            "http": 400,
+            "credential_issued": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "OAUTH-04",
+      "domain": "oauth",
+      "scenario": "provider 配置变化或用途混用不可重放",
+      "initial": {
+        "records": [
+          {
+            "id": "login-A",
+            "expires_at": 700
+          },
+          {
+            "id": "link-A",
+            "expires_at": 700
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "callback",
+          "record": "login-A",
+          "time": 110,
+          "provider_version": "changed",
+          "expect": {
+            "store_outcome": "Consumed",
+            "http": 400,
+            "credential_issued": false
+          }
+        },
+        {
+          "op": "callback",
+          "record": "link-A",
+          "time": 110,
+          "purpose": "wrong",
+          "expect": {
+            "store_outcome": "Consumed",
+            "http": 400,
+            "credential_issued": false
+          }
+        },
+        {
+          "op": "consume",
+          "record": "login-A",
+          "time": 111,
+          "expect": {
+            "outcome": "InvalidOrMissing",
+            "http": 400
+          }
+        },
+        {
+          "op": "consume",
+          "record": "link-A",
+          "time": 111,
+          "expect": {
+            "outcome": "InvalidOrMissing",
+            "http": 400
+          }
+        }
+      ]
+    },
+    {
+      "id": "OAUTH-05",
+      "domain": "oauth",
+      "scenario": "非法参数不选择事务消费",
+      "initial": {
+        "records": [
+          {
+            "id": "login-A",
+            "expires_at": 700
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "callback",
+          "record": "login-A",
+          "time": 110,
+          "structural_query": "duplicate_state",
+          "expect": {
+            "http": 400,
+            "store_called": false
+          }
+        },
+        {
+          "op": "consume",
+          "record": "login-A",
+          "time": 111,
+          "expect": {
+            "outcome": "Consumed"
+          }
+        }
+      ]
+    },
+    {
+      "id": "OAUTH-06",
+      "domain": "oauth",
+      "scenario": "两实例消费竞争",
+      "initial": {
+        "records": [
+          {
+            "id": "login-A",
+            "expires_at": 700
+          }
+        ]
+      },
+      "parallel": {
+        "op": "consume",
+        "record": "login-A",
+        "time": 110,
+        "instances": 2,
+        "requests": 2
+      },
+      "expect": {
+        "consumed": 1,
+        "invalid_or_missing": 1
+      }
+    },
+    {
+      "id": "OAUTH-07",
+      "domain": "oauth",
+      "scenario": "插入或消费提交确认丢失",
+      "initial": {
+        "records": [
+          {
+            "id": "login-A",
+            "expires_at": 700
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "insert",
+          "record": "login-B",
+          "time": 110,
+          "expires_at": 700,
+          "fault": "commit_ack_lost",
+          "expect": {
+            "outcome": "Unavailable",
+            "http": 503,
+            "no_redirect": true
+          }
+        },
+        {
+          "op": "consume",
+          "record": "login-A",
+          "time": 110,
+          "fault": "commit_ack_lost",
+          "expect": {
+            "outcome": "Unavailable",
+            "http": 503,
+            "credential_issued": false,
+            "allowed_record_presence": [
+              true,
+              false
+            ],
+            "no_reinsert": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "OAUTH-08",
+      "domain": "oauth",
+      "scenario": "旧 marker/未知版本不产生授权",
+      "initial": {
+        "records": [
+          {
+            "id": "login-A",
+            "format": "legacy_marker"
+          },
+          {
+            "id": "login-B",
+            "version": 99,
+            "expires_at": 700
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "consume",
+          "record": "login-A",
+          "time": 110,
+          "expect": {
+            "outcome": "InvalidOrMissing",
+            "http": 400,
+            "credential_issued": false
+          }
+        },
+        {
+          "op": "consume",
+          "record": "login-B",
+          "time": 110,
+          "expect": {
+            "outcome": "InvalidOrMissing",
+            "http": 400,
+            "credential_issued": false
+          }
+        }
+      ]
+    }
+  ]
+}
