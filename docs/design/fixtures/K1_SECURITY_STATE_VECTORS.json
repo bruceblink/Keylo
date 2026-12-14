@@ -6,7 +6,8 @@
   "fixture_notes": [
     "All identifiers are synthetic; OAuth record labels are aliases for distinct canonical UUID fixtures constructed by adapters with valid provider/purpose/proof defaults.",
     "Each case resets state; steps within a case are ordered unless parallel or schedule is specified. A count is the committed count; expected HTTP is an adapter assertion, not a storage API return.",
-    "All unspecified valid input defaults must be fixed by the adapter; unknown commit cases check allowed state sets and no credential issuance. Legacy differences are explicit; no mock is accepted as backend evidence."
+    "All unspecified valid input defaults must be fixed by the adapter; unknown commit cases check allowed state sets and no credential issuance. Legacy differences are explicit; no mock is accepted as backend evidence.",
+    "RATE-09 is a storage-level vector with an explicit legacy introspection HTTP contract; do not impose the general 429/503 mapping on introspection before compatibility review."
   ],
   "cases": [
     {
@@ -362,11 +363,21 @@
           "expect": {
             "outcome": "Exhausted",
             "count": 61,
-            "bucket": 2,
-            "http": 429
+            "bucket": 2
           }
         }
-      ]
+      ],
+      "legacy_http_contract": {
+        "exhausted": {
+          "http": 200,
+          "active": false
+        },
+        "unavailable": {
+          "http": 200,
+          "active": false
+        },
+        "target_http": "pending explicit compatibility review; storage outcomes must remain distinct"
+      }
     },
     {
       "id": "LOCK-01",
