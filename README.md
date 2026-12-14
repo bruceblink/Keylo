@@ -1,5 +1,7 @@
 # Keylo
 
+> **Platform 3.0 研发方向（2026-12-14）：** Keylo 是唯一长期产品主线，将吸收 Keystone Phoenix 后台管理能力，目标为 PostgreSQL-only、单实例/多实例 IAM、独立管理后台、SaaS 多租户、RBAC + ABAC 和逐 API 授权。[总体架构设计规范](docs/design/KEYLO_PLATFORM_3_ARCHITECTURE.md) · [合并迁移开发计划](docs/plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)。以下现有功能与部署说明仍适用于当前实现；Redis 尚未移除，ForgeLab 接入延后。
+
 **Keylo** 是一个轻量、可扩展的 **统一认证与授权中心**，为多服务系统提供统一的 JWT 签发、会话管理和 OAuth 支持。
 
 快速上手建议：
