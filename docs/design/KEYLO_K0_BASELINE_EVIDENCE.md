@@ -1,0 +1,43 @@
+# K0 基线证据与 K1.1 依赖复核（部分验收）
+
+记录日期：2026-12-15（北京时间）。仅为隔离研发证据，不代表 K0 或 K1.1 退出，不授权生产操作。
+
+## 1. 固定版本与源码清单
+
+- Keylo：`55b7ea758d1892a84533fc4485d16e11a7ebec2f`，运行时代码上一次独立 [main CI 49194749492](https://github.com/bruceblink/Keylo/actions/runs/49194749492) 四项通过；之后仅文档变化。本轮在精确 main 构建 Rust 1.100.1 的锁定依赖 Release 二进制，格式检查通过。
+- Keystone Phoenix：`284fed58a37ebfcc8a01feeedb83b5e56bf11945`，冻结说明已在 main；[PR #60](https://github.com/bruceblink/keystone-phoenix/pull/60) 是在用 ForgeLab 会话续期与注销并发测试，属于可单独评估的迁移兼容证据，不代表允许合并或发布。未修改 Keystone。
+- Keystone Native：`35888288540031fa3dfac2b3f4099878da6f271f`；Keystone Admin Web：`20441fed1e3082d73ac0645461c2f46b6c0b20f3`；ForgeLab：`3d1203b420afdaa49c9d8eb428fcf60439b09cf8`。均实际检出并检查认证相关源码/文档，不等于完整消费者清单或契约验收。
+
+Keylo 精确基线有 297 个跟踪文件，git grep（文本文件，Redis 及安全状态方法名称）匹配 53 个路径，src/state.rs 之外共 27 个直接安全状态调用点。迁移责任见 [K1.1 契约](KEYLO_K1_SECURITY_STATE_CONTRACT.md)。完整扫描已执行，但每个文件的分类、动态调用与配置消费者核查仍需复核。前端 web/src 未命中 Redis/readiness 关键词，web/tests 有 readiness 消费；不能据此断言 UI 无间接依赖。
+
+Keylo 在新建 PostgreSQL 17.12 测试库实际执行 46 项 SQLx 迁移并读取 public 表名，见[原始聚合结果](fixtures/K0_RUNTIME_BASELINE_20261214.json)。Keystone Phoenix 有 58 个 Ecto 迁移源码文件（不含 .formatter.exs）；尚未在真实隔离库执行 Keystone 迁移或核对最终约束。生产 schema、行数、账号冲突与凭据迁移数据未读取。
+
+## 2. 消费者初步契约
+
+- ForgeLab：现用 Keystone 的会话桥接、续期、注销和 `/api/v1/forgelab/access`。证据：该版本的 docs/auth.md、web/src/auth.ts、web/src/keystone-bridge.ts、web/tests/browser/keystone-auth.spec.mjs；迁移责任 K11，保持当前入口。
+- Keystone Admin Web：src/shared/api/client.test.ts、src/shared/state/session.test.ts 以及错误码目录。需要保留 API 前缀、会话、错误码、认证强度、菜单与字段授权的可观察契约，K4–K7、K11 分阶段对照。
+- Keystone Native：README.md、docs/02-auth-authorization-parity-architecture.md、docs/03-business-error-code-catalog.md；客户端实际路由、权限、数据范围及错误矩阵待进一步验证。
+- Keylo 自身：保留已发布 JWT、OIDC、服务凭据及内省契约；特别是旧用户内省接口在限流拒绝时返回 HTTP 200/active=false，不是通用 HTTP 429。目标存储错误必须有独立结果类型，但内省 HTTP 契约更改需要客户端评审。
+- 未登记的外部应用和真实部署记录未知；不能据源码推断它们不存在。
+
+依赖顺序：K0 证据/兼容边界 → K1.1 权威状态契约 → K1.2 限流与锁定 → K1.3 OAuth → K1.4 配置及缓存 → K1.5 双实例与移除 Redis → K2 集群 IAM → K3 租户 → K4/K5 授权 → K6/K7 管理 → K8/K9 任务与 SaaS → K10 发行验收 → K11 消费者迁移及退役。旧 R15 跨账户/用途未覆盖、Redis 命令级故障、R16 历史凭据处置与 R16-C 会话、外部 TLS/SMTP、生产备份恢复仍按旧计划保留；分别由 K1、K2、K10 及对应领域重新复核，不宣称已关闭。
+
+## 3. 已执行的初始性能测量
+
+独立 Sprite，Ubuntu 26.04.1 x86_64，8 个可见 CPU、约 16 GB RAM（共享虚拟环境，不保证独占资源）。Docker 29.1.3、PostgreSQL 17.12、Redis 8.6.2；数据库和 Redis 为新建独立容器、仅绑定本机回环地址。Keylo 为上述 Release 二进制，production 模式、显式密钥和密文凭据、数据库池 10、默认限流参数；仅测试使用内部 HTTP，未模拟生产 TLS/反向代理。SMTP 禁用、setup wizard 禁用并显式种入合成管理凭据、HTTP body 日志禁用。未修改运行代码或真实生产数据。
+
+预热 8 次有效登录、4 次 readiness、4 次 JWKS 请求。3 轮各 100 次请求，并发 4；每轮 20 次合成账号有效密码登录、20 次未知账号错误登录、30 次 readiness、30 次 JWKS，固定随机种子 20261214/15/16。每请求新 HTTP 连接、nearest-rank 百分位。各轮 80 次 200、20 次 401，共 300/300 符合预期。重复使用同一隔离数据库，非独立冷启动实验。
+
+| 轮次 | req/s | p50 ms | p95 ms | p99 ms | Keylo CPU 秒 | 进程峰值 RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 62.496 | 1.174 | 313.459 | 321.044 | 5.98 | 18396 |
+| 2 | 61.043 | 1.218 | 313.723 | 326.678 | 6.04 | 18680 |
+| 3 | 63.526 | 1.501 | 304.354 | 310.96 | 5.95 | 18840 |
+
+验证真实 Redis 锁定阈值 5、错误计数值拒绝和恢复、停止 Redis 后 HTTP 429 且无凭据、重新启动后恢复；故障请求 2.861 ms。原始结果包含各端点分位数和 PostgreSQL 统计差值（异步统计存在跨轮归属误差，不能当作精确单轮写入量）。测试结束复核本次容器遗留为 0。首次测试因容器内 exec 的 namespace 权限失败，改由宿主测试客户端访问隔离容器，未放宽应用安全规则。最后一次工具命令返回非零退出标记，虽已输出结果且原始 JSON 和容器清理状态已回读，仍不能将整个执行器记为无条件通过。
+
+该数据是初始短时负载证据，并非最终性能门禁。尚缺连接池等待、数据库锁等待分布、受控资源/重复实验、完整故障拒绝率及统一可复跑执行器；须补齐后再冻结目标阈值。不以三轮短时实验推断生产容量。
+
+## 4. 阶段门禁
+
+K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。下一项工作是复核完整文件分类、逐项固定向量证据状态、补齐性能/契约缺口，再进行本 PR 验收。K1.2 不提前进入。

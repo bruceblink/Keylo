@@ -1,14 +1,14 @@
 # K1.1 安全状态契约与 Redis 依赖审计（候选）
 
-日期：2026-12-14。状态：静态审计与契约候选，未完成 K0 剩余门禁、全仓库扫描或真实后端验收。范围：仅 K1.1；不改变现行运行行为，不授权移除 Redis、生产数据访问、迁移、发布或切换。
+日期：2026-12-15。状态：契约候选；已执行全仓库关键词扫描与隔离运行时基线测量，K0 剩余门禁和完整真实后端向量验收仍未完成。范围：仅 K1.1；不改变现行运行行为，不授权移除 Redis、生产数据访问、迁移、发布或切换。
 
 权威路线：[Keylo Platform 3.0 总体架构](KEYLO_PLATFORM_3_ARCHITECTURE.md)；[合并迁移开发计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)。旧计划中的未决安全证据仍有效。
 
 ## 1. 证据与边界
 
 - 精确审计基线：`55b7ea758d1892a84533fc4485d16e11a7ebec2f`。运行时代码基线 `125ce404a1a984f8c8404b3a957fc0eba813b35b` 的独立 [main CI 49194749492](https://github.com/bruceblink/Keylo/actions/runs/49194749492) 四项作业通过。两 SHA 比较仅有 README 与五份 docs 文件变更；不将历史 CI 当作本候选的验收。
-- 通过 GitHub 完整树、按固定 SHA 读取关键源文件，以及代码搜索交叉核对；代码搜索索引仍指向运行时基线。专用执行环境返回 Storage not ready（503），未运行本地 git grep、Rust、Redis 或 PostgreSQL。以下为已核对的调用点，不宣称完整无遗漏。
-- K0 文档已合并；数据库/消费者/契约清单、遗留安全项与依赖图、性能基线及验收阈值仍需补齐。K1.2 写入实现和 K1.5 移除 Redis 均不因本文件自动授权进入。旧候选发布资格不恢复。
+- 原专用环境仍返回 Storage not ready（503），新建独立验收环境后已在精确基线完成 git grep（297 个跟踪文件，53 个匹配路径，src/state.rs 外 27 个直接调用点）、Rust 1.100.1 Release 构建与格式检查、真实 PostgreSQL 17.12/Redis 8.6.2 隔离运行测量。证据及未验证项见 [K0 基线证据](KEYLO_K0_BASELINE_EVIDENCE.md)。匹配文件逐项分类仍待复核，不宣称无动态依赖。
+- K0 文档已合并；初步数据库/消费者清单和性能基线已取得，完整契约、遗留安全证据分类、性能阈值仍待补齐。K1.2 写入实现和 K1.5 移除 Redis 均不因本文件自动授权进入。旧候选发布资格不恢复。
 
 ## 2. 现行依赖与迁移责任
 
@@ -21,7 +21,7 @@
 - [MFA](../../src/routes/mfa.rs)：稳定 user ID 与来源 IP 成对额度；登记确认和近期验证共用额度，不能通过新 token、TOTP/恢复码切换重置。
 - [密码重置](../../src/handlers/password_reset.rs)：标识符散列+来源 IP 成对额度，确认单独来源额度；[邮件验证](../../src/handlers/email.rs)：用户+来源 IP 成对额度，确认单独来源额度。保留恢复申请的账户存在性保护。
 - [API Key 授权入口](../../src/routes/authorization.rs)：所有机器 API Key 认证共享全局额度，先于 bcrypt；已识别凭据再检查 key ID 额度。此处是跨来源共享的真正全局桶，不等同密码入口所谓的 global（按 IP）。
-- [用户内省](../../src/handlers/auth.rs)：`introspect:<ip>`，60 秒/60 次独立额度；不能统一为其他默认阈值。
+- [用户内省](../../src/handlers/auth.rs)：`introspect:<ip>`，60 秒/60 次独立额度；不能统一为其他默认阈值。现行 `auth_introspect` 在超额或权威存储失败时返回 HTTP 200 和 inactive 响应（active=false）。存储层必须区分 Exhausted/Unavailable；HTTP 映射须独立兼容性评审，不直接套用普通认证接口的 429/503。
 - [传统 OAuth](../../src/routes/oauth.rs) 与 [事务模型](../../src/models/oauth.rs)：版本 1，canonical UUID state，provider ID/updated_at、Login/Link 用途及账户上下文、独立浏览器证明 SHA-256 摘要、绝对过期时间。最大 TTL 600 秒，Link 另受当前 token 到期时间约束。结构非法回调在消费前拒绝；合法 state 先原子消费，再验证 proof/provider/purpose，失败不恢复事务。只持久化必要上下文，不存上游 token 或 secret。
 - OIDC 授权码、refresh session、MFA 持久凭据、黑名单等已有数据库路径不应被当作 Redis 数据直接复制；K2 仍负责统一集群签发、会话和撤销复核。
 
@@ -36,7 +36,7 @@
 
 ### 3.1 权威额度
 
-生产 Redis 固定时间桶：bucket=floor(unix_seconds/window_seconds)，INCR 返回正整数，EXPIRE 确认成功，count <= limit 才通过；拒绝请求亦计数。TTL 刷新不改变桶归属。开发内存为滑动窗口且只记录获准额度，不是生产等价基线；生产故障不会降级。现行 bool 把不可用与正常超额都映射为 429，这是目标架构明确需要纠正的差异。
+生产 Redis 固定时间桶：bucket=floor(unix_seconds/window_seconds)，INCR 返回正整数，EXPIRE 确认成功，count <= limit 才通过；拒绝请求亦计数。TTL 刷新不改变桶归属。开发内存为滑动窗口且只记录获准额度，不是生产等价基线；生产故障不会降级。现行 bool 无法区分不可用与正常超额；多数认证入口把两者映射为 429，用户内省则返回 HTTP 200/active=false。这是目标存储接口必须明确区分的差异，内省 HTTP 变更另行评审。
 
 PostgreSQL 目标：一次操作由数据库时钟取样一个时间桶，不由各节点本地时间决定；时间桶归属按该操作取样点确定。保留每个调用的原阈值、作用域、顺序与成对语义，不按实例数倍增。采用短事务、有 WAL 的表、原子计数及检查；已确认的限额拒绝也提交计数。两额度成对操作正常情况下都记账，任何一项超限则拒绝；顺序调用第一项超限时仍跳过后项。成对 SQL 事务发生明确回滚时不留下半写；未确认提交不得放行或自动补偿，重新请求视为新请求。失败后保守拒绝；不得把不确定结果映射为可用额度。等于阈值获准，超过阈值拒绝；过期旧桶不得影响新桶，清理滞后不得改变决策。非法窗口/阈值、溢出、超时、连接池耗尽、SQL 错误或状态无法确认均为不可用。使用有限的 typed scope 与有界 key，保留语义上的原共享关系；任意输入不得拼接成 SQL。清理需要索引、批量上限和容量监控，不能在有效窗口内淘汰安全状态。
 
@@ -56,13 +56,13 @@ PostgreSQL 目标：每个权威锁定 key 的检查、失败记录及完成成�
 - RateStore::consume_pair(a, b, window) -> Allowed | Exhausted | Unavailable；正常成对事务均确认计数，重复 key 是非法输入，不在调用端悄悄合并。原顺序调用仍分别执行。
 - LoginLockStore::check(key) -> Unlocked | Locked | Unavailable；record_failure(key, threshold, ttl) -> Recorded | Locked | Unavailable；Recorded 包含本次达到阈值的已确认记录。完成成功认证须在凭据/主体状态的领域事务边界复核，返回 Cleared | Locked | StaleCredentialOrSubject | Unavailable。业务入口仍决定本次错误响应。
 - OAuthTransactionStore::insert(transaction) -> Stored | Rejected | Unavailable；consume(state) -> Consumed(record) | InvalidOrMissing | Unavailable。冲突不能覆盖，插入拒绝不得发出授权跳转。
-- 以上名称是可测试契约，不表示已存在 API 或 trait。SQL schema、Rust 类型/错误、锁序、索引、数据库角色及清理作业由 K1.2/K1.3 设计。固定实现选择在启动时完成；测试 doubles 不得在生产使用。拒绝映射：确认额度耗尽/已锁定 429；安全存储无法确认 503；无效 OAuth state 400；保持现有各端点的安全响应形状，新增 503 契约需同步客户端、文档和 HTTP 回归。未知或未确认状态不签发凭据。审计/指标区分正常拒绝与依赖不可用，禁用敏感高基数标签。
+- 以上名称是可测试契约，不表示已存在 API 或 trait。SQL schema、Rust 类型/错误、锁序、索引、数据库角色及清理作业由 K1.2/K1.3 设计。固定实现选择在启动时完成；测试 doubles 不得在生产使用。拒绝映射：普通认证入口确认额度耗尽/已锁定 429、安全存储无法确认 503；无效 OAuth state 400。用户内省既有 inactive 响应单独记录，未经兼容性评审不改变 HTTP 200/active=false。存储层结果区分不依赖 HTTP 状态，任何新增 503 契约需同步客户端、文档和 HTTP 回归。未知或未确认状态不签发凭据。审计/指标区分正常拒绝与依赖不可用，禁用敏感高基数标签。
 
 ## 5. 固定向量与验收门禁
 
 机器可读候选：[K1_SECURITY_STATE_VECTORS.json](fixtures/K1_SECURITY_STATE_VECTORS.json)。时间是合成 Unix 秒，输入 key/主体/事务均为合成标识。向量描述正常行为、边界、故障及并发不变量；不含真实凭据。测试适配器必须映射到实际 Redis 和 PostgreSQL，而不是用内存模型冒充通过。故障和并发向量要求真实故障注入/受控交错；不支持的旧行为单独记录为差异，不能改动期望使其通过。向量尚未执行。
 
-K0 未闭合：在精确运行时基线测量同一机器、数据、并发与请求混合下的 p50/p95/p99、吞吐量、连接池等待、数据库锁/写入、CPU/内存、故障拒绝率；记录工具链、镜像、配置、测试数据、预热、重复次数及不确定性。现有 CI 成功不等于性能证据。未取得基线前不填写虚构数值或冻结无依据的性能阈值。补齐数据库 schema/契约和消费者清单、现有安全未决项与阶段责任、依赖图；实际生产记录只在另行批准后读取。
+K0 未闭合：[初始运行测量](KEYLO_K0_BASELINE_EVIDENCE.md) 已记录 3 轮、300 次请求和真实 Redis 故障恢复；仍需补齐连接池等待、数据库锁等待、受控重复实验、完整故障拒绝率及统一执行器。现有 CI 成功不等于性能证据。未取得基线前不填写虚构数值或冻结无依据的性能阈值。补齐数据库 schema/契约和消费者清单、现有安全未决项与阶段责任、依赖图；实际生产记录只在另行批准后读取。
 
 K1.1 退出：完整扫描并复核每个调用/依赖的迁移责任；对固定向量逐项确定 Redis 已有实际证据/待验证/目标差异；明确权限、超时预算、计数与锁定兼容、密钥和清理规则，完成 K0 剩余前置验收。K1.2/K1.3 复用向量运行真实后端测试，并增加凭据并发、故障和跨节点负例。K1.5 执行双实例、重启、断连恢复、无 Redis 生产 Compose 与同负载对照后才删除 Redis。旧生产 Redis 的未过期额度、锁定及 OAuth 事务必须有单独迁移/失效和回滚演练；不得通过清空状态或生产隐式内存降级规避门禁。
 

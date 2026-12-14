@@ -1,0 +1,227 @@
+{
+  "concurrency": 4,
+  "database_migrations": 46,
+  "http_security_checks": {
+    "counter_recovery": true,
+    "lock_threshold_5": true,
+    "malformed_counter_fails_closed": true,
+    "real_redis_outage_ms": 2.861,
+    "real_redis_outage_status": 429,
+    "redis_recovery": true
+  },
+  "keylo_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "postgres_version": "17.12",
+  "public_tables": [
+    "_sqlx_migrations",
+    "audit_logs",
+    "authorization_audit_logs",
+    "blacklisted_tokens",
+    "clients",
+    "customer_support_access_grant_operations",
+    "customer_support_access_grants",
+    "customer_support_audit_logs",
+    "device_principal_scopes",
+    "email_verification_tokens",
+    "external_user_mappings",
+    "identity_sources",
+    "machine_credentials",
+    "mfa_recent_verifications",
+    "mfa_recovery_codes",
+    "mfa_totp_credentials",
+    "oauth_provider_credential_policy",
+    "oauth_providers",
+    "oidc_authorization_codes",
+    "oidc_browser_sessions",
+    "oidc_clients",
+    "oidc_upstream_authorizations",
+    "organization_memberships",
+    "organization_role_bindings",
+    "organizations",
+    "password_reset_tokens",
+    "permission_change_history",
+    "permissions",
+    "principal_roles",
+    "principals",
+    "refresh_session_tokens",
+    "refresh_sessions",
+    "refresh_tokens",
+    "resource_change_history",
+    "resource_permissions",
+    "resources",
+    "role_change_history",
+    "role_permissions",
+    "roles",
+    "service_clients",
+    "sessions",
+    "system_settings",
+    "user_oauth_accounts",
+    "user_roles",
+    "users"
+  ],
+  "redis_version": "8.6.2",
+  "runtime_binary_sha256": "506f215674f231f322ad5061778714e0756b6dbc703a057623ca1db05f426505",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "trials": [
+    {
+      "database_stats_delta": {
+        "blk_read_time": 0.292,
+        "blk_write_time": 0,
+        "deadlocks": 0,
+        "tup_deleted": 0,
+        "tup_inserted": 39,
+        "tup_updated": 13,
+        "xact_commit": 137,
+        "xact_rollback": 0
+      },
+      "elapsed_seconds": 1.6001,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "keylo_cpu_seconds": 5.98,
+      "keylo_peak_rss_kib": 18396,
+      "p50_ms": 1.174,
+      "p95_ms": 313.459,
+      "p99_ms": 321.044,
+      "per_type": {
+        "jwks": {
+          "count": 30,
+          "p50_ms": 0.469,
+          "p95_ms": 0.899,
+          "p99_ms": 1.164
+        },
+        "login_ok": {
+          "count": 20,
+          "p50_ms": 308.168,
+          "p95_ms": 321.044,
+          "p99_ms": 326.216
+        },
+        "login_unknown": {
+          "count": 20,
+          "p50_ms": 5.213,
+          "p95_ms": 6.651,
+          "p99_ms": 12.489
+        },
+        "readyz": {
+          "count": 30,
+          "p50_ms": 1.081,
+          "p95_ms": 2.841,
+          "p99_ms": 3.987
+        }
+      },
+      "repeat": 1,
+      "throughput_rps": 62.496
+    },
+    {
+      "database_stats_delta": {
+        "blk_read_time": 0,
+        "blk_write_time": 0.381,
+        "deadlocks": 0,
+        "tup_deleted": 0,
+        "tup_inserted": 92,
+        "tup_updated": 22,
+        "xact_commit": 215,
+        "xact_rollback": 0
+      },
+      "elapsed_seconds": 1.6382,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "keylo_cpu_seconds": 6.04,
+      "keylo_peak_rss_kib": 18680,
+      "p50_ms": 1.218,
+      "p95_ms": 313.723,
+      "p99_ms": 326.678,
+      "per_type": {
+        "jwks": {
+          "count": 30,
+          "p50_ms": 0.502,
+          "p95_ms": 0.686,
+          "p99_ms": 1.333
+        },
+        "login_ok": {
+          "count": 20,
+          "p50_ms": 308.343,
+          "p95_ms": 326.678,
+          "p99_ms": 327.243
+        },
+        "login_unknown": {
+          "count": 20,
+          "p50_ms": 5.308,
+          "p95_ms": 6.677,
+          "p99_ms": 7.376
+        },
+        "readyz": {
+          "count": 30,
+          "p50_ms": 1.124,
+          "p95_ms": 4.064,
+          "p99_ms": 5.083
+        }
+      },
+      "repeat": 2,
+      "throughput_rps": 61.043
+    },
+    {
+      "database_stats_delta": {
+        "blk_read_time": 0,
+        "blk_write_time": 0.229,
+        "deadlocks": 0,
+        "tup_deleted": 0,
+        "tup_inserted": 87,
+        "tup_updated": 20,
+        "xact_commit": 207,
+        "xact_rollback": 0
+      },
+      "elapsed_seconds": 1.5742,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "keylo_cpu_seconds": 5.95,
+      "keylo_peak_rss_kib": 18840,
+      "p50_ms": 1.501,
+      "p95_ms": 304.354,
+      "p99_ms": 310.96,
+      "per_type": {
+        "jwks": {
+          "count": 30,
+          "p50_ms": 0.506,
+          "p95_ms": 1.09,
+          "p99_ms": 2.099
+        },
+        "login_ok": {
+          "count": 20,
+          "p50_ms": 301.585,
+          "p95_ms": 310.96,
+          "p99_ms": 313.33
+        },
+        "login_unknown": {
+          "count": 20,
+          "p50_ms": 5.509,
+          "p95_ms": 9.037,
+          "p99_ms": 9.252
+        },
+        "readyz": {
+          "count": 30,
+          "p50_ms": 1.285,
+          "p95_ms": 2.804,
+          "p99_ms": 2.89
+        }
+      },
+      "repeat": 3,
+      "throughput_rps": 63.526
+    }
+  ],
+  "unobserved": [
+    "pool acquisition wait",
+    "database lock wait distributions",
+    "actual production traffic",
+    "full two-instance and vector adapter tests"
+  ],
+  "warmup": {
+    "jwks": 4,
+    "login": 8,
+    "readyz": 4
+  }
+}
