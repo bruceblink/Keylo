@@ -4,6 +4,11 @@
 
 ## 当前主线
 
+- [Keylo Platform 3.0 总体架构设计规范](design/KEYLO_PLATFORM_3_ARCHITECTURE.md)
+- [Keylo 与 Keystone Phoenix 合并迁移开发计划](plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)
+
+新研发优先级以这两份规范为准；既有主线文件保留已实现能力和验收记录，现行部署文档继续适用。
+
 ### 设计与开发计划
 
 - [主线设计与能力边界](design/KEYLO_DEVELOPMENT_BLUEPRINT.md)
