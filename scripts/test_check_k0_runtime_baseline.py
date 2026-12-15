@@ -23,6 +23,7 @@ import check_k0_single_session_cancel as single_cancel
 import check_k0_auth_commit_ack as auth_commit
 import check_k0_auth_commit_evidence as auth_evidence
 import check_k0_performance_calibration as calibration
+import check_k0_performance_calibration_evidence as calibration_evidence
 
 
 class CalibrationTests(unittest.TestCase):
@@ -98,6 +99,29 @@ class CalibrationTests(unittest.TestCase):
                 self.rehash(arms[1])
                 with self.assertRaises(ValueError):
                     calibration.evaluate(arms, self.runner_hash)
+
+    def test_offline_verification_replays_all_raw_files_and_noise_outcome(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            self.runner_hash = hashlib.sha256(Path(baseline.__file__).read_bytes()).hexdigest()
+            arms = self.arms()
+            arms[0]["result"]["trials"][0]["all"]["p99_ms"] = 60
+            self.rehash(arms[0])
+            for arm in arms:
+                baseline.publish(directory / f"block-{arm['block']}-{arm['label']}.json", arm["result"])
+            result = directory / "result.json"
+            baseline.publish(result, calibration.evaluate(arms, self.runner_hash))
+            digest = hashlib.sha256(result.read_bytes()).hexdigest()
+            scripts = Path(calibration.__file__).parent
+            verified = calibration_evidence.verify(directory, digest, scripts)
+            self.assertTrue(verified["evidence_complete"])
+            self.assertFalse(verified["within_proposed_noise_budget"])
+            with self.assertRaisesRegex(ValueError, "independent job evidence"):
+                calibration_evidence.verify(directory, "0"*64, scripts)
+            (directory / "block-1-A.json").unlink()
+            with self.assertRaises(FileNotFoundError):
+                calibration_evidence.verify(directory, digest, scripts)
 
     def test_rejects_altered_arm_digest(self):
         arms = self.arms()
