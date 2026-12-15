@@ -66,7 +66,7 @@ class BaselineTests(unittest.TestCase):
                 with socket.create_connection(("127.0.0.1", proxy.listen_port), timeout=5) as client:
                     client.sendall(packet[:3])
                     client.sendall(packet[3:])
-                    client.shutdown(socket.SHUT_WR)
+                    # libpq waits for server EOF without first sending FIN.
                     self.assertEqual(client.recv(1), b"")
                 receiver.join(5)
                 self.assertEqual(seen, [packet])
@@ -77,7 +77,7 @@ class BaselineTests(unittest.TestCase):
     def test_wire_delta_rejects_unknown_invalid_or_regressing_counts(self):
         zero = dict(startup=0, cancel=0, invalid=0, relay_error=0)
         self.assertEqual(wire.delta(zero, dict(zero, cancel=1))["cancel"], 1)
-        for bad in (dict(zero, startup=-1), dict(zero, invalid=1), dict(zero, extra=0)):
+        for bad in (dict(zero, startup=-1), dict(zero, invalid=1), dict(zero, relay_error=1), dict(zero, extra=0)):
             with self.assertRaises(RuntimeError):
                 wire.delta(zero, bad)
 

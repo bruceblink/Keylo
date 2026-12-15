@@ -75,6 +75,15 @@ class WireProxy:
             await back.drain()
             del suffix
             self.add(kind)
+            if kind == "cancel":
+                # CancelRequest is a one-shot connection. PostgreSQL returns
+                # EOF (no response body), even if the secret is invalid. The
+                # caller need not half-close first; never wait on its input
+                # after forwarding the complete packet.
+                data = await asyncio.wait_for(peer.read(1), 5)
+                if data:
+                    self.add("invalid")
+                return
 
             async def pump(src, dst):
                 while data := await src.read(65536):
@@ -127,8 +136,8 @@ def delta(before, after):
     if set(before) != {"startup", "cancel", "invalid", "relay_error"} or set(after) != set(before):
         raise RuntimeError("invalid proxy counter schema")
     counts = {k: after[k] - before[k] for k in before}
-    if any(type(v) is not int or v < 0 for v in counts.values()) or counts["invalid"]:
-        raise RuntimeError("invalid or unsupported proxy traffic")
+    if any(type(v) is not int or v < 0 for v in counts.values()) or counts["invalid"] or counts["relay_error"]:
+        raise RuntimeError("invalid, failed or unsupported proxy traffic")
     return counts
 
 
@@ -136,7 +145,11 @@ def cancel_control(proxy, db_options):
     """Confirm proxy sees a real, successful CancelRequest, with lock still held."""
     import psycopg
     lock = 6392026121501
-    through = dict(db_options, port=proxy.listen_port, sslmode="disable")
+    # Only the synthetic positive control gets a server-side watchdog.
+    # Cancellation must be independently identified as user-requested, not
+    # expiration of this watchdog. Never change the application's SQL timeout.
+    through = dict(db_options, port=proxy.listen_port, sslmode="disable",
+                   options="-c statement_timeout=15000")
     before = proxy.snapshot()
     with psycopg.connect(**db_options, autocommit=True) as locker, \
             psycopg.connect(**db_options, autocommit=True) as monitor, \
@@ -149,12 +162,15 @@ def cancel_control(proxy, db_options):
             try:
                 poll(lambda: monitor.execute("select %s=any(pg_blocking_pids(%s))",
                                              (blocker, blocked)).fetchone()[0], timeout=5)
-                waiter.cancel()
+                if not psycopg.capabilities.has_cancel_safe():
+                    raise RuntimeError("positive control requires bounded libpq cancellation")
+                waiter.cancel_safe(timeout=5)
                 try:
                     future.result(timeout=5)
                 except psycopg.errors.QueryCanceled as err:
-                    if err.sqlstate != "57014":
-                        raise RuntimeError("wrong cancellation SQLSTATE")
+                    if (err.sqlstate != "57014"
+                            or err.diag.message_primary != "canceling statement due to user request"):
+                        raise RuntimeError("positive control did not observe user-requested cancellation")
                 else:
                     raise RuntimeError("positive cancellation control returned success")
                 poll(lambda: not monitor.execute("select %s=any(pg_blocking_pids(%s))",
