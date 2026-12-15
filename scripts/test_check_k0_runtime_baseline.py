@@ -24,6 +24,39 @@ import check_k0_auth_commit_ack as auth_commit
 
 
 class BaselineTests(unittest.TestCase):
+    def test_auth_commit_denial_matches_frozen_public_error_not_internal_detail(self):
+        expected = {"code": 1006, "error": "database_error", "message": "Database error"}
+        good = auth_commit.verify_auth_denial((500, expected, 1.0))
+        self.assertTrue(all(v is True for k,v in good.items() if k != "status"))
+        for body in (dict(expected, error="Failed to create refresh session"),
+                     dict(expected, message="synthetic-private-diagnostic"),
+                     dict(expected, access_token="synthetic-private-diagnostic"),
+                     dict(expected, refresh_token="synthetic-private-diagnostic"),
+                     dict(expected, code=1006.0)):
+            with self.subTest(body_kind=list(body)), self.assertRaises(RuntimeError):
+                auth_commit.verify_auth_denial((500, body, 1.0))
+            summary = auth_commit.denial_summary((500, body, 1.0))
+            self.assertNotIn("synthetic-private-diagnostic", json.dumps(summary))
+        with self.assertRaises(RuntimeError):
+            auth_commit.verify_auth_denial((200, expected, 1.0))
+
+    def test_failed_auth_commit_diagnostic_is_published_but_cannot_pass_cli(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / "failure.json"
+            result = dict(kind="disposable_failed_auth_commit_ack", all_controls_passed=False,
+                          fixture_cleanup_confirmed=True,
+                          diagnostic=auth_commit.failed_diagnostic([], 1, "before_commit",
+                              "public_error_contract_mismatch",
+                              dict(response=auth_commit.denial_summary((500, {}, 1.0)))))
+            argv = ["runner", "--source", root, "--expected-sha", "a"*40,
+                    "--observation-base-sha", "b"*40, "--auth-cancel-observation",
+                    "--auth-commit-ack", "--confirm-disposable-local-docker", "--output", str(target)]
+            with patch("sys.argv", argv), patch.object(baseline, "benchmark", return_value=result), \
+                    patch("builtins.print"), self.assertRaises(SystemExit) as exit:
+                baseline.main()
+            self.assertEqual(exit.exception.code, 1)
+            self.assertEqual(json.loads(target.read_text()), result)
+
     def test_auth_commit_cut_requires_session_phase_two_insert_acks_and_exact_commit(self):
         for arm in ("before_commit", "after_commit"):
             cut = auth_commit.CutState(arm)
@@ -54,12 +87,14 @@ class BaselineTests(unittest.TestCase):
                              initial=auth_commit.state(0, 0), after_cut=auth_commit.state(n, 1),
                              after_recovery=auth_commit.state(n+1, 2),
                              markers=auth_commit.PENDING+["drop:session_insert_pending"],
-                             http_status=500, credential_fields_absent=True, old_backend_exited=True,
+                             http_status=500, credential_fields_absent=True, public_error_contract=True,
+                             old_backend_exited=True,
                              new_backend=True, readiness=200, recovery_status=200,
                              recovery_markers=auth_commit.SUCCESS, http_ms=12.0))
         auth_commit.verify_trials(rows)
         for index,key,value in ((1,"after_cut",auth_commit.state(0,1)),
-                (0,"credential_fields_absent",False),(0,"new_backend",False),
+                (0,"credential_fields_absent",False),(0,"public_error_contract",False),
+                (0,"new_backend",False),
                 (1,"markers",auth_commit.SUCCESS),(1,"http_ms",float("nan"))):
             bad=copy.deepcopy(rows)
             bad[index][key]=value
