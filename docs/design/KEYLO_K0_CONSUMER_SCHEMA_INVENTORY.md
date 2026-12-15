@@ -1,0 +1,75 @@
+# K0 消费者、数据库与历史安全缺口清单（部分证据）
+
+日期：2026-12-15（北京时间）。本文件补充 [K0 基线证据](KEYLO_K0_BASELINE_EVIDENCE.md) 与 [迁移计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)，不改变现行接口或授权生产迁移。以下均为已检出干净源码的只读检查，以及前序真实隔离数据库聚合结果的复核；未运行外部客户端或 Keystone 数据库，不把源码声明等同集成验收。
+
+## 1. 核对版本与实际消费者
+
+- Keylo：`55b7ea758d1892a84533fc4485d16e11a7ebec2f`，297 个跟踪文件。生产运行时代码另有已合并的 ECDSA 安全依赖修复 `43b96131ae185ec8b3124c9529afe6575217e568`，不借用其候选 CI 作为本清单的证据。
+- Keystone Phoenix：`284fed58a37ebfcc8a01feeedb83b5e56bf11945`，616 个跟踪文件。
+- Keystone Admin Web：`20441fed1e3082d73ac0645461c2f46b6c0b20f3`，124 个跟踪文件。
+- Keystone Native：`35888288540031fa3dfac2b3f4099878da6f271f`，386 个跟踪文件。
+- ForgeLab：`3d1203b420afdaa49c9d8eb428fcf60439b09cf8`，446 个跟踪文件。
+
+### ForgeLab（K11；保持当前 Keystone 服务）
+
+实际消费者是 ForgeLab 的浏览器代码。证据：该 SHA 的 `web/src/auth.ts`、`web/src/keystone-auth.ts`、`web/src/keystone-bridge.ts`、`web/tests/keystone-auth.test.mjs`、`web/tests/browser/keystone-auth.spec.mjs`；Phoenix 对应 `lib/keystone_phoenix_web/router.ex`、`controllers/forgelab_controller.ex` 和 `controllers/forgelab_session_controller.ex`。
+
+- 登录弹窗 `/login?forgelab_origin=…`、iframe 会话 `GET /forgelab/session?target_origin=…`；必须对 message type、source window、origin、targetOrigin 做精确校验。新后端若不兼容该 bridge，先完成显式适配并验证，不改为无条件信任浏览器权限。
+- `POST /forgelab/session/logout` 使用 cookie、JSON target_origin、禁止 GET fallback；仅接受严格的 200/logged_out 或 503/unavailable + service_unavailable 结果，无 token 字段。注销未确认不能报告服务端注销成功。
+- `GET /api/v1/forgelab/access` 实时校验 bearer token；仅消费 success/data envelope、provider=keystone、userId、username、roles、plan（free/pro）、entitlements、四项布尔 capabilities；bridge 和 REST 的 userId 必须一致。401、403、503 与无效 payload 均不能授权。
+- token 到期只作为本地提示，接近到期重新 bridge；generation 和 logout 状态阻止迟到结果恢复权限。K11 迁移验收保留这些不变量、失效/重放/跨源/并发注销续期负例以及真实浏览器，不把 ForgeLab 视为 K1.2 依赖。
+
+### Keystone Admin Web（K4–K7；K11 联调）
+
+实际为 Native/Phoenix 的管理前端。证据：该 SHA 的 `src/shared/api/client.ts`、`src/shared/api/schemas.ts`、`src/shared/api/errors.ts`、`src/shared/state/session.ts`、`src/shared/api/client.test.ts`、`src/shared/state/session.test.ts`、`src/shared/auth/useMfaStepUp.test.tsx`；两后端路由与契约见 Phoenix router 及 Native `src/main/java/app/keystone/auth/AuthResource.java`。
+
+- `/api/v1` 前缀与 success/data/message/error envelope；登录 `POST /auth/login`、首次改密 `POST /auth/change-initial-password`、`POST /auth/refresh`、`POST /auth/logout`、`GET /auth/me/capabilities`。refresh 操作使用 refreshToken/clientId，不发送旧 access token；同时到达的刷新共享一个 Promise，401 仅重试一次，失败清空会话。DTO 验证与会话 revision 阻止迟到界面更新。
+- `POST /auth/mfa/verify` 登录 challenge；`POST /auth/mfa/step-up`、`POST /auth/mfa/step-up/verify` 近期认证，挑战绑定当前人类会话；在线会话 `DELETE /monitor/onlineUser/:sessionId` 必须区别撤销当前会话。
+- 401 与 challenge DTO、403 权限/数据范围/step-up、409 active_session_conflict、503 依赖不可用的错误码分别处理。保持稳定机器错误码，不以可读 message 文本等同接口。管理 API 的权限、数据范围及表单错误按相应领域逐路由验收；不能仅以登录兼容宣布整个管理平台可替换。
+
+### Keystone Native（并行后端，不是浏览器客户端）
+
+修正此前消费者清单的分类：Native README 明确为独立 Quarkus Native + MySQL/Flyway 后端，需要搭配 admin-web；兼容 Phoenix 的 /api/v1、响应 envelope 与错误码，不是调用 Phoenix 的普通客户端。证据：该 SHA 的 README、`docs/02-auth-authorization-parity-architecture.md`、`docs/03-business-error-code-catalog.md` 和 `AuthResource.java`（路径见上）。其独立发行或冻结不在本次授权内。Native 对照密码传输、MFA、API Key、会话轮换等语义；不假定 MySQL schema 可自动使用 PostgreSQL，也不导入其数据或修改仓库。
+
+### Keylo 自身及样例（K1.4、K2、K4、K10）
+
+- Keylo `web/src/main.tsx` 读取 `/setup/status`、提交 `/setup/initialize`，以 checks 中 required/ok 筛出阻塞项；`src/handlers/setup.rs` 正常生成 Redis check，`src/models/setup.rs` 定义 key/label/ok/required 等通用结构。虽然 UI 不直接使用 Redis 名称，却是间接消费者。K1.4 需要验证 PostgreSQL-only 的 checks、初始化、失败与重启状态；`web/tests/real-service-runner.mjs` 的 readiness 流程仍保留。
+- 跟踪的 Go net/http、Node Express、Rust Axum、Spring Boot OIDC 样例分别是外部 RP 的参考实现，依赖 Discovery、issuer、audience、JWKS、授权码/PKCE、回调校验；Spring Boot 资源服务器的 `ResourceServerConfig.java` 校验 issuer/audience 后调用 `/v1/authorize/check`，`KeyloAuthorizationClient.java` 处理授权结果。K2/K4 验收协议及拒绝语义，不能把样例 CI 当真实外部消费者验收。
+- 未识别的实际部署、客户软件、动态代理配置以及旧版本消费者仍未知，需要责任方登记并批准独立核查。不读取生产连接、配置值、凭据、行数据或网络端点。未经评审不改变用户内省的 200/inactive 兼容响应。
+
+## 2. 数据库对象归类
+
+Keylo 两份已提交真实 PostgreSQL 17.12 聚合结果均记录 46 项迁移、相同 45 张 public 表（含 SQLx ledger）；见 [可复跑结果](fixtures/K0_RUNTIME_BASELINE_REPRODUCIBLE.json) 及 [初始结果](fixtures/K0_RUNTIME_BASELINE_20261214.json)。下面逐一归类，领域分配不是自动表映射：
+
+- 迁移治理：`_sqlx_migrations`（1）。
+- 身份、凭据、组织及角色：`clients`、`users`、`principals`、`machine_credentials`、`service_clients`、`identity_sources`、`external_user_mappings`、`device_principal_scopes`、`organizations`、`organization_memberships`、`organization_role_bindings`、`principal_roles`、`user_roles`（13；K2/K3/K4）。
+- 会话撤销与一次性凭据：`sessions`、`refresh_tokens`、`refresh_sessions`、`refresh_session_tokens`、`blacklisted_tokens`、`email_verification_tokens`、`password_reset_tokens`、`mfa_totp_credentials`、`mfa_recovery_codes`、`mfa_recent_verifications`（10；K1/K2）。
+- OAuth/OIDC：`oauth_providers`、`user_oauth_accounts`、`oauth_provider_credential_policy`、`oidc_authorization_codes`、`oidc_browser_sessions`、`oidc_clients`、`oidc_upstream_authorizations`（7；K1.3/K2）。
+- 授权：`roles`、`permissions`、`role_permissions`、`resources`、`resource_permissions`（5；K4/K5）。
+- 审计与客服授权：`audit_logs`、`authorization_audit_logs`、`role_change_history`、`permission_change_history`、`resource_change_history`、`customer_support_access_grants`、`customer_support_access_grant_operations`、`customer_support_audit_logs`（8；K4/K5/K7）。
+- 配置：`system_settings`（1；K6/K7）。
+
+Keystone 精确 SHA 的 `priv/repo/migrations` 下有 58 个跟踪文件，其中 57 个实际 .exs 迁移与一个 .formatter.exs；修正早期误把 formatter 计作迁移的数字。静态扫描 create table、create_if_not_exists table 及显式 CREATE TABLE 匹配 38 个唯一创建名称；`lib/keystone_phoenix` 中有 34 个字面 Ecto schema 名称。后者不是全部库表；前者也可能包括重建/回滚临时定义，均不是最终数据库 schema。38 个创建名称按领域分类：
+
+- 身份与认证：`sys_user`、`sys_user_mfa`、`sys_auth_challenge`、`sys_mfa_recovery_code`、`sys_mfa_rate_limit`、`sys_service_subject`、`sys_api_key`、`sys_api_key_rate_limit`、`auth_jwt_keys`、`auth_oidc_authorization_codes`、`auth_sessions`、`auth_refresh_tokens`、`auth_refresh_token_events`（13；K1/K2/K4）。
+- Passkey：`auth_passkey_accounts`、`auth_passkey_bootstrap`、`auth_passkey_challenges`、`auth_passkey_keys`、`auth_passkey_recovery_codes`、`auth_passkey_sessions`、`auth_passkey_setup_codes`（7；K2/K7）。
+- 领域权限：`sys_dept`、`sys_post`、`sys_role`、`sys_user_role`、`sys_permission`、`sys_role_permission`、`sys_menu`、`sys_role_menu`、`sys_menu_permission`（9；K3/K4/K5）。
+- 管理：`sys_config`、`sys_dict_type`、`sys_dict_data`、`sys_notice`、`sys_user_notification`（5；K7）。
+- 审计与任务：`sys_login_info`、`sys_operation_log`、`sys_job`、`sys_job_log`（4；K7/K8）。
+
+待补真实 Keystone 空库迁移与两后端 schema catalog（列类型、默认值、外键、唯一/检查约束、索引、角色、RLS）；对主键及标识符重建、历史用户/业务权限、凭据/密钥、session、事件日志逐项设计可逆映射。现有 45 张 Keylo 表不能被解释为与 Keystone 一一等价。生产数据冲突、数据库版本、实际行数及备份只允许另行审批的脱敏盘点。未运行 Ecto 迁移，也不以代码计数声称 Keystone 真实验收。
+
+## 3. 历史安全缺口责任
+
+依据 [旧开发计划](../plans/KEYLO_DEVELOPMENT_PLAN.md)、[历史 OAuth 上游凭据盘点](../operations/OAUTH_CREDENTIAL_INVENTORY.md)、[Provider 密文迁移](../operations/OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 及 [K1 向量证据](KEYLO_K1_REDIS_EVIDENCE_MATRIX.md)。
+
+- R15：跨账户、同账户不同 access token、跨用途负向端到端专项曾获维护者明确豁免，属于未覆盖，不是通过。真实第三方身份提供商、MFA 关联浏览器和混合版本滚动部署仍缺专项证据。K1.3 变更事务绑定时重新评估，K2/K10 验证会话/滚动契约。
+- R16-A/B1：已合并响应最小化及正常路径停止读写上游 token；不能宣称现有历史行或备份已删除。R16-B2 的只读及合成处置证据不授权生产盘点、上游撤销、清理、保留期限审批；K10/K11 由责任方确认维护窗口、备份恢复与可逆性。
+- R16-C：统一 Keylo session/refresh 签发和撤销尚待 K2；保留 Principal、会话、MFA、凭据版本并发与过期负例。禁止使用遗留 token 路径规避新版安全限制。
+- Provider 密文迁移、事务轮换和隔离逻辑备份恢复已有历史 PR 证据。实际远程 TLS、生产身份权限、维护停机、1024 条容量以及提交应答丢失注入未完成，生产 WAL/PITR/物理备份和真实恢复仍待 K10；未授权迁移或密钥退役。
+- Redis 真实命令失败已有部分证据，失败/取消连接获取、自然锁等待、跨实例固定向量以及不确定提交仍待 K0/K1.2/K1.3/K1.5；R17 出站限制及外部 TLS/SMTP 验证由相应安全边界与 K10 接续，不能宣布关闭。
+- 必须先完成 K0 剩余真实证据和 K1.1 契约审查；K1.2/K1.3 才实现、执行 PostgreSQL 适配器固定向量。完整外部客户名单不可能从当前仓库静态分析证明；其未知项需在对应迁移前关闭。
+
+## 4. 复核方法与本切片边界
+
+读取各固定 checkout 的 `git rev-parse HEAD`、`git status --porcelain`、`git ls-files`；对跟踪源码通过 git grep 检索明确路由、刷新、会话、错误、setup/readiness、schema 和迁移关键字，读取命中文件进行分类；与已提交真实隔离聚合表名作集合匹配。没有运行真实第三方客户端、访问生产数据库或修改其他仓库。此清单的完成不等于 K0 阶段验收完成。
