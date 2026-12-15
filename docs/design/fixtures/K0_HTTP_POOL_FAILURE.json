@@ -1,0 +1,75 @@
+{
+  "binary_origin": "prior verified schema fixture",
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "database_migrations": 46,
+  "database_pool_size": 1,
+  "fixture_cleanup_confirmed": true,
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "kind": "disposable_http_pool_failure",
+  "postgres_version": "17.12",
+  "prior_binary_evidence_sha256": "56dbcd3c646c5c802db0f4aeadd4916ef1f2950bfc3922fbf2a7bfb1d707ed18",
+  "redis_version": "8.6.2",
+  "runner_sha256": "a87c23db831538740510fe88bafc264a4b3472f20f1740d9cd661010dfd11e7c",
+  "runtime_binary_sha256": "506f215674f231f322ad5061778714e0756b6dbc703a057623ca1db05f426505",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "unmodified runtime with controlled disposable single-connection pool",
+  "source_tree_sha": "4190cbf3f12be81f44f74b0999647966f960d9c2",
+  "trials": [
+    {
+      "auth_denial": {
+        "credential_fields_present": false,
+        "elapsed_ms": 30004.236,
+        "error": "database_error",
+        "http_status": 500
+      },
+      "auth_pool_timeout_log_confirmed": true,
+      "healthz_during_contention": 200,
+      "holder_after_release": 401,
+      "readiness_after_release": 200,
+      "readiness_denial": {
+        "credential_fields_present": false,
+        "elapsed_ms": 2002.712,
+        "error": "database_not_ready",
+        "http_status": 503
+      },
+      "readiness_timeout_log_confirmed": true,
+      "sole_connection_blocked_before_and_after": true,
+      "trial": 1,
+      "valid_login_after_release": 200
+    },
+    {
+      "auth_denial": {
+        "credential_fields_present": false,
+        "elapsed_ms": 30004.268,
+        "error": "database_error",
+        "http_status": 500
+      },
+      "auth_pool_timeout_log_confirmed": true,
+      "healthz_during_contention": 200,
+      "holder_after_release": 401,
+      "readiness_after_release": 200,
+      "readiness_denial": {
+        "credential_fields_present": false,
+        "elapsed_ms": 2002.383,
+        "error": "database_not_ready",
+        "http_status": 503
+      },
+      "readiness_timeout_log_confirmed": true,
+      "sole_connection_blocked_before_and_after": true,
+      "trial": 2,
+      "valid_login_after_release": 200
+    }
+  ],
+  "unobserved": [
+    "HTTP client disconnect cancellation",
+    "cancel after permit acquisition",
+    "connection establishment failure",
+    "production pool configuration",
+    "natural workload attribution"
+  ]
+}
