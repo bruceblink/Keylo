@@ -1,0 +1,556 @@
+{
+  "artifacts": {
+    "keylo-k0-observe.patch": "4637b2e84386218ffaa9eeddea10c072e841c368396b1e0c464e585db975ac22",
+    "keylo-k0-research-runner.patch": "8bda44e625918ce2e5af1f4833c4d5ea63616fb4162cfdbf13fe4ee98dcf022e",
+    "original_runner.py": "35be1021b90420e75847ed5528dcbeb45f1674042f9f3b9675f241adb03bb427",
+    "research_runner.py": "c0ea0c00ad78064923eb7c62ecc452edffc11721bc45e7df527b6a69273e61a3"
+  },
+  "baseline_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "instrumented_sha": "db36979c2a6666ddd849053b7642d543cf9508c6",
+  "instrumented_tree": "abe251892b43eab1909aecd7e1e38716d6620936",
+  "limitations": [
+    "three observed configurations each executed one 100-request trial at the same seed; no claim of statistically independent replicates",
+    "workload-window acquisition samples include all successful acquisitions within client wall-clock windows, not requests or semaphore-only wait",
+    "request-id correlated measurements cover instrumented auth_token only; not a full endpoint attribution",
+    "PostgreSQL lock log threshold 20 ms; one completed event per observed profile corresponds to separate controlled blocking probe, not natural workload; subthreshold waits unobserved",
+    "unmodified rerun has no SQLx or completed lock timing instrumentation; different CPU placement, observer mode and tracing can confound comparisons",
+    "no outlier root cause, production capacity, or final SLO inferred",
+    "the old unmodified lock_probe release_to_response field actually starts at detection, as documented for the original runner"
+  ],
+  "profiles": [
+    {
+      "affinity_cpus": "0,1,2,3",
+      "concurrency": 4,
+      "database_migrations": 46,
+      "database_pool_size": 10,
+      "docker_version": "29.1.3",
+      "file": "unmodified-baseline.json",
+      "fixture_cleanup_confirmed": true,
+      "images": {
+        "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+        "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+      },
+      "keylo_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+      "lock_probe": {
+        "blocking_observed": true,
+        "http_status": 401,
+        "release_to_response_ms_upper_bound": 4.767,
+        "request_elapsed_ms": 15.636
+      },
+      "postgres_version": "17.12",
+      "raw_sha256": "9394937408f3a63845c6c3abfa190ff63a7cb2979547ff78a3f7441ecab189af",
+      "redis_version": "8.6.2",
+      "runner_sha256": "35be1021b90420e75847ed5528dcbeb45f1674042f9f3b9675f241adb03bb427",
+      "runtime_binary_sha256": "506f215674f231f322ad5061778714e0756b6dbc703a057623ca1db05f426505",
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "security_checks": {
+        "lock_threshold": 5,
+        "malformed_counter": "denied_then_recovered",
+        "redis_outage_denied": 5,
+        "redis_outage_max_ms": 107.458,
+        "redis_outage_requests": 5,
+        "redis_recovery": true
+      },
+      "trials": [
+        {
+          "all": {
+            "count": 100,
+            "p50_ms": 2.165,
+            "p95_ms": 345.503,
+            "p99_ms": 383.396
+          },
+          "count": 100,
+          "http_status": {
+            "200": 80,
+            "401": 20
+          },
+          "jwks": {
+            "count": 30,
+            "p50_ms": 0.487,
+            "p95_ms": 3.06,
+            "p99_ms": 4.335
+          },
+          "lock_wait_max_backends": 0,
+          "lock_wait_positive_samples": 0,
+          "lock_wait_sample_count": 46,
+          "login_ok": {
+            "count": 20,
+            "p50_ms": 332.37,
+            "p95_ms": 383.396,
+            "p99_ms": 419.351
+          },
+          "login_unknown": {
+            "count": 20,
+            "p50_ms": 5.734,
+            "p95_ms": 19.575,
+            "p99_ms": 21.192
+          },
+          "readyz": {
+            "count": 30,
+            "p50_ms": 1.224,
+            "p95_ms": 5.481,
+            "p99_ms": 10.761
+          },
+          "seed": 20261214,
+          "throughput_rps": 54.534
+        },
+        {
+          "all": {
+            "count": 100,
+            "p50_ms": 2.902,
+            "p95_ms": 333.668,
+            "p99_ms": 365.893
+          },
+          "count": 100,
+          "http_status": {
+            "200": 80,
+            "401": 20
+          },
+          "jwks": {
+            "count": 30,
+            "p50_ms": 0.485,
+            "p95_ms": 2.969,
+            "p99_ms": 3.235
+          },
+          "lock_wait_max_backends": 0,
+          "lock_wait_positive_samples": 0,
+          "lock_wait_sample_count": 46,
+          "login_ok": {
+            "count": 20,
+            "p50_ms": 322.218,
+            "p95_ms": 365.893,
+            "p99_ms": 405.228
+          },
+          "login_unknown": {
+            "count": 20,
+            "p50_ms": 4.926,
+            "p95_ms": 9.106,
+            "p99_ms": 18.66
+          },
+          "readyz": {
+            "count": 30,
+            "p50_ms": 1.311,
+            "p95_ms": 6.012,
+            "p99_ms": 10.423
+          },
+          "seed": 20261215,
+          "throughput_rps": 56.756
+        },
+        {
+          "all": {
+            "count": 100,
+            "p50_ms": 2.123,
+            "p95_ms": 354.356,
+            "p99_ms": 365.011
+          },
+          "count": 100,
+          "http_status": {
+            "200": 80,
+            "401": 20
+          },
+          "jwks": {
+            "count": 30,
+            "p50_ms": 0.487,
+            "p95_ms": 3.101,
+            "p99_ms": 3.528
+          },
+          "lock_wait_max_backends": 0,
+          "lock_wait_positive_samples": 0,
+          "lock_wait_sample_count": 48,
+          "login_ok": {
+            "count": 20,
+            "p50_ms": 344.616,
+            "p95_ms": 365.011,
+            "p99_ms": 371.841
+          },
+          "login_unknown": {
+            "count": 20,
+            "p50_ms": 5.647,
+            "p95_ms": 15.088,
+            "p99_ms": 15.143
+          },
+          "readyz": {
+            "count": 30,
+            "p50_ms": 1.358,
+            "p95_ms": 4.309,
+            "p99_ms": 8.806
+          },
+          "seed": 20261216,
+          "throughput_rps": 52.645
+        }
+      ],
+      "unobserved": [
+        "actual SQLx acquisition duration distribution",
+        "database lock duration distribution",
+        "exclusive host resources",
+        "production traffic",
+        "full vector adapters"
+      ]
+    },
+    {
+      "affinity_cpus": "0,1,2,3",
+      "concurrency": 4,
+      "database_migrations": 46,
+      "database_pool_size": 10,
+      "docker_version": "29.1.3",
+      "file": "observed-p10.json",
+      "fixture_cleanup_confirmed": true,
+      "images": {
+        "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+        "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+      },
+      "keylo_sha": "db36979c2a6666ddd849053b7642d543cf9508c6",
+      "lock_probe": {
+        "blocking_observed": true,
+        "detection_to_response_upper_bound_ms": 255.765,
+        "http_status": 401,
+        "probe_hold_ms": 250,
+        "release_to_response_ms_upper_bound": 5.617,
+        "request_elapsed_ms": 267.9
+      },
+      "postgres_completed_events_total": 1,
+      "postgres_completed_locked_probe_ms": 259.46,
+      "postgres_still_waiting_events": 1,
+      "postgres_version": "17.12",
+      "raw_sha256": "86b6b28b8960b98f4905368178a71d468ddc04ab0dbc77be8880f445528f315b",
+      "redis_version": "8.6.2",
+      "research": {
+        "accounts": 8,
+        "backend_cpus": "0,1,2,3",
+        "client_cpus": "6,7",
+        "observe": true,
+        "observer": "persistent",
+        "placement": "shared",
+        "workers_requested": 4
+      },
+      "runner_sha256": "c0ea0c00ad78064923eb7c62ecc452edffc11721bc45e7df527b6a69273e61a3",
+      "runtime_binary_sha256": "606ea36f780016f98fa9faa96364c4938ead92f06458fd3368b000dddc0f166c",
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "security_checks": {
+        "lock_threshold": 5,
+        "malformed_counter": "denied_then_recovered",
+        "redis_outage_denied": 5,
+        "redis_outage_max_ms": 138.644,
+        "redis_outage_requests": 5,
+        "redis_recovery": true
+      },
+      "trials": [
+        {
+          "all": {
+            "count": 100,
+            "p50_ms": 1.611,
+            "p95_ms": 318.448,
+            "p99_ms": 325.89
+          },
+          "count": 100,
+          "http_status": {
+            "200": 80,
+            "401": 20
+          },
+          "jwks": {
+            "count": 30,
+            "p50_ms": 0.544,
+            "p95_ms": 2.883,
+            "p99_ms": 6.087
+          },
+          "lock_wait_max_backends": 0,
+          "lock_wait_positive_samples": 0,
+          "lock_wait_sample_count": 77,
+          "login_ok": {
+            "count": 20,
+            "p50_ms": 312.036,
+            "p95_ms": 325.89,
+            "p99_ms": 331.234
+          },
+          "login_unknown": {
+            "count": 20,
+            "p50_ms": 5.785,
+            "p95_ms": 8.126,
+            "p99_ms": 9.008
+          },
+          "readyz": {
+            "count": 30,
+            "p50_ms": 1.315,
+            "p95_ms": 4.139,
+            "p99_ms": 4.637
+          },
+          "seed": 20261216,
+          "sqlx_successful_acquire_login_correlated": {
+            "count": 160,
+            "max_ms": 7.216,
+            "p50_ms": 0.094,
+            "p95_ms": 0.299,
+            "p99_ms": 4.367
+          },
+          "sqlx_successful_acquire_workload_window": {
+            "count": 190,
+            "max_ms": 7.216,
+            "p50_ms": 0.094,
+            "p95_ms": 0.299,
+            "p99_ms": 4.367
+          },
+          "throughput_rps": 59.897,
+          "bcrypt_verify_login_correlated": {
+            "count": 20,
+            "p50_ms": 292.171,
+            "p95_ms": 307.814,
+            "p99_ms": 310.262
+          }
+        }
+      ],
+      "unobserved": [
+        "SQLx semaphore-only wait; acquisition failures and cancellations",
+        "PostgreSQL locks below log threshold; exact HTTP-to-backend mapping",
+        "exclusive host resources",
+        "production traffic",
+        "full vector adapters"
+      ]
+    },
+    {
+      "affinity_cpus": "0,1,2,3",
+      "concurrency": 4,
+      "database_migrations": 46,
+      "database_pool_size": 1,
+      "docker_version": "29.1.3",
+      "file": "observed-p1.json",
+      "fixture_cleanup_confirmed": true,
+      "images": {
+        "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+        "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+      },
+      "keylo_sha": "db36979c2a6666ddd849053b7642d543cf9508c6",
+      "lock_probe": {
+        "blocking_observed": true,
+        "detection_to_response_upper_bound_ms": 254.889,
+        "http_status": 401,
+        "probe_hold_ms": 250,
+        "release_to_response_ms_upper_bound": 4.736,
+        "request_elapsed_ms": 264.671
+      },
+      "postgres_completed_events_total": 1,
+      "postgres_completed_locked_probe_ms": 257.727,
+      "postgres_still_waiting_events": 1,
+      "postgres_version": "17.12",
+      "raw_sha256": "9ad68d2f10ec58db657a26f8587a1f0c7f8a66d8e4b07b151a0fd898e61e3ba5",
+      "redis_version": "8.6.2",
+      "research": {
+        "accounts": 8,
+        "backend_cpus": "0,1,2,3",
+        "client_cpus": "6,7",
+        "observe": true,
+        "observer": "persistent",
+        "placement": "shared",
+        "workers_requested": 4
+      },
+      "runner_sha256": "c0ea0c00ad78064923eb7c62ecc452edffc11721bc45e7df527b6a69273e61a3",
+      "runtime_binary_sha256": "606ea36f780016f98fa9faa96364c4938ead92f06458fd3368b000dddc0f166c",
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "security_checks": {
+        "lock_threshold": 5,
+        "malformed_counter": "denied_then_recovered",
+        "redis_outage_denied": 5,
+        "redis_outage_max_ms": 54.13,
+        "redis_outage_requests": 5,
+        "redis_recovery": true
+      },
+      "trials": [
+        {
+          "all": {
+            "count": 100,
+            "p50_ms": 1.43,
+            "p95_ms": 313.311,
+            "p99_ms": 344.152
+          },
+          "count": 100,
+          "http_status": {
+            "200": 80,
+            "401": 20
+          },
+          "jwks": {
+            "count": 30,
+            "p50_ms": 0.473,
+            "p95_ms": 0.836,
+            "p99_ms": 2.517
+          },
+          "lock_wait_max_backends": 0,
+          "lock_wait_positive_samples": 0,
+          "lock_wait_sample_count": 80,
+          "login_ok": {
+            "count": 20,
+            "p50_ms": 304.967,
+            "p95_ms": 344.152,
+            "p99_ms": 349.866
+          },
+          "login_unknown": {
+            "count": 20,
+            "p50_ms": 5.069,
+            "p95_ms": 8.933,
+            "p99_ms": 11.543
+          },
+          "readyz": {
+            "count": 30,
+            "p50_ms": 1.128,
+            "p95_ms": 4.054,
+            "p99_ms": 4.333
+          },
+          "seed": 20261216,
+          "sqlx_successful_acquire_login_correlated": {
+            "count": 160,
+            "max_ms": 19.516,
+            "p50_ms": 0.107,
+            "p95_ms": 1.814,
+            "p99_ms": 3.07
+          },
+          "sqlx_successful_acquire_workload_window": {
+            "count": 190,
+            "max_ms": 19.516,
+            "p50_ms": 0.106,
+            "p95_ms": 2.235,
+            "p99_ms": 3.07
+          },
+          "throughput_rps": 58.507,
+          "bcrypt_verify_login_correlated": {
+            "count": 20,
+            "p50_ms": 291.134,
+            "p95_ms": 314.425,
+            "p99_ms": 321.683
+          }
+        }
+      ],
+      "unobserved": [
+        "SQLx semaphore-only wait; acquisition failures and cancellations",
+        "PostgreSQL locks below log threshold; exact HTTP-to-backend mapping",
+        "exclusive host resources",
+        "production traffic",
+        "full vector adapters"
+      ]
+    },
+    {
+      "affinity_cpus": "0,1,2,3",
+      "concurrency": 4,
+      "database_migrations": 46,
+      "database_pool_size": 10,
+      "docker_version": "29.1.3",
+      "file": "observed-split.json",
+      "fixture_cleanup_confirmed": true,
+      "images": {
+        "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+        "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+      },
+      "keylo_sha": "db36979c2a6666ddd849053b7642d543cf9508c6",
+      "lock_probe": {
+        "blocking_observed": true,
+        "detection_to_response_upper_bound_ms": 258.494,
+        "http_status": 401,
+        "probe_hold_ms": 250,
+        "release_to_response_ms_upper_bound": 8.313,
+        "request_elapsed_ms": 269.006
+      },
+      "postgres_completed_events_total": 1,
+      "postgres_completed_locked_probe_ms": 256.485,
+      "postgres_still_waiting_events": 1,
+      "postgres_version": "17.12",
+      "raw_sha256": "2d824c24b4222ac8df76d66955e8cada21cee87dabd8f739282805e6940302be",
+      "redis_version": "8.6.2",
+      "research": {
+        "accounts": 8,
+        "backend_cpus": "4,5",
+        "client_cpus": "6,7",
+        "observe": true,
+        "observer": "persistent",
+        "placement": "split",
+        "workers_requested": 4
+      },
+      "runner_sha256": "c0ea0c00ad78064923eb7c62ecc452edffc11721bc45e7df527b6a69273e61a3",
+      "runtime_binary_sha256": "606ea36f780016f98fa9faa96364c4938ead92f06458fd3368b000dddc0f166c",
+      "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+      "security_checks": {
+        "lock_threshold": 5,
+        "malformed_counter": "denied_then_recovered",
+        "redis_outage_denied": 5,
+        "redis_outage_max_ms": 177.409,
+        "redis_outage_requests": 5,
+        "redis_recovery": true
+      },
+      "trials": [
+        {
+          "all": {
+            "count": 100,
+            "p50_ms": 1.557,
+            "p95_ms": 321.304,
+            "p99_ms": 323.827
+          },
+          "count": 100,
+          "http_status": {
+            "200": 80,
+            "401": 20
+          },
+          "jwks": {
+            "count": 30,
+            "p50_ms": 0.507,
+            "p95_ms": 2.477,
+            "p99_ms": 4.291
+          },
+          "lock_wait_max_backends": 0,
+          "lock_wait_positive_samples": 0,
+          "lock_wait_sample_count": 80,
+          "login_ok": {
+            "count": 20,
+            "p50_ms": 312.716,
+            "p95_ms": 323.827,
+            "p99_ms": 330
+          },
+          "login_unknown": {
+            "count": 20,
+            "p50_ms": 5.378,
+            "p95_ms": 12.329,
+            "p99_ms": 14.713
+          },
+          "readyz": {
+            "count": 30,
+            "p50_ms": 1.258,
+            "p95_ms": 8.412,
+            "p99_ms": 9.748
+          },
+          "seed": 20261216,
+          "sqlx_successful_acquire_login_correlated": {
+            "count": 160,
+            "max_ms": 4.164,
+            "p50_ms": 0.108,
+            "p95_ms": 0.255,
+            "p99_ms": 3.5
+          },
+          "sqlx_successful_acquire_workload_window": {
+            "count": 190,
+            "max_ms": 6.487,
+            "p50_ms": 0.108,
+            "p95_ms": 0.353,
+            "p99_ms": 4.164
+          },
+          "throughput_rps": 59.193,
+          "bcrypt_verify_login_correlated": {
+            "count": 20,
+            "p50_ms": 294.451,
+            "p95_ms": 308.747,
+            "p99_ms": 311.915
+          }
+        }
+      ],
+      "unobserved": [
+        "SQLx semaphore-only wait; acquisition failures and cancellations",
+        "PostgreSQL locks below log threshold; exact HTTP-to-backend mapping",
+        "exclusive host resources",
+        "production traffic",
+        "full vector adapters"
+      ]
+    }
+  ],
+  "schema_version": 1,
+  "scope": "isolated historical experiments; not production or exact uninstrumented acquisition distribution",
+  "verification": {
+    "runtime_patch_matches_isolated_commit_diff": true,
+    "runner_patch_matches_original_to_research_diff": true,
+    "all_observed_lock_log_events_after_workload_end": true,
+    "raw_source_directory": "keylo-k0-perf-research-20261215:/tmp/keylo-perf-research"
+  }
+}
