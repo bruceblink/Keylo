@@ -1391,7 +1391,11 @@ def benchmark(args):
                                      if args.observe_acquire_locks else None)
                 start = time.perf_counter()
                 with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-                    futures = [executor.submit(work, job) for job in workload(seed, accounts)]
+                    jobs = workload(seed, accounts)
+                    if args.unknown_login_profile:
+                        from check_k0_unknown_login_diagnostic import profile_jobs
+                        jobs = profile_jobs(jobs, args.unknown_login_profile)
+                    futures = [executor.submit(work, job) for job in jobs]
                     while not all(future.done() for future in futures):
                         snapshots.append(sql("select count(*) from pg_stat_activity where "
                                              "datname=current_database() and backend_type='client backend' "
@@ -1412,6 +1416,10 @@ def benchmark(args):
                                "lock_wait_sample_count": len(snapshots),
                                "lock_wait_positive_samples": sum(value > 0 for value in snapshots),
                                "lock_wait_max_backends": max(snapshots, default=0)})
+                if args.unknown_login_profile:
+                    # Synthetic latency values only; never export users, payloads, or tokens.
+                    trials[-1]["unknown_login_samples_ms"] = [round(row[2], 3) for row in rows
+                                                              if row[0] == "login_unknown"]
                 if observation is not None:
                     trials[-1]["observed_durations"] = observation
             # Controlled blocking is a separate experiment, not natural traffic.
@@ -1505,6 +1513,9 @@ def benchmark(args):
                       "unobserved": ["actual SQLx acquisition duration distribution",
                                      "database lock duration distribution", "exclusive host resources",
                                      "production traffic", "full vector adapters"]}
+            if args.unknown_login_profile:
+                result["kind"] = "disposable_unknown_login_profile"
+                result["profile"] = args.unknown_login_profile
             if args.observe_acquire_locks:
                 result["schema_version"] = 2
                 result["observation"] = {
@@ -1581,6 +1592,8 @@ def main():
                         help="reuse matching prior schema fixture binary in supported isolated modes")
     parser.add_argument("--role-evidence", action="store_true",
                         help="schema-only mode with actual role catalog and rollback-only privilege probes")
+    parser.add_argument("--unknown-login-profile", choices=("mixed", "without_measured_success"),
+                        help="independent diagnostic only: replace measured successful logins with readiness")
     args = parser.parse_args()
     if not 45 <= args.fixture_startup_timeout <= 600:
         parser.error("fixture startup timeout must be between 45 and 600 seconds")
@@ -1598,7 +1611,7 @@ def main():
         parser.error("role evidence requires schema-only mode")
     if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence or args.natural_short_locks or args.valid_auth_disconnect or args.lock_observation_overhead or args.pg_cancel_wire or args.login_relay_diagnostic):
         parser.error("verified binary reuse is limited to HTTP failure, role evidence and supported observation modes")
-    if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks, args.natural_short_locks, args.valid_auth_disconnect, args.lock_observation_overhead, args.auth_cancel_observation)) > 1:
+    if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks, args.natural_short_locks, args.valid_auth_disconnect, args.lock_observation_overhead, args.auth_cancel_observation, bool(args.unknown_login_profile))) > 1:
         parser.error("experiment modes are mutually exclusive")
     if (args.observe_acquire_locks or args.auth_cancel_observation) != bool(args.observation_base_sha):
         parser.error("isolated observation requires a matching --observation-base-sha")
@@ -1636,6 +1649,8 @@ def main():
         print("K0 valid-auth disconnect observation complete; six trials and cleanup confirmed")
     elif args.natural_short_locks:
         print("K0 natural short-lock observation complete; 600 requests and fixture cleanup confirmed")
+    elif args.unknown_login_profile:
+        print("K0 unknown-login diagnostic profile complete; fixture cleanup confirmed")
     else:
         print("K0 baseline complete; fixture cleanup confirmed; 300 requests measured")
 
