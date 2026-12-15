@@ -1,0 +1,514 @@
+{
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "database_migrations": 46,
+  "database_pool_size": 1,
+  "fixture_cleanup_confirmed": true,
+  "heartbeat": {
+    "application_affinity": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "disturbed_interval_ms": 250.0,
+    "heartbeat_affinity": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "heartbeat_cpu_ms": 61.244,
+    "samples": 1261,
+    "schema_version": 1,
+    "scope": "independent process, monotonic timestamps, no DB or log reads; gap intersects window, not exact host pause",
+    "shares_application_cpus": true,
+    "target_interval_ms": 20.0,
+    "windows": [
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 25347.261,
+        "intersecting_intervals": 1260,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.318,
+        "timing_disturbed": false,
+        "window": "all_trials"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 1003.652,
+        "intersecting_intervals": 51,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.19,
+        "timing_disturbed": false,
+        "window": "trial_1_disconnect_observation"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 238.32,
+        "intersecting_intervals": 13,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.174,
+        "timing_disturbed": false,
+        "window": "trial_1_recovery_controls"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 1002.121,
+        "intersecting_intervals": 50,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.224,
+        "timing_disturbed": false,
+        "window": "trial_2_disconnect_observation"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 237.038,
+        "intersecting_intervals": 13,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.29,
+        "timing_disturbed": false,
+        "window": "trial_2_recovery_controls"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 1025.892,
+        "intersecting_intervals": 52,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.205,
+        "timing_disturbed": false,
+        "window": "trial_3_disconnect_observation"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 237.533,
+        "intersecting_intervals": 13,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.083,
+        "timing_disturbed": false,
+        "window": "trial_3_recovery_controls"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 1006.006,
+        "intersecting_intervals": 51,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.198,
+        "timing_disturbed": false,
+        "window": "trial_4_disconnect_observation"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 236.877,
+        "intersecting_intervals": 13,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.093,
+        "timing_disturbed": false,
+        "window": "trial_4_recovery_controls"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 1004.398,
+        "intersecting_intervals": 51,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.188,
+        "timing_disturbed": false,
+        "window": "trial_5_disconnect_observation"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 236.636,
+        "intersecting_intervals": 13,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.14,
+        "timing_disturbed": false,
+        "window": "trial_5_recovery_controls"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 1003.028,
+        "intersecting_intervals": 51,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.221,
+        "timing_disturbed": false,
+        "window": "trial_6_disconnect_observation"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 237.506,
+        "intersecting_intervals": 12,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.218,
+        "timing_disturbed": false,
+        "window": "trial_6_recovery_controls"
+      }
+    ]
+  },
+  "heartbeat_helper_sha256": "40305418ee35491d55ea74c4df502cc41c1e44673ab371c144e71dbfddc0fdcd",
+  "helper_sha256": "01667ce2aec0a3057998851efda2e3e70238b72c70eec319480f8bfea2dd5d57",
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "3c37d1c432910603904ab568f2706042ef32cf1a",
+  "kind": "disposable_single_user_session_takeover_cancel",
+  "observation_base_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "patch_sha256": "f0ed95ed7c58fc594712e257ce96552112165dc1bc66932c77c2d3839917e2e3",
+  "postgres_version": "17.12",
+  "redis_version": "8.6.2",
+  "runner_sha256": "98e1920e1bd6e7989cc56f9f8e8bf780c1fea918f21d5a891eade74fd17f6808",
+  "runtime_binary_sha256": "5d21393a88cd3491c68b99f05f6ec118f6866d245cacad7da37fe0cf8d62a885",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "isolated password user forced takeover before revoke or after revoke before new token insert; old refresh and recovery controls",
+  "session_policy": "single_user_session",
+  "source_tree_sha": "8d4301be316a1826c6a351708c0b8c8b1deafea6",
+  "trials": [
+    {
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "held_ms": 1003.644,
+      "initial_state": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 0,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "markers_after_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "drop:user_lookup_completed"
+      ],
+      "markers_before_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "drop:user_lookup_completed"
+      ],
+      "old_refresh_status": 401,
+      "ordinary_login_conflict": 409,
+      "post_release_ms": 2010.608,
+      "readiness_after_release": 200,
+      "recovery_login_status": 200,
+      "stage": "before_revoke",
+      "state_after_recovery": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 1,
+        "sessions": 2,
+        "success_audits": 2,
+        "takeover_audits": 0,
+        "token_rows": 2
+      },
+      "state_after_release": {
+        "active_pairs": 0,
+        "revoked_for_takeover": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "state_while_blocked": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 0,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "still_blocked_before_release": true,
+      "trial": 1
+    },
+    {
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "held_ms": 1002.113,
+      "initial_state": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 0,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "markers_after_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "drop:user_lookup_completed"
+      ],
+      "markers_before_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "drop:user_lookup_completed"
+      ],
+      "old_refresh_status": 401,
+      "ordinary_login_conflict": 409,
+      "post_release_ms": 2010.13,
+      "readiness_after_release": 200,
+      "recovery_login_status": 200,
+      "stage": "before_revoke",
+      "state_after_recovery": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 1,
+        "sessions": 2,
+        "success_audits": 2,
+        "takeover_audits": 0,
+        "token_rows": 2
+      },
+      "state_after_release": {
+        "active_pairs": 0,
+        "revoked_for_takeover": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "state_while_blocked": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 0,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "still_blocked_before_release": true,
+      "trial": 2
+    },
+    {
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "held_ms": 1025.884,
+      "initial_state": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 0,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "markers_after_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "drop:user_lookup_completed"
+      ],
+      "markers_before_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "drop:user_lookup_completed"
+      ],
+      "old_refresh_status": 401,
+      "ordinary_login_conflict": 409,
+      "post_release_ms": 2010.226,
+      "readiness_after_release": 200,
+      "recovery_login_status": 200,
+      "stage": "before_revoke",
+      "state_after_recovery": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 1,
+        "sessions": 2,
+        "success_audits": 2,
+        "takeover_audits": 0,
+        "token_rows": 2
+      },
+      "state_after_release": {
+        "active_pairs": 0,
+        "revoked_for_takeover": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "state_while_blocked": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 0,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "still_blocked_before_release": true,
+      "trial": 3
+    },
+    {
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "held_ms": 1005.999,
+      "initial_state": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 0,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "markers_after_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "markers_before_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "old_refresh_status": 401,
+      "ordinary_login_conflict": 409,
+      "post_release_ms": 2011.481,
+      "readiness_after_release": 200,
+      "recovery_login_status": 200,
+      "stage": "after_revoke_before_token_insert",
+      "state_after_recovery": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 1,
+        "sessions": 2,
+        "success_audits": 3,
+        "takeover_audits": 1,
+        "token_rows": 2
+      },
+      "state_after_release": {
+        "active_pairs": 0,
+        "revoked_for_takeover": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "takeover_audits": 1,
+        "token_rows": 1
+      },
+      "state_while_blocked": {
+        "revoked_for_takeover": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "takeover_audits": 1
+      },
+      "still_blocked_before_release": true,
+      "trial": 4
+    },
+    {
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "held_ms": 1004.391,
+      "initial_state": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 0,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "markers_after_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "markers_before_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "old_refresh_status": 401,
+      "ordinary_login_conflict": 409,
+      "post_release_ms": 2010.481,
+      "readiness_after_release": 200,
+      "recovery_login_status": 200,
+      "stage": "after_revoke_before_token_insert",
+      "state_after_recovery": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 1,
+        "sessions": 2,
+        "success_audits": 3,
+        "takeover_audits": 1,
+        "token_rows": 2
+      },
+      "state_after_release": {
+        "active_pairs": 0,
+        "revoked_for_takeover": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "takeover_audits": 1,
+        "token_rows": 1
+      },
+      "state_while_blocked": {
+        "revoked_for_takeover": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "takeover_audits": 1
+      },
+      "still_blocked_before_release": true,
+      "trial": 5
+    },
+    {
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "held_ms": 1003.021,
+      "initial_state": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 0,
+        "sessions": 1,
+        "success_audits": 1,
+        "takeover_audits": 0,
+        "token_rows": 1
+      },
+      "markers_after_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "markers_before_release": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "old_refresh_status": 401,
+      "ordinary_login_conflict": 409,
+      "post_release_ms": 2010.058,
+      "readiness_after_release": 200,
+      "recovery_login_status": 200,
+      "stage": "after_revoke_before_token_insert",
+      "state_after_recovery": {
+        "active_pairs": 1,
+        "revoked_for_takeover": 1,
+        "sessions": 2,
+        "success_audits": 3,
+        "takeover_audits": 1,
+        "token_rows": 2
+      },
+      "state_after_release": {
+        "active_pairs": 0,
+        "revoked_for_takeover": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "takeover_audits": 1,
+        "token_rows": 1
+      },
+      "state_while_blocked": {
+        "revoked_for_takeover": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "takeover_audits": 1
+      },
+      "still_blocked_before_release": true,
+      "trial": 6
+    }
+  ],
+  "unobserved": [
+    "other policies and principals",
+    "COMMIT acknowledgement loss in actual auth path",
+    "production network and load"
+  ]
+}
