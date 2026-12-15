@@ -22,6 +22,88 @@ import check_k0_sqlx_commit_ack as commit_ack
 import check_k0_single_session_cancel as single_cancel
 import check_k0_auth_commit_ack as auth_commit
 import check_k0_auth_commit_evidence as auth_evidence
+import check_k0_performance_calibration as calibration
+
+
+class CalibrationTests(unittest.TestCase):
+    runner_hash = "a" * 64
+
+    def arms(self):
+        import hashlib
+        import copy
+        base = {key: "fixture" for key in calibration.PROVENANCE}
+        base.update(schema_version=1, keylo_sha=calibration.BASE, runner_sha256=self.runner_hash,
+                    runtime_binary_sha256="b"*64, images=baseline.IMAGES, concurrency=4,
+                    database_pool_size=10, fixture_cleanup_confirmed=True,
+                    lock_probe={"blocking_observed": True, "http_status": 401},
+                    security_checks={"lock_threshold": 5, "malformed_counter": "denied_then_recovered",
+                                     "redis_outage_requests": 5, "redis_outage_denied": 5, "redis_recovery": True},
+                    trials=[dict(seed=seed, count=100, http_status={"200": 80, "401": 20},
+                                 throughput_rps=50, elapsed_seconds=2, lock_wait_sample_count=10,
+                                 lock_wait_positive_samples=0, lock_wait_max_backends=0,
+                                 **{key: dict(count=count, p50_ms=1, p95_ms=10, p99_ms=20)
+                                    for key, count in calibration.COUNTS.items()})
+                            for seed in baseline.SEEDS])
+        arms = [{"block": block, "label": label, "result": copy.deepcopy(base)}
+                for block, order in enumerate(calibration.ORDER, 1) for label in order]
+        for arm in arms:
+            self.rehash(arm)
+        return arms
+
+    def rehash(self, arm):
+        import hashlib
+        raw = (json.dumps(arm["result"], indent=2, sort_keys=True, allow_nan=False) + "\n").encode()
+        arm["raw_sha256"] = hashlib.sha256(raw).hexdigest()
+
+    def test_identical_pairs_pass_without_claiming_approved_thresholds(self):
+        result = calibration.evaluate(self.arms(), self.runner_hash)
+        self.assertEqual((result["fixture_runs"], result["paired_trials"],
+                          result["measured_workload_requests"]), (8, 12, 2400))
+        self.assertTrue(result["within_proposed_noise_budget"])
+        self.assertFalse(result["thresholds_approved"])
+        self.assertFalse(result["production_slo"])
+
+    def test_outlier_retained_even_when_median_is_unchanged(self):
+        arms = self.arms()
+        arms[0]["result"]["trials"][0]["all"]["p99_ms"] = 60
+        self.rehash(arms[0])
+        result = calibration.evaluate(arms, self.runner_hash)
+        self.assertEqual(len(result["pairs"]), 12)
+        self.assertEqual(result["summary"]["mixed_p99"]["median_symmetric_ratio"], 1)
+        self.assertEqual(result["summary"]["mixed_p99"]["worst_symmetric_ratio"], 3)
+        self.assertFalse(result["within_proposed_noise_budget"])
+
+    def test_rejects_incomplete_or_reordered_arms(self):
+        arms = self.arms()
+        for broken in (arms[:-1], list(reversed(arms))):
+            with self.assertRaisesRegex(ValueError, "arm order"):
+                calibration.evaluate(broken, self.runner_hash)
+
+    def test_rejects_different_binary_or_fixture_controls(self):
+        for key, value in (("runtime_binary_sha256", "c"*64), ("fixture_cleanup_confirmed", False),
+                           ("database_pool_size", 1), ("runner_sha256", "c"*64)):
+            with self.subTest(key=key):
+                arms = self.arms()
+                arms[1]["result"][key] = value
+                self.rehash(arms[1])
+                with self.assertRaises(ValueError):
+                    calibration.evaluate(arms, self.runner_hash)
+
+    def test_rejects_wrong_seed_counts_or_percentiles(self):
+        for key, value in (("seed", 0), ("count", 99), ("throughput_rps", 100),
+                           ("all", {"count": 100, "p50_ms": 10, "p95_ms": 2, "p99_ms": 1})):
+            with self.subTest(key=key):
+                arms = self.arms()
+                arms[1]["result"]["trials"][0][key] = value
+                self.rehash(arms[1])
+                with self.assertRaises(ValueError):
+                    calibration.evaluate(arms, self.runner_hash)
+
+    def test_rejects_altered_arm_digest(self):
+        arms = self.arms()
+        arms[0]["raw_sha256"] = "0"*64
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            calibration.evaluate(arms, self.runner_hash)
 
 
 class BaselineTests(unittest.TestCase):
