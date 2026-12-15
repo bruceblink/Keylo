@@ -175,6 +175,28 @@ class BaselineTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 asyncio.run(frame(b"Q"+struct.pack("!I",size)))
 
+    def test_published_auth_commit_evidence_preserves_ambiguous_durable_state(self):
+        import hashlib
+
+        path = Path(__file__).resolve().parents[1] / "docs/design/fixtures/K0_AUTH_COMMIT_ACK.json"
+        raw = path.read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         "be5619d39efc1db0539d4a6ab99a69f607c2bdc5f712edc4ecc11ec09e8028c0")
+        data = json.loads(raw)
+        self.assertEqual(data["kind"],"disposable_auth_commit_ack")
+        self.assertIs(data["fixture_cleanup_confirmed"],True)
+        auth_commit.verify_trials(data["trials"])
+        self.assertTrue(auth_evidence.verify_heartbeat(data["heartbeat"],data["trials"]))
+        self.assertEqual(data["wire_totals"],dict(startup=7,cancel=0,invalid=0,relay_error=0))
+        for row in data["trials"]:
+            with self.subTest(trial=row["trial"]):
+                n = 0 if row["arm"]=="before_commit" else 1
+                self.assertEqual(row["after_cut"],auth_commit.state(n,1))
+                self.assertEqual(row["after_recovery"],auth_commit.state(n+1,2))
+                self.assertEqual(row["http_status"],500)
+                self.assertIs(row["credential_fields_absent"],True)
+                self.assertIs(row["public_error_contract"],True)
+
     def test_published_single_takeover_evidence_preserves_partial_side_effects(self):
         import hashlib
 
