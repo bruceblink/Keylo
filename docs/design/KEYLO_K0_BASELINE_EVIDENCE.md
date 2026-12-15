@@ -169,6 +169,23 @@ python3 scripts/check_k0_sqlx_pool_failure.py \
 
 必要时添加 `--docker-sudo` 或 `--target-dir` 复用编译缓存。独立探针不验证 HTTP 拒绝路径、获取 permit 后的取消、连接建立时断网、生产池配置、精确信号量等待或自然负载异常归因。此结果不定义新的生产超时或性能门禁。
 
-## 9. 阶段门禁
+## 9. HTTP 运行时连接池故障验收
+
+执行器新增 `--http-pool-failure` 独立模式，使用冻结基线的原始 Keylo HTTP 运行时、专用本地 PostgreSQL 和 Redis，显式设置单连接池。两轮均通过外部事务锁住 users 表，确认唯一应用连接被该事务阻塞。随后检查 /readyz 的数据库就绪超时（503、database_not_ready）、/healthz 正常（200）、具有正确凭据的认证请求在池耗尽后返回脱敏 database_error（500），并核对 SQLx 获取超时与 readiness 超时的运行时日志。拒绝响应不得包含 access_token、refresh_token 或 id_token。解除阻塞后验证原阻塞请求、就绪状态和正常认证。记录聚合耗时和结果，只有全部完成及容器清理后发布证据。此模式无法证明 HTTP 客户端断开后的任务取消、获取 permit 后取消或连接建立时故障。
+
+复跑：
+
+```bash
+python3 scripts/check_k0_runtime_baseline.py \
+  --source ../keylo --expected-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f \
+  --http-pool-failure --confirm-disposable-local-docker \
+  --output ../k0-http-pool-failure-result.json
+```
+
+默认重新执行 locked release build。若本地保留先前已通过真实 schema fixture 验收的同一二进制，可额外指定 `--verified-binary-evidence docs/design/fixtures/K0_KEYLO_SCHEMA_CATALOG.json`；严格核对完整源码提交、tree、Rust 工具链、二进制 SHA-256 和先前 fixture 清理标志。结果保存证据来源摘要。此选项仅适用于 HTTP 连接池故障模式。
+
+新增两项执行器单元测试（合计 24 项），已通过；12 项 CI 触发范围单元测试通过。实际 HTTP 两轮执行结果待取得，当前不能据此关闭 K0 的 HTTP 故障验收项。
+
+## 10. 阶段门禁
 
 K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；新异常尚无精确归因，下一项工作是补齐实际 HTTP/运行时故障路径、获取 permit 后取消及连接建立故障、自然负载/性能阈值、数据库角色权限及其他契约缺口，再进行本 PR 验收。K1.2 不提前进入。
