@@ -21,6 +21,7 @@ import check_k0_wire_evidence as wire_evidence
 import check_k0_sqlx_commit_ack as commit_ack
 import check_k0_single_session_cancel as single_cancel
 import check_k0_auth_commit_ack as auth_commit
+import check_k0_auth_commit_evidence as auth_evidence
 
 
 class BaselineTests(unittest.TestCase):
@@ -76,8 +77,7 @@ class BaselineTests(unittest.TestCase):
                 commit_forwarded=arm == "after_commit",
                 cut="commit_not_forwarded" if arm == "before_commit" else "commit_complete_not_forwarded"))
 
-    def test_auth_commit_verify_rejects_lost_ack_as_rollback_or_credential_delivery(self):
-        import copy
+    def auth_commit_rows(self):
         rows = []
         for i, arm in enumerate(auth_commit.ARMS, 1):
             before = arm == "before_commit"
@@ -91,6 +91,11 @@ class BaselineTests(unittest.TestCase):
                              old_backend_exited=True,
                              new_backend=True, readiness=200, recovery_status=200,
                              recovery_markers=auth_commit.SUCCESS, http_ms=12.0))
+        return rows
+
+    def test_auth_commit_verify_rejects_lost_ack_as_rollback_or_credential_delivery(self):
+        import copy
+        rows = self.auth_commit_rows()
         auth_commit.verify_trials(rows)
         for index,key,value in ((1,"after_cut",auth_commit.state(0,1)),
                 (0,"credential_fields_absent",False),(0,"public_error_contract",False),
@@ -100,6 +105,58 @@ class BaselineTests(unittest.TestCase):
             bad[index][key]=value
             with self.subTest(index=index,key=key),self.assertRaises(RuntimeError):
                 auth_commit.verify_trials(bad)
+
+    def test_auth_commit_offline_verifier_checks_digest_provenance_complete_windows_and_state(self):
+        import copy
+        import hashlib
+
+        scripts = Path(__file__).resolve().parent
+        def window(label, elapsed, count):
+            return dict(window=label, elapsed_ms=elapsed, intersecting_intervals=count,
+                        disturbed_intervals=0, max_interval_ms=20,
+                        max_disturbed_overlap_ms=0, timing_disturbed=False)
+        rows = [window("all_trials", 1500, 80)] + [
+            window(f"trial_{i}_{suffix}", 100, 6)
+            for i in range(1,7) for suffix in ("fault_http","recovery")]
+        data = dict(kind="disposable_auth_commit_ack", schema_version=1,
+                    fixture_cleanup_confirmed=True, observation_base_sha=auth_evidence.BASE,
+                    source_tree_sha=auth_evidence.TREE, cargo_lock_sha256=auth_evidence.LOCK,
+                    database_migrations=46, database_pool_size=1, session_policy="multi_session",
+                    images=baseline.IMAGES, postgres_version="17.12", redis_version="8.6.2",
+                    rustc="rustc 1.100.1 (synthetic)", keylo_sha="a"*40,
+                    runtime_binary_sha256="b"*64, trials=self.auth_commit_rows(),
+                    wire_totals=dict(startup=7,cancel=0,invalid=0,relay_error=0),
+                    heartbeat=dict(schema_version=1,target_interval_ms=20,
+                        disturbed_interval_ms=250,samples=101,heartbeat_cpu_ms=20,
+                        application_affinity=[0,1,2,3],heartbeat_affinity=[0,1,2,3],
+                        shares_application_cpus=True,windows=rows))
+        for key,path in auth_evidence.PROVENANCE.items():
+            data[key] = hashlib.sha256((scripts/path).read_bytes()).hexdigest()
+        raw = json.dumps(data).encode()
+        digest = hashlib.sha256(raw).hexdigest()
+        summary = auth_evidence.verify_raw(raw,digest,scripts)
+        self.assertEqual(summary,dict(complete=True,clean_timing=True,baseline_state_matched=True,
+            trials=6,fixture_cleanup_confirmed=True,before_commit_zero_pairs=3,after_commit_one_pair=3))
+        with self.assertRaises(RuntimeError):
+            auth_evidence.verify_raw(raw+b" ",digest,scripts)
+        for key,value in (("kind","disposable_failed_auth_commit_ack"),
+                          ("fixture_cleanup_confirmed",False),("runner_sha256","0"*64),
+                          ("wire_totals",dict(startup=6,cancel=0,invalid=0,relay_error=0))):
+            with self.subTest(key=key),self.assertRaises(RuntimeError):
+                auth_evidence.verify(dict(data,**{key:value}),scripts)
+        missing=copy.deepcopy(data)
+        missing["heartbeat"]["windows"].pop()
+        with self.assertRaises(RuntimeError):
+            auth_evidence.verify(missing,scripts)
+        partial=copy.deepcopy(data)
+        partial["trials"][1]["after_cut"]=auth_commit.state(0,1)
+        with self.assertRaises(RuntimeError):
+            auth_evidence.verify(partial,scripts)
+        disturbed=copy.deepcopy(data)
+        for w in disturbed["heartbeat"]["windows"][:2]:
+            w.update(disturbed_intervals=1,timing_disturbed=True,
+                     max_interval_ms=300,max_disturbed_overlap_ms=30)
+        self.assertFalse(auth_evidence.verify(disturbed,scripts)["clean_timing"])
 
     def test_auth_commit_framing_rejects_invalid_length(self):
         import asyncio
