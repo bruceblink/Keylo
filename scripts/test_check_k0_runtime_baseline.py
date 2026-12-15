@@ -14,9 +14,89 @@ import check_k0_sqlx_tls as tls_probe
 import check_k0_sqlx_transport as transport_probe
 import check_k0_lock_observation_overhead as overhead
 import check_k0_auth_cancel_observation as lifecycle
+import check_k0_pg_cancel_wire as wire
 
 
 class BaselineTests(unittest.TestCase):
+    def test_wire_cached_binary_requires_full_isolated_build_provenance(self):
+        evidence = dict(kind="disposable_instrumented_auth_cancel_observation",
+                        fixture_cleanup_confirmed=True, keylo_sha="rev", source_tree_sha="tree",
+                        runtime_binary_sha256="binary", rustc="rust", observation_base_sha="base",
+                        patch_sha256="patch", cargo_lock_sha256="lock", binary_origin="locked release build")
+        args = ("rev", "tree", "binary", "rust", "base", "patch", "lock")
+        baseline.verify_cached_auth_wire_binary(evidence, *args)
+        for key in evidence:
+            with self.assertRaises(RuntimeError):
+                baseline.verify_cached_auth_wire_binary(dict(evidence, **{key: None}), *args)
+
+    def test_wire_classifier_accepts_only_complete_supported_header_types(self):
+        import struct
+        self.assertEqual(wire.classify_header(struct.pack("!II", 16, wire.CANCEL)), "cancel")
+        self.assertEqual(wire.classify_header(struct.pack("!II", 32, wire.STARTUP)), "startup")
+        for packet in (b"", struct.pack("!II", 8, wire.CANCEL),
+                       struct.pack("!II", 8, 80877103), struct.pack("!II", 10001, wire.STARTUP)):
+            with self.subTest(packet=packet), self.assertRaises(ValueError):
+                wire.classify_header(packet)
+
+    def test_wire_proxy_forwards_complete_cancel_and_counts_only_type(self):
+        import socket
+        import struct
+        import threading
+        packet = struct.pack("!IIII", 16, wire.CANCEL, 42, 123)
+        seen = []
+        with socket.socket() as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            server.settimeout(5)
+            def receive():
+                client, _ = server.accept()
+                with client:
+                    client.settimeout(5)
+                    received = b""
+                    while len(received) < 16:
+                        chunk = client.recv(16 - len(received))
+                        if not chunk:
+                            break
+                        received += chunk
+                    seen.append(received)
+            receiver = threading.Thread(target=receive, daemon=True)
+            receiver.start()
+            proxy = wire.WireProxy(server.getsockname()[1])
+            try:
+                with socket.create_connection(("127.0.0.1", proxy.listen_port), timeout=5) as client:
+                    client.sendall(packet[:3])
+                    client.sendall(packet[3:])
+                    client.shutdown(socket.SHUT_WR)
+                    self.assertEqual(client.recv(1), b"")
+                receiver.join(5)
+                self.assertEqual(seen, [packet])
+                self.assertEqual(proxy.snapshot(), dict(startup=0, cancel=1, invalid=0, relay_error=0))
+            finally:
+                proxy.close()
+
+    def test_wire_delta_rejects_unknown_invalid_or_regressing_counts(self):
+        zero = dict(startup=0, cancel=0, invalid=0, relay_error=0)
+        self.assertEqual(wire.delta(zero, dict(zero, cancel=1))["cancel"], 1)
+        for bad in (dict(zero, startup=-1), dict(zero, invalid=1), dict(zero, extra=0)):
+            with self.assertRaises(RuntimeError):
+                wire.delta(zero, bad)
+
+    def test_wire_result_requires_readiness_and_consistent_backend_observation(self):
+        import copy
+        zero = dict(startup=0, cancel=0, invalid=0, relay_error=0)
+        good = dict(before_release=zero, after_readiness=dict(zero, startup=1),
+                    disconnect_observation_ms=1001, readiness_elapsed_ms=20,
+                    same_backend_after_readiness=False, original_backend_present_after_readiness=False,
+                    ready_status=200)
+        wire.verify_wire_trial(good)
+        for changes in (dict(ready_status=503), dict(disconnect_observation_ms=999),
+                        dict(readiness_elapsed_ms=float("nan")), dict(same_backend_after_readiness=True),
+                        dict(before_release=dict(zero, cancel=1))):
+            bad = copy.deepcopy(good)
+            bad.update(changes)
+            with self.assertRaises(RuntimeError):
+                wire.verify_wire_trial(bad)
+
     def test_workload_is_repeatable_and_has_expected_mix(self):
         accounts = [f"user-{i}" for i in range(8)]
         first = baseline.workload(baseline.SEEDS[0], accounts)
