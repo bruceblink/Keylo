@@ -17,9 +17,88 @@ import check_k0_auth_cancel_observation as lifecycle
 import check_k0_pg_cancel_wire as wire
 import check_k0_login_relay_diagnostic as diagnostic
 import check_k0_heartbeat as heartbeat
+import check_k0_wire_evidence as wire_evidence
 
 
 class BaselineTests(unittest.TestCase):
+    def wire_evidence_fixture(self):
+        import copy
+        import hashlib
+        windows = []
+        def row(label, elapsed):
+            return dict(window=label, elapsed_ms=elapsed, intersecting_intervals=(elapsed+19)//20,
+                        max_interval_ms=20, disturbed_intervals=0, max_disturbed_overlap_ms=0,
+                        timing_disturbed=False)
+        windows.append(row("all_trials", 24000))
+        trials = []
+        counts = dict(startup=0, cancel=0, invalid=0, relay_error=0)
+        for i in range(1, 7):
+            stage = "before_user_lookup" if i <= 3 else "before_session_insert"
+            pending = "user_lookup_pending" if i <= 3 else "session_insert_pending"
+            markers = [f"phase:{p}" for p in lifecycle.PHASES[:lifecycle.PHASES.index(pending)+1]] + [f"drop:{pending}"]
+            state = dict(sessions=0, token_rows=0, active_pairs=0, success_audits=0 if i <= 3 else 1)
+            control = {k:v+1 for k,v in state.items()}
+            trials.append(dict(trial=i, stage=stage, blocked_before_disconnect=True,
+                client_socket_closed=True, still_waiting_before_release=True,
+                audit_before_disconnect=state["success_audits"], samples=35,
+                post_release_observation_ms=2005, healthz_during_lock=200,
+                readiness_after_release=200, positive_control_login=200,
+                state_after_disconnect_release=state, state_after_positive_control=control,
+                wire_observation=dict(before_release=counts.copy(), after_readiness=counts.copy(),
+                    disconnect_observation_ms=1010, readiness_elapsed_ms=4, same_backend_after_readiness=True,
+                    original_backend_present_after_readiness=True, ready_status=200),
+                handler_lifecycle=lifecycle.verify_lifecycle(stage,markers,markers,diagnostic.EXPECTED),
+                normal_login_diagnostic=dict(outcome="response",status=200,credential=True,elapsed_ms=400,
+                    markers=[dict(marker=m,observed_ms=j) for j,m in enumerate(diagnostic.EXPECTED)],
+                    state_counts=control.copy(),samples=5,max_sample_gap_ms=100,process_cpu_ms=350)))
+            for suffix, elapsed in (("disconnect_observation",1010),("recovery_login_http",400),("recovery_login_observation",500)):
+                windows.append(row(f"trial_{i}_{suffix}",elapsed))
+        data = dict(kind="disposable_auth_cancel_wire_observation",schema_version=1,
+            fixture_cleanup_confirmed=True,observation_base_sha=wire_evidence.BASE,source_tree_sha=wire_evidence.TREE,
+            database_migrations=46,database_pool_size=1,session_policy="multi_session",images=baseline.IMAGES,
+            rustc="rustc 1.100.1 (test)", keylo_sha="a"*40,runtime_binary_sha256="b"*64,
+            cargo_lock_sha256=wire_evidence.LOCK,wire_control_before=copy.deepcopy(wire_evidence.CONTROL),
+            wire_control_after=copy.deepcopy(wire_evidence.CONTROL),wire_totals=dict(startup=3,cancel=2,invalid=0,relay_error=0),
+            trials=trials,heartbeat=dict(schema_version=1,target_interval_ms=20,disturbed_interval_ms=250,
+                samples=1500,heartbeat_cpu_ms=15,application_affinity=[0,1,2,3],heartbeat_affinity=[4],
+                shares_application_cpus=False,windows=windows))
+        scripts = Path(__file__).parent
+        for key, path in {
+            "runner_sha256":"check_k0_runtime_baseline.py", "wire_helper_sha256":"check_k0_pg_cancel_wire.py",
+            "heartbeat_helper_sha256":"check_k0_heartbeat.py","patch_sha256":"k0_auth_cancel_observation.patch",
+            "helper_sha256":"check_k0_auth_cancel_observation.py",
+        }.items():
+            data[key] = hashlib.sha256((scripts/path).read_bytes()).hexdigest()
+        return data
+
+    def test_offline_wire_acceptance_checks_complete_provenance_and_controls(self):
+        import copy
+        data = self.wire_evidence_fixture()
+        scripts = Path(__file__).parent
+        result = wire_evidence.verify(data, scripts)
+        self.assertTrue(result["complete"] and result["clean_timing"] and result["baseline_state_matched"])
+        for key, value in (("fixture_cleanup_confirmed",False),("source_tree_sha","bad"),
+                           ("runner_sha256","bad"),("wire_control_after",None),("trials",data["trials"][:-1]),
+                           ("kind","disposable_failed_auth_cancel_wire_diagnostic"),("cargo_lock_sha256","f"*64)):
+            with self.subTest(key=key),self.assertRaises(RuntimeError):
+                wire_evidence.verify(dict(data,**{key:value}),scripts)
+        bad = copy.deepcopy(data)
+        bad["heartbeat"]["windows"].pop()
+        with self.assertRaises(RuntimeError):
+            wire_evidence.verify(bad,scripts)
+        bad = copy.deepcopy(data)
+        bad["wire_totals"]["cancel"] = 1
+        with self.assertRaises(RuntimeError):
+            wire_evidence.verify(bad,scripts)
+
+    def test_offline_wire_disturbed_timing_is_not_clean_acceptance(self):
+        data = self.wire_evidence_fixture()
+        data["heartbeat"]["windows"][0].update(timing_disturbed=True,disturbed_intervals=1,
+            max_interval_ms=300,max_disturbed_overlap_ms=300)
+        report = wire_evidence.verify(data,Path(__file__).parent)
+        self.assertTrue(report["complete"])
+        self.assertFalse(report["clean_timing"])
+
     def test_heartbeat_distinguishes_overlapping_and_disjoint_gaps(self):
         ms = 1_000_000
         samples = [t*ms for t in (0, 20, 40, 340, 360, 380)]
