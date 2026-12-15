@@ -205,3 +205,24 @@ def verify_wire_trial(data):
             or type(data["original_backend_present_after_readiness"]) is not bool
             or (data["same_backend_after_readiness"] and not data["original_backend_present_after_readiness"])):
         raise RuntimeError("invalid connection recovery observation")
+
+def verify_failed_wire_diagnostic(data):
+    from check_k0_login_relay_diagnostic import verify_response, valid_response, number
+    index = data["failed_trial"]
+    if (type(index) is not int or not 1 <= index <= 6
+            or len(data["completed_trials"]) != index-1
+            or data["stage"] != ("before_user_lookup" if index <= 3 else "before_session_insert")):
+        raise RuntimeError("invalid failed trial sequence")
+    for i, trial in enumerate(data["completed_trials"], 1):
+        if trial["trial"] != i or trial["positive_control_login"] != 200:
+            raise RuntimeError("unexpected completed trial identity")
+        verify_wire_trial(trial["wire_observation"])
+        if not valid_response(trial["normal_login_diagnostic"], True):
+            raise RuntimeError("unexpected failed completed control")
+    verify_wire_trial(data["wire_observation"])
+    control = data["normal_login_diagnostic"]
+    verify_response(control)
+    if (valid_response(control, True)
+            or type(control["samples"]) is not int or control["samples"] < 1
+            or not number(control["max_sample_gap_ms"]) or not number(control["process_cpu_ms"])):
+        raise RuntimeError("diagnostic must record actual failed control")

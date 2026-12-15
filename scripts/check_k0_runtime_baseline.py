@@ -406,7 +406,7 @@ def verify_valid_disconnect_trials(trials):
             raise RuntimeError("unexpected disconnect or positive-control state")
 
 
-def valid_disconnect_trials(port, db_options, sql, password, lifecycle_log=None, wire=None):
+def valid_disconnect_trials(port, db_options, sql, password, lifecycle_log=None, wire=None, process_pid=None):
     import psycopg
 
     if lifecycle_log is not None:
@@ -498,8 +498,24 @@ def valid_disconnect_trials(port, db_options, sql, password, lifecycle_log=None,
         markers_after_release = read_markers(lifecycle_log, offset) if lifecycle_log is not None else None
         assert_response(request(port, "/readyz"), 200)
         control_offset = lifecycle_log.stat().st_size if lifecycle_log is not None else 0
-        assert_response(request(port, "/v1/auth/token", {
-            "client_id": user, "client_secret": password}), 200, credential=True)
+        control_diagnostic = None
+        if wire is not None:
+            from check_k0_login_relay_diagnostic import sample_login, valid_response
+            with psycopg.connect(**db_options, autocommit=True,
+                                 options="-c statement_timeout=2000") as monitor:
+                control_diagnostic = sample_login(port, user, password, lifecycle_log, process_pid, monitor)
+            if not valid_response(control_diagnostic, True):
+                # Return a separately typed *failed* diagnostic, not a successful
+                # six-trial result. No retry with a longer HTTP deadline.
+                return {"failed_trial":index, "stage":stage,
+                        "completed_trials":trials, "wire_observation":wire_trial,
+                        "state_after_disconnect_release":observed,
+                        "markers_before_release":markers_before_release,
+                        "markers_after_release":markers_after_release,
+                        "normal_login_diagnostic":control_diagnostic}
+        else:
+            assert_response(request(port, "/v1/auth/token", {
+                "client_id": user, "client_secret": password}), 200, credential=True)
         with psycopg.connect(**db_options, autocommit=True) as monitor:
             control = valid_disconnect_counts(monitor, user)
         trials.append({"trial": index, "stage": stage, "blocked_before_disconnect": True,
@@ -511,6 +527,7 @@ def valid_disconnect_trials(port, db_options, sql, password, lifecycle_log=None,
                        "positive_control_login": 200, "state_after_positive_control": control})
         if wire is not None:
             trials[-1]["wire_observation"] = wire_trial
+            trials[-1]["normal_login_diagnostic"] = control_diagnostic
         if lifecycle_log is not None:
             trials[-1]["handler_lifecycle"] = verify_lifecycle(
                 stage, markers_before_release, markers_after_release,
@@ -1149,7 +1166,28 @@ def benchmark(args):
                 if migrations != len(list((source / "migrations").glob("*.sql"))):
                     raise RuntimeError("successful migration count differs from source")
                 trials = valid_disconnect_trials(http_port, db_options, sql, password,
-                                                 log_path if args.auth_cancel_observation else None, wire)
+                                                 log_path if args.auth_cancel_observation else None, wire, process.pid)
+                if isinstance(trials, dict):
+                    from check_k0_pg_cancel_wire import verify_failed_wire_diagnostic
+                    verify_failed_wire_diagnostic(trials)
+                    schema_result = {
+                        "schema_version":1, "kind":"disposable_failed_auth_cancel_wire_diagnostic",
+                        "all_controls_passed":False,
+                        "keylo_sha":revision, "source_tree_sha":run(["git","rev-parse","HEAD^{tree}"],cwd=source),
+                        "observation_base_sha":args.observation_base_sha,
+                        "runtime_binary_sha256":binary_hash,
+                        "runner_sha256":hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                        "wire_helper_sha256":hashlib.sha256(Path(__file__).with_name("check_k0_pg_cancel_wire.py").read_bytes()).hexdigest(),
+                        "diagnostic_helper_sha256":hashlib.sha256(Path(__file__).with_name("check_k0_login_relay_diagnostic.py").read_bytes()).hexdigest(),
+                        "cargo_lock_sha256":hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
+                        "rustc":cached_rustc or run(["rustc","--version"],cwd=source),
+                        "postgres_version":sql("show server_version")[0][0], "redis_version":redis_version,
+                        "images":IMAGES, "database_migrations":migrations, "database_pool_size":1,
+                        "request_timeout_seconds":12, "wire_control_before":wire_control_before,
+                        "post_control_executed":False, "diagnostic":trials,
+                        "scope":"failed normal-login control after controlled disconnect; no six-trial acceptance",
+                    }
+                    return schema_result
                 schema_result = {
                     "schema_version": 1, "kind": "disposable_valid_auth_disconnect",
                     "keylo_sha": revision, "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
@@ -1483,6 +1521,9 @@ def main():
         parser.error("require a new output file and full expected SHA")
     result = benchmark(args)
     publish(args.output, result)
+    if result.get("kind") == "disposable_failed_auth_cancel_wire_diagnostic":
+        print("K0 cancellation experiment failed: diagnostic preserved, no acceptance")
+        raise SystemExit(1)
     if args.schema_only:
         print("K0 schema catalog complete; fixture cleanup confirmed")
     elif args.http_pool_failure:
