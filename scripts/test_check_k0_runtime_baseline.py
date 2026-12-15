@@ -24,6 +24,7 @@ import check_k0_auth_commit_ack as auth_commit
 import check_k0_auth_commit_evidence as auth_evidence
 import check_k0_performance_calibration as calibration
 import check_k0_performance_calibration_evidence as calibration_evidence
+import check_k0_unknown_login_diagnostic as unknown_diagnostic
 
 
 class CalibrationTests(unittest.TestCase):
@@ -128,6 +129,70 @@ class CalibrationTests(unittest.TestCase):
         arms[0]["raw_sha256"] = "0"*64
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             calibration.evaluate(arms, self.runner_hash)
+
+
+class UnknownLoginDiagnosticTests(unittest.TestCase):
+    def arms(self):
+        arms = CalibrationTests().arms()
+        for arm in arms:
+            result = arm["result"]
+            profile = unknown_diagnostic.PROFILES[arm["label"]]
+            result.update(kind="disposable_unknown_login_profile", profile=profile)
+            for trial in result["trials"]:
+                trial["unknown_login_samples_ms"] = [1] * 10 + [5] * 8 + [10, 20]
+                if profile == "without_measured_success":
+                    trial.pop("login_ok")
+                    trial["readyz"]["count"] = 50
+            arm["raw_sha256"] = unknown_diagnostic.digest(result)
+        return arms
+
+    def test_matched_position_replacement_only(self):
+        jobs = baseline.workload(baseline.SEEDS[0], [f"fixture-{i}" for i in range(8)])
+        self.assertEqual(unknown_diagnostic.profile_jobs(jobs, "mixed"), jobs)
+        control = unknown_diagnostic.profile_jobs(jobs, "without_measured_success")
+        self.assertEqual(len(control), 100)
+        self.assertEqual(sum(a != b for a, b in zip(jobs, control)), 20)
+        for a, b in zip(jobs, control):
+            self.assertEqual(b, ("readyz", None, 200) if a[0] == "login_ok" else a)
+
+    def test_replays_absolute_and_relative_outcomes(self):
+        arms = self.arms()
+        trial = arms[0]["result"]["trials"][0]
+        trial["unknown_login_samples_ms"][-2:] = [15, 30]
+        trial["login_unknown"].update(p95_ms=15, p99_ms=30)
+        arms[0]["raw_sha256"] = unknown_diagnostic.digest(arms[0]["result"])
+        result = unknown_diagnostic.evaluate(arms, CalibrationTests.runner_hash)
+        self.assertEqual(result["measured_workload_requests"], 2400)
+        self.assertEqual(result["pairs"][0]["mixed_minus_control_ms"], 5)
+        self.assertEqual(result["pairs"][0]["mixed_over_control"], 1.5)
+        self.assertEqual(result["summary"]["mixed_slower_pairs"], 1)
+        self.assertEqual(result["summary"]["equal_pairs"], 11)
+        self.assertFalse(result["thresholds_approved"])
+
+    def test_rejects_sample_loss_and_wrong_profiles(self):
+        for mutation in ("sample", "profile", "summary", "unexpected_login"):
+            arms = self.arms()
+            result = arms[1]["result"]
+            if mutation == "sample":
+                result["trials"][0]["unknown_login_samples_ms"].pop()
+            elif mutation == "profile":
+                result["profile"] = "mixed"
+            elif mutation == "summary":
+                result["trials"][0]["login_unknown"]["p95_ms"] = 9
+            else:
+                result["trials"][0]["login_ok"] = {"count": 20}
+            arms[1]["raw_sha256"] = unknown_diagnostic.digest(result)
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                unknown_diagnostic.evaluate(arms, CalibrationTests.runner_hash)
+
+    def test_rejects_incomplete_or_mismatched_provenance(self):
+        arms = self.arms()
+        with self.assertRaises(ValueError):
+            unknown_diagnostic.evaluate(arms[:-1], CalibrationTests.runner_hash)
+        arms[1]["result"]["runtime_binary_sha256"] = "c" * 64
+        arms[1]["raw_sha256"] = unknown_diagnostic.digest(arms[1]["result"])
+        with self.assertRaises(ValueError):
+            unknown_diagnostic.evaluate(arms, CalibrationTests.runner_hash)
 
 
 class BaselineTests(unittest.TestCase):
