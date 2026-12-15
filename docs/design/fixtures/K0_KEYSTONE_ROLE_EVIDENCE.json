@@ -1,0 +1,906 @@
+{
+  "catalog_helper_sha256": "e33f4cb494ed013fbb0cda85f6223ddbac6c2358b502b4ee269d1b7a3990b4cd",
+  "controlled_role_behavior": {
+    "bypass_rls": false,
+    "create_table": "42501",
+    "delete": "42501",
+    "role_rollback_confirmed": true,
+    "select_after_grant": "allowed",
+    "select_before_grant": "42501",
+    "superuser": false,
+    "target_table": "sys_user",
+    "unrelated_select": "42501",
+    "unrelated_table": "schema_migrations"
+  },
+  "database_migrations": 57,
+  "elixir_toolchain": "Erlang/OTP 28 [erts-16.4] [source] [64-bit] [smp:8:8] [ds:8:8:10] [async-threads:1] [jit:ns]\n\nElixir 1.20.4 (compiled with Erlang/OTP 28)",
+  "fixture_cleanup_confirmed": true,
+  "keystone_sha": "284fed58a37ebfcc8a01feeedb83b5e56bf11945",
+  "kind": "disposable_keystone_role_evidence",
+  "migration_versions": [
+    20261101170000,
+    20261102100000,
+    20261102110000,
+    20261102120000,
+    20261102130000,
+    20261102140000,
+    20261103010000,
+    20261105090000,
+    20261106100000,
+    20261110130000,
+    20261112100000,
+    20261112110000,
+    20261113100000,
+    20261113110000,
+    20261113130000,
+    20261114100000,
+    20261114110000,
+    20261114120000,
+    20261114121000,
+    20261114130000,
+    20261114140000,
+    20261114150000,
+    20261114160000,
+    20261114161000,
+    20261114162000,
+    20261114163000,
+    20261114164000,
+    20261114165000,
+    20261114166000,
+    20261114166100,
+    20261114166200,
+    20261114167000,
+    20261114168000,
+    20261114169000,
+    20261114170000,
+    20261114171000,
+    20261114172000,
+    20261115090000,
+    20261115091000,
+    20261115092000,
+    20261115093000,
+    20261115093500,
+    20261115094000,
+    20261115095000,
+    20261115100000,
+    20261115103000,
+    20261115120000,
+    20261117100000,
+    20261118130000,
+    20261118150000,
+    20261118160000,
+    20261118170000,
+    20261118180000,
+    20261129110000,
+    20261129112000,
+    20261129130000,
+    20261206140000
+  ],
+  "mix_lock_sha256": "8ca93b13bb8c207b60b87af9f9f719d0a955ff4f0e84bf2cd5ff8c2dad7156b8",
+  "postgres_image": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+  "postgres_version": "17.12",
+  "public_tables": [
+    "auth_jwt_keys",
+    "auth_oidc_authorization_codes",
+    "auth_passkey_accounts",
+    "auth_passkey_bootstrap",
+    "auth_passkey_challenges",
+    "auth_passkey_keys",
+    "auth_passkey_recovery_codes",
+    "auth_passkey_sessions",
+    "auth_passkey_setup_codes",
+    "auth_refresh_token_events",
+    "auth_refresh_tokens",
+    "auth_sessions",
+    "schema_migrations",
+    "sys_api_key",
+    "sys_api_key_rate_limit",
+    "sys_auth_challenge",
+    "sys_config",
+    "sys_dept",
+    "sys_dict_data",
+    "sys_dict_type",
+    "sys_job",
+    "sys_job_log",
+    "sys_login_info",
+    "sys_menu",
+    "sys_menu_permission",
+    "sys_mfa_rate_limit",
+    "sys_mfa_recovery_code",
+    "sys_notice",
+    "sys_operation_log",
+    "sys_permission",
+    "sys_post",
+    "sys_role",
+    "sys_role_menu",
+    "sys_role_permission",
+    "sys_service_subject",
+    "sys_user",
+    "sys_user_mfa",
+    "sys_user_notification",
+    "sys_user_role"
+  ],
+  "role_catalog": {
+    "column_acls": [],
+    "database": {
+      "acl": "{=Tc/postgres,postgres=CTc/postgres}",
+      "can_connect": true,
+      "default_acl": true,
+      "owner": "postgres"
+    },
+    "default_acls": [],
+    "memberships": [],
+    "public_relations": [
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_jwt_keys",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_oidc_authorization_codes",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_passkey_accounts",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_passkey_bootstrap",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_passkey_challenges",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_passkey_keys",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_passkey_recovery_codes",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_passkey_sessions",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_passkey_setup_codes",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_refresh_token_events",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_refresh_tokens",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "auth_sessions",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "schema_migrations",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_api_key",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_api_key_rate_limit",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_auth_challenge",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_config",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=rwU/postgres}",
+        "current_role_privileges": [
+          "USAGE",
+          "SELECT",
+          "UPDATE"
+        ],
+        "default_acl": true,
+        "kind": "S",
+        "name": "sys_config_config_id_seq",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_dept",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=rwU/postgres}",
+        "current_role_privileges": [
+          "USAGE",
+          "SELECT",
+          "UPDATE"
+        ],
+        "default_acl": true,
+        "kind": "S",
+        "name": "sys_dept_dept_id_seq",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_dict_data",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=rwU/postgres}",
+        "current_role_privileges": [
+          "USAGE",
+          "SELECT",
+          "UPDATE"
+        ],
+        "default_acl": true,
+        "kind": "S",
+        "name": "sys_dict_data_dict_code_seq",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_dict_type",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=rwU/postgres}",
+        "current_role_privileges": [
+          "USAGE",
+          "SELECT",
+          "UPDATE"
+        ],
+        "default_acl": true,
+        "kind": "S",
+        "name": "sys_dict_type_dict_id_seq",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_job",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_job_log",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_login_info",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_menu",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=rwU/postgres}",
+        "current_role_privileges": [
+          "USAGE",
+          "SELECT",
+          "UPDATE"
+        ],
+        "default_acl": true,
+        "kind": "S",
+        "name": "sys_menu_menu_id_seq",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_menu_permission",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_mfa_rate_limit",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_mfa_recovery_code",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_notice",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=rwU/postgres}",
+        "current_role_privileges": [
+          "USAGE",
+          "SELECT",
+          "UPDATE"
+        ],
+        "default_acl": true,
+        "kind": "S",
+        "name": "sys_notice_notice_id_seq",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_operation_log",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_permission",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_post",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=rwU/postgres}",
+        "current_role_privileges": [
+          "USAGE",
+          "SELECT",
+          "UPDATE"
+        ],
+        "default_acl": true,
+        "kind": "S",
+        "name": "sys_post_post_id_seq",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_role",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_role_menu",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_role_permission",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=rwU/postgres}",
+        "current_role_privileges": [
+          "USAGE",
+          "SELECT",
+          "UPDATE"
+        ],
+        "default_acl": true,
+        "kind": "S",
+        "name": "sys_role_role_id_seq",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_service_subject",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_user",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_user_mfa",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_user_notification",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sys_user_role",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=rwU/postgres}",
+        "current_role_privileges": [
+          "USAGE",
+          "SELECT",
+          "UPDATE"
+        ],
+        "default_acl": true,
+        "kind": "S",
+        "name": "sys_user_user_id_seq",
+        "owner": "postgres"
+      }
+    ],
+    "public_schema": {
+      "acl": "{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}",
+      "can_create": true,
+      "can_use": true,
+      "default_acl": false,
+      "owner": "pg_database_owner"
+    },
+    "roles": [
+      {
+        "bypass_rls": true,
+        "can_login": true,
+        "create_database": true,
+        "create_role": true,
+        "inherit": true,
+        "name": "postgres",
+        "superuser": true
+      }
+    ],
+    "session": {
+      "bypass_rls": true,
+      "create_database": true,
+      "create_role": true,
+      "current_role": "postgres",
+      "login_role": "postgres",
+      "superuser": true
+    }
+  },
+  "role_helper_sha256": "e99b8dad269b10d6dd88fa2aeb49b9e427b0412323693870c1de7cefa3f762c4",
+  "runner_sha256": "7b6ed2d9bd6399423fb27ac6f3341969dd1330c332a480a2817a1c5c26e66fe0",
+  "schema_version": 1,
+  "source_tree_sha": "0b939df574a2c9de95b763f80060e65dfc203d34",
+  "unobserved": [
+    "production roles and grants",
+    "routine privileges",
+    "non-public schemas",
+    "actual proposed runtime role",
+    "RLS behavior under tenant policies",
+    "application seeds"
+  ]
+}

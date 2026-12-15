@@ -118,7 +118,19 @@ mkdir -p /tmp/keystone-k0-mix /tmp/keystone-k0-hex /tmp/keystone-k0-home
 
 需要 sudo 的专用环境追加 `--docker-sudo`，只允许新建本地 Docker fixture。新增 3 项无 Docker 单元测试（总计 20 项）验证版本集合、ledger 不一致拒绝及环境隔离。该真实运行仅结构验收，不取代 Keystone CI 或生产迁移授权。
 
-两库角色授权和实际权限行为仍待核查；对主键及标识符重建、历史用户/业务权限、凭据/密钥、session、事件日志逐项设计可逆映射。45 张 Keylo 表与 39 张 Keystone 表不能被解释为一一等价。生产数据冲突、数据库版本、实际行数及备份只允许另行审批的脱敏盘点。
+### 实际隔离数据库角色和权限行为
+
+在与上文相同的固定源码和 PostgreSQL 17.12 fixture 上，完成真实角色目录与 ACL 验收。Keylo 的 46 项迁移和 Keystone 的 57 项 Ecto 迁移均通过后采集。角色目录使用 read-only repeatable read 事务，独立回滚事务中的受限角色行为不读取实际应用行，不持久化任何授权。
+
+- [Keylo 角色原始证据](fixtures/K0_KEYLO_ROLE_EVIDENCE.json)，SHA-256 `5e937f017477842c9915835e6de287ed53abd7ea7dcdc4038038b5efd937f454`。45 张表，均属 fixture 启动角色 postgres。无 public 序列。
+- [Keystone 角色原始证据](fixtures/K0_KEYSTONE_ROLE_EVIDENCE.json)，SHA-256 `a48c9acbec5b577646b7d6a47f77987eef23ac62cd32a3f0d91e23d7873fff32`。39 张表、9 个序列，均属 fixture 启动角色 postgres。Elixir 1.20.4、OTP 28，本次实测工具链不替代项目正式 CI。
+- 两库均只有 postgres 一个非 pg_ 预定义角色；无涉及该类角色的成员关系。当前角色等于登录角色，具有 superuser、BYPASSRLS、CREATEROLE、CREATEDB 权限。public schema 属于 pg_database_owner，PUBLIC 有 USAGE、无 CREATE；数据库默认 ACL 允许 PUBLIC CONNECT/TEMP。所有采集的 public 关系均使用默认 ACL；无额外列 ACL、无 global/public 默认 ACL 配置。两库的本次独立 fixture 不证明实际部署拥有相同角色。
+- 按固定脚本创建独立 NOLOGIN、NOSUPERUSER、NOBYPASSRLS 的受限角色；目标分别为 users 与 sys_user，其他表为各自迁移 ledger。授权前 SELECT 拒绝（SQLSTATE 42501），仅明确 GRANT SELECT 后允许零行 SELECT。未授权 ledger SELECT、目标表 DELETE、public CREATE TABLE 均返回 42501；INSERT/UPDATE/DELETE/TRUNCATE 的有效表授权检查均为 false。全部为回滚事务，复核角色不存在；容器清理通过。此受限角色用于证实数据库权限机制，不是已经设计或部署的运行角色。
+- 静态配置缺口：Keylo 冻结源码 docker-compose.yml 的 POSTGRES_USER 和 DATABASE_URL 用户均为 keylo_user；Keystone 的 docker-compose.yml 默认 POSTGRES_USER 为 postgres，开发和测试配置使用该环境项，生产配置要求独立 DATABASE_URL。前者默认 Compose 没有展示迁移与应用运行角色分离；后者生产实际角色尚需部署方事实验证。K1.2 及 K3 需设计并验证最小权限角色、迁移权限分离、清理权限与 RLS/跨租户负例。
+
+复跑 Keylo 时在上文 schema-only 命令追加 `--role-evidence`；可追加 `--verified-binary-evidence docs/design/fixtures/K0_KEYLO_SCHEMA_CATALOG.json` 校验并复用历史真实运行二进制。Keystone 使用上文 Ecto schema 执行器追加 `--role-evidence`。必须使用全新输出文件和专用 Docker fixture。共新增一项单元测试（25/25 通过），CI scope 测试 12/12 通过。
+
+生产角色及完整授权、routine privileges、非 public schema、未来运行角色和 RLS/租户行为仍待核查；对主键及标识符重建、历史用户/业务权限、凭据/密钥、session、事件日志逐项设计可逆映射。45 张 Keylo 表与 39 张 Keystone 表不能被解释为一一等价。生产数据冲突、数据库版本、实际行数及备份只允许另行审批的脱敏盘点。
 
 ## 3. 历史安全缺口责任
 

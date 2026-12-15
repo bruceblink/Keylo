@@ -68,6 +68,7 @@ def verify_ledger(expected, actual):
 
 def capture(args):
     import psycopg
+    from check_k0_database_roles import collect_role_catalog, probe_restricted_role
 
     source = args.source.resolve()
     mix_home = args.mix_home.resolve()
@@ -131,6 +132,7 @@ def capture(args):
                                                   "where schemaname='public' order by tablename")]
                     catalog = collect_catalog(sql, tables)
                     pg_version = sql("show server_version")[0][0]
+                    role_catalog = collect_role_catalog(conn, tables) if args.role_evidence else None
             result = {
                 "schema_version": 1, "kind": "disposable_keystone_public_schema_catalog",
                 "keystone_sha": args.expected_sha, "source_tree_sha": tree,
@@ -146,6 +148,18 @@ def capture(args):
                                "non-public schemas", "trigger and sequence definitions",
                                "effective permissions under alternate roles", "application seeds"],
             }
+            if args.role_evidence:
+                with psycopg.connect(**options, autocommit=True) as conn:
+                    behavior = probe_restricted_role(conn, "sys_user", "schema_migrations")
+                result.pop("catalog")
+                result["kind"] = "disposable_keystone_role_evidence"
+                result["role_catalog"] = role_catalog
+                result["controlled_role_behavior"] = behavior
+                result["role_helper_sha256"] = hashlib.sha256(
+                    Path(__file__).with_name("check_k0_database_roles.py").read_bytes()).hexdigest()
+                result["unobserved"] = ["production roles and grants", "routine privileges",
+                                        "non-public schemas", "actual proposed runtime role",
+                                        "RLS behavior under tenant policies", "application seeds"]
         finally:
             docker.cleanup()
         result["fixture_cleanup_confirmed"] = True
@@ -161,6 +175,8 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--docker-sudo", action="store_true")
     parser.add_argument("--confirm-disposable-local-docker", action="store_true", required=True)
+    parser.add_argument("--role-evidence", action="store_true",
+                        help="observe role catalog and rollback-only privilege probes")
     args = parser.parse_args()
     if args.output.exists() or not re.fullmatch(r"[0-9a-f]{40}", args.expected_sha):
         parser.error("require a new output file and full expected SHA")

@@ -428,6 +428,7 @@ def verify_cached_http_binary(evidence, revision, tree, binary_hash, rustc):
 def benchmark(args):
     import psycopg
     import redis
+    from check_k0_database_roles import collect_role_catalog, probe_restricted_role
 
     source = args.source.resolve()
     revision = run(["git", "rev-parse", "HEAD"], cwd=source)
@@ -587,6 +588,7 @@ def benchmark(args):
                         def catalog_sql(query):
                             return conn.execute(query).fetchall()
                         catalog = collect_catalog(catalog_sql, tables)
+                        role_catalog = collect_role_catalog(conn, tables) if args.role_evidence else None
                 migration_count = len(list((source / "migrations").glob("*.sql")))
                 if migrations != migration_count:
                     raise RuntimeError("successful migration count differs from source")
@@ -604,6 +606,19 @@ def benchmark(args):
                                    "non-public schemas", "trigger and sequence definitions",
                                    "effective RLS behavior under alternate runtime roles"],
                 }
+                if args.role_evidence:
+                    with psycopg.connect(**db_options, autocommit=True) as conn:
+                        behavior = probe_restricted_role(conn, "users", "_sqlx_migrations")
+                    schema_result.pop("catalog")
+                    schema_result["kind"] = "disposable_keylo_role_evidence"
+                    schema_result["role_catalog"] = role_catalog
+                    schema_result["controlled_role_behavior"] = behavior
+                    schema_result["role_helper_sha256"] = hashlib.sha256(
+                        Path(__file__).with_name("check_k0_database_roles.py").read_bytes()).hexdigest()
+                    schema_result["prior_binary_evidence_sha256"] = hashlib.sha256(evidence).hexdigest() if evidence is not None else None
+                    schema_result["unobserved"] = ["production roles and grants", "routine privileges",
+                                                   "non-public schemas", "actual proposed runtime role",
+                                                   "RLS behavior under tenant policies"]
                 # The finally block must clean successfully before this return
                 # completes. Only then is the fixture-cleanup marker populated.
                 return schema_result
@@ -825,10 +840,14 @@ def main():
     parser.add_argument("--http-pool-failure", action="store_true",
                         help="verify HTTP readiness and authentication under controlled pool contention")
     parser.add_argument("--verified-binary-evidence", type=Path,
-                        help="HTTP pool failure only: reuse binary with matching prior schema fixture evidence")
+                        help="reuse binary for HTTP pool failure or role evidence with matching prior schema fixture evidence")
+    parser.add_argument("--role-evidence", action="store_true",
+                        help="schema-only mode with actual role catalog and rollback-only privilege probes")
     args = parser.parse_args()
-    if args.verified_binary_evidence and not args.http_pool_failure:
-        parser.error("verified binary reuse is limited to HTTP pool failure mode")
+    if args.role_evidence and not args.schema_only:
+        parser.error("role evidence requires schema-only mode")
+    if args.verified_binary_evidence and not (args.http_pool_failure or args.role_evidence):
+        parser.error("verified binary reuse is limited to HTTP pool failure or role evidence mode")
     if args.http_pool_failure and (args.schema_only or args.observe_acquire_locks):
         parser.error("HTTP pool failure mode is separate from other experiment modes")
     if args.observe_acquire_locks != bool(args.observation_base_sha):
