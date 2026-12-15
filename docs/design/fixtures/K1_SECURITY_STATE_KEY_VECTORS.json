@@ -1,0 +1,236 @@
+{
+  "schema_version": 1,
+  "status": "candidate_offline_encoding_only",
+  "source_sha": "43b96131ae185ec8b3124c9529afe6575217e568",
+  "encoding": {
+    "tag_ascii": "keylo/security-state-key/v1",
+    "tag_terminator_hex": "00",
+    "family_tags": {
+      "rate": 1,
+      "lock": 2,
+      "oauth": 3
+    },
+    "length": "unsigned_32_bit_big_endian_UTF8_byte_count",
+    "output": "32_byte_SHA_256"
+  },
+  "valid_vectors": [
+    {
+      "id": "KEY-01",
+      "family": "rate",
+      "namespace": "keylo",
+      "logical_key": "global:192.0.2.10",
+      "note": "password/oidc/admin shared source",
+      "expected_sha256": "7a8e3282684b4c7ffb9be6f8119d43cec9c631bf0af8205c24d57ac6a209f456"
+    },
+    {
+      "id": "KEY-02",
+      "family": "rate",
+      "namespace": "keylo",
+      "logical_key": "192.0.2.10:alice",
+      "note": "password/oidc/admin shared scoped quota",
+      "expected_sha256": "79d88d3e619bce3d4ac78e107a1c1396dfd0190a6dc51c5a44484fe60eb0d6ea"
+    },
+    {
+      "id": "KEY-03",
+      "family": "lock",
+      "namespace": "keylo",
+      "logical_key": "alice",
+      "note": "user/admin unchanged exact principal",
+      "expected_sha256": "121aedfd4a14f6a4886846158fd2c5d0504a18baf2c69c16a4797c51f2e5a7ea"
+    },
+    {
+      "id": "KEY-04",
+      "family": "lock",
+      "namespace": "keylo",
+      "logical_key": "Alice",
+      "note": "case must not be folded",
+      "expected_sha256": "37e0081444ce9a8d9db5c545f75e85e4ddfa2eef7414284297fd885e3b8449b1"
+    },
+    {
+      "id": "KEY-05",
+      "family": "rate",
+      "namespace": "tenant-b",
+      "logical_key": "global:192.0.2.10",
+      "note": "namespace separates distinct deployments",
+      "expected_sha256": "a08311e147f56560cf21a7d571f2fdcf2e1a3da50a3f0f6eacbd35654c3f6566"
+    },
+    {
+      "id": "KEY-06",
+      "family": "rate",
+      "namespace": "",
+      "logical_key": "global:192.0.2.10",
+      "note": "empty legacy prefix remains distinct",
+      "expected_sha256": "f5ac3a60c30fb813f3e9b59b030134a501aea5ba6312a575e402236e8f1d860e"
+    },
+    {
+      "id": "KEY-07",
+      "family": "rate",
+      "namespace": "keylo",
+      "logical_key": "a:b:c",
+      "note": "legacy logical key bytes, delimiter not parsed",
+      "expected_sha256": "10c81051aafe737eace8a41450c36e33544c76b2dadf4d51ce7a2966f7a15c9c"
+    },
+    {
+      "id": "KEY-08",
+      "family": "rate",
+      "namespace": "keylo:a",
+      "logical_key": "b:c",
+      "note": "length framing distinguishes namespace/key split",
+      "expected_sha256": "a35bd4ea1f0c432a792cf24cd9bc896ce7ab364171bb053a8b10025be1cdc991"
+    },
+    {
+      "id": "KEY-09",
+      "family": "lock",
+      "namespace": "keylo",
+      "logical_key": "a:b:c",
+      "note": "domain separation with same namespace/key",
+      "expected_sha256": "40e7f24b21ad34a36b7c4d3efcd2a4e0681366b417fd1ebffe3b4c5f1a8713f8"
+    },
+    {
+      "id": "KEY-10",
+      "family": "lock",
+      "namespace": "keylo",
+      "logical_key": "é",
+      "note": "composed UTF-8",
+      "expected_sha256": "19dbaa9687f88700796aa34013f3f32bd83b5e24d50fd11e7a027ab023b282f7"
+    },
+    {
+      "id": "KEY-11",
+      "family": "lock",
+      "namespace": "keylo",
+      "logical_key": "é",
+      "note": "decomposed UTF-8, no normalization",
+      "expected_sha256": "45de3161ea11e62e61ec05e0e96fdabe3864ea736b227b43d365f1e760e8f197"
+    },
+    {
+      "id": "KEY-12",
+      "family": "oauth",
+      "namespace": "keylo",
+      "logical_key": "00000000-0000-4000-8000-000000000001",
+      "note": "canonical lowercase version 4 OAuth state",
+      "expected_sha256": "61d0e77199ef5ae71e0a8fff72aceebfcc525dd12cd7d1f6c7356acd24efe98c"
+    },
+    {
+      "id": "KEY-13",
+      "family": "lock",
+      "namespace": "keylo",
+      "logical_key": "",
+      "note": "empty legacy logical input, no normalization in encoder",
+      "expected_sha256": "fed294319a1905957afe0742528f9fb044ecb609cc4260a6a739b8bbc6aba315"
+    },
+    {
+      "id": "KEY-14",
+      "family": "lock",
+      "namespace": "keylo",
+      "logical_key": " alice ",
+      "note": "space bytes preserved",
+      "expected_sha256": "027489038043ecc77dc46e5e0b5790cf4cf273c4bb4a8460e1c84a6b901d7497"
+    },
+    {
+      "id": "KEY-15",
+      "family": "rate",
+      "namespace": "keylo",
+      "logical_key": "global:2001:db8::1",
+      "note": "existing IP normalization occurs at caller",
+      "expected_sha256": "7e1247aaaed02db8fb717c7d5df79cac8cf85daa8e8e62a4173928b778ff86f8"
+    }
+  ],
+  "invalid_vectors": [
+    {
+      "id": "KEY-I01",
+      "family": "unknown",
+      "namespace": "keylo",
+      "logical_key": "x"
+    },
+    {
+      "id": "KEY-I02",
+      "family": "oauth",
+      "namespace": "keylo",
+      "logical_key": "00000000-0000-4000-8000-00000000000A"
+    },
+    {
+      "id": "KEY-I03",
+      "family": "oauth",
+      "namespace": "keylo",
+      "logical_key": "00000000-0000-1000-8000-000000000001"
+    },
+    {
+      "id": "KEY-I04",
+      "family": "oauth",
+      "namespace": "keylo",
+      "logical_key": "not-a-uuid"
+    }
+  ],
+  "backend_acceptance": [
+    {
+      "id": "BUDGET-01",
+      "stage": "K1.2",
+      "scenario": "pool wait plus lock wait plus SQL and commit acknowledgement share one monotonic deadline",
+      "expect": "Unavailable without credential if confirmation is missing; no reset of deadline",
+      "status": "not_executed"
+    },
+    {
+      "id": "BUDGET-02",
+      "stage": "K1.2",
+      "scenario": "server completes write but application misses commit acknowledgement",
+      "expect": "Unavailable; no automatic retry, compensation or issuance; durable state may be committed",
+      "status": "not_executed"
+    },
+    {
+      "id": "ROLE-01",
+      "stage": "K1.2",
+      "scenario": "runtime role tests schema-owner privileges and migration ledger access",
+      "expect": "required scoped DML succeeds; DDL, owner/role escalation and migration-ledger writes denied",
+      "status": "not_executed"
+    },
+    {
+      "id": "ROLE-02",
+      "stage": "K1.3",
+      "scenario": "OAuth and cleanup permission/invariant checks",
+      "expect": "normal insert/consume allowed; cleanup cannot remove live authority; unrelated state and provider credentials inaccessible to cleanup",
+      "status": "not_executed"
+    },
+    {
+      "id": "CLEAN-01",
+      "stage": "K1.2",
+      "scenario": "rate cleanup races a timed-out or delayed operation sampled in old bucket",
+      "expect": "live bucket never deleted; retired bucket cannot be recreated or grant quota by delayed operation",
+      "status": "not_executed"
+    },
+    {
+      "id": "CLEAN-02",
+      "stage": "K1.2",
+      "scenario": "failed-login cleanup races record_failure and active lock",
+      "expect": "active lock or unexpired failures preserved; row expiry rechecked under shared locking protocol",
+      "status": "not_executed"
+    },
+    {
+      "id": "CLEAN-03",
+      "stage": "K1.3",
+      "scenario": "OAuth expiry cleanup races two callbacks",
+      "expect": "active record not removed by cleanup; at most one valid consumer; expired record never grants access",
+      "status": "not_executed"
+    },
+    {
+      "id": "CLEAN-04",
+      "stage": "K1.5",
+      "scenario": "cleanup backlog, failure and restart",
+      "expect": "no live-state eviction and no fallback; bounded batches, backlog and capacity monitored",
+      "status": "not_executed"
+    },
+    {
+      "id": "MIGRATE-01",
+      "stage": "K1.5",
+      "scenario": "old namespace consistency and live rate/lock/OAuth records at cutover",
+      "expect": "explicit mapping and compatibility checks; no implicit reset or two authoritative writers",
+      "status": "not_executed"
+    },
+    {
+      "id": "POLICY-01",
+      "stage": "K1.2",
+      "scenario": "nodes disagree on quota window or configuration version for existing logical key",
+      "expect": "detect mismatch and reject; no new quota created by silent window/namespace split",
+      "status": "not_executed"
+    }
+  ]
+}
