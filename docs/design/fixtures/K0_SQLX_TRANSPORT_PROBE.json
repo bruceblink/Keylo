@@ -1,0 +1,98 @@
+{
+  "base_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "fixture_cleanup_confirmed": true,
+  "kind": "isolated_sqlx_transport_probe",
+  "measurement": {
+    "acquire_timeout_ms": 3000,
+    "max_connections": 1,
+    "trials": [
+      {
+        "result": {
+          "blocked_before_cut": true,
+          "error_ms": 0.13088,
+          "fresh_backend": true,
+          "original_backend_exited_after_release": true,
+          "proxy_close": "eof",
+          "query_error": "IoUnexpectedEof",
+          "same_pool_reusable": true,
+          "still_blocked_after_cut_before_release": true,
+          "uncommitted_marker_absent": true
+        },
+        "trial": 1
+      },
+      {
+        "result": {
+          "blocked_before_cut": true,
+          "error_ms": 0.18575,
+          "fresh_backend": true,
+          "original_backend_exited_after_release": true,
+          "proxy_close": "eof",
+          "query_error": "IoUnexpectedEof",
+          "same_pool_reusable": true,
+          "still_blocked_after_cut_before_release": true,
+          "uncommitted_marker_absent": true
+        },
+        "trial": 2
+      },
+      {
+        "result": {
+          "blocked_before_cut": true,
+          "error_ms": 0.10811000000000001,
+          "fresh_backend": true,
+          "original_backend_exited_after_release": true,
+          "proxy_close": "eof",
+          "query_error": "IoUnexpectedEof",
+          "same_pool_reusable": true,
+          "still_blocked_after_cut_before_release": true,
+          "uncommitted_marker_absent": true
+        },
+        "trial": 3
+      },
+      {
+        "result": {
+          "blocked_before_cut": true,
+          "error_ms": 0.1183,
+          "fresh_backend": true,
+          "original_backend_exited_after_release": true,
+          "proxy_close": "eof",
+          "query_error": "IoUnexpectedEof",
+          "same_pool_reusable": true,
+          "still_blocked_after_cut_before_release": true,
+          "uncommitted_marker_absent": true
+        },
+        "trial": 4
+      },
+      {
+        "result": {
+          "blocked_before_cut": true,
+          "error_ms": 0.15034999999999998,
+          "fresh_backend": true,
+          "original_backend_exited_after_release": true,
+          "proxy_close": "eof",
+          "query_error": "IoUnexpectedEof",
+          "same_pool_reusable": true,
+          "still_blocked_after_cut_before_release": true,
+          "uncommitted_marker_absent": true
+        },
+        "trial": 5
+      }
+    ]
+  },
+  "postgres_image": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+  "postgres_version": "17.12",
+  "probe_sha256": "b8464d66c28872c823e6a1dea51d76220c98581cbc92447424c4da4c491e8cf1",
+  "runner_sha256": "f0a1dfbf5a232bc0b5140dbb8d229632bb20b93b8b8f2595e387c4cdd928b99f",
+  "runtime_binary_sha256": "972aff40f05d99481d6d60899fdc5d5938ac7d0d8227206282f0f236ab1c2de5",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "isolated local plaintext SQLx transport cut during real advisory-lock wait in a transaction with an uncommitted insert; no COMMIT issued",
+  "source_sha": "27c77e84ba54a84e0f23f71147de3f870e4389a2",
+  "source_tree_sha": "418bba8b2133697f69dfc91be6337242401bea49",
+  "unobserved": [
+    "commit acknowledgement loss",
+    "actual production network or TLS transport",
+    "HTTP handler cancellation",
+    "natural workload attribution"
+  ]
+}

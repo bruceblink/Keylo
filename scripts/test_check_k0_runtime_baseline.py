@@ -11,6 +11,7 @@ import check_k0_sqlx_pool_failure as pool_probe
 import check_k0_sqlx_connection_failure as connection_probe
 import check_k0_database_roles as roles
 import check_k0_sqlx_tls as tls_probe
+import check_k0_sqlx_transport as transport_probe
 
 
 class BaselineTests(unittest.TestCase):
@@ -329,6 +330,32 @@ class BaselineTests(unittest.TestCase):
                 sha, "", sha + " " + base, "M\tsrc/db/mod.rs"]):
             with self.assertRaisesRegex(RuntimeError, "other than isolated example"):
                 tls_probe.validate_source(Path("."), sha, base)
+
+    def test_transport_probe_requires_actual_disconnect_and_rollback(self):
+        import copy
+        expected = dict(blocked_before_cut=True, query_error="IoUnexpectedEof",
+                        error_ms=0.5, still_blocked_after_cut_before_release=True,
+                        original_backend_exited_after_release=True, fresh_backend=True,
+                        same_pool_reusable=True, uncommitted_marker_absent=True,
+                        proxy_close="eof")
+        data = {"max_connections": 1, "acquire_timeout_ms": 3000,
+                "trials": [{"trial": i, "result": expected.copy()} for i in range(1, 6)]}
+        transport_probe.verify_results(data)
+        for key, value in expected.items():
+            invalid = copy.deepcopy(data)
+            invalid["trials"][0]["result"][key] = (
+                "unknown" if isinstance(value, str) else -1 if key == "error_ms" else 1)
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                transport_probe.verify_results(invalid)
+        data["trials"][0]["result"]["still_blocked_after_cut_before_release"] = False
+        transport_probe.verify_results(data)
+
+    def test_transport_probe_source_rejects_non_example_diff(self):
+        sha, base = "a" * 40, "b" * 40
+        with patch.object(transport_probe, "run", side_effect=[
+                sha, "", sha + " " + base, "M\tsrc/db/mod.rs"]):
+            with self.assertRaisesRegex(RuntimeError, "other than isolated example"):
+                transport_probe.validate_source(Path("."), sha, base)
 
     def test_pool_probe_source_rejects_non_example_diff(self):
         sha, base = "a" * 40, "b" * 40
