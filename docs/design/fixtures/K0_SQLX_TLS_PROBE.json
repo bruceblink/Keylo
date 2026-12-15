@@ -1,0 +1,102 @@
+{
+  "base_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "fixture_cleanup_confirmed": true,
+  "kind": "isolated_sqlx_tls_probe",
+  "measurement": {
+    "acquire_timeout_ms": 500,
+    "max_connections": 1,
+    "trials": [
+      {
+        "result": {
+          "client_hello_observed": true,
+          "pg_stat_ssl": true,
+          "proxy_close": "reset",
+          "refusal_no_plaintext": true,
+          "same_pool_verified_tls_reusable": true,
+          "ssl_refusal_rejected": true,
+          "stall_elapsed_ms": 501.322158,
+          "stall_outcome": "PoolTimedOut",
+          "wrong_ca_outcome": "IoInvalidDataUnknownIssuer",
+          "wrong_ca_rejected": true
+        },
+        "trial": 1
+      },
+      {
+        "result": {
+          "client_hello_observed": true,
+          "pg_stat_ssl": true,
+          "proxy_close": "reset",
+          "refusal_no_plaintext": true,
+          "same_pool_verified_tls_reusable": true,
+          "ssl_refusal_rejected": true,
+          "stall_elapsed_ms": 502.01026800000005,
+          "stall_outcome": "PoolTimedOut",
+          "wrong_ca_outcome": "IoInvalidDataUnknownIssuer",
+          "wrong_ca_rejected": true
+        },
+        "trial": 2
+      },
+      {
+        "result": {
+          "client_hello_observed": true,
+          "pg_stat_ssl": true,
+          "proxy_close": "reset",
+          "refusal_no_plaintext": true,
+          "same_pool_verified_tls_reusable": true,
+          "ssl_refusal_rejected": true,
+          "stall_elapsed_ms": 502.118369,
+          "stall_outcome": "PoolTimedOut",
+          "wrong_ca_outcome": "IoInvalidDataUnknownIssuer",
+          "wrong_ca_rejected": true
+        },
+        "trial": 3
+      },
+      {
+        "result": {
+          "client_hello_observed": true,
+          "pg_stat_ssl": true,
+          "proxy_close": "reset",
+          "refusal_no_plaintext": true,
+          "same_pool_verified_tls_reusable": true,
+          "ssl_refusal_rejected": true,
+          "stall_elapsed_ms": 501.216608,
+          "stall_outcome": "PoolTimedOut",
+          "wrong_ca_outcome": "IoInvalidDataUnknownIssuer",
+          "wrong_ca_rejected": true
+        },
+        "trial": 4
+      },
+      {
+        "result": {
+          "client_hello_observed": true,
+          "pg_stat_ssl": true,
+          "proxy_close": "reset",
+          "refusal_no_plaintext": true,
+          "same_pool_verified_tls_reusable": true,
+          "ssl_refusal_rejected": true,
+          "stall_elapsed_ms": 501.31929799999995,
+          "stall_outcome": "PoolTimedOut",
+          "wrong_ca_outcome": "IoInvalidDataUnknownIssuer",
+          "wrong_ca_rejected": true
+        },
+        "trial": 5
+      }
+    ]
+  },
+  "postgres_image": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+  "postgres_version": "17.12",
+  "probe_sha256": "18ffc69a354e7641be964ee562d54596f70c3749418589632007a8fa3c88aec9",
+  "runner_sha256": "a40c57555c4f140dde04a74d71347de3ddfb50c2a9fda93df40c83c00e799830",
+  "runtime_binary_sha256": "327a1c70f87541211f23f483662d75e86bd10178896b7ff5adc7a5867ab4591c",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "loopback only, SQLx VerifyFull, unrelated CA, refused SSLRequest, TLS ClientHello stall, same pool verified recovery; no production credentials",
+  "source_sha": "8327539a02682f7216edccefda1e6b6cd38a417f",
+  "source_tree_sha": "cba2d231573b9d9f8256c3216f0888294417695a",
+  "unobserved": [
+    "established SQL disconnect",
+    "actual production TLS policy and configuration",
+    "HTTP handler cancellation or natural workload attribution"
+  ]
+}

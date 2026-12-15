@@ -219,6 +219,20 @@ python3 scripts/check_k0_runtime_baseline.py \
 
 复跑使用第 9 节相同隔离命令，将 `--http-pool-failure` 替换为 `--http-disconnect` 并使用全新输出路径。27 项执行器单元测试及 12 项 CI 范围测试通过。
 
-## 13. 阶段门禁
+## 13. SQLx TLS 握手失败与恢复
 
-K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。独立新探针五轮验证明文 startup 停滞、连接交付前 permit 后取消及同池恢复；新异常仍无精确归因；HTTP 主动关闭三轮均观察到约两秒后的数据库锁等待仍存续，已记录旧运行时缺口；TLS 握手失败、已建立连接执行期间断线、客户端断开后的取消信号及正确凭据副作用、自然负载/性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
+基于冻结 K0 源码 `55b7ea758d1892a84533fc4485d16e11a7ebec2f` 的独立单例程提交 `8327539a02682f7216edccefda1e6b6cd38a417f`（tree `cba2d231573b9d9f8256c3216f0888294417695a`），使用原 Cargo.lock、Rust 1.100.1、SQLx 0.9.1 与 PostgreSQL 17.12。执行器创建独立临时 CA、错误 CA 和带 127.0.0.1 IP SAN 的服务端证书。连接选项固定 VerifyFull，无明文降级。原始结果 [K0_SQLX_TLS_PROBE.json](fixtures/K0_SQLX_TLS_PROBE.json)，SHA-256 `5a0228b3755c5b548b72f83fb25f26c7a9c03d29758e8bd1b481bb35f09b76e8`。
+
+- 5/5 错误 CA 被客户端拒绝，具体错误为 SQLx Io、InvalidData、UnknownIssuer；不是任意网络错误。
+- 5/5 受控入口收到 PostgreSQL SSLRequest 后返回 N，SQLx 返回 Tls 错误且读取 EOF，没有发送明文 startup。
+- 5/5 入口返回 S 后收到实际 TLS ClientHello，持续不返回 ServerHello；预算 500 ms，实测 PoolTimedOut 分别为 501.322、502.010、502.118、501.217、501.319 ms。
+- 5/5 同一池、同一地址、同一 VerifyFull 策略恢复到真实 PostgreSQL，查询 pg_stat_ssl 确认加密且 SELECT 1 成功；闭池后代理均观察 TCP reset，不声称优雅 TLS close_notify。这项观察不等于已建立连接执行 SQL 时异常断开。
+- 执行器退出 0，fixture 清理确认，源码工作树干净；29 项框架单元测试和 12 项 CI 范围测试通过，Rust 例程格式检查通过。此前失败尝试未产生正式证据：容器内 exec 权限设置失败改为入口安装证书，错误 CA 类型和隧道关闭分类按实际锁定依赖行为修正。
+
+复跑：从冻结基线建立独立 worktree，将 [例程](../../scripts/k0_sqlx_tls_probe.rs) 复制至该 worktree 的 `examples/k0_sqlx_tls_probe.rs`，仅提交该文件；运行 [执行器](../../scripts/check_k0_sqlx_tls.py)，传入 `--source`、`--expected-sha`（例程提交完整 SHA）、`--base-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f`、`--confirm-disposable-local-docker` 与全新 `--output`；可附加 `--docker-sudo`、`--target-dir`。要求本机 OpenSSL、psycopg、Docker 与锁定 Rust 工具链。专用 CA 和密钥不进入证据文件或仓库。
+
+仅覆盖独立 SQLx 入口受控 TLS 失败、严格验证及连接池恢复，不验证 Keylo 生产连接选项、真实远程 TLS、证书轮换、已建立连接执行期间断线或 HTTP 请求取消；不冻结生产超时值。
+
+## 14. 阶段门禁
+
+K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。独立新探针五轮验证明文 startup 停滞、连接交付前 permit 后取消及同池恢复；新异常仍无精确归因；HTTP 主动关闭三轮均观察到约两秒后的数据库锁等待仍存续，已记录旧运行时缺口；TLS 受控握手失败与严格验证恢复已完成五轮；已建立连接执行期间断线、客户端断开后的取消信号及正确凭据副作用、自然负载/性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
