@@ -492,6 +492,23 @@ python3 scripts/check_k0_performance_calibration_evidence.py /path/to/aggregate-
 
 最新 main 对照：`43b96131ae185ec8b3124c9529afe6575217e568` 比历史冻结 `55b7ea758d1892a84533fc4485d16e11a7ebec2f` 前进一个提交，仅 Cargo.lock 的 ecdsa 版本从 0.17.0 更新至 0.17.1 及对应 checksum。提交说明为依赖安全修复，不涉及其他依赖或应用源码。[独立 main CI 49425431011](https://github.com/bruceblink/Keylo/actions/runs/49425431011) 四项已成功。PR #48 尚为 open/Draft，原候选 CI 通过不等于基于新 main 的验收；不回滚该依赖更新，不改已登记的冻结实验源码。K0/K1.1 最终候选应在保留新锁文件的前提下按项目 Rebase 规则同步 main，重新运行必要 CI 与精确新基线的性能校准，明确新旧依赖基线和证据作用范围。
 
+### 23.3.5 第二次独立 A/A 与诊断中止（真实证据）
+
+[独立真实工作流 49526889600](https://github.com/bruceblink/Keylo/actions/runs/49526889600) 总体 failure。使用原测量精确脚本 checkout，A/A 八 fixture、12 对种子、2400 请求全部完成，原判据 exit 1（continue-on-error 只允许独立诊断继续；结束步骤恢复失败）。末尾容器清理通过。下载 [A/A artifact 16871532698](https://github.com/bruceblink/Keylo/actions/runs/49526889600/artifacts/16871532698)，ZIP SHA-256 `c81d4b860c90be2d50654374ebe9b4779ad6256ef33ad87baf1fa370bea49b66`，九个 JSON 文件逐个核对真实日志；[完整 K0_PERFORMANCE_AA_REPEAT.json](fixtures/K0_PERFORMANCE_AA_REPEAT.json) SHA-256 `3cd0f2554a51595cd33f61716f86fe8a2c9251c74d19dcfb8f5fe90e52e764b1`，仓库回读完全一致。原验收器使用精确 runner 和 calibration 摘要离线复算，evidence_complete=true、within_proposed_noise_budget=false、thresholds_approved=false，退出 1。
+
+- 吞吐量中位/最大对称比例 1.021497 / 1.172899，通过。
+- 成功登录 p95 中位/最大 1.043312 / 1.754188，通过。
+- 混合 p99 中位/最大 1.043312 / 1.754188，通过。
+- 未知登录 p95 中位/最大 1.325803 / 2.624798，再次分别超过 1.15 / 2.0；24 个试次 p95 范围 6.022–26.017 ms，12 对绝对差中位 3.2325 ms、最大 16.105 ms。首次与独立复验均否决原候选噪声预算，不合并百分位、不删除长尾、不按较有利副本报告。短路径比较不能机械套用未经校准的相对阈值；正式阈值仍未冻结。
+
+独立 mixed-load 诊断在 block-1-A、block-1-B 两个 fixture 运行完毕后中止，未产生八臂 result.json。下载 [部分 artifact 16872221213](https://github.com/bruceblink/Keylo/actions/runs/49526889600/artifacts/16872221213)，ZIP SHA-256 `154698b3566f0be216f78998d112e62bd1e90074302bfa796b6f9412de016b45`；[K0_UNKNOWN_LOGIN_PROFILE_FAILED_A.json](fixtures/K0_UNKNOWN_LOGIN_PROFILE_FAILED_A.json) SHA-256 `d2a1e4c4605445a9012dafbcaa5b424b3e3d4d0467782574bf746faf3820f83d`，[K0_UNKNOWN_LOGIN_PROFILE_FAILED_B.json](fixtures/K0_UNKNOWN_LOGIN_PROFILE_FAILED_B.json) SHA-256 `bba1a50a95b96d813fcadae17b86bd959bcc8ad4b145c4bb7471bc5f30f08444`；摘要与日志及仓库回读一致。仅完成两个 fixture、600 个计量请求；不能据此宣布按事前登记的完整诊断完成。
+
+### 23.3.6 诊断执行器舍入一致性修复与重跑范围
+
+中止报错为 throughput inconsistent with elapsed duration。原 runner metrics() 独立舍入 elapsed_seconds 至四位小数、throughput_rps 至三位小数，短控制臂 20261216 报告 0.038 秒及 2628.262 req/s，反推真实秒数约 0.038047957，属于该时长的合法舍入区间，但原固定相对误差 .001 错误拒绝。未改变测量、负载、应用行为、A/A 预算或其他验收条件；修复只针对独立 profile 校验：由报告值分别构造 ±0.00005 秒、±0.0005 req/s 的舍入包络，验证真实请求数可落在两者的乘积区间。使用 Decimal 运算；不是扩大性能容差。新增真实短控制数据的正例、不可能组合及完整诊断的拒绝回归，累计 80 项本地框架测试通过；已用修复后验证器重放两个原始 profile 文件的单臂校验成功。仍禁止将部分数据冒充完整证据。
+
+仅重跑受工具缺陷中止的八臂诊断，保留两次有效 A/A 预算否决，不重复已经完整的 A/A 实验。诊断继续冻结原运行时 `55b7ea758d1892a84533fc4485d16e11a7ebec2f`，使用原 AB/BA/BA/AB 规则、全部样本和相同控制；完整结果取得后才决定下一次新 main 的前瞻性性能比较设计。不得因修复工具或通过单测而关闭 K0/K1.1，不直接修改产品实现或生产配置。
+
 ## 24. 阶段门禁
 
 K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。独立新探针五轮验证明文 startup 停滞、连接交付前 permit 后取消及同池恢复；新异常仍无精确归因；HTTP 主动关闭三轮均观察到约两秒后的数据库锁等待仍存续，已记录旧运行时缺口；TLS 受控握手失败与严格验证恢复已完成五轮；已建立明文 SQL 连接执行中断线五轮验证客户端错误、释放受控锁后回滚与新连接恢复，断线后锁等待仍存在；提交应答丢失五组配对已验证同类客户端 I/O 错误对应零行或一行已提交标记；正确凭据断开六轮已补齐两种时点的有限状态观测（无新增 session/Token，后期断开保留早期成功审计）；隔离标记六轮已直接观测 handler 在等待期 Drop、同时数据库锁等待仍存续；独立环境取消协议六轮及前后对照真实通过，应用窗口零 CancelRequest、同 backend readiness 恢复；单会话强制接管取消两臂各三轮已真实观测旧会话撤销、无替代会话及审计差异；真实 multi_session 密码登录 COMMIT 两臂各三轮已验证相同 500/无凭据响应分别对应零或一个已提交活跃会话对，其他策略、refresh rotation、生产网络与负载未验证；自然热点负载实测 129 个低于 20 ms 的完成锁等待及 8 个更长事件、原混合组无达到 1 ms 日志阈值的事件；日志观测开销六组配对已实测、两组开启有明显长尾且无大于等于 50ms 的观测线程间隔；阈值以下、失败/取消及精确长尾归因、完整观测成本和性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
