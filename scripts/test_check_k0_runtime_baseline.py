@@ -24,6 +24,7 @@ import check_k0_auth_commit_ack as auth_commit
 import check_k0_auth_commit_evidence as auth_evidence
 import check_k0_performance_calibration as calibration
 import check_k0_performance_calibration_evidence as calibration_evidence
+import check_k0_archived_aa as archived_aa
 import check_k0_unknown_login_diagnostic as unknown_diagnostic
 
 
@@ -123,6 +124,30 @@ class CalibrationTests(unittest.TestCase):
             (directory / "block-1-A.json").unlink()
             with self.assertRaises(FileNotFoundError):
                 calibration_evidence.verify(directory, digest, scripts)
+
+    def test_archive_replays_without_independent_arm_files(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as root:
+            archive = Path(root) / "archive.json"
+            self.runner_hash = hashlib.sha256(Path(baseline.__file__).read_bytes()).hexdigest()
+            arms = self.arms()
+            arms[0]["result"]["trials"][0]["all"]["p99_ms"] = 60
+            self.rehash(arms[0])
+            data = calibration.evaluate(arms, self.runner_hash)
+            baseline.publish(archive, data)
+            expected = hashlib.sha256(archive.read_bytes()).hexdigest()
+            result = archived_aa.verify_archive(archive, expected, Path(calibration.__file__).parent)
+            self.assertTrue(result["evidence_complete"])
+            self.assertFalse(result["within_proposed_noise_budget"])
+            self.assertEqual(result["paired_trials"], 12)
+            with self.assertRaisesRegex(ValueError, "trusted result digest"):
+                archived_aa.verify_archive(archive, "0"*64, Path(calibration.__file__).parent)
+            data["arms"].pop()
+            archive.unlink()
+            baseline.publish(archive, data)
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            with self.assertRaisesRegex(ValueError, "exact archived calibration replay failed"):
+                archived_aa.verify_archive(archive, digest, Path(calibration.__file__).parent)
 
     def test_rejects_altered_arm_digest(self):
         arms = self.arms()
