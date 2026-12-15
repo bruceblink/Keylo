@@ -10,7 +10,7 @@
 
 Keylo 精确基线有 297 个跟踪文件，git grep（文本文件，Redis 及安全状态方法名称）匹配 53 个路径，src/state.rs 之外共 27 个直接安全状态调用点。迁移责任见 [K1.1 契约](KEYLO_K1_SECURITY_STATE_CONTRACT.md)。扩大关键词后的 60 个匹配路径已逐项分配责任，见 [Redis 依赖与固定向量证据清单](KEYLO_K1_REDIS_EVIDENCE_MATRIX.md)；动态调用与外部配置消费者仍需核查。前端 web/src 未命中 Redis/readiness 关键词，web/tests 有 readiness 消费；不能据此断言 UI 无间接依赖。
 
-Keylo 在新建 PostgreSQL 17.12 测试库实际执行 46 项 SQLx 迁移并读取 public 表名，见[原始聚合结果](fixtures/K0_RUNTIME_BASELINE_20261214.json)。Keystone Phoenix 有 57 个 Ecto 迁移源码文件（58 个跟踪文件含 .formatter.exs）；尚未在真实隔离库执行 Keystone 迁移或核对最终约束。生产 schema、行数、账号冲突与凭据迁移数据未读取。
+Keylo 在新建 PostgreSQL 17.12 测试库实际执行 46 项 SQLx 迁移并读取 public 表名，见[原始聚合结果](fixtures/K0_RUNTIME_BASELINE_20261214.json)。Keystone Phoenix 有 57 个 Ecto 迁移源码文件（58 个跟踪文件含 .formatter.exs）；已在独立 PostgreSQL 17.12 新库真实执行 57 项 Ecto 迁移、核对 39 张表及约束/索引（见[真实 catalog 清单](KEYLO_K0_CONSUMER_SCHEMA_INVENTORY.md)）。生产 schema、行数、账号冲突与凭据迁移数据未读取。
 
 ## 2. 消费者初步契约
 
@@ -20,7 +20,7 @@ Keylo 在新建 PostgreSQL 17.12 测试库实际执行 46 项 SQLx 迁移并读�
 - Keylo 自身：保留已发布 JWT、OIDC、服务凭据及内省契约；特别是旧用户内省接口在限流拒绝时返回 HTTP 200/active=false，不是通用 HTTP 429。目标存储错误必须有独立结果类型，但内省 HTTP 契约更改需要客户端评审。
 - 未登记的外部应用和真实部署记录未知；不能据源码推断它们不存在。
 
-补充静态复核：[消费者、数据库与历史安全缺口清单](KEYLO_K0_CONSUMER_SCHEMA_INVENTORY.md)。已逐项归类 45 张实际 Keylo public 表和 38 个 Keystone 静态创建名称；发现 setup UI 的 Redis 间接依赖，明确 Native 的并行后端身份及已识别消费者的迁移责任，历史安全缺口不按合并状态自动关闭。已补 Keylo 真实 public catalog：352 列、144 约束、159 索引、0 RLS policy；实际 Keystone schema、角色权限行为、外部部署和客户仍待核查。
+补充静态复核：[消费者、数据库与历史安全缺口清单](KEYLO_K0_CONSUMER_SCHEMA_INVENTORY.md)。已逐项归类 45 张实际 Keylo public 表和 38 个 Keystone 静态创建名称；发现 setup UI 的 Redis 间接依赖，明确 Native 的并行后端身份及已识别消费者的迁移责任，历史安全缺口不按合并状态自动关闭。已补 Keylo 真实 public catalog：352 列、144 约束、159 索引、0 RLS policy；已补 Keystone 真实 public catalog：39 表、385 列、93 约束、123 索引、0 RLS policy；角色权限行为、外部部署和客户仍待核查。
 
 依赖顺序：K0 证据/兼容边界 → K1.1 权威状态契约 → K1.2 限流与锁定 → K1.3 OAuth → K1.4 配置及缓存 → K1.5 双实例与移除 Redis → K2 集群 IAM → K3 租户 → K4/K5 授权 → K6/K7 管理 → K8/K9 任务与 SaaS → K10 发行验收 → K11 消费者迁移及退役。旧 R15 跨账户/用途未覆盖、Redis 命令级故障、R16 历史凭据处置与 R16-C 会话、外部 TLS/SMTP、生产备份恢复仍按旧计划保留；分别由 K1、K2、K10 及对应领域重新复核，不宣称已关闭。
 
@@ -144,4 +144,4 @@ observation_sha="$(git -C "$src" rev-parse HEAD)"
 
 ## 8. 阶段门禁
 
-K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；新异常尚无精确归因，下一项工作是补齐获取失败/取消、自然负载/性能阈值、真实 Keystone schema、数据库角色权限及其他契约缺口，再进行本 PR 验收。K1.2 不提前进入。
+K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；新异常尚无精确归因，下一项工作是补齐获取失败/取消、自然负载/性能阈值、数据库角色权限及其他契约缺口，再进行本 PR 验收。K1.2 不提前进入。
