@@ -459,6 +459,18 @@ python3 scripts/check_k0_auth_commit_evidence.py /path/to/result.json \\
 
 [执行器](../../scripts/check_k0_performance_calibration.py) 与单测已实现，72 项本地框架单测通过（其中六项新增校准测试）。真实运行需独立取得并核对八臂原始结果、摘要、候选源码、清理和完整配对结果；不改变 PR #48 的 Draft 状态，不提前进入 K1.2。
 
+### 23.3.1 独立执行与离线验收
+
+[独立测量工作流 49513756808](https://github.com/bruceblink/Keylo/actions/runs/49513756808) 使用候选 `f0a7832aefdde681b3544c5f0e104571ab878af0`，已启动；未宣告真实结果。新增 [离线校准证据验收器](../../scripts/check_k0_performance_calibration_evidence.py)，核对独立 CI 日志的 result.json SHA-256、精确测量 checkout 的 runner 和 calibration script 摘要、八个独立原始文件以及所有配对、统计量和结论的重新计算。完整但超预算的证据可核验，并保留非零退出；缺失、篡改或重新选择样本不能通过。累计 73 项本地框架单测通过。
+
+```bash
+python3 scripts/check_k0_performance_calibration_evidence.py /path/to/aggregate-artifact \
+  --expected-sha256 "$EXPECTED_SHA256" \
+  --scripts /path/to/exact-run-checkout/scripts
+```
+
+正式阈值及 K0/K1.1 阶段门禁仍未关闭；原 PR #48 已 fast-forward 到先前真实业务 COMMIT 证据候选 `64d38289c82e5b2f42566d683c1c7008e308e326`，[候选 PR CI 49513209146](https://github.com/bruceblink/Keylo/actions/runs/49513209146) 尚未结束。新性能测量保持独立证据分支，待真实数据核验后再同步。
+
 ## 24. 阶段门禁
 
 K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。独立新探针五轮验证明文 startup 停滞、连接交付前 permit 后取消及同池恢复；新异常仍无精确归因；HTTP 主动关闭三轮均观察到约两秒后的数据库锁等待仍存续，已记录旧运行时缺口；TLS 受控握手失败与严格验证恢复已完成五轮；已建立明文 SQL 连接执行中断线五轮验证客户端错误、释放受控锁后回滚与新连接恢复，断线后锁等待仍存在；提交应答丢失五组配对已验证同类客户端 I/O 错误对应零行或一行已提交标记；正确凭据断开六轮已补齐两种时点的有限状态观测（无新增 session/Token，后期断开保留早期成功审计）；隔离标记六轮已直接观测 handler 在等待期 Drop、同时数据库锁等待仍存续；独立环境取消协议六轮及前后对照真实通过，应用窗口零 CancelRequest、同 backend readiness 恢复；单会话强制接管取消两臂各三轮已真实观测旧会话撤销、无替代会话及审计差异；真实 multi_session 密码登录 COMMIT 两臂各三轮已验证相同 500/无凭据响应分别对应零或一个已提交活跃会话对，其他策略、refresh rotation、生产网络与负载未验证；自然热点负载实测 129 个低于 20 ms 的完成锁等待及 8 个更长事件、原混合组无达到 1 ms 日志阈值的事件；日志观测开销六组配对已实测、两组开启有明显长尾且无大于等于 50ms 的观测线程间隔；阈值以下、失败/取消及精确长尾归因、完整观测成本和性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
