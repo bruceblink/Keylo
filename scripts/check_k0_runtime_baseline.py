@@ -361,6 +361,128 @@ def verify_http_disconnect_trials(trials):
             raise RuntimeError("invalid HTTP disconnect observation")
 
 
+def valid_disconnect_counts(conn, user):
+    # Counts only. No session IDs, tokens or hashes leave the database.
+    sessions, tokens, active_pairs, audits = conn.execute("""
+        select
+          (select count(*) from refresh_sessions where client_id=%s),
+          (select count(*) from refresh_session_tokens t join refresh_sessions s
+              on t.session_id=s.id where s.client_id=%s),
+          (select count(*) from refresh_session_tokens t join refresh_sessions s
+              on t.session_id=s.id where s.client_id=%s and t.token_id=s.current_refresh_token_id
+              and s.revoked_at is null and t.revoked_at is null and t.consumed_at is null
+              and s.expires_at>now() and t.expires_at>now()),
+          (select count(*) from audit_logs where event_type='auth.token.success' and actor=%s)
+        """, (f"user:{user}", f"user:{user}", f"user:{user}", user)).fetchone()
+    return {"sessions": sessions, "token_rows": tokens, "active_pairs": active_pairs,
+            "success_audits": audits}
+
+
+def verify_valid_disconnect_trials(trials):
+    keys = {"sessions", "token_rows", "active_pairs", "success_audits"}
+    if len(trials) != 6:
+        raise RuntimeError("expected six valid-auth disconnect trials")
+    for i, trial in enumerate(trials, 1):
+        expected_stage = "before_user_lookup" if i <= 3 else "before_session_insert"
+        if (trial["trial"] != i or trial["stage"] != expected_stage
+                or trial["blocked_before_disconnect"] is not True
+                or trial["client_socket_closed"] is not True
+                or type(trial["still_waiting_before_release"]) is not bool
+                or trial["audit_before_disconnect"] != (0 if i <= 3 else 1)
+                or type(trial["samples"]) is not int or trial["samples"] < 1
+                or type(trial["post_release_observation_ms"]) not in (int, float)
+                or not math.isfinite(trial["post_release_observation_ms"])
+                or trial["post_release_observation_ms"] < 2000
+                or trial["healthz_during_lock"] != 200 or trial["readiness_after_release"] != 200
+                or trial["positive_control_login"] != 200):
+            raise RuntimeError("invalid valid-auth disconnect observation")
+        counts = trial["state_after_disconnect_release"]
+        control = trial["state_after_positive_control"]
+        if (set(counts) != keys or set(control) != keys
+                or any(type(counts[k]) is not int or counts[k] not in (0, 1) for k in keys)
+                or counts["sessions"] != counts["token_rows"]
+                or counts["sessions"] != counts["active_pairs"]
+                or any(type(control[k]) is not int or control[k] != counts[k] + 1 for k in keys)):
+            raise RuntimeError("unexpected disconnect or positive-control state")
+
+
+def valid_disconnect_trials(port, db_options, sql, password):
+    import psycopg
+
+    trials = []
+    for index, stage in enumerate(("before_user_lookup",) * 3 + ("before_session_insert",) * 3, 1):
+        user = f"valid-disconnect-{index}"
+        assert_response(request(port, "/v1/auth/register", {
+            "username": user, "email": user + "@example.test", "password": password}), 200)
+        with psycopg.connect(**db_options, autocommit=True) as monitor:
+            before = valid_disconnect_counts(monitor, user)
+            if any(before.values()):
+                raise RuntimeError("new synthetic account already has login state")
+            with psycopg.connect(**db_options) as blocker:
+                # Fixed SQL, never an external table name.
+                blocker.execute("lock table users in access exclusive mode"
+                                if stage == "before_user_lookup" else
+                                "lock table refresh_sessions in access exclusive mode")
+                blocker_pid = blocker.info.backend_pid
+
+                def waiting_pids():
+                    return [row[0] for row in monitor.execute(
+                        "select pid from pg_stat_activity where datname=current_database() "
+                        "and application_name=%s and %s=any(pg_blocking_pids(pid))",
+                        (APP_NAME, blocker_pid)).fetchall()]
+
+                client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    client.request("POST", "/v1/auth/token", json.dumps({
+                        "client_id": user, "client_secret": password}),
+                        {"Content-Type": "application/json"})
+                    poll(lambda: len(waiting_pids()) == 1, timeout=5)
+                    original = waiting_pids()
+                    if len(original) != 1:
+                        raise RuntimeError("expected one original blocked backend")
+                    audits = monitor.execute(
+                        "select count(*) from audit_logs where event_type='auth.token.success' and actor=%s",
+                        (user,)).fetchone()[0]
+                    if audits != (0 if stage == "before_user_lookup" else 1):
+                        raise RuntimeError("expected authentication stage not confirmed")
+                    client.sock.shutdown(socket.SHUT_RDWR)
+                    client.close()
+                    started = time.monotonic()
+                    samples = 0
+                    while time.monotonic() - started < 1:
+                        seen = waiting_pids()
+                        if any(p != original[0] for p in seen):
+                            raise RuntimeError("unrelated backend blocked")
+                        samples += 1
+                        time.sleep(.025)
+                    still_waiting = original[0] in waiting_pids()
+                    assert_response(request(port, "/healthz"), 200)
+                finally:
+                    client.close()
+                    blocker.rollback()
+            # Bounded observation after release. Zero is not proof of future
+            # absence, and the control request happens only after this window.
+            start = time.monotonic()
+            while time.monotonic() - start < 2:
+                time.sleep(.025)
+            observed = valid_disconnect_counts(monitor, user)
+            elapsed = (time.monotonic() - start) * 1000
+        assert_response(request(port, "/readyz"), 200)
+        assert_response(request(port, "/v1/auth/token", {
+            "client_id": user, "client_secret": password}), 200, credential=True)
+        with psycopg.connect(**db_options, autocommit=True) as monitor:
+            control = valid_disconnect_counts(monitor, user)
+        trials.append({"trial": index, "stage": stage, "blocked_before_disconnect": True,
+                       "client_socket_closed": True, "audit_before_disconnect": audits,
+                       "samples": samples, "still_waiting_before_release": still_waiting,
+                       "post_release_observation_ms": round(elapsed, 3),
+                       "state_after_disconnect_release": observed,
+                       "healthz_during_lock": 200, "readiness_after_release": 200,
+                       "positive_control_login": 200, "state_after_positive_control": control})
+    verify_valid_disconnect_trials(trials)
+    return trials
+
+
 # Manual natural short-lock observation on the unmodified frozen runtime.
 SHORT_LOCK_LOG_THRESHOLD_MS = 1
 SHORT_LOCK_BOUNDARY_MS = 20
@@ -724,12 +846,14 @@ def benchmark(args):
                "MAIL_PROVIDER": "disabled", "LOG_TO_FILE": "false", "RUST_LOG": "warn",
                "HTTP_LOG_BODY_MAX_BYTES": "0", "DB_POOL_SIZE": "10",
                "ADMIN_CLIENT_ID": "fixture-admin", "ADMIN_CLIENT_SECRET": secrets.token_urlsafe(32)}
-        if args.observe_acquire_locks or args.http_pool_failure or args.http_disconnect or args.natural_short_locks:
+        if args.observe_acquire_locks or args.http_pool_failure or args.http_disconnect or args.natural_short_locks or args.valid_auth_disconnect:
             env["DATABASE_URL"] += f"?application_name={APP_NAME}"
         if args.observe_acquire_locks:
             env.update(KEYLO_K0_OBSERVE="1", RUST_LOG="warn,sqlx::pool::acquire=info")
-        if args.http_pool_failure or args.http_disconnect:
+        if args.http_pool_failure or args.http_disconnect or args.valid_auth_disconnect:
             env["DB_POOL_SIZE"] = "1"
+        if args.valid_auth_disconnect:
+            env["SESSION_POLICY"] = "multi_session"
         db_options = dict(host="127.0.0.1", port=pg_port, user="postgres",
                           password=pg_password, dbname="keylo_k0", connect_timeout=2,
                           application_name="keylo-k0-observer")
@@ -848,6 +972,27 @@ def benchmark(args):
                 # completes. Only then is the fixture-cleanup marker populated.
                 return schema_result
             password = "Synthetic-Fixture9!" + secrets.token_hex(8)
+            if args.valid_auth_disconnect:
+                if migrations != len(list((source / "migrations").glob("*.sql"))):
+                    raise RuntimeError("successful migration count differs from source")
+                trials = valid_disconnect_trials(http_port, db_options, sql, password)
+                schema_result = {
+                    "schema_version": 1, "kind": "disposable_valid_auth_disconnect",
+                    "keylo_sha": revision, "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
+                    "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                    "cargo_lock_sha256": hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
+                    "runtime_binary_sha256": binary_hash, "rustc": run(["rustc", "--version"], cwd=source),
+                    "postgres_version": sql("show server_version")[0][0],
+                    "redis_version": redis_version, "images": IMAGES,
+                    "database_migrations": migrations, "database_pool_size": 1,
+                    "session_policy": "multi_session", "trials": trials,
+                    "binary_origin": ("prior verified schema fixture" if evidence is not None else "locked release build"),
+                    "prior_binary_evidence_sha256": hashlib.sha256(evidence).hexdigest() if evidence is not None else None,
+                    "scope": "unmodified runtime; valid credentials; socket close before user lookup or before session insert; aggregate state counts after lock release; positive control",
+                    "unobserved": ["handler future drop or cancellation signals", "token delivery or replay",
+                                   "single-session takeover", "production policy", "other side effects"],
+                }
+                return schema_result
             if args.natural_short_locks:
                 if migrations != len(list((source / "migrations").glob("*.sql"))):
                     raise RuntimeError("successful migration count differs from source")
@@ -1096,6 +1241,8 @@ def main():
                         help="verify HTTP readiness and authentication under controlled pool contention")
     parser.add_argument("--http-disconnect", action="store_true",
                         help="observe PostgreSQL lock waiter after controlled HTTP socket disconnect")
+    parser.add_argument("--valid-auth-disconnect", action="store_true",
+                        help="observe aggregate state after valid login disconnects at two controlled stages")
     parser.add_argument("--natural-short-locks", action="store_true",
                         help="measure natural heavyweight lock completions using 1ms PostgreSQL log threshold")
     parser.add_argument("--verified-binary-evidence", type=Path,
@@ -1105,9 +1252,9 @@ def main():
     args = parser.parse_args()
     if args.role_evidence and not args.schema_only:
         parser.error("role evidence requires schema-only mode")
-    if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence or args.natural_short_locks):
-        parser.error("verified binary reuse is limited to HTTP failure, role evidence or natural short-lock modes")
-    if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks, args.natural_short_locks)) > 1:
+    if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence or args.natural_short_locks or args.valid_auth_disconnect):
+        parser.error("verified binary reuse is limited to HTTP failure, role evidence, natural short-lock or valid-auth disconnect modes")
+    if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks, args.natural_short_locks, args.valid_auth_disconnect)) > 1:
         parser.error("experiment modes are mutually exclusive")
     if args.observe_acquire_locks != bool(args.observation_base_sha):
         parser.error("observation requires --observe-acquire-locks and --observation-base-sha together")
@@ -1123,6 +1270,8 @@ def main():
         print("K0 HTTP pool failure complete; two trials and fixture cleanup confirmed")
     elif args.http_disconnect:
         print("K0 HTTP disconnect observation complete; three trials and fixture cleanup confirmed")
+    elif args.valid_auth_disconnect:
+        print("K0 valid-auth disconnect observation complete; six trials and cleanup confirmed")
     elif args.natural_short_locks:
         print("K0 natural short-lock observation complete; 600 requests and fixture cleanup confirmed")
     else:
