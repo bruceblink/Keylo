@@ -8,6 +8,7 @@ from unittest.mock import Mock, call, patch
 import check_k0_runtime_baseline as baseline
 import check_k0_keystone_schema as keystone
 import check_k0_sqlx_pool_failure as pool_probe
+import check_k0_database_roles as roles
 
 
 class BaselineTests(unittest.TestCase):
@@ -69,6 +70,18 @@ class BaselineTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 baseline.verify_cached_http_binary(dict(evidence, **{key: None}),
                                                    "commit", "tree", "digest", "toolchain")
+
+    def test_role_catalog_rejects_inconsistent_relation_inventory(self):
+        session = {"current_role": "postgres", "login_role": "postgres"}
+        results = [[(session,)], [({"name": "postgres"},)], [], [({"owner": "postgres"},)],
+                   [({"owner": "postgres"},)], [({"name": "users", "kind": "r"},)], [], []]
+        def connection():
+            conn = Mock()
+            conn.execute.side_effect = [Mock(fetchall=Mock(return_value=rows)) for rows in results]
+            return conn
+        self.assertEqual(roles.collect_role_catalog(connection(), ["users"])["session"], session)
+        with self.assertRaises(RuntimeError):
+            roles.collect_role_catalog(connection(), ["users", "unexpected"])
 
     def test_cleanup_only_removes_owned_containers(self):
         docker = baseline.Docker(False, "synthetic")

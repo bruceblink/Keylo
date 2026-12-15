@@ -1,0 +1,844 @@
+{
+  "controlled_role_behavior": {
+    "bypass_rls": false,
+    "create_table": "42501",
+    "delete": "42501",
+    "role_rollback_confirmed": true,
+    "select_after_grant": "allowed",
+    "select_before_grant": "42501",
+    "superuser": false,
+    "target_table": "users",
+    "unrelated_select": "42501",
+    "unrelated_table": "_sqlx_migrations"
+  },
+  "database_migrations": 46,
+  "fixture_cleanup_confirmed": true,
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "kind": "disposable_keylo_role_evidence",
+  "postgres_version": "17.12",
+  "prior_binary_evidence_sha256": "56dbcd3c646c5c802db0f4aeadd4916ef1f2950bfc3922fbf2a7bfb1d707ed18",
+  "public_tables": [
+    "_sqlx_migrations",
+    "audit_logs",
+    "authorization_audit_logs",
+    "blacklisted_tokens",
+    "clients",
+    "customer_support_access_grant_operations",
+    "customer_support_access_grants",
+    "customer_support_audit_logs",
+    "device_principal_scopes",
+    "email_verification_tokens",
+    "external_user_mappings",
+    "identity_sources",
+    "machine_credentials",
+    "mfa_recent_verifications",
+    "mfa_recovery_codes",
+    "mfa_totp_credentials",
+    "oauth_provider_credential_policy",
+    "oauth_providers",
+    "oidc_authorization_codes",
+    "oidc_browser_sessions",
+    "oidc_clients",
+    "oidc_upstream_authorizations",
+    "organization_memberships",
+    "organization_role_bindings",
+    "organizations",
+    "password_reset_tokens",
+    "permission_change_history",
+    "permissions",
+    "principal_roles",
+    "principals",
+    "refresh_session_tokens",
+    "refresh_sessions",
+    "refresh_tokens",
+    "resource_change_history",
+    "resource_permissions",
+    "resources",
+    "role_change_history",
+    "role_permissions",
+    "roles",
+    "service_clients",
+    "sessions",
+    "system_settings",
+    "user_oauth_accounts",
+    "user_roles",
+    "users"
+  ],
+  "redis_version": "8.6.2",
+  "role_catalog": {
+    "column_acls": [],
+    "database": {
+      "acl": "{=Tc/postgres,postgres=CTc/postgres}",
+      "can_connect": true,
+      "default_acl": true,
+      "owner": "postgres"
+    },
+    "default_acls": [],
+    "memberships": [],
+    "public_relations": [
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "_sqlx_migrations",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "audit_logs",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "authorization_audit_logs",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "blacklisted_tokens",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "clients",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "customer_support_access_grant_operations",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "customer_support_access_grants",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "customer_support_audit_logs",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "device_principal_scopes",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "email_verification_tokens",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "external_user_mappings",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "identity_sources",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "machine_credentials",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "mfa_recent_verifications",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "mfa_recovery_codes",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "mfa_totp_credentials",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "oauth_provider_credential_policy",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "oauth_providers",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "oidc_authorization_codes",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "oidc_browser_sessions",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "oidc_clients",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "oidc_upstream_authorizations",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "organization_memberships",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "organization_role_bindings",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "organizations",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "password_reset_tokens",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "permission_change_history",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "permissions",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "principal_roles",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "principals",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "refresh_session_tokens",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "refresh_sessions",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "refresh_tokens",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "resource_change_history",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "resource_permissions",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "resources",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "role_change_history",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "role_permissions",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "roles",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "service_clients",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "sessions",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "system_settings",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "user_oauth_accounts",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "user_roles",
+        "owner": "postgres"
+      },
+      {
+        "acl": "{postgres=arwdDxtm/postgres}",
+        "current_role_privileges": [
+          "SELECT",
+          "INSERT",
+          "UPDATE",
+          "DELETE",
+          "TRUNCATE",
+          "REFERENCES",
+          "TRIGGER"
+        ],
+        "default_acl": true,
+        "kind": "r",
+        "name": "users",
+        "owner": "postgres"
+      }
+    ],
+    "public_schema": {
+      "acl": "{pg_database_owner=UC/pg_database_owner,=U/pg_database_owner}",
+      "can_create": true,
+      "can_use": true,
+      "default_acl": false,
+      "owner": "pg_database_owner"
+    },
+    "roles": [
+      {
+        "bypass_rls": true,
+        "can_login": true,
+        "create_database": true,
+        "create_role": true,
+        "inherit": true,
+        "name": "postgres",
+        "superuser": true
+      }
+    ],
+    "session": {
+      "bypass_rls": true,
+      "create_database": true,
+      "create_role": true,
+      "current_role": "postgres",
+      "login_role": "postgres",
+      "superuser": true
+    }
+  },
+  "role_helper_sha256": "e99b8dad269b10d6dd88fa2aeb49b9e427b0412323693870c1de7cefa3f762c4",
+  "runner_sha256": "e33f4cb494ed013fbb0cda85f6223ddbac6c2358b502b4ee269d1b7a3990b4cd",
+  "runtime_binary_sha256": "506f215674f231f322ad5061778714e0756b6dbc703a057623ca1db05f426505",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "source_tree_sha": "4190cbf3f12be81f44f74b0999647966f960d9c2",
+  "unobserved": [
+    "production roles and grants",
+    "routine privileges",
+    "non-public schemas",
+    "actual proposed runtime role",
+    "RLS behavior under tenant policies"
+  ]
+}
