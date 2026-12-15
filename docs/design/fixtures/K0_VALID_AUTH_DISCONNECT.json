@@ -1,0 +1,182 @@
+{
+  "binary_origin": "prior verified schema fixture",
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "database_migrations": 46,
+  "database_pool_size": 1,
+  "fixture_cleanup_confirmed": true,
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "kind": "disposable_valid_auth_disconnect",
+  "postgres_version": "17.12",
+  "prior_binary_evidence_sha256": "56dbcd3c646c5c802db0f4aeadd4916ef1f2950bfc3922fbf2a7bfb1d707ed18",
+  "redis_version": "8.6.2",
+  "runner_sha256": "88a09f0e51454c4e7f589f9ca4c7d6e5c9852955a93a5cfdb266e24b06a308ad",
+  "runtime_binary_sha256": "506f215674f231f322ad5061778714e0756b6dbc703a057623ca1db05f426505",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "unmodified runtime; valid credentials; socket close before user lookup or before session insert; aggregate state counts after lock release; positive control",
+  "session_policy": "multi_session",
+  "source_tree_sha": "4190cbf3f12be81f44f74b0999647966f960d9c2",
+  "trials": [
+    {
+      "audit_before_disconnect": 0,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2013.529,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_user_lookup",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 1
+    },
+    {
+      "audit_before_disconnect": 0,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2012.416,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_user_lookup",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 2
+    },
+    {
+      "audit_before_disconnect": 0,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2012.473,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_user_lookup",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 3
+    },
+    {
+      "audit_before_disconnect": 1,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2010.739,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_session_insert",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 1,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 4
+    },
+    {
+      "audit_before_disconnect": 1,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2011.201,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_session_insert",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 1,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 5
+    },
+    {
+      "audit_before_disconnect": 1,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2012.237,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_session_insert",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 1,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 6
+    }
+  ],
+  "unobserved": [
+    "handler future drop or cancellation signals",
+    "token delivery or replay",
+    "single-session takeover",
+    "production policy",
+    "other side effects"
+  ]
+}

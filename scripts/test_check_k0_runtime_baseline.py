@@ -208,6 +208,34 @@ class BaselineTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             baseline.verify_short_lock_trials(trials)
 
+    def test_valid_disconnect_validation_distinguishes_state_and_control(self):
+        import copy
+        trials = []
+        for i in range(1, 7):
+            state = dict(sessions=1, token_rows=1, active_pairs=1, success_audits=1)
+            trials.append(dict(trial=i, stage="before_user_lookup" if i <= 3 else "before_session_insert",
+                blocked_before_disconnect=True, client_socket_closed=True, audit_before_disconnect=0 if i <= 3 else 1,
+                samples=30, still_waiting_before_release=True, post_release_observation_ms=2001.0,
+                state_after_disconnect_release=state,
+                healthz_during_lock=200, readiness_after_release=200, positive_control_login=200,
+                state_after_positive_control={k:v+1 for k,v in state.items()}))
+        baseline.verify_valid_disconnect_trials(trials)
+        for change in ("active_pairs", "audit_before_disconnect", "positive_control_login"):
+            invalid = copy.deepcopy(trials)
+            if change == "active_pairs":
+                invalid[0]["state_after_disconnect_release"][change] = 0
+            else:
+                invalid[0][change] = 500
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                baseline.verify_valid_disconnect_trials(invalid)
+        # A cancelled request with no state side effect is also a valid
+        # observation, not a requirement for the frozen historical runtime.
+        trials[0]["state_after_disconnect_release"] = {k:0 for k in
+            trials[0]["state_after_disconnect_release"]}
+        trials[0]["state_after_positive_control"] = {k:1 for k in
+            trials[0]["state_after_positive_control"]}
+        baseline.verify_valid_disconnect_trials(trials)
+
     def test_log_history_must_be_append_only(self):
         self.assertEqual(baseline.new_log_lines(["start"], ["start", "event"]), ["event"])
         with self.assertRaisesRegex(RuntimeError, "history changed"):
