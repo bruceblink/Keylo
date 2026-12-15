@@ -57,7 +57,32 @@ Keystone 精确 SHA 的 `priv/repo/migrations` 下有 58 个跟踪文件，其�
 - 管理：`sys_config`、`sys_dict_type`、`sys_dict_data`、`sys_notice`、`sys_user_notification`（5；K7）。
 - 审计与任务：`sys_login_info`、`sys_operation_log`、`sys_job`、`sys_job_log`（4；K7/K8）。
 
-待补真实 Keystone 空库迁移与两后端 schema catalog（列类型、默认值、外键、唯一/检查约束、索引、角色、RLS）；对主键及标识符重建、历史用户/业务权限、凭据/密钥、session、事件日志逐项设计可逆映射。现有 45 张 Keylo 表不能被解释为与 Keystone 一一等价。生产数据冲突、数据库版本、实际行数及备份只允许另行审批的脱敏盘点。未运行 Ecto 迁移，也不以代码计数声称 Keystone 真实验收。
+### Keylo 真实 catalog 验收补充
+
+固定原基线 `55b7ea758d1892a84533fc4485d16e11a7ebec2f` 的实际独立 Keylo Release 启动，PostgreSQL 17.12/Redis 8.6.2 新建 fixture，46 项成功 SQLx 迁移与源文件数量一致。新增 [schema-only 模式](../../scripts/check_k0_runtime_baseline.py)，确认 readiness 后用 PostgreSQL 只读、可重复读事务查询 public catalog，不运行负载测试。不读取应用表数据和外部连接；查询字段固定，输出仅 schema 元数据。退出码 0，清理完成，45 张表与两份既有运行记录完全一致。
+
+[Keylo 实际 catalog 证据](fixtures/K0_KEYLO_SCHEMA_CATALOG.json) 为原聚合结果的无损列式行编码：每组 fields 与 rows 可恢复原对象，已做相等性检查；原始输出保留于隔离环境 `/home/sprite/keylo-acceptance/k0-keylo-schema-catalog.json`，SHA-256 `6cfdd9aa1df31096befe82bac7934c1ac6f94e48c12dd5787cea4f90a01cc0cc`。执行器 SHA-256 `abdff3a38f079dac90f002eccce7c77aee6ebf61f0e2e1a8a26d49622b88be70`；运行二进制 SHA-256 `506f215674f231f322ad5061778714e0756b6dbc703a057623ca1db05f426505`。
+
+- 45 张 public 表、352 列（含名称、类型、not-null、默认值、identity/generated）。
+- 144 项约束：45 个主键、48 个外键、24 个唯一约束、27 个检查约束；均为 validated。
+- 159 个索引：45 个主键索引、29 个其他唯一索引、85 个非唯一索引；均 valid。
+- 0 张表启用或强制 RLS，0 项 RLS policy（仅本次实际新建 public schema；不是生产配置证明）。K3 必须新增真实角色、RLS 与连接池复用负例；不得把目标多租户隔离当作现有能力。
+- 未盘点角色授权、非 public schema、trigger/sequence 定义及替代运行角色实际 RLS 行为。静态 metadata 不代替权限/迁移行为测试。
+
+复跑在[基线依赖](KEYLO_K0_BASELINE_EVIDENCE.md)准备完成的独立环境执行（输出路径须不存在）：
+
+```bash
+git worktree add --detach /tmp/keylo-k0-schema-source 55b7ea758d1892a84533fc4485d16e11a7ebec2f
+.baseline-venv/bin/python scripts/check_k0_runtime_baseline.py \
+  --schema-only --source /tmp/keylo-k0-schema-source \
+  --expected-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f \
+  --output /tmp/keylo-k0-schema-catalog.json \
+  --confirm-disposable-local-docker
+```
+
+需要 sudo 的专用环境可添加 `--docker-sudo`。新增 catalog 检查 2 项（执行器单元测试总计 17 项）通过，不把单元测试模拟当作实际 catalog。
+
+待补真实 Keystone 空库迁移及其 schema catalog，以及两后端角色授权和实际权限行为；对主键及标识符重建、历史用户/业务权限、凭据/密钥、session、事件日志逐项设计可逆映射。现有 45 张 Keylo 表不能被解释为与 Keystone 一一等价。生产数据冲突、数据库版本、实际行数及备份只允许另行审批的脱敏盘点。未运行 Ecto 迁移，也不以代码计数声称 Keystone 真实验收。
 
 ## 3. 历史安全缺口责任
 
