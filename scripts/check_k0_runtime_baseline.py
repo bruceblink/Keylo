@@ -943,6 +943,8 @@ def benchmark(args):
             env["SESSION_POLICY"] = "multi_session"
         if args.auth_cancel_observation:
             env["KEYLO_K0_AUTH_CANCEL_OBSERVE"] = "1"
+        if args.single_session_cancel:
+            env["SESSION_POLICY"] = "single_user_session"
         if args.lock_observation_overhead:
             # Hold synthetic auth quota constant across both paired arms.
             env["AUTH_GLOBAL_RATE_LIMIT_MAX_REQUESTS"] = "2000"
@@ -1167,6 +1169,30 @@ def benchmark(args):
                     "scope": "same disposable fixture, balanced AB/BA paired 12-worker hot-account workload, 1ms deadlock timeout in both arms, only log_lock_waits toggled, disjoint synthetic identities",
                     "unobserved": ["isolated host scheduling and hypervisor pause events", "full observer cost versus default deadlock timeout",
                                    "request-to-lock attribution", "production traffic and thresholds"],
+                }
+                return schema_result
+            if args.single_session_cancel:
+                from check_k0_single_session_cancel import run_trials
+                if migrations != len(list((source / "migrations").glob("*.sql"))):
+                    raise RuntimeError("successful migration count differs from source")
+                from check_k0_heartbeat import Heartbeat
+                with Heartbeat(available[:4]) as heartbeat:
+                    trials = run_trials(http_port, db_options, password, log_path, heartbeat)
+                schema_result = {
+                    "schema_version":1,"kind":"disposable_single_user_session_takeover_cancel",
+                    "keylo_sha":revision,"source_tree_sha":run(["git","rev-parse","HEAD^{tree}"],cwd=source),
+                    "observation_base_sha":args.observation_base_sha,
+                    "runtime_binary_sha256":binary_hash,"rustc":run(["rustc","--version"],cwd=source),
+                    "cargo_lock_sha256":hashlib.sha256((source/"Cargo.lock").read_bytes()).hexdigest(),
+                    "runner_sha256":hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                    "helper_sha256":hashlib.sha256(Path(__file__).with_name("check_k0_single_session_cancel.py").read_bytes()).hexdigest(),
+                    "patch_sha256":hashlib.sha256(Path(__file__).with_name("k0_auth_cancel_observation.patch").read_bytes()).hexdigest(),
+                    "images":IMAGES,"postgres_version":sql("show server_version")[0][0],"redis_version":redis_version,
+                    "database_migrations":migrations,"database_pool_size":1,"session_policy":"single_user_session",
+                    "trials":trials,"heartbeat":heartbeat.report,
+                    "heartbeat_helper_sha256":hashlib.sha256(Path(__file__).with_name("check_k0_heartbeat.py").read_bytes()).hexdigest(),
+                    "scope":"isolated password user forced takeover before revoke or after revoke before new token insert; old refresh and recovery controls",
+                    "unobserved":["other policies and principals","COMMIT acknowledgement loss in actual auth path","production network and load"],
                 }
                 return schema_result
             if args.valid_auth_disconnect or args.auth_cancel_observation:
@@ -1505,6 +1531,8 @@ def main():
                         help="disposable service startup and Docker command timeout only, in seconds")
     parser.add_argument("--login-relay-diagnostic", action="store_true",
                         help="compare normal login via direct and relay DB connections on isolated runtime")
+    parser.add_argument("--single-session-cancel", action="store_true",
+                        help="observe forced single-user takeover before revoke or before new token insertion")
     parser.add_argument("--pg-cancel-wire", action="store_true",
                         help="add loopback plaintext wire observation and recovery probe to auth cancellation mode")
     parser.add_argument("--observation-target-dir", type=Path,
@@ -1524,6 +1552,8 @@ def main():
         parser.error("fixture startup timeout must be between 45 and 600 seconds")
     if (args.pg_cancel_wire or args.login_relay_diagnostic) and not args.auth_cancel_observation:
         parser.error("wire observation requires isolated auth cancellation mode")
+    if args.single_session_cancel and (not args.auth_cancel_observation or args.pg_cancel_wire or args.login_relay_diagnostic):
+        parser.error("single-session cancellation requires its own isolated lifecycle observation")
     if args.pg_cancel_wire and args.login_relay_diagnostic:
         parser.error("normal-login diagnostic and cancellation wire experiment are separate")
     if args.role_evidence and not args.schema_only:
@@ -1555,6 +1585,8 @@ def main():
         print("K0 paired log observation complete; 1200 requests and cleanup confirmed")
     elif args.login_relay_diagnostic:
         print("K0 paired normal-login diagnostic recorded; inspect all_controls_passed and fixture cleanup")
+    elif args.single_session_cancel:
+        print("K0 forced single-user takeover cancellation complete; six trials and cleanup confirmed")
     elif args.auth_cancel_observation:
         print("K0 isolated handler lifecycle observation complete; six trials and cleanup confirmed")
     elif args.valid_auth_disconnect:

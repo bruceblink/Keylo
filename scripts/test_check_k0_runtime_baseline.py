@@ -19,9 +19,38 @@ import check_k0_login_relay_diagnostic as diagnostic
 import check_k0_heartbeat as heartbeat
 import check_k0_wire_evidence as wire_evidence
 import check_k0_sqlx_commit_ack as commit_ack
+import check_k0_single_session_cancel as single_cancel
 
 
 class BaselineTests(unittest.TestCase):
+    def test_single_takeover_cancel_distinguishes_revoked_old_session_and_recovery(self):
+        import copy
+        trials=[]
+        for i,stage in enumerate(single_cancel.STAGES,1):
+            early=i<=3
+            before=single_cancel.state(1,1,1,1,0,0) if early else single_cancel.state(1,1,0,2,1,1)
+            blocked=before.copy() if early else {k:v for k,v in before.items() if k not in ("token_rows","active_pairs")}
+            markers=[f"phase:{p}" for p in lifecycle.PHASES[:3 if early else 4]]+[f"drop:{'user_lookup_completed' if early else 'session_insert_pending'}"]
+            trials.append(dict(trial=i,stage=stage,initial_state=single_cancel.state(1,1,1,1,0,0),
+                ordinary_login_conflict=409,blocked_before_disconnect=True,client_socket_closed=True,
+                state_while_blocked=blocked,still_blocked_before_release=True,held_ms=1010,post_release_ms=2010,
+                markers_before_release=markers,markers_after_release=markers.copy(),state_after_release=before,
+                readiness_after_release=200,old_refresh_status=200 if early else 401,recovery_login_status=200,
+                state_after_recovery=single_cancel.state(2,3,1,2,1,1) if early else single_cancel.state(2,2,1,3,1,1)))
+        single_cancel.verify_trials(trials)
+        late_autocommit=copy.deepcopy(trials)
+        late_autocommit[0].update(state_after_release=single_cancel.state(1,1,0,1,1,0),
+            old_refresh_status=401,state_after_recovery=single_cancel.state(2,2,1,2,1,0))
+        single_cancel.verify_trials(late_autocommit)
+        for index,key,value in ((3,"old_refresh_status",200),(0,"old_refresh_status",401),
+             (3,"state_after_release",single_cancel.state(2,2,1,2,1,1)),
+             (3,"state_while_blocked",single_cancel.state(1,1,0,2,1,1)),
+             (0,"markers_after_release",[]),(0,"held_ms",float("inf"))):
+            bad=copy.deepcopy(trials)
+            bad[index][key]=value
+            with self.subTest(index=index,key=key),self.assertRaises(RuntimeError):
+                single_cancel.verify_trials(bad)
+
     def test_commit_ack_probe_requires_distinct_server_outcomes_despite_client_io_error(self):
         import copy
         def arm(injection, rows):
