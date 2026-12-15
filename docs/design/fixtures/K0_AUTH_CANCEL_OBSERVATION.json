@@ -1,0 +1,335 @@
+{
+  "binary_origin": "locked release build",
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "database_migrations": 46,
+  "database_pool_size": 1,
+  "fixture_cleanup_confirmed": true,
+  "helper_sha256": "df53fcef4ff4d9805dfb0192ae4f820715ca92f821cffc950d49a9bee6d47bd3",
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "3dec17387b335d2de5ca11ea8683f7c6386a8c75",
+  "kind": "disposable_instrumented_auth_cancel_observation",
+  "observation_base_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "patch_sha256": "f0ed95ed7c58fc594712e257ce96552112165dc1bc66932c77c2d3839917e2e3",
+  "postgres_version": "17.12",
+  "prior_binary_evidence_sha256": null,
+  "redis_version": "8.6.2",
+  "runner_sha256": "ca81f03555c2d3881e78fcb49e0ae3d015817a1a8398e33f7f0c86b497bf2438",
+  "runtime_binary_sha256": "830888ad8f268e8723e782a118bb639128cf0280e9f635b831093f1007bc9e97",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "isolated lifecycle marker patch; not unmodified runtime; six controlled valid-auth disconnects",
+  "session_policy": "multi_session",
+  "source_tree_sha": "8d4301be316a1826c6a351708c0b8c8b1deafea6",
+  "trials": [
+    {
+      "audit_before_disconnect": 0,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "handler_lifecycle": {
+        "drop_before_lock_release": true,
+        "markers_after_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "drop:user_lookup_pending"
+        ],
+        "markers_before_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "drop:user_lookup_pending"
+        ],
+        "pending_phase": "user_lookup_pending",
+        "positive_control_markers": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "phase:session_insert_completed",
+          "phase:returned_success",
+          "drop:returned_success"
+        ]
+      },
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2011.563,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_user_lookup",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 1
+    },
+    {
+      "audit_before_disconnect": 0,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "handler_lifecycle": {
+        "drop_before_lock_release": true,
+        "markers_after_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "drop:user_lookup_pending"
+        ],
+        "markers_before_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "drop:user_lookup_pending"
+        ],
+        "pending_phase": "user_lookup_pending",
+        "positive_control_markers": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "phase:session_insert_completed",
+          "phase:returned_success",
+          "drop:returned_success"
+        ]
+      },
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2010.478,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_user_lookup",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 2
+    },
+    {
+      "audit_before_disconnect": 0,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "handler_lifecycle": {
+        "drop_before_lock_release": true,
+        "markers_after_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "drop:user_lookup_pending"
+        ],
+        "markers_before_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "drop:user_lookup_pending"
+        ],
+        "pending_phase": "user_lookup_pending",
+        "positive_control_markers": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "phase:session_insert_completed",
+          "phase:returned_success",
+          "drop:returned_success"
+        ]
+      },
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2012.503,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_user_lookup",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 3
+    },
+    {
+      "audit_before_disconnect": 1,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "handler_lifecycle": {
+        "drop_before_lock_release": true,
+        "markers_after_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "drop:session_insert_pending"
+        ],
+        "markers_before_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "drop:session_insert_pending"
+        ],
+        "pending_phase": "session_insert_pending",
+        "positive_control_markers": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "phase:session_insert_completed",
+          "phase:returned_success",
+          "drop:returned_success"
+        ]
+      },
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2012.057,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_session_insert",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 1,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 4
+    },
+    {
+      "audit_before_disconnect": 1,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "handler_lifecycle": {
+        "drop_before_lock_release": true,
+        "markers_after_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "drop:session_insert_pending"
+        ],
+        "markers_before_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "drop:session_insert_pending"
+        ],
+        "pending_phase": "session_insert_pending",
+        "positive_control_markers": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "phase:session_insert_completed",
+          "phase:returned_success",
+          "drop:returned_success"
+        ]
+      },
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2011.768,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_session_insert",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 1,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 5
+    },
+    {
+      "audit_before_disconnect": 1,
+      "blocked_before_disconnect": true,
+      "client_socket_closed": true,
+      "handler_lifecycle": {
+        "drop_before_lock_release": true,
+        "markers_after_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "drop:session_insert_pending"
+        ],
+        "markers_before_lock_release": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "drop:session_insert_pending"
+        ],
+        "pending_phase": "session_insert_pending",
+        "positive_control_markers": [
+          "phase:entered",
+          "phase:user_lookup_pending",
+          "phase:user_lookup_completed",
+          "phase:session_insert_pending",
+          "phase:session_insert_completed",
+          "phase:returned_success",
+          "drop:returned_success"
+        ]
+      },
+      "healthz_during_lock": 200,
+      "positive_control_login": 200,
+      "post_release_observation_ms": 2013.692,
+      "readiness_after_release": 200,
+      "samples": 39,
+      "stage": "before_session_insert",
+      "state_after_disconnect_release": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 1,
+        "token_rows": 0
+      },
+      "state_after_positive_control": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "token_rows": 1
+      },
+      "still_waiting_before_release": true,
+      "trial": 6
+    }
+  ],
+  "unobserved": [
+    "database cancellation signals",
+    "server backend termination before external lock release",
+    "other request paths and single-session takeover",
+    "production runtime and policy",
+    "precise cancellation timing and marker overhead"
+  ]
+}

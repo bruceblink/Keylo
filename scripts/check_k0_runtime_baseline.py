@@ -406,9 +406,11 @@ def verify_valid_disconnect_trials(trials):
             raise RuntimeError("unexpected disconnect or positive-control state")
 
 
-def valid_disconnect_trials(port, db_options, sql, password):
+def valid_disconnect_trials(port, db_options, sql, password, lifecycle_log=None):
     import psycopg
 
+    if lifecycle_log is not None:
+        from check_k0_auth_cancel_observation import read_markers, verify_lifecycle
     trials = []
     for index, stage in enumerate(("before_user_lookup",) * 3 + ("before_session_insert",) * 3, 1):
         user = f"valid-disconnect-{index}"
@@ -432,6 +434,7 @@ def valid_disconnect_trials(port, db_options, sql, password):
                         (APP_NAME, blocker_pid)).fetchall()]
 
                 client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                offset = lifecycle_log.stat().st_size if lifecycle_log is not None else 0
                 try:
                     client.request("POST", "/v1/auth/token", json.dumps({
                         "client_id": user, "client_secret": password}),
@@ -457,6 +460,7 @@ def valid_disconnect_trials(port, db_options, sql, password):
                         time.sleep(.025)
                     still_waiting = original[0] in waiting_pids()
                     assert_response(request(port, "/healthz"), 200)
+                    markers_before_release = read_markers(lifecycle_log, offset) if lifecycle_log is not None else None
                 finally:
                     client.close()
                     blocker.rollback()
@@ -467,7 +471,9 @@ def valid_disconnect_trials(port, db_options, sql, password):
                 time.sleep(.025)
             observed = valid_disconnect_counts(monitor, user)
             elapsed = (time.monotonic() - start) * 1000
+        markers_after_release = read_markers(lifecycle_log, offset) if lifecycle_log is not None else None
         assert_response(request(port, "/readyz"), 200)
+        control_offset = lifecycle_log.stat().st_size if lifecycle_log is not None else 0
         assert_response(request(port, "/v1/auth/token", {
             "client_id": user, "client_secret": password}), 200, credential=True)
         with psycopg.connect(**db_options, autocommit=True) as monitor:
@@ -479,6 +485,10 @@ def valid_disconnect_trials(port, db_options, sql, password):
                        "state_after_disconnect_release": observed,
                        "healthz_during_lock": 200, "readiness_after_release": 200,
                        "positive_control_login": 200, "state_after_positive_control": control})
+        if lifecycle_log is not None:
+            trials[-1]["handler_lifecycle"] = verify_lifecycle(
+                stage, markers_before_release, markers_after_release,
+                read_markers(lifecycle_log, control_offset))
     verify_valid_disconnect_trials(trials)
     return trials
 
@@ -783,17 +793,21 @@ def benchmark(args):
         raise RuntimeError("source must be clean and at the requested full SHA")
     if args.observe_acquire_locks:
         validate_observation_source(source, revision, args.observation_base_sha)
+    if args.auth_cancel_observation:
+        from check_k0_auth_cancel_observation import validate_source
+        validate_source(source, revision, args.observation_base_sha)
     evidence = None
+    target = args.observation_target_dir.resolve() if args.observation_target_dir else source / "target"
     if args.verified_binary_evidence:
         evidence = args.verified_binary_evidence.read_bytes()
     else:
-        build_env = dict(os.environ, CARGO_TARGET_DIR=str(source / "target"))
+        build_env = dict(os.environ, CARGO_TARGET_DIR=str(target))
         run(["cargo", "build", "--locked", "--release", "--bin", "keylo"],
             cwd=source, env=build_env, timeout=1800)
     if run(["git", "rev-parse", "HEAD"], cwd=source) != revision or run(
             ["git", "status", "--porcelain"], cwd=source):
         raise RuntimeError("source changed while building")
-    binary = source / "target/release/keylo"
+    binary = target / "release/keylo"
     with binary.open("rb") as file:
         binary_hash = hashlib.file_digest(file, "sha256").hexdigest()
     if evidence is not None:
@@ -846,14 +860,16 @@ def benchmark(args):
                "MAIL_PROVIDER": "disabled", "LOG_TO_FILE": "false", "RUST_LOG": "warn",
                "HTTP_LOG_BODY_MAX_BYTES": "0", "DB_POOL_SIZE": "10",
                "ADMIN_CLIENT_ID": "fixture-admin", "ADMIN_CLIENT_SECRET": secrets.token_urlsafe(32)}
-        if args.observe_acquire_locks or args.http_pool_failure or args.http_disconnect or args.natural_short_locks or args.valid_auth_disconnect or args.lock_observation_overhead:
+        if args.observe_acquire_locks or args.http_pool_failure or args.http_disconnect or args.natural_short_locks or args.valid_auth_disconnect or args.lock_observation_overhead or args.auth_cancel_observation:
             env["DATABASE_URL"] += f"?application_name={APP_NAME}"
         if args.observe_acquire_locks:
             env.update(KEYLO_K0_OBSERVE="1", RUST_LOG="warn,sqlx::pool::acquire=info")
-        if args.http_pool_failure or args.http_disconnect or args.valid_auth_disconnect:
+        if args.http_pool_failure or args.http_disconnect or args.valid_auth_disconnect or args.auth_cancel_observation:
             env["DB_POOL_SIZE"] = "1"
-        if args.valid_auth_disconnect or args.lock_observation_overhead:
+        if args.valid_auth_disconnect or args.lock_observation_overhead or args.auth_cancel_observation:
             env["SESSION_POLICY"] = "multi_session"
+        if args.auth_cancel_observation:
+            env["KEYLO_K0_AUTH_CANCEL_OBSERVE"] = "1"
         if args.lock_observation_overhead:
             # Hold synthetic auth quota constant across both paired arms.
             env["AUTH_GLOBAL_RATE_LIMIT_MAX_REQUESTS"] = "2000"
@@ -1004,10 +1020,11 @@ def benchmark(args):
                                    "request-to-lock attribution", "production traffic and thresholds"],
                 }
                 return schema_result
-            if args.valid_auth_disconnect:
+            if args.valid_auth_disconnect or args.auth_cancel_observation:
                 if migrations != len(list((source / "migrations").glob("*.sql"))):
                     raise RuntimeError("successful migration count differs from source")
-                trials = valid_disconnect_trials(http_port, db_options, sql, password)
+                trials = valid_disconnect_trials(http_port, db_options, sql, password,
+                                                 log_path if args.auth_cancel_observation else None)
                 schema_result = {
                     "schema_version": 1, "kind": "disposable_valid_auth_disconnect",
                     "keylo_sha": revision, "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
@@ -1024,6 +1041,15 @@ def benchmark(args):
                     "unobserved": ["handler future drop or cancellation signals", "token delivery or replay",
                                    "single-session takeover", "production policy", "other side effects"],
                 }
+                if args.auth_cancel_observation:
+                    schema_result["kind"] = "disposable_instrumented_auth_cancel_observation"
+                    schema_result["scope"] = "isolated lifecycle marker patch; not unmodified runtime; six controlled valid-auth disconnects"
+                    schema_result["observation_base_sha"] = args.observation_base_sha
+                    schema_result["patch_sha256"] = hashlib.sha256(Path(__file__).with_name("k0_auth_cancel_observation.patch").read_bytes()).hexdigest()
+                    schema_result["helper_sha256"] = hashlib.sha256(Path(__file__).with_name("check_k0_auth_cancel_observation.py").read_bytes()).hexdigest()
+                    schema_result["unobserved"] = ["database cancellation signals", "server backend termination before external lock release",
+                                                   "other request paths and single-session takeover", "production runtime and policy",
+                                                   "precise cancellation timing and marker overhead"]
                 return schema_result
             if args.natural_short_locks:
                 if migrations != len(list((source / "migrations").glob("*.sql"))):
@@ -1273,6 +1299,10 @@ def main():
                         help="verify HTTP readiness and authentication under controlled pool contention")
     parser.add_argument("--http-disconnect", action="store_true",
                         help="observe PostgreSQL lock waiter after controlled HTTP socket disconnect")
+    parser.add_argument("--auth-cancel-observation", action="store_true",
+                        help="validate isolated lifecycle patch and observe pending auth handler drop")
+    parser.add_argument("--observation-target-dir", type=Path,
+                        help="optional dedicated target cache for isolated auth lifecycle build only")
     parser.add_argument("--lock-observation-overhead", action="store_true",
                         help="paired lock logging on/off measurement, both arms use 1ms deadlock timeout")
     parser.add_argument("--valid-auth-disconnect", action="store_true",
@@ -1288,10 +1318,12 @@ def main():
         parser.error("role evidence requires schema-only mode")
     if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence or args.natural_short_locks or args.valid_auth_disconnect or args.lock_observation_overhead):
         parser.error("verified binary reuse is limited to HTTP failure, role evidence and supported observation modes")
-    if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks, args.natural_short_locks, args.valid_auth_disconnect, args.lock_observation_overhead)) > 1:
+    if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks, args.natural_short_locks, args.valid_auth_disconnect, args.lock_observation_overhead, args.auth_cancel_observation)) > 1:
         parser.error("experiment modes are mutually exclusive")
-    if args.observe_acquire_locks != bool(args.observation_base_sha):
-        parser.error("observation requires --observe-acquire-locks and --observation-base-sha together")
+    if (args.observe_acquire_locks or args.auth_cancel_observation) != bool(args.observation_base_sha):
+        parser.error("isolated observation requires a matching --observation-base-sha")
+    if args.observation_target_dir and not args.auth_cancel_observation:
+        parser.error("target cache override is restricted to isolated auth observation")
     if args.schema_only and args.observe_acquire_locks:
         parser.error("schema-only mode is separate from timing observation")
     if args.output.exists() or len(args.expected_sha) != 40:
@@ -1306,6 +1338,8 @@ def main():
         print("K0 HTTP disconnect observation complete; three trials and fixture cleanup confirmed")
     elif args.lock_observation_overhead:
         print("K0 paired log observation complete; 1200 requests and cleanup confirmed")
+    elif args.auth_cancel_observation:
+        print("K0 isolated handler lifecycle observation complete; six trials and cleanup confirmed")
     elif args.valid_auth_disconnect:
         print("K0 valid-auth disconnect observation complete; six trials and cleanup confirmed")
     elif args.natural_short_locks:

@@ -13,6 +13,7 @@ import check_k0_database_roles as roles
 import check_k0_sqlx_tls as tls_probe
 import check_k0_sqlx_transport as transport_probe
 import check_k0_lock_observation_overhead as overhead
+import check_k0_auth_cancel_observation as lifecycle
 
 
 class BaselineTests(unittest.TestCase):
@@ -271,6 +272,34 @@ class BaselineTests(unittest.TestCase):
         invalid[0]["natural_lock_log_events"]["still_waiting_events"] = 1
         with self.assertRaises(RuntimeError):
             overhead.verify_trials(invalid)
+
+    def test_auth_lifecycle_observation_distinguishes_pending_drop_from_success(self):
+        control = [f"phase:{p}" for p in lifecycle.PHASES] + ["drop:returned_success"]
+        for stage, index in (("before_user_lookup", 1), ("before_session_insert", 3)):
+            prefix = [f"phase:{p}" for p in lifecycle.PHASES[:index+1]]
+            cancelled = prefix + [f"drop:{lifecycle.PHASES[index]}"]
+            self.assertTrue(lifecycle.verify_lifecycle(stage, cancelled, cancelled, control)["drop_before_lock_release"])
+            self.assertFalse(lifecycle.verify_lifecycle(stage, prefix, cancelled, control)["drop_before_lock_release"])
+            with self.assertRaises(RuntimeError):
+                lifecycle.verify_lifecycle(stage, prefix, control, control)
+            with self.assertRaises(RuntimeError):
+                lifecycle.verify_lifecycle(stage, prefix, cancelled, cancelled)
+
+    def test_lifecycle_parser_only_exports_static_markers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "log"
+            path.write_text("private unrelated line\nK0_AUTH_LIFECYCLE phase=entered\n"
+                            "K0_AUTH_LIFECYCLE drop=user_lookup_pending\n")
+            self.assertEqual(lifecycle.read_markers(path, 0), ["phase:entered", "drop:user_lookup_pending"])
+            path.write_text("K0_AUTH_LIFECYCLE phase=unexpected\n")
+            with self.assertRaises(RuntimeError):
+                lifecycle.read_markers(path, 0)
+
+    def test_lifecycle_source_rejects_wrong_diff(self):
+        sha, base = "a" * 40, "b" * 40
+        with patch.object(lifecycle, "run", side_effect=[sha + " " + base, "different patch"]):
+            with self.assertRaisesRegex(RuntimeError, "differs from tracked patch"):
+                lifecycle.validate_source(Path("."), sha, base)
 
     def test_log_history_must_be_append_only(self):
         self.assertEqual(baseline.new_log_lines(["start"], ["start", "event"]), ["event"])
