@@ -12,6 +12,7 @@ import check_k0_sqlx_connection_failure as connection_probe
 import check_k0_database_roles as roles
 import check_k0_sqlx_tls as tls_probe
 import check_k0_sqlx_transport as transport_probe
+import check_k0_lock_observation_overhead as overhead
 
 
 class BaselineTests(unittest.TestCase):
@@ -235,6 +236,41 @@ class BaselineTests(unittest.TestCase):
         trials[0]["state_after_positive_control"] = {k:1 for k in
             trials[0]["state_after_positive_control"]}
         baseline.verify_valid_disconnect_trials(trials)
+
+    def test_paired_observation_balanced_schedule_and_workload(self):
+        pairs = overhead.schedule()
+        self.assertEqual(len(pairs), 12)
+        for i in range(0, len(pairs), 2):
+            a, b = pairs[i:i+2]
+            self.assertEqual(a[:2], b[:2])
+            self.assertNotEqual(a[2], b[2])
+        self.assertEqual(sum(pairs[i][2] for i in range(0,12,2)), 3)
+        off = overhead.jobs_for(pairs[0][1], "user-a", "off")
+        on = overhead.jobs_for(pairs[0][1], "user-b", "on")
+        self.assertEqual([(k,s) for k,_,s in off], [(k,s) for k,_,s in on])
+        self.assertTrue(set(n for k,n,_ in off if k=="login_unknown").isdisjoint(
+            n for k,n,_ in on if k=="login_unknown"))
+
+    def test_paired_observer_intervals_and_validation(self):
+        import copy
+        interval = overhead.gaps_summary([10.0, 10.2, 75.0])
+        self.assertEqual(interval["gaps_at_or_above_50ms"], 1)
+        self.assertEqual(interval["max_ms"], 75)
+        with self.assertRaises(RuntimeError):
+            overhead.gaps_summary([])
+        trials = []
+        for pair, seed, enabled in overhead.schedule():
+            lock = baseline.short_lock_durations([])
+            lock["still_waiting_events"] = int(enabled)
+            trials.append(dict(pair=pair, seed=seed, log_lock_waits=enabled, concurrency=12,
+                count=100, http_status={"200":80,"401":20}, throughput_rps=60,
+                all={"p99_ms":900}, keylo_cpu_seconds=6, observer_tick_intervals=interval,
+                natural_lock_log_events=lock))
+        overhead.verify_trials(trials)
+        invalid = copy.deepcopy(trials)
+        invalid[0]["natural_lock_log_events"]["still_waiting_events"] = 1
+        with self.assertRaises(RuntimeError):
+            overhead.verify_trials(invalid)
 
     def test_log_history_must_be_append_only(self):
         self.assertEqual(baseline.new_log_lines(["start"], ["start", "event"]), ["event"])
