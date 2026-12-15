@@ -10,6 +10,7 @@ import check_k0_keystone_schema as keystone
 import check_k0_sqlx_pool_failure as pool_probe
 import check_k0_sqlx_connection_failure as connection_probe
 import check_k0_database_roles as roles
+import check_k0_sqlx_tls as tls_probe
 
 
 class BaselineTests(unittest.TestCase):
@@ -300,6 +301,34 @@ class BaselineTests(unittest.TestCase):
         result["trials"][0]["handshake_timeout"]["elapsed_ms"] = 499.9
         with self.assertRaises(RuntimeError):
             connection_probe.verify_results(result)
+
+    def test_tls_probe_requires_observed_handshake_and_verified_recovery(self):
+        import copy
+        expected = dict(wrong_ca_rejected=True, wrong_ca_outcome="IoInvalidDataUnknownIssuer",
+                        ssl_refusal_rejected=True,
+                        refusal_no_plaintext=True, client_hello_observed=True,
+                        stall_outcome="PoolTimedOut", stall_elapsed_ms=501.0,
+                        same_pool_verified_tls_reusable=True, pg_stat_ssl=True, proxy_close="eof")
+        data = {"max_connections": 1, "acquire_timeout_ms": 500,
+                "trials": [{"trial": i, "result": expected.copy()} for i in range(1, 6)]}
+        tls_probe.verify_results(data)
+        for key, value in expected.items():
+            invalid = copy.deepcopy(data)
+            invalid["trials"][0]["result"][key] = False if value is True else (
+                "unexpected" if isinstance(value, str) else 499.9)
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                tls_probe.verify_results(invalid)
+        invalid = copy.deepcopy(data)
+        invalid["trials"][0]["result"]["stall_elapsed_ms"] = float("nan")
+        with self.assertRaises(RuntimeError):
+            tls_probe.verify_results(invalid)
+
+    def test_tls_probe_source_rejects_non_example_diff(self):
+        sha, base = "a" * 40, "b" * 40
+        with patch.object(tls_probe, "run", side_effect=[
+                sha, "", sha + " " + base, "M\tsrc/db/mod.rs"]):
+            with self.assertRaisesRegex(RuntimeError, "other than isolated example"):
+                tls_probe.validate_source(Path("."), sha, base)
 
     def test_pool_probe_source_rejects_non_example_diff(self):
         sha, base = "a" * 40, "b" * 40
