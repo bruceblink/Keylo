@@ -1,0 +1,115 @@
+{
+  "base_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "fixture_cleanup_confirmed": true,
+  "kind": "isolated_sqlx_pool_failure_probe",
+  "measurement": {
+    "acquire_timeout_ms": 500,
+    "cancel_hold_ms": 50,
+    "max_connections": 1,
+    "trials": [
+      {
+        "closed_pool": {
+          "elapsed_ms": 0.0126,
+          "outcome": "PoolClosed"
+        },
+        "pending_cancellation": {
+          "elapsed_from_pending_ms": 51.339075,
+          "outcome": "cancelled",
+          "reusable": true
+        },
+        "pool_exhaustion": {
+          "elapsed_ms": 500.659118,
+          "outcome": "PoolTimedOut",
+          "reusable": true
+        },
+        "trial": 1
+      },
+      {
+        "closed_pool": {
+          "elapsed_ms": 0.00671,
+          "outcome": "PoolClosed"
+        },
+        "pending_cancellation": {
+          "elapsed_from_pending_ms": 51.488774,
+          "outcome": "cancelled",
+          "reusable": true
+        },
+        "pool_exhaustion": {
+          "elapsed_ms": 501.76445800000005,
+          "outcome": "PoolTimedOut",
+          "reusable": true
+        },
+        "trial": 2
+      },
+      {
+        "closed_pool": {
+          "elapsed_ms": 0.00574,
+          "outcome": "PoolClosed"
+        },
+        "pending_cancellation": {
+          "elapsed_from_pending_ms": 51.337924,
+          "outcome": "cancelled",
+          "reusable": true
+        },
+        "pool_exhaustion": {
+          "elapsed_ms": 501.663568,
+          "outcome": "PoolTimedOut",
+          "reusable": true
+        },
+        "trial": 3
+      },
+      {
+        "closed_pool": {
+          "elapsed_ms": 0.00514,
+          "outcome": "PoolClosed"
+        },
+        "pending_cancellation": {
+          "elapsed_from_pending_ms": 51.230405,
+          "outcome": "cancelled",
+          "reusable": true
+        },
+        "pool_exhaustion": {
+          "elapsed_ms": 500.65984799999995,
+          "outcome": "PoolTimedOut",
+          "reusable": true
+        },
+        "trial": 4
+      },
+      {
+        "closed_pool": {
+          "elapsed_ms": 0.0056300000000000005,
+          "outcome": "PoolClosed"
+        },
+        "pending_cancellation": {
+          "elapsed_from_pending_ms": 51.302823999999994,
+          "outcome": "cancelled",
+          "reusable": true
+        },
+        "pool_exhaustion": {
+          "elapsed_ms": 501.653979,
+          "outcome": "PoolTimedOut",
+          "reusable": true
+        },
+        "trial": 5
+      }
+    ]
+  },
+  "postgres_image": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+  "postgres_version": "17.12",
+  "probe_sha256": "b913c1504f82368cb1b2cabc884d0e56e2e8938d1c7b49f0ce8ce3978e950124",
+  "runner_sha256": "df28b080efd76558e8efe7899c3737a4c11cb8ca4431d6bfb4a3096ca7e3b241",
+  "runtime_binary_sha256": "8551f3fe8bf45586690e3d2d9ee2c276cc6d58da21c4120d1a13aa3f8e038891",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "independent SQLx pool; no Keylo HTTP runtime or production credentials",
+  "source_sha": "3bcd19f11f1c1a6045a66136e695d1c75f460904",
+  "source_tree_sha": "0e6c38586ff81805d7e75d427bb010353fbea44a",
+  "unobserved": [
+    "cancel after permit acquisition",
+    "server outage during acquisition",
+    "production pool configuration",
+    "exact semaphore-only wait",
+    "natural workload attribution"
+  ]
+}

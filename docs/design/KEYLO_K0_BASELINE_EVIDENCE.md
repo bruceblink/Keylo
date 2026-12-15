@@ -142,6 +142,33 @@ observation_sha="$(git -C "$src" rev-parse HEAD)"
 
 首次第三轮长尾显著，慢的成功登录和未知账号请求均有异常；当轮 Keylo CPU 5.91 秒，与其他轮接近，成功 acquire 分位数不升高且无长锁日志。连续前台复跑同种子未复现，支持将环境暂停/调度作为待检验干扰因素，但没有直接 VM 调度证据，不能据此认定根因或排除 SQLx 失败/取消、网络、短锁及其他未观测路径。完整保留首次异常，不能使用仅正常轮的分布冻结生产性能阈值。失败/取消获取及 semaphore-only wait、低于阈值或未完成的锁等待、准确请求归因和独占资源仍缺；下一步需针对失败/取消及环境时间源/调度进行受控验证，而不是直接优化运行时。
 
-## 8. 阶段门禁
+## 8. 受控 SQLx 连接池获取失败与取消
 
-K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；新异常尚无精确归因，下一项工作是补齐获取失败/取消、自然负载/性能阈值、数据库角色权限及其他契约缺口，再进行本 PR 验收。K1.2 不提前进入。
+在冻结的 Keylo 基线 `55b7ea758d1892a84533fc4485d16e11a7ebec2f` 上，仅添加独立 Rust 示例，未修改 HTTP 运行时或生产配置。隔离源码提交 `3bcd19f11f1c1a6045a66136e695d1c75f460904`，tree `0e6c38586ff81805d7e75d427bb010353fbea44a`。已通过 locked release build，Rust 1.100.1、SQLx 0.9.1、PostgreSQL 17.12。冻结基线保留历史 Cargo.lock，不恢复或撤销主线后续依赖安全修复。
+
+实际结果：[K0_SQLX_POOL_FAILURE_PROBE.json](fixtures/K0_SQLX_POOL_FAILURE_PROBE.json)，SHA-256 `7f4b3ff9b08000e5074618b6c654a5ebc580cec69dbeea6fc883db53fa02d462`。五轮均在真实 PostgreSQL 上使用独立、最大连接数为 1 的 SQLx 连接池：
+
+- 5/5 在唯一连接被占用时得到 `PoolTimedOut`，实际耗时 500.659–501.764 ms（配置 500 ms）。
+- 5/5 在确认获取 future 首次返回 Pending 后取消任务，取消至确认的整体观测从首次 Pending 算起为 51.230–51.489 ms（有意等待至少 50 ms）。这是 pool 饱和场景的等待期取消，不是精确的信号量等待计量。
+- 10/10 超时或取消后归还原连接，再次获取且 `SELECT 1` 成功；5/5 关闭池后获取返回 `PoolClosed`。
+- 执行器退出 0、fixture 清理确认，工作树保持干净。原始结果含源码、执行器、示例、Cargo.lock 和二进制摘要。
+
+复跑时从本仓库创建冻结基线的独立 worktree，将 [Rust 示例](../../scripts/k0_sqlx_pool_failure_probe.rs) 原样复制至该 worktree 的 `examples/k0_sqlx_pool_failure_probe.rs`，只提交该文件。将这个新提交的完整 SHA 传给执行器；它将检查源码/单一父提交、唯一差异、示例字节以及编译前后工作树。使用与基线一致的 Rust 工具链、Python/psycopg、本机 Docker 和执行器规定的固定 PostgreSQL 镜像。示例命令（从本候选仓库执行，输出路径须不存在）：
+
+```bash
+base=55b7ea758d1892a84533fc4485d16e11a7ebec2f
+git worktree add --detach ../k0-pool-failure "$base"
+cp scripts/k0_sqlx_pool_failure_probe.rs ../k0-pool-failure/examples/k0_sqlx_pool_failure_probe.rs
+git -C ../k0-pool-failure add examples/k0_sqlx_pool_failure_probe.rs
+git -C ../k0-pool-failure commit -m "test: isolate K0 SQLx pool failure probe"
+source_sha=$(git -C ../k0-pool-failure rev-parse HEAD)
+python3 scripts/check_k0_sqlx_pool_failure.py \
+  --source ../k0-pool-failure --expected-sha "$source_sha" --base-sha "$base" \
+  --confirm-disposable-local-docker --output ../k0-pool-failure-result.json
+```
+
+必要时添加 `--docker-sudo` 或 `--target-dir` 复用编译缓存。独立探针不验证 HTTP 拒绝路径、获取 permit 后的取消、连接建立时断网、生产池配置、精确信号量等待或自然负载异常归因。此结果不定义新的生产超时或性能门禁。
+
+## 9. 阶段门禁
+
+K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；新异常尚无精确归因，下一项工作是补齐实际 HTTP/运行时故障路径、获取 permit 后取消及连接建立故障、自然负载/性能阈值、数据库角色权限及其他契约缺口，再进行本 PR 验收。K1.2 不提前进入。

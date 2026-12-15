@@ -7,6 +7,7 @@ from unittest.mock import Mock, call, patch
 
 import check_k0_runtime_baseline as baseline
 import check_k0_keystone_schema as keystone
+import check_k0_sqlx_pool_failure as pool_probe
 
 
 class BaselineTests(unittest.TestCase):
@@ -210,6 +211,29 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(env["POSTGRES_PORT"], "12345")
         for key in ("DATABASE_URL", "MIX_TEST_PARTITION", "PHX_SERVER"):
             self.assertNotIn(key, env)
+
+    def test_pool_failure_validation_requires_all_real_probe_invariants(self):
+        result = {"max_connections": 1, "acquire_timeout_ms": 500, "cancel_hold_ms": 50,
+                  "trials": [{"trial": i,
+                              "pool_exhaustion": {"outcome": "PoolTimedOut", "elapsed_ms": 500.1, "reusable": True},
+                              "pending_cancellation": {"outcome": "cancelled", "elapsed_from_pending_ms": 50.1, "reusable": True},
+                              "closed_pool": {"outcome": "PoolClosed", "elapsed_ms": 0.1}}
+                             for i in range(1, 6)]}
+        pool_probe.verify_results(result)
+        result["trials"][0]["pending_cancellation"]["elapsed_from_pending_ms"] = 49.9
+        with self.assertRaises(RuntimeError):
+            pool_probe.verify_results(result)
+        result["trials"][0]["pending_cancellation"]["elapsed_from_pending_ms"] = 50.1
+        result["trials"][0]["pool_exhaustion"]["reusable"] = False
+        with self.assertRaises(RuntimeError):
+            pool_probe.verify_results(result)
+
+    def test_pool_probe_source_rejects_non_example_diff(self):
+        sha, base = "a" * 40, "b" * 40
+        with patch.object(pool_probe, "run", side_effect=[
+                sha, "", sha + " " + base, "M\tsrc/db/mod.rs"]):
+            with self.assertRaisesRegex(RuntimeError, "other than isolated example"):
+                pool_probe.validate_source(Path("."), sha, base)
 
     def test_command_failure_does_not_expose_stderr(self):
         failed = Mock(returncode=7, stdout="", stderr="private-fixture-value")
