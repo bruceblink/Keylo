@@ -1198,6 +1198,10 @@ def benchmark(args):
                     "scope":"actual password authentication session creation; paired COMMIT not forwarded or COMMIT acknowledgement not forwarded; no automatic replay",
                     "unobserved":["single-session takeover","refresh rotation","production network and load"],
                 }
+                if isinstance(trials, dict):
+                    schema_result["kind"] = "disposable_failed_auth_commit_ack"
+                    schema_result["diagnostic"] = schema_result.pop("trials")
+                    schema_result["all_controls_passed"] = False
                 return schema_result
             if args.single_session_cancel:
                 from check_k0_single_session_cancel import run_trials
@@ -1606,6 +1610,9 @@ def main():
         parser.error("require a new output file and full expected SHA")
     result = benchmark(args)
     publish(args.output, result)
+    if result.get("kind") == "disposable_failed_auth_commit_ack":
+        print("K0 auth COMMIT experiment failed: aggregate diagnostic preserved, no acceptance")
+        raise SystemExit(1)
     if result.get("kind") == "disposable_failed_auth_cancel_wire_diagnostic":
         print("K0 cancellation experiment failed: diagnostic preserved, no acceptance")
         raise SystemExit(1)
