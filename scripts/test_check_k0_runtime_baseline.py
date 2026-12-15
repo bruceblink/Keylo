@@ -185,6 +185,30 @@ class UnknownLoginDiagnosticTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 unknown_diagnostic.evaluate(arms, CalibrationTests.runner_hash)
 
+    def test_offline_diagnostic_requires_independent_digest_and_every_raw_arm(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            runner_hash = hashlib.sha256(Path(baseline.__file__).read_bytes()).hexdigest()
+            arms = self.arms()
+            for arm in arms:
+                arm["result"]["runner_sha256"] = runner_hash
+                arm["raw_sha256"] = unknown_diagnostic.digest(arm["result"])
+                baseline.publish(directory / f"block-{arm['block']}-{arm['label']}.json", arm["result"])
+            path = directory / "result.json"
+            baseline.publish(path, unknown_diagnostic.evaluate(arms, runner_hash))
+            expected = hashlib.sha256(path.read_bytes()).hexdigest()
+            self.assertTrue(unknown_diagnostic.verify(directory, expected)["evidence_complete"])
+            with self.assertRaisesRegex(ValueError, "independent job evidence"):
+                unknown_diagnostic.verify(directory, "0"*64)
+            raw = directory / "block-1-A.json"
+            raw.write_text(raw.read_text() + "\n")
+            with self.assertRaisesRegex(ValueError, "arm digest mismatch"):
+                unknown_diagnostic.verify(directory, expected)
+            raw.unlink()
+            with self.assertRaises(FileNotFoundError):
+                unknown_diagnostic.verify(directory, expected)
+
     def test_rejects_incomplete_or_mismatched_provenance(self):
         arms = self.arms()
         with self.assertRaises(ValueError):
