@@ -1013,6 +1013,10 @@ def benchmark(args):
                                 "--aclfile", "/tmp/keylo.acl", "--appendonly", "yes")
             poll(pg_ready, timeout=args.fixture_startup_timeout)
             poll(redis_ready, timeout=args.fixture_startup_timeout)
+            if args.auth_commit_ack:
+                from check_k0_auth_commit_ack import CommitProxy
+                wire = CommitProxy(pg_port)
+                env["DATABASE_URL"] = f"postgres://postgres@127.0.0.1:{wire.listen_port}/keylo_k0?application_name={APP_NAME}&sslmode=disable"
             if args.pg_cancel_wire:
                 from check_k0_pg_cancel_wire import WireProxy, cancel_control
                 wire = WireProxy(pg_port)
@@ -1169,6 +1173,30 @@ def benchmark(args):
                     "scope": "same disposable fixture, balanced AB/BA paired 12-worker hot-account workload, 1ms deadlock timeout in both arms, only log_lock_waits toggled, disjoint synthetic identities",
                     "unobserved": ["isolated host scheduling and hypervisor pause events", "full observer cost versus default deadlock timeout",
                                    "request-to-lock attribution", "production traffic and thresholds"],
+                }
+                return schema_result
+            if args.auth_commit_ack:
+                from check_k0_auth_commit_ack import run_trials
+                from check_k0_heartbeat import Heartbeat
+                if migrations != len(list((source / "migrations").glob("*.sql"))):
+                    raise RuntimeError("successful migration count differs from source")
+                with Heartbeat(available[:4]) as heartbeat:
+                    trials = run_trials(http_port, db_options, password, log_path, wire, heartbeat)
+                schema_result = {
+                    "schema_version":1,"kind":"disposable_auth_commit_ack",
+                    "keylo_sha":revision,"source_tree_sha":run(["git","rev-parse","HEAD^{tree}"],cwd=source),
+                    "observation_base_sha":args.observation_base_sha,
+                    "runtime_binary_sha256":binary_hash,"rustc":run(["rustc","--version"],cwd=source),
+                    "cargo_lock_sha256":hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
+                    "runner_sha256":hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                    "helper_sha256":hashlib.sha256(Path(__file__).with_name("check_k0_auth_commit_ack.py").read_bytes()).hexdigest(),
+                    "patch_sha256":hashlib.sha256(Path(__file__).with_name("k0_auth_cancel_observation.patch").read_bytes()).hexdigest(),
+                    "heartbeat_helper_sha256":hashlib.sha256(Path(__file__).with_name("check_k0_heartbeat.py").read_bytes()).hexdigest(),
+                    "images":IMAGES,"postgres_version":sql("show server_version")[0][0],"redis_version":redis_version,
+                    "database_migrations":migrations,"database_pool_size":1,"session_policy":"multi_session",
+                    "trials":trials,"heartbeat":heartbeat.report,"wire_totals":wire.snapshot(),
+                    "scope":"actual password authentication session creation; paired COMMIT not forwarded or COMMIT acknowledgement not forwarded; no automatic replay",
+                    "unobserved":["single-session takeover","refresh rotation","production network and load"],
                 }
                 return schema_result
             if args.single_session_cancel:
@@ -1531,6 +1559,8 @@ def main():
                         help="disposable service startup and Docker command timeout only, in seconds")
     parser.add_argument("--login-relay-diagnostic", action="store_true",
                         help="compare normal login via direct and relay DB connections on isolated runtime")
+    parser.add_argument("--auth-commit-ack", action="store_true",
+                        help="observe actual session creation transaction with isolated COMMIT acknowledgement fault")
     parser.add_argument("--single-session-cancel", action="store_true",
                         help="observe forced single-user takeover before revoke or before new token insertion")
     parser.add_argument("--pg-cancel-wire", action="store_true",
@@ -1552,6 +1582,10 @@ def main():
         parser.error("fixture startup timeout must be between 45 and 600 seconds")
     if (args.pg_cancel_wire or args.login_relay_diagnostic) and not args.auth_cancel_observation:
         parser.error("wire observation requires isolated auth cancellation mode")
+    if args.auth_commit_ack and (not args.auth_cancel_observation or args.pg_cancel_wire
+                                 or args.login_relay_diagnostic or args.single_session_cancel
+                                 or args.verified_binary_evidence):
+        parser.error("auth COMMIT observation requires its own freshly built lifecycle fixture")
     if args.single_session_cancel and (not args.auth_cancel_observation or args.pg_cancel_wire or args.login_relay_diagnostic):
         parser.error("single-session cancellation requires its own isolated lifecycle observation")
     if args.pg_cancel_wire and args.login_relay_diagnostic:
@@ -1585,6 +1619,8 @@ def main():
         print("K0 paired log observation complete; 1200 requests and cleanup confirmed")
     elif args.login_relay_diagnostic:
         print("K0 paired normal-login diagnostic recorded; inspect all_controls_passed and fixture cleanup")
+    elif args.auth_commit_ack:
+        print("K0 auth COMMIT acknowledgement observation complete; six trials and cleanup confirmed")
     elif args.single_session_cancel:
         print("K0 forced single-user takeover cancellation complete; six trials and cleanup confirmed")
     elif args.auth_cancel_observation:
