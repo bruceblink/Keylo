@@ -23,6 +23,34 @@ import check_k0_single_session_cancel as single_cancel
 
 
 class BaselineTests(unittest.TestCase):
+    def test_published_single_takeover_evidence_preserves_partial_side_effects(self):
+        import hashlib
+
+        path = Path(__file__).resolve().parents[1] / "docs/design/fixtures/K0_SINGLE_SESSION_CANCEL.json"
+        raw = path.read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         "7f86f787ef737ea0e80adc2cd1c100ac07ac9f472d3dcbca72740cd479d18c28")
+        data = json.loads(raw)
+        self.assertIs(data["fixture_cleanup_confirmed"], True)
+        self.assertEqual(data["session_policy"], "single_user_session")
+        self.assertEqual(data["observation_base_sha"], "55b7ea758d1892a84533fc4485d16e11a7ebec2f")
+        single_cancel.verify_trials(data["trials"])
+        for i, row in enumerate(data["trials"]):
+            with self.subTest(trial=row["trial"]):
+                self.assertIs(row["still_blocked_before_release"], True)
+                self.assertEqual(row["state_after_release"], single_cancel.state(
+                    1, 1, 0, 1 if i < 3 else 2, 1, 0 if i < 3 else 1))
+                self.assertEqual(row["old_refresh_status"], 401)
+                self.assertEqual(row["recovery_login_status"], 200)
+        windows = data["heartbeat"]["windows"]
+        self.assertEqual([w["window"] for w in windows], ["all_trials"] + [
+            f"trial_{i}_{suffix}" for i in range(1, 7)
+            for suffix in ("disconnect_observation", "recovery_controls")])
+        self.assertEqual(data["heartbeat"]["samples"], 1261)
+        self.assertEqual(windows[0]["max_interval_ms"], 20.318)
+        self.assertTrue(all(w["timing_disturbed"] is False
+                            and w["disturbed_intervals"] == 0 for w in windows))
+
     def test_single_takeover_cancel_distinguishes_revoked_old_session_and_recovery(self):
         import copy
         trials=[]
