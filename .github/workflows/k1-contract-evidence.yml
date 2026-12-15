@@ -1,0 +1,39 @@
+name: K1.1 Contract Evidence
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/k1-contract-evidence.yml'
+      - 'scripts/check_k1_security_state_key_vectors.py'
+      - 'scripts/test_check_k1_security_state_key_vectors.py'
+      - 'docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json'
+      - 'docs/design/fixtures/K1_SECURITY_STATE_KEY_VECTORS.json'
+      - 'docs/design/KEYLO_K1_REDIS_EVIDENCE_MATRIX.md'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/k1-contract-evidence.yml'
+      - 'scripts/check_k1_security_state_key_vectors.py'
+      - 'scripts/test_check_k1_security_state_key_vectors.py'
+      - 'docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json'
+      - 'docs/design/fixtures/K1_SECURITY_STATE_KEY_VECTORS.json'
+      - 'docs/design/KEYLO_K1_REDIS_EVIDENCE_MATRIX.md'
+
+permissions:
+  contents: read
+
+jobs:
+  contract-evidence:
+    name: Verify offline contract evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify frozen vectors and evidence classifications
+        run: python3 scripts/check_k1_security_state_key_vectors.py
+      - name: Run offline regression tests
+        run: python3 -m unittest discover -s scripts -p test_check_k1_security_state_key_vectors.py
