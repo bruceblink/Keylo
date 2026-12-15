@@ -1,0 +1,330 @@
+{
+  "affinity_cpus": "0,1,2,3",
+  "concurrency": 4,
+  "database_migrations": 46,
+  "database_pool_size": 10,
+  "docker_version": "28.0.4",
+  "fixture_cleanup_confirmed": true,
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "kind": "disposable_unknown_login_profile",
+  "lock_probe": {
+    "blocking_observed": true,
+    "detection_to_response_ms_upper_bound": 1.186,
+    "hold_after_detection_ms": 0,
+    "http_status": 401,
+    "release_to_response_ms_upper_bound": 1.125,
+    "request_elapsed_ms": 6.377
+  },
+  "measurement_notes": [
+    "nearest-rank percentiles; throughput ends at the last response",
+    "PostgreSQL counter deltas include observer connections and asynchronous statistics",
+    "CPU affinity is shared, not an exclusive allocation",
+    "sampled lock counts do not measure every lock duration"
+  ],
+  "postgres_version": "17.12",
+  "profile": "mixed",
+  "public_tables": [
+    "_sqlx_migrations",
+    "audit_logs",
+    "authorization_audit_logs",
+    "blacklisted_tokens",
+    "clients",
+    "customer_support_access_grant_operations",
+    "customer_support_access_grants",
+    "customer_support_audit_logs",
+    "device_principal_scopes",
+    "email_verification_tokens",
+    "external_user_mappings",
+    "identity_sources",
+    "machine_credentials",
+    "mfa_recent_verifications",
+    "mfa_recovery_codes",
+    "mfa_totp_credentials",
+    "oauth_provider_credential_policy",
+    "oauth_providers",
+    "oidc_authorization_codes",
+    "oidc_browser_sessions",
+    "oidc_clients",
+    "oidc_upstream_authorizations",
+    "organization_memberships",
+    "organization_role_bindings",
+    "organizations",
+    "password_reset_tokens",
+    "permission_change_history",
+    "permissions",
+    "principal_roles",
+    "principals",
+    "refresh_session_tokens",
+    "refresh_sessions",
+    "refresh_tokens",
+    "resource_change_history",
+    "resource_permissions",
+    "resources",
+    "role_change_history",
+    "role_permissions",
+    "roles",
+    "service_clients",
+    "sessions",
+    "system_settings",
+    "user_oauth_accounts",
+    "user_roles",
+    "users"
+  ],
+  "redis_version": "8.6.2",
+  "runner_sha256": "fd07a539066f87d5e8790272bb3c103c2352c30442a193fa2a7058ab1e1bbee7",
+  "runtime_binary_sha256": "ce09e3d50b2f34466da14a8a7f31e32b1ce500d460a0fe9fba939ab297f7934a",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "security_checks": {
+    "lock_threshold": 5,
+    "malformed_counter": "denied_then_recovered",
+    "redis_outage_denied": 5,
+    "redis_outage_max_ms": 1.241,
+    "redis_outage_requests": 5,
+    "redis_recovery": true
+  },
+  "trials": [
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 1.744,
+        "p95_ms": 228.855,
+        "p99_ms": 243.675
+      },
+      "count": 100,
+      "database_stats_delta": {
+        "blk_read_time": 0.153,
+        "blk_write_time": 0.0,
+        "deadlocks": 0,
+        "tup_deleted": 0,
+        "tup_inserted": 45,
+        "tup_updated": 13,
+        "xact_commit": 210,
+        "xact_rollback": 0
+      },
+      "elapsed_seconds": 1.2155,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 0.278,
+        "p95_ms": 2.016,
+        "p99_ms": 2.924
+      },
+      "keylo_cpu_seconds": 4.05,
+      "keylo_peak_rss_kib": 18716,
+      "lock_wait_max_backends": 0,
+      "lock_wait_positive_samples": 0,
+      "lock_wait_sample_count": 41,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 225.031,
+        "p95_ms": 243.675,
+        "p99_ms": 244.871
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 3.231,
+        "p95_ms": 7.95,
+        "p99_ms": 8.03
+      },
+      "readyz": {
+        "count": 30,
+        "p50_ms": 1.048,
+        "p95_ms": 2.699,
+        "p99_ms": 5.268
+      },
+      "seed": 20261214,
+      "throughput_rps": 82.268,
+      "unknown_login_samples_ms": [
+        7.95,
+        8.03,
+        2.946,
+        2.399,
+        4.776,
+        1.642,
+        1.633,
+        5.936,
+        2.871,
+        2.28,
+        4.56,
+        3.231,
+        1.556,
+        3.026,
+        1.477,
+        3.41,
+        7.375,
+        3.234,
+        3.33,
+        3.264
+      ]
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 2.524,
+        "p95_ms": 240.264,
+        "p99_ms": 245.548
+      },
+      "count": 100,
+      "database_stats_delta": {
+        "blk_read_time": 0.0,
+        "blk_write_time": 0.384,
+        "deadlocks": 0,
+        "tup_deleted": 0,
+        "tup_inserted": 111,
+        "tup_updated": 25,
+        "xact_commit": 351,
+        "xact_rollback": 0
+      },
+      "elapsed_seconds": 1.2236,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 0.562,
+        "p95_ms": 2.223,
+        "p99_ms": 4.019
+      },
+      "keylo_cpu_seconds": 4.15,
+      "keylo_peak_rss_kib": 18808,
+      "lock_wait_max_backends": 0,
+      "lock_wait_positive_samples": 0,
+      "lock_wait_sample_count": 41,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 229.154,
+        "p95_ms": 245.548,
+        "p99_ms": 246.411
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 2.738,
+        "p95_ms": 7.296,
+        "p99_ms": 11.135
+      },
+      "readyz": {
+        "count": 30,
+        "p50_ms": 1.9,
+        "p95_ms": 6.569,
+        "p99_ms": 9.231
+      },
+      "seed": 20261215,
+      "throughput_rps": 81.724,
+      "unknown_login_samples_ms": [
+        2.541,
+        2.457,
+        2.107,
+        2.566,
+        1.944,
+        2.975,
+        3.521,
+        6.061,
+        6.826,
+        2.524,
+        2.694,
+        2.686,
+        1.613,
+        4.078,
+        11.135,
+        2.738,
+        5.493,
+        7.296,
+        4.743,
+        7.292
+      ]
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 1.605,
+        "p95_ms": 233.208,
+        "p99_ms": 243.812
+      },
+      "count": 100,
+      "database_stats_delta": {
+        "blk_read_time": 0.0,
+        "blk_write_time": 0.061,
+        "deadlocks": 0,
+        "tup_deleted": 0,
+        "tup_inserted": 79,
+        "tup_updated": 20,
+        "xact_commit": 270,
+        "xact_rollback": 0
+      },
+      "elapsed_seconds": 1.2546,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 0.447,
+        "p95_ms": 1.932,
+        "p99_ms": 2.688
+      },
+      "keylo_cpu_seconds": 4.11,
+      "keylo_peak_rss_kib": 18884,
+      "lock_wait_max_backends": 0,
+      "lock_wait_positive_samples": 0,
+      "lock_wait_sample_count": 42,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 225.848,
+        "p95_ms": 243.812,
+        "p99_ms": 245.385
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 3.063,
+        "p95_ms": 15.429,
+        "p99_ms": 16.016
+      },
+      "readyz": {
+        "count": 30,
+        "p50_ms": 0.914,
+        "p95_ms": 4.961,
+        "p99_ms": 6.897
+      },
+      "seed": 20261216,
+      "throughput_rps": 79.704,
+      "unknown_login_samples_ms": [
+        4.332,
+        3.854,
+        8.023,
+        5.628,
+        1.843,
+        2.41,
+        1.619,
+        16.016,
+        2.259,
+        2.924,
+        3.163,
+        15.253,
+        1.605,
+        3.063,
+        1.63,
+        2.297,
+        1.983,
+        15.429,
+        4.014,
+        4.04
+      ]
+    }
+  ],
+  "unobserved": [
+    "actual SQLx acquisition duration distribution",
+    "database lock duration distribution",
+    "exclusive host resources",
+    "production traffic",
+    "full vector adapters"
+  ]
+}
