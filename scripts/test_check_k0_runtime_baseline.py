@@ -168,6 +168,14 @@ class BaselineTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             roles.collect_role_catalog(connection(), ["users", "unexpected"])
 
+    def test_fixture_timeout_is_applied_to_docker_commands_without_shortening_explicit_limit(self):
+        docker = baseline.Docker(False, "synthetic", 300)
+        with patch.object(baseline, "run") as run:
+            docker.call("info")
+            docker.call("run", timeout=120)
+            docker.call("run", timeout=600)
+        self.assertEqual([c.kwargs["timeout"] for c in run.call_args_list], [300, 300, 600])
+
     def test_cleanup_only_removes_owned_containers(self):
         docker = baseline.Docker(False, "synthetic")
         docker.call = Mock(side_effect=["owned-a\nowned-b", "", "", ""])

@@ -672,13 +672,14 @@ def usage(pid):
 
 
 class Docker:
-    def __init__(self, sudo, identity):
+    def __init__(self, sudo, identity, command_timeout=60):
+        self.command_timeout = command_timeout
         self.prefix = (["sudo", "-n"] if sudo else []) + [
             "docker", "--host", "unix:///var/run/docker.sock"]
         self.label = f"keylo.k0.fixture={identity}"
 
-    def call(self, *args, timeout=60):
-        return run(self.prefix + list(args), timeout=timeout)
+    def call(self, *args, timeout=None):
+        return run(self.prefix + list(args), timeout=self.command_timeout if timeout is None else max(timeout, self.command_timeout))
 
     def create(self, name, *args):
         # A unique label also locates a partially created fixture after run fails.
@@ -860,7 +861,7 @@ def benchmark(args):
         else:
             verify_cached_http_binary(json.loads(evidence), revision, tree, binary_hash, rustc)
     identity = secrets.token_hex(12)
-    docker = Docker(args.docker_sudo, identity)
+    docker = Docker(args.docker_sudo, identity, max(60, args.fixture_startup_timeout))
     docker_version = docker.call("info", "--format", "{{.ServerVersion}}")
     available = sorted(os.sched_getaffinity(0))
     if len(available) < 4:
@@ -982,8 +983,8 @@ def benchmark(args):
                                 "-v", f"{acl}:/tmp/keylo.acl:ro", IMAGES["redis"],
                                 "redis-server", "--bind", "127.0.0.1", "--port", str(redis_port),
                                 "--aclfile", "/tmp/keylo.acl", "--appendonly", "yes")
-            poll(pg_ready)
-            poll(redis_ready)
+            poll(pg_ready, timeout=args.fixture_startup_timeout)
+            poll(redis_ready, timeout=args.fixture_startup_timeout)
             if args.pg_cancel_wire:
                 from check_k0_pg_cancel_wire import WireProxy, cancel_control
                 wire = WireProxy(pg_port)
@@ -993,7 +994,7 @@ def benchmark(args):
             with log_path.open("w") as log:
                 process = subprocess.Popen(["taskset", "-c", cpus, str(binary)], cwd=root,
                                            env=env, stdout=log, stderr=subprocess.STDOUT)
-            poll(ready)
+            poll(ready, timeout=args.fixture_startup_timeout)
             with redis_conn() as conn:
                 redis_version = conn.info("server")["redis_version"]
             migrations = sql("select count(*) from _sqlx_migrations where success")[0][0]
@@ -1105,6 +1106,7 @@ def benchmark(args):
                 if wire is not None:
                     from check_k0_pg_cancel_wire import cancel_control, delta
                     schema_result["kind"] = "disposable_auth_cancel_wire_observation"
+                    schema_result["fixture_startup_timeout_seconds"] = args.fixture_startup_timeout
                     schema_result["binary_origin"] = ("prior verified isolated lifecycle fixture"
                                                       if evidence is not None else "locked release build")
                     schema_result["scope"] = "isolated instrumented runtime; all application DB connections through loopback plaintext startup classifier; positive cancellation controls bracketing six trials"
@@ -1368,6 +1370,8 @@ def main():
                         help="observe PostgreSQL lock waiter after controlled HTTP socket disconnect")
     parser.add_argument("--auth-cancel-observation", action="store_true",
                         help="validate isolated lifecycle patch and observe pending auth handler drop")
+    parser.add_argument("--fixture-startup-timeout", type=int, default=45,
+                        help="disposable service startup and Docker command timeout only, in seconds")
     parser.add_argument("--pg-cancel-wire", action="store_true",
                         help="add loopback plaintext wire observation and recovery probe to auth cancellation mode")
     parser.add_argument("--observation-target-dir", type=Path,
@@ -1383,6 +1387,8 @@ def main():
     parser.add_argument("--role-evidence", action="store_true",
                         help="schema-only mode with actual role catalog and rollback-only privilege probes")
     args = parser.parse_args()
+    if not 45 <= args.fixture_startup_timeout <= 600:
+        parser.error("fixture startup timeout must be between 45 and 600 seconds")
     if args.pg_cancel_wire and not args.auth_cancel_observation:
         parser.error("wire observation requires isolated auth cancellation mode")
     if args.role_evidence and not args.schema_only:
