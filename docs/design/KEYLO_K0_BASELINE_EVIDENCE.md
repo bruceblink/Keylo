@@ -429,6 +429,16 @@ GitHub Actions [独立实验 49490140136](https://github.com/bruceblink/Keylo/ac
 
 [重跑 49506946713](https://github.com/bruceblink/Keylo/actions/runs/49506946713) 使用候选 `0c48d99af93226aca5a470c59ea59382a03017af`，真实结果待验收。另：原 PR 候选 `bb5d23591ab6a4e0f0923e7e0764399e9773be02` 的 [CI 49492800819](https://github.com/bruceblink/Keylo/actions/runs/49492800819) 四项通过；已将先前完成独立验收的单会话证据候选 `79f1832ef0c23d011e1a23e7493c4f78f052bf2b` fast-forward 到 PR #48，新的 [候选 CI 49506749802](https://github.com/bruceblink/Keylo/actions/runs/49506749802) 待通过。真实业务 COMMIT 专项仍在独立证据分支；未进入主线或 K1.2。
 
+### 23.2.2 原始证据离线验收（工具已实现）
+
+新增 [业务 COMMIT 离线验收器](../../scripts/check_k0_auth_commit_evidence.py)。必须提交可信运行日志打印的原始 JSON SHA-256 及该次运行的精确 scripts 快照，不能用后续变更的 runner/helper 代替。验收器复核冻结基线/tree、Cargo.lock、运行时与四个脚本/补丁摘要、固定镜像、数据库版本、迁移数、真实六轮状态和公开错误契约、原 backend 退出及新 backend 恢复、代理计数、完整心跳窗口与清理标记。失败诊断、缺失轮次、错误摘要、错误持久状态或不完整心跳均拒绝；完整但调度受扰的结果不当作干净时序通过。调用者须另外关联真实 GitHub Actions 运行、下载 ZIP 并核对其摘要及日志。新增 synthetic 正负例，65 项本地框架测试通过；此时重跑仍未取得真实 JSON。
+
+```bash
+python3 scripts/check_k0_auth_commit_evidence.py /path/to/result.json \\
+  --expected-sha256 <trusted-raw-json-sha256> \\
+  --scripts /path/to/exact-run-checkout/scripts
+````
+
 ## 24. 阶段门禁
 
 K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。独立新探针五轮验证明文 startup 停滞、连接交付前 permit 后取消及同池恢复；新异常仍无精确归因；HTTP 主动关闭三轮均观察到约两秒后的数据库锁等待仍存续，已记录旧运行时缺口；TLS 受控握手失败与严格验证恢复已完成五轮；已建立明文 SQL 连接执行中断线五轮验证客户端错误、释放受控锁后回滚与新连接恢复，断线后锁等待仍存在；提交应答丢失五组配对已验证同类客户端 I/O 错误对应零行或一行已提交标记；正确凭据断开六轮已补齐两种时点的有限状态观测（无新增 session/Token，后期断开保留早期成功审计）；隔离标记六轮已直接观测 handler 在等待期 Drop、同时数据库锁等待仍存续；独立环境取消协议六轮及前后对照真实通过，应用窗口零 CancelRequest、同 backend readiness 恢复；单会话强制接管取消两臂各三轮已真实观测旧会话撤销、无替代会话及审计差异，其他策略与实际业务 COMMIT 应答丢失未验证；自然热点负载实测 129 个低于 20 ms 的完成锁等待及 8 个更长事件、原混合组无达到 1 ms 日志阈值的事件；日志观测开销六组配对已实测、两组开启有明显长尾且无大于等于 50ms 的观测线程间隔；阈值以下、失败/取消及精确长尾归因、完整观测成本和性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
