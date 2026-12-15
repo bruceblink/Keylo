@@ -8,6 +8,7 @@ from unittest.mock import Mock, call, patch
 import check_k0_runtime_baseline as baseline
 import check_k0_keystone_schema as keystone
 import check_k0_sqlx_pool_failure as pool_probe
+import check_k0_sqlx_connection_failure as connection_probe
 import check_k0_database_roles as roles
 
 
@@ -266,6 +267,24 @@ class BaselineTests(unittest.TestCase):
         result["trials"][0]["pool_exhaustion"]["reusable"] = False
         with self.assertRaises(RuntimeError):
             pool_probe.verify_results(result)
+
+    def test_connection_failure_requires_observed_fault_and_fresh_backend(self):
+        result = {"max_connections": 1, "acquire_timeout_ms": 500,
+                  "trials": [{"trial": i,
+                              "handshake_timeout": {"outcome": "PoolTimedOut", "elapsed_ms": 500.1,
+                                                    "startup_packet_observed": True, "same_pool_reusable": True},
+                              "post_permit_cancellation": {"outcome": "cancelled", "cancel_join_ms": 0.1,
+                                                           "after_connect_observed": True, "fresh_backend": True,
+                                                           "same_pool_reusable": True}}
+                             for i in range(1, 6)]}
+        connection_probe.verify_results(result)
+        result["trials"][0]["post_permit_cancellation"]["fresh_backend"] = False
+        with self.assertRaises(RuntimeError):
+            connection_probe.verify_results(result)
+        result["trials"][0]["post_permit_cancellation"]["fresh_backend"] = True
+        result["trials"][0]["handshake_timeout"]["elapsed_ms"] = 499.9
+        with self.assertRaises(RuntimeError):
+            connection_probe.verify_results(result)
 
     def test_pool_probe_source_rejects_non_example_diff(self):
         sha, base = "a" * 40, "b" * 40
