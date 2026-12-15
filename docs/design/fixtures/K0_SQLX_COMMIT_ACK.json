@@ -1,0 +1,144 @@
+{
+  "base_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "fixture_cleanup_confirmed": true,
+  "kind": "isolated_sqlx_commit_ack_probe",
+  "measurement": {
+    "acquire_timeout_ms": 3000,
+    "direct_commit_control": true,
+    "max_connections": 1,
+    "trials": [
+      {
+        "after_commit": {
+          "commit_error": "IoUnexpectedEof",
+          "error_ms": 40.753269,
+          "fresh_backend": true,
+          "independent_rows_after_cut": 1,
+          "injection": "commit_complete_not_forwarded",
+          "original_backend_exited": true,
+          "same_pool_reusable": true,
+          "uncommitted_row_invisible": true
+        },
+        "before_commit": {
+          "commit_error": "IoUnexpectedEof",
+          "error_ms": 0.131118,
+          "fresh_backend": true,
+          "independent_rows_after_cut": 0,
+          "injection": "commit_not_forwarded",
+          "original_backend_exited": true,
+          "same_pool_reusable": true,
+          "uncommitted_row_invisible": true
+        },
+        "trial": 1
+      },
+      {
+        "after_commit": {
+          "commit_error": "IoUnexpectedEof",
+          "error_ms": 41.348769,
+          "fresh_backend": true,
+          "independent_rows_after_cut": 1,
+          "injection": "commit_complete_not_forwarded",
+          "original_backend_exited": true,
+          "same_pool_reusable": true,
+          "uncommitted_row_invisible": true
+        },
+        "before_commit": {
+          "commit_error": "IoUnexpectedEof",
+          "error_ms": 0.096247,
+          "fresh_backend": true,
+          "independent_rows_after_cut": 0,
+          "injection": "commit_not_forwarded",
+          "original_backend_exited": true,
+          "same_pool_reusable": true,
+          "uncommitted_row_invisible": true
+        },
+        "trial": 2
+      },
+      {
+        "after_commit": {
+          "commit_error": "IoUnexpectedEof",
+          "error_ms": 40.886148999999996,
+          "fresh_backend": true,
+          "independent_rows_after_cut": 1,
+          "injection": "commit_complete_not_forwarded",
+          "original_backend_exited": true,
+          "same_pool_reusable": true,
+          "uncommitted_row_invisible": true
+        },
+        "before_commit": {
+          "commit_error": "IoUnexpectedEof",
+          "error_ms": 0.09906100000000001,
+          "fresh_backend": true,
+          "independent_rows_after_cut": 0,
+          "injection": "commit_not_forwarded",
+          "original_backend_exited": true,
+          "same_pool_reusable": true,
+          "uncommitted_row_invisible": true
+        },
+        "trial": 3
+      },
+      {
+        "after_commit": {
+          "commit_error": "IoUnexpectedEof",
+          "error_ms": 40.760844999999996,
+          "fresh_backend": true,
+          "independent_rows_after_cut": 1,
+          "injection": "commit_complete_not_forwarded",
+          "original_backend_exited": true,
+          "same_pool_reusable": true,
+          "uncommitted_row_invisible": true
+        },
+        "before_commit": {
+          "commit_error": "IoUnexpectedEof",
+          "error_ms": 0.096832,
+          "fresh_backend": true,
+          "independent_rows_after_cut": 0,
+          "injection": "commit_not_forwarded",
+          "original_backend_exited": true,
+          "same_pool_reusable": true,
+          "uncommitted_row_invisible": true
+        },
+        "trial": 4
+      },
+      {
+        "after_commit": {
+          "commit_error": "IoUnexpectedEof",
+          "error_ms": 41.224622000000004,
+          "fresh_backend": true,
+          "independent_rows_after_cut": 1,
+          "injection": "commit_complete_not_forwarded",
+          "original_backend_exited": true,
+          "same_pool_reusable": true,
+          "uncommitted_row_invisible": true
+        },
+        "before_commit": {
+          "commit_error": "IoUnexpectedEof",
+          "error_ms": 0.10978,
+          "fresh_backend": true,
+          "independent_rows_after_cut": 0,
+          "injection": "commit_not_forwarded",
+          "original_backend_exited": true,
+          "same_pool_reusable": true,
+          "uncommitted_row_invisible": true
+        },
+        "trial": 5
+      }
+    ]
+  },
+  "postgres_image": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+  "postgres_version": "17.12",
+  "probe_sha256": "ad159c62342c54a98f9c748b624234071a8e4e977d15cb86cecf831a8ee8ab46",
+  "runner_sha256": "c942639950bdf2c5f7d8271eab722e7fc1bc866ceccaed7600dc01f115e0d48a",
+  "runtime_binary_sha256": "e667d2e5a733c95f4a4408167c96c11ec156f31829065d3f73df34aab5b4a896",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "isolated plaintext SQLx transaction; either discard COMMIT request before forwarding or discard exact server COMMIT CommandComplete before forwarding; independent state observation",
+  "source_sha": "ce4652bfb62ccde15d3bce8cdd94ea6d8f478103",
+  "source_tree_sha": "de41f45e7bad2b124f1dc4e1cadb884af035aaf4",
+  "unobserved": [
+    "production TLS/network and failover",
+    "HTTP handler delivery",
+    "natural workload attribution",
+    "crash durability"
+  ]
+}
