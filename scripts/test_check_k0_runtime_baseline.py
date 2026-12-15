@@ -145,6 +145,35 @@ class BaselineTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "does not match"):
                 baseline.validate_observation_source(Path("."), "a" * 40, "b" * 40)
 
+    def test_schema_catalog_consistent_fixture_inventory(self):
+        sql = Mock(side_effect=[
+            [("users", "r", False, False)],
+            [("users", 1, "id", "uuid", True, "", "", None)],
+            [("users", "users_pkey", "p", True, False, False, "PRIMARY KEY (id)")],
+            [("users", "users_pkey", True, True, True, "CREATE UNIQUE INDEX users_pkey")],
+            [],
+        ])
+        result = baseline.collect_catalog(sql, ["users"])
+        self.assertEqual(result["columns"][0]["column"], "id")
+        self.assertEqual(result["constraints"][0]["type"], "p")
+        self.assertTrue(result["indexes"][0]["valid"])
+        self.assertEqual(result["policies"], [])
+        self.assertEqual(sql.call_count, 5)
+
+    def test_schema_catalog_rejects_inconsistent_or_empty_catalog(self):
+        for tables, columns, expected in [
+            ([], [], []),
+            ([("users", "r", False, False)], [], ["users"]),
+            ([("users", "r", False, False)],
+             [("other", 1, "id", "uuid", True, "", "", None)], ["users"]),
+            ([("users", "r", False, False)], [], ["other"]),
+        ]:
+            with self.subTest(tables=tables, expected=expected):
+                with self.assertRaises(RuntimeError):
+                    baseline.collect_catalog(Mock(side_effect=[tables, columns, [], [], []]), expected)
+        with self.assertRaisesRegex(RuntimeError, "row shape"):
+            baseline.collect_catalog(Mock(return_value=[("users",)]), ["users"])
+
     def test_command_failure_does_not_expose_stderr(self):
         failed = Mock(returncode=7, stdout="", stderr="private-fixture-value")
         with patch.object(baseline.subprocess, "run", return_value=failed):

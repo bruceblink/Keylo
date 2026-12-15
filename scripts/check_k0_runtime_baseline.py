@@ -262,6 +262,85 @@ def publish(path, result):
             temporary.unlink(missing_ok=True)
 
 
+# Fixed catalog-only SQL; no application rows or live deployment metadata.
+# The caller exclusively supplies the new local disposable fixture connection.
+CATALOG_QUERIES = {
+    "tables": """
+        select c.relname, c.relkind::text, c.relrowsecurity, c.relforcerowsecurity
+        from pg_catalog.pg_class c
+        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind in ('r', 'p')
+        order by c.relname collate "C"
+    """,
+    "columns": """
+        select c.relname, a.attnum, a.attname,
+               pg_catalog.format_type(a.atttypid, a.atttypmod), a.attnotnull,
+               a.attidentity::text, a.attgenerated::text,
+               pg_catalog.pg_get_expr(d.adbin, d.adrelid)
+        from pg_catalog.pg_class c
+        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+        join pg_catalog.pg_attribute a on a.attrelid = c.oid
+        left join pg_catalog.pg_attrdef d on d.adrelid = c.oid and d.adnum = a.attnum
+        where n.nspname = 'public' and c.relkind in ('r', 'p')
+          and a.attnum > 0 and not a.attisdropped
+        order by c.relname collate "C", a.attnum
+    """,
+    "constraints": """
+        select c.relname, co.conname, co.contype::text, co.convalidated,
+               co.condeferrable, co.condeferred, pg_catalog.pg_get_constraintdef(co.oid)
+        from pg_catalog.pg_constraint co
+        join pg_catalog.pg_class c on c.oid = co.conrelid
+        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind in ('r', 'p')
+        order by c.relname collate "C", co.conname collate "C"
+    """,
+    "indexes": """
+        select c.relname, ix.relname, i.indisunique, i.indisprimary, i.indisvalid,
+               pg_catalog.pg_get_indexdef(ix.oid)
+        from pg_catalog.pg_index i
+        join pg_catalog.pg_class c on c.oid = i.indrelid
+        join pg_catalog.pg_class ix on ix.oid = i.indexrelid
+        join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind in ('r', 'p')
+        order by c.relname collate "C", ix.relname collate "C"
+    """,
+    "policies": """
+        select tablename, policyname, permissive, cmd, roles, qual, with_check
+        from pg_catalog.pg_policies
+        where schemaname = 'public'
+        order by tablename collate "C", policyname collate "C"
+    """,
+}
+CATALOG_FIELDS = {
+    "tables": ("table", "kind", "rls_enabled", "rls_forced"),
+    "columns": ("table", "position", "column", "type", "not_null",
+                "identity", "generated", "default"),
+    "constraints": ("table", "name", "type", "validated", "deferrable",
+                    "initially_deferred", "definition"),
+    "indexes": ("table", "name", "unique", "primary", "valid", "definition"),
+    "policies": ("table", "name", "permissive", "command", "roles", "using", "with_check"),
+}
+
+
+def collect_catalog(sql, expected_tables):
+    catalog = {}
+    for name, query in CATALOG_QUERIES.items():
+        fields = CATALOG_FIELDS[name]
+        rows = sql(query)
+        if any(len(row) != len(fields) for row in rows):
+            raise RuntimeError("catalog row shape mismatch")
+        catalog[name] = [dict(zip(fields, row)) for row in rows]
+    names = [row["table"] for row in catalog["tables"]]
+    if not names or sorted(names) != sorted(expected_tables):
+        raise RuntimeError("catalog table set differs from fixture inventory")
+    for kind in ("columns", "constraints", "indexes", "policies"):
+        if any(row["table"] not in names for row in catalog[kind]):
+            raise RuntimeError("catalog object outside fixture inventory")
+    if set(row["table"] for row in catalog["columns"]) != set(names):
+        raise RuntimeError("catalog missing columns for fixture table")
+    return catalog
+
+
 def benchmark(args):
     import psycopg
     import redis
@@ -378,6 +457,7 @@ def benchmark(args):
              "-c", "log_line_prefix=%m [%p] %a ", "-c", "log_parameter_max_length=0",
              "-c", "log_parameter_max_length_on_error=0"]
             if args.observe_acquire_locks else [])
+        schema_result = None
         try:
             pg = docker.create(f"keylo-k0-pg-{identity}", "--cpuset-cpus", cpus,
                                "--env-file", str(pg_env), IMAGES["postgres"], "postgres",
@@ -398,6 +478,40 @@ def benchmark(args):
             migrations = sql("select count(*) from _sqlx_migrations where success")[0][0]
             tables = [row[0] for row in sql("select tablename from pg_tables where "
                                           "schemaname='public' order by tablename")]
+            if args.schema_only:
+                # App has executed actual SQLx migrations and is ready. Snapshot
+                # only fresh-fixture catalog metadata in a read-only transaction.
+                with psycopg.connect(**db_options, autocommit=True,
+                                     options="-c default_transaction_read_only=on") as conn:
+                    with conn.transaction():
+                        conn.execute("set transaction isolation level repeatable read read only")
+                        if (conn.execute("show transaction_read_only").fetchone() != ("on",)
+                                or conn.execute("show transaction_isolation").fetchone()
+                                != ("repeatable read",)):
+                            raise RuntimeError("read-only catalog snapshot not confirmed")
+                        def catalog_sql(query):
+                            return conn.execute(query).fetchall()
+                        catalog = collect_catalog(catalog_sql, tables)
+                migration_count = len(list((source / "migrations").glob("*.sql")))
+                if migrations != migration_count:
+                    raise RuntimeError("successful migration count differs from source")
+                schema_result = {
+                    "schema_version": 1, "kind": "disposable_public_schema_catalog",
+                    "keylo_sha": revision, "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
+                    "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                    "runtime_binary_sha256": binary_hash,
+                    "rustc": run(["rustc", "--version"], cwd=source),
+                    "postgres_version": sql("show server_version")[0][0],
+                    "redis_version": redis_version, "images": IMAGES,
+                    "database_migrations": migrations, "public_tables": tables,
+                    "catalog": catalog,
+                    "unobserved": ["production schema or rows", "database role grants",
+                                   "non-public schemas", "trigger and sequence definitions",
+                                   "effective RLS behavior under alternate runtime roles"],
+                }
+                # The finally block must clean successfully before this return
+                # completes. Only then is the fixture-cleanup marker populated.
+                return schema_result
             password = "Synthetic-Fixture9!" + secrets.token_hex(8)
             accounts = [f"baseline-user-{i}" for i in range(8)]
             for user in accounts:
@@ -570,6 +684,8 @@ def benchmark(args):
                         process.wait(timeout=8)
             finally:
                 docker.cleanup()
+            if schema_result is not None:
+                schema_result["fixture_cleanup_confirmed"] = True
         result["fixture_cleanup_confirmed"] = True
     return result
 
@@ -583,14 +699,21 @@ def main():
     parser.add_argument("--confirm-disposable-local-docker", action="store_true", required=True)
     parser.add_argument("--observe-acquire-locks", action="store_true")
     parser.add_argument("--observation-base-sha")
+    parser.add_argument("--schema-only", action="store_true",
+                        help="capture disposable public catalog after actual migrations; no load test")
     args = parser.parse_args()
     if args.observe_acquire_locks != bool(args.observation_base_sha):
         parser.error("observation requires --observe-acquire-locks and --observation-base-sha together")
+    if args.schema_only and args.observe_acquire_locks:
+        parser.error("schema-only mode is separate from timing observation")
     if args.output.exists() or len(args.expected_sha) != 40:
         parser.error("require a new output file and full expected SHA")
     result = benchmark(args)
     publish(args.output, result)
-    print("K0 baseline complete; fixture cleanup confirmed; 300 requests measured")
+    if args.schema_only:
+        print("K0 schema catalog complete; fixture cleanup confirmed")
+    else:
+        print("K0 baseline complete; fixture cleanup confirmed; 300 requests measured")
 
 
 if __name__ == "__main__":
