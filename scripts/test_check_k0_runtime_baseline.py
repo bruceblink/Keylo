@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, call, patch
 
 import check_k0_runtime_baseline as baseline
+import check_k0_keystone_schema as keystone
 
 
 class BaselineTests(unittest.TestCase):
@@ -173,6 +174,42 @@ class BaselineTests(unittest.TestCase):
                     baseline.collect_catalog(Mock(side_effect=[tables, columns, [], [], []]), expected)
         with self.assertRaisesRegex(RuntimeError, "row shape"):
             baseline.collect_catalog(Mock(return_value=[("users",)]), ["users"])
+
+    def test_keystone_migrations_are_exact_and_ignore_formatter(self):
+        with patch.object(keystone, "run", return_value=(
+                "priv/repo/migrations/.formatter.exs\n"
+                "priv/repo/migrations/20260101000002_b.exs\n"
+                "priv/repo/migrations/20260101000001_a.exs")):
+            self.assertEqual(keystone.migration_versions(Path(".")),
+                             [20260101000001, 20260101000002])
+        for text in ("", "priv/repo/migrations/untracked.exs",
+                     "priv/repo/migrations/20260101000001_a.exs\n"
+                     "priv/repo/migrations/20260101000001_b.exs"):
+            with patch.object(keystone, "run", return_value=text):
+                with self.assertRaises(RuntimeError):
+                    keystone.migration_versions(Path("."))
+
+    def test_keystone_ledger_requires_exact_version_set(self):
+        keystone.verify_ledger([1, 2], [1, 2])
+        for expected, actual in [([1, 2], [1]), ([1, 2], [1, 3]),
+                                 ([1, 2], [1, 2, 3]), ([], [])]:
+            with self.assertRaises(RuntimeError):
+                keystone.verify_ledger(expected, actual)
+
+    def test_keystone_fixture_env_does_not_inherit_external_settings(self):
+        with patch.dict(keystone.os.environ, {
+                "DATABASE_URL": "unrelated", "POSTGRES_HOST": "external",
+                "POSTGRES_PASSWORD": "private", "MIX_TEST_PARTITION": "2",
+                "PHX_SERVER": "true", "MIX_ENV": "prod", "PATH": "/usr/bin"},
+                clear=True):
+            env = keystone.migration_env(Path("/private-fixture"), Path("/mix"),
+                                         Path("/hex"), 12345, "fixture", "synthetic")
+        self.assertEqual(env["POSTGRES_HOST"], "127.0.0.1")
+        self.assertEqual(env["POSTGRES_PASSWORD"], "synthetic")
+        self.assertEqual(env["MIX_ENV"], "test")
+        self.assertEqual(env["POSTGRES_PORT"], "12345")
+        for key in ("DATABASE_URL", "MIX_TEST_PARTITION", "PHX_SERVER"):
+            self.assertNotIn(key, env)
 
     def test_command_failure_does_not_expose_stderr(self):
         failed = Mock(returncode=7, stdout="", stderr="private-fixture-value")

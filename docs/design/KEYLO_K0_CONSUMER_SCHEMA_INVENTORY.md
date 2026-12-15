@@ -1,6 +1,6 @@
 # K0 消费者、数据库与历史安全缺口清单（部分证据）
 
-日期：2026-12-15（北京时间）。本文件补充 [K0 基线证据](KEYLO_K0_BASELINE_EVIDENCE.md) 与 [迁移计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)，不改变现行接口或授权生产迁移。以下均为已检出干净源码的只读检查，以及前序真实隔离数据库聚合结果的复核；未运行外部客户端或 Keystone 数据库，不把源码声明等同集成验收。
+日期：2026-12-15（北京时间）。本文件补充 [K0 基线证据](KEYLO_K0_BASELINE_EVIDENCE.md) 与 [迁移计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)，不改变现行接口或授权生产迁移。以下包含已检出干净源码的只读检查，以及 Keylo 和 Keystone 真实隔离数据库聚合结果。未运行外部客户端或访问生产数据，不把源码声明或 catalog 元数据等同完整集成验收。
 
 ## 1. 核对版本与实际消费者
 
@@ -82,7 +82,43 @@ git worktree add --detach /tmp/keylo-k0-schema-source 55b7ea758d1892a84533fc4485
 
 需要 sudo 的专用环境可添加 `--docker-sudo`。新增 catalog 检查 2 项（执行器单元测试总计 17 项）通过，不把单元测试模拟当作实际 catalog。
 
-待补真实 Keystone 空库迁移及其 schema catalog，以及两后端角色授权和实际权限行为；对主键及标识符重建、历史用户/业务权限、凭据/密钥、session、事件日志逐项设计可逆映射。现有 45 张 Keylo 表不能被解释为与 Keystone 一一等价。生产数据冲突、数据库版本、实际行数及备份只允许另行审批的脱敏盘点。未运行 Ecto 迁移，也不以代码计数声称 Keystone 真实验收。
+### Keystone Phoenix 真实 catalog 验收补充
+
+固定冻结提交 `284fed58a37ebfcc8a01feeedb83b5e56bf11945`（tree `0b939df574a2c9de95b763f80060e65dfc203d34`）。在独立 worktree 准备锁定依赖，mix.lock SHA-256 `8ca93b13bb8c207b60b87af9f9f719d0a955ff4f0e84bf2cd5ff8c2dad7156b8` 未变化。实际 Elixir 1.20.4、Erlang/OTP 28、PostgreSQL 17.12（与 Keylo 同固定镜像，用于结构对照；不同于 Keystone CI 的 Elixir 1.20.5/OTP 29.1.2）。严格 `mix compile --warnings-as-errors`、真实 `mix ecto.migrate`、只读可重复读 catalog 获证及清理全部成功，最终退出码 0；冻结仓库没有 tracked diff。未运行 seeds、服务或外部消费者。
+
+[Keystone 实际 catalog 证据](fixtures/K0_KEYSTONE_SCHEMA_CATALOG.json) 与 Keylo 使用相同字段集合，采用 fields/rows 无损编码并验证 roundtrip。原始结果保留于隔离环境 `/home/sprite/keylo-acceptance/k0-keystone-schema-catalog.json`，SHA-256 `813995ca7445871a1059d9024464ef788f40bdf015bdb651b26ef52730d768ee`。执行器 SHA-256 `fd10967007d6522cb94579f754c4467aa7ffb25fc8e87826797dccfa75d20b5b`，共用 catalog helper SHA-256 `abdff3a38f079dac90f002eccce7c77aee6ebf61f0e2e1a8a26d49622b88be70`。
+
+- 57 项实际 Ecto 迁移，ledger 版本逐项与跟踪文件一致（首项 20261101170000、末项 20261206140000）；39 张 public 表，正好是上述 38 个静态创建名称加 `schema_migrations`。
+- 385 列；93 项约束（36 主键、47 外键、10 CHECK），全部 validated。
+- 123 个索引（36 主键索引、32 其他唯一索引、55 非唯一索引），全部 valid；`sys_menu_permission`、`sys_role_menu`、`sys_role_permission` 无主键约束，但各有组合唯一索引。K4/K5 必须保留关系唯一性及权限语义，不能误判为没有唯一性限制。
+- 0 张表启用/强制 RLS，0 个 RLS policy，与 Keylo 新建 public schema 的实测结果相同；不能视为现有多租户隔离通过。
+- 不读取应用行、凭据、真实部署 schema；角色授权、非 public schema、trigger/sequence、实际权限行为及应用种子仍不在验证范围。
+
+可复跑工具：[Keystone 隔离 schema 验收](../../scripts/check_k0_keystone_schema.py)。在独立环境预先准备固定 SHA 的干净工作树、项目锁定依赖、Elixir/Erlang、相同 PostgreSQL 固定镜像及 K0 Python venv。以下变量仅为合成测试目录，MIX_HOME 与 HEX_HOME 的路径明确隔离；不继承生产数据库配置到编译或迁移子进程：
+
+```bash
+git -C /path/to/keystone-phoenix worktree add --detach /tmp/keystone-k0-schema-source 284fed58a37ebfcc8a01feeedb83b5e56bf11945
+mkdir -p /tmp/keystone-k0-mix /tmp/keystone-k0-hex /tmp/keystone-k0-home
+(
+  cd /tmp/keystone-k0-schema-source
+  export HOME=/tmp/keystone-k0-home MIX_HOME=/tmp/keystone-k0-mix HEX_HOME=/tmp/keystone-k0-hex MIX_ENV=test
+  export HEX_CACERTS_PATH=/etc/ssl/certs/ca-certificates.crt
+  mix local.hex --force
+  mix local.rebar --force
+  mix deps.get
+  git diff --exit-code -- mix.lock
+)
+.baseline-venv/bin/python scripts/check_k0_keystone_schema.py \
+  --source /tmp/keystone-k0-schema-source \
+  --expected-sha 284fed58a37ebfcc8a01feeedb83b5e56bf11945 \
+  --mix-home /tmp/keystone-k0-mix --hex-home /tmp/keystone-k0-hex \
+  --output /tmp/keystone-k0-schema-catalog.json \
+  --confirm-disposable-local-docker
+```
+
+需要 sudo 的专用环境追加 `--docker-sudo`，只允许新建本地 Docker fixture。新增 3 项无 Docker 单元测试（总计 20 项）验证版本集合、ledger 不一致拒绝及环境隔离。该真实运行仅结构验收，不取代 Keystone CI 或生产迁移授权。
+
+两库角色授权和实际权限行为仍待核查；对主键及标识符重建、历史用户/业务权限、凭据/密钥、session、事件日志逐项设计可逆映射。45 张 Keylo 表与 39 张 Keystone 表不能被解释为一一等价。生产数据冲突、数据库版本、实际行数及备份只允许另行审批的脱敏盘点。
 
 ## 3. 历史安全缺口责任
 
