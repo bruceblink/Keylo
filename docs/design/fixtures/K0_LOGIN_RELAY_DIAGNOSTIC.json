@@ -1,0 +1,323 @@
+{
+  "affinity_cpus": "0,1,2,3",
+  "all_controls_passed": true,
+  "binary_origin": "prior verified isolated lifecycle fixture",
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "database_migrations": 46,
+  "database_pool_size": 1,
+  "fixture_cleanup_confirmed": true,
+  "fixture_startup_timeout_seconds": 300,
+  "helper_sha256": "6661703f7e2844823fc2d47a604f01028569c9939b227494a42ac89fa56a64e3",
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "3dec17387b335d2de5ca11ea8683f7c6386a8c75",
+  "kind": "disposable_direct_relay_login_diagnostic",
+  "observation_base_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "postgres_version": "17.12",
+  "prior_binary_evidence_sha256": "ee7840623ae4b0e974d70658e811a44bbafee1955e643cdbc521f4478d74c558",
+  "redis_version": "8.6.2",
+  "request_timeout_seconds": 12,
+  "runner_sha256": "334130e34ca2cb144c12a7217720f827a68dd79bb78464e32c55790811ddfdf8",
+  "runtime_binary_sha256": "830888ad8f268e8723e782a118bb639128cf0280e9f635b831093f1007bc9e97",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "balanced direct/relay normal-login diagnostic; same isolated runtime, DB, Redis; restart each arm; no cancellation or load injection",
+  "session_policy": "multi_session",
+  "source_tree_sha": "8d4301be316a1826c6a351708c0b8c8b1deafea6",
+  "trials": [
+    {
+      "arm": "direct",
+      "login": {
+        "credential": true,
+        "elapsed_ms": 399.587,
+        "markers": [
+          {
+            "marker": "phase:entered",
+            "observed_ms": 109.63
+          },
+          {
+            "marker": "phase:user_lookup_pending",
+            "observed_ms": 109.63
+          },
+          {
+            "marker": "phase:user_lookup_completed",
+            "observed_ms": 109.63
+          },
+          {
+            "marker": "phase:session_insert_pending",
+            "observed_ms": 418.206
+          },
+          {
+            "marker": "phase:session_insert_completed",
+            "observed_ms": 418.206
+          },
+          {
+            "marker": "phase:returned_success",
+            "observed_ms": 418.206
+          },
+          {
+            "marker": "drop:returned_success",
+            "observed_ms": 418.206
+          }
+        ],
+        "max_sample_gap_ms": 108.511,
+        "observed_db_states": [
+          [
+            "active",
+            "IO"
+          ],
+          [
+            "idle",
+            "Client"
+          ]
+        ],
+        "outcome": "response",
+        "process_cpu_ms": 370.0,
+        "samples": 5,
+        "state_counts": {
+          "active_pairs": 1,
+          "sessions": 1,
+          "success_audits": 1,
+          "token_rows": 1
+        },
+        "status": 200
+      },
+      "registration": {
+        "credential": false,
+        "elapsed_ms": 503.068,
+        "outcome": "response",
+        "status": 200
+      },
+      "startup_ms": 3561.612,
+      "trial": 1,
+      "wire_counts": {
+        "cancel": 0,
+        "invalid": 0,
+        "relay_error": 0,
+        "startup": 0
+      }
+    },
+    {
+      "arm": "relay",
+      "login": {
+        "credential": true,
+        "elapsed_ms": 376.053,
+        "markers": [
+          {
+            "marker": "phase:entered",
+            "observed_ms": 106.876
+          },
+          {
+            "marker": "phase:user_lookup_pending",
+            "observed_ms": 106.876
+          },
+          {
+            "marker": "phase:user_lookup_completed",
+            "observed_ms": 106.876
+          },
+          {
+            "marker": "phase:session_insert_pending",
+            "observed_ms": 414.009
+          },
+          {
+            "marker": "phase:session_insert_completed",
+            "observed_ms": 414.009
+          },
+          {
+            "marker": "phase:returned_success",
+            "observed_ms": 414.009
+          },
+          {
+            "marker": "drop:returned_success",
+            "observed_ms": 414.009
+          }
+        ],
+        "max_sample_gap_ms": 106.106,
+        "observed_db_states": [
+          [
+            "active",
+            "IO"
+          ],
+          [
+            "idle",
+            "Client"
+          ]
+        ],
+        "outcome": "response",
+        "process_cpu_ms": 360.0,
+        "samples": 5,
+        "state_counts": {
+          "active_pairs": 1,
+          "sessions": 1,
+          "success_audits": 1,
+          "token_rows": 1
+        },
+        "status": 200
+      },
+      "registration": {
+        "credential": false,
+        "elapsed_ms": 312.047,
+        "outcome": "response",
+        "status": 200
+      },
+      "startup_ms": 762.874,
+      "trial": 2,
+      "wire_counts": {
+        "cancel": 0,
+        "invalid": 0,
+        "relay_error": 0,
+        "startup": 1
+      }
+    },
+    {
+      "arm": "relay",
+      "login": {
+        "credential": true,
+        "elapsed_ms": 413.3,
+        "markers": [
+          {
+            "marker": "phase:entered",
+            "observed_ms": 106.248
+          },
+          {
+            "marker": "phase:user_lookup_pending",
+            "observed_ms": 106.248
+          },
+          {
+            "marker": "phase:user_lookup_completed",
+            "observed_ms": 106.248
+          },
+          {
+            "marker": "phase:session_insert_pending",
+            "observed_ms": 413.987
+          },
+          {
+            "marker": "phase:session_insert_completed",
+            "observed_ms": 413.987
+          },
+          {
+            "marker": "phase:returned_success",
+            "observed_ms": 413.987
+          },
+          {
+            "marker": "drop:returned_success",
+            "observed_ms": 413.987
+          }
+        ],
+        "max_sample_gap_ms": 105.605,
+        "observed_db_states": [
+          [
+            "idle",
+            "Client"
+          ]
+        ],
+        "outcome": "response",
+        "process_cpu_ms": 370.0,
+        "samples": 5,
+        "state_counts": {
+          "active_pairs": 1,
+          "sessions": 1,
+          "success_audits": 1,
+          "token_rows": 1
+        },
+        "status": 200
+      },
+      "registration": {
+        "credential": false,
+        "elapsed_ms": 325.597,
+        "outcome": "response",
+        "status": 200
+      },
+      "startup_ms": 1216.223,
+      "trial": 3,
+      "wire_counts": {
+        "cancel": 0,
+        "invalid": 0,
+        "relay_error": 0,
+        "startup": 1
+      }
+    },
+    {
+      "arm": "direct",
+      "login": {
+        "credential": true,
+        "elapsed_ms": 375.168,
+        "markers": [
+          {
+            "marker": "phase:entered",
+            "observed_ms": 106.712
+          },
+          {
+            "marker": "phase:user_lookup_pending",
+            "observed_ms": 106.712
+          },
+          {
+            "marker": "phase:user_lookup_completed",
+            "observed_ms": 106.712
+          },
+          {
+            "marker": "phase:session_insert_pending",
+            "observed_ms": 413.951
+          },
+          {
+            "marker": "phase:session_insert_completed",
+            "observed_ms": 413.951
+          },
+          {
+            "marker": "phase:returned_success",
+            "observed_ms": 413.951
+          },
+          {
+            "marker": "drop:returned_success",
+            "observed_ms": 413.951
+          }
+        ],
+        "max_sample_gap_ms": 105.993,
+        "observed_db_states": [
+          [
+            "active",
+            "IO"
+          ],
+          [
+            "idle",
+            "Client"
+          ]
+        ],
+        "outcome": "response",
+        "process_cpu_ms": 340.0,
+        "samples": 5,
+        "state_counts": {
+          "active_pairs": 1,
+          "sessions": 1,
+          "success_audits": 1,
+          "token_rows": 1
+        },
+        "status": 200
+      },
+      "registration": {
+        "credential": false,
+        "elapsed_ms": 300.364,
+        "outcome": "response",
+        "status": 200
+      },
+      "startup_ms": 709.523,
+      "trial": 4,
+      "wire_counts": {
+        "cancel": 0,
+        "invalid": 0,
+        "relay_error": 0,
+        "startup": 0
+      }
+    }
+  ],
+  "unobserved": [
+    "exact phase timing",
+    "per-query timing",
+    "hypervisor scheduling",
+    "post-cancellation effects",
+    "production latency threshold"
+  ],
+  "wire_helper_sha256": "1a20672047b3cd767fdaea319b3e67c5dd8b6df9c876e62f5d9d4e3a7a78498d"
+}
