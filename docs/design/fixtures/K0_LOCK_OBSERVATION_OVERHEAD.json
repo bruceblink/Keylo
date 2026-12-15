@@ -1,0 +1,858 @@
+{
+  "affinity_cpus": "0,1,2,3",
+  "binary_origin": "prior verified schema fixture",
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "database_migrations": 46,
+  "database_pool_size": 10,
+  "fixture_cleanup_confirmed": true,
+  "fixture_global_auth_rate_limit": 2000,
+  "helper_sha256": "7111df7756cfe1af2945eb05d684669f0b9cbad1089a07ddd6ee7f14692e19fc",
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "kind": "disposable_paired_lock_observation_overhead",
+  "postgres_deadlock_timeout_ms": 1,
+  "postgres_version": "17.12",
+  "prior_binary_evidence_sha256": "56dbcd3c646c5c802db0f4aeadd4916ef1f2950bfc3922fbf2a7bfb1d707ed18",
+  "redis_version": "8.6.2",
+  "runner_sha256": "83dec5a3913309a53799d9b5bc1edaffa8afff3a09e284c9113a5edbb85f399a",
+  "runtime_binary_sha256": "506f215674f231f322ad5061778714e0756b6dbc703a057623ca1db05f426505",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "same disposable fixture, balanced AB/BA paired 12-worker hot-account workload, 1ms deadlock timeout in both arms, only log_lock_waits toggled, disjoint synthetic identities",
+  "session_policy": "multi_session",
+  "source_tree_sha": "4190cbf3f12be81f44f74b0999647966f960d9c2",
+  "trials": [
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 12.955,
+        "p95_ms": 887.603,
+        "p99_ms": 939.838
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.5705,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 0.64,
+        "p95_ms": 2.741,
+        "p99_ms": 5.722
+      },
+      "keylo_cpu_seconds": 5.86,
+      "keylo_peak_rss_kib": 18632,
+      "log_lock_waits": false,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 620.243,
+        "p95_ms": 939.838,
+        "p99_ms": 1197.576
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 40.644,
+        "p95_ms": 318.696,
+        "p99_ms": 341.095
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 0
+        },
+        "completed_below_20_ms": {
+          "count": 0
+        },
+        "still_waiting_events": 0
+      },
+      "observer_tick_intervals": {
+        "count": 155,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 10.459,
+        "min_ms": 10.082,
+        "p50_ms": 10.102,
+        "p95_ms": 10.147,
+        "p99_ms": 10.211
+      },
+      "pair": 1,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 6.292,
+        "p95_ms": 273.231,
+        "p99_ms": 289.698
+      },
+      "seed": 20261214,
+      "throughput_rps": 63.676
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 7.271,
+        "p95_ms": 878.057,
+        "p99_ms": 897.227
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.5402,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 0.931,
+        "p95_ms": 4.696,
+        "p99_ms": 5.072
+      },
+      "keylo_cpu_seconds": 5.85,
+      "keylo_peak_rss_kib": 19068,
+      "log_lock_waits": true,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 599.76,
+        "p95_ms": 897.227,
+        "p99_ms": 901.446
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 279.706,
+        "p95_ms": 295.351,
+        "p99_ms": 305.471
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 2,
+          "max_ms": 265.466,
+          "min_ms": 263.223,
+          "p50_ms": 263.223,
+          "p95_ms": 265.466,
+          "p99_ms": 265.466
+        },
+        "completed_below_20_ms": {
+          "count": 30,
+          "max_ms": 13.536,
+          "min_ms": 1.623,
+          "p50_ms": 3.457,
+          "p95_ms": 12.538,
+          "p99_ms": 13.536
+        },
+        "still_waiting_events": 32
+      },
+      "observer_tick_intervals": {
+        "count": 152,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 10.486,
+        "min_ms": 10.055,
+        "p50_ms": 10.11,
+        "p95_ms": 10.135,
+        "p99_ms": 10.426
+      },
+      "pair": 1,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 4.441,
+        "p95_ms": 269.047,
+        "p99_ms": 271.104
+      },
+      "seed": 20261214,
+      "throughput_rps": 64.926
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 13.972,
+        "p95_ms": 614.103,
+        "p99_ms": 854.118
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.5799,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 1.598,
+        "p95_ms": 198.362,
+        "p99_ms": 276.426
+      },
+      "keylo_cpu_seconds": 5.86,
+      "keylo_peak_rss_kib": 19304,
+      "log_lock_waits": true,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 588.637,
+        "p95_ms": 854.118,
+        "p99_ms": 888.513
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 235.785,
+        "p95_ms": 313.769,
+        "p99_ms": 321.86
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 1,
+          "max_ms": 203.034,
+          "min_ms": 203.034,
+          "p50_ms": 203.034,
+          "p95_ms": 203.034,
+          "p99_ms": 203.034
+        },
+        "completed_below_20_ms": {
+          "count": 10,
+          "max_ms": 8.45,
+          "min_ms": 2.502,
+          "p50_ms": 4.698,
+          "p95_ms": 8.45,
+          "p99_ms": 8.45
+        },
+        "still_waiting_events": 11
+      },
+      "observer_tick_intervals": {
+        "count": 156,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 10.638,
+        "min_ms": 10.046,
+        "p50_ms": 10.106,
+        "p95_ms": 10.157,
+        "p99_ms": 10.539
+      },
+      "pair": 2,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 5.242,
+        "p95_ms": 237.747,
+        "p99_ms": 283.529
+      },
+      "seed": 20261215,
+      "throughput_rps": 63.295
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 7.183,
+        "p95_ms": 605.109,
+        "p99_ms": 890.685
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.517,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 1.59,
+        "p95_ms": 272.551,
+        "p99_ms": 273.208
+      },
+      "keylo_cpu_seconds": 5.8,
+      "keylo_peak_rss_kib": 19328,
+      "log_lock_waits": false,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 594.672,
+        "p95_ms": 890.685,
+        "p99_ms": 890.849
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 277.016,
+        "p95_ms": 295.555,
+        "p99_ms": 298.916
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 0
+        },
+        "completed_below_20_ms": {
+          "count": 0
+        },
+        "still_waiting_events": 0
+      },
+      "observer_tick_intervals": {
+        "count": 150,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 10.936,
+        "min_ms": 10.046,
+        "p50_ms": 10.097,
+        "p95_ms": 10.157,
+        "p99_ms": 10.752
+      },
+      "pair": 2,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 3.647,
+        "p95_ms": 17.383,
+        "p99_ms": 268.746
+      },
+      "seed": 20261215,
+      "throughput_rps": 65.918
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 8.338,
+        "p95_ms": 656.807,
+        "p99_ms": 795.506
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.5983,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 2.697,
+        "p95_ms": 47.633,
+        "p99_ms": 47.687
+      },
+      "keylo_cpu_seconds": 5.85,
+      "keylo_peak_rss_kib": 19464,
+      "log_lock_waits": false,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 632.7,
+        "p95_ms": 795.506,
+        "p99_ms": 802.824
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 53.083,
+        "p95_ms": 326.177,
+        "p99_ms": 570.315
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 0
+        },
+        "completed_below_20_ms": {
+          "count": 0
+        },
+        "still_waiting_events": 0
+      },
+      "observer_tick_intervals": {
+        "count": 157,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 13.136,
+        "min_ms": 10.049,
+        "p50_ms": 10.1,
+        "p95_ms": 10.13,
+        "p99_ms": 10.654
+      },
+      "pair": 3,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 4.438,
+        "p95_ms": 276.075,
+        "p99_ms": 284.571
+      },
+      "seed": 20261216,
+      "throughput_rps": 62.565
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 9.504,
+        "p95_ms": 609.598,
+        "p99_ms": 878.519
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.5309,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 1.644,
+        "p95_ms": 6.391,
+        "p99_ms": 17.46
+      },
+      "keylo_cpu_seconds": 5.83,
+      "keylo_peak_rss_kib": 19500,
+      "log_lock_waits": true,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 598.361,
+        "p95_ms": 878.519,
+        "p99_ms": 906.581
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 265.117,
+        "p95_ms": 293.098,
+        "p99_ms": 302.925
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 2,
+          "max_ms": 23.789,
+          "min_ms": 20.095,
+          "p50_ms": 20.095,
+          "p95_ms": 23.789,
+          "p99_ms": 23.789
+        },
+        "completed_below_20_ms": {
+          "count": 21,
+          "max_ms": 18.421,
+          "min_ms": 2.012,
+          "p50_ms": 3.66,
+          "p95_ms": 6.731,
+          "p99_ms": 18.421
+        },
+        "still_waiting_events": 23
+      },
+      "observer_tick_intervals": {
+        "count": 151,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 10.351,
+        "min_ms": 10.051,
+        "p50_ms": 10.097,
+        "p95_ms": 10.124,
+        "p99_ms": 10.284
+      },
+      "pair": 3,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 3.572,
+        "p95_ms": 260.693,
+        "p99_ms": 274.589
+      },
+      "seed": 20261216,
+      "throughput_rps": 65.322
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 7.209,
+        "p95_ms": 621.269,
+        "p99_ms": 821.104
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.5402,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 1.191,
+        "p95_ms": 4.786,
+        "p99_ms": 9.51
+      },
+      "keylo_cpu_seconds": 5.83,
+      "keylo_peak_rss_kib": 19584,
+      "log_lock_waits": true,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 599.113,
+        "p95_ms": 821.104,
+        "p99_ms": 849.719
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 255.405,
+        "p95_ms": 564.018,
+        "p99_ms": 572.884
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 0
+        },
+        "completed_below_20_ms": {
+          "count": 30,
+          "max_ms": 12.654,
+          "min_ms": 1.588,
+          "p50_ms": 3.363,
+          "p95_ms": 12.315,
+          "p99_ms": 12.654
+        },
+        "still_waiting_events": 30
+      },
+      "observer_tick_intervals": {
+        "count": 152,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 10.257,
+        "min_ms": 10.056,
+        "p50_ms": 10.098,
+        "p95_ms": 10.131,
+        "p99_ms": 10.214
+      },
+      "pair": 4,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 3.81,
+        "p95_ms": 234.453,
+        "p99_ms": 267.528
+      },
+      "seed": 20261217,
+      "throughput_rps": 64.928
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 5.57,
+        "p95_ms": 611.375,
+        "p99_ms": 845.37
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.5251,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 1.378,
+        "p95_ms": 5.16,
+        "p99_ms": 5.57
+      },
+      "keylo_cpu_seconds": 5.81,
+      "keylo_peak_rss_kib": 19628,
+      "log_lock_waits": false,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 606.595,
+        "p95_ms": 845.37,
+        "p99_ms": 853.523
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 270.092,
+        "p95_ms": 563.848,
+        "p99_ms": 580.757
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 0
+        },
+        "completed_below_20_ms": {
+          "count": 0
+        },
+        "still_waiting_events": 0
+      },
+      "observer_tick_intervals": {
+        "count": 151,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 10.333,
+        "min_ms": 10.056,
+        "p50_ms": 10.098,
+        "p95_ms": 10.132,
+        "p99_ms": 10.318
+      },
+      "pair": 4,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 3.745,
+        "p95_ms": 45.636,
+        "p99_ms": 236.545
+      },
+      "seed": 20261217,
+      "throughput_rps": 65.571
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 9.13,
+        "p95_ms": 626.741,
+        "p99_ms": 835.599
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.5618,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 1.396,
+        "p95_ms": 244.732,
+        "p99_ms": 271.229
+      },
+      "keylo_cpu_seconds": 5.84,
+      "keylo_peak_rss_kib": 19800,
+      "log_lock_waits": false,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 600.91,
+        "p95_ms": 835.599,
+        "p99_ms": 925.98
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 233.138,
+        "p95_ms": 302.535,
+        "p99_ms": 582.669
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 0
+        },
+        "completed_below_20_ms": {
+          "count": 0
+        },
+        "still_waiting_events": 0
+      },
+      "observer_tick_intervals": {
+        "count": 154,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 10.925,
+        "min_ms": 10.045,
+        "p50_ms": 10.099,
+        "p95_ms": 10.145,
+        "p99_ms": 10.21
+      },
+      "pair": 5,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 5.004,
+        "p95_ms": 281.64,
+        "p99_ms": 282.155
+      },
+      "seed": 20261218,
+      "throughput_rps": 64.029
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 7.571,
+        "p95_ms": 1176.506,
+        "p99_ms": 1254.316
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.939,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 1.319,
+        "p95_ms": 10.939,
+        "p99_ms": 187.832
+      },
+      "keylo_cpu_seconds": 5.99,
+      "keylo_peak_rss_kib": 19712,
+      "log_lock_waits": true,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 539.382,
+        "p95_ms": 1254.316,
+        "p99_ms": 1256.356
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 119.881,
+        "p95_ms": 854.052,
+        "p99_ms": 857.034
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 11,
+          "max_ms": 487.065,
+          "min_ms": 82.995,
+          "p50_ms": 218.209,
+          "p95_ms": 487.065,
+          "p99_ms": 487.065
+        },
+        "completed_below_20_ms": {
+          "count": 35,
+          "max_ms": 17.551,
+          "min_ms": 1.694,
+          "p50_ms": 5.277,
+          "p95_ms": 17.423,
+          "p99_ms": 17.551
+        },
+        "still_waiting_events": 46
+      },
+      "observer_tick_intervals": {
+        "count": 185,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 14.51,
+        "min_ms": 10.035,
+        "p50_ms": 10.119,
+        "p95_ms": 12.147,
+        "p99_ms": 14.194
+      },
+      "pair": 5,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 5.954,
+        "p95_ms": 203.416,
+        "p99_ms": 285.374
+      },
+      "seed": 20261218,
+      "throughput_rps": 51.573
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 8.897,
+        "p95_ms": 895.29,
+        "p99_ms": 1264.542
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.768,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 1.345,
+        "p95_ms": 4.889,
+        "p99_ms": 5.896
+      },
+      "keylo_cpu_seconds": 5.9,
+      "keylo_peak_rss_kib": 19768,
+      "log_lock_waits": true,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 679.643,
+        "p95_ms": 1264.542,
+        "p99_ms": 1284.613
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 152.976,
+        "p95_ms": 598.341,
+        "p99_ms": 599.482
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 4,
+          "max_ms": 307.321,
+          "min_ms": 79.473,
+          "p50_ms": 98.448,
+          "p95_ms": 307.321,
+          "p99_ms": 307.321
+        },
+        "completed_below_20_ms": {
+          "count": 37,
+          "max_ms": 14.716,
+          "min_ms": 1.694,
+          "p50_ms": 4.549,
+          "p95_ms": 14.6,
+          "p99_ms": 14.716
+        },
+        "still_waiting_events": 41
+      },
+      "observer_tick_intervals": {
+        "count": 173,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 13.799,
+        "min_ms": 10.056,
+        "p50_ms": 10.106,
+        "p95_ms": 10.276,
+        "p99_ms": 11.864
+      },
+      "pair": 6,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 4.565,
+        "p95_ms": 128.668,
+        "p99_ms": 348.081
+      },
+      "seed": 20261219,
+      "throughput_rps": 56.561
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 7.377,
+        "p95_ms": 876.658,
+        "p99_ms": 902.928
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.5525,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 1.932,
+        "p95_ms": 5.555,
+        "p99_ms": 7.377
+      },
+      "keylo_cpu_seconds": 5.82,
+      "keylo_peak_rss_kib": 19836,
+      "log_lock_waits": false,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 573.02,
+        "p95_ms": 902.928,
+        "p99_ms": 907.13
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 239.332,
+        "p95_ms": 570.515,
+        "p99_ms": 574.444
+      },
+      "natural_lock_log_events": {
+        "completed_at_or_above_20_ms": {
+          "count": 0
+        },
+        "completed_below_20_ms": {
+          "count": 0
+        },
+        "still_waiting_events": 0
+      },
+      "observer_tick_intervals": {
+        "count": 153,
+        "gaps_at_or_above_50ms": 0,
+        "interval_target_ms": 10,
+        "max_ms": 10.264,
+        "min_ms": 10.051,
+        "p50_ms": 10.098,
+        "p95_ms": 10.125,
+        "p99_ms": 10.14
+      },
+      "pair": 6,
+      "readyz": {
+        "count": 30,
+        "p50_ms": 5.247,
+        "p95_ms": 258.552,
+        "p99_ms": 278.87
+      },
+      "seed": 20261219,
+      "throughput_rps": 64.411
+    }
+  ],
+  "unobserved": [
+    "isolated host scheduling and hypervisor pause events",
+    "full observer cost versus default deadlock timeout",
+    "request-to-lock attribution",
+    "production traffic and thresholds"
+  ]
+}

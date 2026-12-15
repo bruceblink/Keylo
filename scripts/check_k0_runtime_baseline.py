@@ -846,14 +846,17 @@ def benchmark(args):
                "MAIL_PROVIDER": "disabled", "LOG_TO_FILE": "false", "RUST_LOG": "warn",
                "HTTP_LOG_BODY_MAX_BYTES": "0", "DB_POOL_SIZE": "10",
                "ADMIN_CLIENT_ID": "fixture-admin", "ADMIN_CLIENT_SECRET": secrets.token_urlsafe(32)}
-        if args.observe_acquire_locks or args.http_pool_failure or args.http_disconnect or args.natural_short_locks or args.valid_auth_disconnect:
+        if args.observe_acquire_locks or args.http_pool_failure or args.http_disconnect or args.natural_short_locks or args.valid_auth_disconnect or args.lock_observation_overhead:
             env["DATABASE_URL"] += f"?application_name={APP_NAME}"
         if args.observe_acquire_locks:
             env.update(KEYLO_K0_OBSERVE="1", RUST_LOG="warn,sqlx::pool::acquire=info")
         if args.http_pool_failure or args.http_disconnect or args.valid_auth_disconnect:
             env["DB_POOL_SIZE"] = "1"
-        if args.valid_auth_disconnect:
+        if args.valid_auth_disconnect or args.lock_observation_overhead:
             env["SESSION_POLICY"] = "multi_session"
+        if args.lock_observation_overhead:
+            # Hold synthetic auth quota constant across both paired arms.
+            env["AUTH_GLOBAL_RATE_LIMIT_MAX_REQUESTS"] = "2000"
         db_options = dict(host="127.0.0.1", port=pg_port, user="postgres",
                           password=pg_password, dbname="keylo_k0", connect_timeout=2,
                           application_name="keylo-k0-observer")
@@ -898,10 +901,15 @@ def benchmark(args):
 
         log_path = root / "keylo.log"
         pg_observation_flags = (
-            ["-c", f"deadlock_timeout={SHORT_LOCK_LOG_THRESHOLD_MS if args.natural_short_locks else LOCK_LOG_THRESHOLD_MS}ms", "-c", "log_lock_waits=on",
+            ["-c", f"deadlock_timeout={SHORT_LOCK_LOG_THRESHOLD_MS if (args.natural_short_locks or args.lock_observation_overhead) else LOCK_LOG_THRESHOLD_MS}ms", "-c", "log_lock_waits=on",
              "-c", "log_line_prefix=%m [%p] %a ", "-c", "log_parameter_max_length=0",
              "-c", "log_parameter_max_length_on_error=0"]
-            if args.observe_acquire_locks or args.natural_short_locks else [])
+            if args.observe_acquire_locks or args.natural_short_locks or args.lock_observation_overhead else [])
+        if args.lock_observation_overhead:
+            # A PostgreSQL command-line GUC overrides ALTER SYSTEM. Leave
+            # log_lock_waits reloadable; both paired arms confirm the setting.
+            flag = pg_observation_flags.index("log_lock_waits=on")
+            del pg_observation_flags[flag - 1:flag + 1]
         schema_result = None
         try:
             pg = docker.create(f"keylo-k0-pg-{identity}", "--cpuset-cpus", cpus,
@@ -972,6 +980,30 @@ def benchmark(args):
                 # completes. Only then is the fixture-cleanup marker populated.
                 return schema_result
             password = "Synthetic-Fixture9!" + secrets.token_hex(8)
+            if args.lock_observation_overhead:
+                from check_k0_lock_observation_overhead import paired_trials
+                if migrations != len(list((source / "migrations").glob("*.sql"))):
+                    raise RuntimeError("successful migration count differs from source")
+                trials = paired_trials(http_port, docker, pg, db_options, process.pid, login, password)
+                schema_result = {
+                    "schema_version": 1, "kind": "disposable_paired_lock_observation_overhead",
+                    "keylo_sha": revision, "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
+                    "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                    "helper_sha256": hashlib.sha256(Path(__file__).with_name("check_k0_lock_observation_overhead.py").read_bytes()).hexdigest(),
+                    "cargo_lock_sha256": hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
+                    "runtime_binary_sha256": binary_hash, "rustc": run(["rustc", "--version"], cwd=source),
+                    "postgres_version": sql("show server_version")[0][0],
+                    "redis_version": redis_version, "images": IMAGES,
+                    "database_migrations": migrations, "database_pool_size": 10, "affinity_cpus": cpus,
+                    "postgres_deadlock_timeout_ms": 1, "session_policy": "multi_session",
+                    "fixture_global_auth_rate_limit": 2000, "trials": trials,
+                    "binary_origin": ("prior verified schema fixture" if evidence is not None else "locked release build"),
+                    "prior_binary_evidence_sha256": hashlib.sha256(evidence).hexdigest() if evidence is not None else None,
+                    "scope": "same disposable fixture, balanced AB/BA paired 12-worker hot-account workload, 1ms deadlock timeout in both arms, only log_lock_waits toggled, disjoint synthetic identities",
+                    "unobserved": ["isolated host scheduling and hypervisor pause events", "full observer cost versus default deadlock timeout",
+                                   "request-to-lock attribution", "production traffic and thresholds"],
+                }
+                return schema_result
             if args.valid_auth_disconnect:
                 if migrations != len(list((source / "migrations").glob("*.sql"))):
                     raise RuntimeError("successful migration count differs from source")
@@ -1241,6 +1273,8 @@ def main():
                         help="verify HTTP readiness and authentication under controlled pool contention")
     parser.add_argument("--http-disconnect", action="store_true",
                         help="observe PostgreSQL lock waiter after controlled HTTP socket disconnect")
+    parser.add_argument("--lock-observation-overhead", action="store_true",
+                        help="paired lock logging on/off measurement, both arms use 1ms deadlock timeout")
     parser.add_argument("--valid-auth-disconnect", action="store_true",
                         help="observe aggregate state after valid login disconnects at two controlled stages")
     parser.add_argument("--natural-short-locks", action="store_true",
@@ -1252,9 +1286,9 @@ def main():
     args = parser.parse_args()
     if args.role_evidence and not args.schema_only:
         parser.error("role evidence requires schema-only mode")
-    if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence or args.natural_short_locks or args.valid_auth_disconnect):
-        parser.error("verified binary reuse is limited to HTTP failure, role evidence, natural short-lock or valid-auth disconnect modes")
-    if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks, args.natural_short_locks, args.valid_auth_disconnect)) > 1:
+    if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence or args.natural_short_locks or args.valid_auth_disconnect or args.lock_observation_overhead):
+        parser.error("verified binary reuse is limited to HTTP failure, role evidence and supported observation modes")
+    if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks, args.natural_short_locks, args.valid_auth_disconnect, args.lock_observation_overhead)) > 1:
         parser.error("experiment modes are mutually exclusive")
     if args.observe_acquire_locks != bool(args.observation_base_sha):
         parser.error("observation requires --observe-acquire-locks and --observation-base-sha together")
@@ -1270,6 +1304,8 @@ def main():
         print("K0 HTTP pool failure complete; two trials and fixture cleanup confirmed")
     elif args.http_disconnect:
         print("K0 HTTP disconnect observation complete; three trials and fixture cleanup confirmed")
+    elif args.lock_observation_overhead:
+        print("K0 paired log observation complete; 1200 requests and cleanup confirmed")
     elif args.valid_auth_disconnect:
         print("K0 valid-auth disconnect observation complete; six trials and cleanup confirmed")
     elif args.natural_short_locks:
