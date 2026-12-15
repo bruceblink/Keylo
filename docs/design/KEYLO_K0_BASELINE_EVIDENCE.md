@@ -421,6 +421,14 @@ GitHub Actions [独立实验 49490140136](https://github.com/bruceblink/Keylo/ac
 
 新增帧长度、精确 COMMIT/两条 INSERT 判据和两种持久状态回归；本地框架单测 62/62 通过。本地无 Rust/Docker，独立 [真实研究 CI 49495402622](https://github.com/bruceblink/Keylo/actions/runs/49495402622) 已启动，候选 `c458300b42de440e81f461c64553a36d8e7a6122`；仅在真实运行、raw JSON、源码/归档摘要、完整心跳及清理证据核对通过后，才标记本专项完成。保持 Draft PR #48 当前 CI 不受影响，禁止提前合并或进入 K1.2。
 
+### 23.2.1 首次实际运行失败与契约修正
+
+[独立运行 49495402622](https://github.com/bruceblink/Keylo/actions/runs/49495402622) 在真实环境准备、冻结树核验和容器启动后，首次故障 HTTP 请求到达 `verify_http_pool_denial` 时失败，错误为 authentication database error contract changed。HTTP 500 与 access_token 缺失检查已通过，但精确公开响应比较失败；未完成六轮、未发布 JSON，独立清理步骤通过。不能据此认定实际 session/Token 持久状态或精确代理切断判据已完成。
+
+冻结基线 [src/errors.rs](../../src/errors.rs) 将 `AuthError::DatabaseError(_)` 一律映射为 HTTP 500，响应为 `{"code":1006,"error":"database_error","message":"Database error"}`；日志诊断 `Failed to create refresh session` 不是公开错误码。原执行器误把内部诊断当公开错误码，本次仅修正严格断言，不修改产品错误映射或放宽持久状态判据。新增负例覆盖内部诊断、凭据字段、错误状态和非整数 code；区分失败诊断类型、提前停止、保留已完成轮次与脱敏固定比较，发布失败 JSON 后仍退出 1。无原始 HTTP 响应、Token 或 SQL 输出。64 项本地框架单测全部通过。
+
+[重跑 49506946713](https://github.com/bruceblink/Keylo/actions/runs/49506946713) 使用候选 `0c48d99af93226aca5a470c59ea59382a03017af`，真实结果待验收。另：原 PR 候选 `bb5d23591ab6a4e0f0923e7e0764399e9773be02` 的 [CI 49492800819](https://github.com/bruceblink/Keylo/actions/runs/49492800819) 四项通过；已将先前完成独立验收的单会话证据候选 `79f1832ef0c23d011e1a23e7493c4f78f052bf2b` fast-forward 到 PR #48，新的 [候选 CI 49506749802](https://github.com/bruceblink/Keylo/actions/runs/49506749802) 待通过。真实业务 COMMIT 专项仍在独立证据分支；未进入主线或 K1.2。
+
 ## 24. 阶段门禁
 
 K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。独立新探针五轮验证明文 startup 停滞、连接交付前 permit 后取消及同池恢复；新异常仍无精确归因；HTTP 主动关闭三轮均观察到约两秒后的数据库锁等待仍存续，已记录旧运行时缺口；TLS 受控握手失败与严格验证恢复已完成五轮；已建立明文 SQL 连接执行中断线五轮验证客户端错误、释放受控锁后回滚与新连接恢复，断线后锁等待仍存在；提交应答丢失五组配对已验证同类客户端 I/O 错误对应零行或一行已提交标记；正确凭据断开六轮已补齐两种时点的有限状态观测（无新增 session/Token，后期断开保留早期成功审计）；隔离标记六轮已直接观测 handler 在等待期 Drop、同时数据库锁等待仍存续；独立环境取消协议六轮及前后对照真实通过，应用窗口零 CancelRequest、同 backend readiness 恢复；单会话强制接管取消两臂各三轮已真实观测旧会话撤销、无替代会话及审计差异，其他策略与实际业务 COMMIT 应答丢失未验证；自然热点负载实测 129 个低于 20 ms 的完成锁等待及 8 个更长事件、原混合组无达到 1 ms 日志阈值的事件；日志观测开销六组配对已实测、两组开启有明显长尾且无大于等于 50ms 的观测线程间隔；阈值以下、失败/取消及精确长尾归因、完整观测成本和性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
