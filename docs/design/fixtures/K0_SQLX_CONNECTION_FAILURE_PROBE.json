@@ -1,0 +1,109 @@
+{
+  "base_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "fixture_cleanup_confirmed": true,
+  "kind": "isolated_sqlx_connection_failure_probe",
+  "measurement": {
+    "acquire_timeout_ms": 500,
+    "max_connections": 1,
+    "trials": [
+      {
+        "handshake_timeout": {
+          "elapsed_ms": 501.209738,
+          "outcome": "PoolTimedOut",
+          "same_pool_reusable": true,
+          "startup_packet_observed": true
+        },
+        "post_permit_cancellation": {
+          "after_connect_observed": true,
+          "cancel_join_ms": 0.07368,
+          "fresh_backend": true,
+          "outcome": "cancelled",
+          "same_pool_reusable": true
+        },
+        "trial": 1
+      },
+      {
+        "handshake_timeout": {
+          "elapsed_ms": 501.963308,
+          "outcome": "PoolTimedOut",
+          "same_pool_reusable": true,
+          "startup_packet_observed": true
+        },
+        "post_permit_cancellation": {
+          "after_connect_observed": true,
+          "cancel_join_ms": 0.08336,
+          "fresh_backend": true,
+          "outcome": "cancelled",
+          "same_pool_reusable": true
+        },
+        "trial": 2
+      },
+      {
+        "handshake_timeout": {
+          "elapsed_ms": 501.04696800000005,
+          "outcome": "PoolTimedOut",
+          "same_pool_reusable": true,
+          "startup_packet_observed": true
+        },
+        "post_permit_cancellation": {
+          "after_connect_observed": true,
+          "cancel_join_ms": 0.06888999999999999,
+          "fresh_backend": true,
+          "outcome": "cancelled",
+          "same_pool_reusable": true
+        },
+        "trial": 3
+      },
+      {
+        "handshake_timeout": {
+          "elapsed_ms": 500.995128,
+          "outcome": "PoolTimedOut",
+          "same_pool_reusable": true,
+          "startup_packet_observed": true
+        },
+        "post_permit_cancellation": {
+          "after_connect_observed": true,
+          "cancel_join_ms": 0.0823,
+          "fresh_backend": true,
+          "outcome": "cancelled",
+          "same_pool_reusable": true
+        },
+        "trial": 4
+      },
+      {
+        "handshake_timeout": {
+          "elapsed_ms": 501.00556900000004,
+          "outcome": "PoolTimedOut",
+          "same_pool_reusable": true,
+          "startup_packet_observed": true
+        },
+        "post_permit_cancellation": {
+          "after_connect_observed": true,
+          "cancel_join_ms": 0.09770000000000001,
+          "fresh_backend": true,
+          "outcome": "cancelled",
+          "same_pool_reusable": true
+        },
+        "trial": 5
+      }
+    ]
+  },
+  "postgres_image": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+  "postgres_version": "17.12",
+  "probe_sha256": "d2731c62d7fa25cfcb65973219c901feceea8da1b9baf93710a27ad8e3ab19ea",
+  "runner_sha256": "68d7f98b3bcfa825fd6873d0db39fac7eb66587b8f46a87d3d381f6d75061ed1",
+  "runtime_binary_sha256": "4fa63b8f88d2776c106221f70ad1b87bdce1b48c008040f68b1c768413650029",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "isolated SQLx pool, loopback plaintext startup stall and real PostgreSQL after_connect hook; no Keylo HTTP runtime or production credentials",
+  "source_sha": "5f3fa6ffd1a5f4b95d4399dc564d429fc6a950b7",
+  "source_tree_sha": "78b62447d4b9eb24b3b85148163090bfff903b4c",
+  "unobserved": [
+    "TLS handshake failure",
+    "server outage during established SQL",
+    "HTTP client disconnect",
+    "production pool configuration",
+    "natural workload attribution"
+  ]
+}

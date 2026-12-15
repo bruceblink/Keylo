@@ -199,6 +199,16 @@ python3 scripts/check_k0_runtime_baseline.py \
 
 两库实际迁移后的角色/ACL 已实测，受限角色的正负授权及回滚均通过。详见 [消费者和数据库清单中的角色授权证据](KEYLO_K0_CONSUMER_SCHEMA_INVENTORY.md)。Keylo 45 张表、Keystone 39 张表和 9 个序列均为 fixture 启动角色所有。实际部署授权和未来运行角色的最小权限仍待验证。
 
-## 11. 阶段门禁
+## 11. SQLx 连接建立停滞及交付前取消
 
-K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。新异常仍无精确归因；获取 permit 后取消、连接建立故障、HTTP 客户端断开、自然负载/性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
+独立探针在原冻结基线 `55b7ea758d1892a84533fc4485d16e11a7ebec2f` 增加单一示例文件，不修改 HTTP 或生产运行时代码。隔离提交 `5f3fa6ffd1a5f4b95d4399dc564d429fc6a950b7`，tree `78b62447d4b9eb24b3b85148163090bfff903b4c`；Rust 1.100.1、SQLx 0.9.1、PostgreSQL 17.12。使用 locked release build 和专用本地数据库，原始结果 [K0_SQLX_CONNECTION_FAILURE_PROBE.json](fixtures/K0_SQLX_CONNECTION_FAILURE_PROBE.json)，SHA-256 `cefbe00ed35d32cf52b0d3a9238e7d5ff4b8190a918311d6d926e9c5af4793e4`。
+
+- 五轮均在 loopback 明文 PostgreSQL 模拟入口接收实际 startup packet（协议 3.0），保持 TCP 已建立并不回应；配置获取预算为 500 ms，实际 SQLx 超时分别为 501.210、501.963、501.047、500.995、501.006 ms。随后同一地址转发至真实 PostgreSQL、同一池恢复查询，5/5 通过。
+- 五轮均在真实 PostgreSQL 的 `after_connect` hook 内实际取得 backend PID，并在 hook 阻塞时取消获取任务。取消至 join 的观测范围 0.069–0.098 ms；后续同一池创建新的物理连接，backend PID 与第一次不同，5/5 完成获取及实际查询。该时间只表示任务取消到 join 的观测，并非服务器事务取消、网络清理或实际 HTTP 客户端断开延迟。
+- 执行器退出 0，源码 commit/tree、例程及执行器摘要复核通过，专用容器清理确认。新增单元测试后合计 26/26 通过，CI 触发范围 12/12 通过，Rust 示例格式检查通过。
+
+从基线创建独立 worktree，复制本仓库 [Rust 例程](../../scripts/k0_sqlx_connection_failure_probe.rs) 至其 `examples/k0_sqlx_connection_failure_probe.rs`，仅提交该例程。使用 [执行器](../../scripts/check_k0_sqlx_connection_failure.py) 传入 `--source`、`--expected-sha`（实际完整提交）、`--base-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f`、`--confirm-disposable-local-docker` 与全新 `--output`；必要时追加 `--docker-sudo` 及 `--target-dir`。该测试补齐受控 startup 停滞及连接交付前的 permit 后取消场景，仍未覆盖 TLS 握手、连接已交付后 SQL 执行期间断线、HTTP 断开、生产连接池配置及自然负载异常。
+
+## 12. 阶段门禁
+
+K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。独立新探针五轮验证明文 startup 停滞、连接交付前 permit 后取消及同池恢复；新异常仍无精确归因；TLS 握手失败、已建立连接执行期间断线、HTTP 客户端断开、自然负载/性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
