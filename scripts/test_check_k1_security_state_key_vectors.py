@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 import unittest
 
-from check_k1_security_state_key_vectors import key_digest, verify
+from check_k1_security_state_key_vectors import (
+    CONTRACT_FIXTURE, EVIDENCE_MATRIX, key_digest, verify, verify_original_contract,
+)
 
 FIXTURE = Path(__file__).with_name("K1_SECURITY_STATE_KEY_VECTORS.json")
 if not FIXTURE.exists():
@@ -62,6 +64,45 @@ class KeyContractTests(unittest.TestCase):
         self.assertNotEqual(key_digest("lock", "keylo", "alice"), key_digest("lock", "keylo", "Alice"))
         self.assertNotEqual(key_digest("lock", "keylo", "\u00e9"), key_digest("lock", "keylo", "e\u0301"))
         self.assertEqual(key_digest("rate", "keylo", "global:192.0.2.10"), self.data["valid_vectors"][0]["expected_sha256"])
+
+class OriginalContractTests(unittest.TestCase):
+    def setUp(self):
+        self.raw = CONTRACT_FIXTURE.read_bytes()
+        self.matrix = EVIDENCE_MATRIX.read_text(encoding="utf-8")
+
+    def test_all_25_vectors_classified_without_backend_claim(self):
+        self.assertEqual(verify_original_contract(self.raw, self.matrix), {
+            "original_contract_vectors": 25,
+            "original_contract_vectors_not_executed": 25,
+            "evidence_pending": 6,
+            "evidence_target_difference": 4,
+            "evidence_partial_only": 15,
+            "original_backend_acceptance": False,
+        })
+
+    def test_frozen_expectation_mutation_rejected(self):
+        data = json.loads(self.raw)
+        data["cases"][0]["steps"][0]["expect"]["outcome"] = "Exhausted"
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            verify_original_contract(json.dumps(data).encode(), self.matrix)
+
+    def test_candidate_cannot_be_promoted(self):
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            verify_original_contract(self.raw.replace(b"candidate_unexecuted", b"passed"), self.matrix)
+
+    def test_missing_duplicate_and_unknown_evidence_rejected(self):
+        row = next(line for line in self.matrix.splitlines() if line.startswith("- RATE-01："))
+        for matrix in (self.matrix.replace(row, ""), self.matrix + "\n" + row,
+                       self.matrix + "\n" + row.replace("RATE-01", "RATE-99")):
+            with self.subTest(matrix=matrix[-100:]), self.assertRaisesRegex(ValueError, "classification"):
+                verify_original_contract(self.raw, matrix)
+
+    def test_no_evidence_promotion_or_target_difference_erasure(self):
+        for old, new in (("- RATE-01：待验证", "- RATE-01：通过"),
+                         ("- RATE-05：目标差异，部分实际证据 B/P", "- RATE-05：部分实际证据 P")):
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "classification"):
+                verify_original_contract(self.raw, self.matrix.replace(old, new))
+
 
 if __name__ == "__main__":
     unittest.main()
