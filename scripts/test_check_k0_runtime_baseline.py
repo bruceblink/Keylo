@@ -88,6 +88,63 @@ class BaselineTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "not confirmed"):
                 baseline.poll(lambda: False, timeout=.1)
 
+    def test_acquire_parser_uses_only_sqlx_success_fields(self):
+        log = (
+            "2026-12-15T00:00:00Z INFO sqlx::pool::acquire: acquired connection acquired_after_secs=0.001\n"
+            "2026-12-15T00:00:01Z WARN sqlx::pool::acquire: slow acquired connection acquired_after_secs=2.5 slow_acquire_threshold_secs=2\n"
+            "2026-12-15T00:00:02Z INFO unrelated: acquired_after_secs=123 secret=private-fixture\n"
+            "\x1b[32m2026-12-15T00:00:03Z INFO\x1b[0m sqlx::pool::acquire: acquired connection acquired_after_secs=1e-3\n"
+        )
+        self.assertEqual(baseline.acquisition_durations(log), {
+            "count": 3, "min_ms": 1.0, "max_ms": 2500.0,
+            "p50_ms": 1.0, "p95_ms": 2500.0, "p99_ms": 2500.0})
+        self.assertEqual(baseline.acquisition_durations("unrelated"), {"count": 0})
+        with self.assertRaises(ValueError):
+            baseline.acquisition_durations("sqlx::pool::acquire: acquired_after_secs=nan")
+        with self.assertRaises(ValueError):
+            baseline.acquisition_durations("sqlx::pool::acquire: acquired_after_secs=-0.1")
+
+    def test_lock_parser_does_not_count_partial_wait_or_other_sessions(self):
+        lines = [
+            "2026-12-15 00:00:00.000 UTC [123] keylo-k0-runtime LOG: process 123 still waiting for AccessShareLock on relation 1 after 20.1 ms",
+            "2026-12-15 00:00:00.125 UTC [123] keylo-k0-runtime LOG: process 123 acquired AccessShareLock on relation 1 after 125.4 ms",
+            "2026-12-15 00:00:00.130 UTC [125] keylo-k0-observer LOG: process 125 acquired AccessShareLock on relation 1 after 555.0 ms",
+            "DETAIL: secret=private-fixture",
+        ]
+        self.assertEqual(baseline.lock_durations(lines), {
+            "completed": {"count": 1, "min_ms": 125.4, "max_ms": 125.4,
+                          "p50_ms": 125.4, "p95_ms": 125.4, "p99_ms": 125.4},
+            "still_waiting_events": 1,
+        })
+        self.assertEqual(baseline.lock_durations(lines, 999), {"completed": {"count": 0},
+                                                               "still_waiting_events": 0})
+        self.assertEqual(baseline.lock_durations(lines, 123), baseline.lock_durations(lines))
+        self.assertEqual(baseline.lock_durations([]), {"completed": {"count": 0},
+                                                       "still_waiting_events": 0})
+
+    def test_log_history_must_be_append_only(self):
+        self.assertEqual(baseline.new_log_lines(["start"], ["start", "event"]), ["event"])
+        with self.assertRaisesRegex(RuntimeError, "history changed"):
+            baseline.new_log_lines(["start"], ["different"])
+
+    def test_observe_requires_acquisition_events(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "log"
+            path.write_text("unrelated\n")
+            docker = Mock()
+            docker.logs.return_value = []
+            with self.assertRaisesRegex(RuntimeError, "no successful"):
+                baseline.observe_end(docker, "pg", path, (0, []))
+
+    def test_observation_source_rejects_wrong_parent_or_patch(self):
+        with patch.object(baseline, "run", return_value="different parent"):
+            with self.assertRaisesRegex(RuntimeError, "one isolated patch"):
+                baseline.validate_observation_source(Path("."), "a" * 40, "b" * 40)
+        with patch.object(baseline, "run", side_effect=[
+                "a" * 40 + " " + "b" * 40, "different patch"]):
+            with self.assertRaisesRegex(RuntimeError, "does not match"):
+                baseline.validate_observation_source(Path("."), "a" * 40, "b" * 40)
+
     def test_command_failure_does_not_expose_stderr(self):
         failed = Mock(returncode=7, stdout="", stderr="private-fixture-value")
         with patch.object(baseline.subprocess, "run", return_value=failed):

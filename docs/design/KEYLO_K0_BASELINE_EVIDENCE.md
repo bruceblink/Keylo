@@ -91,6 +91,31 @@ git worktree add --detach /tmp/keylo-k0-source 55b7ea758d1892a84533fc4485d16e11a
 
 本节补齐独立观测所得成功 acquire 分布及受控锁时长的实际证据。仍需同一固定配置受控重复、多次自然负载记录、观测开销与长尾归因复核，以及经维护者评审的性能门禁；不得以三次不同配置的单轮实验作为生产 SLO。实验源码补丁不合入实际运行模块。生产数据、真实消费者和完整固定向量验收仍不在本次证据范围。
 
-## 6. 阶段门禁
+## 6. 同配置重复观测执行器（候选）
+
+在第 5 节独立研究的基础上，收入可复跑的隔离观测执行器。它按固定配置（共享 CPU 0–3、并发 4、数据库池 10、三个固定种子各 100 请求）分别统计自然窗口；不把不同池大小或 CPU 配置的单轮结果混为重复样本。使用 SQLx 成功获取事件与 PostgreSQL 完成锁等待日志计算 nearest-rank 分位数。自然窗口与 100/250/500 ms 受控阻塞分别统计。以实际 `pg_blocking_pids` 确认阻塞关系，内部按被阻塞会话匹配完成日志；不输出原始日志、进程标识、SQL、凭据或令牌。小于 20 ms 的锁等待、未成功获取及取消、单纯信号量等待仍未覆盖。
+
+观测源码只在独立 worktree 应用 [固定补丁](../../scripts/k0_sqlx_acquire_observation.patch)，不把日志开关或新依赖合入生产运行源码。执行器严格验证单父提交与补丁一致，构建前后验证完整源码 SHA 和干净工作树。沿用第 4 节固定依赖、镜像与专用 Docker 约束，以下命令从包含新版执行器的仓库目录运行：
+
+```bash
+base=43b96131ae185ec8b3124c9529afe6575217e568
+src=/tmp/keylo-k0-focused-source
+patch="$(pwd)/scripts/k0_sqlx_acquire_observation.patch"
+git worktree add --detach "$src" "$base"
+git -C "$src" apply --check --unidiff-zero "$patch"
+git -C "$src" apply --unidiff-zero "$patch"
+git -C "$src" add Cargo.toml Cargo.lock src/db/mod.rs
+git -C "$src" commit -m "research: isolate K0 acquisition observation"
+observation_sha="$(git -C "$src" rev-parse HEAD)"
+.baseline-venv/bin/python scripts/check_k0_runtime_baseline.py \
+  --source "$src" --expected-sha "$observation_sha" \
+  --observe-acquire-locks --observation-base-sha "$base" \
+  --output /tmp/keylo-k0-focused-result.json \
+  --confirm-disposable-local-docker
+```
+
+预期观测源码 tree 为 `5238eb8f78085bc15239ea4db9e3474cbba9dd25`，补丁 SHA-256 为 `4c856ed9b416d0aa9c7212a9a08392eba9520f69f2dcb3c7efcad47d034fdecf`。复跑 commit SHA 因作者、时间而异，以实际完整 SHA 为准。不允许无观测成功获取样本或未确认受控锁时长的结果发布。旧模式仍可按第 4 节执行；修正受控锁探针的释放至响应与检测至响应字段语义。新增 5 项无 Docker 单元测试（总计 15 项），已通过；实际 PostgreSQL/Redis 下的新执行器运行尚待验收。第 5 节的独立证据不是本执行器的运行证明。在获得新聚合结果及真实清理证明前，不作新性能结论。
+
+## 7. 阶段门禁
 
 K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究已补充成功连接池获取分布及实际受控锁时长；下一项工作是补齐同配置重复、自然负载/性能阈值及其他契约缺口，再进行本 PR 验收。K1.2 不提前进入。
