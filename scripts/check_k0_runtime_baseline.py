@@ -851,9 +851,9 @@ def benchmark(args):
         binary_hash = hashlib.file_digest(file, "sha256").hexdigest()
     if evidence is not None:
         tree = run(["git", "rev-parse", "HEAD^{tree}"], cwd=source)
-        rustc = run(["rustc", "--version"], cwd=source, timeout=300 if args.pg_cancel_wire else 60)
+        rustc = run(["rustc", "--version"], cwd=source, timeout=300 if (args.pg_cancel_wire or args.login_relay_diagnostic) else 60)
         cached_rustc = rustc
-        if args.pg_cancel_wire:
+        if args.pg_cancel_wire or args.login_relay_diagnostic:
             verify_cached_auth_wire_binary(json.loads(evidence), revision, tree, binary_hash, rustc,
                 args.observation_base_sha,
                 hashlib.sha256(Path(__file__).with_name("k0_auth_cancel_observation.patch").read_bytes()).hexdigest(),
@@ -991,6 +991,76 @@ def benchmark(args):
                 # All application PostgreSQL connections must traverse the proxy.
                 env["DATABASE_URL"] = f"postgres://postgres@127.0.0.1:{wire.listen_port}/keylo_k0?application_name={APP_NAME}&sslmode=disable"
                 wire_control_before = cancel_control(wire, db_options)
+            if args.login_relay_diagnostic:
+                from check_k0_pg_cancel_wire import WireProxy, delta
+                from check_k0_login_relay_diagnostic import (ORDER, REQUEST_TIMEOUT,
+                    capture_request, sample_login, valid_response, verify_trials)
+                # Run both arms sequentially on the same DB, Redis and binary;
+                # restart Keylo between arms with the same one-slot pool.
+                wire = WireProxy(pg_port)
+                password = "Synthetic-Fixture9!" + secrets.token_hex(8)
+                arms = []
+                for index, arm in enumerate(ORDER, 1):
+                    db_port = pg_port if arm == "direct" else wire.listen_port
+                    env["DATABASE_URL"] = f"postgres://postgres@127.0.0.1:{db_port}/keylo_k0?application_name={APP_NAME}&sslmode=disable"
+                    counters = wire.snapshot()
+                    started = time.monotonic()
+                    with log_path.open("w") as log:
+                        process = subprocess.Popen(["taskset", "-c", cpus, str(binary)], cwd=root,
+                                                   env=env, stdout=log, stderr=subprocess.STDOUT)
+                    poll(ready, timeout=args.fixture_startup_timeout)
+                    startup_ms = round((time.monotonic()-started)*1000, 3)
+                    migration_count = sql("select count(*) from _sqlx_migrations where success")[0][0]
+                    if migration_count != len(list((source / "migrations").glob("*.sql"))):
+                        raise RuntimeError("successful migration count differs from source")
+                    user = f"relay-diagnostic-{index}"
+                    registration = capture_request(http_port, "/v1/auth/register",
+                        {"username": user, "email": user+"@example.test", "password": password})
+                    with psycopg.connect(**db_options, autocommit=True,
+                                         options="-c statement_timeout=2000") as monitor:
+                        observed = (sample_login(http_port, user, password, log_path, process.pid, monitor)
+                                    if valid_response(registration, False) else None)
+                    process.terminate()
+                    try:
+                        process.wait(timeout=8)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=8)
+                    process = None
+                    # Require no old application connection before next arm.
+                    poll(lambda: sql("select count(*) from pg_stat_activity where datname=current_database() and application_name=%s", (APP_NAME,)) == [(0,)], timeout=10)
+                    wire_counts = delta(counters, wire.snapshot())
+                    if (arm == "direct" and any(wire_counts.values())) or (arm == "relay" and wire_counts["startup"] < 1):
+                        raise RuntimeError("arm transport mismatch")
+                    arms.append({"trial": index, "arm": arm, "startup_ms": startup_ms,
+                                 "registration": registration, "login": observed,
+                                 "wire_counts": wire_counts})
+                all_passed = verify_trials(arms)
+                with redis_conn() as conn:
+                    redis_version = conn.info("server")["redis_version"]
+                schema_result = {
+                    "schema_version": 1, "kind": "disposable_direct_relay_login_diagnostic",
+                    "keylo_sha": revision, "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
+                    "observation_base_sha": args.observation_base_sha,
+                    "runtime_binary_sha256": binary_hash,
+                    "binary_origin": "prior verified isolated lifecycle fixture" if evidence is not None else "locked release build",
+                    "prior_binary_evidence_sha256": hashlib.sha256(evidence).hexdigest() if evidence is not None else None,
+                    "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                    "helper_sha256": hashlib.sha256(Path(__file__).with_name("check_k0_login_relay_diagnostic.py").read_bytes()).hexdigest(),
+                    "wire_helper_sha256": hashlib.sha256(Path(__file__).with_name("check_k0_pg_cancel_wire.py").read_bytes()).hexdigest(),
+                    "cargo_lock_sha256": hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
+                    "rustc": cached_rustc or run(["rustc", "--version"], cwd=source),
+                    "postgres_version": sql("show server_version")[0][0],
+                    "redis_version": redis_version, "images": IMAGES,
+                    "database_migrations": migration_count, "database_pool_size":1,
+                    "session_policy":"multi_session", "affinity_cpus":cpus,
+                    "request_timeout_seconds":REQUEST_TIMEOUT,
+                    "fixture_startup_timeout_seconds":args.fixture_startup_timeout,
+                    "all_controls_passed":all_passed, "trials":arms,
+                    "scope":"balanced direct/relay normal-login diagnostic; same isolated runtime, DB, Redis; restart each arm; no cancellation or load injection",
+                    "unobserved":["exact phase timing", "per-query timing", "hypervisor scheduling", "post-cancellation effects", "production latency threshold"],
+                }
+                return schema_result
             with log_path.open("w") as log:
                 process = subprocess.Popen(["taskset", "-c", cpus, str(binary)], cwd=root,
                                            env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -1372,6 +1442,8 @@ def main():
                         help="validate isolated lifecycle patch and observe pending auth handler drop")
     parser.add_argument("--fixture-startup-timeout", type=int, default=45,
                         help="disposable service startup and Docker command timeout only, in seconds")
+    parser.add_argument("--login-relay-diagnostic", action="store_true",
+                        help="compare normal login via direct and relay DB connections on isolated runtime")
     parser.add_argument("--pg-cancel-wire", action="store_true",
                         help="add loopback plaintext wire observation and recovery probe to auth cancellation mode")
     parser.add_argument("--observation-target-dir", type=Path,
@@ -1389,11 +1461,13 @@ def main():
     args = parser.parse_args()
     if not 45 <= args.fixture_startup_timeout <= 600:
         parser.error("fixture startup timeout must be between 45 and 600 seconds")
-    if args.pg_cancel_wire and not args.auth_cancel_observation:
+    if (args.pg_cancel_wire or args.login_relay_diagnostic) and not args.auth_cancel_observation:
         parser.error("wire observation requires isolated auth cancellation mode")
+    if args.pg_cancel_wire and args.login_relay_diagnostic:
+        parser.error("normal-login diagnostic and cancellation wire experiment are separate")
     if args.role_evidence and not args.schema_only:
         parser.error("role evidence requires schema-only mode")
-    if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence or args.natural_short_locks or args.valid_auth_disconnect or args.lock_observation_overhead or args.pg_cancel_wire):
+    if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence or args.natural_short_locks or args.valid_auth_disconnect or args.lock_observation_overhead or args.pg_cancel_wire or args.login_relay_diagnostic):
         parser.error("verified binary reuse is limited to HTTP failure, role evidence and supported observation modes")
     if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks, args.natural_short_locks, args.valid_auth_disconnect, args.lock_observation_overhead, args.auth_cancel_observation)) > 1:
         parser.error("experiment modes are mutually exclusive")
@@ -1415,6 +1489,8 @@ def main():
         print("K0 HTTP disconnect observation complete; three trials and fixture cleanup confirmed")
     elif args.lock_observation_overhead:
         print("K0 paired log observation complete; 1200 requests and cleanup confirmed")
+    elif args.login_relay_diagnostic:
+        print("K0 paired normal-login diagnostic recorded; inspect all_controls_passed and fixture cleanup")
     elif args.auth_cancel_observation:
         print("K0 isolated handler lifecycle observation complete; six trials and cleanup confirmed")
     elif args.valid_auth_disconnect:

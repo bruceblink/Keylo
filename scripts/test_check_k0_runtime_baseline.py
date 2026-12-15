@@ -15,9 +15,48 @@ import check_k0_sqlx_transport as transport_probe
 import check_k0_lock_observation_overhead as overhead
 import check_k0_auth_cancel_observation as lifecycle
 import check_k0_pg_cancel_wire as wire
+import check_k0_login_relay_diagnostic as diagnostic
 
 
 class BaselineTests(unittest.TestCase):
+    def test_relay_diagnostic_keeps_timeouts_distinct_from_success(self):
+        import copy
+        good = dict(outcome="response", status=200, credential=True, elapsed_ms=22,
+                    max_sample_gap_ms=10, process_cpu_ms=12, samples=2,
+                    markers=[{"marker": name, "observed_ms": index}
+                             for index, name in enumerate(diagnostic.EXPECTED)],
+                    state_counts=dict(sessions=1, token_rows=1, active_pairs=1, success_audits=1))
+        trials = [dict(trial=i, arm=arm, startup_ms=100,
+                       registration=dict(outcome="response", status=200, credential=False, elapsed_ms=12),
+                       login=copy.deepcopy(good)) for i, arm in enumerate(diagnostic.ORDER, 1)]
+        self.assertTrue(diagnostic.verify_trials(trials))
+        trials[1]["login"].update(outcome="timeout", status=None, credential=None, elapsed_ms=12000)
+        self.assertFalse(diagnostic.verify_trials(trials))
+        trials[1]["login"]["credential"] = True
+        with self.assertRaises(RuntimeError):
+            diagnostic.verify_trials(trials)
+
+    def test_relay_diagnostic_rejects_success_without_state_and_ordered_markers(self):
+        import copy
+        good = dict(outcome="response", status=200, credential=True, elapsed_ms=22,
+                    max_sample_gap_ms=10, process_cpu_ms=12, samples=2,
+                    markers=[{"marker": name, "observed_ms": index}
+                             for index, name in enumerate(diagnostic.EXPECTED)],
+                    state_counts=dict(sessions=1, token_rows=1, active_pairs=1, success_audits=1))
+        trials = [dict(trial=i, arm=arm, startup_ms=100,
+                       registration=dict(outcome="response", status=200, credential=False, elapsed_ms=12),
+                       login=copy.deepcopy(good)) for i, arm in enumerate(diagnostic.ORDER, 1)]
+        for mode in ("count", "marker", "arm"):
+            bad = copy.deepcopy(trials)
+            if mode == "count":
+                bad[0]["login"]["state_counts"]["sessions"] = 0
+            elif mode == "marker":
+                bad[0]["login"]["markers"].pop()
+            else:
+                bad[0]["arm"] = "relay"
+            with self.assertRaises(RuntimeError):
+                diagnostic.verify_trials(bad)
+
     def test_wire_cached_binary_requires_full_isolated_build_provenance(self):
         evidence = dict(kind="disposable_instrumented_auth_cancel_observation",
                         fixture_cleanup_confirmed=True, keylo_sha="rev", source_tree_sha="tree",
