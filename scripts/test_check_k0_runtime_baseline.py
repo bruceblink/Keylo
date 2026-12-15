@@ -20,9 +20,69 @@ import check_k0_heartbeat as heartbeat
 import check_k0_wire_evidence as wire_evidence
 import check_k0_sqlx_commit_ack as commit_ack
 import check_k0_single_session_cancel as single_cancel
+import check_k0_auth_commit_ack as auth_commit
 
 
 class BaselineTests(unittest.TestCase):
+    def test_auth_commit_cut_requires_session_phase_two_insert_acks_and_exact_commit(self):
+        for arm in ("before_commit", "after_commit"):
+            cut = auth_commit.CutState(arm)
+            self.assertFalse(cut.frontend(b"Q", b"COMMIT\0", []))
+            self.assertFalse(cut.backend(b"C", b"INSERT 0 1\0", []))
+            self.assertFalse(cut.frontend(b"Q", b"COMMIT WORK\0", auth_commit.PENDING))
+            with self.assertRaises(RuntimeError):
+                cut.frontend(b"Q", b"COMMIT\0", auth_commit.PENDING)
+            for _ in range(2):
+                self.assertFalse(cut.backend(b"C", b"INSERT 0 1\0", auth_commit.PENDING))
+            self.assertIs(cut.frontend(b"Q", b"COMMIT\0", auth_commit.PENDING),
+                          arm == "before_commit")
+            if arm == "after_commit":
+                self.assertFalse(cut.backend(b"C", b"ROLLBACK\0", auth_commit.PENDING))
+                self.assertTrue(cut.backend(b"C", b"COMMIT\0", auth_commit.PENDING))
+            self.assertEqual(cut.report(), dict(inserts=2,
+                commit_forwarded=arm == "after_commit",
+                cut="commit_not_forwarded" if arm == "before_commit" else "commit_complete_not_forwarded"))
+
+    def test_auth_commit_verify_rejects_lost_ack_as_rollback_or_credential_delivery(self):
+        import copy
+        rows = []
+        for i, arm in enumerate(auth_commit.ARMS, 1):
+            before = arm == "before_commit"
+            n = 0 if before else 1
+            rows.append(dict(trial=i, arm=arm, wire=dict(inserts=2, commit_forwarded=not before,
+                             cut="commit_not_forwarded" if before else "commit_complete_not_forwarded"),
+                             initial=auth_commit.state(0, 0), after_cut=auth_commit.state(n, 1),
+                             after_recovery=auth_commit.state(n+1, 2),
+                             markers=auth_commit.PENDING+["drop:session_insert_pending"],
+                             http_status=500, credential_fields_absent=True, old_backend_exited=True,
+                             new_backend=True, readiness=200, recovery_status=200,
+                             recovery_markers=auth_commit.SUCCESS, http_ms=12.0))
+        auth_commit.verify_trials(rows)
+        for index,key,value in ((1,"after_cut",auth_commit.state(0,1)),
+                (0,"credential_fields_absent",False),(0,"new_backend",False),
+                (1,"markers",auth_commit.SUCCESS),(1,"http_ms",float("nan"))):
+            bad=copy.deepcopy(rows)
+            bad[index][key]=value
+            with self.subTest(index=index,key=key),self.assertRaises(RuntimeError):
+                auth_commit.verify_trials(bad)
+
+    def test_auth_commit_framing_rejects_invalid_length(self):
+        import asyncio
+        import struct
+
+        async def frame(body):
+            reader = asyncio.StreamReader()
+            reader.feed_data(body)
+            reader.feed_eof()
+            return await auth_commit.read_frame(reader)
+
+        payload=b"COMMIT\0"
+        header=b"Q"+struct.pack("!I",len(payload)+4)
+        self.assertEqual(asyncio.run(frame(header+payload)),(header,payload))
+        for size in (0,3,auth_commit.MAX_FRAME+1):
+            with self.assertRaises(ValueError):
+                asyncio.run(frame(b"Q"+struct.pack("!I",size)))
+
     def test_published_single_takeover_evidence_preserves_partial_side_effects(self):
         import hashlib
 
