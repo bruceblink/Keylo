@@ -166,6 +166,48 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(baseline.lock_durations([]), {"completed": {"count": 0},
                                                        "still_waiting_events": 0})
 
+    def test_short_lock_parser_separates_calibration_and_threshold_buckets(self):
+        def line(app, action, value, pid=123):
+            return (f"2026-12-15 00:00:00.000 UTC [{pid}] {app} LOG: "
+                    f"process {pid} {action} AccessShareLock on relation 1 after {value} ms")
+        lines = [line(baseline.APP_NAME, "still waiting for", 1.0),
+                 line(baseline.APP_NAME, "acquired", 1.234),
+                 line(baseline.APP_NAME, "acquired", 19.999),
+                 line(baseline.APP_NAME, "acquired", 20.0),
+                 line(baseline.CALIBRATION_APP, "acquired", 5.0),
+                 line("keylo-k0-observer", "acquired", 7.0)]
+        data = baseline.short_lock_durations(lines)
+        self.assertEqual(data["completed_below_20_ms"]["count"], 2)
+        self.assertEqual(data["completed_below_20_ms"]["min_ms"], 1.234)
+        self.assertEqual(data["completed_at_or_above_20_ms"]["count"], 1)
+        self.assertEqual(data["still_waiting_events"], 1)
+        calibration = baseline.short_lock_durations(lines, baseline.CALIBRATION_APP, 123)
+        self.assertEqual(calibration["completed_below_20_ms"]["count"], 1)
+        self.assertEqual(baseline.short_lock_durations(lines, expected_pid=999),
+                         baseline.short_lock_durations([]))
+
+    def test_hot_account_workload_uses_one_user_without_changing_mix(self):
+        jobs = baseline.short_lock_workload(baseline.SEEDS[0], ["one"], "hot_account")
+        self.assertEqual([user for kind, user, _ in jobs if kind == "login_ok"], ["one"] * 20)
+        self.assertEqual(baseline.Counter(kind for kind, _, _ in jobs),
+                         {"login_ok": 20, "login_unknown": 20, "readyz": 30, "jwks": 30})
+        with self.assertRaises(ValueError):
+            baseline.short_lock_workload(baseline.SEEDS[0], ["one", "two"], "hot_account")
+
+    def test_short_lock_trial_validation_preserves_zero_and_rejects_invalid_duration(self):
+        trials = []
+        for index, seed in enumerate(baseline.SEEDS):
+            for profile, workers, actual_seed in (("mixed", 4, seed), ("hot_account", 12, seed + 100)):
+                trials.append({"round": index + 1, "seed": actual_seed, "profile": profile,
+                               "concurrency": workers, "count": 100,
+                               "http_status": {"200": 80, "401": 20},
+                               "natural_lock_observation": baseline.short_lock_durations([])})
+        baseline.verify_short_lock_trials(trials)
+        trials[0]["natural_lock_observation"]["completed_below_20_ms"] = {
+            "count": 1, "min_ms": 20, "p50_ms": 20, "p95_ms": 20, "p99_ms": 20, "max_ms": 20}
+        with self.assertRaises(RuntimeError):
+            baseline.verify_short_lock_trials(trials)
+
     def test_log_history_must_be_append_only(self):
         self.assertEqual(baseline.new_log_lines(["start"], ["start", "event"]), ["event"])
         with self.assertRaisesRegex(RuntimeError, "history changed"):

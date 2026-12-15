@@ -361,6 +361,149 @@ def verify_http_disconnect_trials(trials):
             raise RuntimeError("invalid HTTP disconnect observation")
 
 
+# Manual natural short-lock observation on the unmodified frozen runtime.
+SHORT_LOCK_LOG_THRESHOLD_MS = 1
+SHORT_LOCK_BOUNDARY_MS = 20
+CALIBRATION_APP = "keylo-k0-lock-calibration"
+
+
+def short_lock_durations(lines, application=APP_NAME, expected_pid=None):
+    # Only completed heavyweight lock waits reported by PostgreSQL are
+    # durations. Do not export identifiers, SQL, partial waits or raw logs.
+    pattern = re.compile(
+        r"^\d{4}-\d{2}-\d{2} .* \[\d+\] " + re.escape(application) + r" LOG:\s+"
+        r"process (\d+) (acquired|still waiting for) [A-Za-z]+Lock on .+ after ([0-9.]+) ms(?:\s|$)"
+    )
+    short, long = [], []
+    waiting = 0
+    for line in lines:
+        match = pattern.search(line)
+        if not match or (expected_pid is not None and int(match[1]) != expected_pid):
+            continue
+        if match[2] == "still waiting for":
+            waiting += 1
+            continue
+        value = float(match[3])
+        if value < 0 or not math.isfinite(value):
+            raise RuntimeError("invalid PostgreSQL duration")
+        (short if value < SHORT_LOCK_BOUNDARY_MS else long).append(value)
+    return {"completed_below_20_ms": duration_summary(short),
+            "completed_at_or_above_20_ms": duration_summary(long),
+            "still_waiting_events": waiting}
+
+
+def calibrate_short_lock_logging(docker, pg, db_options):
+    import psycopg
+
+    # Separate log window and application tag. No calibration lock is taken
+    # during natural HTTP load, and these durations are never pooled with it.
+    before = docker.logs(pg)
+    with psycopg.connect(**db_options, autocommit=True) as blocker, \
+            psycopg.connect(**dict(db_options, application_name=CALIBRATION_APP),
+                            autocommit=True) as contender, \
+            psycopg.connect(**db_options, autocommit=True) as monitor:
+        blocker.execute("select pg_advisory_lock(63920261216)")
+        pid = contender.info.backend_pid
+        blocker_pid = blocker.info.backend_pid
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(contender.execute, "select pg_advisory_lock(63920261216)")
+            try:
+                deadline = time.monotonic() + 5
+                while not monitor.execute("select %s=any(pg_blocking_pids(%s))",
+                                          (blocker_pid, pid)).fetchone()[0]:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("calibration lock not observed")
+                    time.sleep(.001)
+                time.sleep(.005)
+            finally:
+                blocker.execute("select pg_advisory_unlock(63920261216)")
+            future.result(timeout=5)
+        contender.execute("select pg_advisory_unlock(63920261216)")
+    observed = short_lock_durations(new_log_lines(before, docker.logs(pg)), CALIBRATION_APP, pid)
+    if sum(observed[key]["count"] for key in (
+            "completed_below_20_ms", "completed_at_or_above_20_ms")) != 1:
+        raise RuntimeError("short-lock log calibration missing completed event")
+    return observed
+
+
+def short_lock_workload(seed, accounts, profile):
+    if profile == "mixed":
+        return workload(seed, accounts)
+    if profile != "hot_account" or len(accounts) != 1:
+        raise ValueError("invalid hot-account fixture")
+    return workload(seed, accounts)
+
+
+def natural_short_lock_trials(port, docker, pg, db_options, sql, pid, login, password):
+    # Distinct synthetic accounts and unknown-name seeds prevent rate-limit
+    # state from conflating configurations. No external locks during the load.
+    accounts = [f"short-mixed-{i}" for i in range(8)]
+    hot = [f"short-hot-{i}" for i in range(3)]
+    for user in accounts + hot:
+        assert_response(request(port, "/v1/auth/register", {
+            "username": user, "email": user + "@example.test", "password": password}), 200)
+        assert_response(login(user, password), 200, credential=True)
+    if sql("show deadlock_timeout") != [("1ms",)] or sql("show log_lock_waits") != [("on",)]:
+        raise RuntimeError("short-lock observation settings not confirmed")
+    calibration = calibrate_short_lock_logging(docker, pg, db_options)
+    trials = []
+    for index, seed in enumerate(SEEDS):
+        for profile, workers, users, actual_seed in (
+                ("mixed", 4, accounts, seed),
+                ("hot_account", 12, [hot[index]], seed + 100)):
+            before = docker.logs(pg)
+            cpu_before = usage(pid)
+            def work(job):
+                kind, user, expected = job
+                if kind.startswith("login"):
+                    response = login(user, password if kind == "login_ok" else "wrong-fixture")
+                else:
+                    response = request(port, "/readyz" if kind == "readyz"
+                                       else "/.well-known/jwks.json")
+                assert_response(response, expected, credential=kind == "login_ok")
+                return kind, response[0], response[2], time.perf_counter()
+
+            start = time.perf_counter()
+            with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as executor:
+                rows = list(executor.map(work, short_lock_workload(actual_seed, users, profile)))
+            elapsed = max(row[3] for row in rows) - start
+            cpu_after = usage(pid)
+            # All requests completed. Capture only this log window.
+            observed = short_lock_durations(new_log_lines(before, docker.logs(pg)))
+            trials.append({"round": index + 1, "profile": profile, "seed": actual_seed,
+                           "concurrency": workers, **metrics(rows, elapsed),
+                           "keylo_cpu_seconds": round(cpu_after["cpu_seconds"] -
+                                                      cpu_before["cpu_seconds"], 4),
+                           "keylo_peak_rss_kib": cpu_after["peak_rss_kib"],
+                           "natural_lock_observation": observed})
+    verify_short_lock_trials(trials)
+    return calibration, trials
+
+
+def verify_short_lock_trials(trials):
+    if len(trials) != 6:
+        raise RuntimeError("expected six short-lock observation windows")
+    for index, seed in enumerate(SEEDS):
+        for offset, profile, workers, actual_seed in (
+                (0, "mixed", 4, seed), (1, "hot_account", 12, seed + 100)):
+            trial = trials[2 * index + offset]
+            if (trial["round"], trial["profile"], trial["concurrency"], trial["seed"],
+                    trial["count"], trial["http_status"]) != (
+                    index + 1, profile, workers, actual_seed, 100, {"200": 80, "401": 20}):
+                raise RuntimeError("short-lock workload identity or outcome mismatch")
+            observation = trial["natural_lock_observation"]
+            if type(observation["still_waiting_events"]) is not int or observation["still_waiting_events"] < 0:
+                raise RuntimeError("invalid partial lock events")
+            for key, lo, hi in (("completed_below_20_ms", 0, 20),
+                                ("completed_at_or_above_20_ms", 20, math.inf)):
+                stats = observation[key]
+                if type(stats["count"]) is not int or stats["count"] < 0:
+                    raise RuntimeError("invalid lock duration count")
+                if stats["count"] and not (lo <= stats["min_ms"] <= stats["p50_ms"] <=
+                        stats["p95_ms"] <= stats["p99_ms"] <= stats["max_ms"] < hi):
+                    raise RuntimeError("invalid lock duration distribution")
+
+
 def usage(pid):
     status = dict(line.split(":", 1) for line in
                   Path(f"/proc/{pid}/status").read_text().splitlines() if ":" in line)
@@ -581,7 +724,7 @@ def benchmark(args):
                "MAIL_PROVIDER": "disabled", "LOG_TO_FILE": "false", "RUST_LOG": "warn",
                "HTTP_LOG_BODY_MAX_BYTES": "0", "DB_POOL_SIZE": "10",
                "ADMIN_CLIENT_ID": "fixture-admin", "ADMIN_CLIENT_SECRET": secrets.token_urlsafe(32)}
-        if args.observe_acquire_locks or args.http_pool_failure or args.http_disconnect:
+        if args.observe_acquire_locks or args.http_pool_failure or args.http_disconnect or args.natural_short_locks:
             env["DATABASE_URL"] += f"?application_name={APP_NAME}"
         if args.observe_acquire_locks:
             env.update(KEYLO_K0_OBSERVE="1", RUST_LOG="warn,sqlx::pool::acquire=info")
@@ -631,10 +774,10 @@ def benchmark(args):
 
         log_path = root / "keylo.log"
         pg_observation_flags = (
-            ["-c", f"deadlock_timeout={LOCK_LOG_THRESHOLD_MS}ms", "-c", "log_lock_waits=on",
+            ["-c", f"deadlock_timeout={SHORT_LOCK_LOG_THRESHOLD_MS if args.natural_short_locks else LOCK_LOG_THRESHOLD_MS}ms", "-c", "log_lock_waits=on",
              "-c", "log_line_prefix=%m [%p] %a ", "-c", "log_parameter_max_length=0",
              "-c", "log_parameter_max_length_on_error=0"]
-            if args.observe_acquire_locks else [])
+            if args.observe_acquire_locks or args.natural_short_locks else [])
         schema_result = None
         try:
             pg = docker.create(f"keylo-k0-pg-{identity}", "--cpuset-cpus", cpus,
@@ -705,6 +848,30 @@ def benchmark(args):
                 # completes. Only then is the fixture-cleanup marker populated.
                 return schema_result
             password = "Synthetic-Fixture9!" + secrets.token_hex(8)
+            if args.natural_short_locks:
+                if migrations != len(list((source / "migrations").glob("*.sql"))):
+                    raise RuntimeError("successful migration count differs from source")
+                calibration, trials = natural_short_lock_trials(
+                    http_port, docker, pg, db_options, sql, process.pid, login, password)
+                schema_result = {
+                    "schema_version": 1, "kind": "disposable_natural_short_locks",
+                    "keylo_sha": revision, "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
+                    "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                    "cargo_lock_sha256": hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
+                    "runtime_binary_sha256": binary_hash, "rustc": run(["rustc", "--version"], cwd=source),
+                    "postgres_version": sql("show server_version")[0][0],
+                    "redis_version": redis_version, "images": IMAGES,
+                    "database_migrations": migrations, "database_pool_size": 10, "affinity_cpus": cpus,
+                    "postgres_log_lock_wait_threshold_ms": SHORT_LOCK_LOG_THRESHOLD_MS,
+                    "calibration_separate_window": calibration, "trials": trials,
+                    "binary_origin": ("prior verified schema fixture" if evidence is not None else "locked release build"),
+                    "prior_binary_evidence_sha256": hashlib.sha256(evidence).hexdigest() if evidence is not None else None,
+                    "scope": "unmodified runtime and 1ms PostgreSQL heavyweight lock logs; mixed 4-worker and hot-account 12-worker profiles; no injected lock in workload",
+                    "unobserved": ["waits shorter than log threshold", "failed or cancelled lock waits",
+                                   "LWLock and other wait types", "exact per-request attribution",
+                                   "observer overhead and exclusive host resources", "production workload"],
+                }
+                return schema_result
             if args.http_pool_failure or args.http_disconnect:
                 user = "http-pool-fixture"
                 assert_response(request(http_port, "/v1/auth/register", {
@@ -929,16 +1096,18 @@ def main():
                         help="verify HTTP readiness and authentication under controlled pool contention")
     parser.add_argument("--http-disconnect", action="store_true",
                         help="observe PostgreSQL lock waiter after controlled HTTP socket disconnect")
+    parser.add_argument("--natural-short-locks", action="store_true",
+                        help="measure natural heavyweight lock completions using 1ms PostgreSQL log threshold")
     parser.add_argument("--verified-binary-evidence", type=Path,
-                        help="reuse binary for HTTP pool failure, HTTP disconnect or role evidence with matching prior schema fixture evidence")
+                        help="reuse matching prior schema fixture binary in supported isolated modes")
     parser.add_argument("--role-evidence", action="store_true",
                         help="schema-only mode with actual role catalog and rollback-only privilege probes")
     args = parser.parse_args()
     if args.role_evidence and not args.schema_only:
         parser.error("role evidence requires schema-only mode")
-    if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence):
-        parser.error("verified binary reuse is limited to HTTP failure or role evidence modes")
-    if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks)) > 1:
+    if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence or args.natural_short_locks):
+        parser.error("verified binary reuse is limited to HTTP failure, role evidence or natural short-lock modes")
+    if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks, args.natural_short_locks)) > 1:
         parser.error("experiment modes are mutually exclusive")
     if args.observe_acquire_locks != bool(args.observation_base_sha):
         parser.error("observation requires --observe-acquire-locks and --observation-base-sha together")
@@ -954,6 +1123,8 @@ def main():
         print("K0 HTTP pool failure complete; two trials and fixture cleanup confirmed")
     elif args.http_disconnect:
         print("K0 HTTP disconnect observation complete; three trials and fixture cleanup confirmed")
+    elif args.natural_short_locks:
+        print("K0 natural short-lock observation complete; 600 requests and fixture cleanup confirmed")
     else:
         print("K0 baseline complete; fixture cleanup confirmed; 300 requests measured")
 

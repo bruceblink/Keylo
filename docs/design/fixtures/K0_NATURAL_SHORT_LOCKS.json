@@ -1,0 +1,402 @@
+{
+  "affinity_cpus": "0,1,2,3",
+  "binary_origin": "prior verified schema fixture",
+  "calibration_separate_window": {
+    "completed_at_or_above_20_ms": {
+      "count": 0
+    },
+    "completed_below_20_ms": {
+      "count": 1,
+      "max_ms": 6.015,
+      "min_ms": 6.015,
+      "p50_ms": 6.015,
+      "p95_ms": 6.015,
+      "p99_ms": 6.015
+    },
+    "still_waiting_events": 1
+  },
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "database_migrations": 46,
+  "database_pool_size": 10,
+  "fixture_cleanup_confirmed": true,
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "kind": "disposable_natural_short_locks",
+  "postgres_log_lock_wait_threshold_ms": 1,
+  "postgres_version": "17.12",
+  "prior_binary_evidence_sha256": "56dbcd3c646c5c802db0f4aeadd4916ef1f2950bfc3922fbf2a7bfb1d707ed18",
+  "redis_version": "8.6.2",
+  "runner_sha256": "0f33b2bd3ed501c7fbe89fe4671e7823074ad41e710b22a6fc60579830926c70",
+  "runtime_binary_sha256": "506f215674f231f322ad5061778714e0756b6dbc703a057623ca1db05f426505",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "unmodified runtime and 1ms PostgreSQL heavyweight lock logs; mixed 4-worker and hot-account 12-worker profiles; no injected lock in workload",
+  "source_tree_sha": "4190cbf3f12be81f44f74b0999647966f960d9c2",
+  "trials": [
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 1.2,
+        "p95_ms": 314.187,
+        "p99_ms": 319.271
+      },
+      "concurrency": 4,
+      "count": 100,
+      "elapsed_seconds": 1.6312,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 0.449,
+        "p95_ms": 1.075,
+        "p99_ms": 4.043
+      },
+      "keylo_cpu_seconds": 5.93,
+      "keylo_peak_rss_kib": 17720,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 310.87,
+        "p95_ms": 319.271,
+        "p99_ms": 319.435
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 6.954,
+        "p95_ms": 10.96,
+        "p99_ms": 16.045
+      },
+      "natural_lock_observation": {
+        "completed_at_or_above_20_ms": {
+          "count": 0
+        },
+        "completed_below_20_ms": {
+          "count": 0
+        },
+        "still_waiting_events": 0
+      },
+      "profile": "mixed",
+      "readyz": {
+        "count": 30,
+        "p50_ms": 1.005,
+        "p95_ms": 4.431,
+        "p99_ms": 4.873
+      },
+      "round": 1,
+      "seed": 20261214,
+      "throughput_rps": 61.304
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 6.141,
+        "p95_ms": 905.093,
+        "p99_ms": 929.895
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.7079,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 0.803,
+        "p95_ms": 4.159,
+        "p99_ms": 4.165
+      },
+      "keylo_cpu_seconds": 5.85,
+      "keylo_peak_rss_kib": 18748,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 668.023,
+        "p95_ms": 929.895,
+        "p99_ms": 1263.349
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 21.117,
+        "p95_ms": 313.76,
+        "p99_ms": 575.832
+      },
+      "natural_lock_observation": {
+        "completed_at_or_above_20_ms": {
+          "count": 5,
+          "max_ms": 24.454,
+          "min_ms": 21.985,
+          "p50_ms": 22.336,
+          "p95_ms": 24.454,
+          "p99_ms": 24.454
+        },
+        "completed_below_20_ms": {
+          "count": 46,
+          "max_ms": 19.435,
+          "min_ms": 1.807,
+          "p50_ms": 6.851,
+          "p95_ms": 18.49,
+          "p99_ms": 19.435
+        },
+        "still_waiting_events": 51
+      },
+      "profile": "hot_account",
+      "readyz": {
+        "count": 30,
+        "p50_ms": 4.143,
+        "p95_ms": 276.886,
+        "p99_ms": 276.922
+      },
+      "round": 1,
+      "seed": 20261314,
+      "throughput_rps": 58.552
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 1.135,
+        "p95_ms": 304.599,
+        "p99_ms": 310.167
+      },
+      "concurrency": 4,
+      "count": 100,
+      "elapsed_seconds": 1.6182,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 0.431,
+        "p95_ms": 1.278,
+        "p99_ms": 3.843
+      },
+      "keylo_cpu_seconds": 5.83,
+      "keylo_peak_rss_kib": 18756,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 303.563,
+        "p95_ms": 310.167,
+        "p99_ms": 312.356
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 6.425,
+        "p95_ms": 10.181,
+        "p99_ms": 14.71
+      },
+      "natural_lock_observation": {
+        "completed_at_or_above_20_ms": {
+          "count": 0
+        },
+        "completed_below_20_ms": {
+          "count": 0
+        },
+        "still_waiting_events": 0
+      },
+      "profile": "mixed",
+      "readyz": {
+        "count": 30,
+        "p50_ms": 0.963,
+        "p95_ms": 1.519,
+        "p99_ms": 2.674
+      },
+      "round": 2,
+      "seed": 20261215,
+      "throughput_rps": 61.798
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 4.806,
+        "p95_ms": 618.495,
+        "p99_ms": 899.992
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.5332,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 1.318,
+        "p95_ms": 4.306,
+        "p99_ms": 279.043
+      },
+      "keylo_cpu_seconds": 5.83,
+      "keylo_peak_rss_kib": 19028,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 593.16,
+        "p95_ms": 899.992,
+        "p99_ms": 907.409
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 268.647,
+        "p95_ms": 296.453,
+        "p99_ms": 296.929
+      },
+      "natural_lock_observation": {
+        "completed_at_or_above_20_ms": {
+          "count": 2,
+          "max_ms": 280.763,
+          "min_ms": 23.884,
+          "p50_ms": 23.884,
+          "p95_ms": 280.763,
+          "p99_ms": 280.763
+        },
+        "completed_below_20_ms": {
+          "count": 38,
+          "max_ms": 14.988,
+          "min_ms": 1.978,
+          "p50_ms": 3.379,
+          "p95_ms": 9.585,
+          "p99_ms": 14.988
+        },
+        "still_waiting_events": 40
+      },
+      "profile": "hot_account",
+      "readyz": {
+        "count": 30,
+        "p50_ms": 3.287,
+        "p95_ms": 281.343,
+        "p99_ms": 283.306
+      },
+      "round": 2,
+      "seed": 20261315,
+      "throughput_rps": 65.225
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 1.151,
+        "p95_ms": 308.883,
+        "p99_ms": 310.893
+      },
+      "concurrency": 4,
+      "count": 100,
+      "elapsed_seconds": 1.6292,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 0.469,
+        "p95_ms": 0.612,
+        "p99_ms": 1.804
+      },
+      "keylo_cpu_seconds": 5.85,
+      "keylo_peak_rss_kib": 19028,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 306.261,
+        "p95_ms": 310.893,
+        "p99_ms": 311.667
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 6.433,
+        "p95_ms": 10.64,
+        "p99_ms": 12.751
+      },
+      "natural_lock_observation": {
+        "completed_at_or_above_20_ms": {
+          "count": 0
+        },
+        "completed_below_20_ms": {
+          "count": 0
+        },
+        "still_waiting_events": 0
+      },
+      "profile": "mixed",
+      "readyz": {
+        "count": 30,
+        "p50_ms": 1.083,
+        "p95_ms": 1.856,
+        "p99_ms": 2.593
+      },
+      "round": 3,
+      "seed": 20261216,
+      "throughput_rps": 61.379
+    },
+    {
+      "all": {
+        "count": 100,
+        "p50_ms": 9.482,
+        "p95_ms": 611.347,
+        "p99_ms": 875.219
+      },
+      "concurrency": 12,
+      "count": 100,
+      "elapsed_seconds": 1.5337,
+      "http_status": {
+        "200": 80,
+        "401": 20
+      },
+      "jwks": {
+        "count": 30,
+        "p50_ms": 1.521,
+        "p95_ms": 275.279,
+        "p99_ms": 275.986
+      },
+      "keylo_cpu_seconds": 5.83,
+      "keylo_peak_rss_kib": 19268,
+      "login_ok": {
+        "count": 20,
+        "p50_ms": 587.546,
+        "p95_ms": 875.219,
+        "p99_ms": 886.579
+      },
+      "login_unknown": {
+        "count": 20,
+        "p50_ms": 267.089,
+        "p95_ms": 569.117,
+        "p99_ms": 569.78
+      },
+      "natural_lock_observation": {
+        "completed_at_or_above_20_ms": {
+          "count": 1,
+          "max_ms": 259.873,
+          "min_ms": 259.873,
+          "p50_ms": 259.873,
+          "p95_ms": 259.873,
+          "p99_ms": 259.873
+        },
+        "completed_below_20_ms": {
+          "count": 45,
+          "max_ms": 9.622,
+          "min_ms": 1.716,
+          "p50_ms": 3.467,
+          "p95_ms": 7.357,
+          "p99_ms": 9.622
+        },
+        "still_waiting_events": 46
+      },
+      "profile": "hot_account",
+      "readyz": {
+        "count": 30,
+        "p50_ms": 4.158,
+        "p95_ms": 282.885,
+        "p99_ms": 284.561
+      },
+      "round": 3,
+      "seed": 20261316,
+      "throughput_rps": 65.201
+    }
+  ],
+  "unobserved": [
+    "waits shorter than log threshold",
+    "failed or cancelled lock waits",
+    "LWLock and other wait types",
+    "exact per-request attribution",
+    "observer overhead and exclusive host resources",
+    "production workload"
+  ]
+}
