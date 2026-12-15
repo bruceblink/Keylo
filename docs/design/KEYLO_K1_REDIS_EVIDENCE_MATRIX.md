@@ -129,6 +129,8 @@ git grep -nE '\.(allow_auth_request(_pair)?|is_login_locked|record_login_failure
 
 既有 CI 的 `python3 scripts/check_k1_security_state_key_vectors.py` 现在同时检查原 25 个固定向量的精确 SHA-256、候选状态及每个 ID 的证据分类覆盖。原始向量不修改；分类为 6 个待验证、4 个目标差异（其中 RATE-05 同时具有部分实际证据）及 15 个仅具部分实际证据。检查器对缺失、重复、未知 ID、未经评审的分类变更或向量字节变更拒绝通过。预期修改必须独立评审，不得通过重算摘要来消除回归。离线检查不执行任何真实后端向量，不关闭 K0/K1.1 或 K1.2 门禁。
 
+[K1.1 Contract Evidence](../../.github/workflows/k1-contract-evidence.yml) 独立检查上述证据文件。仅在两个向量文件、此清单、检查器、回归测试或工作流本身变动时触发；PR 和 main push 均执行同一离线检查。不要求数据库、容器、Rust 构建或生产连接。其他普通文档修改仍不触发完整 CI。完整 CI 的原有检查及触发规则不变。
+
 ## 4. 当前超时与权限边界
 
 源码复核：三个 Redis 安全状态常量均为 3 秒；登录锁定把分片锁获取、连接、命令置于同一预算，OAuth 插入/消费把连接及命令置于同一预算。单额度连接和命令批次分别受 3 秒限制，成对额度另有第二个命令批次；不能把所有旧调用宣称为总共 3 秒。readiness 和 setup Redis 探针各为 2 秒。PostgreSQL 初始建池/连接 5 秒、默认连接池 10；不是运行期间的 SQLx acquire 预算。生产 Redis 启动为最多 30 次重试和 1 秒间隔，源码无针对单次连接/命令的显式 timeout wrapper。
