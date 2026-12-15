@@ -406,3 +406,13 @@ GitHub Actions [独立实验 49490140136](https://github.com/bruceblink/Keylo/ac
 ## 24. 阶段门禁
 
 K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。独立新探针五轮验证明文 startup 停滞、连接交付前 permit 后取消及同池恢复；新异常仍无精确归因；HTTP 主动关闭三轮均观察到约两秒后的数据库锁等待仍存续，已记录旧运行时缺口；TLS 受控握手失败与严格验证恢复已完成五轮；已建立明文 SQL 连接执行中断线五轮验证客户端错误、释放受控锁后回滚与新连接恢复，断线后锁等待仍存在；提交应答丢失五组配对已验证同类客户端 I/O 错误对应零行或一行已提交标记；正确凭据断开六轮已补齐两种时点的有限状态观测（无新增 session/Token，后期断开保留早期成功审计）；隔离标记六轮已直接观测 handler 在等待期 Drop、同时数据库锁等待仍存续；独立环境取消协议六轮及前后对照真实通过，应用窗口零 CancelRequest、同 backend readiness 恢复；其他断开时点及单会话副作用未验证；自然热点负载实测 129 个低于 20 ms 的完成锁等待及 8 个更长事件、原混合组无达到 1 ms 日志阈值的事件；日志观测开销六组配对已实测、两组开启有明显长尾且无大于等于 50ms 的观测线程间隔；阈值以下、失败/取消及精确长尾归因、完整观测成本和性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
+
+### 23.1 2026-12-15 独立真实验收与安全边界
+
+独立 GitHub Actions [49492771662](https://github.com/bruceblink/Keylo/actions/runs/49492771662) 全部步骤成功，含隔离工作树、固定镜像、六轮真实实验与容器清理。原始 [K0_SINGLE_SESSION_CANCEL.json](fixtures/K0_SINGLE_SESSION_CANCEL.json) SHA-256 `7f86f787ef737ea0e80adc2cd1c100ac07ac9f472d3dcbca72740cd479d18c28`；[artifact 16856970618](https://github.com/bruceblink/Keylo/actions/runs/49492771662/artifacts/16856970618) ZIP SHA-256 `852abf5739e9e6c349cd99e927e1bd8bd9db7c533b0129168790892e07e0e496`。已独立下载归档、核对两个摘要及日志打印的原始 JSON 字节，复算 runner、helper、heartbeat helper、observation patch 摘要并调用原 helper 的 `verify_trials` 通过。固定源码 tree `8d4301be316a1826c6a351708c0b8c8b1deafea6`；PostgreSQL 17.12、Redis 8.6.2、Rust 1.100.1、单连接池，46 个迁移。独立 heartbeat 1261 样本，最大间隔 20.318 ms，零受扰窗口；临时容器清理确认。
+
+- 撤销前阻塞（3/3）：HTTP handler 在 user_lookup_completed 后 Drop，锁释放前原 backend 仍阻塞；释放后旧会话已撤销、活跃 session/token 对为零，未创建新 session 或 token，也未增加接管审计或认证成功审计。旧 refresh 实际返回 401，恢复登录 200。
+- 撤销后且新 token 插入前阻塞（3/3）：handler 在 session_insert_pending Drop，释放前原 backend 仍阻塞；释放后旧会话保持撤销、无替代 session/token，但已记录一次接管审计及新增一次认证成功审计。旧 refresh 实际返回 401，恢复登录 200。
+- 两臂均保持初始普通登录 409 冲突对照，六轮 readiness 及恢复登录均为 200。观察只证明冻结基线在此受控场景中的实际状态，不证明业务接管原子性、即时撤销、生产性能或其他主体策略安全。
+
+本专项的研究判据通过，但业务一致性缺口已被真实复现：取消可能撤销唯一旧会话而没有签发替代会话，接管审计与结果也可能不一致。K2 统一会话必须将撤销、替代会话持久化及相应审计的事务边界、提交结果未知与重试策略作为显式验收条件；K0/K1.1 当前不提前实现 K2，不将普通 CI 或此实验成功作为全阶段验收。实际业务 COMMIT 应答丢失尚未验证；保留 Draft 及其余门禁。
