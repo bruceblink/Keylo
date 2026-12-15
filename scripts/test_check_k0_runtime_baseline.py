@@ -18,9 +18,38 @@ import check_k0_pg_cancel_wire as wire
 import check_k0_login_relay_diagnostic as diagnostic
 import check_k0_heartbeat as heartbeat
 import check_k0_wire_evidence as wire_evidence
+import check_k0_sqlx_commit_ack as commit_ack
 
 
 class BaselineTests(unittest.TestCase):
+    def test_commit_ack_probe_requires_distinct_server_outcomes_despite_client_io_error(self):
+        import copy
+        def arm(injection, rows):
+            return dict(commit_error="IoUnexpectedEof",error_ms=0.5,injection=injection,
+                        independent_rows_after_cut=rows,original_backend_exited=True,
+                        fresh_backend=True,same_pool_reusable=True,uncommitted_row_invisible=True)
+        data = dict(max_connections=1,acquire_timeout_ms=3000,direct_commit_control=True,
+                    trials=[dict(trial=i,before_commit=arm("commit_not_forwarded",0),
+                                 after_commit=arm("commit_complete_not_forwarded",1)) for i in range(1,6)])
+        commit_ack.verify_results(data)
+        for branch,key,value in (("after_commit","independent_rows_after_cut",0),
+                                 ("before_commit","independent_rows_after_cut",1),
+                                 ("after_commit","injection","commit_not_forwarded"),
+                                 ("after_commit","same_pool_reusable",False),
+                                 ("before_commit","commit_error","success"),
+                                 ("after_commit","error_ms",float("nan"))):
+            bad = copy.deepcopy(data)
+            bad["trials"][0][branch][key]=value
+            with self.subTest(branch=branch,key=key),self.assertRaises(RuntimeError):
+                commit_ack.verify_results(bad)
+        with self.assertRaises(RuntimeError):
+            commit_ack.verify_results(dict(data,direct_commit_control=False))
+
+    def test_commit_ack_probe_source_rejects_non_example_diff(self):
+        with patch.object(commit_ack, "run", side_effect=["revision", "", "revision base", "M\tsrc/lib.rs"]):
+            with self.assertRaisesRegex(RuntimeError,"other than isolated example"):
+                commit_ack.validate_source(Path("."),"revision","base")
+
     def wire_evidence_fixture(self):
         import copy
         import hashlib
