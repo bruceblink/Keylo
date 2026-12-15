@@ -279,6 +279,88 @@ def http_pool_failure_trials(port, db_options, sql, log_path, user, password):
     return trials
 
 
+def http_disconnect_trials(port, db_options, sql, user, password):
+    import psycopg
+
+    trials = []
+    for index in range(3):
+        with psycopg.connect(**db_options) as blocker:
+            blocker_pid = blocker.info.backend_pid
+            blocker.execute("lock table users in access exclusive mode")
+            def waiting_pids():
+                return [row[0] for row in sql(
+                    "select pid from pg_stat_activity where datname=current_database() "
+                    "and application_name=%s and %s=any(pg_blocking_pids(pid))",
+                    (APP_NAME, blocker_pid))]
+            client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                client.request("POST", "/v1/auth/token", json.dumps({
+                    "client_id": f"disconnect-holder-{index}", "client_secret": "wrong-fixture"}),
+                    {"Content-Type": "application/json"})
+                poll(lambda: len(waiting_pids()) == 1, timeout=5)
+                original = waiting_pids()
+                if len(original) != 1:
+                    raise RuntimeError("expected exactly one blocked application backend")
+                # Close both socket directions without receiving any HTTP response.
+                client.sock.shutdown(socket.SHUT_RDWR)
+                client.close()
+                started = time.monotonic()
+                samples = 0
+                cleared = None
+                while time.monotonic() - started < 2:
+                    pids = waiting_pids()
+                    samples += 1
+                    if any(pid != original[0] for pid in pids):
+                        raise RuntimeError("unrelated application waiter")
+                    if not pids:
+                        cleared = (time.monotonic() - started) * 1000
+                        break
+                    time.sleep(0.05)
+                observed_ms = (time.monotonic() - started) * 1000
+                # Do not require the historical runtime to cancel: report the
+                # actual state while the lock remains held.
+                still_waiting = original[0] in waiting_pids()
+                if cleared is not None and still_waiting:
+                    raise RuntimeError("blocked backend reappeared")
+                if cleared is None and not still_waiting:
+                    cleared = (time.monotonic() - started) * 1000
+                assert_response(request(port, "/healthz"), 200)
+            finally:
+                client.close()
+                blocker.rollback()
+        poll(lambda: not waiting_pids(), timeout=5)
+        assert_response(request(port, "/readyz"), 200)
+        assert_response(request(port, "/v1/auth/token",
+                                {"client_id": user, "client_secret": password}), 200, True)
+        trials.append({"trial": index + 1, "blocked_before_disconnect": True,
+                       "client_socket_closed": True, "samples": samples,
+                       "observation_ms": round(observed_ms, 3),
+                       "cleared_while_lock_held": cleared is not None,
+                       "first_clear_observed_ms": None if cleared is None else round(cleared, 3),
+                       "still_waiting_before_release": still_waiting,
+                       "healthz_during_lock": 200, "readiness_after_release": 200,
+                       "valid_login_after_release": 200})
+    verify_http_disconnect_trials(trials)
+    return trials
+
+
+def verify_http_disconnect_trials(trials):
+    if len(trials) != 3:
+        raise RuntimeError("expected three HTTP disconnect trials")
+    for i, trial in enumerate(trials, 1):
+        clear = trial["cleared_while_lock_held"]
+        elapsed = trial["first_clear_observed_ms"]
+        if (trial["trial"] != i or trial["blocked_before_disconnect"] is not True
+                or trial["client_socket_closed"] is not True or trial["samples"] < 1
+                or type(clear) is not bool or trial["still_waiting_before_release"] is not (not clear)
+                or not math.isfinite(trial["observation_ms"]) or trial["observation_ms"] < 0
+                or (clear and (elapsed is None or not math.isfinite(elapsed) or elapsed < 0))
+                or (not clear and (elapsed is not None or trial["observation_ms"] < 2000))
+                or any(trial[key] != 200 for key in ("healthz_during_lock", "readiness_after_release",
+                                                      "valid_login_after_release"))):
+            raise RuntimeError("invalid HTTP disconnect observation")
+
+
 def usage(pid):
     status = dict(line.split(":", 1) for line in
                   Path(f"/proc/{pid}/status").read_text().splitlines() if ":" in line)
@@ -499,11 +581,11 @@ def benchmark(args):
                "MAIL_PROVIDER": "disabled", "LOG_TO_FILE": "false", "RUST_LOG": "warn",
                "HTTP_LOG_BODY_MAX_BYTES": "0", "DB_POOL_SIZE": "10",
                "ADMIN_CLIENT_ID": "fixture-admin", "ADMIN_CLIENT_SECRET": secrets.token_urlsafe(32)}
-        if args.observe_acquire_locks or args.http_pool_failure:
+        if args.observe_acquire_locks or args.http_pool_failure or args.http_disconnect:
             env["DATABASE_URL"] += f"?application_name={APP_NAME}"
         if args.observe_acquire_locks:
             env.update(KEYLO_K0_OBSERVE="1", RUST_LOG="warn,sqlx::pool::acquire=info")
-        if args.http_pool_failure:
+        if args.http_pool_failure or args.http_disconnect:
             env["DB_POOL_SIZE"] = "1"
         db_options = dict(host="127.0.0.1", port=pg_port, user="postgres",
                           password=pg_password, dbname="keylo_k0", connect_timeout=2,
@@ -623,7 +705,7 @@ def benchmark(args):
                 # completes. Only then is the fixture-cleanup marker populated.
                 return schema_result
             password = "Synthetic-Fixture9!" + secrets.token_hex(8)
-            if args.http_pool_failure:
+            if args.http_pool_failure or args.http_disconnect:
                 user = "http-pool-fixture"
                 assert_response(request(http_port, "/v1/auth/register", {
                     "username": user, "email": user + "@example.test", "password": password}), 200)
@@ -631,7 +713,8 @@ def benchmark(args):
                 if migrations != len(list((source / "migrations").glob("*.sql"))):
                     raise RuntimeError("successful migration count differs from source")
                 schema_result = {
-                    "schema_version": 1, "kind": "disposable_http_pool_failure",
+                    "schema_version": 1, "kind": ("disposable_http_disconnect" if args.http_disconnect
+                                                    else "disposable_http_pool_failure"),
                     "keylo_sha": revision, "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
                     "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                     "cargo_lock_sha256": hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
@@ -643,10 +726,15 @@ def benchmark(args):
                     "scope": "unmodified runtime with controlled disposable single-connection pool",
                     "binary_origin": ("prior verified schema fixture" if evidence is not None else "locked release build"),
                     "prior_binary_evidence_sha256": hashlib.sha256(evidence).hexdigest() if evidence is not None else None,
-                    "trials": http_pool_failure_trials(http_port, db_options, sql, log_path, user, password),
-                    "unobserved": ["HTTP client disconnect cancellation", "cancel after permit acquisition",
-                                   "connection establishment failure", "production pool configuration",
-                                   "natural workload attribution"],
+                    "trials": (http_disconnect_trials(http_port, db_options, sql, user, password)
+                               if args.http_disconnect else
+                               http_pool_failure_trials(http_port, db_options, sql, log_path, user, password)),
+                    "unobserved": (["HTTP handler cancellation internals", "database cancellation signal",
+                                    "valid-auth disconnect side effects", "production configuration",
+                                    "natural workload attribution"] if args.http_disconnect else
+                                   ["HTTP client disconnect cancellation", "cancel after permit acquisition",
+                                    "connection establishment failure", "production pool configuration",
+                                    "natural workload attribution"]),
                 }
                 return schema_result
             accounts = [f"baseline-user-{i}" for i in range(8)]
@@ -839,17 +927,19 @@ def main():
                         help="capture disposable public catalog after actual migrations; no load test")
     parser.add_argument("--http-pool-failure", action="store_true",
                         help="verify HTTP readiness and authentication under controlled pool contention")
+    parser.add_argument("--http-disconnect", action="store_true",
+                        help="observe PostgreSQL lock waiter after controlled HTTP socket disconnect")
     parser.add_argument("--verified-binary-evidence", type=Path,
-                        help="reuse binary for HTTP pool failure or role evidence with matching prior schema fixture evidence")
+                        help="reuse binary for HTTP pool failure, HTTP disconnect or role evidence with matching prior schema fixture evidence")
     parser.add_argument("--role-evidence", action="store_true",
                         help="schema-only mode with actual role catalog and rollback-only privilege probes")
     args = parser.parse_args()
     if args.role_evidence and not args.schema_only:
         parser.error("role evidence requires schema-only mode")
-    if args.verified_binary_evidence and not (args.http_pool_failure or args.role_evidence):
-        parser.error("verified binary reuse is limited to HTTP pool failure or role evidence mode")
-    if args.http_pool_failure and (args.schema_only or args.observe_acquire_locks):
-        parser.error("HTTP pool failure mode is separate from other experiment modes")
+    if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence):
+        parser.error("verified binary reuse is limited to HTTP failure or role evidence modes")
+    if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks)) > 1:
+        parser.error("experiment modes are mutually exclusive")
     if args.observe_acquire_locks != bool(args.observation_base_sha):
         parser.error("observation requires --observe-acquire-locks and --observation-base-sha together")
     if args.schema_only and args.observe_acquire_locks:
@@ -862,6 +952,8 @@ def main():
         print("K0 schema catalog complete; fixture cleanup confirmed")
     elif args.http_pool_failure:
         print("K0 HTTP pool failure complete; two trials and fixture cleanup confirmed")
+    elif args.http_disconnect:
+        print("K0 HTTP disconnect observation complete; three trials and fixture cleanup confirmed")
     else:
         print("K0 baseline complete; fixture cleanup confirmed; 300 requests measured")
 

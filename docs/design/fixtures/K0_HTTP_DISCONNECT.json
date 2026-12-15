@@ -1,0 +1,70 @@
+{
+  "binary_origin": "prior verified schema fixture",
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "database_migrations": 46,
+  "database_pool_size": 1,
+  "fixture_cleanup_confirmed": true,
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "kind": "disposable_http_disconnect",
+  "postgres_version": "17.12",
+  "prior_binary_evidence_sha256": "56dbcd3c646c5c802db0f4aeadd4916ef1f2950bfc3922fbf2a7bfb1d707ed18",
+  "redis_version": "8.6.2",
+  "runner_sha256": "2fc1703eac793018395eb4c037beaf0fc70ac5d5c3be03a4a5d88c35a3cb4f34",
+  "runtime_binary_sha256": "506f215674f231f322ad5061778714e0756b6dbc703a057623ca1db05f426505",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "unmodified runtime with controlled disposable single-connection pool",
+  "source_tree_sha": "4190cbf3f12be81f44f74b0999647966f960d9c2",
+  "trials": [
+    {
+      "blocked_before_disconnect": true,
+      "cleared_while_lock_held": false,
+      "client_socket_closed": true,
+      "first_clear_observed_ms": null,
+      "healthz_during_lock": 200,
+      "observation_ms": 2040.671,
+      "readiness_after_release": 200,
+      "samples": 32,
+      "still_waiting_before_release": true,
+      "trial": 1,
+      "valid_login_after_release": 200
+    },
+    {
+      "blocked_before_disconnect": true,
+      "cleared_while_lock_held": false,
+      "client_socket_closed": true,
+      "first_clear_observed_ms": null,
+      "healthz_during_lock": 200,
+      "observation_ms": 2047.293,
+      "readiness_after_release": 200,
+      "samples": 32,
+      "still_waiting_before_release": true,
+      "trial": 2,
+      "valid_login_after_release": 200
+    },
+    {
+      "blocked_before_disconnect": true,
+      "cleared_while_lock_held": false,
+      "client_socket_closed": true,
+      "first_clear_observed_ms": null,
+      "healthz_during_lock": 200,
+      "observation_ms": 2010.896,
+      "readiness_after_release": 200,
+      "samples": 32,
+      "still_waiting_before_release": true,
+      "trial": 3,
+      "valid_login_after_release": 200
+    }
+  ],
+  "unobserved": [
+    "HTTP handler cancellation internals",
+    "database cancellation signal",
+    "valid-auth disconnect side effects",
+    "production configuration",
+    "natural workload attribution"
+  ]
+}
