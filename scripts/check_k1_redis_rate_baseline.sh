@@ -19,17 +19,31 @@ cleanup() {
 trap cleanup EXIT
 docker_local run --detach --rm --network host --cidfile "$cid_dir/container" "$image" \
     --bind 127.0.0.1 --port "$port" --requirepass "$password" --save '' --appendonly no >/dev/null
-container=$(cat "$cid_dir/container")
+export KEYLO_K1_TEST_REDIS_PORT="$port"
+export KEYLO_K1_TEST_REDIS_PASSWORD="$password"
+# Probe directly from the host; some isolated daemons disallow docker exec.
 ping_redis() {
-    docker_local exec -e REDISCLI_AUTH="$password" "$container" redis-cli -p "$port" ping
+    python3 - <<'PY'
+import os
+import socket
+
+port = int(os.environ["KEYLO_K1_TEST_REDIS_PORT"])
+password = os.environ["KEYLO_K1_TEST_REDIS_PASSWORD"]
+with socket.create_connection(("127.0.0.1", port), timeout=1) as conn:
+    with conn.makefile("rb") as replies:
+        conn.sendall(f"*2\r\n$4\r\nAUTH\r\n${len(password)}\r\n{password}\r\n".encode())
+        if replies.readline() != b"+OK\r\n":
+            raise SystemExit("Redis authentication failed")
+        conn.sendall(b"*1\r\n$4\r\nPING\r\n")
+        if replies.readline() != b"+PONG\r\n":
+            raise SystemExit("Redis PING failed")
+PY
 }
 for attempt in {1..50}; do
-    if [[ "$(ping_redis 2>/dev/null || true)" == PONG ]]; then
+    if ping_redis 2>/dev/null; then
         break
     fi
     sleep 0.2
 done
-[[ "$(ping_redis)" == PONG ]]
-export KEYLO_K1_TEST_REDIS_PORT="$port"
-export KEYLO_K1_TEST_REDIS_PASSWORD="$password"
+ping_redis
 cargo test --locked --release --test k1_redis_rate_baseline -- rate07_shared_bucket_and_command_failure_baseline --ignored --exact --nocapture
