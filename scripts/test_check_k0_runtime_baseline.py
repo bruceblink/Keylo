@@ -185,6 +185,25 @@ class UnknownLoginDiagnosticTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 unknown_diagnostic.evaluate(arms, CalibrationTests.runner_hash)
 
+    def test_rounding_enclosure_accepts_actual_short_control_and_rejects_tamper(self):
+        # Real failed control retained in the evidence, not a new throughput budget.
+        for elapsed, rate in ((.0486, 2058.926), (.0344, 2906.417), (.038, 2628.262),
+                              (1.2155, 82.268), (2, 50)):
+            with self.subTest(elapsed=elapsed, rate=rate):
+                self.assertTrue(unknown_diagnostic.rounded_throughput_consistent(100, elapsed, rate))
+        for elapsed, rate in ((.038, 2627), (.038, 2640), (2, 50.1), (0, 50),
+                              (.038, float("nan")), (-.038, 2628.262)):
+            with self.subTest(elapsed=elapsed, rate=rate):
+                self.assertFalse(unknown_diagnostic.rounded_throughput_consistent(100, elapsed, rate))
+
+    def test_profile_rejects_throughput_outside_rounding_enclosure(self):
+        arms = self.arms()
+        trial = arms[1]["result"]["trials"][0]
+        trial.update(elapsed_seconds=.038, throughput_rps=2640)
+        arms[1]["raw_sha256"] = unknown_diagnostic.digest(arms[1]["result"])
+        with self.assertRaisesRegex(ValueError, "published rounding intervals"):
+            unknown_diagnostic.evaluate(arms, CalibrationTests.runner_hash)
+
     def test_offline_diagnostic_requires_independent_digest_and_every_raw_arm(self):
         import hashlib
         with tempfile.TemporaryDirectory() as root:
