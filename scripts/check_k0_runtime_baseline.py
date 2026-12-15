@@ -185,8 +185,8 @@ def assert_response(result, expected, credential=False):
         raise RuntimeError("unexpected credential issuance")
 
 
-def request(port, path, data=None):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=12)
+def request(port, path, data=None, *, timeout=12):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
     start = time.perf_counter_ns()
     try:
         conn.request("GET" if data is None else "POST", path,
@@ -203,6 +203,80 @@ def request(port, path, data=None):
         return resp.status, body, (time.perf_counter_ns() - start) / 1e6
     finally:
         conn.close()
+
+
+def verify_http_pool_denial(result, status, public_error):
+    assert_response(result, status)
+    _, body, elapsed = result
+    if any(key in body for key in ("access_token", "refresh_token", "id_token")):
+        raise RuntimeError("credential field present in denial")
+    if status == 500:
+        if body != {"code": 1006, "error": public_error, "message": "Database error"}:
+            raise RuntimeError("authentication database error contract changed")
+    elif body.get("error_code") != public_error:
+        raise RuntimeError("readiness database error contract changed")
+    if not math.isfinite(elapsed) or elapsed < 0:
+        raise RuntimeError("invalid HTTP elapsed time")
+    return {"http_status": status, "error": public_error,
+            "elapsed_ms": round(elapsed, 3), "credential_fields_present": False}
+
+
+def http_pool_failure_trials(port, db_options, sql, log_path, user, password):
+    import psycopg
+
+    trials = []
+    for index in range(2):
+        offset = log_path.stat().st_size
+        with psycopg.connect(**db_options) as blocker:
+            blocker_pid = blocker.info.backend_pid
+            blocker.execute("lock table users in access exclusive mode")
+
+            def blocked():
+                # Exactly one application connection, directly waiting on this
+                # transaction. The observer connects independently.
+                rows = sql("select pid, %s = any(pg_blocking_pids(pid)) "
+                           "from pg_stat_activity where datname=current_database() "
+                           "and application_name=%s", (blocker_pid, APP_NAME))
+                return len(rows) == 1 and rows[0][1] is True
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                holder = executor.submit(request, port, "/v1/auth/token",
+                                         {"client_id": f"pool-holder-{index}",
+                                          "client_secret": "wrong-fixture"}, timeout=75)
+                try:
+                    poll(blocked, timeout=5)
+                    ready = verify_http_pool_denial(request(port, "/readyz"), 503,
+                                                   "database_not_ready")
+                    if ready["elapsed_ms"] < 1900 or not blocked():
+                        raise RuntimeError("readiness timeout under confirmed contention missing")
+                    assert_response(request(port, "/healthz"), 200)
+                    denied = verify_http_pool_denial(
+                        request(port, "/v1/auth/token",
+                                {"client_id": user, "client_secret": password}, timeout=50),
+                        500, "database_error")
+                    if not blocked() or holder.done():
+                        raise RuntimeError("sole application connection no longer blocked")
+                finally:
+                    blocker.rollback()
+                assert_response(holder.result(timeout=15), 401)
+        assert_response(request(port, "/readyz"), 200)
+        assert_response(request(port, "/v1/auth/token",
+                                {"client_id": user, "client_secret": password}), 200, True)
+        with log_path.open("rb") as file:
+            file.seek(offset)
+            logs = file.read().decode("utf-8", errors="replace")
+        pool_timeout_logs = (logs.count("Database error getting user: PoolTimedOut")
+                             + logs.count("Database error getting user: pool timed out while waiting for an open connection"))
+        if (pool_timeout_logs != 1
+                or logs.count("database readiness probe timed out") != 1):
+            raise RuntimeError("expected SQLx timeout and readiness timeout diagnostics missing or ambiguous")
+        trials.append({"trial": index + 1, "sole_connection_blocked_before_and_after": True,
+                       "readiness_denial": ready, "auth_denial": denied,
+                       "auth_pool_timeout_log_confirmed": True,
+                       "readiness_timeout_log_confirmed": True,
+                       "healthz_during_contention": 200, "holder_after_release": 401,
+                       "readiness_after_release": 200, "valid_login_after_release": 200})
+    return trials
 
 
 def usage(pid):
@@ -341,6 +415,16 @@ def collect_catalog(sql, expected_tables):
     return catalog
 
 
+def verify_cached_http_binary(evidence, revision, tree, binary_hash, rustc):
+    if (evidence.get("kind") != "disposable_public_schema_catalog"
+            or evidence.get("fixture_cleanup_confirmed") is not True
+            or evidence.get("keylo_sha") != revision
+            or evidence.get("source_tree_sha") != tree
+            or evidence.get("runtime_binary_sha256") != binary_hash
+            or evidence.get("rustc") != rustc):
+        raise RuntimeError("cached binary does not match prior verified fixture evidence")
+
+
 def benchmark(args):
     import psycopg
     import redis
@@ -351,15 +435,23 @@ def benchmark(args):
         raise RuntimeError("source must be clean and at the requested full SHA")
     if args.observe_acquire_locks:
         validate_observation_source(source, revision, args.observation_base_sha)
-    build_env = dict(os.environ, CARGO_TARGET_DIR=str(source / "target"))
-    run(["cargo", "build", "--locked", "--release", "--bin", "keylo"],
-        cwd=source, env=build_env, timeout=1800)
+    evidence = None
+    if args.verified_binary_evidence:
+        evidence = args.verified_binary_evidence.read_bytes()
+    else:
+        build_env = dict(os.environ, CARGO_TARGET_DIR=str(source / "target"))
+        run(["cargo", "build", "--locked", "--release", "--bin", "keylo"],
+            cwd=source, env=build_env, timeout=1800)
     if run(["git", "rev-parse", "HEAD"], cwd=source) != revision or run(
             ["git", "status", "--porcelain"], cwd=source):
         raise RuntimeError("source changed while building")
     binary = source / "target/release/keylo"
     with binary.open("rb") as file:
         binary_hash = hashlib.file_digest(file, "sha256").hexdigest()
+    if evidence is not None:
+        verify_cached_http_binary(json.loads(evidence), revision,
+                                  run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
+                                  binary_hash, run(["rustc", "--version"], cwd=source))
     identity = secrets.token_hex(12)
     docker = Docker(args.docker_sudo, identity)
     docker_version = docker.call("info", "--format", "{{.ServerVersion}}")
@@ -406,9 +498,12 @@ def benchmark(args):
                "MAIL_PROVIDER": "disabled", "LOG_TO_FILE": "false", "RUST_LOG": "warn",
                "HTTP_LOG_BODY_MAX_BYTES": "0", "DB_POOL_SIZE": "10",
                "ADMIN_CLIENT_ID": "fixture-admin", "ADMIN_CLIENT_SECRET": secrets.token_urlsafe(32)}
-        if args.observe_acquire_locks:
+        if args.observe_acquire_locks or args.http_pool_failure:
             env["DATABASE_URL"] += f"?application_name={APP_NAME}"
+        if args.observe_acquire_locks:
             env.update(KEYLO_K0_OBSERVE="1", RUST_LOG="warn,sqlx::pool::acquire=info")
+        if args.http_pool_failure:
+            env["DB_POOL_SIZE"] = "1"
         db_options = dict(host="127.0.0.1", port=pg_port, user="postgres",
                           password=pg_password, dbname="keylo_k0", connect_timeout=2,
                           application_name="keylo-k0-observer")
@@ -513,6 +608,32 @@ def benchmark(args):
                 # completes. Only then is the fixture-cleanup marker populated.
                 return schema_result
             password = "Synthetic-Fixture9!" + secrets.token_hex(8)
+            if args.http_pool_failure:
+                user = "http-pool-fixture"
+                assert_response(request(http_port, "/v1/auth/register", {
+                    "username": user, "email": user + "@example.test", "password": password}), 200)
+                assert_response(login(user, password), 200, credential=True)
+                if migrations != len(list((source / "migrations").glob("*.sql"))):
+                    raise RuntimeError("successful migration count differs from source")
+                schema_result = {
+                    "schema_version": 1, "kind": "disposable_http_pool_failure",
+                    "keylo_sha": revision, "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
+                    "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                    "cargo_lock_sha256": hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
+                    "runtime_binary_sha256": binary_hash,
+                    "rustc": run(["rustc", "--version"], cwd=source),
+                    "postgres_version": sql("show server_version")[0][0],
+                    "redis_version": redis_version, "images": IMAGES,
+                    "database_migrations": migrations, "database_pool_size": 1,
+                    "scope": "unmodified runtime with controlled disposable single-connection pool",
+                    "binary_origin": ("prior verified schema fixture" if evidence is not None else "locked release build"),
+                    "prior_binary_evidence_sha256": hashlib.sha256(evidence).hexdigest() if evidence is not None else None,
+                    "trials": http_pool_failure_trials(http_port, db_options, sql, log_path, user, password),
+                    "unobserved": ["HTTP client disconnect cancellation", "cancel after permit acquisition",
+                                   "connection establishment failure", "production pool configuration",
+                                   "natural workload attribution"],
+                }
+                return schema_result
             accounts = [f"baseline-user-{i}" for i in range(8)]
             for user in accounts:
                 assert_response(request(http_port, "/v1/auth/register", {
@@ -701,7 +822,15 @@ def main():
     parser.add_argument("--observation-base-sha")
     parser.add_argument("--schema-only", action="store_true",
                         help="capture disposable public catalog after actual migrations; no load test")
+    parser.add_argument("--http-pool-failure", action="store_true",
+                        help="verify HTTP readiness and authentication under controlled pool contention")
+    parser.add_argument("--verified-binary-evidence", type=Path,
+                        help="HTTP pool failure only: reuse binary with matching prior schema fixture evidence")
     args = parser.parse_args()
+    if args.verified_binary_evidence and not args.http_pool_failure:
+        parser.error("verified binary reuse is limited to HTTP pool failure mode")
+    if args.http_pool_failure and (args.schema_only or args.observe_acquire_locks):
+        parser.error("HTTP pool failure mode is separate from other experiment modes")
     if args.observe_acquire_locks != bool(args.observation_base_sha):
         parser.error("observation requires --observe-acquire-locks and --observation-base-sha together")
     if args.schema_only and args.observe_acquire_locks:
@@ -712,6 +841,8 @@ def main():
     publish(args.output, result)
     if args.schema_only:
         print("K0 schema catalog complete; fixture cleanup confirmed")
+    elif args.http_pool_failure:
+        print("K0 HTTP pool failure complete; two trials and fixture cleanup confirmed")
     else:
         print("K0 baseline complete; fixture cleanup confirmed; 300 requests measured")
 

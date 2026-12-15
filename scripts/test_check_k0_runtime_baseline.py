@@ -44,6 +44,32 @@ class BaselineTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 baseline.assert_response(row, status, credential)
 
+    def test_http_pool_denials_require_public_error_and_no_token_fields(self):
+        body = {"code": 1006, "error": "database_error", "message": "Database error"}
+        self.assertEqual(baseline.verify_http_pool_denial((500, body, 30000), 500,
+                         "database_error")["http_status"], 500)
+        ready = {"error_code": "database_not_ready"}
+        self.assertEqual(baseline.verify_http_pool_denial((503, ready, 2000), 503,
+                         "database_not_ready")["http_status"], 503)
+        for status, payload, error in [
+            (500, dict(body, refresh_token=None), "database_error"),
+            (500, dict(body, message="private connection detail"), "database_error"),
+            (503, {"error_code": "redis_not_ready"}, "database_not_ready"),
+            (503, dict(ready, id_token="synthetic"), "database_not_ready"),
+        ]:
+            with self.assertRaises(RuntimeError):
+                baseline.verify_http_pool_denial((status, payload, 2000), status, error)
+
+    def test_cached_http_binary_requires_exact_verified_source_and_binary(self):
+        evidence = {"kind": "disposable_public_schema_catalog", "fixture_cleanup_confirmed": True,
+                    "keylo_sha": "commit", "source_tree_sha": "tree",
+                    "runtime_binary_sha256": "digest", "rustc": "toolchain"}
+        baseline.verify_cached_http_binary(evidence, "commit", "tree", "digest", "toolchain")
+        for key in evidence:
+            with self.assertRaises(RuntimeError):
+                baseline.verify_cached_http_binary(dict(evidence, **{key: None}),
+                                                   "commit", "tree", "digest", "toolchain")
+
     def test_cleanup_only_removes_owned_containers(self):
         docker = baseline.Docker(False, "synthetic")
         docker.call = Mock(side_effect=["owned-a\nowned-b", "", "", ""])
