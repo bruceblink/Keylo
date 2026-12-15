@@ -1,0 +1,484 @@
+{
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "database_migrations": 46,
+  "database_pool_size": 1,
+  "fixture_cleanup_confirmed": true,
+  "heartbeat": {
+    "application_affinity": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "disturbed_interval_ms": 250.0,
+    "heartbeat_affinity": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "heartbeat_cpu_ms": 4.795,
+    "samples": 235,
+    "schema_version": 1,
+    "scope": "independent process, monotonic timestamps, no DB or log reads; gap intersects window, not exact host pause",
+    "shares_application_cpus": true,
+    "target_interval_ms": 20.0,
+    "windows": [
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 4688.805,
+        "intersecting_intervals": 234,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.18,
+        "timing_disturbed": false,
+        "window": "all_trials"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 278.969,
+        "intersecting_intervals": 15,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.099,
+        "timing_disturbed": false,
+        "window": "trial_1_fault_http"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 266.172,
+        "intersecting_intervals": 14,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.104,
+        "timing_disturbed": false,
+        "window": "trial_1_recovery"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 249.932,
+        "intersecting_intervals": 14,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.105,
+        "timing_disturbed": false,
+        "window": "trial_2_fault_http"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 263.128,
+        "intersecting_intervals": 14,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.086,
+        "timing_disturbed": false,
+        "window": "trial_2_recovery"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 271.934,
+        "intersecting_intervals": 14,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.102,
+        "timing_disturbed": false,
+        "window": "trial_3_fault_http"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 262.2,
+        "intersecting_intervals": 14,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.18,
+        "timing_disturbed": false,
+        "window": "trial_3_recovery"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 254.0,
+        "intersecting_intervals": 14,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.086,
+        "timing_disturbed": false,
+        "window": "trial_4_fault_http"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 262.142,
+        "intersecting_intervals": 14,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.082,
+        "timing_disturbed": false,
+        "window": "trial_4_recovery"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 250.441,
+        "intersecting_intervals": 13,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.103,
+        "timing_disturbed": false,
+        "window": "trial_5_fault_http"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 264.994,
+        "intersecting_intervals": 14,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.115,
+        "timing_disturbed": false,
+        "window": "trial_5_recovery"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 251.113,
+        "intersecting_intervals": 14,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.1,
+        "timing_disturbed": false,
+        "window": "trial_6_fault_http"
+      },
+      {
+        "disturbed_intervals": 0,
+        "elapsed_ms": 267.537,
+        "intersecting_intervals": 14,
+        "max_disturbed_overlap_ms": 0.0,
+        "max_interval_ms": 20.112,
+        "timing_disturbed": false,
+        "window": "trial_6_recovery"
+      }
+    ]
+  },
+  "heartbeat_helper_sha256": "40305418ee35491d55ea74c4df502cc41c1e44673ab371c144e71dbfddc0fdcd",
+  "helper_sha256": "f343bbfef80cf2b03637dcf518bc2ac8b501c975483171260e901ca5be335519",
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "81bd9657cbd5157cec4830db98ca0116e668da48",
+  "kind": "disposable_auth_commit_ack",
+  "observation_base_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "patch_sha256": "f0ed95ed7c58fc594712e257ce96552112165dc1bc66932c77c2d3839917e2e3",
+  "postgres_version": "17.12",
+  "redis_version": "8.6.2",
+  "runner_sha256": "78cdbc69d9b58fe22d63bb1b56f05d15a25c8109d87334e6c109c73c1a2f525e",
+  "runtime_binary_sha256": "5d21393a88cd3491c68b99f05f6ec118f6866d245cacad7da37fe0cf8d62a885",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "actual password authentication session creation; paired COMMIT not forwarded or COMMIT acknowledgement not forwarded; no automatic replay",
+  "session_policy": "multi_session",
+  "source_tree_sha": "8d4301be316a1826c6a351708c0b8c8b1deafea6",
+  "trials": [
+    {
+      "after_cut": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 1,
+        "token_rows": 0
+      },
+      "after_recovery": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "token_rows": 1
+      },
+      "arm": "before_commit",
+      "credential_fields_absent": true,
+      "http_ms": 278.44,
+      "http_status": 500,
+      "initial": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "new_backend": true,
+      "old_backend_exited": true,
+      "public_error_contract": true,
+      "readiness": 200,
+      "recovery_markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "phase:session_insert_completed",
+        "phase:returned_success",
+        "drop:returned_success"
+      ],
+      "recovery_status": 200,
+      "trial": 1,
+      "wire": {
+        "commit_forwarded": false,
+        "cut": "commit_not_forwarded",
+        "inserts": 2
+      }
+    },
+    {
+      "after_cut": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "token_rows": 1
+      },
+      "after_recovery": {
+        "active_pairs": 2,
+        "sessions": 2,
+        "success_audits": 2,
+        "token_rows": 2
+      },
+      "arm": "after_commit",
+      "credential_fields_absent": true,
+      "http_ms": 249.482,
+      "http_status": 500,
+      "initial": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "new_backend": true,
+      "old_backend_exited": true,
+      "public_error_contract": true,
+      "readiness": 200,
+      "recovery_markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "phase:session_insert_completed",
+        "phase:returned_success",
+        "drop:returned_success"
+      ],
+      "recovery_status": 200,
+      "trial": 2,
+      "wire": {
+        "commit_forwarded": true,
+        "cut": "commit_complete_not_forwarded",
+        "inserts": 2
+      }
+    },
+    {
+      "after_cut": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 1,
+        "token_rows": 0
+      },
+      "after_recovery": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "token_rows": 1
+      },
+      "arm": "before_commit",
+      "credential_fields_absent": true,
+      "http_ms": 271.498,
+      "http_status": 500,
+      "initial": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "new_backend": true,
+      "old_backend_exited": true,
+      "public_error_contract": true,
+      "readiness": 200,
+      "recovery_markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "phase:session_insert_completed",
+        "phase:returned_success",
+        "drop:returned_success"
+      ],
+      "recovery_status": 200,
+      "trial": 3,
+      "wire": {
+        "commit_forwarded": false,
+        "cut": "commit_not_forwarded",
+        "inserts": 2
+      }
+    },
+    {
+      "after_cut": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "token_rows": 1
+      },
+      "after_recovery": {
+        "active_pairs": 2,
+        "sessions": 2,
+        "success_audits": 2,
+        "token_rows": 2
+      },
+      "arm": "after_commit",
+      "credential_fields_absent": true,
+      "http_ms": 253.52,
+      "http_status": 500,
+      "initial": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "new_backend": true,
+      "old_backend_exited": true,
+      "public_error_contract": true,
+      "readiness": 200,
+      "recovery_markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "phase:session_insert_completed",
+        "phase:returned_success",
+        "drop:returned_success"
+      ],
+      "recovery_status": 200,
+      "trial": 4,
+      "wire": {
+        "commit_forwarded": true,
+        "cut": "commit_complete_not_forwarded",
+        "inserts": 2
+      }
+    },
+    {
+      "after_cut": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 1,
+        "token_rows": 0
+      },
+      "after_recovery": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 2,
+        "token_rows": 1
+      },
+      "arm": "before_commit",
+      "credential_fields_absent": true,
+      "http_ms": 249.969,
+      "http_status": 500,
+      "initial": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "new_backend": true,
+      "old_backend_exited": true,
+      "public_error_contract": true,
+      "readiness": 200,
+      "recovery_markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "phase:session_insert_completed",
+        "phase:returned_success",
+        "drop:returned_success"
+      ],
+      "recovery_status": 200,
+      "trial": 5,
+      "wire": {
+        "commit_forwarded": false,
+        "cut": "commit_not_forwarded",
+        "inserts": 2
+      }
+    },
+    {
+      "after_cut": {
+        "active_pairs": 1,
+        "sessions": 1,
+        "success_audits": 1,
+        "token_rows": 1
+      },
+      "after_recovery": {
+        "active_pairs": 2,
+        "sessions": 2,
+        "success_audits": 2,
+        "token_rows": 2
+      },
+      "arm": "after_commit",
+      "credential_fields_absent": true,
+      "http_ms": 250.674,
+      "http_status": 500,
+      "initial": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "drop:session_insert_pending"
+      ],
+      "new_backend": true,
+      "old_backend_exited": true,
+      "public_error_contract": true,
+      "readiness": 200,
+      "recovery_markers": [
+        "phase:entered",
+        "phase:user_lookup_pending",
+        "phase:user_lookup_completed",
+        "phase:session_insert_pending",
+        "phase:session_insert_completed",
+        "phase:returned_success",
+        "drop:returned_success"
+      ],
+      "recovery_status": 200,
+      "trial": 6,
+      "wire": {
+        "commit_forwarded": true,
+        "cut": "commit_complete_not_forwarded",
+        "inserts": 2
+      }
+    }
+  ],
+  "unobserved": [
+    "single-session takeover",
+    "refresh rotation",
+    "production network and load"
+  ],
+  "wire_totals": {
+    "cancel": 0,
+    "invalid": 0,
+    "relay_error": 0,
+    "startup": 7
+  }
+}
