@@ -413,7 +413,7 @@ GitHub Actions [独立实验 49490140136](https://github.com/bruceblink/Keylo/ac
 
 本专项的研究判据通过，但业务一致性缺口已被真实复现：取消可能撤销唯一旧会话而没有签发替代会话，接管审计与结果也可能不一致。K2 统一会话必须将撤销、替代会话持久化及相应审计的事务边界、提交结果未知与重试策略作为显式验收条件；K0/K1.1 当前不提前实现 K2，不将普通 CI 或此实验成功作为全阶段验收。实际业务 COMMIT 应答丢失尚未验证；保留 Draft 及其余门禁。
 
-## 23.2 实际认证会话 COMMIT 应答丢失（执行器已提交，真实验收待完成）
+## 23.2 实际认证会话 COMMIT 应答丢失（研究专项已验收）
 
 复用冻结基线 `55b7ea758d1892a84533fc4485d16e11a7ebec2f` 的隔离 lifecycle tree `8d4301be316a1826c6a351708c0b8c8b1deafea6`，在单连接池、`multi_session`、明文 loopback PostgreSQL 中运行真实 `/v1/auth/token`。新增 [业务提交故障执行器](../../scripts/check_k0_auth_commit_ack.py)，只在 session_insert_pending 静态生命周期窗口同一连接观察到两条 INSERT CommandComplete 后，识别精确 Simple Query COMMIT。六个独立合成账号按两臂交替三轮：禁止转发 COMMIT；或转发 COMMIT 后丢弃精确 CommandComplete(COMMIT)。关闭两侧连接，不自动重试，不保存任何 SQL、凭据、Token 或 PostgreSQL 私有标识。
 
@@ -435,10 +435,20 @@ GitHub Actions [独立实验 49490140136](https://github.com/bruceblink/Keylo/ac
 
 ```bash
 python3 scripts/check_k0_auth_commit_evidence.py /path/to/result.json \\
-  --expected-sha256 <trusted-raw-json-sha256> \\
+  --expected-sha256 "$EXPECTED_SHA256" \\
   --scripts /path/to/exact-run-checkout/scripts
 ````
 
+### 23.2.3 真实业务 COMMIT 应答丢失六轮验收通过
+
+[独立真实运行 49506946713](https://github.com/bruceblink/Keylo/actions/runs/49506946713) 所有步骤成功。下载 [artifact 16861549789](https://github.com/bruceblink/Keylo/actions/runs/49506946713/artifacts/16861549789)，独立复算 ZIP SHA-256 `3f8bfc8d58ddfbc14cd79f5146d19d8cdcc3ab48e805a949d342c3aad6c68fd8` 与原始 [K0_AUTH_COMMIT_ACK.json](fixtures/K0_AUTH_COMMIT_ACK.json) SHA-256 `be5619d39efc1db0539d4a6ab99a69f607c2bdc5f712edc4ecc11ec09e8028c0`，与 Actions 打印摘要及原始 JSON 字节完全一致。离线验收器复算该次运行 runner/helper/heartbeat/patch 四个摘要并验证 complete、clean_timing、baseline_state_matched、fixture_cleanup_confirmed 均为 true，before_commit_zero_pairs=3、after_commit_one_pair=3。工作流提交 `0c48d99af93226aca5a470c59ea59382a03017af`，实际隔离源码 `81bd9657cbd5157cec4830db98ca0116e668da48`、tree `8d4301be316a1826c6a351708c0b8c8b1deafea6`、Rust 1.100.1/PostgreSQL 17.12/Redis 8.6.2、46 项迁移、单连接池。代理 startup=7，cancel/invalid/relay_error 均为 0。独立心跳 235 样本，最大间隔 20.180 ms，完整窗口无受扰，容器清理确认。
+
+- COMMIT 未转发 3/3：已收到两次 INSERT 确认，HTTP 500/1006/database_error 且无凭据字段，独立查询 session/Token/活跃对均为 0，成功审计 1 条；后续显式恢复登录 200 后产生 1 个活跃会话对及第二条成功审计。
+- COMMIT 已转发但 CommandComplete(COMMIT) 未转发 3/3：同一 HTTP 500 和公开错误契约、无凭据字段；独立查询 session/Token/活跃对各 1，成功审计 1 条；显式恢复登录 200 后出现 2 个活跃会话对及第二条成功审计。
+- 两臂六轮均从旧 backend 退出、readiness 200 到新 backend 登录成功，处理器标记在 session_insert_pending Drop，故障请求耗时 249.482–278.440 ms（隔离环境 HTTP 全流程，不是 COMMIT 延迟或生产 SLO）。
+
+本次确认真实密码登录在相同公开失败响应下可出现不同已提交状态。不得依据 HTTP 500 推定事务回滚，亦不得认为未交付的凭据对应会话不存在。后续 K1.2/K1.3 权威写入须保持不确定提交拒绝、禁止自动回补/恢复已消费状态；K2 统一会话须明确未交付会话、事务原子性、可控幂等重试与成功审计定义。当前未声称真实生产、单会话强制接管的 COMMIT 应答丢失、refresh rotation 或其他业务事务已验证；不改变本阶段范围或门禁。
+
 ## 24. 阶段门禁
 
-K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。独立新探针五轮验证明文 startup 停滞、连接交付前 permit 后取消及同池恢复；新异常仍无精确归因；HTTP 主动关闭三轮均观察到约两秒后的数据库锁等待仍存续，已记录旧运行时缺口；TLS 受控握手失败与严格验证恢复已完成五轮；已建立明文 SQL 连接执行中断线五轮验证客户端错误、释放受控锁后回滚与新连接恢复，断线后锁等待仍存在；提交应答丢失五组配对已验证同类客户端 I/O 错误对应零行或一行已提交标记；正确凭据断开六轮已补齐两种时点的有限状态观测（无新增 session/Token，后期断开保留早期成功审计）；隔离标记六轮已直接观测 handler 在等待期 Drop、同时数据库锁等待仍存续；独立环境取消协议六轮及前后对照真实通过，应用窗口零 CancelRequest、同 backend readiness 恢复；单会话强制接管取消两臂各三轮已真实观测旧会话撤销、无替代会话及审计差异，其他策略与实际业务 COMMIT 应答丢失未验证；自然热点负载实测 129 个低于 20 ms 的完成锁等待及 8 个更长事件、原混合组无达到 1 ms 日志阈值的事件；日志观测开销六组配对已实测、两组开启有明显长尾且无大于等于 50ms 的观测线程间隔；阈值以下、失败/取消及精确长尾归因、完整观测成本和性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
+K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。独立新探针五轮验证明文 startup 停滞、连接交付前 permit 后取消及同池恢复；新异常仍无精确归因；HTTP 主动关闭三轮均观察到约两秒后的数据库锁等待仍存续，已记录旧运行时缺口；TLS 受控握手失败与严格验证恢复已完成五轮；已建立明文 SQL 连接执行中断线五轮验证客户端错误、释放受控锁后回滚与新连接恢复，断线后锁等待仍存在；提交应答丢失五组配对已验证同类客户端 I/O 错误对应零行或一行已提交标记；正确凭据断开六轮已补齐两种时点的有限状态观测（无新增 session/Token，后期断开保留早期成功审计）；隔离标记六轮已直接观测 handler 在等待期 Drop、同时数据库锁等待仍存续；独立环境取消协议六轮及前后对照真实通过，应用窗口零 CancelRequest、同 backend readiness 恢复；单会话强制接管取消两臂各三轮已真实观测旧会话撤销、无替代会话及审计差异；真实 multi_session 密码登录 COMMIT 两臂各三轮已验证相同 500/无凭据响应分别对应零或一个已提交活跃会话对，其他策略、refresh rotation、生产网络与负载未验证；自然热点负载实测 129 个低于 20 ms 的完成锁等待及 8 个更长事件、原混合组无达到 1 ms 日志阈值的事件；日志观测开销六组配对已实测、两组开启有明显长尾且无大于等于 50ms 的观测线程间隔；阈值以下、失败/取消及精确长尾归因、完整观测成本和性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
