@@ -34,10 +34,10 @@ def positive(value):
     return type(value) in (float, int) and math.isfinite(value) and value > 0
 
 
-def validate_arm(result, runner_hash):
+def validate_arm(result, runner_hash, *, expected_sha=BASE):
     require(result["schema_version"] == 1 and "observation" not in result,
             "expected unmodified baseline")
-    require(result["keylo_sha"] == BASE and result["runner_sha256"] == runner_hash,
+    require(result["keylo_sha"] == expected_sha and result["runner_sha256"] == runner_hash,
             "frozen source or runner mismatch")
     require(re.fullmatch("[0-9a-f]{64}", result["runtime_binary_sha256"]), "invalid binary digest")
     require(result["images"] == baseline.IMAGES and result["concurrency"] == 4
