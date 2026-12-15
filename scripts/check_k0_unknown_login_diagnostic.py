@@ -5,7 +5,7 @@ This is a diagnostic, not an acceptance or optimization threshold.
 import argparse
 import hashlib
 import json
-import math
+from decimal import Decimal
 import re
 import statistics
 import subprocess
@@ -38,6 +38,22 @@ def digest(value):
     return hashlib.sha256((json.dumps(value, indent=2, sort_keys=True, allow_nan=False) + "\n").encode()).hexdigest()
 
 
+def rounded_throughput_consistent(count, elapsed_seconds, throughput_rps):
+    """Check existence of a common true duration/rate within published rounding."""
+    if type(count) is not int or count <= 0 or not (
+            calibration.positive(elapsed_seconds) and calibration.positive(throughput_rps)):
+        return False
+    elapsed = Decimal(str(elapsed_seconds))
+    rate = Decimal(str(throughput_rps))
+    # metrics() independently rounds duration to 4 and rate to 3 places.
+    # The enclosure is inclusive at ties and is not a performance tolerance.
+    duration_half_step = Decimal("0.00005")
+    rate_half_step = Decimal("0.0005")
+    elapsed_low, elapsed_high = max(Decimal(0), elapsed - duration_half_step), elapsed + duration_half_step
+    rate_low, rate_high = max(Decimal(0), rate - rate_half_step), rate + rate_half_step
+    return elapsed_low * rate_low <= Decimal(count) <= elapsed_high * rate_high
+
+
 def validate_profile(result, profile, runner_hash):
     require = calibration.require
     require(result["kind"] == "disposable_unknown_login_profile" and result["profile"] == profile,
@@ -63,8 +79,8 @@ def validate_profile(result, profile, runner_hash):
                 "HTTP outcomes mismatch")
         require(calibration.positive(trial["throughput_rps"]) and calibration.positive(trial["elapsed_seconds"]),
                 "invalid throughput")
-        require(math.isclose(trial["throughput_rps"], 100 / trial["elapsed_seconds"], rel_tol=.001),
-                "throughput inconsistent with elapsed duration")
+        require(rounded_throughput_consistent(trial["count"], trial["elapsed_seconds"], trial["throughput_rps"]),
+                "throughput inconsistent with published rounding intervals")
         require(("login_ok" in trial) == (profile == "mixed"), "unexpected successful-login measurements")
         for key, count in COUNTS[profile].items():
             group = trial[key]
