@@ -16,9 +16,50 @@ import check_k0_lock_observation_overhead as overhead
 import check_k0_auth_cancel_observation as lifecycle
 import check_k0_pg_cancel_wire as wire
 import check_k0_login_relay_diagnostic as diagnostic
+import check_k0_heartbeat as heartbeat
 
 
 class BaselineTests(unittest.TestCase):
+    def test_heartbeat_distinguishes_overlapping_and_disjoint_gaps(self):
+        ms = 1_000_000
+        samples = [t*ms for t in (0, 20, 40, 340, 360, 380)]
+        rows = heartbeat.summarize(samples, [("clean", 1*ms, 40*ms),
+                                             ("overlap", 30*ms, 50*ms),
+                                             ("after", 340*ms, 379*ms)])
+        self.assertFalse(rows[0]["timing_disturbed"])
+        self.assertTrue(rows[1]["timing_disturbed"])
+        self.assertEqual(rows[1]["max_interval_ms"], 300)
+        self.assertEqual(rows[1]["max_disturbed_overlap_ms"], 10)
+        self.assertFalse(rows[2]["timing_disturbed"])
+
+    def test_heartbeat_rejects_uncovered_or_invalid_samples(self):
+        for samples, windows in (([0, 20], [("late", 1, 21)]),
+                                 ([0, 20], [("empty", 10, 10)]),
+                                 ([0, 20, 20], [("duplicate", 1, 20)]),
+                                 ([0, -1], [("regression", 0, 1)])):
+            with self.subTest(samples=samples, windows=windows), self.assertRaises(RuntimeError):
+                heartbeat.summarize(samples, windows)
+
+    def test_heartbeat_child_covers_live_window_and_is_reaped(self):
+        import os
+        import time
+        with heartbeat.Heartbeat(sorted(os.sched_getaffinity(0))[:1]) as sampler:
+            start = time.monotonic_ns()
+            time.sleep(.08)
+            sampler.mark("live", start)
+        self.assertEqual(sampler.process.returncode, 0)
+        self.assertEqual([w["window"] for w in sampler.report["windows"]], ["all_trials", "live"])
+        self.assertGreaterEqual(sampler.report["samples"], 2)
+        self.assertGreaterEqual(sampler.report["windows"][1]["elapsed_ms"], 80)
+
+    def test_heartbeat_child_reaped_on_experiment_exception(self):
+        import os
+        with self.assertRaisesRegex(ValueError, "fixture failed"):
+            with heartbeat.Heartbeat(sorted(os.sched_getaffinity(0))[:1]) as sampler:
+                raise ValueError("fixture failed")
+        self.assertEqual(sampler.process.returncode, 0)
+        self.assertIsNone(sampler.report)
+
     def test_relay_diagnostic_keeps_timeouts_distinct_from_success(self):
         import copy
         good = dict(outcome="response", status=200, credential=True, elapsed_ms=22,

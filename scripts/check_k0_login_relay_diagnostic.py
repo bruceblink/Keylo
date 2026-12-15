@@ -29,7 +29,7 @@ def capture_request(port, path, data):
                 "elapsed_ms": round((time.monotonic() - started) * 1000, 3)}
 
 
-def sample_login(port, user, password, log, pid, monitor):
+def sample_login(port, user, password, log, pid, monitor, heartbeat=None, label=None):
     offset = log.stat().st_size
     start = time.monotonic()
     before = usage(pid)["cpu_seconds"]
@@ -38,9 +38,14 @@ def sample_login(port, user, password, log, pid, monitor):
     previous = start
     samples = 0
     states = set()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(capture_request, port, "/v1/auth/token",
+    def timed_request():
+        started_ns = time.monotonic_ns()
+        result = capture_request(port, "/v1/auth/token",
                                  {"client_id": user, "client_secret": password})
+        return result, started_ns, time.monotonic_ns()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(timed_request)
         while True:
             now = time.monotonic()
             gap = max(gap, (now - previous) * 1000)
@@ -58,7 +63,9 @@ def sample_login(port, user, password, log, pid, monitor):
             states.update((state or "none", wait or "none") for state, wait in rows)
             samples += 1
             if future.done():
-                result = future.result()
+                result, http_start_ns, http_end_ns = future.result()
+                if heartbeat is not None:
+                    heartbeat.mark(label + "_http", http_start_ns, http_end_ns)
                 break
             time.sleep(.1)
     # One final snapshot after the HTTP exchange; no assertion that a marker
