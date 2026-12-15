@@ -57,6 +57,29 @@ class BaselineTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 diagnostic.verify_trials(bad)
 
+    def test_failed_wire_diagnostic_cannot_claim_success_or_complete_trials(self):
+        import copy
+        counts = dict(startup=0, cancel=0, invalid=0, relay_error=0)
+        obs = dict(before_release=counts, after_readiness=counts,
+                   disconnect_observation_ms=1000, readiness_elapsed_ms=3,
+                   same_backend_after_readiness=True, original_backend_present_after_readiness=True,
+                   ready_status=200)
+        data = dict(failed_trial=1, stage="before_user_lookup", completed_trials=[],
+                    wire_observation=obs, normal_login_diagnostic=dict(outcome="timeout",
+                    status=None, credential=None, elapsed_ms=12000, samples=100,
+                    max_sample_gap_ms=150, process_cpu_ms=1000))
+        wire.verify_failed_wire_diagnostic(data)
+        for change in ("trial", "success", "sequence"):
+            bad = copy.deepcopy(data)
+            if change == "trial":
+                bad["failed_trial"] = 2
+            elif change == "success":
+                bad["normal_login_diagnostic"].update(outcome="response", status=200, credential=True)
+            else:
+                bad["stage"] = "before_session_insert"
+            with self.assertRaises(RuntimeError):
+                wire.verify_failed_wire_diagnostic(bad)
+
     def test_wire_cached_binary_requires_full_isolated_build_provenance(self):
         evidence = dict(kind="disposable_instrumented_auth_cancel_observation",
                         fixture_cleanup_confirmed=True, keylo_sha="rev", source_tree_sha="tree",
