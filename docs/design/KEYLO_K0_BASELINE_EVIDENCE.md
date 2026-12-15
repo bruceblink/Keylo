@@ -370,6 +370,18 @@ Sprite 独立心跳复跑在启动阶段经 300 秒 Rust 版本查询后超时�
 
 新增 [取消协议证据验收器](../../scripts/check_k0_wire_evidence.py)，以冻结 base/tree/Cargo.lock、当前 runner、patch、生命周期、wire 与心跳助手摘要为来源检查，要求已完成六轮、前后真实取消阳性对照、HTTP/状态/阶段一致性、aggregate wire 计数、完整心跳窗口与清理确认。区分结构完整、心跳时间未受扰、与冻结基线状态一致三项结果；后两项任一不成立返回非零，不将环境受扰证据或状态差异当作验收通过。CLI 用法：`python3 scripts/check_k0_wire_evidence.py <result.json>`。验收器不能独立证明运行真实性，必须同时核对可信执行记录与原始 artifact 摘要；不从单个诊断推断生产性能或取消时序。55 项框架测试及 12 项 CI 范围测试通过。
 
+### 21.5 独立环境真实六轮验收通过
+
+GitHub Actions [独立实验 49490140136](https://github.com/bruceblink/Keylo/actions/runs/49490140136) 成功，执行证据提交 `4bec3510c78d67ef58a7e095acac23c94b01189c`。原始 [K0_AUTH_CANCEL_WIRE_HEARTBEAT.json](fixtures/K0_AUTH_CANCEL_WIRE_HEARTBEAT.json) 同工作流输出逐字节一致，SHA-256 `08fb08e5f94c81d4241b46b5ec0f25b5e4ec2866af4c217c65d2690cea702d8b`；[artifact 16855043126](https://github.com/bruceblink/Keylo/actions/runs/49490140136/artifacts/16855043126)，ZIP SHA-256 由 GitHub 记录为 `863d928f02fada38f5e327ad900b15fc2ec8fa89358d5b3d670d3be98af02175`（未独立下载 ZIP 复算）。Ubuntu 24.04 runner 同一冻结 base/tree/patch、Cargo.lock 与工具链重新构建，隔离观测提交 `0ac2c488abee15709f2ae88ba8eab86bb9c2adf0`，新 binary SHA-256 `5d21393a88cd3491c68b99f05f6ec118f6866d245cacad7da37fe0cf8d62a885`。不同构建环境的二进制摘要不要求相同，源码树及依赖来源一致。
+
+- 前后 CancelRequest 阳性对照均通过，真实 PostgreSQL SQLSTATE 57014、锁仍持有且控制连接可复用。六轮均在外部锁释放前观测到 handler pending guard Drop；六轮原 backend 在锁持有窗口仍等待，释放后同 backend 恢复 readiness，耗时 1.172–3.272 ms。
+- 断开至 readiness 六个观测窗口均零转发 CancelRequest；全局 startup=3、cancel=2（均为阳性对照）、invalid=0、relay_error=0。仅适用于该隔离明文代理与受控路径，不证明其他路径、TLS 或生产运行时。
+- 外部锁观测 1003.775–1027.260 ms，六轮恢复登录 297.878–331.327 ms，CPU 增量 290–320 ms，全部 HTTP 200 且签发状态符合预期。断开后无新增 session、token 或有效行对；查询用户前三轮无成功审计，会话插入前三轮各保留一条早期成功审计。
+- 心跳 1145 个样本，23.006703 秒全轮窗口，最大间隔 20.398 ms，无达到 250 ms 的长间隔，四 CPU 与应用共享；不能回溯证明 Sprite 异常或冻结生产阈值。
+- 原始 JSON SHA-256 与工作流打印摘要一致，新离线验收器返回 complete=true、clean_timing=true、baseline_state_matched=true、trials=6、observed_app_window_cancels=0、fixture_cleanup_confirmed=true；CI 独立清理检查成功。55 项框架测试及 12 项 CI 范围测试通过。
+
+本项取消协议及受控连接恢复观测完成；保留旧失败证据，不重复运行成功对照来追求更低延迟。下一项为隔离验证 COMMIT 应答丢失及单会话接管取消的状态边界，仍未通过 K0/K1.1 全部门禁。
+
 ## 22. 阶段门禁
 
 K0 部分证据已补齐，K1.1 仍为候选。保留实际运行数据、源码清单、已知差异及未验证项；不得基于本报告宣布 K0/K1.1 阶段通过。已补齐关键词命中路径和固定向量的逐项证据分类；独立研究和新版执行器已补充成功连接池获取分布及同配置重复、实际受控锁时长；独立 SQLx 探针已验证池耗尽超时、等待期取消、复用和关闭池拒绝；真实 HTTP 单连接池受控耗尽两轮已验证认证与 readiness 超时拒绝、无令牌和释放后恢复。独立新探针五轮验证明文 startup 停滞、连接交付前 permit 后取消及同池恢复；新异常仍无精确归因；HTTP 主动关闭三轮均观察到约两秒后的数据库锁等待仍存续，已记录旧运行时缺口；TLS 受控握手失败与严格验证恢复已完成五轮；已建立明文 SQL 连接执行中断线五轮验证客户端错误、释放受控锁后回滚与新连接恢复，断线后锁等待仍存在；提交应答丢失、正确凭据断开六轮已补齐两种时点的有限状态观测（无新增 session/Token，后期断开保留早期成功审计）；隔离标记六轮已直接观测 handler 在等待期 Drop、同时数据库锁等待仍存续；数据库取消信号、连接清理时序、其他断开时点及单会话副作用、自然热点负载实测 129 个低于 20 ms 的完成锁等待及 8 个更长事件、原混合组无达到 1 ms 日志阈值的事件；日志观测开销六组配对已实测、两组开启有明显长尾且无大于等于 50ms 的观测线程间隔；阈值以下、失败/取消及精确长尾归因、完整观测成本和性能阈值、实际部署角色权限、未来运行角色和其他契约缺口仍待验证，再进行本 PR 验收。K1.2 不提前进入。
