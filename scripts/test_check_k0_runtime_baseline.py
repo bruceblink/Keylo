@@ -25,6 +25,7 @@ import check_k0_auth_commit_evidence as auth_evidence
 import check_k0_performance_calibration as calibration
 import check_k0_performance_calibration_evidence as calibration_evidence
 import check_k0_archived_aa as archived_aa
+import check_k0_performance_holdout as holdout
 import check_k0_unknown_login_diagnostic as unknown_diagnostic
 
 
@@ -154,6 +155,73 @@ class CalibrationTests(unittest.TestCase):
         arms[0]["raw_sha256"] = "0"*64
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
             calibration.evaluate(arms, self.runner_hash)
+
+
+class PerformanceHoldoutTests(unittest.TestCase):
+    def arms(self, runner_hash=CalibrationTests.runner_hash):
+        arms = CalibrationTests().arms()
+        for arm in arms:
+            arm["result"].update(keylo_sha=holdout.BASE, runner_sha256=runner_hash)
+            arm["raw_sha256"] = holdout.canonical_digest(arm["result"])
+        return arms
+
+    def set_unknown(self, arms, arm_index, seed_index, p95):
+        arm = arms[arm_index]
+        result = arm["result"]["trials"][seed_index]["login_unknown"]
+        result.update(p95_ms=p95, p99_ms=max(p95,result["p99_ms"]))
+        arm["raw_sha256"] = holdout.canonical_digest(arm["result"])
+
+    def test_absolute_candidate_does_not_rewrite_old_ratio_decision(self):
+        arms = self.arms()
+        for i, arm in enumerate(arms):
+            if arm["label"] == "B":
+                for seed in range(3):
+                    self.set_unknown(arms, i, seed, 15)
+        result = holdout.evaluate(arms, CalibrationTests.runner_hash)
+        self.assertFalse(result["within_original_ratio_budget"])
+        self.assertTrue(result["within_proposed_holdout_budget"])
+        self.assertEqual(result["summary"][holdout.UNKNOWN]["median_absolute_difference_ms"],5)
+        self.assertEqual(result["paired_trials"],12)
+        self.assertFalse(result["thresholds_approved"])
+
+    def test_worst_absolute_guard_keeps_single_outlier(self):
+        arms = self.arms()
+        self.set_unknown(arms, 0, 0, 31)
+        result = holdout.evaluate(arms, CalibrationTests.runner_hash)
+        self.assertFalse(result["within_proposed_holdout_budget"])
+        self.assertEqual(result["summary"][holdout.UNKNOWN]["worst_absolute_difference_ms"],21)
+
+    def test_unchanged_throughput_and_latency_guards(self):
+        arms = self.arms()
+        arms[0]["result"]["trials"][0]["all"]["p99_ms"] = 60
+        arms[0]["raw_sha256"] = holdout.canonical_digest(arms[0]["result"])
+        self.assertFalse(holdout.evaluate(arms, CalibrationTests.runner_hash)["within_proposed_holdout_budget"])
+
+    def test_rejects_old_source_in_holdout_and_diagnostic_profile(self):
+        for change in ({"keylo_sha": calibration.BASE},{"kind":"disposable_unknown_login_profile"}):
+            arms = self.arms()
+            arms[0]["result"].update(change)
+            arms[0]["raw_sha256"] = holdout.canonical_digest(arms[0]["result"])
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                holdout.evaluate(arms, CalibrationTests.runner_hash)
+
+    def test_replay_rejects_missing_raw_arm_or_changed_result(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)
+            runner_hash=hashlib.sha256(Path(baseline.__file__).read_bytes()).hexdigest()
+            arms=self.arms(runner_hash)
+            for arm in arms:
+                baseline.publish(path/f"block-{arm['block']}-{arm['label']}.json",arm["result"])
+            result=path/"result.json"
+            baseline.publish(result,holdout.evaluate(arms,runner_hash))
+            digest=hashlib.sha256(result.read_bytes()).hexdigest()
+            self.assertTrue(holdout.verify(path,digest)["evidence_complete"])
+            with self.assertRaisesRegex(ValueError,"trusted CI log"):
+                holdout.verify(path,"0"*64)
+            (path/"block-1-A.json").unlink()
+            with self.assertRaises(FileNotFoundError):
+                holdout.verify(path,digest)
 
 
 class UnknownLoginDiagnosticTests(unittest.TestCase):
