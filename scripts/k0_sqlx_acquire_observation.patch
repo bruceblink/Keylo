@@ -1,0 +1,33 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index dd2443a4f1cbcac583b3b5635c5c5786046a4c6d..591773311c4ce5d5dd1d0737e6cb893bedaf0fba 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1648,0 +1649 @@ dependencies = [
++ "log",
+diff --git a/Cargo.toml b/Cargo.toml
+index 87c4519a360e74f2e4b39e573e60e0b3757b0632..cbfd7ad1621849b1a044b75c2ff19569e01e27aa 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -28,0 +29 @@ tracing = "0.1"
++log = "=0.4.29"
+diff --git a/src/db/mod.rs b/src/db/mod.rs
+index b17235764e94d6f60c79ec0e7f5f6bba54185653..d86b5595ce082b425c3aa496dc57b8dd99c6d734 100644
+--- a/src/db/mod.rs
++++ b/src/db/mod.rs
+@@ -65,7 +65,9 @@ pub async fn init_db_pool(database_url: &str) -> Result<PgPool> {
+-    let pool = tokio::time::timeout(
+-        DATABASE_CONNECT_TIMEOUT,
+-        PgPoolOptions::new()
+-            .max_connections(max_connections)
+-            .connect(database_url),
+-    )
+-    .await??;
++    let options = PgPoolOptions::new().max_connections(max_connections);
++    // Isolated K0 measurement patch only. Record successful SQLx acquisition durations.
++    let options = if std::env::var("KEYLO_K0_OBSERVE").as_deref() == Ok("1") {
++        options.acquire_time_level(log::LevelFilter::Info)
++    } else {
++        options
++    };
++    let pool =
++        tokio::time::timeout(DATABASE_CONNECT_TIMEOUT, options.connect(database_url)).await??;

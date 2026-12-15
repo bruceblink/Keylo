@@ -16,6 +16,7 @@ import math
 import os
 from pathlib import Path
 import random
+import re
 import secrets
 import socket
 import subprocess
@@ -28,6 +29,10 @@ IMAGES = {
     "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17",
 }
 SEEDS = (20261214, 20261215, 20261216)
+OBSERVATION_PATCH = Path(__file__).with_name("k0_sqlx_acquire_observation.patch")
+LOCK_LOG_THRESHOLD_MS = 20
+CONTROLLED_LOCK_HOLDS_MS = (100, 250, 500)
+APP_NAME = "keylo-k0-runtime"
 
 
 def run(args, *, timeout=60, cwd=None, env=None):
@@ -82,6 +87,86 @@ def metrics(rows, elapsed):
             f"p{int(p * 100)}_ms": percentile(samples, p)
             for p in (.50, .95, .99)}}
     return result
+
+
+def duration_summary(samples):
+    if any(not math.isfinite(value) or value < 0 for value in samples):
+        raise ValueError("invalid duration sample")
+    return {"count": len(samples), **(
+        {"min_ms": round(min(samples), 3), "max_ms": round(max(samples), 3),
+         **{f"p{int(p * 100)}_ms": percentile(samples, p) for p in (.50, .95, .99)}}
+        if samples else {})}
+
+
+def acquisition_durations(log):
+    # SQLx emits this field only after a successful acquisition, including slow
+    # acquisitions. Never export raw logs, SQL, IDs or unrelated numeric fields.
+    durations = []
+    for line in log.splitlines():
+        plain = re.sub(r"\x1b\[[0-9;]*m", "", line)
+        if not re.search(r"(?:^|\s)sqlx::pool::acquire:", plain):
+            continue
+        match = re.search(r"\bacquired_after_secs=([^\s]+)", plain)
+        if match:
+            try:
+                durations.append(float(match[1]) * 1000)
+            except ValueError:
+                raise ValueError("invalid SQLx acquisition duration") from None
+    return duration_summary(durations)
+
+
+def lock_durations(lines, expected_pid=None):
+    # PostgreSQL logs 'still waiting' after deadlock_timeout and 'acquired'
+    # when a waited-for lock is actually acquired. The partial wait is NOT
+    # another completed sample. Only this fixture's Keylo sessions qualify.
+    pattern = re.compile(
+        r"^\d{4}-\d{2}-\d{2} .* \[\d+\] keylo-k0-runtime LOG:\s+"
+        r"process (\d+) (acquired|still waiting for) [A-Za-z]+Lock on .+ after ([0-9.]+) ms(?:\s|$)"
+    )
+    completed = []
+    waiting = 0
+    for line in lines:
+        match = pattern.search(line)
+        if match and (expected_pid is None or int(match[1]) == expected_pid):
+            if match[2] == "acquired":
+                completed.append(float(match[3]))
+            else:
+                waiting += 1
+    return {"completed": duration_summary(completed), "still_waiting_events": waiting}
+
+
+def new_log_lines(before, after):
+    if after[:len(before)] != before:
+        raise RuntimeError("fixture log history changed during observation")
+    return after[len(before):]
+
+
+def observe_start(docker, pg, log_path):
+    return log_path.stat().st_size, docker.logs(pg)
+
+
+def observe_end(docker, pg, log_path, start, lock_pid=None):
+    offset, pg_before = start
+    with log_path.open("rb") as file:
+        file.seek(offset)
+        acquired = acquisition_durations(file.read().decode("utf-8", errors="replace"))
+    locks = lock_durations(new_log_lines(pg_before, docker.logs(pg)), lock_pid)
+    if acquired["count"] == 0:
+        raise RuntimeError("no successful SQLx acquisition events observed")
+    return {"sqlx_successful_acquisition": acquired,
+            "postgres_lock_waits_at_or_above_threshold": locks}
+
+
+def validate_observation_source(source, revision, base):
+    if not base or len(base) != 40:
+        raise RuntimeError("observation requires the exact full base SHA")
+    parents = run(["git", "rev-list", "--parents", "-n", "1", revision], cwd=source).split()
+    if parents != [revision, base]:
+        raise RuntimeError("observation source must be one isolated patch commit on the requested base")
+    diff = run(["git", "diff", "--binary", "--full-index", "--unified=0", "--no-color", "--no-ext-diff",
+                "--no-renames", base, revision], cwd=source)
+    if diff != OBSERVATION_PATCH.read_text(encoding="utf-8").strip():
+        raise RuntimeError("isolated source does not match the tracked observation patch")
 
 
 def workload(seed, accounts):
@@ -143,6 +228,13 @@ class Docker:
         return self.call("run", "-d", "--network", "host", "--label", self.label,
                          "--name", name, *args, timeout=120)
 
+    def logs(self, cid):
+        result = subprocess.run(self.prefix + ["logs", cid], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, timeout=30, check=False)
+        if result.returncode:
+            raise RuntimeError("fixture log read failed")
+        return result.stdout.splitlines()
+
     def owned(self):
         return self.call("ps", "-aq", "--filter", f"label={self.label}").splitlines()
 
@@ -178,6 +270,8 @@ def benchmark(args):
     revision = run(["git", "rev-parse", "HEAD"], cwd=source)
     if revision != args.expected_sha or run(["git", "status", "--porcelain"], cwd=source):
         raise RuntimeError("source must be clean and at the requested full SHA")
+    if args.observe_acquire_locks:
+        validate_observation_source(source, revision, args.observation_base_sha)
     build_env = dict(os.environ, CARGO_TARGET_DIR=str(source / "target"))
     run(["cargo", "build", "--locked", "--release", "--bin", "keylo"],
         cwd=source, env=build_env, timeout=1800)
@@ -233,6 +327,9 @@ def benchmark(args):
                "MAIL_PROVIDER": "disabled", "LOG_TO_FILE": "false", "RUST_LOG": "warn",
                "HTTP_LOG_BODY_MAX_BYTES": "0", "DB_POOL_SIZE": "10",
                "ADMIN_CLIENT_ID": "fixture-admin", "ADMIN_CLIENT_SECRET": secrets.token_urlsafe(32)}
+        if args.observe_acquire_locks:
+            env["DATABASE_URL"] += f"?application_name={APP_NAME}"
+            env.update(KEYLO_K0_OBSERVE="1", RUST_LOG="warn,sqlx::pool::acquire=info")
         db_options = dict(host="127.0.0.1", port=pg_port, user="postgres",
                           password=pg_password, dbname="keylo_k0", connect_timeout=2,
                           application_name="keylo-k0-observer")
@@ -275,18 +372,24 @@ def benchmark(args):
                        "tup_inserted,tup_updated,tup_deleted,deadlocks,blk_read_time,"
                        "blk_write_time from pg_stat_database where datname=current_database()) s")[0][0]
 
+        log_path = root / "keylo.log"
+        pg_observation_flags = (
+            ["-c", f"deadlock_timeout={LOCK_LOG_THRESHOLD_MS}ms", "-c", "log_lock_waits=on",
+             "-c", "log_line_prefix=%m [%p] %a ", "-c", "log_parameter_max_length=0",
+             "-c", "log_parameter_max_length_on_error=0"]
+            if args.observe_acquire_locks else [])
         try:
             pg = docker.create(f"keylo-k0-pg-{identity}", "--cpuset-cpus", cpus,
                                "--env-file", str(pg_env), IMAGES["postgres"], "postgres",
                                "-c", "listen_addresses=127.0.0.1", "-c", f"port={pg_port}",
-                               "-c", "track_io_timing=on")
+                               "-c", "track_io_timing=on", *pg_observation_flags)
             red = docker.create(f"keylo-k0-redis-{identity}", "--cpuset-cpus", cpus,
                                 "-v", f"{acl}:/tmp/keylo.acl:ro", IMAGES["redis"],
                                 "redis-server", "--bind", "127.0.0.1", "--port", str(redis_port),
                                 "--aclfile", "/tmp/keylo.acl", "--appendonly", "yes")
             poll(pg_ready)
             poll(redis_ready)
-            with (root / "keylo.log").open("w") as log:
+            with log_path.open("w") as log:
                 process = subprocess.Popen(["taskset", "-c", cpus, str(binary)], cwd=root,
                                            env=env, stdout=log, stderr=subprocess.STDOUT)
             poll(ready)
@@ -322,6 +425,8 @@ def benchmark(args):
                 # records counts, not SQL, IDs, or connection details. Sampling is
                 # not a per-request database lock duration distribution.
                 snapshots = []
+                observation_start = (observe_start(docker, pg, log_path)
+                                     if args.observe_acquire_locks else None)
                 start = time.perf_counter()
                 with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
                     futures = [executor.submit(work, job) for job in workload(seed, accounts)]
@@ -333,6 +438,8 @@ def benchmark(args):
                     rows = [future.result() for future in futures]
                 elapsed = max(row[3] for row in rows) - start
                 after = usage(process.pid)
+                observation = (observe_end(docker, pg, log_path, observation_start)
+                               if observation_start is not None else None)
                 time.sleep(1.1)
                 stats_after = db_stats()
                 trials.append({"seed": seed, **metrics(rows, elapsed),
@@ -343,26 +450,54 @@ def benchmark(args):
                                "lock_wait_sample_count": len(snapshots),
                                "lock_wait_positive_samples": sum(value > 0 for value in snapshots),
                                "lock_wait_max_backends": max(snapshots, default=0)})
-            # Force and observe one real database lock wait; do not infer wait
-            # duration from the end-to-end request or an arbitrary sleep.
-            with psycopg.connect(**db_options) as blocker:
-                blocker_pid = blocker.info.backend_pid
-                blocker.execute("lock table users in access exclusive mode")
-                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                    future = executor.submit(login, "baseline-lock-probe", "wrong-fixture")
-                    try:
-                        poll(lambda: bool(sql("select 1 from pg_stat_activity where "
-                                              "%s = any(pg_blocking_pids(pid))", (blocker_pid,))),
-                             timeout=5)
-                        detected = time.monotonic()
-                    finally:
-                        blocker.rollback()
-                    response = future.result(timeout=12)
-                    assert_response(response, 401)
-                    lock_probe = {"blocking_observed": True, "http_status": response[0],
-                                  "request_elapsed_ms": round(response[2], 3),
-                                  "release_to_response_ms_upper_bound":
-                                      round((time.monotonic() - detected) * 1000, 3)}
+                if observation is not None:
+                    trials[-1]["observed_durations"] = observation
+            # Controlled blocking is a separate experiment, not natural traffic.
+            lock_probes = []
+            holds = CONTROLLED_LOCK_HOLDS_MS if args.observe_acquire_locks else (0,)
+            for index, hold_ms in enumerate(holds):
+                observation_start = (observe_start(docker, pg, log_path)
+                                     if args.observe_acquire_locks else None)
+                with psycopg.connect(**db_options) as blocker:
+                    blocker_pid = blocker.info.backend_pid
+                    blocker.execute("lock table users in access exclusive mode")
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+                        future = executor.submit(login, f"baseline-lock-probe-{index}",
+                                                 "wrong-fixture")
+                        try:
+                            waiter = []
+                            def blocked():
+                                rows = sql("select pid from pg_stat_activity where "
+                                           "datname=current_database() and "
+                                           "%s = any(pg_blocking_pids(pid))", (blocker_pid,))
+                                if len(rows) != 1:
+                                    return False
+                                waiter[:] = [rows[0][0]]
+                                return True
+
+                            poll(blocked, timeout=5)
+                            detected = time.monotonic()
+                            time.sleep(hold_ms / 1000)
+                        finally:
+                            releasing = time.monotonic()
+                            blocker.rollback()
+                        response = future.result(timeout=12)
+                        completed = time.monotonic()
+                        assert_response(response, 401)
+                        probe = {"blocking_observed": True, "http_status": response[0],
+                                 "request_elapsed_ms": round(response[2], 3),
+                                 "hold_after_detection_ms": hold_ms,
+                                 "release_to_response_ms_upper_bound":
+                                     round((completed - releasing) * 1000, 3),
+                                 "detection_to_response_ms_upper_bound":
+                                     round((completed - detected) * 1000, 3)}
+                if observation_start is not None:
+                    observation = observe_end(docker, pg, log_path, observation_start, waiter[0])
+                    completed_locks = observation["postgres_lock_waits_at_or_above_threshold"]["completed"]
+                    if completed_locks["count"] == 0 or completed_locks["max_ms"] < hold_ms:
+                        raise RuntimeError("controlled PostgreSQL lock duration not confirmed")
+                    probe["observed_durations"] = observation
+                lock_probes.append(probe)
             for _ in range(5):
                 assert_response(login("baseline-lock-user", "wrong-fixture"), 401)
             assert_response(login("baseline-lock-user", "wrong-fixture"), 429)
@@ -399,7 +534,7 @@ def benchmark(args):
                       "postgres_version": sql("show server_version")[0][0],
                       "redis_version": redis_version, "database_migrations": migrations,
                       "public_tables": tables, "affinity_cpus": cpus, "concurrency": 4,
-                      "database_pool_size": 10, "trials": trials, "lock_probe": lock_probe,
+                      "database_pool_size": 10, "trials": trials, "lock_probe": lock_probes[0],
                       "security_checks": {"lock_threshold": 5, "malformed_counter": "denied_then_recovered",
                                           "redis_outage_requests": len(failures),
                                           "redis_outage_denied": sum(f[0] == 429 for f in failures),
@@ -408,6 +543,22 @@ def benchmark(args):
                       "unobserved": ["actual SQLx acquisition duration distribution",
                                      "database lock duration distribution", "exclusive host resources",
                                      "production traffic", "full vector adapters"]}
+            if args.observe_acquire_locks:
+                result["schema_version"] = 2
+                result["observation"] = {
+                    "base_sha": args.observation_base_sha,
+                    "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
+                    "patch_sha256": hashlib.sha256(OBSERVATION_PATCH.read_bytes()).hexdigest(),
+                    "postgres_log_lock_wait_threshold_ms": LOCK_LOG_THRESHOLD_MS,
+                    "controlled_lock_probes": lock_probes,
+                    "scope": "isolated instrumented build; not unmodified runtime",
+                    "method": "SQLx successful acquisitions and PostgreSQL completed lock log events, aggregated within workload/probe windows",
+                }
+                result["unobserved"] = [
+                    "SQLx unsuccessful/cancelled acquisitions and semaphore-only wait",
+                    "PostgreSQL lock waits below log threshold or unsuccessful waits",
+                    "exact request-to-pool or request-to-lock attribution",
+                    "exclusive host resources", "production traffic", "full vector adapters"]
         finally:
             try:
                 if process is not None:
@@ -430,7 +581,11 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--docker-sudo", action="store_true")
     parser.add_argument("--confirm-disposable-local-docker", action="store_true", required=True)
+    parser.add_argument("--observe-acquire-locks", action="store_true")
+    parser.add_argument("--observation-base-sha")
     args = parser.parse_args()
+    if args.observe_acquire_locks != bool(args.observation_base_sha):
+        parser.error("observation requires --observe-acquire-locks and --observation-base-sha together")
     if args.output.exists() or len(args.expected_sha) != 40:
         parser.error("require a new output file and full expected SHA")
     result = benchmark(args)
