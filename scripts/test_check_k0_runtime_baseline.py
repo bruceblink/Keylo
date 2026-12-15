@@ -268,6 +268,21 @@ class BaselineTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             pool_probe.verify_results(result)
 
+    def test_disconnect_observation_accepts_both_actual_outcomes(self):
+        trials = [{"trial": i, "blocked_before_disconnect": True,
+                   "client_socket_closed": True, "samples": 3, "observation_ms": 2001.0,
+                   "cleared_while_lock_held": False, "first_clear_observed_ms": None,
+                   "still_waiting_before_release": True, "healthz_during_lock": 200,
+                   "readiness_after_release": 200, "valid_login_after_release": 200}
+                  for i in range(1, 4)]
+        baseline.verify_http_disconnect_trials(trials)
+        trials[0].update(cleared_while_lock_held=True, first_clear_observed_ms=30.0,
+                         observation_ms=30.0, still_waiting_before_release=False)
+        baseline.verify_http_disconnect_trials(trials)
+        trials[0]["still_waiting_before_release"] = True
+        with self.assertRaises(RuntimeError):
+            baseline.verify_http_disconnect_trials(trials)
+
     def test_connection_failure_requires_observed_fault_and_fresh_backend(self):
         result = {"max_connections": 1, "acquire_timeout_ms": 500,
                   "trials": [{"trial": i,
