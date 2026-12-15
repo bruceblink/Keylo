@@ -881,10 +881,12 @@ def benchmark(args):
         redis_password = secrets.token_urlsafe(32)
         (sec / ".redis_password").write_text(redis_password, encoding="utf-8")
         run([sys.executable, str(source / "scripts/secret_tool.py"),
-             "generate-deployment", "--secret-dir", str(sec), "--keep-database-plain"])
+             "generate-deployment", "--secret-dir", str(sec), "--keep-database-plain"],
+            timeout=max(60, args.fixture_startup_timeout))
         run([sys.executable, str(source / "scripts/secret_tool.py"),
              "generate-rsa", "--out-private", str(root / "private.pem"),
-             "--out-public", str(root / "public.pem")])
+             "--out-public", str(root / "public.pem")],
+            timeout=max(60, args.fixture_startup_timeout))
         pg_password = (sec / ".database_password").read_text().strip()
         pg_env = root / "postgres.env"
         pg_env.write_text(f"POSTGRES_PASSWORD={pg_password}\nPOSTGRES_DB=keylo_k0\n")
