@@ -1,0 +1,2621 @@
+{
+  "arms": [
+    {
+      "block": 1,
+      "label": "A",
+      "raw_sha256": "29ecb4569685f414c66d3020936d870775c366ac98ca642a366e4fb27ac8a5fd",
+      "result": {
+        "affinity_cpus": "0,1,2,3",
+        "concurrency": 4,
+        "database_migrations": 46,
+        "database_pool_size": 10,
+        "docker_version": "28.0.4",
+        "fixture_cleanup_confirmed": true,
+        "images": {
+          "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+          "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+        },
+        "keylo_sha": "43b96131ae185ec8b3124c9529afe6575217e568",
+        "lock_probe": {
+          "blocking_observed": true,
+          "detection_to_response_ms_upper_bound": 1.292,
+          "hold_after_detection_ms": 0,
+          "http_status": 401,
+          "release_to_response_ms_upper_bound": 1.23,
+          "request_elapsed_ms": 5.873
+        },
+        "measurement_notes": [
+          "nearest-rank percentiles; throughput ends at the last response",
+          "PostgreSQL counter deltas include observer connections and asynchronous statistics",
+          "CPU affinity is shared, not an exclusive allocation",
+          "sampled lock counts do not measure every lock duration"
+        ],
+        "postgres_version": "17.12",
+        "public_tables": [
+          "_sqlx_migrations",
+          "audit_logs",
+          "authorization_audit_logs",
+          "blacklisted_tokens",
+          "clients",
+          "customer_support_access_grant_operations",
+          "customer_support_access_grants",
+          "customer_support_audit_logs",
+          "device_principal_scopes",
+          "email_verification_tokens",
+          "external_user_mappings",
+          "identity_sources",
+          "machine_credentials",
+          "mfa_recent_verifications",
+          "mfa_recovery_codes",
+          "mfa_totp_credentials",
+          "oauth_provider_credential_policy",
+          "oauth_providers",
+          "oidc_authorization_codes",
+          "oidc_browser_sessions",
+          "oidc_clients",
+          "oidc_upstream_authorizations",
+          "organization_memberships",
+          "organization_role_bindings",
+          "organizations",
+          "password_reset_tokens",
+          "permission_change_history",
+          "permissions",
+          "principal_roles",
+          "principals",
+          "refresh_session_tokens",
+          "refresh_sessions",
+          "refresh_tokens",
+          "resource_change_history",
+          "resource_permissions",
+          "resources",
+          "role_change_history",
+          "role_permissions",
+          "roles",
+          "service_clients",
+          "sessions",
+          "system_settings",
+          "user_oauth_accounts",
+          "user_roles",
+          "users"
+        ],
+        "redis_version": "8.6.2",
+        "runner_sha256": "fd07a539066f87d5e8790272bb3c103c2352c30442a193fa2a7058ab1e1bbee7",
+        "runtime_binary_sha256": "ce09e3d50b2f34466da14a8a7f31e32b1ce500d460a0fe9fba939ab297f7934a",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "schema_version": 1,
+        "security_checks": {
+          "lock_threshold": 5,
+          "malformed_counter": "denied_then_recovered",
+          "redis_outage_denied": 5,
+          "redis_outage_max_ms": 1.181,
+          "redis_outage_requests": 5,
+          "redis_recovery": true
+        },
+        "trials": [
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.618,
+              "p95_ms": 270.998,
+              "p99_ms": 282.996
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.101,
+              "blk_write_time": 0.0,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 59,
+              "tup_updated": 14,
+              "xact_commit": 259,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.385,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.338,
+              "p95_ms": 2.31,
+              "p99_ms": 3.064
+            },
+            "keylo_cpu_seconds": 4.9,
+            "keylo_peak_rss_kib": 18532,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 49,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 266.102,
+              "p95_ms": 282.996,
+              "p99_ms": 290.754
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.907,
+              "p95_ms": 5.278,
+              "p99_ms": 5.414
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 0.888,
+              "p95_ms": 3.681,
+              "p99_ms": 3.963
+            },
+            "seed": 20261214,
+            "throughput_rps": 72.205
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 2.947,
+              "p95_ms": 340.7,
+              "p99_ms": 390.897
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.18,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 73,
+              "tup_updated": 19,
+              "xact_commit": 317,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.7683,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.91,
+              "p95_ms": 2.947,
+              "p99_ms": 3.828
+            },
+            "keylo_cpu_seconds": 4.88,
+            "keylo_peak_rss_kib": 18644,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 64,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 288.884,
+              "p95_ms": 390.897,
+              "p99_ms": 446.112
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 5.29,
+              "p95_ms": 14.044,
+              "p99_ms": 21.818
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 2.657,
+              "p95_ms": 8.018,
+              "p99_ms": 11.792
+            },
+            "seed": 20261215,
+            "throughput_rps": 56.552
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.797,
+              "p95_ms": 273.639,
+              "p99_ms": 295.223
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.165,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 86,
+              "tup_updated": 22,
+              "xact_commit": 310,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.467,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.345,
+              "p95_ms": 2.39,
+              "p99_ms": 2.987
+            },
+            "keylo_cpu_seconds": 4.91,
+            "keylo_peak_rss_kib": 18728,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 52,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 264.449,
+              "p95_ms": 295.223,
+              "p99_ms": 299.882
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 4.213,
+              "p95_ms": 12.184,
+              "p99_ms": 14.843
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 0.942,
+              "p95_ms": 3.201,
+              "p99_ms": 6.924
+            },
+            "seed": 20261216,
+            "throughput_rps": 68.164
+          }
+        ],
+        "unobserved": [
+          "actual SQLx acquisition duration distribution",
+          "database lock duration distribution",
+          "exclusive host resources",
+          "production traffic",
+          "full vector adapters"
+        ]
+      }
+    },
+    {
+      "block": 1,
+      "label": "B",
+      "raw_sha256": "7ef568a98d798f1beaac3a1e9315616de68918702d8effc4ac3292dd2479d52f",
+      "result": {
+        "affinity_cpus": "0,1,2,3",
+        "concurrency": 4,
+        "database_migrations": 46,
+        "database_pool_size": 10,
+        "docker_version": "28.0.4",
+        "fixture_cleanup_confirmed": true,
+        "images": {
+          "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+          "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+        },
+        "keylo_sha": "43b96131ae185ec8b3124c9529afe6575217e568",
+        "lock_probe": {
+          "blocking_observed": true,
+          "detection_to_response_ms_upper_bound": 1.331,
+          "hold_after_detection_ms": 0,
+          "http_status": 401,
+          "release_to_response_ms_upper_bound": 1.268,
+          "request_elapsed_ms": 5.781
+        },
+        "measurement_notes": [
+          "nearest-rank percentiles; throughput ends at the last response",
+          "PostgreSQL counter deltas include observer connections and asynchronous statistics",
+          "CPU affinity is shared, not an exclusive allocation",
+          "sampled lock counts do not measure every lock duration"
+        ],
+        "postgres_version": "17.12",
+        "public_tables": [
+          "_sqlx_migrations",
+          "audit_logs",
+          "authorization_audit_logs",
+          "blacklisted_tokens",
+          "clients",
+          "customer_support_access_grant_operations",
+          "customer_support_access_grants",
+          "customer_support_audit_logs",
+          "device_principal_scopes",
+          "email_verification_tokens",
+          "external_user_mappings",
+          "identity_sources",
+          "machine_credentials",
+          "mfa_recent_verifications",
+          "mfa_recovery_codes",
+          "mfa_totp_credentials",
+          "oauth_provider_credential_policy",
+          "oauth_providers",
+          "oidc_authorization_codes",
+          "oidc_browser_sessions",
+          "oidc_clients",
+          "oidc_upstream_authorizations",
+          "organization_memberships",
+          "organization_role_bindings",
+          "organizations",
+          "password_reset_tokens",
+          "permission_change_history",
+          "permissions",
+          "principal_roles",
+          "principals",
+          "refresh_session_tokens",
+          "refresh_sessions",
+          "refresh_tokens",
+          "resource_change_history",
+          "resource_permissions",
+          "resources",
+          "role_change_history",
+          "role_permissions",
+          "roles",
+          "service_clients",
+          "sessions",
+          "system_settings",
+          "user_oauth_accounts",
+          "user_roles",
+          "users"
+        ],
+        "redis_version": "8.6.2",
+        "runner_sha256": "fd07a539066f87d5e8790272bb3c103c2352c30442a193fa2a7058ab1e1bbee7",
+        "runtime_binary_sha256": "ce09e3d50b2f34466da14a8a7f31e32b1ce500d460a0fe9fba939ab297f7934a",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "schema_version": 1,
+        "security_checks": {
+          "lock_threshold": 5,
+          "malformed_counter": "denied_then_recovered",
+          "redis_outage_denied": 5,
+          "redis_outage_max_ms": 0.92,
+          "redis_outage_requests": 5,
+          "redis_recovery": true
+        },
+        "trials": [
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.769,
+              "p95_ms": 274.027,
+              "p99_ms": 280.06
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.127,
+              "blk_write_time": 0.0,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 70,
+              "tup_updated": 19,
+              "xact_commit": 297,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4194,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.481,
+              "p95_ms": 1.951,
+              "p99_ms": 2.005
+            },
+            "keylo_cpu_seconds": 4.91,
+            "keylo_peak_rss_kib": 18748,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 50,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 264.424,
+              "p95_ms": 280.06,
+              "p99_ms": 294.131
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 1.939,
+              "p95_ms": 10.317,
+              "p99_ms": 14.737
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.332,
+              "p95_ms": 5.895,
+              "p99_ms": 6.081
+            },
+            "seed": 20261214,
+            "throughput_rps": 70.454
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.822,
+              "p95_ms": 271.648,
+              "p99_ms": 282.99
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.157,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 71,
+              "tup_updated": 17,
+              "xact_commit": 272,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4584,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.367,
+              "p95_ms": 2.283,
+              "p99_ms": 2.857
+            },
+            "keylo_cpu_seconds": 4.9,
+            "keylo_peak_rss_kib": 18836,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 53,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 265.306,
+              "p95_ms": 282.99,
+              "p99_ms": 285.16
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.977,
+              "p95_ms": 12.265,
+              "p99_ms": 18.901
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.194,
+              "p95_ms": 4.985,
+              "p99_ms": 6.892
+            },
+            "seed": 20261215,
+            "throughput_rps": 68.567
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.556,
+              "p95_ms": 277.222,
+              "p99_ms": 288.136
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.093,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 86,
+              "tup_updated": 20,
+              "xact_commit": 315,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4083,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.303,
+              "p95_ms": 1.446,
+              "p99_ms": 3.153
+            },
+            "keylo_cpu_seconds": 4.91,
+            "keylo_peak_rss_kib": 18892,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 49,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 267.916,
+              "p95_ms": 288.136,
+              "p99_ms": 289.019
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 4.863,
+              "p95_ms": 15.702,
+              "p99_ms": 15.977
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.033,
+              "p95_ms": 4.514,
+              "p99_ms": 4.929
+            },
+            "seed": 20261216,
+            "throughput_rps": 71.009
+          }
+        ],
+        "unobserved": [
+          "actual SQLx acquisition duration distribution",
+          "database lock duration distribution",
+          "exclusive host resources",
+          "production traffic",
+          "full vector adapters"
+        ]
+      }
+    },
+    {
+      "block": 2,
+      "label": "B",
+      "raw_sha256": "1110247796fc168ecab79959907be387c86f9dfc94715762f1760a39c1694fdd",
+      "result": {
+        "affinity_cpus": "0,1,2,3",
+        "concurrency": 4,
+        "database_migrations": 46,
+        "database_pool_size": 10,
+        "docker_version": "28.0.4",
+        "fixture_cleanup_confirmed": true,
+        "images": {
+          "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+          "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+        },
+        "keylo_sha": "43b96131ae185ec8b3124c9529afe6575217e568",
+        "lock_probe": {
+          "blocking_observed": true,
+          "detection_to_response_ms_upper_bound": 1.247,
+          "hold_after_detection_ms": 0,
+          "http_status": 401,
+          "release_to_response_ms_upper_bound": 1.18,
+          "request_elapsed_ms": 5.739
+        },
+        "measurement_notes": [
+          "nearest-rank percentiles; throughput ends at the last response",
+          "PostgreSQL counter deltas include observer connections and asynchronous statistics",
+          "CPU affinity is shared, not an exclusive allocation",
+          "sampled lock counts do not measure every lock duration"
+        ],
+        "postgres_version": "17.12",
+        "public_tables": [
+          "_sqlx_migrations",
+          "audit_logs",
+          "authorization_audit_logs",
+          "blacklisted_tokens",
+          "clients",
+          "customer_support_access_grant_operations",
+          "customer_support_access_grants",
+          "customer_support_audit_logs",
+          "device_principal_scopes",
+          "email_verification_tokens",
+          "external_user_mappings",
+          "identity_sources",
+          "machine_credentials",
+          "mfa_recent_verifications",
+          "mfa_recovery_codes",
+          "mfa_totp_credentials",
+          "oauth_provider_credential_policy",
+          "oauth_providers",
+          "oidc_authorization_codes",
+          "oidc_browser_sessions",
+          "oidc_clients",
+          "oidc_upstream_authorizations",
+          "organization_memberships",
+          "organization_role_bindings",
+          "organizations",
+          "password_reset_tokens",
+          "permission_change_history",
+          "permissions",
+          "principal_roles",
+          "principals",
+          "refresh_session_tokens",
+          "refresh_sessions",
+          "refresh_tokens",
+          "resource_change_history",
+          "resource_permissions",
+          "resources",
+          "role_change_history",
+          "role_permissions",
+          "roles",
+          "service_clients",
+          "sessions",
+          "system_settings",
+          "user_oauth_accounts",
+          "user_roles",
+          "users"
+        ],
+        "redis_version": "8.6.2",
+        "runner_sha256": "fd07a539066f87d5e8790272bb3c103c2352c30442a193fa2a7058ab1e1bbee7",
+        "runtime_binary_sha256": "ce09e3d50b2f34466da14a8a7f31e32b1ce500d460a0fe9fba939ab297f7934a",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "schema_version": 1,
+        "security_checks": {
+          "lock_threshold": 5,
+          "malformed_counter": "denied_then_recovered",
+          "redis_outage_denied": 5,
+          "redis_outage_max_ms": 0.794,
+          "redis_outage_requests": 5,
+          "redis_recovery": true
+        },
+        "trials": [
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.434,
+              "p95_ms": 275.659,
+              "p99_ms": 280.752
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.097,
+              "blk_write_time": 0.0,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 72,
+              "tup_updated": 20,
+              "xact_commit": 298,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.3772,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.287,
+              "p95_ms": 1.689,
+              "p99_ms": 1.933
+            },
+            "keylo_cpu_seconds": 4.92,
+            "keylo_peak_rss_kib": 18848,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 48,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 265.675,
+              "p95_ms": 280.752,
+              "p99_ms": 283.781
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.275,
+              "p95_ms": 7.884,
+              "p99_ms": 9.103
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.028,
+              "p95_ms": 3.021,
+              "p99_ms": 3.151
+            },
+            "seed": 20261214,
+            "throughput_rps": 72.612
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.196,
+              "p95_ms": 272.042,
+              "p99_ms": 277.054
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.21,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 74,
+              "tup_updated": 16,
+              "xact_commit": 274,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4094,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.28,
+              "p95_ms": 2.334,
+              "p99_ms": 2.351
+            },
+            "keylo_cpu_seconds": 4.92,
+            "keylo_peak_rss_kib": 18980,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 50,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 263.975,
+              "p95_ms": 277.054,
+              "p99_ms": 290.463
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.287,
+              "p95_ms": 6.946,
+              "p99_ms": 10.63
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 0.917,
+              "p95_ms": 3.967,
+              "p99_ms": 5.048
+            },
+            "seed": 20261215,
+            "throughput_rps": 70.951
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.589,
+              "p95_ms": 278.146,
+              "p99_ms": 290.62
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.13,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 80,
+              "tup_updated": 20,
+              "xact_commit": 291,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.44,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.429,
+              "p95_ms": 1.99,
+              "p99_ms": 2.53
+            },
+            "keylo_cpu_seconds": 4.9,
+            "keylo_peak_rss_kib": 19048,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 51,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 268.097,
+              "p95_ms": 290.62,
+              "p99_ms": 291.757
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.949,
+              "p95_ms": 7.054,
+              "p99_ms": 13.546
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.082,
+              "p95_ms": 3.001,
+              "p99_ms": 6.884
+            },
+            "seed": 20261216,
+            "throughput_rps": 69.443
+          }
+        ],
+        "unobserved": [
+          "actual SQLx acquisition duration distribution",
+          "database lock duration distribution",
+          "exclusive host resources",
+          "production traffic",
+          "full vector adapters"
+        ]
+      }
+    },
+    {
+      "block": 2,
+      "label": "A",
+      "raw_sha256": "877590c58a1427d1a001744b51b2070ecff8fa509f1debc2cfaed6db79b38711",
+      "result": {
+        "affinity_cpus": "0,1,2,3",
+        "concurrency": 4,
+        "database_migrations": 46,
+        "database_pool_size": 10,
+        "docker_version": "28.0.4",
+        "fixture_cleanup_confirmed": true,
+        "images": {
+          "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+          "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+        },
+        "keylo_sha": "43b96131ae185ec8b3124c9529afe6575217e568",
+        "lock_probe": {
+          "blocking_observed": true,
+          "detection_to_response_ms_upper_bound": 1.241,
+          "hold_after_detection_ms": 0,
+          "http_status": 401,
+          "release_to_response_ms_upper_bound": 1.179,
+          "request_elapsed_ms": 5.73
+        },
+        "measurement_notes": [
+          "nearest-rank percentiles; throughput ends at the last response",
+          "PostgreSQL counter deltas include observer connections and asynchronous statistics",
+          "CPU affinity is shared, not an exclusive allocation",
+          "sampled lock counts do not measure every lock duration"
+        ],
+        "postgres_version": "17.12",
+        "public_tables": [
+          "_sqlx_migrations",
+          "audit_logs",
+          "authorization_audit_logs",
+          "blacklisted_tokens",
+          "clients",
+          "customer_support_access_grant_operations",
+          "customer_support_access_grants",
+          "customer_support_audit_logs",
+          "device_principal_scopes",
+          "email_verification_tokens",
+          "external_user_mappings",
+          "identity_sources",
+          "machine_credentials",
+          "mfa_recent_verifications",
+          "mfa_recovery_codes",
+          "mfa_totp_credentials",
+          "oauth_provider_credential_policy",
+          "oauth_providers",
+          "oidc_authorization_codes",
+          "oidc_browser_sessions",
+          "oidc_clients",
+          "oidc_upstream_authorizations",
+          "organization_memberships",
+          "organization_role_bindings",
+          "organizations",
+          "password_reset_tokens",
+          "permission_change_history",
+          "permissions",
+          "principal_roles",
+          "principals",
+          "refresh_session_tokens",
+          "refresh_sessions",
+          "refresh_tokens",
+          "resource_change_history",
+          "resource_permissions",
+          "resources",
+          "role_change_history",
+          "role_permissions",
+          "roles",
+          "service_clients",
+          "sessions",
+          "system_settings",
+          "user_oauth_accounts",
+          "user_roles",
+          "users"
+        ],
+        "redis_version": "8.6.2",
+        "runner_sha256": "fd07a539066f87d5e8790272bb3c103c2352c30442a193fa2a7058ab1e1bbee7",
+        "runtime_binary_sha256": "ce09e3d50b2f34466da14a8a7f31e32b1ce500d460a0fe9fba939ab297f7934a",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "schema_version": 1,
+        "security_checks": {
+          "lock_threshold": 5,
+          "malformed_counter": "denied_then_recovered",
+          "redis_outage_denied": 5,
+          "redis_outage_max_ms": 0.891,
+          "redis_outage_requests": 5,
+          "redis_recovery": true
+        },
+        "trials": [
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.266,
+              "p95_ms": 270.329,
+              "p99_ms": 275.163
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.131,
+              "blk_write_time": 0.0,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 77,
+              "tup_updated": 17,
+              "xact_commit": 306,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.3928,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.589,
+              "p95_ms": 1.969,
+              "p99_ms": 2.726
+            },
+            "keylo_cpu_seconds": 4.9,
+            "keylo_peak_rss_kib": 18980,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 49,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 265.73,
+              "p95_ms": 275.163,
+              "p99_ms": 277.538
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.477,
+              "p95_ms": 9.835,
+              "p99_ms": 13.139
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 0.95,
+              "p95_ms": 4.988,
+              "p99_ms": 7.865
+            },
+            "seed": 20261214,
+            "throughput_rps": 71.798
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 2.283,
+              "p95_ms": 272.5,
+              "p99_ms": 281.736
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.21,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 75,
+              "tup_updated": 19,
+              "xact_commit": 285,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4292,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.693,
+              "p95_ms": 3.77,
+              "p99_ms": 3.894
+            },
+            "keylo_cpu_seconds": 4.92,
+            "keylo_peak_rss_kib": 19136,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 51,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 267.97,
+              "p95_ms": 281.736,
+              "p99_ms": 284.1
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 4.003,
+              "p95_ms": 8.431,
+              "p99_ms": 8.689
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.68,
+              "p95_ms": 7.967,
+              "p99_ms": 8.221
+            },
+            "seed": 20261215,
+            "throughput_rps": 69.97
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.592,
+              "p95_ms": 274.566,
+              "p99_ms": 286.277
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.378,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 74,
+              "tup_updated": 20,
+              "xact_commit": 282,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4082,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.417,
+              "p95_ms": 1.371,
+              "p99_ms": 1.375
+            },
+            "keylo_cpu_seconds": 4.9,
+            "keylo_peak_rss_kib": 19280,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 50,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 263.327,
+              "p95_ms": 286.277,
+              "p99_ms": 289.566
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.563,
+              "p95_ms": 9.178,
+              "p99_ms": 11.673
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.429,
+              "p95_ms": 3.96,
+              "p99_ms": 4.828
+            },
+            "seed": 20261216,
+            "throughput_rps": 71.014
+          }
+        ],
+        "unobserved": [
+          "actual SQLx acquisition duration distribution",
+          "database lock duration distribution",
+          "exclusive host resources",
+          "production traffic",
+          "full vector adapters"
+        ]
+      }
+    },
+    {
+      "block": 3,
+      "label": "B",
+      "raw_sha256": "a1dbd2f9b93cb4e0474bdcf85d7574096658ce416d31b20d8e7ae401650226e4",
+      "result": {
+        "affinity_cpus": "0,1,2,3",
+        "concurrency": 4,
+        "database_migrations": 46,
+        "database_pool_size": 10,
+        "docker_version": "28.0.4",
+        "fixture_cleanup_confirmed": true,
+        "images": {
+          "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+          "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+        },
+        "keylo_sha": "43b96131ae185ec8b3124c9529afe6575217e568",
+        "lock_probe": {
+          "blocking_observed": true,
+          "detection_to_response_ms_upper_bound": 1.302,
+          "hold_after_detection_ms": 0,
+          "http_status": 401,
+          "release_to_response_ms_upper_bound": 1.239,
+          "request_elapsed_ms": 5.797
+        },
+        "measurement_notes": [
+          "nearest-rank percentiles; throughput ends at the last response",
+          "PostgreSQL counter deltas include observer connections and asynchronous statistics",
+          "CPU affinity is shared, not an exclusive allocation",
+          "sampled lock counts do not measure every lock duration"
+        ],
+        "postgres_version": "17.12",
+        "public_tables": [
+          "_sqlx_migrations",
+          "audit_logs",
+          "authorization_audit_logs",
+          "blacklisted_tokens",
+          "clients",
+          "customer_support_access_grant_operations",
+          "customer_support_access_grants",
+          "customer_support_audit_logs",
+          "device_principal_scopes",
+          "email_verification_tokens",
+          "external_user_mappings",
+          "identity_sources",
+          "machine_credentials",
+          "mfa_recent_verifications",
+          "mfa_recovery_codes",
+          "mfa_totp_credentials",
+          "oauth_provider_credential_policy",
+          "oauth_providers",
+          "oidc_authorization_codes",
+          "oidc_browser_sessions",
+          "oidc_clients",
+          "oidc_upstream_authorizations",
+          "organization_memberships",
+          "organization_role_bindings",
+          "organizations",
+          "password_reset_tokens",
+          "permission_change_history",
+          "permissions",
+          "principal_roles",
+          "principals",
+          "refresh_session_tokens",
+          "refresh_sessions",
+          "refresh_tokens",
+          "resource_change_history",
+          "resource_permissions",
+          "resources",
+          "role_change_history",
+          "role_permissions",
+          "roles",
+          "service_clients",
+          "sessions",
+          "system_settings",
+          "user_oauth_accounts",
+          "user_roles",
+          "users"
+        ],
+        "redis_version": "8.6.2",
+        "runner_sha256": "fd07a539066f87d5e8790272bb3c103c2352c30442a193fa2a7058ab1e1bbee7",
+        "runtime_binary_sha256": "ce09e3d50b2f34466da14a8a7f31e32b1ce500d460a0fe9fba939ab297f7934a",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "schema_version": 1,
+        "security_checks": {
+          "lock_threshold": 5,
+          "malformed_counter": "denied_then_recovered",
+          "redis_outage_denied": 5,
+          "redis_outage_max_ms": 1.105,
+          "redis_outage_requests": 5,
+          "redis_recovery": true
+        },
+        "trials": [
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.444,
+              "p95_ms": 269.75,
+              "p99_ms": 283.329
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.123,
+              "blk_write_time": 0.0,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 75,
+              "tup_updated": 18,
+              "xact_commit": 307,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.3994,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.335,
+              "p95_ms": 1.965,
+              "p99_ms": 3.219
+            },
+            "keylo_cpu_seconds": 4.92,
+            "keylo_peak_rss_kib": 18576,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 50,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 266.193,
+              "p95_ms": 283.329,
+              "p99_ms": 286.956
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.161,
+              "p95_ms": 3.827,
+              "p99_ms": 7.786
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 0.822,
+              "p95_ms": 4.334,
+              "p99_ms": 6.976
+            },
+            "seed": 20261214,
+            "throughput_rps": 71.458
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 2.271,
+              "p95_ms": 274.169,
+              "p99_ms": 283.528
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.211,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 71,
+              "tup_updated": 18,
+              "xact_commit": 273,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4429,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.35,
+              "p95_ms": 2.483,
+              "p99_ms": 2.593
+            },
+            "keylo_cpu_seconds": 4.91,
+            "keylo_peak_rss_kib": 18668,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 52,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 261.9,
+              "p95_ms": 283.528,
+              "p99_ms": 286.807
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.798,
+              "p95_ms": 5.844,
+              "p99_ms": 6.971
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.989,
+              "p95_ms": 5.976,
+              "p99_ms": 8.103
+            },
+            "seed": 20261215,
+            "throughput_rps": 69.307
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.738,
+              "p95_ms": 271.008,
+              "p99_ms": 277.801
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.135,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 80,
+              "tup_updated": 20,
+              "xact_commit": 287,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.3938,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.515,
+              "p95_ms": 1.402,
+              "p99_ms": 2.087
+            },
+            "keylo_cpu_seconds": 4.92,
+            "keylo_peak_rss_kib": 18848,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 49,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 266.963,
+              "p95_ms": 277.801,
+              "p99_ms": 283.05
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 3.066,
+              "p95_ms": 7.094,
+              "p99_ms": 7.195
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.278,
+              "p95_ms": 4.05,
+              "p99_ms": 4.202
+            },
+            "seed": 20261216,
+            "throughput_rps": 71.744
+          }
+        ],
+        "unobserved": [
+          "actual SQLx acquisition duration distribution",
+          "database lock duration distribution",
+          "exclusive host resources",
+          "production traffic",
+          "full vector adapters"
+        ]
+      }
+    },
+    {
+      "block": 3,
+      "label": "A",
+      "raw_sha256": "ee398e7beaa795af553aa2449ae3f195516d11688deec951c991aa4585807b3e",
+      "result": {
+        "affinity_cpus": "0,1,2,3",
+        "concurrency": 4,
+        "database_migrations": 46,
+        "database_pool_size": 10,
+        "docker_version": "28.0.4",
+        "fixture_cleanup_confirmed": true,
+        "images": {
+          "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+          "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+        },
+        "keylo_sha": "43b96131ae185ec8b3124c9529afe6575217e568",
+        "lock_probe": {
+          "blocking_observed": true,
+          "detection_to_response_ms_upper_bound": 1.279,
+          "hold_after_detection_ms": 0,
+          "http_status": 401,
+          "release_to_response_ms_upper_bound": 1.213,
+          "request_elapsed_ms": 5.701
+        },
+        "measurement_notes": [
+          "nearest-rank percentiles; throughput ends at the last response",
+          "PostgreSQL counter deltas include observer connections and asynchronous statistics",
+          "CPU affinity is shared, not an exclusive allocation",
+          "sampled lock counts do not measure every lock duration"
+        ],
+        "postgres_version": "17.12",
+        "public_tables": [
+          "_sqlx_migrations",
+          "audit_logs",
+          "authorization_audit_logs",
+          "blacklisted_tokens",
+          "clients",
+          "customer_support_access_grant_operations",
+          "customer_support_access_grants",
+          "customer_support_audit_logs",
+          "device_principal_scopes",
+          "email_verification_tokens",
+          "external_user_mappings",
+          "identity_sources",
+          "machine_credentials",
+          "mfa_recent_verifications",
+          "mfa_recovery_codes",
+          "mfa_totp_credentials",
+          "oauth_provider_credential_policy",
+          "oauth_providers",
+          "oidc_authorization_codes",
+          "oidc_browser_sessions",
+          "oidc_clients",
+          "oidc_upstream_authorizations",
+          "organization_memberships",
+          "organization_role_bindings",
+          "organizations",
+          "password_reset_tokens",
+          "permission_change_history",
+          "permissions",
+          "principal_roles",
+          "principals",
+          "refresh_session_tokens",
+          "refresh_sessions",
+          "refresh_tokens",
+          "resource_change_history",
+          "resource_permissions",
+          "resources",
+          "role_change_history",
+          "role_permissions",
+          "roles",
+          "service_clients",
+          "sessions",
+          "system_settings",
+          "user_oauth_accounts",
+          "user_roles",
+          "users"
+        ],
+        "redis_version": "8.6.2",
+        "runner_sha256": "fd07a539066f87d5e8790272bb3c103c2352c30442a193fa2a7058ab1e1bbee7",
+        "runtime_binary_sha256": "ce09e3d50b2f34466da14a8a7f31e32b1ce500d460a0fe9fba939ab297f7934a",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "schema_version": 1,
+        "security_checks": {
+          "lock_threshold": 5,
+          "malformed_counter": "denied_then_recovered",
+          "redis_outage_denied": 5,
+          "redis_outage_max_ms": 1.071,
+          "redis_outage_requests": 5,
+          "redis_recovery": true
+        },
+        "trials": [
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.684,
+              "p95_ms": 275.18,
+              "p99_ms": 285.992
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.115,
+              "blk_write_time": 0.0,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 64,
+              "tup_updated": 18,
+              "xact_commit": 291,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4315,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.334,
+              "p95_ms": 2.924,
+              "p99_ms": 3.034
+            },
+            "keylo_cpu_seconds": 4.9,
+            "keylo_peak_rss_kib": 18664,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 51,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 266.46,
+              "p95_ms": 285.992,
+              "p99_ms": 309.006
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 3.099,
+              "p95_ms": 6.971,
+              "p99_ms": 7.328
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 0.978,
+              "p95_ms": 4.245,
+              "p99_ms": 4.269
+            },
+            "seed": 20261214,
+            "throughput_rps": 69.857
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.676,
+              "p95_ms": 272.683,
+              "p99_ms": 279.215
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.237,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 87,
+              "tup_updated": 19,
+              "xact_commit": 315,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4209,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.342,
+              "p95_ms": 1.646,
+              "p99_ms": 2.086
+            },
+            "keylo_cpu_seconds": 4.92,
+            "keylo_peak_rss_kib": 18808,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 51,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 265.959,
+              "p95_ms": 279.215,
+              "p99_ms": 295.892
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 3.23,
+              "p95_ms": 12.924,
+              "p99_ms": 14.254
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.011,
+              "p95_ms": 5.228,
+              "p99_ms": 7.951
+            },
+            "seed": 20261215,
+            "throughput_rps": 70.38
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.886,
+              "p95_ms": 277.056,
+              "p99_ms": 286.558
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.146,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 73,
+              "tup_updated": 20,
+              "xact_commit": 283,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4534,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.498,
+              "p95_ms": 1.967,
+              "p99_ms": 2.803
+            },
+            "keylo_cpu_seconds": 4.91,
+            "keylo_peak_rss_kib": 18856,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 52,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 267.588,
+              "p95_ms": 286.558,
+              "p99_ms": 290.891
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.694,
+              "p95_ms": 6.996,
+              "p99_ms": 7.907
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.542,
+              "p95_ms": 7.244,
+              "p99_ms": 7.725
+            },
+            "seed": 20261216,
+            "throughput_rps": 68.804
+          }
+        ],
+        "unobserved": [
+          "actual SQLx acquisition duration distribution",
+          "database lock duration distribution",
+          "exclusive host resources",
+          "production traffic",
+          "full vector adapters"
+        ]
+      }
+    },
+    {
+      "block": 4,
+      "label": "A",
+      "raw_sha256": "a185c878f705930544c94da2bb57c1e735226622ed4ad0671059d7d834871acd",
+      "result": {
+        "affinity_cpus": "0,1,2,3",
+        "concurrency": 4,
+        "database_migrations": 46,
+        "database_pool_size": 10,
+        "docker_version": "28.0.4",
+        "fixture_cleanup_confirmed": true,
+        "images": {
+          "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+          "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+        },
+        "keylo_sha": "43b96131ae185ec8b3124c9529afe6575217e568",
+        "lock_probe": {
+          "blocking_observed": true,
+          "detection_to_response_ms_upper_bound": 1.175,
+          "hold_after_detection_ms": 0,
+          "http_status": 401,
+          "release_to_response_ms_upper_bound": 1.112,
+          "request_elapsed_ms": 5.571
+        },
+        "measurement_notes": [
+          "nearest-rank percentiles; throughput ends at the last response",
+          "PostgreSQL counter deltas include observer connections and asynchronous statistics",
+          "CPU affinity is shared, not an exclusive allocation",
+          "sampled lock counts do not measure every lock duration"
+        ],
+        "postgres_version": "17.12",
+        "public_tables": [
+          "_sqlx_migrations",
+          "audit_logs",
+          "authorization_audit_logs",
+          "blacklisted_tokens",
+          "clients",
+          "customer_support_access_grant_operations",
+          "customer_support_access_grants",
+          "customer_support_audit_logs",
+          "device_principal_scopes",
+          "email_verification_tokens",
+          "external_user_mappings",
+          "identity_sources",
+          "machine_credentials",
+          "mfa_recent_verifications",
+          "mfa_recovery_codes",
+          "mfa_totp_credentials",
+          "oauth_provider_credential_policy",
+          "oauth_providers",
+          "oidc_authorization_codes",
+          "oidc_browser_sessions",
+          "oidc_clients",
+          "oidc_upstream_authorizations",
+          "organization_memberships",
+          "organization_role_bindings",
+          "organizations",
+          "password_reset_tokens",
+          "permission_change_history",
+          "permissions",
+          "principal_roles",
+          "principals",
+          "refresh_session_tokens",
+          "refresh_sessions",
+          "refresh_tokens",
+          "resource_change_history",
+          "resource_permissions",
+          "resources",
+          "role_change_history",
+          "role_permissions",
+          "roles",
+          "service_clients",
+          "sessions",
+          "system_settings",
+          "user_oauth_accounts",
+          "user_roles",
+          "users"
+        ],
+        "redis_version": "8.6.2",
+        "runner_sha256": "fd07a539066f87d5e8790272bb3c103c2352c30442a193fa2a7058ab1e1bbee7",
+        "runtime_binary_sha256": "ce09e3d50b2f34466da14a8a7f31e32b1ce500d460a0fe9fba939ab297f7934a",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "schema_version": 1,
+        "security_checks": {
+          "lock_threshold": 5,
+          "malformed_counter": "denied_then_recovered",
+          "redis_outage_denied": 5,
+          "redis_outage_max_ms": 1.153,
+          "redis_outage_requests": 5,
+          "redis_recovery": true
+        },
+        "trials": [
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.869,
+              "p95_ms": 270.933,
+              "p99_ms": 279.983
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.106,
+              "blk_write_time": 0.0,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 80,
+              "tup_updated": 17,
+              "xact_commit": 308,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4168,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.792,
+              "p95_ms": 4.586,
+              "p99_ms": 5.617
+            },
+            "keylo_cpu_seconds": 4.91,
+            "keylo_peak_rss_kib": 18536,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 50,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 268.832,
+              "p95_ms": 279.983,
+              "p99_ms": 281.038
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 3.115,
+              "p95_ms": 7.311,
+              "p99_ms": 7.604
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 0.973,
+              "p95_ms": 5.501,
+              "p99_ms": 7.063
+            },
+            "seed": 20261214,
+            "throughput_rps": 70.58
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 2.07,
+              "p95_ms": 274.112,
+              "p99_ms": 281.937
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.144,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 64,
+              "tup_updated": 19,
+              "xact_commit": 269,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.426,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.402,
+              "p95_ms": 2.074,
+              "p99_ms": 6.928
+            },
+            "keylo_cpu_seconds": 4.9,
+            "keylo_peak_rss_kib": 18696,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 51,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 267.239,
+              "p95_ms": 281.937,
+              "p99_ms": 284.723
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.77,
+              "p95_ms": 6.3,
+              "p99_ms": 6.565
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.809,
+              "p95_ms": 5.543,
+              "p99_ms": 7.773
+            },
+            "seed": 20261215,
+            "throughput_rps": 70.126
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.326,
+              "p95_ms": 270.675,
+              "p99_ms": 283.627
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.177,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 79,
+              "tup_updated": 20,
+              "xact_commit": 289,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4225,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.317,
+              "p95_ms": 1.844,
+              "p99_ms": 1.875
+            },
+            "keylo_cpu_seconds": 4.91,
+            "keylo_peak_rss_kib": 18760,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 50,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 265.359,
+              "p95_ms": 283.627,
+              "p99_ms": 283.833
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.011,
+              "p95_ms": 7.544,
+              "p99_ms": 9.385
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 1.069,
+              "p95_ms": 3.155,
+              "p99_ms": 3.738
+            },
+            "seed": 20261216,
+            "throughput_rps": 70.3
+          }
+        ],
+        "unobserved": [
+          "actual SQLx acquisition duration distribution",
+          "database lock duration distribution",
+          "exclusive host resources",
+          "production traffic",
+          "full vector adapters"
+        ]
+      }
+    },
+    {
+      "block": 4,
+      "label": "B",
+      "raw_sha256": "79220f9495b7feb5ce8bef23f819fb37b2ead89170e97ce78ffc9c913fcf5b83",
+      "result": {
+        "affinity_cpus": "0,1,2,3",
+        "concurrency": 4,
+        "database_migrations": 46,
+        "database_pool_size": 10,
+        "docker_version": "28.0.4",
+        "fixture_cleanup_confirmed": true,
+        "images": {
+          "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+          "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+        },
+        "keylo_sha": "43b96131ae185ec8b3124c9529afe6575217e568",
+        "lock_probe": {
+          "blocking_observed": true,
+          "detection_to_response_ms_upper_bound": 1.283,
+          "hold_after_detection_ms": 0,
+          "http_status": 401,
+          "release_to_response_ms_upper_bound": 1.216,
+          "request_elapsed_ms": 5.586
+        },
+        "measurement_notes": [
+          "nearest-rank percentiles; throughput ends at the last response",
+          "PostgreSQL counter deltas include observer connections and asynchronous statistics",
+          "CPU affinity is shared, not an exclusive allocation",
+          "sampled lock counts do not measure every lock duration"
+        ],
+        "postgres_version": "17.12",
+        "public_tables": [
+          "_sqlx_migrations",
+          "audit_logs",
+          "authorization_audit_logs",
+          "blacklisted_tokens",
+          "clients",
+          "customer_support_access_grant_operations",
+          "customer_support_access_grants",
+          "customer_support_audit_logs",
+          "device_principal_scopes",
+          "email_verification_tokens",
+          "external_user_mappings",
+          "identity_sources",
+          "machine_credentials",
+          "mfa_recent_verifications",
+          "mfa_recovery_codes",
+          "mfa_totp_credentials",
+          "oauth_provider_credential_policy",
+          "oauth_providers",
+          "oidc_authorization_codes",
+          "oidc_browser_sessions",
+          "oidc_clients",
+          "oidc_upstream_authorizations",
+          "organization_memberships",
+          "organization_role_bindings",
+          "organizations",
+          "password_reset_tokens",
+          "permission_change_history",
+          "permissions",
+          "principal_roles",
+          "principals",
+          "refresh_session_tokens",
+          "refresh_sessions",
+          "refresh_tokens",
+          "resource_change_history",
+          "resource_permissions",
+          "resources",
+          "role_change_history",
+          "role_permissions",
+          "roles",
+          "service_clients",
+          "sessions",
+          "system_settings",
+          "user_oauth_accounts",
+          "user_roles",
+          "users"
+        ],
+        "redis_version": "8.6.2",
+        "runner_sha256": "fd07a539066f87d5e8790272bb3c103c2352c30442a193fa2a7058ab1e1bbee7",
+        "runtime_binary_sha256": "ce09e3d50b2f34466da14a8a7f31e32b1ce500d460a0fe9fba939ab297f7934a",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "schema_version": 1,
+        "security_checks": {
+          "lock_threshold": 5,
+          "malformed_counter": "denied_then_recovered",
+          "redis_outage_denied": 5,
+          "redis_outage_max_ms": 1.14,
+          "redis_outage_requests": 5,
+          "redis_recovery": true
+        },
+        "trials": [
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.092,
+              "p95_ms": 276.418,
+              "p99_ms": 284.193
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.101,
+              "blk_write_time": 0.0,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 78,
+              "tup_updated": 16,
+              "xact_commit": 314,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.3938,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.25,
+              "p95_ms": 2.122,
+              "p99_ms": 3.88
+            },
+            "keylo_cpu_seconds": 4.92,
+            "keylo_peak_rss_kib": 18888,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 50,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 266.328,
+              "p95_ms": 284.193,
+              "p99_ms": 296.554
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.033,
+              "p95_ms": 4.988,
+              "p99_ms": 5.232
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 0.748,
+              "p95_ms": 2.225,
+              "p99_ms": 2.398
+            },
+            "seed": 20261214,
+            "throughput_rps": 71.745
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.699,
+              "p95_ms": 275.979,
+              "p99_ms": 292.028
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.281,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 75,
+              "tup_updated": 21,
+              "xact_commit": 290,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4226,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.365,
+              "p95_ms": 2.637,
+              "p99_ms": 4.901
+            },
+            "keylo_cpu_seconds": 4.91,
+            "keylo_peak_rss_kib": 19044,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 51,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 262.142,
+              "p95_ms": 292.028,
+              "p99_ms": 292.169
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 2.427,
+              "p95_ms": 16.627,
+              "p99_ms": 16.978
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 0.91,
+              "p95_ms": 6.962,
+              "p99_ms": 8.979
+            },
+            "seed": 20261215,
+            "throughput_rps": 70.295
+          },
+          {
+            "all": {
+              "count": 100,
+              "p50_ms": 1.667,
+              "p95_ms": 273.682,
+              "p99_ms": 281.802
+            },
+            "count": 100,
+            "database_stats_delta": {
+              "blk_read_time": 0.0,
+              "blk_write_time": 0.153,
+              "deadlocks": 0,
+              "tup_deleted": 0,
+              "tup_inserted": 73,
+              "tup_updated": 19,
+              "xact_commit": 277,
+              "xact_rollback": 0
+            },
+            "elapsed_seconds": 1.4127,
+            "http_status": {
+              "200": 80,
+              "401": 20
+            },
+            "jwks": {
+              "count": 30,
+              "p50_ms": 0.318,
+              "p95_ms": 2.961,
+              "p99_ms": 3.007
+            },
+            "keylo_cpu_seconds": 4.92,
+            "keylo_peak_rss_kib": 19104,
+            "lock_wait_max_backends": 0,
+            "lock_wait_positive_samples": 0,
+            "lock_wait_sample_count": 49,
+            "login_ok": {
+              "count": 20,
+              "p50_ms": 266.563,
+              "p95_ms": 281.802,
+              "p99_ms": 285.329
+            },
+            "login_unknown": {
+              "count": 20,
+              "p50_ms": 3.426,
+              "p95_ms": 7.029,
+              "p99_ms": 9.801
+            },
+            "readyz": {
+              "count": 30,
+              "p50_ms": 0.973,
+              "p95_ms": 6.151,
+              "p99_ms": 7.016
+            },
+            "seed": 20261216,
+            "throughput_rps": 70.789
+          }
+        ],
+        "unobserved": [
+          "actual SQLx acquisition duration distribution",
+          "database lock duration distribution",
+          "exclusive host resources",
+          "production traffic",
+          "full vector adapters"
+        ]
+      }
+    }
+  ],
+  "calibration_script_sha256": "94612c749626311d55f6f3e61c3324da00eb9b9b5cd592575944079a7818db05",
+  "fixture_runs": 8,
+  "holdout_script_sha256": "72c3b9741bd7a9859008902bf527ae23de17b92ea03e5a846b149ee98f7224e9",
+  "kind": "disposable_new_main_aa_holdout",
+  "measured_workload_requests": 2400,
+  "paired_trials": 12,
+  "pairs": [
+    {
+      "a": {
+        "login_ok_p95": 282.996,
+        "login_unknown_p95": 5.278,
+        "mixed_p99": 282.996,
+        "throughput": 72.205
+      },
+      "b": {
+        "login_ok_p95": 280.06,
+        "login_unknown_p95": 10.317,
+        "mixed_p99": 280.06,
+        "throughput": 70.454
+      },
+      "b_over_a": {
+        "login_ok_p95": 0.989625295057174,
+        "login_unknown_p95": 1.9547176960970065,
+        "mixed_p99": 0.989625295057174,
+        "throughput": 0.9757496018281282
+      },
+      "block": 1,
+      "order": "AB",
+      "seed": 20261214,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.0104834678283223,
+        "login_unknown_p95": 1.9547176960970065,
+        "mixed_p99": 1.0104834678283223,
+        "throughput": 1.0248530956368695
+      },
+      "unknown_p95_absolute_difference_ms": 5.039000000000001
+    },
+    {
+      "a": {
+        "login_ok_p95": 390.897,
+        "login_unknown_p95": 14.044,
+        "mixed_p99": 390.897,
+        "throughput": 56.552
+      },
+      "b": {
+        "login_ok_p95": 282.99,
+        "login_unknown_p95": 12.265,
+        "mixed_p99": 282.99,
+        "throughput": 68.567
+      },
+      "b_over_a": {
+        "login_ok_p95": 0.7239502989278506,
+        "login_unknown_p95": 0.8733266875534036,
+        "mixed_p99": 0.7239502989278506,
+        "throughput": 1.2124593294666854
+      },
+      "block": 1,
+      "order": "AB",
+      "seed": 20261215,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.3813102936499522,
+        "login_unknown_p95": 1.1450468813697514,
+        "mixed_p99": 1.3813102936499522,
+        "throughput": 1.2124593294666854
+      },
+      "unknown_p95_absolute_difference_ms": 1.779
+    },
+    {
+      "a": {
+        "login_ok_p95": 295.223,
+        "login_unknown_p95": 12.184,
+        "mixed_p99": 295.223,
+        "throughput": 68.164
+      },
+      "b": {
+        "login_ok_p95": 288.136,
+        "login_unknown_p95": 15.702,
+        "mixed_p99": 288.136,
+        "throughput": 71.009
+      },
+      "b_over_a": {
+        "login_ok_p95": 0.9759944177791026,
+        "login_unknown_p95": 1.2887393302692056,
+        "mixed_p99": 0.9759944177791026,
+        "throughput": 1.0417375740860277
+      },
+      "block": 1,
+      "order": "AB",
+      "seed": 20261216,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.0245960240997307,
+        "login_unknown_p95": 1.2887393302692056,
+        "mixed_p99": 1.0245960240997307,
+        "throughput": 1.0417375740860277
+      },
+      "unknown_p95_absolute_difference_ms": 3.5180000000000007
+    },
+    {
+      "a": {
+        "login_ok_p95": 275.163,
+        "login_unknown_p95": 9.835,
+        "mixed_p99": 275.163,
+        "throughput": 71.798
+      },
+      "b": {
+        "login_ok_p95": 280.752,
+        "login_unknown_p95": 7.884,
+        "mixed_p99": 280.752,
+        "throughput": 72.612
+      },
+      "b_over_a": {
+        "login_ok_p95": 1.020311597126067,
+        "login_unknown_p95": 0.8016268429079817,
+        "mixed_p99": 1.020311597126067,
+        "throughput": 1.011337363157748
+      },
+      "block": 2,
+      "order": "BA",
+      "seed": 20261214,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.020311597126067,
+        "login_unknown_p95": 1.2474632166412989,
+        "mixed_p99": 1.020311597126067,
+        "throughput": 1.011337363157748
+      },
+      "unknown_p95_absolute_difference_ms": 1.9510000000000005
+    },
+    {
+      "a": {
+        "login_ok_p95": 281.736,
+        "login_unknown_p95": 8.431,
+        "mixed_p99": 281.736,
+        "throughput": 69.97
+      },
+      "b": {
+        "login_ok_p95": 277.054,
+        "login_unknown_p95": 6.946,
+        "mixed_p99": 277.054,
+        "throughput": 70.951
+      },
+      "b_over_a": {
+        "login_ok_p95": 0.9833816054746287,
+        "login_unknown_p95": 0.8238643102834777,
+        "mixed_p99": 0.9833816054746287,
+        "throughput": 1.0140202944118908
+      },
+      "block": 2,
+      "order": "BA",
+      "seed": 20261215,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.0168992326405684,
+        "login_unknown_p95": 1.213792110567233,
+        "mixed_p99": 1.0168992326405684,
+        "throughput": 1.0140202944118908
+      },
+      "unknown_p95_absolute_difference_ms": 1.4849999999999994
+    },
+    {
+      "a": {
+        "login_ok_p95": 286.277,
+        "login_unknown_p95": 9.178,
+        "mixed_p99": 286.277,
+        "throughput": 71.014
+      },
+      "b": {
+        "login_ok_p95": 290.62,
+        "login_unknown_p95": 7.054,
+        "mixed_p99": 290.62,
+        "throughput": 69.443
+      },
+      "b_over_a": {
+        "login_ok_p95": 1.0151706214610325,
+        "login_unknown_p95": 0.7685770320331227,
+        "mixed_p99": 1.0151706214610325,
+        "throughput": 0.9778776015996846
+      },
+      "block": 2,
+      "order": "BA",
+      "seed": 20261216,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.0151706214610325,
+        "login_unknown_p95": 1.30110575559966,
+        "mixed_p99": 1.0151706214610325,
+        "throughput": 1.0226228705557074
+      },
+      "unknown_p95_absolute_difference_ms": 2.1240000000000006
+    },
+    {
+      "a": {
+        "login_ok_p95": 285.992,
+        "login_unknown_p95": 6.971,
+        "mixed_p99": 285.992,
+        "throughput": 69.857
+      },
+      "b": {
+        "login_ok_p95": 283.329,
+        "login_unknown_p95": 3.827,
+        "mixed_p99": 283.329,
+        "throughput": 71.458
+      },
+      "b_over_a": {
+        "login_ok_p95": 0.9906885507286917,
+        "login_unknown_p95": 0.5489886673361067,
+        "mixed_p99": 0.9906885507286917,
+        "throughput": 1.0229182472765792
+      },
+      "block": 3,
+      "order": "BA",
+      "seed": 20261214,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.009398967278323,
+        "login_unknown_p95": 1.821531225503005,
+        "mixed_p99": 1.009398967278323,
+        "throughput": 1.0229182472765792
+      },
+      "unknown_p95_absolute_difference_ms": 3.144
+    },
+    {
+      "a": {
+        "login_ok_p95": 279.215,
+        "login_unknown_p95": 12.924,
+        "mixed_p99": 279.215,
+        "throughput": 70.38
+      },
+      "b": {
+        "login_ok_p95": 283.528,
+        "login_unknown_p95": 5.844,
+        "mixed_p99": 283.528,
+        "throughput": 69.307
+      },
+      "b_over_a": {
+        "login_ok_p95": 1.0154468778539836,
+        "login_unknown_p95": 0.45218198700092854,
+        "mixed_p99": 1.0154468778539836,
+        "throughput": 0.9847541915316852
+      },
+      "block": 3,
+      "order": "BA",
+      "seed": 20261215,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.0154468778539836,
+        "login_unknown_p95": 2.2114989733059547,
+        "mixed_p99": 1.0154468778539836,
+        "throughput": 1.0154818416610154
+      },
+      "unknown_p95_absolute_difference_ms": 7.079999999999999
+    },
+    {
+      "a": {
+        "login_ok_p95": 286.558,
+        "login_unknown_p95": 6.996,
+        "mixed_p99": 286.558,
+        "throughput": 68.804
+      },
+      "b": {
+        "login_ok_p95": 277.801,
+        "login_unknown_p95": 7.094,
+        "mixed_p99": 277.801,
+        "throughput": 71.744
+      },
+      "b_over_a": {
+        "login_ok_p95": 0.9694407414903788,
+        "login_unknown_p95": 1.0140080045740423,
+        "mixed_p99": 0.9694407414903788,
+        "throughput": 1.0427300738329166
+      },
+      "block": 3,
+      "order": "BA",
+      "seed": 20261216,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.03152256471359,
+        "login_unknown_p95": 1.0140080045740423,
+        "mixed_p99": 1.03152256471359,
+        "throughput": 1.0427300738329166
+      },
+      "unknown_p95_absolute_difference_ms": 0.09799999999999986
+    },
+    {
+      "a": {
+        "login_ok_p95": 279.983,
+        "login_unknown_p95": 7.311,
+        "mixed_p99": 279.983,
+        "throughput": 70.58
+      },
+      "b": {
+        "login_ok_p95": 284.193,
+        "login_unknown_p95": 4.988,
+        "mixed_p99": 284.193,
+        "throughput": 71.745
+      },
+      "b_over_a": {
+        "login_ok_p95": 1.0150366272237956,
+        "login_unknown_p95": 0.6822596088086446,
+        "mixed_p99": 1.0150366272237956,
+        "throughput": 1.016506092377444
+      },
+      "block": 4,
+      "order": "AB",
+      "seed": 20261214,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.0150366272237956,
+        "login_unknown_p95": 1.4657177225340816,
+        "mixed_p99": 1.0150366272237956,
+        "throughput": 1.016506092377444
+      },
+      "unknown_p95_absolute_difference_ms": 2.3229999999999995
+    },
+    {
+      "a": {
+        "login_ok_p95": 281.937,
+        "login_unknown_p95": 6.3,
+        "mixed_p99": 281.937,
+        "throughput": 70.126
+      },
+      "b": {
+        "login_ok_p95": 292.028,
+        "login_unknown_p95": 16.627,
+        "mixed_p99": 292.028,
+        "throughput": 70.295
+      },
+      "b_over_a": {
+        "login_ok_p95": 1.0357916839577637,
+        "login_unknown_p95": 2.639206349206349,
+        "mixed_p99": 1.0357916839577637,
+        "throughput": 1.002409947808231
+      },
+      "block": 4,
+      "order": "AB",
+      "seed": 20261215,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.0357916839577637,
+        "login_unknown_p95": 2.639206349206349,
+        "mixed_p99": 1.0357916839577637,
+        "throughput": 1.002409947808231
+      },
+      "unknown_p95_absolute_difference_ms": 10.326999999999998
+    },
+    {
+      "a": {
+        "login_ok_p95": 283.627,
+        "login_unknown_p95": 7.544,
+        "mixed_p99": 283.627,
+        "throughput": 70.3
+      },
+      "b": {
+        "login_ok_p95": 281.802,
+        "login_unknown_p95": 7.029,
+        "mixed_p99": 281.802,
+        "throughput": 70.789
+      },
+      "b_over_a": {
+        "login_ok_p95": 0.9935654927069708,
+        "login_unknown_p95": 0.9317338282078473,
+        "mixed_p99": 0.9935654927069708,
+        "throughput": 1.0069559032716928
+      },
+      "block": 4,
+      "order": "AB",
+      "seed": 20261216,
+      "symmetric_ratio": {
+        "login_ok_p95": 1.0064761783095932,
+        "login_unknown_p95": 1.0732678901692985,
+        "mixed_p99": 1.0064761783095932,
+        "throughput": 1.0069559032716928
+      },
+      "unknown_p95_absolute_difference_ms": 0.5149999999999997
+    }
+  ],
+  "production_slo": false,
+  "provenance": {
+    "affinity_cpus": "0,1,2,3",
+    "concurrency": 4,
+    "database_migrations": 46,
+    "database_pool_size": 10,
+    "docker_version": "28.0.4",
+    "images": {
+      "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+      "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+    },
+    "keylo_sha": "43b96131ae185ec8b3124c9529afe6575217e568",
+    "postgres_version": "17.12",
+    "public_tables": [
+      "_sqlx_migrations",
+      "audit_logs",
+      "authorization_audit_logs",
+      "blacklisted_tokens",
+      "clients",
+      "customer_support_access_grant_operations",
+      "customer_support_access_grants",
+      "customer_support_audit_logs",
+      "device_principal_scopes",
+      "email_verification_tokens",
+      "external_user_mappings",
+      "identity_sources",
+      "machine_credentials",
+      "mfa_recent_verifications",
+      "mfa_recovery_codes",
+      "mfa_totp_credentials",
+      "oauth_provider_credential_policy",
+      "oauth_providers",
+      "oidc_authorization_codes",
+      "oidc_browser_sessions",
+      "oidc_clients",
+      "oidc_upstream_authorizations",
+      "organization_memberships",
+      "organization_role_bindings",
+      "organizations",
+      "password_reset_tokens",
+      "permission_change_history",
+      "permissions",
+      "principal_roles",
+      "principals",
+      "refresh_session_tokens",
+      "refresh_sessions",
+      "refresh_tokens",
+      "resource_change_history",
+      "resource_permissions",
+      "resources",
+      "role_change_history",
+      "role_permissions",
+      "roles",
+      "service_clients",
+      "sessions",
+      "system_settings",
+      "user_oauth_accounts",
+      "user_roles",
+      "users"
+    ],
+    "redis_version": "8.6.2",
+    "runner_sha256": "fd07a539066f87d5e8790272bb3c103c2352c30442a193fa2a7058ab1e1bbee7",
+    "runtime_binary_sha256": "ce09e3d50b2f34466da14a8a7f31e32b1ce500d460a0fe9fba939ab297f7934a",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  },
+  "schema_version": 1,
+  "scope": [
+    "New locked main, identical mixed load and fixture controls in both arms.",
+    "Only the new holdout proposal uses absolute unknown-login p95 differences.",
+    "Original ratio budget reported independently; previous failures remain valid.",
+    "Proposed noise limits are not optimization noninferiority thresholds or capacity guarantees."
+  ],
+  "summary": {
+    "login_ok_p95": {
+      "median_symmetric_ratio": 1.0161730552472759,
+      "original_median_limit": 1.15,
+      "original_worst_pair_limit": 2.0,
+      "within_original_ratio_budget": true,
+      "within_proposed_holdout_budget": true,
+      "worst_symmetric_ratio": 1.3813102936499522
+    },
+    "login_unknown_p95": {
+      "median_absolute_difference_ms": 2.2235,
+      "median_symmetric_ratio": 1.2949225429344327,
+      "original_median_limit": 1.15,
+      "original_worst_pair_limit": 2.0,
+      "proposed_median_limit_ms": 5.0,
+      "proposed_worst_pair_limit_ms": 20.0,
+      "within_original_ratio_budget": false,
+      "within_proposed_holdout_budget": true,
+      "worst_absolute_difference_ms": 10.326999999999998,
+      "worst_symmetric_ratio": 2.639206349206349
+    },
+    "mixed_p99": {
+      "median_symmetric_ratio": 1.0161730552472759,
+      "original_median_limit": 1.25,
+      "original_worst_pair_limit": 2.0,
+      "within_original_ratio_budget": true,
+      "within_proposed_holdout_budget": true,
+      "worst_symmetric_ratio": 1.3813102936499522
+    },
+    "throughput": {
+      "median_symmetric_ratio": 1.0195644814665759,
+      "original_median_limit": 1.1111111111111112,
+      "original_worst_pair_limit": 2.0,
+      "within_original_ratio_budget": true,
+      "within_proposed_holdout_budget": true,
+      "worst_symmetric_ratio": 1.2124593294666854
+    }
+  },
+  "thresholds_approved": false,
+  "within_original_ratio_budget": false,
+  "within_proposed_holdout_budget": true
+}
