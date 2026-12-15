@@ -165,25 +165,59 @@ def state(n, audits):
     return dict(sessions=n, token_rows=n, active_pairs=n, success_audits=audits)
 
 
+def denial_summary(response):
+    """Publish only fixed comparisons, never the actual error or response body."""
+    status, body, elapsed = response
+    return dict(status=status, code_matches=type(body.get("code")) is int and body["code"] == 1006,
+                error_matches=body.get("error") == "database_error",
+                message_matches=body.get("message") == "Database error",
+                credential_fields_absent=not any(k in body for k in
+                    ("access_token", "refresh_token", "id_token")),
+                exact_public_body=body == {"code": 1006, "error": "database_error",
+                                           "message": "Database error"},
+                finite_elapsed=type(elapsed) in (int, float) and math.isfinite(elapsed) and elapsed >= 0)
+
+
+def verify_auth_denial(response):
+    # Frozen src/errors.rs maps DatabaseError(_) to a redacted public code.
+    # "Failed to create refresh session" is an internal diagnostic, not API data.
+    verify_http_pool_denial(response, 500, "database_error")
+    summary = denial_summary(response)
+    if summary["code_matches"] is not True:
+        raise RuntimeError("authentication database error code type changed")
+    return summary
+
+
+def verify_trial(row, i, arm):
+    before = arm == "before_commit"
+    n = 0 if before else 1
+    if (row["trial"] != i or row["arm"] != arm
+            or row["wire"] != dict(inserts=2, commit_forwarded=not before,
+                cut="commit_not_forwarded" if before else "commit_complete_not_forwarded")
+            or row["markers"] != PENDING + ["drop:session_insert_pending"]
+            or row["initial"] != state(0, 0) or row["after_cut"] != state(n, 1)
+            or row["after_recovery"] != state(n+1, 2)
+            or row["http_status"] != 500 or row["credential_fields_absent"] is not True
+            or row["public_error_contract"] is not True
+            or row["old_backend_exited"] is not True or row["new_backend"] is not True
+            or row["readiness"] != 200 or row["recovery_status"] != 200
+            or row["recovery_markers"] != SUCCESS
+            or type(row["http_ms"]) not in (int, float)
+            or not math.isfinite(row["http_ms"]) or row["http_ms"] < 0):
+        raise RuntimeError("auth COMMIT acknowledgement boundary differs from expected state")
+
+
 def verify_trials(trials):
     if len(trials) != len(ARMS):
         raise RuntimeError("incomplete auth commit experiment")
     for i, (row, arm) in enumerate(zip(trials, ARMS), 1):
-        before = arm == "before_commit"
-        n = 0 if before else 1
-        if (row["trial"] != i or row["arm"] != arm
-                or row["wire"] != dict(inserts=2, commit_forwarded=not before,
-                    cut="commit_not_forwarded" if before else "commit_complete_not_forwarded")
-                or row["markers"] != PENDING + ["drop:session_insert_pending"]
-                or row["initial"] != state(0, 0) or row["after_cut"] != state(n, 1)
-                or row["after_recovery"] != state(n+1, 2)
-                or row["http_status"] != 500 or row["credential_fields_absent"] is not True
-                or row["old_backend_exited"] is not True or row["new_backend"] is not True
-                or row["readiness"] != 200 or row["recovery_status"] != 200
-                or row["recovery_markers"] != SUCCESS
-                or type(row["http_ms"]) not in (int, float)
-                or not math.isfinite(row["http_ms"]) or row["http_ms"] < 0):
-            raise RuntimeError("auth COMMIT acknowledgement boundary differs from expected state")
+        verify_trial(row, i, arm)
+
+
+def failed_diagnostic(trials, i, arm, reason, observation):
+    # Only call sites with aggregate observations and fixed reason labels.
+    return dict(all_controls_passed=False, completed_trials=trials,
+                failed_trial=i, arm=arm, reason=reason, observation=observation)
 
 
 def run_trials(port, db_options, password, log_path, proxy, heartbeat):
@@ -212,9 +246,14 @@ def run_trials(port, db_options, password, log_path, proxy, heartbeat):
                 response = request(port, "/v1/auth/token", payload)
             finally:
                 wire = proxy.finish()
-            verify_http_pool_denial(response, 500, "Failed to create refresh session")
             heartbeat.mark(f"trial_{i}_fault_http", start)
             markers = read_markers(log_path, offset)
+            try:
+                verify_auth_denial(response)
+            except RuntimeError:
+                return failed_diagnostic(trials, i, arm, "public_error_contract_mismatch",
+                    dict(response=denial_summary(response), wire=wire, markers=markers,
+                         proxy_counters=proxy.snapshot()))
             poll(lambda: old not in backends(), timeout=10)
             after = valid_disconnect_counts(monitor, user)
             start = time.monotonic_ns()
@@ -230,12 +269,19 @@ def run_trials(port, db_options, password, log_path, proxy, heartbeat):
             final = valid_disconnect_counts(monitor, user)
             heartbeat.mark(f"trial_{i}_recovery", start)
             after_counters = proxy.snapshot()
+            row = dict(trial=i, arm=arm, wire=wire, initial=initial, after_cut=after,
+                       after_recovery=final, markers=markers, http_status=response[0],
+                       http_ms=round(response[2],3), credential_fields_absent=True,
+                       public_error_contract=True, old_backend_exited=True,
+                       new_backend=new != old, readiness=ready[0],
+                       recovery_status=recovered[0], recovery_markers=recovery_markers)
             if any(after_counters[k] != counters[k] for k in ("relay_error","invalid","cancel")):
-                raise RuntimeError("unexpected proxy error or cancellation")
-        trials.append(dict(trial=i, arm=arm, wire=wire, initial=initial, after_cut=after,
-                           after_recovery=final, markers=markers, http_status=response[0],
-                           http_ms=round(response[2],3), credential_fields_absent=True,
-                           old_backend_exited=True, new_backend=new != old, readiness=ready[0],
-                           recovery_status=recovered[0], recovery_markers=recovery_markers))
+                return failed_diagnostic(trials, i, arm, "unexpected_proxy_error_or_cancellation",
+                    dict(row=row, proxy_counters_before=counters, proxy_counters_after=after_counters))
+        try:
+            verify_trial(row, i, arm)
+        except RuntimeError:
+            return failed_diagnostic(trials, i, arm, "trial_invariant_mismatch", row)
+        trials.append(row)
     verify_trials(trials)
     return trials
