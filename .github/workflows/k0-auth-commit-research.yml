@@ -3,6 +3,8 @@ name: K0 isolated authentication COMMIT acknowledgement research
 # One-off reproduction on a dedicated evidence branch. No main, tag, PR,
 # schedule or ordinary code-change triggers. Re-run this exact workflow file
 # deliberately if another independent observation is required.
+# Retry after correcting the frozen API error contract; failed aggregate evidence
+# is uploaded for diagnosis, but the experiment retains its nonzero exit.
 on:
   push:
     branches: [docs/k1-1-redis-evidence-review]
@@ -93,5 +95,5 @@ jobs:
         with:
           name: keylo-k0-auth-commit-evidence
           path: ${{ runner.temp }}/keylo-k0-evidence/result.json
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7
