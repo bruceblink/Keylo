@@ -406,7 +406,7 @@ def verify_valid_disconnect_trials(trials):
             raise RuntimeError("unexpected disconnect or positive-control state")
 
 
-def valid_disconnect_trials(port, db_options, sql, password, lifecycle_log=None):
+def valid_disconnect_trials(port, db_options, sql, password, lifecycle_log=None, wire=None):
     import psycopg
 
     if lifecycle_log is not None:
@@ -435,6 +435,7 @@ def valid_disconnect_trials(port, db_options, sql, password, lifecycle_log=None)
 
                 client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
                 offset = lifecycle_log.stat().st_size if lifecycle_log is not None else 0
+                wire_before = wire.snapshot() if wire is not None else None
                 try:
                     client.request("POST", "/v1/auth/token", json.dumps({
                         "client_id": user, "client_secret": password}),
@@ -461,9 +462,32 @@ def valid_disconnect_trials(port, db_options, sql, password, lifecycle_log=None)
                     still_waiting = original[0] in waiting_pids()
                     assert_response(request(port, "/healthz"), 200)
                     markers_before_release = read_markers(lifecycle_log, offset) if lifecycle_log is not None else None
+                    if wire is not None:
+                        wire_held = wire.snapshot()
+                        held_ms = (time.monotonic() - started) * 1000
                 finally:
                     client.close()
                     blocker.rollback()
+            if wire is not None:
+                from check_k0_pg_cancel_wire import delta, verify_wire_trial
+                # Immediately probe the one-slot pool after releasing the external lock.
+                # The HTTP response bounds readiness, not the exact internal permit release.
+                ready_status, ready_body, ready_ms = request(port, "/readyz")
+                if ready_status != 200 or ready_body.get("checks", {}).get("database") != "ok":
+                    raise RuntimeError("database readiness after lock release not confirmed")
+                backends = [row[0] for row in monitor.execute(
+                    "select pid from pg_stat_activity where datname=current_database() "
+                    "and application_name=%s", (APP_NAME,)).fetchall()]
+                if len(backends) != 1:
+                    raise RuntimeError("expected exactly one runtime backend after readiness")
+                wire_trial = {"before_release": delta(wire_before, wire_held),
+                              "after_readiness": delta(wire_before, wire.snapshot()),
+                              "disconnect_observation_ms": round(held_ms, 3),
+                              "readiness_elapsed_ms": round(ready_ms, 3),
+                              "same_backend_after_readiness": backends == original,
+                              "original_backend_present_after_readiness": original[0] in backends,
+                              "ready_status": ready_status}
+                verify_wire_trial(wire_trial)
             # Bounded observation after release. Zero is not proof of future
             # absence, and the control request happens only after this window.
             start = time.monotonic()
@@ -485,6 +509,8 @@ def valid_disconnect_trials(port, db_options, sql, password, lifecycle_log=None)
                        "state_after_disconnect_release": observed,
                        "healthz_during_lock": 200, "readiness_after_release": 200,
                        "positive_control_login": 200, "state_after_positive_control": control})
+        if wire is not None:
+            trials[-1]["wire_observation"] = wire_trial
         if lifecycle_log is not None:
             trials[-1]["handler_lifecycle"] = verify_lifecycle(
                 stage, markers_before_release, markers_after_release,
@@ -782,6 +808,17 @@ def verify_cached_http_binary(evidence, revision, tree, binary_hash, rustc):
         raise RuntimeError("cached binary does not match prior verified fixture evidence")
 
 
+def verify_cached_auth_wire_binary(evidence, revision, tree, binary_hash, rustc, base, patch_hash, lock_hash):
+    expected = {"kind": "disposable_instrumented_auth_cancel_observation",
+                "keylo_sha": revision, "source_tree_sha": tree,
+                "runtime_binary_sha256": binary_hash, "rustc": rustc,
+                "observation_base_sha": base, "patch_sha256": patch_hash,
+                "cargo_lock_sha256": lock_hash, "binary_origin": "locked release build"}
+    if (evidence.get("fixture_cleanup_confirmed") is not True
+            or any(evidence.get(k) != v for k, v in expected.items())):
+        raise RuntimeError("cached isolated binary does not match verified lifecycle evidence")
+
+
 def benchmark(args):
     import psycopg
     import redis
@@ -797,6 +834,7 @@ def benchmark(args):
         from check_k0_auth_cancel_observation import validate_source
         validate_source(source, revision, args.observation_base_sha)
     evidence = None
+    cached_rustc = None
     target = args.observation_target_dir.resolve() if args.observation_target_dir else source / "target"
     if args.verified_binary_evidence:
         evidence = args.verified_binary_evidence.read_bytes()
@@ -811,9 +849,16 @@ def benchmark(args):
     with binary.open("rb") as file:
         binary_hash = hashlib.file_digest(file, "sha256").hexdigest()
     if evidence is not None:
-        verify_cached_http_binary(json.loads(evidence), revision,
-                                  run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
-                                  binary_hash, run(["rustc", "--version"], cwd=source))
+        tree = run(["git", "rev-parse", "HEAD^{tree}"], cwd=source)
+        rustc = run(["rustc", "--version"], cwd=source, timeout=300 if args.pg_cancel_wire else 60)
+        cached_rustc = rustc
+        if args.pg_cancel_wire:
+            verify_cached_auth_wire_binary(json.loads(evidence), revision, tree, binary_hash, rustc,
+                args.observation_base_sha,
+                hashlib.sha256(Path(__file__).with_name("k0_auth_cancel_observation.patch").read_bytes()).hexdigest(),
+                hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest())
+        else:
+            verify_cached_http_binary(json.loads(evidence), revision, tree, binary_hash, rustc)
     identity = secrets.token_hex(12)
     docker = Docker(args.docker_sudo, identity)
     docker_version = docker.call("info", "--format", "{{.ServerVersion}}")
@@ -827,6 +872,7 @@ def benchmark(args):
         docker.call("image", "inspect", image)
     pg_port, redis_port, http_port = reserve_ports()
     process = None
+    wire = None
     with tempfile.TemporaryDirectory(prefix="keylo-k0-") as directory:
         root = Path(directory)
         sec = root / ".secrets"
@@ -938,6 +984,12 @@ def benchmark(args):
                                 "--aclfile", "/tmp/keylo.acl", "--appendonly", "yes")
             poll(pg_ready)
             poll(redis_ready)
+            if args.pg_cancel_wire:
+                from check_k0_pg_cancel_wire import WireProxy, cancel_control
+                wire = WireProxy(pg_port)
+                # All application PostgreSQL connections must traverse the proxy.
+                env["DATABASE_URL"] = f"postgres://postgres@127.0.0.1:{wire.listen_port}/keylo_k0?application_name={APP_NAME}&sslmode=disable"
+                wire_control_before = cancel_control(wire, db_options)
             with log_path.open("w") as log:
                 process = subprocess.Popen(["taskset", "-c", cpus, str(binary)], cwd=root,
                                            env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -1007,7 +1059,7 @@ def benchmark(args):
                     "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                     "helper_sha256": hashlib.sha256(Path(__file__).with_name("check_k0_lock_observation_overhead.py").read_bytes()).hexdigest(),
                     "cargo_lock_sha256": hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
-                    "runtime_binary_sha256": binary_hash, "rustc": run(["rustc", "--version"], cwd=source),
+                    "runtime_binary_sha256": binary_hash, "rustc": cached_rustc or run(["rustc", "--version"], cwd=source),
                     "postgres_version": sql("show server_version")[0][0],
                     "redis_version": redis_version, "images": IMAGES,
                     "database_migrations": migrations, "database_pool_size": 10, "affinity_cpus": cpus,
@@ -1024,13 +1076,13 @@ def benchmark(args):
                 if migrations != len(list((source / "migrations").glob("*.sql"))):
                     raise RuntimeError("successful migration count differs from source")
                 trials = valid_disconnect_trials(http_port, db_options, sql, password,
-                                                 log_path if args.auth_cancel_observation else None)
+                                                 log_path if args.auth_cancel_observation else None, wire)
                 schema_result = {
                     "schema_version": 1, "kind": "disposable_valid_auth_disconnect",
                     "keylo_sha": revision, "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
                     "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                     "cargo_lock_sha256": hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
-                    "runtime_binary_sha256": binary_hash, "rustc": run(["rustc", "--version"], cwd=source),
+                    "runtime_binary_sha256": binary_hash, "rustc": cached_rustc or run(["rustc", "--version"], cwd=source),
                     "postgres_version": sql("show server_version")[0][0],
                     "redis_version": redis_version, "images": IMAGES,
                     "database_migrations": migrations, "database_pool_size": 1,
@@ -1050,6 +1102,17 @@ def benchmark(args):
                     schema_result["unobserved"] = ["database cancellation signals", "server backend termination before external lock release",
                                                    "other request paths and single-session takeover", "production runtime and policy",
                                                    "precise cancellation timing and marker overhead"]
+                if wire is not None:
+                    from check_k0_pg_cancel_wire import cancel_control, delta
+                    schema_result["kind"] = "disposable_auth_cancel_wire_observation"
+                    schema_result["binary_origin"] = ("prior verified isolated lifecycle fixture"
+                                                      if evidence is not None else "locked release build")
+                    schema_result["scope"] = "isolated instrumented runtime; all application DB connections through loopback plaintext startup classifier; positive cancellation controls bracketing six trials"
+                    schema_result["wire_helper_sha256"] = hashlib.sha256(Path(__file__).with_name("check_k0_pg_cancel_wire.py").read_bytes()).hexdigest()
+                    schema_result["wire_control_before"] = wire_control_before
+                    schema_result["wire_control_after"] = cancel_control(wire, db_options)
+                    schema_result["wire_totals"] = delta({k:0 for k in wire.snapshot()}, wire.snapshot())
+                    schema_result["unobserved"] = ["exact SQLx internal permit release time", "TLS cancellation traffic", "other request paths and production policy", "timing without loopback proxy and lifecycle marker"]
                 return schema_result
             if args.natural_short_locks:
                 if migrations != len(list((source / "migrations").glob("*.sql"))):
@@ -1061,7 +1124,7 @@ def benchmark(args):
                     "keylo_sha": revision, "source_tree_sha": run(["git", "rev-parse", "HEAD^{tree}"], cwd=source),
                     "runner_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                     "cargo_lock_sha256": hashlib.sha256((source / "Cargo.lock").read_bytes()).hexdigest(),
-                    "runtime_binary_sha256": binary_hash, "rustc": run(["rustc", "--version"], cwd=source),
+                    "runtime_binary_sha256": binary_hash, "rustc": cached_rustc or run(["rustc", "--version"], cwd=source),
                     "postgres_version": sql("show server_version")[0][0],
                     "redis_version": redis_version, "images": IMAGES,
                     "database_migrations": migrations, "database_pool_size": 10, "affinity_cpus": cpus,
@@ -1277,7 +1340,11 @@ def benchmark(args):
                         process.kill()
                         process.wait(timeout=8)
             finally:
-                docker.cleanup()
+                try:
+                    if wire is not None:
+                        wire.close()
+                finally:
+                    docker.cleanup()
             if schema_result is not None:
                 schema_result["fixture_cleanup_confirmed"] = True
         result["fixture_cleanup_confirmed"] = True
@@ -1301,6 +1368,8 @@ def main():
                         help="observe PostgreSQL lock waiter after controlled HTTP socket disconnect")
     parser.add_argument("--auth-cancel-observation", action="store_true",
                         help="validate isolated lifecycle patch and observe pending auth handler drop")
+    parser.add_argument("--pg-cancel-wire", action="store_true",
+                        help="add loopback plaintext wire observation and recovery probe to auth cancellation mode")
     parser.add_argument("--observation-target-dir", type=Path,
                         help="optional dedicated target cache for isolated auth lifecycle build only")
     parser.add_argument("--lock-observation-overhead", action="store_true",
@@ -1314,9 +1383,11 @@ def main():
     parser.add_argument("--role-evidence", action="store_true",
                         help="schema-only mode with actual role catalog and rollback-only privilege probes")
     args = parser.parse_args()
+    if args.pg_cancel_wire and not args.auth_cancel_observation:
+        parser.error("wire observation requires isolated auth cancellation mode")
     if args.role_evidence and not args.schema_only:
         parser.error("role evidence requires schema-only mode")
-    if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence or args.natural_short_locks or args.valid_auth_disconnect or args.lock_observation_overhead):
+    if args.verified_binary_evidence and not (args.http_pool_failure or args.http_disconnect or args.role_evidence or args.natural_short_locks or args.valid_auth_disconnect or args.lock_observation_overhead or args.pg_cancel_wire):
         parser.error("verified binary reuse is limited to HTTP failure, role evidence and supported observation modes")
     if sum((args.http_pool_failure, args.http_disconnect, args.schema_only, args.observe_acquire_locks, args.natural_short_locks, args.valid_auth_disconnect, args.lock_observation_overhead, args.auth_cancel_observation)) > 1:
         parser.error("experiment modes are mutually exclusive")
