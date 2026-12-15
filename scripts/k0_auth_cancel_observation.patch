@@ -1,0 +1,50 @@
+diff --git a/src/handlers/auth.rs b/src/handlers/auth.rs
+index bd50f037275946c21183d141100b56ffb0339fb3..c85f448f0dfbc41df9d085ac34ce3fb50fd71163 100644
+--- a/src/handlers/auth.rs
++++ b/src/handlers/auth.rs
+@@ -567,0 +568,33 @@ pub(crate) async fn record_password_login_failure(
++// Isolated K0 lifecycle observation, never applied to production source.
++// Emit static markers only. No user identity, credential, SQL or token.
++struct K0AuthProbe {
++    active: bool,
++    phase: &'static str,
++}
++
++impl K0AuthProbe {
++    fn new() -> Self {
++        let mut probe = Self {
++            active: std::env::var("KEYLO_K0_AUTH_CANCEL_OBSERVE").as_deref() == Ok("1"),
++            phase: "entered",
++        };
++        probe.mark("entered");
++        probe
++    }
++
++    fn mark(&mut self, phase: &'static str) {
++        self.phase = phase;
++        if self.active {
++            eprintln!("K0_AUTH_LIFECYCLE phase={phase}");
++        }
++    }
++}
++
++impl Drop for K0AuthProbe {
++    fn drop(&mut self) {
++        if self.active {
++            eprintln!("K0_AUTH_LIFECYCLE drop={}", self.phase);
++        }
++    }
++}
++
+@@ -573,0 +607 @@ pub async fn auth_token(
++    let mut k0_probe = K0AuthProbe::new();
+@@ -585,0 +620 @@ pub async fn auth_token(
++    k0_probe.mark("user_lookup_pending");
+@@ -586,0 +622 @@ pub async fn auth_token(
++    k0_probe.mark("user_lookup_completed");
+@@ -701,0 +738 @@ pub async fn auth_token(
++        k0_probe.mark("session_insert_pending");
+@@ -718,0 +756 @@ pub async fn auth_token(
++        k0_probe.mark("session_insert_completed");
+@@ -720,0 +759 @@ pub async fn auth_token(
++    k0_probe.mark("returned_success");
