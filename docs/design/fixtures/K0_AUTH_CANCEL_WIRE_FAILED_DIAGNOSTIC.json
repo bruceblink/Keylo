@@ -1,0 +1,353 @@
+{
+  "all_controls_passed": false,
+  "cargo_lock_sha256": "a863d3f0c36427eaff4736e25ef3e8413148becc77fb40a299779e0d0d77a6eb",
+  "database_migrations": 46,
+  "database_pool_size": 1,
+  "diagnostic": {
+    "completed_trials": [
+      {
+        "audit_before_disconnect": 0,
+        "blocked_before_disconnect": true,
+        "client_socket_closed": true,
+        "handler_lifecycle": {
+          "drop_before_lock_release": true,
+          "markers_after_lock_release": [
+            "phase:entered",
+            "phase:user_lookup_pending",
+            "drop:user_lookup_pending"
+          ],
+          "markers_before_lock_release": [
+            "phase:entered",
+            "phase:user_lookup_pending",
+            "drop:user_lookup_pending"
+          ],
+          "pending_phase": "user_lookup_pending",
+          "positive_control_markers": [
+            "phase:entered",
+            "phase:user_lookup_pending",
+            "phase:user_lookup_completed",
+            "phase:session_insert_pending",
+            "phase:session_insert_completed",
+            "phase:returned_success",
+            "drop:returned_success"
+          ]
+        },
+        "healthz_during_lock": 200,
+        "normal_login_diagnostic": {
+          "credential": true,
+          "elapsed_ms": 364.013,
+          "markers": [
+            {
+              "marker": "phase:entered",
+              "observed_ms": 106.571
+            },
+            {
+              "marker": "phase:user_lookup_pending",
+              "observed_ms": 106.571
+            },
+            {
+              "marker": "phase:user_lookup_completed",
+              "observed_ms": 106.571
+            },
+            {
+              "marker": "phase:session_insert_pending",
+              "observed_ms": 414.113
+            },
+            {
+              "marker": "phase:session_insert_completed",
+              "observed_ms": 414.113
+            },
+            {
+              "marker": "phase:returned_success",
+              "observed_ms": 414.113
+            },
+            {
+              "marker": "drop:returned_success",
+              "observed_ms": 414.113
+            }
+          ],
+          "max_sample_gap_ms": 105.839,
+          "observed_db_states": [
+            [
+              "idle",
+              "Client"
+            ]
+          ],
+          "outcome": "response",
+          "process_cpu_ms": 330.0,
+          "samples": 5,
+          "state_counts": {
+            "active_pairs": 1,
+            "sessions": 1,
+            "success_audits": 1,
+            "token_rows": 1
+          },
+          "status": 200
+        },
+        "positive_control_login": 200,
+        "post_release_observation_ms": 2011.324,
+        "readiness_after_release": 200,
+        "samples": 39,
+        "stage": "before_user_lookup",
+        "state_after_disconnect_release": {
+          "active_pairs": 0,
+          "sessions": 0,
+          "success_audits": 0,
+          "token_rows": 0
+        },
+        "state_after_positive_control": {
+          "active_pairs": 1,
+          "sessions": 1,
+          "success_audits": 1,
+          "token_rows": 1
+        },
+        "still_waiting_before_release": true,
+        "trial": 1,
+        "wire_observation": {
+          "after_readiness": {
+            "cancel": 0,
+            "invalid": 0,
+            "relay_error": 0,
+            "startup": 0
+          },
+          "before_release": {
+            "cancel": 0,
+            "invalid": 0,
+            "relay_error": 0,
+            "startup": 0
+          },
+          "disconnect_observation_ms": 1015.017,
+          "original_backend_present_after_readiness": true,
+          "readiness_elapsed_ms": 1.893,
+          "ready_status": 200,
+          "same_backend_after_readiness": true
+        }
+      },
+      {
+        "audit_before_disconnect": 0,
+        "blocked_before_disconnect": true,
+        "client_socket_closed": true,
+        "handler_lifecycle": {
+          "drop_before_lock_release": true,
+          "markers_after_lock_release": [
+            "phase:entered",
+            "phase:user_lookup_pending",
+            "drop:user_lookup_pending"
+          ],
+          "markers_before_lock_release": [
+            "phase:entered",
+            "phase:user_lookup_pending",
+            "drop:user_lookup_pending"
+          ],
+          "pending_phase": "user_lookup_pending",
+          "positive_control_markers": [
+            "phase:entered",
+            "phase:user_lookup_pending",
+            "phase:user_lookup_completed",
+            "phase:session_insert_pending",
+            "phase:session_insert_completed",
+            "phase:returned_success",
+            "drop:returned_success"
+          ]
+        },
+        "healthz_during_lock": 200,
+        "normal_login_diagnostic": {
+          "credential": true,
+          "elapsed_ms": 316.511,
+          "markers": [
+            {
+              "marker": "phase:entered",
+              "observed_ms": 107.064
+            },
+            {
+              "marker": "phase:user_lookup_pending",
+              "observed_ms": 107.064
+            },
+            {
+              "marker": "phase:user_lookup_completed",
+              "observed_ms": 107.064
+            },
+            {
+              "marker": "phase:session_insert_pending",
+              "observed_ms": 311.885
+            },
+            {
+              "marker": "phase:session_insert_completed",
+              "observed_ms": 413.843
+            },
+            {
+              "marker": "phase:returned_success",
+              "observed_ms": 413.843
+            },
+            {
+              "marker": "drop:returned_success",
+              "observed_ms": 413.843
+            }
+          ],
+          "max_sample_gap_ms": 106.324,
+          "observed_db_states": [
+            [
+              "active",
+              "IO"
+            ],
+            [
+              "idle",
+              "Client"
+            ]
+          ],
+          "outcome": "response",
+          "process_cpu_ms": 310.0,
+          "samples": 5,
+          "state_counts": {
+            "active_pairs": 1,
+            "sessions": 1,
+            "success_audits": 1,
+            "token_rows": 1
+          },
+          "status": 200
+        },
+        "positive_control_login": 200,
+        "post_release_observation_ms": 2013.962,
+        "readiness_after_release": 200,
+        "samples": 39,
+        "stage": "before_user_lookup",
+        "state_after_disconnect_release": {
+          "active_pairs": 0,
+          "sessions": 0,
+          "success_audits": 0,
+          "token_rows": 0
+        },
+        "state_after_positive_control": {
+          "active_pairs": 1,
+          "sessions": 1,
+          "success_audits": 1,
+          "token_rows": 1
+        },
+        "still_waiting_before_release": true,
+        "trial": 2,
+        "wire_observation": {
+          "after_readiness": {
+            "cancel": 0,
+            "invalid": 0,
+            "relay_error": 0,
+            "startup": 0
+          },
+          "before_release": {
+            "cancel": 0,
+            "invalid": 0,
+            "relay_error": 0,
+            "startup": 0
+          },
+          "disconnect_observation_ms": 1019.948,
+          "original_backend_present_after_readiness": true,
+          "readiness_elapsed_ms": 1.793,
+          "ready_status": 200,
+          "same_backend_after_readiness": true
+        }
+      }
+    ],
+    "failed_trial": 3,
+    "markers_after_release": [
+      "phase:entered",
+      "phase:user_lookup_pending",
+      "drop:user_lookup_pending"
+    ],
+    "markers_before_release": [
+      "phase:entered",
+      "phase:user_lookup_pending",
+      "drop:user_lookup_pending"
+    ],
+    "normal_login_diagnostic": {
+      "credential": null,
+      "elapsed_ms": 18799.505,
+      "markers": [
+        {
+          "marker": "phase:entered",
+          "observed_ms": 18797.476
+        },
+        {
+          "marker": "phase:user_lookup_pending",
+          "observed_ms": 18797.476
+        },
+        {
+          "marker": "phase:user_lookup_completed",
+          "observed_ms": 18797.476
+        }
+      ],
+      "max_sample_gap_ms": 18796.56,
+      "observed_db_states": [
+        [
+          "idle",
+          "Client"
+        ]
+      ],
+      "outcome": "timeout",
+      "process_cpu_ms": 60.0,
+      "samples": 2,
+      "state_counts": {
+        "active_pairs": 0,
+        "sessions": 0,
+        "success_audits": 0,
+        "token_rows": 0
+      },
+      "status": null
+    },
+    "stage": "before_user_lookup",
+    "state_after_disconnect_release": {
+      "active_pairs": 0,
+      "sessions": 0,
+      "success_audits": 0,
+      "token_rows": 0
+    },
+    "wire_observation": {
+      "after_readiness": {
+        "cancel": 0,
+        "invalid": 0,
+        "relay_error": 0,
+        "startup": 0
+      },
+      "before_release": {
+        "cancel": 0,
+        "invalid": 0,
+        "relay_error": 0,
+        "startup": 0
+      },
+      "disconnect_observation_ms": 19539.345,
+      "original_backend_present_after_readiness": true,
+      "readiness_elapsed_ms": 1.954,
+      "ready_status": 200,
+      "same_backend_after_readiness": true
+    }
+  },
+  "diagnostic_helper_sha256": "6661703f7e2844823fc2d47a604f01028569c9939b227494a42ac89fa56a64e3",
+  "fixture_cleanup_confirmed": true,
+  "images": {
+    "postgres": "postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+    "redis": "redis@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17"
+  },
+  "keylo_sha": "3dec17387b335d2de5ca11ea8683f7c6386a8c75",
+  "kind": "disposable_failed_auth_cancel_wire_diagnostic",
+  "observation_base_sha": "55b7ea758d1892a84533fc4485d16e11a7ebec2f",
+  "post_control_executed": false,
+  "postgres_version": "17.12",
+  "redis_version": "8.6.2",
+  "request_timeout_seconds": 12,
+  "runner_sha256": "ca04315fc3f43f8b6de9255b57ce5d9ceaca602979a4e9de4d356e2837925076",
+  "runtime_binary_sha256": "830888ad8f268e8723e782a118bb639128cf0280e9f635b831093f1007bc9e97",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "schema_version": 1,
+  "scope": "failed normal-login control after controlled disconnect; no six-trial acceptance",
+  "source_tree_sha": "8d4301be316a1826c6a351708c0b8c8b1deafea6",
+  "wire_control_before": {
+    "cleared_while_lock_held": true,
+    "connection_reusable": true,
+    "forwarded": {
+      "cancel": 1,
+      "invalid": 0,
+      "relay_error": 0,
+      "startup": 1
+    },
+    "server_sqlstate": "57014"
+  },
+  "wire_helper_sha256": "92e6eabb27220411ba320c5278114cdf5aadd02e65b786f683588102bc569352"
+}
