@@ -385,3 +385,141 @@ async fn rate02_independent_keys_baseline() {
     .await
     .expect("bounded independent-quota observation");
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn rate01_bucket_rollover_baseline() {
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-rate01-{}", Uuid::new_v4());
+    let state = isolated_state(&url, &prefix);
+    let mut observer = isolated_observer(&url).await;
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "RATE-01")
+        .expect("RATE-01 fixture");
+    let steps = vector["steps"].as_array().expect("fixture steps");
+    assert_eq!(steps.len(), 4);
+    let principal = steps[0]["key"].as_str().expect("fixture principal");
+    let window = steps[0]["window"].as_i64().expect("fixture window");
+    assert_eq!(window, 60);
+    let limit =
+        u32::try_from(steps[0]["limit"].as_u64().expect("fixture limit")).expect("limit fits u32");
+    assert_eq!(limit, 2);
+    let fixture_bucket = steps[0]["expect"]["bucket"]
+        .as_i64()
+        .expect("fixture bucket");
+    for (i, step) in steps.iter().enumerate() {
+        assert_eq!(step["op"], "consume");
+        assert_eq!(step["key"], principal);
+        assert_eq!(step["window"], window);
+        assert_eq!(step["limit"], limit);
+        let synthetic_bucket = step["time"]
+            .as_i64()
+            .expect("fixture time")
+            .div_euclid(window);
+        assert_eq!(step["expect"]["bucket"], synthetic_bucket);
+        assert_eq!(synthetic_bucket, fixture_bucket + i64::from(i == 3));
+        assert_eq!(
+            step["expect"]["outcome"],
+            if i == 2 { "Exhausted" } else { "Allowed" }
+        );
+    }
+
+    // Keep the fixture window and limit, but group the first three calls near
+    // a real wall-clock boundary. Do not substitute a synthetic runtime clock.
+    // At most one window of alignment/crossing wait, plus command deadlines.
+    tokio::time::timeout(Duration::from_secs(85), async {
+        let remaining = window - Utc::now().timestamp().rem_euclid(window);
+        let target_remaining = 15;
+        let align_seconds = if remaining > target_remaining {
+            remaining - target_remaining
+        } else if remaining < 10 {
+            remaining + window - target_remaining
+        } else {
+            0
+        };
+        if align_seconds > 0 {
+            tokio::time::sleep(Duration::from_secs(align_seconds as u64)).await;
+        }
+        let start = Utc::now().timestamp();
+        let old_bucket = start.div_euclid(window);
+        let remaining = window - start.rem_euclid(window);
+        assert!((8..=20).contains(&remaining), "missed safe boundary window");
+        let key_for = |bucket: i64| format!("{prefix}:auth:rate:{principal}:{bucket}");
+        let old_key = key_for(old_bucket);
+        let new_key = key_for(old_bucket + 1);
+
+        let old_count = tokio::time::timeout(Duration::from_secs(6), async {
+            let initial: Option<i64> = redis::cmd("GET")
+                .arg(&old_key)
+                .query_async(&mut observer)
+                .await
+                .expect("initial bucket counter");
+            assert_eq!(initial, None);
+            for (i, step) in steps.iter().take(3).enumerate() {
+                let allowed = state.allow_auth_request(principal, window, limit).await;
+                assert_eq!(allowed, i < 2);
+                let count: i64 = redis::cmd("GET")
+                    .arg(&old_key)
+                    .query_async(&mut observer)
+                    .await
+                    .expect("read current bucket counter");
+                assert_eq!(step["expect"]["count"], count);
+                assert_eq!(Utc::now().timestamp().div_euclid(window), old_bucket, "bucket changed early");
+            }
+            let before_next: Option<i64> = redis::cmd("GET")
+                .arg(&new_key)
+                .query_async(&mut observer)
+                .await
+                .expect("check next bucket before rollover");
+            assert_eq!(before_next, None);
+            steps[2]["expect"]["count"].as_i64().expect("fixture final old count")
+        })
+        .await
+        .expect("bounded same-bucket observation");
+
+        // Wait until the next actual bucket, with a one-second margin.
+        let now = Utc::now().timestamp();
+        assert_eq!(now.div_euclid(window), old_bucket, "unexpected rollover before wait");
+        let remaining = window - now.rem_euclid(window);
+        tokio::time::sleep(Duration::from_secs((remaining + 1) as u64)).await;
+        assert_eq!(Utc::now().timestamp().div_euclid(window), old_bucket + 1, "missed adjacent bucket");
+
+        tokio::time::timeout(Duration::from_secs(6), async {
+            let allowed = state.allow_auth_request(principal, window, limit).await;
+            assert!(allowed);
+            let new_count: i64 = redis::cmd("GET")
+                .arg(&new_key)
+                .query_async(&mut observer)
+                .await
+                .expect("new bucket counter");
+            let retained_old: i64 = redis::cmd("GET")
+                .arg(&old_key)
+                .query_async(&mut observer)
+                .await
+                .expect("retained old bucket counter");
+            assert_eq!(steps[3]["expect"]["count"], new_count);
+            assert_eq!(retained_old, old_count);
+            for key in [&old_key, &new_key] {
+                let ttl: i64 = redis::cmd("TTL")
+                    .arg(key)
+                    .query_async(&mut observer)
+                    .await
+                    .expect("bucket TTL");
+                assert!((1..=window).contains(&ttl), "invalid bucket TTL: {ttl}");
+            }
+            assert_eq!(Utc::now().timestamp().div_euclid(window), old_bucket + 1, "next bucket changed");
+            println!("RATE-01 baseline: within_bucket=allowed,allowed,denied old_count={retained_old} next_allowed={allowed} next_count={new_count}; adjacent rollover observed");
+        })
+        .await
+        .expect("bounded next-bucket observation");
+    })
+    .await
+    .expect("bounded real wall-clock rollover");
+}

@@ -32,5 +32,13 @@ Extension baseline: `6805faca4e074253a8629d3d7de242cb300c1c82`.
 Extension baseline: `326333dd345962072d6e8c718434a033bd535c30`.
 
 - The unchanged RATE-02 fixture seeds source-A at count 2 and leaves source-B absent. Call the real single-quota API for source-B first, require allow and read count 1 while source-A stays at 2. Then call source-A, require denial and read count 3 while source-B stays at 1.
-- Check valid TTL on both actual Redis counters and verify that adjacent bucket keys remain absent under the unique synthetic prefix. The runner executes RATE-02, RATE-03 and RATE-07 serially against one disposable authenticated server.
+- Check valid TTL on both actual Redis counters and verify that adjacent bucket keys remain absent under the unique synthetic prefix. The runner executes the real Redis baseline tests serially against one disposable authenticated server.
 - The test maps the fixture's synthetic bucket to one actual wall-clock bucket, not a fixed-time adapter. Boolean denial does not prove the typed Exhausted outcome or HTTP 429. This is partial baseline evidence, not full RATE-02 backend contract acceptance. No production runtime or gate changes.
+
+## RATE-01 fixed-window rollover extension
+
+Extension baseline: `73ab4c412f14f4cd7ca1f67c9e9a499f065a93f2`.
+
+- Use the unchanged RATE-01 fixture's 60-second window and limit 2. With a unique synthetic principal, execute three calls in one actual wall-clock bucket and assert allowed, allowed, denied with stored counts 1, 2, 3. Check that the adjacent key is absent before rollover.
+- Wait for the next real wall-clock bucket and assert the fourth call is allowed, new counter is 1, old counter remains 3, and both TTLs are positive and bounded by 60 seconds. Alignment and crossing wait is at most roughly one configured window plus bounded command deadlines; the complete observation has an 85-second deadline.
+- The runner executes four real Redis baseline tests serially in one disposable authenticated container. Grouping the initial calls near an actual boundary is not the fixture's injected timestamp schedule, and Boolean denial does not verify typed Exhausted or HTTP 429. This is partial RATE-01 baseline evidence only. No runtime, production or gate changes.
