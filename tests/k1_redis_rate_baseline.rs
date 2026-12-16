@@ -1122,7 +1122,11 @@ async fn rate05_connection_stall_before_write_baseline() {
             .expect("service token route response");
         let elapsed = started.elapsed();
         accepted_rx.await.expect("connection actually accepted by fault listener");
-        assert!(elapsed >= Duration::from_secs(2), "request did not reach the connection-stall timeout: {elapsed:?}");
+        // Locked redis 1.2.0 defaults to a one-second connection timeout.
+        // That inner deadline can fire before Keylo's three-second cap.
+        // The accepted, unanswered socket proves the injected stall; the
+        // lower bound excludes an immediate rejection, not the outer cap.
+        assert!(elapsed >= Duration::from_millis(750), "request returned before the expected connection timeout: {elapsed:?}");
         let status = response.status().as_u16();
         assert_eq!(status, 429, "legacy HTTP contract, not target 503");
         let bytes = to_bytes(response.into_body(), 4096).await.expect("bounded error body");
