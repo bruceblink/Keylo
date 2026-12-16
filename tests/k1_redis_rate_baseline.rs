@@ -1,4 +1,4 @@
-//! Opt-in K1.1 baseline for the current Redis-backed rate API.
+//! Opt-in K1.1 baseline for the current Redis-backed rate and lockout APIs.
 //! Run with scripts/check_k1_redis_rate_baseline.sh; no deployed service is needed.
 use chrono::Utc;
 use keylo::{config::Config, state::AppState};
@@ -1346,4 +1346,130 @@ async fn rate08_configuration_and_overflow_baseline() {
     })
     .await
     .expect("bounded configuration and overflow observation");
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn lock01_shared_threshold_and_real_expiry_baseline() {
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-lock-baseline-{}", Uuid::new_v4());
+    let mut observer = isolated_observer(&url).await;
+    let states = [isolated_state(&url, &prefix), isolated_state(&url, &prefix)];
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "LOCK-01")
+        .expect("LOCK-01 fixture");
+    let steps = vector["steps"].as_array().expect("LOCK-01 steps");
+    assert_eq!(steps.len(), 5);
+    let principal = steps[0]["key"].as_str().expect("fixture principal");
+    let threshold = u32::try_from(steps[0]["threshold"].as_u64().expect("threshold"))
+        .expect("threshold fits u32");
+    let ttl = steps[0]["ttl"].as_i64().expect("lockout TTL");
+    let first_count = steps[0]["expect"]["failure_count"]
+        .as_i64()
+        .expect("first count");
+    let gap = steps[1]["time"].as_u64().expect("second timestamp")
+        - steps[0]["time"].as_u64().expect("first timestamp");
+    assert_eq!((threshold, ttl, first_count, gap), (2, 30, 1, 10));
+    assert_eq!(vector["initial"]["failure_count"], 0);
+    assert_eq!(steps[1]["expect"]["failure_count"], 0);
+    assert_eq!(steps[2]["expect"]["outcome"], "Locked");
+    assert_eq!(steps[3]["expect"]["outcome"], "Unlocked");
+    assert_eq!(steps[4]["expect"]["failure_count"], first_count);
+    let fail_key = format!("{prefix}:auth:fail:{principal}");
+    let lock_key = format!("{prefix}:auth:lock:{principal}");
+
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let initial: (Option<i64>, Option<i64>) = redis::cmd("MGET")
+            .arg(&fail_key)
+            .arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("read fresh lockout keys");
+        assert_eq!(initial, (None, None));
+        assert_eq!(states[0].is_login_locked(principal).await, Ok(false));
+        states[0]
+            .record_login_failure(principal, threshold, ttl)
+            .await
+            .expect("record first failure on instance A");
+        let first: (Option<i64>, Option<i64>, i64) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .cmd("TTL").arg(&fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe first failure and expiry");
+        assert_eq!((first.0, first.1), (Some(first_count), None));
+        assert!((1..=ttl).contains(&first.2));
+        assert_eq!(states[1].is_login_locked(principal).await, Ok(false));
+
+        // Preserve the fixture's relative ten-second gap, but use actual wall time.
+        tokio::time::sleep(Duration::from_secs(gap)).await;
+        let before = Utc::now().timestamp();
+        states[1]
+            .record_login_failure(principal, threshold, ttl)
+            .await
+            .expect("record threshold failure on independent instance B");
+        let after = Utc::now().timestamp();
+        let locked: (Option<i64>, i64, i64) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .cmd("TTL").arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe retired counter, lock marker and expiry");
+        assert_eq!(locked.0, None);
+        assert!((before + ttl..=after + ttl).contains(&locked.1));
+        assert!((1..=ttl).contains(&locked.2));
+        assert_eq!(states[0].is_login_locked(principal).await, Ok(true));
+        assert_eq!(states[1].is_login_locked(principal).await, Ok(true));
+
+        // Do not shorten the TTL or rewrite the marker. Wait for real Redis expiry.
+        // Physical expiry may follow the second-resolution marker deadline by <1 s.
+        let expired = tokio::time::timeout(Duration::from_secs((ttl + 5) as u64), async {
+            loop {
+                let present: bool = redis::cmd("EXISTS")
+                    .arg(&lock_key)
+                    .query_async(&mut observer)
+                    .await
+                    .expect("poll physical lock expiry");
+                if !present {
+                    break Utc::now().timestamp();
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        })
+        .await
+        .expect("lock expires within the fixture TTL plus scheduling margin");
+        assert!(expired >= locked.1);
+        assert_eq!(states[0].is_login_locked(principal).await, Ok(false));
+        assert_eq!(states[1].is_login_locked(principal).await, Ok(false));
+
+        states[0]
+            .record_login_failure(principal, threshold, ttl)
+            .await
+            .expect("start a fresh failure window after expiry");
+        let recovered: (Option<i64>, Option<i64>, i64) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .cmd("TTL").arg(&fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe fresh failure window");
+        assert_eq!((recovered.0, recovered.1), (Some(first_count), None));
+        assert!((1..=ttl).contains(&recovered.2));
+        assert_eq!(states[1].is_login_locked(principal).await, Ok(false));
+        println!(
+            "LOCK-01 baseline threshold={threshold} first_count={} first_ttl={} lock_ttl={} physical_expiry_observed=true recovery_count={} recovery_ttl={}",
+            first.0.unwrap(), first.2, locked.2, recovered.0.unwrap(), recovered.2
+        );
+    })
+    .await
+    .expect("bounded real lockout lifecycle");
 }

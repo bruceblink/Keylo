@@ -1,4 +1,4 @@
-# K1.1 Redis rate-limit baseline
+# K1.1 Redis rate-limit and lockout baseline
 
 Baseline under test: `2a5e91d58f5004679a7a4c310aca7e45f9d2e59c`.
 
@@ -84,3 +84,12 @@ Extension baseline: `9d9d18c2ea511a8a98b113fecb143c202b7dc02e`.
 - On authenticated disposable Redis, deliberately bypass startup validation only in the isolated direct storage API call: zero window is clamped and returns allow; zero limit denies but writes count 1 with bounded TTL. The one-second zero-window TTL is not raced for an independent post-response count read; the acknowledged Boolean return is the observed legacy result.
 - Seed the exact maximum i64 count without TTL; require overflow denial, retained numeric value and repaired positive TTL (the separate EXPIRE command may still succeed). Repair only the synthetic overflow key, then require allowance/count 1 and unchanged zero-limit counter within one actual wall-clock bucket.
 - Prior isolated detached preflight at corrected PR #60 head `b3f85414d05b5341637dded718dad3294eba1422` executed all nine baseline tests successfully in 23.82 seconds. These are differences from the target no-write contract, not approval of invalid deployed configuration or proof of typed Unavailable/HTTP 503. Preserve frozen vectors, evidence classifications and stage gates. No runtime or production changes.
+
+## LOCK-01 shared threshold and real expiry extension
+
+Extension baseline: `624a140b7d60d71b9ccfdd02520c66ef2b809fee`.
+
+- The existing opt-in test target and runner now also exercise the actual Redis-backed lockout API. Keep the historical file and script names so CI invocation and reproduction commands are unchanged.
+- Derive threshold 2, lockout TTL 30 seconds, initial count, relative ten-second failure gap and expected lock/unlock outcomes from the unchanged LOCK-01 fixture. Independently initialize two AppState objects with a unique synthetic prefix on the same authenticated disposable Redis. Instance A records the first failure; observe count 1, positive bounded TTL and no lock. Instance B sees the unlocked state and records the second failure after the fixture's relative gap. Observe counter retirement, the wall-clock deadline within the operation's timestamp bounds, positive lock TTL and both instances locked.
+- Wait for the actual lock key to expire with bounded polling; do not shorten the TTL, rewrite the deadline or substitute an injected runtime clock. Confirm both instances unlocked, then record a fresh failure and observe count 1, new positive TTL and no lock. The observation uses real wall time; it does not assert the exact synthetic-clock equality boundary or HTTP 429. This is sequential storage API evidence, not a cross-process concurrency or successful credential issuance test.
+- Detached preflight at accepted PR #61 head `572749ae2cbc324b2e6900afc25bddf88c3ea377`: 10 passed, 0 failed in 87.37 seconds. LOCK-01 observed first count 1 / TTL 30, lock TTL 30, natural physical expiry, recovery count 1 / TTL 30. No deployed backend, production credentials, runtime implementation or phase-gate changes. Preserve frozen vectors and classifications; full contract acceptance remains a later stage.
