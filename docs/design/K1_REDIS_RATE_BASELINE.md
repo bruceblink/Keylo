@@ -8,7 +8,7 @@ Baseline under test: `2a5e91d58f5004679a7a4c310aca7e45f9d2e59c`.
 bash scripts/check_k1_redis_rate_baseline.sh
 ```
 
-Requires local Docker, Python 3, Bash, Rust and the locked Keylo dependencies. The script uses the pinned Redis 8.6.2 Alpine image, local Unix Docker socket, host networking with a loopback-only Redis listener, a free local port and a fresh synthetic password. It removes its own temporary container on exit. It does not use the deployment Redis URL or database. The opt-in test is ignored by ordinary cargo test; a missing prerequisite or failed assertion fails the explicit runner.
+Requires local Docker, Python 3, Bash, Rust and the locked Keylo dependencies. The script uses the pinned Redis 8.6.2 Alpine image, local Unix Docker socket, host networking with a loopback-only Redis listener, a free local port and a fresh synthetic password. It removes its own temporary container on exit. It does not use the deployment Redis URL or database. The opt-in test is ignored by ordinary cargo test. The full CI pipeline explicitly invokes this runner after compiling the normal Rust tests, reusing the same coverage-instrumented build profile. A missing prerequisite or failed assertion fails the explicit runner and CI. For a local release build, pass `--release`.
 
 ## Assertions and boundaries
 
