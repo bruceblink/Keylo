@@ -671,3 +671,187 @@ async fn rate04_service_sequential_rejection_baseline() {
     .await
     .expect("bounded sequential-service observation");
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn rate09_introspection_http_compatibility_baseline() {
+    use axum::{
+        body::{to_bytes, Body},
+        extract::ConnectInfo,
+        http::{header::CONTENT_TYPE, Request},
+    };
+    use keylo::models::Claims;
+    use std::net::SocketAddr;
+    use tower::ServiceExt;
+
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "RATE-09")
+        .expect("RATE-09 fixture");
+    let allowed = &vector["steps"][0];
+    let exhausted = &vector["steps"][1];
+    assert_eq!(allowed["expect"]["outcome"], "Allowed");
+    assert_eq!(exhausted["expect"]["outcome"], "Exhausted");
+    assert_eq!(allowed["key"], "introspect:source-A");
+    assert_eq!(exhausted["key"], allowed["key"]);
+    let window = allowed["window"].as_i64().expect("fixture window");
+    assert_eq!(window, 60);
+    assert_eq!(allowed["limit"], 60);
+    assert_eq!(exhausted["limit"], allowed["limit"]);
+    assert_eq!(exhausted["window"], window);
+    let fixture_bucket = allowed["time"]
+        .as_i64()
+        .expect("fixture time")
+        .div_euclid(window);
+    let fixture_key = format!("introspect:source-A@{fixture_bucket}");
+    let initial = vector["initial"]["counts"][fixture_key.as_str()]
+        .as_i64()
+        .expect("fixture seed");
+
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-rate09-{}", Uuid::new_v4());
+    let mut observer = isolated_observer(&url).await;
+    let state = AppState::new(
+        Config {
+            environment: "production".into(),
+            redis_url: Some(url),
+            redis_key_prefix: prefix.clone(),
+            mail_provider: "disabled".into(),
+            trust_proxy_headers: false,
+            ..Config::default()
+        },
+        None,
+    )
+    .expect("initialize isolated introspection state");
+
+    // Mint a valid synthetic subject token locally; an invalid token would
+    // return inactive even when rate limiting was inadvertently bypassed.
+    let now = Utc::now().timestamp();
+    let subject = "client:rate09-synthetic";
+    let token = state
+        .jwt_keys
+        .sign_token(&Claims {
+            sub: subject.into(),
+            uid: None,
+            principal_id: None,
+            principal_type: None,
+            organization_id: None,
+            customer_support_grant_id: None,
+            iss: state.config.jwt_issuer.clone(),
+            aud: state.config.jwt_audiences[0].clone(),
+            scope: vec!["read".into()],
+            role: vec![],
+            token_type: "access".into(),
+            password_change_required: false,
+            exp: now + 300,
+            iat: now,
+            jti: Uuid::new_v4().to_string(),
+        })
+        .expect("sign synthetic token");
+    assert_eq!(
+        state
+            .jwt_keys
+            .decode_token(&token)
+            .expect("valid synthetic token")
+            .sub,
+        subject
+    );
+    // Test the actual route and handler, without the startup authorization
+    // middleware, whose separate database-backed tests remain unchanged.
+    let app = keylo::routes::auth::service_integration_routes().with_state(state);
+    let peer: SocketAddr = "192.0.2.20:12345".parse().expect("synthetic peer");
+    let fault_peer: SocketAddr = "192.0.2.21:12345".parse().expect("synthetic fault peer");
+    let request = |peer: SocketAddr| {
+        Request::builder()
+            .method("POST")
+            .uri("/v1/auth/introspect")
+            .header(CONTENT_TYPE, "application/json")
+            .extension(ConnectInfo(peer))
+            .body(Body::from(serde_json::json!({"token": &token}).to_string()))
+            .expect("synthetic introspection request")
+    };
+
+    let remaining = window - Utc::now().timestamp().rem_euclid(window);
+    if remaining < 20 {
+        tokio::time::sleep(Duration::from_secs((remaining + 1) as u64)).await;
+    }
+    let bucket = Utc::now().timestamp().div_euclid(window);
+    let key = format!("{prefix}:auth:rate:introspect:{}:{bucket}", peer.ip());
+    let fault_key = format!("{prefix}:auth:rate:introspect:{}:{bucket}", fault_peer.ip());
+    let malformed = "not-an-integer";
+
+    tokio::time::timeout(Duration::from_secs(12), async {
+        redis::cmd("SET")
+            .arg(&key)
+            .arg(initial)
+            .arg("EX")
+            .arg(window)
+            .query_async::<()>(&mut observer)
+            .await
+            .expect("seed isolated introspection quota");
+        redis::cmd("SET")
+            .arg(&fault_key)
+            .arg(malformed)
+            .arg("EX")
+            .arg(window)
+            .query_async::<()>(&mut observer)
+            .await
+            .expect("seed isolated Redis command fault");
+        for (step, expected_active) in [(allowed, true), (exhausted, false)] {
+            let response = app.clone().oneshot(request(peer)).await.expect("route response");
+            assert_eq!(response.status().as_u16(), 200);
+            if !expected_active {
+                assert_eq!(vector["legacy_http_contract"]["exhausted"]["http"], response.status().as_u16());
+            }
+            let bytes = to_bytes(response.into_body(), 4096).await.expect("bounded response body");
+            let body: Value = serde_json::from_slice(&bytes).expect("JSON response");
+            assert_eq!(body["active"], expected_active);
+            if expected_active {
+                assert_eq!(body["sub"], subject);
+            } else {
+                assert_eq!(body, serde_json::json!({"active": vector["legacy_http_contract"]["exhausted"]["active"]}));
+            }
+            let count: i64 = redis::cmd("GET")
+                .arg(&key)
+                .query_async(&mut observer)
+                .await
+                .expect("read introspection quota");
+            assert_eq!(step["expect"]["count"], count);
+        }
+
+        let response = app.oneshot(request(fault_peer)).await.expect("fault route response");
+        let contract = &vector["legacy_http_contract"]["unavailable"];
+        assert_eq!(contract["http"], response.status().as_u16());
+        let bytes = to_bytes(response.into_body(), 4096).await.expect("bounded fault response");
+        let body: Value = serde_json::from_slice(&bytes).expect("JSON fault response");
+        assert_eq!(body, serde_json::json!({"active": contract["active"]}));
+        let retained: String = redis::cmd("GET")
+            .arg(&fault_key)
+            .query_async(&mut observer)
+            .await
+            .expect("read malformed counter");
+        assert_eq!(retained, malformed);
+        let final_count: i64 = redis::cmd("GET")
+            .arg(&key)
+            .query_async(&mut observer)
+            .await
+            .expect("read unaffected original counter");
+        assert_eq!(exhausted["expect"]["count"], final_count);
+        let ttl: i64 = redis::cmd("TTL")
+            .arg(&key)
+            .query_async(&mut observer)
+            .await
+            .expect("read introspection TTL");
+        assert!((1..=window).contains(&ttl), "invalid counter TTL: {ttl}");
+        assert_eq!(Utc::now().timestamp().div_euclid(window), bucket, "bucket changed");
+        println!("RATE-09 baseline: allowed_http=200 active=true count=60; exhausted_http=200 active=false count={final_count}; malformed_counter_http=200 active=false; subject fields absent from inactive responses");
+    })
+    .await
+    .expect("bounded introspection observation");
+}
