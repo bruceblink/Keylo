@@ -58,3 +58,5 @@ cargo test --locked "${profile[@]}" --test k1_redis_rate_baseline -- --ignored -
 # binary on this same disposable server, and reject an empty test filter.
 cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth01_redis_insert_consume_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth01.log"
 grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth01.log"
+cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth02_redis_expiry_boundary_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth02.log"
+grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth02.log"
