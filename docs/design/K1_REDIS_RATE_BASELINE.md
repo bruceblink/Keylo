@@ -41,4 +41,12 @@ Extension baseline: `73ab4c412f14f4cd7ca1f67c9e9a499f065a93f2`.
 
 - Use the unchanged RATE-01 fixture's 60-second window and limit 2. With a unique synthetic principal, execute three calls in one actual wall-clock bucket and assert allowed, allowed, denied with stored counts 1, 2, 3. Check that the adjacent key is absent before rollover.
 - Wait for the next real wall-clock bucket and assert the fourth call is allowed, new counter is 1, old counter remains 3, and both TTLs are positive and bounded by 60 seconds. Alignment and crossing wait is at most roughly one configured window plus bounded command deadlines; the complete observation has an 85-second deadline.
-- The runner executes four real Redis baseline tests serially in one disposable authenticated container. Grouping the initial calls near an actual boundary is not the fixture's injected timestamp schedule, and Boolean denial does not verify typed Exhausted or HTTP 429. This is partial RATE-01 baseline evidence only. No runtime, production or gate changes.
+- The runner executes the real Redis baseline tests serially in one disposable authenticated container. Grouping the initial calls near an actual boundary is not the fixture's injected timestamp schedule, and Boolean denial does not verify typed Exhausted or HTTP 429. This is partial RATE-01 baseline evidence only. No runtime, production or gate changes.
+
+## RATE-04 sequential service quota extension
+
+Extension baseline: `d25aa7bddf37d20d5709068a147b2b1143e0aa90`.
+
+- The unchanged RATE-04 fixture seeds global/scoped quota counters at 5/0 with limits 5/2. Map fixture source-A to a reserved documentation IP and account-A to a synthetic service identifier. Derive the real service handler's hashed quota keys and call the actual public service-token route in process with the request peer extension, production-mode state and an authenticated disposable Redis.
+- Verify HTTP 429 and the too_many_requests JSON error, no access token, the global count rises to 6 and the scoped count stays 0, with valid TTLs. The request is rejected before credential verification; no database, deployed HTTP listener or real user credential is needed.
+- This covers the service route's sequential early-return behavior in one actual wall-clock bucket. It is not the fixture's injected timestamp schedule, does not cover all password/OIDC entry points, and does not establish target typed storage outcomes. Keep frozen fixtures, evidence classifications and phase gates unchanged.
