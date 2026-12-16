@@ -2,6 +2,13 @@
 # Dedicated local Linux Docker container only; never reads REDIS_URL.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+profile=()
+if [[ $# == 1 && "$1" == --release ]]; then
+    profile=(--release)
+elif [[ $# != 0 ]]; then
+    echo "usage: $0 [--release]" >&2
+    exit 2
+fi
 docker_local() { env -u DOCKER_CONTEXT docker --host unix:///var/run/docker.sock "$@"; }
 image='redis:8.6.2-alpine@sha256:c5e375abb885e6b2021c0377879e4890bf76f9065b8922ffc113f2b226b9fc17'
 # Host networking also works on isolated Linux daemons without bridge networking.
@@ -46,4 +53,4 @@ for attempt in {1..50}; do
     sleep 0.2
 done
 ping_redis
-cargo test --locked --release --test k1_redis_rate_baseline -- rate07_shared_bucket_and_command_failure_baseline --ignored --exact --nocapture
+cargo test --locked "${profile[@]}" --test k1_redis_rate_baseline -- rate07_shared_bucket_and_command_failure_baseline --ignored --exact --nocapture

@@ -200,6 +200,9 @@ jobs:
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
         # Keep serial execution: several suites share and reset the same DB.
         time cargo test --locked --lib --tests -- --test-threads=1
+        # Reuse the just-built instrumented integration test; the opt-in
+        # Redis baseline requires a disposable authenticated server.
+        time bash scripts/check_k1_redis_rate_baseline.sh
 
     - name: Code Coverage
       shell: bash
