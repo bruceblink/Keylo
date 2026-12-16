@@ -321,9 +321,14 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
             updated = request(base, "/api/oauth/providers/" + provider_ids[name],
                               payload={"scope": "profile email"}, token=admin_token, method="PUT")
             check(updated.get("success") is True, "Synthetic provider revision update failed")
-            result = oauth_callback_result(base, name, state, 400, cookie.key + "=" + cookie.value)
-            check(result.get("error") == "Invalid or expired OAuth state",
-                  "Changed provider configuration must invalidate pending transaction")
+            browser = cookie.key + "=" + cookie.value
+            key = "keylo:oauth:state:" + state
+            for attempt in ("changed provider callback", "changed provider replay"):
+                result = oauth_callback_result(base, name, state, 400, browser)
+                check(result == {"success": False, "error": "Invalid or expired OAuth state"},
+                      attempt + " must return only the public error")
+                check(redis_command(["EXISTS", key], "Check changed provider transaction") == "0",
+                      attempt + " must leave the state absent")
 
         case("provider revision bound to issuance", provider_revision_changed)
 
@@ -468,6 +473,37 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
             assert_rejected(another, state, cookie.key + "=" + cookie.value)
 
         case("provider identity bound to exact transaction", mismatched_provider)
+
+        def mismatched_link_purpose():
+            state, _, cookie = issue(name)
+            check(cookie is not None, "Missing browser proof")
+            key = "keylo:oauth:state:" + state
+            record = json.loads(redis_command(["GET", key], "Read owned synthetic login record"))
+            check(record.get("version") == 1 and record.get("state") == state
+                  and record.get("provider_id") == provider_ids[name]
+                  and record.get("purpose") == {"kind": "login"}
+                  and record.get("browser_digest") == hashlib.sha256(cookie.value.encode()).hexdigest(),
+                  "Expected a valid bound login record")
+            # Only this disposable record is changed. The existing proof,
+            # provider revision and absolute deadline must stay identical.
+            link_record = {**record, "purpose": {
+                "kind": "link", "user_id": "synthetic-link-user",
+                "principal_id": "synthetic-link-principal",
+                "organization_id": "synthetic-link-organization",
+                "token_id": "synthetic-link-token",
+            }}
+            value = json.dumps(link_record, separators=(",", ":"))
+            check(redis_command(["SET", key, value, "XX", "EXAT", str(record["expires_at"])],
+                                "Install owned synthetic Link purpose") == "OK",
+                  "Could not prepare Link purpose fixture")
+            check(json.loads(redis_command(["GET", key], "Confirm Link fixture")) == link_record
+                  and int(redis_command(["TTL", key], "Confirm Link fixture is live")) > 0,
+                  "Link purpose fixture was not live and unchanged")
+            browser = cookie.key + "=" + cookie.value
+            assert_rejected(name, state, browser)
+            assert_rejected(name, state, browser)
+
+        case("Link purpose cannot authorize login or replay", mismatched_link_purpose)
 
         def concurrent_consumption():
             state, _, cookie = issue(name)
