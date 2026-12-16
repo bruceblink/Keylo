@@ -1405,6 +1405,197 @@ mod tests {
         .await
         .expect("bounded OAuth insert, duplicate and consume observation");
     }
+    #[tokio::test]
+    #[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+    async fn k1_oauth02_redis_expiry_boundary_baseline() {
+        use serde_json::Value;
+        use std::time::Duration;
+
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+        ))
+        .expect("frozen fixture JSON");
+        let vector = vectors["cases"]
+            .as_array()
+            .expect("fixture vectors")
+            .iter()
+            .find(|v| v["id"] == "OAUTH-02")
+            .expect("OAUTH-02 fixture");
+        let records = vector["initial"]["records"]
+            .as_array()
+            .expect("fixture records");
+        let steps = vector["steps"].as_array().expect("fixture steps");
+        assert_eq!((records.len(), steps.len()), (1, 2));
+        assert_eq!(records[0]["id"], "login-A");
+        assert_eq!(steps[0]["op"], "consume");
+        assert_eq!(steps[0]["record"], records[0]["id"]);
+        assert_eq!(steps[0]["expect"]["outcome"], "InvalidOrMissing");
+        assert_eq!(steps[0]["expect"]["http"], 400);
+        let expiry = records[0]["expires_at"].as_i64().expect("fixture expiry");
+        assert_eq!(steps[0]["time"].as_i64(), Some(expiry));
+        assert_eq!(steps[1]["op"], "insert");
+        assert_eq!(steps[1]["record"], "login-B");
+        assert_eq!(steps[1]["time"].as_i64(), Some(expiry));
+        assert_eq!(steps[1]["expect"]["outcome"], "Rejected");
+        assert_eq!(steps[1]["expect"]["no_redirect"], true);
+        let over_limit = steps[1]["expires_at"]
+            .as_i64()
+            .expect("fixture excessive expiry")
+            - expiry;
+        let limit = crate::models::OAUTH_TRANSACTION_TTL_SECONDS;
+        assert_eq!((expiry, limit, over_limit), (700, 600, 601));
+
+        // Exact frozen timestamps exercise the existing pure validation
+        // boundary. Runtime calls below independently observe actual time.
+        let fixed_expired = oauth_transaction_fixture(expiry);
+        assert!(fixed_expired.valid_at(&fixed_expired.state, expiry - 1));
+        assert!(!fixed_expired.valid_at(&fixed_expired.state, expiry));
+        let fixed_max = oauth_transaction_fixture(expiry + limit);
+        assert!(fixed_max.valid_at(&fixed_max.state, expiry));
+        let fixed_over = oauth_transaction_fixture(expiry + over_limit);
+        assert!(!fixed_over.valid_at(&fixed_over.state, expiry));
+
+        let port = std::env::var("KEYLO_K1_TEST_REDIS_PORT")
+            .expect("isolated Redis port required")
+            .parse::<u16>()
+            .expect("valid loopback port");
+        assert_ne!(port, 0);
+        let password = std::env::var("KEYLO_K1_TEST_REDIS_PASSWORD")
+            .expect("synthetic Redis password required");
+        assert!(password.len() == 48 && password.bytes().all(|b| b.is_ascii_hexdigit()));
+        let url = format!("redis://:{password}@127.0.0.1:{port}/");
+        let prefix = format!("keylo-k1-oauth02-{}", uuid::Uuid::new_v4());
+        let init_state = || {
+            AppState::new(
+                Config {
+                    environment: "production".into(),
+                    redis_url: Some(url.clone()),
+                    redis_key_prefix: prefix.clone(),
+                    mail_provider: "disabled".into(),
+                    ..Config::default()
+                },
+                None,
+            )
+            .expect("initialize independent isolated OAuth state")
+        };
+        let a = init_state();
+        let b = init_state();
+        let client = redis::Client::open(url).expect("loopback Redis URL");
+        let mut observer = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.get_multiplexed_async_connection(),
+        )
+        .await
+        .expect("bounded observer connection")
+        .expect("authenticated disposable Redis connection");
+
+        tokio::time::timeout(Duration::from_secs(15), async {
+            // Keep a logically expired but otherwise valid record physically
+            // present longer than its application deadline. Only the
+            // independent fixture writer bypasses SET EXAT to model stale data.
+            let expired = oauth_transaction_fixture(Utc::now().timestamp());
+            let key = format!("{prefix}:oauth:state:{}", expired.state);
+            let encoded = serde_json::to_string(&expired).expect("serialize expired fixture");
+            assert!(!expired.valid_at(&expired.state, Utc::now().timestamp()));
+            let _: () = redis::cmd("SET")
+                .arg(&key).arg(&encoded).arg("EX").arg(30)
+                .query_async(&mut observer).await.expect("seed logically expired fixture");
+            let seeded: (String, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("expired record physically present");
+            assert_eq!(seeded.0, encoded);
+            assert!((1..=30_000).contains(&seeded.1));
+            assert!(b.consume_oauth_transaction(&expired.state).await.expect("confirmed expiry rejection").is_none());
+            let absent: (Option<String>, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("check expired record consumed");
+            assert_eq!(absent, (None, -2));
+            assert!(a.consume_oauth_transaction(&expired.state).await.expect("confirmed replay missing").is_none());
+
+            // Additional positive storage control: use actual store/EXAT
+            // with a short valid deadline, then allow Redis TTL to expire
+            // without deleting or modifying the key.
+            let natural = oauth_transaction_fixture(Utc::now().timestamp() + 3);
+            let natural_key = format!("{prefix}:oauth:state:{}", natural.state);
+            assert_eq!(a.store_oauth_transaction(natural.clone()).await, Ok(()));
+            let physical: (String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&natural_key)
+                .cmd("PEXPIRETIME").arg(&natural_key)
+                .cmd("PTTL").arg(&natural_key)
+                .query_async(&mut observer).await.expect("observe valid short-lived record");
+            assert_eq!(physical.0, serde_json::to_string(&natural).unwrap());
+            assert_eq!(physical.1, natural.expires_at * 1000);
+            assert!((1..=3000).contains(&physical.2));
+            let expired_at = loop {
+                let ttl: i64 = redis::cmd("PTTL").arg(&natural_key)
+                    .query_async(&mut observer).await.expect("observe natural expiry");
+                if ttl == -2 {
+                    let server_time: (i64, i64) = redis::cmd("TIME")
+                        .query_async(&mut observer).await.expect("read actual Redis time");
+                    assert!(server_time.0 >= natural.expires_at);
+                    break server_time.0;
+                }
+                assert!(ttl >= 0);
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            };
+            assert!(b.consume_oauth_transaction(&natural.state).await.expect("confirmed natural expiry missing").is_none());
+
+            // Choose an early-in-second wall-clock anchor for the exact
+            // 601-second negative call. The existing method validates before
+            // its first await; verify the entire rejection stayed in the
+            // sampled second, rather than mistaking a 600s case for 601s.
+            let mut excessive = oauth_transaction_fixture(0);
+            let mut maximum = oauth_transaction_fixture(0);
+            let excessive_key = format!("{prefix}:oauth:state:{}", excessive.state);
+            let maximum_key = format!("{prefix}:oauth:state:{}", maximum.state);
+            let anchor = loop {
+                let sample = Utc::now();
+                let phase = u64::from(sample.timestamp_subsec_millis());
+                if phase < 200 {
+                    break sample.timestamp();
+                }
+                tokio::time::sleep(Duration::from_millis(1010 - phase)).await;
+            };
+            excessive.expires_at = anchor + over_limit;
+            maximum.expires_at = anchor + limit;
+            assert!(!excessive.valid_at(&excessive.state, anchor));
+            assert!(maximum.valid_at(&maximum.state, anchor));
+            assert_eq!(a.store_oauth_transaction(excessive).await, Err(OAuthStateStorageError));
+            assert_eq!(Utc::now().timestamp(), anchor, "exact over-limit call crossed sampled second");
+            let rejected: (Option<String>, i64) = redis::pipe()
+                .cmd("GET").arg(&excessive_key)
+                .cmd("PTTL").arg(&excessive_key)
+                .query_async(&mut observer).await.expect("observe no over-limit write");
+            assert_eq!(rejected, (None, -2));
+            assert_eq!(b.store_oauth_transaction(maximum.clone()).await, Ok(()));
+            let accepted: (String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&maximum_key)
+                .cmd("PEXPIRETIME").arg(&maximum_key)
+                .cmd("PTTL").arg(&maximum_key)
+                .query_async(&mut observer).await.expect("observe maximum-lifetime control");
+            assert_eq!(accepted.0, serde_json::to_string(&maximum).unwrap());
+            assert_eq!(accepted.1, maximum.expires_at * 1000);
+            assert!((1..=limit * 1000).contains(&accepted.2));
+            assert!(a.consume_oauth_transaction(&maximum.state).await.expect("consume valid maximum control").as_ref() == Some(&maximum));
+            let final_keys: (i64, i64, i64, i64) = redis::pipe()
+                .cmd("PTTL").arg(&key)
+                .cmd("PTTL").arg(&natural_key)
+                .cmd("PTTL").arg(&excessive_key)
+                .cmd("PTTL").arg(&maximum_key)
+                .query_async(&mut observer).await.expect("observe all fixture keys absent");
+            assert_eq!(final_keys, (-2, -2, -2, -2));
+            assert!(a.oauth_states.read().await.is_empty());
+            assert!(b.oauth_states.read().await.is_empty());
+            println!(
+                "OAUTH-02 baseline fixed_expiry_boundary_rejected=true stale_record_present_ttl_ms={} logical_expiry_rejected=true stale_key_consumed=true natural_initial_ttl_ms={} natural_expiry_observed=true natural_server_time_reached={} exact_over_limit_secs={over_limit} over_limit_rejected=true over_limit_key_absent=true maximum_secs={limit} maximum_control_accepted=true maximum_ttl_ms={} all_keys_absent=true local_fallback_absent=true",
+                seeded.1, physical.2, expired_at >= natural.expires_at, accepted.2
+            );
+        })
+        .await
+        .expect("bounded OAuth expiry and lifetime observation");
+    }
 }
 
 #[cfg(test)]
