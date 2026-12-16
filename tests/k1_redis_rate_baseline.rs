@@ -2228,3 +2228,310 @@ async fn lock07_late_clear_interleaving_baseline() {
     .await
     .expect("bounded late-clear interleaving observation");
 }
+
+async fn lock08_resp_line<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> Vec<u8> {
+    use tokio::io::AsyncBufReadExt;
+    let mut line = Vec::new();
+    reader
+        .read_until(b'\n', &mut line)
+        .await
+        .expect("read RESP line");
+    assert!(
+        line.len() <= 4096 && line.ends_with(b"\r\n"),
+        "invalid test RESP line"
+    );
+    line
+}
+
+fn lock08_resp_length(line: &[u8], marker: u8) -> usize {
+    assert_eq!(line.first(), Some(&marker));
+    std::str::from_utf8(&line[1..line.len() - 2])
+        .expect("RESP length UTF-8")
+        .parse::<usize>()
+        .expect("nonnegative RESP length")
+}
+
+// Narrow RESP2 relay for authenticated, isolated Redis. Forward original
+// request/reply bytes; never synthesize an application command or its reply.
+// Unexpected protocol shapes fail the test instead of silently forwarding.
+async fn lock08_withhold_reply(
+    listener: &tokio::net::TcpListener,
+    backend: std::net::SocketAddr,
+    expected: &[(&str, &str, &[u8])],
+    observed: tokio::sync::oneshot::Sender<()>,
+    release: tokio::sync::oneshot::Receiver<()>,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
+    let (inbound, _) = listener.accept().await.expect("accept fault connection");
+    let outbound = tokio::net::TcpStream::connect(backend)
+        .await
+        .expect("connect authenticated disposable Redis");
+    let mut client = BufReader::new(inbound);
+    let mut server = BufReader::new(outbound);
+    let mut index = 0;
+    loop {
+        let mut request = lock08_resp_line(&mut client).await;
+        let count = lock08_resp_length(&request, b'*');
+        assert!((1..=16).contains(&count));
+        let mut args = Vec::with_capacity(count);
+        for _ in 0..count {
+            let header = lock08_resp_line(&mut client).await;
+            let len = lock08_resp_length(&header, b'$');
+            assert!(len <= 4096);
+            let mut payload = vec![0; len + 2];
+            client
+                .read_exact(&mut payload)
+                .await
+                .expect("read exact RESP argument");
+            assert_eq!(&payload[len..], b"\r\n");
+            request.extend_from_slice(&header);
+            request.extend_from_slice(&payload);
+            payload.truncate(len);
+            args.push(payload);
+        }
+        let command = &args[0];
+        let setup = index == 0
+            && (command.eq_ignore_ascii_case(b"AUTH")
+                || command.eq_ignore_ascii_case(b"CLIENT")
+                || command.eq_ignore_ascii_case(b"SELECT")
+                || command.eq_ignore_ascii_case(b"PING"));
+        if !setup {
+            let (name, key, _) = expected[index];
+            assert!(
+                command.eq_ignore_ascii_case(name.as_bytes()),
+                "unexpected application command"
+            );
+            assert!(
+                args.len() == 2 && args[1] == key.as_bytes(),
+                "unexpected application key"
+            );
+        }
+        server
+            .get_mut()
+            .write_all(&request)
+            .await
+            .expect("forward original RESP command");
+        let mut reply = lock08_resp_line(&mut server).await;
+        match reply[0] {
+            b'+' | b'-' | b':' => {}
+            b'$' if reply == b"$-1\r\n" => {}
+            b'$' => {
+                let len = lock08_resp_length(&reply, b'$');
+                assert!(len <= 4096);
+                let mut payload = vec![0; len + 2];
+                server
+                    .read_exact(&mut payload)
+                    .await
+                    .expect("read exact Redis bulk reply");
+                assert_eq!(&payload[len..], b"\r\n");
+                reply.extend_from_slice(&payload);
+            }
+            _ => panic!("unexpected RESP2 reply type"),
+        }
+        if !setup {
+            assert_eq!(
+                reply, expected[index].2,
+                "unexpected actual Redis command reply"
+            );
+            index += 1;
+            if index == expected.len() {
+                // The server answered, but the application must never see
+                // this reply. Keep both sockets open until its timeout.
+                observed
+                    .send(())
+                    .expect("report actual backend reply withheld");
+                release
+                    .await
+                    .expect("application returned before releasing fault");
+                return;
+            }
+        }
+        client
+            .get_mut()
+            .write_all(&reply)
+            .await
+            .expect("forward unmodified Redis reply");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn lock08_command_timeout_and_ack_loss_baseline() {
+    use keylo::state::LoginLockoutError;
+    use std::net::SocketAddr;
+    use tokio::{
+        io::copy_bidirectional,
+        net::{TcpListener, TcpStream},
+        sync::oneshot,
+        time::Instant,
+    };
+
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "LOCK-08")
+        .expect("LOCK-08 fixture");
+    let steps = vector["steps"].as_array().expect("fixture steps");
+    assert_eq!(steps.len(), 2);
+    assert_eq!(steps[0]["op"], "check");
+    assert_eq!(steps[0]["fault"], "timeout");
+    assert_eq!(steps[1]["op"], "complete_success");
+    assert_eq!(steps[1]["fault"], "commit_ack_lost");
+    let principal = steps[0]["key"].as_str().expect("fixture principal");
+    assert_eq!(steps[1]["key"], principal);
+    for step in steps {
+        assert_eq!(step["expect"]["outcome"], "Unavailable");
+        assert_eq!(step["expect"]["http"], 503);
+        assert_eq!(step["expect"]["credential_issued"], false);
+    }
+    let count = vector["initial"]["failure_count"]
+        .as_i64()
+        .expect("initial count");
+    let remaining = vector["initial"]["failures_expire_at"]
+        .as_i64()
+        .expect("fixture expiry")
+        - steps[0]["time"].as_i64().expect("fixture check time");
+    let gap = steps[1]["time"].as_i64().expect("fixture completion time")
+        - steps[0]["time"].as_i64().expect("fixture check time");
+    assert_eq!((count, remaining, gap), (1, 20, 1));
+    // LOCK-08 does not specify threshold or TTL; choose valid settings
+    // so the completion reaches the ordinary below-threshold DEL path.
+    let (threshold, ttl) = (2, 30);
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-lock08-{}", Uuid::new_v4());
+    let mut observer = isolated_observer(&url).await;
+    let backend_port = std::env::var("KEYLO_K1_TEST_REDIS_PORT")
+        .expect("isolated Redis port required")
+        .parse::<u16>()
+        .expect("valid loopback port");
+    let backend = SocketAddr::from(([127, 0, 0, 1], backend_port));
+    let password = std::env::var("KEYLO_K1_TEST_REDIS_PASSWORD").expect("synthetic Redis password");
+    let fail_key = format!("{prefix}:auth:fail:{principal}");
+    let lock_key = format!("{prefix}:auth:lock:{principal}");
+
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind local fault relay");
+    let proxy_port = listener.local_addr().expect("proxy address").port();
+    let (check_observed_tx, check_observed_rx) = oneshot::channel();
+    let (check_release_tx, check_release_rx) = oneshot::channel();
+    let (clear_observed_tx, clear_observed_rx) = oneshot::channel();
+    let (clear_release_tx, clear_release_rx) = oneshot::channel();
+    let (relay_fail_key, relay_lock_key) = (fail_key.clone(), lock_key.clone());
+    let mut proxy_tasks = JoinSet::new();
+    proxy_tasks.spawn(async move {
+        lock08_withhold_reply(
+            &listener,
+            backend,
+            &[("GET", &relay_lock_key, b"$-1\r\n")],
+            check_observed_tx,
+            check_release_rx,
+        )
+        .await;
+        lock08_withhold_reply(
+            &listener,
+            backend,
+            &[
+                ("GET", &relay_lock_key, b"$-1\r\n"),
+                ("GET", &relay_fail_key, b"$1\r\n1\r\n"),
+                ("DEL", &relay_fail_key, b":1\r\n"),
+            ],
+            clear_observed_tx,
+            clear_release_rx,
+        )
+        .await;
+        let (mut inbound, _) = listener
+            .accept()
+            .await
+            .expect("accept explicit recovery check");
+        let mut outbound = TcpStream::connect(backend)
+            .await
+            .expect("connect disposable Redis");
+        copy_bidirectional(&mut inbound, &mut outbound)
+            .await
+            .expect("relay recovery check");
+    });
+    let state = AppState::new(
+        Config {
+            environment: "production".into(),
+            redis_url: Some(format!("redis://:{password}@127.0.0.1:{proxy_port}/")),
+            redis_key_prefix: prefix.clone(),
+            mail_provider: "disabled".into(),
+            max_failed_login_attempts: threshold,
+            login_lockout_seconds: ttl,
+            ..Config::default()
+        },
+        None,
+    )
+    .expect("initialize isolated lockout state");
+
+    tokio::time::timeout(Duration::from_secs(15), async {
+        let initial: (Option<i64>, Option<i64>) = redis::cmd("MGET")
+            .arg(&fail_key).arg(&lock_key)
+            .query_async(&mut observer).await.expect("read fresh synthetic keys");
+        assert_eq!(initial, (None, None));
+        let _: () = redis::cmd("SET")
+            .arg(&fail_key).arg(count).arg("EX").arg(remaining)
+            .query_async(&mut observer).await.expect("seed below-threshold count");
+        let seeded: (i64, i64, i64) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("PEXPIRETIME").arg(&fail_key)
+            .cmd("PTTL").arg(&fail_key)
+            .query_async(&mut observer).await.expect("observe initial count and expiry");
+        assert_eq!(seeded.0, count);
+        assert!(seeded.1 > 0);
+        assert!((1..=remaining * 1000).contains(&seeded.2));
+
+        let started = Instant::now();
+        let check = tokio::time::timeout(Duration::from_secs(6), state.is_login_locked(principal))
+            .await.expect("bounded command timeout");
+        let check_elapsed = started.elapsed();
+        check_observed_rx.await.expect("real GET reply was withheld");
+        assert_eq!(check, Err(LoginLockoutError::Unavailable));
+        // The inner Redis response timeout may fire before Keylo's cap.
+        // A real reply was withheld with the socket still open; this
+        // sanity bound only excludes immediate connection rejection.
+        assert!(check_elapsed >= Duration::from_millis(250));
+        let after_check: (i64, i64, Option<i64>) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("PEXPIRETIME").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .query_async(&mut observer).await.expect("observe state after read timeout");
+        assert_eq!(after_check, (seeded.0, seeded.1, None));
+        check_release_tx.send(()).expect("release first fault after rejection");
+
+        // Separate explicit operation; no automatic retry or compensation.
+        tokio::time::sleep(Duration::from_secs(gap as u64)).await;
+        let started = Instant::now();
+        let clear = tokio::time::timeout(Duration::from_secs(6), state.clear_login_failures(principal))
+            .await.expect("bounded DEL acknowledgment loss");
+        let clear_elapsed = started.elapsed();
+        clear_observed_rx.await.expect("real DEL acknowledgment was withheld");
+        assert_eq!(clear, Err(LoginLockoutError::Unavailable));
+        assert!(clear_elapsed >= Duration::from_millis(250));
+        let after_clear: (Option<i64>, i64, Option<i64>) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("PTTL").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .query_async(&mut observer).await.expect("observe confirmed DEL side effect");
+        assert_eq!(after_clear, (None, -2, None));
+        clear_release_tx.send(()).expect("release second fault after rejection");
+
+        assert_eq!(state.is_login_locked(principal).await, Ok(false));
+        let after_recovery: (Option<i64>, Option<i64>) = redis::cmd("MGET")
+            .arg(&fail_key).arg(&lock_key)
+            .query_async(&mut observer).await.expect("observe explicit recovery state");
+        assert_eq!(after_recovery, (None, None));
+        println!(
+            "LOCK-08 baseline initial_count={} initial_ttl_ms={} check_get_reply_withheld=true check_unavailable=true check_elapsed_ms={} counter_expiry_unchanged=true del_ack_withheld=true clear_unavailable=true clear_elapsed_ms={} counter_deleted=true lock_absent=true explicit_recovery_unlocked=true",
+            seeded.0, seeded.2, check_elapsed.as_millis(), clear_elapsed.as_millis()
+        );
+    }).await.expect("bounded command timeout, acknowledgment loss and recovery");
+
+    proxy_tasks.shutdown().await;
+}
