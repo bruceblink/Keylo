@@ -18,3 +18,11 @@ Requires local Docker, Python 3, Bash, Rust and the locked Keylo dependencies. T
 - The current API uses wall time. The test avoids the bucket boundary and checks that the bucket did not change. This is not the injected timestamp in the frozen fixture.
 - The current API returns only a Boolean; it cannot distinguish exhaustion from unavailability. Independent AppState objects are not independent Keylo processes. This baseline does not execute the full RATE-07 contract, verify HTTP status mapping, assert absence of unavailable outcomes, or certify deployed ACLs.
 - Keep the frozen fixture and evidence-matrix classifications unchanged. The K0/K1.1 gates remain open; this does not authorize K1.2 or production changes.
+
+## RATE-03 paired quota extension
+
+Extension baseline: `6805faca4e074253a8629d3d7de242cb300c1c82`.
+
+- The unchanged RATE-03 fixture seeds account and source counters at 2 and 0, respectively. The test calls the actual paired rate API with account limit 2 and source limit 5, checks a denied response and reads back account count 3 and source count 1.
+- Both counters must have a positive TTL no greater than the configured window. Each test uses an independent synthetic prefix. The explicit runner executes both ignored baseline tests serially on the same disposable authenticated Redis container.
+- The fixture timestamp is used only to locate the seed values; the actual runtime bucket is checked against wall time. Boolean denial is not evidence of a typed outcome or HTTP 429. This is partial baseline evidence only, not full RATE-03 contract acceptance. No production runtime changes or gate changes.
