@@ -53,4 +53,4 @@ for attempt in {1..50}; do
     sleep 0.2
 done
 ping_redis
-cargo test --locked "${profile[@]}" --test k1_redis_rate_baseline -- rate07_shared_bucket_and_command_failure_baseline --ignored --exact --nocapture
+cargo test --locked "${profile[@]}" --test k1_redis_rate_baseline -- --ignored --test-threads=1 --nocapture
