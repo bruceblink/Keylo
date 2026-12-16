@@ -986,3 +986,174 @@ async fn rate06_pair_command_failure_baseline() {
     .await
     .expect("bounded paired-command-failure observation");
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn rate05_connection_stall_before_write_baseline() {
+    use axum::{
+        body::{to_bytes, Body},
+        extract::ConnectInfo,
+        http::{header::CONTENT_TYPE, Request},
+    };
+    use sha2::{Digest, Sha256};
+    use std::net::SocketAddr;
+    use tokio::{
+        io::copy_bidirectional,
+        net::{TcpListener, TcpStream},
+        sync::oneshot,
+        time::Instant,
+    };
+    use tower::ServiceExt;
+
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "RATE-05")
+        .expect("RATE-05 fixture");
+    let step = &vector["steps"][0];
+    assert_eq!(step["op"], "consume");
+    assert_eq!(step["key"], "source-A");
+    assert_eq!(step["fault"], "unavailable_before_write");
+    assert_eq!(step["expect"]["outcome"], "Unavailable");
+    assert_eq!(step["expect"]["http"], 503);
+    assert_eq!(step["expect"]["count"], 0);
+    assert_eq!(step["expect"]["credential_issued"], false);
+    assert!(vector["initial"]["counts"]
+        .as_object()
+        .expect("fixture initial counts")
+        .is_empty());
+    let window = step["window"].as_i64().expect("fixture window");
+    assert_eq!(window, 60);
+    let limit = u32::try_from(step["limit"].as_u64().expect("fixture limit"))
+        .expect("fixture limit fits u32");
+
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-rate05-{}", Uuid::new_v4());
+    let mut observer = isolated_observer(&url).await;
+    let backend_port = std::env::var("KEYLO_K1_TEST_REDIS_PORT")
+        .expect("isolated Redis port required")
+        .parse::<u16>()
+        .expect("valid loopback port");
+    let backend = SocketAddr::from(([127, 0, 0, 1], backend_port));
+    let password =
+        std::env::var("KEYLO_K1_TEST_REDIS_PASSWORD").expect("synthetic Redis password required");
+
+    // Accept the first TCP connection but never forward or answer it. The
+    // isolated real backend cannot receive a write from that connection.
+    // After the failure has been observed, relay the next explicit request.
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .expect("bind loopback fault listener");
+    let proxy_port = listener.local_addr().expect("proxy address").port();
+    let (accepted_tx, accepted_rx) = oneshot::channel();
+    let (release_tx, release_rx) = oneshot::channel();
+    let (relayed_tx, relayed_rx) = oneshot::channel();
+    let mut proxy_tasks = JoinSet::new();
+    proxy_tasks.spawn(async move {
+        let (stalled, _) = listener.accept().await.expect("accept stalled connection");
+        accepted_tx.send(()).expect("report stalled connection");
+        release_rx.await.expect("release stalled connection");
+        drop(stalled);
+        let (mut inbound, _) = listener.accept().await.expect("accept recovery connection");
+        let mut outbound = TcpStream::connect(backend)
+            .await
+            .expect("connect isolated Redis");
+        relayed_tx.send(()).expect("report recovery relay");
+        copy_bidirectional(&mut inbound, &mut outbound).await
+    });
+
+    let state = AppState::new(
+        Config {
+            environment: "production".into(),
+            redis_url: Some(format!("redis://:{password}@127.0.0.1:{proxy_port}/")),
+            redis_key_prefix: prefix.clone(),
+            mail_provider: "disabled".into(),
+            trust_proxy_headers: false,
+            auth_rate_limit_window_seconds: window,
+            auth_global_rate_limit_max_requests: limit,
+            auth_rate_limit_max_requests: limit,
+            ..Config::default()
+        },
+        None,
+    )
+    .expect("initialize isolated service state");
+    let peer: SocketAddr = "192.0.2.30:12345".parse().expect("synthetic peer");
+    let service = "rate05-synthetic";
+    let ip_hash = hex::encode(Sha256::digest(peer.ip().to_string().as_bytes()));
+    let service_hash = hex::encode(Sha256::digest(service.as_bytes()));
+    let principal = format!("service-token:ip:{ip_hash}");
+    let app = keylo::routes::service::service_public_routes().with_state(state.clone());
+    let request = Request::builder()
+        .method("POST")
+        .uri("/v1/service/token")
+        .header(CONTENT_TYPE, "application/json")
+        .extension(ConnectInfo(peer))
+        .body(Body::from(
+            serde_json::json!({
+                "service_id": service,
+                "service_secret": "synthetic-never-used-secret"
+            })
+            .to_string(),
+        ))
+        .expect("synthetic token request");
+
+    let remaining = window - Utc::now().timestamp().rem_euclid(window);
+    if remaining < 25 {
+        tokio::time::sleep(Duration::from_secs((remaining + 1) as u64)).await;
+    }
+    let bucket = Utc::now().timestamp().div_euclid(window);
+    let global = format!("{prefix}:auth:rate:{principal}:{bucket}");
+    let scoped = format!("{prefix}:auth:rate:{principal}:service:{service_hash}:{bucket}");
+
+    tokio::time::timeout(Duration::from_secs(18), async {
+        for key in [&global, &scoped] {
+            let initial: Option<i64> = redis::cmd("GET").arg(key).query_async(&mut observer).await.expect("read fresh quota");
+            assert_eq!(initial, None);
+        }
+        let started = Instant::now();
+        let response = tokio::time::timeout(Duration::from_secs(8), app.oneshot(request))
+            .await
+            .expect("bounded stalled route response")
+            .expect("service token route response");
+        let elapsed = started.elapsed();
+        accepted_rx.await.expect("connection actually accepted by fault listener");
+        assert!(elapsed >= Duration::from_secs(2), "request did not reach the connection-stall timeout: {elapsed:?}");
+        let status = response.status().as_u16();
+        assert_eq!(status, 429, "legacy HTTP contract, not target 503");
+        let bytes = to_bytes(response.into_body(), 4096).await.expect("bounded error body");
+        let body: Value = serde_json::from_slice(&bytes).expect("JSON error response");
+        assert_eq!(body["error"], "too_many_requests");
+        assert!(body.get("access_token").is_none());
+        assert!(body.get("refresh_token").is_none());
+
+        for key in [&global, &scoped] {
+            let count: Option<i64> = redis::cmd("GET").arg(key).query_async(&mut observer).await.expect("read quota after pre-write fault");
+            assert_eq!(count, None, "stalled request unexpectedly wrote quota");
+        }
+
+        // Same application state and same quota key, with a fresh request
+        // after enabling the relay. This tests storage recovery, not a
+        // successful service credential exchange (no DB or real credential).
+        release_tx.send(()).expect("enable recovery relay");
+        let recovered = state.allow_auth_request(&principal, window, limit).await;
+        relayed_rx.await.expect("recovery connection forwarded to Redis");
+        assert!(recovered);
+        let count: i64 = redis::cmd("GET").arg(&global).query_async(&mut observer).await.expect("read recovered global count");
+        assert_eq!(count, 1);
+        let untouched: Option<i64> = redis::cmd("GET").arg(&scoped).query_async(&mut observer).await.expect("read untouched scoped counter");
+        assert_eq!(untouched, None);
+        let ttl: i64 = redis::cmd("TTL").arg(&global).query_async(&mut observer).await.expect("read recovered counter TTL");
+        assert!((1..=window).contains(&ttl), "invalid recovery TTL: {ttl}");
+        assert_eq!(Utc::now().timestamp().div_euclid(window), bucket, "bucket changed");
+        println!("RATE-05 baseline: stalled_http={status} elapsed_ms={}; global_absent=true scoped_absent=true no_credentials=true; recovered={recovered} count={count}", elapsed.as_millis());
+    })
+    .await
+    .expect("bounded pre-write fault and recovery observation");
+    // JoinSet also aborts on assertion/panic; no listener survives this test.
+    proxy_tasks.shutdown().await;
+}
