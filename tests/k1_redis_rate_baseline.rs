@@ -1161,3 +1161,189 @@ async fn rate05_connection_stall_before_write_baseline() {
     // JoinSet also aborts on assertion/panic; no listener survives this test.
     proxy_tasks.shutdown().await;
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn rate08_configuration_and_overflow_baseline() {
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "RATE-08")
+        .expect("RATE-08 fixture");
+    let steps = vector["steps"].as_array().expect("fixture steps");
+    assert_eq!(steps.len(), 3);
+    let zero_window = &steps[0];
+    let zero_limit = &steps[1];
+    let overflow = &steps[2];
+    for step in steps {
+        assert_eq!(step["op"], "consume");
+        assert_eq!(step["expect"]["outcome"], "Unavailable");
+        assert_eq!(step["expect"]["http"], 503);
+        assert_eq!(step["expect"]["no_write"], true);
+    }
+    let invalid_window = zero_window["window"].as_i64().expect("fixture zero window");
+    assert_eq!(invalid_window, 0);
+    let invalid_limit = u32::try_from(zero_limit["limit"].as_u64().expect("fixture zero limit"))
+        .expect("fixture limit fits u32");
+    assert_eq!(invalid_limit, 0);
+    let window = overflow["window"].as_i64().expect("fixture valid window");
+    assert_eq!(window, 60);
+    assert_eq!(zero_limit["window"], window);
+    let limit = u32::try_from(overflow["limit"].as_u64().expect("fixture valid limit"))
+        .expect("fixture limit fits u32");
+    assert_eq!(zero_window["limit"], limit);
+    let fixture_principal = overflow["key"]
+        .as_str()
+        .expect("fixture overflow principal");
+    let fixture_bucket = overflow["time"]
+        .as_i64()
+        .expect("fixture time")
+        .div_euclid(window);
+    let fixture_key = format!("{fixture_principal}@{fixture_bucket}");
+    let seed = vector["initial"]["counts"][fixture_key.as_str()]
+        .as_str()
+        .expect("fixture exact i64 string")
+        .parse::<i64>()
+        .expect("fixture count fits i64");
+    assert_eq!(seed, i64::MAX);
+
+    // Check the actual common startup validation, not merely a test-local
+    // predicate. Use synthetic values and assert the specific diagnostics;
+    // unrelated environment configuration is outside this observation.
+    let base_config = Config {
+        environment: "development".into(),
+        allow_in_memory_fallback: true,
+        auth_rate_limit_window_seconds: window,
+        auth_rate_limit_max_requests: limit,
+        auth_global_rate_limit_max_requests: limit,
+        ..Config::default()
+    };
+    let window_error = "AUTH_RATE_LIMIT_WINDOW_SECONDS must be greater than 0";
+    let scoped_error = "AUTH_RATE_LIMIT_MAX_REQUESTS must be greater than 0";
+    let global_error = "AUTH_GLOBAL_RATE_LIMIT_MAX_REQUESTS must be greater than 0";
+    let positive_errors = base_config
+        .validate_for_in_memory_startup()
+        .err()
+        .unwrap_or_default();
+    for message in [window_error, scoped_error, global_error] {
+        assert!(
+            !positive_errors.contains(message),
+            "valid quota setting rejected"
+        );
+    }
+    let invalid_configs = [
+        (
+            Config {
+                auth_rate_limit_window_seconds: invalid_window,
+                ..base_config.clone()
+            },
+            window_error,
+        ),
+        (
+            Config {
+                auth_rate_limit_max_requests: invalid_limit,
+                ..base_config.clone()
+            },
+            scoped_error,
+        ),
+        (
+            Config {
+                auth_global_rate_limit_max_requests: invalid_limit,
+                ..base_config
+            },
+            global_error,
+        ),
+    ];
+    for (config, expected) in invalid_configs {
+        for errors in [
+            config.validate_for_in_memory_startup(),
+            config.validate_for_database_startup(),
+            config.validate_for_setup_initialization(),
+        ] {
+            let diagnostic =
+                errors.expect_err("invalid rate setting must not pass startup validation");
+            assert!(
+                diagnostic.contains(expected),
+                "missing quota diagnostic: {expected}"
+            );
+        }
+    }
+
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-rate08-{}", Uuid::new_v4());
+    let mut observer = isolated_observer(&url).await;
+    let state = isolated_state(&url, &prefix);
+    let invalid_window_principal = format!(
+        "{}-zero-window",
+        zero_window["key"].as_str().expect("fixture principal")
+    );
+    let invalid_limit_principal = format!(
+        "{}-zero-limit",
+        zero_limit["key"].as_str().expect("fixture principal")
+    );
+
+    // These direct calls intentionally bypass startup validation with
+    // synthetic parameters. They characterize the old storage API, not
+    // permission to use invalid settings in a deployed service.
+    let zero_window_allowed = tokio::time::timeout(
+        Duration::from_secs(8),
+        state.allow_auth_request(&invalid_window_principal, invalid_window, limit),
+    )
+    .await
+    .expect("bounded zero-window observation");
+    assert!(
+        zero_window_allowed,
+        "legacy direct API clamps window to one second"
+    );
+    // Do not race the one-second TTL to assert presence after the response.
+    // A true result here requires acknowledged INCR/EXPIRE; the exact
+    // post-response count and TTL are not independently observed.
+
+    let remaining = window - Utc::now().timestamp().rem_euclid(window);
+    if remaining < 25 {
+        tokio::time::sleep(Duration::from_secs((remaining + 1) as u64)).await;
+    }
+    let bucket = Utc::now().timestamp().div_euclid(window);
+    let zero_key = format!("{prefix}:auth:rate:{invalid_limit_principal}:{bucket}");
+    let overflow_key = format!("{prefix}:auth:rate:{fixture_principal}:{bucket}");
+
+    tokio::time::timeout(Duration::from_secs(18), async {
+        let initial: Option<i64> = redis::cmd("GET").arg(&zero_key).query_async(&mut observer).await.expect("read fresh zero-limit key");
+        assert_eq!(initial, None);
+        let zero_limit_allowed = state.allow_auth_request(&invalid_limit_principal, window, invalid_limit).await;
+        assert!(!zero_limit_allowed);
+        let zero_count: i64 = redis::cmd("GET").arg(&zero_key).query_async(&mut observer).await.expect("read zero-limit counter");
+        assert_eq!(zero_count, 1, "legacy zero-limit denial still consumes a count");
+
+        // A maximum signed 64-bit value without TTL creates a real Redis
+        // overflow on INCR. The non-transactional EXPIRE may still succeed.
+        redis::cmd("SET").arg(&overflow_key).arg(seed).query_async::<()>(&mut observer).await.expect("seed exact overflow counter");
+        let initial_ttl: i64 = redis::cmd("TTL").arg(&overflow_key).query_async(&mut observer).await.expect("read initial overflow TTL");
+        assert_eq!(initial_ttl, -1);
+        let overflow_allowed = state.allow_auth_request(fixture_principal, window, limit).await;
+        assert!(!overflow_allowed);
+        let retained: i64 = redis::cmd("GET").arg(&overflow_key).query_async(&mut observer).await.expect("read overflow value");
+        assert_eq!(retained, seed);
+        let repaired_ttl: i64 = redis::cmd("TTL").arg(&overflow_key).query_async(&mut observer).await.expect("read repaired overflow TTL");
+        assert!((1..=window).contains(&repaired_ttl), "overflow command still repairs TTL");
+        let zero_ttl: i64 = redis::cmd("TTL").arg(&zero_key).query_async(&mut observer).await.expect("read zero-limit TTL");
+        assert!((1..=window).contains(&zero_ttl), "invalid zero-limit TTL");
+
+        redis::cmd("SET").arg(&overflow_key).arg(0_i64).arg("EX").arg(window).query_async::<()>(&mut observer).await.expect("repair synthetic overflow counter");
+        let recovered = state.allow_auth_request(fixture_principal, window, limit).await;
+        assert!(recovered);
+        let recovered_count: i64 = redis::cmd("GET").arg(&overflow_key).query_async(&mut observer).await.expect("read recovered counter");
+        assert_eq!(recovered_count, 1);
+        let final_zero: i64 = redis::cmd("GET").arg(&zero_key).query_async(&mut observer).await.expect("read independent zero-limit counter");
+        assert_eq!(final_zero, zero_count);
+        assert_eq!(Utc::now().timestamp().div_euclid(window), bucket, "bucket changed");
+        println!("RATE-08 baseline: startup_zero_values_rejected=true; direct_zero_window_allowed={zero_window_allowed}; zero_limit_allowed={zero_limit_allowed} zero_count={zero_count}; overflow_allowed={overflow_allowed} retained={retained} repaired_ttl={repaired_ttl}; recovered={recovered} count={recovered_count}");
+    })
+    .await
+    .expect("bounded configuration and overflow observation");
+}
