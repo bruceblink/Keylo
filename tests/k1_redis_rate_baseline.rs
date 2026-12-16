@@ -1776,3 +1776,152 @@ async fn lock03_active_lock_preservation_baseline() {
     .await
     .expect("bounded active lock preservation observation");
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn lock04_unlocked_failure_clear_baseline() {
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-lock-baseline-{}", Uuid::new_v4());
+    let mut observer = isolated_observer(&url).await;
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "LOCK-04")
+        .expect("LOCK-04 fixture");
+    let steps = vector["steps"].as_array().expect("LOCK-04 steps");
+    assert_eq!(steps.len(), 1);
+    let step = &steps[0];
+    let principal = step["key"].as_str().expect("fixture principal");
+    let initial_count = vector["initial"]["failure_count"]
+        .as_i64()
+        .expect("initial count");
+    let remaining = vector["initial"]["failures_expire_at"]
+        .as_i64()
+        .expect("fixture deadline")
+        - step["time"].as_i64().expect("completion timestamp");
+    assert_eq!((initial_count, remaining), (1, 20));
+    assert_eq!(step["op"], "complete_success");
+    assert_eq!(step["subject_active"], true);
+    assert_eq!(step["verified_version"], step["current_version"]);
+    assert_eq!(step["expect"]["outcome"], "Cleared");
+    assert_eq!(step["expect"]["failure_count"], 0);
+
+    // LOCK-04 has no threshold/TTL parameters. Use explicit, valid test
+    // configuration; its initial count must be below the selected threshold.
+    let (threshold, ttl) = (2_u32, 30_i64);
+    assert!(initial_count < i64::from(threshold));
+    let state = || {
+        AppState::new(
+            Config {
+                environment: "production".into(),
+                redis_url: Some(url.clone()),
+                redis_key_prefix: prefix.clone(),
+                max_failed_login_attempts: threshold,
+                login_lockout_seconds: ttl,
+                mail_provider: "disabled".into(),
+                ..Config::default()
+            },
+            None,
+        )
+        .expect("initialize independent isolated lockout state")
+    };
+    let states = [state(), state()];
+    let fail_key = format!("{prefix}:auth:fail:{principal}");
+    let lock_key = format!("{prefix}:auth:lock:{principal}");
+    let control_principal = format!("{principal}-control");
+    let control_fail_key = format!("{prefix}:auth:fail:{control_principal}");
+    let control_lock_key = format!("{prefix}:auth:lock:{control_principal}");
+
+    tokio::time::timeout(Duration::from_secs(15), async {
+        let initial: (Option<i64>, Option<i64>, Option<i64>, Option<i64>) = redis::cmd("MGET")
+            .arg(&fail_key)
+            .arg(&lock_key)
+            .arg(&control_fail_key)
+            .arg(&control_lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("read fresh keys");
+        assert_eq!(initial, (None, None, None, None));
+        // Translate the fixture's remaining lifetime to Redis's real clock.
+        // A second principal makes accidental cross-key clearing observable.
+        for key in [&fail_key, &control_fail_key] {
+            let _: () = redis::cmd("SET")
+                .arg(key)
+                .arg(initial_count)
+                .arg("EX")
+                .arg(remaining)
+                .query_async(&mut observer)
+                .await
+                .expect("seed an unexpired below-threshold counter");
+        }
+        let seeded: (i64, i64, i64, i64) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("PTTL").arg(&fail_key)
+            .cmd("GET").arg(&control_fail_key)
+            .cmd("PEXPIRETIME").arg(&control_fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe both seeded counters");
+        assert_eq!((seeded.0, seeded.2), (initial_count, initial_count));
+        assert!((1..=remaining * 1000).contains(&seeded.1));
+        assert!(seeded.3 > 0);
+        assert_eq!(states[0].is_login_locked(principal).await, Ok(false));
+        assert_eq!(states[1].is_login_locked(principal).await, Ok(false));
+
+        // Exercise the legacy clear primitive, not credential verification or
+        // the future complete_success transaction with version revalidation.
+        assert_eq!(states[0].clear_login_failures(principal).await, Ok(()));
+        let cleared: (Option<i64>, i64, Option<i64>) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("PTTL").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe cleared counter, absent TTL and lock");
+        assert_eq!(cleared, (None, -2, None));
+        assert_eq!(states[1].is_login_locked(principal).await, Ok(false));
+
+        // An independent instance can clear again without creating state.
+        assert_eq!(states[1].clear_login_failures(principal).await, Ok(()));
+        let cleared_again: (Option<i64>, Option<i64>) = redis::cmd("MGET")
+            .arg(&fail_key).arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe idempotent clear");
+        assert_eq!(cleared_again, (None, None));
+
+        states[1]
+            .record_login_failure(principal, threshold, ttl)
+            .await
+            .expect("record a fresh below-threshold failure after clear");
+        let fresh: (Option<i64>, i64, Option<i64>) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("PTTL").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe fresh counter and no lock");
+        assert_eq!((fresh.0, fresh.2), (Some(initial_count), None));
+        assert!((1..=ttl * 1000).contains(&fresh.1));
+        assert_eq!(states[0].is_login_locked(principal).await, Ok(false));
+        let control: (i64, i64, Option<i64>) = redis::pipe()
+            .cmd("GET").arg(&control_fail_key)
+            .cmd("PEXPIRETIME").arg(&control_fail_key)
+            .cmd("GET").arg(&control_lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe untouched control principal");
+        assert_eq!(control, (seeded.2, seeded.3, None));
+        println!(
+            "LOCK-04 baseline initial_count={} initial_ttl_ms={} clear_ok=true cleared_counter_absent=true cleared_ttl=-2 idempotent_clear=true fresh_count={} fresh_ttl_ms={} control_unchanged=true lock_absent=true",
+            seeded.0, seeded.1, fresh.0.unwrap(), fresh.1
+        );
+    })
+    .await
+    .expect("bounded unlocked failure clear observation");
+}
