@@ -1636,3 +1636,143 @@ async fn lock02_sliding_failure_expiry_baseline() {
     .await
     .expect("bounded sliding failure expiry lifecycle");
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn lock03_active_lock_preservation_baseline() {
+    use keylo::state::LoginLockoutError;
+
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-lock-baseline-{}", Uuid::new_v4());
+    let mut observer = isolated_observer(&url).await;
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "LOCK-03")
+        .expect("LOCK-03 fixture");
+    let steps = vector["steps"].as_array().expect("LOCK-03 steps");
+    assert_eq!(steps.len(), 2);
+    let principal = steps[0]["key"].as_str().expect("fixture principal");
+    let threshold = u32::try_from(steps[0]["threshold"].as_u64().expect("threshold"))
+        .expect("threshold fits u32");
+    let ttl = steps[0]["ttl"].as_i64().expect("lockout TTL");
+    let fixture_deadline = vector["initial"]["locked_until"]
+        .as_i64()
+        .expect("initial deadline");
+    let remaining = fixture_deadline - steps[0]["time"].as_i64().expect("first timestamp");
+    let gap = steps[1]["time"].as_i64().expect("second timestamp")
+        - steps[0]["time"].as_i64().expect("first timestamp");
+    assert_eq!((threshold, ttl, remaining, gap), (2, 30, 20, 1));
+    assert_eq!(vector["initial"]["failure_count"], 0);
+    assert_eq!(steps[0]["expect"]["outcome"], "Locked");
+    assert_eq!(steps[1]["expect"]["outcome"], "Locked");
+    assert_eq!(steps[0]["expect"]["locked_until"], fixture_deadline);
+    assert_eq!(steps[1]["expect"]["locked_until"], fixture_deadline);
+    assert_eq!(steps[1]["subject_active"], true);
+    assert_eq!(steps[1]["verified_version"], steps[1]["current_version"]);
+    assert_eq!(steps[1]["expect"]["credential_issued"], false);
+    let state = || {
+        AppState::new(
+            Config {
+                environment: "production".into(),
+                redis_url: Some(url.clone()),
+                redis_key_prefix: prefix.clone(),
+                max_failed_login_attempts: threshold,
+                login_lockout_seconds: ttl,
+                mail_provider: "disabled".into(),
+                ..Config::default()
+            },
+            None,
+        )
+        .expect("initialize independent isolated lockout state")
+    };
+    let states = [state(), state()];
+    let fail_key = format!("{prefix}:auth:fail:{principal}");
+    let lock_key = format!("{prefix}:auth:lock:{principal}");
+
+    tokio::time::timeout(Duration::from_secs(15), async {
+        let initial: (Option<i64>, Option<i64>) = redis::cmd("MGET")
+            .arg(&fail_key)
+            .arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("read fresh lockout keys");
+        assert_eq!(initial, (None, None));
+
+        // Translate the frozen active lock to a real 20-second remaining window.
+        // Keep the exact observed physical expiry as well as its logical marker.
+        let deadline = Utc::now().timestamp() + remaining;
+        let _: () = redis::cmd("SET")
+            .arg(&lock_key)
+            .arg(deadline)
+            .arg("EX")
+            .arg(remaining)
+            .query_async(&mut observer)
+            .await
+            .expect("seed an active synthetic lock");
+        let seeded: (i64, i64, i64, Option<i64>) = redis::pipe()
+            .cmd("GET").arg(&lock_key)
+            .cmd("PEXPIRETIME").arg(&lock_key)
+            .cmd("PTTL").arg(&lock_key)
+            .cmd("GET").arg(&fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe logical marker, absolute expiry and counter");
+        assert_eq!(seeded.0, deadline);
+        assert!(seeded.1 > 0);
+        assert!((1..=remaining * 1000).contains(&seeded.2));
+        assert_eq!(seeded.3, None);
+        assert_eq!(states[0].is_login_locked(principal).await, Ok(true));
+        assert_eq!(states[1].is_login_locked(principal).await, Ok(true));
+
+        // The legacy record API acknowledges with () even when already locked.
+        // Require storage not to extend the lock or create a failure counter.
+        assert_eq!(
+            states[0].record_login_failure(principal, threshold, ttl).await,
+            Ok(())
+        );
+        let after_failure: (i64, i64, i64, Option<i64>) = redis::pipe()
+            .cmd("GET").arg(&lock_key)
+            .cmd("PEXPIRETIME").arg(&lock_key)
+            .cmd("PTTL").arg(&lock_key)
+            .cmd("GET").arg(&fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe unchanged active lock after failure");
+        assert_eq!((after_failure.0, after_failure.1, after_failure.3), (seeded.0, seeded.1, None));
+        assert!((1..=seeded.2).contains(&after_failure.2));
+        assert_eq!(states[1].is_login_locked(principal).await, Ok(true));
+
+        tokio::time::sleep(Duration::from_secs(gap as u64)).await;
+        // This direct storage clear is the legacy completion primitive, not
+        // verified credentials or the target complete_success transaction.
+        assert_eq!(
+            states[1].clear_login_failures(principal).await,
+            Err(LoginLockoutError::Locked)
+        );
+        let after_clear: (i64, i64, i64, Option<i64>) = redis::pipe()
+            .cmd("GET").arg(&lock_key)
+            .cmd("PEXPIRETIME").arg(&lock_key)
+            .cmd("PTTL").arg(&lock_key)
+            .cmd("GET").arg(&fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe unchanged active lock after rejected clear");
+        assert_eq!((after_clear.0, after_clear.1, after_clear.3), (seeded.0, seeded.1, None));
+        assert!((1..=after_failure.2).contains(&after_clear.2));
+        assert_eq!(states[0].is_login_locked(principal).await, Ok(true));
+        assert_eq!(states[1].is_login_locked(principal).await, Ok(true));
+        assert!(deadline > Utc::now().timestamp());
+        println!(
+            "LOCK-03 baseline threshold={threshold} seed_ttl_ms={} after_failure_ttl_ms={} after_clear_ttl_ms={} marker_unchanged=true absolute_expiry_unchanged=true failure_counter_absent=true clear_locked=true",
+            seeded.2, after_failure.2, after_clear.2
+        );
+    })
+    .await
+    .expect("bounded active lock preservation observation");
+}
