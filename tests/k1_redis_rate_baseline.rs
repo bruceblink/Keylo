@@ -2083,3 +2083,148 @@ async fn lock06_incomplete_threshold_recovery_baseline() {
     .await
     .expect("bounded incomplete threshold recovery observation");
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn lock07_late_clear_interleaving_baseline() {
+    use keylo::state::LoginLockoutError;
+    use tokio::sync::oneshot;
+
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-lock-baseline-{}", Uuid::new_v4());
+    let mut observer = isolated_observer(&url).await;
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "LOCK-07")
+        .expect("LOCK-07 fixture");
+    assert_eq!(
+        vector["schedule"],
+        serde_json::json!([
+            "instance-B verifies correct old password outside lock",
+            "instance-A commits threshold failure at time 110",
+            "instance-B completes success transaction at time 111"
+        ])
+    );
+    let initial_count = vector["initial"]["failure_count"]
+        .as_i64()
+        .expect("initial count");
+    // The schedule fixes threshold crossing, not explicit configuration.
+    let threshold = u32::try_from(initial_count + 1).expect("threshold fits u32");
+    let remaining = vector["initial"]["failures_expire_at"]
+        .as_i64()
+        .expect("fixture failure expiry")
+        - 110;
+    let ttl = vector["expect"]["locked_until"]
+        .as_i64()
+        .expect("fixture lock deadline")
+        - 110;
+    assert_eq!((initial_count, threshold, remaining, ttl), (1, 2, 20, 30));
+    assert_eq!(vector["expect"]["instance_b_outcome"], "Locked");
+    assert_eq!(vector["expect"]["instance_b_credential_issued"], false);
+    let principal = "lock07-synthetic";
+    let state = || {
+        AppState::new(
+            Config {
+                environment: "production".into(),
+                redis_url: Some(url.clone()),
+                redis_key_prefix: prefix.clone(),
+                max_failed_login_attempts: threshold,
+                login_lockout_seconds: ttl,
+                mail_provider: "disabled".into(),
+                ..Config::default()
+            },
+            None,
+        )
+        .expect("initialize independent isolated lockout state")
+    };
+    let states = [state(), state()];
+    let fail_key = format!("{prefix}:auth:fail:{principal}");
+    let lock_key = format!("{prefix}:auth:lock:{principal}");
+
+    tokio::time::timeout(Duration::from_secs(15), async {
+        let initial: (Option<i64>, Option<i64>) = redis::cmd("MGET")
+            .arg(&fail_key).arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe fresh synthetic principal");
+        assert_eq!(initial, (None, None));
+        let _: () = redis::cmd("SET")
+            .arg(&fail_key).arg(initial_count).arg("EX").arg(remaining)
+            .query_async(&mut observer)
+            .await
+            .expect("seed below-threshold failure");
+        let seeded: (i64, i64, Option<i64>) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("PTTL").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe initial below-threshold state");
+        assert_eq!((seeded.0, seeded.2), (initial_count, None));
+        assert!((1..=remaining * 1000).contains(&seeded.1));
+
+        let (prechecked_tx, prechecked_rx) = oneshot::channel::<()>();
+        let (installed_tx, installed_rx) = oneshot::channel::<()>();
+        let a = async {
+            prechecked_rx.await.expect("B observed unlocked first");
+            let before = Utc::now().timestamp();
+            states[0]
+                .record_login_failure(principal, threshold, ttl)
+                .await
+                .expect("A records threshold failure");
+            let after = Utc::now().timestamp();
+            let installed: (Option<i64>, i64, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&fail_key)
+                .cmd("GET").arg(&lock_key)
+                .cmd("PEXPIRETIME").arg(&lock_key)
+                .cmd("PTTL").arg(&lock_key)
+                .query_async(&mut observer)
+                .await
+                .expect("independently confirm A's threshold lock");
+            assert_eq!(installed.0, None);
+            assert!((before + ttl..=after + ttl).contains(&installed.1));
+            assert!(installed.2 > 0);
+            assert!((1..=ttl * 1000).contains(&installed.3));
+            installed_tx.send(()).expect("release B only after confirmed lock");
+            installed
+        };
+        let b = async {
+            // This is the storage API precheck, not password verification.
+            assert_eq!(states[1].is_login_locked(principal).await, Ok(false));
+            prechecked_tx.send(()).expect("signal completed precheck");
+            installed_rx.await.expect("A confirmed threshold lock");
+            // Match the relative gap in the fixture; channels enforce order.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(
+                states[1].clear_login_failures(principal).await,
+                Err(LoginLockoutError::Locked)
+            );
+        };
+        let (installed, ()) = tokio::join!(a, b);
+        let final_state: (Option<i64>, i64, i64, i64) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .cmd("PEXPIRETIME").arg(&lock_key)
+            .cmd("PTTL").arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe lock after B's rejected late clear");
+        assert_eq!((final_state.0, final_state.1, final_state.2), (None, installed.1, installed.2));
+        assert!((1..=installed.3).contains(&final_state.3));
+        for state in &states {
+            assert_eq!(state.is_login_locked(principal).await, Ok(true));
+        }
+        println!(
+            "LOCK-07 baseline initial_count={} initial_ttl_ms={} b_precheck_unlocked=true a_threshold_confirmed=true installed_lock_ttl_ms={} b_clear_locked=true marker_unchanged=true absolute_expiry_unchanged=true failure_counter_absent=true both_locked=true final_lock_ttl_ms={}",
+            seeded.0, seeded.1, installed.3, final_state.3
+        );
+    })
+    .await
+    .expect("bounded late-clear interleaving observation");
+}
