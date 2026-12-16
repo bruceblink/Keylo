@@ -425,10 +425,8 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
 
         def assert_rejected(provider, state, cookie):
             result = oauth_callback_result(base, provider, state, 400, cookie)
-            check(result.get("error") == "Invalid or expired OAuth state",
-                  "Mismatched authorization context did not fail before exchange")
-            check(not result.get("access_token"),
-                  "Rejected authorization context returned token material")
+            check(result == {"success": False, "error": "Invalid or expired OAuth state"},
+                  "Mismatched authorization context must return only the public error")
             check(redis_command(["EXISTS", "keylo:oauth:state:" + state],
                                 "Check terminal synthetic transaction") == "0",
                   "Rejected transaction must be consumed")
@@ -438,6 +436,15 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
             second_state, _, second = issue(name)
             check(first is not None and second is not None, "Missing browser proof")
             assert_rejected(name, first_state, first.key + "=" + second.value)
+            # Replay with the original, matching proof must still be rejected
+            # after the first callback consumed the valid record.
+            replay = oauth_callback_result(base, name, first_state, 400,
+                                           first.key + "=" + first.value)
+            check(replay == {"success": False, "error": "Invalid or expired OAuth state"},
+                  "Consumed transaction replay must return only the public error")
+            check(redis_command(["EXISTS", "keylo:oauth:state:" + first_state],
+                                "Check terminal replay transaction") == "0",
+                  "Replay must leave the previously consumed transaction absent")
             # A rejected transaction must not consume the other transaction.
             result = oauth_callback_result(base, name, second_state, 400,
                                            second.key + "=" + second.value)

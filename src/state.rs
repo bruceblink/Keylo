@@ -1596,6 +1596,180 @@ mod tests {
         .await
         .expect("bounded OAuth expiry and lifetime observation");
     }
+
+    #[tokio::test]
+    #[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+    async fn k1_oauth03_redis_proof_replay_baseline() {
+        use crate::models::{valid_browser_proof, OAuthProvider, OAuthTransactionPurpose};
+        use serde_json::Value;
+        use std::time::Duration;
+
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+        ))
+        .expect("frozen fixture JSON");
+        let vector = vectors["cases"]
+            .as_array()
+            .expect("fixture vectors")
+            .iter()
+            .find(|v| v["id"] == "OAUTH-03")
+            .expect("OAUTH-03 fixture");
+        let records = vector["initial"]["records"]
+            .as_array()
+            .expect("fixture records");
+        let steps = vector["steps"].as_array().expect("fixture steps");
+        assert_eq!((records.len(), steps.len()), (1, 2));
+        assert_eq!(records[0]["id"], "login-A");
+        let first_time = steps[0]["time"].as_i64().expect("first callback time");
+        let second_time = steps[1]["time"].as_i64().expect("replay time");
+        let expiry = records[0]["expires_at"].as_i64().expect("fixture expiry");
+        assert_eq!((first_time, second_time, expiry), (110, 111, 700));
+        for step in steps {
+            assert_eq!(step["op"], "callback");
+            assert_eq!(step["record"], records[0]["id"]);
+            assert_eq!(step["expect"]["http"], 400);
+            assert_eq!(step["expect"]["credential_issued"], false);
+        }
+        assert_eq!(steps[0]["browser_proof"], "mismatch");
+        assert_eq!(steps[0]["expect"]["store_outcome"], "Consumed");
+        assert_eq!(steps[1]["browser_proof"], "match");
+        assert_eq!(steps[1]["expect"]["store_outcome"], "InvalidOrMissing");
+        let remaining = expiry - first_time;
+        let gap = second_time - first_time;
+
+        // Real Redis and synthetic proof values only. Preserve the vector's
+        // remaining lifetime and relative gap, not an injected runtime clock.
+        let port = std::env::var("KEYLO_K1_TEST_REDIS_PORT")
+            .expect("isolated Redis port required")
+            .parse::<u16>()
+            .expect("valid loopback port");
+        assert_ne!(port, 0);
+        let password = std::env::var("KEYLO_K1_TEST_REDIS_PASSWORD")
+            .expect("synthetic Redis password required");
+        assert!(password.len() == 48 && password.bytes().all(|b| b.is_ascii_hexdigit()));
+        let url = format!("redis://:{password}@127.0.0.1:{port}/");
+        let prefix = format!("keylo-k1-oauth03-{}", uuid::Uuid::new_v4());
+        let init_state = || {
+            AppState::new(
+                Config {
+                    environment: "production".into(),
+                    redis_url: Some(url.clone()),
+                    redis_key_prefix: prefix.clone(),
+                    mail_provider: "disabled".into(),
+                    ..Config::default()
+                },
+                None,
+            )
+            .expect("initialize independent isolated OAuth state")
+        };
+        let a = init_state();
+        let b = init_state();
+        let client = redis::Client::open(url).expect("loopback Redis URL");
+        let mut observer = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.get_multiplexed_async_connection(),
+        )
+        .await
+        .expect("bounded observer connection")
+        .expect("authenticated disposable Redis connection");
+
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let now = Utc::now().naive_utc();
+            let provider = OAuthProvider {
+                id: "synthetic-provider".into(),
+                name: "synthetic-provider".into(),
+                client_id: "synthetic-client".into(),
+                authorization_url: "https://idp.example.test/authorize".into(),
+                token_url: "https://idp.example.test/token".into(),
+                user_info_url: "https://idp.example.test/userinfo".into(),
+                scope: "profile".into(),
+                redirect_url: "https://keylo.example.test/callback".into(),
+                active: true,
+                created_at: now,
+                updated_at: now,
+            };
+            let purpose = OAuthTransactionPurpose::Login;
+            let matching = "a".repeat(64);
+            let mismatching = "b".repeat(64);
+            assert!(valid_browser_proof(&matching) && valid_browser_proof(&mismatching));
+            assert_ne!(matching, mismatching);
+            let original = OAuthAuthorizationTransaction::new(
+                uuid::Uuid::new_v4().to_string(),
+                Utc::now().timestamp() + remaining,
+                &provider,
+                purpose.clone(),
+                &matching,
+            );
+            // A matching proof is valid for the exact original context;
+            // this distinguishes a real proof mismatch from invalid context.
+            assert!(original.matches_context(&provider, &purpose, &matching));
+            let id = original.state.clone();
+            let key = format!("{prefix}:oauth:state:{id}");
+            let bytes = serde_json::to_string(&original).expect("serialize original");
+            assert!(!bytes.contains(&matching));
+            assert_eq!(a.store_oauth_transaction(original.clone()).await, Ok(()));
+            let inserted: (String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PEXPIRETIME").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe initial Redis record");
+            assert_eq!(inserted.0, bytes);
+            assert_eq!(inserted.1, original.expires_at * 1000);
+            assert!((1..=remaining * 1000).contains(&inserted.2));
+
+            // Mirror the actual callback order: consume first, then check
+            // context. Observe physical removal before evaluating proof.
+            let consumed = b.consume_oauth_transaction(&id).await
+                .expect("confirmed first consumption").expect("valid original record");
+            assert!(consumed == original);
+            let after_consume: (Option<String>, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe consumed key");
+            assert_eq!(after_consume, (None, -2));
+            assert!(!consumed.matches_context(&provider, &purpose, &mismatching));
+            // Deliberately retain the record only for a positive pure context
+            // control; it must not be stored again or used to authorize replay.
+            assert!(consumed.matches_context(&provider, &purpose, &matching));
+
+            tokio::time::sleep(Duration::from_secs(gap as u64)).await;
+            assert!(a.consume_oauth_transaction(&id).await.expect("confirmed replay check").is_none());
+            let after_replay: (Option<String>, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe replay leaves key absent");
+            assert_eq!(after_replay, (None, -2));
+            // Independent valid transaction: the rejection must not poison
+            // a separate authorization or the shared store.
+            let control = OAuthAuthorizationTransaction::new(
+                uuid::Uuid::new_v4().to_string(),
+                Utc::now().timestamp() + remaining,
+                &provider,
+                purpose.clone(),
+                &matching,
+            );
+            let control_id = control.state.clone();
+            let control_key = format!("{prefix}:oauth:state:{control_id}");
+            assert_eq!(a.store_oauth_transaction(control.clone()).await, Ok(()));
+            let control_consumed = b.consume_oauth_transaction(&control_id).await
+                .expect("confirmed control consumption").expect("valid independent record");
+            assert!(control_consumed == control);
+            assert!(control_consumed.matches_context(&provider, &purpose, &matching));
+            let final_keys: (i64, i64) = redis::pipe()
+                .cmd("PTTL").arg(&key)
+                .cmd("PTTL").arg(&control_key)
+                .query_async(&mut observer).await.expect("observe both keys absent");
+            assert_eq!(final_keys, (-2, -2));
+            assert!(a.oauth_states.read().await.is_empty());
+            assert!(b.oauth_states.read().await.is_empty());
+            println!(
+                "OAUTH-03 baseline initial_remaining_secs={remaining} initial_ttl_ms={} consumed_original=true key_absent_before_proof=true valid_mismatch_rejected=true matching_proof_context_control=true replay_gap_secs={gap} replay_missing=true independent_control_accepted=true all_keys_absent=true local_fallback_absent=true",
+                inserted.2
+            );
+        })
+        .await
+        .expect("bounded OAuth proof mismatch and replay observation");
+    }
 }
 
 #[cfg(test)]
