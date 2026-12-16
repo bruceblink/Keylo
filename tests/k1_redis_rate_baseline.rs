@@ -855,3 +855,134 @@ async fn rate09_introspection_http_compatibility_baseline() {
     .await
     .expect("bounded introspection observation");
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn rate06_pair_command_failure_baseline() {
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "RATE-06")
+        .expect("RATE-06 fixture");
+    let steps = vector["steps"].as_array().expect("fixture steps");
+    assert_eq!(steps.len(), 2);
+    let rollback = &steps[0];
+    let unknown = &steps[1];
+    assert_eq!(rollback["op"], "consume_pair");
+    assert_eq!(rollback["fault"], "confirmed_rollback");
+    assert_eq!(unknown["fault"], "commit_ack_lost");
+    assert_eq!(unknown["expect"]["no_compensating_decrement"], true);
+    assert_eq!(rollback["expect"]["outcome"], "Unavailable");
+    assert_eq!(unknown["expect"]["outcome"], "Unavailable");
+
+    let window = rollback["window"].as_i64().expect("fixture window");
+    assert_eq!(window, 60);
+    assert_eq!(rollback["a"], unknown["a"]);
+    assert_eq!(rollback["b"], unknown["b"]);
+    let a = rollback["a"]["key"].as_str().expect("fixture account");
+    let b = rollback["b"]["key"].as_str().expect("fixture source");
+    assert_ne!(a, b);
+    let limit_a = u32::try_from(rollback["a"]["limit"].as_u64().expect("account limit"))
+        .expect("account limit fits u32");
+    let limit_b = u32::try_from(rollback["b"]["limit"].as_u64().expect("source limit"))
+        .expect("source limit fits u32");
+    let fixture_bucket = rollback["time"]
+        .as_i64()
+        .expect("fixture time")
+        .div_euclid(window);
+    let seed_a = vector["initial"]["counts"][format!("{a}@{fixture_bucket}").as_str()]
+        .as_i64()
+        .expect("fixture account count");
+    let seed_b = vector["initial"]["counts"][format!("{b}@{fixture_bucket}").as_str()]
+        .as_i64()
+        .expect("fixture source count");
+    assert_eq!((seed_a, seed_b), (0, 0));
+
+    // These are real Redis command faults in the legacy sequential pair,
+    // not the target PostgreSQL confirmed rollback or lost COMMIT ACK.
+    let url = isolated_redis_url();
+    let mut observer = isolated_observer(&url).await;
+    let prefixes = [
+        format!("keylo-k1-rate06-first-{}", Uuid::new_v4()),
+        format!("keylo-k1-rate06-second-{}", Uuid::new_v4()),
+    ];
+    let first_state = isolated_state(&url, &prefixes[0]);
+    let second_state = isolated_state(&url, &prefixes[1]);
+
+    // Two cases use separate prefixes and the same wall-clock bucket.
+    let remaining = window - Utc::now().timestamp().rem_euclid(window);
+    if remaining < 25 {
+        tokio::time::sleep(Duration::from_secs((remaining + 1) as u64)).await;
+    }
+    let bucket = Utc::now().timestamp().div_euclid(window);
+    let keys = prefixes.map(|prefix| {
+        [
+            format!("{prefix}:auth:rate:{a}:{bucket}"),
+            format!("{prefix}:auth:rate:{b}:{bucket}"),
+        ]
+    });
+    let malformed = "not-an-integer";
+
+    tokio::time::timeout(Duration::from_secs(18), async {
+        for (key, value) in [
+            (&keys[0][0], malformed.to_owned()),
+            (&keys[0][1], seed_b.to_string()),
+            (&keys[1][0], seed_a.to_string()),
+            (&keys[1][1], malformed.to_owned()),
+        ] {
+            redis::cmd("SET")
+                .arg(key)
+                .arg(value)
+                .arg("EX")
+                .arg(window)
+                .query_async::<()>(&mut observer)
+                .await
+                .expect("seed isolated command-failure case");
+        }
+
+        let first_allowed = first_state.allow_auth_request_pair(a, limit_a, b, limit_b, window).await;
+        assert!(!first_allowed);
+        let first_a: String = redis::cmd("GET").arg(&keys[0][0]).query_async(&mut observer).await.expect("read malformed first counter");
+        let first_b: i64 = redis::cmd("GET").arg(&keys[0][1]).query_async(&mut observer).await.expect("read untouched second counter");
+        assert_eq!(first_a, malformed);
+        assert_eq!(first_b, seed_b);
+
+        let second_allowed = second_state.allow_auth_request_pair(a, limit_a, b, limit_b, window).await;
+        assert!(!second_allowed);
+        let second_a: i64 = redis::cmd("GET").arg(&keys[1][0]).query_async(&mut observer).await.expect("read retained first consumption");
+        let second_b: String = redis::cmd("GET").arg(&keys[1][1]).query_async(&mut observer).await.expect("read malformed second counter");
+        assert_eq!(second_a, seed_a + 1, "the first confirmed increment must not be compensated");
+        assert_eq!(second_b, malformed);
+
+        // Repair only the malformed synthetic second counter. A new explicit
+        // request must continue from the previously retained consumption.
+        redis::cmd("SET")
+            .arg(&keys[1][1])
+            .arg(seed_b)
+            .arg("EX")
+            .arg(window)
+            .query_async::<()>(&mut observer)
+            .await
+            .expect("repair synthetic second counter");
+        let recovered = second_state.allow_auth_request_pair(a, limit_a, b, limit_b, window).await;
+        assert!(recovered);
+        let recovered_a: i64 = redis::cmd("GET").arg(&keys[1][0]).query_async(&mut observer).await.expect("read first counter after recovery");
+        let recovered_b: i64 = redis::cmd("GET").arg(&keys[1][1]).query_async(&mut observer).await.expect("read second counter after recovery");
+        assert_eq!((recovered_a, recovered_b), (seed_a + 2, seed_b + 1));
+        for pair in &keys {
+            for key in pair {
+                let ttl: i64 = redis::cmd("TTL").arg(key).query_async(&mut observer).await.expect("read paired counter TTL");
+                assert!((1..=window).contains(&ttl), "invalid counter TTL: {ttl}");
+            }
+        }
+        assert_eq!(Utc::now().timestamp().div_euclid(window), bucket, "bucket changed");
+        println!("RATE-06 baseline: first_fault_allowed={first_allowed} second_untouched={first_b}; second_fault_allowed={second_allowed} first_retained={second_a}; recovered={recovered} recovered_counts={recovered_a}/{recovered_b}");
+    })
+    .await
+    .expect("bounded paired-command-failure observation");
+}
