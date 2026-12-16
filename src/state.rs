@@ -1259,6 +1259,152 @@ mod tests {
         assert!(text.contains("keylo_http_request_duration_milliseconds_bucket{le=\"10\"} 3"));
         assert!(text.contains("keylo_http_request_duration_milliseconds_bucket{le=\"+Inf\"} 3"));
     }
+    #[tokio::test]
+    #[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+    async fn k1_oauth01_redis_insert_consume_baseline() {
+        use serde_json::Value;
+        use std::time::Duration;
+
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+        ))
+        .expect("frozen fixture JSON");
+        let vector = vectors["cases"]
+            .as_array()
+            .expect("fixture vectors")
+            .iter()
+            .find(|v| v["id"] == "OAUTH-01")
+            .expect("OAUTH-01 fixture");
+        let steps = vector["steps"].as_array().expect("fixture steps");
+        assert_eq!(steps.len(), 4);
+        assert!(vector["initial"]["records"].as_array().unwrap().is_empty());
+        for (step, operation) in steps.iter().zip(["insert", "insert", "consume", "consume"]) {
+            assert_eq!(step["record"], "login-A");
+            assert_eq!(step["op"], operation);
+        }
+        assert_eq!(steps[0]["expect"]["outcome"], "Stored");
+        assert_eq!(steps[1]["expect"]["outcome"], "Rejected");
+        assert_eq!(steps[1]["expect"]["no_overwrite"], true);
+        assert_eq!(steps[1]["expect"]["no_redirect"], true);
+        assert_eq!(steps[2]["expect"]["outcome"], "Consumed");
+        assert_eq!(
+            steps[2]["expect"]["original_expires_at"],
+            steps[0]["expires_at"]
+        );
+        assert_eq!(steps[3]["expect"]["outcome"], "InvalidOrMissing");
+        assert_eq!(steps[3]["expect"]["http"], 400);
+        let start = steps[0]["time"].as_i64().expect("fixture start");
+        for (index, step) in steps.iter().enumerate() {
+            assert_eq!(step["time"].as_i64(), Some(start + index as i64));
+        }
+        let original_lifetime = steps[0]["expires_at"].as_i64().expect("original expiry") - start;
+        let duplicate_deadline_offset =
+            steps[1]["expires_at"].as_i64().expect("duplicate expiry") - start;
+        assert_eq!((original_lifetime, duplicate_deadline_offset), (600, 500));
+
+        // Accept only the dedicated runner's loopback port and synthetic
+        // random password. Never consult a deployment connection string.
+        let port = std::env::var("KEYLO_K1_TEST_REDIS_PORT")
+            .expect("isolated Redis port required")
+            .parse::<u16>()
+            .expect("valid loopback port");
+        assert_ne!(port, 0);
+        let password = std::env::var("KEYLO_K1_TEST_REDIS_PASSWORD")
+            .expect("synthetic Redis password required");
+        assert!(password.len() == 48 && password.bytes().all(|b| b.is_ascii_hexdigit()));
+        let url = format!("redis://:{password}@127.0.0.1:{port}/");
+        let prefix = format!("keylo-k1-oauth01-{}", uuid::Uuid::new_v4());
+        let init_state = || {
+            AppState::new(
+                Config {
+                    environment: "production".into(),
+                    redis_url: Some(url.clone()),
+                    redis_key_prefix: prefix.clone(),
+                    mail_provider: "disabled".into(),
+                    ..Config::default()
+                },
+                None,
+            )
+            .expect("initialize independent isolated OAuth state")
+        };
+        let a = init_state();
+        let b = init_state();
+        let client = redis::Client::open(url).expect("loopback Redis URL");
+        let mut observer = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.get_multiplexed_async_connection(),
+        )
+        .await
+        .expect("bounded observer connection")
+        .expect("authenticated disposable Redis connection");
+
+        tokio::time::timeout(Duration::from_secs(15), async {
+            // Map the fixture's synthetic clock and label to real wall time
+            // and a canonical random UUID. Preserve both relative deadlines.
+            let anchor = Utc::now().timestamp();
+            let original = oauth_transaction_fixture(anchor + original_lifetime);
+            let id = original.state.clone();
+            let key = format!("{prefix}:oauth:state:{id}");
+            let mut duplicate = original.clone();
+            duplicate.expires_at = anchor + duplicate_deadline_offset;
+            let original_bytes = serde_json::to_string(&original).expect("serialize original");
+            assert_ne!(original_bytes, serde_json::to_string(&duplicate).unwrap());
+
+            let initial: (Option<String>, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("fresh transaction key");
+            assert_eq!(initial, (None, -2));
+            assert!(original.valid_at(&id, Utc::now().timestamp()));
+            assert_eq!(a.store_oauth_transaction(original.clone()).await, Ok(()));
+            let inserted: (String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PEXPIRETIME").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe original Redis transaction");
+            assert_eq!(inserted.0, original_bytes);
+            assert_eq!(inserted.1, original.expires_at * 1000);
+            assert!((1..=original_lifetime * 1000).contains(&inserted.2));
+
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            // Positive validity control: this is a valid record with a
+            // different deadline, not an invalid record rejected before NX.
+            assert!(duplicate.valid_at(&id, Utc::now().timestamp()));
+            assert_eq!(b.store_oauth_transaction(duplicate).await, Err(OAuthStateStorageError));
+            let after_duplicate: (String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PEXPIRETIME").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe rejected duplicate");
+            assert_eq!((&after_duplicate.0, after_duplicate.1), (&inserted.0, inserted.1));
+            assert!((1..=inserted.2).contains(&after_duplicate.2));
+
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let consumed = b.consume_oauth_transaction(&id).await.expect("confirmed consume");
+            assert!(consumed.as_ref() == Some(&original));
+            let after_consume: (Option<String>, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe consumed Redis key");
+            assert_eq!(after_consume, (None, -2));
+
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert!(a.consume_oauth_transaction(&id).await.expect("confirmed replay check").is_none());
+            let after_replay: (Option<String>, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe replay leaves key absent");
+            assert_eq!(after_replay, (None, -2));
+            assert!(a.oauth_states.read().await.is_empty());
+            assert!(b.oauth_states.read().await.is_empty());
+            println!(
+                "OAUTH-01 baseline inserted=true original_lifetime_secs={original_lifetime} initial_ttl_ms={} valid_duplicate_rejected=true duplicate_expiry_offset_secs={duplicate_deadline_offset} original_bytes_unchanged=true absolute_expiry_unchanged=true consumed_original=true key_absent=true replay_missing=true local_fallback_absent=true",
+                inserted.2
+            );
+        })
+        .await
+        .expect("bounded OAuth insert, duplicate and consume observation");
+    }
 }
 
 #[cfg(test)]
