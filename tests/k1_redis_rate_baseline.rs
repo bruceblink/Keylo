@@ -1473,3 +1473,166 @@ async fn lock01_shared_threshold_and_real_expiry_baseline() {
     .await
     .expect("bounded real lockout lifecycle");
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn lock02_sliding_failure_expiry_baseline() {
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-lock-baseline-{}", Uuid::new_v4());
+    let mut observer = isolated_observer(&url).await;
+    let states = [isolated_state(&url, &prefix), isolated_state(&url, &prefix)];
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "LOCK-02")
+        .expect("LOCK-02 fixture");
+    let steps = vector["steps"].as_array().expect("LOCK-02 steps");
+    assert_eq!(steps.len(), 2);
+    let principal = steps[0]["key"].as_str().expect("fixture principal");
+    let threshold = u32::try_from(steps[0]["threshold"].as_u64().expect("threshold"))
+        .expect("threshold fits u32");
+    let ttl = steps[0]["ttl"].as_i64().expect("failure TTL");
+    let initial_count = vector["initial"]["failure_count"]
+        .as_i64()
+        .expect("initial count");
+    let renewed_count = steps[0]["expect"]["failure_count"]
+        .as_i64()
+        .expect("renewed count");
+    let fresh_count = steps[1]["expect"]["failure_count"]
+        .as_i64()
+        .expect("fresh count");
+    let remaining = vector["initial"]["failures_expire_at"]
+        .as_i64()
+        .expect("initial deadline")
+        - steps[0]["time"].as_i64().expect("first timestamp");
+    assert_eq!(
+        (
+            threshold,
+            ttl,
+            initial_count,
+            renewed_count,
+            fresh_count,
+            remaining
+        ),
+        (3, 30, 1, 2, 1, 1)
+    );
+    assert_eq!(steps[0]["expect"]["outcome"], "Recorded");
+    assert_eq!(steps[1]["expect"]["outcome"], "Recorded");
+    assert_eq!(steps[0]["expect"]["failures_expire_at"], steps[1]["time"]);
+    assert_eq!(
+        steps[1]["expect"]["failures_expire_at"].as_i64().unwrap()
+            - steps[1]["time"].as_i64().unwrap(),
+        ttl
+    );
+    let fail_key = format!("{prefix}:auth:fail:{principal}");
+    let lock_key = format!("{prefix}:auth:lock:{principal}");
+
+    async fn redis_time_ms(conn: &mut redis::aio::MultiplexedConnection) -> i64 {
+        let (secs, micros): (i64, i64) = redis::cmd("TIME")
+            .query_async(conn)
+            .await
+            .expect("observe Redis server time");
+        secs * 1000 + micros / 1000
+    }
+
+    tokio::time::timeout(Duration::from_secs(50), async {
+        let initial: (Option<i64>, Option<i64>) = redis::cmd("MGET")
+            .arg(&fail_key)
+            .arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("read fresh lockout keys");
+        assert_eq!(initial, (None, None));
+
+        // The frozen clock has one second left. Seed a five-second real TTL
+        // to avoid a scheduler race; observe a strictly longer renewed TTL.
+        // No production clock or deadline is altered.
+        let seed_ttl_ms = (remaining + 4) * 1000;
+        let _: () = redis::cmd("SET")
+            .arg(&fail_key)
+            .arg(initial_count)
+            .arg("PX")
+            .arg(seed_ttl_ms)
+            .query_async(&mut observer)
+            .await
+            .expect("seed below-threshold failure counter with short TTL");
+        let seeded: (i64, i64, Option<i64>) = redis::pipe()
+            .cmd("PTTL").arg(&fail_key)
+            .cmd("PEXPIRETIME").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe original expiry");
+        assert!((1..=seed_ttl_ms).contains(&seeded.0));
+        assert!(seeded.1 > 0);
+        assert_eq!(seeded.2, None);
+        let renewed_before = redis_time_ms(&mut observer).await;
+        states[0]
+            .record_login_failure(principal, threshold, ttl)
+            .await
+            .expect("renew below-threshold counter");
+        let renewed_after = redis_time_ms(&mut observer).await;
+        let renewed: (Option<i64>, i64, i64, Option<i64>) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("PTTL").arg(&fail_key)
+            .cmd("PEXPIRETIME").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe refreshed failure count and deadline");
+        assert_eq!((renewed.0, renewed.3), (Some(renewed_count), None));
+        assert!((seed_ttl_ms + 1..=ttl * 1000).contains(&renewed.1));
+        assert!(renewed.2 > seeded.1);
+        assert!((renewed_before + ttl * 1000..=renewed_after + ttl * 1000).contains(&renewed.2));
+        assert_eq!(states[1].is_login_locked(principal).await, Ok(false));
+
+        // Preserve the entire renewed TTL. A fresh failure must start at 1
+        // only after Redis actually expires the previous count.
+        tokio::time::timeout(Duration::from_secs((ttl + 5) as u64), async {
+            loop {
+                let present: bool = redis::cmd("EXISTS")
+                    .arg(&fail_key)
+                    .query_async(&mut observer)
+                    .await
+                    .expect("poll real failure counter expiry");
+                if !present {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        })
+        .await
+        .expect("renewed failure counter expires naturally");
+        assert!(redis_time_ms(&mut observer).await >= renewed.2, "counter disappeared before its observed deadline");
+        assert_eq!(states[1].is_login_locked(principal).await, Ok(false));
+        let fresh_before = redis_time_ms(&mut observer).await;
+        states[1]
+            .record_login_failure(principal, threshold, ttl)
+            .await
+            .expect("record new failure on independent instance");
+        let fresh_after = redis_time_ms(&mut observer).await;
+        let fresh: (Option<i64>, i64, i64, Option<i64>) = redis::pipe()
+            .cmd("GET").arg(&fail_key)
+            .cmd("PTTL").arg(&fail_key)
+            .cmd("PEXPIRETIME").arg(&fail_key)
+            .cmd("GET").arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe fresh counter and no lock");
+        assert_eq!((fresh.0, fresh.3), (Some(fresh_count), None));
+        assert!((1..=ttl * 1000).contains(&fresh.1));
+        assert!((fresh_before + ttl * 1000..=fresh_after + ttl * 1000).contains(&fresh.2));
+        assert_eq!(states[0].is_login_locked(principal).await, Ok(false));
+        println!(
+            "LOCK-02 baseline threshold={threshold} seed_ttl_ms={} renewed_count={} renewed_ttl_ms={} expiry_extended=true physical_expiry_observed=true fresh_count={} fresh_ttl_ms={} lock_absent=true",
+            seeded.0, renewed.0.unwrap(), renewed.1, fresh.0.unwrap(), fresh.1
+        );
+    })
+    .await
+    .expect("bounded sliding failure expiry lifecycle");
+}
