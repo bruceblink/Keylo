@@ -258,3 +258,130 @@ async fn rate03_pair_exhaustion_baseline() {
     .await
     .expect("bounded paired-quota observation");
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn rate02_independent_keys_baseline() {
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-rate02-{}", Uuid::new_v4());
+    let state = isolated_state(&url, &prefix);
+    let mut observer = isolated_observer(&url).await;
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "RATE-02")
+        .expect("RATE-02 fixture");
+    let steps = vector["steps"].as_array().expect("fixture steps");
+    assert_eq!(steps.len(), 2);
+    let fresh = &steps[0];
+    let exhausted = &steps[1];
+    assert_eq!(fresh["op"], "consume");
+    assert_eq!(exhausted["op"], "consume");
+    assert_eq!(fresh["expect"]["outcome"], "Allowed");
+    assert_eq!(exhausted["expect"]["outcome"], "Exhausted");
+    let a = exhausted["key"].as_str().expect("exhausted principal");
+    let b = fresh["key"].as_str().expect("fresh principal");
+    assert_ne!(a, b);
+    let window = fresh["window"].as_i64().expect("fixture window");
+    assert_eq!(window, 60);
+    assert_eq!(exhausted["window"], window);
+    let limit =
+        u32::try_from(fresh["limit"].as_u64().expect("fixture limit")).expect("limit fits u32");
+    assert_eq!(exhausted["limit"], limit);
+    let fixture_time = fresh["time"].as_i64().expect("fixture timestamp");
+    assert_eq!(exhausted["time"], fixture_time);
+    let fixture_bucket = fixture_time.div_euclid(window);
+    assert_eq!(fresh["expect"]["bucket"], fixture_bucket);
+    assert_eq!(exhausted["expect"]["bucket"], fixture_bucket);
+    let seed_key = format!("{a}@{fixture_bucket}");
+    let initial_a = vector["initial"]["counts"][seed_key.as_str()]
+        .as_i64()
+        .expect("exhausted counter seed");
+
+    // Translate fixture bucket identity to the current wall-clock bucket.
+    // This is not the fixed-time target adapter; keep the observation in one bucket.
+    let remaining = window - Utc::now().timestamp().rem_euclid(window);
+    if remaining < 20 {
+        tokio::time::sleep(Duration::from_secs((remaining + 1) as u64)).await;
+    }
+    let bucket = Utc::now().timestamp().div_euclid(window);
+    let key_for = |principal: &str, bucket: i64| format!("{prefix}:auth:rate:{principal}:{bucket}");
+    let key_a = key_for(a, bucket);
+    let key_b = key_for(b, bucket);
+
+    tokio::time::timeout(Duration::from_secs(12), async {
+        redis::cmd("SET")
+            .arg(&key_a)
+            .arg(initial_a)
+            .arg("EX")
+            .arg(window)
+            .query_async::<()>(&mut observer)
+            .await
+            .expect("seed exhausted counter");
+        let before_b: Option<i64> = redis::cmd("GET")
+            .arg(&key_b)
+            .query_async(&mut observer)
+            .await
+            .expect("fresh principal initially absent");
+        assert_eq!(before_b, None);
+
+        let fresh_allowed = state.allow_auth_request(b, window, limit).await;
+        assert!(fresh_allowed);
+        let count_after_fresh: i64 = redis::cmd("GET")
+            .arg(&key_b)
+            .query_async(&mut observer)
+            .await
+            .expect("read fresh counter");
+        let a_after_fresh: i64 = redis::cmd("GET")
+            .arg(&key_a)
+            .query_async(&mut observer)
+            .await
+            .expect("read untouched exhausted counter");
+        assert_eq!(fresh["expect"]["count"], count_after_fresh);
+        assert_eq!(a_after_fresh, initial_a);
+
+        let exhausted_allowed = state.allow_auth_request(a, window, limit).await;
+        assert!(!exhausted_allowed);
+        let final_a: i64 = redis::cmd("GET")
+            .arg(&key_a)
+            .query_async(&mut observer)
+            .await
+            .expect("read final exhausted counter");
+        let final_b: i64 = redis::cmd("GET")
+            .arg(&key_b)
+            .query_async(&mut observer)
+            .await
+            .expect("read unchanged fresh counter");
+        assert_eq!(exhausted["expect"]["count"], final_a);
+        assert_eq!(final_b, count_after_fresh);
+
+        for key in [&key_a, &key_b] {
+            let ttl: i64 = redis::cmd("TTL")
+                .arg(key)
+                .query_async(&mut observer)
+                .await
+                .expect("read counter TTL");
+            assert!((1..=window).contains(&ttl), "invalid counter TTL: {ttl}");
+        }
+        // With a unique prefix the adjacent keys must stay absent.
+        for principal in [a, b] {
+            for neighbor in [bucket - 1, bucket + 1] {
+                let exists: bool = redis::cmd("EXISTS")
+                    .arg(key_for(principal, neighbor))
+                    .query_async(&mut observer)
+                    .await
+                    .expect("inspect adjacent bucket");
+                assert!(!exists, "unexpected neighboring bucket write");
+            }
+        }
+        assert_eq!(Utc::now().timestamp().div_euclid(window), bucket, "bucket changed");
+        println!("RATE-02 baseline: fresh_allowed={fresh_allowed} exhausted_allowed={exhausted_allowed} count_a={final_a} count_b={final_b}; adjacent buckets absent");
+    })
+    .await
+    .expect("bounded independent-quota observation");
+}

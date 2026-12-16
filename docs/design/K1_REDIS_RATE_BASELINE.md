@@ -24,5 +24,13 @@ Requires local Docker, Python 3, Bash, Rust and the locked Keylo dependencies. T
 Extension baseline: `6805faca4e074253a8629d3d7de242cb300c1c82`.
 
 - The unchanged RATE-03 fixture seeds account and source counters at 2 and 0, respectively. The test calls the actual paired rate API with account limit 2 and source limit 5, checks a denied response and reads back account count 3 and source count 1.
-- Both counters must have a positive TTL no greater than the configured window. Each test uses an independent synthetic prefix. The explicit runner executes both ignored baseline tests serially on the same disposable authenticated Redis container.
+- Both counters must have a positive TTL no greater than the configured window. Each test uses an independent synthetic prefix. The explicit runner executes the ignored baseline tests serially on the same disposable authenticated Redis container.
 - The fixture timestamp is used only to locate the seed values; the actual runtime bucket is checked against wall time. Boolean denial is not evidence of a typed outcome or HTTP 429. This is partial baseline evidence only, not full RATE-03 contract acceptance. No production runtime changes or gate changes.
+
+## RATE-02 independent quota extension
+
+Extension baseline: `326333dd345962072d6e8c718434a033bd535c30`.
+
+- The unchanged RATE-02 fixture seeds source-A at count 2 and leaves source-B absent. Call the real single-quota API for source-B first, require allow and read count 1 while source-A stays at 2. Then call source-A, require denial and read count 3 while source-B stays at 1.
+- Check valid TTL on both actual Redis counters and verify that adjacent bucket keys remain absent under the unique synthetic prefix. The runner executes RATE-02, RATE-03 and RATE-07 serially against one disposable authenticated server.
+- The test maps the fixture's synthetic bucket to one actual wall-clock bucket, not a fixed-time adapter. Boolean denial does not prove the typed Exhausted outcome or HTTP 429. This is partial baseline evidence, not full RATE-02 backend contract acceptance. No production runtime or gate changes.
