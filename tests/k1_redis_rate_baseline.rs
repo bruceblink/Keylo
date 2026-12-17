@@ -2426,3 +2426,361 @@ async fn lock08_command_timeout_and_ack_loss_baseline() {
 
     proxy_tasks.shutdown().await;
 }
+
+/// Characterize the legacy domain gap, not the target LOCK-05 outcome.
+/// Only the isolated runner's disposable PostgreSQL and Redis are used.
+#[tokio::test]
+#[ignore = "requires isolated loopback Redis and PostgreSQL; run scripts/check_k1_redis_rate_baseline.sh"]
+async fn lock05_legacy_oidc_domain_recheck_difference() {
+    use axum::{
+        body::Body,
+        extract::ConnectInfo,
+        http::{header, Request, StatusCode},
+    };
+    use keylo::{db, models::CreateOidcClientRequest};
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+    use std::net::SocketAddr;
+    use tokio::time::{sleep, timeout};
+    use tower::ServiceExt;
+
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+    ))
+    .expect("frozen fixture JSON");
+    let vector = vectors["cases"]
+        .as_array()
+        .expect("fixture vectors")
+        .iter()
+        .find(|v| v["id"] == "LOCK-05")
+        .expect("LOCK-05 fixture");
+    let steps = vector["steps"].as_array().expect("LOCK-05 steps");
+    assert_eq!(steps.len(), 2);
+    assert_eq!(vector["initial"]["failure_count"], 1);
+    assert_eq!(vector["initial"]["failures_expire_at"], 130);
+    for (step, active, verified, current, time) in
+        [(&steps[0], true, 7, 8, 110), (&steps[1], false, 8, 8, 111)]
+    {
+        assert_eq!(step["op"], "complete_success");
+        assert_eq!(step["key"], "principal-A");
+        assert_eq!(step["time"], time);
+        assert_eq!(step["subject_active"], active);
+        assert_eq!(step["verified_version"], verified);
+        assert_eq!(step["current_version"], current);
+        assert_eq!(step["expect"]["outcome"], "StaleCredentialOrSubject");
+        assert_eq!(step["expect"]["credential_issued"], false);
+        assert_eq!(step["expect"]["failure_count"], 1);
+    }
+
+    let url = isolated_redis_url();
+    let prefix = format!("keylo-k1-baseline-{}", Uuid::new_v4());
+    let mut observer = isolated_observer(&url).await;
+    let port = std::env::var("KEYLO_K1_TEST_PG_PORT")
+        .expect("isolated PostgreSQL port required")
+        .parse::<u16>()
+        .expect("valid loopback port");
+    assert_ne!(port, 0);
+    let password =
+        std::env::var("KEYLO_K1_TEST_PG_PASSWORD").expect("synthetic PostgreSQL password required");
+    assert!(password.len() == 48 && password.bytes().all(|b| b.is_ascii_hexdigit()));
+    let options = PgConnectOptions::new()
+        .host("127.0.0.1")
+        .port(port)
+        .username("postgres")
+        .password(&password)
+        .database("keylo_lock05");
+    let pool = timeout(Duration::from_secs(45), async {
+        loop {
+            if let Ok(pool) = PgPoolOptions::new()
+                .max_connections(8)
+                .acquire_timeout(Duration::from_secs(2))
+                .connect_with(options.clone())
+                .await
+            {
+                break pool;
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+    })
+    .await
+    .expect("disposable PostgreSQL readiness");
+    // Refuse a reused database before modifying schema or creating fixtures.
+    assert!(
+        !sqlx::query_scalar::<_, bool>("SELECT to_regclass('public.users') IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .expect("inspect isolated database")
+    );
+    timeout(Duration::from_secs(30), db::run_migrations(&pool))
+        .await
+        .expect("bounded migrations")
+        .expect("apply actual legacy migrations");
+
+    let state = AppState::new(
+        Config {
+            environment: "production".into(),
+            redis_url: Some(url.clone()),
+            redis_key_prefix: prefix.clone(),
+            mail_provider: "disabled".into(),
+            max_failed_login_attempts: 2,
+            login_lockout_seconds: 30,
+            ..Config::default()
+        },
+        Some(Arc::new(pool.clone())),
+    )
+    .expect("initialize isolated database-backed AppState");
+    let app = keylo::routes::oidc::public_routes().with_state(state);
+    let client_id = format!("lock05-{}", Uuid::new_v4());
+    let redirect_uri = "https://client.example.test/callback";
+    db::create_oidc_client(
+        &pool,
+        &CreateOidcClientRequest {
+            client_id: client_id.clone(),
+            client_secret: None,
+            name: "LOCK-05 disposable client".into(),
+            description: None,
+            client_type: "public".into(),
+            redirect_uris: vec![redirect_uri.into()],
+            grant_types: None,
+            scopes: None,
+        },
+    )
+    .await
+    .expect("create disposable OIDC client");
+
+    // A BEFORE INSERT advisory gate allows the actual password change or
+    // deactivation transaction to commit, including revocation statements
+    // against the session table, while this particular insert is suspended.
+    // A table SHARE lock would instead block those revocation statements.
+    sqlx::raw_sql(
+        "CREATE FUNCTION keylo_lock05_gate() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN PERFORM pg_advisory_xact_lock(590520260); RETURN NEW; END;
+         $$;",
+    )
+    .execute(&pool)
+    .await
+    .expect("install disposable gate function");
+
+    let remaining = vector["initial"]["failures_expire_at"].as_i64().unwrap()
+        - steps[0]["time"].as_i64().unwrap();
+    assert_eq!(remaining, 20);
+    for (index, step) in steps.iter().enumerate() {
+        // The two target operations retain count 1 on one principal. In the
+        // legacy characterization the first clear removes it, so use two
+        // independent users. No pretend credential version exists in users.
+        let username = format!("lock05-{}", Uuid::new_v4());
+        let old_password = format!("OldAa1!{}", Uuid::new_v4());
+        let new_password = format!("NewAa1!{}", Uuid::new_v4());
+        let user = db::user::create_user(
+            &pool,
+            &username,
+            &format!("{username}@example.test"),
+            Some(&old_password),
+        )
+        .await
+        .expect("create disposable user");
+        let fixture_user_id = Uuid::parse_str(&user.id).expect("synthetic user UUID");
+        let trigger = format!(
+            "CREATE TRIGGER keylo_lock05_gate BEFORE INSERT ON oidc_browser_sessions
+             FOR EACH ROW WHEN (NEW.user_id = '{fixture_user_id}')
+             EXECUTE FUNCTION keylo_lock05_gate()"
+        );
+        // The sole interpolated value was parsed as a UUID above.
+        sqlx::raw_sql(sqlx::AssertSqlSafe(trigger))
+            .execute(&pool)
+            .await
+            .expect("gate only the fixture user's insert");
+        let mut gate = pool.begin().await.expect("start fixture gate transaction");
+        let gate_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *gate)
+            .await
+            .expect("gate backend PID");
+        sqlx::query("SELECT pg_advisory_xact_lock(590520260)")
+            .execute(&mut *gate)
+            .await
+            .expect("hold test advisory gate");
+
+        let fail_key = format!("{prefix}:auth:fail:{username}");
+        let lock_key = format!("{prefix}:auth:lock:{username}");
+        let session_count = || {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM oidc_browser_sessions WHERE user_id = $1 AND revoked_at IS NULL",
+            )
+            .bind(&user.id)
+            .fetch_one(&pool)
+        };
+        assert_eq!(session_count().await.expect("initial session count"), 0);
+        let ttl_ms = (remaining - (step["time"].as_i64().unwrap() - 110)) * 1000;
+        let seeded: Option<String> = redis::cmd("SET")
+            .arg(&fail_key)
+            .arg(1)
+            .arg("NX")
+            .arg("PX")
+            .arg(ttl_ms)
+            .query_async(&mut observer)
+            .await
+            .expect("seed single unexpired failure");
+        assert_eq!(seeded.as_deref(), Some("OK"));
+        let initial_expiry: i64 = redis::cmd("PEXPIRETIME")
+            .arg(&fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("initial absolute expiry");
+        let form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("response_type", "code")
+            .append_pair("client_id", &client_id)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("scope", "openid profile")
+            .append_pair("state", "lock05")
+            .append_pair("nonce", "lock05")
+            .append_pair("code_challenge", &"a".repeat(43))
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("username", &username)
+            .append_pair("password", &old_password)
+            .finish();
+        let peer: SocketAddr = "192.0.2.50:12345".parse().unwrap();
+        let request = Request::builder()
+            .method("POST")
+            .uri("/v1/oidc/login")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .extension(ConnectInfo(peer))
+            .body(Body::from(form))
+            .expect("synthetic login request");
+        let pending = tokio::spawn(app.clone().oneshot(request));
+        timeout(Duration::from_secs(12), async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity a
+                     JOIN pg_locks l ON l.pid = a.pid
+                     WHERE l.locktype = 'advisory' AND NOT l.granted
+                       AND $1 = ANY(pg_blocking_pids(a.pid))
+                       AND a.query LIKE 'INSERT INTO oidc_browser_sessions%')",
+                )
+                .bind(gate_pid)
+                .fetch_one(&pool)
+                .await
+                .expect("observe actual gated session insert");
+                if blocked {
+                    break;
+                }
+                assert!(!pending.is_finished(), "login completed before gate");
+                sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("login reached insert after actual password/context checks");
+
+        // The actual domain operations, not synthetic SQL updates, commit
+        // before the delayed insert is released. No target version is inferred
+        // from wall time or from the changed hash.
+        if index == 0 {
+            assert!(timeout(
+                Duration::from_secs(10),
+                db::user::change_user_password(&pool, &user.id, &old_password, &new_password, None),
+            )
+            .await
+            .expect("bounded password change")
+            .expect("actual password change committed"));
+        } else {
+            assert!(timeout(
+                Duration::from_secs(10),
+                db::user::set_user_active(&pool, &user.id, false),
+            )
+            .await
+            .expect("bounded deactivation")
+            .expect("actual deactivation committed"));
+        }
+        let changed = db::user::get_user_by_username(&pool, &username)
+            .await
+            .expect("read committed user")
+            .expect("fixture user exists");
+        assert_eq!(changed.active, step["subject_active"].as_bool().unwrap());
+        assert_eq!(changed.password_hash != user.password_hash, index == 0);
+        assert!(!pending.is_finished());
+        assert_eq!(session_count().await.expect("pre-release session count"), 0);
+        let count: i64 = redis::cmd("GET")
+            .arg(&fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("unexpired failure before release");
+        let expiry: i64 = redis::cmd("PEXPIRETIME")
+            .arg(&fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("unchanged physical deadline");
+        let ttl: i64 = redis::cmd("PTTL")
+            .arg(&fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("remaining lifetime before release");
+        assert_eq!(count, 1);
+        assert_eq!(expiry, initial_expiry);
+        assert!((1..=ttl_ms).contains(&ttl));
+        gate.rollback().await.expect("release advisory gate");
+        let response = timeout(Duration::from_secs(5), pending)
+            .await
+            .expect("bounded late response")
+            .expect("login task completed")
+            .expect("actual OIDC route response");
+        // This intentionally documents a legacy difference, not desirable
+        // target behavior. It must be replaced by a target rejection test
+        // when the gated transactional recheck is implemented.
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookie = response.headers()[header::SET_COOKIE]
+            .to_str()
+            .expect("browser session cookie");
+        let raw_session = cookie
+            .split(';')
+            .next()
+            .unwrap()
+            .strip_prefix("keylo_oidc_session=")
+            .expect("opaque session cookie");
+        assert!(!raw_session.is_empty());
+        assert!(!response.headers().contains_key(header::LOCATION));
+        assert_eq!(
+            session_count().await.expect("late unrevoked session count"),
+            1
+        );
+        let resolves = db::resolve_browser_session(&pool, raw_session)
+            .await
+            .expect("actual browser session resolution")
+            .is_some();
+        assert_eq!(resolves, index == 0);
+        let final_count: Option<i64> = redis::cmd("GET")
+            .arg(&fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("late failure counter");
+        assert_eq!(final_count, None);
+        let final_ttl: i64 = redis::cmd("PTTL")
+            .arg(&fail_key)
+            .query_async(&mut observer)
+            .await
+            .expect("late counter TTL");
+        assert_eq!(final_ttl, -2);
+        let lock_exists: bool = redis::cmd("EXISTS")
+            .arg(&lock_key)
+            .query_async(&mut observer)
+            .await
+            .expect("observe no lock");
+        assert!(!lock_exists);
+        assert!(db::revoke_browser_session(&pool, raw_session)
+            .await
+            .expect("retire disposable browser session"));
+        assert_eq!(session_count().await.expect("retired session count"), 0);
+        sqlx::query("DROP TRIGGER keylo_lock05_gate ON oidc_browser_sessions")
+            .execute(&pool)
+            .await
+            .expect("remove fixture user's gate");
+        println!(
+            "LOCK-05 legacy difference arm={} mutation_committed=true gated_insert=true pre_release_count=1 pre_release_ttl_ms={} http=200 cookie_issued=true unrevoked_session=1 session_resolves={} fail_counter_absent=true final_ttl=-2 no_lock=true fixture_session_retired=true",
+            if index == 0 { "password_change" } else { "subject_disabled" },
+            ttl,
+            resolves
+        );
+    }
+    sqlx::query("DROP FUNCTION keylo_lock05_gate()")
+        .execute(&pool)
+        .await
+        .expect("remove disposable gate function");
+    pool.close().await;
+}
