@@ -201,3 +201,13 @@ Extension baseline: `97c9ca8bce135547172edc73a5f4a1a6230324f2`.
 - After one second consume via a separately initialized AppState; require full original record, precisely one additional successful GETDEL (positive counter control), physical key absence and PTTL -2. The command counts plus pre-consumption parser path substantiate no Redis consume; no direct instrumentation of every AppState invocation, target backend store-call audit or production claim.
 - Preserve all prior tests and append one exact ignored route-module test and one-result guard. Extend the isolated Compose structural callback probe to include duplicate state, compare original raw record and positive nonincreasing TTL, exact public error, no cookie/redirect, corrected cancellation and key absence. The Compose fixture uses only existing allowed Redis commands and does not need INFO.
 - No frozen fixture, evidence classification, runtime, stage gate or production change. The local test is real HTTP for the malformed request and direct storage consumption for the second step, not a successful upstream OAuth exchange.
+
+
+## OAUTH-06 two-instance consumption competition
+
+Extension baseline: `6ae6ac6ff41d66560d63862fff7b43be64678b2f`.
+
+- Frozen OAUTH-06 specifies one login-A record, expiry 700, two instances and two concurrent consume requests at 110, exactly one Consumed and one InvalidOrMissing. Map the record to one canonical UUID and a real 590-second remaining lifetime; no injected clock.
+- Independently initialize two AppState objects (not clones), sharing only the authenticated disposable loopback Redis namespace. Store through the real adapter; verify original serialized bytes, absolute expiry and positive PTTL. Use a two-participant async barrier and join both consume futures within a bounded observation. Each adapter call uses a separate Redis connection. Require precisely one full original record and one confirmed missing result, no storage errors, physical key absence (GET nil/PTTL -2) and no local fallback in either AppState. No winner ordering or scheduler fairness is assumed.
+- Preserve all prior tests and append one exact ignored lib test and one-result guard. Existing isolated Compose four-callback contention remains independently enforced; this new case exercises the exact two-request storage vector, not an additional HTTP or separate OS-process test.
+- No runtime, frozen fixture, evidence classification, K0/K1.1/K1.2 gates or production changes. This is Redis adapter evidence within one test process, not target PostgreSQL dual-process or credential issuance acceptance.
