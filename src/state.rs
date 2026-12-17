@@ -2289,6 +2289,193 @@ mod tests {
             );
         }).await.expect("bounded OAuth commit acknowledgment loss observation");
     }
+
+    #[tokio::test]
+    #[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+    async fn k1_oauth08_redis_incompatible_record_baseline() {
+        use axum::{http::StatusCode, Router};
+        use serde_json::{json, Value};
+        use std::time::Duration;
+
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+        ))
+        .expect("frozen fixture JSON");
+        let vector = vectors["cases"]
+            .as_array()
+            .expect("fixture vectors")
+            .iter()
+            .find(|v| v["id"] == "OAUTH-08")
+            .expect("OAUTH-08 fixture");
+        let records = vector["initial"]["records"]
+            .as_array()
+            .expect("fixture records");
+        let steps = vector["steps"].as_array().expect("fixture steps");
+        assert_eq!((records.len(), steps.len()), (2, 2));
+        assert_eq!(records[0]["id"], "login-A");
+        assert_eq!(records[0]["format"], "legacy_marker");
+        assert_eq!(records[1]["id"], "login-B");
+        assert_eq!(records[1]["version"], 99);
+        for (record, step) in records.iter().zip(steps) {
+            assert_eq!(step["record"], record["id"]);
+            assert_eq!(step["op"], "consume");
+            assert_eq!(step["time"], 110);
+            assert_eq!(step["expect"]["outcome"], "InvalidOrMissing");
+            assert_eq!(step["expect"]["http"], 400);
+            assert_eq!(step["expect"]["credential_issued"], false);
+        }
+        let expiry = records[1]["expires_at"].as_i64().expect("fixture expiry");
+        let remaining = expiry - steps[1]["time"].as_i64().expect("fixture time");
+        assert_eq!((expiry, remaining), (700, 590));
+
+        let port = std::env::var("KEYLO_K1_TEST_REDIS_PORT")
+            .expect("isolated Redis port required")
+            .parse::<u16>()
+            .expect("valid loopback port");
+        assert_ne!(port, 0);
+        let password = std::env::var("KEYLO_K1_TEST_REDIS_PASSWORD")
+            .expect("synthetic Redis password required");
+        assert!(password.len() == 48 && password.bytes().all(|b| b.is_ascii_hexdigit()));
+        let url = format!("redis://:{password}@127.0.0.1:{port}/");
+        let prefix = format!("keylo-k1-oauth08-{}", uuid::Uuid::new_v4());
+        let state = || {
+            AppState::new(
+                Config {
+                    environment: "production".into(),
+                    redis_url: Some(url.clone()),
+                    redis_key_prefix: prefix.clone(),
+                    mail_provider: "disabled".into(),
+                    ..Config::default()
+                },
+                None,
+            )
+            .expect("initialize independent isolated OAuth state")
+        };
+        let a = state();
+        let b = state();
+        let client = redis::Client::open(url).expect("loopback Redis URL");
+        let mut observer = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.get_multiplexed_async_connection(),
+        )
+        .await
+        .expect("bounded observer connection")
+        .expect("authenticated disposable Redis");
+
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let deadline = Utc::now().timestamp() + remaining;
+            let legacy_state = uuid::Uuid::new_v4().to_string();
+            let current = oauth_transaction_fixture(deadline);
+            let unknown_state = &current.state;
+            let legacy_key = format!("{prefix}:oauth:state:{legacy_state}");
+            let unknown_key = format!("{prefix}:oauth:state:{unknown_state}");
+            assert_ne!(legacy_key, unknown_key);
+
+            // Reproduce the released pre-R15 marker exactly, and use an
+            // otherwise valid current-version record with only the version
+            // replaced. The legacy vector does not prescribe an expiry;
+            // give its physical key the same positive lifetime for this probe.
+            let marker = "1";
+            assert!(serde_json::from_str::<OAuthAuthorizationTransaction>(marker).is_err());
+            let mut unknown = serde_json::to_value(&current).expect("serialize current record");
+            assert_eq!(unknown["version"], 1);
+            assert!(current.valid_at(unknown_state, Utc::now().timestamp()));
+            unknown["version"] = records[1]["version"].clone();
+            let decoded: OAuthAuthorizationTransaction =
+                serde_json::from_value(unknown.clone()).expect("unknown version retains record shape");
+            assert!(!decoded.valid_at(unknown_state, Utc::now().timestamp()));
+            let unknown_bytes = serde_json::to_string(&unknown).expect("serialize unknown version");
+
+            let fresh: (Option<String>, Option<String>) = redis::cmd("MGET")
+                .arg(&legacy_key).arg(&unknown_key).query_async(&mut observer).await.expect("fresh keys");
+            assert_eq!(fresh, (None, None));
+            for (key, value) in [(&legacy_key, marker), (&unknown_key, unknown_bytes.as_str())] {
+                let reply: Option<String> = redis::cmd("SET").arg(key).arg(value)
+                    .arg("EXAT").arg(deadline).arg("NX")
+                    .query_async(&mut observer).await.expect("install test-only incompatible record");
+                assert_eq!(reply.as_deref(), Some("OK"));
+            }
+            let initial: (String, i64, i64, String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&legacy_key).cmd("PEXPIRETIME").arg(&legacy_key).cmd("PTTL").arg(&legacy_key)
+                .cmd("GET").arg(&unknown_key).cmd("PEXPIRETIME").arg(&unknown_key).cmd("PTTL").arg(&unknown_key)
+                .query_async(&mut observer).await.expect("observe both live incompatible records");
+            assert_eq!((initial.0.as_str(), initial.1), (marker, deadline * 1000));
+            assert_eq!((&initial.3, initial.4), (&unknown_bytes, deadline * 1000));
+            assert!((1..=remaining * 1000).contains(&initial.2));
+            assert!((1..=remaining * 1000).contains(&initial.5));
+
+            // Public route consumes before provider lookup. No database
+            // or real upstream is needed; only the exact public invalid
+            // state response is accepted, not an unrelated DB error.
+            let router = |state| Router::new().nest("/v1/auth/oauth", crate::routes::oauth::oauth_public_routes())
+                .with_state(state);
+            let server_a = axum_test::TestServer::builder()
+                .http_transport().do_not_save_cookies().build(router(a.clone()));
+            let server_b = axum_test::TestServer::builder()
+                .http_transport().do_not_save_cookies().build(router(b.clone()));
+            for (index, (id, key)) in [(&legacy_state, &legacy_key), (unknown_state, &unknown_key)]
+                .into_iter().enumerate() {
+                let path = format!("/v1/auth/oauth/callback/synthetic-provider?state={id}&code=fixture-code");
+                let cookie_name = format!("__Host-keylo_oauth_tx_{}", uuid::Uuid::parse_str(id).unwrap().simple());
+                let browser = format!("{cookie_name}={}", "a".repeat(64));
+                // Both initial and replay go through real HTTP, using
+                // independently initialized instances sharing only Redis.
+                for server in [&server_a, &server_b] {
+                    let response = server.get(&path).add_header("Cookie", browser.as_str()).await;
+                    assert_eq!(response.status_code(), StatusCode::BAD_REQUEST);
+                    assert_eq!(response.json::<Value>(), json!({"success":false,"error":"Invalid or expired OAuth state"}));
+                    assert_eq!(response.header("cache-control"), "no-store");
+                    assert_eq!(response.header("referrer-policy"), "no-referrer");
+                    assert!(response.maybe_header("location").is_none());
+                    let retired = response.header("set-cookie");
+                    let retired = retired.to_str().expect("valid retirement cookie");
+                    assert!(retired.starts_with(&format!("{cookie_name}=")));
+                    assert!(retired.contains("Max-Age=0"));
+                    let absent: (Option<String>, i64) = redis::pipe()
+                        .cmd("GET").arg(key).cmd("PTTL").arg(key)
+                        .query_async(&mut observer).await.expect("observe consumed incompatible key");
+                    assert_eq!(absent, (None, -2));
+                    if index == 0 {
+                        let other: (String, i64, i64) = redis::pipe()
+                            .cmd("GET").arg(&unknown_key).cmd("PEXPIRETIME").arg(&unknown_key).cmd("PTTL").arg(&unknown_key)
+                            .query_async(&mut observer).await.expect("observe untouched second record");
+                        assert_eq!((&other.0, other.1), (&initial.3, initial.4));
+                        assert!((1..=initial.5).contains(&other.2));
+                    }
+                }
+            }
+
+            // A distinct, newly created current-version transaction
+            // remains usable after both negative cases. This is a positive
+            // storage control, not an upstream OAuth login.
+            let control = oauth_transaction_fixture(Utc::now().timestamp() + remaining);
+            assert_ne!(control.state, legacy_state);
+            assert_ne!(&control.state, unknown_state);
+            let control_key = format!("{prefix}:oauth:state:{}", control.state);
+            assert_eq!(a.store_oauth_transaction(control.clone()).await, Ok(()));
+            let observed: (String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&control_key).cmd("PEXPIRETIME").arg(&control_key).cmd("PTTL").arg(&control_key)
+                .query_async(&mut observer).await.expect("observe current version control");
+            assert_eq!(observed.0, serde_json::to_string(&control).unwrap());
+            assert_eq!(observed.1, control.expires_at * 1000);
+            assert!((1..=remaining * 1000).contains(&observed.2));
+            let consumed = b.consume_oauth_transaction(&control.state).await.expect("confirmed control consume");
+            assert!(consumed.as_ref() == Some(&control));
+            assert!(a.consume_oauth_transaction(&control.state).await.expect("confirmed control replay").is_none());
+            let final_keys: (Option<String>, i64, Option<String>, i64, Option<String>, i64) = redis::pipe()
+                .cmd("GET").arg(&legacy_key).cmd("PTTL").arg(&legacy_key)
+                .cmd("GET").arg(&unknown_key).cmd("PTTL").arg(&unknown_key)
+                .cmd("GET").arg(&control_key).cmd("PTTL").arg(&control_key)
+                .query_async(&mut observer).await.expect("confirm all fixture keys absent");
+            assert_eq!(final_keys, (None, -2, None, -2, None, -2));
+            assert!(a.oauth_states.read().await.is_empty());
+            assert!(b.oauth_states.read().await.is_empty());
+            println!(
+                "OAUTH-08 baseline initial_remaining_secs={remaining} legacy_marker=1 legacy_initial_ttl_ms={} unknown_version=99 unknown_initial_ttl_ms={} legacy_http=400 unknown_http=400 both_exact_errors=true no_credentials=true no_redirect=true cookies_retired=true both_replays_http=400 other_record_unchanged=true current_version_consumed=true control_replay_missing=true all_keys_absent=true local_fallback_absent=true",
+                initial.2, initial.5
+            );
+        }).await.expect("bounded incompatible OAuth record observation");
+    }
 }
 
 #[cfg(test)]
