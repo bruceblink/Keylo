@@ -185,6 +185,7 @@ jobs:
         python3 -m unittest discover -s scripts -p test_check_k0_runtime_baseline.py
         python3 scripts/check_k1_security_state_key_vectors.py
         python3 -m unittest discover -s scripts -p test_check_k1_security_state_key_vectors.py
+        python3 -m unittest discover -s scripts -p test_check_k1_redis_rate_evidence.py
         python3 -m unittest discover -s scripts -p test_oauth_credential_inventory.py
         python3 -m unittest discover -s scripts -p test_oauth_disposition_preflight.py
         python3 -m unittest discover -s scripts -p test_oauth_disposition_reconcile.py
