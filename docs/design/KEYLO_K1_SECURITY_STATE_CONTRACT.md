@@ -1,11 +1,12 @@
 # K1.1 安全状态契约与 Redis 依赖审计（候选）
 
-日期：2026-12-15。状态：契约候选；已执行全仓库关键词扫描与隔离运行时基线测量，K0 剩余门禁和完整真实后端向量验收仍未完成。范围：仅 K1.1；不改变现行运行行为，不授权移除 Redis、生产数据访问、迁移、发布或切换。
+日期：2026-12-15。状态：契约候选；已执行全仓库关键词扫描、隔离运行时基线测量及 2026-12-17 旧 Redis 适配器的 25 个固定向量执行，K0 剩余门禁和 PostgreSQL 目标后端验收仍未完成。范围：仅 K1.1；不改变现行运行行为，不授权移除 Redis、生产数据访问、迁移、发布或切换。
 
 权威路线：[Keylo Platform 3.0 总体架构](KEYLO_PLATFORM_3_ARCHITECTURE.md)；[合并迁移开发计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)。旧计划中的未决安全证据仍有效。
 
 ## 1. 证据与边界
 
+- 2026-12-17 的 [main CI 50082195902](https://github.com/bruceblink/Keylo/actions/runs/50082195902) 实际执行 17 个限流/锁定 Redis 基线测试和 8 个 OAuth Redis 基线测试，共 25 个旧后端向量，全部通过；Run Tests 报告覆盖率 74.67%（27675/37065）。这只建立旧适配器的隔离证据，不改变 candidate_unexecuted 目标契约 fixture 状态，也不替代 PostgreSQL 目标实现验收。
 - 精确审计基线：`55b7ea758d1892a84533fc4485d16e11a7ebec2f`。运行时代码基线 `125ce404a1a984f8c8404b3a957fc0eba813b35b` 的独立 [main CI 49194749492](https://github.com/bruceblink/Keylo/actions/runs/49194749492) 四项作业通过。两 SHA 比较仅有 README 与五份 docs 文件变更；不将历史 CI 当作本候选的验收。
 - 原专用环境仍返回 Storage not ready（503），新建独立验收环境后已在精确基线完成 git grep（297 个跟踪文件，53 个匹配路径，src/state.rs 外 27 个直接调用点）、Rust 1.100.1 Release 构建与格式检查、真实 PostgreSQL 17.12/Redis 8.6.2 隔离运行测量。证据及未验证项见 [K0 基线证据](KEYLO_K0_BASELINE_EVIDENCE.md)。扩大关键词后命中 60 个路径，逐文件迁移责任与 25 个固定向量证据分类见 [Redis 依赖与固定向量证据清单](KEYLO_K1_REDIS_EVIDENCE_MATRIX.md)；不宣称无动态依赖。
 - K0 文档已合并；初步数据库/消费者清单和性能基线已取得，完整契约、遗留安全证据分类、性能阈值仍待补齐。K1.2 写入实现和 K1.5 移除 Redis 均不因本文件自动授权进入。旧候选发布资格不恢复。
