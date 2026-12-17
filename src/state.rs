@@ -1951,6 +1951,129 @@ mod tests {
         .await
         .expect("bounded OAuth provider revision and purpose replay observation");
     }
+
+    #[tokio::test]
+    #[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+    async fn k1_oauth06_redis_concurrent_consume_baseline() {
+        use serde_json::Value;
+        use std::time::Duration;
+        use tokio::sync::Barrier;
+
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+        ))
+        .expect("frozen fixture JSON");
+        let vector = vectors["cases"]
+            .as_array()
+            .expect("fixture vectors")
+            .iter()
+            .find(|v| v["id"] == "OAUTH-06")
+            .expect("OAUTH-06 fixture");
+        let records = vector["initial"]["records"]
+            .as_array()
+            .expect("fixture records");
+        let parallel = &vector["parallel"];
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["id"], "login-A");
+        assert_eq!(parallel["record"], records[0]["id"]);
+        assert_eq!(parallel["op"], "consume");
+        assert_eq!(parallel["instances"], 2);
+        assert_eq!(parallel["requests"], 2);
+        let expiry = records[0]["expires_at"].as_i64().expect("fixture expiry");
+        let time = parallel["time"].as_i64().expect("concurrent consume time");
+        assert_eq!((expiry, time), (700, 110));
+        let remaining = expiry - time;
+        assert_eq!(vector["expect"]["consumed"], 1);
+        assert_eq!(vector["expect"]["invalid_or_missing"], 1);
+
+        let port = std::env::var("KEYLO_K1_TEST_REDIS_PORT")
+            .expect("isolated Redis port required")
+            .parse::<u16>()
+            .expect("valid loopback port");
+        assert_ne!(port, 0);
+        let password = std::env::var("KEYLO_K1_TEST_REDIS_PASSWORD")
+            .expect("synthetic Redis password required");
+        assert!(password.len() == 48 && password.bytes().all(|b| b.is_ascii_hexdigit()));
+        let url = format!("redis://:{password}@127.0.0.1:{port}/");
+        let prefix = format!("keylo-k1-oauth06-{}", uuid::Uuid::new_v4());
+        let init_state = || {
+            AppState::new(
+                Config {
+                    environment: "production".into(),
+                    redis_url: Some(url.clone()),
+                    redis_key_prefix: prefix.clone(),
+                    mail_provider: "disabled".into(),
+                    ..Config::default()
+                },
+                None,
+            )
+            .expect("initialize independent isolated OAuth state")
+        };
+        // Initialize independently, not by cloning the first AppState.
+        let a = init_state();
+        let b = init_state();
+        let client = redis::Client::open(url).expect("loopback Redis URL");
+        let mut observer = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.get_multiplexed_async_connection(),
+        )
+        .await
+        .expect("bounded observer connection")
+        .expect("authenticated disposable Redis connection");
+
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let original = oauth_transaction_fixture(Utc::now().timestamp() + remaining);
+            let id = &original.state;
+            let key = format!("{prefix}:oauth:state:{id}");
+            let initial: (Option<String>, i64) = redis::pipe()
+                .cmd("GET").arg(&key).cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("fresh transaction key");
+            assert_eq!(initial, (None, -2));
+            assert!(original.valid_at(id, Utc::now().timestamp()));
+            assert_eq!(a.store_oauth_transaction(original.clone()).await, Ok(()));
+            let inserted: (String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&key).cmd("PEXPIRETIME").arg(&key).cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe initial Redis record");
+            assert_eq!(inserted.0, serde_json::to_string(&original).unwrap());
+            assert_eq!(inserted.1, original.expires_at * 1000);
+            assert!((1..=remaining * 1000).contains(&inserted.2));
+
+            // Both futures reach the barrier before either consume starts.
+            // Each consume opens its own Redis connection; join both
+            // futures under the same deadline, without detached tasks.
+            let barrier = Barrier::new(2);
+            let (first, second) = tokio::join!(
+                async {
+                    barrier.wait().await;
+                    a.consume_oauth_transaction(id).await
+                },
+                async {
+                    barrier.wait().await;
+                    b.consume_oauth_transaction(id).await
+                }
+            );
+            let results = [
+                first.expect("first consume must return a confirmed outcome"),
+                second.expect("second consume must return a confirmed outcome"),
+            ];
+            let consumed = results.iter().filter(|r| r.is_some()).count();
+            let missing = results.iter().filter(|r| r.is_none()).count();
+            assert_eq!((consumed, missing), (1, 1));
+            assert!(results.iter().flatten().all(|record| record == &original));
+            let after: (Option<String>, i64) = redis::pipe()
+                .cmd("GET").arg(&key).cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe removal after competition");
+            assert_eq!(after, (None, -2));
+            assert!(a.oauth_states.read().await.is_empty());
+            assert!(b.oauth_states.read().await.is_empty());
+            println!(
+                "OAUTH-06 baseline initial_remaining_secs={remaining} initial_ttl_ms={} instances=2 requests=2 consumed={consumed} invalid_or_missing={missing} store_errors=0 winner_original=true key_absent=true local_fallback_absent=true",
+                inserted.2
+            );
+        })
+        .await
+        .expect("bounded two-instance OAuth consumption competition");
+    }
 }
 
 #[cfg(test)]
