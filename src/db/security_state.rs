@@ -74,14 +74,9 @@ impl<'a> PostgresSecurityStateStore<'a> {
             Ok(transaction) => transaction,
             Err(_) => return RateDecision::Unavailable,
         };
-        let result = consume_rate_in_transaction(
-            &mut transaction,
-            scope,
-            key_digest,
-            window_seconds,
-            limit,
-        )
-        .await;
+        let result =
+            consume_rate_in_transaction(&mut transaction, scope, key_digest, window_seconds, limit)
+                .await;
 
         let (count, allowed) = match result {
             Ok(value) => value,
@@ -215,10 +210,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
             Ok(now) => now,
             Err(_) => return LoginFailureDecision::Unavailable,
         };
-        let row = match sqlx::query_as::<
-            _,
-            (i64, Option<DateTime<Utc>>, Option<DateTime<Utc>>),
-        >(
+        let row = match sqlx::query_as::<_, (i64, Option<DateTime<Utc>>, Option<DateTime<Utc>>)>(
             "SELECT failed_count, failure_expires_at, locked_until
              FROM public.security_login_states
              WHERE key_digest = $1
@@ -249,8 +241,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
         };
         let next_count = base_count.saturating_add(1);
         if next_count >= threshold {
-            let Some(locked_until) =
-                now.checked_add_signed(ChronoDuration::seconds(ttl_seconds))
+            let Some(locked_until) = now.checked_add_signed(ChronoDuration::seconds(ttl_seconds))
             else {
                 return LoginFailureDecision::Unavailable;
             };
