@@ -68,3 +68,5 @@ cargo test --locked "${profile[@]}" --lib routes::oauth::authorization_url_tests
 grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth05.log"
 cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth06_redis_concurrent_consume_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth06.log"
 grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth06.log"
+cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth07_redis_commit_ack_loss_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth07.log"
+grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth07.log"

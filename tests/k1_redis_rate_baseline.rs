@@ -7,6 +7,10 @@ use std::{sync::Arc, time::Duration};
 use tokio::{sync::Barrier, task::JoinSet};
 use uuid::Uuid;
 
+#[path = "support/redis_reply_relay.rs"]
+mod redis_reply_relay;
+use redis_reply_relay::{withhold_reply, Exchange};
+
 fn isolated_state(url: &str, prefix: &str) -> Arc<AppState> {
     Arc::new(
         AppState::new(
@@ -2229,131 +2233,6 @@ async fn lock07_late_clear_interleaving_baseline() {
     .expect("bounded late-clear interleaving observation");
 }
 
-async fn lock08_resp_line<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> Vec<u8> {
-    use tokio::io::AsyncBufReadExt;
-    let mut line = Vec::new();
-    reader
-        .read_until(b'\n', &mut line)
-        .await
-        .expect("read RESP line");
-    assert!(
-        line.len() <= 4096 && line.ends_with(b"\r\n"),
-        "invalid test RESP line"
-    );
-    line
-}
-
-fn lock08_resp_length(line: &[u8], marker: u8) -> usize {
-    assert_eq!(line.first(), Some(&marker));
-    std::str::from_utf8(&line[1..line.len() - 2])
-        .expect("RESP length UTF-8")
-        .parse::<usize>()
-        .expect("nonnegative RESP length")
-}
-
-// Narrow RESP2 relay for authenticated, isolated Redis. Forward original
-// request/reply bytes; never synthesize an application command or its reply.
-// Unexpected protocol shapes fail the test instead of silently forwarding.
-async fn lock08_withhold_reply(
-    listener: &tokio::net::TcpListener,
-    backend: std::net::SocketAddr,
-    expected: &[(&str, &str, &[u8])],
-    observed: tokio::sync::oneshot::Sender<()>,
-    release: tokio::sync::oneshot::Receiver<()>,
-) {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
-    let (inbound, _) = listener.accept().await.expect("accept fault connection");
-    let outbound = tokio::net::TcpStream::connect(backend)
-        .await
-        .expect("connect authenticated disposable Redis");
-    let mut client = BufReader::new(inbound);
-    let mut server = BufReader::new(outbound);
-    let mut index = 0;
-    loop {
-        let mut request = lock08_resp_line(&mut client).await;
-        let count = lock08_resp_length(&request, b'*');
-        assert!((1..=16).contains(&count));
-        let mut args = Vec::with_capacity(count);
-        for _ in 0..count {
-            let header = lock08_resp_line(&mut client).await;
-            let len = lock08_resp_length(&header, b'$');
-            assert!(len <= 4096);
-            let mut payload = vec![0; len + 2];
-            client
-                .read_exact(&mut payload)
-                .await
-                .expect("read exact RESP argument");
-            assert_eq!(&payload[len..], b"\r\n");
-            request.extend_from_slice(&header);
-            request.extend_from_slice(&payload);
-            payload.truncate(len);
-            args.push(payload);
-        }
-        let command = &args[0];
-        let setup = index == 0
-            && (command.eq_ignore_ascii_case(b"AUTH")
-                || command.eq_ignore_ascii_case(b"CLIENT")
-                || command.eq_ignore_ascii_case(b"SELECT")
-                || command.eq_ignore_ascii_case(b"PING"));
-        if !setup {
-            let (name, key, _) = expected[index];
-            assert!(
-                command.eq_ignore_ascii_case(name.as_bytes()),
-                "unexpected application command"
-            );
-            assert!(
-                args.len() == 2 && args[1] == key.as_bytes(),
-                "unexpected application key"
-            );
-        }
-        server
-            .get_mut()
-            .write_all(&request)
-            .await
-            .expect("forward original RESP command");
-        let mut reply = lock08_resp_line(&mut server).await;
-        match reply[0] {
-            b'+' | b'-' | b':' => {}
-            b'$' if reply == b"$-1\r\n" => {}
-            b'$' => {
-                let len = lock08_resp_length(&reply, b'$');
-                assert!(len <= 4096);
-                let mut payload = vec![0; len + 2];
-                server
-                    .read_exact(&mut payload)
-                    .await
-                    .expect("read exact Redis bulk reply");
-                assert_eq!(&payload[len..], b"\r\n");
-                reply.extend_from_slice(&payload);
-            }
-            _ => panic!("unexpected RESP2 reply type"),
-        }
-        if !setup {
-            assert_eq!(
-                reply, expected[index].2,
-                "unexpected actual Redis command reply"
-            );
-            index += 1;
-            if index == expected.len() {
-                // The server answered, but the application must never see
-                // this reply. Keep both sockets open until its timeout.
-                observed
-                    .send(())
-                    .expect("report actual backend reply withheld");
-                release
-                    .await
-                    .expect("application returned before releasing fault");
-                return;
-            }
-        }
-        client
-            .get_mut()
-            .write_all(&reply)
-            .await
-            .expect("forward unmodified Redis reply");
-    }
-}
-
 #[tokio::test]
 #[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
 async fn lock08_command_timeout_and_ack_loss_baseline() {
@@ -2425,21 +2304,33 @@ async fn lock08_command_timeout_and_ack_loss_baseline() {
     let (relay_fail_key, relay_lock_key) = (fail_key.clone(), lock_key.clone());
     let mut proxy_tasks = JoinSet::new();
     proxy_tasks.spawn(async move {
-        lock08_withhold_reply(
+        withhold_reply(
             &listener,
             backend,
-            &[("GET", &relay_lock_key, b"$-1\r\n")],
+            &[Exchange {
+                command: &[b"GET", relay_lock_key.as_bytes()],
+                reply: b"$-1\r\n",
+            }],
             check_observed_tx,
             check_release_rx,
         )
         .await;
-        lock08_withhold_reply(
+        withhold_reply(
             &listener,
             backend,
             &[
-                ("GET", &relay_lock_key, b"$-1\r\n"),
-                ("GET", &relay_fail_key, b"$1\r\n1\r\n"),
-                ("DEL", &relay_fail_key, b":1\r\n"),
+                Exchange {
+                    command: &[b"GET", relay_lock_key.as_bytes()],
+                    reply: b"$-1\r\n",
+                },
+                Exchange {
+                    command: &[b"GET", relay_fail_key.as_bytes()],
+                    reply: b"$1\r\n1\r\n",
+                },
+                Exchange {
+                    command: &[b"DEL", relay_fail_key.as_bytes()],
+                    reply: b":1\r\n",
+                },
             ],
             clear_observed_tx,
             clear_release_rx,
