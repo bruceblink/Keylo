@@ -1019,6 +1019,10 @@ impl AppState {
 }
 
 #[cfg(test)]
+#[path = "../tests/support/redis_reply_relay.rs"]
+mod redis_reply_relay;
+
+#[cfg(test)]
 mod tests {
     use super::{
         accepted_redis_rate_count, AppState, OAuthAuthorizationTransaction, OAuthStateStorageError,
@@ -2073,6 +2077,217 @@ mod tests {
         })
         .await
         .expect("bounded two-instance OAuth consumption competition");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+    async fn k1_oauth07_redis_commit_ack_loss_baseline() {
+        use super::redis_reply_relay::{withhold_reply, Exchange};
+        use axum::{http::StatusCode, Router};
+        use serde_json::{json, Value};
+        use std::{net::SocketAddr, time::Duration};
+        use tokio::{net::TcpListener, sync::oneshot, task::JoinSet, time::Instant};
+
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+        ))
+        .expect("frozen fixture JSON");
+        let vector = vectors["cases"]
+            .as_array()
+            .expect("fixture vectors")
+            .iter()
+            .find(|v| v["id"] == "OAUTH-07")
+            .expect("OAUTH-07 fixture");
+        let records = vector["initial"]["records"]
+            .as_array()
+            .expect("fixture records");
+        let steps = vector["steps"].as_array().expect("fixture steps");
+        assert_eq!((records.len(), steps.len()), (1, 2));
+        assert_eq!(records[0]["id"], "login-A");
+        assert_eq!(steps[0]["record"], "login-B");
+        assert_eq!(steps[1]["record"], records[0]["id"]);
+        assert_eq!(steps[0]["op"], "insert");
+        assert_eq!(steps[1]["op"], "consume");
+        for step in steps {
+            assert_eq!(step["fault"], "commit_ack_lost");
+            assert_eq!(step["expect"]["outcome"], "Unavailable");
+            assert_eq!(step["expect"]["http"], 503);
+            assert_eq!(step["time"], 110);
+        }
+        assert_eq!(steps[0]["expect"]["no_redirect"], true);
+        assert_eq!(steps[1]["expect"]["credential_issued"], false);
+        assert_eq!(
+            steps[1]["expect"]["allowed_record_presence"],
+            json!([true, false])
+        );
+        assert_eq!(steps[1]["expect"]["no_reinsert"], true);
+        let expiry = records[0]["expires_at"].as_i64().expect("fixture expiry");
+        assert_eq!(steps[0]["expires_at"], expiry);
+        let remaining = expiry - steps[0]["time"].as_i64().expect("fixture time");
+        assert_eq!((expiry, remaining), (700, 590));
+
+        let port = std::env::var("KEYLO_K1_TEST_REDIS_PORT")
+            .expect("isolated Redis port required")
+            .parse::<u16>()
+            .expect("valid loopback port");
+        assert_ne!(port, 0);
+        let password = std::env::var("KEYLO_K1_TEST_REDIS_PASSWORD")
+            .expect("synthetic Redis password required");
+        assert!(password.len() == 48 && password.bytes().all(|b| b.is_ascii_hexdigit()));
+        let url = |port| format!("redis://:{password}@127.0.0.1:{port}/");
+        let prefix = format!("keylo-k1-oauth07-{}", uuid::Uuid::new_v4());
+        let state = |port| {
+            AppState::new(
+                Config {
+                    environment: "production".into(),
+                    redis_url: Some(url(port)),
+                    redis_key_prefix: prefix.clone(),
+                    mail_provider: "disabled".into(),
+                    ..Config::default()
+                },
+                None,
+            )
+            .expect("initialize isolated OAuth state")
+        };
+        let healthy = state(port);
+        let client = redis::Client::open(url(port)).expect("loopback Redis URL");
+        let mut observer = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.get_multiplexed_async_connection(),
+        )
+        .await
+        .expect("bounded observer connection")
+        .expect("authenticated disposable Redis");
+        let listener = TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind loopback relay");
+        let faulted = state(listener.local_addr().expect("relay address").port());
+        let backend = SocketAddr::from(([127, 0, 0, 1], port));
+
+        tokio::time::timeout(Duration::from_secs(20), async {
+            let deadline = Utc::now().timestamp() + remaining;
+            let a = oauth_transaction_fixture(deadline);
+            let b = oauth_transaction_fixture(deadline);
+            let a_key = format!("{prefix}:oauth:state:{}", a.state);
+            let b_key = format!("{prefix}:oauth:state:{}", b.state);
+            assert_ne!(a_key, b_key);
+            let a_bytes = serde_json::to_string(&a).expect("serialize A");
+            let b_bytes = serde_json::to_string(&b).expect("serialize B");
+            let initial: (Option<String>, Option<String>) = redis::cmd("MGET")
+                .arg(&a_key).arg(&b_key).query_async(&mut observer).await.expect("fresh keys");
+            assert_eq!(initial, (None, None));
+            assert!(a.valid_at(&a.state, Utc::now().timestamp()));
+            assert!(b.valid_at(&b.state, Utc::now().timestamp()));
+            assert_eq!(healthy.store_oauth_transaction(a.clone()).await, Ok(()));
+            let seeded: (String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&a_key).cmd("PEXPIRETIME").arg(&a_key).cmd("PTTL").arg(&a_key)
+                .query_async(&mut observer).await.expect("observe live A");
+            assert_eq!(seeded.0, a_bytes);
+            assert_eq!(seeded.1, deadline * 1000);
+            assert!((1..=remaining * 1000).contains(&seeded.2));
+
+            let (insert_observed_tx, insert_observed_rx) = oneshot::channel();
+            let (insert_release_tx, insert_release_rx) = oneshot::channel();
+            let (consume_observed_tx, consume_observed_rx) = oneshot::channel();
+            let (consume_release_tx, consume_release_rx) = oneshot::channel();
+            let (relay_a, relay_b, relay_b_bytes) = (a_key.clone(), b_key.clone(), b_bytes.clone());
+            let expiry_arg = deadline.to_string();
+            let a_reply = format!("${}\r\n{}\r\n", a_bytes.len(), a_bytes);
+            let mut relay = JoinSet::new();
+            relay.spawn(async move {
+                withhold_reply(
+                    &listener, backend,
+                    &[Exchange {
+                        command: &[b"SET", relay_b.as_bytes(), relay_b_bytes.as_bytes(),
+                            b"EXAT", expiry_arg.as_bytes(), b"NX"],
+                        reply: b"+OK\r\n",
+                    }],
+                    insert_observed_tx, insert_release_rx,
+                ).await;
+                withhold_reply(
+                    &listener, backend,
+                    &[Exchange {
+                        command: &[b"GETDEL", relay_a.as_bytes()],
+                        reply: a_reply.as_bytes(),
+                    }],
+                    consume_observed_tx, consume_release_rx,
+                ).await;
+            });
+
+            // The actual SET was committed, but its +OK reply cannot reach
+            // the adapter. The response error is not a rollback guarantee.
+            let start = Instant::now();
+            let inserted = tokio::time::timeout(Duration::from_secs(6), faulted.store_oauth_transaction(b.clone()))
+                .await.expect("bounded insert failure");
+            let insert_elapsed = start.elapsed();
+            insert_observed_rx.await.expect("real SET reply withheld");
+            assert_eq!(inserted, Err(OAuthStateStorageError));
+            assert!(insert_elapsed >= Duration::from_millis(250));
+            let after_insert: (String, i64, i64, String, i64) = redis::pipe()
+                .cmd("GET").arg(&b_key).cmd("PEXPIRETIME").arg(&b_key).cmd("PTTL").arg(&b_key)
+                .cmd("GET").arg(&a_key).cmd("PEXPIRETIME").arg(&a_key)
+                .query_async(&mut observer).await.expect("observe committed insert and untouched A");
+            assert_eq!((&after_insert.0, after_insert.1), (&b_bytes, deadline * 1000));
+            assert!((1..=remaining * 1000).contains(&after_insert.2));
+            assert_eq!((&after_insert.3, after_insert.4), (&seeded.0, seeded.1));
+            insert_release_tx.send(()).expect("release withheld insert socket");
+
+            // Use the actual HTTP callback on the second failure. A valid
+            // state and browser proof reach GETDEL before any provider DB
+            // lookup. No real provider, database or credential is required.
+            let router = Router::new().nest("/v1/auth/oauth", crate::routes::oauth::oauth_public_routes())
+                .with_state(faulted.clone());
+            let server = axum_test::TestServer::builder()
+                .http_transport().do_not_save_cookies().build(router);
+            let path = format!("/v1/auth/oauth/callback/synthetic-provider?state={}&code=fixture-code", a.state);
+            let browser = format!("__Host-keylo_oauth_tx_{}={}",
+                uuid::Uuid::parse_str(&a.state).unwrap().simple(), "a".repeat(64));
+            let start = Instant::now();
+            let response = tokio::time::timeout(Duration::from_secs(6), server.get(&path)
+                .add_header("Cookie", browser.as_str())).await.expect("bounded callback failure");
+            let consume_elapsed = start.elapsed();
+            consume_observed_rx.await.expect("real GETDEL reply withheld");
+            assert!(consume_elapsed >= Duration::from_millis(250));
+            assert_eq!(response.status_code(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(response.json::<Value>(), json!({"success":false,"error":"OAuth state storage unavailable"}));
+            assert_eq!(response.header("cache-control"), "no-store");
+            assert_eq!(response.header("referrer-policy"), "no-referrer");
+            assert!(response.maybe_header("set-cookie").is_none());
+            assert!(response.maybe_header("location").is_none());
+            let after_consume: (Option<String>, i64, String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&a_key).cmd("PTTL").arg(&a_key)
+                .cmd("GET").arg(&b_key).cmd("PEXPIRETIME").arg(&b_key).cmd("PTTL").arg(&b_key)
+                .query_async(&mut observer).await.expect("observe committed consume and retained B");
+            assert_eq!((after_consume.0, after_consume.1), (None, -2));
+            assert_eq!((&after_consume.2, after_consume.3), (&after_insert.0, after_insert.1));
+            assert!((1..=after_insert.2).contains(&after_consume.4));
+            consume_release_tx.send(()).expect("release withheld consume socket");
+            relay.join_next().await.expect("relay task").expect("real fault relay completed");
+            assert!(relay.is_empty());
+
+            // Explicit retry via the healthy adapter, not a compensating
+            // state write. The committed consume cannot be replayed.
+            let router = Router::new().nest("/v1/auth/oauth", crate::routes::oauth::oauth_public_routes())
+                .with_state(healthy.clone());
+            let server = axum_test::TestServer::builder()
+                .http_transport().do_not_save_cookies().build(router);
+            let replay = server.get(&path).add_header("Cookie", browser.as_str()).await;
+            assert_eq!(replay.status_code(), StatusCode::BAD_REQUEST);
+            assert_eq!(replay.json::<Value>(), json!({"success":false,"error":"Invalid or expired OAuth state"}));
+            assert!(replay.maybe_header("location").is_none());
+            assert!(replay.header("set-cookie").to_str().unwrap().contains("Max-Age=0"));
+            let final_keys: (Option<String>, i64, String, i64) = redis::pipe()
+                .cmd("GET").arg(&a_key).cmd("PTTL").arg(&a_key)
+                .cmd("GET").arg(&b_key).cmd("PEXPIRETIME").arg(&b_key)
+                .query_async(&mut observer).await.expect("confirm no reinsertion and B unchanged");
+            assert_eq!(final_keys, (None, -2, after_insert.0, after_insert.1));
+            assert!(healthy.oauth_states.read().await.is_empty());
+            assert!(faulted.oauth_states.read().await.is_empty());
+            println!(
+                "OAUTH-07 baseline initial_remaining_secs={remaining} initial_a_ttl_ms={} set_ack_withheld=true insert_unavailable=true insert_elapsed_ms={} b_committed_ttl_ms={} getdel_reply_withheld=true consume_http=503 consume_elapsed_ms={} no_credentials=true no_redirect=true cookie_retained=true a_absent=true replay_http=400 no_reinsert=true b_unchanged=true local_fallback_absent=true",
+                seeded.2, insert_elapsed.as_millis(), after_insert.2, consume_elapsed.as_millis()
+            );
+        }).await.expect("bounded OAuth commit acknowledgment loss observation");
     }
 }
 
