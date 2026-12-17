@@ -364,7 +364,7 @@ async fn consume_rate_in_transaction(
     limit: i64,
 ) -> Result<(i64, bool), sqlx::Error> {
     sqlx::query_as::<_, (i64, bool)>(
-        "WITH clock AS (
+        r#"WITH clock AS (
              SELECT (
                  floor(extract(epoch FROM CURRENT_TIMESTAMP) / $3)::BIGINT * $3
              ) AS bucket_epoch
@@ -384,7 +384,7 @@ async fn consume_rate_in_transaction(
              RETURNING "count"
          )
          SELECT "count", ("count" <= $5) AS allowed
-         FROM upsert",
+         FROM upsert"#,
     )
     .bind(scope)
     .bind(key_digest)
