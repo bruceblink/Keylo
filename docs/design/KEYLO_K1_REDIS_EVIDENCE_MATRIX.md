@@ -12,6 +12,12 @@ git grep -I -il -E 'redis|allow_auth_request|is_login_locked|record_login_failur
 git grep -nE '\.(allow_auth_request(_pair)?|is_login_locked|record_login_failure|clear_login_failures|store_oauth_transaction|consume_oauth_transaction)\(' HEAD -- src
 ```
 
+## 证据增量（2026-12-17）
+
+提交 1c45bbcbd2630f96f0b671cf08548bccbeeb65e8 的独立 [main CI 50082195902](https://github.com/bruceblink/Keylo/actions/runs/50082195902) 已在 GitHub Actions 中完成四个 Job。Run Tests 的隔离 Redis 基线执行器实际完成 17 个限流/锁定用例和 8 个 OAuth 用例，共 25 个旧后端向量，结果为 25/25 通过、0 失败；覆盖率为 74.67%（27675/37065）。执行器同时输出每个 RATE-01 至 RATE-09、LOCK-01 至 LOCK-08 和 OAUTH-01 至 OAUTH-08 的逐项证据。
+
+这批结果证明现有 Redis 适配器在隔离真实服务上的基线行为。它不证明 PostgreSQL 目标存储、目标类型化结果、跨进程事务、生产切换或 K1.2/K1.3 阶段退出条件。LOCK-05 仍记录为旧后端的迟到 OIDC 域复核差异，不能把旧行为当作目标事务复核通过。固定契约、证据分类和运行时代码保持不变。
+
 297 个跟踪文件。最初 Redis/安全状态方法匹配 53 个路径，扩大到 readiness 和安全状态字段后共 60 个唯一匹配路径。以下逐文件分配责任；分类包含直接依赖、间接消费者、测试 fixture、历史记录和非 Redis 命中。搜索不能证明无未跟踪配置、动态调用或外部消费者。前端 `web/src` 未命中该表达式；`web/tests/real-service-runner.mjs` 有 readiness 消费。
 
 ## 2. 精确依赖分类（60 个路径）
