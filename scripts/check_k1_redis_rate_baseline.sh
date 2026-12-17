@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dedicated local Linux Docker container only; never reads REDIS_URL.
+# Dedicated local Linux Docker containers only; never reads REDIS_URL or DATABASE_URL.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 profile=()
@@ -20,6 +20,9 @@ cid_dir=$(mktemp -d)
 cleanup() {
     if [[ -s "$cid_dir/container" ]]; then
         docker_local rm --force "$(cat "$cid_dir/container")" >/dev/null 2>&1 || true
+    fi
+    if [[ -s "$cid_dir/postgres" ]]; then
+        docker_local rm --force "$(cat "$cid_dir/postgres")" >/dev/null 2>&1 || true
     fi
     rm -rf "$cid_dir"
 }
@@ -53,6 +56,16 @@ for attempt in {1..50}; do
     sleep 0.2
 done
 ping_redis
+# LOCK-05 uses a separate freshly initialized PostgreSQL database and never
+# connects to the CI service DB or an inherited database URL.
+pg_port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+pg_password=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
+pg_image='postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67'
+docker_local run --detach --rm --network host --cidfile "$cid_dir/postgres" \
+    -e POSTGRES_PASSWORD="$pg_password" -e POSTGRES_DB=keylo_lock05 \
+    "$pg_image" -c listen_addresses=127.0.0.1 -c "port=$pg_port" >/dev/null
+export KEYLO_K1_TEST_PG_PORT="$pg_port"
+export KEYLO_K1_TEST_PG_PASSWORD="$pg_password"
 cargo test --locked "${profile[@]}" --test k1_redis_rate_baseline -- --ignored --test-threads=1 --nocapture
 # OAuth transaction storage is crate-internal; exercise it in the lib test
 # binary on this same disposable server, and reject an empty test filter.
