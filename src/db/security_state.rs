@@ -93,6 +93,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
     }
 
     /// Atomically consumes two quota buckets in one PostgreSQL transaction.
+    #[allow(clippy::too_many_arguments)]
     pub async fn consume_rate_pair(
         &self,
         scope_a: &str,
