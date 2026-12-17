@@ -64,3 +64,5 @@ cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth03_redis_proof_r
 grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth03.log"
 cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth04_redis_context_replay_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth04.log"
 grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth04.log"
+cargo test --locked "${profile[@]}" --lib routes::oauth::authorization_url_tests::k1_oauth05_redis_structural_query_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth05.log"
+grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth05.log"
