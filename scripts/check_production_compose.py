@@ -623,11 +623,17 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
 
         case("ordinary callback extension metadata is accepted", valid_extension_on_cancellation)
 
-        def reject_structural_callback(extra_query):
+        def reject_structural_callback(extra_query, *, duplicate_state=False):
             state, _, cookie = issue(name)
             check(cookie is not None, "Missing callback transaction cookie")
             key = "keylo:oauth:state:" + state
             browser = cookie.key + "=" + cookie.value
+            original_record = redis_command(["GET", key], "Read structural callback record")
+            initial_ttl = int(redis_command(["TTL", key], "Observe structural callback TTL"))
+            check(bool(original_record) and initial_ttl > 0,
+                  "Structural callback fixture must be live")
+            if duplicate_state:
+                extra_query = urllib.parse.urlencode({"state": state, "error": "access_denied"})
             query = urllib.parse.urlencode({"state": state}) + "&" + extra_query
             path = "/v1/auth/oauth/callback/" + name + "?" + query
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
@@ -643,17 +649,24 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
                       "Invalid callback omitted protective response headers")
                 check(not response.headers.get_all("Set-Cookie", []),
                       "Structural error must not retire an ambiguous transaction cookie")
+                check(not response.headers.get("Location"),
+                      "Structural error must not redirect")
                 result = json.loads(response.read())
-                check(result.get("error") == "Invalid OAuth callback parameters",
-                      "Invalid callback omitted its stable JSON error")
+                check(result == {"success": False, "error": "Invalid OAuth callback parameters"},
+                      "Invalid callback must return only its stable public error")
             check(redis_command(["EXISTS", key], "Check unconsumed callback fixture") == "1",
                   "Structural error must not consume a transaction")
+            check(redis_command(["GET", key], "Read retained structural callback record") == original_record
+                  and 0 < int(redis_command(["TTL", key], "Observe retained callback TTL")) <= initial_ttl,
+                  "Structural error must preserve original live record and not extend TTL")
             cancelled = oauth_callback_result(base, name, state, 400, browser, cancelled=True)
             check(cancelled.get("error") == "OAuth authorization cancelled",
                   "Corrected callback could not finish the transaction")
             check(redis_command(["EXISTS", key], "Check corrected callback fixture") == "0",
                   "Corrected callback must consume its transaction")
 
+        case("duplicate state rejected before consumption",
+             lambda: reject_structural_callback("", duplicate_state=True))
         case("duplicate callback fields rejected before consumption",
              lambda: reject_structural_callback("error=access_denied&error=access_denied"))
         case("malformed callback form encoding rejected before consumption",

@@ -1492,6 +1492,176 @@ mod authorization_url_tests {
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     }
 
+    #[tokio::test]
+    #[ignore = "requires an isolated loopback Redis; run scripts/check_k1_redis_rate_baseline.sh"]
+    async fn k1_oauth05_redis_structural_query_baseline() {
+        use serde_json::Value;
+        use std::time::Duration;
+
+        // INFO is available only on this dedicated synthetic test server.
+        // Never reset global statistics or require INFO in deployment ACLs.
+        async fn getdel_counts(conn: &mut redis::aio::MultiplexedConnection) -> (u64, u64, u64) {
+            let info: String = redis::cmd("INFO")
+                .arg("commandstats")
+                .query_async(conn)
+                .await
+                .expect("read isolated Redis command statistics");
+            let Some(line) = info
+                .lines()
+                .find_map(|line| line.strip_prefix("cmdstat_getdel:"))
+            else {
+                return (0, 0, 0);
+            };
+            let count = |field: &str| {
+                line.split(',')
+                    .find_map(|entry| {
+                        let (key, value) = entry.split_once('=')?;
+                        (key == field).then_some(value)
+                    })
+                    .expect("Redis command statistics field")
+                    .parse::<u64>()
+                    .expect("Redis command count")
+            };
+            (
+                count("calls"),
+                count("rejected_calls"),
+                count("failed_calls"),
+            )
+        }
+
+        let vectors: Value = serde_json::from_str(include_str!(
+            "../../docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json"
+        ))
+        .expect("frozen fixture JSON");
+        let vector = vectors["cases"]
+            .as_array()
+            .expect("fixture vectors")
+            .iter()
+            .find(|v| v["id"] == "OAUTH-05")
+            .expect("OAUTH-05 fixture");
+        let records = vector["initial"]["records"]
+            .as_array()
+            .expect("fixture records");
+        let steps = vector["steps"].as_array().expect("fixture steps");
+        assert_eq!((records.len(), steps.len()), (1, 2));
+        assert_eq!(records[0]["id"], "login-A");
+        assert_eq!(steps[0]["op"], "callback");
+        assert_eq!(steps[0]["record"], records[0]["id"]);
+        assert_eq!(steps[0]["structural_query"], "duplicate_state");
+        assert_eq!(steps[0]["expect"]["http"], 400);
+        assert_eq!(steps[0]["expect"]["store_called"], false);
+        assert_eq!(steps[1]["op"], "consume");
+        assert_eq!(steps[1]["record"], records[0]["id"]);
+        assert_eq!(steps[1]["expect"]["outcome"], "Consumed");
+        let first_time = steps[0]["time"].as_i64().expect("callback time");
+        let consume_time = steps[1]["time"].as_i64().expect("consume time");
+        let expiry = records[0]["expires_at"].as_i64().expect("fixture expiry");
+        assert_eq!((first_time, consume_time, expiry), (110, 111, 700));
+        let remaining = expiry - first_time;
+        let gap = consume_time - first_time;
+
+        let port = std::env::var("KEYLO_K1_TEST_REDIS_PORT")
+            .expect("isolated Redis port required")
+            .parse::<u16>()
+            .expect("valid loopback port");
+        assert_ne!(port, 0);
+        let password = std::env::var("KEYLO_K1_TEST_REDIS_PASSWORD")
+            .expect("synthetic Redis password required");
+        assert!(password.len() == 48 && password.bytes().all(|b| b.is_ascii_hexdigit()));
+        let url = format!("redis://:{password}@127.0.0.1:{port}/");
+        let prefix = format!("keylo-k1-oauth05-{}", Uuid::new_v4());
+        let init_state = || {
+            AppState::new(
+                crate::config::Config {
+                    environment: "production".into(),
+                    redis_url: Some(url.clone()),
+                    redis_key_prefix: prefix.clone(),
+                    mail_provider: "disabled".into(),
+                    ..crate::config::Config::default()
+                },
+                None,
+            )
+            .expect("initialize independent isolated OAuth state")
+        };
+        let a = init_state();
+        let b = init_state();
+        let client = redis::Client::open(url).expect("loopback Redis URL");
+        let mut observer = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.get_multiplexed_async_connection(),
+        )
+        .await
+        .expect("bounded observer connection")
+        .expect("authenticated disposable Redis connection");
+
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let provider = provider_fixture();
+            let uuid = Uuid::new_v4().to_string();
+            let proof = "a".repeat(64);
+            let original = OAuthAuthorizationTransaction::new(
+                uuid.clone(), chrono::Utc::now().timestamp() + remaining,
+                &provider, OAuthTransactionPurpose::Login, &proof,
+            );
+            let key = format!("{prefix}:oauth:state:{uuid}");
+            assert!(original.matches_context(&provider, &OAuthTransactionPurpose::Login, &proof));
+            assert!(a.store_oauth_transaction(original.clone()).await.is_ok());
+            let before: (String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PEXPIRETIME").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe initial record");
+            assert_eq!(before.0, serde_json::to_string(&original).unwrap());
+            assert_eq!(before.1, original.expires_at * 1000);
+            assert!((1..=remaining * 1000).contains(&before.2));
+            let counts_before = getdel_counts(&mut observer).await;
+
+            // Same canonical ID twice, otherwise valid code and browser
+            // proof. The actual public HTTP route must reject ambiguity.
+            let router = Router::new().nest("/v1/auth/oauth", oauth_public_routes()).with_state(a.clone());
+            let server = axum_test::TestServer::builder()
+                .http_transport().do_not_save_cookies().build(router);
+            let path = format!("/v1/auth/oauth/callback/{}?state={uuid}&state={uuid}&code=fixture-code", provider.name);
+            let browser = format!("{}={proof}", transaction_cookie_name(&uuid).unwrap());
+            let result = server.get(&path).add_header("Cookie", browser.as_str()).await;
+            assert_eq!(result.status_code(), StatusCode::BAD_REQUEST);
+            assert_eq!(result.json::<Value>(), json!({"success":false,"error":INVALID_CALLBACK_PARAMETERS}));
+            assert_eq!(result.header("cache-control"), "no-store");
+            assert_eq!(result.header("referrer-policy"), "no-referrer");
+            assert!(result.maybe_header("set-cookie").is_none());
+            assert!(result.maybe_header("location").is_none());
+
+            // Observe no attempted, failed or rejected GETDEL during the
+            // malformed request. The raw parser returns before store access;
+            // byte-for-byte and absolute-expiry checks exclude replacement.
+            let counts_after = getdel_counts(&mut observer).await;
+            assert_eq!(counts_after, counts_before);
+            let after: (String, i64, i64) = redis::pipe()
+                .cmd("GET").arg(&key)
+                .cmd("PEXPIRETIME").arg(&key)
+                .cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe retained record");
+            assert_eq!((&after.0, after.1), (&before.0, before.1));
+            assert!((1..=before.2).contains(&after.2));
+
+            tokio::time::sleep(Duration::from_secs(gap as u64)).await;
+            let consumed = b.consume_oauth_transaction(&uuid).await
+                .expect("confirmed corrected consumption").expect("original still usable");
+            assert!(consumed == original);
+            let counts_control = getdel_counts(&mut observer).await;
+            assert_eq!(counts_control, (counts_after.0 + 1, counts_after.1, counts_after.2));
+            let final_key: (Option<String>, i64) = redis::pipe()
+                .cmd("GET").arg(&key).cmd("PTTL").arg(&key)
+                .query_async(&mut observer).await.expect("observe consumed key");
+            assert_eq!(final_key, (None, -2));
+            println!(
+                "OAUTH-05 baseline initial_remaining_secs={remaining} initial_ttl_ms={} retained_ttl_ms={} duplicate_state_http=400 exact_public_error=true no_cookie_retirement=true no_redirect=true getdel_delta=0 rejected_getdel_delta=0 failed_getdel_delta=0 bytes_unchanged=true absolute_expiry_unchanged=true consume_gap_secs={gap} corrected_consume_getdel_delta=1 consumed_original=true key_absent=true",
+                before.2, after.2
+            );
+        })
+        .await
+        .expect("bounded OAuth structural callback and later consumption observation");
+    }
+
     /// Test-only HTTPS fixture; owns its private CA and child process.
     struct HttpsFixtureDirectory(std::path::PathBuf);
 
