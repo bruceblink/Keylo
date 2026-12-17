@@ -532,7 +532,7 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
 
         case("Redis concurrent callbacks consume exactly once", concurrent_consumption)
 
-        def reject_incompatible_record(transform):
+        def reject_incompatible_record(transform, *, replay=False):
             state, _, cookie = issue(name)
             check(cookie is not None, "Missing browser proof")
             key = "keylo:oauth:state:" + state
@@ -548,7 +548,12 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
             check(0 < int(redis_command(["TTL", key],
                                         "Confirm incompatible fixture is live")) <= 120,
                   "Incompatible record fixture expired before callback")
-            assert_rejected(name, state, cookie.key + "=" + cookie.value)
+            check(redis_command(["GET", key], "Read incompatible fixture bytes") == value,
+                  "Incompatible record must match the installed fixture")
+            browser = cookie.key + "=" + cookie.value
+            assert_rejected(name, state, browser)
+            if replay:
+                assert_rejected(name, state, browser)
 
         def changed_record(field, value):
             def transform(record):
@@ -559,11 +564,13 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
         # A legacy marker cannot be accepted as a bound transaction, even
         # when the caller otherwise has the correct new browser proof.
         case("legacy marker requires authorization restart",
-             lambda: reject_incompatible_record(lambda _record: "1"))
+             lambda: reject_incompatible_record(lambda _record: "1", replay=True))
         case("malformed versioned record rejected",
              lambda: reject_incompatible_record(lambda _record: "{"))
         case("unsupported transaction record version rejected",
              lambda: reject_incompatible_record(changed_record("version", 2)))
+        case("version 99 transaction rejected and cannot replay",
+             lambda: reject_incompatible_record(changed_record("version", 99), replay=True))
         case("transaction record must match its storage key",
              lambda: reject_incompatible_record(changed_record("state", str(uuid.uuid4()))))
         case("expired record rejected even before Redis key expiry",
