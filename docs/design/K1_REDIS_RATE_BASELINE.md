@@ -19,6 +19,15 @@ Requires local Docker, Python 3, Bash, Rust and the locked Keylo dependencies. T
 - The current API returns only a Boolean; it cannot distinguish exhaustion from unavailability. Independent AppState objects are not independent Keylo processes. This baseline does not execute the full RATE-07 contract, verify HTTP status mapping, assert absence of unavailable outcomes, or certify deployed ACLs.
 - Keep the frozen fixture and evidence-matrix classifications unchanged. The K0/K1.1 gates remain open; this does not authorize K1.2 or production changes.
 
+## Per-vector execution evidence
+
+The explicit runner writes one integration log and eight exact OAuth filter logs in its disposable directory. The script scripts/check_k1_redis_rate_evidence.py consumes those logs before cleanup.
+
+- The integration log must contain exactly one successful test for every RATE-01 through RATE-09 and LOCK-01 through LOCK-08, followed by one 17 passed; 0 failed; 0 ignored result.
+- The eight OAuth logs must contain exactly one named test for OAUTH-01 through OAUTH-08, each followed by one 1 passed; 0 failed; 0 ignored result.
+- The checker requires the complete set of 25 vector IDs. It rejects missing, duplicate, unknown, filtered or failed test evidence. It reports execution evidence for the current legacy baseline and does not change the frozen evidence matrix or stage gates.
+- The checker has offline regression tests in scripts/test_check_k1_redis_rate_evidence.py. The normal CI preflight runs those tests before the full disposable Redis and PostgreSQL runner.
+
 ## RATE-03 paired quota extension
 
 Extension baseline: `6805faca4e074253a8629d3d7de242cb300c1c82`.

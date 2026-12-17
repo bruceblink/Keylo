@@ -66,7 +66,7 @@ docker_local run --detach --rm --network host --cidfile "$cid_dir/postgres" \
     "$pg_image" -c listen_addresses=127.0.0.1 -c "port=$pg_port" >/dev/null
 export KEYLO_K1_TEST_PG_PORT="$pg_port"
 export KEYLO_K1_TEST_PG_PASSWORD="$pg_password"
-cargo test --locked "${profile[@]}" --test k1_redis_rate_baseline -- --ignored --test-threads=1 --nocapture
+cargo test --locked "${profile[@]}" --test k1_redis_rate_baseline -- --ignored --test-threads=1 --nocapture | tee "$cid_dir/integration.log"
 # OAuth transaction storage is crate-internal; exercise it in the lib test
 # binary on this same disposable server, and reject an empty test filter.
 cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth01_redis_insert_consume_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth01.log"
@@ -85,3 +85,13 @@ cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth07_redis_commit_
 grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth07.log"
 cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth08_redis_incompatible_record_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth08.log"
 grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth08.log"
+python3 scripts/check_k1_redis_rate_evidence.py \
+    --integration-log "$cid_dir/integration.log" \
+    --oauth-log "OAUTH-01=$cid_dir/oauth01.log" \
+    --oauth-log "OAUTH-02=$cid_dir/oauth02.log" \
+    --oauth-log "OAUTH-03=$cid_dir/oauth03.log" \
+    --oauth-log "OAUTH-04=$cid_dir/oauth04.log" \
+    --oauth-log "OAUTH-05=$cid_dir/oauth05.log" \
+    --oauth-log "OAUTH-06=$cid_dir/oauth06.log" \
+    --oauth-log "OAUTH-07=$cid_dir/oauth07.log" \
+    --oauth-log "OAUTH-08=$cid_dir/oauth08.log"
