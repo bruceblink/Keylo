@@ -52,6 +52,14 @@ pub enum LoginClearDecision {
     Unavailable,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginRecheckDecision {
+    Cleared,
+    Locked,
+    StaleCredentialOrSubject,
+    Unavailable,
+}
+
 /// PostgreSQL-backed security-state operations for K1.2.
 ///
 /// This adapter is intentionally separate from AppState while the fixed-vector
@@ -368,6 +376,31 @@ impl<'a> PostgresSecurityStateStore<'a> {
         }
     }
 
+    /// Candidate human-password recheck; not wired to authentication handlers.
+    ///
+    /// The caller must have verified the exact snapshot outside the transaction
+    /// and must supply its existing shared login-state digest. Comparing the
+    /// stored hash and account snapshot is a conservative interim revision
+    /// check, not a new monotonic credential version or a token-issuance API.
+    pub async fn recheck_verified_user(
+        &self,
+        snapshot: &crate::models::User,
+        key_digest: &[u8],
+    ) -> LoginRecheckDecision {
+        if !valid_digest(key_digest) {
+            return LoginRecheckDecision::Unavailable;
+        }
+        match tokio::time::timeout(
+            Duration::from_secs(3),
+            recheck_verified_user_transaction(self.pool, snapshot, key_digest),
+        )
+        .await
+        {
+            Ok(Ok(decision)) => decision,
+            _ => LoginRecheckDecision::Unavailable,
+        }
+    }
+
     /// Clears failures only after confirming that no active lock exists.
     pub async fn clear_login_failures(&self, key_digest: &[u8]) -> LoginClearDecision {
         if !valid_digest(key_digest) {
@@ -418,6 +451,103 @@ impl<'a> PostgresSecurityStateStore<'a> {
         }
         LoginClearDecision::Cleared
     }
+}
+
+// Lock the human account before its principal and login-state row. The
+// candidate never hashes a password or signs credentials inside this scope.
+// Existing session writers and other identity types require separate lock-order
+// review before any handler can use this method.
+async fn recheck_verified_user_transaction(
+    pool: &PgPool,
+    snapshot: &crate::models::User,
+    key_digest: &[u8],
+) -> Result<LoginRecheckDecision, sqlx::Error> {
+    let Some(verified_hash) = snapshot.password_hash.as_deref() else {
+        return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
+    };
+    if !snapshot.active || verified_hash.is_empty() {
+        return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
+    }
+
+    let mut transaction = begin_security_transaction(pool).await?;
+    let current = sqlx::query_as::<
+        _,
+        (bool, Option<String>, chrono::NaiveDateTime, String, String, bool),
+    >(
+        "SELECT active, password_hash, updated_at, username, user_class, password_change_required
+         FROM public.users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&snapshot.id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some((active, password_hash, updated_at, username, user_class, password_change_required)) =
+        current
+    else {
+        return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
+    };
+    if !active
+        || password_hash.as_deref() != Some(verified_hash)
+        || updated_at != snapshot.updated_at
+        || username != snapshot.username
+        || user_class != snapshot.user_class
+        || password_change_required != snapshot.password_change_required
+    {
+        return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
+    }
+
+    let principal_active = sqlx::query_scalar::<_, bool>(
+        "SELECT active FROM public.principals
+         WHERE principal_type = 'user' AND ref_id = $1 FOR UPDATE",
+    )
+    .bind(&snapshot.id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if principal_active != Some(true) {
+        return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
+    }
+
+    // Materialize an absent row so a concurrent failure cannot bypass the
+    // lock by inserting the same digest between the check and completion.
+    sqlx::query(
+        "INSERT INTO public.security_login_states (key_digest)
+         VALUES ($1) ON CONFLICT (key_digest) DO NOTHING",
+    )
+    .bind(key_digest)
+    .execute(&mut *transaction)
+    .await?;
+    let locked_until = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
+        "SELECT locked_until FROM public.security_login_states
+         WHERE key_digest = $1 FOR UPDATE",
+    )
+    .bind(key_digest)
+    .fetch_one(&mut *transaction)
+    .await?;
+
+    // Sample database wall time after acquiring the row locks.
+    let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&mut *transaction)
+        .await?;
+    if locked_until.is_some_and(|until| until > now) {
+        transaction.commit().await?;
+        return Ok(LoginRecheckDecision::Locked);
+    }
+
+    sqlx::query("DELETE FROM public.security_login_states WHERE key_digest = $1")
+        .bind(key_digest)
+        .execute(&mut *transaction)
+        .await?;
+    // This event acknowledges the isolated storage recheck, not a login,
+    // a delivered token, a session creation, or a production cutover.
+    sqlx::query(
+        "INSERT INTO public.audit_logs (id, event_type, actor, detail)
+         VALUES ($1, 'auth.login.recheck', $2, NULL)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(&snapshot.id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(LoginRecheckDecision::Cleared)
 }
 
 async fn begin_security_transaction(
