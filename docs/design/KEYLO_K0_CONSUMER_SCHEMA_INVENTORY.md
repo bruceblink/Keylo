@@ -2,6 +2,8 @@
 
 日期：2026-12-15（北京时间）。本文件补充 [K0 基线证据](KEYLO_K0_BASELINE_EVIDENCE.md) 与 [迁移计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)，不改变现行接口或授权生产迁移。以下包含已检出干净源码的只读检查，以及 Keylo 和 Keystone 真实隔离数据库聚合结果。未运行外部客户端或访问生产数据，不把源码声明或 catalog 元数据等同完整集成验收。
 
+机器可读的 [外部消费者登记](fixtures/KEYLO_EXTERNAL_CONSUMER_MANIFEST.json) 已登记仓库内可核对的 Keylo 页面和 OIDC 样例、已知外部仓库引用，以及一个必须保留的未知生产消费者项。`scripts/check_k1_external_consumers.py` 只验证登记字段、路径存在性、外部提交引用和未验证边界；通过不表示真实客户或生产部署已核验。
+
 ## 1. 核对版本与实际消费者
 
 - Keylo：`55b7ea758d1892a84533fc4485d16e11a7ebec2f`，297 个跟踪文件。生产运行时代码另有已合并的 ECDSA 安全依赖修复 `43b96131ae185ec8b3124c9529afe6575217e568`，不借用其候选 CI 作为本清单的证据。

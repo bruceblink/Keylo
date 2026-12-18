@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "repository": "bruceblink/Keylo",
+  "scope": "repository-tracked consumer references and approved external inventory boundaries",
+  "consumers": [
+    {
+      "id": "keylo-setup-web",
+      "kind": "first_party_web",
+      "stage": ["K1.4"],
+      "status": "tracked_source_reviewed",
+      "evidence_level": "source_static_and_local_runtime",
+      "source_paths": [
+        "web/src/main.tsx",
+        "web/tests/real-service-runner.mjs",
+        "src/handlers/setup.rs",
+        "src/models/setup.rs"
+      ],
+      "contracts": ["/setup/status", "/setup/initialize", "/readyz"],
+      "unverified_boundaries": [
+        "真实生产反向代理和浏览器环境",
+        "PostgreSQL-only 运行时的完整移动端交互"
+      ],
+      "requires_approval": false
+    },
+    {
+      "id": "keylo-oidc-samples",
+      "kind": "reference_external_rp",
+      "stage": ["K2", "K4", "K10"],
+      "status": "tracked_source_reviewed",
+      "evidence_level": "source_static",
+      "source_paths": [
+        "examples/go-net-http-oidc",
+        "examples/node-express-oidc",
+        "examples/rust-axum-oidc",
+        "examples/spring-boot-oidc",
+        "examples/spring-boot-resource-server"
+      ],
+      "contracts": ["Discovery", "issuer", "audience", "JWKS", "authorization_code_pkce", "/v1/authorize/check"],
+      "unverified_boundaries": [
+        "真实外部 RP 部署",
+        "真实 IdP、TLS、代理和滚动升级",
+        "撤权、跨节点和异常响应的端到端浏览器验证"
+      ],
+      "requires_approval": false
+    },
+    {
+      "id": "keystone-admin-web",
+      "kind": "external_admin_web",
+      "stage": ["K4", "K5", "K6", "K7", "K11"],
+      "status": "external_repo_reference",
+      "evidence_level": "external_source_reference",
+      "repository": "bruceblink/keystone-admin-web",
+      "source_commit": "20441fed1e3082d73ac0645461c2f46b6c0b20f3",
+      "source_paths": [
+        "src/shared/api/client.ts",
+        "src/shared/api/schemas.ts",
+        "src/shared/api/errors.ts",
+        "src/shared/state/session.ts"
+      ],
+      "contracts": ["/api/v1", "auth_login", "auth_refresh", "auth_logout", "auth_mfa", "error_envelope"],
+      "unverified_boundaries": [
+        "当前 Keylo 端点适配",
+        "真实桌面和移动浏览器会话",
+        "权限、数据范围和 step-up 的逐路由验证"
+      ],
+      "requires_approval": false
+    },
+    {
+      "id": "keystone-native",
+      "kind": "external_parallel_backend",
+      "stage": ["K4", "K5", "K7", "K11"],
+      "status": "external_repo_reference",
+      "evidence_level": "external_source_reference",
+      "repository": "bruceblink/keystone-native",
+      "source_commit": "35888288540031fa3dfac2b3f4099878da6f271f",
+      "source_paths": [
+        "README.md",
+        "docs/02-auth-authorization-parity-architecture.md",
+        "docs/03-business-error-code-catalog.md",
+        "src/main/java/app/keystone/auth/AuthResource.java"
+      ],
+      "contracts": ["/api/v1", "error_codes", "MFA", "API_keys", "session_rotation"],
+      "unverified_boundaries": [
+        "MySQL/Flyway 到 PostgreSQL 的数据和权限映射",
+        "Keylo 替换路径",
+        "真实 Native 与管理前端联调"
+      ],
+      "requires_approval": false
+    },
+    {
+      "id": "forgelab",
+      "kind": "external_active_consumer",
+      "stage": ["K11"],
+      "status": "external_repo_reference",
+      "evidence_level": "external_source_reference",
+      "repository": "bruceblink/forgelab",
+      "source_commit": "3d1203b420afdaa49c9d8eb428fcf60439b09cf8",
+      "source_paths": [
+        "web/src/auth.ts",
+        "web/src/keystone-auth.ts",
+        "web/src/keystone-bridge.ts",
+        "web/tests/keystone-auth.test.mjs",
+        "web/tests/browser/keystone-auth.spec.mjs"
+      ],
+      "contracts": ["/login", "/forgelab/session", "/forgelab/session/logout", "/api/v1/forgelab/access"],
+      "unverified_boundaries": [
+        "继续使用 Keystone 的生产入口",
+        "Keylo OIDC 和租户成员适配",
+        "真实跨站浏览器、撤权、并发续期和注销"
+      ],
+      "requires_approval": false
+    },
+    {
+      "id": "unknown-production-consumers",
+      "kind": "external_inventory_gap",
+      "stage": ["K10", "K11"],
+      "status": "unresolved_external_inventory",
+      "evidence_level": "unknown",
+      "source_paths": [],
+      "contracts": [],
+      "unverified_boundaries": [
+        "实际生产部署",
+        "客户软件和旧版本客户端",
+        "动态代理、网关和未跟踪配置"
+      ],
+      "requires_approval": true
+    }
+  ]
+}
