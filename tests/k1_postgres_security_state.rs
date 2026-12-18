@@ -227,7 +227,6 @@ async fn lock08_postgres_closed_pool_returns_unavailable() {
     );
 }
 
-
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
 async fn cleanup01_postgres_removes_only_expired_security_state() {
