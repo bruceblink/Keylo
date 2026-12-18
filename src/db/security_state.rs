@@ -161,7 +161,8 @@ impl<'a> PostgresSecurityStateStore<'a> {
         }
     }
 
-    /// Deletes expired rows in bounded batches. Active locks and valid windows remain.
+    /// Deletes at most `batch_size` expired rows per table without waiting for
+    /// row locks held by online writers. Active locks and valid windows remain.
     pub async fn cleanup_expired(&self, batch_size: i64) -> CleanupDecision {
         if !(1..=1000).contains(&batch_size) {
             return CleanupDecision::Unavailable;
@@ -178,6 +179,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
                  WHERE expires_at <= CURRENT_TIMESTAMP
                  ORDER BY expires_at
                  LIMIT $1
+                 FOR UPDATE SKIP LOCKED
              )",
         )
         .bind(batch_size)
@@ -200,6 +202,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
                         AND locked_until <= CURRENT_TIMESTAMP)
                  ORDER BY COALESCE(failure_expires_at, locked_until)
                  LIMIT $1
+                 FOR UPDATE SKIP LOCKED
              )",
         )
         .bind(batch_size)
