@@ -472,7 +472,14 @@ async fn recheck_verified_user_transaction(
     let mut transaction = begin_security_transaction(pool).await?;
     let current = sqlx::query_as::<
         _,
-        (bool, Option<String>, chrono::NaiveDateTime, String, String, bool),
+        (
+            bool,
+            Option<String>,
+            chrono::NaiveDateTime,
+            String,
+            String,
+            bool,
+        ),
     >(
         "SELECT active, password_hash, updated_at, username, user_class, password_change_required
          FROM public.users WHERE id = $1 FOR UPDATE",
