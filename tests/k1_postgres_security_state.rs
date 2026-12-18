@@ -1,6 +1,6 @@
 use keylo::db::{
-    init_db_pool, run_migrations, LoginClearDecision, LoginFailureDecision, LoginLockDecision,
-    PostgresSecurityStateStore, RateDecision, RatePairDecision,
+    init_db_pool, run_migrations, CleanupDecision, LoginClearDecision, LoginFailureDecision,
+    LoginLockDecision, PostgresSecurityStateStore, RateDecision, RatePairDecision,
 };
 use sqlx::PgPool;
 
@@ -225,4 +225,69 @@ async fn lock08_postgres_closed_pool_returns_unavailable() {
         store.check_login_lock(&[0xA9; 32]).await,
         LoginLockDecision::Unavailable
     );
+}
+
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn cleanup01_postgres_removes_only_expired_security_state() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let digest = [0xAA; 32];
+    cleanup(&pool, &digest).await;
+
+    sqlx::query(
+        "INSERT INTO public.security_rate_buckets
+             (scope, key_digest, bucket_start, "count", expires_at, created_at, updated_at)
+         VALUES (
+             'source', $1, CURRENT_TIMESTAMP - INTERVAL '10 seconds', 1,
+             CURRENT_TIMESTAMP - INTERVAL '1 second',
+             CURRENT_TIMESTAMP - INTERVAL '20 seconds',
+             CURRENT_TIMESTAMP - INTERVAL '20 seconds'
+         )",
+    )
+    .bind(digest)
+    .execute(&pool)
+    .await
+    .expect("insert expired rate bucket");
+    sqlx::query(
+        "INSERT INTO public.security_login_states
+             (key_digest, failed_count, failure_expires_at, created_at, updated_at)
+         VALUES (
+             $1, 1, CURRENT_TIMESTAMP - INTERVAL '1 second',
+             CURRENT_TIMESTAMP - INTERVAL '20 seconds',
+             CURRENT_TIMESTAMP - INTERVAL '20 seconds'
+         )",
+    )
+    .bind(digest)
+    .execute(&pool)
+    .await
+    .expect("insert expired login state");
+
+    assert_eq!(
+        store.cleanup_expired(10).await,
+        CleanupDecision::Removed { rows: 2 }
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM public.security_rate_buckets WHERE key_digest = $1",
+        )
+        .bind(digest)
+        .fetch_one(&pool)
+        .await
+        .expect("count rate buckets"),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM public.security_login_states WHERE key_digest = $1",
+        )
+        .bind(digest)
+        .fetch_one(&pool)
+        .await
+        .expect("count login states"),
+        0
+    );
+
+    pool.close().await;
 }
