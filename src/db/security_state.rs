@@ -26,6 +26,14 @@ pub enum RatePairDecision {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 顺序额度结果保留后项是否实际执行，避免把跳过写入误报为零计数。
+pub enum SequentialRateDecision {
+    Allowed { count_a: i64, count_b: i64 },
+    Exhausted { count_a: i64, count_b: Option<i64> },
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoginLockDecision {
     Unlocked,
     Locked,
@@ -86,7 +94,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
             || !valid_digest(key_digest)
             || window_seconds <= 0
             || window_seconds > MAX_TTL_SECONDS
-            || limit < 0
+            || limit <= 0
         {
             return RateDecision::Unavailable;
         }
@@ -131,8 +139,9 @@ impl<'a> PostgresSecurityStateStore<'a> {
             || !valid_digest(key_digest_b)
             || window_seconds <= 0
             || window_seconds > MAX_TTL_SECONDS
-            || limit_a < 0
-            || limit_b < 0
+            || limit_a <= 0
+            || limit_b <= 0
+            || same_rate_key(scope_a, key_digest_a, scope_b, key_digest_b)
         {
             return RatePairDecision::Unavailable;
         }
@@ -173,6 +182,82 @@ impl<'a> PostgresSecurityStateStore<'a> {
             RatePairDecision::Allowed { count_a, count_b }
         } else {
             RatePairDecision::Exhausted { count_a, count_b }
+        }
+    }
+
+    /// 按旧认证入口的顺序执行两个额度；首项超限时提交首项计数并跳过后项。
+    #[allow(clippy::too_many_arguments)]
+    pub async fn consume_rate_sequential(
+        &self,
+        scope_a: &str,
+        key_digest_a: &[u8],
+        limit_a: i64,
+        scope_b: &str,
+        key_digest_b: &[u8],
+        limit_b: i64,
+        window_seconds: i64,
+    ) -> SequentialRateDecision {
+        if !valid_scope(scope_a)
+            || !valid_scope(scope_b)
+            || !valid_digest(key_digest_a)
+            || !valid_digest(key_digest_b)
+            || window_seconds <= 0
+            || window_seconds > MAX_TTL_SECONDS
+            || limit_a <= 0
+            || limit_b <= 0
+            || same_rate_key(scope_a, key_digest_a, scope_b, key_digest_b)
+        {
+            return SequentialRateDecision::Unavailable;
+        }
+
+        let mut transaction = match begin_security_transaction(self.pool).await {
+            Ok(transaction) => transaction,
+            Err(_) => return SequentialRateDecision::Unavailable,
+        };
+        let (count_a, allowed_a) = match consume_rate_in_transaction(
+            &mut transaction,
+            scope_a,
+            key_digest_a,
+            window_seconds,
+            limit_a,
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(_) => return SequentialRateDecision::Unavailable,
+        };
+        if !allowed_a {
+            if transaction.commit().await.is_err() {
+                return SequentialRateDecision::Unavailable;
+            }
+            return SequentialRateDecision::Exhausted {
+                count_a,
+                count_b: None,
+            };
+        }
+
+        let (count_b, allowed_b) = match consume_rate_in_transaction(
+            &mut transaction,
+            scope_b,
+            key_digest_b,
+            window_seconds,
+            limit_b,
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(_) => return SequentialRateDecision::Unavailable,
+        };
+        if transaction.commit().await.is_err() {
+            return SequentialRateDecision::Unavailable;
+        }
+        if allowed_b {
+            SequentialRateDecision::Allowed { count_a, count_b }
+        } else {
+            SequentialRateDecision::Exhausted {
+                count_a,
+                count_b: Some(count_b),
+            }
         }
     }
 
@@ -241,7 +326,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
             return LoginLockDecision::Unavailable;
         }
         match sqlx::query_scalar::<_, bool>(
-            "SELECT locked_until > CURRENT_TIMESTAMP
+            "SELECT COALESCE(locked_until > CURRENT_TIMESTAMP, FALSE)
              FROM public.security_login_states
              WHERE key_digest = $1",
         )
@@ -595,7 +680,7 @@ async fn consume_rate_in_transaction(
              FROM clock
              ON CONFLICT (scope, key_digest, bucket_start) DO UPDATE
              SET "count" = CASE
-                     WHEN security_rate_buckets."count" = $4 THEN $4
+                     WHEN security_rate_buckets."count" >= $4 THEN NULL
                      ELSE security_rate_buckets."count" + 1
                  END,
                  updated_at = CURRENT_TIMESTAMP
@@ -627,6 +712,11 @@ fn valid_scope(scope: &str) -> bool {
 
 fn valid_digest(key_digest: &[u8]) -> bool {
     key_digest.len() == 32
+}
+
+/// 同一作用域和摘要不能在成对操作中重复计数。
+fn same_rate_key(scope_a: &str, key_digest_a: &[u8], scope_b: &str, key_digest_b: &[u8]) -> bool {
+    scope_a == scope_b && key_digest_a == key_digest_b
 }
 
 #[cfg(test)]

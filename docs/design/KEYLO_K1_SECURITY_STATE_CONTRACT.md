@@ -55,6 +55,7 @@ PostgreSQL 目标：每个权威锁定 key 的检查、失败记录及完成成�
 
 - RateStore::consume(scope, window, limit) -> Allowed | Exhausted | Unavailable。
 - RateStore::consume_pair(a, b, window) -> Allowed | Exhausted | Unavailable；正常成对事务均确认计数，重复 key 是非法输入，不在调用端悄悄合并。原顺序调用仍分别执行。
+- RateStore::consume_sequential(a, b, window) -> Allowed | Exhausted(first, optional second) | Unavailable；首项超限时提交首项计数，后项不写入。
 - LoginLockStore::check(key) -> Unlocked | Locked | Unavailable；record_failure(key, threshold, ttl) -> Recorded | Locked | Unavailable；Recorded 包含本次达到阈值的已确认记录。完成成功认证须在凭据/主体状态的领域事务边界复核，返回 Cleared | Locked | StaleCredentialOrSubject | Unavailable。业务入口仍决定本次错误响应。
 - OAuthTransactionStore::insert(transaction) -> Stored | Rejected | Unavailable；consume(state) -> Consumed(record) | InvalidOrMissing | Unavailable。冲突不能覆盖，插入拒绝不得发出授权跳转。
 - 以上名称是可测试契约，不表示已存在 API 或 trait。SQL schema、Rust 类型/错误、锁序、索引、数据库角色及清理作业由 K1.2/K1.3 设计。固定实现选择在启动时完成；测试 doubles 不得在生产使用。拒绝映射：普通认证入口确认额度耗尽/已锁定 429、安全存储无法确认 503；无效 OAuth state 400。用户内省既有 inactive 响应单独记录，未经兼容性评审不改变 HTTP 200/active=false。存储层结果区分不依赖 HTTP 状态，任何新增 503 契约需同步客户端、文档和 HTTP 回归。未知或未确认状态不签发凭据。审计/指标区分正常拒绝与依赖不可用，禁用敏感高基数标签。

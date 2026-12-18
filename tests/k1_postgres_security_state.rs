@@ -1,7 +1,7 @@
 use keylo::db::{
     init_db_pool, run_migrations, CleanupDecision, LoginClearDecision, LoginFailureDecision,
     LoginLockDecision, LoginRecheckDecision, PostgresSecurityStateStore, RateDecision,
-    RatePairDecision,
+    RatePairDecision, SequentialRateDecision,
 };
 use sqlx::{postgres::PgPoolOptions, PgPool};
 
@@ -90,6 +90,46 @@ async fn rate03_postgres_pair_exhaustion_commits_both_counters() {
 
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn rate04_postgres_sequential_exhaustion_skips_second_bucket() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let first = [0xA0; 32];
+    let second = [0xA1; 32];
+    cleanup(&pool, &first).await;
+    cleanup(&pool, &second).await;
+
+    for count in 1..=5 {
+        assert_eq!(
+            store.consume_rate("source", &first, 3600, 5).await,
+            RateDecision::Allowed { count }
+        );
+    }
+    assert_eq!(
+        store
+            .consume_rate_sequential("source", &first, 5, "principal", &second, 2, 3600)
+            .await,
+        SequentialRateDecision::Exhausted {
+            count_a: 6,
+            count_b: None,
+        }
+    );
+    let second_count: i64 = sqlx::query_scalar(
+        r#"SELECT COALESCE(SUM("count"), 0)::BIGINT
+           FROM public.security_rate_buckets WHERE key_digest = $1"#,
+    )
+    .bind(second)
+    .fetch_one(&pool)
+    .await
+    .expect("read skipped second bucket");
+    assert_eq!(second_count, 0);
+
+    cleanup(&pool, &first).await;
+    cleanup(&pool, &second).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
 async fn lock01_postgres_threshold_creates_authoritative_lock() {
     let pool = test_pool().await;
     let store = PostgresSecurityStateStore::new(&pool);
@@ -144,6 +184,27 @@ async fn lock04_postgres_unlocked_failure_clear() {
 
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn lock02_postgres_failure_without_lock_is_unlocked() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let digest = [0xA5; 32];
+    cleanup(&pool, &digest).await;
+
+    assert_eq!(
+        store.record_login_failure(&digest, 3, 30).await,
+        LoginFailureDecision::Recorded { count: 1 }
+    );
+    assert_eq!(
+        store.check_login_lock(&digest).await,
+        LoginLockDecision::Unlocked
+    );
+
+    cleanup(&pool, &digest).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
 async fn rate07_postgres_two_pools_share_one_bucket() {
     let pool_a = test_pool().await;
     let pool_b = test_pool().await;
@@ -185,6 +246,63 @@ async fn rate05_postgres_closed_pool_returns_unavailable() {
         store.consume_rate("source", &[0xA7; 32], 3600, 1).await,
         RateDecision::Unavailable
     );
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn rate08_postgres_invalid_limit_and_overflow_return_unavailable_without_write() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let invalid = [0xA7; 32];
+    let overflow = [0xA6; 32];
+    cleanup(&pool, &invalid).await;
+    cleanup(&pool, &overflow).await;
+
+    assert_eq!(
+        store.consume_rate("source", &invalid, 3600, 0).await,
+        RateDecision::Unavailable
+    );
+    let invalid_count: i64 = sqlx::query_scalar(
+        r#"SELECT COALESCE(SUM("count"), 0)::BIGINT
+           FROM public.security_rate_buckets WHERE key_digest = $1"#,
+    )
+    .bind(invalid)
+    .fetch_one(&pool)
+    .await
+    .expect("read invalid-limit state");
+    assert_eq!(invalid_count, 0);
+
+    sqlx::query(
+        r#"WITH clock AS (
+             SELECT floor(extract(epoch FROM CURRENT_TIMESTAMP) / 3600)::BIGINT * 3600 AS bucket_epoch
+           )
+           INSERT INTO public.security_rate_buckets
+               (scope, key_digest, bucket_start, "count", expires_at)
+           SELECT 'source', $1, to_timestamp(bucket_epoch), $2,
+                  to_timestamp(bucket_epoch + 3600)
+           FROM clock"#,
+    )
+    .bind(overflow)
+    .bind(i64::MAX)
+    .execute(&pool)
+    .await
+    .expect("seed overflow bucket");
+    assert_eq!(
+        store.consume_rate("source", &overflow, 3600, 2).await,
+        RateDecision::Unavailable
+    );
+    let overflow_count: i64 = sqlx::query_scalar(
+        r#"SELECT "count" FROM public.security_rate_buckets WHERE key_digest = $1"#,
+    )
+    .bind(overflow)
+    .fetch_one(&pool)
+    .await
+    .expect("read overflow state");
+    assert_eq!(overflow_count, i64::MAX);
+
+    cleanup(&pool, &invalid).await;
+    cleanup(&pool, &overflow).await;
+    pool.close().await;
 }
 
 #[tokio::test]
