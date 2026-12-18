@@ -4,18 +4,22 @@ services:
     container_name: keylo-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: keylo_user
+      POSTGRES_USER: keylo_migrator
+      POSTGRES_RUNTIME_USER: ${DATABASE_RUNTIME_ROLE:-keylo_runtime}
       POSTGRES_PASSWORD_FILE: /run/secrets/.database_password
       POSTGRES_DB: keylo
     secrets:
       - source: database_password
         target: .database_password
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - source: database_runtime_password
+        target: .database_runtime_password
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U keylo_user -d keylo"]
+      test: ["CMD-SHELL", "pg_isready -U keylo_migrator -d keylo"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -49,7 +53,10 @@ services:
     restart: unless-stopped
     environment:
       TZ: UTC
-      DATABASE_URL: postgres://keylo_user@postgres:5432/keylo
+      DATABASE_URL: postgres://${DATABASE_RUNTIME_ROLE:-keylo_runtime}@postgres:5432/keylo
+      DATABASE_PASSWORD_ENC_FILE: /run/secrets/.database_runtime_password.enc
+      DATABASE_PASSWORD_KEY_FILE: /run/secrets/.database_runtime_password.key
+      RUN_DATABASE_MIGRATIONS: "false"
       OIDC_PUBLIC_ISSUER: ${OIDC_PUBLIC_ISSUER:?OIDC_PUBLIC_ISSUER must be set for production Compose}
       MFA_SECRET_KEY: ${MFA_SECRET_KEY:?MFA_SECRET_KEY must be set for production Compose}
       # SERVER_PORT selects the published host port; the container listens on 2345.
@@ -57,6 +64,7 @@ services:
       ENVIRONMENT: ${ENVIRONMENT:-production}
       ADMIN_CLIENT_ID: ${ADMIN_CLIENT_ID}
       ADMIN_CLIENT_SECRET: ${ADMIN_CLIENT_SECRET:-}
+      DATABASE_RUNTIME_ROLE: ${DATABASE_RUNTIME_ROLE:-keylo_runtime}
       ENABLE_SETUP_WIZARD: ${ENABLE_SETUP_WIZARD:-true}
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -81,10 +89,10 @@ services:
       - ${JWT_KEYS_DIR:-./keys}:/app/keys
       - ./logs:/app/logs
     secrets:
-      - source: database_password_enc
-        target: .database_password.enc
-      - source: database_password_key
-        target: .database_password.key
+      - source: database_runtime_password_enc
+        target: .database_runtime_password.enc
+      - source: database_runtime_password_key
+        target: .database_runtime_password.key
       - source: redis_password_enc
         target: .redis_password.enc
       - source: redis_password_key
@@ -98,6 +106,54 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      keylo-migrate:
+        condition: service_completed_successfully
+
+  keylo-migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: keylo-local:dev
+    container_name: keylo-migrate
+    restart: "no"
+    command: ["migrate"]
+    environment:
+      TZ: UTC
+      DATABASE_URL: postgres://keylo_migrator@postgres:5432/keylo
+      DATABASE_PASSWORD_ENC_FILE: /run/secrets/.database_password.enc
+      DATABASE_PASSWORD_KEY_FILE: /run/secrets/.database_password.key
+      RUN_DATABASE_MIGRATIONS: "true"
+      DATABASE_RUNTIME_ROLE: ${DATABASE_RUNTIME_ROLE:-keylo_runtime}
+      OIDC_PUBLIC_ISSUER: ${OIDC_PUBLIC_ISSUER:?OIDC_PUBLIC_ISSUER must be set for production Compose}
+      MFA_SECRET_KEY: ${MFA_SECRET_KEY:?MFA_SECRET_KEY must be set for production Compose}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      ADMIN_CLIENT_ID: ${ADMIN_CLIENT_ID}
+      ADMIN_CLIENT_SECRET: ${ADMIN_CLIENT_SECRET:-}
+      ENABLE_SETUP_WIZARD: ${ENABLE_SETUP_WIZARD:-true}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_USERNAME: keylo
+      REDIS_PASSWORD_ENC_FILE: /run/secrets/.redis_password.enc
+      REDIS_PASSWORD_KEY_FILE: /run/secrets/.redis_password.key
+      JWT_PRIVATE_KEY_PATH: /app/keys/private.pem
+      JWT_PUBLIC_KEY_PATH: /app/keys/public.pem
+      LOG_TO_FILE: "false"
+    volumes:
+      - ${JWT_KEYS_DIR:-./keys}:/app/keys:ro
+    secrets:
+      - source: database_password_enc
+        target: .database_password.enc
+      - source: database_password_key
+        target: .database_password.key
+      - source: redis_password_enc
+        target: .redis_password.enc
+      - source: redis_password_key
+        target: .redis_password.key
+    networks:
+      - keylo_db_network
+    depends_on:
+      postgres:
+        condition: service_healthy
 
 volumes:
   postgres_data:
@@ -106,10 +162,16 @@ volumes:
 secrets:
   database_password:
     file: ./.secrets/.database_password
+  database_runtime_password:
+    file: ./.secrets/.database_runtime_password
   database_password_enc:
     file: ./.secrets/.database_password.enc
   database_password_key:
     file: ./.secrets/.database_password.key
+  database_runtime_password_enc:
+    file: ./.secrets/.database_runtime_password.enc
+  database_runtime_password_key:
+    file: ./.secrets/.database_runtime_password.key
   redis_acl:
     file: ./.secrets/.redis.acl
   redis_password_enc:

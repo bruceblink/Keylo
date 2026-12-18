@@ -21,8 +21,8 @@
 
 ## 3. PostgreSQL 权限边界
 
-- 当前仓库 [Compose 模板](../../docker-compose.yml) 的 POSTGRES_USER 与应用 DATABASE_URL 用户都是 keylo_user；隔离实例实测启动角色为超级用户。二者只说明源码模板及 fixture，不证明在用生产实例角色权限。禁止未经批准读取生产 catalog。
-- 目标使用独立 NOLOGIN schema owner、单独迁移身份和非 owner 运行身份。迁移身份的 owner 权限仅用于受控迁移；运行身份不得是超级用户、具有 BYPASSRLS、CREATEROLE、CREATEDB、REPLICATION 或继承/SET ROLE 至拥有者，不得具有 DDL、迁移 ledger 写入及其他非必要访问权限。
+- 当前 [Compose 模板](../../docker-compose.yml) 已将 `keylo_migrator` 用作一次性迁移身份，将 `keylo_runtime` 用作 HTTP 运行身份。新数据卷的 init 脚本创建运行身份，迁移服务在所有表创建后授予当前 DML 权限。隔离 Compose 验收已通过真实密码连接和负向 DDL/DML 操作；这不证明实际生产实例或旧数据卷已完成角色转换。禁止未经批准读取生产 catalog。
+- 目标仍要求独立 schema owner、受控迁移身份和非 owner 运行身份。当前切片的迁移身份由 PostgreSQL 官方镜像初始化，保留迁移所需的管理能力；运行身份不得是超级用户、具有 BYPASSRLS、CREATEROLE、CREATEDB、REPLICATION 或继承/SET ROLE 至拥有者，不得具有 DDL、迁移 ledger 写入及其他非必要访问权限。schema owner 拆分和旧数据卷转换仍属于后续迁移工作。
 - 以显式 schema usage 和权威表/必要列 DML 权限为最小授予范围；撤回不需要的 PUBLIC/默认权限。运行身份仅允许业务所需操作，不允许由应用任意执行迁移。清理执行身份或受控数据库入口必须限制为指定安全状态范围和过期判据，不拥有不相关表或 provider 凭据的读取权限。实际角色名字、GRANT、DDL 执行和安装升级路径由 K1.2/K1.3 研发；K1.4/K1.5 验证真实部署的启动、权限和升级流程。
 - 正负授权通过隔离 PostgreSQL 实际用户连接验证，不依赖超级用户 SET ROLE 的单一模拟；检查角色继承、有效权限和未授权 DDL/DML。K3 另有租户/行级权限验收，本契约不冒充其通过。
 

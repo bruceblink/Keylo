@@ -106,6 +106,7 @@ async fn main() -> Result<(), anyhow::Error> {
                 .map_err(anyhow::Error::msg);
         }
         Some(argument) if argument == "healthcheck" => return healthcheck().await,
+        Some(argument) if argument == "migrate" => return startup::run_database_migrations().await,
         Some(argument) if argument == "--version" => {
             println!("keylo {}", env!("CARGO_PKG_VERSION"));
             return Ok(());

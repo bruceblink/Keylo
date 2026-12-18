@@ -153,7 +153,31 @@ async fn connect_postgres_with_retry(database_url: &str) -> Result<sqlx::PgPool,
 }
 
 async fn initialize_database(pool: &sqlx::PgPool, config: &Config) -> Result<(), anyhow::Error> {
+    if !database_migrations_enabled() {
+        let status = crate::db::migration_status(pool).await?;
+        anyhow::ensure!(
+            status.current,
+            "Database migrations are incomplete; run the keylo migrate command before starting the runtime role"
+        );
+        crate::db::require_oauth_provider_keyring(
+            pool,
+            config.provider_credential_keyring.as_deref(),
+        )
+        .await?;
+        tracing::info!(
+            applied_migrations = status.applied,
+            "Database migration check completed for runtime role"
+        );
+        return Ok(());
+    }
+
     crate::db::run_migrations(pool).await?;
+    if let Ok(runtime_role) = std::env::var("DATABASE_RUNTIME_ROLE") {
+        if !runtime_role.trim().is_empty() {
+            crate::db::grant_runtime_database_permissions(pool, runtime_role.trim()).await?;
+            tracing::info!(runtime_role = %runtime_role, "Database runtime role permissions applied");
+        }
+    }
     crate::db::require_oauth_provider_keyring(pool, config.provider_credential_keyring.as_deref())
         .await?;
     tracing::info!("Database migrations completed");
@@ -167,6 +191,33 @@ async fn initialize_database(pool: &sqlx::PgPool, config: &Config) -> Result<(),
     warn_if_management_client_is_missing(pool, config).await;
     cleanup_audit_logs(pool, config.audit_log_retention_days).await;
 
+    Ok(())
+}
+
+pub(crate) fn database_migrations_enabled() -> bool {
+    std::env::var("RUN_DATABASE_MIGRATIONS")
+        .map(|value| {
+            matches!(
+                value.to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(true)
+}
+
+/// Run database initialization as a one-shot migration process.
+pub async fn run_database_migrations() -> Result<(), anyhow::Error> {
+    crate::config::load_dotenv();
+    anyhow::ensure!(
+        database_migrations_enabled(),
+        "RUN_DATABASE_MIGRATIONS=true is required for the migrate command"
+    );
+    let config = Config::from_env_checked().map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    let database_url = resolve_database_url(&config.database_url)?;
+    validate_database_startup_config(&config, &database_url)?;
+    let db = connect_postgres_with_retry(&database_url).await?;
+    initialize_database(&db, &config).await?;
+    db.close().await;
     Ok(())
 }
 

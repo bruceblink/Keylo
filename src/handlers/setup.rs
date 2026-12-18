@@ -473,9 +473,21 @@ pub async fn setup_initialize(
         .map_err(AuthError::DatabaseError)?
         .ok_or_else(|| AuthError::InvalidRequest("DATABASE_URL is required".to_string()))?;
 
-    db::run_migrations(&pool)
-        .await
-        .map_err(|err| AuthError::DatabaseError(err.to_string()))?;
+    if crate::startup::database_migrations_enabled() {
+        db::run_migrations(&pool)
+            .await
+            .map_err(|err| AuthError::DatabaseError(err.to_string()))?;
+    } else {
+        let status = db::migration_status(&pool)
+            .await
+            .map_err(|err| AuthError::DatabaseError(err.to_string()))?;
+        if !status.current {
+            return Err(AuthError::InvalidRequest(
+                "Database migrations are incomplete; run the keylo migrate command before setup initialization"
+                    .to_string(),
+            ));
+        }
+    }
 
     db::require_oauth_provider_keyring(&pool, state.config.provider_credential_keyring.as_deref())
         .await

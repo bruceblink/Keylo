@@ -46,7 +46,7 @@ python scripts/secret_tool.py --help
 
 常用子命令：
 
-- `generate-deployment`：生成 Keylo 数据库密码密文、数据库解密 key、Redis ACL、Redis 密码密文和 Redis 密码解密 key。
+- `generate-deployment`：生成 Keylo 迁移身份数据库密码密文、数据库解密 key、`keylo_runtime` 密码密文和初始化用明文、Redis ACL、Redis 密码密文和 Redis 密码解密 key。
 - `generate-redis`：只生成 Keylo Redis ACL、Redis 密码密文和 Redis 密码解密 key。
 - `generate-keylo-deployment`、`generate-keylo-redis`：与上面两个 Keylo 命令等价，命名上与 Keystone 命令保持区分。
 - `generate-rsa`：生成 RSA 密钥对；默认 PEM 文件格式，适用于 Keylo JWT 签名。
@@ -68,6 +68,7 @@ python scripts/secret_tool.py generate-deployment
 - 如果 `.secrets/.database_password` 不存在或为空，生成包含字母、数字和特殊字符的随机密码。
 - 生成 `.secrets/.database_password.key`、`.secrets/.database_password.enc`、`.secrets/.redis.acl`、`.secrets/.redis_password.enc` 和 `.secrets/.redis_password.key`。
 - 默认删除 `.secrets/.database_password`，避免明文密码长期留在磁盘。
+- 生成 `.secrets/.database_runtime_password`、`.secrets/.database_runtime_password.key` 和 `.secrets/.database_runtime_password.enc`。运行身份明文只供 PostgreSQL 新数据卷的 init 脚本创建角色使用，因此在可能重新创建数据卷前必须保留并保护该文件。
 
 注意：如果使用仓库内置 PostgreSQL 容器首次初始化数据库，PostgreSQL 仍需要读取 `.secrets/.database_password`。这种场景使用：
 
@@ -75,7 +76,7 @@ python scripts/secret_tool.py generate-deployment
 python scripts/secret_tool.py generate-deployment --keep-database-plain
 ```
 
-确认数据库初始化成功后再删除 `.secrets/.database_password`。外部数据库或已初始化数据库可以直接使用默认命令，让脚本生成密文后删除明文。
+确认数据库初始化成功后再删除 `.secrets/.database_password`。外部数据库或已初始化数据库可以直接使用默认命令，让脚本生成迁移身份密文；只有确认不会再创建新的内置 PostgreSQL 数据卷后，才可以删除 `.database_runtime_password` 明文。
 
 也可以直接加密命令行文本：
 

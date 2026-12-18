@@ -62,6 +62,12 @@ def write_text(path: Path, value: str) -> None:
     hide_if_dot_path(path)
 
 
+def protect_secret_file(path: Path) -> None:
+    """在支持 POSIX 权限的系统上限制 secret 文件为当前用户可读写。"""
+    if os.name != "nt":
+        path.chmod(0o600)
+
+
 def redis_acl_key_pattern(value: str) -> str:
     value = value.strip()
     if value in ("*", "~*"):
@@ -174,11 +180,33 @@ def write_database_secret(
     write_text(plain_file, password)
     write_text(key_file, key_text)
     write_text(enc_file, encrypt_value(password, decode_key(key_text)))
+    for secret_file in (plain_file, key_file, enc_file):
+        protect_secret_file(secret_file)
 
     if not keep_plain:
         ensure_writable(plain_file)
         plain_file.unlink(missing_ok=True)
 
+    return plain_file, key_file, enc_file, provided_password is not None
+
+
+def write_runtime_database_secret(
+    secret_dir: Path,
+    password_length: int,
+) -> tuple[Path, Path, Path, bool]:
+    """生成运行身份凭据，并保留 init 阶段创建角色所需的明文文件。"""
+    plain_file = secret_dir / ".database_runtime_password"
+    key_file = secret_dir / ".database_runtime_password.key"
+    enc_file = secret_dir / ".database_runtime_password.enc"
+
+    provided_password = read_text_if_non_empty(plain_file)
+    password = provided_password or generate_password(password_length)
+    key_text = generate_key_value()
+    write_text(plain_file, password)
+    write_text(key_file, key_text)
+    write_text(enc_file, encrypt_value(password, decode_key(key_text)))
+    for secret_file in (plain_file, key_file, enc_file):
+        protect_secret_file(secret_file)
     return plain_file, key_file, enc_file, provided_password is not None
 
 
@@ -386,6 +414,9 @@ def cmd_generate_keylo_deployment(args: argparse.Namespace) -> None:
     database_plain, database_key, database_enc, provided_database_password = (
         write_database_secret(secret_dir, args.password_length, args.keep_database_plain)
     )
+    runtime_plain, runtime_key, runtime_enc, provided_runtime_password = (
+        write_runtime_database_secret(secret_dir, args.password_length)
+    )
 
     args.acl_out = str(secret_dir / ".redis.acl")
     args.key_out = str(secret_dir / ".redis_password.key")
@@ -398,6 +429,11 @@ def cmd_generate_keylo_deployment(args: argparse.Namespace) -> None:
     print(f"database_password_enc: {database_enc}")
     print(f"database_password_key: {database_key}")
     print(f"database_password_plain: {database_plain}")
+    print(f"runtime_database_password_source: {'provided' if provided_runtime_password else 'generated'}")
+    print(f"runtime_database_password: kept")
+    print(f"runtime_database_password_enc: {runtime_enc}")
+    print(f"runtime_database_password_key: {runtime_key}")
+    print(f"runtime_database_password_plain: {runtime_plain}")
     print(f"redis_acl: {acl_file}")
     print(f"redis_password_enc: {redis_enc}")
     print(f"redis_password_key: {redis_key}")

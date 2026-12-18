@@ -41,7 +41,8 @@ Copy-Item .env.example .env
 确保以下关键配置可用（示例）：
 
 ```env
-DATABASE_URL=postgres://keylo_user@localhost:5432/keylo
+# Host development uses the migration role. Compose keylo uses keylo_runtime internally.
+DATABASE_URL=postgres://keylo_migrator@localhost:5432/keylo
 DATABASE_PASSWORD_ENC_FILE=./.secrets/.database_password.enc
 DATABASE_PASSWORD_KEY_FILE=./.secrets/.database_password.key
 REDIS_HOST=127.0.0.1
@@ -83,7 +84,7 @@ python scripts/secret_tool.py generate-deployment --keep-database-plain
 docker compose up -d postgres redis
 ```
 
-如果需要自定义数据库密码，先写入 `.secrets/.database_password`，再执行 `generate-deployment --keep-database-plain`。仓库自带的 PostgreSQL 容器首次初始化需要读取 `.secrets/.database_password`。确认数据库初始化完成后，应删除该明文文件。
+如果需要自定义数据库密码，先写入 `.secrets/.database_password`，再执行 `generate-deployment --keep-database-plain`。仓库自带的 PostgreSQL 容器首次初始化需要读取 `.secrets/.database_password`，并使用 `.secrets/.database_runtime_password` 创建运行身份。两个文件都要保留到确认数据库卷初始化完成；如果后续不再创建新卷，才可以按备份策略删除明文文件。
 
 Redis 默认不暴露到宿主机，只允许 Keylo 通过 Compose 内部网络访问。启动前需要准备 `.secrets/.redis.acl`、`.secrets/.redis_password.enc` 和 `.secrets/.redis_password.key`。
 
@@ -136,6 +137,8 @@ Keylo 会在启动早期校验数据库 URL、Token 时长等关键配置；缺�
 - `Database migrations completed`
 - `Default clients seeded`
 - `Database initialized successfully`
+
+使用 Compose 时，先确认 `keylo-migrate` 已成功退出，再确认 `keylo` 使用 `keylo_runtime` 启动。运行服务不执行 SQLx DDL。
 
 如出现：
 

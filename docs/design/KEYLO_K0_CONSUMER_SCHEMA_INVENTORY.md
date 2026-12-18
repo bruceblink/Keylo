@@ -126,7 +126,7 @@ mkdir -p /tmp/keystone-k0-mix /tmp/keystone-k0-hex /tmp/keystone-k0-home
 - [Keystone 角色原始证据](fixtures/K0_KEYSTONE_ROLE_EVIDENCE.json)，SHA-256 `a48c9acbec5b577646b7d6a47f77987eef23ac62cd32a3f0d91e23d7873fff32`。39 张表、9 个序列，均属 fixture 启动角色 postgres。Elixir 1.20.4、OTP 28，本次实测工具链不替代项目正式 CI。
 - 两库均只有 postgres 一个非 pg_ 预定义角色；无涉及该类角色的成员关系。当前角色等于登录角色，具有 superuser、BYPASSRLS、CREATEROLE、CREATEDB 权限。public schema 属于 pg_database_owner，PUBLIC 有 USAGE、无 CREATE；数据库默认 ACL 允许 PUBLIC CONNECT/TEMP。所有采集的 public 关系均使用默认 ACL；无额外列 ACL、无 global/public 默认 ACL 配置。两库的本次独立 fixture 不证明实际部署拥有相同角色。
 - 按固定脚本创建独立 NOLOGIN、NOSUPERUSER、NOBYPASSRLS 的受限角色；目标分别为 users 与 sys_user，其他表为各自迁移 ledger。授权前 SELECT 拒绝（SQLSTATE 42501），仅明确 GRANT SELECT 后允许零行 SELECT。未授权 ledger SELECT、目标表 DELETE、public CREATE TABLE 均返回 42501；INSERT/UPDATE/DELETE/TRUNCATE 的有效表授权检查均为 false。全部为回滚事务，复核角色不存在；容器清理通过。此受限角色用于证实数据库权限机制，不是已经设计或部署的运行角色。
-- 静态配置缺口：Keylo 冻结源码 docker-compose.yml 的 POSTGRES_USER 和 DATABASE_URL 用户均为 keylo_user；Keystone 的 docker-compose.yml 默认 POSTGRES_USER 为 postgres，开发和测试配置使用该环境项，生产配置要求独立 DATABASE_URL。前者默认 Compose 没有展示迁移与应用运行角色分离；后者生产实际角色尚需部署方事实验证。K1.2 及 K3 需设计并验证最小权限角色、迁移权限分离、清理权限与 RLS/跨租户负例。
+- 静态配置缺口已收敛为部署升级边界：Keylo 当前 Compose 模板将 `keylo_migrator` 与 `keylo_runtime` 分离，并由隔离 Compose 验收确认运行身份的实际正负授权。PostgreSQL init 脚本只对新数据卷执行，旧 `keylo_user` 数据卷的角色创建、对象所有权和授权转换仍需维护窗口内的独立证据。Keystone 的实际生产角色仍待部署方事实核查。K3 仍需设计并验证最小权限角色、清理权限与 RLS/跨租户负例。
 
 复跑 Keylo 时在上文 schema-only 命令追加 `--role-evidence`；可追加 `--verified-binary-evidence docs/design/fixtures/K0_KEYLO_SCHEMA_CATALOG.json` 校验并复用历史真实运行二进制。Keystone 使用上文 Ecto schema 执行器追加 `--role-evidence`。必须使用全新输出文件和专用 Docker fixture。共新增一项单元测试（25/25 通过），CI scope 测试 12/12 通过。
 

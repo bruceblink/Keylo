@@ -33,7 +33,7 @@ python3 -m venv .venv
 .venv/bin/python scripts/secret_tool.py generate-rsa
 ```
 
-根据 [密文配置](SECRET_ENCRYPTION.md) 与 [JWT 密钥轮换](KEY_ROTATION.md) 设置文件权限和备份。为 Compose 设置 ENVIRONMENT=production、OIDC_PUBLIC_ISSUER（公开 HTTPS issuer）、稳定 MFA_SECRET_KEY、ADMIN_CLIENT_ID、JWT_KEYS_DIR。MFA_SECRET_KEY 的格式以 .env.example 和实现为准。首次 PostgreSQL 启动需要受保护的 .secrets/.database_password 文件，保留 Compose 模板声明的所有 secret 来源，直至明确调整部署配置。Redis 不暴露宿主机端口；PostgreSQL 模板映射宿主机端口，生产必须通过防火墙或经验证的本地绑定限制访问。托管 JWT 轮换要求密钥目录可写；固定密钥部署不可调用托管轮换。
+根据 [密文配置](SECRET_ENCRYPTION.md) 与 [JWT 密钥轮换](KEY_ROTATION.md) 设置文件权限和备份。为 Compose 设置 ENVIRONMENT=production、OIDC_PUBLIC_ISSUER（公开 HTTPS issuer）、稳定 MFA_SECRET_KEY、ADMIN_CLIENT_ID、JWT_KEYS_DIR。MFA_SECRET_KEY 的格式以 .env.example 和实现为准。首次 PostgreSQL 启动需要受保护的 `.secrets/.database_password` 和 `.secrets/.database_runtime_password` 文件。前者用于 `keylo_migrator`，后者只用于初始化 `keylo_runtime`；两个文件都必须限制为部署用户可读。保留 Compose 模板声明的所有 secret 来源，直至明确调整部署配置。Redis 不暴露宿主机端口；PostgreSQL 模板映射宿主机端口，生产必须通过防火墙或经验证的本地绑定限制访问。托管 JWT 轮换要求密钥目录可写；固定密钥部署不可调用托管轮换。
 
 ## 3. 使用已核验镜像启动
 
@@ -42,6 +42,9 @@ python3 -m venv .venv
 ```yaml
 services:
   keylo:
+    build: !reset null
+    image: ${KEYLO_IMAGE:?Set an approved image digest}
+  keylo-migrate:
     build: !reset null
     image: ${KEYLO_IMAGE:?Set an approved image digest}
 ```
@@ -53,11 +56,16 @@ docker compose -f docker-compose.yml -f compose.release.yml ps
 docker compose -f docker-compose.yml -f compose.release.yml logs --tail=100 keylo
 ```
 
+启动顺序由 Compose 固定。`postgres` 首次初始化时创建 `keylo_migrator` 和非管理性的 `keylo_runtime`。`keylo-migrate` 使用 `keylo_migrator` 执行 SQLx 迁移、初始化数据并授予运行身份的当前 DML 权限。`keylo` 设置 `RUN_DATABASE_MIGRATIONS=false`，只用 `keylo_runtime` 检查迁移账本并运行服务。不要单独启动 `keylo`，也不要把运行服务改回迁移身份。
+
+该初始化脚本只在新的 PostgreSQL 数据卷执行。已有数据卷若没有 `keylo_migrator` 和 `keylo_runtime`，升级前必须在备份和维护窗口内完成角色创建、对象所有权核对和授权转换。当前切片没有把旧 `keylo_user` 数据卷自动转换为新角色，不能把已有数据卷的启动结果当作已验证的升级证据。
+
 首次按 setup 向导完成管理员初始化；若 readiness 因首次 setup 未完成导致 wait 失败，先完成 setup 再重新检查。保持数据库和 Redis 持久卷。禁止生产使用 `docker compose down -v`、删除迁移账本或在未备份时重新初始化服务。日志与渲染配置可能包含敏感信息，禁止公开未脱敏内容。scratch 容器无 Shell，排障使用宿主机 Docker 和 HTTP 探针。
 
 ## 4. 运行验收
 
 - 确认 /healthz、/readyz 返回 HTTP 200，/metrics 可读取，数据库迁移和 Redis 连接正常；setup 已完成。
+- 从 PostgreSQL 连接日志或受控只读查询确认 `keylo-migrate` 使用 `keylo_migrator`，`keylo` 使用 `keylo_runtime`。运行身份必须是 `NOSUPERUSER`、`NOCREATEDB`、`NOCREATEROLE`、`NOBYPASSRLS`、`NOINHERIT`，不得拥有 `CREATE TABLE` 或 `TRUNCATE` 权限。
 - 验证既有账号、MFA、JWT/JWKS、OIDC issuer 与登录、授权、SMTP/账户恢复（已配置时）及审计日志；检查未授权请求被拒绝。
 - 核对 Docker 实际运行的镜像 ID 与已拉取 digest 的本地镜像 ID 一致；记录镜像、Tag、配置基线、备份和检查时间。
 - 实际生产验收不可由 CI 替代；不宣称真实第三方 IdP 或多实例未经执行的测试通过。

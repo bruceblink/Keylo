@@ -293,7 +293,7 @@ JWT_KEY_ID_PATH=./keys/key-id
 # 生产环境建议使用路径方式加载 RSA 密钥
 JWT_PRIVATE_KEY_PATH=./keys/private.pem
 JWT_PUBLIC_KEY_PATH=./keys/public.pem
-DATABASE_URL=postgres://keylo_user@localhost:5432/keylo
+DATABASE_URL=postgres://keylo_migrator@localhost:5432/keylo
 DATABASE_PASSWORD_ENC_FILE=./.secrets/.database_password.enc
 DATABASE_PASSWORD_KEY_FILE=./.secrets/.database_password.key
 SERVER_ADDR=127.0.0.1
@@ -311,12 +311,12 @@ ENVIRONMENT=development
 mkdir -p .secrets
 python -m pip install cryptography
 python scripts/secret_tool.py generate-deployment --keep-database-plain
-docker-compose up -d
+docker compose up -d
 ```
 
 `scripts/secret_tool.py` 是合并后的统一密钥工具。Keylo 常用 `generate-deployment`、`generate-redis`、`generate-rsa` 和 `decrypt`；周边 Compose/Keystone 场景可使用 `generate-keystone-deployment`、`generate-jwt-secret` 以及 `generate-rsa --format der-env`。Keylo 与 Keystone 的 Redis secret 都使用 `.redis.acl`、`.redis_password.enc` 和 `.redis_password.key`，密文内容为 Redis 密码本身。完整说明见 [docs/operations/SECRET_ENCRYPTION.md](docs/operations/SECRET_ENCRYPTION.md)。
 
-如果需要自定义数据库密码，先写入 `.secrets/.database_password`，再执行 `generate-deployment --keep-database-plain`。如果使用外部数据库，或 PostgreSQL 已经完成初始化且不再需要 `.secrets/.database_password`，可以用以下命令生成 Keylo 运行期密文并删除明文文件：
+如果需要自定义数据库密码，先写入 `.secrets/.database_password`，再执行 `generate-deployment --keep-database-plain`。该命令还会生成 `keylo_runtime` 的密文和首次 PostgreSQL 初始化所需的 `.secrets/.database_runtime_password`。如果使用外部数据库，或 PostgreSQL 已经完成初始化且不再需要新的数据库卷，可以在确认备份和卷边界后删除这两个明文文件：
 
 ```bash
 python scripts/secret_tool.py generate-deployment

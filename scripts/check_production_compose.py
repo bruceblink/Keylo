@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shlex
 import shutil
 import struct
 import subprocess
@@ -1008,6 +1009,7 @@ def verify(image):
     with tempfile.TemporaryDirectory(prefix=project + "-") as directory:
         work = Path(directory)
         shutil.copyfile(ROOT / "docker-compose.yml", work / "docker-compose.yml")
+        shutil.copytree(ROOT / "docker/postgres-init", work / "docker/postgres-init")
         env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
         admin_fixture = secrets.token_urlsafe(24) + "Aa1!"
         user_fixture = secrets.token_urlsafe(24) + "Aa1!"
@@ -1045,6 +1047,8 @@ def verify(image):
         run(fixture_tool + ["generate-deployment", "--keep-database-plain"], "Generate CI fixtures")
         check(not (fixture_secrets / ".redis_password").exists(),
               "Fixture generator must remove its plaintext input")
+        check((fixture_secrets / ".database_runtime_password").exists(),
+              "Fixture generator must retain the runtime role password for PostgreSQL init")
         run(fixture_tool + ["generate-rsa"], "Generate CI signing keys")
         (work / "logs").mkdir()
         compose = [
@@ -1054,6 +1058,18 @@ def verify(image):
         config = json.loads(run(compose + ["config", "--format", "json"], "Render Compose"))
         services = config["services"]
         service = services["keylo"]
+        migration_service = services["keylo-migrate"]
+        check(services["postgres"]["environment"]["POSTGRES_USER"] == "keylo_migrator",
+              "PostgreSQL migration role mapping")
+        check(service["environment"]["DATABASE_URL"].startswith("postgres://keylo_runtime@"),
+              "Runtime database role mapping")
+        check(service["environment"]["RUN_DATABASE_MIGRATIONS"] == "false",
+              "Runtime must not run migrations")
+        check(migration_service["command"] == ["migrate"]
+              and migration_service["environment"]["RUN_DATABASE_MIGRATIONS"] == "true",
+              "Migration service command mapping")
+        check(migration_service["environment"]["DATABASE_URL"].startswith("postgres://keylo_migrator@"),
+              "Migration database role mapping")
         check(service["environment"]["OIDC_PUBLIC_ISSUER"] == ISSUER, "Issuer mapping")
         check(service["environment"]["MFA_SECRET_KEY"] == env["MFA_SECRET_KEY"], "MFA key mapping")
         check(str(service["environment"]["SERVER_PORT"]) == "2345", "Container listener port")
@@ -1086,6 +1102,8 @@ def verify(image):
         services["postgres"].pop("ports", None)
         service.pop("build", None)
         service["image"] = image
+        migration_service.pop("build", None)
+        migration_service["image"] = image
         service["ports"] = [{"target": 2345, "published": "0",
                              "host_ip": "127.0.0.1", "protocol": "tcp"}]
         runtime = work / "compose.runtime.json"
@@ -1391,11 +1409,79 @@ def verify(image):
 
             postgres_command = compose + [
                 "exec", "-T", "postgres", "psql", "-X", "-qAt",
-                "-U", "keylo_user", "-d", "keylo", "-v", "ON_ERROR_STOP=1",
+                "-U", "keylo_migrator", "-d", "keylo", "-v", "ON_ERROR_STOP=1",
             ]
 
             def postgres_query(sql, label):
                 return run(postgres_command + ["-c", sql], label, timeout=10).strip()
+
+            def runtime_postgres_query(sql, label):
+                command = (
+                    'PGPASSWORD="$(cat /run/secrets/.database_runtime_password)" '
+                    "psql -h 127.0.0.1 -U keylo_runtime -d keylo -X -qAt "
+                    "-v ON_ERROR_STOP=1 -c " + shlex.quote(sql)
+                )
+                return run(
+                    compose + ["exec", "-T", "postgres", "sh", "-ec", command],
+                    label,
+                    timeout=15,
+                ).strip()
+
+            runtime_role = runtime_postgres_query(
+                "SELECT rolname, rolsuper, rolcreatedb, rolcreaterole, rolinherit, rolbypassrls "
+                "FROM pg_roles WHERE rolname = current_user",
+                "Verify runtime database role identity",
+            )
+            check(runtime_role == "keylo_runtime|f|f|f|f|f",
+                  "Runtime role must not have administrative PostgreSQL attributes")
+            runtime_privileges = runtime_postgres_query(
+                "SELECT has_schema_privilege(current_user, 'public', 'USAGE'), "
+                "has_schema_privilege(current_user, 'public', 'CREATE'), "
+                "has_table_privilege(current_user, 'public.users', 'SELECT'), "
+                "has_table_privilege(current_user, 'public.users', 'INSERT'), "
+                "has_table_privilege(current_user, 'public.users', 'UPDATE'), "
+                "has_table_privilege(current_user, 'public.users', 'DELETE'), "
+                "has_table_privilege(current_user, 'public.users', 'TRUNCATE'), "
+                "has_table_privilege(current_user, 'public._sqlx_migrations', 'SELECT'), "
+                "has_table_privilege(current_user, 'public._sqlx_migrations', 'INSERT')",
+                "Verify runtime database role privileges",
+            )
+            check(runtime_privileges == "t|f|t|t|t|t|f|t|f",
+                  "Runtime role privileges exceed the deployment boundary")
+            forbidden_table = "keylo_runtime_forbidden_" + uuid.uuid4().hex[:12]
+            create_probe = subprocess.run(
+                compose + [
+                    "exec", "-T", "postgres", "sh", "-ec",
+                    'PGPASSWORD="$(cat /run/secrets/.database_runtime_password)" '
+                    "psql -h 127.0.0.1 -U keylo_runtime -d keylo -X -qAt "
+                    "-v ON_ERROR_STOP=1 -c " + shlex.quote(
+                        f'CREATE TABLE public.{forbidden_table} (id integer)'
+                    ),
+                ],
+                cwd=work,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            check(create_probe.returncode != 0,
+                  "Runtime role must not create application tables")
+            truncate_probe = subprocess.run(
+                compose + [
+                    "exec", "-T", "postgres", "sh", "-ec",
+                    'PGPASSWORD="$(cat /run/secrets/.database_runtime_password)" '
+                    "psql -h 127.0.0.1 -U keylo_runtime -d keylo -X -qAt "
+                    "-v ON_ERROR_STOP=1 -c 'TRUNCATE TABLE public.users'",
+                ],
+                cwd=work,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            check(truncate_probe.returncode != 0,
+                  "Runtime role must not truncate application tables")
+            print("Production migration and runtime PostgreSQL role boundaries passed", flush=True)
 
             @contextmanager
             def session_gate():

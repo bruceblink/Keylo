@@ -81,6 +81,42 @@ pub async fn run_migrations(pool: &PgPool) -> Result<()> {
     Ok(())
 }
 
+/// 为迁移身份创建当前应用表的最小运行身份权限。
+pub async fn grant_runtime_database_permissions(pool: &PgPool, runtime_role: &str) -> Result<()> {
+    if runtime_role.is_empty()
+        || runtime_role.len() > 63
+        || !runtime_role
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        anyhow::bail!("DATABASE_RUNTIME_ROLE must be an ASCII database identifier");
+    }
+
+    let sql = format!(
+        "REVOKE ALL ON SCHEMA public FROM \"{runtime_role}\";
+         GRANT USAGE ON SCHEMA public TO \"{runtime_role}\";
+         REVOKE ALL ON ALL TABLES IN SCHEMA public FROM \"{runtime_role}\";
+         GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO \"{runtime_role}\";
+         REVOKE TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public FROM \"{runtime_role}\";
+         REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM \"{runtime_role}\";
+         GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO \"{runtime_role}\";
+         REVOKE INSERT, UPDATE, DELETE ON public._sqlx_migrations FROM \"{runtime_role}\";
+         GRANT SELECT ON public._sqlx_migrations TO \"{runtime_role}\";
+         ALTER DEFAULT PRIVILEGES IN SCHEMA public
+             REVOKE ALL ON TABLES FROM \"{runtime_role}\";
+         ALTER DEFAULT PRIVILEGES IN SCHEMA public
+             GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO \"{runtime_role}\";
+         ALTER DEFAULT PRIVILEGES IN SCHEMA public
+             REVOKE ALL ON SEQUENCES FROM \"{runtime_role}\";
+         ALTER DEFAULT PRIVILEGES IN SCHEMA public
+             GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO \"{runtime_role}\";"
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MigrationStatus {
     pub applied: usize,
