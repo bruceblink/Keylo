@@ -26,8 +26,11 @@ PostgreSQL 当前时间。结果为固定矩阵 2/2 通过，既有 `k1_postgres
 25/25 通过。`cargo fmt --all -- --check`、严格 Clippy 和差异检查均通过。测试使用的容器已删除，
 并确认没有遗留资源。
 
-LOCK-08 中 `check_login_lock` 的连接关闭路径已经由固定矩阵实际执行。LOCK-08 的
-`complete_success` 提交应答丢失路径仍由后续单独故障注入验收负责，当前不能把该子场景写成已通过。
+LOCK-08 中 `check_login_lock` 的连接关闭路径已经由固定矩阵实际执行。新增的
+`lock09_postgres_lost_commit_ack_preserves_active_lock` Rust 集成测试在活动锁分支注入
+`COMMIT` 应答丢失，实际得到 `Unavailable`，并确认失败状态和活动锁保留，成功复核审计未写入。
+LOCK-08 原始未锁定 `complete_success` 的提交应答丢失路径仍未单独注入。该路径的最终数据库状态
+具有提交结果未知边界，当前不能把它写成已通过。
 
 ## 1. 交付范围
 
