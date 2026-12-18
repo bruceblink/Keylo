@@ -26,6 +26,12 @@ pub enum LoginLockDecision {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CleanupDecision {
+    Removed { rows: u64 },
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoginFailureDecision {
     Recorded { count: i64 },
     Locked,
@@ -152,6 +158,62 @@ impl<'a> PostgresSecurityStateStore<'a> {
             RatePairDecision::Allowed { count_a, count_b }
         } else {
             RatePairDecision::Exhausted { count_a, count_b }
+        }
+    }
+
+    /// Deletes expired rows in bounded batches. Active locks and valid windows remain.
+    pub async fn cleanup_expired(&self, batch_size: i64) -> CleanupDecision {
+        if !(1..=1000).contains(&batch_size) {
+            return CleanupDecision::Unavailable;
+        }
+        let mut transaction = match self.pool.begin().await {
+            Ok(transaction) => transaction,
+            Err(_) => return CleanupDecision::Unavailable,
+        };
+        let rates = match sqlx::query(
+            "DELETE FROM public.security_rate_buckets
+             WHERE ctid IN (
+                 SELECT ctid
+                 FROM public.security_rate_buckets
+                 WHERE expires_at <= CURRENT_TIMESTAMP
+                 ORDER BY expires_at
+                 LIMIT $1
+             )",
+        )
+        .bind(batch_size)
+        .execute(&mut *transaction)
+        .await
+        {
+            Ok(result) => result.rows_affected(),
+            Err(_) => return CleanupDecision::Unavailable,
+        };
+        let locks = match sqlx::query(
+            "DELETE FROM public.security_login_states
+             WHERE ctid IN (
+                 SELECT ctid
+                 FROM public.security_login_states
+                 WHERE (failure_expires_at IS NOT NULL
+                        AND failure_expires_at <= CURRENT_TIMESTAMP
+                        AND (locked_until IS NULL OR locked_until <= CURRENT_TIMESTAMP))
+                    OR (failure_expires_at IS NULL
+                        AND locked_until IS NOT NULL
+                        AND locked_until <= CURRENT_TIMESTAMP)
+                 ORDER BY COALESCE(failure_expires_at, locked_until)
+                 LIMIT $1
+             )",
+        )
+        .bind(batch_size)
+        .execute(&mut *transaction)
+        .await
+        {
+            Ok(result) => result.rows_affected(),
+            Err(_) => return CleanupDecision::Unavailable,
+        };
+        if transaction.commit().await.is_err() {
+            return CleanupDecision::Unavailable;
+        }
+        CleanupDecision::Removed {
+            rows: rates + locks,
         }
     }
 
