@@ -41,7 +41,6 @@
 
 ```sh
 python3 scripts/check_k1_security_state_key_vectors.py
-PYTHONPATH=scripts python3 -m unittest discover -s scripts -p test_check_k1_security_state_key_vectors.py
 ```
 
 离线检查禁止将后端待执行状态改为通过；真实后端结果需另行归档。K0 测量噪声校准、正式产品比较，以及生产授权/实际部署仍按 [基线证据](KEYLO_K0_BASELINE_EVIDENCE.md) 和 [迁移计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md) 处理，不因本文件自动通过。K1.2、K1.3、K1.5 的实现与真实验收不提前进行。

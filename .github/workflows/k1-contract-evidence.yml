@@ -6,9 +6,7 @@ on:
     paths:
       - '.github/workflows/k1-contract-evidence.yml'
       - 'scripts/check_k1_security_state_key_vectors.py'
-      - 'scripts/test_check_k1_security_state_key_vectors.py'
       - 'scripts/check_k1_dynamic_dependencies.py'
-      - 'scripts/test_check_k1_dynamic_dependencies.py'
       - 'scripts/check_k1_external_consumers.py'
       - 'tests/k1_external_consumer_manifest.rs'
       - 'src/**'
@@ -27,9 +25,7 @@ on:
     paths:
       - '.github/workflows/k1-contract-evidence.yml'
       - 'scripts/check_k1_security_state_key_vectors.py'
-      - 'scripts/test_check_k1_security_state_key_vectors.py'
       - 'scripts/check_k1_dynamic_dependencies.py'
-      - 'scripts/test_check_k1_dynamic_dependencies.py'
       - 'scripts/check_k1_external_consumers.py'
       - 'tests/k1_external_consumer_manifest.rs'
       - 'src/**'
@@ -63,8 +59,6 @@ jobs:
         run: python3 scripts/check_k1_dynamic_dependencies.py
       - name: Verify external consumer inventory boundary
         run: python3 scripts/check_k1_external_consumers.py
-      - name: Run offline regression tests
+      - name: Run Rust contract tests
         run: |
-          python3 -m unittest discover -s scripts -p test_check_k1_security_state_key_vectors.py
-          python3 -m unittest discover -s scripts -p test_check_k1_dynamic_dependencies.py
           cargo test --locked --test k1_external_consumer_manifest

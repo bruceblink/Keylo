@@ -19,7 +19,6 @@
 
 ```sh
 python3 scripts/check_k1_dynamic_dependencies.py
-python3 -m unittest discover -s scripts -p test_check_k1_dynamic_dependencies.py -v
 ```
 
 K1 合同证据工作流在相关源代码、配置、脚本和本审计文件变化时执行相同检查。失败表示新增路径或超时边界需要单独分类和评审；不能通过删除匹配内容来隐藏依赖。

@@ -132,12 +132,6 @@ python3 scripts/check_oauth_acceptance.py
 测试失败、零测试执行、ignored、名称或数量不符及清理失败均返回非零退出码。
 正常验收结果为 3/3 项通过且数据库清理成功；不输出原始响应或凭据。
 
-验收脚本自身的快速自检无需 PostgreSQL 或浏览器：
-
-```bash
-python3 -m unittest discover -s scripts -p test_check_oauth_acceptance.py -v
-```
-
 手动的三个精确测试命令仍可用于独立调试，但必须使用隔离测试数据库。
 
 ### 运行所有测试

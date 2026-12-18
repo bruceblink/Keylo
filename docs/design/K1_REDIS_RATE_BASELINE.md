@@ -26,7 +26,7 @@ The explicit runner writes one integration log and eight exact OAuth filter logs
 - The integration log must contain exactly one successful test for every RATE-01 through RATE-09 and LOCK-01 through LOCK-08, followed by one 17 passed; 0 failed; 0 ignored result.
 - The eight OAuth logs must contain exactly one named test for OAUTH-01 through OAUTH-08, each followed by one 1 passed; 0 failed; 0 ignored result.
 - The checker requires the complete set of 25 vector IDs. It rejects missing, duplicate, unknown, filtered or failed test evidence. It reports execution evidence for the current legacy baseline and does not change the frozen evidence matrix or stage gates.
-- The checker has offline regression tests in scripts/test_check_k1_redis_rate_evidence.py. The normal CI preflight runs those tests before the full disposable Redis and PostgreSQL runner.
+- The checker runs before the full disposable Redis and PostgreSQL runner. Rust integration tests provide runtime acceptance.
 
 ## RATE-03 paired quota extension
 

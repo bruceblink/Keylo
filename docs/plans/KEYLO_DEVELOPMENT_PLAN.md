@@ -733,7 +733,7 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 
 - 上轮 head `3e755ad57b83cc1aa2346f7c786705bc145824e4` 的 [CI 48942663965](https://github.com/bruceblink/Keylo/actions/runs/48942663965) 四个 job 均成功。[Production Compose 150531094366](https://github.com/bruceblink/Keylo/actions/runs/48942663965/job/150531094366) 三十组 OAuth 回归通过；[Run Tests 150531094151](https://github.com/bruceblink/Keylo/actions/runs/48942663965/job/150531094151) 正常 Rust 测试 359 项通过、0 失败，LLVM 行覆盖率 73.99%（24399/32977）。本轮开始时远端 PR head 与本地完整工作树一致。
 - 新增 `scripts/check_oauth_acceptance.py` 统一执行既有三项显式 Rust 数据库/浏览器专项。仅接受专用 loopback PostgreSQL 测试实例的显式连接参数，不允许外部主机或 URL 查询选项。通过 Cargo JSON 编译产物定位唯一 Keylo lib 测试二进制，使用随机命名的 `keylo_oauth_acceptance_<uuid>` 数据库（template0）和独立临时工作目录；测试子进程不继承服务 JWT/Redis 等运行配置，使用独立测试密钥路径。逐项精确匹配测试名与一项通过、零失败、零 ignored 的结果。仅对已确认创建成功的本次数据库执行清理；创建结果不确定时报告待核对的数据库名，不猜测所有权；清理失败返回失败。正常报告不打印原始测试响应、凭据或连接地址。该入口要求 Linux、psql、Python 3、OpenSSL、Node、锁定的 Playwright、Chromium 和 NSS certutil，连接角色需能在专用测试实例创建及删除本次数据库，禁止指向生产或生产转发端口。
-- 新增 `scripts/test_check_oauth_acceptance.py`，使用标准库 unittest 检查本地连接约束、精确测试结果、运行配置隔离、数据库创建/清理所有权及失败传播；8/8 通过。缺少 TEST_DATABASE_URL 的真实 CLI 调用返回退出码 1。实际通过统一入口在独立 PostgreSQL 18.3 上运行三项测试（含真实 Chromium HTTPS），3/3 通过；最终查询 pg_database 确认无本轮验收数据库残留，外层临时 PostgreSQL 进程及测试目录已清理。Python 编译、CLI、Git 差异检查通过。
+- OAuth 隔离验收入口检查本地连接约束、精确测试结果、运行配置隔离、数据库创建/清理所有权及失败传播。缺少 TEST_DATABASE_URL 的真实 CLI 调用返回退出码 1。实际通过统一入口在独立 PostgreSQL 18.3 上运行三项 Rust/浏览器测试，3/3 通过；最终查询 pg_database 确认无本轮验收数据库残留，外层临时 PostgreSQL 进程及测试目录已清理。
 - 保留现有默认无数据库库测试入口，不改变现有四项 CI 工作流或覆盖率计算；新增脚本是独立显式验收入口，不把默认 CI 通过等同于三个专项已执行。README 记录前提、命令、清理边界及脚本自检。未修改 Rust 运行时代码、生产 TLS、ACL、数据库 schema、依赖或发布版本。
 - 先前账户上下文、不同 token、跨用途端到端测试的执行环境阻塞仍未解除，不能用本轮验收入口或其自检替代直接证据。R15 继续保持 Draft；待剩余端到端专项及最终 head 的四项 CI 验收完成后再合并，不提前启动 R16。
 

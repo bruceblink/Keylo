@@ -57,7 +57,6 @@ git grep -nE '\.(allow_auth_request(_pair)?|is_login_locked|record_login_failure
 
 - `scripts/check_production_compose.py`：真实 Redis、HTTP、OAuth、锁定及命令失败探针；K1.2/K1.3/K1.5 适配等价回归，保留旧基线证据。
 - `scripts/check_oauth_acceptance.py`：隔离真实 PostgreSQL 的 OAuth 登录、Link、HTTPS 浏览器验收；明确过滤继承的 Redis URL；K1.3 保留并增加新权威 store 测试。
-- `scripts/test_check_oauth_acceptance.py`：上述驱动的隔离/环境过滤测试；K1.3 同步，保留不继承生产凭据的规则。
 - `scripts/run_tests.sh`：PostgreSQL/Mailpit readiness 等待，非 Redis 权威调用；保留现有测试门禁。
 - `scripts/run_tests.ps1`：Windows 同等 readiness 等待；保留现有门禁。
 - `tests/authentication/log_redaction.rs`：Redis 配置 fixture；K1.4 更新 fixture，保留日志脱敏。

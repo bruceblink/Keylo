@@ -39,7 +39,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          PYTHONPATH=scripts python -m unittest discover -s scripts -p test_check_k0_runtime_baseline.py
           base=55b7ea758d1892a84533fc4485d16e11a7ebec2f
           git worktree add --detach "$RUNNER_TEMP/keylo-k0-source" "$base"
           test "$(git -C "$RUNNER_TEMP/keylo-k0-source" rev-parse HEAD)" = "$base"

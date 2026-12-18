@@ -41,7 +41,7 @@ unset PGPASSFILE PGHOST PGPORT PGDATABASE PGUSER
 
 ## 验收与后续决策
 
-单元测试：`python3 -m unittest discover -s scripts -p test_oauth_credential_inventory.py`。真实 PostgreSQL 测试入口为 `scripts/check_oauth_inventory_postgres.py`，只对专用一次性测试服务执行；明确提供 KEYLO_INVENTORY_FIXTURE_PORT 与 KEYLO_INVENTORY_FIXTURE_PASSWORD 后使用 `--confirm-disposable-server`。该测试创建随机命名数据库与角色、只插入合成记录，清理自己成功创建的资源，不使用现有业务数据库。CI 复用原 PostgreSQL 17 服务，不增加常驻服务。
+真实 PostgreSQL 测试入口为 `scripts/check_oauth_inventory_postgres.py`，只对专用一次性测试服务执行；明确提供 KEYLO_INVENTORY_FIXTURE_PORT 与 KEYLO_INVENTORY_FIXTURE_PASSWORD 后使用 `--confirm-disposable-server`。该测试创建随机命名数据库与角色、只插入合成记录，清理自己成功创建的资源，不使用现有业务数据库。CI 复用原 PostgreSQL 17 服务，不增加常驻服务。
 
 盘点完成不等于历史数据处置获批。清理前需核实外部消费者、上游撤销能力和范围、备份与日志保留政策、恢复演练以及旧运行时回滚会重新留存凭据的风险。任何生产迁移、批量删除、真实撤销、保留期限和 provider client secret 加密均为后续独立切片。
 

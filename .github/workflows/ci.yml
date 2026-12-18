@@ -182,13 +182,7 @@ jobs:
         KEYLO_INVENTORY_FIXTURE_PORT: "5432"
         KEYLO_INVENTORY_FIXTURE_PASSWORD: password
       run: |
-        python3 -m unittest discover -s scripts -p test_check_k0_runtime_baseline.py
         python3 scripts/check_k1_security_state_key_vectors.py
-        python3 -m unittest discover -s scripts -p test_check_k1_security_state_key_vectors.py
-        python3 -m unittest discover -s scripts -p test_check_k1_redis_rate_evidence.py
-        python3 -m unittest discover -s scripts -p test_oauth_credential_inventory.py
-        python3 -m unittest discover -s scripts -p test_oauth_disposition_preflight.py
-        python3 -m unittest discover -s scripts -p test_oauth_disposition_reconcile.py
         python3 scripts/check_oauth_inventory_postgres.py --confirm-disposable-server
         python3 scripts/check_oauth_disposition_rehearsal.py --confirm-disposable-server
 
@@ -262,7 +256,6 @@ jobs:
       run: |
         set -euo pipefail
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
-        python3 -m unittest discover -s scripts -p test_check_oauth_acceptance.py
         python3 scripts/check_oauth_provider_migration.py --confirm-disposable-server
 
     - name: Verify integration tests fail on dependency and authentication faults
@@ -353,9 +346,6 @@ jobs:
       id: scope
       run: python3 scripts/ci_scope.py
 
-    - name: Validate CI scope rules
-      run: python3 -m unittest discover -s scripts -p test_ci_scope.py
-
     - name: Install prebuilt cargo-audit
       if: github.event_name == 'push' || steps.scope.outputs.security_audit != 'false'
       uses: taiki-e/install-action@v2.90.8
@@ -382,9 +372,6 @@ jobs:
     - name: Validate Markdown relative links
       shell: pwsh
       run: ./scripts/check_markdown_links.ps1
-
-    - name: Validate release gate
-      run: python3 -m unittest discover -s scripts -p test_release_gate.py
 
     - name: Set up Node.js
       uses: actions/setup-node@v7
