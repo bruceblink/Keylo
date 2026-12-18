@@ -28,7 +28,7 @@
 
 ### K1 — PostgreSQL-only Runtime
 K1.1 清点 Redis 调用和固定安全语义（窗口、锁定、事务、超时、错误）；定义存储接口与跨后端固定向量。
-当前候选：[K1.1 安全状态契约与 Redis 依赖审计](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)。[K0 基线证据](../design/KEYLO_K0_BASELINE_EVIDENCE.md) 已补充源码扫描、隔离 PostgreSQL schema 与初始性能测量；已完成 60 个关键词匹配路径、27 个直接调用点、25 个固定向量的逐项证据分类（见 [Redis 依赖与固定向量证据清单](../design/KEYLO_K1_REDIS_EVIDENCE_MATRIX.md)）。2026-12-17 的独立 [main CI 50082195902](https://github.com/bruceblink/Keylo/actions/runs/50082195902) 又完成了 25 个旧 Redis 适配器向量的真实隔离执行；这不等同于 PostgreSQL 目标后端验收。动态/外部依赖核查、剩余基线门禁和目标后端验收仍待完成，不提前进入替代实现。
+当前候选：[K1.1 安全状态契约与 Redis 依赖审计](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)。[K0 基线证据](../design/KEYLO_K0_BASELINE_EVIDENCE.md) 已补充源码扫描、隔离 PostgreSQL schema 与初始性能测量；已完成 60 个关键词匹配路径、27 个直接调用点、25 个固定向量的逐项证据分类（见 [Redis 依赖与固定向量证据清单](../design/KEYLO_K1_REDIS_EVIDENCE_MATRIX.md)）。新增 [动态依赖边界审计](../design/KEYLO_K1_DYNAMIC_DEPENDENCY_AUDIT.md) 固定 Redis 直接访问所有者、限流/锁定调用入口、候选适配器隔离和超时常量；权限证据、外部消费者和剩余基线门禁仍待完成。2026-12-17 的独立 [main CI 50082195902](https://github.com/bruceblink/Keylo/actions/runs/50082195902) 又完成了 25 个旧 Redis 适配器向量的真实隔离执行；这不等同于 PostgreSQL 目标后端验收，不提前进入替代实现。
 K1.2 PostgreSQL 原子限流、登录锁定及事务复核；清理和并发负例；Governor 本地预限流和有界密码哈希。已形成保持 Redis 运行路径不变的隔离 PostgreSQL 适配器，并完成本机 PostgreSQL 17 的 25 项候选验收及两个独立 probe 进程的共享桶竞争验收；固定向量全矩阵、独立 CI、运行角色权限和生产切换仍未完成。实现边界见 [K1.2 PostgreSQL 安全状态实现契约](../design/KEYLO_K1_2_POSTGRES_SECURITY_STATE.md)，不得据此接入运行时或删除 Redis。
 K1.3 OAuth 事务持久化与原子消费；保持用途、浏览器证明、过期及失败语义；MFA/服务认证等安全额度统一。
 K1.4 Moka、版本、容量及迟到填充治理；就绪、setup、配置、镜像、文档同步。

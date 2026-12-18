@@ -5,6 +5,7 @@
 - [Keylo 与 Keystone Phoenix 合并迁移开发计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)：K0–K11 的线性实施与验收。
 - [Keylo Platform 3.0 总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)：目标架构与安全边界。
 - [K1.1 安全状态契约与 Redis 依赖审计](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)：当前静态审计与向量候选，不代表阶段已验收。
+- [K1.1 动态依赖边界审计](../design/KEYLO_K1_DYNAMIC_DEPENDENCY_AUDIT.md)：固定源码所有者和超时边界，不代表权限或生产验收。
 - [K1.2 PostgreSQL 安全状态实现契约](../design/KEYLO_K1_2_POSTGRES_SECURITY_STATE.md)：记录隔离适配器的限流与登录锁定边界；不代表运行时已切换或阶段已验收。
 - [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)：历史交付、现有能力及未决安全证据；不作为并行新增路线。
 

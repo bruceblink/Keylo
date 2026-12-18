@@ -7,18 +7,34 @@ on:
       - '.github/workflows/k1-contract-evidence.yml'
       - 'scripts/check_k1_security_state_key_vectors.py'
       - 'scripts/test_check_k1_security_state_key_vectors.py'
+      - 'scripts/check_k1_dynamic_dependencies.py'
+      - 'scripts/test_check_k1_dynamic_dependencies.py'
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.env.example'
+      - 'docker-compose*.yml'
       - 'docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json'
       - 'docs/design/fixtures/K1_SECURITY_STATE_KEY_VECTORS.json'
       - 'docs/design/KEYLO_K1_REDIS_EVIDENCE_MATRIX.md'
+      - 'docs/design/KEYLO_K1_DYNAMIC_DEPENDENCY_AUDIT.md'
   push:
     branches: [main]
     paths:
       - '.github/workflows/k1-contract-evidence.yml'
       - 'scripts/check_k1_security_state_key_vectors.py'
       - 'scripts/test_check_k1_security_state_key_vectors.py'
+      - 'scripts/check_k1_dynamic_dependencies.py'
+      - 'scripts/test_check_k1_dynamic_dependencies.py'
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.env.example'
+      - 'docker-compose*.yml'
       - 'docs/design/fixtures/K1_SECURITY_STATE_VECTORS.json'
       - 'docs/design/fixtures/K1_SECURITY_STATE_KEY_VECTORS.json'
       - 'docs/design/KEYLO_K1_REDIS_EVIDENCE_MATRIX.md'
+      - 'docs/design/KEYLO_K1_DYNAMIC_DEPENDENCY_AUDIT.md'
 
 permissions:
   contents: read
@@ -35,5 +51,9 @@ jobs:
           persist-credentials: false
       - name: Verify frozen vectors and evidence classifications
         run: python3 scripts/check_k1_security_state_key_vectors.py
+      - name: Verify dynamic dependency ownership and timeout boundaries
+        run: python3 scripts/check_k1_dynamic_dependencies.py
       - name: Run offline regression tests
-        run: python3 -m unittest discover -s scripts -p test_check_k1_security_state_key_vectors.py
+        run: |
+          python3 -m unittest discover -s scripts -p test_check_k1_security_state_key_vectors.py
+          python3 -m unittest discover -s scripts -p test_check_k1_dynamic_dependencies.py
