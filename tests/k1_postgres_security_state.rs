@@ -141,7 +141,6 @@ async fn lock04_postgres_unlocked_failure_clear() {
     pool.close().await;
 }
 
-
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
 async fn rate07_postgres_two_pools_share_one_bucket() {
