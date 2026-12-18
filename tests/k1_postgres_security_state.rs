@@ -481,12 +481,10 @@ async fn rate11_postgres_transaction_cancellation_does_not_commit_partial_state(
     pool.close().await;
 }
 
- 
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
 async fn rate12_postgres_pool_exhaustion_returns_unavailable_and_recovers() {
-    let database_url =
-        std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(std::time::Duration::from_millis(100))
