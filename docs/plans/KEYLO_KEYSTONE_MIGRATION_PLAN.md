@@ -29,7 +29,7 @@
 ### K1 — PostgreSQL-only Runtime
 K1.1 清点 Redis 调用和固定安全语义（窗口、锁定、事务、超时、错误）；定义存储接口与跨后端固定向量。
 当前候选：[K1.1 安全状态契约与 Redis 依赖审计](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)。[K0 基线证据](../design/KEYLO_K0_BASELINE_EVIDENCE.md) 已补充源码扫描、隔离 PostgreSQL schema 与初始性能测量；已完成 60 个关键词匹配路径、27 个直接调用点、25 个固定向量的逐项证据分类（见 [Redis 依赖与固定向量证据清单](../design/KEYLO_K1_REDIS_EVIDENCE_MATRIX.md)）。新增 [动态依赖边界审计](../design/KEYLO_K1_DYNAMIC_DEPENDENCY_AUDIT.md) 固定 Redis 直接访问所有者、限流/锁定调用入口、候选适配器隔离和超时常量；本轮补充了 [部署角色边界](../design/KEYLO_K1_DEPLOYMENT_ROLE_BOUNDARY.md)、[机器可读消费者登记](../design/fixtures/KEYLO_EXTERNAL_CONSUMER_MANIFEST.json) 和 [超时预算复核](../design/KEYLO_K1_TIMEOUT_BUDGET.md)，并完成了仓库内消费者路径、外部仓库引用、未知生产消费者边界和 PostgreSQL 安全状态 1/1/3 秒预算的 Rust 验收。真实生产客户清单、HTTP 端到端时限、生产网络和剩余基线验收仍待责任方提供证据。2026-12-17 的独立 [main CI 50082195902](https://github.com/bruceblink/Keylo/actions/runs/50082195902) 又完成了 25 个旧 Redis 适配器向量的真实隔离执行；这不等同于 PostgreSQL 目标后端验收，不提前进入替代实现。
-K1.2 PostgreSQL 原子限流、登录锁定及事务复核；清理和并发负例；Governor 本地预限流和有界密码哈希。已形成保持 Redis 运行路径不变的隔离 PostgreSQL 适配器，并完成本机 PostgreSQL 17 的 25 项候选验收、两个独立 probe 进程的共享桶竞争验收、合成非超级用户角色边界验收及隔离 Compose 的实际部署运行角色验证；固定向量全矩阵、独立 CI 和生产切换仍未完成。实现边界见 [K1.2 PostgreSQL 安全状态实现契约](../design/KEYLO_K1_2_POSTGRES_SECURITY_STATE.md)，不得据此接入运行时或删除 Redis。
+K1.2 PostgreSQL 原子限流、登录锁定及事务复核；清理和并发负例；Governor 本地预限流和有界密码哈希。已形成保持 Redis 运行路径不变的隔离 PostgreSQL 适配器，并完成本机 PostgreSQL 17 的 25 项候选验收、两个独立 probe 进程的共享桶竞争验收、合成非超级用户角色边界验收及隔离 Compose 的实际部署运行角色验证。2026-12-18 又完成 Rust 固定向量全矩阵，RATE-01 至 RATE-09 和 LOCK-01 至 LOCK-08 共 17 个向量在真实 PostgreSQL 17.12 中通过，既有故障与并发测试 25/25 通过。K0 未闭合基线中的 PostgreSQL COMMIT 应答丢失与恢复专项也已由 Rust 集成测试补充。LOCK-08 的 `complete_success` 提交应答丢失子场景、独立 CI、真实生产客户清单、HTTP 端到端时限和生产切换仍未完成。实现边界见 [K1.2 PostgreSQL 安全状态实现契约](../design/KEYLO_K1_2_POSTGRES_SECURITY_STATE.md)，不得据此接入运行时或删除 Redis。
 K1.3 OAuth 事务持久化与原子消费；保持用途、浏览器证明、过期及失败语义；MFA/服务认证等安全额度统一。
 K1.4 Moka、版本、容量及迟到填充治理；就绪、setup、配置、镜像、文档同步。
 K1.5 隔离双实例及重启、故障注入、安全等价、负载对照；通过后删除 Redis 依赖和配置，生产 Compose 不启动 Redis。禁止运行时隐式降级。
@@ -82,4 +82,4 @@ Keystone 最终归档条件：所有仍在使用的消费者迁移或有批准�
 
 每个可独立验收的功能必须完成实现及相应测试后单独 Commit 并立即 Push，禁止将多个功能积累到阶段末一次提交；每个切片独立 PR，先证据/测试再修复，验收并合并后再进入下一功能切片。前置门禁未通过时只提交该切片的修复或证据，不提前启动并行功能。CI 按相关路径触发，纯文档不触发昂贵构建但保留文档检查。Rebase 合并、合并后删除源分支；禁止绕过门禁。保留现有 Rust 锁定工具链与依赖审计，按需增量重构；不为迁移而无条件升级。
 阶段报告包含 SHA、PR、CI、测试数、明确未验证项、基线对照、下一步与阻塞。性能指标在实现前冻结并实际测量；不以 Rust 语言替代性能证据。发布准备提交 CI 通过才创建正式 Tag；核验 digest、镜像烟测、签名、SBOM、provenance、GitHub Release；不得擅自发布。
-下一项实际工作：继续完成责任方提供的真实生产客户清单、HTTP 端到端时限和 K0 未闭合基线；并补齐 K1.2 固定向量全矩阵、双实例和故障注入证据。部署角色分离已在新数据卷隔离 Compose 中验收，但旧数据卷转换和真实生产角色仍需独立维护窗口证据。当前适配器仍未接入运行时；未完成目标后端验收前，不删除 Redis 或修改生产切换边界。
+下一项实际工作：完成 LOCK-08 的 `complete_success` 提交应答丢失故障注入，并继续取得责任方提供的真实生产客户清单、HTTP 端到端时限和生产角色证据。固定向量、双实例竞争、K0 COMMIT 应答丢失专项和当前本机故障测试已完成，独立 CI 与真实生产切换仍未完成。部署角色分离已在新数据卷隔离 Compose 中验收，但旧数据卷转换和真实生产角色仍需独立维护窗口证据。当前适配器仍未接入运行时；未完成目标后端验收前，不删除 Redis 或修改生产切换边界。
