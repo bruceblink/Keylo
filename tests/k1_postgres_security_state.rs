@@ -56,6 +56,38 @@ async fn rate01_postgres_fixed_window_threshold() {
 
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn rate02_postgres_independent_keys_keep_separate_buckets() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let first = [0x9E; 32];
+    let second = [0x9F; 32];
+    cleanup(&pool, &first).await;
+    cleanup(&pool, &second).await;
+
+    assert_eq!(
+        store.consume_rate("source", &first, 3600, 2).await,
+        RateDecision::Allowed { count: 1 }
+    );
+    assert_eq!(
+        store.consume_rate("source", &first, 3600, 2).await,
+        RateDecision::Allowed { count: 2 }
+    );
+    assert_eq!(
+        store.consume_rate("source", &second, 3600, 2).await,
+        RateDecision::Allowed { count: 1 }
+    );
+    assert_eq!(
+        store.consume_rate("source", &first, 3600, 2).await,
+        RateDecision::Exhausted { count: 3 }
+    );
+
+    cleanup(&pool, &first).await;
+    cleanup(&pool, &second).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
 async fn rate03_postgres_pair_exhaustion_commits_both_counters() {
     let pool = test_pool().await;
     let store = PostgresSecurityStateStore::new(&pool);
@@ -83,6 +115,48 @@ async fn rate03_postgres_pair_exhaustion_commits_both_counters() {
         }
     );
 
+    cleanup(&pool, &first).await;
+    cleanup(&pool, &second).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn rate06_postgres_pair_rolls_back_first_counter_on_second_lock_failure() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let first = [0x98; 32];
+    let second = [0x99; 32];
+    cleanup(&pool, &first).await;
+    cleanup(&pool, &second).await;
+
+    assert_eq!(
+        store.consume_rate("source", &second, 3600, 10).await,
+        RateDecision::Allowed { count: 1 }
+    );
+    let mut blocker = pool.begin().await.expect("begin second-bucket blocker");
+    sqlx::query(
+        "SELECT 1 FROM public.security_rate_buckets
+         WHERE scope = 'source' AND key_digest = $1 FOR UPDATE",
+    )
+    .bind(second)
+    .fetch_one(&mut *blocker)
+    .await
+    .expect("hold second bucket lock");
+
+    assert_eq!(
+        store
+            .consume_rate_pair("principal", &first, 10, "source", &second, 10, 3600)
+            .await,
+        RatePairDecision::Unavailable
+    );
+    assert_eq!(committed_rate_count(&pool, &first).await, 0);
+    assert_eq!(committed_rate_count(&pool, &second).await, 1);
+
+    blocker
+        .rollback()
+        .await
+        .expect("release second-bucket lock");
     cleanup(&pool, &first).await;
     cleanup(&pool, &second).await;
     pool.close().await;
@@ -302,6 +376,36 @@ async fn rate08_postgres_invalid_limit_and_overflow_return_unavailable_without_w
 
     cleanup(&pool, &invalid).await;
     cleanup(&pool, &overflow).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn rate09_postgres_introspection_quota_uses_independent_sixty_limit() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let introspection = [0x97; 32];
+    let other_key = [0x96; 32];
+    cleanup(&pool, &introspection).await;
+    cleanup(&pool, &other_key).await;
+
+    for count in 1..=60 {
+        assert_eq!(
+            store.consume_rate("source", &introspection, 60, 60).await,
+            RateDecision::Allowed { count }
+        );
+    }
+    assert_eq!(
+        store.consume_rate("source", &introspection, 60, 60).await,
+        RateDecision::Exhausted { count: 61 }
+    );
+    assert_eq!(
+        store.consume_rate("source", &other_key, 60, 60).await,
+        RateDecision::Allowed { count: 1 }
+    );
+
+    cleanup(&pool, &introspection).await;
+    cleanup(&pool, &other_key).await;
     pool.close().await;
 }
 
@@ -856,7 +960,7 @@ async fn lock05_postgres_verified_user_clears_failures_and_records_recheck() {
     );
 
     assert_eq!(
-        store.recheck_verified_user(&snapshot, &digest).await,
+        store.recheck_verified_user(&snapshot, &digest, 3).await,
         LoginRecheckDecision::Cleared
     );
     let remaining: i64 = sqlx::query_scalar(
@@ -868,6 +972,48 @@ async fn lock05_postgres_verified_user_clears_failures_and_records_recheck() {
     .expect("read cleared state");
     assert_eq!(remaining, 0);
     assert_eq!(recheck_audits(&pool, &snapshot.id).await, 1);
+
+    cleanup_recheck_fixture(&pool, &digest, &snapshot.id).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn lock06_postgres_threshold_count_without_lock_cannot_be_cleared() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let digest = [0xB7; 32];
+    let snapshot = recheck_fixture(&pool, &digest).await;
+    assert_eq!(
+        store.record_login_failure(&digest, 2, 3600).await,
+        LoginFailureDecision::Recorded { count: 1 }
+    );
+    sqlx::query(
+        "UPDATE public.security_login_states
+         SET failed_count = 2,
+             failure_expires_at = CURRENT_TIMESTAMP + INTERVAL '1 hour',
+             locked_until = NULL
+         WHERE key_digest = $1",
+    )
+    .bind(digest)
+    .execute(&pool)
+    .await
+    .expect("seed threshold failure without lock");
+
+    assert_eq!(
+        store.recheck_verified_user(&snapshot, &digest, 2).await,
+        LoginRecheckDecision::Locked
+    );
+    let state: (i64, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
+        "SELECT failed_count, locked_until
+         FROM public.security_login_states WHERE key_digest = $1",
+    )
+    .bind(digest)
+    .fetch_one(&pool)
+    .await
+    .expect("read preserved threshold failure");
+    assert_eq!(state, (2, None));
+    assert_eq!(recheck_audits(&pool, &snapshot.id).await, 0);
 
     cleanup_recheck_fixture(&pool, &digest, &snapshot.id).await;
     pool.close().await;
@@ -900,7 +1046,7 @@ async fn lock05_postgres_stale_password_preserves_failures_and_writes_no_recheck
     assert!(updated.password_hash != snapshot.password_hash);
 
     assert_eq!(
-        store.recheck_verified_user(&snapshot, &digest).await,
+        store.recheck_verified_user(&snapshot, &digest, 3).await,
         LoginRecheckDecision::StaleCredentialOrSubject
     );
     assert_eq!(recheck_audits(&pool, &snapshot.id).await, 0);
@@ -933,7 +1079,7 @@ async fn lock05_postgres_disabled_principal_or_user_cannot_complete_recheck() {
     .await
     .expect("disable isolated principal");
     assert_eq!(
-        store.recheck_verified_user(&snapshot, &digest).await,
+        store.recheck_verified_user(&snapshot, &digest, 3).await,
         LoginRecheckDecision::StaleCredentialOrSubject
     );
     sqlx::query(
@@ -950,7 +1096,7 @@ async fn lock05_postgres_disabled_principal_or_user_cannot_complete_recheck() {
         .await
         .expect("disable isolated user");
     assert_eq!(
-        store.recheck_verified_user(&snapshot, &digest).await,
+        store.recheck_verified_user(&snapshot, &digest, 3).await,
         LoginRecheckDecision::StaleCredentialOrSubject
     );
     assert_eq!(recheck_audits(&pool, &snapshot.id).await, 0);
@@ -988,7 +1134,7 @@ async fn lock05_postgres_in_flight_new_lock_survives_late_verified_user() {
     .expect("establish competing uncommitted lock");
 
     {
-        let pending = store.recheck_verified_user(&snapshot, &digest);
+        let pending = store.recheck_verified_user(&snapshot, &digest, 2);
         tokio::pin!(pending);
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(100), &mut pending)

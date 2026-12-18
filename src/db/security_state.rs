@@ -467,17 +467,19 @@ impl<'a> PostgresSecurityStateStore<'a> {
     /// and must supply its existing shared login-state digest. Comparing the
     /// stored hash and account snapshot is a conservative interim revision
     /// check, not a new monotonic credential version or a token-issuance API.
+    /// `failure_threshold` 用于识别达到阈值但缺少活动锁的迁移异常。
     pub async fn recheck_verified_user(
         &self,
         snapshot: &crate::models::User,
         key_digest: &[u8],
+        failure_threshold: i64,
     ) -> LoginRecheckDecision {
-        if !valid_digest(key_digest) {
+        if !valid_digest(key_digest) || failure_threshold <= 0 {
             return LoginRecheckDecision::Unavailable;
         }
         match tokio::time::timeout(
             Duration::from_secs(3),
-            recheck_verified_user_transaction(self.pool, snapshot, key_digest),
+            recheck_verified_user_transaction(self.pool, snapshot, key_digest, failure_threshold),
         )
         .await
         {
@@ -546,6 +548,7 @@ async fn recheck_verified_user_transaction(
     pool: &PgPool,
     snapshot: &crate::models::User,
     key_digest: &[u8],
+    failure_threshold: i64,
 ) -> Result<LoginRecheckDecision, sqlx::Error> {
     let Some(verified_hash) = snapshot.password_hash.as_deref() else {
         return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
@@ -607,19 +610,27 @@ async fn recheck_verified_user_transaction(
     .bind(key_digest)
     .execute(&mut *transaction)
     .await?;
-    let locked_until = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
-        "SELECT locked_until FROM public.security_login_states
+    let (failed_count, failure_expires_at, locked_until) =
+        sqlx::query_as::<_, (i64, Option<DateTime<Utc>>, Option<DateTime<Utc>>)>(
+            "SELECT failed_count, failure_expires_at, locked_until
+         FROM public.security_login_states
          WHERE key_digest = $1 FOR UPDATE",
-    )
-    .bind(key_digest)
-    .fetch_one(&mut *transaction)
-    .await?;
+        )
+        .bind(key_digest)
+        .fetch_one(&mut *transaction)
+        .await?;
 
     // Sample database wall time after acquiring the row locks.
     let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
         .fetch_one(&mut *transaction)
         .await?;
-    if locked_until.is_some_and(|until| until > now) {
+    let active_lock = locked_until.is_some_and(|until| until > now);
+    let current_threshold_failure = failed_count >= failure_threshold
+        && failure_expires_at
+            .map(|expires_at| expires_at > now)
+            .unwrap_or(true);
+    // 达到阈值但缺少锁字段属于迁移异常。保守拒绝成功清除，避免迟到凭据放行。
+    if active_lock || current_threshold_failure {
         transaction.commit().await?;
         return Ok(LoginRecheckDecision::Locked);
     }
