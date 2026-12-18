@@ -18,6 +18,17 @@
 
 本地 PostgreSQL 17 结果只证明该候选适配器在本机隔离环境的当前测试范围内通过。角色测试使用合成临时角色，不代表实际部署角色；独立 CI、生产角色权限、双进程全矩阵和 K1.2 阶段退出条件仍需分别核对。
 
+2026-12-18 UTC 在当前主线补充 Rust 固定向量验收。`tests/k1_postgres_fixed_vectors.rs` 读取固定
+向量文件，并在一次性 PostgreSQL 17.12 容器中执行两个 Rust 集成测试，覆盖 RATE-01 至 RATE-09
+和 LOCK-01 至 LOCK-08，共 17 个向量。固定时间只通过
+`PostgresSecurityStateStore::new_with_fixed_time` 注入测试事务；生产构造函数 `new(pool)` 仍使用
+PostgreSQL 当前时间。结果为固定矩阵 2/2 通过，既有 `k1_postgres_security_state` 故障和并发测试
+25/25 通过。`cargo fmt --all -- --check`、严格 Clippy 和差异检查均通过。测试使用的容器已删除，
+并确认没有遗留资源。
+
+LOCK-08 中 `check_login_lock` 的连接关闭路径已经由固定矩阵实际执行。LOCK-08 的
+`complete_success` 提交应答丢失路径仍由后续单独故障注入验收负责，当前不能把该子场景写成已通过。
+
 ## 1. 交付范围
 
 K1.2 只覆盖以下安全状态：

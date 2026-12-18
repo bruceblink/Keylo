@@ -10,6 +10,9 @@ const MAX_TTL_SECONDS: i64 = 365 * 24 * 60 * 60;
 const SECURITY_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(1);
 const SECURITY_STATEMENT_TIMEOUT: Duration = Duration::from_secs(3);
 const SECURITY_LOCK_TIMEOUT: Duration = Duration::from_secs(1);
+const SECURITY_STATE_NOW_SETTING: &str = "keylo.security_state_now";
+const SECURITY_STATE_NOW_SQL: &str =
+    "COALESCE(current_setting('keylo.security_state_now', true)::timestamptz, CURRENT_TIMESTAMP)";
 
 /// K1.1 PostgreSQL 安全状态操作的固定时间预算。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,11 +98,24 @@ pub enum LoginRecheckDecision {
 /// remain authoritative until a later切换 PR is accepted.
 pub struct PostgresSecurityStateStore<'a> {
     pool: &'a PgPool,
+    fixed_now: Option<DateTime<Utc>>,
 }
 
 impl<'a> PostgresSecurityStateStore<'a> {
     pub fn new(pool: &'a PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            fixed_now: None,
+        }
+    }
+
+    /// 为固定向量提供测试专用的数据库时间，不用于运行时入口。
+    #[doc(hidden)]
+    pub fn new_with_fixed_time(pool: &'a PgPool, now: DateTime<Utc>) -> Self {
+        Self {
+            pool,
+            fixed_now: Some(now),
+        }
     }
 
     /// Atomically increments one fixed-window quota bucket.
@@ -119,7 +135,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
             return RateDecision::Unavailable;
         }
 
-        let mut transaction = match begin_security_transaction(self.pool).await {
+        let mut transaction = match begin_security_transaction(self.pool, self.fixed_now).await {
             Ok(transaction) => transaction,
             Err(_) => return RateDecision::Unavailable,
         };
@@ -166,7 +182,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
             return RatePairDecision::Unavailable;
         }
 
-        let mut transaction = match begin_security_transaction(self.pool).await {
+        let mut transaction = match begin_security_transaction(self.pool, self.fixed_now).await {
             Ok(transaction) => transaction,
             Err(_) => return RatePairDecision::Unavailable,
         };
@@ -230,7 +246,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
             return SequentialRateDecision::Unavailable;
         }
 
-        let mut transaction = match begin_security_transaction(self.pool).await {
+        let mut transaction = match begin_security_transaction(self.pool, self.fixed_now).await {
             Ok(transaction) => transaction,
             Err(_) => return SequentialRateDecision::Unavailable,
         };
@@ -287,21 +303,21 @@ impl<'a> PostgresSecurityStateStore<'a> {
         if !(1..=1000).contains(&batch_size) {
             return CleanupDecision::Unavailable;
         }
-        let mut transaction = match begin_security_transaction(self.pool).await {
+        let mut transaction = match begin_security_transaction(self.pool, self.fixed_now).await {
             Ok(transaction) => transaction,
             Err(_) => return CleanupDecision::Unavailable,
         };
-        let rates = match sqlx::query(
+        let rates = match sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM public.security_rate_buckets
              WHERE ctid IN (
                  SELECT ctid
                  FROM public.security_rate_buckets
-                 WHERE expires_at <= CURRENT_TIMESTAMP
+                 WHERE expires_at <= {SECURITY_STATE_NOW_SQL}
                  ORDER BY expires_at
                  LIMIT $1
                  FOR UPDATE SKIP LOCKED
-             )",
-        )
+             )"
+        )))
         .bind(batch_size)
         .execute(&mut *transaction)
         .await
@@ -309,22 +325,22 @@ impl<'a> PostgresSecurityStateStore<'a> {
             Ok(result) => result.rows_affected(),
             Err(_) => return CleanupDecision::Unavailable,
         };
-        let locks = match sqlx::query(
+        let locks = match sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM public.security_login_states
              WHERE ctid IN (
                  SELECT ctid
                  FROM public.security_login_states
                  WHERE (failure_expires_at IS NOT NULL
-                        AND failure_expires_at <= CURRENT_TIMESTAMP
-                        AND (locked_until IS NULL OR locked_until <= CURRENT_TIMESTAMP))
+                        AND failure_expires_at <= {SECURITY_STATE_NOW_SQL}
+                        AND (locked_until IS NULL OR locked_until <= {SECURITY_STATE_NOW_SQL}))
                     OR (failure_expires_at IS NULL
                         AND locked_until IS NOT NULL
-                        AND locked_until <= CURRENT_TIMESTAMP)
+                        AND locked_until <= {SECURITY_STATE_NOW_SQL})
                  ORDER BY COALESCE(failure_expires_at, locked_until)
                  LIMIT $1
                  FOR UPDATE SKIP LOCKED
-             )",
-        )
+             )"
+        )))
         .bind(batch_size)
         .execute(&mut *transaction)
         .await
@@ -345,19 +361,27 @@ impl<'a> PostgresSecurityStateStore<'a> {
         if !valid_digest(key_digest) {
             return LoginLockDecision::Unavailable;
         }
-        match sqlx::query_scalar::<_, bool>(
-            "SELECT COALESCE(locked_until > CURRENT_TIMESTAMP, FALSE)
+        let mut transaction = match begin_security_transaction(self.pool, self.fixed_now).await {
+            Ok(transaction) => transaction,
+            Err(_) => return LoginLockDecision::Unavailable,
+        };
+        let result = sqlx::query_scalar::<_, bool>(sqlx::AssertSqlSafe(format!(
+            "SELECT COALESCE(locked_until > {SECURITY_STATE_NOW_SQL}, FALSE)
              FROM public.security_login_states
-             WHERE key_digest = $1",
-        )
+             WHERE key_digest = $1"
+        )))
         .bind(key_digest)
-        .fetch_optional(self.pool)
-        .await
-        {
+        .fetch_optional(&mut *transaction)
+        .await;
+        let decision = match result {
             Ok(Some(true)) => LoginLockDecision::Locked,
             Ok(Some(false)) | Ok(None) => LoginLockDecision::Unlocked,
             Err(_) => LoginLockDecision::Unavailable,
+        };
+        if transaction.commit().await.is_err() {
+            return LoginLockDecision::Unavailable;
         }
+        decision
     }
 
     /// Records one login failure and establishes a lock at the threshold.
@@ -375,20 +399,32 @@ impl<'a> PostgresSecurityStateStore<'a> {
             return LoginFailureDecision::Unavailable;
         }
 
-        let mut transaction = match begin_security_transaction(self.pool).await {
+        let mut transaction = match begin_security_transaction(self.pool, self.fixed_now).await {
             Ok(transaction) => transaction,
             Err(_) => return LoginFailureDecision::Unavailable,
         };
-        if sqlx::query(
-            "INSERT INTO public.security_login_states (key_digest)
-             VALUES ($1)
-             ON CONFLICT (key_digest) DO NOTHING",
-        )
-        .bind(key_digest)
-        .execute(&mut *transaction)
-        .await
-        .is_err()
-        {
+        let insert_state = if let Some(now) = self.fixed_now {
+            sqlx::query(
+                "INSERT INTO public.security_login_states
+                     (key_digest, created_at, updated_at)
+                 VALUES ($1, $2, $2)
+                 ON CONFLICT (key_digest) DO NOTHING",
+            )
+            .bind(key_digest)
+            .bind(now)
+            .execute(&mut *transaction)
+            .await
+        } else {
+            sqlx::query(
+                "INSERT INTO public.security_login_states (key_digest)
+                 VALUES ($1)
+                 ON CONFLICT (key_digest) DO NOTHING",
+            )
+            .bind(key_digest)
+            .execute(&mut *transaction)
+            .await
+        };
+        if insert_state.is_err() {
             return LoginFailureDecision::Unavailable;
         }
 
@@ -431,14 +467,14 @@ impl<'a> PostgresSecurityStateStore<'a> {
             else {
                 return LoginFailureDecision::Unavailable;
             };
-            if sqlx::query(
+            if sqlx::query(sqlx::AssertSqlSafe(format!(
                 "UPDATE public.security_login_states
                  SET failed_count = 0,
                      failure_expires_at = NULL,
                      locked_until = $2,
-                     updated_at = CURRENT_TIMESTAMP
-                 WHERE key_digest = $1",
-            )
+                     updated_at = {SECURITY_STATE_NOW_SQL}
+                 WHERE key_digest = $1"
+            )))
             .bind(key_digest)
             .bind(locked_until)
             .execute(&mut *transaction)
@@ -457,14 +493,14 @@ impl<'a> PostgresSecurityStateStore<'a> {
             else {
                 return LoginFailureDecision::Unavailable;
             };
-            if sqlx::query(
+            if sqlx::query(sqlx::AssertSqlSafe(format!(
                 "UPDATE public.security_login_states
                  SET failed_count = $2,
                      failure_expires_at = $3,
                      locked_until = NULL,
-                     updated_at = CURRENT_TIMESTAMP
-                 WHERE key_digest = $1",
-            )
+                     updated_at = {SECURITY_STATE_NOW_SQL}
+                 WHERE key_digest = $1"
+            )))
             .bind(key_digest)
             .bind(next_count)
             .bind(failure_expires_at)
@@ -499,7 +535,13 @@ impl<'a> PostgresSecurityStateStore<'a> {
         }
         match tokio::time::timeout(
             Duration::from_secs(3),
-            recheck_verified_user_transaction(self.pool, snapshot, key_digest, failure_threshold),
+            recheck_verified_user_transaction(
+                self.pool,
+                snapshot,
+                key_digest,
+                failure_threshold,
+                self.fixed_now,
+            ),
         )
         .await
         {
@@ -513,7 +555,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
         if !valid_digest(key_digest) {
             return LoginClearDecision::Unavailable;
         }
-        let mut transaction = match begin_security_transaction(self.pool).await {
+        let mut transaction = match begin_security_transaction(self.pool, self.fixed_now).await {
             Ok(transaction) => transaction,
             Err(_) => return LoginClearDecision::Unavailable,
         };
@@ -569,6 +611,7 @@ async fn recheck_verified_user_transaction(
     snapshot: &crate::models::User,
     key_digest: &[u8],
     failure_threshold: i64,
+    fixed_now: Option<DateTime<Utc>>,
 ) -> Result<LoginRecheckDecision, sqlx::Error> {
     let Some(verified_hash) = snapshot.password_hash.as_deref() else {
         return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
@@ -577,7 +620,7 @@ async fn recheck_verified_user_transaction(
         return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
     }
 
-    let mut transaction = begin_security_transaction(pool).await?;
+    let mut transaction = begin_security_transaction(pool, fixed_now).await?;
     let current = sqlx::query_as::<
         _,
         (
@@ -623,13 +666,25 @@ async fn recheck_verified_user_transaction(
 
     // Materialize an absent row so a concurrent failure cannot bypass the
     // lock by inserting the same digest between the check and completion.
-    sqlx::query(
-        "INSERT INTO public.security_login_states (key_digest)
-         VALUES ($1) ON CONFLICT (key_digest) DO NOTHING",
-    )
-    .bind(key_digest)
-    .execute(&mut *transaction)
-    .await?;
+    if let Some(now) = fixed_now {
+        sqlx::query(
+            "INSERT INTO public.security_login_states
+                 (key_digest, created_at, updated_at)
+             VALUES ($1, $2, $2) ON CONFLICT (key_digest) DO NOTHING",
+        )
+        .bind(key_digest)
+        .bind(now)
+        .execute(&mut *transaction)
+        .await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO public.security_login_states (key_digest)
+             VALUES ($1) ON CONFLICT (key_digest) DO NOTHING",
+        )
+        .bind(key_digest)
+        .execute(&mut *transaction)
+        .await?;
+    }
     let (failed_count, failure_expires_at, locked_until) =
         sqlx::query_as::<_, (i64, Option<DateTime<Utc>>, Option<DateTime<Utc>>)>(
             "SELECT failed_count, failure_expires_at, locked_until
@@ -641,9 +696,11 @@ async fn recheck_verified_user_transaction(
         .await?;
 
     // Sample database wall time after acquiring the row locks.
-    let now: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
-        .fetch_one(&mut *transaction)
-        .await?;
+    let now: DateTime<Utc> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT {SECURITY_STATE_NOW_SQL}"
+    )))
+    .fetch_one(&mut *transaction)
+    .await?;
     let active_lock = locked_until.is_some_and(|until| until > now);
     let current_threshold_failure = failed_count >= failure_threshold
         && failure_expires_at
@@ -675,6 +732,7 @@ async fn recheck_verified_user_transaction(
 
 async fn begin_security_transaction(
     pool: &PgPool,
+    fixed_now: Option<DateTime<Utc>>,
 ) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
     let mut transaction = tokio::time::timeout(SECURITY_ACQUIRE_TIMEOUT, pool.begin())
         .await
@@ -687,6 +745,13 @@ async fn begin_security_transaction(
         .bind(format!("{}ms", SECURITY_LOCK_TIMEOUT.as_millis()))
         .execute(&mut *transaction)
         .await?;
+    if let Some(now) = fixed_now {
+        sqlx::query("SELECT set_config($1, $2, true)")
+            .bind(SECURITY_STATE_NOW_SETTING)
+            .bind(now.to_rfc3339())
+            .execute(&mut *transaction)
+            .await?;
+    }
     Ok(transaction)
 }
 
@@ -697,10 +762,10 @@ async fn consume_rate_in_transaction(
     window_seconds: i64,
     limit: i64,
 ) -> Result<(i64, bool), sqlx::Error> {
-    sqlx::query_as::<_, (i64, bool)>(
+    sqlx::query_as::<_, (i64, bool)>(sqlx::AssertSqlSafe(format!(
         r#"WITH clock AS (
              SELECT (
-                 floor(extract(epoch FROM CURRENT_TIMESTAMP) / $3)::BIGINT * $3
+                 floor(extract(epoch FROM {SECURITY_STATE_NOW_SQL}) / $3)::BIGINT * $3
              ) AS bucket_epoch
          ),
          upsert AS (
@@ -714,12 +779,12 @@ async fn consume_rate_in_transaction(
                      WHEN security_rate_buckets."count" >= $4 THEN NULL
                      ELSE security_rate_buckets."count" + 1
                  END,
-                 updated_at = CURRENT_TIMESTAMP
+                 updated_at = {SECURITY_STATE_NOW_SQL}
              RETURNING "count"
          )
          SELECT "count", ("count" <= $5) AS allowed
-         FROM upsert"#,
-    )
+         FROM upsert"#
+    )))
     .bind(scope)
     .bind(key_digest)
     .bind(window_seconds)
@@ -732,9 +797,11 @@ async fn consume_rate_in_transaction(
 async fn database_now(
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<DateTime<Utc>, sqlx::Error> {
-    sqlx::query_scalar("SELECT CURRENT_TIMESTAMP")
-        .fetch_one(&mut **transaction)
-        .await
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT {SECURITY_STATE_NOW_SQL}"
+    )))
+    .fetch_one(&mut **transaction)
+    .await
 }
 
 fn valid_scope(scope: &str) -> bool {
