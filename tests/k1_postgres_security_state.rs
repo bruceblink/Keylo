@@ -1,6 +1,7 @@
 use keylo::db::{
     init_db_pool, run_migrations, CleanupDecision, LoginClearDecision, LoginFailureDecision,
-    LoginLockDecision, PostgresSecurityStateStore, RateDecision, RatePairDecision,
+    LoginLockDecision, LoginRecheckDecision, PostgresSecurityStateStore, RateDecision,
+    RatePairDecision,
 };
 use sqlx::{postgres::PgPoolOptions, PgPool};
 
@@ -683,4 +684,213 @@ async fn rate13_postgres_lost_commit_ack_returns_unavailable_without_replay() {
     cleanup(&observer, &first).await;
     cleanup(&observer, &second).await;
     observer.close().await;
+}
+
+const RECHECK_PASSWORD: &str = "K1.2-Fixture-Password-42!";
+
+async fn recheck_fixture(pool: &PgPool, digest: &[u8; 32]) -> keylo::models::User {
+    cleanup(pool, digest).await;
+    let username = format!("k12-recheck-{}", uuid::Uuid::new_v4().simple());
+    let email = format!("{username}@example.invalid");
+    keylo::db::create_user(pool, &username, &email, Some(RECHECK_PASSWORD))
+        .await
+        .expect("create isolated human account");
+    // The real password verifier runs before opening the recheck transaction.
+    keylo::db::validate_user_credentials(pool, &username, RECHECK_PASSWORD)
+        .await
+        .expect("verify fixture password")
+        .expect("valid fixture credential")
+}
+
+async fn recheck_audits(pool: &PgPool, user_id: &str) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.audit_logs
+         WHERE event_type = 'auth.login.recheck' AND actor = $1",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+    .expect("read candidate recheck audit count")
+}
+
+async fn cleanup_recheck_fixture(pool: &PgPool, digest: &[u8; 32], user_id: &str) {
+    cleanup(pool, digest).await;
+    assert!(keylo::db::delete_user(pool, user_id, Some(user_id))
+        .await
+        .expect("delete isolated human account"));
+    sqlx::query("DELETE FROM public.audit_logs WHERE actor = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .expect("delete isolated audit fixtures");
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn lock05_postgres_verified_user_clears_failures_and_records_recheck() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let digest = [0xB3; 32];
+    let snapshot = recheck_fixture(&pool, &digest).await;
+    assert_eq!(
+        store.record_login_failure(&digest, 3, 3600).await,
+        LoginFailureDecision::Recorded { count: 1 }
+    );
+
+    assert_eq!(
+        store.recheck_verified_user(&snapshot, &digest).await,
+        LoginRecheckDecision::Cleared
+    );
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.security_login_states WHERE key_digest = $1",
+    )
+    .bind(digest)
+    .fetch_one(&pool)
+    .await
+    .expect("read cleared state");
+    assert_eq!(remaining, 0);
+    assert_eq!(recheck_audits(&pool, &snapshot.id).await, 1);
+
+    cleanup_recheck_fixture(&pool, &digest, &snapshot.id).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn lock05_postgres_stale_password_preserves_failures_and_writes_no_recheck() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let digest = [0xB4; 32];
+    let snapshot = recheck_fixture(&pool, &digest).await;
+    assert_eq!(
+        store.record_login_failure(&digest, 3, 3600).await,
+        LoginFailureDecision::Recorded { count: 1 }
+    );
+    // Use the real credential update path after successful password validation.
+    let updated = keylo::db::update_user(
+        &pool,
+        &snapshot.id,
+        None,
+        None,
+        Some("K1.2-Replacement-Password-84!"),
+        None,
+        Some(&snapshot.id),
+    )
+    .await
+    .expect("change credential")
+    .expect("fixture account still exists");
+    assert!(updated.password_hash != snapshot.password_hash);
+
+    assert_eq!(
+        store.recheck_verified_user(&snapshot, &digest).await,
+        LoginRecheckDecision::StaleCredentialOrSubject
+    );
+    assert_eq!(recheck_audits(&pool, &snapshot.id).await, 0);
+    assert_eq!(
+        store.record_login_failure(&digest, 3, 3600).await,
+        LoginFailureDecision::Recorded { count: 2 }
+    );
+
+    cleanup_recheck_fixture(&pool, &digest, &snapshot.id).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn lock05_postgres_disabled_principal_or_user_cannot_complete_recheck() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let digest = [0xB5; 32];
+    let snapshot = recheck_fixture(&pool, &digest).await;
+    assert_eq!(
+        store.record_login_failure(&digest, 3, 3600).await,
+        LoginFailureDecision::Recorded { count: 1 }
+    );
+    sqlx::query(
+        "UPDATE public.principals SET active = FALSE
+         WHERE principal_type = 'user' AND ref_id = $1",
+    )
+    .bind(&snapshot.id)
+    .execute(&pool)
+    .await
+    .expect("disable isolated principal");
+    assert_eq!(
+        store.recheck_verified_user(&snapshot, &digest).await,
+        LoginRecheckDecision::StaleCredentialOrSubject
+    );
+    sqlx::query(
+        "UPDATE public.principals SET active = TRUE
+         WHERE principal_type = 'user' AND ref_id = $1",
+    )
+    .bind(&snapshot.id)
+    .execute(&pool)
+    .await
+    .expect("restore isolated principal");
+    sqlx::query("UPDATE public.users SET active = FALSE WHERE id = $1")
+        .bind(&snapshot.id)
+        .execute(&pool)
+        .await
+        .expect("disable isolated user");
+    assert_eq!(
+        store.recheck_verified_user(&snapshot, &digest).await,
+        LoginRecheckDecision::StaleCredentialOrSubject
+    );
+    assert_eq!(recheck_audits(&pool, &snapshot.id).await, 0);
+    assert_eq!(
+        store.record_login_failure(&digest, 3, 3600).await,
+        LoginFailureDecision::Recorded { count: 2 }
+    );
+
+    cleanup_recheck_fixture(&pool, &digest, &snapshot.id).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn lock05_postgres_in_flight_new_lock_survives_late_verified_user() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    let digest = [0xB6; 32];
+    let snapshot = recheck_fixture(&pool, &digest).await;
+    assert_eq!(
+        store.record_login_failure(&digest, 2, 3600).await,
+        LoginFailureDecision::Recorded { count: 1 }
+    );
+
+    let mut writer = pool.begin().await.expect("begin competing lock writer");
+    let until: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+        "UPDATE public.security_login_states
+         SET failed_count = 0, failure_expires_at = NULL,
+             locked_until = clock_timestamp() + INTERVAL '1 hour'
+         WHERE key_digest = $1 RETURNING locked_until",
+    )
+    .bind(digest)
+    .fetch_one(&mut *writer)
+    .await
+    .expect("establish competing uncommitted lock");
+
+    {
+        let pending = store.recheck_verified_user(&snapshot, &digest);
+        tokio::pin!(pending);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), &mut pending)
+                .await
+                .is_err(),
+            "recheck must not complete while the competing writer holds the row"
+        );
+        writer.commit().await.expect("commit competing lock");
+        assert_eq!(pending.await, LoginRecheckDecision::Locked);
+    }
+    let actual: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+        "SELECT locked_until FROM public.security_login_states WHERE key_digest = $1",
+    )
+    .bind(digest)
+    .fetch_one(&pool)
+    .await
+    .expect("read original lock deadline");
+    assert_eq!(actual, until);
+    assert_eq!(recheck_audits(&pool, &snapshot.id).await, 0);
+
+    cleanup_recheck_fixture(&pool, &digest, &snapshot.id).await;
+    pool.close().await;
 }
