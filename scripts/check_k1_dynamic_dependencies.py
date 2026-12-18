@@ -49,28 +49,28 @@ SECURITY_CALLERS = frozenset(
 )
 TIMEOUT_CONTRACT = {
     "src/db/security_state.rs": {
-        "SECURITY_ACQUIRE_TIMEOUT": r"Duration::from_secs\(1\)",
-        "SECURITY_STATEMENT_TIMEOUT": r'"3000ms"',
-        "SECURITY_LOCK_TIMEOUT": r'"1000ms"',
+        "SECURITY_ACQUIRE_TIMEOUT": r"const\s+SECURITY_ACQUIRE_TIMEOUT\s*:\s*Duration\s*=\s*Duration::from_secs\(1\)",
+        "SECURITY_STATEMENT_TIMEOUT": r"const\s+SECURITY_STATEMENT_TIMEOUT\s*:\s*Duration\s*=\s*Duration::from_secs\(3\)",
+        "SECURITY_LOCK_TIMEOUT": r"const\s+SECURITY_LOCK_TIMEOUT\s*:\s*Duration\s*=\s*Duration::from_secs\(1\)",
     },
     "src/state.rs": {
-        "REDIS_LOGIN_LOCKOUT_TIMEOUT": r"Duration::from_secs\(3\)",
-        "REDIS_OAUTH_STATE_TIMEOUT": r"Duration::from_secs\(3\)",
-        "REDIS_RATE_LIMIT_TIMEOUT": r"Duration::from_secs\(3\)",
+        "REDIS_LOGIN_LOCKOUT_TIMEOUT": r"const\s+REDIS_LOGIN_LOCKOUT_TIMEOUT\s*:\s*Duration\s*=\s*Duration::from_secs\(3\)",
+        "REDIS_OAUTH_STATE_TIMEOUT": r"const\s+REDIS_OAUTH_STATE_TIMEOUT\s*:\s*Duration\s*=\s*Duration::from_secs\(3\)",
+        "REDIS_RATE_LIMIT_TIMEOUT": r"const\s+REDIS_RATE_LIMIT_TIMEOUT\s*:\s*Duration\s*=\s*Duration::from_secs\(3\)",
     },
     "src/handlers/common.rs": {
-        "READINESS_PROBE_TIMEOUT": r"Duration::from_secs\(2\)",
+        "READINESS_PROBE_TIMEOUT": r"const\s+READINESS_PROBE_TIMEOUT\s*:\s*Duration\s*=\s*Duration::from_secs\(2\)",
     },
     "src/handlers/setup.rs": {
-        "REDIS_PROBE_TIMEOUT": r"Duration::from_secs\(2\)",
-        "DATABASE_CONNECTION_TIMEOUT": r"Duration::from_secs\(5\)",
+        "REDIS_PROBE_TIMEOUT": r"const\s+REDIS_PROBE_TIMEOUT\s*:\s*Duration\s*=\s*Duration::from_secs\(2\)",
+        "DATABASE_CONNECTION_TIMEOUT": r"const\s+DATABASE_CONNECTION_TIMEOUT\s*:\s*Duration\s*=\s*Duration::from_secs\(5\)",
     },
     "src/db/mod.rs": {
-        "DATABASE_CONNECT_TIMEOUT": r"Duration::from_secs\(5\)",
+        "DATABASE_CONNECT_TIMEOUT": r"const\s+DATABASE_CONNECT_TIMEOUT\s*:\s*Duration\s*=\s*Duration::from_secs\(5\)",
     },
     "src/startup.rs": {
-        "STARTUP_RETRY_ATTEMPTS": r"STARTUP_RETRY_ATTEMPTS: u32 = 30",
-        "STARTUP_RETRY_DELAY": r"Duration::from_secs\(1\)",
+        "STARTUP_RETRY_ATTEMPTS": r"const\s+STARTUP_RETRY_ATTEMPTS\s*:\s*u32\s*=\s*30",
+        "STARTUP_RETRY_DELAY": r"const\s+STARTUP_RETRY_DELAY\s*:\s*Duration\s*=\s*Duration::from_secs\(1\)",
     },
 }
 

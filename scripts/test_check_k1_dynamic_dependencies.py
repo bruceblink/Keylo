@@ -41,8 +41,8 @@ class DynamicDependencyAuditTests(unittest.TestCase):
         files = read_files(ROOT, tracked_files(ROOT))
         mutated = copy.deepcopy(files)
         mutated["src/db/security_state.rs"] = mutated["src/db/security_state.rs"].replace(
-            'const SECURITY_LOCK_TIMEOUT: &str = "1000ms";',
-            'const SECURITY_LOCK_TIMEOUT: &str = "9000ms";',
+            "const SECURITY_LOCK_TIMEOUT: Duration = Duration::from_secs(1);",
+            "const SECURITY_LOCK_TIMEOUT: Duration = Duration::from_secs(9);",
         )
         with self.assertRaisesRegex(ValueError, "timeout contract drift"):
             audit(mutated)

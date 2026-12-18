@@ -8,8 +8,28 @@ const MAX_TTL_SECONDS: i64 = 365 * 24 * 60 * 60;
 // Keep each security-state operation bounded while preserving an explicit
 // Unavailable result when a database decision cannot be confirmed.
 const SECURITY_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(1);
-const SECURITY_STATEMENT_TIMEOUT: &str = "3000ms";
-const SECURITY_LOCK_TIMEOUT: &str = "1000ms";
+const SECURITY_STATEMENT_TIMEOUT: Duration = Duration::from_secs(3);
+const SECURITY_LOCK_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// K1.1 PostgreSQL 安全状态操作的固定时间预算。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecurityStateTimeoutBudget {
+    /// 获取连接和建立事务的最长等待时间。
+    pub acquire: Duration,
+    /// 事务内 SQL 的最长执行时间。
+    pub statement: Duration,
+    /// PostgreSQL 行锁等待的最长时间。
+    pub lock: Duration,
+}
+
+/// 返回经过代码使用的安全状态时间预算，供 Rust 验收和运行诊断复核。
+pub const fn security_state_timeout_budget() -> SecurityStateTimeoutBudget {
+    SecurityStateTimeoutBudget {
+        acquire: SECURITY_ACQUIRE_TIMEOUT,
+        statement: SECURITY_STATEMENT_TIMEOUT,
+        lock: SECURITY_LOCK_TIMEOUT,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RateDecision {
@@ -660,11 +680,11 @@ async fn begin_security_transaction(
         .await
         .map_err(|_| sqlx::Error::PoolTimedOut)??;
     sqlx::query("SELECT set_config('statement_timeout', $1, true)")
-        .bind(SECURITY_STATEMENT_TIMEOUT)
+        .bind(format!("{}ms", SECURITY_STATEMENT_TIMEOUT.as_millis()))
         .execute(&mut *transaction)
         .await?;
     sqlx::query("SELECT set_config('lock_timeout', $1, true)")
-        .bind(SECURITY_LOCK_TIMEOUT)
+        .bind(format!("{}ms", SECURITY_LOCK_TIMEOUT.as_millis()))
         .execute(&mut *transaction)
         .await?;
     Ok(transaction)
@@ -732,7 +752,7 @@ fn same_rate_key(scope_a: &str, key_digest_a: &[u8], scope_b: &str, key_digest_b
 
 #[cfg(test)]
 mod tests {
-    use super::{valid_digest, valid_scope};
+    use super::{security_state_timeout_budget, valid_digest, valid_scope};
 
     #[test]
     fn validates_fixed_security_state_boundaries() {
@@ -744,5 +764,15 @@ mod tests {
         assert!(valid_digest(&[0; 32]));
         assert!(!valid_digest(&[0; 31]));
         assert!(!valid_digest(&[0; 33]));
+    }
+
+    #[test]
+    fn exposes_the_fixed_security_state_timeout_budget() {
+        let budget = security_state_timeout_budget();
+        assert_eq!(budget.acquire, std::time::Duration::from_secs(1));
+        assert_eq!(budget.lock, std::time::Duration::from_secs(1));
+        assert_eq!(budget.statement, std::time::Duration::from_secs(3));
+        assert!(budget.acquire <= budget.lock);
+        assert!(budget.lock <= budget.statement);
     }
 }
