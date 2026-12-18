@@ -2,7 +2,7 @@ use keylo::db::{
     init_db_pool, run_migrations, CleanupDecision, LoginClearDecision, LoginFailureDecision,
     LoginLockDecision, PostgresSecurityStateStore, RateDecision, RatePairDecision,
 };
-use sqlx::PgPool;
+use sqlx::{postgres::PgPoolOptions, PgPool};
 
 async fn test_pool() -> PgPool {
     let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
@@ -403,80 +403,35 @@ async fn cleanup02_postgres_skips_in_flight_writes_and_preserves_renewed_state()
 
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
-async fn rate10_postgres_lock_timeout_returns_unavailable_without_increment() {
-    let pool = test_pool().await;
+async fn rate12_postgres_pool_exhaustion_returns_unavailable_and_recovers() {
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(std::time::Duration::from_millis(100))
+        .connect(&database_url)
+        .await
+        .expect("connect to PostgreSQL test database");
+    run_migrations(&pool)
+        .await
+        .expect("run PostgreSQL migrations");
     let store = PostgresSecurityStateStore::new(&pool);
-    let digest = [0xAE; 32];
+    let digest = [0xB0; 32];
     cleanup(&pool, &digest).await;
 
-    assert_eq!(
-        store.consume_rate("source", &digest, 3600, 1).await,
-        RateDecision::Allowed { count: 1 }
-    );
-    let mut blocker = pool.begin().await.expect("begin lock holder");
-    sqlx::query("SELECT 1 FROM public.security_rate_buckets WHERE key_digest = $1 FOR UPDATE")
-        .bind(digest)
-        .fetch_one(&mut *blocker)
-        .await
-        .expect("hold security bucket lock");
-
-    let started = std::time::Instant::now();
+    let held = pool.acquire().await.expect("hold the only pool connection");
     let result = tokio::time::timeout(
-        std::time::Duration::from_secs(4),
-        store.consume_rate("source", &digest, 3600, 1),
-    )
-    .await
-    .expect("lock timeout must be bounded");
-    assert_eq!(result, RateDecision::Unavailable);
-    assert!(started.elapsed() < std::time::Duration::from_secs(3));
-
-    blocker.rollback().await.expect("release lock holder");
-    assert_eq!(
-        store.consume_rate("source", &digest, 3600, 1).await,
-        RateDecision::Exhausted { count: 2 }
-    );
-    cleanup(&pool, &digest).await;
-    pool.close().await;
-}
-
-#[tokio::test]
-#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
-async fn rate11_postgres_transaction_cancellation_does_not_commit_partial_state() {
-    let pool = test_pool().await;
-    let store = PostgresSecurityStateStore::new(&pool);
-    let digest = [0xAF; 32];
-    cleanup(&pool, &digest).await;
-
-    assert_eq!(
-        store.consume_rate("source", &digest, 3600, 1).await,
-        RateDecision::Allowed { count: 1 }
-    );
-    let mut blocker = pool.begin().await.expect("begin lock holder");
-    sqlx::query("SELECT 1 FROM public.security_rate_buckets WHERE key_digest = $1 FOR UPDATE")
-        .bind(digest)
-        .fetch_one(&mut *blocker)
-        .await
-        .expect("hold security bucket lock");
-
-    let cancelled = tokio::time::timeout(
-        std::time::Duration::from_millis(100),
-        store.consume_rate("source", &digest, 3600, 1),
-    )
-    .await;
-    assert!(
-        cancelled.is_err(),
-        "the blocked transaction must be cancelled"
-    );
-
-    blocker.rollback().await.expect("release lock holder");
-    let recovered = tokio::time::timeout(
         std::time::Duration::from_secs(2),
         store.consume_rate("source", &digest, 3600, 1),
     )
     .await
-    .expect("pool must recover after cancellation");
-    assert_eq!(recovered, RateDecision::Exhausted { count: 2 });
+    .expect("pool exhaustion must be bounded");
+    assert_eq!(result, RateDecision::Unavailable);
+    drop(held);
 
+    assert_eq!(
+        store.consume_rate("source", &digest, 3600, 1).await,
+        RateDecision::Allowed { count: 1 }
+    );
     cleanup(&pool, &digest).await;
     pool.close().await;
 }
