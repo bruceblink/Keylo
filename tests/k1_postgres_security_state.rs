@@ -140,3 +140,90 @@ async fn lock04_postgres_unlocked_failure_clear() {
     cleanup(&pool, &digest).await;
     pool.close().await;
 }
+
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn rate07_postgres_two_pools_share_one_bucket() {
+    let pool_a = test_pool().await;
+    let pool_b = test_pool().await;
+    let store_a = PostgresSecurityStateStore::new(&pool_a);
+    let store_b = PostgresSecurityStateStore::new(&pool_b);
+    let digest = [0xA6; 32];
+    cleanup(&pool_a, &digest).await;
+
+    let (first, second) = tokio::join!(
+        store_a.consume_rate("principal", &digest, 3600, 1),
+        store_b.consume_rate("principal", &digest, 3600, 1)
+    );
+    let mut counts = vec![
+        match first {
+            RateDecision::Allowed { count } | RateDecision::Exhausted { count } => count,
+            RateDecision::Unavailable => panic!("first PostgreSQL pool unavailable"),
+        },
+        match second {
+            RateDecision::Allowed { count } | RateDecision::Exhausted { count } => count,
+            RateDecision::Unavailable => panic!("second PostgreSQL pool unavailable"),
+        },
+    ];
+    counts.sort_unstable();
+    assert_eq!(counts, vec![1, 2]);
+
+    cleanup(&pool_a, &digest).await;
+    pool_a.close().await;
+    pool_b.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn rate05_postgres_closed_pool_returns_unavailable() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    pool.close().await;
+
+    assert_eq!(
+        store.consume_rate("source", &[0xA7; 32], 3600, 1).await,
+        RateDecision::Unavailable
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn lock07_postgres_two_pools_preserve_active_lock() {
+    let pool_a = test_pool().await;
+    let pool_b = test_pool().await;
+    let store_a = PostgresSecurityStateStore::new(&pool_a);
+    let store_b = PostgresSecurityStateStore::new(&pool_b);
+    let digest = [0xA8; 32];
+    cleanup(&pool_a, &digest).await;
+
+    assert_eq!(
+        store_a.record_login_failure(&digest, 2, 30).await,
+        LoginFailureDecision::Recorded { count: 1 }
+    );
+    assert_eq!(
+        store_b.record_login_failure(&digest, 2, 30).await,
+        LoginFailureDecision::Locked
+    );
+    assert_eq!(
+        store_a.clear_login_failures(&digest).await,
+        LoginClearDecision::Locked
+    );
+
+    cleanup(&pool_a, &digest).await;
+    pool_a.close().await;
+    pool_b.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn lock08_postgres_closed_pool_returns_unavailable() {
+    let pool = test_pool().await;
+    let store = PostgresSecurityStateStore::new(&pool);
+    pool.close().await;
+
+    assert_eq!(
+        store.check_login_lock(&[0xA9; 32]).await,
+        LoginLockDecision::Unavailable
+    );
+}
