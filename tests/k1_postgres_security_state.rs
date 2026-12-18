@@ -515,3 +515,172 @@ async fn rate12_postgres_pool_exhaustion_returns_unavailable_and_recovers() {
     cleanup(&pool, &digest).await;
     pool.close().await;
 }
+
+// Forward PostgreSQL's unencrypted backend messages until the server confirms
+// COMMIT. Do not deliver that message (or ReadyForQuery) to the SQLx client.
+async fn forward_until_commit(
+    mut backend: tokio::net::tcp::OwnedReadHalf,
+    mut frontend: tokio::net::tcp::OwnedWriteHalf,
+) -> std::io::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    loop {
+        let tag = backend.read_u8().await?;
+        let length = backend.read_u32().await?;
+        if !(4..=1024 * 1024).contains(&length) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "invalid PostgreSQL backend frame length",
+            ));
+        }
+        let mut payload = vec![0; (length - 4) as usize];
+        backend.read_exact(&mut payload).await?;
+        if tag == b'C' && payload.as_slice() == b"COMMIT\0" {
+            return Ok(());
+        }
+        frontend.write_u8(tag).await?;
+        frontend.write_u32(length).await?;
+        frontend.write_all(&payload).await?;
+    }
+}
+
+async fn drop_first_commit_ack(
+    client: tokio::net::TcpStream,
+    server: tokio::net::TcpStream,
+) -> std::io::Result<()> {
+    let (mut from_client, to_client) = client.into_split();
+    let (from_server, mut to_server) = server.into_split();
+    tokio::select! {
+        result = forward_until_commit(from_server, to_client) => result,
+        result = tokio::io::copy(&mut from_client, &mut to_server) => {
+            result?;
+            Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "client disconnected before PostgreSQL confirmed COMMIT",
+            ))
+        }
+    }
+}
+
+// The first connection loses its COMMIT acknowledgement. Subsequent
+// connections are healthy, so an unexpected replay can actually reach the DB.
+async fn commit_ack_fault_proxy(
+    listener: tokio::net::TcpListener,
+    upstream_host: &str,
+    upstream_port: u16,
+    dropped: tokio::sync::oneshot::Sender<()>,
+) -> std::io::Result<()> {
+    use tokio::net::TcpStream;
+
+    let (client, _) = listener.accept().await?;
+    let server = TcpStream::connect((upstream_host, upstream_port)).await?;
+    drop_first_commit_ack(client, server).await?;
+    dropped.send(()).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            "COMMIT fault observer disappeared",
+        )
+    })?;
+
+    loop {
+        let (mut client, _) = listener.accept().await?;
+        let mut server = TcpStream::connect((upstream_host, upstream_port)).await?;
+        // A healthy connection may be closed by SQLx during pool recovery or
+        // teardown. Keep accepting replacement connections in either case.
+        let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+    }
+}
+
+async fn committed_rate_count(pool: &PgPool, digest: &[u8; 32]) -> i64 {
+    sqlx::query_scalar(
+        r#"SELECT COALESCE(SUM("count"), 0)::BIGINT
+           FROM public.security_rate_buckets WHERE key_digest = $1"#,
+    )
+    .bind(digest)
+    .fetch_one(pool)
+    .await
+    .expect("read committed rate state through independent connection")
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn rate13_postgres_lost_commit_ack_returns_unavailable_without_replay() {
+    use sqlx::postgres::{PgConnectOptions, PgSslMode};
+    use std::time::Duration;
+    use tokio::{net::TcpListener, sync::oneshot};
+
+    let observer = test_pool().await;
+    let first = [0xB1; 32];
+    let second = [0xB2; 32];
+    cleanup(&observer, &first).await;
+    cleanup(&observer, &second).await;
+
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let options: PgConnectOptions = database_url.parse().expect("parse PostgreSQL test URL");
+    let upstream_host = options.get_host().to_owned();
+    let upstream_port = options.get_port();
+    assert!(
+        matches!(upstream_host.as_str(), "localhost" | "127.0.0.1" | "::1"),
+        "plaintext protocol fault proxy requires an isolated loopback database"
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind local PostgreSQL fault proxy");
+    let proxy_port = listener.local_addr().expect("read proxy address").port();
+    let options = options
+        .host("127.0.0.1")
+        .port(proxy_port)
+        .ssl_mode(PgSslMode::Disable);
+    let (dropped_tx, dropped_rx) = oneshot::channel();
+
+    let exercise = async {
+        let fault_pool = PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(2))
+            .connect_with(options)
+            .await
+            .expect("connect through PostgreSQL fault proxy");
+        let store = PostgresSecurityStateStore::new(&fault_pool);
+        let decision = store
+            .consume_rate_pair("principal", &first, 10, "source", &second, 10, 3600)
+            .await;
+        dropped_rx
+            .await
+            .expect("proxy must observe and withhold PostgreSQL COMMIT completion");
+        assert_eq!(decision, RatePairDecision::Unavailable);
+
+        // The server confirmed COMMIT before the transport was closed. Both
+        // writes must be visible, with no automatic compensation or replay.
+        assert_eq!(committed_rate_count(&observer, &first).await, 1);
+        assert_eq!(committed_rate_count(&observer, &second).await, 1);
+
+        // A new, explicitly issued operation must recover via a healthy
+        // connection. Sum across buckets to tolerate a window boundary.
+        assert!(matches!(
+            store
+                .consume_rate_pair("principal", &first, 10, "source", &second, 10, 3600)
+                .await,
+            RatePairDecision::Allowed { .. }
+        ));
+        assert_eq!(committed_rate_count(&observer, &first).await, 2);
+        assert_eq!(committed_rate_count(&observer, &second).await, 2);
+        fault_pool.close().await;
+    };
+
+    let proxy = commit_ack_fault_proxy(listener, &upstream_host, upstream_port, dropped_tx);
+    // Poll both futures in the same scope. Dropping either on timeout or panic
+    // closes the listener and sockets without leaving background tasks.
+    tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::select! {
+            () = exercise => {},
+            result = proxy => panic!("PostgreSQL fault proxy stopped unexpectedly: {result:?}"),
+        }
+    })
+    .await
+    .expect("COMMIT acknowledgement loss and recovery must be bounded");
+
+    cleanup(&observer, &first).await;
+    cleanup(&observer, &second).await;
+    observer.close().await;
+}
