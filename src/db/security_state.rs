@@ -1,8 +1,15 @@
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use sqlx::{PgPool, Postgres, Transaction};
+use std::time::Duration;
 
 const MAX_COUNT: i64 = i64::MAX;
 const MAX_TTL_SECONDS: i64 = 365 * 24 * 60 * 60;
+
+// Keep each security-state operation bounded while preserving an explicit
+// Unavailable result when a database decision cannot be confirmed.
+const SECURITY_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(1);
+const SECURITY_STATEMENT_TIMEOUT: &str = "3000ms";
+const SECURITY_LOCK_TIMEOUT: &str = "1000ms";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RateDecision {
@@ -76,7 +83,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
             return RateDecision::Unavailable;
         }
 
-        let mut transaction = match self.pool.begin().await {
+        let mut transaction = match begin_security_transaction(self.pool).await {
             Ok(transaction) => transaction,
             Err(_) => return RateDecision::Unavailable,
         };
@@ -122,7 +129,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
             return RatePairDecision::Unavailable;
         }
 
-        let mut transaction = match self.pool.begin().await {
+        let mut transaction = match begin_security_transaction(self.pool).await {
             Ok(transaction) => transaction,
             Err(_) => return RatePairDecision::Unavailable,
         };
@@ -167,7 +174,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
         if !(1..=1000).contains(&batch_size) {
             return CleanupDecision::Unavailable;
         }
-        let mut transaction = match self.pool.begin().await {
+        let mut transaction = match begin_security_transaction(self.pool).await {
             Ok(transaction) => transaction,
             Err(_) => return CleanupDecision::Unavailable,
         };
@@ -255,7 +262,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
             return LoginFailureDecision::Unavailable;
         }
 
-        let mut transaction = match self.pool.begin().await {
+        let mut transaction = match begin_security_transaction(self.pool).await {
             Ok(transaction) => transaction,
             Err(_) => return LoginFailureDecision::Unavailable,
         };
@@ -366,7 +373,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
         if !valid_digest(key_digest) {
             return LoginClearDecision::Unavailable;
         }
-        let mut transaction = match self.pool.begin().await {
+        let mut transaction = match begin_security_transaction(self.pool).await {
             Ok(transaction) => transaction,
             Err(_) => return LoginClearDecision::Unavailable,
         };
@@ -411,6 +418,23 @@ impl<'a> PostgresSecurityStateStore<'a> {
         }
         LoginClearDecision::Cleared
     }
+}
+
+async fn begin_security_transaction(
+    pool: &PgPool,
+) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
+    let mut transaction = tokio::time::timeout(SECURITY_ACQUIRE_TIMEOUT, pool.begin())
+        .await
+        .map_err(|_| sqlx::Error::PoolTimedOut)??;
+    sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+        .bind(SECURITY_STATEMENT_TIMEOUT)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("SELECT set_config('lock_timeout', $1, true)")
+        .bind(SECURITY_LOCK_TIMEOUT)
+        .execute(&mut *transaction)
+        .await?;
+    Ok(transaction)
 }
 
 async fn consume_rate_in_transaction(
