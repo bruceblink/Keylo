@@ -237,14 +237,14 @@ async fn cleanup01_postgres_removes_only_expired_security_state() {
     cleanup(&pool, &digest).await;
 
     sqlx::query(
-        "INSERT INTO public.security_rate_buckets
+        r#"INSERT INTO public.security_rate_buckets
              (scope, key_digest, bucket_start, "count", expires_at, created_at, updated_at)
          VALUES (
              'source', $1, CURRENT_TIMESTAMP - INTERVAL '10 seconds', 1,
              CURRENT_TIMESTAMP - INTERVAL '1 second',
              CURRENT_TIMESTAMP - INTERVAL '20 seconds',
              CURRENT_TIMESTAMP - INTERVAL '20 seconds'
-         )",
+         )"#,
     )
     .bind(digest)
     .execute(&pool)
