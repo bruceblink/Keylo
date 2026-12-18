@@ -1,18 +1,11 @@
 use keylo::db::{
-    init_db_pool,
-    run_migrations,
-    LoginClearDecision,
-    LoginFailureDecision,
-    LoginLockDecision,
-    PostgresSecurityStateStore,
-    RateDecision,
-    RatePairDecision,
+    init_db_pool, run_migrations, LoginClearDecision, LoginFailureDecision, LoginLockDecision,
+    PostgresSecurityStateStore, RateDecision, RatePairDecision,
 };
 use sqlx::PgPool;
 
 async fn test_pool() -> PgPool {
-    let database_url =
-        std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
     let pool = init_db_pool(&database_url)
         .await
         .expect("connect to PostgreSQL test database");
