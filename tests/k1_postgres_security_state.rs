@@ -1472,3 +1472,101 @@ async fn lock05_postgres_in_flight_new_lock_survives_late_verified_user() {
     cleanup_recheck_fixture(&pool, &digest, &snapshot.id).await;
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn lock08_postgres_recheck_lost_commit_ack_returns_unavailable_without_replay() {
+    use sqlx::postgres::{PgConnectOptions, PgSslMode};
+    use std::time::Duration;
+    use tokio::{net::TcpListener, sync::oneshot};
+
+    let observer = test_pool().await;
+    let digest = [0xB7; 32];
+    let snapshot = recheck_fixture(&observer, &digest).await;
+    let observer_store = PostgresSecurityStateStore::new(&observer);
+    assert_eq!(
+        observer_store.record_login_failure(&digest, 3, 3600).await,
+        LoginFailureDecision::Recorded { count: 1 }
+    );
+    assert_eq!(recheck_audits(&observer, &snapshot.id).await, 0);
+
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let options: PgConnectOptions = database_url.parse().expect("parse PostgreSQL test URL");
+    let upstream_host = options.get_host().to_owned();
+    let upstream_port = options.get_port();
+    assert!(
+        matches!(upstream_host.as_str(), "localhost" | "127.0.0.1" | "::1"),
+        "plaintext protocol fault proxy requires an isolated loopback database"
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind local PostgreSQL fault proxy");
+    let proxy_port = listener.local_addr().expect("read proxy address").port();
+    let options = options
+        .host("127.0.0.1")
+        .port(proxy_port)
+        .ssl_mode(PgSslMode::Disable);
+    let (dropped_tx, dropped_rx) = oneshot::channel();
+
+    let exercise = async {
+        let fault_pool = PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(2))
+            .connect_with(options)
+            .await
+            .expect("connect through PostgreSQL fault proxy");
+        let store = PostgresSecurityStateStore::new(&fault_pool);
+        let decision = store.recheck_verified_user(&snapshot, &digest).await;
+        dropped_rx
+            .await
+            .expect("proxy must observe and withhold PostgreSQL COMMIT completion");
+        assert_eq!(decision, LoginRecheckDecision::Unavailable);
+
+        // The server committed both effects, but the client cannot confirm
+        // success. An implicit replay would create a second audit event.
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM public.security_login_states WHERE key_digest = $1",
+        )
+        .bind(digest)
+        .fetch_one(&observer)
+        .await
+        .expect("read committed login state through independent connection");
+        assert_eq!(remaining, 0);
+        assert_eq!(recheck_audits(&observer, &snapshot.id).await, 1);
+
+        // A new failure and an explicitly requested recheck can recover on
+        // a healthy connection, without treating the first call as success.
+        assert_eq!(
+            observer_store.record_login_failure(&digest, 3, 3600).await,
+            LoginFailureDecision::Recorded { count: 1 }
+        );
+        assert_eq!(
+            store.recheck_verified_user(&snapshot, &digest).await,
+            LoginRecheckDecision::Cleared
+        );
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM public.security_login_states WHERE key_digest = $1",
+        )
+        .bind(digest)
+        .fetch_one(&observer)
+        .await
+        .expect("read state cleared by the new recheck");
+        assert_eq!(remaining, 0);
+        assert_eq!(recheck_audits(&observer, &snapshot.id).await, 2);
+        fault_pool.close().await;
+    };
+
+    let proxy = commit_ack_fault_proxy(listener, &upstream_host, upstream_port, dropped_tx);
+    tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::select! {
+            () = exercise => {},
+            result = proxy => panic!("PostgreSQL fault proxy stopped unexpectedly: {result:?}"),
+        }
+    })
+    .await
+    .expect("recheck COMMIT acknowledgement loss and recovery must be bounded");
+
+    cleanup_recheck_fixture(&observer, &digest, &snapshot.id).await;
+    observer.close().await;
+}
