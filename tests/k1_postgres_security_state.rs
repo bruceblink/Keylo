@@ -1,6 +1,6 @@
 use keylo::db::{
-    db::init_db_pool,
-    db::run_migrations,
+    init_db_pool,
+    run_migrations,
     LoginClearDecision,
     LoginFailureDecision,
     LoginLockDecision,
@@ -23,14 +23,16 @@ async fn test_pool() -> PgPool {
 }
 
 async fn cleanup(pool: &PgPool, digest: &[u8; 32]) {
-    sqlx::query(
-        "DELETE FROM public.security_rate_buckets WHERE key_digest = $1;
-         DELETE FROM public.security_login_states WHERE key_digest = $1;",
-    )
-    .bind(digest)
-    .execute(pool)
-    .await
-    .expect("clean K1.2 test state");
+    sqlx::query("DELETE FROM public.security_rate_buckets WHERE key_digest = $1")
+        .bind(digest)
+        .execute(pool)
+        .await
+        .expect("clean K1.2 rate state");
+    sqlx::query("DELETE FROM public.security_login_states WHERE key_digest = $1")
+        .bind(digest)
+        .execute(pool)
+        .await
+        .expect("clean K1.2 login state");
 }
 
 #[tokio::test]
