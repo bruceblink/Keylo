@@ -8,6 +8,7 @@ use axum::{
 };
 use serde_json::json;
 use std::collections::HashSet;
+use std::time::Duration;
 use url::Url;
 use uuid::Uuid;
 
@@ -69,6 +70,14 @@ fn oauth_db_err(e: impl std::fmt::Display) -> (StatusCode, Json<serde_json::Valu
 }
 
 const INVALID_OAUTH_STATE: &str = "Invalid or expired OAuth state";
+const OAUTH_UPSTREAM_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Build the default client for legacy OAuth provider calls with a bounded request lifetime.
+fn oauth_upstream_http_client() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder()
+        .timeout(OAUTH_UPSTREAM_HTTP_TIMEOUT)
+        .build()
+}
 
 fn invalid_oauth_transaction() -> (StatusCode, Json<serde_json::Value>) {
     oauth_err(StatusCode::BAD_REQUEST, INVALID_OAUTH_STATE)
@@ -722,7 +731,12 @@ async fn complete_oauth_login(
     let client = match client {
         Some(client) => client,
         None => {
-            default_client = reqwest::Client::new();
+            default_client = oauth_upstream_http_client().map_err(|_| {
+                oauth_err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "OAuth upstream HTTP client unavailable",
+                )
+            })?;
             &default_client
         }
     };
@@ -1009,7 +1023,12 @@ async fn complete_oauth_account_link(
     let client = match client {
         Some(client) => client,
         None => {
-            default_client = reqwest::Client::new();
+            default_client = oauth_upstream_http_client().map_err(|_| {
+                oauth_err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "OAuth upstream HTTP client unavailable",
+                )
+            })?;
             &default_client
         }
     };
@@ -1251,6 +1270,53 @@ mod authorization_url_tests {
             created_at: now,
             updated_at: now,
         }
+    }
+
+    #[tokio::test]
+    async fn oauth_upstream_default_client_bounds_exchange_and_userinfo() {
+        use std::time::Instant;
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind stalled OAuth upstream fixture");
+        let port = listener
+            .local_addr()
+            .expect("read stalled OAuth upstream fixture address")
+            .port();
+        let fixture = tokio::spawn(async move {
+            let mut connections = Vec::new();
+            for _ in 0..2 {
+                let (stream, _) = listener
+                    .accept()
+                    .await
+                    .expect("accept stalled OAuth upstream request");
+                connections.push(stream);
+            }
+            tokio::time::sleep(Duration::from_secs(6)).await;
+        });
+
+        let mut provider = provider_fixture();
+        provider.token_url = format!("http://127.0.0.1:{port}/token");
+        provider.user_info_url = format!("http://127.0.0.1:{port}/userinfo");
+        let client = oauth_upstream_http_client().expect("build bounded OAuth upstream client");
+        let secret = OAuthProviderSecret::new("fixture-secret".to_owned());
+        let bounded = tokio::time::timeout(Duration::from_secs(6), async {
+            let started = Instant::now();
+            let (exchange, userinfo) = tokio::join!(
+                exchange_code_with_client(&client, &provider, &secret, "fixture-code"),
+                get_oauth_user_info_with_client(&client, &provider, "fixture-token"),
+            );
+            assert!(started.elapsed() < Duration::from_secs(6));
+            (exchange, userinfo)
+        })
+        .await
+        .expect("OAuth upstream requests must have a bounded total duration");
+
+        assert!(bounded.0.is_err(), "stalled token exchange must fail");
+        assert!(bounded.1.is_err(), "stalled userinfo request must fail");
+        fixture.abort();
+        let _ = fixture.await;
     }
 
     #[test]
