@@ -219,6 +219,13 @@ jobs:
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
         time cargo test --locked --test k1_postgres_process_competition -- --ignored --test-threads=1 --nocapture
 
+    - name: Run K1.2 restricted role boundary acceptance
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$RUNNER_TEMP/keylo-coverage-env.sh"
+        time cargo test --locked --test k1_postgres_role_boundary -- --ignored --test-threads=1 --nocapture
+
     - name: Code Coverage
       shell: bash
       run: |
