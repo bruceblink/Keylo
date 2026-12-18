@@ -986,6 +986,85 @@ async fn lock09_postgres_lost_commit_ack_preserves_active_lock() {
     observer.close().await;
 }
 
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn lock10_postgres_lost_commit_ack_marks_unlocked_recheck_unavailable() {
+    use sqlx::postgres::{PgConnectOptions, PgSslMode};
+    use std::time::Duration;
+    use tokio::{net::TcpListener, sync::oneshot};
+
+    let observer = test_pool().await;
+    let digest = [0xC2; 32];
+    let snapshot = recheck_fixture(&observer, &digest).await;
+    let observer_store = PostgresSecurityStateStore::new(&observer);
+    assert_eq!(
+        observer_store.record_login_failure(&digest, 3, 3600).await,
+        LoginFailureDecision::Recorded { count: 1 }
+    );
+    assert_eq!(recheck_audits(&observer, &snapshot.id).await, 0);
+
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let options: PgConnectOptions = database_url.parse().expect("parse PostgreSQL test URL");
+    let upstream_host = options.get_host().to_owned();
+    let upstream_port = options.get_port();
+    assert!(
+        matches!(upstream_host.as_str(), "localhost" | "127.0.0.1" | "::1"),
+        "plaintext protocol fault proxy requires an isolated loopback database"
+    );
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind local PostgreSQL fault proxy");
+    let proxy_port = listener.local_addr().expect("read proxy address").port();
+    let options = options
+        .host("127.0.0.1")
+        .port(proxy_port)
+        .ssl_mode(PgSslMode::Disable);
+    let (dropped_tx, dropped_rx) = oneshot::channel();
+
+    let exercise = async {
+        let fault_pool = PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(2))
+            .connect_with(options)
+            .await
+            .expect("connect through PostgreSQL fault proxy");
+        let store = PostgresSecurityStateStore::new(&fault_pool);
+        let decision = store.recheck_verified_user(&snapshot, &digest, 3).await;
+        dropped_rx
+            .await
+            .expect("proxy must observe and withhold PostgreSQL COMMIT completion");
+
+        // The transaction outcome is unknown after the COMMIT acknowledgement is lost.
+        // Unavailable prevents this storage result from being treated as a credential grant.
+        assert_eq!(decision, LoginRecheckDecision::Unavailable);
+        let state_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM public.security_login_states WHERE key_digest = $1",
+        )
+        .bind(digest)
+        .fetch_one(&observer)
+        .await
+        .expect("read login state after unknown commit outcome");
+        assert!(matches!(state_count, 0 | 1));
+        let audit_count = recheck_audits(&observer, &snapshot.id).await;
+        assert!(matches!(audit_count, 0 | 1));
+        fault_pool.close().await;
+    };
+
+    let proxy = commit_ack_fault_proxy(listener, &upstream_host, upstream_port, dropped_tx);
+    tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::select! {
+            () = exercise => {},
+            result = proxy => panic!("PostgreSQL fault proxy stopped unexpectedly: {result:?}"),
+        }
+    })
+    .await
+    .expect("COMMIT acknowledgement loss and unknown outcome must be bounded");
+
+    cleanup_recheck_fixture(&observer, &digest, &snapshot.id).await;
+    observer.close().await;
+}
+
 const RECHECK_PASSWORD: &str = "K1.2-Fixture-Password-42!";
 
 async fn recheck_fixture(pool: &PgPool, digest: &[u8; 32]) -> keylo::models::User {
