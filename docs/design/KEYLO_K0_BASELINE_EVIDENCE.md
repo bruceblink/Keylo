@@ -42,7 +42,7 @@ Keylo 在新建 PostgreSQL 17.12 测试库实际执行 46 项 SQLx 迁移并读�
 
 ## 4. 可复跑执行器与第二次隔离验收
 
-新增 [K0 运行基线执行器](../../scripts/check_k0_runtime_baseline.py) 及 [单元测试](../../scripts/test_check_k0_runtime_baseline.py)。该工具仅针对现行 PostgreSQL + Redis 运行时的隔离基线，不接收外部服务地址或真实凭据。要求 Linux、固定 Rust 工具链、本地 Docker 及独立测试资源；构建指定的干净源码 SHA。使用随机回环端口、随机 fixture 标记、临时合成凭据、固定镜像 digest、CPU affinity、退出时按标签清理并确认无遗留容器。证据仅在成功清理后以不可覆盖的方式发布；不写入令牌或凭据。CI 只增加其 10 项无 Docker 单元测试，真实性能实验在独立环境手工执行，不能用 CI 模拟代替。
+新增 [K0 运行基线执行器](../../scripts/check_k0_runtime_baseline.py)。该工具仅针对现行 PostgreSQL + Redis 运行时的隔离基线，不接收外部服务地址或真实凭据。要求 Linux、固定 Rust 工具链、本地 Docker 及独立测试资源；构建指定的干净源码 SHA。使用随机回环端口、随机 fixture 标记、临时合成凭据、固定镜像 digest、CPU affinity、退出时按标签清理并确认无遗留容器。证据仅在成功清理后以不可覆盖的方式发布；不写入令牌或凭据。真实性能实验在独立环境手工执行，不能用 CI 模拟代替。
 
 在独立 Linux 验收环境准备如下依赖：
 
@@ -398,6 +398,31 @@ GitHub Actions [独立实验 49490140136](https://github.com/bruceblink/Keylo/ac
 - 10/10 未提交标记对独立连接不可见，原 backend 退出后同一单连接池通过新 backend 查询恢复。无自动重试。耗时为本 fixture 局部观察，不冻结生产阈值。
 
 证明相同客户端传输错误可能对应不同的已提交状态；权威操作必须保守处理结果未知且不自动补偿/重试。仍不证明认证事务实际提交后应答丢失、HTTP token 交付、崩溃持久性或真实网络。K1.2/K1.3 须在真实后端固定向量中验证未确认提交不得允许认证、额度自动回补或 OAuth state 恢复。下一项：单会话接管取消状态观察。
+
+### 22.2 当前主线 Rust 集成测试复验
+
+2026-12-18 UTC 在当前工作树使用现有 Rust 集成测试
+`rate13_postgres_lost_commit_ack_returns_unavailable_without_replay`，通过本机回环
+PostgreSQL 代理在实际 SQLx 连接上丢弃服务端 `CommandComplete(COMMIT)` 应答。测试命令为：
+
+```bash
+cargo test --locked --test k1_postgres_security_state \
+  rate13_postgres_lost_commit_ack_returns_unavailable_without_replay \
+  -- --ignored --nocapture --exact --test-threads=1
+```
+
+测试使用一次性 `postgres:17-alpine` 容器，容器内 `server_version=17.12`，镜像摘要为
+`sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325`。结果为
+`1 passed; 0 failed; 24 filtered out`，容器删除后复查无遗留。该测试实际验证：服务端已经
+确认第一次 COMMIT 时，客户端收到 `RatePairDecision::Unavailable`；独立连接观察两条状态均已
+提交，之后显式发起的第二次操作在恢复连接上成功，两个状态计数各增加到 2。测试没有自动重放
+第一次操作。
+
+本次只使用 Rust 集成测试和 PostgreSQL Docker 服务，没有运行 Python 单元测试、集成测试或
+GitHub CI。它覆盖当前 PostgreSQL 安全状态适配器的单次 COMMIT 应答丢失和连接池恢复，不能
+替代冻结探针的五组故障矩阵，也不能证明认证 HTTP 事务、Token 交付、真实网络、TLS、主机崩溃
+持久性或生产部署行为。历史 `check_k0_sqlx_commit_ack.py` 如继续保留，仍是需要 Python 3、
+Docker 和独立 fixture 的编排执行器；本次结果不把该执行器的未运行状态写成通过。
 
 ## 23. 单用户会话强制接管取消（研究专项已验收）
 
