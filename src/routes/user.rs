@@ -60,6 +60,81 @@ fn invalid_password_response(message: &str) -> (StatusCode, Json<serde_json::Val
     )
 }
 
+/// Resolve a signed administrator Tenant scope before reading or mutating a user.
+/// Platform administrators use explicit Global scope; tenant administrators must
+/// have active membership and the target user must belong to the same organization.
+async fn resolve_admin_user_scope(
+    state: &AppState,
+    claims: &Claims,
+    target_user_id: Option<&str>,
+) -> Result<Option<String>, (StatusCode, Json<serde_json::Value>)> {
+    let db = require_db(state)?;
+    if let Some(organization_id) = claims.organization_id.as_deref() {
+        let actor_principal_id = claims.principal_id.as_deref().ok_or_else(|| {
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"success": false, "error": "Missing principal context"})),
+            )
+        })?;
+        let actor_member = crate::db::user::principal_is_active_in_organization(
+            db,
+            actor_principal_id,
+            organization_id,
+        )
+        .await
+        .map_err(|error| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"success": false, "error": error.to_string()})),
+            )
+        })?;
+        if !actor_member {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(json!({"success": false, "error": "Active organization membership required"})),
+            ));
+        }
+        if let Some(user_id) = target_user_id {
+            let target_member =
+                crate::db::user::user_is_active_in_organization(db, user_id, organization_id)
+                    .await
+                    .map_err(|error| {
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({"success": false, "error": error.to_string()})),
+                        )
+                    })?;
+            if !target_member {
+                return Err((
+                    StatusCode::FORBIDDEN,
+                    Json(
+                        json!({"success": false, "error": "User is outside the active organization"}),
+                    ),
+                ));
+            }
+        }
+        return Ok(Some(organization_id.to_string()));
+    }
+    if claims.has_scope("admin") || claims.has_role("admin") {
+        return Ok(None);
+    }
+    Err((
+        StatusCode::FORBIDDEN,
+        Json(json!({"success": false, "error": "Administrator context required"})),
+    ))
+}
+
+fn require_global_user_admin(claims: &Claims) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
+    if claims.organization_id.is_none() && (claims.has_scope("admin") || claims.has_role("admin")) {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({"success": false, "error": "Platform administrator context required"})),
+        ))
+    }
+}
+
 pub fn user_routes() -> Router<AppState> {
     admin_user_routes().merge(self_user_routes())
 }
@@ -109,10 +184,12 @@ pub fn self_user_routes() -> Router<AppState> {
 }
 
 async fn list_users_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> ApiResponse {
     let db = require_db(&state)?;
+    let organization_id = resolve_admin_user_scope(&state, &claims, None).await?;
     let limit = params
         .get("limit")
         .and_then(|value| value.parse::<i64>().ok())
@@ -124,7 +201,15 @@ async fn list_users_handler(
         .unwrap_or(0)
         .max(0);
 
-    match list_users_page(db, limit, offset).await {
+    match list_users_page_in_verified_scope(
+        db,
+        claims.principal_id.as_deref(),
+        organization_id.as_deref(),
+        limit,
+        offset,
+    )
+    .await
+    {
         Ok((users, has_more)) => Ok(Json(json!({
             "success": true,
             "data": users,
@@ -146,10 +231,12 @@ async fn list_users_handler(
 }
 
 async fn create_user_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Json(req): Json<CreateUserRequest>,
 ) -> ApiResponse {
     let db = require_db(&state)?;
+    require_global_user_admin(&claims)?;
 
     if let Err(msg) = validate_optional_password(req.password.as_deref()) {
         return Err(invalid_password_response(msg));
@@ -188,6 +275,7 @@ async fn provision_user_handler(
     Json(req): Json<ProvisionUserRequest>,
 ) -> ApiResponse {
     let db = require_db(&state)?;
+    require_global_user_admin(&claims)?;
 
     if let Err(msg) = validate_optional_password(req.password.as_deref()) {
         return Err(invalid_password_response(msg));
@@ -291,10 +379,12 @@ async fn provision_user_handler(
 }
 
 async fn get_user_effective_permissions_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Path(user_id): Path<String>,
 ) -> ApiResponse {
     let db = require_db(&state)?;
+    resolve_admin_user_scope(&state, &claims, Some(&user_id)).await?;
 
     match get_effective_permissions(db, &user_id).await {
         Ok((roles, permissions)) => Ok(Json(json!({
@@ -316,10 +406,12 @@ async fn get_user_effective_permissions_handler(
 }
 
 async fn get_user_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Path(user_id): Path<String>,
 ) -> ApiResponse {
     let db = require_db(&state)?;
+    resolve_admin_user_scope(&state, &claims, Some(&user_id)).await?;
 
     match crate::db::user::get_user_by_id(db, &user_id).await {
         Ok(Some(user)) => Ok(Json(json!({
@@ -350,6 +442,8 @@ async fn update_user_handler(
     Json(req): Json<UpdateUserRequest>,
 ) -> ApiResponse {
     let db = require_db(&state)?;
+
+    resolve_admin_user_scope(&state, &claims, Some(&user_id)).await?;
 
     if req.password.is_some() || req.active == Some(false) {
         crate::routes::mfa::require_recent_mfa_for_user_claims(&state, &claims).await?;
@@ -398,6 +492,8 @@ async fn delete_user_handler(
 ) -> ApiResponse {
     let db = require_db(&state)?;
 
+    resolve_admin_user_scope(&state, &claims, Some(&user_id)).await?;
+
     crate::routes::mfa::require_recent_mfa_for_user_claims(&state, &claims).await?;
 
     match crate::db::user::delete_user(db, &user_id, Some(&claims.sub)).await {
@@ -429,6 +525,8 @@ async fn reset_user_password_handler(
     Json(req): Json<ResetPasswordRequest>,
 ) -> ApiResponse {
     let db = require_db(&state)?;
+
+    resolve_admin_user_scope(&state, &claims, Some(&user_id)).await?;
 
     crate::routes::mfa::require_recent_mfa_for_user_claims(&state, &claims).await?;
 
@@ -466,6 +564,8 @@ async fn verify_user_email_handler(
     Path(user_id): Path<String>,
 ) -> ApiResponse {
     let db = require_db(&state)?;
+
+    resolve_admin_user_scope(&state, &claims, Some(&user_id)).await?;
 
     crate::routes::mfa::require_recent_mfa_for_user_claims(&state, &claims).await?;
 

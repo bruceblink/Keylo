@@ -124,6 +124,101 @@ pub async fn list_users(pool: &PgPool, limit: i64, offset: i64) -> Result<Vec<Us
     Ok(list_users_page(pool, limit, offset).await?.0)
 }
 
+/// List users inside an explicitly verified Tenant or Global scope.
+/// Tenant rows are limited to active organization members for the verified
+/// actor. Platform callers use the explicit Global scope branch.
+pub async fn list_users_page_in_verified_scope(
+    pool: &PgPool,
+    actor_principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<User>, bool)> {
+    let mut transaction = pool.begin().await?;
+    if let Some(organization_id) = organization_id {
+        let actor_principal_id = actor_principal_id
+            .ok_or_else(|| anyhow::anyhow!("user_tenant_scope_requires_principal"))?;
+        crate::db::set_tenant_context_for_organization(
+            &mut transaction,
+            actor_principal_id,
+            organization_id,
+        )
+        .await?;
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
+    let limit = limit.max(0);
+    let mut rows = if let Some(organization_id) = organization_id {
+        sqlx::query_as::<_, User>(
+            "SELECT u.id, u.username, u.email, u.email_verified, u.password_change_required,
+                    u.user_class, u.password_hash, u.active, u.created_at, u.updated_at
+             FROM users u
+             INNER JOIN principals p ON p.principal_type = 'user' AND p.ref_id = u.id
+             INNER JOIN organization_memberships m
+                ON m.principal_id = p.id AND m.organization_id = $1 AND m.status = 'active'
+             ORDER BY u.created_at DESC LIMIT $2 OFFSET $3",
+        )
+        .bind(organization_id)
+        .bind(limit.saturating_add(1))
+        .bind(offset.max(0))
+        .fetch_all(&mut *transaction)
+        .await?
+    } else {
+        sqlx::query_as::<_, User>(
+            "SELECT id, username, email, email_verified, password_change_required,
+                    user_class, password_hash, active, created_at, updated_at
+             FROM users ORDER BY created_at DESC LIMIT $1 OFFSET $2",
+        )
+        .bind(limit.saturating_add(1))
+        .bind(offset.max(0))
+        .fetch_all(&mut *transaction)
+        .await?
+    };
+    let has_more = rows.len() > limit as usize;
+    rows.truncate(limit as usize);
+    transaction.commit().await?;
+    Ok((rows, has_more))
+}
+
+/// Verify that one user is an active member of the requested organization.
+pub async fn user_is_active_in_organization(
+    pool: &PgPool,
+    user_id: &str,
+    organization_id: &str,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1
+             FROM principals p
+             INNER JOIN organization_memberships m ON m.principal_id = p.id
+             WHERE p.principal_type = 'user' AND p.ref_id = $1
+               AND m.organization_id = $2 AND m.status = 'active'
+         )",
+    )
+    .bind(user_id)
+    .bind(organization_id)
+    .fetch_one(pool)
+    .await?)
+}
+
+/// Verify that a principal has an active membership in one organization.
+pub async fn principal_is_active_in_organization(
+    pool: &PgPool,
+    principal_id: &str,
+    organization_id: &str,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM organization_memberships
+             WHERE principal_id = $1 AND organization_id = $2 AND status = 'active'
+         )",
+    )
+    .bind(principal_id)
+    .bind(organization_id)
+    .fetch_one(pool)
+    .await?)
+}
+
 /// 创建用户，并将本地邮箱默认为未验证。
 pub async fn create_user(
     pool: &PgPool,
