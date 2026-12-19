@@ -13,7 +13,7 @@ fn account_page_html() -> Response {
         Ok(html) => Html(html).into_response(),
         Err(_) => Html(
             r#"<!doctype html><html><head><meta charset="utf-8"><title>Keylo Account Recovery</title></head>
-<body><h1>Keylo Account Recovery UI is not built</h1><p>Run <code>cd web && npm install && npm run build</code>, or use <code>npm run dev</code> during frontend development.</p></body></html>"#,
+<body><div id="root"></div><p>Keylo Account Recovery UI is not built. Run <code>cd web &amp;&amp; npm install &amp;&amp; npm run build</code>, or use <code>npm run dev</code> during frontend development.</p></body></html>"#,
         )
         .into_response(),
     };

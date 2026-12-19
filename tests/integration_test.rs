@@ -1693,10 +1693,7 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
-        let client_id = format!(
-            "oidc-browser-login-{}",
-            TEST_PREFIX_COUNTER.fetch_add(1, Ordering::Relaxed)
-        );
+        let client_id = format!("oidc-browser-login-{}", uuid::Uuid::new_v4().simple());
         let create = server
             .post("/v1/admin/oidc/clients")
             .add_header("Authorization", format!("Bearer {admin_token}"))
