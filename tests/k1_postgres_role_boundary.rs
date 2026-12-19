@@ -38,6 +38,7 @@ async fn drop_role(owner: &PgPool, role: &str) {
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "REVOKE ALL ON SCHEMA public FROM \"{role}\";
          REVOKE ALL ON TABLE public.security_rate_buckets, public.security_login_states,
+             public.oauth_authorization_transactions,
              public.users, public._sqlx_migrations FROM \"{role}\";
          DROP ROLE IF EXISTS \"{role}\""
     )))
@@ -66,7 +67,8 @@ async fn security_state_runtime_role_has_minimal_dml_and_no_ddl_access() {
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "GRANT USAGE ON SCHEMA public TO \"{role}\";
              GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
-               public.security_rate_buckets, public.security_login_states TO \"{role}\";
+               public.security_rate_buckets, public.security_login_states,
+               public.oauth_authorization_transactions TO \"{role}\";
              REVOKE ALL ON TABLE public.users, public._sqlx_migrations FROM \"{role}\""
         )))
         .execute(&owner)
@@ -87,7 +89,11 @@ async fn security_state_runtime_role_has_minimal_dml_and_no_ddl_access() {
         .expect("read restricted role identity");
         assert_eq!(identity, (role.clone(), false, false));
 
-        for table in ["security_rate_buckets", "security_login_states"] {
+        for table in [
+            "security_rate_buckets",
+            "security_login_states",
+            "oauth_authorization_transactions",
+        ] {
             let privileges: (bool, bool, bool, bool, bool) = sqlx::query_as(
                 "SELECT has_table_privilege(current_user, $1, 'SELECT'),
                         has_table_privilege(current_user, $1, 'INSERT'),
@@ -106,6 +112,7 @@ async fn security_state_runtime_role_has_minimal_dml_and_no_ddl_access() {
         let mut transaction = runtime.begin().await.expect("begin runtime DML transaction");
         let rate_digest = [0xD1_u8; 32];
         let login_digest = [0xD2_u8; 32];
+        let oauth_state = uuid::Uuid::new_v4().to_string();
         sqlx::query(
             "INSERT INTO public.security_rate_buckets
              (scope, key_digest, bucket_start, \"count\", expires_at)
@@ -137,6 +144,31 @@ async fn security_state_runtime_role_has_minimal_dml_and_no_ddl_access() {
             .execute(&mut *transaction)
             .await
             .expect("runtime role can delete login state");
+        // 使用回滚事务验证 OAuth transaction 的完整 DML 权限，不留下测试状态。
+        sqlx::query(
+            "INSERT INTO public.oauth_authorization_transactions
+             (state, transaction, expires_at)
+             VALUES ($1, '{\"provider\":\"role-boundary\"}'::jsonb,
+                     CURRENT_TIMESTAMP + INTERVAL '1 hour')",
+        )
+        .bind(&oauth_state)
+        .execute(&mut *transaction)
+        .await
+        .expect("runtime role can insert OAuth transaction");
+        sqlx::query(
+            "UPDATE public.oauth_authorization_transactions
+             SET transaction = '{\"updated\":true}'::jsonb
+             WHERE state = $1",
+        )
+        .bind(&oauth_state)
+        .execute(&mut *transaction)
+        .await
+        .expect("runtime role can update OAuth transaction");
+        sqlx::query("DELETE FROM public.oauth_authorization_transactions WHERE state = $1")
+            .bind(&oauth_state)
+            .execute(&mut *transaction)
+            .await
+            .expect("runtime role can delete OAuth transaction");
         transaction.rollback().await.expect("rollback runtime DML probe");
         runtime.close().await;
 
@@ -155,6 +187,16 @@ async fn security_state_runtime_role_has_minimal_dml_and_no_ddl_access() {
         expect_runtime_denied(
             &runtime_url,
             "ALTER TABLE public.security_rate_buckets ADD COLUMN k1_runtime_role_denied INTEGER",
+        )
+        .await;
+        expect_runtime_denied(
+            &runtime_url,
+            "TRUNCATE TABLE public.oauth_authorization_transactions",
+        )
+        .await;
+        expect_runtime_denied(
+            &runtime_url,
+            "ALTER TABLE public.oauth_authorization_transactions ADD COLUMN k1_runtime_role_denied INTEGER",
         )
         .await;
     }
