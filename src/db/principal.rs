@@ -1089,13 +1089,18 @@ pub async fn cleanup_old_authorization_audit_logs(
     pool: &PgPool,
     retention_days: i64,
 ) -> Result<u64> {
+    let mut transaction = pool.begin().await?;
+    // Authorization-audit retention is a platform maintenance task and must
+    // use explicit Global scope before deleting Tenant and platform rows.
+    crate::db::set_global_scope(&mut transaction).await?;
     let result = sqlx::query(
         "DELETE FROM authorization_audit_logs
          WHERE created_at < NOW() - ($1::text || ' days')::interval",
     )
     .bind(retention_days)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(result.rows_affected())
 }

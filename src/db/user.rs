@@ -310,7 +310,9 @@ pub async fn set_user_class(
     }
 
     let mut transaction = pool.begin().await?;
-    set_user_scope_or_global(&mut transaction, user_id).await?;
+    // Classification changes also remove legacy platform roles. Keep those
+    // compatibility writes in explicit Global scope.
+    crate::db::set_global_scope(&mut transaction).await?;
     // Serialize classification changes with platform-role assignment. A user
     // may not become an external customer while retaining platform authority.
     let current_user_class: Option<String> =
@@ -1072,6 +1074,7 @@ pub async fn provision_user_with_roles_as_class(
         anyhow::bail!("invalid_user_class");
     }
     let mut tx = pool.begin().await?;
+    crate::db::set_global_scope(&mut tx).await?;
 
     let user_id = Uuid::new_v4().to_string();
     let password_hash = if let Some(p) = password {

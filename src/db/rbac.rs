@@ -1,8 +1,21 @@
 use anyhow::Result;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::models::*;
+
+/// Start a transaction for platform role and permission metadata.
+///
+/// Role definitions, permission definitions, role-permission bindings, and
+/// their history are platform records. Their writers must select Global
+/// explicitly before reading or changing the compatibility tables.
+async fn begin_platform_scope_transaction<'a>(
+    pool: &'a PgPool,
+) -> Result<Transaction<'a, Postgres>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    Ok(transaction)
+}
 
 pub fn valid_role_assignable_to(assignable_to: &str) -> bool {
     matches!(
@@ -199,6 +212,7 @@ async fn create_role_with_scope(
 
     let id = Uuid::new_v4().to_string();
     let now = chrono::Local::now().naive_utc();
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
 
     let role = sqlx::query_as::<_, Role>(
         r#"
@@ -215,8 +229,9 @@ async fn create_role_with_scope(
     .bind(scope)
     .bind(now)
     .bind(now)
-    .fetch_one(pool)
+    .fetch_one(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(role)
 }
@@ -287,7 +302,7 @@ pub async fn update_role(
     if assignable_to.is_some_and(|value| !valid_role_assignable_to(value)) {
         anyhow::bail!("invalid_assignable_to");
     }
-    let mut transaction = pool.begin().await?;
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     if !lock_role_for_update(&mut transaction, role_id).await? {
         transaction.commit().await?;
         return Ok(None);
@@ -334,6 +349,7 @@ pub async fn create_role_change_history(
     before: &Role,
     after: &Role,
 ) -> Result<()> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     sqlx::query(
         r#"
         INSERT INTO role_change_history
@@ -348,8 +364,9 @@ pub async fn create_role_change_history(
     .bind(change_reason)
     .bind(serde_json::to_value(before)?)
     .bind(serde_json::to_value(after)?)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(())
 }
@@ -403,7 +420,7 @@ pub async fn restore_role(
     target: &Role,
     expected_version: i64,
 ) -> Result<Option<Role>> {
-    let mut transaction = pool.begin().await?;
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     if !lock_role_for_update(&mut transaction, role_id).await? {
         transaction.commit().await?;
         return Ok(None);
@@ -442,10 +459,12 @@ pub async fn restore_role(
 
 /// 删除角色
 pub async fn delete_role(pool: &PgPool, role_id: &str) -> Result<bool> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let result = sqlx::query("DELETE FROM roles WHERE id = $1")
         .bind(role_id)
-        .execute(pool)
+        .execute(&mut *transaction)
         .await?;
+    transaction.commit().await?;
 
     Ok(result.rows_affected() > 0)
 }
@@ -459,6 +478,7 @@ pub async fn create_permission(
 ) -> Result<Permission> {
     let id = Uuid::new_v4().to_string();
     let now = chrono::Local::now().naive_utc();
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
 
     let permission = sqlx::query_as::<_, Permission>(
         r#"
@@ -472,8 +492,9 @@ pub async fn create_permission(
     .bind(description)
     .bind(now)
     .bind(now)
-    .fetch_one(pool)
+    .fetch_one(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(permission)
 }
@@ -563,6 +584,7 @@ pub async fn update_permission(
     expected_version: Option<i64>,
 ) -> Result<Option<Permission>> {
     let now = chrono::Local::now().naive_utc();
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
 
     let permission = sqlx::query_as::<_, Permission>(
         r#"
@@ -580,8 +602,9 @@ pub async fn update_permission(
     .bind(description)
     .bind(now)
     .bind(expected_version)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(permission)
 }
@@ -594,6 +617,7 @@ pub async fn create_permission_change_history(
     before: &Permission,
     after: &Permission,
 ) -> Result<()> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     sqlx::query(
         r#"
         INSERT INTO permission_change_history
@@ -608,8 +632,9 @@ pub async fn create_permission_change_history(
     .bind(change_reason)
     .bind(serde_json::to_value(before)?)
     .bind(serde_json::to_value(after)?)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(())
 }
@@ -665,7 +690,8 @@ pub async fn restore_permission(
     target: &Permission,
     expected_version: i64,
 ) -> Result<Option<Permission>> {
-    Ok(sqlx::query_as::<_, Permission>(
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
+    let permission = sqlx::query_as::<_, Permission>(
         r#"
         UPDATE permissions
         SET name = $2,
@@ -680,16 +706,20 @@ pub async fn restore_permission(
     .bind(&target.name)
     .bind(&target.description)
     .bind(expected_version)
-    .fetch_optional(pool)
-    .await?)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(permission)
 }
 
 /// 删除权限
 pub async fn delete_permission(pool: &PgPool, permission_id: &str) -> Result<bool> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let result = sqlx::query("DELETE FROM permissions WHERE id = $1")
         .bind(permission_id)
-        .execute(pool)
+        .execute(&mut *transaction)
         .await?;
+    transaction.commit().await?;
 
     Ok(result.rows_affected() > 0)
 }
@@ -722,6 +752,9 @@ pub async fn assign_roles_to_user_batch(
     }
 
     let mut transaction = pool.begin().await?;
+    // user_roles and principal_roles are platform-scope compatibility tables.
+    // Select Global explicitly before any legacy binding is read or written.
+    crate::db::set_global_scope(&mut transaction).await?;
     // Lock the user before checking class and writing roles so a concurrent
     // demotion cannot race a platform-role assignment.
     let user_class: String = sqlx::query("SELECT user_class FROM users WHERE id = $1 FOR UPDATE")
@@ -788,6 +821,7 @@ pub async fn assign_roles_to_user_batch(
 /// 撤销用户的角色
 pub async fn revoke_role_from_user(pool: &PgPool, user_id: &str, role_id: &str) -> Result<bool> {
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let user_exists = sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
         .bind(user_id)
         .fetch_optional(&mut *transaction)
@@ -903,13 +937,15 @@ pub async fn assign_permission_to_role(
     role_id: &str,
     permission_id: &str,
 ) -> Result<()> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     sqlx::query(
         "INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
     )
     .bind(role_id)
     .bind(permission_id)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(())
 }
@@ -933,12 +969,14 @@ pub async fn revoke_permission_from_role(
     role_id: &str,
     permission_id: &str,
 ) -> Result<bool> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let result =
         sqlx::query("DELETE FROM role_permissions WHERE role_id = $1 AND permission_id = $2")
             .bind(role_id)
             .bind(permission_id)
-            .execute(pool)
+            .execute(&mut *transaction)
             .await?;
+    transaction.commit().await?;
 
     Ok(result.rows_affected() > 0)
 }
