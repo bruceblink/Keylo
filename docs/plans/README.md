@@ -12,11 +12,13 @@
 - K1.2 Redis readiness：已推送 `85bfd95`；生产仅 OAuth 和 security 都为 postgres 时跳过 Redis readiness，混合 backend 强制检查 Redis readiness；startup Rust tests 2/2，配置测试 3/3，fmt/Clippy 通过。
 - K1.3 typed OAuth AppState：已推送 `0a66eff`，强制 PostgreSQL 使用 `SecurityStateKey` typed store/consume；真实 IdP 留待后续部署验证，HTTP 时限、性能判据和生产客户清单不作为当前核心阻塞。
 - K1.3 Rust API/workspace 回归：已推送 `4fa135d`；account fallback 在缺少 `web/dist` 时保留 `<div id="root"></div>`，OIDC API mock 使用 UUID `client_id`；两个精确 Rust API tests 1/1 + 1/1，`TEST_DATABASE_URL` 设置后 lib 244/244（14 ignored）、database integration 32/32、customer-support 1/1，之前两个 integration failures 已修复；未使用 Python 测试。
+- Auth0 内置身份源：已推送 `56b661c`；管理员创建请求支持 `source_type=auth0`，入口规范化为现有 `oidc_upstream`，支持 tenant/domain、默认 OIDC scopes 和 `connection=github`，Rust/API mock 与 workspace 回归通过；真实 Auth0/GitHub 网络不作为 K1 核心阻塞。
 - K1.5 使用 PostgreSQL-only 全新安装初始化；旧 Redis 状态迁移、迁移 CLI 和旧数据卷转换不在 3.0 当前范围。
+- K1.5 PostgreSQL-only Compose：已推送 `1e50618`；seed-admin 成功后默认关闭 setup wizard，Docker 29.10.1、Compose 5.8.1 和 PostgreSQL 17-alpine 的 config/build、启动、健康检查、管理员 API、运行角色权限和重启恢复通过；真实生产切换、镜像 digest 和多节点保持独立边界。
 - 历史 K0 Python 研究执行器及其专用工作流已经删除；当前 K0/K1 验收只使用 Rust 测试和真实 PostgreSQL 集成测试，部署/发布 Python 工具仍按现有流程保留。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的待决事项；不代表 K3 已实现。
-- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、初始化路径、未完成项和下一阶段限制；不代表任何阶段已完成。
+- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、初始化路径、未完成项和下一阶段限制；当前 K0/K1 核心已阶段验收，K2 已获授权但尚未完成。
 - [K4 API 路由注册表基线（候选）](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：记录当前路由挂载、访问检查和注册表缺口；不代表 K4 已实现。
 - [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)：历史交付、现有能力及未决安全证据；不作为并行新增路线。
 
