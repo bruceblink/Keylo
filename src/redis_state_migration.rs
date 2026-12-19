@@ -1,7 +1,7 @@
 //! legacy Redis 安全状态迁移计划的纯函数分类。
 //!
-//! 本模块不连接 Redis 或 PostgreSQL，也不执行迁移写入。它只接收已经
-//! 读取的脱敏映射、TTL、值类型和目标行状态，并生成计数与原因标签。
+//! 默认路径只生成脱敏分类和只读迁移计划。OAuth apply API 是单独的显式
+//! 写入入口；它不会删除 Redis 状态，不处理 rate/lock，也不接入 AppState。
 
 use crate::models::OAuthAuthorizationTransaction;
 use crate::redis_inventory::LegacyKeyMapping;
@@ -9,8 +9,8 @@ use chrono::{DateTime, TimeZone, Utc};
 use redis::AsyncCommands;
 use serde::Serialize;
 use serde_json::Value;
-use sqlx::PgPool;
-use std::collections::BTreeMap;
+use sqlx::{PgPool, Postgres, Transaction};
+use std::collections::{BTreeMap, HashSet};
 
 /// 目标 PostgreSQL 行在分类前的只读状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -722,7 +722,7 @@ async fn target_state(
             );
         }
         let legacy_exists: Option<i64> = sqlx::query_scalar(
-            "SELECT 1 FROM public.oauth_authorization_transactions WHERE state = $1",
+            "SELECT 1::BIGINT FROM public.oauth_authorization_transactions WHERE state = $1",
         )
         .bind(state)
         .fetch_optional(pool)
@@ -772,4 +772,207 @@ fn legacy_rate_scope(logical: &str) -> Option<&'static str> {
         return Some("machine");
     }
     None
+}
+
+struct OAuthMigrationCandidate {
+    state: String,
+    payload: Value,
+    expires_at: DateTime<Utc>,
+    digest: [u8; 32],
+}
+
+/// 显式执行 OAuth Redis→PostgreSQL apply。
+///
+/// 函数先重新生成完整只读计划，并要求它与 `expected` 完全一致。只有
+/// 计划未变化、OAuth 候选全部有效且目标没有 legacy/mismatch 行时，才在
+/// 一个 PostgreSQL 事务中写入 typed OAuth metadata。Redis key 不会删除或
+/// 修改；rate、lock 和 AppState 不属于该入口。
+pub async fn apply_oauth_state_migration(
+    redis_url: &str,
+    pool: &PgPool,
+    key_prefix: &str,
+    rate_window_seconds: i64,
+    expected: &MigrationPlanSummary,
+) -> anyhow::Result<MigrationPlanSummary> {
+    let current = build_redis_state_migration_plan_with_target(
+        redis_url,
+        pool,
+        key_prefix,
+        rate_window_seconds,
+    )
+    .await?;
+    if &current != expected {
+        return Err(anyhow::anyhow!("migration_plan_changed"));
+    }
+    if current
+        .by_family
+        .get("oauth:state")
+        .is_some_and(|family| family.conflicts > 0 || family.invalid > 0)
+    {
+        return Err(anyhow::anyhow!("oauth_migration_conflict"));
+    }
+    let candidates = read_oauth_candidates(redis_url, key_prefix).await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|_| anyhow::anyhow!("postgres transaction unavailable"))?;
+    for candidate in candidates {
+        match oauth_target_state_in_transaction(&mut transaction, key_prefix, &candidate).await? {
+            MigrationTargetState::Missing => {
+                sqlx::query(
+                    "INSERT INTO public.oauth_authorization_transactions
+                         (state, transaction, expires_at, state_digest, state_key_version,
+                          state_key_family, state_key_namespace, state_key_logical_key)
+                     VALUES ($1, $2, $3, $4, 1, 3, $5, $1)",
+                )
+                .bind(&candidate.state)
+                .bind(&candidate.payload)
+                .bind(candidate.expires_at)
+                .bind(candidate.digest.to_vec())
+                .bind(key_prefix)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|_| anyhow::anyhow!("oauth migration insert failed"))?;
+            }
+            MigrationTargetState::Matching => {}
+            MigrationTargetState::Legacy | MigrationTargetState::Mismatch => {
+                return Err(anyhow::anyhow!("oauth_migration_conflict"));
+            }
+        }
+    }
+    transaction
+        .commit()
+        .await
+        .map_err(|_| anyhow::anyhow!("oauth migration commit failed"))?;
+    build_redis_state_migration_plan_with_target(redis_url, pool, key_prefix, rate_window_seconds)
+        .await
+}
+
+async fn read_oauth_candidates(
+    redis_url: &str,
+    key_prefix: &str,
+) -> anyhow::Result<Vec<OAuthMigrationCandidate>> {
+    let client =
+        redis::Client::open(redis_url).map_err(|_| anyhow::anyhow!("redis unavailable"))?;
+    let mut connection = client
+        .get_multiplexed_async_connection()
+        .await
+        .map_err(|_| anyhow::anyhow!("redis unavailable"))?;
+    let server_time_ms = redis_server_time_ms(&mut connection)
+        .await
+        .map_err(|_| anyhow::anyhow!("redis time unavailable"))?;
+    let now_seconds = server_time_ms / 1_000;
+    let pattern = format!("{key_prefix}:oauth:state:*");
+    let mut cursor = 0_u64;
+    let mut candidates = Vec::new();
+    let mut states = HashSet::new();
+    let mut digests = HashSet::new();
+    loop {
+        let (next, keys): (u64, Vec<String>) = redis::cmd("SCAN")
+            .arg(cursor)
+            .arg("MATCH")
+            .arg(&pattern)
+            .arg("COUNT")
+            .arg(256)
+            .query_async(&mut connection)
+            .await
+            .map_err(|_| anyhow::anyhow!("redis scan unavailable"))?;
+        for key in keys {
+            let suffix = key
+                .strip_prefix(&format!("{key_prefix}:"))
+                .unwrap_or_default();
+            let state = suffix.strip_prefix("oauth:state:").unwrap_or_default();
+            let typed_key = crate::security_state_key::SecurityStateKey::oauth(key_prefix, state)
+                .map_err(|_| anyhow::anyhow!("oauth migration key invalid"))?;
+            let ttl_ms: i64 = redis::cmd("PTTL")
+                .arg(&key)
+                .query_async(&mut connection)
+                .await
+                .map_err(|_| anyhow::anyhow!("redis ttl unavailable"))?;
+            if ttl_ms <= 0 {
+                return Err(anyhow::anyhow!("oauth migration ttl invalid"));
+            }
+            let raw: String = connection
+                .get(&key)
+                .await
+                .map_err(|_| anyhow::anyhow!("oauth migration value unavailable"))?;
+            let payload: Value =
+                serde_json::from_str(&raw).map_err(|_| anyhow::anyhow!("oauth payload invalid"))?;
+            if payload.get("version").and_then(Value::as_u64) != Some(1)
+                || payload.get("state").and_then(Value::as_str) != Some(state)
+            {
+                return Err(anyhow::anyhow!("oauth payload invalid"));
+            }
+            let transaction: OAuthAuthorizationTransaction =
+                serde_json::from_value(payload.clone())
+                    .map_err(|_| anyhow::anyhow!("oauth payload invalid"))?;
+            if !transaction.valid_at(state, now_seconds) {
+                return Err(anyhow::anyhow!("oauth payload invalid"));
+            }
+            let expires_at = Utc
+                .timestamp_opt(transaction.expires_at(), 0)
+                .single()
+                .ok_or_else(|| anyhow::anyhow!("oauth expiry invalid"))?;
+            if !states.insert(state.to_owned()) || !digests.insert(*typed_key.digest()) {
+                return Err(anyhow::anyhow!("oauth migration duplicate"));
+            }
+            candidates.push(OAuthMigrationCandidate {
+                state: state.to_owned(),
+                payload,
+                expires_at,
+                digest: *typed_key.digest(),
+            });
+        }
+        cursor = next;
+        if cursor == 0 {
+            break;
+        }
+    }
+    Ok(candidates)
+}
+
+async fn oauth_target_state_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    key_prefix: &str,
+    candidate: &OAuthMigrationCandidate,
+) -> anyhow::Result<MigrationTargetState> {
+    let row: Option<OAuthTargetRow> = sqlx::query_as(
+        "SELECT transaction, expires_at, state_key_version, state_key_family,
+                state_key_namespace, state_key_logical_key, state_digest
+         FROM public.oauth_authorization_transactions WHERE state_digest = $1",
+    )
+    .bind(candidate.digest.to_vec())
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(|_| anyhow::anyhow!("postgres read unavailable"))?;
+    if let Some((payload, expires_at, version, family, namespace, logical, _)) = row {
+        if version.is_none() && family.is_none() && namespace.is_none() && logical.is_none() {
+            return Ok(MigrationTargetState::Legacy);
+        }
+        return Ok(
+            if version == Some(1)
+                && family == Some(3)
+                && namespace.as_deref() == Some(key_prefix)
+                && logical.as_deref() == Some(candidate.state.as_str())
+                && payload == candidate.payload
+                && expires_at == candidate.expires_at
+            {
+                MigrationTargetState::Matching
+            } else {
+                MigrationTargetState::Mismatch
+            },
+        );
+    }
+    let legacy_exists: Option<i64> = sqlx::query_scalar(
+        "SELECT 1::BIGINT FROM public.oauth_authorization_transactions WHERE state = $1",
+    )
+    .bind(&candidate.state)
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(|_| anyhow::anyhow!("postgres read unavailable"))?;
+    Ok(if legacy_exists.is_some() {
+        MigrationTargetState::Legacy
+    } else {
+        MigrationTargetState::Missing
+    })
 }

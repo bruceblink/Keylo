@@ -6,9 +6,9 @@ use keylo::db::{init_db_pool, run_migrations};
 use keylo::models::{OAuthAuthorizationTransaction, OAuthProvider, OAuthTransactionPurpose};
 use keylo::redis_inventory::{map_legacy_suffix, LegacyKeyMapping};
 use keylo::redis_state_migration::{
-    build_redis_state_migration_plan, build_redis_state_migration_plan_with_target,
-    classify_mapping, MigrationClassification, MigrationPlanSummary, MigrationTargetState,
-    MigrationValueKind,
+    apply_oauth_state_migration, build_redis_state_migration_plan,
+    build_redis_state_migration_plan_with_target, classify_mapping, MigrationClassification,
+    MigrationPlanSummary, MigrationTargetState, MigrationValueKind,
 };
 use keylo::security_state_key::SecurityStateKey;
 use redis::AsyncCommands;
@@ -443,5 +443,210 @@ async fn redis_scanner_reads_postgres_target_metadata_without_writes() {
         .execute(&pool)
         .await
         .expect("clean rate target");
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires isolated Redis 8 and PostgreSQL 17 fixtures"]
+async fn oauth_apply_requires_expected_plan_and_keeps_redis_state() {
+    let redis_url = std::env::var("TEST_REDIS_URL").expect("TEST_REDIS_URL must be set");
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let pool = init_db_pool(&database_url)
+        .await
+        .expect("connect PostgreSQL fixture");
+    run_migrations(&pool)
+        .await
+        .expect("run PostgreSQL migrations");
+    let prefix = format!("keylo-oauth-apply-{}", Uuid::new_v4().simple());
+    let state = Uuid::new_v4().to_string();
+    let provider = OAuthProvider {
+        id: "oauth-apply-provider".to_owned(),
+        name: "OAuth apply provider".to_owned(),
+        client_id: "oauth-apply-client".to_owned(),
+        authorization_url: "https://idp.example.test/authorize".to_owned(),
+        token_url: "https://idp.example.test/token".to_owned(),
+        user_info_url: "https://idp.example.test/userinfo".to_owned(),
+        scope: "openid".to_owned(),
+        redirect_url: "https://keylo.example.test/callback".to_owned(),
+        active: true,
+        created_at: Utc::now().naive_utc(),
+        updated_at: Utc::now().naive_utc(),
+    };
+    let transaction = OAuthAuthorizationTransaction::new(
+        state.clone(),
+        Utc::now().timestamp() + 300,
+        &provider,
+        OAuthTransactionPurpose::Login,
+        "oauth-apply-proof",
+    );
+    let key = format!("{prefix}:oauth:state:{state}");
+    let value = serde_json::to_string(&transaction).expect("serialize apply transaction");
+    let client = redis::Client::open(redis_url.as_str()).expect("open Redis fixture");
+    let mut connection = client
+        .get_multiplexed_async_connection()
+        .await
+        .expect("connect Redis fixture");
+    redis::cmd("SET")
+        .arg(&key)
+        .arg(&value)
+        .arg("PX")
+        .arg(60_000)
+        .query_async::<()>(&mut connection)
+        .await
+        .expect("seed OAuth apply key");
+    let expected = build_redis_state_migration_plan_with_target(&redis_url, &pool, &prefix, 60)
+        .await
+        .expect("read expected OAuth plan");
+    assert_eq!(expected.ready, 1);
+    let before_value: Option<String> = connection
+        .get(&key)
+        .await
+        .expect("read Redis before dry run");
+    let before_rows: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.oauth_authorization_transactions WHERE state = $1",
+    )
+    .bind(&state)
+    .fetch_one(&pool)
+    .await
+    .expect("count OAuth rows before apply");
+    let dry_run = build_redis_state_migration_plan_with_target(&redis_url, &pool, &prefix, 60)
+        .await
+        .expect("run OAuth dry run");
+    assert_eq!(dry_run, expected);
+    assert_eq!(before_rows, 0);
+    assert_eq!(
+        connection.get::<_, Option<String>>(&key).await.unwrap(),
+        before_value
+    );
+
+    let applied = apply_oauth_state_migration(&redis_url, &pool, &prefix, 60, &expected)
+        .await
+        .expect("apply OAuth state plan");
+    assert_eq!(applied.already_present, 1);
+    let metadata: (i16, i16, String, String, Vec<u8>) = sqlx::query_as(
+        "SELECT state_key_version, state_key_family, state_key_namespace,
+                state_key_logical_key, state_digest
+         FROM public.oauth_authorization_transactions WHERE state = $1",
+    )
+    .bind(&state)
+    .fetch_one(&pool)
+    .await
+    .expect("read applied OAuth metadata");
+    let expected_digest = SecurityStateKey::oauth(&prefix, &state).unwrap();
+    assert_eq!(metadata.0, 1);
+    assert_eq!(metadata.1, 3);
+    assert_eq!(metadata.2, prefix);
+    assert_eq!(metadata.3, state);
+    assert_eq!(metadata.4, expected_digest.digest());
+    assert_eq!(
+        connection.get::<_, Option<String>>(&key).await.unwrap(),
+        before_value
+    );
+
+    let expected_after =
+        build_redis_state_migration_plan_with_target(&redis_url, &pool, &prefix, 60)
+            .await
+            .expect("read idempotent OAuth plan");
+    let repeated = apply_oauth_state_migration(&redis_url, &pool, &prefix, 60, &expected_after)
+        .await
+        .expect("repeat OAuth apply");
+    assert_eq!(repeated.already_present, 1);
+    let rows_after: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.oauth_authorization_transactions WHERE state = $1",
+    )
+    .bind(&state)
+    .fetch_one(&pool)
+    .await
+    .expect("count OAuth rows after repeat");
+    assert_eq!(rows_after, 1);
+
+    let _: usize = redis::cmd("DEL")
+        .arg(&key)
+        .query_async(&mut connection)
+        .await
+        .expect("clean OAuth apply key");
+    sqlx::query("DELETE FROM public.oauth_authorization_transactions WHERE state = $1")
+        .bind(&state)
+        .execute(&pool)
+        .await
+        .expect("clean OAuth apply row");
+
+    let conflict_prefix = format!("keylo-oauth-conflict-{}", Uuid::new_v4().simple());
+    let conflict_state = Uuid::new_v4().to_string();
+    let conflict_transaction = OAuthAuthorizationTransaction::new(
+        conflict_state.clone(),
+        Utc::now().timestamp() + 300,
+        &provider,
+        OAuthTransactionPurpose::Login,
+        "oauth-conflict-proof",
+    );
+    let conflict_key = format!("{conflict_prefix}:oauth:state:{conflict_state}");
+    let conflict_value =
+        serde_json::to_string(&conflict_transaction).expect("serialize conflict transaction");
+    redis::cmd("SET")
+        .arg(&conflict_key)
+        .arg(&conflict_value)
+        .arg("PX")
+        .arg(60_000)
+        .query_async::<()>(&mut connection)
+        .await
+        .expect("seed conflict OAuth key");
+    sqlx::query(
+        "INSERT INTO public.oauth_authorization_transactions
+             (state, transaction, expires_at)
+         VALUES ($1, $2, $3)",
+    )
+    .bind(&conflict_state)
+    .bind(serde_json::to_value(&conflict_transaction).expect("serialize conflict row"))
+    .bind(
+        Utc.timestamp_opt(conflict_transaction.expires_at(), 0)
+            .single()
+            .expect("conflict expiry"),
+    )
+    .execute(&pool)
+    .await
+    .expect("seed legacy conflict row");
+    let conflict_expected =
+        build_redis_state_migration_plan_with_target(&redis_url, &pool, &conflict_prefix, 60)
+            .await
+            .expect("read conflict plan");
+    let conflict_before: Option<String> = connection
+        .get(&conflict_key)
+        .await
+        .expect("read conflict Redis value");
+    assert!(apply_oauth_state_migration(
+        &redis_url,
+        &pool,
+        &conflict_prefix,
+        60,
+        &conflict_expected
+    )
+    .await
+    .is_err());
+    let conflict_rows: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.oauth_authorization_transactions WHERE state = $1",
+    )
+    .bind(&conflict_state)
+    .fetch_one(&pool)
+    .await
+    .expect("count conflict row");
+    assert_eq!(conflict_rows, 1);
+    assert_eq!(
+        connection
+            .get::<_, Option<String>>(&conflict_key)
+            .await
+            .expect("read conflict Redis after apply"),
+        conflict_before
+    );
+    let _: usize = redis::cmd("DEL")
+        .arg(&conflict_key)
+        .query_async(&mut connection)
+        .await
+        .expect("clean conflict Redis key");
+    sqlx::query("DELETE FROM public.oauth_authorization_transactions WHERE state = $1")
+        .bind(&conflict_state)
+        .execute(&pool)
+        .await
+        .expect("clean conflict row");
     pool.close().await;
 }
