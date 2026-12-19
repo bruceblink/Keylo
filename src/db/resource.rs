@@ -1,9 +1,39 @@
 use anyhow::Result;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 use crate::models::{Permission, Resource, ResourceChangeHistory, ResourceTreeNode};
+
+/// Execute one resource query inside an explicit Tenant or Global transaction.
+/// The caller must provide a principal for an organization scope. Platform rows
+/// are only available through the explicit Global scope branch.
+async fn begin_resource_scope_transaction<'a>(
+    pool: &'a PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    allow_global_for_organization: bool,
+) -> Result<Transaction<'a, Postgres>> {
+    let mut transaction = pool.begin().await?;
+    match organization_id {
+        Some(organization_id) => {
+            if allow_global_for_organization {
+                crate::db::set_global_scope(&mut transaction).await?;
+                return Ok(transaction);
+            }
+            let principal_id = principal_id
+                .ok_or_else(|| anyhow::anyhow!("resource_tenant_scope_requires_principal"))?;
+            crate::db::set_tenant_context_for_organization(
+                &mut transaction,
+                principal_id,
+                organization_id,
+            )
+            .await?;
+        }
+        None => crate::db::set_global_scope(&mut transaction).await?,
+    }
+    Ok(transaction)
+}
 
 pub struct CreateResourceParams<'a> {
     pub app: &'a str,
@@ -99,6 +129,150 @@ pub async fn create_resource_in_organization(
         assign_permission_to_resource(pool, &resource.id, permission_id).await?;
     }
 
+    Ok(resource)
+}
+
+/// Creates a resource under an explicitly verified Tenant or Global scope.
+/// This keeps the insert and permission bindings in one transaction so a
+/// failed scope check cannot leave a partially visible resource.
+pub async fn create_resource_in_organization_scoped(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    params: CreateResourceParams<'_>,
+) -> Result<Resource> {
+    let mut transaction =
+        begin_resource_scope_transaction(pool, principal_id, organization_id, false).await?;
+    let resource_id = Uuid::new_v4().to_string();
+    let resource = if let Some(organization_id) = organization_id {
+        sqlx::query_as::<_, Resource>(
+            r#"
+            INSERT INTO resources
+                (id, organization_id, app, resource_type, code, name, parent_id, display_order,
+                 description, metadata)
+            VALUES ($1, $10, $2, $3, $4, $5, $6, $7, $8, $9)
+            ON CONFLICT (organization_id, app, resource_type, code)
+                WHERE organization_id IS NOT NULL DO UPDATE
+            SET name = EXCLUDED.name,
+                parent_id = EXCLUDED.parent_id,
+                display_order = EXCLUDED.display_order,
+                description = EXCLUDED.description,
+                metadata = EXCLUDED.metadata,
+                active = TRUE,
+                version = resources.version + 1,
+                updated_at = NOW()
+            RETURNING id, organization_id, app, resource_type, code, name, parent_id, display_order,
+                      description, metadata, active, version, created_at, updated_at
+            "#,
+        )
+        .bind(&resource_id)
+        .bind(params.app)
+        .bind(params.resource_type)
+        .bind(params.code)
+        .bind(params.name)
+        .bind(params.parent_id)
+        .bind(params.display_order)
+        .bind(params.description)
+        .bind(params.metadata.cloned())
+        .bind(organization_id)
+        .fetch_one(&mut *transaction)
+        .await?
+    } else {
+        sqlx::query_as::<_, Resource>(
+            r#"
+            INSERT INTO resources
+                (id, organization_id, app, resource_type, code, name, parent_id, display_order,
+                 description, metadata)
+            VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9)
+            ON CONFLICT (app, resource_type, code) WHERE organization_id IS NULL DO UPDATE
+            SET name = EXCLUDED.name,
+                parent_id = EXCLUDED.parent_id,
+                display_order = EXCLUDED.display_order,
+                description = EXCLUDED.description,
+                metadata = EXCLUDED.metadata,
+                active = TRUE,
+                version = resources.version + 1,
+                updated_at = NOW()
+            RETURNING id, organization_id, app, resource_type, code, name, parent_id, display_order,
+                      description, metadata, active, version, created_at, updated_at
+            "#,
+        )
+        .bind(&resource_id)
+        .bind(params.app)
+        .bind(params.resource_type)
+        .bind(params.code)
+        .bind(params.name)
+        .bind(params.parent_id)
+        .bind(params.display_order)
+        .bind(params.description)
+        .bind(params.metadata.cloned())
+        .fetch_one(&mut *transaction)
+        .await?
+    };
+    for permission_id in params.permission_ids {
+        sqlx::query(
+            "INSERT INTO resource_permissions (resource_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(&resource.id)
+        .bind(permission_id)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    transaction.commit().await?;
+    Ok(resource)
+}
+
+/// Creates a tenant resource from an explicit platform maintenance scope.
+/// The tenant-scoped API never falls back to this branch implicitly.
+pub async fn create_resource_in_organization_global(
+    pool: &PgPool,
+    organization_id: &str,
+    params: CreateResourceParams<'_>,
+) -> Result<Resource> {
+    let mut transaction =
+        begin_resource_scope_transaction(pool, None, Some(organization_id), true).await?;
+    let resource = sqlx::query_as::<_, Resource>(
+        r#"
+        INSERT INTO resources
+            (id, organization_id, app, resource_type, code, name, parent_id, display_order,
+             description, metadata)
+        VALUES ($1, $10, $2, $3, $4, $5, $6, $7, $8, $9)
+        ON CONFLICT (organization_id, app, resource_type, code)
+            WHERE organization_id IS NOT NULL DO UPDATE
+        SET name = EXCLUDED.name,
+            parent_id = EXCLUDED.parent_id,
+            display_order = EXCLUDED.display_order,
+            description = EXCLUDED.description,
+            metadata = EXCLUDED.metadata,
+            active = TRUE,
+            version = resources.version + 1,
+            updated_at = NOW()
+        RETURNING id, organization_id, app, resource_type, code, name, parent_id, display_order,
+                  description, metadata, active, version, created_at, updated_at
+        "#,
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(params.app)
+    .bind(params.resource_type)
+    .bind(params.code)
+    .bind(params.name)
+    .bind(params.parent_id)
+    .bind(params.display_order)
+    .bind(params.description)
+    .bind(params.metadata.cloned())
+    .bind(organization_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    for permission_id in params.permission_ids {
+        sqlx::query(
+            "INSERT INTO resource_permissions (resource_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(&resource.id)
+        .bind(permission_id)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    transaction.commit().await?;
     Ok(resource)
 }
 
@@ -277,6 +451,73 @@ pub async fn list_resources_for_admin(
     .bind(active)
     .fetch_all(pool)
     .await?)
+}
+
+/// Lists resources after setting an explicit Tenant or Global transaction scope.
+/// This path is used by request handlers that already validated the caller's
+/// principal and must not rely on a client supplied organization filter alone.
+pub async fn list_resources_for_admin_scoped(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    app: Option<&str>,
+    resource_type: Option<&str>,
+    active: Option<bool>,
+) -> Result<Vec<Resource>> {
+    let mut transaction =
+        begin_resource_scope_transaction(pool, principal_id, organization_id, false).await?;
+    let resources = sqlx::query_as::<_, Resource>(
+        r#"
+        SELECT id, organization_id, app, resource_type, code, name, parent_id, display_order,
+               description, metadata, active, version, created_at, updated_at
+        FROM resources
+        WHERE ($1::text IS NULL OR organization_id = $1)
+          AND ($2::text IS NULL OR app = $2)
+          AND ($3::text IS NULL OR resource_type = $3)
+          AND ($4::boolean IS NULL OR active = $4)
+        ORDER BY organization_id NULLS FIRST, app, resource_type, display_order, code
+        "#,
+    )
+    .bind(organization_id)
+    .bind(app)
+    .bind(resource_type)
+    .bind(active)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(resources)
+}
+
+/// Lists one tenant's resources from an explicit platform maintenance scope.
+pub async fn list_resources_for_admin_global(
+    pool: &PgPool,
+    organization_id: &str,
+    app: Option<&str>,
+    resource_type: Option<&str>,
+    active: Option<bool>,
+) -> Result<Vec<Resource>> {
+    let mut transaction =
+        begin_resource_scope_transaction(pool, None, Some(organization_id), true).await?;
+    let resources = sqlx::query_as::<_, Resource>(
+        r#"
+        SELECT id, organization_id, app, resource_type, code, name, parent_id, display_order,
+               description, metadata, active, version, created_at, updated_at
+        FROM resources
+        WHERE organization_id = $1
+          AND ($2::text IS NULL OR app = $2)
+          AND ($3::text IS NULL OR resource_type = $3)
+          AND ($4::boolean IS NULL OR active = $4)
+        ORDER BY app, resource_type, display_order, code
+        "#,
+    )
+    .bind(organization_id)
+    .bind(app)
+    .bind(resource_type)
+    .bind(active)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(resources)
 }
 
 /// List one administrative resource page and report whether another page exists.

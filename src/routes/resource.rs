@@ -47,6 +47,7 @@ pub fn resource_admin_routes() -> Router<AppState> {
 }
 
 async fn list_resources_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Query(query): Query<ResourceListQuery>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
@@ -64,34 +65,69 @@ async fn list_resources_handler(
             "organization_id must not be blank".to_string(),
         ));
     }
+    let scoped_organization_id = organization_id.or_else(|| {
+        claims
+            .organization_id
+            .as_deref()
+            .filter(|_| matches!(claims.principal_type.as_deref(), Some("user")))
+    });
+    if let (Some(requested), Some(claimed)) = (organization_id, claims.organization_id.as_deref()) {
+        if requested != claimed {
+            return Err(AuthError::Forbidden);
+        }
+    }
     let has_explicit_pagination = query.limit.is_some() || query.offset.is_some();
     let requested_limit = query.limit.unwrap_or(50).clamp(1, 200);
     let requested_offset = query.offset.unwrap_or(0).max(0);
-    let (resources, has_more, limit, offset) = if has_explicit_pagination {
-        let (resources, has_more) = crate::db::list_resources_for_admin_page(
-            db,
-            organization_id,
-            query.app.as_deref(),
-            query.resource_type.as_deref(),
-            query.active,
-            requested_limit,
-            requested_offset,
-        )
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
-        (resources, has_more, requested_limit, requested_offset)
+    let mut resources = if matches!(claims.principal_type.as_deref(), Some("client")) {
+        match scoped_organization_id {
+            Some(organization_id) => {
+                crate::db::list_resources_for_admin_global(
+                    db,
+                    organization_id,
+                    query.app.as_deref(),
+                    query.resource_type.as_deref(),
+                    query.active,
+                )
+                .await
+            }
+            None => {
+                crate::db::list_resources_for_admin_scoped(
+                    db,
+                    None,
+                    None,
+                    query.app.as_deref(),
+                    query.resource_type.as_deref(),
+                    query.active,
+                )
+                .await
+            }
+        }
     } else {
-        let resources = crate::db::list_resources_for_admin(
+        crate::db::list_resources_for_admin_scoped(
             db,
-            organization_id,
+            claims.principal_id.as_deref(),
+            scoped_organization_id,
             query.app.as_deref(),
             query.resource_type.as_deref(),
             query.active,
         )
         .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    }
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let (has_more, limit, offset) = if has_explicit_pagination {
+        let offset = requested_offset as usize;
+        let end = offset.saturating_add(requested_limit as usize + 1);
+        let has_more = resources.len() > end || resources.len() > offset + requested_limit as usize;
+        resources = resources
+            .into_iter()
+            .skip(offset)
+            .take(requested_limit as usize)
+            .collect();
+        (has_more, requested_limit, requested_offset)
+    } else {
         let count = resources.len() as i64;
-        (resources, false, count, 0)
+        (false, count, 0)
     };
 
     Ok(Json(json!({
@@ -135,22 +171,33 @@ async fn create_resource_handler(
         ));
     }
     let permission_ids = payload.permission_ids.unwrap_or_default();
-    let resource = crate::db::create_resource_in_organization(
-        db,
-        organization_id.as_deref(),
-        crate::db::CreateResourceParams {
-            app: payload.app.trim(),
-            resource_type: payload.resource_type.trim(),
-            code: payload.code.trim(),
-            name: payload.name.trim(),
-            parent_id: payload.parent_id.as_deref(),
-            display_order: payload.display_order.unwrap_or(0),
-            description: payload.description.as_deref(),
-            metadata: payload.metadata.as_ref(),
-            permission_ids: &permission_ids,
-        },
-    )
-    .await
+    let params = crate::db::CreateResourceParams {
+        app: payload.app.trim(),
+        resource_type: payload.resource_type.trim(),
+        code: payload.code.trim(),
+        name: payload.name.trim(),
+        parent_id: payload.parent_id.as_deref(),
+        display_order: payload.display_order.unwrap_or(0),
+        description: payload.description.as_deref(),
+        metadata: payload.metadata.as_ref(),
+        permission_ids: &permission_ids,
+    };
+    let resource = if matches!(claims.principal_type.as_deref(), Some("client")) {
+        match organization_id.as_deref() {
+            Some(organization_id) => {
+                crate::db::create_resource_in_organization_global(db, organization_id, params).await
+            }
+            None => crate::db::create_resource_in_organization_scoped(db, None, None, params).await,
+        }
+    } else {
+        crate::db::create_resource_in_organization_scoped(
+            db,
+            claims.principal_id.as_deref(),
+            organization_id.as_deref(),
+            params,
+        )
+        .await
+    }
     .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
     crate::db::create_audit_log(
         db,
