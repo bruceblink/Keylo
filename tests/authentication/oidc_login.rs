@@ -154,6 +154,7 @@ fn test_config(
         environment: "test".to_string(),
         redis_url: None,
         redis_key_prefix: format!("oidc-login-test-{suffix}"),
+        oauth_state_backend: "auto".to_string(),
         max_failed_login_attempts: max_failed_attempts,
         login_lockout_seconds,
         auth_rate_limit_window_seconds: 60,

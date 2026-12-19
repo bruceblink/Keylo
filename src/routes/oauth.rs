@@ -1642,6 +1642,7 @@ mod authorization_url_tests {
                     environment: "production".into(),
                     redis_url: Some(url.clone()),
                     redis_key_prefix: prefix.clone(),
+                    oauth_state_backend: "auto".to_string(),
                     mail_provider: "disabled".into(),
                     ..crate::config::Config::default()
                 },

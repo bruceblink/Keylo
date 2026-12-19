@@ -734,6 +734,8 @@ pub struct Config {
     pub redis_url: Option<String>,
     /// Redis key 前缀（用于多环境隔离）
     pub redis_key_prefix: String,
+    /// OAuth transaction 存储后端。`auto` 保持现有 Redis 或本地选择逻辑。
+    pub oauth_state_backend: String,
     /// 审计日志保留天数
     pub audit_log_retention_days: i64,
     /// 服务间鉴权 Token 过期时间（秒），默认 3600（1 小时）
@@ -959,6 +961,10 @@ impl Config {
         let redis_url = redis_url_from_env_result()
             .unwrap_or_else(|err| panic!("Failed to load Redis URL: {err}"));
         let redis_key_prefix = env::var("REDIS_KEY_PREFIX").unwrap_or_else(|_| "keylo".into());
+        let oauth_state_backend = env::var("OAUTH_STATE_BACKEND")
+            .unwrap_or_else(|_| "auto".to_string())
+            .trim()
+            .to_ascii_lowercase();
 
         let audit_log_retention_days = parse_i64_env("AUDIT_LOG_RETENTION_DAYS", 30);
         let service_token_expiry_seconds = parse_i64_env("SERVICE_TOKEN_EXPIRY_SECONDS", 3600);
@@ -1027,6 +1033,7 @@ impl Config {
             admin_client_secret,
             redis_url,
             redis_key_prefix,
+            oauth_state_backend,
             audit_log_retention_days,
             service_token_expiry_seconds,
             enable_super_admin_bootstrap,
@@ -1078,6 +1085,20 @@ impl Config {
         let mut errors = Vec::new();
 
         self.validate_common(&mut errors);
+        if !matches!(
+            self.oauth_state_backend.as_str(),
+            "auto" | "local" | "redis" | "postgres"
+        ) {
+            errors.push(
+                "OAUTH_STATE_BACKEND must be one of auto, local, redis, or postgres".to_string(),
+            );
+        }
+        if self.is_production() && self.oauth_state_backend == "local" {
+            errors.push("OAUTH_STATE_BACKEND=local is not allowed in production".to_string());
+        }
+        if self.oauth_state_backend == "redis" && self.redis_url.is_none() {
+            errors.push("OAUTH_STATE_BACKEND=redis requires Redis configuration".to_string());
+        }
         self.validate_optional_management_client_seed(&mut errors);
 
         if self.database_url.trim().is_empty() {
@@ -1110,7 +1131,7 @@ impl Config {
             }
         }
 
-        if self.is_production() {
+        if self.is_production() && self.oauth_state_backend != "postgres" {
             if redis_url_source_is_plaintext() {
                 errors.push(
                     "REDIS_URL/REDIS_URL_FILE cannot be used in production; use REDIS_PASSWORD_ENC or REDIS_PASSWORD_ENC_FILE"
@@ -1550,6 +1571,7 @@ mod tests {
             admin_client_secret: Some("strong-admin-secret".to_string()),
             redis_url: None,
             redis_key_prefix: "keylo".to_string(),
+            oauth_state_backend: "auto".to_string(),
             audit_log_retention_days: 30,
             service_token_expiry_seconds: 3600,
             enable_super_admin_bootstrap: false,
@@ -1564,6 +1586,29 @@ mod tests {
             enable_setup_wizard: true,
             setup_keys_dir: "./keys".to_string(),
         }
+    }
+
+    #[test]
+    fn oauth_state_backend_accepts_explicit_values_and_rejects_unknown() {
+        let mut config = valid_config();
+        config.oauth_state_backend = "local".to_string();
+        assert!(config.validate_for_database_startup().is_ok());
+        config.oauth_state_backend = "redis".to_string();
+        config.redis_url = Some("redis://127.0.0.1:6379".to_string());
+        assert!(config.validate_for_database_startup().is_ok());
+        config.oauth_state_backend = "postgres".to_string();
+        assert!(config.validate_for_database_startup().is_ok());
+        config.oauth_state_backend = "unknown".to_string();
+        assert!(config.validate_for_database_startup().is_err());
+    }
+
+    #[test]
+    fn production_rejects_local_oauth_state_backend() {
+        let mut config = valid_config();
+        config.environment = "production".to_string();
+        config.oauth_state_backend = "local".to_string();
+        config.redis_url = Some("redis://keylo:secret@127.0.0.1:6379".to_string());
+        assert!(config.validate_for_database_startup().is_err());
     }
 
     #[test]

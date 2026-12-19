@@ -19,12 +19,13 @@ pub enum OAuthTransactionStoreError {
 /// PostgreSQL storage for OAuth transactions during K1.3 migration work.
 /// The application state backend remains unchanged until this adapter passes
 /// its fixed-vector and failure acceptance.
-pub struct PostgresOAuthTransactionStore<'a> {
-    pool: &'a PgPool,
+#[derive(Clone)]
+pub struct PostgresOAuthTransactionStore {
+    pool: PgPool,
 }
 
-impl<'a> PostgresOAuthTransactionStore<'a> {
-    pub fn new(pool: &'a PgPool) -> Self {
+impl PostgresOAuthTransactionStore {
+    pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
 
@@ -43,7 +44,7 @@ impl<'a> PostgresOAuthTransactionStore<'a> {
             .ok_or(OAuthTransactionStoreError::Invalid)?;
         let payload =
             serde_json::to_value(transaction).map_err(|_| OAuthTransactionStoreError::Invalid)?;
-        let mut database_transaction = begin_oauth_transaction(self.pool)
+        let mut database_transaction = begin_oauth_transaction(&self.pool)
             .await
             .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
         match sqlx::query(
@@ -80,7 +81,7 @@ impl<'a> PostgresOAuthTransactionStore<'a> {
         if crate::models::canonical_oauth_state(state).is_none() {
             return Ok(None);
         }
-        let mut transaction = begin_oauth_transaction(self.pool)
+        let mut transaction = begin_oauth_transaction(&self.pool)
             .await
             .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
         let row = sqlx::query_scalar::<_, serde_json::Value>(
@@ -107,7 +108,7 @@ impl<'a> PostgresOAuthTransactionStore<'a> {
         if !(1..=1000).contains(&batch_size) {
             return Err(OAuthTransactionStoreError::Invalid);
         }
-        let mut transaction = begin_oauth_transaction(self.pool)
+        let mut transaction = begin_oauth_transaction(&self.pool)
             .await
             .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
         let result = sqlx::query(

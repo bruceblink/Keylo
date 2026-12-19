@@ -90,7 +90,7 @@ fn warn_if_jwt_keys_were_generated(config: &Config) {
 }
 
 async fn require_redis_ready_in_production(config: &Config) -> Result<(), anyhow::Error> {
-    if !config.is_production() {
+    if !config.is_production() || config.oauth_state_backend == "postgres" {
         return Ok(());
     }
 
@@ -663,6 +663,7 @@ wwIDAQAB
             admin_client_secret: Some("test-admin-secret".to_string()),
             redis_url: None,
             redis_key_prefix: "keylo".to_string(),
+            oauth_state_backend: "auto".to_string(),
             audit_log_retention_days: 30,
             service_token_expiry_seconds: 3600,
             enable_super_admin_bootstrap: false,

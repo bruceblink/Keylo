@@ -113,7 +113,7 @@ async fn oauth_commit_ack_proxy(
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.3 Rust acceptance step"]
 async fn postgres_oauth_transaction_store_preserves_context_and_consumes_once() {
     let pool = test_pool().await;
-    let store = PostgresOAuthTransactionStore::new(&pool);
+    let store = PostgresOAuthTransactionStore::new(pool.clone());
     let state = uuid::Uuid::new_v4().to_string();
     let original = transaction(state.clone(), Utc::now().timestamp() + 300);
     cleanup(&pool, &state).await;
@@ -142,8 +142,8 @@ async fn postgres_oauth_transaction_store_preserves_context_and_consumes_once() 
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.3 Rust acceptance step"]
 async fn postgres_oauth_transaction_store_allows_one_concurrent_consumer() {
     let pool = test_pool().await;
-    let store_a = PostgresOAuthTransactionStore::new(&pool);
-    let store_b = PostgresOAuthTransactionStore::new(&pool);
+    let store_a = PostgresOAuthTransactionStore::new(pool.clone());
+    let store_b = PostgresOAuthTransactionStore::new(pool.clone());
     let state = uuid::Uuid::new_v4().to_string();
     let original = transaction(state.clone(), Utc::now().timestamp() + 300);
     cleanup(&pool, &state).await;
@@ -165,7 +165,7 @@ async fn postgres_oauth_transaction_store_allows_one_concurrent_consumer() {
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.3 Rust acceptance step"]
 async fn postgres_oauth_transaction_store_rejects_invalid_and_purges_expired() {
     let pool = test_pool().await;
-    let store = PostgresOAuthTransactionStore::new(&pool);
+    let store = PostgresOAuthTransactionStore::new(pool.clone());
     let invalid_state = "invalid-state";
     let invalid = transaction(invalid_state.to_owned(), Utc::now().timestamp() + 300);
     assert_eq!(
@@ -216,7 +216,7 @@ async fn postgres_oauth_transaction_store_returns_unavailable_on_lost_commit_ack
     let state = uuid::Uuid::new_v4().to_string();
     let original = transaction(state.clone(), Utc::now().timestamp() + 300);
     cleanup(&observer, &state).await;
-    PostgresOAuthTransactionStore::new(&observer)
+    PostgresOAuthTransactionStore::new(observer.clone())
         .store(&original)
         .await
         .expect("store transaction before fault injection");
@@ -249,7 +249,7 @@ async fn postgres_oauth_transaction_store_returns_unavailable_on_lost_commit_ack
         .expect("connect through PostgreSQL fault proxy");
     let result = tokio::time::timeout(
         StdDuration::from_secs(5),
-        PostgresOAuthTransactionStore::new(&fault_pool).consume(&state),
+        PostgresOAuthTransactionStore::new(fault_pool.clone()).consume(&state),
     )
     .await
     .expect("lost commit acknowledgement must be bounded");
@@ -280,7 +280,7 @@ async fn postgres_oauth_transaction_store_returns_unavailable_on_lost_commit_ack
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.3 Rust acceptance step"]
 async fn postgres_oauth_transaction_store_returns_unavailable_on_closed_pool() {
     let pool = test_pool().await;
-    let store = PostgresOAuthTransactionStore::new(&pool);
+    let store = PostgresOAuthTransactionStore::new(pool.clone());
     pool.close().await;
     assert!(matches!(
         store.consume(&uuid::Uuid::new_v4().to_string()).await,
@@ -292,7 +292,7 @@ async fn postgres_oauth_transaction_store_returns_unavailable_on_closed_pool() {
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.3 Rust acceptance step"]
 async fn postgres_oauth_transaction_store_lock_timeout_recovers_pool() {
     let pool = test_pool().await;
-    let store = PostgresOAuthTransactionStore::new(&pool);
+    let store = PostgresOAuthTransactionStore::new(pool.clone());
     let state = uuid::Uuid::new_v4().to_string();
     let original = transaction(state.clone(), Utc::now().timestamp() + 300);
     cleanup(&pool, &state).await;

@@ -1,4 +1,5 @@
 use crate::config::Config;
+use crate::db::PostgresOAuthTransactionStore;
 use crate::mail::{provider_from_config, MailDeliveryError, MailMessage, MailProvider};
 use crate::models::MigrationBatchJob;
 use crate::models::{
@@ -44,6 +45,8 @@ pub struct AppState {
     /// Local OAuth transaction storage for explicitly non-Redis development.
     oauth_states: Arc<RwLock<HashMap<String, OAuthAuthorizationTransaction>>>,
 
+    oauth_backend: Arc<OAuthStateBackend>,
+
     /// 登录失败记录：client_id/username -> (failed_count, locked_until_unix_ts)
     pub login_attempts: Arc<RwLock<HashMap<String, (u32, i64)>>>,
     /// Bounded, process-local serialization of Redis lockout operations.
@@ -65,6 +68,13 @@ pub struct AppState {
 
     /// Process-local HTTP metrics exposed through the Prometheus text endpoint.
     pub runtime_metrics: Arc<RuntimeMetrics>,
+}
+
+#[derive(Clone)]
+enum OAuthStateBackend {
+    Local,
+    Redis,
+    Postgres(PostgresOAuthTransactionStore),
 }
 
 /// Cache entry is versioned by the source's updated_at value so trust-boundary changes
@@ -621,6 +631,32 @@ impl AppState {
             .and_then(|url| redis::Client::open(url).ok());
         let jwt_keys = Keys::from_config(&config)
             .map_err(|err| anyhow::anyhow!("Failed to initialize JWT keys: {}", err))?;
+        let oauth_backend = match config.oauth_state_backend.as_str() {
+            "local" if config.is_production() => {
+                anyhow::bail!("OAUTH_STATE_BACKEND=local is not allowed in production")
+            }
+            "local" => OAuthStateBackend::Local,
+            "redis" => {
+                if redis_client.is_none() {
+                    anyhow::bail!("OAUTH_STATE_BACKEND=redis requires Redis configuration")
+                }
+                OAuthStateBackend::Redis
+            }
+            "postgres" => {
+                let pool = db.as_ref().ok_or_else(|| {
+                    anyhow::anyhow!("OAUTH_STATE_BACKEND=postgres requires a database pool")
+                })?;
+                OAuthStateBackend::Postgres(PostgresOAuthTransactionStore::new((**pool).clone()))
+            }
+            "auto" => {
+                if config.is_production() || config.redis_url.is_some() {
+                    OAuthStateBackend::Redis
+                } else {
+                    OAuthStateBackend::Local
+                }
+            }
+            _ => anyhow::bail!("invalid OAUTH_STATE_BACKEND"),
+        };
 
         Ok(Self {
             jwt_keys,
@@ -630,6 +666,7 @@ impl AppState {
             config: Arc::new(config),
             mail_provider,
             oauth_states: Arc::new(RwLock::new(HashMap::new())),
+            oauth_backend: Arc::new(oauth_backend),
             login_attempts: Arc::new(RwLock::new(HashMap::new())),
             login_lockout_guards: Arc::new(LoginLockoutGuards::new()),
             auth_rate_limits: Arc::new(RwLock::new(HashMap::new())),
@@ -683,10 +720,6 @@ impl AppState {
 
     /// Select the OAuth state backend from startup configuration, not from
     /// the outcome of a particular Redis operation.
-    fn oauth_state_requires_redis(&self) -> bool {
-        self.config.is_production() || self.config.redis_url.is_some()
-    }
-
     pub(crate) async fn store_oauth_transaction(
         &self,
         transaction: OAuthAuthorizationTransaction,
@@ -695,7 +728,13 @@ impl AppState {
             return Err(OAuthStateStorageError);
         }
 
-        if self.oauth_state_requires_redis() {
+        if let OAuthStateBackend::Postgres(store) = self.oauth_backend.as_ref() {
+            return store
+                .store(&transaction)
+                .await
+                .map_err(|_| OAuthStateStorageError);
+        }
+        if matches!(self.oauth_backend.as_ref(), OAuthStateBackend::Redis) {
             let client = self.redis_client.as_ref().ok_or(OAuthStateStorageError)?;
             let key = self.redis_key(&format!("oauth:state:{}", transaction.state));
             let encoded =
@@ -741,7 +780,13 @@ impl AppState {
         if canonical_oauth_state(state).is_none() {
             return Ok(None);
         }
-        if self.oauth_state_requires_redis() {
+        if let OAuthStateBackend::Postgres(store) = self.oauth_backend.as_ref() {
+            return store
+                .consume(state)
+                .await
+                .map_err(|_| OAuthStateStorageError);
+        }
+        if matches!(self.oauth_backend.as_ref(), OAuthStateBackend::Redis) {
             let client = self.redis_client.as_ref().ok_or(OAuthStateStorageError)?;
             let key = self.redis_key(&format!("oauth:state:{state}"));
             // GETDEL is the sole consumption point. Legacy markers, unknown
@@ -1031,6 +1076,7 @@ mod tests {
     use crate::config::Config;
     use crate::mail::MailDeliveryError;
     use chrono::Utc;
+    use std::sync::Arc;
 
     fn oauth_state_fixture(environment: &str, redis_url: Option<String>) -> AppState {
         AppState::new(
@@ -1068,6 +1114,51 @@ mod tests {
             OAuthTransactionPurpose::Login,
             &"a".repeat(64),
         )
+    }
+
+    #[test]
+    fn explicit_oauth_backend_selection_rejects_unknown_and_production_local() {
+        let local = Config {
+            oauth_state_backend: "local".to_string(),
+            ..Config::default()
+        };
+        assert!(AppState::new(local, None).is_ok());
+
+        let unknown = Config {
+            oauth_state_backend: "unknown".to_string(),
+            ..Config::default()
+        };
+        assert!(AppState::new(unknown, None).is_err());
+
+        let production_local = Config {
+            environment: "production".to_string(),
+            oauth_state_backend: "local".to_string(),
+            ..Config::default()
+        };
+        assert!(AppState::new(production_local, None).is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an isolated PostgreSQL database; run in the K1.3 Rust acceptance step"]
+    async fn explicit_postgres_oauth_backend_saves_and_consumes() {
+        let database_url =
+            std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+        let pool = crate::db::init_db_pool(&database_url).await.unwrap();
+        crate::db::run_migrations(&pool).await.unwrap();
+        let config = Config {
+            oauth_state_backend: "postgres".to_string(),
+            ..Config::default()
+        };
+        let state = AppState::new(config, Some(Arc::new(pool.clone()))).unwrap();
+        let transaction = oauth_transaction_fixture(Utc::now().timestamp() + 300);
+        let key = transaction.state.clone();
+        state
+            .store_oauth_transaction(transaction.clone())
+            .await
+            .unwrap();
+        let consumed = state.consume_oauth_transaction(&key).await.unwrap();
+        assert!(consumed.as_ref() == Some(&transaction));
+        pool.close().await;
     }
 
     #[tokio::test]
@@ -1324,6 +1415,7 @@ mod tests {
                     environment: "production".into(),
                     redis_url: Some(url.clone()),
                     redis_key_prefix: prefix.clone(),
+                    oauth_state_backend: "auto".to_string(),
                     mail_provider: "disabled".into(),
                     ..Config::default()
                 },
@@ -1475,6 +1567,7 @@ mod tests {
                     environment: "production".into(),
                     redis_url: Some(url.clone()),
                     redis_key_prefix: prefix.clone(),
+                    oauth_state_backend: "auto".to_string(),
                     mail_provider: "disabled".into(),
                     ..Config::default()
                 },
@@ -1659,6 +1752,7 @@ mod tests {
                     environment: "production".into(),
                     redis_url: Some(url.clone()),
                     redis_key_prefix: prefix.clone(),
+                    oauth_state_backend: "auto".to_string(),
                     mail_provider: "disabled".into(),
                     ..Config::default()
                 },
@@ -1838,6 +1932,7 @@ mod tests {
                     environment: "production".into(),
                     redis_url: Some(url.clone()),
                     redis_key_prefix: prefix.clone(),
+                    oauth_state_backend: "auto".to_string(),
                     mail_provider: "disabled".into(),
                     ..Config::default()
                 },
@@ -2006,6 +2101,7 @@ mod tests {
                     environment: "production".into(),
                     redis_url: Some(url.clone()),
                     redis_key_prefix: prefix.clone(),
+                    oauth_state_backend: "auto".to_string(),
                     mail_provider: "disabled".into(),
                     ..Config::default()
                 },
@@ -2142,6 +2238,7 @@ mod tests {
                     environment: "production".into(),
                     redis_url: Some(url(port)),
                     redis_key_prefix: prefix.clone(),
+                    oauth_state_backend: "auto".to_string(),
                     mail_provider: "disabled".into(),
                     ..Config::default()
                 },
@@ -2344,6 +2441,7 @@ mod tests {
                     environment: "production".into(),
                     redis_url: Some(url.clone()),
                     redis_key_prefix: prefix.clone(),
+                    oauth_state_backend: "auto".to_string(),
                     mail_provider: "disabled".into(),
                     ..Config::default()
                 },
