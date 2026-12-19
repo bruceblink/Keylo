@@ -49,6 +49,23 @@ async fn set_user_scope_or_global(
     Ok(())
 }
 
+/// Start one organization-membership lookup with an explicit source scope.
+///
+/// The organization is resolved from Global scope first because the caller
+/// supplies its identifier before membership has been verified. The same
+/// transaction then narrows to the organization's active Tenant, so the
+/// membership predicate never runs on an unset pooled connection.
+async fn begin_user_membership_scope_transaction<'a>(
+    pool: &'a PgPool,
+    organization_id: &str,
+) -> Result<sqlx::Transaction<'a, sqlx::Postgres>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    crate::db::set_public_tenant_context_for_organization(&mut transaction, organization_id)
+        .await?;
+    Ok(transaction)
+}
+
 /// 为外部用户绑定迁移创建的只读默认角色。
 async fn assign_default_ordinary_role(pool: &sqlx::PgPool, user_id: &str) -> Result<()> {
     let role_id: String = sqlx::query_scalar("SELECT id FROM roles WHERE name = $1")
@@ -186,7 +203,8 @@ pub async fn user_is_active_in_organization(
     user_id: &str,
     organization_id: &str,
 ) -> Result<bool> {
-    Ok(sqlx::query_scalar(
+    let mut transaction = begin_user_membership_scope_transaction(pool, organization_id).await?;
+    let active = sqlx::query_scalar(
         "SELECT EXISTS (
              SELECT 1
              FROM principals p
@@ -197,8 +215,10 @@ pub async fn user_is_active_in_organization(
     )
     .bind(user_id)
     .bind(organization_id)
-    .fetch_one(pool)
-    .await?)
+    .fetch_one(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(active)
 }
 
 /// Verify that a principal has an active membership in one organization.
@@ -207,7 +227,8 @@ pub async fn principal_is_active_in_organization(
     principal_id: &str,
     organization_id: &str,
 ) -> Result<bool> {
-    Ok(sqlx::query_scalar(
+    let mut transaction = begin_user_membership_scope_transaction(pool, organization_id).await?;
+    let active = sqlx::query_scalar(
         "SELECT EXISTS (
              SELECT 1 FROM organization_memberships
              WHERE principal_id = $1 AND organization_id = $2 AND status = 'active'
@@ -215,8 +236,10 @@ pub async fn principal_is_active_in_organization(
     )
     .bind(principal_id)
     .bind(organization_id)
-    .fetch_one(pool)
-    .await?)
+    .fetch_one(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(active)
 }
 
 /// 创建用户，并将本地邮箱默认为未验证。
