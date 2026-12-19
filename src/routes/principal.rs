@@ -83,6 +83,33 @@ struct RefreshSessionListQuery {
     offset: Option<i64>,
 }
 
+/// Resolve the signed Tenant context for session administration. A client
+/// supplied organization filter can only repeat the signed claim; it cannot
+/// create a new scope. Platform administrators use an explicit Global scope.
+fn verified_session_scope(
+    claims: &Claims,
+    requested_organization_id: Option<&str>,
+) -> Result<(Option<String>, Option<String>), AuthError> {
+    let is_platform_admin = claims.has_scope("admin") || claims.has_role("admin");
+    if let Some(context_organization_id) = claims.organization_id.as_deref() {
+        if requested_organization_id.is_some_and(|requested| requested != context_organization_id) {
+            return Err(AuthError::Forbidden);
+        }
+        let principal_id = claims.principal_id.clone().ok_or(AuthError::InvalidToken)?;
+        return Ok((
+            Some(principal_id),
+            Some(context_organization_id.to_string()),
+        ));
+    }
+    if !is_platform_admin {
+        return Err(AuthError::Forbidden);
+    }
+    if requested_organization_id.is_some() {
+        return Err(AuthError::Forbidden);
+    }
+    Ok((None, None))
+}
+
 async fn list_principals_handler(
     State(state): State<AppState>,
     Query(query): Query<PrincipalListQuery>,
@@ -174,6 +201,7 @@ async fn cleanup_authorization_audit_logs_handler(
 }
 
 async fn list_refresh_sessions_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Query(query): Query<RefreshSessionListQuery>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
@@ -183,9 +211,12 @@ async fn list_refresh_sessions_handler(
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
-    let (sessions, has_more) = crate::db::list_refresh_sessions_in_organization_page(
+    let (scope_principal_id, scope_organization_id) =
+        verified_session_scope(&claims, query.organization_id.as_deref())?;
+    let (sessions, has_more) = crate::db::list_refresh_sessions_in_verified_scope(
         db,
-        query.organization_id.as_deref(),
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
         query.include_revoked.unwrap_or(false),
         query.principal_id.as_deref(),
         query.client_id.as_deref(),
@@ -217,9 +248,16 @@ async fn revoke_refresh_session_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let revoked = crate::db::revoke_refresh_session(db, &session_id, Some("admin_revoked"))
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let (scope_principal_id, scope_organization_id) = verified_session_scope(&claims, None)?;
+    let revoked = crate::db::revoke_refresh_session_in_verified_scope(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &session_id,
+        Some("admin_revoked"),
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
     if !revoked {
         return Err(AuthError::NotFound);
     }
@@ -388,6 +426,7 @@ async fn get_principal_effective_permissions_handler(
 }
 
 async fn list_principal_refresh_sessions_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Path(principal_id): Path<String>,
     Query(query): Query<RefreshSessionListQuery>,
@@ -406,10 +445,15 @@ async fn list_principal_refresh_sessions_handler(
 
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
-    let (sessions, has_more) = crate::db::list_refresh_sessions_for_principal_page(
+    let (scope_principal_id, scope_organization_id) = verified_session_scope(&claims, None)?;
+    let (sessions, has_more) = crate::db::list_refresh_sessions_in_verified_scope(
         db,
-        &principal_id,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
         query.include_revoked.unwrap_or(false),
+        Some(&principal_id),
+        None,
+        None,
         limit,
         offset,
     )
@@ -437,10 +481,16 @@ async fn revoke_principal_refresh_sessions_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let revoked =
-        crate::db::revoke_principal_refresh_sessions(db, &principal_id, Some("admin_revoked"))
-            .await
-            .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let (scope_principal_id, scope_organization_id) = verified_session_scope(&claims, None)?;
+    let revoked = crate::db::revoke_principal_refresh_sessions_in_verified_scope(
+        db,
+        scope_principal_id.as_deref(),
+        &principal_id,
+        scope_organization_id.as_deref(),
+        Some("admin_revoked"),
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
     crate::db::create_audit_log(
         db,
         "principal.refresh_sessions_revoked",
@@ -468,15 +518,33 @@ async fn revoke_principal_refresh_session_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let sessions = crate::db::list_refresh_sessions_for_principal(db, &principal_id, true)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let (scope_principal_id, scope_organization_id) = verified_session_scope(&claims, None)?;
+    let sessions = crate::db::list_refresh_sessions_in_verified_scope(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        true,
+        Some(&principal_id),
+        None,
+        None,
+        i64::MAX,
+        0,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?
+    .0;
     if !sessions.iter().any(|session| session.id == session_id) {
         return Err(AuthError::NotFound);
     }
-    let revoked = crate::db::revoke_refresh_session(db, &session_id, Some("admin_revoked"))
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let revoked = crate::db::revoke_refresh_session_in_verified_scope(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &session_id,
+        Some("admin_revoked"),
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
     if !revoked {
         return Err(AuthError::NotFound);
     }

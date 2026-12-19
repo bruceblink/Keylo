@@ -658,6 +658,169 @@ pub async fn list_refresh_sessions_in_organization_page(
     Ok((sessions, has_more))
 }
 
+/// List refresh sessions inside an explicitly verified Tenant or Global scope.
+/// Tenant scope is derived from an active membership in the same transaction;
+/// a missing principal or a mismatched organization fails before any rows are read.
+#[allow(clippy::too_many_arguments)]
+pub async fn list_refresh_sessions_in_verified_scope(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    include_revoked: bool,
+    filter_principal_id: Option<&str>,
+    client_id: Option<&str>,
+    login_ip: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<RefreshSessionInfo>, bool)> {
+    let mut transaction = pool.begin().await?;
+    if let Some(organization_id) = organization_id {
+        let principal_id = principal_id
+            .ok_or_else(|| anyhow::anyhow!("tenant_session_scope_requires_principal"))?;
+        crate::db::set_tenant_context_for_organization(
+            &mut transaction,
+            principal_id,
+            organization_id,
+        )
+        .await?;
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
+
+    let limit = limit.max(0);
+    let rows = sqlx::query(
+        r#"
+        SELECT
+            id,
+            principal_id,
+            client_id,
+            organization_id,
+            login_ip,
+            user_agent,
+            current_access_jti,
+            extract(epoch from issued_at)::bigint AS issued_at,
+            extract(epoch from rotated_at)::bigint AS rotated_at,
+            extract(epoch from expires_at)::bigint AS expires_at,
+            extract(epoch from revoked_at)::bigint AS revoked_at,
+            revoke_reason
+        FROM refresh_sessions
+        WHERE ($1 OR revoked_at IS NULL)
+          AND ($2::text IS NULL OR organization_id = $2)
+          AND ($3::text IS NULL OR principal_id = $3)
+          AND ($4::text IS NULL OR client_id = $4)
+          AND ($5::text IS NULL OR login_ip = $5)
+        ORDER BY issued_at DESC, id DESC
+        LIMIT $6 OFFSET $7
+        "#,
+    )
+    .bind(include_revoked)
+    .bind(organization_id)
+    .bind(filter_principal_id)
+    .bind(client_id)
+    .bind(login_ip)
+    .bind(limit.saturating_add(1))
+    .bind(offset.max(0))
+    .fetch_all(&mut *transaction)
+    .await?;
+
+    let has_more = rows.len() > limit as usize;
+    let mut sessions = rows
+        .into_iter()
+        .map(|row| RefreshSessionInfo {
+            id: row.get("id"),
+            principal_id: row.get("principal_id"),
+            client_id: row.get("client_id"),
+            organization_id: row.get("organization_id"),
+            login_ip: row.get("login_ip"),
+            user_agent: row.get("user_agent"),
+            current_access_jti: row.get("current_access_jti"),
+            issued_at: row.get("issued_at"),
+            rotated_at: row.get("rotated_at"),
+            expires_at: row.get("expires_at"),
+            revoked_at: row.get("revoked_at"),
+            revoke_reason: row.get("revoke_reason"),
+        })
+        .collect::<Vec<_>>();
+    sessions.truncate(limit as usize);
+    transaction.commit().await?;
+    Ok((sessions, has_more))
+}
+
+/// Revoke one refresh session only inside an explicitly verified scope.
+pub async fn revoke_refresh_session_in_verified_scope(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    session_id: &str,
+    reason: Option<&str>,
+) -> Result<bool> {
+    let mut transaction = pool.begin().await?;
+    if let Some(organization_id) = organization_id {
+        let principal_id = principal_id
+            .ok_or_else(|| anyhow::anyhow!("tenant_session_scope_requires_principal"))?;
+        crate::db::set_tenant_context_for_organization(
+            &mut transaction,
+            principal_id,
+            organization_id,
+        )
+        .await?;
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
+    let result = sqlx::query(
+        "UPDATE refresh_sessions
+         SET revoked_at = COALESCE(revoked_at, NOW()),
+             revoke_reason = COALESCE(revoke_reason, $2)
+         WHERE id = $1
+           AND ($3::text IS NULL OR organization_id = $3)",
+    )
+    .bind(session_id)
+    .bind(reason)
+    .bind(organization_id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Revoke all sessions for one principal inside an explicit scope.
+pub async fn revoke_principal_refresh_sessions_in_verified_scope(
+    pool: &PgPool,
+    scope_principal_id: Option<&str>,
+    target_principal_id: &str,
+    organization_id: Option<&str>,
+    reason: Option<&str>,
+) -> Result<u64> {
+    let mut transaction = pool.begin().await?;
+    if let Some(organization_id) = organization_id {
+        let scope_principal_id = scope_principal_id
+            .ok_or_else(|| anyhow::anyhow!("tenant_session_scope_requires_principal"))?;
+        crate::db::set_tenant_context_for_organization(
+            &mut transaction,
+            scope_principal_id,
+            organization_id,
+        )
+        .await?;
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
+    let result = sqlx::query(
+        "UPDATE refresh_sessions
+         SET revoked_at = COALESCE(revoked_at, NOW()),
+             revoke_reason = COALESCE(revoke_reason, $2)
+         WHERE principal_id = $1
+           AND revoked_at IS NULL
+           AND ($3::text IS NULL OR organization_id = $3)",
+    )
+    .bind(target_principal_id)
+    .bind(reason)
+    .bind(organization_id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(result.rows_affected())
+}
+
 pub async fn revoke_principal_refresh_sessions(
     pool: &PgPool,
     principal_id: &str,
