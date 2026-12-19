@@ -33,7 +33,13 @@ Thumbs.db
 
 /postgresql
 /examples
-docs
+# 仅保留 src/api_registry.rs 编译时需要的路由登记 fixture。
+docs/*
+!docs/design/
+docs/design/*
+!docs/design/fixtures/
+docs/design/fixtures/*
+!docs/design/fixtures/K4_API_ROUTE_REGISTRY_CANDIDATE.json
 *.md
 *.tar
 secrets
