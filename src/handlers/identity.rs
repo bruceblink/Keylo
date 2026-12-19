@@ -517,8 +517,9 @@ async fn create_oidc_user_mapping(
     user_id: &str,
 ) -> Result<(), AuthError> {
     let provider = oidc_mapping_provider(source);
-    match crate::db::create_external_user_mapping(
+    match identity_db::create_external_user_mapping_scoped(
         db,
+        source,
         &provider,
         &profile.external_subject,
         user_id,
@@ -540,14 +541,17 @@ async fn create_oidc_user_mapping(
             Ok(())
         }
         Err(error) if is_unique_violation(error.as_ref()) => {
-            let existing_user_id =
-                crate::db::get_mapped_user_id(db, &provider, &profile.external_subject)
-                    .await
-                    .map_err(|_| {
-                        AuthError::DatabaseError(
-                            "Failed to resolve OIDC mapping conflict".to_string(),
-                        )
-                    })?;
+            let existing_user_id = identity_db::get_external_user_mapping_scoped(
+                db,
+                source,
+                &provider,
+                &profile.external_subject,
+            )
+            .await
+            .map_err(|_| {
+                AuthError::DatabaseError("Failed to resolve OIDC mapping conflict".to_string())
+            })?
+            .map(|mapping| mapping.user_id);
             if existing_user_id.as_deref() == Some(user_id) {
                 Ok(())
             } else {
@@ -592,8 +596,9 @@ async fn record_oidc_email_change(
     object.insert("email".to_string(), json!(profile.email));
     object.insert("email_verified".to_string(), json!(profile.email_verified));
     let provider = oidc_mapping_provider(source);
-    if crate::db::update_external_user_mapping_email(
+    if identity_db::update_external_user_mapping_email_scoped(
         db,
+        source,
         &provider,
         &profile.external_subject,
         &mapping.user_id,
@@ -655,12 +660,14 @@ async fn resolve_oidc_upstream_user(
     profile: &OidcUpstreamProfile,
 ) -> Result<crate::models::User, AuthError> {
     let provider = oidc_mapping_provider(source);
-    if let Some(mapping) =
-        crate::db::get_external_user_mapping(db, &provider, &profile.external_subject)
-            .await
-            .map_err(|_| {
-                AuthError::DatabaseError("Failed to resolve OIDC user mapping".to_string())
-            })?
+    if let Some(mapping) = identity_db::get_external_user_mapping_scoped(
+        db,
+        source,
+        &provider,
+        &profile.external_subject,
+    )
+    .await
+    .map_err(|_| AuthError::DatabaseError("Failed to resolve OIDC user mapping".to_string()))?
     {
         let user = crate::db::get_user_by_id(db, &mapping.user_id)
             .await
@@ -671,7 +678,7 @@ async fn resolve_oidc_upstream_user(
             return Err(AuthError::Forbidden);
         }
         if source.organization_strategy == IDENTITY_SOURCE_ORGANIZATION_STRATEGY_FIXED
-            && identity_db::identity_source_login_organization(db, source, &user.id)
+            && identity_db::identity_source_login_organization_scoped(db, source, &user.id)
                 .await
                 .map_err(|_| {
                     AuthError::DatabaseError(
@@ -705,7 +712,7 @@ async fn resolve_oidc_upstream_user(
             ));
         }
         if source.organization_strategy == IDENTITY_SOURCE_ORGANIZATION_STRATEGY_FIXED
-            && identity_db::identity_source_login_organization(db, source, &user.id)
+            && identity_db::identity_source_login_organization_scoped(db, source, &user.id)
                 .await
                 .map_err(|_| {
                     AuthError::DatabaseError(
@@ -748,7 +755,9 @@ async fn resolve_oidc_upstream_user(
             AuthError::DatabaseError("Failed to create JIT OIDC user".to_string())
         }
     })?;
-    if let Err(error) = identity_db::ensure_identity_source_membership(db, source, &user.id).await {
+    if let Err(error) =
+        identity_db::ensure_identity_source_membership_scoped(db, source, &user.id).await
+    {
         crate::db::delete_user(db, &user.id, None)
             .await
             .map_err(|_| {

@@ -4,9 +4,11 @@
 //! source fixed to one Organization cannot be read through another Tenant.
 
 use keylo::db::{
-    create_external_user_mapping, create_identity_source_scoped, create_user, get_principal_by_ref,
-    init_db_pool, list_identity_sources_scoped, list_linked_oidc_identity_sources_scoped,
-    run_migrations, unlink_external_user_mapping_for_user_scoped, update_identity_source,
+    create_external_user_mapping, create_identity_source_scoped, create_user,
+    ensure_identity_source_membership_scoped, get_external_user_mapping_scoped,
+    get_principal_by_ref, identity_source_login_organization_scoped, init_db_pool,
+    list_identity_sources_scoped, list_linked_oidc_identity_sources_scoped, run_migrations,
+    unlink_external_user_mapping_for_user_scoped, update_identity_source,
     upsert_organization_membership, CreateIdentitySourceParams, UpdateIdentitySourceParams,
 };
 use serde_json::json;
@@ -278,5 +280,86 @@ async fn identity_source_user_links_and_update_use_verified_scope() {
         .execute(&pool)
         .await
         .expect("clean linked identity user");
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the K3 Rust acceptance step"]
+async fn identity_source_jit_mapping_uses_source_tenant_scope() {
+    let pool = test_pool().await;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let config = json!({
+        "issuer": "https://idp.example.test/",
+        "client_id": "k3-jit-client",
+        "client_secret": "k3-jit-secret",
+        "redirect_uri": "https://keylo.example.test/callback"
+    });
+    let username = format!("k3-jit-user-{suffix}");
+    let user = create_user(&pool, &username, &format!("{username}@example.test"), None)
+        .await
+        .expect("create JIT user");
+    sqlx::query("UPDATE users SET user_class = 'internal_employee' WHERE id = $1")
+        .bind(&user.id)
+        .execute(&pool)
+        .await
+        .expect("classify JIT user");
+    let _principal = get_principal_by_ref(&pool, "user", &user.id)
+        .await
+        .expect("read JIT principal")
+        .expect("JIT principal must exist");
+    let source = create_identity_source_scoped(
+        &pool,
+        None,
+        None,
+        source_params(
+            &format!("k3-jit-source-{suffix}"),
+            Some("org-internal"),
+            &config,
+            &json!({}),
+        ),
+    )
+    .await
+    .expect("create fixed JIT source in Global maintenance scope");
+
+    ensure_identity_source_membership_scoped(&pool, &source, &user.id)
+        .await
+        .expect("JIT membership must be created in source Tenant scope");
+    assert_eq!(
+        identity_source_login_organization_scoped(&pool, &source, &user.id)
+            .await
+            .expect("read JIT source membership in source scope")
+            .as_deref(),
+        Some("org-internal")
+    );
+
+    let provider = format!("oidc_upstream:{}", source.id);
+    let external_subject = format!("auth0|jit-{suffix}");
+    let metadata = json!({"source_name": source.name, "email": user.email});
+    keylo::db::create_external_user_mapping_scoped(
+        &pool,
+        &source,
+        &provider,
+        &external_subject,
+        &user.id,
+        Some(&metadata),
+    )
+    .await
+    .expect("JIT mapping must be written in source Tenant scope");
+    let mapping = get_external_user_mapping_scoped(&pool, &source, &provider, &external_subject)
+        .await
+        .expect("read JIT mapping in source Tenant scope")
+        .expect("JIT mapping must exist");
+    assert_eq!(mapping.user_id, user.id);
+
+    sqlx::query("DELETE FROM identity_sources WHERE id = $1")
+        .bind(&source.id)
+        .execute(&pool)
+        .await
+        .expect("clean JIT identity source");
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(&user.id)
+        .execute(&pool)
+        .await
+        .expect("clean JIT user");
     pool.close().await;
 }

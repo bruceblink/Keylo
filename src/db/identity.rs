@@ -61,6 +61,46 @@ async fn begin_identity_scope_transaction<'a>(
     Ok(transaction)
 }
 
+/// Start a transaction anchored to the active identity source's Tenant.
+///
+/// Public OIDC callbacks do not have an authenticated Keylo principal yet.
+/// The source itself is the trusted boundary for this short onboarding step,
+/// so the organization and Tenant are checked before any mapping or membership
+/// write is performed.
+async fn begin_identity_source_public_scope_transaction<'a>(
+    pool: &'a PgPool,
+    source: &IdentitySource,
+) -> Result<Transaction<'a, Postgres>> {
+    let mut transaction = pool.begin().await?;
+    let source_is_active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM identity_sources
+            WHERE id = $1
+              AND active = TRUE
+              AND source_type = 'oidc_upstream'
+              AND organization_id IS NOT DISTINCT FROM $2
+        )",
+    )
+    .bind(&source.id)
+    .bind(source.organization_id.as_deref())
+    .fetch_one(&mut *transaction)
+    .await?;
+    if !source_is_active {
+        anyhow::bail!("identity_source_not_active");
+    }
+    match source.organization_id.as_deref() {
+        Some(organization_id) => {
+            crate::db::set_public_tenant_context_for_organization(
+                &mut transaction,
+                organization_id,
+            )
+            .await?;
+        }
+        None => crate::db::set_global_scope(&mut transaction).await?,
+    }
+    Ok(transaction)
+}
+
 /// Start a scope for a user-owned identity operation. A user with one active
 /// Tenant uses that verified membership; a platform-only user uses Global.
 async fn begin_user_identity_scope_transaction<'a>(
@@ -709,6 +749,82 @@ pub async fn unlink_external_user_mapping_for_user_scoped(
     Ok(crate::db::ExternalUserMappingUnlinkResult::Unlinked)
 }
 
+/// Load one external mapping inside the identity source's verified Tenant or Global scope.
+pub async fn get_external_user_mapping_scoped(
+    pool: &PgPool,
+    source: &IdentitySource,
+    provider: &str,
+    external_user_id: &str,
+) -> Result<Option<crate::db::ExternalUserMapping>> {
+    let mut transaction = begin_identity_source_public_scope_transaction(pool, source).await?;
+    let external_subject_hash = crate::db::external_subject_hash(external_user_id);
+    let row = sqlx::query(
+        "SELECT user_id, metadata FROM external_user_mappings
+         WHERE provider = $1 AND external_user_id = $2",
+    )
+    .bind(provider)
+    .bind(external_subject_hash)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(row.map(|row| crate::db::ExternalUserMapping {
+        user_id: row.get("user_id"),
+        metadata: row.get("metadata"),
+    }))
+}
+
+/// Create one immutable external mapping in the identity source's scope.
+pub async fn create_external_user_mapping_scoped(
+    pool: &PgPool,
+    source: &IdentitySource,
+    provider: &str,
+    external_user_id: &str,
+    user_id: &str,
+    metadata: Option<&Value>,
+) -> Result<()> {
+    let mut transaction = begin_identity_source_public_scope_transaction(pool, source).await?;
+    sqlx::query(
+        "INSERT INTO external_user_mappings
+             (id, provider, external_user_id, user_id, metadata, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, NOW(), NOW())",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(provider)
+    .bind(crate::db::external_subject_hash(external_user_id))
+    .bind(user_id)
+    .bind(metadata)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Update observed email metadata without changing the immutable subject binding.
+pub async fn update_external_user_mapping_email_scoped(
+    pool: &PgPool,
+    source: &IdentitySource,
+    provider: &str,
+    external_user_id: &str,
+    user_id: &str,
+    metadata: &Value,
+) -> Result<bool> {
+    let mut transaction = begin_identity_source_public_scope_transaction(pool, source).await?;
+    let result = sqlx::query(
+        "UPDATE external_user_mappings
+         SET metadata = $4, updated_at = NOW()
+         WHERE provider = $1 AND external_user_id = $2 AND user_id = $3
+           AND metadata IS DISTINCT FROM $4",
+    )
+    .bind(provider)
+    .bind(crate::db::external_subject_hash(external_user_id))
+    .bind(user_id)
+    .bind(metadata)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(result.rows_affected() > 0)
+}
+
 /// Update one source and atomically invalidate OIDC state when its trust boundary changes.
 ///
 /// The actor is recorded with the security event, so a failed audit write rolls back the
@@ -885,6 +1001,50 @@ pub async fn ensure_identity_source_membership(
     Ok(())
 }
 
+/// Create a fixed source membership inside the source's verified Tenant scope.
+pub async fn ensure_identity_source_membership_scoped(
+    pool: &PgPool,
+    source: &IdentitySource,
+    user_id: &str,
+) -> Result<()> {
+    let Some(organization_id) = source.organization_id.as_deref() else {
+        return Ok(());
+    };
+    let mut transaction = begin_identity_source_public_scope_transaction(pool, source).await?;
+    let principal_id: String = sqlx::query_scalar(
+        "SELECT id FROM principals
+         WHERE principal_type = 'user' AND ref_id = $1 AND active = TRUE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or_else(|| anyhow::anyhow!("identity_source_user_principal_not_found"))?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM organization_memberships
+            WHERE organization_id = $1 AND principal_id = $2
+        )",
+    )
+    .bind(organization_id)
+    .bind(&principal_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if !exists {
+        sqlx::query(
+            "INSERT INTO organization_memberships
+                 (organization_id, principal_id, status, joined_at, invited_by, updated_at)
+             VALUES ($1, $2, 'active', NOW(), $3, NOW())",
+        )
+        .bind(organization_id)
+        .bind(&principal_id)
+        .bind(format!("identity_source:{}", source.id))
+        .execute(&mut *transaction)
+        .await?;
+    }
+    transaction.commit().await?;
+    Ok(())
+}
+
 /// Return a fixed source's organization only when the user's membership is live.
 pub async fn identity_source_login_organization(
     pool: &PgPool,
@@ -902,4 +1062,38 @@ pub async fn identity_source_login_organization(
             .await?
             .map(|membership| membership.organization_id),
     )
+}
+
+/// Return a fixed source organization only after checking the user's live membership
+/// inside the source Tenant scope.
+pub async fn identity_source_login_organization_scoped(
+    pool: &PgPool,
+    source: &IdentitySource,
+    user_id: &str,
+) -> Result<Option<String>> {
+    let Some(organization_id) = source.organization_id.as_deref() else {
+        return Ok(None);
+    };
+    let mut transaction = begin_identity_source_public_scope_transaction(pool, source).await?;
+    let principal_id: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM principals
+         WHERE principal_type = 'user' AND ref_id = $1 AND active = TRUE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let result = if let Some(principal_id) = principal_id {
+        sqlx::query_scalar(
+            "SELECT organization_id FROM organization_memberships
+             WHERE organization_id = $1 AND principal_id = $2 AND status = 'active'",
+        )
+        .bind(organization_id)
+        .bind(principal_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+    } else {
+        None
+    };
+    transaction.commit().await?;
+    Ok(result)
 }

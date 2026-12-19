@@ -60,7 +60,7 @@ async fn assign_default_ordinary_role(pool: &sqlx::PgPool, user_id: &str) -> Res
 }
 
 /// Derive the database lookup key for an external subject without retaining the subject itself.
-fn external_subject_hash(external_user_id: &str) -> String {
+pub(crate) fn external_subject_hash(external_user_id: &str) -> String {
     hex::encode(Sha256::digest(external_user_id.as_bytes()))
 }
 
