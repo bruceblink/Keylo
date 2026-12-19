@@ -636,6 +636,8 @@ wwIDAQAB
             server_addr: "127.0.0.1".to_string(),
             server_port: 2345,
             oidc_public_issuer: None,
+            oidc_metadata_cache_capacity: 256,
+            oidc_metadata_cache_ttl_seconds: 300,
             allow_insecure_internal_http: false,
             mfa_secret_key: None,
             provider_credential_keyring: None,

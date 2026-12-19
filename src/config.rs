@@ -35,6 +35,8 @@ const DEFAULT_JWT_PASSIVE_PUBLIC_KEY_PATH: &str = "./keys/passive-public.pem";
 const DEFAULT_JWT_PASSIVE_KEY_ID_PATH: &str = "./keys/passive-key-id";
 const DEFAULT_JWT_PASSIVE_KEY_EXPIRES_AT_PATH: &str = "./keys/passive-key-expires-at";
 const DEFAULT_JWT_KEY_OVERLAP_SECONDS: i64 = 300;
+const DEFAULT_OIDC_METADATA_CACHE_CAPACITY: usize = 256;
+const DEFAULT_OIDC_METADATA_CACHE_TTL_SECONDS: i64 = 300;
 const DEFAULT_DATABASE_PASSWORD_ENC_PATHS: [&str; 6] = [
     "./.secrets/.database_password.enc",
     "/run/secrets/.database_password.enc",
@@ -679,6 +681,10 @@ pub struct Config {
     pub server_port: u16,
     /// Public issuer used by OIDC Discovery and OIDC tokens; separate from the bind address.
     pub oidc_public_issuer: Option<String>,
+    /// OIDC Discovery/JWKS cache entry limit.
+    pub oidc_metadata_cache_capacity: usize,
+    /// OIDC Discovery/JWKS cache TTL in seconds.
+    pub oidc_metadata_cache_ttl_seconds: i64,
     /// Permit HTTP only for an explicitly isolated internal OIDC deployment.
     pub allow_insecure_internal_http: bool,
     /// AES-256 key for encrypting user MFA seeds at rest.
@@ -902,6 +908,14 @@ impl Config {
             .ok()
             .filter(|value| !value.trim().is_empty());
         let allow_insecure_internal_http = parse_bool_env("ALLOW_INSECURE_INTERNAL_HTTP", false);
+        let oidc_metadata_cache_capacity = parse_usize_env(
+            "OIDC_METADATA_CACHE_CAPACITY",
+            DEFAULT_OIDC_METADATA_CACHE_CAPACITY,
+        );
+        let oidc_metadata_cache_ttl_seconds = parse_i64_env(
+            "OIDC_METADATA_CACHE_TTL_SECONDS",
+            DEFAULT_OIDC_METADATA_CACHE_TTL_SECONDS,
+        );
         let mfa_secret_key = env::var("MFA_SECRET_KEY")
             .ok()
             .filter(|value| !value.trim().is_empty());
@@ -1006,6 +1020,8 @@ impl Config {
             server_addr,
             server_port,
             oidc_public_issuer,
+            oidc_metadata_cache_capacity,
+            oidc_metadata_cache_ttl_seconds,
             allow_insecure_internal_http,
             mfa_secret_key,
             provider_credential_keyring,
@@ -1085,6 +1101,12 @@ impl Config {
         let mut errors = Vec::new();
 
         self.validate_common(&mut errors);
+        if self.oidc_metadata_cache_capacity == 0 {
+            errors.push("OIDC_METADATA_CACHE_CAPACITY must be greater than zero".to_string());
+        }
+        if self.oidc_metadata_cache_ttl_seconds <= 0 {
+            errors.push("OIDC_METADATA_CACHE_TTL_SECONDS must be greater than zero".to_string());
+        }
         if !matches!(
             self.oauth_state_backend.as_str(),
             "auto" | "local" | "redis" | "postgres"
@@ -1544,6 +1566,8 @@ mod tests {
             server_addr: "127.0.0.1".to_string(),
             server_port: 2345,
             oidc_public_issuer: Some("https://identity.example.com".to_string()),
+            oidc_metadata_cache_capacity: 256,
+            oidc_metadata_cache_ttl_seconds: 300,
             allow_insecure_internal_http: false,
             mfa_secret_key: Some("01234567890123456789012345678901".to_string()),
             provider_credential_keyring: None,
@@ -1608,6 +1632,16 @@ mod tests {
         config.environment = "production".to_string();
         config.oauth_state_backend = "local".to_string();
         config.redis_url = Some("redis://keylo:secret@127.0.0.1:6379".to_string());
+        assert!(config.validate_for_database_startup().is_err());
+    }
+
+    #[test]
+    fn oidc_metadata_cache_requires_positive_capacity_and_ttl() {
+        let mut config = valid_config();
+        config.oidc_metadata_cache_capacity = 0;
+        assert!(config.validate_for_database_startup().is_err());
+        config.oidc_metadata_cache_capacity = 2;
+        config.oidc_metadata_cache_ttl_seconds = 0;
         assert!(config.validate_for_database_startup().is_err());
     }
 

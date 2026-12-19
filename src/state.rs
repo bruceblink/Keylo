@@ -10,7 +10,7 @@ use bcrypt::verify;
 use chrono::{DateTime, Utc};
 use redis::AsyncCommands;
 use sqlx::PgPool;
-use std::collections::{hash_map::RandomState, HashMap};
+use std::collections::{hash_map::RandomState, HashMap, VecDeque};
 use std::hash::BuildHasher;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -65,6 +65,7 @@ pub struct AppState {
 
     /// Validated upstream Discovery/JWKS metadata keyed by source id.
     pub oidc_upstream_metadata_cache: Arc<RwLock<HashMap<String, OidcUpstreamMetadataCacheEntry>>>,
+    oidc_upstream_metadata_cache_order: Arc<Mutex<VecDeque<String>>>,
 
     /// Process-local HTTP metrics exposed through the Prometheus text endpoint.
     pub runtime_metrics: Arc<RuntimeMetrics>,
@@ -673,6 +674,7 @@ impl AppState {
             redis_client,
             migration_jobs: Arc::new(RwLock::new(HashMap::new())),
             oidc_upstream_metadata_cache: Arc::new(RwLock::new(HashMap::new())),
+            oidc_upstream_metadata_cache_order: Arc::new(Mutex::new(VecDeque::new())),
             runtime_metrics: Arc::new(RuntimeMetrics::new()),
         })
     }
@@ -685,6 +687,32 @@ impl AppState {
     pub async fn deliver_mail(&self, message: MailMessage) -> Result<(), MailDeliveryError> {
         let result = self.mail_provider.send(message).await;
         self.runtime_metrics.observe_mail_delivery(result)
+    }
+
+    /// Insert one OIDC metadata entry with version protection and bounded capacity.
+    pub(crate) async fn cache_oidc_upstream_metadata(
+        &self,
+        source_id: String,
+        entry: OidcUpstreamMetadataCacheEntry,
+    ) {
+        let mut cache = self.oidc_upstream_metadata_cache.write().await;
+        if cache
+            .get(&source_id)
+            .is_some_and(|current| current.source_updated_at > entry.source_updated_at)
+        {
+            return;
+        }
+        cache.insert(source_id.clone(), entry);
+
+        let mut order = self.oidc_upstream_metadata_cache_order.lock().await;
+        order.retain(|key| key != &source_id);
+        order.push_back(source_id);
+        while cache.len() > self.config.oidc_metadata_cache_capacity {
+            let Some(oldest) = order.pop_front() else {
+                break;
+            };
+            cache.remove(&oldest);
+        }
     }
 
     /// 校验 client_id + secret 是否存在
@@ -1078,6 +1106,27 @@ mod tests {
     use chrono::Utc;
     use std::sync::Arc;
 
+    fn oidc_cache_entry(
+        source_updated_at: chrono::DateTime<Utc>,
+    ) -> super::OidcUpstreamMetadataCacheEntry {
+        super::OidcUpstreamMetadataCacheEntry {
+            source_updated_at,
+            fetched_at: Utc::now(),
+            discovery: crate::models::OidcUpstreamDiscovery {
+                issuer: "https://identity.example.test".to_string(),
+                authorization_endpoint: "https://identity.example.test/authorize".to_string(),
+                token_endpoint: "https://identity.example.test/token".to_string(),
+                jwks_uri: "https://identity.example.test/jwks".to_string(),
+                userinfo_endpoint: None,
+                response_types_supported: vec!["code".to_string()],
+                grant_types_supported: None,
+                token_endpoint_auth_methods_supported: None,
+                id_token_signing_alg_values_supported: None,
+            },
+            jwks: None,
+        }
+    }
+
     fn oauth_state_fixture(environment: &str, redis_url: Option<String>) -> AppState {
         AppState::new(
             Config {
@@ -1089,6 +1138,60 @@ mod tests {
             None,
         )
         .expect("isolated OAuth state fixture must initialize")
+    }
+
+    #[tokio::test]
+    async fn oidc_metadata_cache_evicts_old_entries_and_rejects_late_versions() {
+        let state = AppState::new(
+            Config {
+                oidc_metadata_cache_capacity: 2,
+                ..Config::default()
+            },
+            None,
+        )
+        .expect("bounded cache fixture must initialize");
+        let base = Utc::now();
+        state
+            .cache_oidc_upstream_metadata("source-a".to_string(), oidc_cache_entry(base))
+            .await;
+        state
+            .cache_oidc_upstream_metadata(
+                "source-b".to_string(),
+                oidc_cache_entry(base + chrono::Duration::seconds(1)),
+            )
+            .await;
+        state
+            .cache_oidc_upstream_metadata(
+                "source-c".to_string(),
+                oidc_cache_entry(base + chrono::Duration::seconds(2)),
+            )
+            .await;
+
+        let cache = state.oidc_upstream_metadata_cache.read().await;
+        assert_eq!(cache.len(), 2);
+        assert!(!cache.contains_key("source-a"));
+        drop(cache);
+
+        state
+            .cache_oidc_upstream_metadata(
+                "source-b".to_string(),
+                oidc_cache_entry(base + chrono::Duration::seconds(3)),
+            )
+            .await;
+        state
+            .cache_oidc_upstream_metadata(
+                "source-b".to_string(),
+                oidc_cache_entry(base + chrono::Duration::seconds(1)),
+            )
+            .await;
+        let cache = state.oidc_upstream_metadata_cache.read().await;
+        assert_eq!(
+            cache
+                .get("source-b")
+                .expect("newer source version remains")
+                .source_updated_at,
+            base + chrono::Duration::seconds(3)
+        );
     }
 
     fn oauth_transaction_fixture(expires_at: i64) -> OAuthAuthorizationTransaction {

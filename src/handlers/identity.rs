@@ -19,7 +19,6 @@ use std::time::Duration;
 
 const SUPPORTED_SOURCE_TYPES: [&str; 4] = ["local_password", "oauth2", "oidc_upstream", "ldap"];
 const OIDC_UPSTREAM_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
-const OIDC_UPSTREAM_METADATA_CACHE_TTL_SECONDS: i64 = 300;
 
 #[derive(Deserialize)]
 pub struct OidcUpstreamCallbackQuery {
@@ -41,12 +40,13 @@ fn oidc_upstream_http_client() -> Result<reqwest::Client, AuthError> {
 fn upstream_cache_entry_is_fresh(
     entry: &crate::state::OidcUpstreamMetadataCacheEntry,
     source: &IdentitySource,
+    ttl_seconds: i64,
 ) -> bool {
     entry.source_updated_at == source.updated_at
         && Utc::now()
             .signed_duration_since(entry.fetched_at)
             .num_seconds()
-            < OIDC_UPSTREAM_METADATA_CACHE_TTL_SECONDS
+            < ttl_seconds
 }
 
 /// Return validated Discovery metadata without refetching a live source within the cache window.
@@ -61,7 +61,13 @@ async fn fetch_cached_oidc_discovery(
         .read()
         .await
         .get(&source.id)
-        .filter(|entry| upstream_cache_entry_is_fresh(entry, source))
+        .filter(|entry| {
+            upstream_cache_entry_is_fresh(
+                entry,
+                source,
+                state.config.oidc_metadata_cache_ttl_seconds,
+            )
+        })
         .map(|entry| entry.discovery.clone())
     {
         return Ok(discovery);
@@ -87,15 +93,17 @@ async fn fetch_cached_oidc_discovery(
         })?;
     let discovery = parse_oidc_upstream_discovery(&config.issuer, &document)
         .map_err(AuthError::InvalidRequest)?;
-    state.oidc_upstream_metadata_cache.write().await.insert(
-        source.id.clone(),
-        crate::state::OidcUpstreamMetadataCacheEntry {
-            source_updated_at: source.updated_at,
-            fetched_at: Utc::now(),
-            discovery: discovery.clone(),
-            jwks: None,
-        },
-    );
+    state
+        .cache_oidc_upstream_metadata(
+            source.id.clone(),
+            crate::state::OidcUpstreamMetadataCacheEntry {
+                source_updated_at: source.updated_at,
+                fetched_at: Utc::now(),
+                discovery: discovery.clone(),
+                jwks: None,
+            },
+        )
+        .await;
     Ok(discovery)
 }
 
@@ -114,8 +122,11 @@ async fn fetch_cached_oidc_jwks(
             .await
             .get(&source.id)
             .filter(|entry| {
-                upstream_cache_entry_is_fresh(entry, source)
-                    && entry.discovery.jwks_uri == discovery.jwks_uri
+                upstream_cache_entry_is_fresh(
+                    entry,
+                    source,
+                    state.config.oidc_metadata_cache_ttl_seconds,
+                ) && entry.discovery.jwks_uri == discovery.jwks_uri
             })
             .and_then(|entry| entry.jwks.clone())
         {
@@ -137,15 +148,17 @@ async fn fetch_cached_oidc_jwks(
         .json::<crate::models::OidcUpstreamJwks>()
         .await
         .map_err(|_| AuthError::InvalidRequest("OIDC JWKS is invalid".to_string()))?;
-    state.oidc_upstream_metadata_cache.write().await.insert(
-        source.id.clone(),
-        crate::state::OidcUpstreamMetadataCacheEntry {
-            source_updated_at: source.updated_at,
-            fetched_at: Utc::now(),
-            discovery: discovery.clone(),
-            jwks: Some(jwks.clone()),
-        },
-    );
+    state
+        .cache_oidc_upstream_metadata(
+            source.id.clone(),
+            crate::state::OidcUpstreamMetadataCacheEntry {
+                source_updated_at: source.updated_at,
+                fetched_at: Utc::now(),
+                discovery: discovery.clone(),
+                jwks: Some(jwks.clone()),
+            },
+        )
+        .await;
     Ok(jwks)
 }
 
