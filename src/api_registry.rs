@@ -259,6 +259,29 @@ impl From<serde_json::Error> for RouteRegistryError {
 }
 
 impl CandidateRouteRegistry {
+    /// 按稳定的 `operation_id` 查找接口登记项。
+    ///
+    /// 查询只返回登记表中的只读引用，不执行认证、授权或路由分派。
+    pub fn find_by_operation_id(&self, operation_id: &str) -> Option<&RouteRegistryEntry> {
+        self.entries
+            .iter()
+            .find(|entry| entry.operation_id == operation_id)
+    }
+
+    /// 按 HTTP method 和实际路径模板查找接口登记项。
+    ///
+    /// method 与路径模板必须同时匹配。该查询只描述候选登记项，不代表请求已经通过
+    /// PEP 或 PDP 检查。
+    pub fn find_by_method_and_path(
+        &self,
+        method: HttpMethod,
+        path_template: &str,
+    ) -> Option<&RouteRegistryEntry> {
+        self.entries
+            .iter()
+            .find(|entry| entry.method == method && entry.path_template == path_template)
+    }
+
     /// 校验候选表元数据、字段白名单、唯一性和源码挂载引用。
     pub fn validate(&self) -> Result<(), RouteRegistryError> {
         if self.schema_version != 1 {

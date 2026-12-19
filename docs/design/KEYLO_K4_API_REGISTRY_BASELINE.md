@@ -69,5 +69,6 @@
 `src/api_registry.rs` 和 `tests/k4_route_inventory.rs`。该 Rust 模块把候选登记表解析为
 强类型访问类型、组织范围、HTTP method 和路由登记项，并校验 `operation_id` 唯一、
 method/path template 唯一、字段白名单、处理器模块文件、挂载构造函数和源文件引用。
-该模块只描述接口，不参与运行时路由构造或授权执行。Rust 检查覆盖 9 个代表性挂载项，
+该模块提供按 `operation_id` 或 method/path template 查询登记项的只读 API，但不执行认证、
+授权或路由分派。Rust 检查覆盖 9 个代表性挂载项，
 只证明候选登记项的一致性，不证明运行时路由全量覆盖、权限映射正确或 K4 退出条件已满足。
