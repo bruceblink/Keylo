@@ -433,13 +433,14 @@ async fn list_delegated_memberships_handler(
     Path(organization_id): Path<String>,
     Query(query): Query<OrganizationListQuery>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    require_delegated_manager(&state, &claims, &organization_id).await?;
+    let actor = require_delegated_manager(&state, &claims, &organization_id).await?;
     let db = require_organization_db(&state)?;
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
-    let (memberships, has_more) = crate::db::list_organization_memberships_page(
+    let (memberships, has_more) = crate::db::list_organization_memberships_page_as_manager(
         db,
         &organization_id,
+        &actor.id,
         query.status.as_deref(),
         limit,
         offset,
@@ -565,11 +566,16 @@ async fn list_delegated_roles_handler(
     State(state): State<AppState>,
     Path((organization_id, principal_id)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    require_delegated_manager(&state, &claims, &organization_id).await?;
+    let actor = require_delegated_manager(&state, &claims, &organization_id).await?;
     let db = require_organization_db(&state)?;
-    let bindings = crate::db::get_organization_role_bindings(db, &organization_id, &principal_id)
-        .await
-        .map_err(map_delegated_error)?;
+    let bindings = crate::db::get_organization_role_bindings_as_manager(
+        db,
+        &organization_id,
+        &actor.id,
+        &principal_id,
+    )
+    .await
+    .map_err(map_delegated_error)?;
     Ok(Json(json!({"success": true, "data": bindings})))
 }
 

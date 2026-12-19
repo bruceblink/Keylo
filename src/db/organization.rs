@@ -258,6 +258,12 @@ pub(crate) async fn lock_active_organization_manager(
         actor_principal_id,
     )
     .await?;
+    crate::db::set_tenant_context_for_organization(
+        transaction,
+        actor_principal_id,
+        organization_id,
+    )
+    .await?;
     Ok(())
 }
 
@@ -277,6 +283,12 @@ pub(crate) async fn lock_active_organization_manager_target(
         organization_id,
         actor_principal_id,
         target_principal_id,
+    )
+    .await?;
+    crate::db::set_tenant_context_for_organization(
+        transaction,
+        actor_principal_id,
+        organization_id,
     )
     .await?;
     if !context.target.active {
@@ -307,6 +319,8 @@ pub async fn create_organization(
     }
 
     let now = Local::now().naive_utc();
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let organization = sqlx::query_as::<_, Organization>(
         r#"
         INSERT INTO organizations (id, slug, name, kind, status, created_at, updated_at)
@@ -320,8 +334,10 @@ pub async fn create_organization(
     .bind(kind)
     .bind(ORGANIZATION_STATUS_ACTIVE)
     .bind(now)
-    .fetch_one(pool)
+    .fetch_one(&mut *transaction)
     .await?;
+
+    transaction.commit().await?;
 
     Ok(organization)
 }
@@ -330,21 +346,29 @@ pub async fn get_organization_by_id(
     pool: &PgPool,
     organization_id: &str,
 ) -> Result<Option<Organization>> {
-    Ok(sqlx::query_as::<_, Organization>(
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let organization = sqlx::query_as::<_, Organization>(
         "SELECT id, slug, name, kind, status, created_at, updated_at FROM organizations WHERE id = $1",
     )
     .bind(organization_id)
-    .fetch_optional(pool)
-    .await?)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(organization)
 }
 
 pub async fn get_organization_by_slug(pool: &PgPool, slug: &str) -> Result<Option<Organization>> {
-    Ok(sqlx::query_as::<_, Organization>(
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let organization = sqlx::query_as::<_, Organization>(
         "SELECT id, slug, name, kind, status, created_at, updated_at FROM organizations WHERE slug = $1",
     )
     .bind(slug.trim())
-    .fetch_optional(pool)
-    .await?)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(organization)
 }
 
 /// List one organization page and report whether another page exists.
@@ -361,6 +385,8 @@ pub async fn list_organizations_page(
     }
 
     let limit = limit.clamp(1, 200);
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let mut organizations = sqlx::query_as::<_, Organization>(
         r#"
         SELECT id, slug, name, kind, status, created_at, updated_at
@@ -373,8 +399,9 @@ pub async fn list_organizations_page(
     .bind(status)
     .bind(limit + 1)
     .bind(offset.max(0))
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     let has_more = organizations.len() > limit as usize;
     organizations.truncate(limit as usize);
     Ok((organizations, has_more))
@@ -406,6 +433,7 @@ pub async fn set_organization_status(
     }
 
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let current_status = sqlx::query("SELECT status FROM organizations WHERE id = $1 FOR UPDATE")
         .bind(organization_id)
         .fetch_optional(&mut *transaction)
@@ -538,6 +566,7 @@ pub async fn upsert_organization_membership(
 
     let now = Local::now().naive_utc();
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     // Lock the organization and principal together so a concurrent disable or
     // principal deactivation cannot race an active membership write.
     let context = sqlx::query(
@@ -624,13 +653,17 @@ pub async fn get_organization_membership(
     organization_id: &str,
     principal_id: &str,
 ) -> Result<Option<OrganizationMembership>> {
-    Ok(sqlx::query_as::<_, OrganizationMembership>(
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let membership = sqlx::query_as::<_, OrganizationMembership>(
         "SELECT organization_id, principal_id, status, joined_at, invited_by, management_role, updated_at FROM organization_memberships WHERE organization_id = $1 AND principal_id = $2",
     )
     .bind(organization_id)
     .bind(principal_id)
-    .fetch_optional(pool)
-    .await?)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(membership)
 }
 
 /// List one organization's memberships and report whether another page exists.
@@ -648,6 +681,8 @@ pub async fn list_organization_memberships_page(
     }
 
     let limit = limit.clamp(1, 200);
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let mut memberships = sqlx::query_as::<_, OrganizationMembership>(
         r#"
         SELECT organization_id, principal_id, status, joined_at, invited_by,
@@ -663,8 +698,9 @@ pub async fn list_organization_memberships_page(
     .bind(status)
     .bind(limit + 1)
     .bind(offset.max(0))
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     let has_more = memberships.len() > limit as usize;
     memberships.truncate(limit as usize);
     Ok((memberships, has_more))
@@ -682,6 +718,51 @@ pub async fn list_organization_memberships(
             .await?
             .0,
     )
+}
+
+/// Lists memberships inside one verified manager Tenant context.
+pub async fn list_organization_memberships_page_as_manager(
+    pool: &PgPool,
+    organization_id: &str,
+    actor_principal_id: &str,
+    status: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<OrganizationMembership>, bool)> {
+    if let Some(status) = status {
+        if !is_valid_membership_status(status) {
+            anyhow::bail!("invalid_organization_membership_status");
+        }
+    }
+    let limit = limit.clamp(1, 200);
+    let mut transaction = pool.begin().await?;
+    crate::db::set_tenant_context_for_organization(
+        &mut transaction,
+        actor_principal_id,
+        organization_id,
+    )
+    .await?;
+    let mut memberships = sqlx::query_as::<_, OrganizationMembership>(
+        r#"
+        SELECT organization_id, principal_id, status, joined_at, invited_by,
+               management_role, updated_at
+        FROM organization_memberships
+        WHERE organization_id = $1
+          AND ($2::TEXT IS NULL OR status = $2)
+        ORDER BY joined_at, principal_id
+        LIMIT $3 OFFSET $4
+        "#,
+    )
+    .bind(organization_id)
+    .bind(status)
+    .bind(limit + 1)
+    .bind(offset.max(0))
+    .fetch_all(&mut *transaction)
+    .await?;
+    let has_more = memberships.len() > limit as usize;
+    memberships.truncate(limit as usize);
+    transaction.commit().await?;
+    Ok((memberships, has_more))
 }
 
 /// Invites or updates a member on behalf of an active organization owner/admin.
@@ -713,6 +794,12 @@ pub async fn upsert_organization_membership_as_manager(
         organization_id,
         actor_principal_id,
         target_principal_id,
+    )
+    .await?;
+    crate::db::set_tenant_context_for_organization(
+        &mut transaction,
+        actor_principal_id,
+        organization_id,
     )
     .await?;
     if status == MEMBERSHIP_STATUS_ACTIVE
@@ -838,6 +925,7 @@ pub async fn join_organization_membership(
     principal_id: &str,
 ) -> Result<OrganizationMembership> {
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let organization = sqlx::query_as::<_, Organization>(
         r#"
         SELECT id, slug, name, kind, status, created_at, updated_at
@@ -935,7 +1023,9 @@ pub async fn get_active_organization_membership(
     organization_id: &str,
     principal_id: &str,
 ) -> Result<Option<OrganizationMembership>> {
-    Ok(sqlx::query_as::<_, OrganizationMembership>(
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let membership = sqlx::query_as::<_, OrganizationMembership>(
         r#"
         SELECT membership.organization_id, membership.principal_id, membership.status,
                membership.joined_at, membership.invited_by, membership.management_role,
@@ -966,8 +1056,10 @@ pub async fn get_active_organization_membership(
     )
     .bind(organization_id)
     .bind(principal_id)
-    .fetch_optional(pool)
-    .await?)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(membership)
 }
 
 /// Requires an active human owner/admin membership for a delegated read path.
@@ -987,6 +1079,12 @@ pub async fn require_organization_manager(
         actor_principal_id,
     )
     .await?;
+    crate::db::set_tenant_context_for_organization(
+        &mut transaction,
+        actor_principal_id,
+        organization_id,
+    )
+    .await?;
     let membership = context
         .target_membership
         .ok_or_else(|| anyhow::anyhow!("organization_manager_membership_not_found"))?;
@@ -1003,6 +1101,7 @@ pub async fn assign_organization_role(
     assigned_by: Option<&str>,
 ) -> Result<OrganizationRoleBinding> {
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     // Lock the organization and membership for the whole check-and-bind
     // operation; lifecycle changes then serialize with this assignment.
     let row = sqlx::query(
@@ -1075,6 +1174,12 @@ pub async fn assign_organization_role_as_manager(
         target_principal_id,
     )
     .await?;
+    crate::db::set_tenant_context_for_organization(
+        &mut transaction,
+        actor_principal_id,
+        organization_id,
+    )
+    .await?;
     let target_membership = context
         .target_membership
         .ok_or_else(|| anyhow::anyhow!("organization_target_membership_not_found"))?;
@@ -1141,6 +1246,12 @@ pub async fn revoke_organization_role_as_manager(
         target_principal_id,
     )
     .await?;
+    crate::db::set_tenant_context_for_organization(
+        &mut transaction,
+        actor_principal_id,
+        organization_id,
+    )
+    .await?;
     context
         .target_membership
         .ok_or_else(|| anyhow::anyhow!("organization_target_membership_not_found"))?;
@@ -1175,7 +1286,9 @@ pub async fn get_organization_role_bindings(
     organization_id: &str,
     principal_id: &str,
 ) -> Result<Vec<OrganizationRoleBinding>> {
-    Ok(sqlx::query_as::<_, OrganizationRoleBinding>(
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let bindings = sqlx::query_as::<_, OrganizationRoleBinding>(
         r#"
         SELECT organization_id, principal_id, role_id, scope, assigned_at, assigned_by
         FROM organization_role_bindings
@@ -1185,8 +1298,40 @@ pub async fn get_organization_role_bindings(
     )
     .bind(organization_id)
     .bind(principal_id)
-    .fetch_all(pool)
-    .await?)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(bindings)
+}
+
+/// Lists role bindings inside one verified manager Tenant context.
+pub async fn get_organization_role_bindings_as_manager(
+    pool: &PgPool,
+    organization_id: &str,
+    actor_principal_id: &str,
+    principal_id: &str,
+) -> Result<Vec<OrganizationRoleBinding>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_tenant_context_for_organization(
+        &mut transaction,
+        actor_principal_id,
+        organization_id,
+    )
+    .await?;
+    let bindings = sqlx::query_as::<_, OrganizationRoleBinding>(
+        r#"
+        SELECT organization_id, principal_id, role_id, scope, assigned_at, assigned_by
+        FROM organization_role_bindings
+        WHERE organization_id = $1 AND principal_id = $2
+        ORDER BY assigned_at, role_id
+        "#,
+    )
+    .bind(organization_id)
+    .bind(principal_id)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(bindings)
 }
 
 /// Promotes a bootstrap account and creates its internal membership in one
@@ -1198,6 +1343,9 @@ pub async fn promote_user_to_internal_employee(
     actor: Option<&str>,
 ) -> Result<Option<User>> {
     let mut transaction = pool.begin().await?;
+    // Bootstrap promotion is a platform-admin operation. Select the explicit
+    // global scope before reading or writing the internal organization rows.
+    crate::db::set_global_scope(&mut transaction).await?;
     let existing_user = sqlx::query("SELECT user_class FROM users WHERE id = $1 FOR UPDATE")
         .bind(user_id)
         .fetch_optional(&mut *transaction)
