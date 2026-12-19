@@ -1004,13 +1004,18 @@ pub async fn list_audit_log_export(
 
 /// 清理旧审计日志
 pub async fn cleanup_old_audit_logs(pool: &PgPool, retention_days: i64) -> Result<u64> {
+    let mut transaction = pool.begin().await?;
+    // Audit cleanup is a platform maintenance task. It must choose Global
+    // scope explicitly before deleting rows from every Tenant.
+    crate::db::set_global_scope(&mut transaction).await?;
     let result = sqlx::query(
         "DELETE FROM audit_logs
          WHERE created_at < NOW() - ($1::text || ' days')::interval",
     )
     .bind(retention_days)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(result.rows_affected())
 }

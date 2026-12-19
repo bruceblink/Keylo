@@ -293,6 +293,7 @@ pub async fn assign_role_to_principal(
     role_id: &str,
 ) -> Result<()> {
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let principal = sqlx::query("SELECT principal_type, ref_id FROM principals WHERE id = $1")
         .bind(principal_id)
         .fetch_optional(&mut *transaction)
@@ -365,6 +366,7 @@ pub async fn sync_user_roles_to_principal(pool: &PgPool, user_id: &str) -> Resul
     };
 
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     // Follow the user-first lock order of grant and revoke. Synchronization
     // must not recreate a revoked binding or race a role type change.
     let user_class: Option<String> =
@@ -409,6 +411,7 @@ pub async fn revoke_role_from_principal(
     role_id: &str,
 ) -> Result<bool> {
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let principal = sqlx::query("SELECT principal_type, ref_id FROM principals WHERE id = $1")
         .bind(principal_id)
         .fetch_optional(&mut *transaction)
