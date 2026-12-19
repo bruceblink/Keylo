@@ -120,7 +120,9 @@ services:
       MFA_SECRET_KEY: ${MFA_SECRET_KEY:?MFA_SECRET_KEY must be set}
       SERVER_PORT: "2345"
       ENVIRONMENT: ${ENVIRONMENT:-production}
-      ENABLE_SETUP_WIZARD: ${ENABLE_SETUP_WIZARD:-true}
+      # seed-admin 已完成全新安装的管理员初始化，默认直接进入就绪状态。
+      # 只有明确需要浏览器向导时才设置 ENABLE_SETUP_WIZARD=true。
+      ENABLE_SETUP_WIZARD: ${ENABLE_SETUP_WIZARD:-false}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       RUST_LOG: ${KEYLO_RUST_LOG:-keylo=debug,axum=info}
       LOG_TO_FILE: ${LOG_TO_FILE:-true}
