@@ -56,6 +56,8 @@ K3 RBAC read scope 已推送 `4f3bc93`：roles、permissions、history、role-pe
 
 K3 RLS enablement 已推送 `b154f7f`：新增可重跑 migration `20261222140000_enable_tenant_rls.sql`，为 14 张 Tenant 表启用并 FORCE RLS，并为每张表创建 `keylo_scope_isolation` policy。Rust PostgreSQL 17 `k3_rls_policy_enforcement` 1/1 与更新后的 `k3_rls_final_preflight` 1/1 通过；14/14 表 ENABLE+FORCE、14 policy、Tenant direct-pool candidates=0、global-only candidates=14，status=`enabled`，fixture runtime role 为 `NOSUPERUSER/NOBYPASSRLS`。Tenant scope 只允许非 NULL `tenant_id` 与 `SET LOCAL keylo.tenant_id` 匹配的行；Global scope 只通过显式 transaction helper 选择，允许现有平台和客服跨组织操作；缺少或未知 scope 默认拒绝。FORCE RLS 适用于表 owner，后续 migration 对这 14 张表的 DML 必须先选择显式 scope。生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍待独立验收。
 
+K3 audit read scope 已推送 `03d2411`：`get_recent_audit_logs`、`list_audit_logs`、分页读取和 cursor export 使用显式 Global transaction，避免 FORCE RLS 下从未设置 scope 的连接读取审计表；`k3_audit_read_scope_legacy_pool` fresh PostgreSQL 17 1/1 覆盖 Global/ Tenant 读取、缺失 scope 默认拒绝和连接池清理。生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍待独立验收。
+
 ### K4 — Enterprise RBAC and API Registry
 角色继承、组合、临时授权、职责分离、委派、最后管理员保护；实际路由注册表、operation_id、method/template、访问类型、权限映射、默认拒绝；OpenAPI 导入先审后发布，第三方 PEP 适配。当前候选基线见 [K4 API 路由注册表基线](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：现有路由由 `startup.rs` 和多个 route module 分散组装，集中注册表、稳定 `operation_id` 和完整权限映射仍未实现。已推送 Rust 候选登记切片：`src/api_registry.rs`、`tests/k4_route_inventory.rs`、`tests/k4_registry_lookup.rs` 和 `tests/k4_registry_validation.rs`，覆盖强类型解析、字段唯一性、只读查询和结构拒绝路径。当前仅登记 9 个 `review_required` 候选挂载项，不等于完整真实路由、权限映射、默认拒绝、跨租户/应用、BOLA/BFLA 或生产消费者验收。退出：100% 真实路由策略分类；公共/协议路由负例，跨租户/应用/方法、撤权、并发、BOLA/BFLA 回归。注册不等于外部执行。
 

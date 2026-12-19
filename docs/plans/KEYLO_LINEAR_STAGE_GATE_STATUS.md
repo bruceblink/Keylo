@@ -88,6 +88,8 @@ K3 RBAC read scope 已推送 `4f3bc93`：roles、permissions、history、role-pe
 
 K3 RLS enablement 已推送 `b154f7f`：`20261222140000_enable_tenant_rls.sql` 为 14 张 Tenant 表启用并 FORCE RLS，并创建 14 个 `keylo_scope_isolation` policy。`k3_rls_policy_enforcement` 1/1 与更新后的 `k3_rls_final_preflight` 1/1 通过；14/14 表 ENABLE+FORCE、Tenant direct-pool candidates=0、global-only candidates=14、status=`enabled`，fixture runtime role 为 `NOSUPERUSER/NOBYPASSRLS`。Tenant scope 仅允许匹配 `keylo.tenant_id` 的非 NULL 行；Global scope 只通过显式 helper 选择；缺失或未知 scope 默认拒绝。FORCE RLS 对表 owner 生效，后续 migration DML 必须先选择显式 scope。生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍未完成。
 
+K3 audit read scope 已推送 `03d2411`：审计日志 recent/list/page/export 读取统一使用显式 Global transaction；`k3_audit_read_scope_legacy_pool` fresh PostgreSQL 17 1/1 覆盖 Global 读取、Tenant 行过滤、缺失 scope 默认拒绝和连接池 context 清理。生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍未完成。
+
 历史 Redis journal、dual-run、旧卷转换和 Redis→PostgreSQL 迁移 CLI 不属于 3.0 全新安装范围。新安装直接使用 PostgreSQL-only 初始化。
 
 K1.2 Rust 复核说明：首轮并发执行失败来自共享 fixture 残留和测试隔离问题，不作为实现失败；清理残留后，串行全矩阵最终通过。
