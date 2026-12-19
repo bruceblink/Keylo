@@ -1,9 +1,9 @@
 //! K3 final RLS preflight.
 //!
-//! This test intentionally does not enable RLS. It inventories every current
-//! Tenant table, checks that no table is partially protected, verifies the
-//! non-bypass runtime-role shape, and reports unresolved direct-pool candidates
-//! that can touch those Tenant tables before RLS is turned on.
+//! This test inventories every current Tenant table, checks that every table
+//! has the K3 scope policy and FORCE RLS, verifies the non-bypass runtime-role
+//! shape, and reports unresolved direct-pool candidates that can touch those
+//! Tenant tables.
 
 use keylo::db::{init_db_pool, run_migrations};
 use serde_json::json;
@@ -164,12 +164,24 @@ async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
 
     let tenant_direct_pool_candidates = direct_pool_candidates(TENANT_SCOPE_SCAN_FILES);
     let global_only_direct_pool_candidates = direct_pool_candidates(GLOBAL_ONLY_SCAN_FILES);
+    let all_rls_enabled = rls_enabled_tables.len() == expected_tables.len()
+        && expected_tables
+            .iter()
+            .all(|table| rls_enabled_tables.contains(table));
+    let all_scope_policies = policies.len() == expected_tables.len()
+        && expected_tables.iter().all(|table| {
+            policies.iter().any(|(policy_table, policy_name)| {
+                policy_table == table && policy_name == "keylo_scope_isolation"
+            })
+        });
     let status = if missing_tables.is_empty()
-        && rls_enabled_tables.is_empty()
+        && all_rls_enabled
         && rls_not_forced_tables.is_empty()
-        && policies.is_empty()
+        && all_scope_policies
         && tenant_direct_pool_candidates.is_empty()
     {
+        "enabled"
+    } else if missing_tables.is_empty() && tenant_direct_pool_candidates.is_empty() {
         "ready_for_rls_review"
     } else {
         "blocked"
@@ -192,10 +204,10 @@ async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
             "global_only_direct_pool_candidates_count": global_only_direct_pool_candidates.len(),
             "global_only_direct_pool_candidates": global_only_direct_pool_candidates,
             "bypass_notes": [
-                "RLS is not enabled by this preflight.",
+                "RLS is enabled and FORCE RLS is checked by this preflight.",
                 "Tenant direct-pool candidates are empty after the scoped request-path review.",
                 "Global-only direct-pool candidates do not touch TENANT_TABLES and are reported separately.",
-                "RLS policy design, production runtime-role ACL and deployed schema remain external evidence.",
+                "Production runtime-role ACL and deployed schema remain external evidence.",
             ]
         }))
         .expect("serialize RLS preflight report")
@@ -205,14 +217,27 @@ async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
         missing_tables.is_empty(),
         "Tenant tables missing tenant_id: {missing_tables:?}"
     );
+    assert_eq!(
+        rls_enabled_tables.len(),
+        expected_tables.len(),
+        "all Tenant tables must have RLS enabled: {rls_enabled_tables:?}"
+    );
     assert!(
-        rls_enabled_tables.is_empty(),
-        "RLS was partially enabled unexpectedly: {rls_enabled_tables:?}"
+        expected_tables
+            .iter()
+            .all(|table| rls_enabled_tables.contains(table)),
+        "RLS table set is incomplete: {rls_enabled_tables:?}"
     );
     assert!(
         rls_not_forced_tables.is_empty(),
         "RLS tables are not FORCE RLS: {rls_not_forced_tables:?}"
     );
+    assert_eq!(policies.len(), expected_tables.len());
+    assert!(expected_tables.iter().all(|table| {
+        policies.iter().any(|(policy_table, policy_name)| {
+            policy_table == table && policy_name == "keylo_scope_isolation"
+        })
+    }));
     assert!(tenant_direct_pool_candidates.is_empty());
     assert_eq!(fixture_identity, (false, false));
     if let Some(identity) = configured_runtime_identity {
