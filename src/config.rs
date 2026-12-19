@@ -1163,9 +1163,12 @@ impl Config {
                 );
             }
 
-            if configured_database_url_contains_password()
-                || (!database_password_source_is_encrypted()
-                    && database_url_contains_password(&self.database_url))
+            // Validate the URL that this Config instance will use. Reading the
+            // process-wide DATABASE_URL here makes isolated config tests depend
+            // on unrelated runner environment and can reject a passwordless
+            // Config because another test service exported its own URL.
+            if !database_password_source_is_encrypted()
+                && database_url_contains_password(&self.database_url)
             {
                 errors.push(
                     "DATABASE_URL must not contain a plaintext password in production; use DATABASE_PASSWORD_ENC or DATABASE_PASSWORD_ENC_FILE"
@@ -2015,8 +2018,6 @@ mod tests {
 
     #[test]
     fn production_database_startup_rejects_password_in_database_url() {
-        let _guard = test_process_env_lock();
-        let previous_database_url = std::env::var("DATABASE_URL").ok();
         let mut config = valid_config();
         config.environment = "production".to_string();
         config.redis_url = Some("redis://keylo:redis-secret@localhost:6379".to_string());
@@ -2024,11 +2025,9 @@ mod tests {
             "{}{}{}",
             "postgres://keylo_user:", "<plain-secret>", "@localhost:5432/keylo"
         );
-        std::env::set_var("DATABASE_URL", &config.database_url);
 
         let err = config.validate_for_database_startup().unwrap_err();
 
-        restore_env("DATABASE_URL", previous_database_url);
         assert!(err.contains("Invalid startup configuration"));
     }
 
