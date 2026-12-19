@@ -3,13 +3,15 @@
 //! The test uses real PostgreSQL transactions. It verifies that an identity
 //! source fixed to one Organization cannot be read through another Tenant.
 
+use chrono::Utc;
 use keylo::db::{
-    create_external_user_mapping, create_identity_source_scoped, create_user,
-    ensure_identity_source_membership_scoped, get_external_user_mapping_scoped,
+    create_external_user_mapping, create_identity_source_scoped, create_refresh_session,
+    create_user, ensure_identity_source_membership_scoped, get_external_user_mapping_scoped,
     get_principal_by_ref, identity_source_login_organization_scoped, init_db_pool,
     list_identity_sources_scoped, list_linked_oidc_identity_sources_scoped, run_migrations,
-    unlink_external_user_mapping_for_user_scoped, update_identity_source,
-    upsert_organization_membership, CreateIdentitySourceParams, UpdateIdentitySourceParams,
+    unlink_external_user_mapping_and_revoke_sessions_scoped, update_identity_source,
+    upsert_organization_membership, CreateIdentitySourceParams, CreateRefreshSessionParams,
+    ExternalIdentityUnlinkAudit, UpdateIdentitySourceParams,
 };
 use serde_json::json;
 use sqlx::PgPool;
@@ -233,6 +235,24 @@ async fn identity_source_user_links_and_update_use_verified_scope() {
     create_external_user_mapping(&pool, &provider, "auth0|github-k3-user", &user.id, None)
         .await
         .expect("create linked identity mapping");
+    let session_id = format!("k3-link-session-{suffix}");
+    create_refresh_session(
+        &pool,
+        CreateRefreshSessionParams {
+            session_id: &session_id,
+            principal_id: &principal.id,
+            client_id: &provider,
+            organization_id: Some("org-internal"),
+            refresh_token_id: &format!("k3-link-token-{suffix}"),
+            refresh_token: &format!("k3-link-refresh-{suffix}"),
+            access_jti: &format!("k3-link-access-{suffix}"),
+            login_ip: None,
+            user_agent: Some("k3-identity-source-path"),
+            expires_at: Utc::now().timestamp() + 3_600,
+        },
+    )
+    .await
+    .expect("create identity-source refresh session");
 
     let linked = list_linked_oidc_identity_sources_scoped(&pool, &user.id)
         .await
@@ -264,11 +284,46 @@ async fn identity_source_user_links_and_update_use_verified_scope() {
     assert_eq!(updated.display_name, "Updated K3 Link Source");
 
     assert_eq!(
-        unlink_external_user_mapping_for_user_scoped(&pool, &user.id, &provider)
-            .await
-            .expect("unlink identity mapping in verified scope"),
+        unlink_external_user_mapping_and_revoke_sessions_scoped(
+            &pool,
+            Some(&principal.id),
+            Some("org-internal"),
+            &provider,
+            &user.id,
+            ExternalIdentityUnlinkAudit {
+                revoke_reason: "upstream_identity_unlinked",
+                audit_event: "identity_source.account.unlinked",
+                audit_actor: Some(&principal.id),
+                audit_detail: Some(&format!("user_id={}; source_id={}", user.id, source.id)),
+            },
+        )
+        .await
+        .expect("unlink identity mapping in verified scope"),
         keylo::db::ExternalUserMappingUnlinkResult::Unlinked
     );
+    let revoked_reason: Option<String> = sqlx::query_scalar(
+        "SELECT revoke_reason FROM refresh_sessions WHERE id = $1 AND revoked_at IS NOT NULL",
+    )
+    .bind(&session_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read revoked identity-source session");
+    assert_eq!(
+        revoked_reason.as_deref(),
+        Some("upstream_identity_unlinked")
+    );
+    let audit_tenant_id: String = sqlx::query_scalar(
+        "SELECT tenant_id FROM audit_logs
+         WHERE event_type = 'identity_source.account.unlinked'
+           AND detail LIKE $1
+         ORDER BY created_at DESC
+         LIMIT 1",
+    )
+    .bind(format!("%source_id={}%", source.id))
+    .fetch_one(&pool)
+    .await
+    .expect("read scoped identity unlink audit");
+    assert_eq!(audit_tenant_id, "tenant-default");
 
     sqlx::query("DELETE FROM identity_sources WHERE id = $1")
         .bind(&source.id)

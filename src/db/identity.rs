@@ -38,6 +38,15 @@ pub struct UpdateIdentitySourceParams<'a> {
     pub organization_id: Option<&'a str>,
 }
 
+/// Audit and session-revocation metadata for one external identity unlink.
+#[derive(Debug, Clone, Copy)]
+pub struct ExternalIdentityUnlinkAudit<'a> {
+    pub revoke_reason: &'a str,
+    pub audit_event: &'a str,
+    pub audit_actor: Option<&'a str>,
+    pub audit_detail: Option<&'a str>,
+}
+
 /// Start an identity-source transaction with an explicit Tenant or Global scope.
 /// A Tenant scope always uses the verified active membership supplied by the caller.
 async fn begin_identity_scope_transaction<'a>(
@@ -637,14 +646,85 @@ pub async fn unlink_external_user_mapping_scoped(
 ) -> Result<crate::db::ExternalUserMappingUnlinkResult> {
     let mut transaction =
         begin_identity_scope_transaction(pool, principal_id, organization_id).await?;
-    let user = sqlx::query(
-        "SELECT password_hash IS NOT NULL AS has_password FROM users WHERE id = $1 FOR UPDATE",
+    let result =
+        unlink_external_user_mapping_in_transaction(&mut transaction, provider, user_id).await?;
+    transaction.commit().await?;
+    Ok(result)
+}
+
+/// Remove one external identity, revoke sessions issued by that identity source,
+/// and record the security event in the same verified Tenant/Global transaction.
+pub async fn unlink_external_user_mapping_and_revoke_sessions_scoped(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    provider: &str,
+    user_id: &str,
+    audit: ExternalIdentityUnlinkAudit<'_>,
+) -> Result<crate::db::ExternalUserMappingUnlinkResult> {
+    let mut transaction =
+        begin_identity_scope_transaction(pool, principal_id, organization_id).await?;
+    let result =
+        unlink_external_user_mapping_in_transaction(&mut transaction, provider, user_id).await?;
+    if result != crate::db::ExternalUserMappingUnlinkResult::Unlinked {
+        transaction.commit().await?;
+        return Ok(result);
+    }
+
+    let principal_id: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM principals
+         WHERE principal_type = 'user' AND ref_id = $1 AND active = TRUE",
     )
     .bind(user_id)
     .fetch_optional(&mut *transaction)
     .await?;
+    let revoked_sessions = if let Some(principal_id) = principal_id {
+        sqlx::query(
+            "UPDATE refresh_sessions
+             SET revoked_at = COALESCE(revoked_at, NOW()),
+                 revoke_reason = COALESCE(revoke_reason, $3)
+             WHERE principal_id = $1 AND client_id = $2 AND revoked_at IS NULL",
+        )
+        .bind(principal_id)
+        .bind(provider)
+        .bind(audit.revoke_reason)
+        .execute(&mut *transaction)
+        .await?
+        .rows_affected()
+    } else {
+        0
+    };
+    let detail = match audit.audit_detail {
+        Some(detail) => format!("{}; revoked_refresh_sessions={revoked_sessions}", detail),
+        None => format!("revoked_refresh_sessions={revoked_sessions}"),
+    };
+    sqlx::query(
+        "INSERT INTO audit_logs (id, event_type, actor, detail)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(audit.audit_event)
+    .bind(audit.audit_actor)
+    .bind(detail)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(result)
+}
+
+/// Apply the last-login-method guard and remove one external mapping.
+async fn unlink_external_user_mapping_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    provider: &str,
+    user_id: &str,
+) -> Result<crate::db::ExternalUserMappingUnlinkResult> {
+    let user = sqlx::query(
+        "SELECT password_hash IS NOT NULL AS has_password FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
     let Some(user) = user else {
-        transaction.commit().await?;
         return Ok(crate::db::ExternalUserMappingUnlinkResult::NotFound);
     };
     let mapping_exists = sqlx::query(
@@ -652,11 +732,10 @@ pub async fn unlink_external_user_mapping_scoped(
     )
     .bind(provider)
     .bind(user_id)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await?
     .is_some();
     if !mapping_exists {
-        transaction.commit().await?;
         return Ok(crate::db::ExternalUserMappingUnlinkResult::NotFound);
     }
 
@@ -666,26 +745,24 @@ pub async fn unlink_external_user_mapping_scoped(
     )
     .bind(user_id)
     .bind(provider)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await?
     .is_some();
     let has_oauth_account =
         sqlx::query("SELECT 1 FROM user_oauth_accounts WHERE user_id = $1 LIMIT 1")
             .bind(user_id)
-            .fetch_optional(&mut *transaction)
+            .fetch_optional(&mut **transaction)
             .await?
             .is_some();
     if !has_password && !has_other_external_mapping && !has_oauth_account {
-        transaction.commit().await?;
         return Ok(crate::db::ExternalUserMappingUnlinkResult::LastLoginMethod);
     }
 
     sqlx::query("DELETE FROM external_user_mappings WHERE provider = $1 AND user_id = $2")
         .bind(provider)
         .bind(user_id)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await?;
-    transaction.commit().await?;
     Ok(crate::db::ExternalUserMappingUnlinkResult::Unlinked)
 }
 
@@ -697,56 +774,10 @@ pub async fn unlink_external_user_mapping_for_user_scoped(
     provider: &str,
 ) -> Result<crate::db::ExternalUserMappingUnlinkResult> {
     let mut transaction = begin_user_identity_scope_transaction(pool, user_id).await?;
-    let user = sqlx::query(
-        "SELECT password_hash IS NOT NULL AS has_password FROM users WHERE id = $1 FOR UPDATE",
-    )
-    .bind(user_id)
-    .fetch_optional(&mut *transaction)
-    .await?;
-    let Some(user) = user else {
-        transaction.commit().await?;
-        return Ok(crate::db::ExternalUserMappingUnlinkResult::NotFound);
-    };
-    let mapping_exists = sqlx::query(
-        "SELECT 1 FROM external_user_mappings WHERE provider = $1 AND user_id = $2 LIMIT 1",
-    )
-    .bind(provider)
-    .bind(user_id)
-    .fetch_optional(&mut *transaction)
-    .await?
-    .is_some();
-    if !mapping_exists {
-        transaction.commit().await?;
-        return Ok(crate::db::ExternalUserMappingUnlinkResult::NotFound);
-    }
-
-    let has_password: bool = user.get("has_password");
-    let has_other_external_mapping = sqlx::query(
-        "SELECT 1 FROM external_user_mappings WHERE user_id = $1 AND provider <> $2 LIMIT 1",
-    )
-    .bind(user_id)
-    .bind(provider)
-    .fetch_optional(&mut *transaction)
-    .await?
-    .is_some();
-    let has_oauth_account =
-        sqlx::query("SELECT 1 FROM user_oauth_accounts WHERE user_id = $1 LIMIT 1")
-            .bind(user_id)
-            .fetch_optional(&mut *transaction)
-            .await?
-            .is_some();
-    if !has_password && !has_other_external_mapping && !has_oauth_account {
-        transaction.commit().await?;
-        return Ok(crate::db::ExternalUserMappingUnlinkResult::LastLoginMethod);
-    }
-
-    sqlx::query("DELETE FROM external_user_mappings WHERE provider = $1 AND user_id = $2")
-        .bind(provider)
-        .bind(user_id)
-        .execute(&mut *transaction)
-        .await?;
+    let result =
+        unlink_external_user_mapping_in_transaction(&mut transaction, provider, user_id).await?;
     transaction.commit().await?;
-    Ok(crate::db::ExternalUserMappingUnlinkResult::Unlinked)
+    Ok(result)
 }
 
 /// Load one external mapping inside the identity source's verified Tenant or Global scope.

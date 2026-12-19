@@ -975,12 +975,18 @@ pub async fn unlink_oidc_identity_source_link(
     .filter(|source| source.source_type == "oidc_upstream")
     .ok_or(AuthError::NotFound)?;
     let provider = oidc_mapping_provider(&source);
-    match identity_db::unlink_external_user_mapping_scoped(
+    match identity_db::unlink_external_user_mapping_and_revoke_sessions_scoped(
         db,
         scope_principal_id.as_deref(),
         scope_organization_id.as_deref(),
         &provider,
         &user_id,
+        identity_db::ExternalIdentityUnlinkAudit {
+            revoke_reason: "admin_upstream_identity_unlinked",
+            audit_event: "identity_source.account.admin_unlinked",
+            audit_actor: Some(&claims.sub),
+            audit_detail: Some(&format!("user_id={}; source_id={}", user_id, source.id)),
+        },
     )
     .await
     .map_err(|error| AuthError::DatabaseError(error.to_string()))?
@@ -989,36 +995,9 @@ pub async fn unlink_oidc_identity_source_link(
         crate::db::ExternalUserMappingUnlinkResult::LastLoginMethod => Err(AuthError::Conflict(
             "Cannot unlink the last available login method".to_string(),
         )),
-        crate::db::ExternalUserMappingUnlinkResult::Unlinked => {
-            if let Some(principal) = crate::db::ensure_user_principal(db, &user_id)
-                .await
-                .map_err(|_| {
-                    AuthError::DatabaseError("Failed to resolve user principal".to_string())
-                })?
-            {
-                crate::db::revoke_principal_client_refresh_sessions(
-                    db,
-                    &principal.id,
-                    &provider,
-                    Some("admin_upstream_identity_unlinked"),
-                )
-                .await
-                .map_err(|_| {
-                    AuthError::DatabaseError("Failed to revoke upstream sessions".to_string())
-                })?;
-            }
-            crate::db::create_audit_log(
-                db,
-                "identity_source.account.admin_unlinked",
-                Some(&claims.sub),
-                Some(&format!("user_id={}; source_id={}", user_id, source.id)),
-            )
-            .await
-            .map_err(|_| AuthError::DatabaseError("Failed to audit identity unlink".to_string()))?;
-            Ok(Json(
-                json!({"success": true, "source_id": source.id, "user_id": user_id}),
-            ))
-        }
+        crate::db::ExternalUserMappingUnlinkResult::Unlinked => Ok(Json(
+            json!({"success": true, "source_id": source.id, "user_id": user_id}),
+        )),
     }
 }
 
@@ -1373,40 +1352,27 @@ pub async fn unlink_oidc_upstream_identity(
         .filter(|source| source.source_type == "oidc_upstream")
         .ok_or(AuthError::NotFound)?;
     let provider = oidc_mapping_provider(&source);
-    match identity_db::unlink_external_user_mapping_for_user_scoped(db, user_id, &provider)
-        .await
-        .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+    match identity_db::unlink_external_user_mapping_and_revoke_sessions_scoped(
+        db,
+        Some(&claims.sub),
+        source.organization_id.as_deref(),
+        &provider,
+        user_id,
+        identity_db::ExternalIdentityUnlinkAudit {
+            revoke_reason: "upstream_identity_unlinked",
+            audit_event: "identity_source.account.unlinked",
+            audit_actor: Some(&claims.sub),
+            audit_detail: Some(&format!("user_id={}; source_id={}", user_id, source.id)),
+        },
+    )
+    .await
+    .map_err(|error| AuthError::DatabaseError(error.to_string()))?
     {
         crate::db::ExternalUserMappingUnlinkResult::NotFound => Err(AuthError::NotFound),
         crate::db::ExternalUserMappingUnlinkResult::LastLoginMethod => Err(AuthError::Conflict(
             "Cannot unlink the last available login method".to_string(),
         )),
         crate::db::ExternalUserMappingUnlinkResult::Unlinked => {
-            if let Some(principal) = crate::db::ensure_user_principal(db, user_id)
-                .await
-                .map_err(|_| {
-                    AuthError::DatabaseError("Failed to resolve user principal".to_string())
-                })?
-            {
-                crate::db::revoke_principal_client_refresh_sessions(
-                    db,
-                    &principal.id,
-                    &provider,
-                    Some("upstream_identity_unlinked"),
-                )
-                .await
-                .map_err(|_| {
-                    AuthError::DatabaseError("Failed to revoke upstream sessions".to_string())
-                })?;
-            }
-            crate::db::create_audit_log(
-                db,
-                "identity_source.account.unlinked",
-                Some(&claims.sub),
-                Some(&format!("user_id={}; source_id={}", user_id, source.id)),
-            )
-            .await
-            .map_err(|_| AuthError::DatabaseError("Failed to audit identity unlink".to_string()))?;
             Ok(Json(json!({"success": true, "source_id": source.id})))
         }
     }
