@@ -18,11 +18,12 @@
 - 历史 K0 Python 研究执行器及其专用工作流已经删除；当前 K0/K1 验收只使用 Rust 测试和真实 PostgreSQL 集成测试，部署/发布 Python 工具仍按现有流程保留。
 - K2.1/K2.2 核心验收已完成：JWT keyset 9/9+7/7、refresh/MFA/blacklist 双 Router 矩阵和真实 OS refresh-session 进程竞争 1/1；下一项进入 K3 Tenant 基础。数据库 HA、生产窗口和 Passkey 保持独立边界。
 - K3 Tenant 第一切片已推送 `f3049b1`：新安装 profile 固定 `tenant-default`，`org-internal` 归入该 Tenant；`organizations.tenant_id` migration 和 Rust PostgreSQL 17 测试 `k3_tenant_default` 1/1 通过。该切片不启用 RLS，不改变其他表，不实现事务 Tenant context；旧生产组织映射留待独立迁移决策。
-- K3 Tenant 核心对象切片已推送 `0bfda73`：`resources`、`oidc_clients`、`service_clients` 增加 tenant scope、复合约束和错配拒绝，Rust PostgreSQL 17 测试 `k3_core_tenant_scope` 1/1 通过；浏览器 `sessions`、audit、customer support、RLS 和 helper 的完整请求路径接入留待后续 K3 切片。
+- K3 Tenant 核心对象切片已推送 `0bfda73`：`resources`、`oidc_clients`、`service_clients` 增加 tenant scope、复合约束和错配拒绝，Rust PostgreSQL 17 测试 `k3_core_tenant_scope` 1/1 通过；customer support、RLS 和 helper 的完整请求路径接入留待后续 K3 切片。
 - K3 Tenant transaction context helper 已推送 `9bdb81c`：`VerifiedTenantId` 只由 active membership 核验生成，`SET LOCAL keylo.tenant_id` 在显式 transaction 内设置；Rust PostgreSQL 17 测试 `k3_tenant_context` 1/1 覆盖缺失/disabled/unknown、commit/rollback、连接池复用和取消清理。RLS、剩余对象和所有请求路径接入留待后续 K3 切片。
 - K3 devices/machine credentials/refresh sessions Tenant scope 已推送 `531743b`：新增可重跑 `tenant_id` migration，按 `organization_id` 回填，平台行保留 NULL，未知/错配映射明确失败；新增组织/Tenant parity CHECK、复合外键、索引、错配拒绝 trigger 和机器/refresh scope immutable 约束。`set_tenant_context_for_organization` 接入设备、机器凭据和 refresh session 的部分创建、更新及 rotation 路径；Rust PostgreSQL 17 `k3_machine_refresh_tenant_scope` 1/1，现有 database integration 两个相关测试各 1/1。浏览器 `sessions`、audit、customer support、RLS、JWT/session 全流程和所有请求路径仍未完成。
+- K3 sessions/browser sessions/audit Tenant scope 已推送 `1b5a0e9`：新增可重跑 `tenant_id` migration，按 user/principal membership 或 Organization 回填；平台和无租户审计记录保留 NULL，未知 Organization 与多 Tenant 歧义明确失败；新增 parity CHECK、索引、scope trigger 和 authorization audit immutable 约束。`create_session`、`create_browser_session`、`create_audit_log` 和 `create_authorization_audit_log_in_organization` 接入已核验 Tenant context；Rust PostgreSQL 17 `k3_sessions_audit_tenant_scope` 1/1，database audit 3/3，browser integration 3/3。customer support、RLS、JWT/session 全流程、后台任务和所有请求路径仍未完成。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
-- [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的待决事项；不代表 K3 已实现。
+- [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的当前决策与待决事项；不代表 K3 已实现。
 - [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、初始化路径、未完成项和下一阶段限制；当前 K0/K1/K2 核心已阶段验收，下一项为 K3 Tenant 基础。
 - [K4 API 路由注册表基线（候选）](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：记录当前路由挂载、访问检查和注册表缺口；不代表 K4 已实现。
 - [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)：历史交付、现有能力及未决安全证据；不作为并行新增路线。

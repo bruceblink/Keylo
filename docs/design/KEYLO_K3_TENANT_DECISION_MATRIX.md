@@ -14,13 +14,13 @@
 
 1. 当前仓库有 `organizations`、`organization_memberships` 和 `organization_role_bindings`。
 2. 多个表已经有可选 `organization_id`，包括资源、OIDC client、service client、device scope、machine credential、refresh session、identity source 和客服授权记录。
-3. 当前已有 `tenants` 表、`organizations.tenant_id` 基础约束、核心对象 Tenant scope 和 transaction-local Tenant context helper；仍没有 RLS policy，helper 只接入设备、机器凭据和 refresh session 的部分写入路径。
-4. 当前 Rust 验收覆盖默认 Tenant、`org-internal` 映射、核心对象 scope、设备/机器凭据/refresh session 的平台与组织范围、跨 Tenant 错配拒绝、refresh rotation 和 transaction context；原有[组织边界测试](../../tests/k3_organization_scope_constraints.rs)继续覆盖孤儿 membership 和跨组织 role binding。
+3. 当前已有 `tenants` 表、`organizations.tenant_id` 基础约束、核心对象、设备/机器凭据/refresh session、browser session 和 audit Tenant scope，以及 transaction-local Tenant context helper；仍没有 RLS policy，helper 只接入已记录对象的部分写入路径。
+4. 当前 Rust 验收覆盖默认 Tenant、`org-internal` 映射、核心对象与设备/机器凭据/refresh session scope、browser session/audit scope、跨 Tenant 错配拒绝、refresh rotation 和 transaction context；原有[组织边界测试](../../tests/k3_organization_scope_constraints.rs)继续覆盖孤儿 membership 和跨组织 role binding。
 5. 当前证据没有提供真实客户到 Tenant 的映射、平台对象归属、生产角色权限或旧数据迁移清单。
 
 ## 当前 K3 预检记录
 
-基于当前 `main` 的 K2 阶段验收结果，K3 预检核对了现有 migration、组织数据库访问和 Rust 组织边界测试。维护者随后批准了新安装 profile 的 K3-D01 和 K3-D02；基础切片已建立 `tenant-default`、`organizations.tenant_id`、核心对象 scope、设备/机器凭据/refresh session scope 和独立 transaction context helper。`531743b` 又将已核验 Tenant context 接入这些对象的部分创建、更新和 refresh rotation 路径。旧生产映射、RLS、浏览器 `sessions`、audit、customer support 和所有请求路径接入仍未实现。
+基于当前 `main` 的 K2 阶段验收结果，K3 预检核对了现有 migration、组织数据库访问和 Rust 组织边界测试。维护者随后批准了新安装 profile 的 K3-D01 和 K3-D02；基础切片已建立 `tenant-default`、`organizations.tenant_id`、核心对象 scope、设备/机器凭据/refresh session scope、browser session/audit scope 和独立 transaction context helper。`531743b` 将已核验 Tenant context 接入设备、机器凭据和 refresh session 的部分路径，`1b5a0e9` 又接入 sessions、browser sessions 和 audit 写入路径。旧生产映射、RLS、customer support、JWT/session 全流程和所有请求路径接入仍未实现。
 
 ## 决策矩阵
 
@@ -33,7 +33,7 @@
 | K3-D05 | NULL/平台范围兼容 | NULL 只表示平台范围；租户表禁止 NULL；迁移后用约束阻止混用 | 继续允许 NULL 会让查询忘记范围时返回不完整或跨租户数据 | SQL 约束和查询清单 |
 | K3-D06 | JWT 与 session context | 增加已验证的 `tenant_id` context；切换 Tenant 重新检查 Membership 并签发新 context | 只依赖历史 JWT role 不能支持在线撤权和切换 | Token schema、刷新流程和撤权测试 |
 | K3-D07 | RLS 表和策略 | 先 expand 字段和索引，再由非 owner、无 `BYPASSRLS` 的运行角色启用并 `FORCE RLS` | 过早启用会阻断现有启动/迁移；遗漏表会留下旁路 | 运行角色 ACL、RLS policy catalog、负例测试 |
-| K3-D08 | 事务上下文 | **第一切片：`VerifiedTenantId` + `SET LOCAL keylo.tenant_id`；active membership 后才可设置**；缺少 context 拒绝；连接归还前自动清理 | 已接入设备、机器凭据和 refresh session 的部分创建、更新、rotation 路径；仍未接入所有请求路径和后台任务 | `9bdb81c` helper；`531743b` path integration；PostgreSQL 17 连接池复用/取消/回滚、对象 scope 和 rotation 测试 |
+| K3-D08 | 事务上下文 | **第一切片：`VerifiedTenantId` + `SET LOCAL keylo.tenant_id`；active membership 后才可设置**；缺少 context 拒绝；连接归还前自动清理 | 已接入设备、机器凭据、refresh session、sessions、browser sessions 和 audit 写入的部分路径；仍未接入所有请求路径和后台任务 | `9bdb81c` helper；`531743b`、`1b5a0e9` path integration；PostgreSQL 17 连接池复用/取消/回滚、对象 scope、audit 和 rotation 测试 |
 | K3-D09 | 后台任务和平台运维 | 任务显式携带 Tenant context；平台任务使用独立 global scope | 隐式使用请求上下文会导致后台任务错租户或无范围执行 | scheduler/job contract 和审计记录 |
 | K3-D10 | 迁移与回滚 | expand/dual-read/验证/contract；保留旧列和备份直到验证完成 | 直接 `NOT NULL` 或删除旧语义会使旧版本无法启动 | 迁移脚本、回滚脚本、备份恢复记录 |
 
@@ -41,11 +41,11 @@
 
 维护者已批准 K3-D01 和 K3-D02 的新安装 profile：迁移创建稳定的 `tenant-default`，并将现有新安装 bootstrap 组织 `org-internal` 映射到该 Tenant。该决定不表示旧生产组织已经完成映射，也不允许把未知旧组织自动归入默认 Tenant。旧生产数据仍需 K10 的独立清单、备份和回滚证据。
 
-当前基础切片已增加 `tenants`、`organizations.tenant_id`、三类核心对象以及 `device_principal_scopes`、`machine_credentials`、`refresh_sessions` 的 `tenant_id` 约束，并保留独立 transaction context helper。`531743b` 将 context 接入上述设备、机器凭据和 refresh session 的部分写入路径。它不增加浏览器 `sessions`、audit 或 customer support 的 `tenant_id`，不启用 RLS，也不声称所有请求路径已接入 helper。
+当前基础切片已增加 `tenants`、`organizations.tenant_id`、三类核心对象、`device_principal_scopes`、`machine_credentials`、`refresh_sessions`、`sessions`、`oidc_browser_sessions`、`audit_logs` 和 `authorization_audit_logs` 的 `tenant_id` 约束，并保留独立 transaction context helper。`531743b` 和 `1b5a0e9` 将 context 接入这些对象的部分写入路径。它不增加 customer support 的 `tenant_id`，不启用 RLS，也不声称 JWT/session 全流程和所有请求路径已完成。
 
 ## 当前结论
 
-K3-D03 和 K3-D04 的新安装对象范围已经按决策矩阵批准，并完成 `organizations`、资源、OIDC/service clients、devices、machine credentials 和 refresh sessions 的部分字段与复合约束。浏览器 `sessions`、audit、customer support、JWT/session 全流程和所有请求路径仍未完成。K3-D07 的 RLS 策略尚未实现。
+K3-D03 和 K3-D04 的新安装对象范围已经按决策矩阵批准，并完成 `organizations`、资源、OIDC/service clients、devices、machine credentials、refresh sessions、browser sessions 和 audit records 的部分字段与范围约束。customer support、JWT/session 全流程、后台任务和所有请求路径仍未完成。K3-D07 的 RLS 策略尚未实现。
 
 后续切片继续先完成剩余 K3 对象和事务边界，再评审 RLS；不把 `organization_id` 直接改名为 `tenant_id`。migration 对未知或错配的旧 Organization 映射明确失败，不自动归入 `tenant-default`。已完成切片只服务 3.0 新安装 profile，不改变旧生产数据的映射结果。
 
