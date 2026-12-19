@@ -38,6 +38,8 @@
 - K3 background audit cleanup 已推送 `5fc9b83`：audit_logs 和 authorization_audit_logs 清理在显式 Global transaction 内执行；`k3_background_cleanup_context` 1/1 通过。其他后台任务、第三方导入、其他 legacy pool 和 RLS 仍未完成。
 - K3 legacy role/permission writers 已推送 `87ab687`：平台角色、权限、角色绑定、权限绑定和变更历史写入均在显式 Global transaction 内执行；`k3_legacy_role_path_context` 1/1 通过。第三方导入、其他 legacy pool 和 RLS 仍未完成。
 - K3 third-party import 已推送 `845f20a`：导入用户、external identity mapping、固定组织 membership 和 import audit 使用显式 Global/Tenant transaction；`k3_third_party_import_context` 1/1 通过。其他 legacy pool 和 RLS 仍未完成。
+- K3 machine legacy pool scope 已推送 `d4e0890`：device list/get 和 machine credential list/revoke 的平台路径使用显式 Global transaction，组织路径从已核验 membership 派生 Tenant context；`k3_machine_legacy_pool_context` 1/1 通过。RLS 仍为 `blocked`，其他 legacy pool 和后台任务仍未完成。
+- K3 service legacy pool scope 已推送 `821537a`：service credential verification、scope、introspection、active 和 token-context 读取使用显式 Global 或 source Tenant transaction，跨 Tenant lookup 拒绝；`k3_service_legacy_pool_context` 1/1 通过。RLS 仍为 `blocked`，其他 legacy pool 和后台任务仍未完成。
 - K3 RLS final preflight 已推送 `548a11e`：14/14 Tenant 表包含 `tenant_id`，当前 0 个 RLS policy、0 个 ENABLE/FORCE RLS 表，运行角色 fixture 为 `NOSUPERUSER/NOBYPASSRLS`，检测到 105 个 direct-pool candidates，preflight status 为 `blocked`；未启用 RLS，因为请求路径、生产 ACL 和部署 schema 证据仍不完整。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的当前决策与待决事项；不代表 K3 已实现。
