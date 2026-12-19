@@ -5,9 +5,11 @@
 
 use crate::models::OAuthAuthorizationTransaction;
 use crate::redis_inventory::LegacyKeyMapping;
+use chrono::{DateTime, TimeZone, Utc};
 use redis::AsyncCommands;
 use serde::Serialize;
 use serde_json::Value;
+use sqlx::PgPool;
 use std::collections::BTreeMap;
 
 /// 目标 PostgreSQL 行在分类前的只读状态。
@@ -231,6 +233,29 @@ pub async fn build_redis_state_migration_plan(
     key_prefix: &str,
     rate_window_seconds: i64,
 ) -> anyhow::Result<MigrationPlanSummary> {
+    build_redis_state_migration_plan_inner(redis_url, None, key_prefix, rate_window_seconds).await
+}
+
+/// 只读扫描 Redis，并核对 PostgreSQL 目标 metadata 和状态值。
+///
+/// 该函数只执行 Redis 读取和 PostgreSQL `SELECT`。它不会写入、删除或
+/// 修改任何 Redis/PostgreSQL 记录，也不会执行 TTL 转换或 AppState 切换。
+pub async fn build_redis_state_migration_plan_with_target(
+    redis_url: &str,
+    pool: &PgPool,
+    key_prefix: &str,
+    rate_window_seconds: i64,
+) -> anyhow::Result<MigrationPlanSummary> {
+    build_redis_state_migration_plan_inner(redis_url, Some(pool), key_prefix, rate_window_seconds)
+        .await
+}
+
+async fn build_redis_state_migration_plan_inner(
+    redis_url: &str,
+    pool: Option<&PgPool>,
+    key_prefix: &str,
+    rate_window_seconds: i64,
+) -> anyhow::Result<MigrationPlanSummary> {
     let client =
         redis::Client::open(redis_url).map_err(|_| anyhow::anyhow!("redis unavailable"))?;
     let mut connection = client
@@ -289,15 +314,29 @@ pub async fn build_redis_state_migration_plan(
                 );
                 continue;
             };
-            let classification = classify_redis_value(
-                &mapping,
-                suffix,
-                &value,
-                ttl_ms,
-                now_seconds,
-                rate_window_seconds,
-                window_valid,
-            );
+            let classification = if let Some(pool) = pool {
+                let context = RedisValueContext {
+                    mapping: &mapping,
+                    suffix,
+                    value: &value,
+                    ttl_ms,
+                    now_seconds,
+                    rate_window_seconds,
+                    window_valid,
+                    key_prefix,
+                };
+                classify_redis_value_with_target(pool, &context).await?
+            } else {
+                classify_redis_value(
+                    &mapping,
+                    suffix,
+                    &value,
+                    ttl_ms,
+                    now_seconds,
+                    rate_window_seconds,
+                    window_valid,
+                )
+            };
             summary.record_for_family(mapping.family(), classification);
         }
         cursor = next;
@@ -440,4 +479,297 @@ fn mapping_bucket(mapping: &LegacyKeyMapping) -> Option<i64> {
         LegacyKeyMapping::Rate { bucket, .. } => Some(*bucket),
         _ => None,
     }
+}
+
+struct RedisValueContext<'a> {
+    mapping: &'a LegacyKeyMapping,
+    suffix: &'a str,
+    value: &'a str,
+    ttl_ms: i64,
+    now_seconds: i64,
+    rate_window_seconds: i64,
+    window_valid: bool,
+    key_prefix: &'a str,
+}
+
+type RateTargetRow = (
+    i64,
+    DateTime<Utc>,
+    Option<i16>,
+    Option<i16>,
+    Option<String>,
+    Option<String>,
+);
+type LockTargetRow = (
+    i64,
+    Option<DateTime<Utc>>,
+    Option<DateTime<Utc>>,
+    Option<i16>,
+    Option<i16>,
+    Option<String>,
+    Option<String>,
+);
+type OAuthTargetRow = (
+    Value,
+    DateTime<Utc>,
+    Option<i16>,
+    Option<i16>,
+    Option<String>,
+    Option<String>,
+    Option<Vec<u8>>,
+);
+
+async fn classify_redis_value_with_target(
+    pool: &PgPool,
+    context: &RedisValueContext<'_>,
+) -> anyhow::Result<MigrationClassification> {
+    let base = classify_redis_value(
+        context.mapping,
+        context.suffix,
+        context.value,
+        context.ttl_ms,
+        context.now_seconds,
+        context.rate_window_seconds,
+        context.window_valid,
+    );
+    if !matches!(base, MigrationClassification::Ready) {
+        return Ok(base);
+    }
+    let target = target_state(pool, context).await?;
+    Ok(apply_target_state(base, context.mapping.family(), target))
+}
+
+fn apply_target_state(
+    base: MigrationClassification,
+    family: &'static str,
+    target: MigrationTargetState,
+) -> MigrationClassification {
+    if !matches!(base, MigrationClassification::Ready) {
+        return base;
+    }
+    match target {
+        MigrationTargetState::Missing => MigrationClassification::Ready,
+        MigrationTargetState::Matching => MigrationClassification::AlreadyPresent,
+        MigrationTargetState::Legacy => MigrationClassification::Conflict {
+            family,
+            reason: "legacy_target_row",
+        },
+        MigrationTargetState::Mismatch => MigrationClassification::Conflict {
+            family,
+            reason: "target_metadata_mismatch",
+        },
+    }
+}
+
+async fn target_state(
+    pool: &PgPool,
+    context: &RedisValueContext<'_>,
+) -> anyhow::Result<MigrationTargetState> {
+    let mapping = context.mapping;
+    let suffix = context.suffix;
+    let value = context.value;
+    let ttl_ms = context.ttl_ms;
+    let now_seconds = context.now_seconds;
+    let rate_window_seconds = context.rate_window_seconds;
+    let key_prefix = context.key_prefix;
+    if suffix.starts_with("auth:rate:") {
+        let logical_key = suffix
+            .strip_prefix("auth:rate:")
+            .and_then(|rest| rest.rsplit_once(':'))
+            .map(|(logical, _)| logical)
+            .unwrap_or_default();
+        let Some(scope) = legacy_rate_scope(logical_key) else {
+            return Ok(MigrationTargetState::Mismatch);
+        };
+        let Some(bucket) = mapping_bucket(mapping) else {
+            return Ok(MigrationTargetState::Mismatch);
+        };
+        let Some(bucket_epoch) = bucket.checked_mul(rate_window_seconds) else {
+            return Ok(MigrationTargetState::Mismatch);
+        };
+        let Some(bucket_start) = Utc.timestamp_opt(bucket_epoch, 0).single() else {
+            return Ok(MigrationTargetState::Mismatch);
+        };
+        let Some(expires_at) =
+            bucket_start.checked_add_signed(chrono::Duration::seconds(rate_window_seconds))
+        else {
+            return Ok(MigrationTargetState::Mismatch);
+        };
+        let count = value.parse::<i64>().unwrap_or_default();
+        let Some(digest) = mapping_digest(mapping) else {
+            return Ok(MigrationTargetState::Mismatch);
+        };
+        let row: Option<RateTargetRow> = sqlx::query_as(
+            "SELECT \"count\", expires_at, key_version, key_family,
+                    key_namespace, key_logical_key
+             FROM public.security_rate_buckets
+             WHERE scope = $1 AND key_digest = $2 AND bucket_start = $3",
+        )
+        .bind(scope)
+        .bind(digest.to_vec())
+        .bind(bucket_start)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| anyhow::anyhow!("postgres read unavailable"))?;
+        return Ok(match row {
+            None => MigrationTargetState::Missing,
+            Some((_, _, None, None, None, None)) => MigrationTargetState::Legacy,
+            Some((
+                stored_count,
+                stored_expires,
+                Some(1),
+                Some(1),
+                Some(namespace),
+                Some(logical),
+            )) if stored_count == count
+                && stored_expires == expires_at
+                && namespace == key_prefix
+                && logical == logical_key =>
+            {
+                MigrationTargetState::Matching
+            }
+            Some(_) => MigrationTargetState::Mismatch,
+        });
+    }
+    if suffix.starts_with("auth:fail:") || suffix.starts_with("auth:lock:") {
+        let Some(digest) = mapping_digest(mapping) else {
+            return Ok(MigrationTargetState::Mismatch);
+        };
+        let principal = suffix
+            .strip_prefix("auth:fail:")
+            .or_else(|| suffix.strip_prefix("auth:lock:"))
+            .unwrap_or_default();
+        let (failed_count, failure_expires_at, locked_until) = if suffix.starts_with("auth:fail:") {
+            let count = value.parse::<i64>().unwrap_or_default();
+            let expiry = Utc
+                .timestamp_millis_opt(now_seconds.saturating_mul(1_000).saturating_add(ttl_ms))
+                .single();
+            (count, expiry, None)
+        } else {
+            let deadline = value.parse::<i64>().unwrap_or_default();
+            let expiry = Utc.timestamp_opt(deadline, 0).single();
+            (0, None, expiry)
+        };
+        let row: Option<LockTargetRow> = sqlx::query_as(
+            "SELECT failed_count, failure_expires_at, locked_until,
+                    key_version, key_family, key_namespace, key_logical_key
+             FROM public.security_login_states WHERE key_digest = $1",
+        )
+        .bind(digest.to_vec())
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| anyhow::anyhow!("postgres read unavailable"))?;
+        return Ok(match row {
+            None => MigrationTargetState::Missing,
+            Some((_, _, _, None, None, None, None)) => MigrationTargetState::Legacy,
+            Some((
+                stored_count,
+                stored_failure,
+                stored_lock,
+                Some(1),
+                Some(2),
+                Some(namespace),
+                Some(logical),
+            )) if stored_count == failed_count
+                && stored_failure == failure_expires_at
+                && stored_lock == locked_until
+                && namespace == key_prefix
+                && logical == principal =>
+            {
+                MigrationTargetState::Matching
+            }
+            Some(_) => MigrationTargetState::Mismatch,
+        });
+    }
+    if suffix.starts_with("oauth:state:") {
+        let state = suffix.strip_prefix("oauth:state:").unwrap_or_default();
+        let payload: Value = serde_json::from_str(value).unwrap_or(Value::Null);
+        let transaction: OAuthAuthorizationTransaction = serde_json::from_value(payload.clone())
+            .map_err(|_| anyhow::anyhow!("oauth payload invalid"))?;
+        let Some(digest) = mapping_digest(mapping) else {
+            return Ok(MigrationTargetState::Mismatch);
+        };
+        let expires_at = Utc
+            .timestamp_opt(transaction.expires_at(), 0)
+            .single()
+            .ok_or_else(|| anyhow::anyhow!("oauth expiry invalid"))?;
+        let row: Option<OAuthTargetRow> = sqlx::query_as(
+            "SELECT transaction, expires_at, state_key_version, state_key_family,
+                    state_key_namespace, state_key_logical_key, state_digest
+             FROM public.oauth_authorization_transactions WHERE state_digest = $1",
+        )
+        .bind(digest.to_vec())
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| anyhow::anyhow!("postgres read unavailable"))?;
+        if let Some((stored_payload, stored_expires, version, family, namespace, logical, _)) = row
+        {
+            if version.is_none() && family.is_none() && namespace.is_none() && logical.is_none() {
+                return Ok(MigrationTargetState::Legacy);
+            }
+            return Ok(
+                if version == Some(1)
+                    && family == Some(3)
+                    && namespace.as_deref() == Some(key_prefix)
+                    && logical.as_deref() == Some(state)
+                    && stored_payload == payload
+                    && stored_expires == expires_at
+                {
+                    MigrationTargetState::Matching
+                } else {
+                    MigrationTargetState::Mismatch
+                },
+            );
+        }
+        let legacy_exists: Option<i64> = sqlx::query_scalar(
+            "SELECT 1 FROM public.oauth_authorization_transactions WHERE state = $1",
+        )
+        .bind(state)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| anyhow::anyhow!("postgres read unavailable"))?;
+        return Ok(if legacy_exists.is_some() {
+            MigrationTargetState::Legacy
+        } else {
+            MigrationTargetState::Missing
+        });
+    }
+    Ok(MigrationTargetState::Mismatch)
+}
+
+fn mapping_digest(mapping: &LegacyKeyMapping) -> Option<&[u8; 32]> {
+    match mapping {
+        LegacyKeyMapping::Rate { digest, .. }
+        | LegacyKeyMapping::Lock { digest, .. }
+        | LegacyKeyMapping::OAuth { digest } => Some(digest),
+        LegacyKeyMapping::Invalid { .. } => None,
+    }
+}
+
+fn legacy_rate_scope(logical: &str) -> Option<&'static str> {
+    if logical.starts_with("source:")
+        || logical.starts_with("global:")
+        || logical.starts_with("introspect:")
+        || logical.starts_with("mfa:source:")
+        || logical.starts_with("password-reset:ip:")
+        || logical.starts_with("password-reset:confirm:")
+        || logical.starts_with("email-verification:ip:")
+        || logical.starts_with("email-verification:confirm:")
+    {
+        return Some("source");
+    }
+    if logical.starts_with("principal:")
+        || logical.starts_with("mfa:account:")
+        || logical.starts_with("password-reset:identifier:")
+        || logical.starts_with("email-verification:user:")
+    {
+        return Some("principal");
+    }
+    if logical.starts_with("service-token:") || logical.starts_with("service:") {
+        return Some("service");
+    }
+    if logical.starts_with("machine-api-key:") || logical.starts_with("machine:") {
+        return Some("machine");
+    }
+    None
 }
