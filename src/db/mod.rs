@@ -5,7 +5,7 @@ use anyhow::Result;
 use bcrypt::{hash, DEFAULT_COST};
 use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgPool, PgPoolOptions};
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -844,11 +844,25 @@ pub async fn create_audit_log_in_global_scope(
     Ok(())
 }
 
+/// Begin an explicit Global transaction for platform audit administration.
+///
+/// Audit administration is a platform surface. The transaction must select
+/// Global scope before it reads Tenant and NULL audit rows, so FORCE RLS does
+/// not fall back to an unset pooled connection.
+async fn begin_audit_read_global_transaction<'a>(
+    pool: &'a PgPool,
+) -> Result<Transaction<'a, Postgres>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    Ok(transaction)
+}
+
 /// 查询最近审计日志
 pub async fn get_recent_audit_logs(
     pool: &PgPool,
     limit: i64,
 ) -> Result<Vec<(String, Option<String>, Option<String>, i64)>> {
+    let mut transaction = begin_audit_read_global_transaction(pool).await?;
     let rows = sqlx::query(
         "SELECT event_type, actor, detail, extract(epoch from created_at)::bigint as created_at
          FROM audit_logs
@@ -856,10 +870,9 @@ pub async fn get_recent_audit_logs(
          LIMIT $1",
     )
     .bind(limit)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
-
-    Ok(rows
+    let logs = rows
         .into_iter()
         .map(|row| {
             (
@@ -869,7 +882,9 @@ pub async fn get_recent_audit_logs(
                 row.get("created_at"),
             )
         })
-        .collect())
+        .collect();
+    transaction.commit().await?;
+    Ok(logs)
 }
 
 /// 分页查询审计日志
@@ -878,6 +893,7 @@ pub async fn list_audit_logs(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<(String, Option<String>, Option<String>, i64)>> {
+    let mut transaction = begin_audit_read_global_transaction(pool).await?;
     let rows = sqlx::query(
         "SELECT event_type, actor, detail, extract(epoch from created_at)::bigint as created_at
          FROM audit_logs
@@ -886,10 +902,9 @@ pub async fn list_audit_logs(
     )
     .bind(limit)
     .bind(offset)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
-
-    Ok(rows
+    let logs = rows
         .into_iter()
         .map(|row| {
             (
@@ -899,7 +914,9 @@ pub async fn list_audit_logs(
                 row.get("created_at"),
             )
         })
-        .collect())
+        .collect();
+    transaction.commit().await?;
+    Ok(logs)
 }
 
 /// Return a bounded audit-log page and whether another page is available.
@@ -910,6 +927,7 @@ pub async fn list_audit_logs_page(
 ) -> Result<(Vec<(String, Option<String>, Option<String>, i64)>, bool)> {
     let limit = limit.clamp(1, 200);
     let offset = offset.max(0);
+    let mut transaction = begin_audit_read_global_transaction(pool).await?;
     let rows = sqlx::query(
         "SELECT event_type, actor, detail, extract(epoch from created_at)::bigint as created_at
          FROM audit_logs
@@ -918,7 +936,7 @@ pub async fn list_audit_logs_page(
     )
     .bind(limit + 1)
     .bind(offset)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
     let has_more = rows.len() > limit as usize;
     let logs = rows
@@ -933,6 +951,7 @@ pub async fn list_audit_logs_page(
             )
         })
         .collect();
+    transaction.commit().await?;
     Ok((logs, has_more))
 }
 
@@ -947,6 +966,7 @@ pub async fn list_audit_log_export(
     event_type: Option<&str>,
     cursor: Option<&str>,
 ) -> Result<AuditLogExportPage> {
+    let mut transaction = begin_audit_read_global_transaction(pool).await?;
     let (cursor_created_at_micros, cursor_id) = cursor
         .map(|value| {
             let (micros, id) = value
@@ -987,7 +1007,7 @@ pub async fn list_audit_log_export(
     .bind(cursor_created_at_micros)
     .bind(cursor_id)
     .bind(limit + 1)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
 
     let has_more = rows.len() > limit as usize;
@@ -1012,17 +1032,19 @@ pub async fn list_audit_log_export(
              FROM audit_logs WHERE id = $1",
         )
         .bind(&last.id)
-        .fetch_one(pool)
+        .fetch_one(&mut *transaction)
         .await?;
         Some(format!("{cursor_created_at_micros}:{}", last.id))
     } else {
         None
     };
 
-    Ok(AuditLogExportPage {
+    let page = AuditLogExportPage {
         entries: std::mem::take(&mut entries),
         next_cursor,
-    })
+    };
+    transaction.commit().await?;
+    Ok(page)
 }
 
 /// 清理旧审计日志
