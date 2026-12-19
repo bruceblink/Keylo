@@ -76,12 +76,12 @@ impl<'a> PostgresSecurityStateStore<'a> {
         }
     }
 
-    /// Candidate human-password recheck; not wired to authentication handlers.
+    /// Recheck a verified human-password snapshot before credential issuance.
     ///
     /// The caller must have verified the exact snapshot outside the transaction
     /// and must supply its existing shared login-state digest. Comparing the
-    /// stored hash and account snapshot is a conservative interim revision
-    /// check, not a new monotonic credential version or a token-issuance API.
+    /// stored hash and account snapshot is a conservative revision check, not a
+    /// new monotonic credential version or a token-issuance API.
     /// `failure_threshold` 用于识别达到阈值但缺少活动锁的迁移异常。
     /// Raw rows inserted by this path keep typed metadata NULL.
     pub async fn recheck_verified_user(

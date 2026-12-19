@@ -11,7 +11,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::auth::{
-    enforce_password_login_limits, extract_client_ip, record_password_login_failure, PeerAddr,
+    enforce_password_login_limits, extract_client_ip, recheck_password_login,
+    record_password_login_failure, PeerAddr,
 };
 
 use crate::{
@@ -883,6 +884,23 @@ pub async fn login(
     )
     .await
     .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
+    if let Err(error) = recheck_password_login(&state, &user, &request.username).await {
+        // 最终凭据复核拒绝或无法确认账户快照时，不得暴露浏览器会话。
+        if crate::db::revoke_browser_session(db, &raw_session)
+            .await
+            .is_err()
+        {
+            tracing::warn!("Could not revoke an unissued OIDC browser session");
+        }
+        return match error {
+            AuthError::WrongCredentials => Ok(login_retry_page(
+                &request.authorization,
+                &client.name,
+                &request.username,
+            )),
+            _ => Err(error),
+        };
+    }
     let mut response = consent_page(&request.authorization, &client.name);
     let cookie = oidc_session_cookie(
         &raw_session,
@@ -895,18 +913,6 @@ pub async fn login(
             AuthError::InternalServerError("Failed to construct session cookie".to_string())
         })?,
     );
-    if let Err(error) = state.clear_login_failures(&request.username).await {
-        // The session was persisted before the clear to preserve the
-        // existing policy on insert failure. Do not expose its cookie;
-        // revoke this newly created session on a denied/ambiguous clear.
-        if crate::db::revoke_browser_session(db, &raw_session)
-            .await
-            .is_err()
-        {
-            tracing::warn!("Could not revoke an unissued OIDC browser session");
-        }
-        return Err(error.into());
-    }
     Ok(response)
 }
 

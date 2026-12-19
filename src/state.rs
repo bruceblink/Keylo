@@ -1,10 +1,10 @@
 use crate::config::Config;
-use crate::db::{PostgresOAuthTransactionStore, PostgresSecurityStateStore};
+use crate::db::{LoginRecheckDecision, PostgresOAuthTransactionStore, PostgresSecurityStateStore};
 use crate::mail::{provider_from_config, MailDeliveryError, MailMessage, MailProvider};
 use crate::models::MigrationBatchJob;
 use crate::models::{
     canonical_oauth_state, Keys, OAuthAuthorizationTransaction, OidcUpstreamDiscovery,
-    OidcUpstreamJwks,
+    OidcUpstreamJwks, User,
 };
 use crate::security_state_key::SecurityStateKey;
 use bcrypt::verify;
@@ -1085,6 +1085,39 @@ impl AppState {
         }
         attempts.remove(principal);
         Ok(())
+    }
+
+    /// 在签发会话或令牌前复核已验证的人类用户凭据。
+    ///
+    /// PostgreSQL 在短事务中锁定当前用户、主体和登录状态行。Redis 与本地
+    /// 后端保留原有的清理行为，因为它们没有快照比较约定。过期快照或无法
+    /// 确认的 PostgreSQL 结果不会在 HTTP 边界转换为凭据授权。
+    pub async fn recheck_verified_user(
+        &self,
+        snapshot: &User,
+        principal: &str,
+    ) -> LoginRecheckDecision {
+        if self.uses_postgres_security() {
+            let Ok(key) = SecurityStateKey::lock(&self.config.redis_key_prefix, principal) else {
+                return LoginRecheckDecision::Unavailable;
+            };
+            let Ok(store) = self.security_state_store() else {
+                return LoginRecheckDecision::Unavailable;
+            };
+            return store
+                .recheck_verified_user_typed(
+                    snapshot,
+                    &key,
+                    i64::from(self.config.max_failed_login_attempts),
+                )
+                .await;
+        }
+
+        match self.clear_login_failures(principal).await {
+            Ok(()) => LoginRecheckDecision::Cleared,
+            Err(LoginLockoutError::Locked) => LoginRecheckDecision::Locked,
+            Err(LoginLockoutError::Unavailable) => LoginRecheckDecision::Unavailable,
+        }
     }
 
     pub async fn allow_auth_request(

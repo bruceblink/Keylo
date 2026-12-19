@@ -6,6 +6,7 @@ use crate::models::{
     CleanupAuditLogsRequest, CreateClientRequest, IntrospectTokenRequest, KeyloConfiguration,
     MeResponse, OrganizationContextRequest, Principal, RefreshTokenRequest, RetireJwtKeyRequest,
     RotateClientSecretRequest, RotateJwtKeyRequest, TokenIntrospectResponse, UpdateClientRequest,
+    User,
 };
 use crate::state::AppState;
 use crate::utils;
@@ -565,6 +566,24 @@ pub(crate) async fn record_password_login_failure(
     Ok(())
 }
 
+/// 通过配置的安全状态后端复核密码快照。
+///
+/// 过期账户快照统一返回通用凭据错误，避免 HTTP 响应泄露账户已变更或停用。
+pub(crate) async fn recheck_password_login(
+    state: &AppState,
+    snapshot: &User,
+    principal: &str,
+) -> Result<(), AuthError> {
+    match state.recheck_verified_user(snapshot, principal).await {
+        crate::db::LoginRecheckDecision::Cleared => Ok(()),
+        crate::db::LoginRecheckDecision::Locked => Err(AuthError::TooManyRequests),
+        crate::db::LoginRecheckDecision::StaleCredentialOrSubject => {
+            Err(AuthError::WrongCredentials)
+        }
+        crate::db::LoginRecheckDecision::Unavailable => Err(AuthError::LoginLockoutUnavailable),
+    }
+}
+
 pub async fn auth_token(
     State(state): State<AppState>,
     PeerAddr(peer_addr): PeerAddr,
@@ -584,22 +603,25 @@ pub async fn auth_token(
 
     // First try to authenticate as a user
     let user_result = get_user_by_username(db, &payload.client_id).await;
-    let (is_user_valid, user_id, password_change_required) = match user_result {
+    let (is_user_valid, verified_user, user_id, password_change_required) = match user_result {
         Ok(Some(user)) => {
             if !user.active {
-                (false, None, false)
+                (false, None, None, false)
             } else if let Some(ref password_hash) = user.password_hash {
                 let result = verify(&payload.client_secret, password_hash)
                     .map_err(|_| AuthError::WrongCredentials)?;
-                (result, Some(user.id), user.password_change_required)
+                let user_id = Some(user.id.clone());
+                let password_change_required = user.password_change_required;
+                let snapshot = result.then_some(user);
+                (result, snapshot, user_id, password_change_required)
             } else {
                 tracing::debug!("User has no password hash: {}", payload.client_id);
-                (false, None, false)
+                (false, None, None, false)
             }
         }
         Ok(None) => {
             tracing::debug!("User not found: {}", payload.client_id);
-            (false, None, false)
+            (false, None, None, false)
         }
         Err(e) => {
             tracing::warn!("Database error getting user: {:?}", e);
@@ -643,7 +665,9 @@ pub async fn auth_token(
             .await?;
     }
 
-    state.clear_login_failures(&payload.client_id).await?;
+    if let Some(snapshot) = verified_user.as_ref() {
+        recheck_password_login(&state, snapshot, &payload.client_id).await?;
+    }
     let audit_detail = organization_id.as_deref().map_or_else(
         || "Access token issued".to_string(),
         |organization_id| format!("Access token issued; organization_id={organization_id}"),
