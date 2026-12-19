@@ -279,12 +279,14 @@ pub async fn get_role_by_id(pool: &PgPool, role_id: &str) -> Result<Option<Role>
 
 /// 根据名称获取角色
 pub async fn get_role_by_name(pool: &PgPool, name: &str) -> Result<Option<Role>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let role = sqlx::query_as::<_, Role>(
         "SELECT id, name, description, assignable_to, system, version, created_at, updated_at FROM roles WHERE name = $1",
     )
     .bind(name)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(role)
 }

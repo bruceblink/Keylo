@@ -843,14 +843,17 @@ pub async fn get_mapped_user_id(
     provider: &str,
     external_user_id: &str,
 ) -> Result<Option<String>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let external_subject_hash = external_subject_hash(external_user_id);
     let row = sqlx::query(
         "SELECT user_id FROM external_user_mappings WHERE provider = $1 AND external_user_id = $2",
     )
     .bind(provider)
     .bind(external_subject_hash)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(row.map(|value| value.get("user_id")))
 }
@@ -906,6 +909,8 @@ pub async fn upsert_external_user_mapping(
     user_id: &str,
     metadata: Option<&Value>,
 ) -> Result<()> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let id = Uuid::new_v4().to_string();
     let now = chrono::Local::now().naive_utc();
     let external_subject_hash = external_subject_hash(external_user_id);
@@ -927,8 +932,9 @@ pub async fn upsert_external_user_mapping(
     .bind(user_id)
     .bind(metadata)
     .bind(now)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(())
 }

@@ -124,7 +124,9 @@ async fn resolve_admin_user_scope(
     ))
 }
 
-fn require_global_user_admin(claims: &Claims) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
+pub(crate) fn require_global_user_admin(
+    claims: &Claims,
+) -> Result<(), (StatusCode, Json<serde_json::Value>)> {
     if claims.organization_id.is_none() && (claims.has_scope("admin") || claims.has_role("admin")) {
         Ok(())
     } else {

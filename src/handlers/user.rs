@@ -10,7 +10,7 @@ use crate::db::user::{
     create_user, get_mapped_user_id, get_user_by_email, get_user_by_id, get_user_by_username,
     set_user_active, upsert_external_user_mapping,
 };
-use crate::db::{assign_role_to_user, create_audit_log, get_role_by_name, update_user};
+use crate::db::{assign_role_to_user, get_role_by_name, update_user};
 use crate::errors::is_unique_violation;
 use crate::models::{
     Claims, CreateUserRequest, MigrationBatchJob, MigrationErrorCode, MigrationJobStatus,
@@ -483,7 +483,7 @@ async fn run_third_party_import(
     };
 
     if let Some(actor_sub) = actor {
-        let _ = create_audit_log(
+        let _ = crate::db::create_audit_log_in_global_scope(
             db,
             "migration.third_party.users.import",
             Some(actor_sub),
@@ -524,6 +524,7 @@ pub async fn import_third_party_users(
             ));
         }
     };
+    crate::routes::user::require_global_user_admin(&claims)?;
 
     if req.users.is_empty() {
         return Err(migration_error_response(
@@ -709,6 +710,7 @@ pub async fn start_third_party_import_job(
     claims: Claims,
     Json(req): Json<ThirdPartyUserImportRequest>,
 ) -> ApiResponse {
+    crate::routes::user::require_global_user_admin(&claims)?;
     if req.users.is_empty() {
         return Err(migration_error_response(
             StatusCode::BAD_REQUEST,

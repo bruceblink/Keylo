@@ -821,6 +821,29 @@ pub async fn create_audit_log(
     Ok(())
 }
 
+/// Write one platform audit event in explicit Global scope.
+pub async fn create_audit_log_in_global_scope(
+    pool: &PgPool,
+    event_type: &str,
+    actor: Option<&str>,
+    detail: Option<&str>,
+) -> Result<()> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    sqlx::query(
+        "INSERT INTO audit_logs (id, event_type, actor, detail)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(event_type)
+    .bind(actor)
+    .bind(detail)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
 /// 查询最近审计日志
 pub async fn get_recent_audit_logs(
     pool: &PgPool,
