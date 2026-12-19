@@ -457,6 +457,16 @@ async fn recheck_verified_user_transaction(
         .bind(key_digest)
         .execute(&mut *transaction)
         .await?;
+    // The audit trigger derives the row Tenant from the user Principal. Select
+    // that verified Tenant (or explicit Global for a platform-only user) before
+    // inserting the RLS-protected audit row. Ambiguous membership fails closed
+    // as an unavailable security-state decision.
+    if crate::db::set_tenant_context_for_user(&mut transaction, &snapshot.id)
+        .await
+        .is_err()
+    {
+        return Ok(LoginRecheckDecision::Unavailable);
+    }
     // This event acknowledges the isolated storage recheck, not a login,
     // a delivered token, a session creation, or a production cutover.
     sqlx::query(
