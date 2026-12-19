@@ -47,6 +47,15 @@ pub struct Claims {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub organization_id: Option<String>,
 
+    /// Tenant context derived from the active organization membership.
+    ///
+    /// This field is optional for compatibility with tokens issued before the
+    /// K3 Tenant context rollout. New organization-scoped tokens always carry
+    /// the database-derived value; callers must never accept a client-supplied
+    /// value without rechecking the membership and organization mapping.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<String>,
+
     /// One-time customer-support grant that bounds a dedicated support token.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub customer_support_grant_id: Option<String>,
@@ -640,6 +649,7 @@ mod tests {
             principal_id: Some("user-rotation-user".to_string()),
             principal_type: Some("user".to_string()),
             organization_id: None,
+            tenant_id: None,
             customer_support_grant_id: None,
             password_change_required: false,
             iss: state.config.jwt_issuer.clone(),
@@ -651,6 +661,25 @@ mod tests {
             iat: chrono::Utc::now().timestamp(),
             jti: "rotation-test-jti".to_string(),
         }
+    }
+
+    #[test]
+    fn tenant_claim_is_optional_for_old_tokens_and_round_trips_when_present() {
+        let state = {
+            let _env_guard = crate::config::test_process_env_lock();
+            AppState::default()
+        };
+        let claims = sample_claims(&state);
+        let old_payload = serde_json::to_value(&claims).expect("serialize legacy claims");
+        let decoded_legacy: Claims =
+            serde_json::from_value(old_payload).expect("decode legacy claims without tenant_id");
+        assert!(decoded_legacy.tenant_id.is_none());
+
+        let mut tenant_payload = serde_json::to_value(&claims).expect("serialize claims");
+        tenant_payload["tenant_id"] = serde_json::json!("tenant-default");
+        let decoded_tenant: Claims =
+            serde_json::from_value(tenant_payload).expect("decode tenant-scoped claims");
+        assert_eq!(decoded_tenant.tenant_id.as_deref(), Some("tenant-default"));
     }
 
     /// 创建共享 key 目录中的初始 active keyset。
@@ -791,6 +820,7 @@ mod tests {
             principal_id: Some("user-user-1".to_string()),
             principal_type: Some("user".to_string()),
             organization_id: None,
+            tenant_id: None,
             customer_support_grant_id: None,
             password_change_required: false,
             iss: state.config.jwt_issuer.clone(),

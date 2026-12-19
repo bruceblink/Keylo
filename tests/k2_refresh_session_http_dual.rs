@@ -89,6 +89,7 @@ fn refresh_claims(config: &Config, principal_id: &str, username: &str, token_id:
         principal_id: Some(principal_id.to_owned()),
         principal_type: Some("user".to_owned()),
         organization_id: None,
+        tenant_id: None,
         customer_support_grant_id: None,
         iss: config.jwt_issuer.clone(),
         aud: "admin-backend".to_owned(),

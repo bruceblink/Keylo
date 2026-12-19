@@ -156,6 +156,35 @@ async fn resolve_requested_organization_session_scope(
         .ok_or(AuthError::Forbidden)
 }
 
+/// Resolve the Tenant that owns one active Organization membership.
+///
+/// The caller supplies only an Organization selected by an existing API
+/// contract. The Tenant value always comes from the database mapping after the
+/// same principal membership check, so a request cannot inject an unrelated
+/// Tenant ID into a JWT claim.
+async fn resolve_tenant_for_organization(
+    db: &sqlx::PgPool,
+    organization_id: &str,
+    principal_id: &str,
+) -> Result<String, AuthError> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT organization.tenant_id
+         FROM organizations AS organization
+         INNER JOIN organization_memberships AS membership
+             ON membership.organization_id = organization.id
+         WHERE organization.id = $1
+           AND organization.status = 'active'
+           AND membership.principal_id = $2
+           AND membership.status = 'active'",
+    )
+    .bind(organization_id)
+    .bind(principal_id)
+    .fetch_optional(db)
+    .await
+    .map_err(|_| AuthError::DatabaseError("Failed to resolve organization Tenant".to_string()))?
+    .ok_or(AuthError::Forbidden)
+}
+
 /// Preserves a generic authorization failure when a lifecycle change wins the
 /// race against scoped-session creation, while retaining database diagnostics
 /// for every other persistence failure.
@@ -221,6 +250,7 @@ async fn access_claims_for_principal(
                 principal_id: Some(principal.id.clone()),
                 principal_type: Some("user".to_string()),
                 organization_id: None,
+                tenant_id: None,
                 customer_support_grant_id: None,
                 password_change_required: user.password_change_required,
                 iss: state.config.jwt_issuer.clone(),
@@ -248,6 +278,7 @@ async fn access_claims_for_principal(
                 principal_id: Some(principal.id.clone()),
                 principal_type: Some("client".to_string()),
                 organization_id: None,
+                tenant_id: None,
                 customer_support_grant_id: None,
                 password_change_required: false,
                 iss: state.config.jwt_issuer.clone(),
@@ -322,16 +353,20 @@ pub async fn issue_external_user_session(
         .await
         .map_err(|_| AuthError::DatabaseError("Failed to resolve user principal".to_string()))?
         .ok_or(AuthError::InvalidToken)?;
-    if let Some(organization_id) = organization_id {
-        crate::db::get_active_organization_membership(db, organization_id, &principal.id)
-            .await
-            .map_err(|_| {
-                AuthError::DatabaseError(
-                    "Failed to validate external login organization".to_string(),
-                )
-            })?
-            .ok_or(AuthError::Forbidden)?;
-    }
+    let tenant_id = if let Some(organization_id) = organization_id {
+        Some(
+            resolve_tenant_for_organization(db, organization_id, &principal.id)
+                .await
+                .map_err(|error| match error {
+                    AuthError::DatabaseError(_) => AuthError::DatabaseError(
+                        "Failed to validate external login organization".to_string(),
+                    ),
+                    other => other,
+                })?,
+        )
+    } else {
+        None
+    };
     enforce_refresh_session_policy(state, db, &principal, false).await?;
 
     let now = Utc::now().timestamp();
@@ -342,6 +377,7 @@ pub async fn issue_external_user_session(
         principal_id: Some(principal.id.clone()),
         principal_type: Some("user".to_string()),
         organization_id: organization_id.map(str::to_string),
+        tenant_id: tenant_id.clone(),
         customer_support_grant_id: None,
         password_change_required: user.password_change_required,
         iss: state.config.jwt_issuer.clone(),
@@ -359,6 +395,7 @@ pub async fn issue_external_user_session(
         principal_id: Some(principal.id.clone()),
         principal_type: Some("user".to_string()),
         organization_id: organization_id.map(str::to_string),
+        tenant_id,
         customer_support_grant_id: None,
         password_change_required: user.password_change_required,
         iss: state.config.jwt_issuer.clone(),
@@ -660,6 +697,13 @@ pub async fn auth_token(
         None if payload.organization_id.is_some() => return Err(AuthError::InvalidToken),
         None => None,
     };
+    let tenant_id = match (organization_id.as_deref(), principal.as_ref()) {
+        (Some(organization_id), Some(principal)) => {
+            Some(resolve_tenant_for_organization(db, organization_id, &principal.id).await?)
+        }
+        (None, _) => None,
+        (Some(_), None) => return Err(AuthError::InvalidToken),
+    };
     if let Some(principal) = principal.as_ref() {
         enforce_refresh_session_policy(&state, db, principal, payload.force.unwrap_or(false))
             .await?;
@@ -687,6 +731,7 @@ pub async fn auth_token(
         principal_id: principal.as_ref().map(|value| value.id.clone()),
         principal_type: Some("user".to_string()),
         organization_id: organization_id.clone(),
+        tenant_id: tenant_id.clone(),
         customer_support_grant_id: None,
         password_change_required,
         iss: state.config.jwt_issuer.clone(),
@@ -707,6 +752,7 @@ pub async fn auth_token(
         principal_id: principal.as_ref().map(|value| value.id.clone()),
         principal_type: Some("user".to_string()),
         organization_id: organization_id.clone(),
+        tenant_id,
         customer_support_grant_id: None,
         password_change_required,
         iss: state.config.jwt_issuer.clone(),
@@ -856,6 +902,7 @@ pub async fn admin_token(
         principal_id: principal.as_ref().map(|value| value.id.clone()),
         principal_type: Some("client".to_string()),
         organization_id: None,
+        tenant_id: None,
         customer_support_grant_id: None,
         password_change_required: false,
         iss: state.config.jwt_issuer.clone(),
@@ -874,6 +921,7 @@ pub async fn admin_token(
         principal_id: principal.as_ref().map(|value| value.id.clone()),
         principal_type: Some("client".to_string()),
         organization_id: None,
+        tenant_id: None,
         customer_support_grant_id: None,
         password_change_required: false,
         iss: state.config.jwt_issuer.clone(),
@@ -1374,6 +1422,7 @@ pub async fn auth_me(claims: Claims) -> Result<Json<MeResponse>, AuthError> {
         principal_id: claims.principal_id,
         principal_type: claims.principal_type,
         organization_id: claims.organization_id,
+        tenant_id: claims.tenant_id,
         scope: claims.scope,
         role: claims.role,
         aud: claims.aud,
@@ -1417,10 +1466,13 @@ pub async fn auth_select_organization_context(
                 AuthError::DatabaseError("Failed to resolve organization membership".to_string())
             })?
             .ok_or(AuthError::Forbidden)?;
+    let tenant_id =
+        resolve_tenant_for_organization(db, &membership.organization_id, &principal.id).await?;
 
     let now = Utc::now().timestamp();
     let mut context_claims = claims;
     context_claims.organization_id = Some(membership.organization_id.clone());
+    context_claims.tenant_id = Some(tenant_id);
     context_claims.iat = now;
     context_claims.exp = now + state.config.token_expiry_seconds;
     context_claims.jti = utils::generate_jti();
@@ -1880,6 +1932,7 @@ pub async fn keylo_configuration(State(state): State<AppState>) -> Json<KeyloCon
             "principal_id".to_string(),
             "principal_type".to_string(),
             "organization_id".to_string(),
+            "tenant_id".to_string(),
             "customer_support_grant_id".to_string(),
             "password_change_required".to_string(),
         ],
@@ -1903,6 +1956,7 @@ pub async fn auth_refresh(
     };
 
     let db = require_db(&state)?;
+    let mut resolved_tenant_id = None;
     if let Some(organization_id) = refresh_claims.organization_id.as_deref() {
         if refresh_claims.principal_type.as_deref() != Some("user") {
             return Err(AuthError::InvalidToken);
@@ -1928,6 +1982,24 @@ pub async fn auth_refresh(
             .await;
             return Err(AuthError::InvalidToken);
         }
+        let tenant_id = resolve_tenant_for_organization(db, organization_id, principal_id).await?;
+        if refresh_claims
+            .tenant_id
+            .as_deref()
+            .is_some_and(|claimed| claimed != tenant_id)
+        {
+            let _ = crate::db::revoke_refresh_session_by_token(
+                db,
+                &payload.refresh_token,
+                Some("tenant_context_mismatch"),
+            )
+            .await;
+            return Err(AuthError::InvalidToken);
+        }
+        resolved_tenant_id = Some(tenant_id);
+    } else if refresh_claims.tenant_id.is_some() {
+        // A Tenant claim without its organization binding cannot be checked.
+        return Err(AuthError::InvalidToken);
     }
     let now = Utc::now().timestamp();
     let access_jti = utils::generate_jti();
@@ -1938,6 +2010,7 @@ pub async fn auth_refresh(
         principal_id: refresh_claims.principal_id.clone(),
         principal_type: refresh_claims.principal_type.clone(),
         organization_id: refresh_claims.organization_id.clone(),
+        tenant_id: resolved_tenant_id.clone(),
         customer_support_grant_id: None,
         password_change_required: refresh_claims.password_change_required,
         iss: state.config.jwt_issuer.clone(),
@@ -1972,6 +2045,7 @@ pub async fn auth_refresh(
             let mut access_claims =
                 access_claims_for_principal(&state, db, &principal, now, access_jti).await?;
             access_claims.organization_id = refresh_claims.organization_id.clone();
+            access_claims.tenant_id = resolved_tenant_id.clone();
             let access_token = state.jwt_keys.sign_token(&access_claims)?;
 
             audit_event(
@@ -2048,6 +2122,7 @@ pub async fn auth_refresh(
         principal_id: Some(principal.id.clone()),
         principal_type: Some("client".to_string()),
         organization_id: None,
+        tenant_id: None,
         customer_support_grant_id: None,
         password_change_required: false,
         iss: state.config.jwt_issuer.clone(),

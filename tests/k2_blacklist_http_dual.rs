@@ -96,6 +96,7 @@ fn access_claims(
         principal_id: Some(principal_id.to_owned()),
         principal_type: Some("user".to_owned()),
         organization_id: None,
+        tenant_id: None,
         customer_support_grant_id: None,
         iss: config.jwt_issuer.clone(),
         aud: "admin-backend".to_owned(),

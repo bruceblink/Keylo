@@ -875,6 +875,7 @@ async fn complete_oauth_login(
         principal_id: principal.as_ref().map(|value| value.id.clone()),
         principal_type: Some("user".to_string()),
         organization_id: None,
+        tenant_id: None,
         customer_support_grant_id: None,
         password_change_required,
         iss: state.config.jwt_issuer.clone(),

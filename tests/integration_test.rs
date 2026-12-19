@@ -6126,6 +6126,10 @@ mod tests {
             organization_me.json::<serde_json::Value>()["organization_id"],
             organization.id
         );
+        assert_eq!(
+            organization_me.json::<serde_json::Value>()["tenant_id"],
+            "tenant-default"
+        );
 
         let listed = server
             .get(&format!(
@@ -6144,11 +6148,27 @@ mod tests {
             .json(&json!({ "refresh_token": organization_refresh_token }))
             .await;
         scoped_refresh.assert_status_ok();
-        let rotated_organization_refresh_token = scoped_refresh.json::<serde_json::Value>()
-            ["refresh_token"]
+        let scoped_refresh_body: serde_json::Value = scoped_refresh.json();
+        let rotated_organization_refresh_token = scoped_refresh_body["refresh_token"]
             .as_str()
             .unwrap()
             .to_string();
+        let rotated_organization_access_token = scoped_refresh_body["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let rotated_me = server
+            .get("/v1/auth/me")
+            .add_header(
+                "Authorization",
+                format!("Bearer {rotated_organization_access_token}"),
+            )
+            .await;
+        rotated_me.assert_status_ok();
+        assert_eq!(
+            rotated_me.json::<serde_json::Value>()["tenant_id"],
+            "tenant-default"
+        );
 
         let disable_organization = server
             .put(&format!(
@@ -6298,6 +6318,7 @@ mod tests {
                 principal_id: Some(principal.id),
                 principal_type: Some("user".to_string()),
                 organization_id: None,
+                tenant_id: None,
                 customer_support_grant_id: None,
                 password_change_required: false,
                 iss: test_config().jwt_issuer,

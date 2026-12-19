@@ -749,6 +749,7 @@ async fn rate09_introspection_http_compatibility_baseline() {
             principal_id: None,
             principal_type: None,
             organization_id: None,
+            tenant_id: None,
             customer_support_grant_id: None,
             iss: state.config.jwt_issuer.clone(),
             aud: state.config.jwt_audiences[0].clone(),
