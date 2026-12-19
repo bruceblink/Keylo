@@ -34,6 +34,17 @@ LOCK-08 中 `check_login_lock` 的连接关闭路径已经由固定矩阵实际�
 未锁定 `complete_success` 路径。两项测试只确认存储层返回 `Unavailable`，允许失败状态和复核审计按
 `0` 或 `1` 观察，并确认连接池可恢复；不能把未知提交写成保留或清除通过。存储层不会从该结果产生凭据。
 
+### 当前 HEAD 隔离验收记录
+
+当前 HEAD 为 `ae07276`。在 PostgreSQL `17.12` loopback 隔离 Compose 服务中，Rust 验收结果如下：
+
+- `k1_postgres_fixed_vectors`：2/2，覆盖 RATE-01 至 RATE-09 和 LOCK-01 至 LOCK-08。
+- `k1_postgres_security_state`：29/29，覆盖限流、登录锁定、清理、并发、锁等待、取消和 `COMMIT` 应答丢失。
+- K1.2 范围内的双进程竞争：1/1；`k1_postgres_appstate_security_dual`：1/1；`k1_postgres_role_boundary`：1/1。
+- PostgreSQL 服务完成健康检查和连接核验，测试结束后容器和网络已删除。`cargo fmt --all -- --check`、严格 Clippy 和 `git diff --check` 通过。
+
+这些结果证明当前隔离适配器的 Rust/PostgreSQL 验收范围已通过。它们不表示运行时已切换到 PostgreSQL，不表示生产运行角色或生产切换已验收，也不表示 K1 全阶段已完成。生产-only 切换、部署配置和镜像验收继续属于 K1.5；K2 仍不得启动。
+
 ## 1. 交付范围
 
 K1.2 只覆盖以下安全状态：
