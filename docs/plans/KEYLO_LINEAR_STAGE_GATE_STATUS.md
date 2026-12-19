@@ -25,7 +25,7 @@
 | --- | --- | --- | --- | --- |
 | K0 Architecture Foundation | 实施中 / 等待外部证据 | [K0 schema Rust 验收](../../tests/k0_schema_baseline.rs) 通过 1/1；[K0 基线证据](../design/KEYLO_K0_BASELINE_EVIDENCE.md)；[消费者和数据库清单](../design/KEYLO_K0_CONSUMER_SCHEMA_INVENTORY.md) | 生产 schema、实际部署角色、生产客户和外部消费者、HTTP 端到端时限、正式性能判据、生产数据迁移 | 否 |
 | K1.1 安全状态契约 | 实施中 / 等待 K0 | [安全状态契约](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)、[动态依赖审计](../design/KEYLO_K1_DYNAMIC_DEPENDENCY_AUDIT.md)、[超时预算](../design/KEYLO_K1_TIMEOUT_BUDGET.md) | K0 前置证据未闭合；生产权限、外部消费者和完整性能归因仍缺 | 否 |
-| K1.2 PostgreSQL 安全状态 | 实施中 / 隔离证据已通过 | [固定向量测试](../../tests/k1_postgres_fixed_vectors.rs) 2/2；[安全状态全矩阵](../../tests/k1_postgres_security_state.rs) 28/28；[角色边界](../../tests/k1_postgres_role_boundary.rs) 1/1 | 生产切换、真实生产角色和客户证据、HTTP 端到端时限、独立发布证据仍缺 | 否 |
+| K1.2 PostgreSQL 安全状态 | 实施中 / 隔离证据已通过 | [固定向量测试](../../tests/k1_postgres_fixed_vectors.rs) 2/2；[安全状态全矩阵](../../tests/k1_postgres_security_state.rs) 29/29；[角色边界](../../tests/k1_postgres_role_boundary.rs) 1/1 | 生产切换、真实生产角色和客户证据、HTTP 端到端时限、独立发布证据仍缺 | 否 |
 | K1.3 OAuth transaction | 实施中 / 隔离证据已通过 | [OAuth transaction 测试](../../tests/k1_postgres_oauth_transactions.rs)；[AppState 组合测试](../../tests/k1_postgres_appstate_combined.rs) 1/1 | 真实生产角色、客户清单、真实 IdP、生产切换和完整生产 HTTP 链路仍缺 | 否 |
 | K1.4 OIDC metadata cache | 实施中 / 隔离证据已通过 | 主计划记录 Rust 容量、版本和并发 miss 验收 | 生产镜像、多节点行为和生产配置仍缺 | 否 |
 | K1.5 Redis 到 PostgreSQL 切换 | 实施中 / 隔离证据已通过 | [切换前检查](../../tests/k1_redis_cutover_guard.rs)；OAuth/rate/lock journal；[三类组合 journal](../../tests/k1_redis_combined_migration_journal.rs) 1/1 | Redis 全量 dual-run、剩余 TTL 策略、AppState 全量切换、生产回滚、旧数据卷转换和生产 Compose 证据仍缺 | 否 |

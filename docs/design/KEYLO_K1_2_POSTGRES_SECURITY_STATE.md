@@ -6,7 +6,7 @@
 
 ## 0. 当前实现进展
 
-2026-12-18 已在 `src/db/security_state.rs` 中完成隔离 PostgreSQL 适配器的边界补齐，并在独立 PostgreSQL 17 容器中执行 25 项 ignored 验收测试，结果为 25/25 通过；另用两个独立 probe 进程完成共享桶竞争验收。此次实现包括：
+2026-12-18 已在 `src/db/security_state.rs` 中完成隔离 PostgreSQL 适配器的边界补齐，并在独立 PostgreSQL 17 容器中执行 29 项 ignored 验收测试，结果为 29/29 通过；另用两个独立 probe 进程完成共享桶竞争验收。此次实现包括：
 
 - `limit <= 0`、重复额度键和计数溢出均返回 `Unavailable`，不产生新写入。
 - 成对额度保持两项都计数的事务语义；第二项锁等待失败时回滚首项；顺序额度首项超限时只提交首项并跳过后项。
@@ -23,7 +23,7 @@
 和 LOCK-01 至 LOCK-08，共 17 个向量。固定时间只通过
 `PostgresSecurityStateStore::new_with_fixed_time` 注入测试事务；生产构造函数 `new(pool)` 仍使用
 PostgreSQL 当前时间。结果为固定矩阵 2/2 通过，既有 `k1_postgres_security_state` 故障和并发测试
-25/25 通过。`cargo fmt --all -- --check`、严格 Clippy 和差异检查均通过。测试使用的容器已删除，
+29/29 通过。`cargo fmt --all -- --check`、严格 Clippy 和差异检查均通过。测试使用的容器已删除，
 并确认没有遗留资源。
 
 LOCK-08 中 `check_login_lock` 的连接关闭路径已经由固定矩阵实际执行。新增的
