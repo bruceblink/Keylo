@@ -26,7 +26,7 @@
 | --- | --- | --- | --- | --- |
 | K0 Architecture Foundation | 实施中 / 核心基线已通过 | [K0 schema Rust 验收](../../tests/k0_schema_baseline.rs) 通过 1/1；[K0 基线证据](../design/KEYLO_K0_BASELINE_EVIDENCE.md)；[基础 schema migration](../../migrations/20260405120000_create_schema.sql)；[组织与角色 schema migration](../../migrations/20260809090000_add_saas_organization_domain.sql)；[内置角色与菜单 migration](../../migrations/20261221100000_seed_default_ordinary_role_and_menus.sql)；[部署运行角色初始化 SQL](../../docker/postgres-init/01-create-runtime-role.sh)；[运行角色权限 Rust 路径](../../src/db/mod.rs#L87)；[admin seed Rust 路径](../../src/startup.rs#L224)；[消费者和数据库清单](../design/KEYLO_K0_CONSUMER_SCHEMA_INVENTORY.md) | 消费者兼容矩阵列入 K11；生产数据迁移/恢复演练列入 K10；均不阻塞 3.0 新安装核心 | 否 |
 | K1.1 安全状态契约 | 实施中 / 等待 K0 核心汇总 | [安全状态契约](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)、[超时预算](../design/KEYLO_K1_TIMEOUT_BUDGET.md) | K0/K1 核心证据汇总和阶段验收仍需完成；消费者兼容盘点列入 K11 | 否 |
-| K1.2 PostgreSQL 安全状态 | 实施中 / 隔离证据已通过 | [固定向量测试](../../tests/k1_postgres_fixed_vectors.rs) 2/2；[安全状态全矩阵](../../tests/k1_postgres_security_state.rs) 29/29；[角色边界](../../tests/k1_postgres_role_boundary.rs) 1/1 | 生产切换、独立发布证据仍缺 | 否 |
+| K1.2 PostgreSQL 安全状态 | 实施中 / 隔离证据已通过 | [固定向量测试](../../tests/k1_postgres_fixed_vectors.rs) 2/2；[安全状态全矩阵](../../tests/k1_postgres_security_state.rs) 29/29（清理专用 PostgreSQL 17 fixture 残留后单线程通过）；[process competition](../../tests/k1_postgres_process_competition.rs) 3/3；[AppState security dual](../../tests/k1_postgres_appstate_security_dual.rs) 1/1；[角色边界](../../tests/k1_postgres_role_boundary.rs) 1/1 | 生产切换、独立发布证据仍缺 | 否 |
 | K1.3 OAuth transaction | 实施中 / 隔离证据已通过 | 已推送 `0a66eff`，Postgres AppState 强制使用 `SecurityStateKey` typed store/consume；[OAuth transaction 测试](../../tests/k1_postgres_oauth_transactions.rs) 6/6；[AppState OAuth backend 测试](../../tests/k1_postgres_appstate_oauth_backend.rs) 1/1；[AppState 组合测试](../../tests/k1_postgres_appstate_combined.rs) 1/1（断言 versioned typed metadata）；[typed SecurityStateKey 测试](../../tests/k1_postgres_typed_security_keys.rs) 9/9 | 生产切换仍缺；真实 IdP 留待后续部署验证，不作为当前核心阻塞 | 否 |
 | K1.4 OIDC metadata cache | 实施中 / 隔离证据已通过 | 主计划记录 Rust 容量、版本和并发 miss 验收 | 生产镜像、多节点行为和生产配置仍缺 | 否 |
 | K1.5 PostgreSQL-only 新安装 | 实施中 / 新安装核心验收 | [PostgreSQL-only Compose](../../docker-compose.postgres-only.yml)；[固定向量测试](../../tests/k1_postgres_fixed_vectors.rs) 2/2；[安全状态全矩阵](../../tests/k1_postgres_security_state.rs) 29/29；[AppState 组合测试](../../tests/k1_postgres_appstate_combined.rs) 1/1 | 生产镜像/配置和真实部署回归仍缺 | 否 |
@@ -50,6 +50,8 @@
 3. 只有 K0/K1 退出条件满足并完成阶段验收后，才恢复 K2；K4 stash 在此之前保持暂停。
 
 历史 Redis journal、dual-run、旧卷转换和 Redis→PostgreSQL 迁移 CLI 不属于 3.0 全新安装范围。新安装直接使用 PostgreSQL-only 初始化。
+
+K1.2 Rust 复核说明：首轮并发执行失败来自共享 fixture 残留和测试隔离问题，不作为实现失败；清理残留后，串行全矩阵最终通过。
 
 K0/K1 不因历史消费者兼容或生产数据迁移暂停 3.0 新安装核心开发；这些内容仍需在 K10/K11 的独立范围内按计划验收。
 
