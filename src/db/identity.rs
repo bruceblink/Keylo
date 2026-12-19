@@ -186,6 +186,10 @@ pub async fn create_identity_source(
 ) -> Result<IdentitySource> {
     let id = Uuid::new_v4().to_string();
     let mut transaction = pool.begin().await?;
+    // This compatibility entry point receives no verified Tenant actor. The
+    // fixed-organization validation must still read organizations through an
+    // explicit Global scope before FORCE RLS evaluates the lookup.
+    crate::db::set_global_scope(&mut transaction).await?;
     validate_fixed_organization(
         &mut transaction,
         params.allowed_user_class,
