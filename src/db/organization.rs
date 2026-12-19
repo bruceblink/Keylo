@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 use crate::models::{
     is_valid_organization_kind, is_valid_organization_status, Organization, OrganizationMembership,
-    OrganizationRoleBinding, Principal, User, ORGANIZATION_KIND_CUSTOMER,
+    OrganizationRoleBinding, Principal, User, ORDINARY_USER_ROLE_NAME, ORGANIZATION_KIND_CUSTOMER,
     ORGANIZATION_MANAGEMENT_ROLE_ADMIN, ORGANIZATION_MANAGEMENT_ROLE_MEMBER,
     ORGANIZATION_MANAGEMENT_ROLE_OWNER, ORGANIZATION_STATUS_ACTIVE, ORGANIZATION_STATUS_ARCHIVED,
     ORGANIZATION_STATUS_DISABLED, ROLE_SCOPE_ORGANIZATION, USER_CLASS_EXTERNAL_CUSTOMER,
@@ -1208,13 +1208,15 @@ pub async fn promote_user_to_internal_employee(
     };
     let existing_user_class: String = existing_user.get("user_class");
     if existing_user_class == USER_CLASS_EXTERNAL_CUSTOMER {
-        let has_platform_role = sqlx::query_scalar::<_, bool>(
+        let has_non_ordinary_platform_role = sqlx::query_scalar::<_, bool>(
             r#"
             SELECT EXISTS (
                 SELECT 1
                 FROM user_roles ur
                 INNER JOIN roles r ON r.id = ur.role_id
-                WHERE ur.user_id = $1 AND r.scope = 'platform'
+                WHERE ur.user_id = $1
+                  AND r.scope = 'platform'
+                  AND r.name <> $2
             ) OR EXISTS (
                 SELECT 1
                 FROM principals p
@@ -1223,15 +1225,32 @@ pub async fn promote_user_to_internal_employee(
                 WHERE p.principal_type = 'user'
                   AND p.ref_id = $1
                   AND r.scope = 'platform'
+                  AND r.name <> $2
             )
             "#,
         )
         .bind(user_id)
+        .bind(ORDINARY_USER_ROLE_NAME)
         .fetch_one(&mut *transaction)
         .await?;
-        if has_platform_role {
+        if has_non_ordinary_platform_role {
             anyhow::bail!("cannot_promote_user_with_existing_platform_roles");
         }
+        // 普通用户的默认角色只用于外部账户，提升后应移除，避免权限残留。
+        sqlx::query(
+            "DELETE FROM user_roles WHERE user_id = $1 AND role_id IN (SELECT id FROM roles WHERE name = $2)",
+        )
+        .bind(user_id)
+        .bind(ORDINARY_USER_ROLE_NAME)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "DELETE FROM principal_roles WHERE principal_id IN (SELECT id FROM principals WHERE principal_type = 'user' AND ref_id = $1) AND role_id IN (SELECT id FROM roles WHERE name = $2)",
+        )
+        .bind(user_id)
+        .bind(ORDINARY_USER_ROLE_NAME)
+        .execute(&mut *transaction)
+        .await?;
     }
     let user = sqlx::query_as::<_, User>(
         r#"

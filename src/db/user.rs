@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::db::password_reset::revoke_pending_password_reset_tokens;
 use crate::models::User;
-use crate::models::{is_valid_user_class, USER_CLASS_EXTERNAL_CUSTOMER};
+use crate::models::{is_valid_user_class, ORDINARY_USER_ROLE_NAME, USER_CLASS_EXTERNAL_CUSTOMER};
 
 const PASSWORD_COST: u32 = DEFAULT_COST;
 
@@ -31,6 +31,16 @@ fn hash_password(password: &str) -> Result<String> {
 
 fn verify_password_hash(password: &str, password_hash: &str) -> Result<bool> {
     Ok(verify(password, password_hash)?)
+}
+
+/// 为外部用户绑定迁移创建的只读默认角色。
+async fn assign_default_ordinary_role(pool: &sqlx::PgPool, user_id: &str) -> Result<()> {
+    let role_id: String = sqlx::query_scalar("SELECT id FROM roles WHERE name = $1")
+        .bind(ORDINARY_USER_ROLE_NAME)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("ordinary_user_role_missing"))?;
+    crate::db::assign_role_to_user(pool, user_id, &role_id).await
 }
 
 /// Derive the database lookup key for an external subject without retaining the subject itself.
@@ -169,6 +179,9 @@ pub async fn create_user_with_email_verified_as_class(
     .await?;
 
     crate::db::ensure_user_principal(pool, &user.id).await?;
+    if user_class == USER_CLASS_EXTERNAL_CUSTOMER {
+        assign_default_ordinary_role(pool, &user.id).await?;
+    }
 
     Ok(user)
 }
@@ -199,13 +212,15 @@ pub async fn set_user_class(
         return Ok(None);
     };
     if current_user_class != user_class {
-        let has_platform_role = sqlx::query_scalar::<_, bool>(
+        let has_non_ordinary_platform_role = sqlx::query_scalar::<_, bool>(
             r#"
             SELECT EXISTS (
                 SELECT 1
                 FROM user_roles ur
                 INNER JOIN roles r ON r.id = ur.role_id
-                WHERE ur.user_id = $1 AND r.scope = 'platform'
+                WHERE ur.user_id = $1
+                  AND r.scope = 'platform'
+                  AND r.name <> $2
             ) OR EXISTS (
                 SELECT 1
                 FROM principals p
@@ -214,17 +229,36 @@ pub async fn set_user_class(
                 WHERE p.principal_type = 'user'
                   AND p.ref_id = $1
                   AND r.scope = 'platform'
+                  AND r.name <> $2
             )
             "#,
         )
         .bind(user_id)
+        .bind(ORDINARY_USER_ROLE_NAME)
         .fetch_one(&mut *transaction)
         .await?;
-        if has_platform_role {
+        if has_non_ordinary_platform_role {
             if user_class == USER_CLASS_EXTERNAL_CUSTOMER {
                 anyhow::bail!("cannot_demote_user_with_platform_roles");
             }
             anyhow::bail!("cannot_promote_user_with_existing_platform_roles");
+        }
+        if user_class == crate::models::USER_CLASS_INTERNAL_EMPLOYEE {
+            // 提升为内部员工时移除外部用户的默认角色，避免角色残留。
+            sqlx::query(
+                "DELETE FROM user_roles WHERE user_id = $1 AND role_id IN (SELECT id FROM roles WHERE name = $2)",
+            )
+            .bind(user_id)
+            .bind(ORDINARY_USER_ROLE_NAME)
+            .execute(&mut *transaction)
+            .await?;
+            sqlx::query(
+                "DELETE FROM principal_roles WHERE principal_id IN (SELECT id FROM principals WHERE principal_type = 'user' AND ref_id = $1) AND role_id IN (SELECT id FROM roles WHERE name = $2)",
+            )
+            .bind(user_id)
+            .bind(ORDINARY_USER_ROLE_NAME)
+            .execute(&mut *transaction)
+            .await?;
         }
     }
     let user = sqlx::query_as::<_, User>(
@@ -965,6 +999,19 @@ pub async fn provision_user_with_roles_as_class(
         .filter(|role_id| !role_id.is_empty())
         .collect();
 
+    if normalized_role_ids.is_empty()
+        && role_names.is_empty()
+        && user_class == USER_CLASS_EXTERNAL_CUSTOMER
+    {
+        // 未指定角色的管理员创建用户使用迁移提供的只读默认角色。
+        let role_id: String = sqlx::query_scalar("SELECT id FROM roles WHERE name = $1")
+            .bind(ORDINARY_USER_ROLE_NAME)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("ordinary_user_role_missing"))?;
+        normalized_role_ids.push(role_id);
+    }
+
     if !role_names.is_empty() {
         let rows = sqlx::query(
             r#"
@@ -998,7 +1045,7 @@ pub async fn provision_user_with_roles_as_class(
     if !normalized_role_ids.is_empty() {
         let rows = sqlx::query(
             r#"
-            SELECT id, assignable_to, scope
+            SELECT id, name, assignable_to, scope
             FROM roles
             WHERE id = ANY($1)
             ORDER BY id
@@ -1012,17 +1059,19 @@ pub async fn provision_user_with_roles_as_class(
         let mut role_attributes_by_id = std::collections::HashMap::new();
         for row in rows {
             let role_id: String = row.get("id");
+            let role_name: String = row.get("name");
             let assignable_to: String = row.get("assignable_to");
             let scope: String = row.get("scope");
-            role_attributes_by_id.insert(role_id, (assignable_to, scope));
+            role_attributes_by_id.insert(role_id, (role_name, assignable_to, scope));
         }
 
         for role_id in &normalized_role_ids {
-            let Some((assignable_to, scope)) = role_attributes_by_id.get(role_id) else {
+            let Some((role_name, assignable_to, scope)) = role_attributes_by_id.get(role_id) else {
                 anyhow::bail!("role_not_bound: role id not found: {}", role_id);
             };
             crate::db::ensure_user_can_receive_platform_role(
                 role_id,
+                role_name,
                 assignable_to,
                 scope,
                 user_class,

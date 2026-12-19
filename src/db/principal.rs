@@ -204,19 +204,21 @@ pub async fn assign_role_to_principal(
     } else {
         None
     };
-    let row = sqlx::query("SELECT assignable_to, scope FROM roles WHERE id = $1 FOR SHARE")
+    let row = sqlx::query("SELECT name, assignable_to, scope FROM roles WHERE id = $1 FOR SHARE")
         .bind(role_id)
         .fetch_optional(&mut *transaction)
         .await?;
     let Some(row) = row else {
         anyhow::bail!("principal_or_role_not_found");
     };
+    let role_name: String = row.get("name");
     let assignable_to: String = row.get("assignable_to");
     let scope: String = row.get("scope");
     crate::db::ensure_platform_role_assignment(role_id, &assignable_to, &scope, &principal_type)?;
     if principal_type == "user" {
         crate::db::ensure_user_can_receive_platform_role(
             role_id,
+            &role_name,
             &assignable_to,
             &scope,
             user_class
@@ -348,7 +350,9 @@ pub async fn get_principal_roles(pool: &PgPool, principal_id: &str) -> Result<Ve
         LEFT JOIN users u ON principal.principal_type = 'user' AND u.id = principal.ref_id
         WHERE pr.principal_id = $1
           AND r.scope = 'platform'
-          AND (principal.principal_type <> 'user' OR u.user_class = 'internal_employee')
+          AND (principal.principal_type <> 'user'
+               OR u.user_class = 'internal_employee'
+               OR r.name = 'ordinary_user')
         ORDER BY r.name
         "#,
     )
@@ -416,7 +420,9 @@ pub async fn get_principal_permissions(
         LEFT JOIN users u ON principal.principal_type = 'user' AND u.id = principal.ref_id
         WHERE pr.principal_id = $1
           AND r.scope = 'platform'
-          AND (principal.principal_type <> 'user' OR u.user_class = 'internal_employee')
+          AND (principal.principal_type <> 'user'
+               OR u.user_class = 'internal_employee'
+               OR r.name = 'ordinary_user')
         ORDER BY p.name
         "#,
     )
@@ -485,7 +491,9 @@ pub async fn principal_has_permission(
         INNER JOIN permissions p ON p.id = rp.permission_id
         WHERE pr.principal_id = $1
           AND r.scope = 'platform'
-          AND (principal.principal_type <> 'user' OR u.user_class = 'internal_employee')
+          AND (principal.principal_type <> 'user'
+               OR u.user_class = 'internal_employee'
+               OR r.name = 'ordinary_user')
           AND (p.name = $2 OR p.name = '*:*:*')
         LIMIT 1
         "#,
@@ -567,7 +575,9 @@ pub async fn principal_has_wildcard_permission(pool: &PgPool, principal_id: &str
         INNER JOIN permissions p ON p.id = rp.permission_id
         WHERE pr.principal_id = $1
           AND r.scope = 'platform'
-          AND (principal.principal_type <> 'user' OR u.user_class = 'internal_employee')
+          AND (principal.principal_type <> 'user'
+               OR u.user_class = 'internal_employee'
+               OR r.name = 'ordinary_user')
           AND p.name = '*:*:*'
         LIMIT 1
         "#,

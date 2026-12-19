@@ -138,6 +138,58 @@ mod database_tests {
         .await
         .context("restore the customer support role test fixture")?;
 
+        // The default ordinary role and its read-only menu permissions are
+        // installed by a migration. Restore them after the test-only cleanup
+        // truncates role and permission rows.
+        sqlx::raw_sql(
+            r#"
+            INSERT INTO roles (id, name, description, assignable_to, system, scope)
+            VALUES (
+                '3f0f6f62-24bb-4d39-8fcb-2c6d66a4a5b5',
+                'ordinary_user',
+                'Default read-only role for ordinary users',
+                'user',
+                TRUE,
+                'platform'
+            )
+            ON CONFLICT (id) DO NOTHING;
+
+            INSERT INTO permissions (id, name, description)
+            VALUES
+                ('f1a5b2c3-d4e5-4678-9012-3456789abc01', 'keylo:menu:dashboard:read', 'Read the default dashboard menu'),
+                ('f1a5b2c3-d4e5-4678-9012-3456789abc02', 'keylo:menu:profile:read', 'Read the current user profile menu'),
+                ('f1a5b2c3-d4e5-4678-9012-3456789abc03', 'keylo:menu:sessions:read', 'Read the current user sessions menu')
+            ON CONFLICT (id) DO NOTHING;
+
+            INSERT INTO resources (id, app, resource_type, code, name, display_order, description, active)
+            VALUES
+                ('e1a5b2c3-d4e5-4678-9012-3456789abc01', 'keylo', 'menu', 'dashboard', 'Dashboard', 10, 'Default dashboard menu', TRUE),
+                ('e1a5b2c3-d4e5-4678-9012-3456789abc02', 'keylo', 'menu', 'profile', 'Profile', 20, 'Current user profile menu', TRUE),
+                ('e1a5b2c3-d4e5-4678-9012-3456789abc03', 'keylo', 'menu', 'sessions', 'Sessions', 30, 'Current user sessions menu', TRUE)
+            ON CONFLICT (id) DO NOTHING;
+
+            INSERT INTO role_permissions (role_id, permission_id)
+            SELECT '3f0f6f62-24bb-4d39-8fcb-2c6d66a4a5b5', permission.id
+            FROM permissions permission
+            WHERE permission.id IN (
+                'f1a5b2c3-d4e5-4678-9012-3456789abc01',
+                'f1a5b2c3-d4e5-4678-9012-3456789abc02',
+                'f1a5b2c3-d4e5-4678-9012-3456789abc03'
+            )
+            ON CONFLICT DO NOTHING;
+
+            INSERT INTO resource_permissions (resource_id, permission_id)
+            VALUES
+                ('e1a5b2c3-d4e5-4678-9012-3456789abc01', 'f1a5b2c3-d4e5-4678-9012-3456789abc01'),
+                ('e1a5b2c3-d4e5-4678-9012-3456789abc02', 'f1a5b2c3-d4e5-4678-9012-3456789abc02'),
+                ('e1a5b2c3-d4e5-4678-9012-3456789abc03', 'f1a5b2c3-d4e5-4678-9012-3456789abc03')
+            ON CONFLICT DO NOTHING;
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .context("restore the ordinary user role test fixture")?;
+
         Ok(pool)
     }
 
@@ -2453,18 +2505,22 @@ mod database_tests {
         assert!(principal_assignment_error
             .to_string()
             .starts_with("external_customer_cannot_receive_platform_role"));
-        let denied_user_role_count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM user_roles WHERE user_id = $1")
-                .bind(&external.id)
-                .fetch_one(&pool)
-                .await
-                .expect("Failed to count denied user roles");
-        let denied_principal_role_count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM principal_roles WHERE principal_id = $1")
-                .bind(&external_principal.id)
-                .fetch_one(&pool)
-                .await
-                .expect("Failed to count denied principal roles");
+        let denied_user_role_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM user_roles WHERE user_id = $1 AND role_id = $2",
+        )
+        .bind(&external.id)
+        .bind(&platform_role.id)
+        .fetch_one(&pool)
+        .await
+        .expect("Failed to count denied user roles");
+        let denied_principal_role_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM principal_roles WHERE principal_id = $1 AND role_id = $2",
+        )
+        .bind(&external_principal.id)
+        .bind(&platform_role.id)
+        .fetch_one(&pool)
+        .await
+        .expect("Failed to count denied principal roles");
         assert_eq!(denied_user_role_count, 0);
         assert_eq!(denied_principal_role_count, 0);
 

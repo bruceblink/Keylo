@@ -332,7 +332,16 @@ pub async fn seed_super_admin_user(pool: &PgPool, config: &Config) -> Result<()>
         .await?
         .unwrap_or(existing_email)
     } else {
-        create_user(pool, username, email, Some(password)).await?
+        // 引导管理员直接以内部员工创建，避免先获得普通用户默认角色。
+        create_user_with_email_verified_as_class(
+            pool,
+            username,
+            email,
+            Some(password),
+            false,
+            crate::models::USER_CLASS_INTERNAL_EMPLOYEE,
+        )
+        .await?
     };
 
     // Bootstrap identities are platform operators, never customer accounts.

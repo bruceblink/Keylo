@@ -452,7 +452,9 @@ pub async fn authorized_resources_for_principal_in_organization(
                 WHERE $4::text IS NULL
                   AND pr.principal_id = $1
                   AND role.scope = 'platform'
-                  AND (principal.principal_type <> 'user' OR u.user_class = 'internal_employee')
+                  AND (principal.principal_type <> 'user'
+                       OR u.user_class = 'internal_employee'
+                       OR role.name = 'ordinary_user')
 
                 UNION ALL
 
@@ -549,7 +551,9 @@ async fn principal_has_wildcard_in_organization(
             WHERE $2::text IS NULL
               AND pr.principal_id = $1
               AND role.scope = 'platform'
-              AND (principal.principal_type <> 'user' OR u.user_class = 'internal_employee')
+              AND (principal.principal_type <> 'user'
+                   OR u.user_class = 'internal_employee'
+                   OR role.name = 'ordinary_user')
               AND permission.name = '*:*:*'
 
             UNION ALL

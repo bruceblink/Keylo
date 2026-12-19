@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 
+/// Stable system role used for ordinary registrations and administrator-created users.
+pub const ORDINARY_USER_ROLE_NAME: &str = "ordinary_user";
+pub const ORDINARY_USER_ROLE_ID: &str = "3f0f6f62-24bb-4d39-8fcb-2c6d66a4a5b5";
+
 /// 角色模型
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct Role {

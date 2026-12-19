@@ -54,13 +54,15 @@ pub fn ensure_platform_role_assignment(
 /// Human organization roles are intentionally assigned through memberships instead.
 pub fn ensure_user_can_receive_platform_role(
     role_id: &str,
+    role_name: &str,
     assignable_to: &str,
     scope: &str,
     user_class: &str,
 ) -> Result<()> {
     ensure_platform_role_assignment(role_id, assignable_to, scope, "user")?;
 
-    if user_class != USER_CLASS_INTERNAL_EMPLOYEE {
+    // 普通用户只允许接收迁移创建的只读默认角色。
+    if user_class != USER_CLASS_INTERNAL_EMPLOYEE && role_name != ORDINARY_USER_ROLE_NAME {
         anyhow::bail!(
             "external_customer_cannot_receive_platform_role: role={}",
             role_id
@@ -730,7 +732,7 @@ pub async fn assign_roles_to_user_batch(
         .ok_or_else(|| anyhow::anyhow!("user_not_found"))?;
     let role_rows = sqlx::query(
         r#"
-        SELECT id, assignable_to, scope
+        SELECT id, name, assignable_to, scope
         FROM roles
         WHERE id = ANY($1)
         ORDER BY id
@@ -743,16 +745,23 @@ pub async fn assign_roles_to_user_batch(
     let mut roles_by_id = std::collections::HashMap::new();
     for row in role_rows {
         let role_id: String = row.get("id");
+        let role_name: String = row.get("name");
         let assignable_to: String = row.get("assignable_to");
         let scope: String = row.get("scope");
-        roles_by_id.insert(role_id, (assignable_to, scope));
+        roles_by_id.insert(role_id, (role_name, assignable_to, scope));
     }
 
     for role_id in &normalized_role_ids {
-        let Some((assignable_to, scope)) = roles_by_id.get(role_id) else {
+        let Some((role_name, assignable_to, scope)) = roles_by_id.get(role_id) else {
             anyhow::bail!("role_not_found");
         };
-        ensure_user_can_receive_platform_role(role_id, assignable_to, scope, &user_class)?;
+        ensure_user_can_receive_platform_role(
+            role_id,
+            role_name,
+            assignable_to,
+            scope,
+            &user_class,
+        )?;
     }
 
     for role_id in &normalized_role_ids {
@@ -818,7 +827,7 @@ pub async fn get_user_roles(pool: &PgPool, user_id: &str) -> Result<Vec<Role>> {
         INNER JOIN users u ON u.id = ur.user_id
         WHERE ur.user_id = $1
           AND r.scope = 'platform'
-          AND u.user_class = 'internal_employee'
+          AND (u.user_class = 'internal_employee' OR r.name = 'ordinary_user')
         ORDER BY r.name
         "#,
     )
@@ -850,7 +859,7 @@ pub async fn user_has_role(pool: &PgPool, user_id: &str, role_name: &str) -> Res
         WHERE ur.user_id = $1
           AND r.name = $2
           AND r.scope = 'platform'
-          AND u.user_class = 'internal_employee'
+          AND (u.user_class = 'internal_employee' OR r.name = 'ordinary_user')
         "#,
     )
     .bind(user_id)
@@ -977,7 +986,7 @@ pub async fn user_has_permission(
         INNER JOIN role_permissions rp ON ur.role_id = rp.role_id
         INNER JOIN permissions p ON rp.permission_id = p.id
         WHERE ur.user_id = $1
-          AND u.user_class = 'internal_employee'
+          AND (u.user_class = 'internal_employee' OR r.name = 'ordinary_user')
           AND r.scope = 'platform'
           AND (p.name = $2 OR p.name = '*:*:*')
         "#,
@@ -1002,7 +1011,7 @@ pub async fn get_user_permissions(pool: &PgPool, user_id: &str) -> Result<Vec<Pe
         INNER JOIN users u ON u.id = ur.user_id
         INNER JOIN roles r ON r.id = ur.role_id
         WHERE ur.user_id = $1
-          AND u.user_class = 'internal_employee'
+          AND (u.user_class = 'internal_employee' OR r.name = 'ordinary_user')
           AND r.scope = 'platform'
         ORDER BY p.name
         "#,
