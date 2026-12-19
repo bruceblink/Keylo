@@ -20,8 +20,9 @@ K0/K1/K2 核心已经完成阶段验收。当前唯一实施阶段是 K3，K4 �
 - `85ae563`、`6dc55bb`、`aa3a32c`、`2480024` 分别补齐 machine/session、OIDC browser session、legacy identity source 和 security-state audit 的首次 RLS 查询作用域；对应 `k3_machine_session_rls_bootstrap`、`k3_oidc_browser_session_rls_bootstrap`、`k3_identity_source_rls_bootstrap`、`k3_security_state_audit_rls_bootstrap` 均在 fresh PostgreSQL 17、`NOSUPERUSER/NOBYPASSRLS` fixture 中 1/1 通过，覆盖跨 Tenant 拒绝、Tenant/Global 审计、歧义 fail closed 和连接池 scope 清理。
 - `4d94c2a` 和 `12f7910` 分别补齐 auth Tenant claim lookup 与 customer-support Tenant lookup；`k3_auth_tenant_claim_rls_scope`、`k3_customer_support_route_rls_scope` 均在 fresh PostgreSQL 17、`NOSUPERUSER/NOBYPASSRLS` fixture 中 1/1 通过，覆盖 JWT `tenant_id`、跨 Tenant/unknown Organization 拒绝、active/disabled Organization 状态和连接池 scope 清理。
 - `d0e702b` 和 `04b8647` 分别验证 identity cleanup/audit 与 background RLS scope；`k3_identity_cleanup_audit_rls` 和 `k3_background_rls_scope` 均在 fresh PostgreSQL 17、`NOSUPERUSER/NOBYPASSRLS` fixture 中 1/1 通过，覆盖 Tenant source reconfigure、session revoke、Tenant/Global audit、OIDC unlink cleanup、Global authorization cleanup、detached writer、强制删除失败回滚和连接池 scope 清理。
+- `runtime_acl_deployed_schema_review` 已完成本机 disposable Compose 复核：scratch image `keylo-runtime-acl-review:current`（Keylo 3.0.0-rc.1）上的 `scripts/check_production_compose.py` 全矩阵通过；独立 PostgreSQL 17 catalog 核对 migrator/runtime 角色属性、14/14 ENABLE+FORCE RLS、14 policy、62 migrations/latest `20261222140000`、RUNTIME_PRIV、OWNERS、MEMBERSHIPS 以及 runtime 无 scope/Global/Tenant 隔离和 DDL/TRUNCATE/写 migration 拒绝。临时资源已清理；真实生产 ACL、已部署 schema 和外部 RLS 运维日志未核验。
 
-RLS 已启用并完成上述八个首次查询补齐切片。生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍未完成。上述结果只记录本切片定向 Rust PostgreSQL 17 和 HTTP 集成测试；本批次没有重跑 `scripts/run_tests.sh` 全套测试，不把完整测试套件标记为通过。下一项仍留在 K3，不进入 K4。
+RLS 已启用并完成上述八个首次查询补齐切片。本机 disposable Compose/deployed-schema review 已通过，但真实生产 ACL、已部署 schema 和外部 RLS 运维日志仍未核验。上述结果只记录本切片定向 Rust PostgreSQL 17、HTTP 集成测试和本机部署复核；本批次没有重跑 `scripts/run_tests.sh` 全套测试，不把完整测试套件标记为通过。下一项仍留在 K3，不进入 K4。
 
 ## 1. 使用规则
 

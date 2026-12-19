@@ -121,6 +121,8 @@ K3 后续定向验收已补充：`5692074` 完成 resource update/get/history/re
 
 随后已推送 `04b8647`，完成 background RLS scope 验收；Global audit/authorization cleanup、detached audit writer 和强制删除失败回滚使用显式 scope，`k3_background_rls_scope` 在 fresh PostgreSQL 17、`NOSUPERUSER/NOBYPASSRLS` fixture 中 1/1 通过，覆盖 scope 清理和回滚结果。上述八个切片均已完成定向验收；生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍待独立验收，K3 不进入 K4。
 
+`runtime_acl_deployed_schema_review` 已完成本机 disposable Compose 复核：当前 checkout scratch image `keylo-runtime-acl-review:current`（Keylo 3.0.0-rc.1）上的 `scripts/check_production_compose.py` 全矩阵通过，覆盖 startup/setup/readiness、JWT rollback/restart、Redis outage/recovery、Redis ACL EVAL rejection、migration/runtime role boundaries 和 OAuth/lockout。独立 PostgreSQL 17 catalog 显示 `keylo_migrator` superuser/createdb/createrole/inherit/bypass 均为 true，`keylo_runtime` 均为 false；RLS 14/14 ENABLE、14/14 FORCE、14 policy；MIGRATIONS 62/latest `20261222140000`/success=true；RUNTIME_PRIV schema USAGE=true/CREATE=false、users DML=true/TRUNCATE=false、`_sqlx_migrations` SELECT=true/INSERT=false；OWNERS 14/14 migrator、runtime owner=0、MEMBERSHIPS=0；runtime 无 scope organizations=0、Global 可见、未设置 tenant scope 时 Tenant 行=0，CREATE TABLE/TRUNCATE/写 migration 均失败；临时资源已清理。该证据仅属于本机 disposable Compose/deployed-schema review，真实生产 ACL、已部署 schema 和外部 RLS 运维日志仍未核验，不能将 K3 标记完成。
+
 ## 6. 工程交付与验收
 
 每个可独立验收的功能必须完成实现及相应测试后单独 Commit 并立即 Push，禁止将多个功能积累到阶段末一次提交；每个切片独立 PR，先证据/测试再修复，验收并合并后再进入下一功能切片。前置门禁未通过时只提交该切片的修复或证据，不提前启动并行功能。CI 按相关路径触发，纯文档不触发昂贵构建但保留文档检查。Rebase 合并、合并后删除源分支；禁止绕过门禁。保留现有 Rust 锁定工具链与依赖审计，按需增量重构；不为迁移而无条件升级。
