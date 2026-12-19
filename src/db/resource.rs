@@ -1,5 +1,5 @@
 use anyhow::Result;
-use sqlx::{PgPool, Postgres, Row, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -765,6 +765,11 @@ pub async fn list_resources_for_admin_page(
     offset: i64,
 ) -> Result<(Vec<Resource>, bool)> {
     let limit = limit.max(0);
+    // This compatibility entry point is used by platform support reads. It
+    // always selects Global explicitly before applying the exact organization
+    // filter, so a support token never relies on an unset connection scope.
+    let mut transaction =
+        begin_resource_scope_transaction(pool, None, organization_id, true).await?;
     let mut resources = sqlx::query_as::<_, Resource>(
         r#"
         SELECT id, organization_id, app, resource_type, code, name, parent_id, display_order,
@@ -784,10 +789,11 @@ pub async fn list_resources_for_admin_page(
     .bind(active)
     .bind(limit + 1)
     .bind(offset.max(0))
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
     let has_more = resources.len() > limit as usize;
     resources.truncate(limit as usize);
+    transaction.commit().await?;
     Ok((resources, has_more))
 }
 
@@ -994,8 +1000,11 @@ pub async fn authorized_resources_for_principal_in_organization(
     app: &str,
     resource_type: &str,
 ) -> Result<Vec<ResourceTreeNode>> {
+    let mut transaction =
+        begin_resource_scope_transaction(pool, Some(principal_id), organization_id, false).await?;
     let wildcard =
-        principal_has_wildcard_in_organization(pool, principal_id, organization_id).await?;
+        principal_has_wildcard_in_transaction(&mut transaction, principal_id, organization_id)
+            .await?;
     let rows = if wildcard {
         sqlx::query_as::<_, Resource>(
             r#"
@@ -1012,7 +1021,7 @@ pub async fn authorized_resources_for_principal_in_organization(
         .bind(app)
         .bind(resource_type)
         .bind(organization_id)
-        .fetch_all(pool)
+        .fetch_all(&mut *transaction)
         .await?
     } else {
         sqlx::query_as::<_, Resource>(
@@ -1093,7 +1102,7 @@ pub async fn authorized_resources_for_principal_in_organization(
         .bind(app)
         .bind(resource_type)
         .bind(organization_id)
-        .fetch_all(pool)
+        .fetch_all(&mut *transaction)
         .await?
     };
 
@@ -1101,14 +1110,16 @@ pub async fn authorized_resources_for_principal_in_organization(
         .iter()
         .map(|resource| resource.id.clone())
         .collect::<Vec<_>>();
-    let permission_map = resource_permission_map(pool, &resource_ids).await?;
+    let permission_map = resource_permission_map(&mut transaction, &resource_ids).await?;
+
+    transaction.commit().await?;
 
     Ok(build_tree(rows, permission_map))
 }
 
 /// Resolves wildcard access from only the role table that belongs to the requested scope.
-async fn principal_has_wildcard_in_organization(
-    pool: &PgPool,
+async fn principal_has_wildcard_in_transaction(
+    connection: &mut PgConnection,
     principal_id: &str,
     organization_id: Option<&str>,
 ) -> Result<bool> {
@@ -1170,12 +1181,12 @@ async fn principal_has_wildcard_in_organization(
     )
     .bind(principal_id)
     .bind(organization_id)
-    .fetch_one(pool)
+    .fetch_one(&mut *connection)
     .await?)
 }
 
 async fn resource_permission_map(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     resource_ids: &[String],
 ) -> Result<HashMap<String, Vec<Permission>>> {
     if resource_ids.is_empty() {
@@ -1193,7 +1204,7 @@ async fn resource_permission_map(
         "#,
     )
     .bind(resource_ids)
-    .fetch_all(pool)
+    .fetch_all(&mut *connection)
     .await?;
 
     let mut map: HashMap<String, Vec<Permission>> = HashMap::new();
