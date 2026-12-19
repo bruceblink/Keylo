@@ -287,3 +287,42 @@ async fn postgres_oauth_transaction_store_returns_unavailable_on_closed_pool() {
         Err(OAuthTransactionStoreError::Unavailable)
     ));
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.3 Rust acceptance step"]
+async fn postgres_oauth_transaction_store_lock_timeout_recovers_pool() {
+    let pool = test_pool().await;
+    let store = PostgresOAuthTransactionStore::new(&pool);
+    let state = uuid::Uuid::new_v4().to_string();
+    let original = transaction(state.clone(), Utc::now().timestamp() + 300);
+    cleanup(&pool, &state).await;
+    store.store(&original).await.expect("store transaction");
+
+    let mut blocker = pool.begin().await.expect("begin row lock blocker");
+    sqlx::query(
+        "SELECT 1 FROM public.oauth_authorization_transactions
+         WHERE state = $1 FOR UPDATE",
+    )
+    .bind(&state)
+    .fetch_one(&mut *blocker)
+    .await
+    .expect("hold OAuth transaction row lock");
+
+    let unavailable = tokio::time::timeout(StdDuration::from_secs(3), store.consume(&state))
+        .await
+        .expect("lock timeout must be bounded");
+    assert!(matches!(
+        unavailable,
+        Err(OAuthTransactionStoreError::Unavailable)
+    ));
+
+    blocker.rollback().await.expect("release row lock");
+    let recovered = store
+        .consume(&state)
+        .await
+        .expect("pool must recover after lock timeout")
+        .expect("transaction remains after failed consume");
+    assert!(recovered == original);
+    cleanup(&pool, &state).await;
+    pool.close().await;
+}

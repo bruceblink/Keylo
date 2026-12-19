@@ -1,6 +1,12 @@
 use crate::models::OAuthAuthorizationTransaction;
 use chrono::{TimeZone, Utc};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
+use std::time::Duration;
+use tokio::time::timeout;
+
+const OAUTH_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(1);
+const OAUTH_STATEMENT_TIMEOUT: Duration = Duration::from_secs(3);
+const OAUTH_LOCK_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Typed failures for the isolated PostgreSQL OAuth transaction store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +43,9 @@ impl<'a> PostgresOAuthTransactionStore<'a> {
             .ok_or(OAuthTransactionStoreError::Invalid)?;
         let payload =
             serde_json::to_value(transaction).map_err(|_| OAuthTransactionStoreError::Invalid)?;
+        let mut database_transaction = begin_oauth_transaction(self.pool)
+            .await
+            .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
         match sqlx::query(
             "INSERT INTO public.oauth_authorization_transactions
                  (state, transaction, expires_at)
@@ -45,10 +54,13 @@ impl<'a> PostgresOAuthTransactionStore<'a> {
         .bind(transaction.state())
         .bind(payload)
         .bind(expires_at)
-        .execute(self.pool)
+        .execute(&mut *database_transaction)
         .await
         {
-            Ok(_) => Ok(()),
+            Ok(_) => database_transaction
+                .commit()
+                .await
+                .map_err(|_| OAuthTransactionStoreError::Unavailable),
             Err(error)
                 if error
                     .as_database_error()
@@ -68,9 +80,7 @@ impl<'a> PostgresOAuthTransactionStore<'a> {
         if crate::models::canonical_oauth_state(state).is_none() {
             return Ok(None);
         }
-        let mut transaction = self
-            .pool
-            .begin()
+        let mut transaction = begin_oauth_transaction(self.pool)
             .await
             .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
         let row = sqlx::query_scalar::<_, serde_json::Value>(
@@ -97,7 +107,10 @@ impl<'a> PostgresOAuthTransactionStore<'a> {
         if !(1..=1000).contains(&batch_size) {
             return Err(OAuthTransactionStoreError::Invalid);
         }
-        sqlx::query(
+        let mut transaction = begin_oauth_transaction(self.pool)
+            .await
+            .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
+        let result = sqlx::query(
             "DELETE FROM public.oauth_authorization_transactions
              WHERE ctid IN (
                  SELECT ctid
@@ -109,9 +122,29 @@ impl<'a> PostgresOAuthTransactionStore<'a> {
              )",
         )
         .bind(batch_size)
-        .execute(self.pool)
+        .execute(&mut *transaction)
         .await
         .map(|result| result.rows_affected())
-        .map_err(|_| OAuthTransactionStoreError::Unavailable)
+        .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
+        transaction
+            .commit()
+            .await
+            .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
+        Ok(result)
     }
+}
+
+async fn begin_oauth_transaction(pool: &PgPool) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
+    let mut transaction = timeout(OAUTH_ACQUIRE_TIMEOUT, pool.begin())
+        .await
+        .map_err(|_| sqlx::Error::PoolTimedOut)??;
+    sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+        .bind(format!("{}ms", OAUTH_STATEMENT_TIMEOUT.as_millis()))
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query("SELECT set_config('lock_timeout', $1, true)")
+        .bind(format!("{}ms", OAUTH_LOCK_TIMEOUT.as_millis()))
+        .execute(&mut *transaction)
+        .await?;
+    Ok(transaction)
 }
