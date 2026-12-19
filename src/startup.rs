@@ -90,7 +90,7 @@ fn warn_if_jwt_keys_were_generated(config: &Config) {
 }
 
 async fn require_redis_ready_in_production(config: &Config) -> Result<(), anyhow::Error> {
-    if !config.is_production() || config.oauth_state_backend == "postgres" {
+    if !requires_redis_readiness(config) {
         return Ok(());
     }
 
@@ -123,6 +123,12 @@ async fn require_redis_ready_in_production(config: &Config) -> Result<(), anyhow
         redis_url_log,
         last_redis_err.as_deref().unwrap_or("unknown error")
     )
+}
+
+// 只有两个安全状态后端都使用 PostgreSQL 时，生产启动才可以跳过 Redis readiness。
+fn requires_redis_readiness(config: &Config) -> bool {
+    config.is_production()
+        && (config.oauth_state_backend != "postgres" || config.security_state_backend != "postgres")
 }
 
 async fn connect_postgres_with_retry(database_url: &str) -> Result<sqlx::PgPool, anyhow::Error> {
@@ -749,6 +755,26 @@ wwIDAQAB
         config.admin_client_secret = Some("secret".to_string());
         let error = explicit_admin_credentials(&config).unwrap_err().to_string();
         assert!(error.contains("ADMIN_CLIENT_ID"));
+    }
+
+    #[test]
+    fn postgres_backends_skip_redis_readiness() {
+        let mut config = test_config();
+        config.environment = "production".to_string();
+        config.oauth_state_backend = "postgres".to_string();
+        config.security_state_backend = "postgres".to_string();
+
+        assert!(!requires_redis_readiness(&config));
+    }
+
+    #[test]
+    fn mixed_backends_require_redis_readiness() {
+        let mut config = test_config();
+        config.environment = "production".to_string();
+        config.oauth_state_backend = "postgres".to_string();
+        config.security_state_backend = "redis".to_string();
+
+        assert!(requires_redis_readiness(&config));
     }
 
     #[test]
