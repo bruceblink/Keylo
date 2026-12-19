@@ -12,6 +12,12 @@ Keylo 精确基线有 297 个跟踪文件，git grep（文本文件，Redis 及�
 
 Keylo 在新建 PostgreSQL 17.12 测试库实际执行 46 项 SQLx 迁移并读取 public 表名，见[原始聚合结果](fixtures/K0_RUNTIME_BASELINE_20261214.json)。Keystone Phoenix 有 57 个 Ecto 迁移源码文件（58 个跟踪文件含 .formatter.exs）；已在独立 PostgreSQL 17.12 新库真实执行 57 项 Ecto 迁移、核对 39 张表及约束/索引（见[真实 catalog 清单](KEYLO_K0_CONSUMER_SCHEMA_INVENTORY.md)）。生产 schema、行数、账号冲突与凭据迁移数据未读取。
 
+### Rust 迁移记录与核心表目录复核（2026-12-18）
+
+新增 Rust 集成测试 [`tests/k0_schema_baseline.rs`](../../tests/k0_schema_baseline.rs)。测试连接隔离 PostgreSQL 17 fixture，执行当前 SQLx 迁移后读取 `_sqlx_migrations` 和 `information_schema`，确认 55 项当前迁移全部成功、迁移摘要与编译时集合一致、没有失败记录，并确认 `users`、`principals`、`organizations`、`security_rate_buckets`、`security_login_states` 和 `oauth_authorization_transactions` 存在。真实 PostgreSQL 17 fixture 结果为 1/1 通过，当前 public schema 有 54 张普通表。
+
+该 Rust 结果只证明当前源码在隔离测试库中的迁移记录和核心表目录。生产 schema、实际部署角色、生产客户与外部消费者、HTTP 端到端时限、性能阈值和生产数据迁移仍未验证，不关闭 K0 的其余未完成项。
+
 ## 2. 消费者初步契约
 
 - ForgeLab：现用 Keystone 的会话桥接、续期、注销和 `/api/v1/forgelab/access`。证据：该版本的 docs/auth.md、web/src/auth.ts、web/src/keystone-bridge.ts、web/tests/browser/keystone-auth.spec.mjs；迁移责任 K11，保持当前入口。
