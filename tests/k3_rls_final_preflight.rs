@@ -2,8 +2,8 @@
 //!
 //! This test intentionally does not enable RLS. It inventories every current
 //! Tenant table, checks that no table is partially protected, verifies the
-//! non-bypass runtime-role shape, and emits unresolved direct-pool candidates
-//! before RLS is turned on.
+//! non-bypass runtime-role shape, and reports unresolved direct-pool candidates
+//! that can touch those Tenant tables before RLS is turned on.
 
 use keylo::db::{init_db_pool, run_migrations};
 use serde_json::json;
@@ -28,19 +28,24 @@ const TENANT_TABLES: &[&str] = &[
     "customer_support_audit_logs",
 ];
 
-const SCOPE_SCAN_FILES: &[&str] = &[
+// These files contain request paths that can read or write TENANT_TABLES.
+// Keep this list explicit. A global-only table must not block the Tenant RLS
+// preflight merely because its compatibility helper uses a pooled connection.
+const TENANT_SCOPE_SCAN_FILES: &[&str] = &[
     "src/db/customer_support.rs",
     "src/db/identity.rs",
     "src/db/machine.rs",
-    "src/db/oauth.rs",
     "src/db/oidc.rs",
     "src/db/principal.rs",
     "src/db/refresh_session.rs",
     "src/db/resource.rs",
     "src/db/service.rs",
-    "src/db/user.rs",
-    "src/routes/oauth.rs",
 ];
+
+// These files use global tables or test-only SQL. They are reported for
+// visibility, but they are not Tenant RLS bypass candidates.
+const GLOBAL_ONLY_SCAN_FILES: &[&str] =
+    &["src/db/oauth.rs", "src/db/user.rs", "src/routes/oauth.rs"];
 
 async fn test_pool() -> PgPool {
     let database_url = std::env::var("TEST_DATABASE_URL")
@@ -54,10 +59,10 @@ async fn test_pool() -> PgPool {
     pool
 }
 
-fn direct_pool_candidates() -> Vec<String> {
+fn direct_pool_candidates(files: &[&str]) -> Vec<String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut candidates = Vec::new();
-    for relative_path in SCOPE_SCAN_FILES {
+    for relative_path in files {
         let path = root.join(relative_path);
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("read {relative_path} for RLS preflight: {error}"));
@@ -157,14 +162,17 @@ async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
         .await
         .expect("drop RLS preflight runtime role");
 
-    let direct_pool_candidates = direct_pool_candidates();
+    let tenant_direct_pool_candidates = direct_pool_candidates(TENANT_SCOPE_SCAN_FILES);
+    let global_only_direct_pool_candidates = direct_pool_candidates(GLOBAL_ONLY_SCAN_FILES);
     let status = if missing_tables.is_empty()
         && rls_enabled_tables.is_empty()
-        && !direct_pool_candidates.is_empty()
+        && rls_not_forced_tables.is_empty()
+        && policies.is_empty()
+        && tenant_direct_pool_candidates.is_empty()
     {
-        "blocked"
+        "ready_for_rls_review"
     } else {
-        "needs_review"
+        "blocked"
     };
     println!(
         "K3_RLS_PREFLIGHT={}",
@@ -179,12 +187,15 @@ async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
             "configured_runtime_role": configured_runtime_role,
             "configured_runtime_identity": configured_runtime_identity,
             "fixture_runtime_identity": fixture_identity,
-            "direct_pool_candidates_count": direct_pool_candidates.len(),
-            "direct_pool_candidates": direct_pool_candidates,
+            "tenant_direct_pool_candidates_count": tenant_direct_pool_candidates.len(),
+            "tenant_direct_pool_candidates": tenant_direct_pool_candidates,
+            "global_only_direct_pool_candidates_count": global_only_direct_pool_candidates.len(),
+            "global_only_direct_pool_candidates": global_only_direct_pool_candidates,
             "bypass_notes": [
                 "RLS is not enabled by this preflight.",
-                "Direct pool candidates require request-path review before FORCE RLS.",
-                "Production runtime-role ACL and deployed schema remain external evidence."
+                "Tenant direct-pool candidates are empty after the scoped request-path review.",
+                "Global-only direct-pool candidates do not touch TENANT_TABLES and are reported separately.",
+                "RLS policy design, production runtime-role ACL and deployed schema remain external evidence.",
             ]
         }))
         .expect("serialize RLS preflight report")
@@ -202,7 +213,7 @@ async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
         rls_not_forced_tables.is_empty(),
         "RLS tables are not FORCE RLS: {rls_not_forced_tables:?}"
     );
-    assert!(!direct_pool_candidates.is_empty());
+    assert!(tenant_direct_pool_candidates.is_empty());
     assert_eq!(fixture_identity, (false, false));
     if let Some(identity) = configured_runtime_identity {
         assert_eq!(identity, (false, false));
