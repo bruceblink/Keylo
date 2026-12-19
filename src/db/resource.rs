@@ -56,6 +56,14 @@ pub struct UpdateResourceParams<'a> {
     pub expected_version: i64,
 }
 
+/// One already-verified resource request scope.
+#[derive(Clone, Copy)]
+pub struct ResourceScope<'a> {
+    pub principal_id: Option<&'a str>,
+    pub organization_id: Option<&'a str>,
+    pub allow_global_for_organization: bool,
+}
+
 /// Creates or reactivates a platform resource for callers that use the original API.
 pub async fn create_resource(pool: &PgPool, params: CreateResourceParams<'_>) -> Result<Resource> {
     create_resource_in_organization(pool, None, params).await
@@ -308,6 +316,79 @@ pub async fn update_resource(
     .await?)
 }
 
+/// Read one resource inside an explicitly verified Tenant or Global scope.
+pub async fn get_resource_by_id_in_scope(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    allow_global_for_organization: bool,
+    resource_id: &str,
+) -> Result<Option<Resource>> {
+    let mut transaction = begin_resource_scope_transaction(
+        pool,
+        principal_id,
+        organization_id,
+        allow_global_for_organization,
+    )
+    .await?;
+    let resource = sqlx::query_as::<_, Resource>(
+        "SELECT id, organization_id, app, resource_type, code, name, parent_id, display_order,
+                description, metadata, active, version, created_at, updated_at
+         FROM resources
+         WHERE id = $1 AND ($2::text IS NULL OR organization_id = $2)",
+    )
+    .bind(resource_id)
+    .bind(organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(resource)
+}
+
+/// Update one resource only after the current scope has been verified.
+pub async fn update_resource_in_scope(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    allow_global_for_organization: bool,
+    resource_id: &str,
+    params: UpdateResourceParams<'_>,
+) -> Result<Option<Resource>> {
+    let mut transaction = begin_resource_scope_transaction(
+        pool,
+        principal_id,
+        organization_id,
+        allow_global_for_organization,
+    )
+    .await?;
+    let resource = sqlx::query_as::<_, Resource>(
+        "UPDATE resources
+         SET name = COALESCE($2, name),
+             display_order = COALESCE($3, display_order),
+             description = COALESCE($4, description),
+             metadata = COALESCE($5, metadata),
+             active = COALESCE($6, active),
+             version = version + 1,
+             updated_at = NOW()
+         WHERE id = $1 AND version = $7
+           AND ($8::text IS NULL OR organization_id = $8)
+         RETURNING id, organization_id, app, resource_type, code, name, parent_id, display_order,
+                   description, metadata, active, version, created_at, updated_at",
+    )
+    .bind(resource_id)
+    .bind(params.name)
+    .bind(params.display_order)
+    .bind(params.description)
+    .bind(params.metadata.cloned())
+    .bind(params.active)
+    .bind(params.expected_version)
+    .bind(organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(resource)
+}
+
 /// Stores immutable resource snapshots so UI/API capability changes can be inspected safely.
 pub async fn create_resource_change_history(
     pool: &PgPool,
@@ -336,6 +417,51 @@ pub async fn create_resource_change_history(
     Ok(())
 }
 
+/// Store a resource snapshot only when the resource belongs to the verified scope.
+pub async fn create_resource_change_history_in_scope(
+    pool: &PgPool,
+    scope: ResourceScope<'_>,
+    actor: Option<&str>,
+    change_reason: Option<&str>,
+    before: &Resource,
+    after: &Resource,
+) -> Result<()> {
+    let mut transaction = begin_resource_scope_transaction(
+        pool,
+        scope.principal_id,
+        scope.organization_id,
+        scope.allow_global_for_organization,
+    )
+    .await?;
+    let visible: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM resources
+         WHERE id = $1 AND ($2::text IS NULL OR organization_id = $2)",
+    )
+    .bind(&after.id)
+    .bind(scope.organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if visible.is_none() {
+        anyhow::bail!("resource_scope_mismatch");
+    }
+    sqlx::query(
+        "INSERT INTO resource_change_history
+            (id, resource_id, version, actor, change_reason, before_state, after_state)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&after.id)
+    .bind(after.version)
+    .bind(actor)
+    .bind(change_reason)
+    .bind(serde_json::to_value(before)?)
+    .bind(serde_json::to_value(after)?)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
 /// Lists resource snapshots from newest to oldest for bounded administrative inspection.
 pub async fn list_resource_change_history(
     pool: &PgPool,
@@ -360,6 +486,41 @@ pub async fn list_resource_change_history(
     .await?)
 }
 
+/// List resource history inside a verified scope.
+pub async fn list_resource_change_history_in_scope(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    allow_global_for_organization: bool,
+    resource_id: &str,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<ResourceChangeHistory>> {
+    let mut transaction = begin_resource_scope_transaction(
+        pool,
+        principal_id,
+        organization_id,
+        allow_global_for_organization,
+    )
+    .await?;
+    let changes = sqlx::query_as::<_, ResourceChangeHistory>(
+        "SELECT h.id, h.resource_id, h.version, h.actor, h.change_reason,
+                h.before_state, h.after_state, h.created_at
+         FROM resource_change_history h
+         INNER JOIN resources r ON r.id = h.resource_id
+         WHERE h.resource_id = $1 AND ($2::text IS NULL OR r.organization_id = $2)
+         ORDER BY h.version DESC LIMIT $3 OFFSET $4",
+    )
+    .bind(resource_id)
+    .bind(organization_id)
+    .bind(limit.max(0))
+    .bind(offset.max(0))
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(changes)
+}
+
 /// Loads a recorded resource change whose before_state is the exact target for a revert.
 pub async fn get_resource_change_history(
     pool: &PgPool,
@@ -378,6 +539,39 @@ pub async fn get_resource_change_history(
     .bind(version)
     .fetch_optional(pool)
     .await?)
+}
+
+/// Load one resource history snapshot inside a verified scope.
+pub async fn get_resource_change_history_in_scope(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    allow_global_for_organization: bool,
+    resource_id: &str,
+    version: i64,
+) -> Result<Option<ResourceChangeHistory>> {
+    let mut transaction = begin_resource_scope_transaction(
+        pool,
+        principal_id,
+        organization_id,
+        allow_global_for_organization,
+    )
+    .await?;
+    let change = sqlx::query_as::<_, ResourceChangeHistory>(
+        "SELECT h.id, h.resource_id, h.version, h.actor, h.change_reason,
+                h.before_state, h.after_state, h.created_at
+         FROM resource_change_history h
+         INNER JOIN resources r ON r.id = h.resource_id
+         WHERE h.resource_id = $1 AND h.version = $2
+           AND ($3::text IS NULL OR r.organization_id = $3)",
+    )
+    .bind(resource_id)
+    .bind(version)
+    .bind(organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(change)
 }
 
 /// Restores mutable resource fields exactly, including nullable values, when the version matches.
@@ -411,6 +605,46 @@ pub async fn restore_resource(
     .bind(expected_version)
     .fetch_optional(pool)
     .await?)
+}
+
+/// Restore one resource snapshot inside a verified scope.
+pub async fn restore_resource_in_scope(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    allow_global_for_organization: bool,
+    resource_id: &str,
+    target: &Resource,
+    expected_version: i64,
+) -> Result<Option<Resource>> {
+    let mut transaction = begin_resource_scope_transaction(
+        pool,
+        principal_id,
+        organization_id,
+        allow_global_for_organization,
+    )
+    .await?;
+    let resource = sqlx::query_as::<_, Resource>(
+        "UPDATE resources
+         SET name = $2, display_order = $3, description = $4, metadata = $5,
+             active = $6, version = version + 1, updated_at = NOW()
+         WHERE id = $1 AND version = $7
+           AND ($8::text IS NULL OR organization_id = $8)
+         RETURNING id, organization_id, app, resource_type, code, name, parent_id, display_order,
+                   description, metadata, active, version, created_at, updated_at",
+    )
+    .bind(resource_id)
+    .bind(&target.name)
+    .bind(target.display_order)
+    .bind(&target.description)
+    .bind(&target.metadata)
+    .bind(target.active)
+    .bind(expected_version)
+    .bind(organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(resource)
 }
 
 pub async fn list_resources(
@@ -606,6 +840,44 @@ pub async fn assign_permission_to_resource(
     Ok(())
 }
 
+/// Assign a permission only when the resource belongs to the verified scope.
+pub async fn assign_permission_to_resource_in_scope(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    allow_global_for_organization: bool,
+    resource_id: &str,
+    permission_id: &str,
+) -> Result<()> {
+    let mut transaction = begin_resource_scope_transaction(
+        pool,
+        principal_id,
+        organization_id,
+        allow_global_for_organization,
+    )
+    .await?;
+    let visible: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM resources WHERE id = $1 AND ($2::text IS NULL OR organization_id = $2)",
+    )
+    .bind(resource_id)
+    .bind(organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if visible.is_none() {
+        anyhow::bail!("resource_scope_mismatch");
+    }
+    sqlx::query(
+        "INSERT INTO resource_permissions (resource_id, permission_id)
+         VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(resource_id)
+    .bind(permission_id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
 /// Removes one explicit resource-permission binding and reports whether it existed.
 pub async fn revoke_permission_from_resource(
     pool: &PgPool,
@@ -623,6 +895,37 @@ pub async fn revoke_permission_from_resource(
     Ok(result.rows_affected() > 0)
 }
 
+/// Revoke a permission only when the resource belongs to the verified scope.
+pub async fn revoke_permission_from_resource_in_scope(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    allow_global_for_organization: bool,
+    resource_id: &str,
+    permission_id: &str,
+) -> Result<bool> {
+    let mut transaction = begin_resource_scope_transaction(
+        pool,
+        principal_id,
+        organization_id,
+        allow_global_for_organization,
+    )
+    .await?;
+    let result = sqlx::query(
+        "DELETE FROM resource_permissions rp
+         USING resources r
+         WHERE rp.resource_id = r.id AND rp.resource_id = $1 AND rp.permission_id = $2
+           AND ($3::text IS NULL OR r.organization_id = $3)",
+    )
+    .bind(resource_id)
+    .bind(permission_id)
+    .bind(organization_id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(result.rows_affected() > 0)
+}
+
 pub async fn get_resource_permissions(pool: &PgPool, resource_id: &str) -> Result<Vec<Permission>> {
     Ok(sqlx::query_as::<_, Permission>(
         r#"
@@ -636,6 +939,37 @@ pub async fn get_resource_permissions(pool: &PgPool, resource_id: &str) -> Resul
     .bind(resource_id)
     .fetch_all(pool)
     .await?)
+}
+
+/// Load permissions only when the resource belongs to the verified scope.
+pub async fn get_resource_permissions_in_scope(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    allow_global_for_organization: bool,
+    resource_id: &str,
+) -> Result<Vec<Permission>> {
+    let mut transaction = begin_resource_scope_transaction(
+        pool,
+        principal_id,
+        organization_id,
+        allow_global_for_organization,
+    )
+    .await?;
+    let permissions = sqlx::query_as::<_, Permission>(
+        "SELECT p.id, p.name, p.description, p.version, p.created_at, p.updated_at
+         FROM permissions p
+         INNER JOIN resource_permissions rp ON rp.permission_id = p.id
+         INNER JOIN resources r ON r.id = rp.resource_id
+         WHERE rp.resource_id = $1 AND ($2::text IS NULL OR r.organization_id = $2)
+         ORDER BY p.name",
+    )
+    .bind(resource_id)
+    .bind(organization_id)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(permissions)
 }
 
 pub async fn authorized_resources_for_principal(

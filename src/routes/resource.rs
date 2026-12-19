@@ -46,6 +46,30 @@ pub fn resource_admin_routes() -> Router<AppState> {
         )
 }
 
+/// Resolve the signed Tenant or explicit Global scope for resource administration.
+/// A request never obtains a trusted organization from a query or body alone.
+fn resource_request_scope(
+    claims: &Claims,
+) -> Result<(Option<String>, Option<String>, bool), AuthError> {
+    if let Some(organization_id) = claims.organization_id.as_deref() {
+        if matches!(claims.principal_type.as_deref(), Some("client"))
+            || claims.has_scope("admin")
+            || claims.has_role("admin")
+        {
+            return Ok((None, Some(organization_id.to_string()), true));
+        }
+        let principal_id = claims.principal_id.clone().ok_or(AuthError::InvalidToken)?;
+        return Ok((Some(principal_id), Some(organization_id.to_string()), false));
+    }
+    if matches!(claims.principal_type.as_deref(), Some("client"))
+        || claims.has_scope("admin")
+        || claims.has_role("admin")
+    {
+        return Ok((None, None, true));
+    }
+    Err(AuthError::Forbidden)
+}
+
 async fn list_resources_handler(
     claims: Claims,
     State(state): State<AppState>,
@@ -222,6 +246,7 @@ async fn create_resource_handler(
 }
 
 async fn get_resource_permissions_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Path(resource_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
@@ -229,9 +254,16 @@ async fn get_resource_permissions_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let permissions = crate::db::get_resource_permissions(db, &resource_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let (principal_id, organization_id, allow_global) = resource_request_scope(&claims)?;
+    let permissions = crate::db::get_resource_permissions_in_scope(
+        db,
+        principal_id.as_deref(),
+        organization_id.as_deref(),
+        allow_global,
+        &resource_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
 
     Ok(Json(json!({
         "success": true,
@@ -249,12 +281,22 @@ async fn update_resource_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let before = crate::db::get_resource_by_id(db, &resource_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?
-        .ok_or(AuthError::NotFound)?;
-    let resource = crate::db::update_resource(
+    let (principal_id, organization_id, allow_global) = resource_request_scope(&claims)?;
+    let before = crate::db::get_resource_by_id_in_scope(
         db,
+        principal_id.as_deref(),
+        organization_id.as_deref(),
+        allow_global,
+        &resource_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?
+    .ok_or(AuthError::NotFound)?;
+    let resource = crate::db::update_resource_in_scope(
+        db,
+        principal_id.as_deref(),
+        organization_id.as_deref(),
+        allow_global,
         &resource_id,
         crate::db::UpdateResourceParams {
             name: payload.name.as_deref(),
@@ -275,8 +317,13 @@ async fn update_resource_handler(
         .as_deref()
         .map(str::trim)
         .filter(|reason| !reason.is_empty());
-    crate::db::create_resource_change_history(
+    crate::db::create_resource_change_history_in_scope(
         db,
+        crate::db::ResourceScope {
+            principal_id: principal_id.as_deref(),
+            organization_id: organization_id.as_deref(),
+            allow_global_for_organization: allow_global,
+        },
         Some(&claims.sub),
         change_reason,
         &before,
@@ -306,6 +353,7 @@ async fn update_resource_handler(
 }
 
 async fn list_resource_changes_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Path(resource_id): Path<String>,
     Query(params): Query<HashMap<String, String>>,
@@ -324,9 +372,18 @@ async fn list_resource_changes_handler(
         .and_then(|value| value.parse::<i64>().ok())
         .unwrap_or(0)
         .max(0);
-    let changes = crate::db::list_resource_change_history(db, &resource_id, limit, offset)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let (principal_id, organization_id, allow_global) = resource_request_scope(&claims)?;
+    let changes = crate::db::list_resource_change_history_in_scope(
+        db,
+        principal_id.as_deref(),
+        organization_id.as_deref(),
+        allow_global,
+        &resource_id,
+        limit,
+        offset,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
 
     Ok(Json(json!({
         "success": true,
@@ -351,27 +408,53 @@ async fn revert_resource_change_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let before = crate::db::get_resource_by_id(db, &resource_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?
-        .ok_or(AuthError::NotFound)?;
-    let historical_change =
-        crate::db::get_resource_change_history(db, &resource_id, history_version)
-            .await
-            .map_err(|e| AuthError::DatabaseError(e.to_string()))?
-            .ok_or(AuthError::NotFound)?;
+    let (principal_id, organization_id, allow_global) = resource_request_scope(&claims)?;
+    let before = crate::db::get_resource_by_id_in_scope(
+        db,
+        principal_id.as_deref(),
+        organization_id.as_deref(),
+        allow_global,
+        &resource_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?
+    .ok_or(AuthError::NotFound)?;
+    let historical_change = crate::db::get_resource_change_history_in_scope(
+        db,
+        principal_id.as_deref(),
+        organization_id.as_deref(),
+        allow_global,
+        &resource_id,
+        history_version,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?
+    .ok_or(AuthError::NotFound)?;
     let target: crate::models::Resource = serde_json::from_value(historical_change.before_state)
         .map_err(|e| {
             AuthError::InternalServerError(format!("Stored resource history is invalid: {e}"))
         })?;
-    let resource = crate::db::restore_resource(db, &resource_id, &target, payload.expected_version)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?
-        .ok_or_else(|| {
-            AuthError::Conflict("Resource changed since the supplied expected_version".to_string())
-        })?;
-    crate::db::create_resource_change_history(
+    let resource = crate::db::restore_resource_in_scope(
         db,
+        principal_id.as_deref(),
+        organization_id.as_deref(),
+        allow_global,
+        &resource_id,
+        &target,
+        payload.expected_version,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?
+    .ok_or_else(|| {
+        AuthError::Conflict("Resource changed since the supplied expected_version".to_string())
+    })?;
+    crate::db::create_resource_change_history_in_scope(
+        db,
+        crate::db::ResourceScope {
+            principal_id: principal_id.as_deref(),
+            organization_id: organization_id.as_deref(),
+            allow_global_for_organization: allow_global,
+        },
         Some(&claims.sub),
         Some(change_reason),
         &before,
@@ -411,13 +494,27 @@ async fn assign_resource_permission_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let resource = crate::db::get_resource_by_id(db, &resource_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?
-        .ok_or(AuthError::NotFound)?;
-    crate::db::assign_permission_to_resource(db, &resource_id, &payload.permission_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let (principal_id, organization_id, allow_global) = resource_request_scope(&claims)?;
+    let resource = crate::db::get_resource_by_id_in_scope(
+        db,
+        principal_id.as_deref(),
+        organization_id.as_deref(),
+        allow_global,
+        &resource_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?
+    .ok_or(AuthError::NotFound)?;
+    crate::db::assign_permission_to_resource_in_scope(
+        db,
+        principal_id.as_deref(),
+        organization_id.as_deref(),
+        allow_global,
+        &resource_id,
+        &payload.permission_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
     crate::db::create_audit_log(
         db,
         "resource.permission_assigned",
@@ -458,13 +555,27 @@ async fn revoke_resource_permission_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let resource = crate::db::get_resource_by_id(db, &resource_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?
-        .ok_or(AuthError::NotFound)?;
-    let revoked = crate::db::revoke_permission_from_resource(db, &resource_id, &permission_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let (principal_id, organization_id, allow_global) = resource_request_scope(&claims)?;
+    let resource = crate::db::get_resource_by_id_in_scope(
+        db,
+        principal_id.as_deref(),
+        organization_id.as_deref(),
+        allow_global,
+        &resource_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?
+    .ok_or(AuthError::NotFound)?;
+    let revoked = crate::db::revoke_permission_from_resource_in_scope(
+        db,
+        principal_id.as_deref(),
+        organization_id.as_deref(),
+        allow_global,
+        &resource_id,
+        &permission_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
     if !revoked {
         return Err(AuthError::NotFound);
     }

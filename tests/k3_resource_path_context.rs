@@ -4,9 +4,13 @@
 //! 尚未接入 context 的旧资源历史/权限管理路径。
 
 use keylo::db::{
-    create_organization, create_resource_in_organization_scoped, create_user, get_principal_by_ref,
-    list_resources_for_admin_scoped, run_migrations, upsert_organization_membership,
-    CreateResourceParams,
+    assign_permission_to_resource_in_scope, create_organization, create_permission,
+    create_resource_change_history_in_scope, create_resource_in_organization_scoped, create_user,
+    get_principal_by_ref, get_resource_change_history_in_scope, get_resource_permissions_in_scope,
+    list_resource_change_history_in_scope, list_resources_for_admin_scoped,
+    restore_resource_in_scope, revoke_permission_from_resource_in_scope, run_migrations,
+    update_resource_in_scope, upsert_organization_membership, CreateResourceParams,
+    UpdateResourceParams,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -95,6 +99,118 @@ async fn resource_create_and_list_require_matching_tenant_scope() {
     )
     .await
     .expect("tenant resource creation must set context");
+
+    let permission = create_permission(
+        &pool,
+        &format!("k3.resource.update.{suffix}"),
+        Some("K3 resource scope test permission"),
+    )
+    .await
+    .expect("create resource scope test permission");
+    let before_update = tenant_resource.clone();
+    let updated = update_resource_in_scope(
+        &pool,
+        Some(&principal.id),
+        Some(&organization.id),
+        false,
+        &tenant_resource.id,
+        UpdateResourceParams {
+            name: Some("Tenant Resource Updated"),
+            display_order: Some(9),
+            description: None,
+            metadata: None,
+            active: Some(true),
+            expected_version: tenant_resource.version,
+        },
+    )
+    .await
+    .expect("scoped resource update must succeed")
+    .expect("scoped resource update must find the row");
+    assert_eq!(updated.name, "Tenant Resource Updated");
+    create_resource_change_history_in_scope(
+        &pool,
+        keylo::db::ResourceScope {
+            principal_id: Some(&principal.id),
+            organization_id: Some(&organization.id),
+            allow_global_for_organization: false,
+        },
+        Some(&principal.id),
+        Some("tenant resource update"),
+        &before_update,
+        &updated,
+    )
+    .await
+    .expect("scoped resource history write must succeed");
+    let history = list_resource_change_history_in_scope(
+        &pool,
+        Some(&principal.id),
+        Some(&organization.id),
+        false,
+        &tenant_resource.id,
+        10,
+        0,
+    )
+    .await
+    .expect("scoped resource history list must succeed");
+    assert_eq!(history.len(), 1);
+    let history_entry = get_resource_change_history_in_scope(
+        &pool,
+        Some(&principal.id),
+        Some(&organization.id),
+        false,
+        &tenant_resource.id,
+        updated.version,
+    )
+    .await
+    .expect("scoped resource history get must succeed")
+    .expect("updated resource history must exist");
+    let restore_target: keylo::models::Resource =
+        serde_json::from_value(history_entry.before_state).expect("history before state");
+    let restored = restore_resource_in_scope(
+        &pool,
+        Some(&principal.id),
+        Some(&organization.id),
+        false,
+        &tenant_resource.id,
+        &restore_target,
+        updated.version,
+    )
+    .await
+    .expect("scoped resource restore must succeed")
+    .expect("scoped resource restore must find the row");
+    assert_eq!(restored.name, before_update.name);
+
+    assign_permission_to_resource_in_scope(
+        &pool,
+        Some(&principal.id),
+        Some(&organization.id),
+        false,
+        &tenant_resource.id,
+        &permission.id,
+    )
+    .await
+    .expect("scoped permission assignment must succeed");
+    let permissions = get_resource_permissions_in_scope(
+        &pool,
+        Some(&principal.id),
+        Some(&organization.id),
+        false,
+        &tenant_resource.id,
+    )
+    .await
+    .expect("scoped permission list must succeed");
+    assert!(permissions.iter().any(|item| item.id == permission.id));
+    assert!(revoke_permission_from_resource_in_scope(
+        &pool,
+        Some(&principal.id),
+        Some(&organization.id),
+        false,
+        &tenant_resource.id,
+        &permission.id,
+    )
+    .await
+    .expect("scoped permission revoke must succeed"));
+
     let listed = list_resources_for_admin_scoped(
         &pool,
         Some(&principal.id),
@@ -194,6 +310,11 @@ async fn resource_create_and_list_require_matching_tenant_scope() {
         .execute(&pool)
         .await
         .expect("clean resource path resources");
+    sqlx::query("DELETE FROM permissions WHERE id = $1")
+        .bind(&permission.id)
+        .execute(&pool)
+        .await
+        .expect("clean resource scope permission");
     sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(&user.id)
         .execute(&pool)
