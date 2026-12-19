@@ -11,6 +11,7 @@ pub mod provider_keyring_file;
 pub mod provider_migration_cli;
 pub mod redis_cutover_guard;
 pub mod redis_inventory;
+pub mod redis_rate_migration_journal;
 pub mod redis_state_migration;
 pub mod routes;
 pub mod security_state_key;

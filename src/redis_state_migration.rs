@@ -793,13 +793,13 @@ struct OAuthMigrationCandidate {
     digest: [u8; 32],
 }
 
-struct RateMigrationCandidate {
-    scope: &'static str,
-    logical_key: String,
-    digest: [u8; 32],
-    bucket_start: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
-    count: i64,
+pub(crate) struct RateMigrationCandidate {
+    pub(crate) scope: &'static str,
+    pub(crate) logical_key: String,
+    pub(crate) digest: [u8; 32],
+    pub(crate) bucket_start: DateTime<Utc>,
+    pub(crate) expires_at: DateTime<Utc>,
+    pub(crate) count: i64,
 }
 
 /// 显式执行 rate Redis→PostgreSQL apply。
@@ -886,7 +886,7 @@ pub async fn apply_rate_state_migration(
         .await
 }
 
-async fn read_rate_candidates(
+pub(crate) async fn read_rate_candidates(
     redis_url: &str,
     key_prefix: &str,
     rate_window_seconds: i64,
