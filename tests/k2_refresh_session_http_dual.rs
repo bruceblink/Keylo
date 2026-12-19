@@ -291,16 +291,33 @@ async fn concurrent_refresh_http_instances_rotate_once_and_revoke_replay_session
         "the losing HTTP Router must observe a replay"
     );
 
-    let replay_body = if response_a.status_code() == StatusCode::UNAUTHORIZED {
-        response_a.json::<serde_json::Value>()
+    let body_a = response_a.json::<serde_json::Value>();
+    let body_b = response_b.json::<serde_json::Value>();
+    let (winner_body, replay_body) = if statuses[0] == StatusCode::OK {
+        (body_a, body_b)
     } else {
-        response_b.json::<serde_json::Value>()
+        (body_b, body_a)
     };
     assert_eq!(replay_body["error"], "invalid_token");
+    let replacement_token = winner_body["refresh_token"]
+        .as_str()
+        .expect("winning HTTP response must include a replacement refresh token");
 
-    // Dropping one Router releases its AppState pool; the independent verification
-    // pool must still observe the committed revocation and replacement token.
+    // Dropping one Router releases its AppState pool; the remaining Router must still
+    // observe the committed session revocation before the independent catalog check.
     drop(server_a);
+    let after_close = server_b
+        .post("/v1/auth/refresh")
+        .json(&json!({"refresh_token": replacement_token}))
+        .await;
+    assert_eq!(
+        after_close.status_code(),
+        StatusCode::UNAUTHORIZED,
+        "remaining HTTP Router must read the revoked session after its peer closes"
+    );
+
+    // The independent verification pool must also observe the committed revocation
+    // and replacement token.
     let (revoked, reason): (bool, Option<String>) = sqlx::query_as(
         "SELECT revoked_at IS NOT NULL, revoke_reason
          FROM refresh_sessions WHERE id = $1",
