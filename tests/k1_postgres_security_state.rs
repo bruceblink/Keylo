@@ -1065,6 +1065,121 @@ async fn lock10_postgres_lost_commit_ack_marks_unlocked_recheck_unavailable() {
     observer.close().await;
 }
 
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
+async fn lock08_postgres_complete_success_lost_commit_ack_is_unavailable() {
+    use chrono::TimeZone;
+    use sqlx::postgres::{PgConnectOptions, PgSslMode};
+    use std::time::Duration;
+    use tokio::{net::TcpListener, sync::oneshot};
+
+    // LOCK-08 uses the fixed-vector state: one active failure at t=111,
+    // expiring at t=130, with complete_success expected to clear it. Seed the
+    // row with an old created_at so the schema's expiry check remains valid.
+    let observer = test_pool().await;
+    let digest = [0xC3; 32];
+    let snapshot = recheck_fixture(&observer, &digest).await;
+    let mut cleanup_guard = RecheckCleanupGuard::new(&observer, digest, snapshot.id.clone());
+    let fixed_now = chrono::Utc
+        .timestamp_opt(111, 0)
+        .single()
+        .expect("fixed LOCK-08 time");
+    let failure_expires_at = chrono::Utc
+        .timestamp_opt(130, 0)
+        .single()
+        .expect("fixed LOCK-08 failure expiry");
+    let created_at = chrono::Utc
+        .timestamp_opt(0, 0)
+        .single()
+        .expect("fixed LOCK-08 created time");
+    cleanup(&observer, &digest).await;
+    sqlx::query(
+        "INSERT INTO public.security_login_states
+             (key_digest, failed_count, failure_expires_at, locked_until,
+              credential_version, created_at, updated_at)
+         VALUES ($1, 1, $2, NULL, 0, $3, $3)",
+    )
+    .bind(digest)
+    .bind(failure_expires_at)
+    .bind(created_at)
+    .execute(&observer)
+    .await
+    .expect("seed fixed LOCK-08 failure state");
+    assert_eq!(recheck_audits(&observer, &snapshot.id).await, 0);
+
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+    let options: PgConnectOptions = database_url.parse().expect("parse PostgreSQL test URL");
+    let upstream_host = options.get_host().to_owned();
+    let upstream_port = options.get_port();
+    assert!(
+        matches!(upstream_host.as_str(), "localhost" | "127.0.0.1" | "::1"),
+        "plaintext protocol fault proxy requires an isolated loopback database"
+    );
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind local PostgreSQL fault proxy");
+    let proxy_port = listener.local_addr().expect("read proxy address").port();
+    let options = options
+        .host("127.0.0.1")
+        .port(proxy_port)
+        .ssl_mode(PgSslMode::Disable);
+    let (dropped_tx, dropped_rx) = oneshot::channel();
+
+    let exercise = async {
+        let fault_pool = PgPoolOptions::new()
+            .max_connections(1)
+            .acquire_timeout(Duration::from_secs(2))
+            .connect_with(options)
+            .await
+            .expect("connect through PostgreSQL fault proxy");
+        let store = PostgresSecurityStateStore::new_with_fixed_time(&fault_pool, fixed_now);
+        let decision = store.recheck_verified_user(&snapshot, &digest, 2).await;
+        dropped_rx
+            .await
+            .expect("proxy must observe and withhold PostgreSQL COMMIT completion");
+
+        // The COMMIT result is unknown. complete_success must not be treated
+        // as a confirmed clear or as a successful credential decision.
+        assert_eq!(decision, LoginRecheckDecision::Unavailable);
+        let state_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM public.security_login_states WHERE key_digest = $1",
+        )
+        .bind(digest)
+        .fetch_one(&observer)
+        .await
+        .expect("read login state after unknown complete_success outcome");
+        assert!(matches!(state_count, 0 | 1));
+        let audit_count = recheck_audits(&observer, &snapshot.id).await;
+        assert!(matches!(audit_count, 0 | 1));
+
+        // A new operation must still be bounded and use a healthy replacement
+        // connection. The result cannot grant credentials or alter the unknown
+        // commit interpretation.
+        let recovered = tokio::time::timeout(
+            Duration::from_secs(5),
+            PostgresSecurityStateStore::new_with_fixed_time(&fault_pool, fixed_now)
+                .check_login_lock(&digest),
+        )
+        .await
+        .expect("pool recovery after complete_success acknowledgement loss");
+        assert_eq!(recovered, LoginLockDecision::Unlocked);
+        fault_pool.close().await;
+    };
+
+    let proxy = commit_ack_fault_proxy(listener, &upstream_host, upstream_port, dropped_tx);
+    tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::select! {
+            () = exercise => {},
+            result = proxy => panic!("PostgreSQL fault proxy stopped unexpectedly: {result:?}"),
+        }
+    })
+    .await
+    .expect("LOCK-08 complete_success COMMIT acknowledgement loss must be bounded");
+
+    cleanup_guard.cleanup().await;
+    observer.close().await;
+}
+
 const RECHECK_PASSWORD: &str = "K1.2-Fixture-Password-42!";
 
 async fn recheck_fixture(pool: &PgPool, digest: &[u8; 32]) -> keylo::models::User {
@@ -1090,6 +1205,48 @@ async fn recheck_audits(pool: &PgPool, user_id: &str) -> i64 {
     .fetch_one(pool)
     .await
     .expect("read candidate recheck audit count")
+}
+
+struct RecheckCleanupGuard {
+    pool: PgPool,
+    digest: [u8; 32],
+    user_id: String,
+    cleaned: bool,
+}
+
+impl RecheckCleanupGuard {
+    fn new(pool: &PgPool, digest: [u8; 32], user_id: String) -> Self {
+        Self {
+            pool: pool.clone(),
+            digest,
+            user_id,
+            cleaned: false,
+        }
+    }
+
+    async fn cleanup(&mut self) {
+        if self.cleaned {
+            return;
+        }
+        cleanup_recheck_fixture(&self.pool, &self.digest, &self.user_id).await;
+        self.cleaned = true;
+    }
+}
+
+impl Drop for RecheckCleanupGuard {
+    fn drop(&mut self) {
+        if self.cleaned {
+            return;
+        }
+        let pool = self.pool.clone();
+        let digest = self.digest;
+        let user_id = self.user_id.clone();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                cleanup_recheck_fixture(&pool, &digest, &user_id).await;
+            });
+        }
+    }
 }
 
 async fn cleanup_recheck_fixture(pool: &PgPool, digest: &[u8; 32], user_id: &str) {

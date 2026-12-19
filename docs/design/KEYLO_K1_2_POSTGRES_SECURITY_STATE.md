@@ -29,10 +29,10 @@ PostgreSQL 当前时间。结果为固定矩阵 2/2 通过，既有 `k1_postgres
 LOCK-08 中 `check_login_lock` 的连接关闭路径已经由固定矩阵实际执行。新增的
 `lock09_postgres_lost_commit_ack_preserves_active_lock` Rust 集成测试在活动锁分支注入
 `COMMIT` 应答丢失，实际得到 `Unavailable`，并确认失败状态和活动锁保留，成功复核审计未写入。
-LOCK-08 原始未锁定 `complete_success` 的提交应答丢失路径仍未单独注入。该路径的最终数据库状态
-具有提交结果未知边界。新增 `lock10_postgres_lost_commit_ack_marks_unlocked_recheck_unavailable`
-后，该路径已在 PostgreSQL 17 中实际注入。测试只确认存储层返回 `Unavailable`，并允许失败状态
-和复核审计按 `0` 或 `1` 观察，不能把未知提交写成保留或清除通过。存储层不会从该结果产生凭据。
+`lock10_postgres_lost_commit_ack_marks_unlocked_recheck_unavailable` 和
+`lock08_postgres_complete_success_lost_commit_ack_is_unavailable` 已在 PostgreSQL 17 中实际注入
+未锁定 `complete_success` 路径。两项测试只确认存储层返回 `Unavailable`，允许失败状态和复核审计按
+`0` 或 `1` 观察，并确认连接池可恢复；不能把未知提交写成保留或清除通过。存储层不会从该结果产生凭据。
 
 ## 1. 交付范围
 
