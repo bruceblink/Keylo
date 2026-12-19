@@ -66,6 +66,7 @@ Keylo 包含单元、HTTP、数据库、SMTP 和负载测试。真实依赖测�
 `TEST_DATABASE_URL` 和所需的 Mailpit 参数；缺配置、连接、迁移或初始化失败都会使测试失败，
 不会跳过断言或回退内存路由。
 除需要真实 PostgreSQL 的集成联调外，测试实现统一使用 Rust 单元测试或 Rust API mock；Python 仅保留发布、部署和历史文档工具，不作为测试入口。
+历史 K0 Python 研究执行器及其专用工作流已经删除；历史结果只保留在历史文档中，当前验收入口以 `cargo test` 和仓库测试脚本为准。
 
 以下分组无需 PostgreSQL 或 Mailpit。完整库测试中的真实 OAuth HTTPS 回归使用 Rust 编写的本地测试服务，并需要支持 `req -addext` 的 OpenSSL 命令行工具；仅在测试期间使用本地临时 CA 和 loopback 服务，不修改系统信任库或生产 TLS 配置。
 

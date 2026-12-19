@@ -13,6 +13,7 @@
 - K1.3 typed OAuth AppState：已推送 `0a66eff`，强制 PostgreSQL 使用 `SecurityStateKey` typed store/consume；真实 IdP 留待后续部署验证，HTTP 时限、性能判据和生产客户清单不作为当前核心阻塞。
 - K1.3 Rust API/workspace 回归：已推送 `4fa135d`；account fallback 在缺少 `web/dist` 时保留 `<div id="root"></div>`，OIDC API mock 使用 UUID `client_id`；两个精确 Rust API tests 1/1 + 1/1，`TEST_DATABASE_URL` 设置后 lib 244/244（14 ignored）、database integration 32/32、customer-support 1/1，之前两个 integration failures 已修复；未使用 Python 测试。
 - K1.5 使用 PostgreSQL-only 全新安装初始化；旧 Redis 状态迁移、迁移 CLI 和旧数据卷转换不在 3.0 当前范围。
+- 历史 K0 Python 研究执行器及其专用工作流已经删除；当前 K0/K1 验收只使用 Rust 测试和真实 PostgreSQL 集成测试，部署/发布 Python 工具仍按现有流程保留。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的待决事项；不代表 K3 已实现。
 - [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、初始化路径、未完成项和下一阶段限制；不代表任何阶段已完成。

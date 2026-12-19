@@ -2,6 +2,8 @@
 
 日期：2026-12-15（北京时间）。本文件补充 [K0 基线证据](KEYLO_K0_BASELINE_EVIDENCE.md) 与 [迁移计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)，不改变现行接口或授权生产迁移。以下包含已检出干净源码的只读检查，以及 Keylo 和 Keystone 真实隔离数据库聚合结果。未运行外部客户端或访问生产数据，不把源码声明或 catalog 元数据等同完整集成验收。
 
+> **历史执行器说明**：本文保留历史 catalog 证据和结果。文中 `scripts/check_k0_*.py` 及其专用工作流已经移除，不再提供可执行的 Python 验收入口。当前 K0/K1 验收只使用 Rust 测试和真实 PostgreSQL 集成测试；本文中的 Python 命令仅用于说明历史证据来源。
+
 机器可读的 [外部消费者登记](fixtures/KEYLO_EXTERNAL_CONSUMER_MANIFEST.json) 已登记仓库内可核对的 Keylo 页面和 OIDC 样例、已知外部仓库引用，以及一个必须保留的未知生产消费者项。Rust 测试 `tests/k1_external_consumer_manifest.rs` 只验证登记字段、路径存在性、外部提交引用和未验证边界；通过不表示真实客户或生产部署已核验。
 
 ## 1. 核对版本与实际消费者
@@ -61,7 +63,7 @@ Keystone 精确 SHA 的 `priv/repo/migrations` 下有 58 个跟踪文件，其�
 
 ### Keylo 真实 catalog 验收补充
 
-固定原基线 `55b7ea758d1892a84533fc4485d16e11a7ebec2f` 的实际独立 Keylo Release 启动，PostgreSQL 17.12/Redis 8.6.2 新建 fixture，46 项成功 SQLx 迁移与源文件数量一致。新增 [schema-only 模式](../../scripts/check_k0_runtime_baseline.py)，确认 readiness 后用 PostgreSQL 只读、可重复读事务查询 public catalog，不运行负载测试。不读取应用表数据和外部连接；查询字段固定，输出仅 schema 元数据。退出码 0，清理完成，45 张表与两份既有运行记录完全一致。
+固定原基线 `55b7ea758d1892a84533fc4485d16e11a7ebec2f` 的实际独立 Keylo Release 启动，PostgreSQL 17.12/Redis 8.6.2 新建 fixture，46 项成功 SQLx 迁移与源文件数量一致。新增 schema-only 模式（历史脚本 `check_k0_runtime_baseline.py` 已删除），确认 readiness 后用 PostgreSQL 只读、可重复读事务查询 public catalog，不运行负载测试。不读取应用表数据和外部连接；查询字段固定，输出仅 schema 元数据。退出码 0，清理完成，45 张表与两份既有运行记录完全一致。
 
 [Keylo 实际 catalog 证据](fixtures/K0_KEYLO_SCHEMA_CATALOG.json) 为原聚合结果的无损列式行编码：每组 fields 与 rows 可恢复原对象，已做相等性检查；原始输出保留于隔离环境 `/home/sprite/keylo-acceptance/k0-keylo-schema-catalog.json`，SHA-256 `6cfdd9aa1df31096befe82bac7934c1ac6f94e48c12dd5787cea4f90a01cc0cc`。执行器 SHA-256 `abdff3a38f079dac90f002eccce7c77aee6ebf61f0e2e1a8a26d49622b88be70`；运行二进制 SHA-256 `506f215674f231f322ad5061778714e0756b6dbc703a057623ca1db05f426505`。
 
@@ -96,7 +98,7 @@ git worktree add --detach /tmp/keylo-k0-schema-source 55b7ea758d1892a84533fc4485
 - 0 张表启用/强制 RLS，0 个 RLS policy，与 Keylo 新建 public schema 的实测结果相同；不能视为现有多租户隔离通过。
 - 不读取应用行、凭据、真实部署 schema；角色授权、非 public schema、trigger/sequence、实际权限行为及应用种子仍不在验证范围。
 
-可复跑工具：[Keystone 隔离 schema 验收](../../scripts/check_k0_keystone_schema.py)。在独立环境预先准备固定 SHA 的干净工作树、项目锁定依赖、Elixir/Erlang、相同 PostgreSQL 固定镜像及 K0 Python venv。以下变量仅为合成测试目录，MIX_HOME 与 HEX_HOME 的路径明确隔离；不继承生产数据库配置到编译或迁移子进程：
+可复跑工具：Keystone 隔离 schema 验收（历史脚本 `check_k0_keystone_schema.py` 已删除）。在独立环境预先准备固定 SHA 的干净工作树、项目锁定依赖、Elixir/Erlang、相同 PostgreSQL 固定镜像及 K0 Python venv。以下变量仅为合成测试目录，MIX_HOME 与 HEX_HOME 的路径明确隔离；不继承生产数据库配置到编译或迁移子进程：
 
 ```bash
 git -C /path/to/keystone-phoenix worktree add --detach /tmp/keystone-k0-schema-source 284fed58a37ebfcc8a01feeedb83b5e56bf11945

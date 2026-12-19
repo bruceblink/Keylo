@@ -2,6 +2,8 @@
 
 记录日期：2026-12-15（北京时间）。仅为隔离研发证据，不代表 K0 或 K1.1 退出，不授权生产操作。
 
+> **历史执行器说明**：本文保留历史证据、结果和方法说明。文中 `scripts/check_k0_*.py` 及其专用 GitHub Actions 工作流已经移除，不再是当前可执行入口。当前 K0/K1 验收只使用 Rust 单元测试、Rust API mock 和真实 PostgreSQL 集成测试；本文中的 Python 命令仅用于解释历史结果。
+
 ## 1. 固定版本与源码清单
 
 - Keylo：`55b7ea758d1892a84533fc4485d16e11a7ebec2f`，运行时代码上一次独立 [main CI 49194749492](https://github.com/bruceblink/Keylo/actions/runs/49194749492) 四项通过；之后仅文档变化。本轮在精确 main 构建 Rust 1.100.1 的锁定依赖 Release 二进制，格式检查通过。
@@ -48,7 +50,7 @@ Keylo 在新建 PostgreSQL 17.12 测试库实际执行 46 项 SQLx 迁移并读�
 
 ## 4. 可复跑执行器与第二次隔离验收
 
-新增 [K0 运行基线执行器](../../scripts/check_k0_runtime_baseline.py)。该工具仅针对现行 PostgreSQL + Redis 运行时的隔离基线，不接收外部服务地址或真实凭据。要求 Linux、固定 Rust 工具链、本地 Docker 及独立测试资源；构建指定的干净源码 SHA。使用随机回环端口、随机 fixture 标记、临时合成凭据、固定镜像 digest、CPU affinity、退出时按标签清理并确认无遗留容器。证据仅在成功清理后以不可覆盖的方式发布；不写入令牌或凭据。真实性能实验在独立环境手工执行，不能用 CI 模拟代替。
+新增 K0 运行基线执行器（历史脚本 `check_k0_runtime_baseline.py` 已删除）。该工具仅针对现行 PostgreSQL + Redis 运行时的隔离基线，不接收外部服务地址或真实凭据。要求 Linux、固定 Rust 工具链、本地 Docker 及独立测试资源；构建指定的干净源码 SHA。使用随机回环端口、随机 fixture 标记、临时合成凭据、固定镜像 digest、CPU affinity、退出时按标签清理并确认无遗留容器。证据仅在成功清理后以不可覆盖的方式发布；不写入令牌或凭据。真实性能实验在独立环境手工执行，不能用 CI 模拟代替。
 
 在独立 Linux 验收环境准备如下依赖：
 
@@ -213,11 +215,11 @@ python3 scripts/check_k0_runtime_baseline.py \
 - 五轮均在真实 PostgreSQL 的 `after_connect` hook 内实际取得 backend PID，并在 hook 阻塞时取消获取任务。取消至 join 的观测范围 0.069–0.098 ms；后续同一池创建新的物理连接，backend PID 与第一次不同，5/5 完成获取及实际查询。该时间只表示任务取消到 join 的观测，并非服务器事务取消、网络清理或实际 HTTP 客户端断开延迟。
 - 执行器退出 0，源码 commit/tree、例程及执行器摘要复核通过，专用容器清理确认。新增单元测试后合计 26/26 通过，CI 触发范围 12/12 通过，Rust 示例格式检查通过。
 
-从基线创建独立 worktree，复制本仓库 [Rust 例程](../../scripts/k0_sqlx_connection_failure_probe.rs) 至其 `examples/k0_sqlx_connection_failure_probe.rs`，仅提交该例程。使用 [执行器](../../scripts/check_k0_sqlx_connection_failure.py) 传入 `--source`、`--expected-sha`（实际完整提交）、`--base-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f`、`--confirm-disposable-local-docker` 与全新 `--output`；必要时追加 `--docker-sudo` 及 `--target-dir`。该测试补齐受控 startup 停滞及连接交付前的 permit 后取消场景，仍未覆盖 TLS 握手、连接已交付后 SQL 执行期间断线、HTTP 断开、生产连接池配置及自然负载异常。
+从基线创建独立 worktree，复制本仓库 [Rust 例程](../../scripts/k0_sqlx_connection_failure_probe.rs) 至其 `examples/k0_sqlx_connection_failure_probe.rs`，仅提交该例程。使用 执行器（历史脚本 `check_k0_sqlx_connection_failure.py` 已删除） 传入 `--source`、`--expected-sha`（实际完整提交）、`--base-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f`、`--confirm-disposable-local-docker` 与全新 `--output`；必要时追加 `--docker-sudo` 及 `--target-dir`。该测试补齐受控 startup 停滞及连接交付前的 permit 后取消场景，仍未覆盖 TLS 握手、连接已交付后 SQL 执行期间断线、HTTP 断开、生产连接池配置及自然负载异常。
 
 ## 12. HTTP 客户端主动断开后的锁等待
 
-在同一冻结基线、原始已验收二进制及单连接池上运行 [HTTP 断开观察执行器](../../scripts/check_k0_runtime_baseline.py)。三轮使用外部实际事务锁住 users，通过 `pg_blocking_pids` 证实应用 PostgreSQL backend 正在等待该事务；向认证入口发送错误凭据后，主动关闭 HTTP TCP socket 双向，不接收 HTTP 响应。保持原事务锁，采样约两秒；然后释放锁，验证正常健康、就绪及有效认证请求。实际结果 [K0_HTTP_DISCONNECT.json](fixtures/K0_HTTP_DISCONNECT.json)，SHA-256 `af811382d46fe5a98e9c7457b66dbfc74312094095852636ffae5e9b121b4fca`。
+在同一冻结基线、原始已验收二进制及单连接池上运行 HTTP 断开观察执行器（历史脚本 `check_k0_runtime_baseline.py` 已删除）。三轮使用外部实际事务锁住 users，通过 `pg_blocking_pids` 证实应用 PostgreSQL backend 正在等待该事务；向认证入口发送错误凭据后，主动关闭 HTTP TCP socket 双向，不接收 HTTP 响应。保持原事务锁，采样约两秒；然后释放锁，验证正常健康、就绪及有效认证请求。实际结果 [K0_HTTP_DISCONNECT.json](fixtures/K0_HTTP_DISCONNECT.json)，SHA-256 `af811382d46fe5a98e9c7457b66dbfc74312094095852636ffae5e9b121b4fca`。
 
 - 3/3 观测到客户端关闭前应用 backend 被同一个事务阻塞；每轮 32 次采样。在 2040.671、2047.293、2010.896 ms 的观测窗口末，三轮原 backend 均仍在等待，未观察到锁持续持有时等待解除。旧运行时不能满足约两秒内及时回收该类等待的期望。
 - 锁持有时 healthz 3/3 返回 200。释放锁后 readiness 和有效认证均 3/3 返回 200；专用容器清理、完整源码和执行器摘要复核通过。
@@ -235,7 +237,7 @@ python3 scripts/check_k0_runtime_baseline.py \
 - 5/5 同一池、同一地址、同一 VerifyFull 策略恢复到真实 PostgreSQL，查询 pg_stat_ssl 确认加密且 SELECT 1 成功；闭池后代理均观察 TCP reset，不声称优雅 TLS close_notify。这项观察不等于已建立连接执行 SQL 时异常断开。
 - 执行器退出 0，fixture 清理确认，源码工作树干净；29 项框架单元测试和 12 项 CI 范围测试通过，Rust 例程格式检查通过。此前失败尝试未产生正式证据：容器内 exec 权限设置失败改为入口安装证书，错误 CA 类型和隧道关闭分类按实际锁定依赖行为修正。
 
-复跑：从冻结基线建立独立 worktree，将 [例程](../../scripts/k0_sqlx_tls_probe.rs) 复制至该 worktree 的 `examples/k0_sqlx_tls_probe.rs`，仅提交该文件；运行 [执行器](../../scripts/check_k0_sqlx_tls.py)，传入 `--source`、`--expected-sha`（例程提交完整 SHA）、`--base-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f`、`--confirm-disposable-local-docker` 与全新 `--output`；可附加 `--docker-sudo`、`--target-dir`。要求本机 OpenSSL、psycopg、Docker 与锁定 Rust 工具链。专用 CA 和密钥不进入证据文件或仓库。
+复跑：从冻结基线建立独立 worktree，将 [例程](../../scripts/k0_sqlx_tls_probe.rs) 复制至该 worktree 的 `examples/k0_sqlx_tls_probe.rs`，仅提交该文件；运行 执行器（历史脚本 `check_k0_sqlx_tls.py` 已删除），传入 `--source`、`--expected-sha`（例程提交完整 SHA）、`--base-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f`、`--confirm-disposable-local-docker` 与全新 `--output`；可附加 `--docker-sudo`、`--target-dir`。要求本机 OpenSSL、psycopg、Docker 与锁定 Rust 工具链。专用 CA 和密钥不进入证据文件或仓库。
 
 仅覆盖独立 SQLx 入口受控 TLS 失败、严格验证及连接池恢复，不验证 Keylo 生产连接选项、真实远程 TLS、证书轮换、已建立连接执行期间断线或 HTTP 请求取消；不冻结生产超时值。
 
@@ -248,7 +250,7 @@ python3 scripts/check_k0_runtime_baseline.py \
 - 5/5 客户端出错后、释放锁前的单次采样仍显示原 backend 被阻塞。解除外部锁后 5/5 确认原 backend 退出、未提交标记不存在、同一池获取不同 PID 的新 backend 且 SELECT 1 成功。
 - 执行器退出 0、源码工作树干净、专用容器清理确认；31 项框架单元测试、12 项 CI 范围测试和 Rust 格式检查通过。
 
-复跑：从冻结基线创建独立 worktree，将 [例程](../../scripts/k0_sqlx_transport_probe.rs) 复制至 `examples/k0_sqlx_transport_probe.rs`，仅提交此文件；[执行器](../../scripts/check_k0_sqlx_transport.py) 传入 `--source`、`--expected-sha`（完整提交）、`--base-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f`、`--confirm-disposable-local-docker` 和全新 `--output`。可附加 `--docker-sudo`、`--target-dir`。
+复跑：从冻结基线创建独立 worktree，将 [例程](../../scripts/k0_sqlx_transport_probe.rs) 复制至 `examples/k0_sqlx_transport_probe.rs`，仅提交此文件；执行器（历史脚本 `check_k0_sqlx_transport.py` 已删除） 传入 `--source`、`--expected-sha`（完整提交）、`--base-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f`、`--confirm-disposable-local-docker` 和全新 `--output`。可附加 `--docker-sudo`、`--target-dir`。
 
 本实验验证明文 SQL 执行中断线及无 COMMIT 情形的事务回滚；不验证已发 COMMIT 后应答丢失、TLS 下的断线、真实网络、HTTP handler 生命周期或自然负载。客户端立即收到错误并不表示服务端立即停止执行；后续契约应分别约束请求结束、数据库操作结束及状态可见性。
 
@@ -315,7 +317,7 @@ python3 scripts/check_k0_runtime_baseline.py \
 
 ## 19. PostgreSQL 取消协议及池恢复观测（执行器已实现，真实结果待验收）
 
-[分类代理](../../scripts/check_k0_pg_cancel_wire.py) 支持单一隔离明文 PostgreSQL fixture，固定回环监听和上游；仅对 startup 与完整 CancelRequest 分类计数，原样转发，不保存 SQL、认证内容、BackendKeyData 或取消密钥。任何不支持的 startup 类型均使证据验证失败。通过真实 psycopg CancelRequest 阳性对照（SQLSTATE 57014、原外部锁仍持有、连接可复用）在六轮认证断开实验前后校准。每轮记录持锁时与释放后 readiness 完成时的计数、原 backend 是否复用，以及有界观测时间。readiness 耗时不是 SQLx 内部 permit 精确回收时间。
+分类代理（历史脚本 `check_k0_pg_cancel_wire.py` 已删除） 支持单一隔离明文 PostgreSQL fixture，固定回环监听和上游；仅对 startup 与完整 CancelRequest 分类计数，原样转发，不保存 SQL、认证内容、BackendKeyData 或取消密钥。任何不支持的 startup 类型均使证据验证失败。通过真实 psycopg CancelRequest 阳性对照（SQLSTATE 57014、原外部锁仍持有、连接可复用）在六轮认证断开实验前后校准。每轮记录持锁时与释放后 readiness 完成时的计数、原 backend 是否复用，以及有界观测时间。readiness 耗时不是 SQLx 内部 permit 精确回收时间。
 
 复跑沿用第 18 节隔离源码及参数，增加 `--pg-cancel-wire`。可独立 locked build；也可在本模式显式使用 `--verified-binary-evidence` 指向第 18 节既有 locked build 证据，配合 `--observation-target-dir`。复用必须验证干净源码、单独观测补丁、基线 SHA、完整 Git tree、Cargo.lock、工具链和二进制摘要，其他隔离观测模式不开放该复用路径。实验仍须实际启动独立 PostgreSQL/Redis 并执行全部控制与六轮测量。
 
@@ -329,7 +331,7 @@ python3 scripts/check_k0_runtime_baseline.py \
 
 ## 20. 正常登录直连与代理配对诊断（执行器）
 
-[诊断助手](../../scripts/check_k0_login_relay_diagnostic.py) 采用同一隔离二进制、PostgreSQL、Redis、CPU affinity 与单连接池，四组 direct/relay/relay/direct，每组重新启动应用、独立合成用户并确认旧 runtime backend 不再存在。每组记录启动与注册耗时、正常认证 HTTP 状态/超时、静态 handler 标记首次观测时间、应用进程 CPU 时间、DB wait_event_type 分类及监测最大采样间隔。成功响应须验证标记序列及 session/token/audit 各一条；失败为诊断观测而非通过。不会记录 SQL、凭据或响应内容；时间是采样上界而非准确事件时间。12 秒 HTTP 请求期限保持，未注入取消或负载。真实结果待验收。
+诊断助手（历史脚本 `check_k0_login_relay_diagnostic.py` 已删除） 采用同一隔离二进制、PostgreSQL、Redis、CPU affinity 与单连接池，四组 direct/relay/relay/direct，每组重新启动应用、独立合成用户并确认旧 runtime backend 不再存在。每组记录启动与注册耗时、正常认证 HTTP 状态/超时、静态 handler 标记首次观测时间、应用进程 CPU 时间、DB wait_event_type 分类及监测最大采样间隔。成功响应须验证标记序列及 session/token/audit 各一条；失败为诊断观测而非通过。不会记录 SQL、凭据或响应内容；时间是采样上界而非准确事件时间。12 秒 HTTP 请求期限保持，未注入取消或负载。真实结果待验收。
 
 复跑：沿用第 18 节隔离源码和参数，替换 `--pg-cancel-wire` 为 `--login-relay-diagnostic`，可使用第 19 节严格匹配的隔离二进制证据和 `--fixture-startup-timeout 300`。输出独立诊断 JSON；`all_controls_passed=false` 不得视为取消实验通过。48 项框架和 12 项 CI 范围测试通过。
 
@@ -370,11 +372,11 @@ python3 scripts/check_k0_runtime_baseline.py \
 
 ### 21.3 独立执行环境复验
 
-Sprite 独立心跳复跑在启动阶段经 300 秒 Rust 版本查询后超时退出 1，未进入取消试验、未生成结果、无临时容器残留。上一候选完整 CI 49485091966 四项均通过，但不能代替真实取消协议验收。为避免重复冷启动和文件页等待，增加专用 GitHub Actions [实验入口](../../.github/workflows/k0-cancel-research.yml)：只在证据分支的该文件变更时触发，不新增 main、PR、Tag 或定时触发器；独立 Ubuntu 24.04 runner，四 CPU 下限、锁定 Rust/Python 依赖与镜像摘要，按冻结基线及观测补丁重新构建并校验 Git tree，不复用 Sprite 二进制。隔离临时数据与原 12 秒请求期限、前后 CancelRequest 对照不变。仅上传清理成功后原子发布的聚合 JSON（含失败诊断），不上传运行日志、凭据或临时数据库。首次真实结果待验收。
+Sprite 独立心跳复跑在启动阶段经 300 秒 Rust 版本查询后超时退出 1，未进入取消试验、未生成结果、无临时容器残留。上一候选完整 CI 49485091966 四项均通过，但不能代替真实取消协议验收。为避免重复冷启动和文件页等待，增加专用 GitHub Actions 历史实验入口（`k0-cancel-research.yml` 已删除）：只在证据分支的该文件变更时触发，不新增 main、PR、Tag 或定时触发器；独立 Ubuntu 24.04 runner，四 CPU 下限、锁定 Rust/Python 依赖与镜像摘要，按冻结基线及观测补丁重新构建并校验 Git tree，不复用 Sprite 二进制。隔离临时数据与原 12 秒请求期限、前后 CancelRequest 对照不变。仅上传清理成功后原子发布的聚合 JSON（含失败诊断），不上传运行日志、凭据或临时数据库。首次真实结果待验收。
 
 ### 21.4 离线结果验收器
 
-新增 [取消协议证据验收器](../../scripts/check_k0_wire_evidence.py)，以冻结 base/tree/Cargo.lock、当前 runner、patch、生命周期、wire 与心跳助手摘要为来源检查，要求已完成六轮、前后真实取消阳性对照、HTTP/状态/阶段一致性、aggregate wire 计数、完整心跳窗口与清理确认。区分结构完整、心跳时间未受扰、与冻结基线状态一致三项结果；后两项任一不成立返回非零，不将环境受扰证据或状态差异当作验收通过。CLI 用法：`python3 scripts/check_k0_wire_evidence.py <result.json>`。验收器不能独立证明运行真实性，必须同时核对可信执行记录与原始 artifact 摘要；不从单个诊断推断生产性能或取消时序。55 项框架测试及 12 项 CI 范围测试通过。
+新增 取消协议证据验收器（历史脚本 `check_k0_wire_evidence.py` 已删除），以冻结 base/tree/Cargo.lock、当前 runner、patch、生命周期、wire 与心跳助手摘要为来源检查，要求已完成六轮、前后真实取消阳性对照、HTTP/状态/阶段一致性、aggregate wire 计数、完整心跳窗口与清理确认。区分结构完整、心跳时间未受扰、与冻结基线状态一致三项结果；后两项任一不成立返回非零，不将环境受扰证据或状态差异当作验收通过。历史 CLI 命令已删除，当前验收使用 Rust 测试。验收器不能独立证明运行真实性，必须同时核对可信执行记录与原始 artifact 摘要；不从单个诊断推断生产性能或取消时序。55 项框架测试及 12 项 CI 范围测试通过。
 
 ### 21.5 独立环境真实六轮验收通过
 
@@ -390,7 +392,7 @@ GitHub Actions [独立实验 49490140136](https://github.com/bruceblink/Keylo/ac
 
 ## 22. COMMIT 应答丢失的隔离配对探针（待真实验收）
 
-新增 [SQLx 探针](../../scripts/k0_sqlx_commit_ack_probe.rs) 和 [隔离执行器](../../scripts/check_k0_sqlx_commit_ack.py)，采用冻结源代码及锁定 SQLx 0.9.1，在唯一临时 PostgreSQL、新建合成标记表、单连接池、明文回环代理环境中验证直接提交阳性对照和五组配对。第一臂识别完整 Simple Query COMMIT，在转发前关闭两侧连接；第二臂识别服务端精确 CommandComplete(COMMIT)，不向 SQLx 交付该消息或后续 ReadyForQuery，并关闭两侧连接。两臂都要求客户端实际 I/O 错误、原 backend 退出、同池新 backend 恢复；独立连接观察第一臂没有标记、第二臂恰有一条标记。事务提交前均观察到标记对独立连接不可见。仅输出类别及计数，不保存协议负载、凭据或标识；不重试 COMMIT。
+新增 [SQLx 探针](../../scripts/k0_sqlx_commit_ack_probe.rs) 和 隔离执行器（历史脚本 `check_k0_sqlx_commit_ack.py` 已删除），采用冻结源代码及锁定 SQLx 0.9.1，在唯一临时 PostgreSQL、新建合成标记表、单连接池、明文回环代理环境中验证直接提交阳性对照和五组配对。第一臂识别完整 Simple Query COMMIT，在转发前关闭两侧连接；第二臂识别服务端精确 CommandComplete(COMMIT)，不向 SQLx 交付该消息或后续 ReadyForQuery，并关闭两侧连接。两臂都要求客户端实际 I/O 错误、原 backend 退出、同池新 backend 恢复；独立连接观察第一臂没有标记、第二臂恰有一条标记。事务提交前均观察到标记对独立连接不可见。仅输出类别及计数，不保存协议负载、凭据或标识；不重试 COMMIT。
 
 该实验用于区别提交未执行与提交已执行但应答未交付；不能将任一种客户端 I/O 错误直接认定为回滚，也不证明主机崩溃后的持久性、HTTP 客户端响应、真实网络或认证重放语义。执行器只接受冻结基线上单独添加该 Rust 示例的干净提交，使用 Cargo locked build、独立临时数据库和精确标签清理。57 项框架测试、12 项 CI 范围测试、Rust 格式检查通过；实际编译、真 PostgreSQL 和故障注入未验收。
 
@@ -427,12 +429,12 @@ cargo test --locked --test k1_postgres_security_state \
 本次只使用 Rust 集成测试和 PostgreSQL Docker 服务，没有运行 Python 单元测试、集成测试或
 GitHub CI。它覆盖当前 PostgreSQL 安全状态适配器的单次 COMMIT 应答丢失和连接池恢复，不能
 替代冻结探针的五组故障矩阵，也不能证明认证 HTTP 事务、Token 交付、真实网络、TLS、主机崩溃
-持久性或生产部署行为。历史 `check_k0_sqlx_commit_ack.py` 如继续保留，仍是需要 Python 3、
-Docker 和独立 fixture 的编排执行器；本次结果不把该执行器的未运行状态写成通过。
+持久性或生产部署行为。历史 `check_k0_sqlx_commit_ack.py` 已删除；本次结果不把历史执行器的
+未运行状态写成通过。
 
 ## 23. 单用户会话强制接管取消（研究专项已验收）
 
-源码中强制接管先以独立 autocommit UPDATE 撤销旧 refresh session，再记录接管/认证审计，随后独立事务创建新 session 与 Token。新增 [单用户接管取消探针](../../scripts/check_k0_single_session_cancel.py)，沿用冻结基线隔离 lifecycle patch 与单连接池，显式 `single_user_session`。六个新合成账号分别建立旧会话、普通登录 409 冲突对照，两臂各三轮：锁定旧 session 行使撤销 UPDATE 等待；或锁定 refresh_session_tokens 表使旧会话已撤销、新 Token 尚未插入。通过 pg_blocking_pids、静态生命周期标记与已提交聚合状态确认阶段，然后关闭 HTTP socket，在锁释放前观察 Drop 并释放后等待至少两秒。后一臂锁表期间不查询或虚构 token_rows/active_pairs，释放后再单独观察完整计数。记录旧 refresh token 实际成功/拒绝以及恢复登录，再核对新增状态。前一臂允许记录撤销 UPDATE 在 handler 取消后仍可能提交的真实结果（没有接管审计），不能预设回滚。加入独立 DB-free 心跳覆盖持锁与恢复对照。58 项框架与 12 项 CI 范围测试通过，未将合成期望当作真实证据。运行模式 `--auth-cancel-observation --single-session-cancel --observation-base-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f`；当前不启用缓存二进制复用。未涵盖 single_principal_session 其他主体、真实业务 COMMIT 应答丢失、生产性能。真实 fixture 验收见下一小节。
+源码中强制接管先以独立 autocommit UPDATE 撤销旧 refresh session，再记录接管/认证审计，随后独立事务创建新 session 与 Token。新增 单用户接管取消探针（历史脚本 `check_k0_single_session_cancel.py` 已删除），沿用冻结基线隔离 lifecycle patch 与单连接池，显式 `single_user_session`。六个新合成账号分别建立旧会话、普通登录 409 冲突对照，两臂各三轮：锁定旧 session 行使撤销 UPDATE 等待；或锁定 refresh_session_tokens 表使旧会话已撤销、新 Token 尚未插入。通过 pg_blocking_pids、静态生命周期标记与已提交聚合状态确认阶段，然后关闭 HTTP socket，在锁释放前观察 Drop 并释放后等待至少两秒。后一臂锁表期间不查询或虚构 token_rows/active_pairs，释放后再单独观察完整计数。记录旧 refresh token 实际成功/拒绝以及恢复登录，再核对新增状态。前一臂允许记录撤销 UPDATE 在 handler 取消后仍可能提交的真实结果（没有接管审计），不能预设回滚。加入独立 DB-free 心跳覆盖持锁与恢复对照。58 项框架与 12 项 CI 范围测试通过，未将合成期望当作真实证据。运行模式 `--auth-cancel-observation --single-session-cancel --observation-base-sha 55b7ea758d1892a84533fc4485d16e11a7ebec2f`；当前不启用缓存二进制复用。未涵盖 single_principal_session 其他主体、真实业务 COMMIT 应答丢失、生产性能。真实 fixture 验收见下一小节。
 
 ### 23.1 2026-12-15 独立真实验收与安全边界
 
@@ -446,7 +448,7 @@ Docker 和独立 fixture 的编排执行器；本次结果不把该执行器的�
 
 ## 23.2 实际认证会话 COMMIT 应答丢失（研究专项已验收）
 
-复用冻结基线 `55b7ea758d1892a84533fc4485d16e11a7ebec2f` 的隔离 lifecycle tree `8d4301be316a1826c6a351708c0b8c8b1deafea6`，在单连接池、`multi_session`、明文 loopback PostgreSQL 中运行真实 `/v1/auth/token`。新增 [业务提交故障执行器](../../scripts/check_k0_auth_commit_ack.py)，只在 session_insert_pending 静态生命周期窗口同一连接观察到两条 INSERT CommandComplete 后，识别精确 Simple Query COMMIT。六个独立合成账号按两臂交替三轮：禁止转发 COMMIT；或转发 COMMIT 后丢弃精确 CommandComplete(COMMIT)。关闭两侧连接，不自动重试，不保存任何 SQL、凭据、Token 或 PostgreSQL 私有标识。
+复用冻结基线 `55b7ea758d1892a84533fc4485d16e11a7ebec2f` 的隔离 lifecycle tree `8d4301be316a1826c6a351708c0b8c8b1deafea6`，在单连接池、`multi_session`、明文 loopback PostgreSQL 中运行真实 `/v1/auth/token`。新增 业务提交故障执行器（历史脚本 `check_k0_auth_commit_ack.py` 已删除），只在 session_insert_pending 静态生命周期窗口同一连接观察到两条 INSERT CommandComplete 后，识别精确 Simple Query COMMIT。六个独立合成账号按两臂交替三轮：禁止转发 COMMIT；或转发 COMMIT 后丢弃精确 CommandComplete(COMMIT)。关闭两侧连接，不自动重试，不保存任何 SQL、凭据、Token 或 PostgreSQL 私有标识。
 
 预先登记验收判据（不是实测结果）：两臂均必须返回同一 500 公共错误且响应无任何凭据字段；第一臂独立观察到零 session/Token，第二臂恰一个活跃 session/Token 对；两臂可能保留前置认证成功审计（当前冻结实现要求恰一条）。原 backend 退出，readiness 恢复且新 backend 上再次登录成功，新增一个有效会话；完整生命周期标记、独立心跳和容器清理必须核验。任一边界不匹配不得发布成功结果。实际行为仍需核对，不将通用 SQLx 结果或单元测试当成业务实测；仅研究多会话密码登录，不涵盖强制接管、refresh rotation、生产网络与负载。
 
@@ -462,7 +464,7 @@ Docker 和独立 fixture 的编排执行器；本次结果不把该执行器的�
 
 ### 23.2.2 原始证据离线验收（工具已实现）
 
-新增 [业务 COMMIT 离线验收器](../../scripts/check_k0_auth_commit_evidence.py)。必须提交可信运行日志打印的原始 JSON SHA-256 及该次运行的精确 scripts 快照，不能用后续变更的 runner/helper 代替。验收器复核冻结基线/tree、Cargo.lock、运行时与四个脚本/补丁摘要、固定镜像、数据库版本、迁移数、真实六轮状态和公开错误契约、原 backend 退出及新 backend 恢复、代理计数、完整心跳窗口与清理标记。失败诊断、缺失轮次、错误摘要、错误持久状态或不完整心跳均拒绝；完整但调度受扰的结果不当作干净时序通过。调用者须另外关联真实 GitHub Actions 运行、下载 ZIP 并核对其摘要及日志。新增 synthetic 正负例，65 项本地框架测试通过；此时重跑仍未取得真实 JSON。
+新增 业务 COMMIT 离线验收器（历史脚本 `check_k0_auth_commit_evidence.py` 已删除）。必须提交可信运行日志打印的原始 JSON SHA-256 及该次运行的精确 scripts 快照，不能用后续变更的 runner/helper 代替。验收器复核冻结基线/tree、Cargo.lock、运行时与四个脚本/补丁摘要、固定镜像、数据库版本、迁移数、真实六轮状态和公开错误契约、原 backend 退出及新 backend 恢复、代理计数、完整心跳窗口与清理标记。失败诊断、缺失轮次、错误摘要、错误持久状态或不完整心跳均拒绝；完整但调度受扰的结果不当作干净时序通过。调用者须另外关联真实 GitHub Actions 运行、下载 ZIP 并核对其摘要及日志。新增 synthetic 正负例，65 项本地框架测试通过；此时重跑仍未取得真实 JSON。
 
 ```bash
 python3 scripts/check_k0_auth_commit_evidence.py /path/to/result.json \\
@@ -488,11 +490,11 @@ python3 scripts/check_k0_auth_commit_evidence.py /path/to/result.json \\
 
 历史常规吞吐约 52–64 req/s，但已有 22.058 req/s、混合 p99 2818.678 ms 的异常，不得排除。此协议仅为同主机不同 fixture 的短窗配对，十二个配对不是十二次独立主机复验；最近秩 p95/p99 仍是每种子内统计，不合并百分位数。保留锁等待样本及数据库计数，但不从它们推断逐请求原因；未增加逐请求独立心跳或独占主机隔离，不能排除调度干扰。若预算未满足，应先复验和定位，而非进入优化或把历史异常视为可忽略。
 
-[执行器](../../scripts/check_k0_performance_calibration.py) 与单测已实现，72 项本地框架单测通过（其中六项新增校准测试）。真实运行需独立取得并核对八臂原始结果、摘要、候选源码、清理和完整配对结果；不改变 PR #48 的 Draft 状态，不提前进入 K1.2。
+执行器（历史脚本 `check_k0_performance_calibration.py` 已删除） 与单测已实现，72 项本地框架单测通过（其中六项新增校准测试）。真实运行需独立取得并核对八臂原始结果、摘要、候选源码、清理和完整配对结果；不改变 PR #48 的 Draft 状态，不提前进入 K1.2。
 
 ### 23.3.1 独立执行与离线验收
 
-[独立测量工作流 49513756808](https://github.com/bruceblink/Keylo/actions/runs/49513756808) 使用候选 `f0a7832aefdde681b3544c5f0e104571ab878af0`，已启动；未宣告真实结果。新增 [离线校准证据验收器](../../scripts/check_k0_performance_calibration_evidence.py)，核对独立 CI 日志的 result.json SHA-256、精确测量 checkout 的 runner 和 calibration script 摘要、八个独立原始文件以及所有配对、统计量和结论的重新计算。完整但超预算的证据可核验，并保留非零退出；缺失、篡改或重新选择样本不能通过。累计 73 项本地框架单测通过。
+[独立测量工作流 49513756808](https://github.com/bruceblink/Keylo/actions/runs/49513756808) 使用候选 `f0a7832aefdde681b3544c5f0e104571ab878af0`，已启动；未宣告真实结果。新增 离线校准证据验收器（历史脚本 `check_k0_performance_calibration_evidence.py` 已删除），核对独立 CI 日志的 result.json SHA-256、精确测量 checkout 的 runner 和 calibration script 摘要、八个独立原始文件以及所有配对、统计量和结论的重新计算。完整但超预算的证据可核验，并保留非零退出；缺失、篡改或重新选择样本不能通过。累计 73 项本地框架单测通过。
 
 ```bash
 python3 scripts/check_k0_performance_calibration_evidence.py /path/to/aggregate-artifact \
@@ -515,7 +517,7 @@ python3 scripts/check_k0_performance_calibration_evidence.py /path/to/aggregate-
 
 ### 23.3.3 独立原协议复验与未知账号登录负载诊断（事前登记）
 
-下一次独立工作流先使用原测量精确 checkout `f0a7832aefdde681b3544c5f0e104571ab878af0`，重复完全相同 A/A 规则。无论是否超预算均保留独立结果；不得用复验成功覆盖首次失败。第二专项使用 [诊断执行器](../../scripts/check_k0_unknown_login_diagnostic.py) 与新增显式 `--unknown-login-profile`，保持冻结应用源码、数据库镜像、pool=10、并发=4、每个 fixture 的原预热及锁/Redis 控制；两臂 AB、BA、BA、AB，各固定三种子。A 保持原 mixed 负载；B 仅将原位置的 20 次成功密码登录替换为 20 次 readiness，其他请求位置、数量、状态码、未知用户名种子不变。每个 fixture 300 次计量请求，共 2400 次；每个种子内 20 个未知账号请求的独立脱敏延迟样本按原提交顺序保存，逐项重算最近秩 p50/p95/p99、12 个配对有方向的 p95 毫秒差和比率、全体配对中位及最大差。此为诊断，不设事后通过阈值；只在完整数据、精确来源与控制条件一致时可接受证据。阴性或反向结果照常保存。
+下一次独立工作流先使用原测量精确 checkout `f0a7832aefdde681b3544c5f0e104571ab878af0`，重复完全相同 A/A 规则。无论是否超预算均保留独立结果；不得用复验成功覆盖首次失败。第二专项使用 诊断执行器（历史脚本 `check_k0_unknown_login_diagnostic.py` 已删除） 与新增显式 `--unknown-login-profile`，保持冻结应用源码、数据库镜像、pool=10、并发=4、每个 fixture 的原预热及锁/Redis 控制；两臂 AB、BA、BA、AB，各固定三种子。A 保持原 mixed 负载；B 仅将原位置的 20 次成功密码登录替换为 20 次 readiness，其他请求位置、数量、状态码、未知用户名种子不变。每个 fixture 300 次计量请求，共 2400 次；每个种子内 20 个未知账号请求的独立脱敏延迟样本按原提交顺序保存，逐项重算最近秩 p50/p95/p99、12 个配对有方向的 p95 毫秒差和比率、全体配对中位及最大差。此为诊断，不设事后通过阈值；只在完整数据、精确来源与控制条件一致时可接受证据。阴性或反向结果照常保存。
 
 注意：闭环四 worker 模型中替换请求改变到达速率、后台负载与数据库写入；该对照只能说明整个混合负载变化与拒绝路径延迟的关系，不能单独归因 bcrypt/CPU、锁或调度。原 A/A 比较规则不变，尚未达到正式性能门禁。77 项本地框架单测通过；[独立工作流 49526889600](https://github.com/bruceblink/Keylo/actions/runs/49526889600) 使用候选 `89fe4ecd84ab762f3c347b77e721aab287c53075` 已启动；完成后核对两份独立归档及摘要，继续按 K0/K1.1 顺序推进，暂不进入 K1.2。
 
@@ -544,7 +546,7 @@ python3 scripts/check_k0_performance_calibration_evidence.py /path/to/aggregate-
 
 [定向诊断重跑 49528159860](https://github.com/bruceblink/Keylo/actions/runs/49528159860) 使用候选 `b8da7e6c4d9e700ac3d605439f3e4c2167943ebf`，已启动。独立工作流仅运行原诊断，不再次消耗资源重跑已经完整的 A/A 负结果。真实完整诊断结果待核验。
 
-新增 [持久 A/A 原始汇总验收器](../../scripts/check_k0_archived_aa.py)。归档 artifact 到期后，可直接读取仓库存证的完整 result.json，用独立可信运行日志的 SHA-256 校验原始汇总字节、复核精确历史脚本摘要，并在独立 Python 解释器中使用原校准脚本重放八臂规范 JSON 摘要和完整统计结论，不需要重新下载八个 arm 文件。它不声称可恢复原 ZIP 字节；初次验收仍须下载并核对原 ZIP 和九个原始 JSON。不得以当前 runner 替代精确历史脚本。在首次和第二次实际原始归档上复跑均确认 evidence_complete=true、within_proposed_noise_budget=false，退出 1 如预期。新增完整归档、错误可信摘要和缺失样本回归，累计 81 项本地框架单测通过。
+新增 持久 A/A 原始汇总验收器（历史脚本 `check_k0_archived_aa.py` 已删除）。归档 artifact 到期后，可直接读取仓库存证的完整 result.json，用独立可信运行日志的 SHA-256 校验原始汇总字节、复核精确历史脚本摘要，并在独立 Python 解释器中使用原校准脚本重放八臂规范 JSON 摘要和完整统计结论，不需要重新下载八个 arm 文件。它不声称可恢复原 ZIP 字节；初次验收仍须下载并核对原 ZIP 和九个原始 JSON。不得以当前 runner 替代精确历史脚本。在首次和第二次实际原始归档上复跑均确认 evidence_complete=true、within_proposed_noise_budget=false，退出 1 如预期。新增完整归档、错误可信摘要和缺失样本回归，累计 81 项本地框架单测通过。
 
 ```bash
 python3 scripts/check_k0_archived_aa.py docs/design/fixtures/K0_PERFORMANCE_AA_REPEAT.json \
@@ -567,7 +569,7 @@ python3 scripts/check_k0_archived_aa.py docs/design/fixtures/K0_PERFORMANCE_AA_R
 
 前瞻性候选**噪声校准**：吞吐量、成功密码登录 p95、混合 p99 保持原相对判据；未知登录 p95 另行计算每个配对的绝对差 |A-B|（ms），新候选预算为中位差不超过 5 ms、最大差不超过 20 ms。历史两个实验的绝对差中位 2.768/3.2325 ms、最大 6.168/16.105 ms；本次选择向上取整的 5/20 ms 作为尚未观测的新数据的候选校准边界。此为根据已有训练数据选择的新度量与独立 holdout 检查，不是修改此前失败结果或以同一数据事后判通过。报告原比例和新的绝对差两个结论，任何新候选超限仍退出 1。即使 holdout 通过，正式产品非劣效、绝对延迟 SLO 和生产吞吐承诺均未获批准；不得把短路径可容许的测量噪声直接当作产品允许的回归预算。若 holdout 失败，保留结果并先提高隔离/测量精度，不循环扩大预算。
 
-[新 holdout 执行器](../../scripts/check_k0_performance_holdout.py) 有完整 raw 证据及独立复算路径；对原校准器只增加明确的 expected_sha 参数，旧默认 source 和原比率判据保持原样。历史精确脚本仍可通过已保存的 checkout 独立复算。五项新增测试覆盖原比例结论保留、单对极端差、其他门禁保留、旧基线/诊断拒绝、完整证据及缺失文件等，累计 86 项本地框架测试通过。此候选并非已冻结正式性能阈值；不修改应用、生产配置或其他阶段，不提前进入 K1.2。
+新 holdout 执行器（历史脚本 `check_k0_performance_holdout.py` 已删除） 有完整 raw 证据及独立复算路径；对原校准器只增加明确的 expected_sha 参数，旧默认 source 和原比率判据保持原样。历史精确脚本仍可通过已保存的 checkout 独立复算。五项新增测试覆盖原比例结论保留、单对极端差、其他门禁保留、旧基线/诊断拒绝、完整证据及缺失文件等，累计 86 项本地框架测试通过。此候选并非已冻结正式性能阈值；不修改应用、生产配置或其他阶段，不提前进入 K1.2。
 
 ### 23.3.10 新主线 Rebase 预演与 holdout 运行
 
