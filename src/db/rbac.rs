@@ -238,11 +238,13 @@ async fn create_role_with_scope(
 
 /// 获取所有角色
 pub async fn get_all_roles(pool: &PgPool) -> Result<Vec<Role>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let roles = sqlx::query_as::<_, Role>(
         "SELECT id, name, description, assignable_to, system, version, created_at, updated_at FROM roles ORDER BY name",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(roles)
 }
@@ -251,28 +253,32 @@ pub async fn get_all_roles(pool: &PgPool) -> Result<Vec<Role>> {
 pub async fn get_roles_page(pool: &PgPool, limit: i64, offset: i64) -> Result<(Vec<Role>, bool)> {
     let limit = limit.clamp(1, 200);
     let offset = offset.max(0);
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let mut roles = sqlx::query_as::<_, Role>(
         "SELECT id, name, description, assignable_to, system, version, created_at, updated_at FROM roles ORDER BY name, id LIMIT $1 OFFSET $2",
     )
     .bind(limit + 1)
     .bind(offset)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
     let has_more = roles.len() > limit as usize;
     if has_more {
         roles.truncate(limit as usize);
     }
+    transaction.commit().await?;
     Ok((roles, has_more))
 }
 
 /// 根据ID获取角色
 pub async fn get_role_by_id(pool: &PgPool, role_id: &str) -> Result<Option<Role>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let role = sqlx::query_as::<_, Role>(
         "SELECT id, name, description, assignable_to, system, version, created_at, updated_at FROM roles WHERE id = $1",
     )
     .bind(role_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(role)
 }
@@ -380,7 +386,8 @@ pub async fn list_role_change_history(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<RoleChangeHistory>> {
-    Ok(sqlx::query_as::<_, RoleChangeHistory>(
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
+    let history = sqlx::query_as::<_, RoleChangeHistory>(
         r#"
         SELECT id, role_id, version, actor, change_reason, before_state, after_state, created_at
         FROM role_change_history
@@ -392,8 +399,10 @@ pub async fn list_role_change_history(
     .bind(role_id)
     .bind(limit)
     .bind(offset)
-    .fetch_all(pool)
-    .await?)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(history)
 }
 
 /// Loads one recorded role change whose before_state is the exact target for a revert operation.
@@ -402,7 +411,8 @@ pub async fn get_role_change_history(
     role_id: &str,
     version: i64,
 ) -> Result<Option<RoleChangeHistory>> {
-    Ok(sqlx::query_as::<_, RoleChangeHistory>(
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
+    let history = sqlx::query_as::<_, RoleChangeHistory>(
         r#"
         SELECT id, role_id, version, actor, change_reason, before_state, after_state, created_at
         FROM role_change_history
@@ -411,8 +421,10 @@ pub async fn get_role_change_history(
     )
     .bind(role_id)
     .bind(version)
-    .fetch_optional(pool)
-    .await?)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(history)
 }
 
 /// Restores every mutable role field from a historical snapshot when the current version still matches.
@@ -503,11 +515,13 @@ pub async fn create_permission(
 
 /// 获取所有权限
 pub async fn get_all_permissions(pool: &PgPool) -> Result<Vec<Permission>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let permissions = sqlx::query_as::<_, Permission>(
         "SELECT id, name, description, version, created_at, updated_at FROM permissions ORDER BY name",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(permissions)
 }
@@ -522,30 +536,34 @@ pub async fn get_permissions_page(
     let limit = limit.clamp(1, 200);
     let offset = offset.max(0);
     let pattern = prefix.map(|value| format!("{value}%"));
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let mut permissions = sqlx::query_as::<_, Permission>(
         "SELECT id, name, description, version, created_at, updated_at FROM permissions WHERE ($1::text IS NULL OR name LIKE $1) ORDER BY name, id LIMIT $2 OFFSET $3",
     )
     .bind(pattern)
     .bind(limit + 1)
     .bind(offset)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
     let has_more = permissions.len() > limit as usize;
     if has_more {
         permissions.truncate(limit as usize);
     }
+    transaction.commit().await?;
     Ok((permissions, has_more))
 }
 
 /// 按前缀获取权限
 pub async fn get_permissions_by_prefix(pool: &PgPool, prefix: &str) -> Result<Vec<Permission>> {
     let pattern = format!("{}%", prefix);
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let permissions = sqlx::query_as::<_, Permission>(
         "SELECT id, name, description, version, created_at, updated_at FROM permissions WHERE name LIKE $1 ORDER BY name",
     )
     .bind(pattern)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(permissions)
 }
@@ -555,24 +573,28 @@ pub async fn get_permission_by_id(
     pool: &PgPool,
     permission_id: &str,
 ) -> Result<Option<Permission>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let permission = sqlx::query_as::<_, Permission>(
         "SELECT id, name, description, version, created_at, updated_at FROM permissions WHERE id = $1",
     )
     .bind(permission_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(permission)
 }
 
 /// 根据名称获取权限
 pub async fn get_permission_by_name(pool: &PgPool, name: &str) -> Result<Option<Permission>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let permission = sqlx::query_as::<_, Permission>(
         "SELECT id, name, description, version, created_at, updated_at FROM permissions WHERE name = $1",
     )
     .bind(name)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(permission)
 }
@@ -648,7 +670,8 @@ pub async fn list_permission_change_history(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<PermissionChangeHistory>> {
-    Ok(sqlx::query_as::<_, PermissionChangeHistory>(
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
+    let history = sqlx::query_as::<_, PermissionChangeHistory>(
         r#"
         SELECT id, permission_id, version, actor, change_reason, before_state, after_state,
                created_at
@@ -661,8 +684,10 @@ pub async fn list_permission_change_history(
     .bind(permission_id)
     .bind(limit)
     .bind(offset)
-    .fetch_all(pool)
-    .await?)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(history)
 }
 
 /// Loads one recorded permission change whose before_state is the exact target for a revert.
@@ -671,7 +696,8 @@ pub async fn get_permission_change_history(
     permission_id: &str,
     version: i64,
 ) -> Result<Option<PermissionChangeHistory>> {
-    Ok(sqlx::query_as::<_, PermissionChangeHistory>(
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
+    let history = sqlx::query_as::<_, PermissionChangeHistory>(
         r#"
         SELECT id, permission_id, version, actor, change_reason, before_state, after_state,
                created_at
@@ -681,8 +707,10 @@ pub async fn get_permission_change_history(
     )
     .bind(permission_id)
     .bind(version)
-    .fetch_optional(pool)
-    .await?)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(history)
 }
 
 /// Restores every mutable permission field from a snapshot when the caller still has the current version.
@@ -855,6 +883,7 @@ pub async fn revoke_role_from_user(pool: &PgPool, user_id: &str, role_id: &str) 
 
 /// 获取用户的所有角色
 pub async fn get_user_roles(pool: &PgPool, user_id: &str) -> Result<Vec<Role>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let roles = sqlx::query_as::<_, Role>(
         r#"
         SELECT r.id, r.name, r.description, r.assignable_to, r.system, r.version, r.created_at, r.updated_at
@@ -868,24 +897,28 @@ pub async fn get_user_roles(pool: &PgPool, user_id: &str) -> Result<Vec<Role>> {
         "#,
     )
     .bind(user_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(roles)
 }
 
 /// 获取角色的所有用户
 pub async fn get_role_users(pool: &PgPool, role_id: &str) -> Result<Vec<String>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let rows = sqlx::query("SELECT user_id FROM user_roles WHERE role_id = $1")
         .bind(role_id)
-        .fetch_all(pool)
+        .fetch_all(&mut *transaction)
         .await?;
+    transaction.commit().await?;
 
     Ok(rows.into_iter().map(|r| r.get("user_id")).collect())
 }
 
 /// 检查用户是否有特定角色
 pub async fn user_has_role(pool: &PgPool, user_id: &str, role_name: &str) -> Result<bool> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let row = sqlx::query(
         r#"
         SELECT COUNT(*) as count
@@ -900,8 +933,9 @@ pub async fn user_has_role(pool: &PgPool, user_id: &str, role_name: &str) -> Res
     )
     .bind(user_id)
     .bind(role_name)
-    .fetch_one(pool)
+    .fetch_one(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     let count: i64 = row.get::<Option<i64>, _>("count").unwrap_or(0);
     Ok(count > 0)
@@ -911,6 +945,7 @@ pub async fn user_has_role(pool: &PgPool, user_id: &str, role_name: &str) -> Res
 /// This deliberately checks both account class and role scope so old customer
 /// bindings cannot mint or keep management access.
 pub async fn user_is_platform_admin(pool: &PgPool, user_id: &str) -> Result<bool> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let row = sqlx::query(
         r#"
         SELECT COUNT(*) AS count
@@ -925,8 +960,9 @@ pub async fn user_is_platform_admin(pool: &PgPool, user_id: &str) -> Result<bool
         "#,
     )
     .bind(user_id)
-    .fetch_one(pool)
+    .fetch_one(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     let count: i64 = row.get::<Option<i64>, _>("count").unwrap_or(0);
     Ok(count > 0)
@@ -985,6 +1021,7 @@ pub async fn revoke_permission_from_role(
 
 /// 获取角色的所有权限
 pub async fn get_role_permissions(pool: &PgPool, role_id: &str) -> Result<Vec<Permission>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let permissions = sqlx::query_as::<_, Permission>(
         r#"
         SELECT p.id, p.name, p.description, p.version, p.created_at, p.updated_at
@@ -995,18 +1032,21 @@ pub async fn get_role_permissions(pool: &PgPool, role_id: &str) -> Result<Vec<Pe
         "#,
     )
     .bind(role_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(permissions)
 }
 
 /// 获取权限的所有角色
 pub async fn get_permission_roles(pool: &PgPool, permission_id: &str) -> Result<Vec<String>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let rows = sqlx::query("SELECT role_id FROM role_permissions WHERE permission_id = $1")
         .bind(permission_id)
-        .fetch_all(pool)
+        .fetch_all(&mut *transaction)
         .await?;
+    transaction.commit().await?;
 
     Ok(rows.into_iter().map(|r| r.get("role_id")).collect())
 }
@@ -1017,6 +1057,7 @@ pub async fn user_has_permission(
     user_id: &str,
     permission_name: &str,
 ) -> Result<bool> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let row = sqlx::query(
         r#"
         SELECT COUNT(*) as count
@@ -1033,8 +1074,9 @@ pub async fn user_has_permission(
     )
     .bind(user_id)
     .bind(permission_name)
-    .fetch_one(pool)
+    .fetch_one(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     let count: i64 = row.get::<Option<i64>, _>("count").unwrap_or(0);
     Ok(count > 0)
@@ -1042,6 +1084,7 @@ pub async fn user_has_permission(
 
 /// 获取用户的所有权限（通过角色）
 pub async fn get_user_permissions(pool: &PgPool, user_id: &str) -> Result<Vec<Permission>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
     let permissions = sqlx::query_as::<_, Permission>(
         r#"
         SELECT DISTINCT p.id, p.name, p.description, p.version, p.created_at, p.updated_at
@@ -1057,8 +1100,9 @@ pub async fn get_user_permissions(pool: &PgPool, user_id: &str) -> Result<Vec<Pe
         "#,
     )
     .bind(user_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(permissions)
 }
