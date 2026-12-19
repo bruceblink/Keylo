@@ -37,6 +37,8 @@
 - K3 JIT identity mapping 已推送 `8f5676c`，OIDC unlink cleanup/audit 已推送 `578badc`：public OIDC callback 以 active identity source 锚定 Tenant，JIT membership、external subject mapping、观察到的邮箱元数据、固定组织登录检查以及 unlink 后的 session revoke/audit 均使用 source Tenant/Global transaction；`k3_identity_source_path_context` 3/3 通过。其余 identity cleanup/audit、第三方导入、legacy role 写入、其他 legacy pool、RLS 和后台任务仍未完成。
 - K3 background audit cleanup 已推送 `5fc9b83`：audit_logs 和 authorization_audit_logs 清理在显式 Global transaction 内执行；`k3_background_cleanup_context` 1/1 通过。其他后台任务、第三方导入、其他 legacy pool 和 RLS 仍未完成。
 - K3 legacy role/permission writers 已推送 `87ab687`：平台角色、权限、角色绑定、权限绑定和变更历史写入均在显式 Global transaction 内执行；`k3_legacy_role_path_context` 1/1 通过。第三方导入、其他 legacy pool 和 RLS 仍未完成。
+- K3 third-party import 已推送 `845f20a`：导入用户、external identity mapping、固定组织 membership 和 import audit 使用显式 Global/Tenant transaction；`k3_third_party_import_context` 1/1 通过。其他 legacy pool 和 RLS 仍未完成。
+- K3 RLS final preflight 已推送 `548a11e`：14/14 Tenant 表包含 `tenant_id`，当前 0 个 RLS policy、0 个 ENABLE/FORCE RLS 表，运行角色 fixture 为 `NOSUPERUSER/NOBYPASSRLS`，检测到 105 个 direct-pool candidates，preflight status 为 `blocked`；未启用 RLS，因为请求路径、生产 ACL 和部署 schema 证据仍不完整。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的当前决策与待决事项；不代表 K3 已实现。
 - [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、初始化路径、未完成项和下一阶段限制；当前 K0/K1/K2 核心已阶段验收，K3 仍在实施，未进入 K4。
