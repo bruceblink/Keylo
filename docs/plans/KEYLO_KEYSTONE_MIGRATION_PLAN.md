@@ -50,7 +50,7 @@ K2.1 JWT keyset 纯校验切片已补充固定时钟 helper：passive `expires_a
 统一签名 keyset、加密根密钥、跨节点签发/轮换/回滚/恢复；统一会话、撤销、MFA、issuer/cookie；无黏性双实例，通知丢失、滚动兼容、数据库故障场景；明确离线 JWT 与在线撤销语义。密钥迁移不重生成旧密钥。退出：实际两个进程共享数据库通过安全与并发矩阵；数据库高可用另行验收，不夸大保证。
 
 ### K3 — Multi-tenancy Foundation
-建立 Tenant 与租户内 Organization/Department/Membership/Application；迁移原组织语义；默认租户同模型；复合约束、RLS 与事务租户上下文，平台角色隔离。当前 Rust PostgreSQL 17 约束验收已验证现有 Organization/Membership/organization role binding 的孤儿记录拒绝和跨组织 role binding 拒绝，Organization A 的有效 membership binding 通过；该证据不等同 Tenant 表、tenant_id 贯穿、RLS 或事务租户上下文完成。退出：数据映射无孤儿，连接池复用、跨租户、跨应用及后台操作负例全通过；默认单租户体验可用。
+建立 Tenant 与租户内 Organization/Department/Membership/Application；迁移原组织语义；默认租户同模型；复合约束、RLS 与事务租户上下文，平台角色隔离。当前 Rust PostgreSQL 17 约束验收已验证现有 Organization/Membership/organization role binding 的孤儿记录拒绝和跨组织 role binding 拒绝，Organization A 的有效 membership binding 通过；该证据不等同 Tenant 表、tenant_id 贯穿、RLS 或事务租户上下文完成。新增 [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)，记录旧 Organization 到 Tenant 的映射、平台对象范围、NULL 兼容、JWT/session context、RLS 表清单、后台任务和 expand/contract 回滚要求。真实客户清单和生产对象归属尚未提供，因此当前不新增 Tenant migration、不启用 RLS，也不改变运行时授权。退出：数据映射无孤儿，连接池复用、跨租户、跨应用及后台操作负例全通过；默认单租户体验可用。
 
 ### K4 — Enterprise RBAC and API Registry
 角色继承、组合、临时授权、职责分离、委派、最后管理员保护；实际路由注册表、operation_id、method/template、访问类型、权限映射、默认拒绝；OpenAPI 导入先审后发布，第三方 PEP 适配。当前候选基线见 [K4 API 路由注册表基线](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：现有路由由 `startup.rs` 和多个 route module 分散组装，集中注册表、稳定 `operation_id` 和完整权限映射仍未实现。已推送 Rust 候选登记切片：`src/api_registry.rs`、`tests/k4_route_inventory.rs`、`tests/k4_registry_lookup.rs` 和 `tests/k4_registry_validation.rs`，覆盖强类型解析、字段唯一性、只读查询和结构拒绝路径。当前仅登记 9 个 `review_required` 候选挂载项，不等于完整真实路由、权限映射、默认拒绝、跨租户/应用、BOLA/BFLA 或生产消费者验收。退出：100% 真实路由策略分类；公共/协议路由负例，跨租户/应用/方法、撤权、并发、BOLA/BFLA 回归。注册不等于外部执行。
