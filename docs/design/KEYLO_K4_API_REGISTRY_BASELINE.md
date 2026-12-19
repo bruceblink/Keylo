@@ -72,3 +72,6 @@ method/path template 唯一、字段白名单、处理器模块文件、挂载�
 该模块提供按 `operation_id` 或 method/path template 查询登记项的只读 API，但不执行认证、
 授权或路由分派。Rust 检查覆盖 9 个代表性挂载项，
 只证明候选登记项的一致性，不证明运行时路由全量覆盖、权限映射正确或 K4 退出条件已满足。
+新增 `tests/k4_registry_validation.rs` 覆盖重复 `operation_id`、重复 method/path template、
+绝对或路径穿越的源码路径、缺失挂载构造函数以及未审查状态的拒绝结果。该负例检查只证明
+候选数据的结构校验，不证明实际路由或授权行为。
