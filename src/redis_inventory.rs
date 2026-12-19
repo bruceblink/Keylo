@@ -49,7 +49,7 @@ pub enum LegacyKeyMapping {
 }
 
 impl LegacyKeyMapping {
-    fn family(&self) -> &'static str {
+    pub fn family(&self) -> &'static str {
         match self {
             Self::Rate { .. } => "auth:rate",
             Self::Lock { family, .. } => family,
