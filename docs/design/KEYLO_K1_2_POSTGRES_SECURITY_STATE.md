@@ -1,6 +1,6 @@
 # K1.2 PostgreSQL 安全状态实现契约（候选）
 
-日期：2026-12-18。状态：隔离适配器已实现，候选验收继续进行，未授权生产切换。
+日期：2026-12-18。状态：隔离适配器已实现，普通密码认证入口已接入并完成隔离验收，未授权生产切换。
 
 本文件定义 K1.2 的最小实现边界。它承接 K1.1 安全状态契约和 K1.1 权威存储边界契约。本文件不改变当前 Redis 运行时，不自动迁移 Redis 状态，不删除 Redis 依赖，也不处理 OAuth 事务；OAuth 事务属于 K1.3。
 
@@ -14,7 +14,7 @@
 - 成功认证复核接收失败阈值；失败计数达到阈值但缺少活动锁时保留状态并拒绝清除。
 - 两个独立 probe 进程分别创建连接池并竞争同一额度桶，最终结果为一次 `allowed:1`、一次 `exhausted:2`，数据库计数为 2。
 - 隔离非超级用户角色只获得两张安全状态表的 DML；无关表读取、迁移 ledger 写入、`TRUNCATE`、建表和改表均被拒绝，临时角色已清理。
-- 运行入口仍使用现有 Redis 路径。适配器未接入认证、OIDC、MFA 或服务认证请求，也未删除 Redis、迁移旧 Redis 状态或改变发布边界。
+- 运行入口仍使用现有 Redis 路径。PostgreSQL 安全状态复核已接入普通密码认证和 OIDC 密码登录：凭据签发或浏览器会话暴露前会复核用户、主体、凭据版本和登录锁状态；MFA、服务认证和管理认证仍保持原路径。未删除 Redis、迁移旧 Redis 状态或改变发布边界。
 
 本地 PostgreSQL 17 结果只证明该候选适配器在本机隔离环境的当前测试范围内通过。角色测试使用合成临时角色，不代表实际部署角色；独立 CI、生产角色权限、双进程全矩阵和 K1.2 阶段退出条件仍需分别核对。
 
@@ -36,14 +36,14 @@ LOCK-08 中 `check_login_lock` 的连接关闭路径已经由固定矩阵实际�
 
 ### 当前 HEAD 隔离验收记录
 
-当前 HEAD 为 `ae07276`。在 PostgreSQL `17.12` loopback 隔离 Compose 服务中，Rust 验收结果如下：
+当前 HEAD 为 `b021c4188ac7168033fde1226f7e1f99f97d6220`。在 PostgreSQL `17.12` loopback 隔离服务中，Rust 验收结果如下：
 
 - `k1_postgres_fixed_vectors`：2/2，覆盖 RATE-01 至 RATE-09 和 LOCK-01 至 LOCK-08。
 - `k1_postgres_security_state`：29/29，覆盖限流、登录锁定、清理、并发、锁等待、取消和 `COMMIT` 应答丢失。
-- K1.2 范围内的双进程竞争：1/1；`k1_postgres_appstate_security_dual`：1/1；`k1_postgres_role_boundary`：1/1。
-- PostgreSQL 服务完成健康检查和连接核验，测试结束后容器和网络已删除。`cargo fmt --all -- --check`、严格 Clippy 和 `git diff --check` 通过。
+- K1.2 范围内的双进程竞争：1/1；`k1_postgres_appstate_security_dual`：3/3，包含直接复核、过期快照拒绝和 HTTP token 签发前复核；`k1_postgres_role_boundary`：1/1。
+- Rust lib 回归为 244 passed、13 ignored；`cargo check --locked --workspace --all-targets`、`cargo fmt --all -- --check`、严格 Clippy 和 `git diff --check` 通过。测试使用本地 PostgreSQL 17.12 服务并完成实际连接核验。
 
-这些结果证明当前隔离适配器的 Rust/PostgreSQL 验收范围已通过。它们不表示运行时已切换到 PostgreSQL，不表示生产运行角色或生产切换已验收，也不表示 K1 全阶段已完成。生产-only 切换、部署配置和镜像验收继续属于 K1.5；K2 仍不得启动。
+这些结果证明当前隔离适配器和普通密码认证复核的 Rust/PostgreSQL 验收范围已通过。它们不表示运行时已切换到 PostgreSQL，不表示生产运行角色或生产切换已验收，也不表示 K1 全阶段已完成。生产-only 切换、部署配置和镜像验收继续属于 K1.5；K2 的后续工作仍需遵循线性计划和用户授权。
 
 ## 1. 交付范围
 
