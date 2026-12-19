@@ -118,8 +118,12 @@ async fn postgres_security_backend_shares_state_between_instances_and_recovers_a
     .expect("initialize second PostgreSQL security AppState");
 
     let single_key = format!("source:single-{}", Uuid::new_v4().simple());
-    assert!(state_a.allow_auth_request(&single_key, 60, 1).await);
-    assert!(!state_b.allow_auth_request(&single_key, 60, 1).await);
+    // 两个实例同时竞争同一桶，只有一个请求可以获得额度。
+    let (allowed_a, allowed_b) = tokio::join!(
+        state_a.allow_auth_request(&single_key, 60, 1),
+        state_b.allow_auth_request(&single_key, 60, 1),
+    );
+    assert_ne!(allowed_a, allowed_b);
     let single_count: i64 = sqlx::query_scalar(
         "SELECT \"count\" FROM public.security_rate_buckets
          WHERE key_namespace = $1 AND key_logical_key = $2",
