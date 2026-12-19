@@ -5,10 +5,11 @@
 - [Keylo 与 Keystone Phoenix 合并迁移开发计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)：K0–K11 的线性实施与验收。
 - [Keylo Platform 3.0 总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)：目标架构与安全边界。
 - [K1.1 安全状态契约与 Redis 依赖审计](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)：当前静态审计与向量候选，不代表阶段已验收。
-- [K1.1 超时预算复核](../design/KEYLO_K1_TIMEOUT_BUDGET.md)：记录 Rust 验收的固定超时预算，不代表权限或生产验收。
+- [K1.1 超时预算复核](../design/KEYLO_K1_TIMEOUT_BUDGET.md)：记录 Rust 验收的固定数据库预算，不作为 HTTP 时限或阶段阻塞项。
 - [K1.2 PostgreSQL 安全状态实现契约](../design/KEYLO_K1_2_POSTGRES_SECURITY_STATE.md)：记录隔离适配器的限流与登录锁定边界；不代表运行时已切换或阶段已验收。
+- K1.5 使用 PostgreSQL-only 全新安装初始化；旧 Redis 状态迁移、迁移 CLI 和旧数据卷转换不在 3.0 当前范围。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的待决事项；不代表 K3 已实现。
-- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、未完成项和下一阶段限制；不代表任何阶段已完成。
+- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、初始化路径、未完成项和下一阶段限制；不代表任何阶段已完成。
 - [K4 API 路由注册表基线（候选）](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：记录当前路由挂载、访问检查和注册表缺口；不代表 K4 已实现。
 - [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)：历史交付、现有能力及未决安全证据；不作为并行新增路线。
 
