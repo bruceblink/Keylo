@@ -1,5 +1,5 @@
 use anyhow::Result;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 
 use crate::db::token_hash;
 
@@ -48,6 +48,80 @@ pub struct CreateRefreshSessionParams<'a> {
     pub login_ip: Option<&'a str>,
     pub user_agent: Option<&'a str>,
     pub expires_at: i64,
+}
+
+/// Start a refresh-session transaction in explicit Global scope.
+///
+/// Legacy compatibility operations often receive only a session, principal,
+/// or client identifier. They may therefore span more than one Tenant and
+/// must use Global scope unless an exact organization source is resolved in
+/// the same transaction.
+async fn begin_refresh_global_transaction<'a>(
+    pool: &'a PgPool,
+) -> Result<Transaction<'a, Postgres>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    Ok(transaction)
+}
+
+/// Select the source scope for an organization-targeted compatibility query.
+///
+/// The organization and Tenant are resolved after Global scope is selected.
+/// Active records narrow the transaction to the source Tenant. An inactive
+/// organization remains in explicit Global scope so cleanup and revocation can
+/// still close its rows. A missing organization is invalid persisted state and
+/// fails closed.
+async fn set_refresh_source_scope(
+    transaction: &mut Transaction<'_, Postgres>,
+    organization_id: &str,
+) -> Result<()> {
+    crate::db::set_global_scope(transaction).await?;
+    let context = sqlx::query_as::<_, (String, String)>(
+        "SELECT organization.status, tenant.status
+         FROM organizations AS organization
+         INNER JOIN tenants AS tenant ON tenant.id = organization.tenant_id
+         WHERE organization.id = $1",
+    )
+    .bind(organization_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    let Some((organization_status, tenant_status)) = context else {
+        anyhow::bail!("refresh_session_organization_not_found");
+    };
+    if organization_status == "active" && tenant_status == "active" {
+        crate::db::set_public_tenant_context_for_organization(transaction, organization_id).await?;
+    }
+    Ok(())
+}
+
+/// Resolve the one non-platform organization used by a compatibility update.
+///
+/// These APIs do not accept an organization selector. Updating rows from more
+/// than one Tenant in one unscoped statement would bypass the future RLS
+/// boundary, so the operation fails closed when more than one organization is
+/// present. Platform rows are handled separately in Global scope.
+async fn resolve_single_refresh_organization(
+    transaction: &mut Transaction<'_, Postgres>,
+    principal_id: Option<&str>,
+    client_id: Option<&str>,
+) -> Result<Option<String>> {
+    let rows = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT organization_id
+         FROM refresh_sessions
+         WHERE organization_id IS NOT NULL
+           AND ($1::text IS NULL OR principal_id = $1)
+           AND ($2::text IS NULL OR client_id = $2)
+         ORDER BY organization_id",
+    )
+    .bind(principal_id)
+    .bind(client_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    match rows.as_slice() {
+        [] => Ok(None),
+        [organization_id] => Ok(Some(organization_id.clone())),
+        _ => anyhow::bail!("refresh_session_multiple_organizations"),
+    }
 }
 
 /// Lock the rows that make an organization-scoped session valid and report
@@ -156,7 +230,7 @@ pub async fn create_refresh_session(
 ) -> Result<()> {
     // Store the immutable session scope alongside the token hash so later
     // refreshes can prove that a signed organization context still matches it.
-    let mut tx = pool.begin().await?;
+    let mut tx = begin_refresh_global_transaction(pool).await?;
     let refresh_token_hash = token_hash(params.refresh_token);
 
     if let Some(organization_id) = params.organization_id {
@@ -225,7 +299,7 @@ pub async fn consume_and_rotate_refresh_session(
     // Read the session identity first, then lock the organization context before
     // locking refresh rows. Lifecycle writers use that same order when revoking
     // sessions, which prevents a stale membership check from authorizing rotation.
-    let mut tx = pool.begin().await?;
+    let mut tx = begin_refresh_global_transaction(pool).await?;
     let refresh_token_hash = token_hash(refresh_token);
     let new_refresh_token_hash = token_hash(new_refresh_token);
 
@@ -414,6 +488,16 @@ pub async fn revoke_refresh_session(
     session_id: &str,
     reason: Option<&str>,
 ) -> Result<bool> {
+    let mut transaction = begin_refresh_global_transaction(pool).await?;
+    let organization_id: Option<String> =
+        sqlx::query_scalar("SELECT organization_id FROM refresh_sessions WHERE id = $1")
+            .bind(session_id)
+            .fetch_optional(&mut *transaction)
+            .await?
+            .flatten();
+    if let Some(organization_id) = organization_id.as_deref() {
+        set_refresh_source_scope(&mut transaction, organization_id).await?;
+    }
     let result = sqlx::query(
         r#"
         UPDATE refresh_sessions
@@ -424,8 +508,9 @@ pub async fn revoke_refresh_session(
     )
     .bind(session_id)
     .bind(reason)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(result.rows_affected() > 0)
 }
@@ -435,13 +520,15 @@ pub async fn revoke_refresh_session_by_token(
     refresh_token: &str,
     reason: Option<&str>,
 ) -> Result<Option<String>> {
-    let mut tx = pool.begin().await?;
+    let mut tx = begin_refresh_global_transaction(pool).await?;
     let refresh_token_hash = token_hash(refresh_token);
 
     let row = sqlx::query(
         r#"
-        SELECT session_id
+        SELECT refresh_session_tokens.session_id, refresh_sessions.organization_id
         FROM refresh_session_tokens
+        INNER JOIN refresh_sessions
+            ON refresh_sessions.id = refresh_session_tokens.session_id
         WHERE token_hash = $1
         FOR UPDATE
         "#,
@@ -456,6 +543,10 @@ pub async fn revoke_refresh_session_by_token(
     };
 
     let session_id: String = row.get("session_id");
+    let organization_id: Option<String> = row.get("organization_id");
+    if let Some(organization_id) = organization_id.as_deref() {
+        set_refresh_source_scope(&mut tx, organization_id).await?;
+    }
     sqlx::query(
         r#"
         UPDATE refresh_session_tokens
@@ -600,6 +691,10 @@ pub async fn list_refresh_sessions_in_organization_page(
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<RefreshSessionInfo>, bool)> {
+    let mut transaction = begin_refresh_global_transaction(pool).await?;
+    if let Some(organization_id) = organization_id {
+        set_refresh_source_scope(&mut transaction, organization_id).await?;
+    }
     let limit = limit.max(0);
     let rows = sqlx::query(
         r#"
@@ -633,7 +728,7 @@ pub async fn list_refresh_sessions_in_organization_page(
     .bind(login_ip)
     .bind(limit.saturating_add(1))
     .bind(offset.max(0))
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
 
     let has_more = rows.len() > limit as usize;
@@ -655,6 +750,7 @@ pub async fn list_refresh_sessions_in_organization_page(
         })
         .collect::<Vec<_>>();
     sessions.truncate(limit as usize);
+    transaction.commit().await?;
     Ok((sessions, has_more))
 }
 
@@ -673,7 +769,7 @@ pub async fn list_refresh_sessions_in_verified_scope(
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<RefreshSessionInfo>, bool)> {
-    let mut transaction = pool.begin().await?;
+    let mut transaction = begin_refresh_global_transaction(pool).await?;
     if let Some(organization_id) = organization_id {
         if let Some(principal_id) = principal_id {
             crate::db::set_tenant_context_for_organization(
@@ -759,7 +855,7 @@ pub async fn revoke_refresh_session_in_verified_scope(
     session_id: &str,
     reason: Option<&str>,
 ) -> Result<bool> {
-    let mut transaction = pool.begin().await?;
+    let mut transaction = begin_refresh_global_transaction(pool).await?;
     if let Some(organization_id) = organization_id {
         if let Some(principal_id) = principal_id {
             crate::db::set_tenant_context_for_organization(
@@ -800,7 +896,7 @@ pub async fn revoke_principal_refresh_sessions_in_verified_scope(
     organization_id: Option<&str>,
     reason: Option<&str>,
 ) -> Result<u64> {
-    let mut transaction = pool.begin().await?;
+    let mut transaction = begin_refresh_global_transaction(pool).await?;
     if let Some(organization_id) = organization_id {
         if let Some(scope_principal_id) = scope_principal_id {
             crate::db::set_tenant_context_for_organization(
@@ -839,20 +935,46 @@ pub async fn revoke_principal_refresh_sessions(
     principal_id: &str,
     reason: Option<&str>,
 ) -> Result<u64> {
-    let result = sqlx::query(
+    let mut transaction = begin_refresh_global_transaction(pool).await?;
+    let organization_id =
+        resolve_single_refresh_organization(&mut transaction, Some(principal_id), None).await?;
+    let mut revoked = sqlx::query(
         r#"
         UPDATE refresh_sessions
         SET revoked_at = COALESCE(revoked_at, NOW()),
             revoke_reason = COALESCE(revoke_reason, $2)
-        WHERE principal_id = $1 AND revoked_at IS NULL
+        WHERE principal_id = $1
+          AND organization_id IS NULL
+          AND revoked_at IS NULL
         "#,
     )
     .bind(principal_id)
     .bind(reason)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    let mut rows_affected = revoked.rows_affected();
+    if let Some(organization_id) = organization_id {
+        set_refresh_source_scope(&mut transaction, &organization_id).await?;
+        revoked = sqlx::query(
+            r#"
+            UPDATE refresh_sessions
+            SET revoked_at = COALESCE(revoked_at, NOW()),
+                revoke_reason = COALESCE(revoke_reason, $2)
+            WHERE principal_id = $1
+              AND organization_id = $3
+              AND revoked_at IS NULL
+            "#,
+        )
+        .bind(principal_id)
+        .bind(reason)
+        .bind(&organization_id)
+        .execute(&mut *transaction)
+        .await?;
+        rows_affected += revoked.rows_affected();
+    }
+    transaction.commit().await?;
 
-    Ok(result.rows_affected())
+    Ok(rows_affected)
 }
 
 /// Revoke only unexpired, unrevoked sessions bound to one organization.
@@ -862,6 +984,8 @@ pub async fn revoke_organization_refresh_sessions(
     organization_id: &str,
     reason: Option<&str>,
 ) -> Result<u64> {
+    let mut transaction = begin_refresh_global_transaction(pool).await?;
+    set_refresh_source_scope(&mut transaction, organization_id).await?;
     let result = sqlx::query(
         r#"
         UPDATE refresh_sessions
@@ -874,8 +998,9 @@ pub async fn revoke_organization_refresh_sessions(
     )
     .bind(organization_id)
     .bind(reason)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(result.rows_affected())
 }
@@ -885,20 +1010,46 @@ pub async fn revoke_client_refresh_sessions(
     client_id: &str,
     reason: Option<&str>,
 ) -> Result<u64> {
-    let result = sqlx::query(
+    let mut transaction = begin_refresh_global_transaction(pool).await?;
+    let organization_id =
+        resolve_single_refresh_organization(&mut transaction, None, Some(client_id)).await?;
+    let mut revoked = sqlx::query(
         r#"
         UPDATE refresh_sessions
         SET revoked_at = COALESCE(revoked_at, NOW()),
             revoke_reason = COALESCE(revoke_reason, $2)
-        WHERE client_id = $1 AND revoked_at IS NULL
+        WHERE client_id = $1
+          AND organization_id IS NULL
+          AND revoked_at IS NULL
         "#,
     )
     .bind(client_id)
     .bind(reason)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    let mut rows_affected = revoked.rows_affected();
+    if let Some(organization_id) = organization_id {
+        set_refresh_source_scope(&mut transaction, &organization_id).await?;
+        revoked = sqlx::query(
+            r#"
+            UPDATE refresh_sessions
+            SET revoked_at = COALESCE(revoked_at, NOW()),
+                revoke_reason = COALESCE(revoke_reason, $2)
+            WHERE client_id = $1
+              AND organization_id = $3
+              AND revoked_at IS NULL
+            "#,
+        )
+        .bind(client_id)
+        .bind(reason)
+        .bind(&organization_id)
+        .execute(&mut *transaction)
+        .await?;
+        rows_affected += revoked.rows_affected();
+    }
+    transaction.commit().await?;
 
-    Ok(result.rows_affected())
+    Ok(rows_affected)
 }
 
 /// Revoke one principal's sessions for one login client without affecting other users of that client.
@@ -908,40 +1059,101 @@ pub async fn revoke_principal_client_refresh_sessions(
     client_id: &str,
     reason: Option<&str>,
 ) -> Result<u64> {
-    let result = sqlx::query(
+    let mut transaction = begin_refresh_global_transaction(pool).await?;
+    let organization_id =
+        resolve_single_refresh_organization(&mut transaction, Some(principal_id), Some(client_id))
+            .await?;
+    let mut revoked = sqlx::query(
         r#"
         UPDATE refresh_sessions
         SET revoked_at = COALESCE(revoked_at, NOW()),
             revoke_reason = COALESCE(revoke_reason, $3)
-        WHERE principal_id = $1 AND client_id = $2 AND revoked_at IS NULL
+        WHERE principal_id = $1
+          AND client_id = $2
+          AND organization_id IS NULL
+          AND revoked_at IS NULL
         "#,
     )
     .bind(principal_id)
     .bind(client_id)
     .bind(reason)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    let mut rows_affected = revoked.rows_affected();
+    if let Some(organization_id) = organization_id {
+        set_refresh_source_scope(&mut transaction, &organization_id).await?;
+        revoked = sqlx::query(
+            r#"
+            UPDATE refresh_sessions
+            SET revoked_at = COALESCE(revoked_at, NOW()),
+                revoke_reason = COALESCE(revoke_reason, $3)
+            WHERE principal_id = $1
+              AND client_id = $2
+              AND organization_id = $4
+              AND revoked_at IS NULL
+            "#,
+        )
+        .bind(principal_id)
+        .bind(client_id)
+        .bind(reason)
+        .bind(&organization_id)
+        .execute(&mut *transaction)
+        .await?;
+        rows_affected += revoked.rows_affected();
+    }
+    transaction.commit().await?;
 
-    Ok(result.rows_affected())
+    Ok(rows_affected)
 }
 
 pub async fn has_active_refresh_session_for_principal(
     pool: &PgPool,
     principal_id: &str,
 ) -> Result<bool> {
-    let row = sqlx::query(
+    let mut transaction = begin_refresh_global_transaction(pool).await?;
+    let organization_id =
+        resolve_single_refresh_organization(&mut transaction, Some(principal_id), None).await?;
+    let platform_row = sqlx::query(
         r#"
         SELECT 1
         FROM refresh_sessions
         WHERE principal_id = $1
+          AND organization_id IS NULL
           AND revoked_at IS NULL
           AND expires_at > NOW()
         LIMIT 1
         "#,
     )
     .bind(principal_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    if platform_row.is_some() {
+        transaction.commit().await?;
+        return Ok(true);
+    }
 
-    Ok(row.is_some())
+    let active = if let Some(organization_id) = organization_id {
+        set_refresh_source_scope(&mut transaction, &organization_id).await?;
+        sqlx::query(
+            r#"
+            SELECT 1
+            FROM refresh_sessions
+            WHERE principal_id = $1
+              AND organization_id = $2
+              AND revoked_at IS NULL
+              AND expires_at > NOW()
+            LIMIT 1
+            "#,
+        )
+        .bind(principal_id)
+        .bind(organization_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .is_some()
+    } else {
+        false
+    };
+    transaction.commit().await?;
+
+    Ok(active)
 }
