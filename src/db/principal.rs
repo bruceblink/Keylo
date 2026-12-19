@@ -14,6 +14,32 @@ fn subject(principal_type: &str, ref_id: &str) -> String {
     format!("{}:{}", principal_type, ref_id)
 }
 
+/// Begin one explicitly scoped Principal transaction.
+///
+/// Tenant scope is derived from an active membership in the same transaction.
+/// A missing organization selects the explicit platform Global scope. Callers
+/// must not pass a client supplied tenant identifier to this helper.
+async fn begin_principal_scope_transaction<'a>(
+    pool: &'a PgPool,
+    actor_principal_id: Option<&str>,
+    organization_id: Option<&str>,
+) -> Result<sqlx::Transaction<'a, sqlx::Postgres>> {
+    let mut transaction = pool.begin().await?;
+    if let Some(organization_id) = organization_id {
+        let actor_principal_id = actor_principal_id
+            .ok_or_else(|| anyhow::anyhow!("principal_tenant_scope_requires_actor"))?;
+        crate::db::set_tenant_context_for_organization(
+            &mut transaction,
+            actor_principal_id,
+            organization_id,
+        )
+        .await?;
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
+    Ok(transaction)
+}
+
 pub async fn upsert_principal(
     pool: &PgPool,
     principal_type: &str,
@@ -117,6 +143,91 @@ pub async fn list_principals(
             .await?
             .0,
     )
+}
+
+/// List Principals inside one verified Tenant or explicit Global scope.
+#[allow(clippy::too_many_arguments)]
+pub async fn list_principals_page_in_verified_scope(
+    pool: &PgPool,
+    actor_principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    principal_type: Option<&str>,
+    active: Option<bool>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<Principal>, bool)> {
+    let mut transaction =
+        begin_principal_scope_transaction(pool, actor_principal_id, organization_id).await?;
+    let limit = limit.max(0);
+    let mut rows = sqlx::query_as::<_, Principal>(
+        r#"
+        SELECT principal.id, principal.principal_type, principal.subject,
+               principal.ref_id, principal.display_name, principal.active,
+               principal.created_at, principal.updated_at
+        FROM principals AS principal
+        WHERE ($1::text IS NULL OR principal.principal_type = $1)
+          AND ($2::boolean IS NULL OR principal.active = $2)
+          AND (
+              $3::text IS NULL
+              OR EXISTS (
+                  SELECT 1
+                  FROM organization_memberships AS membership
+                  WHERE membership.organization_id = $3
+                    AND membership.principal_id = principal.id
+                    AND membership.status = 'active'
+              )
+          )
+        ORDER BY principal.updated_at DESC, principal.id
+        LIMIT $4 OFFSET $5
+        "#,
+    )
+    .bind(principal_type)
+    .bind(active)
+    .bind(organization_id)
+    .bind(limit.saturating_add(1))
+    .bind(offset.max(0))
+    .fetch_all(&mut *transaction)
+    .await?;
+    let has_more = rows.len() > limit as usize;
+    rows.truncate(limit as usize);
+    transaction.commit().await?;
+    Ok((rows, has_more))
+}
+
+/// Fetch one Principal only when it belongs to the verified Tenant scope.
+pub async fn get_principal_by_id_in_verified_scope(
+    pool: &PgPool,
+    actor_principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    principal_id: &str,
+) -> Result<Option<Principal>> {
+    let mut transaction =
+        begin_principal_scope_transaction(pool, actor_principal_id, organization_id).await?;
+    let principal = sqlx::query_as::<_, Principal>(
+        r#"
+        SELECT principal.id, principal.principal_type, principal.subject,
+               principal.ref_id, principal.display_name, principal.active,
+               principal.created_at, principal.updated_at
+        FROM principals AS principal
+        WHERE principal.id = $1
+          AND (
+              $2::text IS NULL
+              OR EXISTS (
+                  SELECT 1
+                  FROM organization_memberships AS membership
+                  WHERE membership.organization_id = $2
+                    AND membership.principal_id = principal.id
+                    AND membership.status = 'active'
+              )
+          )
+        "#,
+    )
+    .bind(principal_id)
+    .bind(organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(principal)
 }
 
 pub async fn ensure_user_principal(pool: &PgPool, user_id: &str) -> Result<Option<Principal>> {
@@ -429,6 +540,120 @@ pub async fn get_principal_permissions(
     .bind(principal_id)
     .fetch_all(pool)
     .await?)
+}
+
+/// Return effective roles inside an explicitly verified Tenant or Global scope.
+pub async fn get_principal_roles_in_verified_scope(
+    pool: &PgPool,
+    actor_principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    principal_id: &str,
+) -> Result<Vec<Role>> {
+    let mut transaction =
+        begin_principal_scope_transaction(pool, actor_principal_id, organization_id).await?;
+    let roles = if let Some(organization_id) = organization_id {
+        sqlx::query_as::<_, Role>(
+            r#"
+            SELECT role.id, role.name, role.description, role.assignable_to,
+                   role.system, role.version, role.created_at, role.updated_at
+            FROM roles AS role
+            INNER JOIN organization_role_bindings AS binding
+                ON binding.role_id = role.id AND binding.scope = role.scope
+            INNER JOIN organization_memberships AS membership
+                ON membership.organization_id = binding.organization_id
+               AND membership.principal_id = binding.principal_id
+            INNER JOIN organizations AS organization
+                ON organization.id = binding.organization_id
+            WHERE binding.principal_id = $1
+              AND binding.organization_id = $2
+              AND role.scope = 'organization'
+              AND organization.status = 'active'
+              AND membership.status = 'active'
+            ORDER BY role.name
+            "#,
+        )
+        .bind(principal_id)
+        .bind(organization_id)
+        .fetch_all(&mut *transaction)
+        .await?
+    } else {
+        sqlx::query_as::<_, Role>(
+            r#"
+            SELECT role.id, role.name, role.description, role.assignable_to,
+                   role.system, role.version, role.created_at, role.updated_at
+            FROM roles AS role
+            INNER JOIN principal_roles AS binding ON binding.role_id = role.id
+            WHERE binding.principal_id = $1
+              AND role.scope = 'platform'
+            ORDER BY role.name
+            "#,
+        )
+        .bind(principal_id)
+        .fetch_all(&mut *transaction)
+        .await?
+    };
+    transaction.commit().await?;
+    Ok(roles)
+}
+
+/// Return effective permissions inside an explicitly verified Tenant or Global scope.
+pub async fn get_principal_permissions_in_verified_scope(
+    pool: &PgPool,
+    actor_principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    principal_id: &str,
+) -> Result<Vec<Permission>> {
+    let mut transaction =
+        begin_principal_scope_transaction(pool, actor_principal_id, organization_id).await?;
+    let permissions = if let Some(organization_id) = organization_id {
+        sqlx::query_as::<_, Permission>(
+            r#"
+            SELECT DISTINCT permission.id, permission.name, permission.description,
+                            permission.version, permission.created_at, permission.updated_at
+            FROM permissions AS permission
+            INNER JOIN role_permissions AS role_permission
+                ON role_permission.permission_id = permission.id
+            INNER JOIN roles AS role ON role.id = role_permission.role_id
+            INNER JOIN organization_role_bindings AS binding
+                ON binding.role_id = role.id AND binding.scope = role.scope
+            INNER JOIN organization_memberships AS membership
+                ON membership.organization_id = binding.organization_id
+               AND membership.principal_id = binding.principal_id
+            INNER JOIN organizations AS organization
+                ON organization.id = binding.organization_id
+            WHERE binding.principal_id = $1
+              AND binding.organization_id = $2
+              AND role.scope = 'organization'
+              AND organization.status = 'active'
+              AND membership.status = 'active'
+            ORDER BY permission.name
+            "#,
+        )
+        .bind(principal_id)
+        .bind(organization_id)
+        .fetch_all(&mut *transaction)
+        .await?
+    } else {
+        sqlx::query_as::<_, Permission>(
+            r#"
+            SELECT DISTINCT permission.id, permission.name, permission.description,
+                            permission.version, permission.created_at, permission.updated_at
+            FROM permissions AS permission
+            INNER JOIN role_permissions AS role_permission
+                ON role_permission.permission_id = permission.id
+            INNER JOIN roles AS role ON role.id = role_permission.role_id
+            INNER JOIN principal_roles AS binding ON binding.role_id = role.id
+            WHERE binding.principal_id = $1
+              AND role.scope = 'platform'
+            ORDER BY permission.name
+            "#,
+        )
+        .bind(principal_id)
+        .fetch_all(&mut *transaction)
+        .await?
+    };
+    transaction.commit().await?;
+    Ok(permissions)
 }
 
 /// Lists permissions supplied by organization-scoped role bindings in one
@@ -796,6 +1021,66 @@ pub async fn list_authorization_audit_logs_in_organization_page(
     Ok((logs, has_more))
 }
 
+/// List authorization audits in one verified Tenant or explicit Global scope.
+#[allow(clippy::too_many_arguments)]
+pub async fn list_authorization_audit_logs_in_verified_scope(
+    pool: &PgPool,
+    actor_principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    principal_id: Option<&str>,
+    decision: Option<&str>,
+    permission_name: Option<&str>,
+    resource_id: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<AuthorizationAuditLog>, bool)> {
+    // A platform administrator may apply an organization filter while staying
+    // in explicit Global scope. A Tenant administrator must provide the actor
+    // principal so the organization is verified from active membership.
+    let mut transaction = pool.begin().await?;
+    if let Some(actor_principal_id) = actor_principal_id {
+        let organization_id = organization_id
+            .ok_or_else(|| anyhow::anyhow!("principal_tenant_scope_requires_organization"))?;
+        crate::db::set_tenant_context_for_organization(
+            &mut transaction,
+            actor_principal_id,
+            organization_id,
+        )
+        .await?;
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
+    let limit = limit.max(0);
+    let logs = sqlx::query_as::<_, AuthorizationAuditLog>(
+        r#"
+        SELECT id, organization_id, principal_id, decision, permission_name,
+               resource_id, detail, created_at
+        FROM authorization_audit_logs
+        WHERE ($1::text IS NULL OR organization_id = $1)
+          AND ($2::text IS NULL OR principal_id = $2)
+          AND ($3::text IS NULL OR decision = $3)
+          AND ($4::text IS NULL OR permission_name = $4)
+          AND ($5::text IS NULL OR resource_id = $5)
+        ORDER BY created_at DESC, id DESC
+        LIMIT $6 OFFSET $7
+        "#,
+    )
+    .bind(organization_id)
+    .bind(principal_id)
+    .bind(decision)
+    .bind(permission_name)
+    .bind(resource_id)
+    .bind(limit.saturating_add(1))
+    .bind(offset.max(0))
+    .fetch_all(&mut *transaction)
+    .await?;
+    let has_more = logs.len() > limit as usize;
+    let mut logs = logs;
+    logs.truncate(limit as usize);
+    transaction.commit().await?;
+    Ok((logs, has_more))
+}
+
 /// Deletes authorization decisions older than the configured retention window.
 pub async fn cleanup_old_authorization_audit_logs(
     pool: &PgPool,
@@ -809,5 +1094,27 @@ pub async fn cleanup_old_authorization_audit_logs(
     .execute(pool)
     .await?;
 
+    Ok(result.rows_affected())
+}
+
+/// Delete authorization audits only inside one verified scope.
+pub async fn cleanup_old_authorization_audit_logs_in_verified_scope(
+    pool: &PgPool,
+    actor_principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    retention_days: i64,
+) -> Result<u64> {
+    let mut transaction =
+        begin_principal_scope_transaction(pool, actor_principal_id, organization_id).await?;
+    let result = sqlx::query(
+        "DELETE FROM authorization_audit_logs
+         WHERE created_at < NOW() - ($1::text || ' days')::interval
+           AND ($2::text IS NULL OR organization_id = $2)",
+    )
+    .bind(retention_days)
+    .bind(organization_id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
     Ok(result.rows_affected())
 }

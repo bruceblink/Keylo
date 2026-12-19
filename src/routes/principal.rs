@@ -111,6 +111,7 @@ fn verified_session_scope(
 }
 
 async fn list_principals_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Query(query): Query<PrincipalListQuery>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
@@ -118,8 +119,11 @@ async fn list_principals_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let (principals, has_more) = crate::db::list_principals_page(
+    let (scope_principal_id, scope_organization_id) = verified_session_scope(&claims, None)?;
+    let (principals, has_more) = crate::db::list_principals_page_in_verified_scope(
         db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
         query.principal_type.as_deref(),
         query.active,
         query.limit.unwrap_or(50).clamp(1, 200),
@@ -143,6 +147,7 @@ async fn list_principals_handler(
 }
 
 async fn list_authorization_audit_logs_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Query(query): Query<AuthorizationAuditLogListQuery>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
@@ -152,9 +157,12 @@ async fn list_authorization_audit_logs_handler(
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
-    let (logs, has_more) = crate::db::list_authorization_audit_logs_in_organization_page(
+    let (scope_principal_id, scope_organization_id) =
+        verified_session_scope(&claims, query.organization_id.as_deref())?;
+    let (logs, has_more) = crate::db::list_authorization_audit_logs_in_verified_scope(
         db,
-        query.organization_id.as_deref(),
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
         query.principal_id.as_deref(),
         query.decision.as_deref(),
         query.permission_name.as_deref(),
@@ -178,6 +186,7 @@ async fn list_authorization_audit_logs_handler(
 }
 
 async fn cleanup_authorization_audit_logs_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Json(payload): Json<CleanupAuthorizationAuditLogsRequest>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
@@ -189,9 +198,15 @@ async fn cleanup_authorization_audit_logs_handler(
         .retention_days
         .unwrap_or(state.config.audit_log_retention_days)
         .clamp(1, 3650);
-    let deleted = crate::db::cleanup_old_authorization_audit_logs(db, retention_days)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let (scope_principal_id, scope_organization_id) = verified_session_scope(&claims, None)?;
+    let deleted = crate::db::cleanup_old_authorization_audit_logs_in_verified_scope(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        retention_days,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
 
     Ok(Json(json!({
         "success": true,
@@ -277,6 +292,7 @@ async fn revoke_refresh_session_handler(
 }
 
 async fn get_principal_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Path(principal_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
@@ -284,10 +300,16 @@ async fn get_principal_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let principal = crate::db::get_principal_by_id(db, &principal_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?
-        .ok_or(AuthError::NotFound)?;
+    let (scope_principal_id, scope_organization_id) = verified_session_scope(&claims, None)?;
+    let principal = crate::db::get_principal_by_id_in_verified_scope(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &principal_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?
+    .ok_or(AuthError::NotFound)?;
 
     Ok(Json(json!({
         "success": true,
@@ -296,6 +318,7 @@ async fn get_principal_handler(
 }
 
 async fn get_principal_roles_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Path(principal_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
@@ -303,9 +326,15 @@ async fn get_principal_roles_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let roles = crate::db::get_principal_roles(db, &principal_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let (scope_principal_id, scope_organization_id) = verified_session_scope(&claims, None)?;
+    let roles = crate::db::get_principal_roles_in_verified_scope(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &principal_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
 
     Ok(Json(json!({
         "success": true,
@@ -321,14 +350,31 @@ async fn assign_principal_role_handler(
 ) -> ApiResponse {
     crate::routes::mfa::require_recent_mfa_for_user_claims(&state, &claims).await?;
     let db = require_db(&state)?;
-    crate::db::assign_role_to_principal(db, &principal_id, &payload.role_id)
-        .await
-        .map_err(|e| {
+    let assignment = if let Some(organization_id) = claims.organization_id.as_deref() {
+        let actor_principal_id = claims.principal_id.as_deref().ok_or_else(|| {
             (
-                StatusCode::BAD_REQUEST,
-                Json(json!({ "success": false, "error": e.to_string() })),
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"success": false, "error": "Missing principal context"})),
             )
         })?;
+        crate::db::assign_organization_role_as_manager(
+            db,
+            organization_id,
+            actor_principal_id,
+            &principal_id,
+            &payload.role_id,
+        )
+        .await
+        .map(|_| ())
+    } else {
+        crate::db::assign_role_to_principal(db, &principal_id, &payload.role_id).await
+    };
+    assignment.map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "success": false, "error": e.to_string() })),
+        )
+    })?;
     crate::db::create_audit_log(
         db,
         "principal.role_assigned",
@@ -359,9 +405,26 @@ async fn revoke_principal_role_handler(
 ) -> ApiResponse {
     crate::routes::mfa::require_recent_mfa_for_user_claims(&state, &claims).await?;
     let db = require_db(&state)?;
-    let revoked = crate::db::revoke_role_from_principal(db, &principal_id, &role_id)
+    let revoked = if let Some(organization_id) = claims.organization_id.as_deref() {
+        let actor_principal_id = claims.principal_id.as_deref().ok_or_else(|| {
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"success": false, "error": "Missing principal context"})),
+            )
+        })?;
+        crate::db::revoke_organization_role_as_manager(
+            db,
+            organization_id,
+            actor_principal_id,
+            &principal_id,
+            &role_id,
+        )
         .await
-        .map_err(|e| {
+        .map(|_| true)
+    } else {
+        crate::db::revoke_role_from_principal(db, &principal_id, &role_id).await
+    }
+    .map_err(|e| {
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({ "success": false, "error": format!("Failed to revoke principal role: {e}") })),
@@ -397,6 +460,7 @@ async fn revoke_principal_role_handler(
 }
 
 async fn get_principal_effective_permissions_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Path(principal_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
@@ -404,16 +468,32 @@ async fn get_principal_effective_permissions_handler(
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))?;
-    let principal = crate::db::get_principal_by_id(db, &principal_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?
-        .ok_or(AuthError::NotFound)?;
-    let roles = crate::db::get_principal_roles(db, &principal.id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
-    let permissions = crate::db::get_principal_permissions(db, &principal.id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let (scope_principal_id, scope_organization_id) = verified_session_scope(&claims, None)?;
+    let principal = crate::db::get_principal_by_id_in_verified_scope(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &principal_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?
+    .ok_or(AuthError::NotFound)?;
+    let roles = crate::db::get_principal_roles_in_verified_scope(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &principal.id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let permissions = crate::db::get_principal_permissions_in_verified_scope(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &principal.id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
 
     Ok(Json(json!({
         "success": true,
