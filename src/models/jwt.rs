@@ -630,6 +630,8 @@ mod tests {
     use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
     use rsa::rand_core::OsRng;
     use rsa::RsaPrivateKey;
+    use std::fs;
+    use std::path::{Path, PathBuf};
 
     fn sample_claims(state: &AppState) -> Claims {
         Claims {
@@ -649,6 +651,94 @@ mod tests {
             iat: chrono::Utc::now().timestamp(),
             jti: "rotation-test-jti".to_string(),
         }
+    }
+
+    /// 创建共享 key 目录中的初始 active keyset。
+    fn keyset_config(root: &Path) -> Config {
+        let mut config = Config::default();
+        let path = |name: &str| root.join(name).display().to_string();
+        config.jwt_private_key_path = path("private.pem");
+        config.jwt_public_key_path = path("public.pem");
+        config.jwt_key_id_path = path("key-id");
+        config.jwt_passive_private_key_path = path("passive-private.pem");
+        config.jwt_passive_public_key_path = path("passive-public.pem");
+        config.jwt_passive_key_id_path = path("passive-key-id");
+        config.jwt_passive_key_expires_at_path = path("passive-key-expires-at");
+        let (private_key, public_key) = crate::config::generate_rsa_key_pair().unwrap();
+        config.jwt_private_key_pem = private_key.clone();
+        config.jwt_public_key_pem = public_key.clone();
+        config.jwt_key_id = "initial".to_string();
+        fs::write(&config.jwt_private_key_path, private_key).unwrap();
+        fs::write(&config.jwt_public_key_path, public_key).unwrap();
+        fs::write(&config.jwt_key_id_path, &config.jwt_key_id).unwrap();
+        config
+    }
+
+    /// 从共享目录重新读取 active/passive 文件，模拟第二个进程重载。
+    fn reload_keyset(config: &Config) -> Config {
+        let mut restored = config.clone();
+        restored.jwt_private_key_pem = fs::read_to_string(&config.jwt_private_key_path).unwrap();
+        restored.jwt_public_key_pem = fs::read_to_string(&config.jwt_public_key_path).unwrap();
+        restored.jwt_key_id = fs::read_to_string(&config.jwt_key_id_path).unwrap();
+        let read_optional = |path: &str| fs::read_to_string(path).ok();
+        restored.jwt_passive_private_key_pem = read_optional(&config.jwt_passive_private_key_path);
+        restored.jwt_passive_public_key_pem = read_optional(&config.jwt_passive_public_key_path);
+        restored.jwt_passive_key_id = read_optional(&config.jwt_passive_key_id_path);
+        restored.jwt_passive_key_expires_at =
+            read_optional(&config.jwt_passive_key_expires_at_path)
+                .and_then(|value| value.trim().parse().ok());
+        restored
+    }
+
+    /// 按现有七文件布局持久化一次完整 keyset 变更。
+    fn persist_keyset(
+        config: &Config,
+        active: (&str, &str, &str),
+        passive: Option<(&str, &str, &str, &str)>,
+    ) -> Result<(), String> {
+        let (passive_private, passive_public, passive_id, passive_expiry) = passive
+            .map(|value| (Some(value.1), Some(value.2), Some(value.0), Some(value.3)))
+            .unwrap_or((None, None, None, None));
+        crate::jwt_key_storage::persist(
+            config,
+            &[
+                crate::jwt_key_storage::KeyFileChange {
+                    path: &config.jwt_passive_private_key_path,
+                    contents: passive_private,
+                    private: true,
+                },
+                crate::jwt_key_storage::KeyFileChange {
+                    path: &config.jwt_passive_public_key_path,
+                    contents: passive_public,
+                    private: false,
+                },
+                crate::jwt_key_storage::KeyFileChange {
+                    path: &config.jwt_passive_key_id_path,
+                    contents: passive_id,
+                    private: false,
+                },
+                crate::jwt_key_storage::KeyFileChange {
+                    path: &config.jwt_passive_key_expires_at_path,
+                    contents: passive_expiry,
+                    private: false,
+                },
+                crate::jwt_key_storage::KeyFileChange {
+                    path: &config.jwt_private_key_path,
+                    contents: Some(active.1),
+                    private: true,
+                },
+                crate::jwt_key_storage::KeyFileChange {
+                    path: &config.jwt_public_key_path,
+                    contents: Some(active.2),
+                    private: false,
+                },
+                crate::jwt_key_storage::KeyFileChange {
+                    path: &config.jwt_key_id_path,
+                    contents: Some(active.0),
+                    private: false,
+                },
+            ],
+        )
     }
 
     #[test]
@@ -772,6 +862,109 @@ mod tests {
             keys.decode_token(&new_token),
             Err(AuthError::InvalidToken)
         ));
+    }
+
+    #[test]
+    fn two_key_instances_reload_rotation_overlap_rollback_and_retirement() {
+        let root = std::env::temp_dir().join(format!(
+            "keylo-k22-keyset-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        struct TempKeysetDir(PathBuf);
+        impl Drop for TempKeysetDir {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _root_guard = TempKeysetDir(root.clone());
+        let config = keyset_config(&root);
+        let keys_a = Keys::from_config(&config).expect("first key instance should load");
+        let mut keys_b =
+            Keys::from_config(&reload_keyset(&config)).expect("second key instance should load");
+        assert_eq!(keys_b.active_key_id(), "initial");
+        let state = AppState::default();
+        let old_claims = sample_claims(&state);
+        let old_token = keys_a.sign_token(&old_claims).unwrap();
+        let old_id = keys_a.active_key_id();
+        let (next_private, next_public) = crate::config::generate_rsa_key_pair().unwrap();
+        let next_expiry = chrono::Utc::now().timestamp() + 300;
+        let next_expiry_text = next_expiry.to_string();
+
+        keys_a
+            .rotate_at_with_persistence(
+                "k22-next",
+                &next_private,
+                &next_public,
+                next_expiry,
+                || {
+                    persist_keyset(
+                        &config,
+                        ("k22-next", &next_private, &next_public),
+                        Some((
+                            &old_id,
+                            &config.jwt_private_key_pem,
+                            &config.jwt_public_key_pem,
+                            &next_expiry_text,
+                        )),
+                    )
+                },
+            )
+            .unwrap();
+        keys_b = Keys::from_config(&reload_keyset(&config)).unwrap();
+        assert_eq!(keys_b.active_key_id(), "k22-next");
+        assert_eq!(keys_b.passive_key_ids(), vec![old_id.clone()]);
+        assert!(keys_b.decode_token(&old_token).is_ok());
+        let next_token = keys_a.sign_token(&old_claims).unwrap();
+        assert!(keys_b.decode_token(&old_token).is_ok());
+        assert!(keys_b.decode_token(&next_token).is_ok());
+
+        let rollback_expiry = chrono::Utc::now().timestamp() + 300;
+        let rollback_expiry_text = rollback_expiry.to_string();
+        keys_a
+            .rollback_at_with_persistence(&old_id, rollback_expiry, || {
+                persist_keyset(
+                    &config,
+                    (
+                        &old_id,
+                        &config.jwt_private_key_pem,
+                        &config.jwt_public_key_pem,
+                    ),
+                    Some((
+                        "k22-next",
+                        &next_private,
+                        &next_public,
+                        &rollback_expiry_text,
+                    )),
+                )
+            })
+            .unwrap();
+        keys_b = Keys::from_config(&reload_keyset(&config)).unwrap();
+        assert_eq!(keys_b.active_key_id(), old_id);
+        assert_eq!(keys_b.passive_key_ids(), vec!["k22-next".to_string()]);
+        assert!(keys_b.decode_token(&next_token).is_ok());
+
+        keys_a
+            .retire_with_persistence("k22-next", || {
+                persist_keyset(
+                    &config,
+                    (
+                        &old_id,
+                        &config.jwt_private_key_pem,
+                        &config.jwt_public_key_pem,
+                    ),
+                    None,
+                )
+            })
+            .unwrap();
+        keys_b = Keys::from_config(&reload_keyset(&config)).unwrap();
+        assert_eq!(keys_b.active_key_id(), old_id);
+        assert!(keys_b.passive_key_ids().is_empty());
+        assert!(matches!(
+            keys_b.decode_token(&next_token),
+            Err(AuthError::InvalidToken)
+        ));
+        assert!(keys_b.decode_token(&old_token).is_ok());
     }
 
     #[test]
