@@ -1,6 +1,7 @@
 //! 该文件使用真实 PostgreSQL 17 验收 typed security-state key 调用前校验。
 //! 测试默认忽略，只有设置 `TEST_DATABASE_URL` 并启动隔离数据库时才执行；
-//! 本切片不持久化 digest metadata，也不改变 AppState、Redis 或 local 路径。
+//! 本切片只持久化 OAuth typed digest metadata；rate/lock metadata、AppState、
+//! Redis 和 local 路径仍保持未切换状态。
 
 use chrono::Utc;
 use keylo::db::{
@@ -161,10 +162,31 @@ async fn typed_oauth_key_preflights_text_storage_and_rejects_replay() {
     cleanup_oauth(&pool, &state).await;
 
     assert_eq!(store.store_typed(&key, &transaction).await, Ok(()));
+    let metadata: (Vec<u8>, i16, i16, String, String) = sqlx::query_as(
+        "SELECT state_digest, state_key_version, state_key_family,
+                state_key_namespace, state_key_logical_key
+         FROM public.oauth_authorization_transactions
+         WHERE state = $1",
+    )
+    .bind(&state)
+    .fetch_one(&pool)
+    .await
+    .expect("read typed OAuth metadata");
+    assert_eq!(metadata.0.as_slice(), key.digest());
+    assert_eq!(metadata.1, 1);
+    assert_eq!(metadata.2, 3);
+    assert_eq!(metadata.3, "oauth");
+    assert_eq!(metadata.4, state);
     assert_eq!(
         store.store_typed(&key, &transaction).await,
         Err(OAuthTransactionStoreError::Duplicate)
     );
+    let wrong_namespace = SecurityStateKey::oauth("wrong", &state).expect("wrong namespace key");
+    assert!(store
+        .consume_typed(&wrong_namespace)
+        .await
+        .expect("wrong namespace must be a safe miss")
+        .is_none());
     let consumed = store
         .consume_typed(&key)
         .await
@@ -176,6 +198,32 @@ async fn typed_oauth_key_preflights_text_storage_and_rejects_replay() {
         .await
         .expect("consume typed OAuth replay")
         .is_none());
+
+    cleanup_oauth(&pool, &state).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the K1.5 Rust acceptance step"]
+async fn typed_oauth_consume_does_not_fallback_to_legacy_text_rows() {
+    let pool = test_pool().await;
+    let store = PostgresOAuthTransactionStore::new(pool.clone());
+    let state = uuid::Uuid::new_v4().to_string();
+    let transaction = oauth_transaction(state.clone(), Utc::now().timestamp() + 300);
+    let key = SecurityStateKey::oauth("oauth", &state).expect("OAuth key");
+    cleanup_oauth(&pool, &state).await;
+
+    assert_eq!(store.store(&transaction).await, Ok(()));
+    assert!(store
+        .consume_typed(&key)
+        .await
+        .expect("typed consume of legacy row")
+        .is_none());
+    assert!(store
+        .consume(&state)
+        .await
+        .expect("raw consume of legacy row")
+        .is_some());
 
     cleanup_oauth(&pool, &state).await;
     pool.close().await;

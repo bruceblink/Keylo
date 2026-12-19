@@ -30,8 +30,8 @@ impl PostgresOAuthTransactionStore {
         Self { pool }
     }
 
-    /// 在使用现有 text state 事务存储前执行 v1 typed key 调用前校验。
-    /// 元数据迁移获准前不会持久化摘要；该方法不改变存储结构。
+    /// 校验 v1 typed key 并在同一事务中写入 digest 元数据。
+    /// raw text state 仍由 `store` 单独保留，旧行不会被补写元数据。
     pub async fn store_typed(
         &self,
         key: &SecurityStateKey,
@@ -41,11 +41,11 @@ impl PostgresOAuthTransactionStore {
         {
             return Err(OAuthTransactionStoreError::Invalid);
         }
-        self.store(transaction).await
+        self.store_with_metadata(Some(key), transaction).await
     }
 
     /// 校验状态族和 canonical logical state 后消费 typed OAuth state。
-    /// state digest 迁移获准前，底层一次性 text state 事务保持不变。
+    /// 只有完整匹配的 digest 元数据可以消费；旧 text-only 行安全返回 None。
     pub async fn consume_typed(
         &self,
         key: &SecurityStateKey,
@@ -55,12 +55,49 @@ impl PostgresOAuthTransactionStore {
         {
             return Err(OAuthTransactionStoreError::Invalid);
         }
-        self.consume(key.logical_key()).await
+        let mut database_transaction = begin_oauth_transaction(&self.pool)
+            .await
+            .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
+        let row = sqlx::query_scalar::<_, serde_json::Value>(
+            "DELETE FROM public.oauth_authorization_transactions
+             WHERE state_digest = $1
+               AND state_key_version = $2
+               AND state_key_family = $3
+               AND state_key_namespace = $4
+               AND state_key_logical_key = $5
+               AND state = $5
+               AND expires_at > CURRENT_TIMESTAMP
+             RETURNING transaction",
+        )
+        .bind(key.digest().to_vec())
+        .bind(i16::from(key.version()))
+        .bind(i16::from(key.family() as u8))
+        .bind(key.namespace())
+        .bind(key.logical_key())
+        .fetch_optional(&mut *database_transaction)
+        .await
+        .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
+        database_transaction
+            .commit()
+            .await
+            .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
+        row.map(|payload| {
+            serde_json::from_value(payload).map_err(|_| OAuthTransactionStoreError::Unavailable)
+        })
+        .transpose()
     }
 
     /// Insert one validated transaction and reject a repeated state key.
     pub async fn store(
         &self,
+        transaction: &OAuthAuthorizationTransaction,
+    ) -> Result<(), OAuthTransactionStoreError> {
+        self.store_with_metadata(None, transaction).await
+    }
+
+    async fn store_with_metadata(
+        &self,
+        key: Option<&SecurityStateKey>,
         transaction: &OAuthAuthorizationTransaction,
     ) -> Result<(), OAuthTransactionStoreError> {
         let now = Utc::now().timestamp();
@@ -73,17 +110,38 @@ impl PostgresOAuthTransactionStore {
             .ok_or(OAuthTransactionStoreError::Invalid)?;
         let payload =
             serde_json::to_value(transaction).map_err(|_| OAuthTransactionStoreError::Invalid)?;
+        let (
+            state_digest,
+            state_key_version,
+            state_key_family,
+            state_key_namespace,
+            state_key_logical_key,
+        ) = key.map_or((None, None, None, None, None), |key| {
+            (
+                Some(key.digest().to_vec()),
+                Some(i16::from(key.version())),
+                Some(i16::from(key.family() as u8)),
+                Some(key.namespace().to_owned()),
+                Some(key.logical_key().to_owned()),
+            )
+        });
         let mut database_transaction = begin_oauth_transaction(&self.pool)
             .await
             .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
         match sqlx::query(
             "INSERT INTO public.oauth_authorization_transactions
-                 (state, transaction, expires_at)
-             VALUES ($1, $2, $3)",
+                 (state, transaction, expires_at, state_digest, state_key_version,
+                  state_key_family, state_key_namespace, state_key_logical_key)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(transaction.state())
         .bind(payload)
         .bind(expires_at)
+        .bind(state_digest)
+        .bind(state_key_version)
+        .bind(state_key_family)
+        .bind(state_key_namespace)
+        .bind(state_key_logical_key)
         .execute(&mut *database_transaction)
         .await
         {
