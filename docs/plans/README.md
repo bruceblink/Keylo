@@ -64,7 +64,7 @@
 - K3 auth Tenant claim lookup 已推送 `4d94c2a`：JWT `tenant_id` 查询先选择显式 Global，再核验 active Organization membership；`k3_auth_tenant_claim_rls_scope` fresh PostgreSQL 17 1/1 通过，覆盖 JWT Tenant claim、跨 Tenant/unknown Organization 拒绝和连接池 scope 清理。
 - K3 customer-support Tenant lookup 已推送 `12f7910`：客服 token 的 Organization Tenant 查询使用显式 Global helper，并拒绝 active、disabled 或 unknown Organization 的无效状态；`k3_customer_support_route_rls_scope` fresh PostgreSQL 17 1/1 通过，现有 customer-support HTTP integration 的 `tenant_id` claim 断言保持通过，并覆盖连接池 scope 清理。
 - K3 identity cleanup RLS scope 已推送 `d0e702b`：identity source reconfigure、session revoke、Tenant audit、OIDC unlink cleanup 使用 source Tenant，平台审计使用显式 Global；`k3_identity_cleanup_audit_rls` fresh PostgreSQL 17、`NOSUPERUSER/NOBYPASSRLS` 1/1 通过，覆盖 scope 清理。
-- K3 background RLS scope 已推送 `04b8647`：Global audit/authorization cleanup、detached audit writer 和强制删除失败回滚使用显式 scope；`k3_background_rls_scope` fresh PostgreSQL 17 1/1 通过，覆盖 scope 清理和回滚结果。
+- K3 background RLS scope 已推送 `04b8647`：Global audit/authorization cleanup、detached audit writer 和强制删除失败回滚使用显式 scope；`k3_background_rls_scope` 在 fresh PostgreSQL 17、`NOSUPERUSER/NOBYPASSRLS` fixture 中 1/1 通过，覆盖 scope 清理和回滚结果。
 - 上述八个切片已完成本地 Rust/PostgreSQL 17 验收。生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍待独立验收，K3 继续实施，不进入 K4。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的当前决策与待决事项；不代表 K3 已实现。

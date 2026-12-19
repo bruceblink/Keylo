@@ -119,7 +119,7 @@ K3 后续定向验收已补充：`5692074` 完成 resource update/get/history/re
 
 随后已推送 `d0e702b`，完成 identity cleanup RLS scope 验收；identity source reconfigure、session revoke、Tenant audit 和 OIDC unlink cleanup 使用 source Tenant，平台审计使用显式 Global，`k3_identity_cleanup_audit_rls` fresh PostgreSQL 17、`NOSUPERUSER/NOBYPASSRLS` 1/1 通过，覆盖 scope 清理。
 
-随后已推送 `04b8647`，完成 background RLS scope 验收；Global audit/authorization cleanup、detached audit writer 和强制删除失败回滚使用显式 scope，`k3_background_rls_scope` fresh PostgreSQL 17 1/1 通过，覆盖 scope 清理和回滚结果。上述八个切片均已完成 Rust/PostgreSQL 17 定向验收；生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍待独立验收，K3 不进入 K4。
+随后已推送 `04b8647`，完成 background RLS scope 验收；Global audit/authorization cleanup、detached audit writer 和强制删除失败回滚使用显式 scope，`k3_background_rls_scope` 在 fresh PostgreSQL 17、`NOSUPERUSER/NOBYPASSRLS` fixture 中 1/1 通过，覆盖 scope 清理和回滚结果。上述八个切片均已完成定向验收；生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍待独立验收，K3 不进入 K4。
 
 ## 6. 工程交付与验收
 
