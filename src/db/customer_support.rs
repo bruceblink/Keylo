@@ -191,6 +191,13 @@ pub async fn create_customer_support_audit_log(
     params: CreateCustomerSupportAuditLogParams<'_>,
 ) -> Result<CustomerSupportAuditLog> {
     let params = validate_audit_log_params(&params)?;
+    let mut transaction = pool.begin().await?;
+    crate::db::set_tenant_context_for_organization_if_member(
+        &mut transaction,
+        params.actor_principal_id.as_deref(),
+        &params.organization_id,
+    )
+    .await?;
     let audit_log = sqlx::query_as::<_, CustomerSupportAuditLog>(
         r#"
         INSERT INTO customer_support_audit_logs
@@ -211,8 +218,10 @@ pub async fn create_customer_support_audit_log(
     .bind(params.target_id)
     .bind(params.outcome)
     .bind(params.denial_reason)
-    .fetch_one(pool)
+    .fetch_one(&mut *transaction)
     .await?;
+
+    transaction.commit().await?;
 
     Ok(audit_log)
 }
@@ -223,6 +232,12 @@ async fn create_customer_support_audit_log_in_transaction(
     params: CreateCustomerSupportAuditLogParams<'_>,
 ) -> Result<CustomerSupportAuditLog> {
     let params = validate_audit_log_params(&params)?;
+    crate::db::set_tenant_context_for_organization_if_member(
+        transaction,
+        params.actor_principal_id.as_deref(),
+        &params.organization_id,
+    )
+    .await?;
     let audit_log = sqlx::query_as::<_, CustomerSupportAuditLog>(
         r#"
         INSERT INTO customer_support_audit_logs
@@ -389,6 +404,12 @@ pub async fn create_customer_support_access_grant(
     let mut transaction = pool.begin().await?;
     lock_active_customer_organization(&mut transaction, organization_id).await?;
     lock_active_customer_support_principal(&mut transaction, support_principal_id).await?;
+    crate::db::set_tenant_context_for_organization_if_member(
+        &mut transaction,
+        Some(granted_by_principal_id),
+        organization_id,
+    )
+    .await?;
 
     let grant = sqlx::query_as::<_, CustomerSupportAccessGrant>(
         r#"
@@ -625,6 +646,13 @@ pub async fn revoke_customer_support_access_grant(
         transaction.commit().await?;
         return Ok(Some(CustomerSupportAccessGrantDetail { grant, operations }));
     }
+
+    crate::db::set_tenant_context_for_organization_if_member(
+        &mut transaction,
+        Some(revoked_by_principal_id),
+        &grant.organization_id,
+    )
+    .await?;
 
     let grant = sqlx::query_as::<_, CustomerSupportAccessGrant>(
         r#"
