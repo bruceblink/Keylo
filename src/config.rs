@@ -1177,7 +1177,10 @@ impl Config {
             }
         }
 
-        if self.is_production() && self.oauth_state_backend != "postgres" {
+        // 任一安全状态后端未使用 PostgreSQL 时，生产启动都必须校验 Redis 凭据。
+        if self.is_production()
+            && (self.oauth_state_backend != "postgres" || self.security_state_backend != "postgres")
+        {
             if redis_url_source_is_plaintext() {
                 errors.push(
                     "REDIS_URL/REDIS_URL_FILE cannot be used in production; use REDIS_PASSWORD_ENC or REDIS_PASSWORD_ENC_FILE"
@@ -2267,6 +2270,43 @@ mod tests {
         let err = config.validate_for_database_startup().unwrap_err();
 
         assert!(err.contains("Redis URL must include Redis ACL username and password"));
+    }
+
+    #[test]
+    fn production_postgres_oauth_requires_redis_for_auto_security_backend() {
+        let mut config = valid_config();
+        config.environment = "production".to_string();
+        config.oauth_state_backend = "postgres".to_string();
+        config.security_state_backend = "auto".to_string();
+        config.redis_url = None;
+
+        let err = config.validate_for_database_startup().unwrap_err();
+
+        assert!(err.contains("REDIS_PASSWORD_ENC"));
+    }
+
+    #[test]
+    fn production_postgres_oauth_requires_redis_for_explicit_security_redis() {
+        let mut config = valid_config();
+        config.environment = "production".to_string();
+        config.oauth_state_backend = "postgres".to_string();
+        config.security_state_backend = "redis".to_string();
+        config.redis_url = None;
+
+        let err = config.validate_for_database_startup().unwrap_err();
+
+        assert!(err.contains("REDIS_PASSWORD_ENC"));
+    }
+
+    #[test]
+    fn production_postgres_backends_do_not_require_redis() {
+        let mut config = valid_config();
+        config.environment = "production".to_string();
+        config.oauth_state_backend = "postgres".to_string();
+        config.security_state_backend = "postgres".to_string();
+        config.redis_url = None;
+
+        assert!(config.validate_for_database_startup().is_ok());
     }
 
     #[test]
