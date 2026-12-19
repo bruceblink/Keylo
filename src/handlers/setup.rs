@@ -319,7 +319,7 @@ pub async fn setup_status(
     require_setup_enabled(&state)?;
 
     let database_url_ok = !state.config.database_url.trim().is_empty();
-    let redis_required = state.config.is_production();
+    let redis_required = redis_required_for_setup(&state.config);
     let admin_id_configured = state
         .config
         .admin_client_id
@@ -408,6 +408,11 @@ pub async fn setup_status(
         checks,
         endpoints: setup_endpoints(&state),
     }))
+}
+
+/// PostgreSQL OAuth backend does not require Redis for production setup checks.
+fn redis_required_for_setup(config: &crate::config::Config) -> bool {
+    config.is_production() && config.oauth_state_backend != "postgres"
 }
 
 fn normalized_required(field_name: &str, value: Option<String>) -> Result<String, AuthError> {
@@ -577,7 +582,7 @@ pub async fn setup_initialize(
 mod tests {
     use super::{
         database_connection_failure_check, first_non_blank, jwt_keys_check, migration_check,
-        migration_status_failure_check, redis_check, setup_endpoints,
+        migration_status_failure_check, redis_check, redis_required_for_setup, setup_endpoints,
         PRODUCTION_GENERATED_JWT_KEYS_MESSAGE, REDIS_INVALID_CONFIG_MESSAGE,
     };
     use crate::{config::Config, state::AppState};
@@ -678,6 +683,17 @@ mod tests {
         assert!(check.required);
         assert_eq!(check.message, REDIS_INVALID_CONFIG_MESSAGE);
         assert!(!check.message.contains("secret"));
+    }
+
+    #[test]
+    fn postgres_oauth_backend_does_not_require_redis_for_setup() {
+        let config = Config {
+            environment: "production".to_string(),
+            oauth_state_backend: "postgres".to_string(),
+            redis_url: None,
+            ..Config::default()
+        };
+        assert!(!redis_required_for_setup(&config));
     }
 
     #[test]
