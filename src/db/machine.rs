@@ -819,45 +819,93 @@ pub async fn get_machine_principal_scope(
     pool: &PgPool,
     principal_id: &str,
 ) -> Result<Option<MachinePrincipalScope>> {
-    let principal = crate::db::get_principal_by_id(pool, principal_id).await?;
+    let mut transaction = pool.begin().await?;
+    // Scope metadata is the locator for a later Tenant read. Start from an
+    // explicit Global scope so a pooled connection never performs the lookup
+    // with an inherited or missing transaction setting.
+    crate::db::set_global_scope(&mut transaction).await?;
+    let principal = sqlx::query_as::<_, Principal>(
+        "SELECT id, principal_type, subject, ref_id, display_name, active,
+                created_at, updated_at
+         FROM principals
+         WHERE id = $1",
+    )
+    .bind(principal_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
     let Some(principal) = principal else {
+        transaction.commit().await?;
         return Ok(None);
     };
+    if !principal.active {
+        transaction.commit().await?;
+        return Ok(None);
+    }
     let scope = match principal.principal_type.as_str() {
         "service" => sqlx::query(
-            "SELECT scope_kind, organization_id FROM service_clients WHERE service_id = $1",
+            "SELECT scope_kind, organization_id, active
+             FROM service_clients
+             WHERE service_id = $1",
         )
         .bind(&principal.ref_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *transaction)
         .await?
         .map(|row| {
             (
                 row.get::<String, _>("scope_kind"),
                 row.get::<Option<String>, _>("organization_id"),
+                row.get::<bool, _>("active"),
             )
         }),
         "device" => sqlx::query(
             "SELECT scope_kind, organization_id FROM device_principal_scopes WHERE principal_id = $1",
         )
         .bind(&principal.id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *transaction)
         .await?
         .map(|row| {
             (
                 row.get::<String, _>("scope_kind"),
                 row.get::<Option<String>, _>("organization_id"),
+                true,
             )
         }),
         _ => None,
     };
-    Ok(scope.and_then(|(scope_kind, organization_id)| {
-        scope_is_well_formed(&scope_kind, organization_id.as_deref()).then_some(
-            MachinePrincipalScope {
-                principal,
-                scope_kind,
-                organization_id,
-            },
+    let Some((scope_kind, organization_id, machine_active)) = scope else {
+        transaction.commit().await?;
+        return Ok(None);
+    };
+    if !machine_active || !scope_is_well_formed(&scope_kind, organization_id.as_deref()) {
+        transaction.commit().await?;
+        return Ok(None);
+    }
+    if let Some(organization_id) = organization_id.as_deref() {
+        let organization_is_active: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1
+                 FROM organizations AS organization
+                 INNER JOIN tenants AS tenant ON tenant.id = organization.tenant_id
+                 WHERE organization.id = $1
+                   AND organization.status = 'active'
+                   AND tenant.status = 'active'
+             )",
         )
+        .bind(organization_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+        if !organization_is_active {
+            transaction.commit().await?;
+            return Ok(None);
+        }
+        crate::db::set_public_tenant_context_for_organization(&mut transaction, organization_id)
+            .await?;
+    }
+    transaction.commit().await?;
+    Ok(Some(MachinePrincipalScope {
+        principal,
+        scope_kind,
+        organization_id,
     }))
 }
 
