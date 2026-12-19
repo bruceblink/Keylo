@@ -41,7 +41,7 @@ impl std::fmt::Debug for OAuthProviderSecret {
 /// independent browser proof is retained; no upstream token or secret is stored.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct OAuthAuthorizationTransaction {
+pub struct OAuthAuthorizationTransaction {
     version: u8,
     pub(crate) state: String,
     pub(crate) expires_at: i64,
@@ -53,7 +53,7 @@ pub(crate) struct OAuthAuthorizationTransaction {
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum OAuthTransactionPurpose {
+pub enum OAuthTransactionPurpose {
     Login,
     Link {
         user_id: String,
@@ -66,7 +66,7 @@ pub(crate) enum OAuthTransactionPurpose {
 pub(crate) const OAUTH_TRANSACTION_TTL_SECONDS: i64 = 600;
 
 impl OAuthAuthorizationTransaction {
-    pub(crate) fn new(
+    pub fn new(
         state: String,
         expires_at: i64,
         provider: &OAuthProvider,
@@ -83,6 +83,16 @@ impl OAuthAuthorizationTransaction {
             purpose,
             browser_digest: hex::encode(Sha256::digest(browser_proof.as_bytes())),
         }
+    }
+
+    /// Return the canonical state identifier used as the transaction key.
+    pub fn state(&self) -> &str {
+        &self.state
+    }
+
+    /// Return the Unix expiry used by storage backends and cleanup jobs.
+    pub fn expires_at(&self) -> i64 {
+        self.expires_at
     }
 
     pub(crate) fn valid_at(&self, state: &str, now: i64) -> bool {
