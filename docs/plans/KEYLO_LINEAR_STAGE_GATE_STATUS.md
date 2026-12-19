@@ -22,7 +22,7 @@
 
 ## 当前 HEAD 核心隔离验收记录
 
-当前 HEAD 为 `1b5a0e9`。K1.2 核心代码证据来自 `b021c41`，后续 HEAD 增加了 Auth0 preset、PostgreSQL-only Compose 配置修复、K2.2 HTTP 测试 fixture 修复、真实 OS 进程 refresh-session 验收和 K3 五个基础切片。以下结果记录 K0/K1、K2 核心隔离 Rust 验收及 K3 基础切片；数据库 HA、真实生产切换和其他外部边界保持独立。
+当前 HEAD 为 `3b97ceb`。K1.2 核心代码证据来自 `b021c41`，后续 HEAD 增加了 Auth0 preset、PostgreSQL-only Compose 配置修复、K2.2 HTTP 测试 fixture 修复、真实 OS 进程 refresh-session 验收和 K3 六个基础切片。以下结果记录 K0/K1、K2 核心隔离 Rust 验收及 K3 基础切片；数据库 HA、真实生产切换和其他外部边界保持独立。
 
 - **K0 初始化与基础 schema**：`k0_schema_baseline` 1/1；SQLx migration ledger、checksum、失败记录和 6 张核心表通过。`k4_default_ordinary_role` Rust 验收 1/1，核对 `ordinary_user` 稳定身份、三项只读菜单、注册和管理员创建时的默认角色、`super_admin` seed、`admin.full` 及幂等初始化。该测试仅作为 K0 初始化证据，不启动 K4 功能开发。
 - **K0 失败和恢复路径**：`rate11_postgres_transaction_cancellation_does_not_commit_partial_state`、`rate12_postgres_pool_exhaustion_returns_unavailable_and_recovers`、`rate13_postgres_lost_commit_ack_returns_unavailable_without_replay`、`lock08_postgres_complete_success_lost_commit_ack_is_unavailable`、`lock08_postgres_recheck_lost_commit_ack_returns_unavailable_without_replay` 共 5/5 通过。结果覆盖取消、连接池恢复和提交应答丢失的拒绝行为；未知提交不被解释为回滚或成功。
@@ -39,6 +39,7 @@
 - **K3 事务 Tenant context 切片**：已推送 `9bdb81c`，新增 `VerifiedTenantId` 和显式 PostgreSQL transaction helper。只有同一 transaction 内核验 active Tenant 与 principal active membership 后才能调用 `SET LOCAL keylo.tenant_id`；缺失、unknown、disabled Tenant 被拒绝。Rust PostgreSQL 17 测试 `k3_tenant_context` 1/1 覆盖读取 current_setting、commit/rollback、连接池复用和 task cancel 清理。该 helper 尚未接入所有请求路径，RLS 未启用。
 - **K3 devices/machine credentials/refresh sessions Tenant scope 切片**：已推送 `531743b`，新增可重跑 migration `20261222110000_add_tenant_scope_to_machine_and_refresh.sql`，为 `device_principal_scopes`、`machine_credentials` 和 `refresh_sessions` 增加 `tenant_id`；按 `organization_id` 回填，平台行保留 NULL；未知或错配映射明确失败；新增组织/Tenant parity CHECK、复合外键、Tenant 索引、自动填充/错配拒绝 trigger 和机器/refresh scope immutable 约束。`set_tenant_context_for_organization` 由数据库 Organization 映射和 active membership 派生已核验 Tenant，并接入设备、机器凭据及 refresh 创建/更新/rotation 的部分路径。Rust PostgreSQL 17 `k3_machine_refresh_tenant_scope` 1/1 覆盖 migration body 重跑幂等、平台/组织行、跨 Tenant 拒绝、refresh rotation 和 device scope；现有 database integration 两个相关测试各 1/1。RLS 未启用。
 - **K3 sessions/browser sessions/audit Tenant scope 切片**：已推送 `1b5a0e9`，新增可重跑 migration `20261222120000_add_tenant_scope_to_sessions_and_audit.sql`，为 `sessions`、`oidc_browser_sessions`、`audit_logs` 和 `authorization_audit_logs` 增加 `tenant_id`；按 user/principal membership 或 Organization 回填，平台和无租户审计记录保留 NULL，未知 Organization 与多 Tenant 歧义明确失败；新增 parity CHECK、Tenant 索引、scope trigger 和 authorization audit immutable 约束。`create_session`、`create_browser_session`、`create_audit_log` 和 `create_authorization_audit_log_in_organization` 接入已核验 Tenant context。Rust PostgreSQL 17 `k3_sessions_audit_tenant_scope` 1/1 覆盖 migration body 重跑、browser/session/audit 平台与组织范围、跨 Tenant 拒绝和 context 复用；database audit 3/3；browser integration 3/3。customer support、RLS 和 JWT/session 全流程未完成。
+- **K3 customer support Tenant scope 切片**：已推送 `3b97ceb`，新增可重跑 migration `20261222130000_add_tenant_scope_to_customer_support.sql`，为 `customer_support_access_grants`、`customer_support_access_grant_operations` 和 `customer_support_audit_logs` 增加 `tenant_id`；按 Organization 回填，未知 Organization 明确失败；新增 parity CHECK、复合外键、Tenant 索引、scope trigger 和 grant/audit immutable 约束。客服 grant、operation、创建/撤销审计写入接入已核验 membership context，保留跨组织客服授权语义。Rust PostgreSQL 17 `k3_customer_support_tenant_scope` 1/1 覆盖迁移重跑、授权/操作/审计范围、跨 Tenant 拒绝、撤销审计和 context 复用；现有 customer_support integration 1/1。RLS、JWT/session 全流程和后台任务未完成。
 
 本记录不把真实生产运行角色授权、远程 CI、外部消费者兼容、历史性能诊断、生产数据迁移、镜像 digest、多节点或真实 Auth0/GitHub 网络写成 K0/K1/K2 核心阻塞。K0/K1 核心阶段和 K2 IAM 核心阶段已完成验收，生产数据迁移留在 K10，消费者迁移留在 K11；数据库 HA 和生产窗口按独立部署范围核对。
 
@@ -53,7 +54,7 @@
 | K1.4 OIDC metadata cache | 阶段验收 / 核心完成 | `handlers::identity` 10/10；setup PostgreSQL backend no-Redis 1/1；capacity/TTL 1/1；eviction/late-version 1/1；Auth0 OIDC mock 已通过 | 多节点行为和集群协调进入 K2 | 是 |
 | K1.5 PostgreSQL-only 新安装 | 阶段验收 / 核心完成 | `1e50618` 的 Compose config/build、PostgreSQL 17 启动、迁移、seed-admin、runtime/数据库重启恢复、运行角色权限、healthz/readyz/metrics、管理员 API 和 HTTP 回归通过 | 真实生产切换、镜像 digest 发布和多节点部署保持独立边界 | 是 |
 | K2 Cluster-ready IAM | 阶段验收 / 核心完成 | K2.1 JWT keyset 9/9 + 7/7；K2.2 refresh session 2/2、MFA recovery 1/1、blacklist 2/2；真实 OS 进程 refresh-session 1/1；真实 PostgreSQL 17 Rust 验收见上文 | 数据库 HA、生产密钥窗口、生产撤销时限、Passkey 和完整生产多进程矩阵保持独立边界 | 是 |
-| K3 Multi-tenancy | 实施中 / Tenant scope 基础切片已完成 | [Tenant 决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)；`f3049b1`、`0bfda73`、`9bdb81c`、`531743b`、`1b5a0e9`；`k3_tenant_default`、`k3_core_tenant_scope`、`k3_tenant_context`、`k3_machine_refresh_tenant_scope`、`k3_sessions_audit_tenant_scope` 各 1/1；[组织约束测试](../../tests/k3_organization_scope_constraints.rs)；database audit 3/3；browser integration 3/3 | customer support、helper 的全部请求路径和后台任务接入、JWT/session 全流程、RLS、回滚方案仍需独立切片；旧生产组织映射不在新安装切片 | 否 |
+| K3 Multi-tenancy | 实施中 / Tenant scope 基础切片已完成 | [Tenant 决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)；`f3049b1`、`0bfda73`、`9bdb81c`、`531743b`、`1b5a0e9`、`3b97ceb`；`k3_tenant_default`、`k3_core_tenant_scope`、`k3_tenant_context`、`k3_machine_refresh_tenant_scope`、`k3_sessions_audit_tenant_scope`、`k3_customer_support_tenant_scope` 各 1/1；[组织约束测试](../../tests/k3_organization_scope_constraints.rs)；database audit 3/3；browser integration 3/3；customer_support integration 1/1 | helper 的全部请求路径和后台任务接入、JWT/session 全流程、RLS、回滚方案仍需独立切片；旧生产组织映射不在新安装切片 | 否 |
 | K4 Enterprise RBAC/API Registry | 暂停 | [候选 API registry 基线](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)、候选 registry Rust 测试和角色图测试 | 全量路由分类、权限映射、默认拒绝、角色继承 runtime 接入、BOLA/BFLA、撤权并发和生产消费者 | 否；K4 stash 已暂停 |
 | K5 ABAC Policy Engine | 待开始 | 无阶段退出证据 | AST、策略校验、默认拒绝、数据范围、撤权、分页和导出约束 | 否 |
 | K6 Administration Console | 待开始 | 无阶段退出证据 | React/Vite 页面、真实浏览器写操作和错误状态闭环 | 否 |
@@ -69,7 +70,7 @@
 
 1. K0/K1 核心 Rust、PostgreSQL 17.12 和 PostgreSQL-only Compose 基础项已完成阶段验收。
 2. 保持真实生产切换、镜像 digest、K10 生产数据迁移和 K11 消费者兼容的独立范围，不把它们扩大为 K1 核心阻塞。
-3. K2.1 JWT keyset、K2.2 会话/撤销/MFA 核心切片和 refresh-session 真实进程边界已完成阶段验收。K3-D01/D02 新安装 profile、核心对象、devices/machine credentials/refresh sessions、browser sessions/audit scope 和事务 context helper 的部分路径接入已完成；下一项处理 customer support 或其余已批准的 K3 对象，并补齐 JWT/session 全流程与后台路径，K4 stash 继续保持暂停。
+3. K2.1 JWT keyset、K2.2 会话/撤销/MFA 核心切片和 refresh-session 真实进程边界已完成阶段验收。K3-D01/D02 新安装 profile、核心对象、devices/machine credentials/refresh sessions、browser sessions/audit、customer support scope 和事务 context helper 的部分路径接入已完成；下一项补齐 JWT/session 全流程、后台路径或其余已批准的 K3 对象，K4 stash 继续保持暂停。
 
 历史 Redis journal、dual-run、旧卷转换和 Redis→PostgreSQL 迁移 CLI 不属于 3.0 全新安装范围。新安装直接使用 PostgreSQL-only 初始化。
 
