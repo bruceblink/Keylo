@@ -73,6 +73,24 @@ async fn fetch_cached_oidc_discovery(
         return Ok(discovery);
     }
 
+    let _fill_guard = state.oidc_upstream_metadata_fill_lock.lock().await;
+    if let Some(discovery) = state
+        .oidc_upstream_metadata_cache
+        .read()
+        .await
+        .get(&source.id)
+        .filter(|entry| {
+            upstream_cache_entry_is_fresh(
+                entry,
+                source,
+                state.config.oidc_metadata_cache_ttl_seconds,
+            )
+        })
+        .map(|entry| entry.discovery.clone())
+    {
+        return Ok(discovery);
+    }
+
     let document = client
         .get(oidc_discovery_url(&config.issuer))
         .send()
@@ -115,6 +133,26 @@ async fn fetch_cached_oidc_jwks(
     client: &reqwest::Client,
     force_refresh: bool,
 ) -> Result<crate::models::OidcUpstreamJwks, AuthError> {
+    if !force_refresh {
+        if let Some(jwks) = state
+            .oidc_upstream_metadata_cache
+            .read()
+            .await
+            .get(&source.id)
+            .filter(|entry| {
+                upstream_cache_entry_is_fresh(
+                    entry,
+                    source,
+                    state.config.oidc_metadata_cache_ttl_seconds,
+                ) && entry.discovery.jwks_uri == discovery.jwks_uri
+            })
+            .and_then(|entry| entry.jwks.clone())
+        {
+            return Ok(jwks);
+        }
+    }
+
+    let _fill_guard = state.oidc_upstream_metadata_fill_lock.lock().await;
     if !force_refresh {
         if let Some(jwks) = state
             .oidc_upstream_metadata_cache
@@ -1229,6 +1267,72 @@ mod tests {
         .unwrap_err();
 
         assert!(matches!(error, AuthError::InvalidRequest(_)));
+    }
+
+    #[tokio::test]
+    async fn concurrent_oidc_discovery_misses_share_one_upstream_fill() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let observed_requests = requests.clone();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            observed_requests.fetch_add(1, Ordering::SeqCst);
+            let mut request = [0_u8; 1024];
+            let _ = stream.read(&mut request).await.unwrap();
+            let body = format!(
+                r#"{{"issuer":"http://127.0.0.1:{port}","authorization_endpoint":"http://127.0.0.1:{port}/authorize","token_endpoint":"http://127.0.0.1:{port}/token","jwks_uri":"http://127.0.0.1:{port}/jwks","response_types_supported":["code"]}}"#
+            );
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(), body
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let state = AppState::default();
+        let now = Utc::now();
+        let source = IdentitySource {
+            id: "single-flight-source".to_string(),
+            name: "single-flight-source".to_string(),
+            source_type: "oidc_upstream".to_string(),
+            display_name: "Single flight source".to_string(),
+            description: None,
+            config: json!({}),
+            claim_mapping: json!({}),
+            jit_enabled: true,
+            auto_link_enabled: true,
+            active: true,
+            allowed_user_class: "external_customer".to_string(),
+            organization_strategy: "none".to_string(),
+            organization_id: None,
+            created_at: now,
+            updated_at: now,
+        };
+        let issuer = format!("http://127.0.0.1:{port}");
+        let config = serde_json::from_value(json!({
+            "issuer": issuer,
+            "client_id": "single-flight-client",
+            "client_secret": "single-flight-secret",
+            "redirect_uri": "http://127.0.0.1/callback"
+        }))
+        .unwrap();
+        let client = reqwest::Client::new();
+        let (first, second) = tokio::join!(
+            fetch_cached_oidc_discovery(&state, &source, &config, &client),
+            fetch_cached_oidc_discovery(&state, &source, &config, &client),
+        );
+        assert!(first.is_ok());
+        assert_eq!(second.unwrap().issuer, first.unwrap().issuer);
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+        server.await.unwrap();
     }
 
     #[test]

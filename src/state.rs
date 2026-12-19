@@ -66,6 +66,8 @@ pub struct AppState {
     /// Validated upstream Discovery/JWKS metadata keyed by source id.
     pub oidc_upstream_metadata_cache: Arc<RwLock<HashMap<String, OidcUpstreamMetadataCacheEntry>>>,
     oidc_upstream_metadata_cache_order: Arc<Mutex<VecDeque<String>>>,
+    /// Serialize cache misses so one source does not trigger duplicate upstream fills.
+    pub(crate) oidc_upstream_metadata_fill_lock: Arc<Mutex<()>>,
 
     /// Process-local HTTP metrics exposed through the Prometheus text endpoint.
     pub runtime_metrics: Arc<RuntimeMetrics>,
@@ -675,6 +677,7 @@ impl AppState {
             migration_jobs: Arc::new(RwLock::new(HashMap::new())),
             oidc_upstream_metadata_cache: Arc::new(RwLock::new(HashMap::new())),
             oidc_upstream_metadata_cache_order: Arc::new(Mutex::new(VecDeque::new())),
+            oidc_upstream_metadata_fill_lock: Arc::new(Mutex::new(())),
             runtime_metrics: Arc::new(RuntimeMetrics::new()),
         })
     }
