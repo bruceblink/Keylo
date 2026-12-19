@@ -3,60 +3,17 @@
 //! 该测试只核对登记范围内的字段、唯一性和源码构造函数存在。
 //! 它不把候选登记表解释为完整运行时路由覆盖或授权验收。
 
-use serde::Deserialize;
+use keylo::api_registry::{candidate_registry, AccessType, HttpMethod, OrganizationScope};
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-const REGISTRY_JSON: &str =
-    include_str!("../docs/design/fixtures/K4_API_ROUTE_REGISTRY_CANDIDATE.json");
-
-const ACCESS_TYPES: &[&str] = &[
-    "public",
-    "authenticated",
-    "user",
-    "admin",
-    "platform_admin",
-    "service",
-    "customer_support",
-    "setup",
-];
-const HTTP_METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
-const ORGANIZATION_SCOPES: &[&str] = &["none", "active", "path_resource"];
-
-#[derive(Debug, Deserialize)]
-struct Registry {
-    schema_version: u32,
-    scope: String,
-    status: String,
-    entries: Vec<Entry>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Entry {
-    operation_id: String,
-    method: String,
-    path_template: String,
-    access_type: String,
-    required_permissions: Vec<String>,
-    organization_scope: String,
-    application_scope: String,
-    handler_module: String,
-    mount_constructor: String,
-    source_path: String,
-    status: String,
-}
-
-fn registry() -> Registry {
-    serde_json::from_str(REGISTRY_JSON).expect("K4 candidate registry must be valid JSON")
-}
-
 #[test]
 fn candidate_registry_has_unique_operations_and_templates() {
-    let registry = registry();
+    let registry = candidate_registry().expect("K4 candidate registry must be valid");
     assert_eq!(registry.schema_version, 1);
     assert_eq!(registry.scope, "candidate_mount_groups");
-    assert_eq!(registry.status, "review_required");
+    assert_eq!(registry.status.as_str(), "review_required");
     assert!(!registry.entries.is_empty());
 
     let operation_ids = registry
@@ -73,7 +30,7 @@ fn candidate_registry_has_unique_operations_and_templates() {
     let method_templates = registry
         .entries
         .iter()
-        .map(|entry| (entry.method.as_str(), entry.path_template.as_str()))
+        .map(|entry| (entry.method, entry.path_template.as_str()))
         .collect::<HashSet<_>>();
     assert_eq!(
         method_templates.len(),
@@ -84,34 +41,26 @@ fn candidate_registry_has_unique_operations_and_templates() {
 
 #[test]
 fn candidate_registry_entries_reference_known_mount_groups() {
-    let registry = registry();
+    let registry = candidate_registry().expect("K4 candidate registry must be valid");
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut access_types = HashSet::new();
 
     for entry in &registry.entries {
         assert!(
-            HTTP_METHODS.contains(&entry.method.as_str()),
+            HttpMethod::ALL.contains(&entry.method),
             "unsupported HTTP method: {}",
-            entry.method
+            entry.method.as_str()
         );
         assert!(
             entry.path_template.starts_with('/'),
             "path template must start with '/': {}",
             entry.path_template
         );
-        assert!(
-            ACCESS_TYPES.contains(&entry.access_type.as_str()),
-            "unknown access type: {}",
-            entry.access_type
-        );
-        assert!(
-            ORGANIZATION_SCOPES.contains(&entry.organization_scope.as_str()),
-            "unknown organization scope: {}",
-            entry.organization_scope
-        );
+        assert!(AccessType::ALL.contains(&entry.access_type));
+        assert!(OrganizationScope::ALL.contains(&entry.organization_scope));
         assert!(!entry.application_scope.trim().is_empty());
         assert!(!entry.handler_module.trim().is_empty());
-        assert_eq!(entry.status, "review_required");
+        assert_eq!(entry.status.as_str(), "review_required");
 
         let source = root.join(&entry.source_path);
         assert!(
@@ -130,14 +79,15 @@ fn candidate_registry_entries_reference_known_mount_groups() {
         for permission in &entry.required_permissions {
             assert!(!permission.trim().is_empty());
         }
-        access_types.insert(entry.access_type.as_str());
+        access_types.insert(entry.access_type);
     }
 
-    assert_eq!(access_types.len(), ACCESS_TYPES.len());
-    for access_type in ACCESS_TYPES {
+    assert_eq!(access_types.len(), AccessType::ALL.len());
+    for access_type in AccessType::ALL {
         assert!(
-            access_types.contains(access_type),
-            "candidate registry must cover {access_type}"
+            access_types.contains(&access_type),
+            "candidate registry must cover {}",
+            access_type.as_str()
         );
     }
 }

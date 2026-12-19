@@ -65,8 +65,9 @@
 
 本文件是 K4 候选基线，不表示 K4 已实现或已完成。K4 仍需要维护者确定 operation 命名、权限映射、组织/应用范围和外部消费者兼容策略，再进入生产路由注册和全量负例验收。
 
-已新增 `docs/design/fixtures/K4_API_ROUTE_REGISTRY_CANDIDATE.json` 和
-`tests/k4_route_inventory.rs`。该 Rust 检查覆盖 9 个代表性挂载项，验证
-`operation_id` 唯一、method/path template 唯一、access type 白名单、组织范围字段和
-路由构造函数源文件存在。该检查只证明候选登记项的一致性，不证明运行时路由全量覆盖、
-权限映射正确或 K4 退出条件已满足。
+已新增 `docs/design/fixtures/K4_API_ROUTE_REGISTRY_CANDIDATE.json`、只读的
+`src/api_registry.rs` 和 `tests/k4_route_inventory.rs`。该 Rust 模块把候选登记表解析为
+强类型访问类型、组织范围、HTTP method 和路由登记项，并校验 `operation_id` 唯一、
+method/path template 唯一、字段白名单、处理器模块文件、挂载构造函数和源文件引用。
+该模块只描述接口，不参与运行时路由构造或授权执行。Rust 检查覆盖 9 个代表性挂载项，
+只证明候选登记项的一致性，不证明运行时路由全量覆盖、权限映射正确或 K4 退出条件已满足。
