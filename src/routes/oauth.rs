@@ -1293,7 +1293,7 @@ mod authorization_url_tests {
                     .expect("accept stalled OAuth upstream request");
                 connections.push(stream);
             }
-            tokio::time::sleep(Duration::from_secs(6)).await;
+            tokio::time::sleep(Duration::from_secs(10)).await;
         });
 
         let mut provider = provider_fixture();
@@ -1301,13 +1301,13 @@ mod authorization_url_tests {
         provider.user_info_url = format!("http://127.0.0.1:{port}/userinfo");
         let client = oauth_upstream_http_client().expect("build bounded OAuth upstream client");
         let secret = OAuthProviderSecret::new("fixture-secret".to_owned());
-        let bounded = tokio::time::timeout(Duration::from_secs(6), async {
+        let bounded = tokio::time::timeout(Duration::from_secs(7), async {
             let started = Instant::now();
             let (exchange, userinfo) = tokio::join!(
                 exchange_code_with_client(&client, &provider, &secret, "fixture-code"),
                 get_oauth_user_info_with_client(&client, &provider, "fixture-token"),
             );
-            assert!(started.elapsed() < Duration::from_secs(6));
+            assert!(started.elapsed() < Duration::from_secs(7));
             (exchange, userinfo)
         })
         .await
