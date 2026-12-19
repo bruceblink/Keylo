@@ -1,7 +1,7 @@
 //! 该文件使用真实 PostgreSQL 17 验收 typed security-state key 调用前校验。
 //! 测试默认忽略，只有设置 `TEST_DATABASE_URL` 并启动隔离数据库时才执行；
-//! 本切片持久化 OAuth 和 rate typed digest metadata；lock metadata、AppState、
-//! Redis 和 local 路径仍保持未切换状态。
+//! 本切片持久化 OAuth、rate 和 lock typed digest metadata；AppState、Redis
+//! 和 local 路径仍保持未切换状态。
 
 use chrono::{TimeZone, Utc};
 use keylo::db::{
@@ -12,6 +12,8 @@ use keylo::db::{
 use keylo::models::{OAuthAuthorizationTransaction, OAuthProvider, OAuthTransactionPurpose};
 use keylo::security_state_key::SecurityStateKey;
 use sqlx::PgPool;
+
+const RECHECK_PASSWORD: &str = "K1.5-Typed-Lock-Recheck-Password-42!";
 
 async fn test_pool() -> PgPool {
     let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
@@ -56,6 +58,22 @@ async fn assert_rate_metadata(pool: &PgPool, scope: &str, key: &SecurityStateKey
     assert_eq!(metadata.3.as_deref(), Some(key.logical_key()));
 }
 
+async fn assert_lock_metadata(pool: &PgPool, key: &SecurityStateKey) {
+    let metadata: (Option<i16>, Option<i16>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT key_version, key_family, key_namespace, key_logical_key
+         FROM public.security_login_states
+         WHERE key_digest = $1",
+    )
+    .bind(key.digest())
+    .fetch_one(pool)
+    .await
+    .expect("read typed lock metadata");
+    assert_eq!(metadata.0, Some(1));
+    assert_eq!(metadata.1, Some(2));
+    assert_eq!(metadata.2.as_deref(), Some(key.namespace()));
+    assert_eq!(metadata.3.as_deref(), Some(key.logical_key()));
+}
+
 fn oauth_provider() -> OAuthProvider {
     let now = Utc::now().naive_utc();
     OAuthProvider {
@@ -89,6 +107,18 @@ async fn cleanup_oauth(pool: &PgPool, state: &str) {
         .execute(pool)
         .await
         .expect("clean typed OAuth state");
+}
+
+async fn recheck_fixture(pool: &PgPool) -> keylo::models::User {
+    let username = format!("k15-typed-recheck-{}", uuid::Uuid::new_v4().simple());
+    let email = format!("{username}@example.invalid");
+    keylo::db::create_user(pool, &username, &email, Some(RECHECK_PASSWORD))
+        .await
+        .expect("create typed recheck account");
+    keylo::db::validate_user_credentials(pool, &username, RECHECK_PASSWORD)
+        .await
+        .expect("verify typed recheck account")
+        .expect("typed recheck credential is valid")
 }
 
 #[tokio::test]
@@ -236,6 +266,7 @@ async fn typed_lock_key_preserves_failure_and_active_lock_decisions() {
         store.record_login_failure_typed(&key, 2, 30).await,
         LoginFailureDecision::Recorded { count: 1 }
     );
+    assert_lock_metadata(&pool, &key).await;
     assert_eq!(
         store.check_login_lock_typed(&key).await,
         LoginLockDecision::Unlocked
@@ -252,8 +283,148 @@ async fn typed_lock_key_preserves_failure_and_active_lock_decisions() {
         store.clear_login_failures_typed(&key).await,
         LoginClearDecision::Locked
     );
+    assert_eq!(
+        store.check_login_lock(key.digest()).await,
+        LoginLockDecision::Unavailable
+    );
+    assert_eq!(
+        store.clear_login_failures(key.digest()).await,
+        LoginClearDecision::Unavailable
+    );
 
     cleanup_security_state(&pool, key.digest()).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the K1.5 Rust acceptance step"]
+async fn typed_lock_refuses_wrong_family_and_legacy_rows_without_mutation() {
+    let pool = test_pool().await;
+    let wrong_family_key =
+        SecurityStateKey::rate("rate", "typed-lock-wrong-family").expect("rate key");
+    let legacy_key = SecurityStateKey::lock("principal", "typed-lock-legacy").expect("lock key");
+    cleanup_security_state(&pool, wrong_family_key.digest()).await;
+    cleanup_security_state(&pool, legacy_key.digest()).await;
+    let store = PostgresSecurityStateStore::new(&pool);
+
+    assert_eq!(
+        store.check_login_lock_typed(&wrong_family_key).await,
+        LoginLockDecision::Unavailable
+    );
+    assert_eq!(
+        store
+            .record_login_failure_typed(&wrong_family_key, 2, 60)
+            .await,
+        LoginFailureDecision::Unavailable
+    );
+    assert_eq!(
+        store.clear_login_failures_typed(&wrong_family_key).await,
+        LoginClearDecision::Unavailable
+    );
+
+    assert_eq!(
+        store
+            .record_login_failure(legacy_key.digest(), 3, 300)
+            .await,
+        LoginFailureDecision::Recorded { count: 1 }
+    );
+    let before: (
+        i64,
+        Option<chrono::DateTime<Utc>>,
+        Option<chrono::DateTime<Utc>>,
+    ) = sqlx::query_as(
+        "SELECT failed_count, failure_expires_at, locked_until
+             FROM public.security_login_states WHERE key_digest = $1",
+    )
+    .bind(legacy_key.digest())
+    .fetch_one(&pool)
+    .await
+    .expect("read legacy lock state before typed refusal");
+    assert_eq!(
+        store.record_login_failure_typed(&legacy_key, 3, 300).await,
+        LoginFailureDecision::Unavailable
+    );
+    assert_eq!(
+        store.check_login_lock_typed(&legacy_key).await,
+        LoginLockDecision::Unavailable
+    );
+    assert_eq!(
+        store.clear_login_failures_typed(&legacy_key).await,
+        LoginClearDecision::Unavailable
+    );
+    let after: (
+        i64,
+        Option<chrono::DateTime<Utc>>,
+        Option<chrono::DateTime<Utc>>,
+    ) = sqlx::query_as(
+        "SELECT failed_count, failure_expires_at, locked_until
+             FROM public.security_login_states WHERE key_digest = $1",
+    )
+    .bind(legacy_key.digest())
+    .fetch_one(&pool)
+    .await
+    .expect("read legacy lock state after typed refusal");
+    assert_eq!(after, before);
+
+    cleanup_security_state(&pool, wrong_family_key.digest()).await;
+    cleanup_security_state(&pool, legacy_key.digest()).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the K1.5 Rust acceptance step"]
+async fn typed_recheck_refuses_legacy_lock_row_without_mutation() {
+    let pool = test_pool().await;
+    let key = SecurityStateKey::lock("principal", "typed-recheck-legacy").expect("lock key");
+    cleanup_security_state(&pool, key.digest()).await;
+    let snapshot = recheck_fixture(&pool).await;
+    let store = PostgresSecurityStateStore::new(&pool);
+
+    assert_eq!(
+        store.record_login_failure(key.digest(), 3, 300).await,
+        LoginFailureDecision::Recorded { count: 1 }
+    );
+    let before: (
+        i64,
+        Option<chrono::DateTime<Utc>>,
+        Option<chrono::DateTime<Utc>>,
+    ) = sqlx::query_as(
+        "SELECT failed_count, failure_expires_at, locked_until
+         FROM public.security_login_states WHERE key_digest = $1",
+    )
+    .bind(key.digest())
+    .fetch_one(&pool)
+    .await
+    .expect("read legacy recheck row before typed refusal");
+    assert_eq!(
+        store.recheck_verified_user_typed(&snapshot, &key, 3).await,
+        keylo::db::LoginRecheckDecision::Unavailable
+    );
+    let after: (
+        i64,
+        Option<chrono::DateTime<Utc>>,
+        Option<chrono::DateTime<Utc>>,
+    ) = sqlx::query_as(
+        "SELECT failed_count, failure_expires_at, locked_until
+         FROM public.security_login_states WHERE key_digest = $1",
+    )
+    .bind(key.digest())
+    .fetch_one(&pool)
+    .await
+    .expect("read legacy recheck row after typed refusal");
+    assert_eq!(after, before);
+
+    cleanup_security_state(&pool, key.digest()).await;
+    assert!(
+        keylo::db::delete_user(&pool, &snapshot.id, Some(&snapshot.id))
+            .await
+            .expect("delete typed recheck account")
+    );
+    sqlx::query("DELETE FROM public.audit_logs WHERE actor = $1")
+        .bind(&snapshot.id)
+        .execute(&pool)
+        .await
+        .expect("delete typed recheck audit rows");
     pool.close().await;
 }
 
