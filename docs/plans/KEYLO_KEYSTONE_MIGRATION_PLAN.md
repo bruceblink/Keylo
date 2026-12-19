@@ -42,7 +42,7 @@ K1.5 追加证据：只读 Redis inventory Rust 预演在 Redis 8 fixture 中通
 
 ### K2 — Cluster-ready IAM
 
-K2.1 JWT keyset 纯校验切片已补充固定时钟 helper：passive `expires_at > now` 才可验签，等于、早于当前时间、unknown/retired `kid` 均拒绝；active/passive `kid` 不重复，现有 rotation/rollback/reload 和 persistence failure 保持原文件语义。Rust 单测覆盖固定边界；双进程共享 keyset、HA 存储、生产密钥窗口和跨节点协调仍未完成。K2.2 新增两个独立 `Keys` 实例共享临时 key 目录的 Rust-only 验收，覆盖 rotation、reload、旧 passive overlap、rollback、retire 和持久化文件恢复；不连接数据库/Redis，不声称 HA 或生产多节点完成。新增 Rust PostgreSQL 17 双独立连接池刷新会话并发验收 1/1：同一 refresh token 只有一个实例完成旋转，另一实例观察 replay 并撤销会话；关闭第一连接池后第二实例仍能读取已提交撤销状态。该测试不等同真实多进程 HTTP、数据库高可用或 JWT 在线撤销验收。
+K2.1 JWT keyset 纯校验切片已补充固定时钟 helper：passive `expires_at > now` 才可验签，等于、早于当前时间、unknown/retired `kid` 均拒绝；active/passive `kid` 不重复，现有 rotation/rollback/reload 和 persistence failure 保持原文件语义。Rust 单测覆盖固定边界；双进程共享 keyset、HA 存储、生产密钥窗口和跨节点协调仍未完成。K2.2 新增两个独立 `Keys` 实例共享临时 key 目录的 Rust-only 验收，覆盖 rotation、reload、旧 passive overlap、rollback、retire 和持久化文件恢复；不连接数据库/Redis，不声称 HA 或生产多节点完成。新增 Rust PostgreSQL 17 双独立连接池刷新会话并发验收 1/1：同一 refresh token 只有一个实例完成旋转，另一实例观察 replay 并撤销会话；关闭第一连接池后第二实例仍能读取已提交撤销状态。新增 Rust PostgreSQL 17 双独立连接池 MFA 恢复码并发验收 1/1：同一恢复码只有一个实例消费成功，数据库只保留一条已消费记录和一条 token 绑定的近期验证；关闭第一连接池后第二实例仍能读取已提交状态。上述测试不等同真实多进程 HTTP、数据库高可用或 JWT 在线撤销验收。
 统一签名 keyset、加密根密钥、跨节点签发/轮换/回滚/恢复；统一会话、撤销、MFA、issuer/cookie；无黏性双实例，通知丢失、滚动兼容、数据库故障场景；明确离线 JWT 与在线撤销语义。密钥迁移不重生成旧密钥。退出：实际两个进程共享数据库通过安全与并发矩阵；数据库高可用另行验收，不夸大保证。
 
 ### K3 — Multi-tenancy Foundation
