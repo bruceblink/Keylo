@@ -675,14 +675,19 @@ pub async fn list_refresh_sessions_in_verified_scope(
 ) -> Result<(Vec<RefreshSessionInfo>, bool)> {
     let mut transaction = pool.begin().await?;
     if let Some(organization_id) = organization_id {
-        let principal_id = principal_id
-            .ok_or_else(|| anyhow::anyhow!("tenant_session_scope_requires_principal"))?;
-        crate::db::set_tenant_context_for_organization(
-            &mut transaction,
-            principal_id,
-            organization_id,
-        )
-        .await?;
+        if let Some(principal_id) = principal_id {
+            crate::db::set_tenant_context_for_organization(
+                &mut transaction,
+                principal_id,
+                organization_id,
+            )
+            .await?;
+        } else {
+            // A Global administrator may use organization_id as a SQL filter.
+            // Keep the transaction Global; never treat the filter as a Tenant
+            // context without an active membership to verify.
+            crate::db::set_global_scope(&mut transaction).await?;
+        }
     } else {
         crate::db::set_global_scope(&mut transaction).await?;
     }
@@ -756,14 +761,18 @@ pub async fn revoke_refresh_session_in_verified_scope(
 ) -> Result<bool> {
     let mut transaction = pool.begin().await?;
     if let Some(organization_id) = organization_id {
-        let principal_id = principal_id
-            .ok_or_else(|| anyhow::anyhow!("tenant_session_scope_requires_principal"))?;
-        crate::db::set_tenant_context_for_organization(
-            &mut transaction,
-            principal_id,
-            organization_id,
-        )
-        .await?;
+        if let Some(principal_id) = principal_id {
+            crate::db::set_tenant_context_for_organization(
+                &mut transaction,
+                principal_id,
+                organization_id,
+            )
+            .await?;
+        } else {
+            // Keep a platform administrator's organization filter in SQL
+            // while retaining explicit Global scope for the transaction.
+            crate::db::set_global_scope(&mut transaction).await?;
+        }
     } else {
         crate::db::set_global_scope(&mut transaction).await?;
     }
@@ -793,14 +802,18 @@ pub async fn revoke_principal_refresh_sessions_in_verified_scope(
 ) -> Result<u64> {
     let mut transaction = pool.begin().await?;
     if let Some(organization_id) = organization_id {
-        let scope_principal_id = scope_principal_id
-            .ok_or_else(|| anyhow::anyhow!("tenant_session_scope_requires_principal"))?;
-        crate::db::set_tenant_context_for_organization(
-            &mut transaction,
-            scope_principal_id,
-            organization_id,
-        )
-        .await?;
+        if let Some(scope_principal_id) = scope_principal_id {
+            crate::db::set_tenant_context_for_organization(
+                &mut transaction,
+                scope_principal_id,
+                organization_id,
+            )
+            .await?;
+        } else {
+            // Preserve the organization predicate while using Global scope
+            // for a platform administrator's filtered operation.
+            crate::db::set_global_scope(&mut transaction).await?;
+        }
     } else {
         crate::db::set_global_scope(&mut transaction).await?;
     }

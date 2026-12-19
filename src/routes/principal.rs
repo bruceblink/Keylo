@@ -104,10 +104,10 @@ fn verified_session_scope(
     if !is_platform_admin {
         return Err(AuthError::Forbidden);
     }
-    if requested_organization_id.is_some() {
-        return Err(AuthError::Forbidden);
-    }
-    Ok((None, None))
+    // A platform administrator stays in Global database scope. The optional
+    // organization value remains an explicit SQL filter and never becomes a
+    // Tenant context derived from the client request.
+    Ok((None, requested_organization_id.map(str::to_owned)))
 }
 
 async fn list_principals_handler(

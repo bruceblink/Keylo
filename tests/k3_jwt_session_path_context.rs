@@ -155,6 +155,22 @@ async fn refresh_session_routes_require_verified_tenant_scope() {
     assert_eq!(tenant_a_sessions.len(), 1);
     assert_eq!(tenant_a_sessions[0].id, session_a);
 
+    let (global_filtered_sessions, _) = list_refresh_sessions_in_verified_scope(
+        &pool,
+        None,
+        Some(&organization_a.id),
+        false,
+        None,
+        None,
+        None,
+        50,
+        0,
+    )
+    .await
+    .expect("Global session listing with an organization filter should complete");
+    assert_eq!(global_filtered_sessions.len(), 1);
+    assert_eq!(global_filtered_sessions[0].id, session_a);
+
     let cross_tenant = list_refresh_sessions_in_verified_scope(
         &pool,
         Some(&principal_a.id),
@@ -171,6 +187,16 @@ async fn refresh_session_routes_require_verified_tenant_scope() {
         cross_tenant.is_err(),
         "cross-Tenant session listing must fail"
     );
+
+    assert!(!revoke_refresh_session_in_verified_scope(
+        &pool,
+        None,
+        Some(&organization_a.id),
+        &session_b,
+        Some("global_filter_cross_tenant_test"),
+    )
+    .await
+    .expect("Global filtered revoke should complete"));
 
     assert!(!revoke_refresh_session_in_verified_scope(
         &pool,
