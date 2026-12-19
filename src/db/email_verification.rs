@@ -38,6 +38,12 @@ pub async fn issue_email_verification_token(
     lifetime_seconds: i64,
 ) -> Result<Option<IssuedEmailVerificationToken>> {
     let mut transaction = pool.begin().await?;
+    if crate::db::set_tenant_context_for_user(&mut transaction, user_id)
+        .await?
+        .is_none()
+    {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
     let user =
         sqlx::query("SELECT email, email_verified, active FROM users WHERE id = $1 FOR UPDATE")
             .bind(user_id)
@@ -130,6 +136,12 @@ pub async fn consume_email_verification_token(
 
     let token_id: String = record.get("id");
     let user_id: String = record.get("user_id");
+    if crate::db::set_tenant_context_for_user(&mut transaction, &user_id)
+        .await?
+        .is_none()
+    {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
     let email_snapshot: String = record.get("email_snapshot");
     let expires_at: chrono::NaiveDateTime = record.get("expires_at");
     let consumed_at: Option<chrono::NaiveDateTime> = record.get("consumed_at");
@@ -190,13 +202,31 @@ pub async fn consume_email_verification_token(
 /// making retries idempotent and preventing a failed delivery path from altering
 /// a token that was already consumed by another operation.
 pub async fn revoke_email_verification_token(pool: &PgPool, token_id: &str) -> Result<bool> {
+    let mut transaction = pool.begin().await?;
+    let user_id: Option<String> = sqlx::query_scalar(
+        "SELECT user_id FROM email_verification_tokens WHERE id = $1 FOR UPDATE",
+    )
+    .bind(token_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if let Some(user_id) = user_id {
+        if crate::db::set_tenant_context_for_user(&mut transaction, &user_id)
+            .await?
+            .is_none()
+        {
+            crate::db::set_global_scope(&mut transaction).await?;
+        }
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
     let result = sqlx::query(
         "UPDATE email_verification_tokens
          SET revoked_at = COALESCE(revoked_at, NOW())
          WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL",
     )
     .bind(token_id)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     Ok(result.rows_affected() > 0)
 }

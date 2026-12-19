@@ -111,6 +111,12 @@ pub async fn issue_password_reset_token(
         transaction.commit().await?;
         return Ok(None);
     };
+    if crate::db::set_tenant_context_for_user(&mut transaction, &user_id)
+        .await?
+        .is_none()
+    {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
 
     let token = Uuid::new_v4().simple().to_string();
     let token_id = Uuid::new_v4().to_string();
@@ -184,6 +190,12 @@ pub async fn consume_password_reset_token(
     if !account_exists {
         transaction.commit().await?;
         return Ok(ConsumePasswordResetTokenResult::Invalid);
+    }
+    if crate::db::set_tenant_context_for_user(&mut transaction, &user_id)
+        .await?
+        .is_none()
+    {
+        crate::db::set_global_scope(&mut transaction).await?;
     }
 
     let record = sqlx::query(
@@ -305,13 +317,30 @@ pub async fn consume_password_reset_token(
 
 /// Revoke a reset proof after a delivery failure without touching consumed proofs.
 pub async fn revoke_password_reset_token(pool: &PgPool, token_id: &str) -> Result<bool> {
+    let mut transaction = pool.begin().await?;
+    let user_id: Option<String> =
+        sqlx::query_scalar("SELECT user_id FROM password_reset_tokens WHERE id = $1 FOR UPDATE")
+            .bind(token_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+    if let Some(user_id) = user_id {
+        if crate::db::set_tenant_context_for_user(&mut transaction, &user_id)
+            .await?
+            .is_none()
+        {
+            crate::db::set_global_scope(&mut transaction).await?;
+        }
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
     let result = sqlx::query(
         "UPDATE password_reset_tokens
          SET revoked_at = COALESCE(revoked_at, NOW())
          WHERE id = $1 AND consumed_at IS NULL AND revoked_at IS NULL",
     )
     .bind(token_id)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     Ok(result.rows_affected() > 0)
 }
