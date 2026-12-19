@@ -38,6 +38,7 @@ K1.5 追加证据：只读 Redis inventory Rust 预演在 Redis 8 fixture 中通
 新增 K1.5 切换前摘要检查的 Rust 测试在 Redis 8 + PostgreSQL 17 中通过 2/2；OAuth journal apply/rollback 通过 1/1。测试确认 Redis key/value 未改变，重复 apply 不删除预存 Matching 行，外部 PostgreSQL/Redis 状态变化均保守拒绝，并完成临时 fixture 清理。该 journal 目前只覆盖 OAuth；rate/lock journal、旧 Redis 全量切换、失效处理、AppState 全量切换和生产 rollback 仍未完成，不能宣称 K1.5 已迁移。
 新增 rate journal apply/rollback Rust 测试在 Redis 8 + PostgreSQL 17 中通过 1/1。只有本批次新增且快照仍匹配的 rate 行可以回滚；重复 apply 不删除预存 Matching 行，外部 PostgreSQL/Redis 变化会拒绝，Redis key/value/TTL 不由入口修改。该切片不覆盖 lock journal、旧 Redis 全量切换、失效处理、AppState 全量切换或生产 rollback。
 新增 lock journal apply/rollback Rust 测试在 Redis 8 + PostgreSQL 17 中通过 1/1，覆盖 `auth:fail` 与 `auth:lock` 合并为同一 PostgreSQL 行、重复回滚和外部 PostgreSQL 变化拒绝；Redis key/value/TTL 不由入口修改。OAuth/rate/lock journal 均为 bounded slice，旧 Redis 全量切换、失效处理、AppState 全量切换和生产 rollback 仍未完成。
+新增 `tests/k1_redis_combined_migration_journal.rs` 在同一 Redis 8 + PostgreSQL 17 fixture 中按 OAuth、rate、lock 顺序执行显式 apply，并按反向顺序 rollback，验收 1/1 通过。测试覆盖四个 Redis key 的值和剩余 TTL 保持、三类目标全部 Matching 后 `ensure_cutover_ready` 通过、回滚后目标行清理和计划恢复为 Ready；该切片不接入 AppState、不删除 Redis，也不证明生产双运行、数据库高可用或生产回滚完成。
 
 退出：真实 PostgreSQL-only 生产启动、重启、登录、OIDC、限流、故障、迁移测试全通过；安全行为不弱于基线。旧生产 Redis 状态迁移/失效处理单独演练，不能默认清空账号锁定或额度。
 
