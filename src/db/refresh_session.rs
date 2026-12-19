@@ -165,6 +165,12 @@ pub async fn create_refresh_session(
         {
             anyhow::bail!("organization_session_context_inactive");
         }
+        crate::db::set_tenant_context_for_organization(
+            &mut tx,
+            params.principal_id,
+            organization_id,
+        )
+        .await?;
     }
 
     sqlx::query(
@@ -273,6 +279,12 @@ pub async fn consume_and_rotate_refresh_session(
             tx.commit().await?;
             return Ok(ConsumeRefreshSessionResult::OrganizationContextInactive);
         }
+        crate::db::set_tenant_context_for_organization(
+            &mut tx,
+            &candidate_principal_id,
+            organization_id,
+        )
+        .await?;
     }
 
     let row = sqlx::query(

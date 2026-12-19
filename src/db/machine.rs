@@ -72,6 +72,14 @@ pub async fn create_device(pool: &PgPool, params: CreateDeviceParams<'_>) -> Res
         lock_active_organization(&mut transaction, organization_id).await?;
     }
     let device = insert_device(&mut transaction, params, organization_id).await?;
+    if let Some(organization_id) = organization_id {
+        crate::db::set_tenant_context_for_organization(
+            &mut transaction,
+            &device.principal_id,
+            organization_id,
+        )
+        .await?;
+    }
     transaction.commit().await?;
     Ok(device)
 }
@@ -91,6 +99,12 @@ pub async fn create_device_as_organization_manager(
         &mut transaction,
         organization_id,
         actor_principal_id,
+    )
+    .await?;
+    crate::db::set_tenant_context_for_organization(
+        &mut transaction,
+        actor_principal_id,
+        organization_id,
     )
     .await?;
     let device = insert_device(&mut transaction, params, Some(organization_id)).await?;
@@ -713,6 +727,10 @@ async fn update_device_in_scope_transaction(
         return Ok(false);
     };
     let principal_id: String = row.get("id");
+    if let Some(organization_id) = organization_id {
+        crate::db::set_tenant_context_for_organization(transaction, &principal_id, organization_id)
+            .await?;
+    }
     let result = sqlx::query(
         "UPDATE principals
          SET display_name = COALESCE($2, display_name),
@@ -734,6 +752,14 @@ async fn insert_machine_credential(
 ) -> Result<MachineCredentialSecretResponse> {
     let organization_id = normalize_organization_id(params.organization_id)?;
     lock_machine_principal_scope(transaction, params.principal_id, organization_id).await?;
+    if let Some(organization_id) = organization_id {
+        crate::db::set_tenant_context_for_organization(
+            transaction,
+            params.principal_id,
+            organization_id,
+        )
+        .await?;
+    }
     let key_id = Uuid::new_v4().simple().to_string();
     let prefix = format!("keylo.{key_id}");
     let secret = Uuid::new_v4().simple().to_string();

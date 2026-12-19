@@ -93,6 +93,38 @@ pub async fn set_tenant_context(
     Ok(())
 }
 
+/// Resolve an Organization to its stored Tenant and set that Tenant after
+/// verifying the principal's active membership in the same transaction.
+///
+/// Callers pass an Organization selected by an existing API contract. The
+/// Tenant ID is always read from the database, so a request cannot choose an
+/// unrelated Tenant string. If a transaction already carries a different
+/// verified Tenant, the operation fails closed.
+pub async fn set_tenant_context_for_organization(
+    transaction: &mut Transaction<'_, Postgres>,
+    principal_id: &str,
+    organization_id: &str,
+) -> Result<VerifiedTenantId> {
+    let tenant_id: Option<String> =
+        sqlx::query_scalar("SELECT tenant_id FROM organizations WHERE id = $1")
+            .bind(organization_id)
+            .fetch_optional(&mut **transaction)
+            .await?;
+    let Some(tenant_id) = tenant_id else {
+        bail!("tenant_context_organization_not_found");
+    };
+
+    let verified = verify_tenant_membership(transaction, principal_id, &tenant_id).await?;
+    if let Some(current) = current_tenant_context(transaction).await? {
+        if current != verified {
+            bail!("tenant_context_scope_mismatch");
+        }
+    } else {
+        set_tenant_context(transaction, &verified).await?;
+    }
+    Ok(verified)
+}
+
 /// Read and validate the current transaction-local Tenant context.
 pub async fn current_tenant_context(
     transaction: &mut Transaction<'_, Postgres>,
