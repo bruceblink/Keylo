@@ -49,7 +49,7 @@ K2.1 JWT keyset 纯校验切片已补充固定时钟 helper：passive `expires_a
 建立 Tenant 与租户内 Organization/Department/Membership/Application；迁移原组织语义；默认租户同模型；复合约束、RLS 与事务租户上下文，平台角色隔离。当前 Rust PostgreSQL 17 约束验收已验证现有 Organization/Membership/organization role binding 的孤儿记录拒绝和跨组织 role binding 拒绝，Organization A 的有效 membership binding 通过；该证据不等同 Tenant 表、tenant_id 贯穿、RLS 或事务租户上下文完成。退出：数据映射无孤儿，连接池复用、跨租户、跨应用及后台操作负例全通过；默认单租户体验可用。
 
 ### K4 — Enterprise RBAC and API Registry
-角色继承、组合、临时授权、职责分离、委派、最后管理员保护；实际路由注册表、operation_id、method/template、访问类型、权限映射、默认拒绝；OpenAPI 导入先审后发布，第三方 PEP 适配。退出：100% 真实路由策略分类；公共/协议路由负例，跨租户/应用/方法、撤权、并发、BOLA/BFLA 回归。注册不等于外部执行。
+角色继承、组合、临时授权、职责分离、委派、最后管理员保护；实际路由注册表、operation_id、method/template、访问类型、权限映射、默认拒绝；OpenAPI 导入先审后发布，第三方 PEP 适配。当前候选基线见 [K4 API 路由注册表基线](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：现有路由由 `startup.rs` 和多个 route module 分散组装，集中注册表、稳定 `operation_id` 和完整权限映射仍未实现。退出：100% 真实路由策略分类；公共/协议路由负例，跨租户/应用/方法、撤权、并发、BOLA/BFLA 回归。注册不等于外部执行。
 
 ### K5 — ABAC Policy Engine
 强类型声明式 AST、受控属性、默认拒绝/拒绝优先、RBAC 基础授权与 ABAC 约束、数据范围、字段读写与脱敏；过滤 AST、策略校验/模拟/解释、版本/发布/回滚；安全资源状态复核。退出：固定测试向量、缺属性与类型错误、策略预算、权限撤销及查询/分页/导出约束验收；新增 API 逐项版本评审。

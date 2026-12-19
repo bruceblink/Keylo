@@ -7,6 +7,7 @@
 - [K1.1 安全状态契约与 Redis 依赖审计](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)：当前静态审计与向量候选，不代表阶段已验收。
 - [K1.1 动态依赖边界审计](../design/KEYLO_K1_DYNAMIC_DEPENDENCY_AUDIT.md)：固定源码所有者和超时边界，不代表权限或生产验收。
 - [K1.2 PostgreSQL 安全状态实现契约](../design/KEYLO_K1_2_POSTGRES_SECURITY_STATE.md)：记录隔离适配器的限流与登录锁定边界；不代表运行时已切换或阶段已验收。
+- [K4 API 路由注册表基线（候选）](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：记录当前路由挂载、访问检查和注册表缺口；不代表 K4 已实现。
 - [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)：历史交付、现有能力及未决安全证据；不作为并行新增路线。
 
 现有 API、生产部署和发布规则在替代实现实际验收前保持有效；不因文档合并获得发布或生产切换权限。
