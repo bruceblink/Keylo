@@ -24,7 +24,7 @@
 
 ### K0 — Architecture Foundation
 交付：总体规范、迁移计划、文档索引、旧路线优先级、冻结声明；基线 SHA、功能/契约/数据库清单、现有安全未决项和依赖图。记录权限及生产数据盘点的授权边界。初始性能基线和测试阈值须在优化前登记。
-当前新增 Rust schema 验收 `tests/k0_schema_baseline.rs`，在隔离 PostgreSQL 17 fixture 中核对当前 55 项 SQLx 迁移全部成功、迁移摘要一致、无失败记录，并核对 6 张核心表存在；该结果只覆盖源码与隔离测试库。生产 schema、实际部署角色、生产客户/外部消费者、HTTP 端到端时限、性能阈值和生产数据迁移仍未完成。
+当前新增 Rust schema 验收 `tests/k0_schema_baseline.rs`，在隔离 PostgreSQL 17 fixture 中核对当前 56 项 SQLx 迁移全部成功、迁移摘要一致、无失败记录，并核对 6 张核心表存在；该结果只覆盖源码与隔离测试库。生产 schema、实际部署角色、生产客户/外部消费者、HTTP 端到端时限、性能阈值和生产数据迁移仍未完成。
 退出：架构 PR 验收合并，冻结规则可查；每个后续切片有明确范围、依赖、验收、失败行为和回滚。
 
 ### K1 — PostgreSQL-only Runtime

@@ -38,6 +38,6 @@ cargo test --locked --test k1_timeout_budget
 
 ## 3. 未完成验收
 
-- PostgreSQL 适配器的连接池耗尽、锁等待和事务取消已有隔离 Rust 测试，固定向量全矩阵仍未完成。
+- PostgreSQL 适配器的连接池耗尽、锁等待和事务取消已有隔离 Rust 测试；固定向量全矩阵已由 Rust PostgreSQL 17 验收覆盖 RATE-01 至 RATE-09 和 LOCK-01 至 LOCK-08。该结果仍只证明隔离测试环境中的适配器行为。
 - 真实业务 HTTP 请求的端到端期限、代理断连、生产 TLS 和跨节点网络仍需 K1.2、K1.5 与 K10 验收。
 - 当前预算只适用于隔离 PostgreSQL 适配器。运行时仍使用 Redis，生产切换条件保持不变。
