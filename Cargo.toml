@@ -13,6 +13,12 @@ name = "legacy_oauth_https"
 test = false
 bench = false
 
+[[bin]]
+path = "src/bin/k2_refresh_session_process_probe.rs"
+name = "k2_refresh_session_process_probe"
+test = false
+bench = false
+
 [lib]
 path = "src/lib.rs"
 
