@@ -1,4 +1,5 @@
 use crate::models::OAuthAuthorizationTransaction;
+use crate::security_state_key::{SecurityStateKey, SecurityStateKeyFamily};
 use chrono::{TimeZone, Utc};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::time::Duration;
@@ -27,6 +28,34 @@ pub struct PostgresOAuthTransactionStore {
 impl PostgresOAuthTransactionStore {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    /// 在使用现有 text state 事务存储前执行 v1 typed key 调用前校验。
+    /// 元数据迁移获准前不会持久化摘要；该方法不改变存储结构。
+    pub async fn store_typed(
+        &self,
+        key: &SecurityStateKey,
+        transaction: &OAuthAuthorizationTransaction,
+    ) -> Result<(), OAuthTransactionStoreError> {
+        if key.family() != SecurityStateKeyFamily::OAuth || key.logical_key() != transaction.state()
+        {
+            return Err(OAuthTransactionStoreError::Invalid);
+        }
+        self.store(transaction).await
+    }
+
+    /// 校验状态族和 canonical logical state 后消费 typed OAuth state。
+    /// state digest 迁移获准前，底层一次性 text state 事务保持不变。
+    pub async fn consume_typed(
+        &self,
+        key: &SecurityStateKey,
+    ) -> Result<Option<OAuthAuthorizationTransaction>, OAuthTransactionStoreError> {
+        if key.family() != SecurityStateKeyFamily::OAuth
+            || crate::models::canonical_oauth_state(key.logical_key()).is_none()
+        {
+            return Err(OAuthTransactionStoreError::Invalid);
+        }
+        self.consume(key.logical_key()).await
     }
 
     /// Insert one validated transaction and reject a repeated state key.

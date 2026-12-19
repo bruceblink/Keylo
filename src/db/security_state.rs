@@ -1,3 +1,4 @@
+use crate::security_state_key::{SecurityStateKey, SecurityStateKeyFamily};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::time::Duration;
@@ -116,6 +117,81 @@ impl<'a> PostgresSecurityStateStore<'a> {
             pool,
             fixed_now: Some(now),
         }
+    }
+
+    /// 校验 typed key 状态族后消耗一个限流桶。
+    ///
+    /// 该包装只执行调用前校验。增量映射迁移获准前，摘要不会写入键元数据。
+    pub async fn consume_rate_typed(
+        &self,
+        scope: &str,
+        key: &SecurityStateKey,
+        window_seconds: i64,
+        limit: i64,
+    ) -> RateDecision {
+        if key.family() != SecurityStateKeyFamily::Rate {
+            return RateDecision::Unavailable;
+        }
+        self.consume_rate(scope, key.digest(), window_seconds, limit)
+            .await
+    }
+
+    /// 校验两个 typed key 状态族后消耗两个限流桶。
+    #[allow(clippy::too_many_arguments)]
+    pub async fn consume_rate_pair_typed(
+        &self,
+        scope_a: &str,
+        key_a: &SecurityStateKey,
+        limit_a: i64,
+        scope_b: &str,
+        key_b: &SecurityStateKey,
+        limit_b: i64,
+        window_seconds: i64,
+    ) -> RatePairDecision {
+        if key_a.family() != SecurityStateKeyFamily::Rate
+            || key_b.family() != SecurityStateKeyFamily::Rate
+        {
+            return RatePairDecision::Unavailable;
+        }
+        self.consume_rate_pair(
+            scope_a,
+            key_a.digest(),
+            limit_a,
+            scope_b,
+            key_b.digest(),
+            limit_b,
+            window_seconds,
+        )
+        .await
+    }
+
+    /// 校验状态族后按旧顺序消耗两个限流桶。
+    #[allow(clippy::too_many_arguments)]
+    pub async fn consume_rate_sequential_typed(
+        &self,
+        scope_a: &str,
+        key_a: &SecurityStateKey,
+        limit_a: i64,
+        scope_b: &str,
+        key_b: &SecurityStateKey,
+        limit_b: i64,
+        window_seconds: i64,
+    ) -> SequentialRateDecision {
+        if key_a.family() != SecurityStateKeyFamily::Rate
+            || key_b.family() != SecurityStateKeyFamily::Rate
+        {
+            return SequentialRateDecision::Unavailable;
+        }
+        self.consume_rate_sequential(
+            scope_a,
+            key_a.digest(),
+            limit_a,
+            scope_b,
+            key_b.digest(),
+            limit_b,
+            window_seconds,
+        )
+        .await
     }
 
     /// Atomically increments one fixed-window quota bucket.
@@ -356,6 +432,14 @@ impl<'a> PostgresSecurityStateStore<'a> {
         }
     }
 
+    /// 读取 typed lock 标记，不改变 raw 适配器路径。
+    pub async fn check_login_lock_typed(&self, key: &SecurityStateKey) -> LoginLockDecision {
+        if key.family() != SecurityStateKeyFamily::Lock {
+            return LoginLockDecision::Unavailable;
+        }
+        self.check_login_lock(key.digest()).await
+    }
+
     /// Reads the authoritative lock marker using PostgreSQL time.
     pub async fn check_login_lock(&self, key_digest: &[u8]) -> LoginLockDecision {
         if !valid_digest(key_digest) {
@@ -517,6 +601,20 @@ impl<'a> PostgresSecurityStateStore<'a> {
         }
     }
 
+    /// 使用现有锁定转换记录一次 typed 登录失败。
+    pub async fn record_login_failure_typed(
+        &self,
+        key: &SecurityStateKey,
+        threshold: i64,
+        ttl_seconds: i64,
+    ) -> LoginFailureDecision {
+        if key.family() != SecurityStateKeyFamily::Lock {
+            return LoginFailureDecision::Unavailable;
+        }
+        self.record_login_failure(key.digest(), threshold, ttl_seconds)
+            .await
+    }
+
     /// Candidate human-password recheck; not wired to authentication handlers.
     ///
     /// The caller must have verified the exact snapshot outside the transaction
@@ -548,6 +646,20 @@ impl<'a> PostgresSecurityStateStore<'a> {
             Ok(Ok(decision)) => decision,
             _ => LoginRecheckDecision::Unavailable,
         }
+    }
+
+    /// 使用 typed lock key 复核已验证用户。
+    pub async fn recheck_verified_user_typed(
+        &self,
+        snapshot: &crate::models::User,
+        key: &SecurityStateKey,
+        failure_threshold: i64,
+    ) -> LoginRecheckDecision {
+        if key.family() != SecurityStateKeyFamily::Lock {
+            return LoginRecheckDecision::Unavailable;
+        }
+        self.recheck_verified_user(snapshot, key.digest(), failure_threshold)
+            .await
     }
 
     /// Clears failures only after confirming that no active lock exists.
@@ -599,6 +711,14 @@ impl<'a> PostgresSecurityStateStore<'a> {
             return LoginClearDecision::Unavailable;
         }
         LoginClearDecision::Cleared
+    }
+
+    /// 校验状态族后清除 typed lock key 的失败记录。
+    pub async fn clear_login_failures_typed(&self, key: &SecurityStateKey) -> LoginClearDecision {
+        if key.family() != SecurityStateKeyFamily::Lock {
+            return LoginClearDecision::Unavailable;
+        }
+        self.clear_login_failures(key.digest()).await
     }
 }
 

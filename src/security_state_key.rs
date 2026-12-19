@@ -38,6 +38,77 @@ pub enum SecurityStateKeyError {
     InvalidOAuthState,
 }
 
+/// 已完成版本化编码的安全状态键。
+///
+/// 该类型同时保存逻辑字段和摘要。调用方只能通过对应状态族的构造函数
+/// 创建它，适配器可以据此拒绝把 rate、lock 或 OAuth 键误用于其他状态族。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SecurityStateKey {
+    family: SecurityStateKeyFamily,
+    namespace: String,
+    logical_key: String,
+    digest: [u8; 32],
+}
+
+impl SecurityStateKey {
+    /// 构造 rate 状态键。空 namespace 和 logical key 仍是合法输入。
+    pub fn rate(namespace: &str, logical_key: &str) -> Result<Self, SecurityStateKeyError> {
+        Self::new(SecurityStateKeyFamily::Rate, namespace, logical_key)
+    }
+
+    /// 构造登录锁定状态键。失败计数和锁定期限共用此逻辑身份。
+    pub fn lock(namespace: &str, logical_key: &str) -> Result<Self, SecurityStateKeyError> {
+        Self::new(SecurityStateKeyFamily::Lock, namespace, logical_key)
+    }
+
+    /// 构造 OAuth 状态键，并要求 state 是 canonical lowercase UUID v4。
+    pub fn oauth(namespace: &str, state: &str) -> Result<Self, SecurityStateKeyError> {
+        if crate::models::canonical_oauth_state(state).is_none() {
+            return Err(SecurityStateKeyError::InvalidOAuthState);
+        }
+        Self::new(SecurityStateKeyFamily::OAuth, namespace, state)
+    }
+
+    /// 返回编码版本。`v1` 是摘要格式的一部分，不是业务策略版本。
+    pub const fn version(&self) -> u8 {
+        1
+    }
+
+    /// 返回安全状态族。
+    pub const fn family(&self) -> SecurityStateKeyFamily {
+        self.family
+    }
+
+    /// 返回未规范化的原始 namespace 字段。
+    pub fn namespace(&self) -> &str {
+        &self.namespace
+    }
+
+    /// 返回未规范化的原始 logical key 字段。
+    pub fn logical_key(&self) -> &str {
+        &self.logical_key
+    }
+
+    /// 返回固定 32 字节 SHA-256 摘要。
+    pub fn digest(&self) -> &[u8; 32] {
+        &self.digest
+    }
+
+    fn new(
+        family: SecurityStateKeyFamily,
+        namespace: &str,
+        logical_key: &str,
+    ) -> Result<Self, SecurityStateKeyError> {
+        let digest = encode(family, namespace, logical_key)?;
+        Ok(Self {
+            family,
+            namespace: namespace.to_owned(),
+            logical_key: logical_key.to_owned(),
+            digest,
+        })
+    }
+}
+
 /// 计算一个安全状态键的 32 字节 SHA-256 摘要。
 ///
 /// `namespace` 和 `logical_key` 可以为空。入口层必须在调用前完成业务
@@ -85,10 +156,7 @@ pub fn lock_digest(namespace: &str, logical_key: &str) -> Result<[u8; 32], Secur
 /// OAuth state 必须先通过现有 canonical lowercase UUID v4 校验。校验失败
 /// 时不计算摘要，避免非法回调建立可消费的安全状态记录。
 pub fn oauth_digest(namespace: &str, state: &str) -> Result<[u8; 32], SecurityStateKeyError> {
-    if crate::models::canonical_oauth_state(state).is_none() {
-        return Err(SecurityStateKeyError::InvalidOAuthState);
-    }
-    encode(SecurityStateKeyFamily::OAuth, namespace, state)
+    SecurityStateKey::oauth(namespace, state).map(|key| *key.digest())
 }
 
 fn validate_segment(value: &[u8], part: SecurityStateKeyPart) -> Result<(), SecurityStateKeyError> {
@@ -138,6 +206,24 @@ mod tests {
         );
         assert_eq!(
             oauth_digest("keylo", "00000000-0000-4000-8000-00000000000A"),
+            Err(SecurityStateKeyError::InvalidOAuthState)
+        );
+    }
+
+    #[test]
+    fn typed_key_exposes_immutable_mapping_fields() {
+        let key = SecurityStateKey::rate("source", "principal").unwrap();
+        assert_eq!(key.version(), 1);
+        assert_eq!(key.family(), SecurityStateKeyFamily::Rate);
+        assert_eq!(key.namespace(), "source");
+        assert_eq!(key.logical_key(), "principal");
+        assert_eq!(key.digest(), &rate_digest("source", "principal").unwrap());
+    }
+
+    #[test]
+    fn typed_oauth_key_requires_canonical_state() {
+        assert_eq!(
+            SecurityStateKey::oauth("oauth", "not-a-uuid"),
             Err(SecurityStateKeyError::InvalidOAuthState)
         );
     }
