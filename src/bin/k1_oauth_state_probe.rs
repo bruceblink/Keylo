@@ -6,14 +6,27 @@ use std::env;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut arguments = env::args().skip(1);
-    let state = arguments
+    let first = arguments
         .next()
-        .ok_or("usage: k1_oauth_state_probe <state>")?;
+        .ok_or("usage: k1_oauth_state_probe [--close-before-consume] <state>")?;
+    let close_before_consume = first == "--close-before-consume";
+    let state = if close_before_consume {
+        arguments
+            .next()
+            .ok_or("usage: k1_oauth_state_probe [--close-before-consume] <state>")?
+    } else {
+        first
+    };
     if arguments.next().is_some() {
-        return Err("usage: k1_oauth_state_probe <state>".into());
+        return Err("usage: k1_oauth_state_probe [--close-before-consume] <state>".into());
     }
     let database_url = env::var("TEST_DATABASE_URL")?;
     let pool = init_db_pool(&database_url).await?;
+    if close_before_consume {
+        pool.close().await;
+        println!("closed");
+        return Ok(());
+    }
     let result = PostgresOAuthTransactionStore::new(pool.clone())
         .consume(&state)
         .await

@@ -150,3 +150,86 @@ async fn process_competition_postgres_two_independent_oauth_consumers_allow_one(
     cleanup_oauth_state(&pool, &state).await;
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.5 Rust acceptance step"]
+async fn process_restart_postgres_oauth_state_survives_closed_pool_and_stays_consumed() {
+    let pool = test_pool().await;
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let probe = env!("CARGO_BIN_EXE_k1_oauth_state_probe");
+
+    let recoverable_state = uuid::Uuid::new_v4().to_string();
+    cleanup_oauth_state(&pool, &recoverable_state).await;
+    let provider = OAuthProvider {
+        id: "k15-restart-provider".to_owned(),
+        name: "K1.5 restart provider".to_owned(),
+        client_id: "k15-restart-client".to_owned(),
+        authorization_url: "https://idp.example.test/authorize".to_owned(),
+        token_url: "https://idp.example.test/token".to_owned(),
+        user_info_url: "https://idp.example.test/userinfo".to_owned(),
+        scope: "openid profile".to_owned(),
+        redirect_url: "https://keylo.example.test/callback".to_owned(),
+        active: true,
+        created_at: Utc::now().naive_utc(),
+        updated_at: Utc::now().naive_utc(),
+    };
+    let recoverable = OAuthAuthorizationTransaction::new(
+        recoverable_state.clone(),
+        Utc::now().timestamp() + 300,
+        &provider,
+        OAuthTransactionPurpose::Login,
+        &"k15-restart-proof".repeat(8),
+    );
+    PostgresOAuthTransactionStore::new(pool.clone())
+        .store(&recoverable)
+        .await
+        .expect("store recoverable OAuth transaction");
+
+    let closed = Command::new(probe)
+        .arg("--close-before-consume")
+        .arg(&recoverable_state)
+        .env("TEST_DATABASE_URL", &database_url)
+        .output()
+        .await
+        .expect("run process that closes its pool before consumption");
+    assert_eq!(output_text(closed), "closed");
+    let recovered = Command::new(probe)
+        .arg(&recoverable_state)
+        .env("TEST_DATABASE_URL", &database_url)
+        .output()
+        .await
+        .expect("run replacement consumer process");
+    assert_eq!(output_text(recovered), "consumed");
+
+    let consumed_state = uuid::Uuid::new_v4().to_string();
+    cleanup_oauth_state(&pool, &consumed_state).await;
+    let consumed = OAuthAuthorizationTransaction::new(
+        consumed_state.clone(),
+        Utc::now().timestamp() + 300,
+        &provider,
+        OAuthTransactionPurpose::Login,
+        &"k15-consumed-proof".repeat(8),
+    );
+    PostgresOAuthTransactionStore::new(pool.clone())
+        .store(&consumed)
+        .await
+        .expect("store consumed OAuth transaction");
+    let first = Command::new(probe)
+        .arg(&consumed_state)
+        .env("TEST_DATABASE_URL", &database_url)
+        .output()
+        .await
+        .expect("run first consumer process");
+    assert_eq!(output_text(first), "consumed");
+    let restarted = Command::new(probe)
+        .arg(&consumed_state)
+        .env("TEST_DATABASE_URL", &database_url)
+        .output()
+        .await
+        .expect("run restarted consumer process");
+    assert_eq!(output_text(restarted), "missing");
+
+    cleanup_oauth_state(&pool, &recoverable_state).await;
+    cleanup_oauth_state(&pool, &consumed_state).await;
+    pool.close().await;
+}
