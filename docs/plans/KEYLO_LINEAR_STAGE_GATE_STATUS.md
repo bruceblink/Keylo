@@ -1,0 +1,49 @@
+# Keylo 线性阶段验收状态
+
+## 术语和状态规则
+
+- **阶段退出条件（stage exit criteria）**：某阶段在开发计划中列出的实现、测试、外部证据和回滚要求。局部测试通过不等于阶段退出条件满足。
+- **隔离证据（isolated evidence）**：在本机 Docker、合成数据或独立 Router 中取得的证据。它不能证明生产实例、生产客户或真实外部消费者行为。
+- **外部证据（external evidence）**：责任方提供的生产客户清单、部署角色授权、生产网络时限、正式性能判据或其他不能从当前仓库推导的事实。
+- **阶段状态**：`待开始`、`实施中`、`等待外部证据`、`阶段验收`。只有状态为 `阶段验收` 时，才允许进入下一阶段。
+
+线性执行规则：
+
+1. 主会话只协调当前阶段的任务。子代理不得启动后续阶段功能。
+2. Rust 测试、格式检查和 Clippy 只能证明它们覆盖的范围。它们不能替代生产或外部证据。
+3. 阶段存在未完成项时，继续修复当前阶段或等待证据，不用下一阶段的代码掩盖缺口。
+4. 计划需要修改时，先核实当前事实和退出条件，再更新计划。计划更新不能自动授予生产切换权限。
+5. 当前未验收的 K4 角色继承 runtime 修改保存在 Git stash `paused-k4-role-inheritance-before-linear-gates`，不参与当前阶段。
+
+## 当前线性位置
+
+当前线性位置是 **K0/K1**。K0 和 K1 的本地 Rust 证据已经有多项通过，但阶段退出条件仍未全部满足。K2 及其后阶段不允许继续开发。
+
+## 阶段状态表
+
+| 阶段 | 当前状态 | 已有证据 | 未完成项 | 是否允许进入下一阶段 |
+| --- | --- | --- | --- | --- |
+| K0 Architecture Foundation | 实施中 / 等待外部证据 | [K0 schema Rust 验收](../../tests/k0_schema_baseline.rs) 通过 1/1；[K0 基线证据](../design/KEYLO_K0_BASELINE_EVIDENCE.md)；[消费者和数据库清单](../design/KEYLO_K0_CONSUMER_SCHEMA_INVENTORY.md) | 生产 schema、实际部署角色、生产客户和外部消费者、HTTP 端到端时限、正式性能判据、生产数据迁移 | 否 |
+| K1.1 安全状态契约 | 实施中 / 等待 K0 | [安全状态契约](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)、[动态依赖审计](../design/KEYLO_K1_DYNAMIC_DEPENDENCY_AUDIT.md)、[超时预算](../design/KEYLO_K1_TIMEOUT_BUDGET.md) | K0 前置证据未闭合；生产权限、外部消费者和完整性能归因仍缺 | 否 |
+| K1.2 PostgreSQL 安全状态 | 实施中 / 隔离证据已通过 | [固定向量测试](../../tests/k1_postgres_fixed_vectors.rs) 2/2；[安全状态全矩阵](../../tests/k1_postgres_security_state.rs) 28/28；[角色边界](../../tests/k1_postgres_role_boundary.rs) 1/1 | 生产切换、真实生产角色和客户证据、HTTP 端到端时限、独立发布证据仍缺 | 否 |
+| K1.3 OAuth transaction | 实施中 / 隔离证据已通过 | [OAuth transaction 测试](../../tests/k1_postgres_oauth_transactions.rs)；[AppState 组合测试](../../tests/k1_postgres_appstate_combined.rs) 1/1 | 真实生产角色、客户清单、真实 IdP、生产切换和完整生产 HTTP 链路仍缺 | 否 |
+| K1.4 OIDC metadata cache | 实施中 / 隔离证据已通过 | 主计划记录 Rust 容量、版本和并发 miss 验收 | 生产镜像、多节点行为和生产配置仍缺 | 否 |
+| K1.5 Redis 到 PostgreSQL 切换 | 实施中 / 隔离证据已通过 | [切换前检查](../../tests/k1_redis_cutover_guard.rs)；OAuth/rate/lock journal；[三类组合 journal](../../tests/k1_redis_combined_migration_journal.rs) 1/1 | Redis 全量 dual-run、剩余 TTL 策略、AppState 全量切换、生产回滚、旧数据卷转换和生产 Compose 证据仍缺 | 否 |
+| K2 Cluster-ready IAM | 实施中但等待 K1 | [刷新会话 HTTP 双 Router](../../tests/k2_refresh_session_http_dual.rs)、[黑名单 HTTP 双 Router](../../tests/k2_blacklist_http_dual.rs) 等隔离证据 | 真实多进程、数据库 HA、生产密钥窗口、生产撤销时限、Passkey 和生产 IdP | 否 |
+| K3 Multi-tenancy | 实施中 / 等待决策 | [Tenant 决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)；[组织约束测试](../../tests/k3_organization_scope_constraints.rs) | 客户到 Tenant 映射、平台对象归属、RLS 表清单、JWT/session context、事务上下文和回滚方案 | 否 |
+| K4 Enterprise RBAC/API Registry | 暂停 | [候选 API registry 基线](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)、候选 registry Rust 测试和角色图测试 | 全量路由分类、权限映射、默认拒绝、角色继承 runtime 接入、BOLA/BFLA、撤权并发和生产消费者 | 否；K4 stash 已暂停 |
+| K5 ABAC Policy Engine | 待开始 | 无阶段退出证据 | AST、策略校验、默认拒绝、数据范围、撤权、分页和导出约束 | 否 |
+| K6 Administration Console | 待开始 | 无阶段退出证据 | React/Vite 页面、真实浏览器写操作和错误状态闭环 | 否 |
+| K7 Enterprise Administration | 待开始 | 无阶段退出证据 | 部门、岗位、菜单、文件、导入导出、Passkey 和浏览器验收 | 否 |
+| K8 Distributed Scheduler | 待开始 | 无阶段退出证据 | 持久化任务、领取锁、fencing、恢复、幂等和双实例验收 | 否 |
+| K9 SaaS Application Foundation | 待开始 | 无阶段退出证据 | 应用注册、租户自助、权益、配额和隔离验收 | 否 |
+| K10 Migration and Release Acceptance | 待开始 | 无阶段退出证据 | Keystone 迁移、备份恢复、真实镜像、发布资产和回滚证据 | 否 |
+| K11 Consumer Migration and Retirement | 待开始 | 无阶段退出证据 | ForgeLab/其他消费者迁移、真实浏览器、旧入口退役和归档窗口 | 否 |
+
+## 当前下一步
+
+1. 取得责任方提供的 K0/K1 外部证据，或明确记录其暂时不可提供的原因。
+2. 在当前阶段继续执行 Rust PostgreSQL 17/Redis 8 验收和失败修复。
+3. 只有 K0/K1 退出条件满足并完成阶段验收后，才恢复 K2；K4 stash 在此之前保持暂停。
+
+本文件只记录线性推进状态，不修改主开发计划的功能要求，也不表示任何阶段已经完成。
