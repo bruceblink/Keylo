@@ -4,6 +4,10 @@ use std::collections::BTreeMap;
 
 /// PostgreSQL transaction-local setting that carries a verified Tenant scope.
 pub const TENANT_CONTEXT_SETTING: &str = "keylo.tenant_id";
+/// PostgreSQL transaction-local setting that selects tenant or explicit global scope.
+pub const SCOPE_CONTEXT_SETTING: &str = "keylo.scope";
+pub const TENANT_SCOPE_VALUE: &str = "tenant";
+pub const GLOBAL_SCOPE_VALUE: &str = "global";
 
 /// Tenant ID created only after an active membership has been checked in the
 /// same PostgreSQL transaction that will use it.
@@ -15,6 +19,13 @@ impl VerifiedTenantId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+/// Scope selected for one explicit database transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VerifiedTenantScope {
+    Tenant(VerifiedTenantId),
+    Global,
 }
 
 /// Verify an active principal membership before a Tenant context can be set.
@@ -78,6 +89,11 @@ pub async fn set_tenant_context(
     tenant_id: &VerifiedTenantId,
 ) -> Result<()> {
     sqlx::query("SELECT set_config($1, $2, true)")
+        .bind(SCOPE_CONTEXT_SETTING)
+        .bind(TENANT_SCOPE_VALUE)
+        .execute(&mut **transaction)
+        .await?;
+    sqlx::query("SELECT set_config($1, $2, true)")
         .bind(TENANT_CONTEXT_SETTING)
         .bind(tenant_id.as_str())
         .execute(&mut **transaction)
@@ -92,6 +108,57 @@ pub async fn set_tenant_context(
         bail!("tenant_context_set_failed");
     }
     Ok(())
+}
+
+/// Select the explicit global scope for one transaction.
+///
+/// Global scope is required for platform NULL rows. It is never inferred from
+/// a missing Tenant context, so a missing or forgotten scope remains denied.
+pub async fn set_global_scope(transaction: &mut Transaction<'_, Postgres>) -> Result<()> {
+    sqlx::query("SELECT set_config($1, $2, true)")
+        .bind(SCOPE_CONTEXT_SETTING)
+        .bind(GLOBAL_SCOPE_VALUE)
+        .execute(&mut **transaction)
+        .await?;
+    sqlx::query("SELECT set_config($1, '', true)")
+        .bind(TENANT_CONTEXT_SETTING)
+        .execute(&mut **transaction)
+        .await?;
+    let current: Option<String> =
+        sqlx::query_scalar("SELECT NULLIF(current_setting($1, true), '')")
+            .bind(SCOPE_CONTEXT_SETTING)
+            .fetch_one(&mut **transaction)
+            .await?;
+    if current.as_deref() != Some(GLOBAL_SCOPE_VALUE) {
+        bail!("global_scope_set_failed");
+    }
+    Ok(())
+}
+
+/// Read the explicit transaction scope. No setting means no usable scope.
+pub async fn current_tenant_scope(
+    transaction: &mut Transaction<'_, Postgres>,
+) -> Result<Option<VerifiedTenantScope>> {
+    let scope: Option<String> = sqlx::query_scalar("SELECT NULLIF(current_setting($1, true), '')")
+        .bind(SCOPE_CONTEXT_SETTING)
+        .fetch_one(&mut **transaction)
+        .await?;
+    match scope.as_deref() {
+        Some(GLOBAL_SCOPE_VALUE) => Ok(Some(VerifiedTenantScope::Global)),
+        Some(TENANT_SCOPE_VALUE) | None => Ok(current_tenant_context(transaction)
+            .await?
+            .map(VerifiedTenantScope::Tenant)),
+        Some(value) => bail!("unknown_tenant_scope:{value}"),
+    }
+}
+
+/// Require an explicit global scope for platform rows.
+pub async fn require_global_scope(transaction: &mut Transaction<'_, Postgres>) -> Result<()> {
+    match current_tenant_scope(transaction).await? {
+        Some(VerifiedTenantScope::Global) => Ok(()),
+        Some(VerifiedTenantScope::Tenant(_)) => bail!("global_scope_required"),
+        None => bail!("database_scope_required"),
+    }
 }
 
 /// Resolve an Organization to its stored Tenant and set that Tenant after
@@ -258,6 +325,18 @@ pub async fn set_tenant_context_for_organization_if_member(
 pub async fn current_tenant_context(
     transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<Option<VerifiedTenantId>> {
+    let scope: Option<String> = sqlx::query_scalar("SELECT NULLIF(current_setting($1, true), '')")
+        .bind(SCOPE_CONTEXT_SETTING)
+        .fetch_one(&mut **transaction)
+        .await?;
+    if scope.as_deref() == Some(GLOBAL_SCOPE_VALUE) {
+        return Ok(None);
+    }
+    if let Some(scope) = scope.as_deref() {
+        if scope != TENANT_SCOPE_VALUE {
+            bail!("unknown_tenant_scope:{scope}");
+        }
+    }
     let Some(tenant_id) =
         sqlx::query_scalar::<_, Option<String>>("SELECT NULLIF(current_setting($1, true), '')")
             .bind(TENANT_CONTEXT_SETTING)
