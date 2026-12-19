@@ -11,6 +11,7 @@
 - K1.2 生产配置保护：已推送 `c869619`；OAuth 或 security backend 任一不是 postgres 时必须通过 Redis 密文/ACL 校验，两者均为 postgres 时不要求 Redis；Rust 配置测试 3/3，fmt/Clippy 通过。
 - K1.2 Redis readiness：已推送 `85bfd95`；生产仅 OAuth 和 security 都为 postgres 时跳过 Redis readiness，混合 backend 强制检查 Redis readiness；startup Rust tests 2/2，配置测试 3/3，fmt/Clippy 通过。
 - K1.3 typed OAuth AppState：已推送 `0a66eff`，强制 PostgreSQL 使用 `SecurityStateKey` typed store/consume；真实 IdP 留待后续部署验证，HTTP 时限、性能判据和生产客户清单不作为当前核心阻塞。
+- K1.3 Rust API/workspace 回归：已推送 `4fa135d`；account fallback 在缺少 `web/dist` 时保留 `<div id="root"></div>`，OIDC API mock 使用 UUID `client_id`；两个精确 Rust API tests 1/1 + 1/1，`TEST_DATABASE_URL` 设置后 lib 244/244（14 ignored）、database integration 32/32、customer-support 1/1，之前两个 integration failures 已修复；未使用 Python 测试。
 - K1.5 使用 PostgreSQL-only 全新安装初始化；旧 Redis 状态迁移、迁移 CLI 和旧数据卷转换不在 3.0 当前范围。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的待决事项；不代表 K3 已实现。
