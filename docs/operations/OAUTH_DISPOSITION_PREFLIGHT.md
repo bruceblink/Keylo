@@ -1,5 +1,7 @@
 # 历史 OAuth 上游凭据处置离线预审（未发布开发线）
 
+> **历史归档：当前不可执行。** Keylo 3.0 fresh install 不执行历史凭据处置预审。本文保留背景和旧输出契约；Python 入口已移除，当前 K0/K1 验收不引用本文的命令。
+
 ## 适用范围
 
 本候选只检查既有聚合盘点报告及证据引用清单，不连接 PostgreSQL、第三方 Provider、生产 API 或外部系统，不读取原始 token，不执行 SQL，不撤销或删除任何实际凭据。不得把报告、引用齐全或命令成功退出作为处置授权。
@@ -28,7 +30,7 @@
 
 调用：
 
-    python3 scripts/oauth_disposition_preflight.py --inventory inventory.json --evidence evidence.json
+    （历史命令，Python 入口已移除，不可执行）
 
 成功解析后输出一份 JSON，包含两个输入文件的 SHA-256、代码 revision、受影响账户的聚合计数、状态及缺失引用键。potentially_affected_accounts = with_any_token + expiry_without_token，表示计划置空三列时在该快照中至少一列非 NULL 的账户数；不是当前生产记录数。expiry_metadata_accounts 单独统计可能改变可见过期时间的账户。零记录不等于上游撤销或安全擦除。
 
@@ -48,7 +50,7 @@
 
 调用：
 
-    python3 scripts/oauth_disposition_reconcile.py --before before.json --evidence evidence.json --after after.json
+    （历史命令，Python 入口已移除，不可执行）
 
 比较范围固定为已记录的三列逻辑置空预期：账户总数保持原值，neither_token 等于原账户总数，其余历史凭据与过期时间聚合计数为零。该模型用于核对预期，不构成处置方案或执行许可。字段级差异报告只包含聚合计数。输出绑定三份输入的原始字节 SHA-256，不返回凭据、账户标识或证据文件内容。
 

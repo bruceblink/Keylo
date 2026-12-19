@@ -8,7 +8,7 @@ Baseline under test: `2a5e91d58f5004679a7a4c310aca7e45f9d2e59c`.
 bash scripts/check_k1_redis_rate_baseline.sh
 ```
 
-Requires local Docker, Python 3, Bash, Rust and the locked Keylo dependencies. The script uses pinned Redis 8.6.2 Alpine and PostgreSQL 17 Alpine images, the local Unix Docker socket, host networking with loopback-only listeners, independently allocated free local ports and fresh synthetic passwords. PostgreSQL is dedicated to LOCK-05; all other baseline tests retain their existing isolated Redis scope. The runner removes both of its temporary containers on exit. It does not read the deployment Redis URL, DATABASE_URL or TEST_DATABASE_URL. The opt-in tests are ignored by ordinary cargo test. The full CI pipeline explicitly invokes this runner after compiling the normal Rust tests, reusing the same coverage-instrumented build profile. A missing prerequisite or failed assertion fails the explicit runner and CI. For a local release build, pass `--release`.
+Requires local Docker, Bash, OpenSSL, Rust and the locked Keylo dependencies. The script uses pinned Redis 8.6.2 Alpine and PostgreSQL 17 Alpine images, the local Unix Docker socket, host networking with loopback-only listeners, independently allocated free local ports and fresh synthetic passwords. PostgreSQL is dedicated to LOCK-05; all other baseline tests retain their existing isolated Redis scope. The runner removes both of its temporary containers on exit. It does not read the deployment Redis URL, DATABASE_URL or TEST_DATABASE_URL. The opt-in tests are ignored by ordinary cargo test. The full CI pipeline explicitly invokes this runner after compiling the normal Rust tests, reusing the same coverage-instrumented build profile. A missing prerequisite or failed assertion fails the explicit runner and CI. For a local release build, pass `--release`.
 
 ## Assertions and boundaries
 
@@ -21,12 +21,11 @@ Requires local Docker, Python 3, Bash, Rust and the locked Keylo dependencies. T
 
 ## Per-vector execution evidence
 
-The explicit runner writes one integration log and eight exact OAuth filter logs in its disposable directory. The script scripts/check_k1_redis_rate_evidence.py consumes those logs before cleanup.
+The explicit runner writes one integration log and eight exact OAuth filter logs in its disposable directory. Each Rust invocation is followed by an exact `grep` result guard before cleanup. This keeps vector execution in Cargo without a Python test or evidence wrapper.
 
 - The integration log must contain exactly one successful test for every RATE-01 through RATE-09 and LOCK-01 through LOCK-08, followed by one 17 passed; 0 failed; 0 ignored result.
 - The eight OAuth logs must contain exactly one named test for OAUTH-01 through OAUTH-08, each followed by one 1 passed; 0 failed; 0 ignored result.
-- The checker requires the complete set of 25 vector IDs. It rejects missing, duplicate, unknown, filtered or failed test evidence. It reports execution evidence for the current legacy baseline and does not change the frozen evidence matrix or stage gates.
-- The checker runs before the full disposable Redis and PostgreSQL runner. Rust integration tests provide runtime acceptance.
+- The runner requires one successful batch of 17 integration tests and one successful result for each of the eight exact OAuth filters. A missing match, zero-test execution, failure, or ignored result makes the shell runner fail. Rust integration tests provide runtime acceptance.
 
 ## RATE-03 paired quota extension
 

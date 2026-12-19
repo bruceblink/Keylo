@@ -1,5 +1,7 @@
 # 传统 OAuth Provider 历史凭据事务迁移（已合并、未发布）
 
+> **历史归档：当前不可执行。** Keylo 3.0 fresh install 不执行历史凭据迁移。本文保留背景和旧验收记录；其中 Python 入口已移除，当前 K0/K1 验收不引用本文的命令。
+
 ## 1. 使用边界
 
 本切片依赖传统 OAuth Provider 元数据分离、独立密钥环、受保护密钥文件加载和加密持久化候选。它只处理 public.oauth_providers 中的 client secret，不处理 user_oauth_accounts 历史上游 token、OIDC upstream identity_sources.config、备份清除或密钥轮换。
@@ -61,6 +63,6 @@
 - 成功迁移后逐条认证解密比对原始合成明文，禁用 Provider 状态与账户关联保持，版本推进，已有密文字节与版本不变。
 - 重复执行零转换、指纹不变；独立空库显式启用策略并幂等重跑。
 
-独立门禁 scripts/check_oauth_provider_migration.py 使用既有随机数据库生命周期，分别执行两个精确命名的集成测试，要求真实通过且删除自有库。前置加密持久化、OAuth metadata、真实 HTTPS 登录/关联/Chromium、只读盘点和既有合成备份恢复均须继续回归。
+历史验收曾使用 `scripts/check_oauth_provider_migration.py` 管理随机数据库生命周期。该 Python 入口已移除；当前 Rust 数据库测试自行创建和清理隔离数据库。本文中的旧命令不可再执行，且不属于 3.0 fresh install 的 K0/K1 验收范围。
 
 生产迁移、实际运行时停机、远程 TLS、生产角色下的全部权限、密文备份恢复、容量边界 1024 条的压力及提交应答丢失故障注入尚未完成实测。[事务轮换](OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 已随 PR #41 通过 PR CI、Rebase 合并及独立 main CI；密文跨轮换逻辑备份恢复已通过本地 PostgreSQL 18.3 和 PR #44 PostgreSQL 17 完整 CI 并合并，独立 main CI 已通过。SQLx ledger 验证和 RLS 设置是本模块实现，不能把既有库存 RLS 测试误报为本模块独立角色专项。

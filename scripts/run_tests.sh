@@ -99,7 +99,7 @@ validate_port MAILPIT_API_PORT "$MAILPIT_API_PORT"
 [[ -n "$MAILPIT_IMAGE" ]] || die "MAILPIT_IMAGE must not be empty."
 [[ "$MAILPIT_CONTAINER_PREFIX" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || die "MAILPIT_CONTAINER_NAME must be a valid container-name prefix."
 
-for command_name in docker cargo curl openssl python3; do
+for command_name in docker cargo curl openssl; do
     command -v "$command_name" >/dev/null 2>&1 || die "Required command not found: $command_name"
 done
 
@@ -111,7 +111,7 @@ TEST_PASSWORD_FILE="$TEST_TEMP_DIR/postgres_password"
 TEST_PASSWORD_KEY_FILE="$TEST_TEMP_DIR/database_password.key"
 TEST_PASSWORD_ENC_FILE="$TEST_TEMP_DIR/postgres_password.enc"
 
-openssl rand -base64 32 | tr -d '\r\n' > "$TEST_PASSWORD_FILE"
+openssl rand -hex 32 | tr -d '\r\n' > "$TEST_PASSWORD_FILE"
 openssl rand -base64 32 | tr -d '\r\n' > "$TEST_PASSWORD_KEY_FILE"
 DATABASE_PASSWORD_FILE="$TEST_PASSWORD_FILE" \
 DATABASE_PASSWORD_KEY_FILE="$TEST_PASSWORD_KEY_FILE" \
@@ -165,8 +165,7 @@ done
 [[ "$mailpit_ready" == true ]] || die "Mailpit did not become ready within 30 seconds."
 
 TEST_DB_PASSWORD="$(<"$TEST_PASSWORD_FILE")"
-ENCODED_TEST_DB_PASSWORD="$(printf '%s' "$TEST_DB_PASSWORD" | python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=""))')"
-export TEST_DATABASE_URL="postgres://postgres:${ENCODED_TEST_DB_PASSWORD}@127.0.0.1:${TEST_DB_PORT}/keylo_test"
+export TEST_DATABASE_URL="postgres://postgres:${TEST_DB_PASSWORD}@127.0.0.1:${TEST_DB_PORT}/keylo_test"
 export DATABASE_URL="$TEST_DATABASE_URL"
 export DATABASE_PASSWORD_ENC_FILE="$TEST_PASSWORD_ENC_FILE"
 export DATABASE_PASSWORD_KEY_FILE="$TEST_PASSWORD_KEY_FILE"

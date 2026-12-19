@@ -1,5 +1,7 @@
 # 传统 OAuth Provider 凭据事务轮换（未发布开发候选）
 
+> **历史归档：当前不可执行。** Keylo 3.0 fresh install 不执行历史凭据轮换。本文保留背景和旧验收记录；其中 Python 入口已移除，当前 K0/K1 验收不引用本文的命令。
+
 ## 1. 适用范围
 
 本切片只处理已经完成明文迁移的传统 OAuth Provider 凭据。它与 JWT 签名密钥轮换、MFA 密钥、数据库密码加密、OIDC upstream 凭据及上游 client secret 自身的撤销/变更相互独立。轮换的是 Keylo 数据库存储加密密钥，不改变上游凭据内容。
@@ -50,7 +52,7 @@ before 和 after 包含 active_key_id、active、retained 三个字段。active 
 
 ## 5. 验收门禁
 
-新增 native_rotation_is_atomic_authenticated_and_idempotent 显式真实二进制测试。既有 scripts/check_oauth_provider_migration.py 先执行两项历史迁移专项，再创建独立随机库执行轮换专项和密文备份恢复专项。覆盖未迁移/未启用策略拒绝、只读无修改、活动 key_id/计数不匹配、缺失/错误旧密钥、跨 Provider 密文、NOWAIT 锁冲突、中途故障触发全量回滚、旧记录更新版本、活动记录不变、空值和禁用 Provider、关联保持、新密钥独立认证及重复执行零转换。故障注入采用非事务序列证明第一条 UPDATE 真实执行，不依赖仅观察错误码。
+新增 `native_rotation_is_atomic_authenticated_and_idempotent` 显式真实二进制测试。历史上由 `scripts/check_oauth_provider_migration.py` 先执行迁移专项，再执行轮换专项和密文备份恢复专项；该 Python 入口已移除。覆盖内容仅作为历史记录，当前 3.0 fresh install 不执行。
 
 轮换专项本地 PostgreSQL 17.12、精确 PR CI 和独立 main CI 均已通过。生产远程 TLS、容量上限压力、提交应答丢失故障、实际部署与旧密钥退役不是本轮通过项。密文备份恢复的独立候选验收见第 6 节。
 
@@ -58,7 +60,7 @@ before 和 after 包含 active_key_id、active、retained 三个字段。active 
 
 仅用于合成数据、独立的 loopback PostgreSQL 测试服务器，不接受已有业务数据库作为恢复目标。通过既有执行器显式运行：
 
-    python3 scripts/check_oauth_provider_migration.py --confirm-disposable-server
+    （历史命令，Python 入口已移除，不可执行）
 
 执行器为该专项随机创建三个互不相同的空数据库：源、轮换前恢复目标、轮换后恢复目标。仅清理已确认创建成功的数据库，并核对目录中无遗留数据库。创建结果不明确时不假定所有权；某个清理进程失败时仍尝试清理其他已确认的数据库，任何清理或目录核查失败均使验收失败。需要与服务端兼容的 pg_dump、pg_restore 和 psql。缺工具、连接错误、恢复失败或零条测试均不视为通过。
 

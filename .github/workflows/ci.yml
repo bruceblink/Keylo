@@ -177,14 +177,6 @@ jobs:
       run: |
         psql -h localhost -U postgres -d keylo_test -v ON_ERROR_STOP=1 -c "SHOW server_version;"
 
-    - name: Validate OAuth credential inventory and offline disposition preflight
-      env:
-        KEYLO_INVENTORY_FIXTURE_PORT: "5432"
-        KEYLO_INVENTORY_FIXTURE_PASSWORD: password
-      run: |
-        python3 scripts/check_oauth_inventory_postgres.py --confirm-disposable-server
-        python3 scripts/check_oauth_disposition_rehearsal.py --confirm-disposable-server
-
     - name: Run all Rust tests and collect coverage
       shell: bash
       env:
@@ -246,7 +238,9 @@ jobs:
       run: |
         set -euo pipefail
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
-        python3 scripts/check_oauth_provider_storage.py --confirm-disposable-server
+        cargo test --locked --lib \
+          db::oauth::provider_storage_tests::encrypted_provider_storage_upgrade_and_no_downgrade \
+          -- --ignored --exact --test-threads=1 --nocapture
 
     - name: Verify transactional OAuth provider migration, rotation and encrypted backup restore
       shell: bash
@@ -255,7 +249,9 @@ jobs:
       run: |
         set -euo pipefail
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
-        python3 scripts/check_oauth_provider_migration.py --confirm-disposable-server
+        # Each ignored Rust test creates and removes its own random database.
+        cargo test --locked --test oauth_provider_migration_test unix::native_ \
+          -- --ignored --test-threads=1 --nocapture
 
     - name: Test account recovery UI with controlled responses
       working-directory: web

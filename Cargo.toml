@@ -7,6 +7,12 @@ edition = "2021"
 path = "src/main.rs"
 name = "keylo"
 
+[[bin]]
+path = "tests/fixtures/legacy_oauth_https.rs"
+name = "legacy_oauth_https"
+test = false
+bench = false
+
 [lib]
 path = "src/lib.rs"
 
@@ -24,6 +30,8 @@ base64 = "0.22"
 rsa = { version = "0.9", features = ["pem"] }
 # Use Rustls because it makes it easier to cross-compile on CI
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "logging", "tls12"] }
 tokio = { version = "1.51", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

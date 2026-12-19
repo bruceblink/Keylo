@@ -65,8 +65,9 @@ rustup component add rustfmt clippy
 Keylo 包含单元、HTTP、数据库、SMTP 和负载测试。真实依赖测试必须显式配置
 `TEST_DATABASE_URL` 和所需的 Mailpit 参数；缺配置、连接、迁移或初始化失败都会使测试失败，
 不会跳过断言或回退内存路由。
+除需要真实 PostgreSQL 的集成联调外，测试实现统一使用 Rust 单元测试或 Rust API mock；Python 仅保留发布、部署和历史文档工具，不作为测试入口。
 
-以下分组无需 PostgreSQL 或 Mailpit。完整库测试中的真实 OAuth HTTPS 回归需要 PATH 中可执行的 Python 3（`python3`）和支持 `req -addext` 的 OpenSSL 命令行工具；仅在测试期间使用本地临时 CA 和 loopback 服务，不修改系统信任库或生产 TLS 配置。
+以下分组无需 PostgreSQL 或 Mailpit。完整库测试中的真实 OAuth HTTPS 回归使用 Rust 编写的本地测试服务，并需要支持 `req -addext` 的 OpenSSL 命令行工具；仅在测试期间使用本地临时 CA 和 loopback 服务，不修改系统信任库或生产 TLS 配置。
 
 ```bash
 cargo test --lib
@@ -76,7 +77,7 @@ cargo test --test integration_test tests::dependency_free::
 
 ### OAuth 登录与独立账户关联的显式数据库验收
 
-真实 PostgreSQL 专项依赖已准备好的隔离测试数据库、Python 3 和 OpenSSL。
+真实 PostgreSQL 专项依赖已准备好的隔离测试数据库和 OpenSSL。
 配置 `TEST_DATABASE_URL` 后，在仓库根目录分别执行：
 
 ```bash
@@ -89,50 +90,11 @@ JWT 验签与一次性事务消费。独立账户关联专项验证正式认证�
 关联审计、账户列表以及重复提交拒绝。仅使用隔离测试数据库，不使用生产数据库；
 测试会创建合成账户、角色及提供商等测试记录。
 
-### OAuth 公开登录的真实浏览器 HTTPS 验收
+### OAuth 专项验收边界
 
-在隔离 Linux 测试环境准备上述 PostgreSQL、Python 3、OpenSSL，并安装 Node.js、NSS
-`certutil`（Ubuntu/Debian 的 `libnss3-tools`）、Chromium 所需动态库及可用字体。
-安装仓库锁定版本的 Playwright 和 Chromium：
-
-```bash
-cd web
-npm ci
-npx playwright install --with-deps chromium
-cd ..
-```
-
-配置隔离的 `TEST_DATABASE_URL`，在仓库根目录执行：
-
-```bash
-cargo test --locked --lib routes::oauth::authorization_url_tests::legacy_oauth_browser_https_navigation -- --ignored --exact --test-threads=1
-```
-
-测试使用真实 Chromium 顶层导航，在两个独立 HTTPS 测试站点间完成正常登录与取消授权；
-检查浏览器自动保存、限制发送范围、跨站回传和终态清除事务 Cookie，以及重复回调拒绝。
-临时 CA 仅写入测试 HOME 的独立 NSS 库，不修改系统信任库，不跳过证书验证。
-测试通过 HTTPS 测试代理访问实际 Keylo handler，不验证生产反向代理配置或账户关联 UI。
-
-### 统一 OAuth 专项验收入口（推荐）
-
-为保持无需数据库的普通库测试入口，以上三项专项不包含在默认 `cargo test --lib` 或当前默认 CI
-执行项中。完整 R15 验收必须显式执行。具备上述 Linux、PostgreSQL 17+、浏览器依赖及
-`psql` 后，设置 `TEST_DATABASE_URL` 为专用测试 PostgreSQL 实例的连接 URL，在仓库根目录执行：
-
-```bash
-python3 scripts/check_oauth_acceptance.py
-```
-
-连接 URL 必须使用 `127.0.0.1` 或 `::1`、显式端口、用户名、密码和数据库名，不允许
-查询选项或 fragment。连接角色须能够在该专用测试实例创建数据库并删除自己创建的数据库。
-禁止使用生产实例、生产转发端口或共享业务数据库。脚本从 template0 创建随机命名的
-`keylo_oauth_acceptance_<uuid>` 数据库，复用编译后的 Keylo lib 测试二进制，在独立临时
-目录内逐项运行三个既有专项，不修改连接 URL 原指定的数据库。只有确认创建成功的本次
-数据库才允许清理；创建或清理命令结果不确定时报告数据库名，需在专用测试实例检查。
-测试失败、零测试执行、ignored、名称或数量不符及清理失败均返回非零退出码。
-正常验收结果为 3/3 项通过且数据库清理成功；不输出原始响应或凭据。
-
-手动的三个精确测试命令仍可用于独立调试，但必须使用隔离测试数据库。
+以上两项数据库专项不包含在默认 `cargo test --lib` 中；CI 通过独立的 Rust ignored 测试步骤执行。
+本地完整验收必须显式执行两个精确命令，并使用隔离测试数据库。连接 URL 使用 `127.0.0.1` 或 `::1`、显式
+端口、用户名、密码和数据库名。禁止使用生产实例、生产转发端口或共享业务数据库。
 
 ### 运行所有测试
 
@@ -146,7 +108,7 @@ python3 scripts/check_oauth_acceptance.py
 ./scripts/run_tests.ps1
 ```
 
-脚本需要 Python 3，会使用本机 Docker 启动 PostgreSQL 17 和 Mailpit，验证真实 SMTP 投递、
+脚本需要 Bash 或 PowerShell、Docker、Cargo、OpenSSL 和 curl；脚本会使用本机 Docker 启动 PostgreSQL 17 和 Mailpit，验证真实 SMTP 投递、
 服务重启及测试故障退出行为；测试完成后自动清理本轮临时服务、匿名卷和凭据。
 故障检查只操作新建的 `keylo_fault_` 临时数据库，不修改配置中的测试数据库。
 SMTP 生产配置和密文密码生成见

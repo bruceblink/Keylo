@@ -656,6 +656,103 @@ mod provider_projection_tests {
 mod provider_storage_tests {
     use super::*;
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    use sqlx::postgres::PgPoolOptions;
+    use std::{ops::Deref, time::Duration};
+
+    /// 为存储契约创建并拥有新的 PostgreSQL 数据库。
+    /// 输入 URL 只标识 loopback 测试服务；测试不会复用或修改现有业务数据库。
+    struct StorageDatabase {
+        pool: PgPool,
+        admin: PgPool,
+        url: String,
+        name: String,
+        cleaned: bool,
+    }
+
+    impl Deref for StorageDatabase {
+        type Target = PgPool;
+
+        fn deref(&self) -> &Self::Target {
+            &self.pool
+        }
+    }
+
+    impl StorageDatabase {
+        async fn new() -> Self {
+            let raw = std::env::var("TEST_DATABASE_URL")
+                .expect("TEST_DATABASE_URL must identify a disposable PostgreSQL server");
+            let mut url = url::Url::parse(&raw).expect("TEST_DATABASE_URL must be a valid URL");
+            assert!(matches!(url.host_str(), Some("127.0.0.1" | "[::1]")));
+            assert!(
+                url.port().is_some(),
+                "TEST_DATABASE_URL requires an explicit port"
+            );
+            assert!(url.query().is_none() && url.fragment().is_none());
+            let name = format!("keylo_oauth_storage_{}", Uuid::new_v4().simple());
+            let mut admin_url = url.clone();
+            admin_url.set_path("/postgres");
+            let admin = PgPoolOptions::new()
+                .max_connections(1)
+                .acquire_timeout(Duration::from_secs(5))
+                .connect(admin_url.as_str())
+                .await
+                .expect("connect to disposable PostgreSQL server");
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "CREATE DATABASE \"{name}\" TEMPLATE template0"
+            )))
+            .execute(&admin)
+            .await
+            .expect("create disposable OAuth storage database");
+            url.set_path(&format!("/{name}"));
+            let database_url = url.to_string();
+            let pool = PgPoolOptions::new()
+                .max_connections(5)
+                .acquire_timeout(Duration::from_secs(5))
+                .connect(&database_url)
+                .await
+                .expect("connect to disposable OAuth storage database");
+            Self {
+                pool,
+                admin,
+                url: database_url,
+                name,
+                cleaned: false,
+            }
+        }
+
+        async fn cleanup(mut self) {
+            self.cleaned = true;
+            self.pool.close().await;
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DROP DATABASE \"{}\" WITH (FORCE)",
+                self.name
+            )))
+            .execute(&self.admin)
+            .await
+            .expect("remove disposable OAuth storage database");
+            self.admin.close().await;
+        }
+    }
+
+    impl Drop for StorageDatabase {
+        fn drop(&mut self) {
+            if self.cleaned {
+                return;
+            }
+            let name = self.name.clone();
+            let admin = self.admin.clone();
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move {
+                    let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+                        "DROP DATABASE \"{name}\" WITH (FORCE)"
+                    )))
+                    .execute(&admin)
+                    .await;
+                    admin.close().await;
+                });
+            }
+        }
+    }
 
     fn ring(byte: u8, key_id: &str) -> ProviderKeyring {
         let config = serde_json::json!({
@@ -721,19 +818,20 @@ mod provider_storage_tests {
             .is_some_and(|c| c == expected_code));
     }
 
-    /// This test owns an empty, randomly named DB allocated by the explicit
-    /// acceptance runner. It permanently activates that DB's test policy.
+    /// This test owns an empty, randomly named database and permanently
+    /// activates that database's test policy.
     #[tokio::test]
-    #[ignore = "requires a newly created disposable OAuth acceptance database"]
+    #[ignore = "requires a disposable PostgreSQL server"]
     async fn encrypted_provider_storage_upgrade_and_no_downgrade() {
-        let url = std::env::var("TEST_DATABASE_URL").expect("Isolated storage test URL required");
-        let pool = crate::db::init_db_pool(&url).await.unwrap();
-        let database: String = sqlx::query_scalar("SELECT current_database()")
+        let database = StorageDatabase::new().await;
+        let url = database.url.as_str();
+        let pool = database.pool.clone();
+        let database_name: String = sqlx::query_scalar("SELECT current_database()")
             .fetch_one(&pool)
             .await
             .unwrap();
-        let suffix = database
-            .strip_prefix("keylo_oauth_acceptance_")
+        let suffix = database_name
+            .strip_prefix("keylo_oauth_storage_")
             .expect("Disposable database prefix required");
         assert_eq!(suffix.len(), 32);
         assert!(suffix
@@ -1015,7 +1113,7 @@ mod provider_storage_tests {
         };
         assert!(crate::startup::init_app_router_with_db_and_admin(
             config.clone(),
-            &url,
+            url,
             "storage-admin",
             "synthetic-admin-secret"
         )
@@ -1024,7 +1122,7 @@ mod provider_storage_tests {
         config.provider_credential_keyring = Some(std::sync::Arc::new(ring(7, "active")));
         let app = crate::startup::init_app_router_with_db_and_admin(
             config,
-            &url,
+            url,
             "storage-admin",
             "synthetic-admin-secret",
         )
@@ -1093,6 +1191,6 @@ mod provider_storage_tests {
         assert!(!list.to_string().contains("provider-secret:v1:"));
         drop(server);
         println!("PASS activated database startup rejects absent keyring; authenticated HTTP creation/replacement/list/detail persist encrypted credentials and preserve response shape");
-        pool.close().await;
+        database.cleanup().await;
     }
 }

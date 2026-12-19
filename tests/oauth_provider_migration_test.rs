@@ -28,11 +28,115 @@ mod unix {
     use sqlx::{postgres::PgPoolOptions, PgPool};
     use std::{
         fs,
+        ops::Deref,
         os::unix::fs::{DirBuilderExt, PermissionsExt},
         path::PathBuf,
         process::{Command, Output},
         time::Duration,
     };
+
+    /// 为 ignored 验收测试拥有一个随机命名的 PostgreSQL 数据库。
+    /// 输入指向临时测试服务；该守卫只创建和删除本进程拥有的数据库。
+    struct DisposableDatabase {
+        pool: PgPool,
+        admin: PgPool,
+        raw: String,
+        name: String,
+        cleaned: bool,
+    }
+
+    impl Deref for DisposableDatabase {
+        type Target = PgPool;
+
+        fn deref(&self) -> &Self::Target {
+            &self.pool
+        }
+    }
+
+    impl DisposableDatabase {
+        async fn new() -> Self {
+            let raw = std::env::var("TEST_DATABASE_URL")
+                .expect("TEST_DATABASE_URL must identify a disposable PostgreSQL server");
+            let mut url = url::Url::parse(&raw).expect("TEST_DATABASE_URL must be a valid URL");
+            assert!(matches!(url.host_str(), Some("127.0.0.1" | "[::1]")));
+            assert!(
+                url.port().is_some(),
+                "TEST_DATABASE_URL requires an explicit port"
+            );
+            assert!(
+                !url.username().is_empty(),
+                "TEST_DATABASE_URL requires a username"
+            );
+            assert!(
+                url.password().is_some_and(|password| !password.is_empty()),
+                "TEST_DATABASE_URL requires a non-empty password"
+            );
+            assert!(url.query().is_none() && url.fragment().is_none());
+            let name = format!("keylo_oauth_acceptance_{}", uuid::Uuid::new_v4().simple());
+            let mut admin_url = url.clone();
+            admin_url.set_path("/postgres");
+            let admin = PgPoolOptions::new()
+                .max_connections(1)
+                .acquire_timeout(Duration::from_secs(5))
+                .connect(admin_url.as_str())
+                .await
+                .expect("connect to disposable PostgreSQL server");
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "CREATE DATABASE \"{name}\" TEMPLATE template0"
+            )))
+            .execute(&admin)
+            .await
+            .expect("create disposable PostgreSQL database");
+            url.set_path(&format!("/{name}"));
+            let database_url = url.to_string();
+            let pool = PgPoolOptions::new()
+                .max_connections(5)
+                .acquire_timeout(Duration::from_secs(5))
+                .connect(&database_url)
+                .await
+                .expect("connect to newly created PostgreSQL database");
+            Self {
+                pool,
+                admin,
+                raw: database_url,
+                name,
+                cleaned: false,
+            }
+        }
+
+        async fn cleanup(mut self) {
+            self.cleaned = true;
+            self.pool.close().await;
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DROP DATABASE \"{}\" WITH (FORCE)",
+                self.name
+            )))
+            .execute(&self.admin)
+            .await
+            .expect("remove disposable PostgreSQL database");
+            self.admin.close().await;
+        }
+    }
+
+    impl Drop for DisposableDatabase {
+        fn drop(&mut self) {
+            if self.cleaned {
+                return;
+            }
+            let name = self.name.clone();
+            let admin = self.admin.clone();
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move {
+                    let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+                        "DROP DATABASE \"{name}\" WITH (FORCE)"
+                    )))
+                    .execute(&admin)
+                    .await;
+                    admin.close().await;
+                });
+            }
+        }
+    }
 
     struct Fixture {
         root: PathBuf,
@@ -236,37 +340,22 @@ mod unix {
         fixture.no_service_side_effects();
     }
 
-    async fn isolated_pool() -> (PgPool, String, String) {
-        let raw = std::env::var("TEST_DATABASE_URL").expect("isolated acceptance URL required");
-        let url = url::Url::parse(&raw).unwrap();
-        let host = url.host_str().unwrap();
-        assert!(matches!(host, "127.0.0.1" | "[::1]"));
-        let pool = PgPoolOptions::new()
-            .max_connections(5)
-            .acquire_timeout(Duration::from_secs(5))
-            .connect(&raw)
-            .await
-            .unwrap();
-        let name: String = sqlx::query_scalar("SELECT current_database()")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        let suffix = name
-            .strip_prefix("keylo_oauth_acceptance_")
-            .expect("owned fixture DB required");
-        assert_eq!(suffix.len(), 32);
-        assert!(suffix
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+    async fn empty_database() -> DisposableDatabase {
+        let fixture = DisposableDatabase::new().await;
         let tables: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'",
         )
-        .fetch_one(&pool)
+        .fetch_one(&fixture.pool)
         .await
         .unwrap();
         assert_eq!(tables, 0, "test requires an empty disposable database");
-        db::run_migrations(&pool).await.unwrap();
-        (pool, raw, name)
+        fixture
+    }
+
+    async fn isolated_pool() -> DisposableDatabase {
+        let fixture = empty_database().await;
+        db::run_migrations(&fixture.pool).await.unwrap();
+        fixture
     }
 
     async fn fingerprint(pool: &PgPool) -> String {
@@ -292,9 +381,11 @@ mod unix {
     }
 
     #[tokio::test]
-    #[ignore = "requires a new disposable PostgreSQL acceptance database"]
+    #[ignore = "requires a disposable PostgreSQL server"]
     async fn native_migration_is_atomic_verified_and_idempotent() {
-        let (pool, raw, name) = isolated_pool().await;
+        let pool = isolated_pool().await;
+        let raw = pool.raw.as_str();
+        let name = pool.name.as_str();
         let fixture = Fixture::new();
         let historical = [
             ("a-legacy", "synthetic-sensitive-first", true),
@@ -310,17 +401,17 @@ mod unix {
                 "INSERT INTO oauth_providers
                  (id,name,client_id,client_secret_value,client_secret_format,authorization_url,token_url,user_info_url,scope,redirect_url,active,updated_at)
                  VALUES ($1,$1,'fixture',$2,'plaintext-v0','https://idp.example.test/auth','https://idp.example.test/token','https://idp.example.test/user','profile','https://keylo.example.test/callback',$3,'2026-01-01')",
-            ).bind(id).bind(secret).bind(active).execute(&pool).await.unwrap();
+            ).bind(id).bind(secret).bind(active).execute(&pool.pool).await.unwrap();
         }
-        sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES('fixture-user','fixture-user','fixture@example.test','synthetic-hash')").execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO user_oauth_accounts(id,user_id,provider_id,provider_user_id) VALUES('fixture-account','fixture-user','b-legacy','fixture-subject')").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES('fixture-user','fixture-user','fixture@example.test','synthetic-hash')").execute(&pool.pool).await.unwrap();
+        sqlx::query("INSERT INTO user_oauth_accounts(id,user_id,provider_id,provider_user_id) VALUES('fixture-account','fixture-user','b-legacy','fixture-subject')").execute(&pool.pool).await.unwrap();
 
         let before = snapshot(3, 0, false);
-        let original = fingerprint(&pool).await;
-        let (mut command, ring) = fixture.configured(&raw, 7);
+        let original = fingerprint(&pool.pool).await;
+        let (mut command, ring) = fixture.configured(raw, 7);
         let checked = report(
             command
-                .args(["check", "--database", &name])
+                .args(["check", "--database", name])
                 .output()
                 .unwrap(),
         );
@@ -328,10 +419,10 @@ mod unix {
             checked,
             json!({"before":snapshot_json(before),"after":snapshot_json(before),"migrated":0,"applied":false})
         );
-        assert_eq!(fingerprint(&pool).await, original);
+        assert_eq!(fingerprint(&pool.pool).await, original);
         assert_eq!(
             migrate_oauth_provider_credentials(
-                &pool,
+                &pool.pool,
                 &ring,
                 "wrong-database",
                 ProviderMigrationMode::Check
@@ -342,32 +433,32 @@ mod unix {
 
         // An incomplete/failed migration ledger must not be repaired or ignored.
         sqlx::query("UPDATE _sqlx_migrations SET success=FALSE WHERE version=20261213160000")
-            .execute(&pool)
+            .execute(&pool.pool)
             .await
             .unwrap();
-        let (mut command, _) = fixture.configured(&raw, 7);
+        let (mut command, _) = fixture.configured(raw, 7);
         rejected(
             command
-                .args(["check", "--database", &name])
+                .args(["check", "--database", name])
                 .output()
                 .unwrap(),
             "exact successful SQLx ledger",
         );
         sqlx::query("UPDATE _sqlx_migrations SET success=TRUE WHERE version=20261213160000")
-            .execute(&pool)
+            .execute(&pool.pool)
             .await
             .unwrap();
-        assert_eq!(fingerprint(&pool).await, original);
+        assert_eq!(fingerprint(&pool.pool).await, original);
 
-        let (mut command, _) = fixture.configured(&raw, 7);
+        let (mut command, _) = fixture.configured(raw, 7);
         rejected(
             command
-                .args(apply_args(&name, snapshot(2, 1, false)))
+                .args(apply_args(name, snapshot(2, 1, false)))
                 .output()
                 .unwrap(),
             "aggregate expectation changed",
         );
-        assert_eq!(fingerprint(&pool).await, original);
+        assert_eq!(fingerprint(&pool.pool).await, original);
 
         // A concurrent provider writer holds ROW EXCLUSIVE; maintenance
         // must fail promptly instead of taking a partial snapshot.
@@ -376,13 +467,13 @@ mod unix {
             .execute(&mut *writer)
             .await
             .unwrap();
-        let (mut command, _) = fixture.configured(&raw, 7);
+        let (mut command, _) = fixture.configured(raw, 7);
         rejected(
-            command.args(apply_args(&name, before)).output().unwrap(),
+            command.args(apply_args(name, before)).output().unwrap(),
             "locks unavailable",
         );
         writer.rollback().await.unwrap();
-        assert_eq!(fingerprint(&pool).await, original);
+        assert_eq!(fingerprint(&pool.pool).await, original);
 
         // Inject failure on the second sorted row. The probe sequence is
         // intentionally nontransactional and proves the first UPDATE ran.
@@ -400,51 +491,51 @@ mod unix {
              CREATE TRIGGER zz_fixture_fail_second BEFORE UPDATE ON public.oauth_providers
              FOR EACH ROW EXECUTE FUNCTION public.fixture_fail_second();",
         )
-        .execute(&pool)
+        .execute(&pool.pool)
         .await
         .unwrap();
-        let (mut command, _) = fixture.configured(&raw, 7);
+        let (mut command, _) = fixture.configured(raw, 7);
         rejected(
-            command.args(apply_args(&name, before)).output().unwrap(),
+            command.args(apply_args(name, before)).output().unwrap(),
             "rejected or rolled back",
         );
         let observed: bool =
             sqlx::query_scalar("SELECT is_called FROM public.fixture_migration_probe")
-                .fetch_one(&pool)
+                .fetch_one(&pool.pool)
                 .await
                 .unwrap();
         assert!(
             observed,
             "first write must have actually reached the trigger"
         );
-        assert_eq!(fingerprint(&pool).await, original);
+        assert_eq!(fingerprint(&pool.pool).await, original);
         sqlx::raw_sql("DROP TRIGGER zz_fixture_fail_second ON public.oauth_providers; DROP FUNCTION public.fixture_fail_second(); DROP SEQUENCE public.fixture_migration_probe;")
-            .execute(&pool).await.unwrap();
+            .execute(&pool.pool).await.unwrap();
 
         // An oversized historical value fails preflight without fetching or
         // partially changing other records.
         sqlx::query(
             "UPDATE oauth_providers SET client_secret_value=repeat('x',4097) WHERE id='a-legacy'",
         )
-        .execute(&pool)
+        .execute(&pool.pool)
         .await
         .unwrap();
-        let oversized = fingerprint(&pool).await;
-        let (mut command, _) = fixture.configured(&raw, 7);
+        let oversized = fingerprint(&pool.pool).await;
+        let (mut command, _) = fixture.configured(raw, 7);
         rejected(
-            command.args(apply_args(&name, before)).output().unwrap(),
+            command.args(apply_args(name, before)).output().unwrap(),
             "rejected or rolled back",
         );
-        assert_eq!(fingerprint(&pool).await, oversized);
+        assert_eq!(fingerprint(&pool.pool).await, oversized);
         sqlx::query("UPDATE oauth_providers SET client_secret_value=$1 WHERE id='a-legacy'")
             .bind(historical[0].1)
-            .execute(&pool)
+            .execute(&pool.pool)
             .await
             .unwrap();
-        assert_eq!(fingerprint(&pool).await, original);
+        assert_eq!(fingerprint(&pool.pool).await, original);
 
         let encrypted = db::create_oauth_provider(
-            &pool,
+            &pool.pool,
             "already-encrypted",
             "fixture",
             "synthetic-sensitive-existing",
@@ -461,44 +552,44 @@ mod unix {
             "SELECT client_secret_value,updated_at FROM oauth_providers WHERE id=$1",
         )
         .bind(&encrypted.id)
-        .fetch_one(&pool)
+        .fetch_one(&pool.pool)
         .await
         .unwrap();
         let mixed = snapshot(3, 1, true);
-        let mixed_before = fingerprint(&pool).await;
-        let (mut wrong, _) = fixture.configured(&raw, 8);
+        let mixed_before = fingerprint(&pool.pool).await;
+        let (mut wrong, _) = fixture.configured(raw, 8);
         rejected(
-            wrong.args(apply_args(&name, mixed)).output().unwrap(),
+            wrong.args(apply_args(name, mixed)).output().unwrap(),
             "credential authentication failed",
         );
-        assert_eq!(fingerprint(&pool).await, mixed_before);
-        sqlx::query("UPDATE oauth_providers SET client_secret_value='synthetic-sensitive-corrupt' WHERE id=$1").bind(&encrypted.id).execute(&pool).await.unwrap();
-        let corrupt = fingerprint(&pool).await;
-        let (mut command, _) = fixture.configured(&raw, 7);
+        assert_eq!(fingerprint(&pool.pool).await, mixed_before);
+        sqlx::query("UPDATE oauth_providers SET client_secret_value='synthetic-sensitive-corrupt' WHERE id=$1").bind(&encrypted.id).execute(&pool.pool).await.unwrap();
+        let corrupt = fingerprint(&pool.pool).await;
+        let (mut command, _) = fixture.configured(raw, 7);
         rejected(
-            command.args(apply_args(&name, mixed)).output().unwrap(),
+            command.args(apply_args(name, mixed)).output().unwrap(),
             "credential authentication failed",
         );
-        assert_eq!(fingerprint(&pool).await, corrupt);
+        assert_eq!(fingerprint(&pool.pool).await, corrupt);
         sqlx::query("UPDATE oauth_providers SET client_secret_value=$1 WHERE id=$2")
             .bind(&existing.0)
             .bind(&encrypted.id)
-            .execute(&pool)
+            .execute(&pool.pool)
             .await
             .unwrap();
-        assert_eq!(fingerprint(&pool).await, mixed_before);
+        assert_eq!(fingerprint(&pool.pool).await, mixed_before);
 
-        let metadata = metadata_fingerprint(&pool).await;
-        let (mut command, _) = fixture.configured(&raw, 7);
-        let done = report(command.args(apply_args(&name, mixed)).output().unwrap());
+        let metadata = metadata_fingerprint(&pool.pool).await;
+        let (mut command, _) = fixture.configured(raw, 7);
+        let done = report(command.args(apply_args(name, mixed)).output().unwrap());
         let after = snapshot(0, 4, true);
         assert_eq!(
             done,
             json!({"before":snapshot_json(mixed),"after":snapshot_json(after),"migrated":3,"applied":true})
         );
-        assert_eq!(metadata_fingerprint(&pool).await, metadata);
+        assert_eq!(metadata_fingerprint(&pool.pool).await, metadata);
         for (id, secret, active) in historical {
-            let row:(String,String,bool,bool)=sqlx::query_as("SELECT client_secret_format,client_secret_value,active,updated_at>'2026-01-01' FROM oauth_providers WHERE id=$1").bind(id).fetch_one(&pool).await.unwrap();
+            let row:(String,String,bool,bool)=sqlx::query_as("SELECT client_secret_format,client_secret_value,active,updated_at>'2026-01-01' FROM oauth_providers WHERE id=$1").bind(id).fetch_one(&pool.pool).await.unwrap();
             assert_eq!(row.0, "aes-256-gcm-v1");
             assert!(ring.decrypt(LegacyOAuth, id, &row.1).unwrap().expose() == secret);
             assert_eq!(row.2, active);
@@ -508,61 +599,63 @@ mod unix {
             "SELECT client_secret_value,updated_at FROM oauth_providers WHERE id=$1",
         )
         .bind(&encrypted.id)
-        .fetch_one(&pool)
+        .fetch_one(&pool.pool)
         .await
         .unwrap();
         assert!(
             retained == existing,
             "already encrypted row must not change"
         );
-        let final_fingerprint = fingerprint(&pool).await;
-        let (mut command, _) = fixture.configured(&raw, 7);
-        let repeated = report(command.args(apply_args(&name, after)).output().unwrap());
+        let final_fingerprint = fingerprint(&pool.pool).await;
+        let (mut command, _) = fixture.configured(raw, 7);
+        let repeated = report(command.args(apply_args(name, after)).output().unwrap());
         assert_eq!(
             repeated,
             json!({"before":snapshot_json(after),"after":snapshot_json(after),"migrated":0,"applied":true})
         );
-        assert_eq!(fingerprint(&pool).await, final_fingerprint);
-        let (mut command, _) = fixture.configured(&raw, 7);
+        assert_eq!(fingerprint(&pool.pool).await, final_fingerprint);
+        let (mut command, _) = fixture.configured(raw, 7);
         let checked = report(
             command
-                .args(["check", "--database", &name])
+                .args(["check", "--database", name])
                 .output()
                 .unwrap(),
         );
         assert_eq!(checked["after"], snapshot_json(after));
         fixture.no_service_side_effects();
-        pool.close().await;
+        pool.cleanup().await;
     }
 
     #[tokio::test]
-    #[ignore = "requires a new disposable PostgreSQL acceptance database"]
+    #[ignore = "requires a disposable PostgreSQL server"]
     async fn native_empty_migration_explicitly_seals_policy() {
-        let (pool, raw, name) = isolated_pool().await;
+        let pool = isolated_pool().await;
+        let raw = pool.raw.as_str();
+        let name = pool.name.as_str();
         let fixture = Fixture::new();
         let before = snapshot(0, 0, false);
         let after = snapshot(0, 0, true);
-        let (mut command, _) = fixture.configured(&raw, 7);
+        let (mut command, _) = fixture.configured(raw, 7);
         let checked = report(
             command
-                .args(["check", "--database", &name])
+                .args(["check", "--database", name])
                 .output()
                 .unwrap(),
         );
         assert_eq!(checked["before"], snapshot_json(before));
-        let (mut command, _) = fixture.configured(&raw, 7);
-        let done = report(command.args(apply_args(&name, before)).output().unwrap());
+        let (mut command, _) = fixture.configured(raw, 7);
+        let done = report(command.args(apply_args(name, before)).output().unwrap());
         assert_eq!(
             done,
             json!({"before":snapshot_json(before),"after":snapshot_json(after),"migrated":0,"applied":true})
         );
-        let current = fingerprint(&pool).await;
-        let (mut command, _) = fixture.configured(&raw, 7);
-        let repeated = report(command.args(apply_args(&name, after)).output().unwrap());
+        let current = fingerprint(&pool.pool).await;
+        let (mut command, _) = fixture.configured(raw, 7);
+        let repeated = report(command.args(apply_args(name, after)).output().unwrap());
         assert_eq!(repeated["after"], snapshot_json(after));
-        assert_eq!(fingerprint(&pool).await, current);
+        assert_eq!(fingerprint(&pool.pool).await, current);
         fixture.no_service_side_effects();
-        pool.close().await;
+        pool.cleanup().await;
     }
 
     fn rotation_args(database: &str, key: &str, active: u64, retained: u64) -> Vec<String> {
@@ -607,20 +700,22 @@ mod unix {
     }
 
     #[tokio::test]
-    #[ignore = "requires a new disposable PostgreSQL acceptance database"]
+    #[ignore = "requires a disposable PostgreSQL server"]
     async fn native_rotation_is_atomic_authenticated_and_idempotent() {
-        let (pool, raw, name) = isolated_pool().await;
+        let pool = isolated_pool().await;
+        let raw = pool.raw.as_str();
+        let name = pool.name.as_str();
         let fixture = Fixture::new();
         let old_keys = [("old-key", 7)];
         let new_keys = [("new-key", 8)];
         let both = [("old-key", 7), ("new-key", 8)];
-        let (_, old_ring) = fixture.with_ring(&raw, "old-key", &old_keys);
-        let (_, new_ring) = fixture.with_ring(&raw, "new-key", &new_keys);
+        let (_, old_ring) = fixture.with_ring(raw, "old-key", &old_keys);
+        let (_, new_ring) = fixture.with_ring(raw, "new-key", &new_keys);
 
-        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        let (mut command, _) = fixture.with_ring(raw, "new-key", &both);
         rejected(
             command
-                .args(["rotate-check", "--database", &name])
+                .args(["rotate-check", "--database", name])
                 .output()
                 .unwrap(),
             "fully migrated encrypted store",
@@ -628,18 +723,20 @@ mod unix {
         sqlx::query(
             "INSERT INTO oauth_providers (id,name,client_id,client_secret_value,client_secret_format,authorization_url,token_url,user_info_url,scope,redirect_url)
              VALUES ('legacy','legacy','fixture','synthetic-sensitive-legacy','plaintext-v0','https://idp.example.test/auth','https://idp.example.test/token','https://idp.example.test/user','profile','https://keylo.example.test/callback')"
-        ).execute(&pool).await.unwrap();
-        let legacy_before = fingerprint(&pool).await;
-        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        ).execute(&pool.pool).await.unwrap();
+        let legacy_before = fingerprint(&pool.pool).await;
+        let (mut command, _) = fixture.with_ring(raw, "new-key", &both);
         rejected(
             command
-                .args(rotation_args(&name, "new-key", 0, 0))
+                .args(rotation_args(name, "new-key", 0, 0))
                 .output()
                 .unwrap(),
             "fully migrated encrypted store",
         );
-        assert_eq!(fingerprint(&pool).await, legacy_before);
-        assert!(db::delete_oauth_provider(&pool, "legacy").await.unwrap());
+        assert_eq!(fingerprint(&pool.pool).await, legacy_before);
+        assert!(db::delete_oauth_provider(&pool.pool, "legacy")
+            .await
+            .unwrap());
 
         let secrets = [
             ("a-old", "synthetic-sensitive-old", true),
@@ -648,85 +745,85 @@ mod unix {
         ];
         for (id, secret, active) in secrets {
             let ring = if id == "c-new" { &new_ring } else { &old_ring };
-            seed_encrypted(&pool, ring, id, secret, active).await;
+            seed_encrypted(&pool.pool, ring, id, secret, active).await;
         }
-        sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES('rotation-user','rotation-user','rotation@example.test','synthetic-hash')").execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO user_oauth_accounts(id,user_id,provider_id,provider_user_id) VALUES('rotation-account','rotation-user','b-old','fixture-subject')").execute(&pool).await.unwrap();
-        let before = fingerprint(&pool).await;
-        let original = stored_envelopes(&pool).await;
-        let metadata = metadata_fingerprint(&pool).await;
+        sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES('rotation-user','rotation-user','rotation@example.test','synthetic-hash')").execute(&pool.pool).await.unwrap();
+        sqlx::query("INSERT INTO user_oauth_accounts(id,user_id,provider_id,provider_user_id) VALUES('rotation-account','rotation-user','b-old','fixture-subject')").execute(&pool.pool).await.unwrap();
+        let before = fingerprint(&pool.pool).await;
+        let original = stored_envelopes(&pool.pool).await;
+        let metadata = metadata_fingerprint(&pool.pool).await;
         let state = rotation_snapshot("new-key", 1, 2);
-        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        let (mut command, _) = fixture.with_ring(raw, "new-key", &both);
         assert_eq!(
             report(
                 command
-                    .args(["rotate-check", "--database", &name])
+                    .args(["rotate-check", "--database", name])
                     .output()
                     .unwrap()
             ),
             json!({"before":state,"after":state,"rotated":0,"applied":false})
         );
-        assert_eq!(fingerprint(&pool).await, before);
+        assert_eq!(fingerprint(&pool.pool).await, before);
 
         for (key, active, retained) in [("old-key", 1, 2), ("new-key", 2, 1)] {
-            let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+            let (mut command, _) = fixture.with_ring(raw, "new-key", &both);
             rejected(
                 command
-                    .args(rotation_args(&name, key, active, retained))
+                    .args(rotation_args(name, key, active, retained))
                     .output()
                     .unwrap(),
                 "aggregate expectation changed",
             );
         }
-        let (mut missing, _) = fixture.with_ring(&raw, "new-key", &new_keys);
+        let (mut missing, _) = fixture.with_ring(raw, "new-key", &new_keys);
         rejected(
             missing
-                .args(rotation_args(&name, "new-key", 1, 2))
+                .args(rotation_args(name, "new-key", 1, 2))
                 .output()
                 .unwrap(),
             "credential authentication failed",
         );
-        let (mut wrong, _) = fixture.with_ring(&raw, "new-key", &[("old-key", 9), ("new-key", 8)]);
+        let (mut wrong, _) = fixture.with_ring(raw, "new-key", &[("old-key", 9), ("new-key", 8)]);
         rejected(
             wrong
-                .args(rotation_args(&name, "new-key", 1, 2))
+                .args(rotation_args(name, "new-key", 1, 2))
                 .output()
                 .unwrap(),
             "credential authentication failed",
         );
-        assert_eq!(fingerprint(&pool).await, before);
+        assert_eq!(fingerprint(&pool.pool).await, before);
 
         sqlx::query("UPDATE oauth_providers SET client_secret_value=$1 WHERE id='b-old'")
             .bind(&original[0].1)
-            .execute(&pool)
+            .execute(&pool.pool)
             .await
             .unwrap();
-        let tampered = fingerprint(&pool).await;
-        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        let tampered = fingerprint(&pool.pool).await;
+        let (mut command, _) = fixture.with_ring(raw, "new-key", &both);
         rejected(
             command
-                .args(rotation_args(&name, "new-key", 1, 2))
+                .args(rotation_args(name, "new-key", 1, 2))
                 .output()
                 .unwrap(),
             "credential authentication failed",
         );
-        assert_eq!(fingerprint(&pool).await, tampered);
+        assert_eq!(fingerprint(&pool.pool).await, tampered);
         sqlx::query("UPDATE oauth_providers SET client_secret_value=$1 WHERE id='b-old'")
             .bind(&original[1].1)
-            .execute(&pool)
+            .execute(&pool.pool)
             .await
             .unwrap();
-        assert_eq!(fingerprint(&pool).await, before);
+        assert_eq!(fingerprint(&pool.pool).await, before);
 
         let mut writer = pool.begin().await.unwrap();
         sqlx::query("LOCK TABLE public.oauth_providers IN ROW EXCLUSIVE MODE")
             .execute(&mut *writer)
             .await
             .unwrap();
-        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        let (mut command, _) = fixture.with_ring(raw, "new-key", &both);
         rejected(
             command
-                .args(rotation_args(&name, "new-key", 1, 2))
+                .args(rotation_args(name, "new-key", 1, 2))
                 .output()
                 .unwrap(),
             "locks unavailable",
@@ -743,37 +840,37 @@ mod unix {
              END; $$;
              CREATE TRIGGER zz_fixture_rotation_fail BEFORE UPDATE ON oauth_providers
              FOR EACH ROW EXECUTE FUNCTION public.fixture_rotation_fail();"
-        ).execute(&pool).await.unwrap();
-        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        ).execute(&pool.pool).await.unwrap();
+        let (mut command, _) = fixture.with_ring(raw, "new-key", &both);
         rejected(
             command
-                .args(rotation_args(&name, "new-key", 1, 2))
+                .args(rotation_args(name, "new-key", 1, 2))
                 .output()
                 .unwrap(),
             "rejected or rolled back",
         );
         let observed: bool =
             sqlx::query_scalar("SELECT is_called FROM public.fixture_rotation_probe")
-                .fetch_one(&pool)
+                .fetch_one(&pool.pool)
                 .await
                 .unwrap();
         assert!(observed, "first rotation update must have occurred");
-        assert_eq!(fingerprint(&pool).await, before);
-        sqlx::raw_sql("DROP TRIGGER zz_fixture_rotation_fail ON oauth_providers; DROP FUNCTION public.fixture_rotation_fail(); DROP SEQUENCE public.fixture_rotation_probe;").execute(&pool).await.unwrap();
+        assert_eq!(fingerprint(&pool.pool).await, before);
+        sqlx::raw_sql("DROP TRIGGER zz_fixture_rotation_fail ON oauth_providers; DROP FUNCTION public.fixture_rotation_fail(); DROP SEQUENCE public.fixture_rotation_probe;").execute(&pool.pool).await.unwrap();
 
-        let (mut command, _) = fixture.with_ring(&raw, "new-key", &both);
+        let (mut command, _) = fixture.with_ring(raw, "new-key", &both);
         let after = rotation_snapshot("new-key", 3, 0);
         assert_eq!(
             report(
                 command
-                    .args(rotation_args(&name, "new-key", 1, 2))
+                    .args(rotation_args(name, "new-key", 1, 2))
                     .output()
                     .unwrap()
             ),
             json!({"before":state,"after":after,"rotated":2,"applied":true})
         );
-        let actual = stored_envelopes(&pool).await;
-        assert_eq!(metadata_fingerprint(&pool).await, metadata);
+        let actual = stored_envelopes(&pool.pool).await;
+        assert_eq!(metadata_fingerprint(&pool.pool).await, metadata);
         for (index, (id, secret, _)) in secrets.into_iter().enumerate() {
             assert_eq!(actual[index].0, id);
             assert!(
@@ -792,20 +889,20 @@ mod unix {
                 assert!(old_ring.decrypt(LegacyOAuth, id, &actual[index].1).is_err());
             }
         }
-        let current = fingerprint(&pool).await;
-        let (mut command, _) = fixture.with_ring(&raw, "new-key", &new_keys);
+        let current = fingerprint(&pool.pool).await;
+        let (mut command, _) = fixture.with_ring(raw, "new-key", &new_keys);
         assert_eq!(
             report(
                 command
-                    .args(rotation_args(&name, "new-key", 3, 0))
+                    .args(rotation_args(name, "new-key", 3, 0))
                     .output()
                     .unwrap()
             ),
             json!({"before":after,"after":after,"rotated":0,"applied":true})
         );
-        assert_eq!(fingerprint(&pool).await, current);
+        assert_eq!(fingerprint(&pool.pool).await, current);
         fixture.no_service_side_effects();
-        pool.close().await;
+        pool.cleanup().await;
     }
 
     fn owned_database_name(url: &url::Url) -> &str {
@@ -820,9 +917,9 @@ mod unix {
         name
     }
 
-    async fn empty_restore_pool(source: &str, target: &str) -> PgPool {
+    async fn empty_restore_pool(source: &str, target: &DisposableDatabase) {
         let source = url::Url::parse(source).unwrap();
-        let url = url::Url::parse(target).unwrap();
+        let url = url::Url::parse(&target.raw).unwrap();
         assert!(matches!(url.host_str(), Some("127.0.0.1" | "[::1]")));
         assert!(
             url.scheme() == source.scheme()
@@ -834,25 +931,18 @@ mod unix {
         assert!(url.query().is_none() && url.fragment().is_none());
         let name = owned_database_name(&url);
         assert_ne!(name, owned_database_name(&source));
-        let pool = PgPoolOptions::new()
-            .max_connections(2)
-            .acquire_timeout(Duration::from_secs(5))
-            .connect(target)
-            .await
-            .expect("restore fixture database unavailable");
         let actual: String = sqlx::query_scalar("SELECT current_database()")
-            .fetch_one(&pool)
+            .fetch_one(&target.pool)
             .await
             .unwrap();
         assert_eq!(actual, name);
         let tables: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'",
         )
-        .fetch_one(&pool)
+        .fetch_one(&target.pool)
         .await
         .unwrap();
         assert_eq!(tables, 0, "restore target must be empty");
-        pool
     }
 
     fn archive_command(tool: &str, raw: &str, fixture: &Fixture) -> Command {
@@ -1001,71 +1091,73 @@ mod unix {
     }
 
     #[tokio::test]
-    #[ignore = "requires three newly allocated disposable PostgreSQL acceptance databases"]
+    #[ignore = "requires a disposable PostgreSQL server"]
     async fn native_encrypted_backup_restores_across_rotation() {
-        let pre_raw = std::env::var("KEYLO_OAUTH_RESTORE_PRE_URL")
-            .expect("isolated pre-rotation target required");
-        let post_raw = std::env::var("KEYLO_OAUTH_RESTORE_POST_URL")
-            .expect("isolated post-rotation target required");
-        let (source, raw, name) = isolated_pool().await;
-        let pre_url = url::Url::parse(&pre_raw).unwrap();
-        let post_url = url::Url::parse(&post_raw).unwrap();
+        let source = isolated_pool().await;
+        let pre = empty_database().await;
+        let post = empty_database().await;
+        let raw = source.raw.as_str();
+        let name = source.name.as_str();
+        let pre_raw = pre.raw.as_str();
+        let post_raw = post.raw.as_str();
+        let pre_url = url::Url::parse(pre_raw).unwrap();
+        let post_url = url::Url::parse(post_raw).unwrap();
         assert_ne!(
             owned_database_name(&pre_url),
             owned_database_name(&post_url)
         );
-        let pre = empty_restore_pool(&raw, &pre_raw).await;
-        let post = empty_restore_pool(&raw, &post_raw).await;
+        empty_restore_pool(raw, &pre).await;
+        empty_restore_pool(raw, &post).await;
         let fixture = Fixture::new();
         let old_keys = [("backup-old", 17)];
         let new_keys = [("backup-new", 18)];
         let both = [("backup-old", 17), ("backup-new", 18)];
-        let (_, old_ring) = fixture.with_ring(&raw, "backup-old", &old_keys);
-        let (_, new_ring) = fixture.with_ring(&raw, "backup-new", &new_keys);
+        let (_, old_ring) = fixture.with_ring(raw, "backup-old", &old_keys);
+        let (_, new_ring) = fixture.with_ring(raw, "backup-new", &new_keys);
 
         seed_encrypted(
-            &source,
+            &source.pool,
             &old_ring,
             "backup-enabled",
             "synthetic-sensitive-backup",
             true,
         )
         .await;
-        seed_encrypted(&source, &old_ring, "backup-disabled", "", false).await;
+        seed_encrypted(&source.pool, &old_ring, "backup-disabled", "", false).await;
         sqlx::query("INSERT INTO users(id,username,email,password_hash) VALUES('backup-user','backup-user','backup@example.test','synthetic-hash')")
-            .execute(&source).await.unwrap();
+            .execute(&source.pool).await.unwrap();
         sqlx::query("INSERT INTO user_oauth_accounts(id,user_id,provider_id,provider_user_id) VALUES('backup-account','backup-user','backup-disabled','synthetic-subject')")
-            .execute(&source).await.unwrap();
-        verify_backup_secrets(&source, &old_ring).await;
-        assert_rotation_check(&fixture, &raw, "backup-old", &old_keys, 2, 0);
-        let before = fingerprint(&source).await;
-        let metadata = metadata_fingerprint(&source).await;
-        let ledger = ledger_fingerprint(&source).await;
-        let before_archive = dump_fixture(&raw, &fixture, "before.dump");
+            .execute(&source.pool).await.unwrap();
+        verify_backup_secrets(&source.pool, &old_ring).await;
+        assert_rotation_check(&fixture, raw, "backup-old", &old_keys, 2, 0);
+        let before = fingerprint(&source.pool).await;
+        let metadata = metadata_fingerprint(&source.pool).await;
+        let ledger = ledger_fingerprint(&source.pool).await;
+        let before_archive = dump_fixture(raw, &fixture, "before.dump");
 
-        let (mut command, _) = fixture.with_ring(&raw, "backup-new", &both);
+        let (mut command, _) = fixture.with_ring(raw, "backup-new", &both);
         assert_eq!(
             report(
                 command
-                    .args(rotation_args(&name, "backup-new", 0, 2))
+                    .args(rotation_args(name, "backup-new", 0, 2))
                     .output()
                     .unwrap()
             ),
             json!({"before":rotation_snapshot("backup-new",0,2),
                    "after":rotation_snapshot("backup-new",2,0),"rotated":2,"applied":true})
         );
-        let after = fingerprint(&source).await;
+        let after = fingerprint(&source.pool).await;
         assert_ne!(before, after);
-        assert_eq!(metadata_fingerprint(&source).await, metadata);
-        assert_eq!(ledger_fingerprint(&source).await, ledger);
-        verify_backup_secrets(&source, &new_ring).await;
-        let after_archive = dump_fixture(&raw, &fixture, "after.dump");
+        assert_eq!(metadata_fingerprint(&source.pool).await, metadata);
+        assert_eq!(ledger_fingerprint(&source.pool).await, ledger);
+        verify_backup_secrets(&source.pool, &new_ring).await;
+        let after_archive = dump_fixture(raw, &fixture, "after.dump");
 
-        restore_fixture(&pre_raw, &fixture, &before_archive);
-        restore_fixture(&post_raw, &fixture, &after_archive);
-        assert_eq!(fingerprint(&pre).await, before);
-        assert_eq!(fingerprint(&post).await, after);
-        for pool in [&pre, &post] {
+        restore_fixture(pre_raw, &fixture, &before_archive);
+        restore_fixture(post_raw, &fixture, &after_archive);
+        assert_eq!(fingerprint(&pre.pool).await, before);
+        assert_eq!(fingerprint(&post.pool).await, after);
+        for pool in [&pre.pool, &post.pool] {
             assert_eq!(metadata_fingerprint(pool).await, metadata);
             assert_eq!(ledger_fingerprint(pool).await, ledger);
             assert_restored_encryption_policy(pool).await;
@@ -1074,10 +1166,10 @@ mod unix {
         // A restored pre-rotation backup needs the old key. Missing and wrong
         // material must fail authentication, not fall back to plaintext.
         for (target, active, keys) in [
-            (&pre_raw, "backup-new", new_keys.as_slice()),
-            (&pre_raw, "backup-old", &[("backup-old", 99)][..]),
-            (&post_raw, "backup-old", old_keys.as_slice()),
-            (&post_raw, "backup-new", &[("backup-new", 99)][..]),
+            (pre_raw, "backup-new", new_keys.as_slice()),
+            (pre_raw, "backup-old", &[("backup-old", 99)][..]),
+            (post_raw, "backup-old", old_keys.as_slice()),
+            (post_raw, "backup-new", &[("backup-new", 99)][..]),
         ] {
             let url = url::Url::parse(target).unwrap();
             let (mut command, _) = fixture.with_ring(target, active, keys);
@@ -1089,16 +1181,16 @@ mod unix {
                 "credential authentication failed",
             );
         }
-        assert_rotation_check(&fixture, &pre_raw, "backup-old", &old_keys, 2, 0);
-        assert_rotation_check(&fixture, &pre_raw, "backup-new", &both, 0, 2);
-        assert_rotation_check(&fixture, &post_raw, "backup-new", &new_keys, 2, 0);
-        verify_backup_secrets(&pre, &old_ring).await;
-        verify_backup_secrets(&post, &new_ring).await;
-        assert_eq!(fingerprint(&pre).await, before);
-        assert_eq!(fingerprint(&post).await, after);
+        assert_rotation_check(&fixture, pre_raw, "backup-old", &old_keys, 2, 0);
+        assert_rotation_check(&fixture, pre_raw, "backup-new", &both, 0, 2);
+        assert_rotation_check(&fixture, post_raw, "backup-new", &new_keys, 2, 0);
+        verify_backup_secrets(&pre.pool, &old_ring).await;
+        verify_backup_secrets(&post.pool, &new_ring).await;
+        assert_eq!(fingerprint(&pre.pool).await, before);
+        assert_eq!(fingerprint(&post.pool).await, after);
 
         // Recover the old snapshot by rotating only its isolated target.
-        let (mut command, _) = fixture.with_ring(&pre_raw, "backup-new", &both);
+        let (mut command, _) = fixture.with_ring(pre_raw, "backup-new", &both);
         assert_eq!(
             report(
                 command
@@ -1114,14 +1206,14 @@ mod unix {
             json!({"before":rotation_snapshot("backup-new",0,2),
                    "after":rotation_snapshot("backup-new",2,0),"rotated":2,"applied":true})
         );
-        verify_backup_secrets(&pre, &new_ring).await;
-        assert_rotation_check(&fixture, &pre_raw, "backup-new", &new_keys, 2, 0);
-        assert_eq!(metadata_fingerprint(&pre).await, metadata);
-        assert_eq!(ledger_fingerprint(&pre).await, ledger);
-        let recovered = fingerprint(&pre).await;
+        verify_backup_secrets(&pre.pool, &new_ring).await;
+        assert_rotation_check(&fixture, pre_raw, "backup-new", &new_keys, 2, 0);
+        assert_eq!(metadata_fingerprint(&pre.pool).await, metadata);
+        assert_eq!(ledger_fingerprint(&pre.pool).await, ledger);
+        let recovered = fingerprint(&pre.pool).await;
         for (target, url, pool, expected) in [
-            (&pre_raw, &pre_url, &pre, &recovered),
-            (&post_raw, &post_url, &post, &after),
+            (pre_raw, &pre_url, &pre.pool, &recovered),
+            (post_raw, &post_url, &post.pool, &after),
         ] {
             let (mut command, _) = fixture.with_ring(target, "backup-new", &new_keys);
             let snapshot = rotation_snapshot("backup-new", 2, 0);
@@ -1136,11 +1228,11 @@ mod unix {
             );
             assert_eq!(&fingerprint(pool).await, expected);
         }
-        assert_eq!(fingerprint(&source).await, after);
-        assert_eq!(ledger_fingerprint(&source).await, ledger);
+        assert_eq!(fingerprint(&source.pool).await, after);
+        assert_eq!(ledger_fingerprint(&source.pool).await, ledger);
         fixture.no_service_side_effects();
-        pre.close().await;
-        post.close().await;
-        source.close().await;
+        pre.cleanup().await;
+        post.cleanup().await;
+        source.cleanup().await;
     }
 }

@@ -347,7 +347,7 @@ SMTP 运维文档均已完成并通过本机 Docker 全量验证。`/metrics` �
 
 阶段 9 已完成实现与本地验收。真实数据库测试辅助代码现已要求显式 `TEST_DATABASE_URL`；连接、迁移、测试数据和路由初始化错误直接失败，管理员认证 500 不再提前 return。12 项无数据库 HTTP 测试归入 `tests::dependency_free`，负载测试对缺少字段的 JSON 固定要求 422。SMTP 用例要求显式 Mailpit 参数，CI 提供真实容器 ID 以执行重启回归。
 
-测试脚本为本轮生成独立 Docker 容器和临时凭据，传播 Cargo、格式化、Clippy 和清理错误。新增 `scripts/check_test_failures.py` 运行实际测试二进制，验证各数据库套件缺配置和连接失败、迁移 checksum 错误、管理员测试数据初始化错误及真实认证 500 的非零退出；每个探针还核对恰好运行一个测试，避免将编译错误或无匹配测试当作证据。破坏性探针只进入脚本新建的 `keylo_fault_` 临时数据库，正常数据库不参与故障写入。
+**历史记录，当前已移除：** 早期阶段曾使用 `scripts/check_test_failures.py` 启动实际测试二进制，验证数据库套件缺配置和连接失败、迁移 checksum 错误、管理员测试数据初始化错误及真实认证 500 的非零退出。该 Python 故障探针已经删除，当前 K0/K1 不再调用该入口；现行故障路径由 Rust 单元测试和集成测试直接覆盖，真实数据库场景只在显式 PostgreSQL 集成测试中执行。
 
 阶段 9 未更改产品接口、认证规则或数据库，也未新增审计事件。回滚阶段 9 只需撤销测试、脚本、CI 与文档改动，但会恢复对依赖失败的错误通过判定。阶段 10–14 已完成，阶段 15 已进入实现，后续按阶段 16–19 的顺序复核。
 
@@ -672,7 +672,7 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 #### 13.7.3 2026-12-12 真实 OAuth HTTPS 上游传输回归（本地验收通过，PR CI 待复核）
 
 - [CI 48879593221](https://github.com/bruceblink/Keylo/actions/runs/48879593221) 对绑定实现 head `826b153337bba54a0883ad6490fc83f24267500c` 的四个 job 均成功；[Production Compose 150317336893](https://github.com/bruceblink/Keylo/actions/runs/48879593221/job/150317336893) 原 R14 回归、OAuth Redis outage/恢复/过期/错误类型和新增九组 R15 HTTP/Redis 回归全部通过。[Run Tests 150317336814](https://github.com/bruceblink/Keylo/actions/runs/48879593221/job/150317336814) 正常 Rust 测试 356 项通过、0 失败；LLVM 行覆盖率 75.03%（24158/32197），故障探针、受控浏览器 7 项和真实服务浏览器 6 项通过。此前两组 Cookie 签发缺口已取得真实生产回归证据。
-- 抽出私有授权码交换和 userinfo 传输辅助函数，生产调用继续使用原 reqwest 默认客户端。新增 `tests/fixtures/legacy_oauth_https.py` 和 Rust 专项测试，使用临时独立 CA、localhost DNS SAN 证书、仅 loopback HTTPS 服务及合成事务凭据；测试客户端单独信任该 CA，不修改系统或生产信任链，不关闭 TLS/主机名校验。生成材料随测试临时目录清理，服务进程受测试生命周期和超时约束。需要 Python 3（python3）及支持 req -addext 的 OpenSSL 命令，README 已记录。
+- 抽出私有授权码交换和 userinfo 传输辅助函数，生产调用继续使用原 reqwest 默认客户端。历史版本曾使用 `tests/fixtures/legacy_oauth_https.py`；当前测试改用 `tests/fixtures/legacy_oauth_https.rs` Rust 服务，使用临时独立 CA、localhost DNS SAN 证书、仅 loopback HTTPS 服务及合成事务凭据。测试客户端单独信任该 CA，不修改系统或生产信任链，不关闭 TLS/主机名校验。生成材料随测试临时目录清理，服务进程受测试生命周期和超时约束。仅需要支持 `req -addext` 的 OpenSSL 命令。
 - 本地实际执行：默认信任链拒绝独立私有 CA，显式信任该 CA 后仍拒绝不匹配的主机名，正确 CA/主机名下 Keylo 私有传输函数成功交换授权码并读取合成用户资料；上游计数恰为一次 token 交换及一次 userinfo 请求，确认两个 TLS 拒绝未到达应用请求处理。专项测试 1/1 通过，完整库测试 190/190 通过，严格 Clippy 全目标、Rustfmt、Python 编译及 Git 差异检查通过。
 - 本切片只验证实际 Keylo 上游传输函数，不等于浏览器 HTTPS 导航、完整公开登录 handler、真实账户关联持久化或外部提供商验收。真实账户关联正向、浏览器 HTTPS、扩大上下文负向/并发矩阵及升级兼容性仍未闭环；PR #27 保持草稿，不因上一 head 全绿而提前合并。新 head 仍须完整四项 CI。未修改生产 TLS 配置、CI、ACL、数据库 schema、依赖和发布版本。
 
@@ -690,15 +690,19 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 - 新增 `legacy_oauth_account_link_persists_existing_user` 数据库专项。实际 HTTP 测试路由保留正式密码认证与管理鉴权中间件，使用真实数据库中的合成操作员和普通用户；未认证及普通用户访问被拒绝。关联开始、同账户与同 Cookie 完成、HTTPS 交换与用户资料读取、原用户 OAuth account 持久化及账户列表返回、Cookie 终态清除和不缓存、重复提交拒绝、唯一关联记录与唯一关联审计事件均实测通过。通过上游计数确认恰好一次 exchange 和一次 userinfo，不额外创建用户。测试不宣称已完成真实浏览器 HTTPS 导航、启用 MFA 的端到端场景或所有跨上下文负向回归。
 - 使用独立临时 PostgreSQL 18.3 loopback 实例，在本轮修改后的同一源文件树上，账户关联专项 1/1 通过、公开登录回调专项复跑 1/1 通过；普通库测试 190 项通过、0 失败、2 项显式数据库专项 ignored，严格 Clippy 全目标、Rustfmt、Python 编译及 Git 差异检查通过。实例已停止清理。README 记录两个完整显式执行命令。两项数据库测试仍不在默认 CI 中执行，最终 R15 验收须在最终 head 上分别实际运行；不以零测试或 ignored 替代。剩余真实浏览器 HTTPS 导航、扩大跨账户/用途/提供商上下文与并发消费的负向矩阵、旧 marker/升级兼容性验证及最终四项 CI。PR #27 保持 Draft；未修改 CI、生产 ACL、TLS 信任配置、数据库 schema、依赖或发布版本。
 
-#### 13.7.6 2026-12-12 真实 Chromium HTTPS 跨站公开登录导航（隔离专项通过）
+#### 13.7.6 2026-12-12 真实 Chromium HTTPS 跨站公开登录导航（历史归档，已移除）
+
+本节记录历史浏览器专项。该 ignored 测试及其 Python/Node 代理依赖已从当前代码移除，当前验收只保留 Rust HTTP/HTTPS 测试和真实 PostgreSQL 专项。
 
 - 上轮 head `a9c62db32044705c7a153390d351de4730c1998b` 的 [CI 48913048074](https://github.com/bruceblink/Keylo/actions/runs/48913048074) 四个 job 全部通过；[Run Tests 150433047283](https://github.com/bruceblink/Keylo/actions/runs/48913048074/job/150433047283) 正常 Rust 测试 357 项通过、0 失败，LLVM 行覆盖率 74.27%（24334/32764）；[Production Compose 150433047099](https://github.com/bruceblink/Keylo/actions/runs/48913048074/job/150433047099) 九组 OAuth HTTP/Redis 回归通过。两个显式数据库专项仍在普通 CI 中 ignored。
-- 新增 `legacy_oauth_browser_https_navigation` 和 `web/tests/legacy-oauth-browser.mjs`，扩展隔离 HTTPS fixture，仅监听 loopback，通过 HTTPS 测试代理转发真实 Keylo 公开登录与回调 handler；上游站点和 Keylo 站点分别使用 provider-r15.test 和 keylo-r15.test，不属于同一站点。Chromium 不拦截/模拟响应、不手动注入 Cookie、不忽略证书错误。临时 CA 仅导入独立测试 HOME 下的 NSS 库，首次未信任浏览器访问必须证书失败；测试上游 HTTP 客户端仍显式验证临时 CA。
+- 历史提交曾新增 `legacy_oauth_browser_https_navigation` 和 `web/tests/legacy-oauth-browser.mjs`，扩展隔离 HTTPS fixture，仅监听 loopback，通过 HTTPS 测试代理转发真实 Keylo 公开登录与回调 handler；上游站点和 Keylo 站点分别使用 provider-r15.test 和 keylo-r15.test，不属于同一站点。Chromium 不拦截/模拟响应、不手动注入 Cookie、不忽略证书错误。临时 CA 仅导入独立测试 HOME 下的 NSS 库，首次未信任浏览器访问必须证书失败；测试上游 HTTP 客户端仍显式验证临时 CA。该 ignored 测试及 Node 代理现已移除，当前不作为验收入口。
 - 实际 Chromium 153.0.8010.12（Playwright 1.63.0）执行：两次授权页面导航、普通登录与取消授权均通过；浏览器保存 Secure/HttpOnly/SameSite=Lax/host-only Cookie，未向上游站点泄露；真实跨站回调两次自动携带 Cookie，代理核对 Sec-Fetch-Site 为 cross-site；成功和取消的终态均实际清除 Cookie，两次重复回调被拒绝。数据库检查确认登录用户及关联记录持久化；上游计数恰好 1 次 exchange、1 次 userinfo、2 次授权导航、2 次跨站 Cookie 回传。
 - 本地临时 PostgreSQL 18.3 实测浏览器专项 1/1 通过；同一源文件树上三项显式数据库测试完整复跑 3/3 通过，普通库测试 190 项通过、0 失败、3 项显式专项 ignored，严格 Clippy 全目标、Rustfmt、Python/Node 语法及 Git 差异检查通过。首次浏览器运行因重复初始化 NSS 库失败，修正为空库复用；随后缺少字体导致点击区域不可用，补齐隔离字体及浏览器动态库后实际点击成功。失败运行不计入验收；无生产信任、系统证书或系统包配置修改。
 - README 记录 Linux NSS certutil、Node、Playwright Chromium、正常浏览器动态库及字体前提与完整显式执行命令。该专项为真实浏览器公开 OAuth 登录/取消流程与测试 HTTPS 代理验收，非生产反向代理配置、独立账户关联 UI 浏览器导航、启用 MFA 全流程或外部实际 IdP 验收。当前三项显式数据库/浏览器测试未进入默认 CI；最终 head 必须复跑且真实执行 3 项通过。仍需跨账户/用途/提供商、并发消费、旧 marker/升级兼容性负向矩阵及最终四项 CI；PR #27 保持 Draft。未修改生产运行逻辑、CI、ACL、数据库 schema、依赖锁定版本或发布版本。
 
 #### 13.7.7 2026-12-12 浏览器证明、提供商上下文及并发消费回归（隔离生产模式通过）
+
+本节为历史记录。旧浏览器和 Python/Node 验收入口已从 3.0 fresh install 代码及 CI 移除，当前 K0/K1 只执行现有 Rust HTTP/HTTPS 测试和真实 PostgreSQL 测试。
 
 - 上轮 head `a06f355ab7bd3f50668a148378fbf2bb9dd81bca` 的 [CI 48918056695](https://github.com/bruceblink/Keylo/actions/runs/48918056695) 四个 job 全部通过；[Run Tests 150449948844](https://github.com/bruceblink/Keylo/actions/runs/48918056695/job/150449948844) 正常 Rust 测试 357 项通过、0 失败，LLVM 行覆盖率 73.97%（24353/32924）；[Production Compose 150449948783](https://github.com/bruceblink/Keylo/actions/runs/48918056695/job/150449948783) 九组 R15 OAuth 回归通过。三项显式数据库/浏览器专项仍不在默认 CI 内执行。
 - 保留既有九组回归，在 `scripts/check_production_compose.py` 的 OAuth 验收函数内新增四组：独立事务浏览器证明不匹配时拒绝并保留另一独立事务的可用性；同名重复浏览器 Cookie 拒绝；相同浏览器证明不能跨提供商身份使用；四个并发 HTTP 回调只有一个能进入受控交换边界，其他三个返回稳定的无效事务错误，Redis 事务键最终不存在。所有拒绝场景不得返回 token。清理仅针对该隔离测试实际签发的 state 键。
@@ -732,7 +736,7 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 #### 13.7.11 2026-12-12 显式 OAuth 数据库与浏览器专项验收入口（本地实测通过）
 
 - 上轮 head `3e755ad57b83cc1aa2346f7c786705bc145824e4` 的 [CI 48942663965](https://github.com/bruceblink/Keylo/actions/runs/48942663965) 四个 job 均成功。[Production Compose 150531094366](https://github.com/bruceblink/Keylo/actions/runs/48942663965/job/150531094366) 三十组 OAuth 回归通过；[Run Tests 150531094151](https://github.com/bruceblink/Keylo/actions/runs/48942663965/job/150531094151) 正常 Rust 测试 359 项通过、0 失败，LLVM 行覆盖率 73.99%（24399/32977）。本轮开始时远端 PR head 与本地完整工作树一致。
-- 新增 `scripts/check_oauth_acceptance.py` 统一执行既有三项显式 Rust 数据库/浏览器专项。仅接受专用 loopback PostgreSQL 测试实例的显式连接参数，不允许外部主机或 URL 查询选项。通过 Cargo JSON 编译产物定位唯一 Keylo lib 测试二进制，使用随机命名的 `keylo_oauth_acceptance_<uuid>` 数据库（template0）和独立临时工作目录；测试子进程不继承服务 JWT/Redis 等运行配置，使用独立测试密钥路径。逐项精确匹配测试名与一项通过、零失败、零 ignored 的结果。仅对已确认创建成功的本次数据库执行清理；创建结果不确定时报告待核对的数据库名，不猜测所有权；清理失败返回失败。正常报告不打印原始测试响应、凭据或连接地址。该入口要求 Linux、psql、Python 3、OpenSSL、Node、锁定的 Playwright、Chromium 和 NSS certutil，连接角色需能在专用测试实例创建及删除本次数据库，禁止指向生产或生产转发端口。
+- **历史记录，当前已移除：** 旧版曾使用 `scripts/check_oauth_acceptance.py` 统一执行显式 Rust 数据库/浏览器专项。该 Python 包装器及浏览器专项已从 3.0 fresh install 代码和 CI 移除；当前 Rust 数据库测试自行创建和清理 loopback 隔离数据库，K0/K1 不再调用此入口。
 - OAuth 隔离验收入口检查本地连接约束、精确测试结果、运行配置隔离、数据库创建/清理所有权及失败传播。缺少 TEST_DATABASE_URL 的真实 CLI 调用返回退出码 1。实际通过统一入口在独立 PostgreSQL 18.3 上运行三项 Rust/浏览器测试，3/3 通过；最终查询 pg_database 确认无本轮验收数据库残留，外层临时 PostgreSQL 进程及测试目录已清理。
 - 保留现有默认无数据库库测试入口，不改变现有四项 CI 工作流或覆盖率计算；新增脚本是独立显式验收入口，不把默认 CI 通过等同于三个专项已执行。README 记录前提、命令、清理边界及脚本自检。未修改 Rust 运行时代码、生产 TLS、ACL、数据库 schema、依赖或发布版本。
 - 先前账户上下文、不同 token、跨用途端到端测试的执行环境阻塞仍未解除，不能用本轮验收入口或其自检替代直接证据。R15 继续保持 Draft；待剩余端到端专项及最终 head 的四项 CI 验收完成后再合并，不提前启动 R16。
@@ -807,16 +811,20 @@ Windows MSVC、本机 WSL Docker 和前端构建证据分别记录在第 4 节�
 
 #### 13.8.6 R16-B2 只读盘点候选实现（本地验收通过，远端 CI 待验证）
 
-- 实现 `scripts/oauth_credential_inventory.py`：固定 PostgreSQL 聚合契约，隔离快照、明确回环连接、非特权非写入角色、只读事务、RLS 失败关闭、固定超时、严格计数校验、脱敏错误及无部分结果。仅盘点历史凭据存在性与空值，不输出实际凭据、账户标识或 provider secret。不增加业务 API、不修改 schema 或生产数据。
+- **历史记录，当前已移除：** R16-B2 曾实现 `scripts/oauth_credential_inventory.py` 及配套 PostgreSQL 盘点/处置演练。Keylo 3.0 fresh install 不执行历史凭据盘点，不将其作为 K0/K1 核心验收；相关 Python 入口和 CI 调用已移除。
 - 上一轮 PGlite 0.6.3 合成原型 6/6 为 SQL 语义证据，不替代原生 PostgreSQL。新增独立 Python 单元测试、真实 PostgreSQL 合成数据库/角色测试，并接入原 Run Tests job（复用既有服务）。详见 [历史 OAuth 上游凭据盘点](../operations/OAUTH_CREDENTIAL_INVENTORY.md)。在精确代码提交 `cc6cc79a04b9e74d9da01425430ea9c755986a89` 上，隔离 Sprite 实际通过 7/7 Python 单元测试、Python 语法和 Actionlint。使用临时分发包 `@embedded-postgres/linux-x64@17.12.0-beta.19` 的 PostgreSQL 17.12 原生服务与 `pgserver==0.1.4` 提供的 psql 16.2 客户端，补齐包内 ICU/libpq SONAME 链接（仅临时目录，不修改系统库）后，6/6 原生 PostgreSQL 组全部通过：空表、精确混合计数与复测、特权角色与列写权限拒绝、RLS 失败关闭、缺少列读取权限及原值保留、缺少列和表。catalog 确认临时数据库与角色均为零；隔离服务停止，临时目录移除。前两次启动失败仅为临时包缺少 SONAME 链接，不计入通过。本地原生测试不是 Docker CI，远端 PR 与独立 main CI 仍需核验。此记录只追加文档，未修改上述验收代码。
 - 历史凭据清理/迁移、真实上游撤销、provider secret 加密和保留期限尚未决策。R16-C 与 R17 不提前启动。不改版本或 Tag。
 
 #### 13.8.7 2026-12-13 R16-B2 PR 验收与合并
 
+本节为历史记录。R16-B2 的 Python 盘点与处置测试入口已移除，当前 K0/K1 不执行该历史候选。
+
 - Release 治理 [main CI 49055587810](https://github.com/bruceblink/Keylo/actions/runs/49055587810) 已全部通过。[PR #33](https://github.com/bruceblink/Keylo/pull/33) 精确验收 head `7d3cc262cd03427ba30155336ef708048dbfbaed`，tree `a0fb58aa060890cbcda144f172d4a729338b5739`，[CI 49056281242](https://github.com/bruceblink/Keylo/actions/runs/49056281242) 四项及必要步骤全部成功；[Run Tests](https://github.com/bruceblink/Keylo/actions/runs/49056281242/job/150897021010) 实际执行 7 项盘点单元测试与 6 组原生 PostgreSQL 专项并成功，359 项常规 Rust 测试通过、0 失败、LLVM 行覆盖率 73.80%（24397/33060），真实服务浏览器 6 项通过。无未解决审查线程。
 - Rebase 合并至 `6f2f1c8d50af19cb1b6560aac944b4ffecc3f35a`，远端 main tree 与验收 tree 完全一致，原开发分支已删除。[独立 main CI 49062281513](https://github.com/bruceblink/Keylo/actions/runs/49062281513) 已启动，需核实成功才能合并后续候选。未推送 Tag、未发布或部署。
 
 #### 13.8.8 历史凭据处置决策与合成恢复演练（本地验收通过，远端 CI 待验证）
+
+本节为历史记录。历史处置演练的 Python 入口已移除；3.0 fresh install 不执行历史数据盘点、处置或恢复演练。
 
 - 当前仅执行风险收敛：复核真实 SQL 迁移及数据边界，新增测试专用原生 PostgreSQL 演练，使用随机命名数据库与合成记录；真实业务数据库不连接，历史值不读取，不新增生产迁移或可直接清理真实记录的工具。
 - 测试覆盖：完整当前 SQL migration 文件链（非 SQLx migration ledger）、显式回滚及注入失败、逻辑置空三列、关联及其他认证表指纹不变、重复处置幂等、原生 pg_dump/pg_restore 恢复原数据至独立库，以及模拟旧版再次留存风险。必须使用实际数据库与备份工具执行并检查所有资源清理；无依赖时失败，不以原型替代。复用现有 PostgreSQL CI 服务，不新增常驻服务。

@@ -1,5 +1,7 @@
 # 历史 OAuth 上游凭据盘点（R16-B2）
 
+> **历史归档：当前不可执行。** Keylo 3.0 fresh install 不执行历史上游凭据盘点或处置演练。本文保留风险背景和旧验收记录；Python 盘点、测试和预审入口已移除，当前 K0/K1 验收不引用本文的命令。
+
 适用于 PostgreSQL 17+ 的隔离备份恢复库，当前仅支持 `public.user_oauth_accounts` 原始普通表。该工具不是在线管理 API，不连接生产数据库，不执行清理、上游撤销、迁移或密钥轮换。R16-B1 已停止新增留存，历史凭据仍可能存在于数据库、备份、WAL 和外部系统。
 
 ## 安全前提
@@ -25,7 +27,7 @@ export PGPORT=55432
 export PGDATABASE=keylo_snapshot
 export PGUSER=inventory_reader
 export PGPASSFILE=/absolute/private/path/pgpass
-python3 scripts/oauth_credential_inventory.py --confirm-snapshot
+    （历史命令，Python 入口已移除，不可执行）
 unset PGPASSFILE PGHOST PGPORT PGDATABASE PGUSER
 ```
 
@@ -41,7 +43,7 @@ unset PGPASSFILE PGHOST PGPORT PGDATABASE PGUSER
 
 ## 验收与后续决策
 
-真实 PostgreSQL 测试入口为 `scripts/check_oauth_inventory_postgres.py`，只对专用一次性测试服务执行；明确提供 KEYLO_INVENTORY_FIXTURE_PORT 与 KEYLO_INVENTORY_FIXTURE_PASSWORD 后使用 `--confirm-disposable-server`。该测试创建随机命名数据库与角色、只插入合成记录，清理自己成功创建的资源，不使用现有业务数据库。CI 复用原 PostgreSQL 17 服务，不增加常驻服务。
+历史 PostgreSQL 测试入口 `scripts/check_oauth_inventory_postgres.py` 已移除，不再接入 CI。本文的合成盘点描述不构成当前 3.0 安装或 K0/K1 验收要求。
 
 盘点完成不等于历史数据处置获批。清理前需核实外部消费者、上游撤销能力和范围、备份与日志保留政策、恢复演练以及旧运行时回滚会重新留存凭据的风险。任何生产迁移、批量删除、真实撤销、保留期限和 provider client secret 加密均为后续独立切片。
 
@@ -59,7 +61,7 @@ unset PGPASSFILE PGHOST PGPORT PGDATABASE PGUSER
 
 ### 原生数据库合成演练
 
-`scripts/check_oauth_disposition_rehearsal.py` 仅为测试程序，复用 CI 的专用 PostgreSQL 17 服务和原盘点测试的显式端口、密码变量。需要原生 psql、pg_dump、pg_restore；不允许传入现有数据库名，仅创建两个随机命名数据库和一个随机角色。与实际 Keylo SQL 迁移一致地建立空 schema，插入合成用户、账户、provider、Principal、会话及 MFA 记录；不执行应用启动或 SQLx 迁移账本验证。
+历史 `scripts/check_oauth_disposition_rehearsal.py` 仅用于处置决策演练，现已移除。该演练不属于当前 3.0 fresh install 或 K0/K1 核心验收。
 
 验证明确回滚、注入事务失败、三列逻辑置空、关联及其他认证表指纹不变、重复处置不产生更新，以及原生逻辑备份在另一新数据库恢复原数据。最后模拟旧版写入并确认盘点能够发现重新留存，明确不是运行真实旧版二进制。备份仅含合成数据，临时目录和文件受限，结果只输出测试组状态，清理测试拥有的资源并检查 catalog 无残留。
 
