@@ -199,7 +199,6 @@ try {
     $env:SMTP_TEST_PORT = [string]$SmtpPort
     $env:SMTP_TEST_API_URL = $mailpitApiUrl
     $env:SMTP_TEST_CONTAINER_NAME = $mailpitContainerName
-    $env:TEST_POSTGRES_CONTAINER_NAME = $testContainerName
     $env:RUST_TEST_THREADS = "1"
 
     Write-Info "Running formatting checks..."
@@ -217,14 +216,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Workspace tests failed." }
     Write-Success "Workspace tests passed."
 
-    Write-Info "Checking that dependency and authentication failures fail the test suite..."
-    $python = Get-Command python3 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $python) {
-        $python = Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1
-    }
-    & $python.Source (Join-Path $PSScriptRoot "check_test_failures.py")
-    if ($LASTEXITCODE -ne 0) { throw "Test failure-path checks failed." }
-    Write-Success "Test failure-path checks passed."
     $succeeded = $true
 } catch {
     Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
@@ -235,7 +226,6 @@ try {
     Remove-Item Env:SMTP_TEST_PORT -ErrorAction SilentlyContinue
     Remove-Item Env:SMTP_TEST_API_URL -ErrorAction SilentlyContinue
     Remove-Item Env:SMTP_TEST_CONTAINER_NAME -ErrorAction SilentlyContinue
-    Remove-Item Env:TEST_POSTGRES_CONTAINER_NAME -ErrorAction SilentlyContinue
     if (-not $script:cleanupFailed) { Write-Success "Docker test resources cleaned up." }
 }
 

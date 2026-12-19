@@ -227,7 +227,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "failure probe; run only via scripts/check_test_failures.py against its temporary database"]
+    #[ignore = "failure probe; run only against a disposable PostgreSQL database named keylo_fault_*"]
     async fn probe_admin_authentication_500_fails() {
         let database_url = required_test_database_url();
         let parsed = url::Url::parse(&database_url).expect("failure probe needs a PostgreSQL URL");

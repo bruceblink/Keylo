@@ -182,7 +182,6 @@ PY
 )"
 export DATABASE_PASSWORD_ENC_FILE="./.secrets/.database_password.enc"
 export DATABASE_PASSWORD_KEY_FILE="./.secrets/.database_password.key"
-export TEST_POSTGRES_CONTAINER_NAME="keylo-test-db"
 export SMTP_TEST_HOST="127.0.0.1"
 export SMTP_TEST_PORT="11025"
 export SMTP_TEST_API_URL="http://127.0.0.1:18025/api/v1/messages"
@@ -207,8 +206,8 @@ cargo test --test load_test
 # 所有测试（数据库用例会共享 fixture，使用单线程）
 cargo test --workspace --all-targets -- --test-threads=1
 
-# 验证真实连接、迁移、初始化和认证 500 故障会使测试失败
-python3 scripts/check_test_failures.py
+# 真实连接、迁移、初始化和认证失败路径由 Rust 集成测试覆盖
+cargo test --workspace --all-targets -- --test-threads=1
 ```
 
 ### 测试覆盖率

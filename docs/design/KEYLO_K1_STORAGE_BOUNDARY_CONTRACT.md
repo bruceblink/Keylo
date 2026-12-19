@@ -40,7 +40,7 @@
 [机器可读补充向量](fixtures/K1_SECURITY_STATE_KEY_VECTORS.json) 含 15 个有效编码向量、4 个非法键向量，以及 10 个明确待真实执行的边界向量（预算、权限、清理、迁移、配置一致性）。原 25 个安全状态向量保持不变。运行：
 
 ```sh
-python3 scripts/check_k1_security_state_key_vectors.py
+cargo test --test k1_security_state_key
 ```
 
 离线检查禁止将后端待执行状态改为通过；真实后端结果需另行归档。K0 测量噪声校准、正式产品比较，以及生产授权/实际部署仍按 [基线证据](KEYLO_K0_BASELINE_EVIDENCE.md) 和 [迁移计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md) 处理，不因本文件自动通过。K1.2、K1.3、K1.5 的实现与真实验收不提前进行。

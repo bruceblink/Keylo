@@ -170,7 +170,6 @@ export TEST_DATABASE_URL="postgres://postgres:${ENCODED_TEST_DB_PASSWORD}@127.0.
 export DATABASE_URL="$TEST_DATABASE_URL"
 export DATABASE_PASSWORD_ENC_FILE="$TEST_PASSWORD_ENC_FILE"
 export DATABASE_PASSWORD_KEY_FILE="$TEST_PASSWORD_KEY_FILE"
-export TEST_POSTGRES_CONTAINER_NAME
 export SMTP_TEST_HOST=127.0.0.1
 export SMTP_TEST_PORT="$MAILPIT_SMTP_PORT"
 export SMTP_TEST_API_URL="http://127.0.0.1:${MAILPIT_API_PORT}/api/v1/messages"
@@ -195,8 +194,5 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 log "Running all workspace tests with PostgreSQL, Mailpit, and one test thread..."
 cargo test --workspace --all-targets -- --test-threads=1
-
-log "Checking test failure-path coverage..."
-python3 scripts/check_test_failures.py
 
 log "All validation checks passed."

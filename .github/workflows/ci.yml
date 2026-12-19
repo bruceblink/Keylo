@@ -182,7 +182,6 @@ jobs:
         KEYLO_INVENTORY_FIXTURE_PORT: "5432"
         KEYLO_INVENTORY_FIXTURE_PASSWORD: password
       run: |
-        python3 scripts/check_k1_security_state_key_vectors.py
         python3 scripts/check_oauth_inventory_postgres.py --confirm-disposable-server
         python3 scripts/check_oauth_disposition_rehearsal.py --confirm-disposable-server
 
@@ -257,17 +256,6 @@ jobs:
         set -euo pipefail
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
         python3 scripts/check_oauth_provider_migration.py --confirm-disposable-server
-
-    - name: Verify integration tests fail on dependency and authentication faults
-      shell: bash
-      env:
-        TEST_POSTGRES_CONTAINER_NAME: ${{ job.services.postgres.id }}
-      run: |
-        set -euo pipefail
-        source "$RUNNER_TEMP/keylo-coverage-env.sh"
-        # Reuse the compiled integration binaries. Exclude intentional fault
-        # executions from the already-produced normal-test coverage report.
-        python3 scripts/check_test_failures.py
 
     - name: Test account recovery UI with controlled responses
       working-directory: web

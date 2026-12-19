@@ -5,9 +5,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/k1-contract-evidence.yml'
-      - 'scripts/check_k1_security_state_key_vectors.py'
-      - 'scripts/check_k1_external_consumers.py'
       - 'tests/k1_external_consumer_manifest.rs'
+      - 'tests/k1_security_state_key.rs'
       - 'src/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -22,9 +21,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/k1-contract-evidence.yml'
-      - 'scripts/check_k1_security_state_key_vectors.py'
-      - 'scripts/check_k1_external_consumers.py'
       - 'tests/k1_external_consumer_manifest.rs'
+      - 'tests/k1_security_state_key.rs'
       - 'src/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -49,10 +47,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Verify frozen vectors and evidence classifications
-        run: python3 scripts/check_k1_security_state_key_vectors.py
-      - name: Verify external consumer inventory boundary
-        run: python3 scripts/check_k1_external_consumers.py
       - name: Run Rust contract tests
         run: |
           cargo test --locked --test k1_external_consumer_manifest
+          cargo test --locked --test k1_security_state_key

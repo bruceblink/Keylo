@@ -132,9 +132,9 @@ git grep -nE '\.(allow_auth_request(_pair)?|is_login_locked|record_login_failure
 
 ### 固定向量离线完整性检查
 
-既有 CI 的 `python3 scripts/check_k1_security_state_key_vectors.py` 现在同时检查原 25 个固定向量的精确 SHA-256、候选状态及每个 ID 的证据分类覆盖。原始向量不修改；分类为 6 个待验证、4 个目标差异（其中 RATE-05 同时具有部分实际证据）及 15 个仅具部分实际证据。检查器对缺失、重复、未知 ID、未经评审的分类变更或向量字节变更拒绝通过。预期修改必须独立评审，不得通过重算摘要来消除回归。离线检查不执行任何真实后端向量，不关闭 K0/K1.1 或 K1.2 门禁。
+Rust 测试 `tests/k1_security_state_key.rs` 检查固定 key 编码向量的精确 SHA-256、非法输入和空段边界。原始向量不修改；真实后端验收仍由 K1.2/K1.3/K1.5 Rust 集成测试分别证明。固定向量测试不执行真实后端，也不关闭 K0/K1.1 或 K1.2 阶段条件。
 
-[K1.1 Contract Evidence](../../.github/workflows/k1-contract-evidence.yml) 独立检查上述证据文件。仅在两个向量文件、此清单、检查器、回归测试或工作流本身变动时触发；PR 和 main push 均执行同一离线检查。不要求数据库、容器、Rust 构建或生产连接。其他普通文档修改仍不触发完整 CI。完整 CI 的原有检查及触发规则不变。
+[K1.1 Contract Evidence](../../.github/workflows/k1-contract-evidence.yml) 通过 Rust 测试独立检查消费者登记和 key 编码向量。PR 和 main push 均执行同一 Rust 检查，不要求数据库、容器或生产连接。其他普通文档修改仍不触发完整 CI。完整 CI 的原有检查及触发规则不变。
 
 ## 4. 当前超时与权限边界
 
