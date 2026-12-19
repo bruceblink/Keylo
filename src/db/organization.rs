@@ -87,6 +87,7 @@ async fn lock_organization_manager_context(
     actor_principal_id: &str,
     target_principal_id: &str,
 ) -> Result<LockedOrganizationManagerContext> {
+    crate::db::ensure_scope_for_lookup(transaction).await?;
     let organization = sqlx::query_as::<_, Organization>(
         r#"
         SELECT id, slug, name, kind, status, created_at, updated_at

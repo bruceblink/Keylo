@@ -28,6 +28,23 @@ pub enum VerifiedTenantScope {
     Global,
 }
 
+/// Ensure a lookup transaction has an explicit scope before it reads a table
+/// protected by FORCE RLS. This only bootstraps an unset transaction to
+/// Global; it never replaces an existing Tenant or Global selection.
+pub(crate) async fn ensure_scope_for_lookup(
+    transaction: &mut Transaction<'_, Postgres>,
+) -> Result<()> {
+    let scope: Option<String> = sqlx::query_scalar("SELECT NULLIF(current_setting($1, true), '')")
+        .bind(SCOPE_CONTEXT_SETTING)
+        .fetch_one(&mut **transaction)
+        .await?;
+    match scope.as_deref() {
+        None => set_global_scope(transaction).await,
+        Some(GLOBAL_SCOPE_VALUE) | Some(TENANT_SCOPE_VALUE) => Ok(()),
+        Some(value) => bail!("unknown_tenant_scope:{value}"),
+    }
+}
+
 /// Verify an active principal membership before a Tenant context can be set.
 ///
 /// The caller may provide a client-selected candidate ID, but this function
@@ -38,6 +55,7 @@ pub async fn verify_tenant_membership(
     principal_id: &str,
     tenant_id: &str,
 ) -> Result<VerifiedTenantId> {
+    ensure_scope_for_lookup(transaction).await?;
     let principal_id = principal_id.trim();
     let tenant_id = tenant_id.trim();
     if principal_id.is_empty() {
@@ -173,6 +191,7 @@ pub async fn set_tenant_context_for_organization(
     principal_id: &str,
     organization_id: &str,
 ) -> Result<VerifiedTenantId> {
+    ensure_scope_for_lookup(transaction).await?;
     let tenant_id: Option<String> =
         sqlx::query_scalar("SELECT tenant_id FROM organizations WHERE id = $1")
             .bind(organization_id)
@@ -203,6 +222,7 @@ pub async fn set_onboarding_tenant_context(
     principal_id: &str,
     organization_id: &str,
 ) -> Result<VerifiedTenantId> {
+    ensure_scope_for_lookup(transaction).await?;
     let principal_id = principal_id.trim();
     let organization_id = organization_id.trim();
     if principal_id.is_empty() {
@@ -271,6 +291,7 @@ pub async fn set_public_tenant_context_for_organization(
     transaction: &mut Transaction<'_, Postgres>,
     organization_id: &str,
 ) -> Result<VerifiedTenantId> {
+    ensure_scope_for_lookup(transaction).await?;
     let row = sqlx::query_as::<_, (String, String)>(
         "SELECT organization.tenant_id, tenant.status
          FROM organizations AS organization
@@ -305,6 +326,7 @@ pub async fn set_tenant_context_for_user(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
 ) -> Result<Option<VerifiedTenantId>> {
+    ensure_scope_for_lookup(transaction).await?;
     let rows = sqlx::query_as::<_, (String, String, String)>(
         "SELECT principal.id, organization.id, organization.tenant_id
          FROM users AS user_account
@@ -351,6 +373,7 @@ pub async fn set_tenant_context_for_actor(
     transaction: &mut Transaction<'_, Postgres>,
     actor: Option<&str>,
 ) -> Result<Option<VerifiedTenantId>> {
+    ensure_scope_for_lookup(transaction).await?;
     let Some(actor) = actor.map(str::trim).filter(|value| !value.is_empty()) else {
         return Ok(None);
     };
@@ -398,6 +421,7 @@ pub async fn set_tenant_context_for_organization_if_member(
     principal_id: Option<&str>,
     organization_id: &str,
 ) -> Result<Option<VerifiedTenantId>> {
+    ensure_scope_for_lookup(transaction).await?;
     let Some(principal_id) = principal_id else {
         return Ok(None);
     };
