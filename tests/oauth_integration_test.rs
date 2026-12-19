@@ -4,6 +4,7 @@ mod tests {
     use keylo::config::Config;
     use keylo::startup::init_app_router_with_db_and_admin;
     use serde_json::json;
+    use sqlx::PgPool;
     use uuid::Uuid;
 
     const TEST_JWT_PRIVATE_KEY_PEM: &str = r#"-----BEGIN PRIVATE KEY-----
@@ -51,6 +52,7 @@ wwIDAQAB
             jwt_public_key_pem: TEST_JWT_PUBLIC_KEY_PEM.to_string(),
             jwt_keys_generated: false,
             environment: "test".to_string(),
+            oauth_state_backend: "postgres".to_string(),
             ..Default::default()
         };
         let db_url = std::env::var("TEST_DATABASE_URL")
@@ -78,6 +80,100 @@ wwIDAQAB
         login_response.assert_status_ok();
         let body: serde_json::Value = login_response.json();
         body["access_token"].as_str().unwrap().to_string()
+    }
+
+    #[tokio::test]
+    async fn postgres_oauth_http_state_is_consumed_once() {
+        let server = setup_test_server().await;
+        let admin_token = get_access_token(&server).await;
+        let provider_name = format!("postgres-http-{}", Uuid::new_v4().simple());
+
+        let created = server
+            .post("/api/oauth/providers")
+            .add_header("Authorization", format!("Bearer {admin_token}"))
+            .json(&json!({
+                "name": provider_name,
+                "client_id": "postgres-http-client",
+                "client_secret": "postgres-http-secret",
+                "authorization_url": "https://idp.example.test/authorize",
+                "token_url": "https://127.0.0.1:1/token",
+                "user_info_url": "https://127.0.0.1:1/userinfo",
+                "scope": "openid profile",
+                "redirect_url": "https://keylo.example.test/callback"
+            }))
+            .await;
+        created.assert_status_ok();
+
+        let start = server
+            .get(&format!("/v1/auth/oauth/login/{provider_name}"))
+            .await;
+        assert_eq!(start.status_code(), 303);
+        let location = start
+            .header("location")
+            .to_str()
+            .expect("OAuth authorization redirect")
+            .to_owned();
+        let state = url::Url::parse(&location)
+            .expect("parse OAuth authorization redirect")
+            .query_pairs()
+            .find(|(name, _)| name == "state")
+            .map(|(_, value)| value.into_owned())
+            .expect("authorization state");
+        let cookie = start
+            .header("set-cookie")
+            .to_str()
+            .expect("transaction cookie")
+            .split(';')
+            .next()
+            .expect("cookie pair")
+            .to_owned();
+
+        let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+        let pool = PgPool::connect(&database_url)
+            .await
+            .expect("connect test database");
+        let stored: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM public.oauth_authorization_transactions WHERE state = $1",
+        )
+        .bind(&state)
+        .fetch_one(&pool)
+        .await
+        .expect("read stored OAuth transaction");
+        assert_eq!(stored, 1);
+
+        let callback_path =
+            format!("/v1/auth/oauth/callback/{provider_name}?state={state}&code=synthetic-code");
+        let first_callback = server
+            .get(&callback_path)
+            .add_header("Cookie", cookie.clone())
+            .await;
+        assert_eq!(first_callback.status_code(), 400);
+
+        let stored_after_first: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM public.oauth_authorization_transactions WHERE state = $1",
+        )
+        .bind(&state)
+        .fetch_one(&pool)
+        .await
+        .expect("read consumed OAuth transaction");
+        assert_eq!(stored_after_first, 0);
+
+        let replay = server
+            .get(&callback_path)
+            .add_header("Cookie", cookie)
+            .await;
+        assert_eq!(replay.status_code(), 400);
+        assert_eq!(
+            replay.json::<serde_json::Value>()["error"],
+            "Invalid or expired OAuth state"
+        );
+
+        sqlx::query("DELETE FROM public.oauth_providers WHERE name = $1")
+            .bind(&provider_name)
+            .execute(&pool)
+            .await
+            .expect("clean synthetic OAuth provider");
+        pool.close().await;
     }
 
     #[tokio::test]
