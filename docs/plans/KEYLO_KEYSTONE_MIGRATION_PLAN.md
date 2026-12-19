@@ -36,7 +36,7 @@ K1.4 OIDC metadata cache 已新增容量上限和可配置 TTL，写入按 sourc
 K1.5 PostgreSQL-only 全新安装，包含双实例、重启、故障注入和安全等价验收；新安装不启动 Redis，禁止运行时隐式降级。当前本地 PostgreSQL-only Compose 已验证 postgres 与 runtime healthy、Redis 未启动、healthz/readyz 200、47 项迁移完成。新增显式 seed-admin 一次性命令后，迁移、seed-admin 和 runtime 三个服务的 healthz、readyz 和 admin login 均通过 200；seed-admin 要求显式 ADMIN_CLIENT_ID 与 ADMIN_CLIENT_SECRET。Compose HTTP 回归确认 OAuth start 303、callback 首次 400 upstream failure 且 state 行 1→0、重放 400 Invalid/expired；六次错误 token 请求返回 401×5 后 429。
 历史迁移范围：旧 Redis inventory、key mapping、apply/rollback journal、dual-run、TTL 转换、Redis→PostgreSQL 迁移 CLI 和旧数据卷转换均属于历史迁移，不纳入 3.0 当前实现、K1.5 退出条件或下一步阻塞。3.0 全新安装直接使用 PostgreSQL-only 初始化；保留 PostgreSQL backend 的故障、重启、回滚和安全等价验收。
 
-退出：真实 PostgreSQL-only 生产启动、重启、登录、OIDC、限流、故障、迁移测试全通过；安全行为不弱于基线。旧 Redis 历史迁移不在 3.0 当前范围；新安装不清空或迁移不存在的旧状态。
+退出：真实 PostgreSQL-only 生产启动、重启、登录、OIDC、限流、故障和 PostgreSQL 初始化测试全通过；安全行为不弱于基线。旧 Redis 历史迁移不在 3.0 当前范围；新安装不清空或迁移不存在的旧状态。
 
 ### K2 — Cluster-ready IAM
 
