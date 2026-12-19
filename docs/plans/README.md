@@ -9,6 +9,7 @@
 - [K1.2 PostgreSQL 安全状态实现契约](../design/KEYLO_K1_2_POSTGRES_SECURITY_STATE.md)：记录隔离适配器的限流与登录锁定边界；不代表运行时已切换或阶段已验收。
 - K1.2 Rust 复核：清理专用 PostgreSQL 17 fixture 残留后单线程全矩阵 29/29；`k1_postgres_process_competition` 3/3、`k1_postgres_appstate_security_dual` 1/1、`k1_postgres_role_boundary` 1/1。首轮并发失败来自共享 fixture 残留和测试隔离，不作为实现失败。
 - K1.2 生产配置保护：已推送 `c869619`；OAuth 或 security backend 任一不是 postgres 时必须通过 Redis 密文/ACL 校验，两者均为 postgres 时不要求 Redis；Rust 配置测试 3/3，fmt/Clippy 通过。
+- K1.2 Redis readiness：已推送 `85bfd95`；生产仅 OAuth 和 security 都为 postgres 时跳过 Redis readiness，混合 backend 强制检查 Redis readiness；startup Rust tests 2/2，配置测试 3/3，fmt/Clippy 通过。
 - K1.3 typed OAuth AppState：已推送 `0a66eff`，强制 PostgreSQL 使用 `SecurityStateKey` typed store/consume；真实 IdP 留待后续部署验证，HTTP 时限、性能判据和生产客户清单不作为当前核心阻塞。
 - K1.5 使用 PostgreSQL-only 全新安装初始化；旧 Redis 状态迁移、迁移 CLI 和旧数据卷转换不在 3.0 当前范围。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
