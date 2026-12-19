@@ -986,14 +986,19 @@ pub(crate) async fn read_rate_candidates(
     Ok(candidates)
 }
 
-struct LockMigrationCandidate {
-    principal: String,
-    digest: [u8; 32],
-    failed_count: i64,
-    failure_expires_at: Option<DateTime<Utc>>,
-    locked_until: Option<DateTime<Utc>>,
-    saw_failure: bool,
-    saw_lock: bool,
+pub(crate) struct LockMigrationCandidate {
+    pub(crate) principal: String,
+    pub(crate) digest: [u8; 32],
+    pub(crate) failed_count: i64,
+    pub(crate) failure_expires_at: Option<DateTime<Utc>>,
+    pub(crate) locked_until: Option<DateTime<Utc>>,
+    pub(crate) saw_failure: bool,
+    pub(crate) saw_lock: bool,
+    /// Redis TIME at which the candidate TTL values were observed.
+    pub(crate) observed_at_ms: i64,
+    /// PTTL snapshots let rollback reject an out-of-band expiry change.
+    pub(crate) failure_ttl_ms: Option<i64>,
+    pub(crate) lock_ttl_ms: Option<i64>,
 }
 
 /// 显式执行 fail/lock Redis→PostgreSQL apply。
@@ -1080,7 +1085,7 @@ pub async fn apply_lock_state_migration(
     build_redis_state_migration_plan_with_target(redis_url, pool, key_prefix, 60).await
 }
 
-async fn read_lock_candidates(
+pub(crate) async fn read_lock_candidates(
     redis_url: &str,
     key_prefix: &str,
 ) -> anyhow::Result<Vec<LockMigrationCandidate>> {
@@ -1149,6 +1154,9 @@ async fn read_lock_candidates(
                     locked_until: None,
                     saw_failure: false,
                     saw_lock: false,
+                    observed_at_ms: server_time_ms,
+                    failure_ttl_ms: None,
+                    lock_ttl_ms: None,
                 });
             if is_failure {
                 if entry.saw_failure {
@@ -1165,6 +1173,7 @@ async fn read_lock_candidates(
                 if entry.failure_expires_at.is_none() {
                     return Err(anyhow::anyhow!("failure expiry invalid"));
                 }
+                entry.failure_ttl_ms = Some(ttl_ms);
                 entry.saw_failure = true;
             } else {
                 if entry.saw_lock {
@@ -1179,6 +1188,7 @@ async fn read_lock_candidates(
                 if entry.locked_until.is_none() {
                     return Err(anyhow::anyhow!("lock deadline invalid"));
                 }
+                entry.lock_ttl_ms = Some(ttl_ms);
                 entry.saw_lock = true;
             }
         }
