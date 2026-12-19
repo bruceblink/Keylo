@@ -594,6 +594,7 @@ pub async fn create_session(
 /// 撤销会话
 pub async fn revoke_session(pool: &PgPool, session_id: &str) -> Result<()> {
     let mut transaction = pool.begin().await?;
+    crate::db::ensure_scope_for_lookup(&mut transaction).await?;
     let user_id = sqlx::query_scalar::<_, String>("SELECT user_id FROM sessions WHERE id = $1")
         .bind(session_id)
         .fetch_optional(&mut *transaction)

@@ -92,6 +92,7 @@ async fn begin_machine_scope_transaction<'a>(
 pub async fn create_device(pool: &PgPool, params: CreateDeviceParams<'_>) -> Result<DeviceInfo> {
     let organization_id = normalize_organization_id(params.organization_id)?;
     let mut transaction = pool.begin().await?;
+    crate::db::ensure_scope_for_lookup(&mut transaction).await?;
     if let Some(organization_id) = organization_id {
         lock_active_organization(&mut transaction, organization_id).await?;
     }
@@ -326,6 +327,7 @@ pub async fn update_device_in_scope(
     params: UpdateDeviceParams<'_>,
 ) -> Result<bool> {
     let mut transaction = pool.begin().await?;
+    crate::db::ensure_scope_for_lookup(&mut transaction).await?;
     let updated =
         update_device_in_scope_transaction(&mut transaction, organization_id, device_id, params)
             .await?;
@@ -589,6 +591,7 @@ async fn rotate_machine_credential_in_transaction(
     transaction: &mut Transaction<'_, sqlx::Postgres>,
     params: RotateMachineCredentialParams<'_>,
 ) -> Result<Option<MachineCredentialSecretResponse>> {
+    crate::db::ensure_scope_for_lookup(transaction).await?;
     let existing = locked_credential_in_scope(
         transaction,
         params.principal_id,
@@ -733,6 +736,7 @@ pub async fn verify_machine_credential(
         return Ok(MachineCredentialVerification::Invalid);
     };
     let mut transaction = pool.begin().await?;
+    crate::db::ensure_scope_for_lookup(&mut transaction).await?;
     let row = sqlx::query(
         r#"
         SELECT credential.key_id, credential.prefix, credential.secret_hash,
@@ -916,6 +920,7 @@ pub async fn machine_principal_context_is_active(
     organization_id: Option<&str>,
 ) -> Result<bool> {
     let mut transaction = pool.begin().await?;
+    crate::db::ensure_scope_for_lookup(&mut transaction).await?;
     let active = machine_principal_context_is_active_in_transaction(
         &mut transaction,
         principal,
@@ -931,6 +936,7 @@ async fn insert_device(
     params: CreateDeviceParams<'_>,
     organization_id: Option<&str>,
 ) -> Result<DeviceInfo> {
+    crate::db::ensure_scope_for_lookup(transaction).await?;
     let scope_kind = scope_kind_from_organization(organization_id);
     let principal = sqlx::query_as::<_, Principal>(
         r#"
@@ -983,6 +989,7 @@ async fn update_device_in_scope_transaction(
     device_id: &str,
     params: UpdateDeviceParams<'_>,
 ) -> Result<bool> {
+    crate::db::ensure_scope_for_lookup(transaction).await?;
     let row = sqlx::query(
         "SELECT principal.id
          FROM principals AS principal
@@ -1024,6 +1031,7 @@ async fn insert_machine_credential(
     transaction: &mut Transaction<'_, sqlx::Postgres>,
     params: CreateMachineCredentialParams<'_>,
 ) -> Result<MachineCredentialSecretResponse> {
+    crate::db::ensure_scope_for_lookup(transaction).await?;
     let organization_id = normalize_organization_id(params.organization_id)?;
     lock_machine_principal_scope(transaction, params.principal_id, organization_id).await?;
     if let Some(organization_id) = organization_id {
@@ -1169,6 +1177,7 @@ async fn machine_principal_context_is_active_in_transaction(
     principal: &Principal,
     expected_organization_id: Option<&str>,
 ) -> Result<bool> {
+    crate::db::ensure_scope_for_lookup(transaction).await?;
     let scope = match principal.principal_type.as_str() {
         "service" => sqlx::query(
             "SELECT scope_kind, organization_id, active
@@ -1234,6 +1243,7 @@ async fn lock_active_organization(
     transaction: &mut Transaction<'_, sqlx::Postgres>,
     organization_id: &str,
 ) -> Result<()> {
+    crate::db::ensure_scope_for_lookup(transaction).await?;
     let row = sqlx::query("SELECT status FROM organizations WHERE id = $1 FOR UPDATE")
         .bind(organization_id)
         .fetch_optional(&mut **transaction)
