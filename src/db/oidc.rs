@@ -1025,6 +1025,10 @@ pub async fn resolve_browser_session(
     raw_session: &str,
 ) -> Result<Option<OidcBrowserSession>> {
     let mut transaction = pool.begin().await?;
+    // The cookie is the only locator available before its user is known. Use
+    // explicit Global scope for that minimal lookup, then narrow the same
+    // transaction to the user's verified Tenant before touching the row.
+    crate::db::set_global_scope(&mut transaction).await?;
     let session_hash = browser_session_hash(raw_session);
     let user_id = sqlx::query_scalar::<_, String>(
         "SELECT user_id FROM oidc_browser_sessions
@@ -1067,6 +1071,9 @@ pub async fn resolve_browser_session(
 /// Revoke a browser session by its opaque cookie value; callers never expose the stored hash.
 pub async fn revoke_browser_session(pool: &PgPool, raw_session: &str) -> Result<bool> {
     let mut transaction = pool.begin().await?;
+    // Resolve the opaque cookie under explicit Global scope first. The stored
+    // user ID then determines the Tenant scope used by the revocation write.
+    crate::db::set_global_scope(&mut transaction).await?;
     let session_hash = browser_session_hash(raw_session);
     let user_id = sqlx::query_scalar::<_, String>(
         "SELECT user_id FROM oidc_browser_sessions
