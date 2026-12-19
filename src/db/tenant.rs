@@ -1,5 +1,6 @@
 use anyhow::{bail, Result};
 use sqlx::{Postgres, Transaction};
+use std::collections::BTreeMap;
 
 /// PostgreSQL transaction-local setting that carries a verified Tenant scope.
 pub const TENANT_CONTEXT_SETTING: &str = "keylo.tenant_id";
@@ -123,6 +124,134 @@ pub async fn set_tenant_context_for_organization(
         set_tenant_context(transaction, &verified).await?;
     }
     Ok(verified)
+}
+
+/// Set the Tenant context for a user when its active memberships identify one
+/// Tenant. A user with no active membership remains platform-scoped; a user
+/// with memberships in multiple Tenants must select a Tenant explicitly in a
+/// later request flow and is rejected by this unqualified helper.
+pub async fn set_tenant_context_for_user(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<Option<VerifiedTenantId>> {
+    let rows = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT principal.id, organization.id, organization.tenant_id
+         FROM users AS user_account
+         INNER JOIN principals AS principal
+             ON principal.principal_type = 'user'
+            AND principal.ref_id = user_account.id
+            AND principal.active = TRUE
+         INNER JOIN organization_memberships AS membership
+             ON membership.principal_id = principal.id
+            AND membership.status = 'active'
+         INNER JOIN organizations AS organization
+             ON organization.id = membership.organization_id
+            AND organization.status = 'active'
+         WHERE user_account.id = $1
+           AND user_account.active = TRUE",
+    )
+    .bind(user_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    let mut tenants = BTreeMap::new();
+    for (principal_id, organization_id, tenant_id) in rows {
+        tenants
+            .entry(tenant_id)
+            .or_insert((principal_id, organization_id));
+    }
+    if tenants.len() > 1 {
+        bail!("tenant_context_user_ambiguous");
+    }
+    let Some((tenant_id, (principal_id, organization_id))) = tenants.into_iter().next() else {
+        return Ok(None);
+    };
+    let verified =
+        set_tenant_context_for_organization(transaction, &principal_id, &organization_id).await?;
+    if verified.as_str() != tenant_id {
+        bail!("tenant_context_user_scope_mismatch");
+    }
+    Ok(Some(verified))
+}
+
+/// Set the Tenant context when an actor value resolves to one active Tenant.
+/// Unknown actors remain platform-scoped because an audit event may be emitted
+/// before authentication or by a global platform client.
+pub async fn set_tenant_context_for_actor(
+    transaction: &mut Transaction<'_, Postgres>,
+    actor: Option<&str>,
+) -> Result<Option<VerifiedTenantId>> {
+    let Some(actor) = actor.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let rows = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT principal.id, organization.id, organization.tenant_id
+         FROM principals AS principal
+         INNER JOIN organization_memberships AS membership
+             ON membership.principal_id = principal.id
+            AND membership.status = 'active'
+         INNER JOIN organizations AS organization
+             ON organization.id = membership.organization_id
+            AND organization.status = 'active'
+         WHERE principal.id = $1
+            OR principal.subject = $1
+            OR principal.ref_id = $1",
+    )
+    .bind(actor)
+    .fetch_all(&mut **transaction)
+    .await?;
+    let mut tenants = BTreeMap::new();
+    for (principal_id, organization_id, tenant_id) in rows {
+        tenants
+            .entry(tenant_id)
+            .or_insert((principal_id, organization_id));
+    }
+    if tenants.len() > 1 {
+        bail!("tenant_context_actor_ambiguous");
+    }
+    let Some((tenant_id, (principal_id, organization_id))) = tenants.into_iter().next() else {
+        return Ok(None);
+    };
+    let verified =
+        set_tenant_context_for_organization(transaction, &principal_id, &organization_id).await?;
+    if verified.as_str() != tenant_id {
+        bail!("tenant_context_actor_scope_mismatch");
+    }
+    Ok(Some(verified))
+}
+
+/// Set Tenant context for an organization only when the principal is an active
+/// member. This keeps denied authorization audit rows recordable while still
+/// binding successful writes to the verified transaction context.
+pub async fn set_tenant_context_for_organization_if_member(
+    transaction: &mut Transaction<'_, Postgres>,
+    principal_id: Option<&str>,
+    organization_id: &str,
+) -> Result<Option<VerifiedTenantId>> {
+    let Some(principal_id) = principal_id else {
+        return Ok(None);
+    };
+    let has_membership: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1
+             FROM organizations AS organization
+             INNER JOIN organization_memberships AS membership
+                 ON membership.organization_id = organization.id
+             WHERE organization.id = $1
+               AND organization.status = 'active'
+               AND membership.principal_id = $2
+               AND membership.status = 'active'
+         )",
+    )
+    .bind(organization_id)
+    .bind(principal_id)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if !has_membership {
+        return Ok(None);
+    }
+    Ok(Some(
+        set_tenant_context_for_organization(transaction, principal_id, organization_id).await?,
+    ))
 }
 
 /// Read and validate the current transaction-local Tenant context.

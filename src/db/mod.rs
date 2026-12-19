@@ -569,6 +569,8 @@ pub async fn create_session(
     expires_at: i64,
 ) -> Result<()> {
     let token_hash = token_hash(token);
+    let mut transaction = pool.begin().await?;
+    crate::db::set_tenant_context_for_user(&mut transaction, user_id).await?;
     sqlx::query(
         "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, to_timestamp($4))"
     )
@@ -576,8 +578,10 @@ pub async fn create_session(
     .bind(user_id)
     .bind(token_hash)
     .bind(expires_at)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+
+    transaction.commit().await?;
 
     Ok(())
 }
@@ -770,6 +774,8 @@ pub async fn create_audit_log(
     actor: Option<&str>,
     detail: Option<&str>,
 ) -> Result<()> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_tenant_context_for_actor(&mut transaction, actor).await?;
     sqlx::query(
         "INSERT INTO audit_logs (id, event_type, actor, detail)
          VALUES ($1, $2, $3, $4)",
@@ -778,8 +784,10 @@ pub async fn create_audit_log(
     .bind(event_type)
     .bind(actor)
     .bind(detail)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+
+    transaction.commit().await?;
 
     Ok(())
 }

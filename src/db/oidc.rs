@@ -733,6 +733,8 @@ pub async fn create_browser_session(
     raw_session: &str,
     session: &OidcBrowserSession,
 ) -> Result<()> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_tenant_context_for_user(&mut transaction, &session.user_id).await?;
     sqlx::query(
         "INSERT INTO oidc_browser_sessions (id, session_hash, user_id, expires_at) VALUES ($1,$2,$3,to_timestamp($4))",
     )
@@ -740,8 +742,9 @@ pub async fn create_browser_session(
     .bind(browser_session_hash(raw_session))
     .bind(&session.user_id)
     .bind(session.expires_at)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     Ok(())
 }
 

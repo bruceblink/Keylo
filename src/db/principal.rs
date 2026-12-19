@@ -668,6 +668,15 @@ pub async fn create_authorization_audit_log_in_organization(
     resource_id: Option<&str>,
     detail: Option<&str>,
 ) -> Result<()> {
+    let mut transaction = pool.begin().await?;
+    if let Some(organization_id) = organization_id {
+        crate::db::set_tenant_context_for_organization_if_member(
+            &mut transaction,
+            principal_id,
+            organization_id,
+        )
+        .await?;
+    }
     sqlx::query(
         r#"
         INSERT INTO authorization_audit_logs
@@ -682,8 +691,10 @@ pub async fn create_authorization_audit_log_in_organization(
     .bind(permission_name)
     .bind(resource_id)
     .bind(detail)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+
+    transaction.commit().await?;
 
     Ok(())
 }
