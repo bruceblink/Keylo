@@ -1042,7 +1042,7 @@ pub async fn begin_oidc_upstream_login(
 ) -> Result<Redirect, AuthError> {
     let requested_connection = normalize_oidc_connection(query.connection.as_deref())?;
     let db = require_db(&state)?;
-    let source = identity_db::get_active_identity_source_by_name(db, &source_name)
+    let source = identity_db::get_active_identity_source_by_name_public(db, &source_name)
         .await
         .map_err(|e| AuthError::DatabaseError(e.to_string()))?
         .filter(|source| source.source_type == "oidc_upstream")
@@ -1135,7 +1135,7 @@ pub async fn complete_oidc_upstream_login(
         .ok_or_else(|| {
             AuthError::InvalidRequest("Invalid or expired OIDC callback state".to_string())
         })?;
-    let source = identity_db::get_identity_source(db, &transaction.source_id)
+    let source = identity_db::get_identity_source_for_public_callback(db, &transaction.source_id)
         .await
         .map_err(|e| AuthError::DatabaseError(e.to_string()))?
         .filter(|source| source.active && source.source_type == "oidc_upstream")
@@ -1229,7 +1229,7 @@ pub async fn complete_oidc_upstream_login(
     } else {
         claims
     };
-    let current_source = identity_db::get_identity_source(db, &source.id)
+    let current_source = identity_db::get_identity_source_for_public_callback(db, &source.id)
         .await
         .map_err(|_| AuthError::DatabaseError("Failed to revalidate identity source".to_string()))?
         .filter(|current| identity_source_trust_is_unchanged(&source, current))

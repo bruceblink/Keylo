@@ -408,6 +408,76 @@ pub async fn get_active_identity_source_by_name(
     .await?)
 }
 
+/// Resolve one active upstream source for a public browser redirect while
+/// binding the read to the source's active Tenant or explicit Global scope.
+pub async fn get_active_identity_source_by_name_public(
+    pool: &PgPool,
+    name: &str,
+) -> Result<Option<IdentitySource>> {
+    let mut transaction = pool.begin().await?;
+    let source = sqlx::query_as::<_, IdentitySource>(
+        "SELECT id, name, source_type, display_name, description, config, claim_mapping,
+                jit_enabled, auto_link_enabled, active, allowed_user_class,
+                organization_strategy, organization_id, created_at, updated_at
+         FROM identity_sources
+         WHERE name = $1 AND active = TRUE AND source_type = 'oidc_upstream'",
+    )
+    .bind(name)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if let Some(source) = source.as_ref() {
+        match source.organization_id.as_deref() {
+            Some(organization_id) => {
+                crate::db::set_public_tenant_context_for_organization(
+                    &mut transaction,
+                    organization_id,
+                )
+                .await?;
+            }
+            None => crate::db::set_global_scope(&mut transaction).await?,
+        }
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
+    transaction.commit().await?;
+    Ok(source)
+}
+
+/// Resolve an upstream source for a consumed public callback transaction.
+/// The source row establishes the Tenant/Global scope before it is returned.
+pub async fn get_identity_source_for_public_callback(
+    pool: &PgPool,
+    source_id: &str,
+) -> Result<Option<IdentitySource>> {
+    let mut transaction = pool.begin().await?;
+    let source = sqlx::query_as::<_, IdentitySource>(
+        "SELECT id, name, source_type, display_name, description, config, claim_mapping,
+                jit_enabled, auto_link_enabled, active, allowed_user_class,
+                organization_strategy, organization_id, created_at, updated_at
+         FROM identity_sources
+         WHERE id = $1 AND active = TRUE AND source_type = 'oidc_upstream'",
+    )
+    .bind(source_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some(source) = source else {
+        transaction.commit().await?;
+        return Ok(None);
+    };
+    match source.organization_id.as_deref() {
+        Some(organization_id) => {
+            crate::db::set_public_tenant_context_for_organization(
+                &mut transaction,
+                organization_id,
+            )
+            .await?;
+        }
+        None => crate::db::set_global_scope(&mut transaction).await?,
+    }
+    transaction.commit().await?;
+    Ok(Some(source))
+}
+
 /// List only the upstream OIDC sources associated with a user, without exposing credentials.
 pub async fn list_linked_oidc_identity_sources(
     pool: &PgPool,
