@@ -1,11 +1,15 @@
 //! 纯 Rust 迁移计划分类测试，不连接 Redis 或 PostgreSQL。
 //! 结果只包含 family、reason 和计数，不包含原 key、state 或 digest。
 
+use chrono::Utc;
+use keylo::models::{OAuthAuthorizationTransaction, OAuthProvider, OAuthTransactionPurpose};
 use keylo::redis_inventory::{map_legacy_suffix, LegacyKeyMapping};
 use keylo::redis_state_migration::{
-    classify_mapping, MigrationClassification, MigrationPlanSummary, MigrationTargetState,
-    MigrationValueKind,
+    build_redis_state_migration_plan, classify_mapping, MigrationClassification,
+    MigrationPlanSummary, MigrationTargetState, MigrationValueKind,
 };
+use redis::AsyncCommands;
+use uuid::Uuid;
 
 #[test]
 fn valid_rate_is_ready_and_negative_count_is_invalid() {
@@ -155,4 +159,98 @@ fn ttl_and_target_conflicts_are_counted_without_sensitive_values() {
     let serialized = serde_json::to_string(&summary).expect("serialize summary");
     assert!(!serialized.contains("synthetic"));
     assert!(!serialized.contains("00000000"));
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated Redis 8 fixture; run in the K1.5 Rust acceptance step"]
+async fn redis_only_scanner_is_read_only_and_classifies_known_families() {
+    let redis_url = std::env::var("TEST_REDIS_URL").expect("TEST_REDIS_URL must be set");
+    let prefix = format!("keylo-migration-plan-{}", Uuid::new_v4().simple());
+    let client = redis::Client::open(redis_url.as_str()).expect("open Redis fixture");
+    let mut connection = client
+        .get_multiplexed_async_connection()
+        .await
+        .expect("connect Redis fixture");
+    let state = Uuid::new_v4().to_string();
+    let provider = OAuthProvider {
+        id: "migration-plan-provider".to_owned(),
+        name: "Migration plan provider".to_owned(),
+        client_id: "migration-plan-client".to_owned(),
+        authorization_url: "https://idp.example.test/authorize".to_owned(),
+        token_url: "https://idp.example.test/token".to_owned(),
+        user_info_url: "https://idp.example.test/userinfo".to_owned(),
+        scope: "openid".to_owned(),
+        redirect_url: "https://keylo.example.test/callback".to_owned(),
+        active: true,
+        created_at: Utc::now().naive_utc(),
+        updated_at: Utc::now().naive_utc(),
+    };
+    let transaction = OAuthAuthorizationTransaction::new(
+        state.clone(),
+        Utc::now().timestamp() + 300,
+        &provider,
+        OAuthTransactionPurpose::Login,
+        "migration-plan-proof",
+    );
+    let keys = vec![
+        format!("{prefix}:auth:rate:source:fixture:42"),
+        format!("{prefix}:auth:fail:principal"),
+        format!("{prefix}:auth:lock:principal"),
+        format!("{prefix}:oauth:state:{state}"),
+        format!("{prefix}:auth:lock:invalid"),
+        format!("{prefix}:auth:rate:source:bad"),
+        format!("{prefix}:oauth:state:{}", Uuid::new_v4()),
+    ];
+    let values = [
+        "5".to_owned(),
+        "2".to_owned(),
+        (Utc::now().timestamp() + 300).to_string(),
+        serde_json::to_string(&transaction).expect("serialize OAuth transaction"),
+        "0".to_owned(),
+        "-1".to_owned(),
+        serde_json::json!({"version": 99, "state": state}).to_string(),
+    ];
+    for (key, value) in keys.iter().zip(values.iter()) {
+        redis::cmd("SET")
+            .arg(key)
+            .arg(value)
+            .arg("PX")
+            .arg(60_000)
+            .query_async::<()>(&mut connection)
+            .await
+            .expect("seed Redis migration plan key");
+    }
+    let before: Vec<Option<String>> = read_values(&mut connection, &keys).await;
+    let summary = build_redis_state_migration_plan(&redis_url, &prefix, 60)
+        .await
+        .expect("build read-only Redis migration plan");
+    let after: Vec<Option<String>> = read_values(&mut connection, &keys).await;
+    assert_eq!(before, after);
+    assert_eq!(summary.total, 7);
+    assert_eq!(summary.ready, 4);
+    assert_eq!(summary.invalid, 3);
+    assert_eq!(summary.by_family["auth:fail"].ready, 1);
+    assert_eq!(summary.by_family["auth:lock"].ready, 1);
+    assert_eq!(summary.by_family["auth:lock"].invalid, 1);
+    assert_eq!(summary.by_family["oauth:state"].ready, 1);
+    assert_eq!(summary.by_family["oauth:state"].invalid, 1);
+    assert_eq!(summary.by_family["auth:rate"].ready, 1);
+    assert_eq!(summary.by_family["auth:rate"].invalid, 1);
+
+    let _: usize = redis::cmd("DEL")
+        .arg(&keys)
+        .query_async(&mut connection)
+        .await
+        .expect("clean Redis migration plan keys");
+}
+
+async fn read_values(
+    connection: &mut redis::aio::MultiplexedConnection,
+    keys: &[String],
+) -> Vec<Option<String>> {
+    let mut values = Vec::with_capacity(keys.len());
+    for key in keys {
+        values.push(connection.get(key).await.expect("read Redis value"));
+    }
+    values
 }
