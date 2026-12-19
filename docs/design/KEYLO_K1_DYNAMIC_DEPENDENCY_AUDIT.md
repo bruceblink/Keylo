@@ -1,10 +1,10 @@
 # K1.1 动态依赖边界审计
 
-状态：可重复的源码边界检查已实现；不代表 K1.1 阶段通过，不代表数据库角色权限或生产部署已验收。
+状态：历史 Python 源码检查器已退役。当前固定超时边界由 [K1.1 超时预算复核](KEYLO_K1_TIMEOUT_BUDGET.md) 和 Rust 测试 `tests/k1_timeout_budget.rs` 验证；本文保留历史审计范围和限制，不代表 K1.1 阶段通过，也不代表数据库角色权限或生产部署已验收。
 
 ## 1. 检查范围
 
-`scripts/check_k1_dynamic_dependencies.py` 读取 Git 已跟踪文件，检查以下边界：
+历史检查器读取 Git 已跟踪文件，检查以下边界：
 
 - Redis 直接访问只保留在配置、启动、readiness/setup、`AppState` 和旧 OAuth 测试入口的登记路径。
 - 限流、登录锁定和 OAuth state 调用只能出现在已登记的入口和存储模块。
@@ -13,18 +13,12 @@
 
 检查器只输出路径、行号和固定分类，不输出源代码行或配置值。它不连接 Redis/PostgreSQL，不读取生产配置，不验证数据库角色权限，也不改变运行时。
 
-## 2. 使用和 CI
+## 2. 历史使用和当前验收
 
-在仓库根目录执行：
-
-```sh
-python3 scripts/check_k1_dynamic_dependencies.py
-```
-
-K1 合同证据工作流在相关源代码、配置、脚本和本审计文件变化时执行相同检查。失败表示新增路径或超时边界需要单独分类和评审；不能通过删除匹配内容来隐藏依赖。
+上述源码边界检查曾由 Python 工具执行。该工具和对应的 workflow 步骤已经退役；当前固定超时预算由 Rust 库测试和 `tests/k1_timeout_budget.rs` 验收。失败仍表示超时预算或适配器边界需要单独分类和评审，不能通过删除匹配内容来隐藏依赖。
 
 ## 3. 当前限制
 
-- 检查器证明源码所有者和固定超时没有漂移，不证明 Redis 命令级故障、数据库权限、外部消费者或生产网络行为。
-- `permission_evidence=false` 和 `postgres_runtime_enabled=false` 是固定输出，分别表示权限证据仍待真实环境核查、候选适配器保持未接入。
+- 历史检查器只证明源码所有者和固定超时没有漂移，不证明 Redis 命令级故障、数据库权限、外部消费者或生产网络行为。
+- 历史输出中的 `permission_evidence=false` 和 `postgres_runtime_enabled=false` 分别表示权限证据仍待真实环境核查、候选适配器保持未接入。
 - K1.2 的 PostgreSQL 固定向量、故障、双进程和 HTTP 证据仍按 [K1.2 实现契约](KEYLO_K1_2_POSTGRES_SECURITY_STATE.md) 单独验收。

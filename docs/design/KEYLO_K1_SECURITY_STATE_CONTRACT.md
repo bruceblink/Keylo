@@ -62,7 +62,7 @@ PostgreSQL 目标：每个权威锁定 key 的检查、失败记录及完成成�
 
 ## 5. 固定向量与验收门禁
 
-补充设计见 [K1.1 权威安全状态存储边界契约](KEYLO_K1_STORAGE_BOUNDARY_CONTRACT.md)，包括固定键编码、单次操作截止时间、数据库权限与清理竞态的候选规则。源码入口和超时漂移检查见 [K1.1 动态依赖边界审计](KEYLO_K1_DYNAMIC_DEPENDENCY_AUDIT.md)。补充向量的离线检查不等于真实后端验收。
+补充设计见 [K1.1 权威安全状态存储边界契约](KEYLO_K1_STORAGE_BOUNDARY_CONTRACT.md)，包括固定键编码、单次操作截止时间、数据库权限与清理竞态的候选规则。源码入口和固定超时预算见 [K1.1 超时预算复核](KEYLO_K1_TIMEOUT_BUDGET.md)。补充向量的离线检查不等于真实后端验收。
 
 机器可读候选：[K1_SECURITY_STATE_VECTORS.json](fixtures/K1_SECURITY_STATE_VECTORS.json)。时间是合成 Unix 秒，输入 key/主体/事务均为合成标识。向量描述正常行为、边界、故障及并发不变量；不含真实凭据。测试适配器必须映射到实际 Redis 和 PostgreSQL，而不是用内存模型冒充通过。故障和并发向量要求真实故障注入/受控交错；不支持的旧行为单独记录为差异，不能改动期望使其通过。逐项旧后端实际证据、待验证及目标差异见 [证据清单](KEYLO_K1_REDIS_EVIDENCE_MATRIX.md)。RATE-01 至 RATE-09 与 LOCK-01 至 LOCK-08 共 17 个目标固定向量已由 Rust PostgreSQL 17 固定矩阵覆盖；OAUTH-01 至 OAUTH-08 仍由 K1.3 负责，本文件不宣称其已执行。
 

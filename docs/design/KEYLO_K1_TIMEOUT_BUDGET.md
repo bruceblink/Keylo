@@ -34,7 +34,7 @@ cargo test --locked --test k1_timeout_budget
 | Redis 限流、登录锁定和 OAuth 状态操作 | 3 秒 | `src/state.rs` |
 | PostgreSQL 启动重试 | 30 次，每次间隔 1 秒 | `src/startup.rs` |
 
-`scripts/check_k1_dynamic_dependencies.py` 检查这些常量仍由登记模块持有。K0 运行证据中记录的旧认证池耗尽延迟约 30 秒，不能替代 PostgreSQL 安全状态的 1/1/3 秒预算，也不能作为生产 HTTP SLA。
+Rust 库测试和 `tests/k1_timeout_budget.rs` 固定检查这些预算。K0 运行证据中记录的旧认证池耗尽延迟约 30 秒，不能替代 PostgreSQL 安全状态的 1/1/3 秒预算，也不能作为生产 HTTP SLA。
 
 ## 3. 未完成验收
 
