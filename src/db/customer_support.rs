@@ -26,6 +26,18 @@ use crate::models::{
 
 const MAX_LIST_LIMIT: i64 = 200;
 
+/// Customer-support records are organization-targeted, but support principals
+/// are platform actors and are not required to hold membership in every target
+/// organization. Read paths therefore select explicit Global scope and keep
+/// the requested grant or organization filter in the SQL predicate.
+async fn begin_customer_support_global_transaction<'a>(
+    pool: &'a PgPool,
+) -> Result<Transaction<'a, sqlx::Postgres>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    Ok(transaction)
+}
+
 #[derive(Debug)]
 struct CustomerSupportPrincipalState {
     principal_type: String,
@@ -192,12 +204,7 @@ pub async fn create_customer_support_audit_log(
 ) -> Result<CustomerSupportAuditLog> {
     let params = validate_audit_log_params(&params)?;
     let mut transaction = pool.begin().await?;
-    crate::db::set_tenant_context_for_organization_if_member(
-        &mut transaction,
-        params.actor_principal_id.as_deref(),
-        &params.organization_id,
-    )
-    .await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let audit_log = sqlx::query_as::<_, CustomerSupportAuditLog>(
         r#"
         INSERT INTO customer_support_audit_logs
@@ -232,12 +239,7 @@ async fn create_customer_support_audit_log_in_transaction(
     params: CreateCustomerSupportAuditLogParams<'_>,
 ) -> Result<CustomerSupportAuditLog> {
     let params = validate_audit_log_params(&params)?;
-    crate::db::set_tenant_context_for_organization_if_member(
-        transaction,
-        params.actor_principal_id.as_deref(),
-        &params.organization_id,
-    )
-    .await?;
+    crate::db::set_global_scope(transaction).await?;
     let audit_log = sqlx::query_as::<_, CustomerSupportAuditLog>(
         r#"
         INSERT INTO customer_support_audit_logs
@@ -402,14 +404,9 @@ pub async fn create_customer_support_access_grant(
     }
 
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     lock_active_customer_organization(&mut transaction, organization_id).await?;
     lock_active_customer_support_principal(&mut transaction, support_principal_id).await?;
-    crate::db::set_tenant_context_for_organization_if_member(
-        &mut transaction,
-        Some(granted_by_principal_id),
-        organization_id,
-    )
-    .await?;
 
     let grant = sqlx::query_as::<_, CustomerSupportAccessGrant>(
         r#"
@@ -471,6 +468,7 @@ pub async fn get_customer_support_access_grant(
     grant_id: &str,
 ) -> Result<Option<CustomerSupportAccessGrantDetail>> {
     let grant_id = required_identifier("customer_support_grant_id", grant_id)?;
+    let mut transaction = begin_customer_support_global_transaction(pool).await?;
     let row = sqlx::query(
         r#"
         SELECT
@@ -497,8 +495,9 @@ pub async fn get_customer_support_access_grant(
         "#,
     )
     .bind(grant_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(row.as_ref().map(grant_detail_from_row))
 }
@@ -524,6 +523,7 @@ pub async fn list_customer_support_access_grants(
         "customer_support_grant_granted_by_principal_id",
         granted_by_principal_id,
     )?;
+    let mut transaction = begin_customer_support_global_transaction(pool).await?;
     let rows = sqlx::query(
         r#"
         SELECT
@@ -560,8 +560,9 @@ pub async fn list_customer_support_access_grants(
     .bind(include_revoked)
     .bind(limit.clamp(1, MAX_LIST_LIMIT))
     .bind(offset.max(0))
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(rows.iter().map(grant_detail_from_row).collect())
 }
@@ -623,6 +624,7 @@ pub async fn revoke_customer_support_access_grant(
         .map_err(|reason| anyhow::anyhow!(reason))?;
 
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let grant = sqlx::query_as::<_, CustomerSupportAccessGrant>(
         r#"
         SELECT id, support_principal_id, organization_id, reason,
@@ -646,13 +648,6 @@ pub async fn revoke_customer_support_access_grant(
         transaction.commit().await?;
         return Ok(Some(CustomerSupportAccessGrantDetail { grant, operations }));
     }
-
-    crate::db::set_tenant_context_for_organization_if_member(
-        &mut transaction,
-        Some(revoked_by_principal_id),
-        &grant.organization_id,
-    )
-    .await?;
 
     let grant = sqlx::query_as::<_, CustomerSupportAccessGrant>(
         r#"
@@ -697,6 +692,7 @@ async fn get_live_customer_support_principal_state(
     pool: &PgPool,
     principal_id: &str,
 ) -> Result<Option<CustomerSupportPrincipalState>> {
+    let mut transaction = begin_customer_support_global_transaction(pool).await?;
     let row = sqlx::query(
         r#"
         SELECT
@@ -722,8 +718,9 @@ async fn get_live_customer_support_principal_state(
     )
     .bind(principal_id)
     .bind(CUSTOMER_SUPPORT_ROLE_NAME)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(row.map(|row| CustomerSupportPrincipalState {
         principal_type: row.get("principal_type"),
@@ -781,10 +778,12 @@ pub async fn get_live_customer_support_access_context(
         ));
     }
 
+    let mut transaction = begin_customer_support_global_transaction(pool).await?;
     let organization = sqlx::query("SELECT kind, status FROM organizations WHERE id = $1")
         .bind(organization_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *transaction)
         .await?;
+    transaction.commit().await?;
     let Some(organization) = organization else {
         return Ok(denied_customer_support_access(
             Some(&grant),
@@ -911,6 +910,7 @@ pub async fn list_customer_support_audit_logs(
         }
     }
 
+    let mut transaction = begin_customer_support_global_transaction(pool).await?;
     let logs = sqlx::query_as::<_, CustomerSupportAuditLog>(
         r#"
         SELECT id, grant_id, actor_principal_id, organization_id, operation,
@@ -932,8 +932,10 @@ pub async fn list_customer_support_audit_logs(
     .bind(outcome)
     .bind(limit.clamp(1, MAX_LIST_LIMIT))
     .bind(offset.max(0))
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+
+    transaction.commit().await?;
 
     Ok(logs)
 }
