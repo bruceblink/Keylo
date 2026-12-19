@@ -570,7 +570,12 @@ pub async fn create_session(
 ) -> Result<()> {
     let token_hash = token_hash(token);
     let mut transaction = pool.begin().await?;
-    crate::db::set_tenant_context_for_user(&mut transaction, user_id).await?;
+    if crate::db::set_tenant_context_for_user(&mut transaction, user_id)
+        .await?
+        .is_none()
+    {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
     sqlx::query(
         "INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, to_timestamp($4))"
     )
@@ -588,20 +593,44 @@ pub async fn create_session(
 
 /// 撤销会话
 pub async fn revoke_session(pool: &PgPool, session_id: &str) -> Result<()> {
+    let mut transaction = pool.begin().await?;
+    let user_id = sqlx::query_scalar::<_, String>("SELECT user_id FROM sessions WHERE id = $1")
+        .bind(session_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+    if let Some(user_id) = user_id {
+        if crate::db::set_tenant_context_for_user(&mut transaction, &user_id)
+            .await?
+            .is_none()
+        {
+            crate::db::set_global_scope(&mut transaction).await?;
+        }
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
     sqlx::query("DELETE FROM sessions WHERE id = $1")
         .bind(session_id)
-        .execute(pool)
+        .execute(&mut *transaction)
         .await?;
+    transaction.commit().await?;
 
     Ok(())
 }
 
 /// 获取用户会话
 pub async fn get_user_sessions(pool: &PgPool, user_id: &str) -> Result<Vec<String>> {
+    let mut transaction = pool.begin().await?;
+    if crate::db::set_tenant_context_for_user(&mut transaction, user_id)
+        .await?
+        .is_none()
+    {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
     let rows = sqlx::query("SELECT id FROM sessions WHERE user_id = $1 AND expires_at > NOW()")
         .bind(user_id)
-        .fetch_all(pool)
+        .fetch_all(&mut *transaction)
         .await?;
+    transaction.commit().await?;
 
     Ok(rows.into_iter().map(|row| row.get("id")).collect())
 }

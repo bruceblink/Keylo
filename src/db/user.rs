@@ -33,6 +33,22 @@ fn verify_password_hash(password: &str, password_hash: &str) -> Result<bool> {
     Ok(verify(password, password_hash)?)
 }
 
+/// Keep user cleanup transactions explicit about Tenant or Global scope.
+/// Users without an active membership use Global scope for platform records;
+/// ambiguous multi-Tenant memberships fail closed in the shared helper.
+async fn set_user_scope_or_global(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: &str,
+) -> Result<()> {
+    if crate::db::set_tenant_context_for_user(transaction, user_id)
+        .await?
+        .is_none()
+    {
+        crate::db::set_global_scope(transaction).await?;
+    }
+    Ok(())
+}
+
 /// 为外部用户绑定迁移创建的只读默认角色。
 async fn assign_default_ordinary_role(pool: &sqlx::PgPool, user_id: &str) -> Result<()> {
     let role_id: String = sqlx::query_scalar("SELECT id FROM roles WHERE name = $1")
@@ -199,6 +215,7 @@ pub async fn set_user_class(
     }
 
     let mut transaction = pool.begin().await?;
+    set_user_scope_or_global(&mut transaction, user_id).await?;
     // Serialize classification changes with platform-role assignment. A user
     // may not become an external customer while retaining platform authority.
     let current_user_class: Option<String> =
@@ -313,6 +330,7 @@ pub async fn update_user(
     let now = chrono::Local::now().naive_utc();
 
     let mut transaction = pool.begin().await?;
+    set_user_scope_or_global(&mut transaction, user_id).await?;
     let previous_email = if email.is_some() {
         sqlx::query_scalar::<_, String>("SELECT email FROM users WHERE id = $1 FOR UPDATE")
             .bind(user_id)
@@ -417,6 +435,7 @@ pub async fn update_user(
 /// 更新用户激活状态
 pub async fn set_user_active(pool: &PgPool, user_id: &str, active: bool) -> Result<bool> {
     let mut transaction = pool.begin().await?;
+    set_user_scope_or_global(&mut transaction, user_id).await?;
     let result = sqlx::query("UPDATE users SET active = $2, updated_at = $3 WHERE id = $1")
         .bind(user_id)
         .bind(active)
@@ -464,6 +483,7 @@ pub async fn set_user_active(pool: &PgPool, user_id: &str, active: bool) -> Resu
 /// Delete a user and invalidate all sessions that can outlive the user row.
 pub async fn delete_user(pool: &PgPool, user_id: &str, actor: Option<&str>) -> Result<bool> {
     let mut transaction = pool.begin().await?;
+    set_user_scope_or_global(&mut transaction, user_id).await?;
     let exists = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 FOR UPDATE)",
     )
@@ -542,6 +562,7 @@ pub async fn reset_user_password(
 ) -> Result<bool> {
     let password_hash = hash_password(password)?;
     let mut transaction = pool.begin().await?;
+    set_user_scope_or_global(&mut transaction, user_id).await?;
     let updated = sqlx::query(
         "UPDATE users SET password_hash = $2, password_change_required = TRUE, updated_at = $3 WHERE id = $1",
     )
@@ -599,6 +620,7 @@ pub async fn mark_user_email_verified(
     actor: Option<&str>,
 ) -> Result<bool> {
     let mut transaction = pool.begin().await?;
+    set_user_scope_or_global(&mut transaction, user_id).await?;
     let updated = sqlx::query(
         "UPDATE users SET email_verified = TRUE, updated_at = $2 WHERE id = $1 AND email_verified = FALSE",
     )
@@ -633,6 +655,7 @@ pub async fn change_user_password(
     actor: Option<&str>,
 ) -> Result<bool> {
     let mut transaction = pool.begin().await?;
+    set_user_scope_or_global(&mut transaction, user_id).await?;
     // Lock the account so concurrent password changes cannot both validate the same old password.
     let user = sqlx::query_as::<_, User>(
         "SELECT id, username, email, email_verified, password_change_required, user_class, password_hash, active, created_at, updated_at FROM users WHERE id = $1 FOR UPDATE",

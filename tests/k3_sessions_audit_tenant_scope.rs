@@ -6,9 +6,10 @@
 use chrono::Utc;
 use keylo::db::{
     create_audit_log, create_authorization_audit_log_in_organization, create_browser_session,
-    create_organization, create_session, create_user, current_tenant_context, get_principal_by_ref,
-    init_db_pool, require_tenant_context, run_migrations, set_tenant_context_for_user,
-    upsert_organization_membership,
+    create_organization, create_session, create_user, current_tenant_context, delete_user,
+    get_principal_by_ref, get_user_sessions, init_db_pool, require_tenant_context,
+    resolve_browser_session, revoke_browser_session, revoke_session, run_migrations,
+    set_tenant_context_for_user, set_user_active, upsert_organization_membership,
 };
 use keylo::models::OidcBrowserSession;
 use sqlx::PgPool;
@@ -355,5 +356,112 @@ async fn sessions_and_audit_objects_keep_tenant_scope_and_context_boundary() {
         .execute(&pool)
         .await
         .expect("clean second Tenant");
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the K3 Rust acceptance step"]
+async fn legacy_session_resolve_revoke_and_cleanup_use_tenant_scope() {
+    let pool = test_pool().await;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let organization = create_organization(
+        &pool,
+        &format!("k3-session-path-org-{suffix}"),
+        "K3 Session Path Organization",
+        "customer",
+    )
+    .await
+    .expect("create session path organization");
+    let user = create_user(
+        &pool,
+        &format!("k3-session-path-user-{suffix}"),
+        &format!("k3-session-path-user-{suffix}@example.test"),
+        None,
+    )
+    .await
+    .expect("create session path user");
+    let principal = get_principal_by_ref(&pool, "user", &user.id)
+        .await
+        .expect("read session path principal")
+        .expect("session path principal must exist");
+    upsert_organization_membership(&pool, &organization.id, &principal.id, "active", None, None)
+        .await
+        .expect("create session path membership");
+
+    let browser_cookie = format!("k3-session-path-cookie-{suffix}");
+    create_browser_session(
+        &pool,
+        &browser_cookie,
+        &OidcBrowserSession {
+            user_id: user.id.clone(),
+            expires_at: Utc::now().timestamp() + 3_600,
+        },
+    )
+    .await
+    .expect("create scoped browser session");
+    assert_eq!(
+        resolve_browser_session(&pool, &browser_cookie)
+            .await
+            .expect("resolve scoped browser session")
+            .map(|session| session.user_id),
+        Some(user.id.clone())
+    );
+    assert!(revoke_browser_session(&pool, &browser_cookie)
+        .await
+        .expect("revoke scoped browser session"));
+    assert!(resolve_browser_session(&pool, &browser_cookie)
+        .await
+        .expect("resolve revoked browser session")
+        .is_none());
+
+    let session_id = format!("k3-session-path-{suffix}");
+    create_session(
+        &pool,
+        &session_id,
+        &user.id,
+        &format!("k3-session-path-token-{suffix}"),
+        Utc::now().timestamp() + 3_600,
+    )
+    .await
+    .expect("create scoped legacy session");
+    assert!(get_user_sessions(&pool, &user.id)
+        .await
+        .expect("list scoped legacy sessions")
+        .contains(&session_id));
+    revoke_session(&pool, &session_id)
+        .await
+        .expect("revoke scoped legacy session");
+    assert!(!get_user_sessions(&pool, &user.id)
+        .await
+        .expect("list revoked legacy sessions")
+        .contains(&session_id));
+
+    let cleanup_cookie = format!("k3-session-path-cleanup-{suffix}");
+    create_browser_session(
+        &pool,
+        &cleanup_cookie,
+        &OidcBrowserSession {
+            user_id: user.id.clone(),
+            expires_at: Utc::now().timestamp() + 3_600,
+        },
+    )
+    .await
+    .expect("create cleanup browser session");
+    set_user_active(&pool, &user.id, false)
+        .await
+        .expect("disable user and revoke scoped sessions");
+    assert!(resolve_browser_session(&pool, &cleanup_cookie)
+        .await
+        .expect("resolve cleaned browser session")
+        .is_none());
+
+    delete_user(&pool, &user.id, None)
+        .await
+        .expect("delete scoped session user");
+    sqlx::query("DELETE FROM organizations WHERE id = $1")
+        .bind(&organization.id)
+        .execute(&pool)
+        .await
+        .expect("clean session path organization");
     pool.close().await;
 }
