@@ -50,7 +50,9 @@
 - K3 identity legacy pool scope 已推送 `771b6f2`：identity source、linked source/link list/get 和 public OIDC login 兼容入口使用显式 Global、source Tenant 或 user-derived Tenant transaction；`k3_identity_legacy_pool_context` 1/1 通过，覆盖平台/租户/disabled source、跨 Tenant 拒绝和连接池 context 清理。
 - K3 principal legacy pool scope 已推送 `2459f98`：principal、platform/organization role、permission、wildcard 和 authorization audit 兼容入口使用显式 Global 或 source Tenant transaction；`k3_principal_legacy_pool_context` 1/1 通过，覆盖平台与组织边界、跨 Tenant 过滤和 audit scope trigger。
 - K3 refresh-session legacy pool scope 已推送 `3301a61`：refresh create/rotate、list、token/session/principal/client revoke 和 active 检查使用显式 Global 或 source Tenant transaction；兼容撤销先解析唯一组织，多 Tenant 状态 fail closed；`k3_refresh_session_legacy_pool_context` 1/1 通过，覆盖 Tenant/Global scope trigger、未知组织、跨 Tenant mismatch 和连接池 context 清理。
+- K3 RBAC read scope 已推送 `4f3bc93`：roles、permissions、history、role-permission、user role/permission 和 admin reads 使用显式 Global transaction；`k3_rbac_read_scope_legacy_pool` 1/1 通过，覆盖平台/组织角色与权限读取、历史、绑定和连接池 context 清理。
 - K3 RLS final preflight 已推送 `548a11e`：14/14 Tenant 表包含 `tenant_id`，当前 0 个 RLS policy、0 个 ENABLE/FORCE RLS 表，运行角色 fixture 为 `NOSUPERUSER/NOBYPASSRLS`，记录了 105 个 direct-pool candidates，preflight status 为 `blocked`（该数量属于 `548a11e` 快照）；未启用 RLS，因为请求路径、生产 ACL 和部署 schema 证据仍不完整。
+- K3 RLS final preflight follow-up 已推送 `6c904fd`：fresh PostgreSQL 17 `k3_rls_final_preflight` 1/1，`tenant_direct_pool_candidates=0`、`global_only_direct_pool_candidates=14`，status=`ready_for_rls_review`；`548a11e` 的 105 candidates/blocked 仍是历史快照。RLS 继续保持未启用，等待逐表 policy、生产 ACL 和部署 schema 证据。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的当前决策与待决事项；不代表 K3 已实现。
 - [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、初始化路径、未完成项和下一阶段限制；当前 K0/K1/K2 核心已阶段验收，K3 仍在实施，未进入 K4。
