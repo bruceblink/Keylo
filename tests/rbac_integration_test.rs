@@ -569,10 +569,14 @@ mod tests {
             .await;
         roles_after_batch.assert_status_ok();
         let roles_after_batch_body: serde_json::Value = roles_after_batch.json();
-        assert!(roles_after_batch_body["data"]
+        let roles_after_batch = roles_after_batch_body["data"]
             .as_array()
-            .unwrap()
-            .is_empty());
+            .expect("role list response must contain an array");
+        // 批量分配失败时不得写入请求的平台角色，但外部用户的默认普通角色必须保留。
+        assert!(roles_after_batch
+            .iter()
+            .any(|role| role["name"] == "ordinary_user"));
+        assert!(!roles_after_batch.iter().any(|role| role["id"] == role_id));
 
         let internal_provision = server
             .post("/v1/admin/users/provision")
