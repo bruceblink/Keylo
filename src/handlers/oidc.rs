@@ -321,16 +321,18 @@ pub async fn list_organization_clients(
     Path(organization_id): Path<String>,
     Query(params): Query<OidcClientListQuery>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    crate::routes::organization::require_delegated_manager(&state, &claims, &organization_id)
-        .await?;
+    let actor =
+        crate::routes::organization::require_delegated_manager(&state, &claims, &organization_id)
+            .await?;
     let db = database(&state)?;
     let has_explicit_pagination = params.limit.is_some() || params.offset.is_some();
     let requested_limit = params.limit.unwrap_or(50).clamp(1, 200);
     let requested_offset = params.offset.unwrap_or(0).max(0);
     let (clients, has_more, limit, offset) = if has_explicit_pagination {
-        let (clients, has_more) = crate::db::list_oidc_clients_in_organization_page(
+        let (clients, has_more) = crate::db::list_oidc_clients_in_organization_page_as_manager(
             db,
             &organization_id,
+            &actor.id,
             requested_limit,
             requested_offset,
         )
@@ -338,9 +340,13 @@ pub async fn list_organization_clients(
         .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
         (clients, has_more, requested_limit, requested_offset)
     } else {
-        let clients = crate::db::list_oidc_clients_in_organization(db, &organization_id)
-            .await
-            .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
+        let clients = crate::db::list_oidc_clients_in_organization_as_manager(
+            db,
+            &organization_id,
+            &actor.id,
+        )
+        .await
+        .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
         let count = clients.len() as i64;
         (clients, false, count, 0)
     };
@@ -401,13 +407,18 @@ pub async fn get_organization_client(
     State(state): State<AppState>,
     Path((organization_id, client_id)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    crate::routes::organization::require_delegated_manager(&state, &claims, &organization_id)
-        .await?;
-    let client =
-        crate::db::get_oidc_client_in_organization(database(&state)?, &organization_id, &client_id)
-            .await
-            .map_err(|error| AuthError::DatabaseError(error.to_string()))?
-            .ok_or(AuthError::NotFound)?;
+    let actor =
+        crate::routes::organization::require_delegated_manager(&state, &claims, &organization_id)
+            .await?;
+    let client = crate::db::get_oidc_client_in_organization_as_manager(
+        database(&state)?,
+        &organization_id,
+        &actor.id,
+        &client_id,
+    )
+    .await
+    .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+    .ok_or(AuthError::NotFound)?;
     Ok(Json(json!({"success": true, "data": client})))
 }
 

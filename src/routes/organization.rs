@@ -647,14 +647,19 @@ async fn list_delegated_services_handler(
     Path(organization_id): Path<String>,
     Query(query): Query<OrganizationServiceListQuery>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    require_delegated_manager(&state, &claims, &organization_id).await?;
+    let actor = require_delegated_manager(&state, &claims, &organization_id).await?;
     let db = require_organization_db(&state)?;
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
-    let (services, has_more) =
-        svc_db::list_service_clients_in_organization_page(db, &organization_id, limit, offset)
-            .await
-            .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
+    let (services, has_more) = svc_db::list_service_clients_in_organization_page_as_manager(
+        db,
+        &organization_id,
+        &actor.id,
+        limit,
+        offset,
+    )
+    .await
+    .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
 
     Ok(Json(json!({
         "success": true,
@@ -740,11 +745,15 @@ async fn register_delegated_service_handler(
         }
     })?;
 
-    let service =
-        svc_db::get_service_client_in_organization(db, &organization_id, payload.service_id.trim())
-            .await
-            .map_err(|error| AuthError::DatabaseError(error.to_string()))?
-            .ok_or(AuthError::Forbidden)?;
+    let service = svc_db::get_service_client_in_organization_as_manager(
+        db,
+        &organization_id,
+        &actor.id,
+        payload.service_id.trim(),
+    )
+    .await
+    .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+    .ok_or(AuthError::Forbidden)?;
     audit_organization_event(
         db,
         "organization.service.created",
@@ -765,12 +774,17 @@ async fn get_delegated_service_handler(
     State(state): State<AppState>,
     Path((organization_id, service_id)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    require_delegated_manager(&state, &claims, &organization_id).await?;
+    let actor = require_delegated_manager(&state, &claims, &organization_id).await?;
     let db = require_organization_db(&state)?;
-    let service = svc_db::get_service_client_in_organization(db, &organization_id, &service_id)
-        .await
-        .map_err(|error| AuthError::DatabaseError(error.to_string()))?
-        .ok_or(AuthError::NotFound)?;
+    let service = svc_db::get_service_client_in_organization_as_manager(
+        db,
+        &organization_id,
+        &actor.id,
+        &service_id,
+    )
+    .await
+    .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+    .ok_or(AuthError::NotFound)?;
 
     Ok(Json(json!({"success": true, "data": service})))
 }

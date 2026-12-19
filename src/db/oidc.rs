@@ -100,6 +100,9 @@ async fn create_oidc_client_with_scope(
         } else {
             lock_active_oidc_client_organization(&mut transaction, organization_id).await?;
         }
+    } else {
+        // 平台客户端只允许在显式 Global scope 中写入。
+        crate::db::set_global_scope(&mut transaction).await?;
     }
     let client = sqlx::query_as::<_, OidcClient>(
         r#"
@@ -133,11 +136,15 @@ async fn create_oidc_client_with_scope(
 
 /// Platform administration never lists tenant-owned relying parties implicitly.
 pub async fn list_oidc_clients(pool: &PgPool) -> Result<Vec<OidcClient>> {
-    Ok(sqlx::query_as::<_, OidcClient>(
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let clients = sqlx::query_as::<_, OidcClient>(
         "SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE scope_kind = 'platform' AND organization_id IS NULL ORDER BY created_at DESC",
     )
-    .fetch_all(pool)
-    .await?)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(clients)
 }
 
 /// Return a bounded page of platform-scoped clients and whether another page exists.
@@ -148,17 +155,20 @@ pub async fn list_oidc_clients_page(
 ) -> Result<(Vec<OidcClient>, bool)> {
     let limit = limit.clamp(1, 200);
     let offset = offset.max(0);
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let mut clients = sqlx::query_as::<_, OidcClient>(
         "SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE scope_kind = 'platform' AND organization_id IS NULL ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
     )
     .bind(limit + 1)
     .bind(offset)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
     let has_more = clients.len() > limit as usize;
     if has_more {
         clients.truncate(limit as usize);
     }
+    transaction.commit().await?;
     Ok((clients, has_more))
 }
 
@@ -172,12 +182,97 @@ pub async fn get_platform_oidc_client(
     pool: &PgPool,
     client_id: &str,
 ) -> Result<Option<OidcClient>> {
-    Ok(sqlx::query_as::<_, OidcClient>(
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let client = sqlx::query_as::<_, OidcClient>(
         "SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE client_id = $1 AND scope_kind = 'platform' AND organization_id IS NULL",
     )
     .bind(client_id)
-    .fetch_optional(pool)
-    .await?)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(client)
+}
+
+/// Read organization clients only after the manager membership has set Tenant scope.
+pub async fn list_oidc_clients_in_organization_as_manager(
+    pool: &PgPool,
+    organization_id: &str,
+    actor_principal_id: &str,
+) -> Result<Vec<OidcClient>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::organization::lock_active_organization_manager(
+        &mut transaction,
+        organization_id,
+        actor_principal_id,
+    )
+    .await?;
+    let clients = sqlx::query_as::<_, OidcClient>(
+        "SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE organization_id = $1 AND scope_kind = 'organization' ORDER BY created_at DESC",
+    )
+    .bind(organization_id)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(clients)
+}
+
+/// Return one organization client under an explicit Tenant transaction scope.
+pub async fn get_oidc_client_in_organization_as_manager(
+    pool: &PgPool,
+    organization_id: &str,
+    actor_principal_id: &str,
+    client_id: &str,
+) -> Result<Option<OidcClient>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::organization::lock_active_organization_manager(
+        &mut transaction,
+        organization_id,
+        actor_principal_id,
+    )
+    .await?;
+    let client = sqlx::query_as::<_, OidcClient>(
+        "SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE client_id = $1 AND organization_id = $2 AND scope_kind = 'organization'",
+    )
+    .bind(client_id)
+    .bind(organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(client)
+}
+
+/// Return a bounded organization page under an explicit Tenant transaction scope.
+pub async fn list_oidc_clients_in_organization_page_as_manager(
+    pool: &PgPool,
+    organization_id: &str,
+    actor_principal_id: &str,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<OidcClient>, bool)> {
+    let limit = limit.clamp(1, 200);
+    let offset = offset.max(0);
+    let mut transaction = pool.begin().await?;
+    crate::db::organization::lock_active_organization_manager(
+        &mut transaction,
+        organization_id,
+        actor_principal_id,
+    )
+    .await?;
+    let mut clients = sqlx::query_as::<_, OidcClient>(
+        "SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE organization_id = $1 AND scope_kind = 'organization' ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
+    )
+    .bind(organization_id)
+    .bind(limit + 1)
+    .bind(offset)
+    .fetch_all(&mut *transaction)
+    .await?;
+    let has_more = clients.len() > limit as usize;
+    if has_more {
+        clients.truncate(limit as usize);
+    }
+    transaction.commit().await?;
+    Ok((clients, has_more))
 }
 
 pub async fn list_oidc_clients_in_organization(
@@ -334,6 +429,8 @@ async fn update_oidc_client_scoped(
             actor_principal_id,
         )
         .await?;
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
     }
     let previous = sqlx::query_as::<_, OidcClient>(
         "SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE client_id = $1 AND organization_id IS NOT DISTINCT FROM $2::TEXT FOR UPDATE",
@@ -429,6 +526,8 @@ async fn rotate_oidc_client_secret_scoped(
             actor_principal_id,
         )
         .await?;
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
     }
     let result = sqlx::query(
         "UPDATE oidc_clients SET client_secret_hash = $2, updated_at = NOW() WHERE client_id = $1 AND organization_id IS NOT DISTINCT FROM $3::TEXT AND client_type = 'confidential' AND active = TRUE",

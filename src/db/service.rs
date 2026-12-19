@@ -107,6 +107,8 @@ pub async fn create_service_client(
     let mut transaction = pool.begin().await?;
     if let Some(organization_id) = organization_id {
         lock_active_service_client_organization(&mut transaction, organization_id).await?;
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
     }
     insert_service_client(&mut transaction, params, organization_id, &secret_hash).await?;
     transaction.commit().await?;
@@ -305,6 +307,8 @@ pub async fn get_service_client_scope(
 
 /// 获取单个服务客户端信息
 pub async fn get_service_client(pool: &PgPool, service_id: &str) -> Result<Option<ServiceInfo>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let row = sqlx::query(
         "SELECT service_id, name, description, scope_kind, organization_id, allowed_scopes,
                 allowed_audiences, active, integration_type, introspection_allowed,
@@ -315,10 +319,11 @@ pub async fn get_service_client(pool: &PgPool, service_id: &str) -> Result<Optio
          WHERE service_id = $1",
     )
     .bind(service_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
-
-    Ok(row.map(service_info_from_row))
+    let service = row.map(service_info_from_row);
+    transaction.commit().await?;
+    Ok(service)
 }
 
 /// Reads one service only when it belongs to the requested organization.
@@ -349,6 +354,38 @@ pub async fn get_service_client_in_organization(
     Ok(row.map(service_info_from_row))
 }
 
+/// Read one organization service only after deriving Tenant scope from an active manager.
+pub async fn get_service_client_in_organization_as_manager(
+    pool: &PgPool,
+    organization_id: &str,
+    actor_principal_id: &str,
+    service_id: &str,
+) -> Result<Option<ServiceInfo>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::organization::lock_active_organization_manager(
+        &mut transaction,
+        organization_id,
+        actor_principal_id,
+    )
+    .await?;
+    let row = sqlx::query(
+        "SELECT service_id, name, description, scope_kind, organization_id, allowed_scopes,
+                allowed_audiences, active, integration_type, introspection_allowed,
+                token_ttl_seconds, owner, contact,
+                extract(epoch from created_at)::bigint as created_at,
+                extract(epoch from updated_at)::bigint as updated_at
+         FROM service_clients
+         WHERE service_id = $1 AND organization_id = $2 AND scope_kind = 'organization'",
+    )
+    .bind(service_id)
+    .bind(organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let service = row.map(service_info_from_row);
+    transaction.commit().await?;
+    Ok(service)
+}
+
 /// 列出所有服务客户端
 pub async fn list_service_clients(pool: &PgPool) -> Result<Vec<ServiceInfo>> {
     list_service_clients_filtered(pool, None, None, None, i64::MAX, 0).await
@@ -364,6 +401,8 @@ pub async fn list_service_clients_filtered(
     limit: i64,
     offset: i64,
 ) -> Result<Vec<ServiceInfo>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let rows = sqlx::query(
         "SELECT service_id, name, description, scope_kind, organization_id, allowed_scopes,
                 allowed_audiences, active, integration_type, introspection_allowed,
@@ -382,10 +421,11 @@ pub async fn list_service_clients_filtered(
     .bind(active)
     .bind(limit)
     .bind(offset)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
-
-    Ok(rows.into_iter().map(service_info_from_row).collect())
+    let services = rows.into_iter().map(service_info_from_row).collect();
+    transaction.commit().await?;
+    Ok(services)
 }
 
 /// Return a bounded service-client page and whether another page exists.
@@ -400,6 +440,8 @@ pub async fn list_service_clients_filtered_page(
 ) -> Result<(Vec<ServiceInfo>, bool)> {
     let limit = limit.clamp(1, 200);
     let offset = offset.max(0);
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let rows = sqlx::query(
         "SELECT service_id, name, description, scope_kind, organization_id, allowed_scopes,
                 allowed_audiences, active, integration_type, introspection_allowed,
@@ -418,7 +460,7 @@ pub async fn list_service_clients_filtered_page(
     .bind(active)
     .bind(limit + 1)
     .bind(offset)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
     let has_more = rows.len() > limit as usize;
     let services = rows
@@ -426,6 +468,7 @@ pub async fn list_service_clients_filtered_page(
         .take(limit as usize)
         .map(service_info_from_row)
         .collect();
+    transaction.commit().await?;
     Ok((services, has_more))
 }
 
@@ -473,6 +516,49 @@ pub async fn list_service_clients_in_organization_page(
     .await
 }
 
+/// List one organization service page under an explicit Tenant transaction scope.
+pub async fn list_service_clients_in_organization_page_as_manager(
+    pool: &PgPool,
+    organization_id: &str,
+    actor_principal_id: &str,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<ServiceInfo>, bool)> {
+    let limit = limit.clamp(1, 200);
+    let offset = offset.max(0);
+    let mut transaction = pool.begin().await?;
+    crate::db::organization::lock_active_organization_manager(
+        &mut transaction,
+        organization_id,
+        actor_principal_id,
+    )
+    .await?;
+    let rows = sqlx::query(
+        "SELECT service_id, name, description, scope_kind, organization_id, allowed_scopes,
+                allowed_audiences, active, integration_type, introspection_allowed,
+                token_ttl_seconds, owner, contact,
+                extract(epoch from created_at)::bigint as created_at,
+                extract(epoch from updated_at)::bigint as updated_at
+         FROM service_clients
+         WHERE organization_id = $1 AND scope_kind = 'organization'
+         ORDER BY created_at DESC, service_id
+         LIMIT $2 OFFSET $3",
+    )
+    .bind(organization_id)
+    .bind(limit + 1)
+    .bind(offset)
+    .fetch_all(&mut *transaction)
+    .await?;
+    let has_more = rows.len() > limit as usize;
+    let services = rows
+        .into_iter()
+        .take(limit as usize)
+        .map(service_info_from_row)
+        .collect();
+    transaction.commit().await?;
+    Ok((services, has_more))
+}
+
 /// 更新服务客户端信息
 pub async fn update_service_client(
     pool: &PgPool,
@@ -485,6 +571,8 @@ pub async fn update_service_client(
         .allowed_audiences
         .map(|a| a.iter().map(|x| x.as_str()).collect());
 
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let result = sqlx::query(
         "UPDATE service_clients
          SET name              = COALESCE($2, name),
@@ -511,8 +599,9 @@ pub async fn update_service_client(
     .bind(params.token_ttl_seconds)
     .bind(params.owner)
     .bind(params.contact)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     if result.rows_affected() > 0 {
         let _ = crate::db::ensure_service_principal(pool, params.service_id).await?;
@@ -672,6 +761,8 @@ pub async fn rotate_service_secret(
 ) -> Result<bool> {
     let new_hash = hash(new_secret, DEFAULT_COST)?;
 
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let result = sqlx::query(
         "UPDATE service_clients
          SET secret_hash = $2, updated_at = NOW()
@@ -679,8 +770,9 @@ pub async fn rotate_service_secret(
     )
     .bind(service_id)
     .bind(&new_hash)
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     if result.rows_affected() > 0 {
         let _ = crate::db::ensure_service_principal(pool, service_id).await?;
