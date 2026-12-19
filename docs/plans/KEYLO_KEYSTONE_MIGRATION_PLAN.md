@@ -45,6 +45,7 @@ K1.5 追加证据：只读 Redis inventory Rust 预演在 Redis 8 fixture 中通
 
 K2.1 JWT keyset 纯校验切片已补充固定时钟 helper：passive `expires_at > now` 才可验签，等于、早于当前时间、unknown/retired `kid` 均拒绝；active/passive `kid` 不重复，现有 rotation/rollback/reload 和 persistence failure 保持原文件语义。Rust 单测覆盖固定边界；双进程共享 keyset、HA 存储、生产密钥窗口和跨节点协调仍未完成。K2.2 新增两个独立 `Keys` 实例共享临时 key 目录的 Rust-only 验收，覆盖 rotation、reload、旧 passive overlap、rollback、retire 和持久化文件恢复；不连接数据库/Redis，不声称 HA 或生产多节点完成。新增 Rust PostgreSQL 17 双独立连接池刷新会话并发验收 1/1：同一 refresh token 只有一个实例完成旋转，另一实例观察 replay 并撤销会话；关闭第一连接池后第二实例仍能读取已提交撤销状态。新增 Rust PostgreSQL 17 双独立连接池 MFA 恢复码并发验收 1/1：同一恢复码只有一个实例消费成功，数据库只保留一条已消费记录和一条 token 绑定的近期验证；关闭第一连接池后第二实例仍能读取已提交状态。新增 Rust PostgreSQL 17 双独立连接池在线黑名单撤销验收 1/1：一个实例写入撤销状态，另一个实例读取已生效状态；过期记录由清理函数删除而有效记录保留，关闭第一连接池后第二实例仍能读取撤销状态。上述测试不等同真实多进程 HTTP、数据库高可用、JWT 在线撤销、真实生产撤销窗口、真实浏览器/设备 Passkey 或生产 IdP 验收。
 新增 `tests/k2_refresh_session_http_dual.rs`，由两个独立 HTTP Router 在真实 PostgreSQL 17 中并发消费同一 refresh token，验收 1/1 通过：一个请求旋转成功，另一个请求返回 `401 invalid_token`，原会话记录 `refresh_token_replay`，只保留一个有效替代 token；关闭一个 Router 后独立连接仍可读取撤销状态。该测试仍是同一进程内的独立 Router 验收，不等同真实多进程 HTTP、数据库高可用、生产密钥窗口或生产撤销时限。
+新增 `tests/k2_blacklist_http_dual.rs`，由 Router A 通过 `/v1/auth/logout` 写入 PostgreSQL 黑名单，关闭 Router A 后 Router B 对同一 access token 的 `/v1/auth/me` 返回 `401`；独立连接核对 token hash 和到期时间，真实 PostgreSQL 17 验收 1/1 通过。该测试仍是同一进程内的独立 Router 验收，不等同真实多进程、数据库高可用或生产撤销窗口。
 统一签名 keyset、加密根密钥、跨节点签发/轮换/回滚/恢复；统一会话、撤销、MFA、issuer/cookie；无黏性双实例，通知丢失、滚动兼容、数据库故障场景；明确离线 JWT 与在线撤销语义。密钥迁移不重生成旧密钥。退出：实际两个进程共享数据库通过安全与并发矩阵；数据库高可用另行验收，不夸大保证。
 
 ### K3 — Multi-tenancy Foundation
