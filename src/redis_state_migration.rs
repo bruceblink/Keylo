@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
 use std::collections::{BTreeMap, HashSet};
+use uuid::Uuid;
 
 /// 目标 PostgreSQL 行在分类前的只读状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +76,13 @@ pub struct MigrationPlanSummary {
     pub invalid: u64,
     pub by_family: BTreeMap<String, MigrationFamilySummary>,
     pub by_reason: BTreeMap<String, u64>,
+}
+
+/// OAuth 迁移 apply 结果，包含显式回滚所需的批次标识。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OAuthStateMigrationReceipt {
+    pub batch_id: String,
+    pub summary: MigrationPlanSummary,
 }
 
 impl MigrationPlanSummary {
@@ -1195,6 +1203,46 @@ pub async fn apply_oauth_state_migration(
     rate_window_seconds: i64,
     expected: &MigrationPlanSummary,
 ) -> anyhow::Result<MigrationPlanSummary> {
+    apply_oauth_state_migration_inner(
+        redis_url,
+        pool,
+        key_prefix,
+        rate_window_seconds,
+        expected,
+        None,
+    )
+    .await
+}
+
+/// 执行 OAuth 状态迁移，并记录本批次新增行以支持显式回滚。
+pub async fn apply_oauth_state_migration_with_journal(
+    redis_url: &str,
+    pool: &PgPool,
+    key_prefix: &str,
+    rate_window_seconds: i64,
+    expected: &MigrationPlanSummary,
+) -> anyhow::Result<OAuthStateMigrationReceipt> {
+    let batch_id = Uuid::new_v4().to_string();
+    let summary = apply_oauth_state_migration_inner(
+        redis_url,
+        pool,
+        key_prefix,
+        rate_window_seconds,
+        expected,
+        Some(&batch_id),
+    )
+    .await?;
+    Ok(OAuthStateMigrationReceipt { batch_id, summary })
+}
+
+async fn apply_oauth_state_migration_inner(
+    redis_url: &str,
+    pool: &PgPool,
+    key_prefix: &str,
+    rate_window_seconds: i64,
+    expected: &MigrationPlanSummary,
+    batch_id: Option<&str>,
+) -> anyhow::Result<MigrationPlanSummary> {
     let current = build_redis_state_migration_plan_with_target(
         redis_url,
         pool,
@@ -1213,10 +1261,43 @@ pub async fn apply_oauth_state_migration(
         return Err(anyhow::anyhow!("oauth_migration_conflict"));
     }
     let candidates = read_oauth_candidates(redis_url, key_prefix).await?;
+    let expected_oauth_count = current
+        .by_family
+        .get("oauth:state")
+        .map(|family| family.ready + family.already_present)
+        .unwrap_or(0);
+    if candidates.len() as u64 != expected_oauth_count {
+        return Err(anyhow::anyhow!("migration_plan_changed"));
+    }
+    let journal_plan = batch_id.map(|_| oauth_applied_plan(&current)).transpose()?;
     let mut transaction = pool
         .begin()
         .await
         .map_err(|_| anyhow::anyhow!("postgres transaction unavailable"))?;
+    if let Some(batch_id) = batch_id {
+        let source_plan = serde_json::to_value(expected)
+            .map_err(|_| anyhow::anyhow!("migration plan serialization failed"))?;
+        let applied_plan = serde_json::to_value(
+            journal_plan
+                .as_ref()
+                .expect("journal plan must exist when batch id is set"),
+        )
+        .map_err(|_| anyhow::anyhow!("migration plan serialization failed"))?;
+        sqlx::query(
+            "INSERT INTO public.security_state_migration_batches
+                 (batch_id, family, key_namespace, rate_window_seconds,
+                  source_plan, applied_plan, status)
+             VALUES ($1, 'oauth:state', $2, $3, $4, $5, 'applied')",
+        )
+        .bind(batch_id)
+        .bind(key_prefix)
+        .bind(rate_window_seconds)
+        .bind(source_plan)
+        .bind(applied_plan)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| anyhow::anyhow!("migration journal insert failed"))?;
+    }
     for candidate in candidates {
         match oauth_target_state_in_transaction(&mut transaction, key_prefix, &candidate).await? {
             MigrationTargetState::Missing => {
@@ -1234,6 +1315,21 @@ pub async fn apply_oauth_state_migration(
                 .execute(&mut *transaction)
                 .await
                 .map_err(|_| anyhow::anyhow!("oauth migration insert failed"))?;
+                if let Some(batch_id) = batch_id {
+                    sqlx::query(
+                        "INSERT INTO public.security_state_migration_items
+                             (batch_id, state, state_digest, payload, expires_at)
+                         VALUES ($1, $2, $3, $4, $5)",
+                    )
+                    .bind(batch_id)
+                    .bind(&candidate.state)
+                    .bind(candidate.digest.to_vec())
+                    .bind(&candidate.payload)
+                    .bind(candidate.expires_at)
+                    .execute(&mut *transaction)
+                    .await
+                    .map_err(|_| anyhow::anyhow!("migration journal item insert failed"))?;
+                }
             }
             MigrationTargetState::Matching => {}
             MigrationTargetState::Legacy | MigrationTargetState::Mismatch => {
@@ -1245,8 +1341,144 @@ pub async fn apply_oauth_state_migration(
         .commit()
         .await
         .map_err(|_| anyhow::anyhow!("oauth migration commit failed"))?;
+    if let Some(journal_plan) = journal_plan {
+        return Ok(journal_plan);
+    }
     build_redis_state_migration_plan_with_target(redis_url, pool, key_prefix, rate_window_seconds)
         .await
+}
+
+fn oauth_applied_plan(plan: &MigrationPlanSummary) -> anyhow::Result<MigrationPlanSummary> {
+    let mut applied = plan.clone();
+    let Some(family) = applied.by_family.get_mut("oauth:state") else {
+        return Ok(applied);
+    };
+    let moved = family.ready;
+    family.ready = 0;
+    family.already_present += moved;
+    applied.ready = applied
+        .ready
+        .checked_sub(moved)
+        .ok_or_else(|| anyhow::anyhow!("oauth migration plan count invalid"))?;
+    applied.already_present += moved;
+    Ok(applied)
+}
+
+/// 只回滚 journal 标记为本批次新增且当前仍完全匹配的 OAuth 行。
+/// Redis 只用于迁移计划一致性检查，不会被修改。
+pub async fn rollback_oauth_state_migration(
+    redis_url: &str,
+    pool: &PgPool,
+    batch_id: &str,
+    key_prefix: &str,
+    rate_window_seconds: i64,
+) -> anyhow::Result<u64> {
+    let batch: Option<(String, String, String, Option<Value>)> = sqlx::query_as(
+        "SELECT family, key_namespace, status, applied_plan
+         FROM public.security_state_migration_batches
+         WHERE batch_id = $1",
+    )
+    .bind(batch_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| anyhow::anyhow!("migration journal read failed"))?;
+    let Some((family, namespace, status, applied_plan)) = batch else {
+        return Err(anyhow::anyhow!("migration_batch_not_found"));
+    };
+    if family != "oauth:state" || namespace != key_prefix {
+        return Err(anyhow::anyhow!("migration_batch_mismatch"));
+    }
+    if status != "applied" {
+        return Err(anyhow::anyhow!("migration_batch_not_active"));
+    }
+    let Some(applied_plan) = applied_plan else {
+        return Err(anyhow::anyhow!("migration_plan_unavailable"));
+    };
+    let current_plan = build_redis_state_migration_plan_with_target(
+        redis_url,
+        pool,
+        key_prefix,
+        rate_window_seconds,
+    )
+    .await?;
+    let current_plan = serde_json::to_value(current_plan)
+        .map_err(|_| anyhow::anyhow!("migration plan serialization failed"))?;
+    if current_plan != applied_plan {
+        return Err(anyhow::anyhow!("migration_plan_changed"));
+    }
+
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|_| anyhow::anyhow!("postgres transaction unavailable"))?;
+    let locked_batch: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT family, key_namespace, status
+         FROM public.security_state_migration_batches
+         WHERE batch_id = $1
+         FOR UPDATE",
+    )
+    .bind(batch_id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|_| anyhow::anyhow!("migration journal lock failed"))?;
+    let Some((locked_family, locked_namespace, locked_status)) = locked_batch else {
+        return Err(anyhow::anyhow!("migration_batch_not_found"));
+    };
+    if locked_family != "oauth:state"
+        || locked_namespace != key_prefix
+        || locked_status != "applied"
+    {
+        return Err(anyhow::anyhow!("migration_batch_not_active"));
+    }
+    let items: Vec<(String, Vec<u8>, Value, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT state, state_digest, payload, expires_at
+         FROM public.security_state_migration_items
+         WHERE batch_id = $1
+         ORDER BY state
+         FOR UPDATE",
+    )
+    .bind(batch_id)
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(|_| anyhow::anyhow!("migration journal items read failed"))?;
+    for (state, digest, payload, expires_at) in &items {
+        let result = sqlx::query(
+            "DELETE FROM public.oauth_authorization_transactions
+             WHERE state = $1
+               AND state_digest = $2
+               AND transaction = $3
+               AND expires_at = $4
+               AND state_key_version = 1
+               AND state_key_family = 3
+               AND state_key_namespace = $5
+               AND state_key_logical_key = $1",
+        )
+        .bind(state)
+        .bind(digest)
+        .bind(payload)
+        .bind(expires_at)
+        .bind(key_prefix)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| anyhow::anyhow!("oauth migration rollback delete failed"))?;
+        if result.rows_affected() != 1 {
+            return Err(anyhow::anyhow!("oauth_migration_rollback_conflict"));
+        }
+    }
+    sqlx::query(
+        "UPDATE public.security_state_migration_batches
+         SET status = 'rolled_back', rolled_back_at = CURRENT_TIMESTAMP
+         WHERE batch_id = $1 AND status = 'applied'",
+    )
+    .bind(batch_id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|_| anyhow::anyhow!("migration journal update failed"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|_| anyhow::anyhow!("migration rollback commit failed"))?;
+    Ok(items.len() as u64)
 }
 
 async fn read_oauth_candidates(
