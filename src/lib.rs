@@ -10,6 +10,7 @@ pub mod models;
 pub mod provider_credentials;
 pub mod provider_keyring_file;
 pub mod provider_migration_cli;
+pub mod rbac_role_graph;
 pub mod redis_cutover_guard;
 pub mod redis_inventory;
 pub mod redis_lock_migration_journal;
