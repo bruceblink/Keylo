@@ -1,0 +1,179 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: keylo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: keylo_migrator
+      POSTGRES_RUNTIME_USER: ${DATABASE_RUNTIME_ROLE:-keylo_runtime}
+      POSTGRES_PASSWORD_FILE: /run/secrets/.database_password
+      POSTGRES_DB: keylo
+    secrets:
+      - source: database_password
+        target: .database_password
+      - source: database_runtime_password
+        target: .database_runtime_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keylo_migrator -d keylo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - keylo_db_network
+
+  keylo-migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: keylo-local:dev
+    container_name: keylo-migrate
+    restart: "no"
+    command: ["migrate"]
+    environment:
+      TZ: UTC
+      DATABASE_URL: postgres://keylo_migrator@postgres:5432/keylo
+      DATABASE_PASSWORD_ENC_FILE: /run/secrets/.database_password.enc
+      DATABASE_PASSWORD_KEY_FILE: /run/secrets/.database_password.key
+      RUN_DATABASE_MIGRATIONS: "true"
+      DATABASE_RUNTIME_ROLE: ${DATABASE_RUNTIME_ROLE:-keylo_runtime}
+      OAUTH_STATE_BACKEND: postgres
+      SECURITY_STATE_BACKEND: postgres
+      OIDC_PUBLIC_ISSUER: ${OIDC_PUBLIC_ISSUER:?OIDC_PUBLIC_ISSUER must be set}
+      MFA_SECRET_KEY: ${MFA_SECRET_KEY:?MFA_SECRET_KEY must be set}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      JWT_PRIVATE_KEY_PATH: /app/keys/private.pem
+      JWT_PUBLIC_KEY_PATH: /app/keys/public.pem
+      LOG_TO_FILE: "false"
+    volumes:
+      - ${JWT_KEYS_DIR:-./keys}:/app/keys:ro
+    secrets:
+      - source: database_password_enc
+        target: .database_password.enc
+      - source: database_password_key
+        target: .database_password.key
+    networks:
+      - keylo_db_network
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  keylo-seed-admin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: keylo-local:dev
+    container_name: keylo-seed-admin
+    restart: "no"
+    command: ["seed-admin"]
+    environment:
+      TZ: UTC
+      DATABASE_URL: postgres://keylo_migrator@postgres:5432/keylo
+      DATABASE_PASSWORD_ENC_FILE: /run/secrets/.database_password.enc
+      DATABASE_PASSWORD_KEY_FILE: /run/secrets/.database_password.key
+      OAUTH_STATE_BACKEND: postgres
+      SECURITY_STATE_BACKEND: postgres
+      OIDC_PUBLIC_ISSUER: ${OIDC_PUBLIC_ISSUER:?OIDC_PUBLIC_ISSUER must be set}
+      MFA_SECRET_KEY: ${MFA_SECRET_KEY:?MFA_SECRET_KEY must be set}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      ADMIN_CLIENT_ID: ${ADMIN_CLIENT_ID:?ADMIN_CLIENT_ID must be set for seed-admin}
+      ADMIN_CLIENT_SECRET: ${ADMIN_CLIENT_SECRET:?ADMIN_CLIENT_SECRET must be set for seed-admin}
+      JWT_PRIVATE_KEY_PATH: /app/keys/private.pem
+      JWT_PUBLIC_KEY_PATH: /app/keys/public.pem
+      LOG_TO_FILE: "false"
+    volumes:
+      - ${JWT_KEYS_DIR:-./keys}:/app/keys:ro
+    secrets:
+      - source: database_password_enc
+        target: .database_password.enc
+      - source: database_password_key
+        target: .database_password.key
+    networks:
+      - keylo_db_network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keylo-migrate:
+        condition: service_completed_successfully
+
+  keylo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: keylo-local:dev
+    container_name: keylo-service
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      DATABASE_URL: postgres://${DATABASE_RUNTIME_ROLE:-keylo_runtime}@postgres:5432/keylo
+      DATABASE_PASSWORD_ENC_FILE: /run/secrets/.database_runtime_password.enc
+      DATABASE_PASSWORD_KEY_FILE: /run/secrets/.database_runtime_password.key
+      RUN_DATABASE_MIGRATIONS: "false"
+      DATABASE_RUNTIME_ROLE: ${DATABASE_RUNTIME_ROLE:-keylo_runtime}
+      OAUTH_STATE_BACKEND: postgres
+      SECURITY_STATE_BACKEND: postgres
+      OIDC_PUBLIC_ISSUER: ${OIDC_PUBLIC_ISSUER:?OIDC_PUBLIC_ISSUER must be set}
+      MFA_SECRET_KEY: ${MFA_SECRET_KEY:?MFA_SECRET_KEY must be set}
+      SERVER_PORT: "2345"
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      ENABLE_SETUP_WIZARD: ${ENABLE_SETUP_WIZARD:-true}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      RUST_LOG: ${KEYLO_RUST_LOG:-keylo=debug,axum=info}
+      LOG_TO_FILE: ${LOG_TO_FILE:-true}
+      LOG_DIR: /app/logs
+      LOG_FILE_PREFIX: ${LOG_FILE_PREFIX:-keylo}
+      HTTP_LOG_BODY_MAX_BYTES: ${HTTP_LOG_BODY_MAX_BYTES:-8192}
+    ports:
+      - "${SERVER_PORT:-2345}:2345"
+    healthcheck:
+      test: ["CMD", "/app/keylo", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    volumes:
+      - ${JWT_KEYS_DIR:-./keys}:/app/keys
+      - ./logs:/app/logs
+    secrets:
+      - source: database_runtime_password_enc
+        target: .database_runtime_password.enc
+      - source: database_runtime_password_key
+        target: .database_runtime_password.key
+    networks:
+      - keylo_public_network
+      - keylo_db_network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keylo-migrate:
+        condition: service_completed_successfully
+      keylo-seed-admin:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
+
+secrets:
+  database_password:
+    file: ./.secrets/.database_password
+  database_runtime_password:
+    file: ./.secrets/.database_runtime_password
+  database_password_enc:
+    file: ./.secrets/.database_password.enc
+  database_password_key:
+    file: ./.secrets/.database_password.key
+  database_runtime_password_enc:
+    file: ./.secrets/.database_runtime_password.enc
+  database_runtime_password_key:
+    file: ./.secrets/.database_runtime_password.key
+
+networks:
+  keylo_public_network:
+    driver: bridge
+  keylo_db_network:
+    driver: bridge
+    internal: true

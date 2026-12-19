@@ -62,6 +62,38 @@ docker compose -f docker-compose.yml -f compose.release.yml logs --tail=100 keyl
 
 首次按 setup 向导完成管理员初始化；若 readiness 因首次 setup 未完成导致 wait 失败，先完成 setup 再重新检查。保持数据库和 Redis 持久卷。禁止生产使用 `docker compose down -v`、删除迁移账本或在未备份时重新初始化服务。日志与渲染配置可能包含敏感信息，禁止公开未脱敏内容。scratch 容器无 Shell，排障使用宿主机 Docker 和 HTTP 探针。
 
+## 3.1 PostgreSQL-only 本地预演模板
+
+`docker-compose.postgres-only.yml` 用于 K1.5 的 PostgreSQL-only 隔离预演。模板只启动
+`postgres`、`keylo-migrate`、`keylo-seed-admin` 和 `keylo`，不定义 Redis 服务、Redis
+网络或 Redis secret。四个服务使用同一个 PostgreSQL 数据库，但使用不同的操作阶段：
+
+- `postgres` 只创建 `keylo_migrator` 和 `keylo_runtime` 数据库角色，并持久化数据库卷。
+- `keylo-migrate` 使用 `keylo_migrator` 执行迁移，并把 `DATABASE_RUNTIME_ROLE` 的当前
+  DML 权限写入迁移结果。
+- `keylo-seed-admin` 在迁移成功后使用 `keylo_migrator` 执行一次 `seed-admin`。它要求显式
+  的 `ADMIN_CLIENT_ID` 和 `ADMIN_CLIENT_SECRET`，并且不把 admin secret 传给 runtime。
+- `keylo` 只使用 `keylo_runtime`，设置 `RUN_DATABASE_MIGRATIONS=false`，并等待迁移和
+  admin seed 服务成功完成后启动。
+
+runtime、migrate 和 seed-admin 都显式设置 `OAUTH_STATE_BACKEND=postgres` 与
+`SECURITY_STATE_BACKEND=postgres`。它们分别使用数据库密码密文 secret；PostgreSQL 首次
+初始化仍需要同目录中的明文初始化密码文件，因为官方镜像初始化脚本必须读取该文件。
+请仅在隔离目录中准备这些文件，不要把凭据加入 Git：
+
+```bash
+cp .env.example .env
+# 按 SECRET_ENCRYPTION.md 生成 .secrets/.database_password* 和
+# .secrets/.database_runtime_password*，并准备 keys/private.pem 与 keys/public.pem。
+docker compose --env-file .env -f docker-compose.postgres-only.yml config --quiet
+docker compose --env-file .env -f docker-compose.postgres-only.yml up -d --wait
+docker compose --env-file .env -f docker-compose.postgres-only.yml ps
+```
+
+模板配置检查不等于生产部署验收。启动后的 `/healthz`、`/readyz`、数据库角色权限、迁移
+结果、admin login 和 OAuth 流程仍需按本手册第 4 节使用真实环境单独核验。该模板不提供
+Redis 状态迁移、回滚或多实例高可用保证。
+
 ## 4. 运行验收
 
 - 确认 /healthz、/readyz 返回 HTTP 200，/metrics 可读取，数据库迁移和 Redis 连接正常；setup 已完成。
