@@ -5,7 +5,7 @@
 //! 再通过错误登录请求验证限流和登录失败记录没有回退到进程内 map。
 
 use axum_test::TestServer;
-use keylo::{config::Config, db, startup};
+use keylo::{config::Config, db, security_state_key::SecurityStateKey, startup};
 use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
 use serde_json::json;
 use sqlx::PgPool;
@@ -13,6 +13,16 @@ use std::sync::LazyLock;
 use url::Url;
 
 const ADMIN_CLIENT_ID: &str = "k13-appstate-combined-admin";
+
+#[derive(sqlx::FromRow)]
+struct OAuthTransactionMetadataRow {
+    stored_count: i64,
+    digest: Option<Vec<u8>>,
+    version: Option<i16>,
+    family: Option<i16>,
+    namespace: Option<String>,
+    logical_key: Option<String>,
+}
 
 static JWT_KEYS: LazyLock<(String, String)> = LazyLock::new(|| {
     let private = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048)
@@ -171,14 +181,30 @@ async fn appstate_combined_postgres_backends_share_and_persist_state() {
         .expect("OAuth cookie pair")
         .to_owned();
 
-    let stored: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM public.oauth_authorization_transactions WHERE state = $1",
+    // 新建 OAuth transaction 必须写入版本化 typed key 元数据。
+    let key = SecurityStateKey::oauth(&namespace, &state).expect("OAuth typed state key");
+    let metadata: OAuthTransactionMetadataRow = sqlx::query_as(
+        "SELECT COUNT(*) AS stored_count,
+                state_digest AS digest,
+                state_key_version AS version,
+                state_key_family AS family,
+                state_key_namespace AS namespace,
+                state_key_logical_key AS logical_key
+         FROM public.oauth_authorization_transactions
+         WHERE state = $1
+         GROUP BY state_digest, state_key_version, state_key_family,
+                  state_key_namespace, state_key_logical_key",
     )
     .bind(&state)
     .fetch_one(&pool)
     .await
     .expect("read PostgreSQL OAuth transaction");
-    assert_eq!(stored, 1);
+    assert_eq!(metadata.stored_count, 1);
+    assert_eq!(metadata.digest, Some(key.digest().to_vec()));
+    assert_eq!(metadata.version, Some(i16::from(key.version())));
+    assert_eq!(metadata.family, Some(i16::from(key.family() as u8)));
+    assert_eq!(metadata.namespace.as_deref(), Some(namespace.as_str()));
+    assert_eq!(metadata.logical_key.as_deref(), Some(state.as_str()));
 
     let callback_path =
         format!("/v1/auth/oauth/callback/{provider_name}?state={state}&code=synthetic-code");

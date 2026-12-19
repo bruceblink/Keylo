@@ -796,8 +796,11 @@ impl AppState {
         }
 
         if let OAuthStateBackend::Postgres(store) = self.oauth_backend.as_ref() {
+            // PostgreSQL OAuth 状态必须带有版本化键元数据，避免运行时接受旧的 text-only 行。
+            let key = SecurityStateKey::oauth(&self.config.redis_key_prefix, transaction.state())
+                .map_err(|_| OAuthStateStorageError)?;
             return store
-                .store(&transaction)
+                .store_typed(&key, &transaction)
                 .await
                 .map_err(|_| OAuthStateStorageError);
         }
@@ -848,8 +851,11 @@ impl AppState {
             return Ok(None);
         }
         if let OAuthStateBackend::Postgres(store) = self.oauth_backend.as_ref() {
+            // 消费时重复校验同一 namespace 和 OAuth 状态族，禁止跨命名空间读取。
+            let key = SecurityStateKey::oauth(&self.config.redis_key_prefix, state)
+                .map_err(|_| OAuthStateStorageError)?;
             return store
-                .consume(state)
+                .consume_typed(&key)
                 .await
                 .map_err(|_| OAuthStateStorageError);
         }
