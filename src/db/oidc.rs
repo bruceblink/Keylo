@@ -1,6 +1,6 @@
 use anyhow::Result;
 use bcrypt::{hash, DEFAULT_COST};
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::models::{
@@ -16,6 +16,98 @@ pub struct OidcClientCredentialContext {
     pub active: bool,
     pub scope_kind: String,
     pub organization_id: Option<String>,
+}
+
+/// Select the transaction scope for an OIDC object that already carries an
+/// organization ID. Public protocol flows may not have an authenticated
+/// principal, so the source organization is verified as active and then used
+/// to bind the transaction to its Tenant. Platform or missing rows use the
+/// explicit Global scope.
+async fn set_oidc_source_scope(
+    transaction: &mut Transaction<'_, Postgres>,
+    organization_id: Option<&str>,
+) -> Result<bool> {
+    // Every source locator starts from an explicit scope. The helper may
+    // narrow it to the active source Tenant after the organization is read.
+    crate::db::set_global_scope(transaction).await?;
+    let Some(organization_id) = organization_id else {
+        return Ok(true);
+    };
+
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1
+             FROM organizations AS organization
+             INNER JOIN tenants AS tenant ON tenant.id = organization.tenant_id
+             WHERE organization.id = $1
+               AND organization.status = 'active'
+               AND tenant.status = 'active'
+         )",
+    )
+    .bind(organization_id)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if !active {
+        return Ok(false);
+    }
+
+    crate::db::set_public_tenant_context_for_organization(transaction, organization_id).await?;
+    Ok(true)
+}
+
+/// Locate a public client, bind its source Tenant, and keep the transaction
+/// open for the caller's actual query. The initial locator is deliberately
+/// reduced to scope metadata; full client data is read only after the scope is
+/// selected. Inactive organizations are treated as an unavailable client.
+async fn begin_oidc_client_scope_transaction<'a>(
+    pool: &'a PgPool,
+    client_id: &str,
+) -> Result<(Transaction<'a, Postgres>, bool)> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let locator = sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT scope_kind, organization_id FROM oidc_clients WHERE client_id = $1",
+    )
+    .bind(client_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some((scope_kind, organization_id)) = locator else {
+        return Ok((transaction, false));
+    };
+
+    match (scope_kind.as_str(), organization_id.as_deref()) {
+        (OIDC_CLIENT_SCOPE_PLATFORM, None) => {
+            crate::db::set_global_scope(&mut transaction).await?;
+        }
+        (OIDC_CLIENT_SCOPE_ORGANIZATION, Some(organization_id)) => {
+            if !set_oidc_source_scope(&mut transaction, Some(organization_id)).await? {
+                return Ok((transaction, false));
+            }
+        }
+        _ => anyhow::bail!("oidc_client_scope_invalid"),
+    }
+    Ok((transaction, true))
+}
+
+/// Locate an authorization code's organization and bind its transaction
+/// before reading or consuming any code payload.
+async fn begin_oidc_code_scope_transaction<'a>(
+    pool: &'a PgPool,
+    raw_code: &str,
+) -> Result<(Transaction<'a, Postgres>, bool)> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let locator = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT organization_id FROM oidc_authorization_codes WHERE code_hash = $1",
+    )
+    .bind(authorization_code_hash(raw_code))
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some(organization_id) = locator else {
+        return Ok((transaction, false));
+    };
+    let active = set_oidc_source_scope(&mut transaction, organization_id.as_deref()).await?;
+    Ok((transaction, active))
 }
 
 /// Lock a live organization before a relying party becomes tenant-owned.
@@ -174,8 +266,19 @@ pub async fn list_oidc_clients_page(
 
 /// Public protocol lookup uses globally unique client_id but preserves stored scope.
 pub async fn get_oidc_client(pool: &PgPool, client_id: &str) -> Result<Option<OidcClient>> {
-    Ok(sqlx::query_as::<_, OidcClient>("SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE client_id = $1")
-        .bind(client_id).fetch_optional(pool).await?)
+    let (mut transaction, visible) = begin_oidc_client_scope_transaction(pool, client_id).await?;
+    if !visible {
+        transaction.commit().await?;
+        return Ok(None);
+    }
+    let client = sqlx::query_as::<_, OidcClient>(
+        "SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE client_id = $1",
+    )
+    .bind(client_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(client)
 }
 
 pub async fn get_platform_oidc_client(
@@ -279,12 +382,20 @@ pub async fn list_oidc_clients_in_organization(
     pool: &PgPool,
     organization_id: &str,
 ) -> Result<Vec<OidcClient>> {
-    Ok(sqlx::query_as::<_, OidcClient>(
+    let mut transaction = pool.begin().await?;
+    let active = set_oidc_source_scope(&mut transaction, Some(organization_id)).await?;
+    if !active {
+        transaction.commit().await?;
+        return Ok(Vec::new());
+    }
+    let clients = sqlx::query_as::<_, OidcClient>(
         "SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE organization_id = $1 AND scope_kind = 'organization' ORDER BY created_at DESC",
     )
     .bind(organization_id)
-    .fetch_all(pool)
-    .await?)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(clients)
 }
 
 /// Return a bounded page of clients owned by one organization.
@@ -296,18 +407,25 @@ pub async fn list_oidc_clients_in_organization_page(
 ) -> Result<(Vec<OidcClient>, bool)> {
     let limit = limit.clamp(1, 200);
     let offset = offset.max(0);
+    let mut transaction = pool.begin().await?;
+    let active = set_oidc_source_scope(&mut transaction, Some(organization_id)).await?;
+    if !active {
+        transaction.commit().await?;
+        return Ok((Vec::new(), false));
+    }
     let mut clients = sqlx::query_as::<_, OidcClient>(
         "SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE organization_id = $1 AND scope_kind = 'organization' ORDER BY created_at DESC, id DESC LIMIT $2 OFFSET $3",
     )
     .bind(organization_id)
     .bind(limit + 1)
     .bind(offset)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
     let has_more = clients.len() > limit as usize;
     if has_more {
         clients.truncate(limit as usize);
     }
+    transaction.commit().await?;
     Ok((clients, has_more))
 }
 
@@ -316,13 +434,21 @@ pub async fn get_oidc_client_in_organization(
     organization_id: &str,
     client_id: &str,
 ) -> Result<Option<OidcClient>> {
-    Ok(sqlx::query_as::<_, OidcClient>(
+    let mut transaction = pool.begin().await?;
+    let active = set_oidc_source_scope(&mut transaction, Some(organization_id)).await?;
+    if !active {
+        transaction.commit().await?;
+        return Ok(None);
+    }
+    let client = sqlx::query_as::<_, OidcClient>(
         "SELECT id, client_id, name, description, client_type, redirect_uris, grant_types, scopes, active, scope_kind, organization_id, created_at, updated_at FROM oidc_clients WHERE client_id = $1 AND organization_id = $2 AND scope_kind = 'organization'",
     )
     .bind(client_id)
     .bind(organization_id)
-    .fetch_optional(pool)
-    .await?)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(client)
 }
 
 /// Return only the authentication material required by the token endpoint.
@@ -330,12 +456,18 @@ pub async fn get_oidc_client_secret_hash(
     pool: &PgPool,
     client_id: &str,
 ) -> Result<Option<OidcClientCredentialContext>> {
+    let (mut transaction, visible) = begin_oidc_client_scope_transaction(pool, client_id).await?;
+    if !visible {
+        transaction.commit().await?;
+        return Ok(None);
+    }
     let row = sqlx::query(
         "SELECT client_type, client_secret_hash, active, scope_kind, organization_id FROM oidc_clients WHERE client_id = $1",
     )
     .bind(client_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     Ok(row.map(|row| OidcClientCredentialContext {
         client_type: row.get("client_type"),
         client_secret_hash: row.get("client_secret_hash"),
@@ -349,9 +481,15 @@ pub async fn get_active_authorization_code(
     pool: &PgPool,
     raw_code: &str,
 ) -> Result<Option<OidcAuthorizationCode>> {
+    let (mut transaction, active_scope) = begin_oidc_code_scope_transaction(pool, raw_code).await?;
+    if !active_scope {
+        transaction.commit().await?;
+        return Ok(None);
+    }
     let row = sqlx::query_as::<_, (String, Option<String>, String, String, Vec<String>, Option<String>, String, i64)>(
         "SELECT client_id, organization_id, user_id, redirect_uri, scopes, nonce, code_challenge, extract(epoch from expires_at)::bigint FROM oidc_authorization_codes WHERE code_hash = $1 AND consumed_at IS NULL AND expires_at > NOW()",
-    ).bind(authorization_code_hash(raw_code)).fetch_optional(pool).await?;
+    ).bind(authorization_code_hash(raw_code)).fetch_optional(&mut *transaction).await?;
+    transaction.commit().await?;
     Ok(row.map(
         |(
             client_id,
@@ -557,6 +695,7 @@ pub async fn create_authorization_code(
     authorization: &OidcAuthorizationCode,
 ) -> Result<()> {
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     if let Some(organization_id) = authorization.organization_id.as_deref() {
         // Membership writers lock the organization exclusively before revoking
         // pending codes. Serialize issuance with that transaction so an INSERT
@@ -570,6 +709,7 @@ pub async fn create_authorization_code(
         if active != Some(true) {
             anyhow::bail!("oidc_client_user_context_inactive");
         }
+        set_oidc_source_scope(&mut transaction, Some(organization_id)).await?;
     }
 
     let result = sqlx::query(
@@ -631,12 +771,18 @@ pub async fn consume_authorization_code(
     pool: &PgPool,
     raw_code: &str,
 ) -> Result<Option<OidcAuthorizationCode>> {
+    let (mut transaction, active_scope) = begin_oidc_code_scope_transaction(pool, raw_code).await?;
+    if !active_scope {
+        transaction.commit().await?;
+        return Ok(None);
+    }
     let row = sqlx::query_as::<_, (String, Option<String>, String, String, Vec<String>, Option<String>, String, i64)>(
         "UPDATE oidc_authorization_codes SET consumed_at = NOW() WHERE code_hash = $1 AND consumed_at IS NULL AND expires_at > NOW() RETURNING client_id, organization_id, user_id, redirect_uri, scopes, nonce, code_challenge, extract(epoch from expires_at)::bigint",
     )
     .bind(authorization_code_hash(raw_code))
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     Ok(row.map(
         |(
             client_id,
@@ -669,6 +815,11 @@ pub async fn consume_authorization_code_for_client(
     expected_client_id: &str,
     expected_organization_id: Option<&str>,
 ) -> Result<Option<OidcAuthorizationCode>> {
+    let mut transaction = pool.begin().await?;
+    if !set_oidc_source_scope(&mut transaction, expected_organization_id).await? {
+        transaction.commit().await?;
+        return Ok(None);
+    }
     let row = sqlx::query_as::<
         _,
         (
@@ -726,8 +877,9 @@ pub async fn consume_authorization_code_for_client(
     .bind(authorization_code_hash(raw_code))
     .bind(expected_client_id)
     .bind(expected_organization_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     Ok(row.map(
         |(
             client_id,
@@ -755,7 +907,12 @@ pub async fn consume_authorization_code_for_client(
 
 /// Check a public relying-party lookup without exposing a disabled tenant as usable.
 pub async fn oidc_client_context_is_active(pool: &PgPool, client_id: &str) -> Result<bool> {
-    Ok(sqlx::query_scalar::<_, bool>(
+    let (mut transaction, visible) = begin_oidc_client_scope_transaction(pool, client_id).await?;
+    if !visible {
+        transaction.commit().await?;
+        return Ok(false);
+    }
+    let active = sqlx::query_scalar::<_, bool>(
         r#"
         SELECT EXISTS (
             SELECT 1
@@ -775,8 +932,10 @@ pub async fn oidc_client_context_is_active(pool: &PgPool, client_id: &str) -> Re
         "#,
     )
     .bind(client_id)
-    .fetch_one(pool)
-    .await?)
+    .fetch_one(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(active)
 }
 
 /// Recheck exact client scope plus the human Principal and active membership.
@@ -786,7 +945,9 @@ pub async fn oidc_client_user_context_is_active(
     user_id: &str,
     expected_organization_id: Option<&str>,
 ) -> Result<bool> {
-    Ok(sqlx::query_scalar::<_, bool>(
+    let mut transaction = pool.begin().await?;
+    set_oidc_source_scope(&mut transaction, expected_organization_id).await?;
+    let active = sqlx::query_scalar::<_, bool>(
         r#"
         SELECT EXISTS (
             SELECT 1
@@ -822,8 +983,10 @@ pub async fn oidc_client_user_context_is_active(
     .bind(client_id)
     .bind(user_id)
     .bind(expected_organization_id)
-    .fetch_one(pool)
-    .await?)
+    .fetch_one(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(active)
 }
 
 /// Create an opaque browser session with a hash-only database representation.
