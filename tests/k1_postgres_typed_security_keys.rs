@@ -1,13 +1,13 @@
 //! 该文件使用真实 PostgreSQL 17 验收 typed security-state key 调用前校验。
 //! 测试默认忽略，只有设置 `TEST_DATABASE_URL` 并启动隔离数据库时才执行；
-//! 本切片只持久化 OAuth typed digest metadata；rate/lock metadata、AppState、
+//! 本切片持久化 OAuth 和 rate typed digest metadata；lock metadata、AppState、
 //! Redis 和 local 路径仍保持未切换状态。
 
-use chrono::Utc;
+use chrono::{TimeZone, Utc};
 use keylo::db::{
     init_db_pool, run_migrations, LoginClearDecision, LoginFailureDecision, LoginLockDecision,
     OAuthTransactionStoreError, PostgresOAuthTransactionStore, PostgresSecurityStateStore,
-    RateDecision,
+    RateDecision, RatePairDecision, SequentialRateDecision,
 };
 use keylo::models::{OAuthAuthorizationTransaction, OAuthProvider, OAuthTransactionPurpose};
 use keylo::security_state_key::SecurityStateKey;
@@ -35,6 +35,25 @@ async fn cleanup_security_state(pool: &PgPool, digest: &[u8; 32]) {
         .execute(pool)
         .await
         .expect("clean typed lock state");
+}
+
+async fn assert_rate_metadata(pool: &PgPool, scope: &str, key: &SecurityStateKey) {
+    let metadata: (Option<i16>, Option<i16>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT key_version, key_family, key_namespace, key_logical_key
+         FROM public.security_rate_buckets
+         WHERE scope = $1 AND key_digest = $2
+         ORDER BY bucket_start DESC
+         LIMIT 1",
+    )
+    .bind(scope)
+    .bind(key.digest())
+    .fetch_one(pool)
+    .await
+    .expect("read typed rate metadata");
+    assert_eq!(metadata.0, Some(1));
+    assert_eq!(metadata.1, Some(1));
+    assert_eq!(metadata.2.as_deref(), Some(key.namespace()));
+    assert_eq!(metadata.3.as_deref(), Some(key.logical_key()));
 }
 
 fn oauth_provider() -> OAuthProvider {
@@ -88,6 +107,93 @@ async fn typed_rate_key_writes_and_reads_the_postgres_bucket() {
         store.consume_rate_typed("source", &key, 60, 1).await,
         RateDecision::Exhausted { count: 2 }
     );
+    assert_rate_metadata(&pool, "source", &key).await;
+
+    cleanup_security_state(&pool, key.digest()).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the K1.5 Rust acceptance step"]
+async fn typed_rate_pair_and_sequential_persist_complete_metadata() {
+    let pool = test_pool().await;
+    let first = SecurityStateKey::rate("principal", "typed-pair-first").expect("first rate key");
+    let second = SecurityStateKey::rate("source", "typed-pair-second").expect("second rate key");
+    let third =
+        SecurityStateKey::rate("principal", "typed-sequential-first").expect("third rate key");
+    let fourth =
+        SecurityStateKey::rate("source", "typed-sequential-second").expect("fourth rate key");
+    for key in [&first, &second, &third, &fourth] {
+        cleanup_security_state(&pool, key.digest()).await;
+    }
+    let store = PostgresSecurityStateStore::new(&pool);
+
+    assert_eq!(
+        store
+            .consume_rate_pair_typed("principal", &first, 2, "source", &second, 2, 60)
+            .await,
+        RatePairDecision::Allowed {
+            count_a: 1,
+            count_b: 1
+        }
+    );
+    assert_rate_metadata(&pool, "principal", &first).await;
+    assert_rate_metadata(&pool, "source", &second).await;
+
+    assert_eq!(
+        store
+            .consume_rate_sequential_typed("principal", &third, 2, "source", &fourth, 2, 60,)
+            .await,
+        SequentialRateDecision::Allowed {
+            count_a: 1,
+            count_b: 1
+        }
+    );
+    assert_rate_metadata(&pool, "principal", &third).await;
+    assert_rate_metadata(&pool, "source", &fourth).await;
+
+    for key in [&first, &second, &third, &fourth] {
+        cleanup_security_state(&pool, key.digest()).await;
+    }
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the K1.5 Rust acceptance step"]
+async fn typed_rate_refuses_legacy_raw_bucket_without_changing_count() {
+    let pool = test_pool().await;
+    let key = SecurityStateKey::rate("source", "typed-legacy-rate").expect("rate key");
+    cleanup_security_state(&pool, key.digest()).await;
+    let now = Utc
+        .timestamp_opt(1_800_000_000, 0)
+        .single()
+        .expect("fixed test time");
+    let raw_store = PostgresSecurityStateStore::new_with_fixed_time(&pool, now);
+    assert_eq!(
+        raw_store.consume_rate("source", key.digest(), 60, 10).await,
+        RateDecision::Allowed { count: 1 }
+    );
+    let typed_store = PostgresSecurityStateStore::new_with_fixed_time(&pool, now);
+    assert_eq!(
+        typed_store.consume_rate_typed("source", &key, 60, 10).await,
+        RateDecision::Unavailable
+    );
+    let row: (
+        i64,
+        Option<i16>,
+        Option<i16>,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT \"count\", key_version, key_family, key_namespace, key_logical_key
+         FROM public.security_rate_buckets
+         WHERE scope = 'source' AND key_digest = $1",
+    )
+    .bind(key.digest())
+    .fetch_one(&pool)
+    .await
+    .expect("read unchanged legacy rate bucket");
+    assert_eq!(row, (1, None, None, None, None));
 
     cleanup_security_state(&pool, key.digest()).await;
     pool.close().await;

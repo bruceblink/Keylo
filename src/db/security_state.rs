@@ -121,7 +121,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
 
     /// 校验 typed key 状态族后消耗一个限流桶。
     ///
-    /// 该包装只执行调用前校验。增量映射迁移获准前，摘要不会写入键元数据。
+    /// 该包装在同一 PostgreSQL 事务中写入 digest metadata。
     pub async fn consume_rate_typed(
         &self,
         scope: &str,
@@ -129,11 +129,33 @@ impl<'a> PostgresSecurityStateStore<'a> {
         window_seconds: i64,
         limit: i64,
     ) -> RateDecision {
-        if key.family() != SecurityStateKeyFamily::Rate {
+        if key.family() != SecurityStateKeyFamily::Rate
+            || !valid_scope(scope)
+            || !valid_digest(key.digest())
+            || window_seconds <= 0
+            || window_seconds > MAX_TTL_SECONDS
+            || limit <= 0
+        {
             return RateDecision::Unavailable;
         }
-        self.consume_rate(scope, key.digest(), window_seconds, limit)
-            .await
+        let mut transaction = match begin_security_transaction(self.pool, self.fixed_now).await {
+            Ok(transaction) => transaction,
+            Err(_) => return RateDecision::Unavailable,
+        };
+        let result =
+            consume_rate_in_transaction_typed(&mut transaction, scope, key, window_seconds, limit)
+                .await;
+        let Some((count, allowed)) = result.ok().flatten() else {
+            return RateDecision::Unavailable;
+        };
+        if transaction.commit().await.is_err() {
+            return RateDecision::Unavailable;
+        }
+        if allowed {
+            RateDecision::Allowed { count }
+        } else {
+            RateDecision::Exhausted { count }
+        }
     }
 
     /// 校验两个 typed key 状态族后消耗两个限流桶。
@@ -150,19 +172,52 @@ impl<'a> PostgresSecurityStateStore<'a> {
     ) -> RatePairDecision {
         if key_a.family() != SecurityStateKeyFamily::Rate
             || key_b.family() != SecurityStateKeyFamily::Rate
+            || !valid_scope(scope_a)
+            || !valid_scope(scope_b)
+            || !valid_digest(key_a.digest())
+            || !valid_digest(key_b.digest())
+            || window_seconds <= 0
+            || window_seconds > MAX_TTL_SECONDS
+            || limit_a <= 0
+            || limit_b <= 0
+            || same_rate_key(scope_a, key_a.digest(), scope_b, key_b.digest())
         {
             return RatePairDecision::Unavailable;
         }
-        self.consume_rate_pair(
+        let mut transaction = match begin_security_transaction(self.pool, self.fixed_now).await {
+            Ok(transaction) => transaction,
+            Err(_) => return RatePairDecision::Unavailable,
+        };
+        let first = consume_rate_in_transaction_typed(
+            &mut transaction,
             scope_a,
-            key_a.digest(),
-            limit_a,
-            scope_b,
-            key_b.digest(),
-            limit_b,
+            key_a,
             window_seconds,
+            limit_a,
         )
-        .await
+        .await;
+        let second = consume_rate_in_transaction_typed(
+            &mut transaction,
+            scope_b,
+            key_b,
+            window_seconds,
+            limit_b,
+        )
+        .await;
+        let Some((count_a, allowed_a)) = first.ok().flatten() else {
+            return RatePairDecision::Unavailable;
+        };
+        let Some((count_b, allowed_b)) = second.ok().flatten() else {
+            return RatePairDecision::Unavailable;
+        };
+        if transaction.commit().await.is_err() {
+            return RatePairDecision::Unavailable;
+        }
+        if allowed_a && allowed_b {
+            RatePairDecision::Allowed { count_a, count_b }
+        } else {
+            RatePairDecision::Exhausted { count_a, count_b }
+        }
     }
 
     /// 校验状态族后按旧顺序消耗两个限流桶。
@@ -179,19 +234,66 @@ impl<'a> PostgresSecurityStateStore<'a> {
     ) -> SequentialRateDecision {
         if key_a.family() != SecurityStateKeyFamily::Rate
             || key_b.family() != SecurityStateKeyFamily::Rate
+            || !valid_scope(scope_a)
+            || !valid_scope(scope_b)
+            || !valid_digest(key_a.digest())
+            || !valid_digest(key_b.digest())
+            || window_seconds <= 0
+            || window_seconds > MAX_TTL_SECONDS
+            || limit_a <= 0
+            || limit_b <= 0
+            || same_rate_key(scope_a, key_a.digest(), scope_b, key_b.digest())
         {
             return SequentialRateDecision::Unavailable;
         }
-        self.consume_rate_sequential(
+        let mut transaction = match begin_security_transaction(self.pool, self.fixed_now).await {
+            Ok(transaction) => transaction,
+            Err(_) => return SequentialRateDecision::Unavailable,
+        };
+        let Some((count_a, allowed_a)) = consume_rate_in_transaction_typed(
+            &mut transaction,
             scope_a,
-            key_a.digest(),
-            limit_a,
-            scope_b,
-            key_b.digest(),
-            limit_b,
+            key_a,
             window_seconds,
+            limit_a,
         )
         .await
+        .ok()
+        .flatten() else {
+            return SequentialRateDecision::Unavailable;
+        };
+        if !allowed_a {
+            if transaction.commit().await.is_err() {
+                return SequentialRateDecision::Unavailable;
+            }
+            return SequentialRateDecision::Exhausted {
+                count_a,
+                count_b: None,
+            };
+        }
+        let Some((count_b, allowed_b)) = consume_rate_in_transaction_typed(
+            &mut transaction,
+            scope_b,
+            key_b,
+            window_seconds,
+            limit_b,
+        )
+        .await
+        .ok()
+        .flatten() else {
+            return SequentialRateDecision::Unavailable;
+        };
+        if transaction.commit().await.is_err() {
+            return SequentialRateDecision::Unavailable;
+        }
+        if allowed_b {
+            SequentialRateDecision::Allowed { count_a, count_b }
+        } else {
+            SequentialRateDecision::Exhausted {
+                count_a,
+                count_b: Some(count_b),
+            }
+        }
     }
 
     /// Atomically increments one fixed-window quota bucket.
@@ -911,6 +1013,59 @@ async fn consume_rate_in_transaction(
     .bind(MAX_COUNT)
     .bind(limit)
     .fetch_one(&mut **transaction)
+    .await
+}
+
+/// 在同一事务中写入 typed rate metadata。
+///
+/// `None` 表示目标桶存在旧值或 metadata 不匹配。调用方必须回滚事务，
+/// 不能把旧摘要当作 v1 键继续计数，也不能先写计数再补 metadata。
+async fn consume_rate_in_transaction_typed(
+    transaction: &mut Transaction<'_, Postgres>,
+    scope: &str,
+    key: &SecurityStateKey,
+    window_seconds: i64,
+    limit: i64,
+) -> Result<Option<(i64, bool)>, sqlx::Error> {
+    sqlx::query_as::<_, (i64, bool)>(sqlx::AssertSqlSafe(format!(
+        r#"WITH clock AS (
+             SELECT (
+                 floor(extract(epoch FROM {SECURITY_STATE_NOW_SQL}) / $3)::BIGINT * $3
+             ) AS bucket_epoch
+         ),
+         upsert AS (
+             INSERT INTO public.security_rate_buckets
+                 (scope, key_digest, bucket_start, "count", expires_at,
+                  key_version, key_family, key_namespace, key_logical_key)
+             SELECT $1, $2, to_timestamp(bucket_epoch),
+                    1, to_timestamp(bucket_epoch + $3),
+                    $6, $7, $8, $9
+             FROM clock
+             ON CONFLICT (scope, key_digest, bucket_start) DO UPDATE
+             SET "count" = CASE
+                     WHEN security_rate_buckets."count" >= $4 THEN NULL
+                     ELSE security_rate_buckets."count" + 1
+                 END,
+                 updated_at = {SECURITY_STATE_NOW_SQL}
+             WHERE security_rate_buckets.key_version = $6
+               AND security_rate_buckets.key_family = $7
+               AND security_rate_buckets.key_namespace = $8
+               AND security_rate_buckets.key_logical_key = $9
+             RETURNING "count"
+         )
+         SELECT "count", ("count" <= $5) AS allowed
+         FROM upsert"#
+    )))
+    .bind(scope)
+    .bind(key.digest().to_vec())
+    .bind(window_seconds)
+    .bind(MAX_COUNT)
+    .bind(limit)
+    .bind(i16::from(key.version()))
+    .bind(i16::from(key.family() as u8))
+    .bind(key.namespace())
+    .bind(key.logical_key())
+    .fetch_optional(&mut **transaction)
     .await
 }
 
