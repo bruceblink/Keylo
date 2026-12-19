@@ -60,6 +60,10 @@ async fn lock_active_service_client_organization(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     organization_id: &str,
 ) -> Result<()> {
+    // The organization lock is the first protected lookup in this transaction.
+    // Bootstrap an unset transaction to Global so FORCE RLS can evaluate it;
+    // preserve any already selected Tenant or Global scope.
+    crate::db::ensure_scope_for_lookup(transaction).await?;
     let organization = sqlx::query(
         r#"
         SELECT status
