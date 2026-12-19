@@ -1517,7 +1517,7 @@ async fn lock08_postgres_recheck_lost_commit_ack_returns_unavailable_without_rep
             .await
             .expect("connect through PostgreSQL fault proxy");
         let store = PostgresSecurityStateStore::new(&fault_pool);
-        let decision = store.recheck_verified_user(&snapshot, &digest).await;
+        let decision = store.recheck_verified_user(&snapshot, &digest, 3).await;
         dropped_rx
             .await
             .expect("proxy must observe and withhold PostgreSQL COMMIT completion");
@@ -1542,7 +1542,7 @@ async fn lock08_postgres_recheck_lost_commit_ack_returns_unavailable_without_rep
             LoginFailureDecision::Recorded { count: 1 }
         );
         assert_eq!(
-            store.recheck_verified_user(&snapshot, &digest).await,
+            store.recheck_verified_user(&snapshot, &digest, 3).await,
             LoginRecheckDecision::Cleared
         );
         let remaining: i64 = sqlx::query_scalar(
