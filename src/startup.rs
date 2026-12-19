@@ -700,6 +700,7 @@ wwIDAQAB
             redis_url: None,
             redis_key_prefix: "keylo".to_string(),
             oauth_state_backend: "auto".to_string(),
+            security_state_backend: "auto".to_string(),
             audit_log_retention_days: 30,
             service_token_expiry_seconds: 3600,
             enable_super_admin_bootstrap: false,

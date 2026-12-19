@@ -1,11 +1,12 @@
 use crate::config::Config;
-use crate::db::PostgresOAuthTransactionStore;
+use crate::db::{PostgresOAuthTransactionStore, PostgresSecurityStateStore};
 use crate::mail::{provider_from_config, MailDeliveryError, MailMessage, MailProvider};
 use crate::models::MigrationBatchJob;
 use crate::models::{
     canonical_oauth_state, Keys, OAuthAuthorizationTransaction, OidcUpstreamDiscovery,
     OidcUpstreamJwks,
 };
+use crate::security_state_key::SecurityStateKey;
 use bcrypt::verify;
 use chrono::{DateTime, Utc};
 use redis::AsyncCommands;
@@ -46,6 +47,7 @@ pub struct AppState {
     oauth_states: Arc<RwLock<HashMap<String, OAuthAuthorizationTransaction>>>,
 
     oauth_backend: Arc<OAuthStateBackend>,
+    security_backend: Arc<SecurityStateBackend>,
 
     /// 登录失败记录：client_id/username -> (failed_count, locked_until_unix_ts)
     pub login_attempts: Arc<RwLock<HashMap<String, (u32, i64)>>>,
@@ -78,6 +80,13 @@ enum OAuthStateBackend {
     Local,
     Redis,
     Postgres(PostgresOAuthTransactionStore),
+}
+
+#[derive(Clone)]
+enum SecurityStateBackend {
+    Local,
+    Redis,
+    Postgres,
 }
 
 /// Cache entry is versioned by the source's updated_at value so trust-boundary changes
@@ -660,6 +669,32 @@ impl AppState {
             }
             _ => anyhow::bail!("invalid OAUTH_STATE_BACKEND"),
         };
+        let security_backend = match config.security_state_backend.as_str() {
+            "local" if config.is_production() => {
+                anyhow::bail!("SECURITY_STATE_BACKEND=local is not allowed in production")
+            }
+            "local" => SecurityStateBackend::Local,
+            "redis" => {
+                if redis_client.is_none() {
+                    anyhow::bail!("SECURITY_STATE_BACKEND=redis requires Redis configuration")
+                }
+                SecurityStateBackend::Redis
+            }
+            "postgres" => {
+                if db.is_none() {
+                    anyhow::bail!("SECURITY_STATE_BACKEND=postgres requires a database pool")
+                }
+                SecurityStateBackend::Postgres
+            }
+            "auto" => {
+                if config.is_production() || config.redis_url.is_some() {
+                    SecurityStateBackend::Redis
+                } else {
+                    SecurityStateBackend::Local
+                }
+            }
+            _ => anyhow::bail!("invalid SECURITY_STATE_BACKEND"),
+        };
 
         Ok(Self {
             jwt_keys,
@@ -670,6 +705,7 @@ impl AppState {
             mail_provider,
             oauth_states: Arc::new(RwLock::new(HashMap::new())),
             oauth_backend: Arc::new(oauth_backend),
+            security_backend: Arc::new(security_backend),
             login_attempts: Arc::new(RwLock::new(HashMap::new())),
             login_lockout_guards: Arc::new(LoginLockoutGuards::new()),
             auth_rate_limits: Arc::new(RwLock::new(HashMap::new())),
@@ -849,7 +885,37 @@ impl AppState {
     }
 
     fn login_lockout_requires_redis(&self) -> bool {
-        self.config.is_production() || self.config.redis_url.is_some()
+        matches!(self.security_backend.as_ref(), SecurityStateBackend::Redis)
+    }
+
+    fn security_state_store(&self) -> Result<PostgresSecurityStateStore<'_>, LoginLockoutError> {
+        self.db
+            .as_deref()
+            .map(PostgresSecurityStateStore::new)
+            .ok_or(LoginLockoutError::Unavailable)
+    }
+
+    fn security_rate_scope(logical_key: &str) -> &'static str {
+        if logical_key.starts_with("machine-api-key:") || logical_key.starts_with("machine:") {
+            "machine"
+        } else if logical_key.starts_with("service-token:") || logical_key.starts_with("service:") {
+            "service"
+        } else if logical_key.starts_with("principal:")
+            || logical_key.starts_with("mfa:account:")
+            || logical_key.starts_with("password-reset:identifier:")
+            || logical_key.starts_with("email-verification:user:")
+        {
+            "principal"
+        } else {
+            "source"
+        }
+    }
+
+    fn uses_postgres_security(&self) -> bool {
+        matches!(
+            self.security_backend.as_ref(),
+            SecurityStateBackend::Postgres
+        )
     }
 
     /// One budget includes shard acquisition, connection and commands.
@@ -887,6 +953,19 @@ impl AppState {
     }
 
     pub async fn is_login_locked(&self, principal: &str) -> Result<bool, LoginLockoutError> {
+        if self.uses_postgres_security() {
+            let key = SecurityStateKey::lock(&self.config.redis_key_prefix, principal)
+                .map_err(|_| LoginLockoutError::Unavailable)?;
+            return match self
+                .security_state_store()?
+                .check_login_lock_typed(&key)
+                .await
+            {
+                crate::db::LoginLockDecision::Locked => Ok(true),
+                crate::db::LoginLockDecision::Unlocked => Ok(false),
+                crate::db::LoginLockDecision::Unavailable => Err(LoginLockoutError::Unavailable),
+            };
+        }
         if self.login_lockout_requires_redis() {
             return self
                 .redis_login_lockout(principal, LoginLockoutOperation::Check)
@@ -914,6 +993,19 @@ impl AppState {
     ) -> Result<(), LoginLockoutError> {
         if lockout_seconds <= 0 || max_failed_attempts == 0 {
             return Err(LoginLockoutError::Unavailable);
+        }
+        if self.uses_postgres_security() {
+            let key = SecurityStateKey::lock(&self.config.redis_key_prefix, principal)
+                .map_err(|_| LoginLockoutError::Unavailable)?;
+            return match self
+                .security_state_store()?
+                .record_login_failure_typed(&key, i64::from(max_failed_attempts), lockout_seconds)
+                .await
+            {
+                crate::db::LoginFailureDecision::Recorded { .. }
+                | crate::db::LoginFailureDecision::Locked => Ok(()),
+                crate::db::LoginFailureDecision::Unavailable => Err(LoginLockoutError::Unavailable),
+            };
         }
         if self.login_lockout_requires_redis() {
             self.redis_login_lockout(
@@ -950,6 +1042,19 @@ impl AppState {
     /// no active lock exists during its serialized clear operation. Never
     /// delete a Redis lock marker, including after an ambiguous reply.
     pub async fn clear_login_failures(&self, principal: &str) -> Result<(), LoginLockoutError> {
+        if self.uses_postgres_security() {
+            let key = SecurityStateKey::lock(&self.config.redis_key_prefix, principal)
+                .map_err(|_| LoginLockoutError::Unavailable)?;
+            return match self
+                .security_state_store()?
+                .clear_login_failures_typed(&key)
+                .await
+            {
+                crate::db::LoginClearDecision::Cleared => Ok(()),
+                crate::db::LoginClearDecision::Locked => Err(LoginLockoutError::Locked),
+                crate::db::LoginClearDecision::Unavailable => Err(LoginLockoutError::Unavailable),
+            };
+        }
         if self.login_lockout_requires_redis() {
             let threshold = self.config.max_failed_login_attempts;
             let ttl = self.config.login_lockout_seconds;
@@ -982,7 +1087,29 @@ impl AppState {
         window_seconds: i64,
         max_requests: u32,
     ) -> bool {
-        if let Some(redis_client) = &self.redis_client {
+        if self.uses_postgres_security() {
+            let Ok(key) = SecurityStateKey::rate(&self.config.redis_key_prefix, principal) else {
+                return false;
+            };
+            let Ok(store) = self.security_state_store() else {
+                return false;
+            };
+            return matches!(
+                store
+                    .consume_rate_typed(
+                        Self::security_rate_scope(principal),
+                        &key,
+                        window_seconds,
+                        i64::from(max_requests),
+                    )
+                    .await,
+                crate::db::RateDecision::Allowed { .. }
+            );
+        }
+        if matches!(self.security_backend.as_ref(), SecurityStateBackend::Redis) {
+            let Some(redis_client) = &self.redis_client else {
+                return false;
+            };
             if let Ok(Ok(mut conn)) = tokio::time::timeout(
                 REDIS_RATE_LIMIT_TIMEOUT,
                 redis_client.get_multiplexed_async_connection(),
@@ -1032,7 +1159,37 @@ impl AppState {
         max_requests_b: u32,
         window_seconds: i64,
     ) -> bool {
-        if let Some(redis_client) = &self.redis_client {
+        if self.uses_postgres_security() {
+            let Ok(key_a) = SecurityStateKey::rate(&self.config.redis_key_prefix, principal_a)
+            else {
+                return false;
+            };
+            let Ok(key_b) = SecurityStateKey::rate(&self.config.redis_key_prefix, principal_b)
+            else {
+                return false;
+            };
+            let Ok(store) = self.security_state_store() else {
+                return false;
+            };
+            return matches!(
+                store
+                    .consume_rate_pair_typed(
+                        Self::security_rate_scope(principal_a),
+                        &key_a,
+                        i64::from(max_requests_a),
+                        Self::security_rate_scope(principal_b),
+                        &key_b,
+                        i64::from(max_requests_b),
+                        window_seconds,
+                    )
+                    .await,
+                crate::db::RatePairDecision::Allowed { .. }
+            );
+        }
+        if matches!(self.security_backend.as_ref(), SecurityStateBackend::Redis) {
+            let Some(redis_client) = &self.redis_client else {
+                return false;
+            };
             if let Ok(Ok(mut conn)) = tokio::time::timeout(
                 REDIS_RATE_LIMIT_TIMEOUT,
                 redis_client.get_multiplexed_async_connection(),

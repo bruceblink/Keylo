@@ -742,6 +742,8 @@ pub struct Config {
     pub redis_key_prefix: String,
     /// OAuth transaction 存储后端。`auto` 保持现有 Redis 或本地选择逻辑。
     pub oauth_state_backend: String,
+    /// 安全限流和登录锁定存储后端。`auto` 保持现有 Redis 或本地选择逻辑。
+    pub security_state_backend: String,
     /// 审计日志保留天数
     pub audit_log_retention_days: i64,
     /// 服务间鉴权 Token 过期时间（秒），默认 3600（1 小时）
@@ -979,6 +981,10 @@ impl Config {
             .unwrap_or_else(|_| "auto".to_string())
             .trim()
             .to_ascii_lowercase();
+        let security_state_backend = env::var("SECURITY_STATE_BACKEND")
+            .unwrap_or_else(|_| "auto".to_string())
+            .trim()
+            .to_ascii_lowercase();
 
         let audit_log_retention_days = parse_i64_env("AUDIT_LOG_RETENTION_DAYS", 30);
         let service_token_expiry_seconds = parse_i64_env("SERVICE_TOKEN_EXPIRY_SECONDS", 3600);
@@ -1050,6 +1056,7 @@ impl Config {
             redis_url,
             redis_key_prefix,
             oauth_state_backend,
+            security_state_backend,
             audit_log_retention_days,
             service_token_expiry_seconds,
             enable_super_admin_bootstrap,
@@ -1120,6 +1127,23 @@ impl Config {
         }
         if self.oauth_state_backend == "redis" && self.redis_url.is_none() {
             errors.push("OAUTH_STATE_BACKEND=redis requires Redis configuration".to_string());
+        }
+        if !matches!(
+            self.security_state_backend.as_str(),
+            "auto" | "local" | "redis" | "postgres"
+        ) {
+            errors.push(
+                "SECURITY_STATE_BACKEND must be one of auto, local, redis, or postgres".to_string(),
+            );
+        }
+        if self.is_production() && self.security_state_backend == "local" {
+            errors.push("SECURITY_STATE_BACKEND=local is not allowed in production".to_string());
+        }
+        if self.security_state_backend == "redis" && self.redis_url.is_none() {
+            errors.push("SECURITY_STATE_BACKEND=redis requires Redis configuration".to_string());
+        }
+        if self.security_state_backend == "postgres" && self.database_url.trim().is_empty() {
+            errors.push("SECURITY_STATE_BACKEND=postgres requires a database URL".to_string());
         }
         self.validate_optional_management_client_seed(&mut errors);
 
@@ -1596,6 +1620,7 @@ mod tests {
             redis_url: None,
             redis_key_prefix: "keylo".to_string(),
             oauth_state_backend: "auto".to_string(),
+            security_state_backend: "auto".to_string(),
             audit_log_retention_days: 30,
             service_token_expiry_seconds: 3600,
             enable_super_admin_bootstrap: false,
@@ -1632,6 +1657,28 @@ mod tests {
         config.environment = "production".to_string();
         config.oauth_state_backend = "local".to_string();
         config.redis_url = Some("redis://keylo:secret@127.0.0.1:6379".to_string());
+        assert!(config.validate_for_database_startup().is_err());
+    }
+
+    #[test]
+    fn security_state_backend_accepts_explicit_values_and_rejects_unknown() {
+        let mut config = valid_config();
+        config.security_state_backend = "local".to_string();
+        assert!(config.validate_for_database_startup().is_ok());
+        config.security_state_backend = "redis".to_string();
+        config.redis_url = Some("redis://127.0.0.1:6379".to_string());
+        assert!(config.validate_for_database_startup().is_ok());
+        config.security_state_backend = "postgres".to_string();
+        assert!(config.validate_for_database_startup().is_ok());
+        config.security_state_backend = "unknown".to_string();
+        assert!(config.validate_for_database_startup().is_err());
+    }
+
+    #[test]
+    fn production_rejects_local_security_state_backend() {
+        let mut config = valid_config();
+        config.environment = "production".to_string();
+        config.security_state_backend = "local".to_string();
         assert!(config.validate_for_database_startup().is_err());
     }
 
