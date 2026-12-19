@@ -1,6 +1,6 @@
 use anyhow::Result;
 use serde_json::Value;
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::models::{
@@ -36,6 +36,29 @@ pub struct UpdateIdentitySourceParams<'a> {
     pub allowed_user_class: Option<&'a str>,
     pub organization_strategy: Option<&'a str>,
     pub organization_id: Option<&'a str>,
+}
+
+/// Start an identity-source transaction with an explicit Tenant or Global scope.
+/// A Tenant scope always uses the verified active membership supplied by the caller.
+async fn begin_identity_scope_transaction<'a>(
+    pool: &'a PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+) -> Result<Transaction<'a, Postgres>> {
+    let mut transaction = pool.begin().await?;
+    if let Some(organization_id) = organization_id {
+        let principal_id = principal_id
+            .ok_or_else(|| anyhow::anyhow!("identity_source_tenant_scope_requires_principal"))?;
+        crate::db::set_tenant_context_for_organization(
+            &mut transaction,
+            principal_id,
+            organization_id,
+        )
+        .await?;
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
+    Ok(transaction)
 }
 
 /// Enforce the closed user-class and organization-strategy combinations.
@@ -135,6 +158,60 @@ pub async fn create_identity_source(
     Ok(source)
 }
 
+/// Create an identity source inside an explicitly verified Tenant or Global scope.
+pub async fn create_identity_source_scoped(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    scope_organization_id: Option<&str>,
+    params: CreateIdentitySourceParams<'_>,
+) -> Result<IdentitySource> {
+    if let Some(scope_organization_id) = scope_organization_id {
+        if params.organization_id != Some(scope_organization_id) {
+            anyhow::bail!("identity_source_organization_scope_mismatch");
+        }
+    }
+    let id = Uuid::new_v4().to_string();
+    let mut transaction =
+        begin_identity_scope_transaction(pool, principal_id, scope_organization_id).await?;
+    validate_fixed_organization(
+        &mut transaction,
+        params.allowed_user_class,
+        params.organization_strategy,
+        params.organization_id,
+    )
+    .await?;
+    let source = sqlx::query_as::<_, IdentitySource>(
+        r#"
+        INSERT INTO identity_sources (
+            id, name, source_type, display_name, description, config, claim_mapping,
+            jit_enabled, auto_link_enabled, active, allowed_user_class,
+            organization_strategy, organization_id
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        RETURNING id, name, source_type, display_name, description, config, claim_mapping,
+                  jit_enabled, auto_link_enabled, active, allowed_user_class,
+                  organization_strategy, organization_id, created_at, updated_at
+        "#,
+    )
+    .bind(id)
+    .bind(params.name)
+    .bind(params.source_type)
+    .bind(params.display_name)
+    .bind(params.description)
+    .bind(params.config)
+    .bind(params.claim_mapping)
+    .bind(params.jit_enabled)
+    .bind(params.auto_link_enabled)
+    .bind(params.active)
+    .bind(params.allowed_user_class)
+    .bind(params.organization_strategy)
+    .bind(params.organization_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(source)
+}
+
 /// List one identity-source page and report whether another page exists.
 pub async fn list_identity_sources_page(
     pool: &PgPool,
@@ -162,6 +239,39 @@ pub async fn list_identity_sources_page(
     Ok((sources, has_more))
 }
 
+/// List identity sources inside an explicitly verified Tenant or Global scope.
+pub async fn list_identity_sources_page_scoped(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<IdentitySource>, bool)> {
+    let mut transaction =
+        begin_identity_scope_transaction(pool, principal_id, organization_id).await?;
+    let limit = limit.max(0);
+    let mut sources = sqlx::query_as::<_, IdentitySource>(
+        r#"
+        SELECT id, name, source_type, display_name, description, config, claim_mapping,
+               jit_enabled, auto_link_enabled, active, allowed_user_class,
+               organization_strategy, organization_id, created_at, updated_at
+        FROM identity_sources
+        WHERE ($1::text IS NULL OR organization_id = $1)
+        ORDER BY created_at DESC
+        LIMIT $2 OFFSET $3
+        "#,
+    )
+    .bind(organization_id)
+    .bind(limit + 1)
+    .bind(offset.max(0))
+    .fetch_all(&mut *transaction)
+    .await?;
+    let has_more = sources.len() > limit as usize;
+    sources.truncate(limit as usize);
+    transaction.commit().await?;
+    Ok((sources, has_more))
+}
+
 pub async fn list_identity_sources(pool: &PgPool) -> Result<Vec<IdentitySource>> {
     let sources = sqlx::query_as::<_, IdentitySource>(
         r#"
@@ -175,6 +285,31 @@ pub async fn list_identity_sources(pool: &PgPool) -> Result<Vec<IdentitySource>>
     .fetch_all(pool)
     .await?;
 
+    Ok(sources)
+}
+
+/// List all identity sources inside an explicitly verified Tenant or Global scope.
+pub async fn list_identity_sources_scoped(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+) -> Result<Vec<IdentitySource>> {
+    let mut transaction =
+        begin_identity_scope_transaction(pool, principal_id, organization_id).await?;
+    let sources = sqlx::query_as::<_, IdentitySource>(
+        r#"
+        SELECT id, name, source_type, display_name, description, config, claim_mapping,
+               jit_enabled, auto_link_enabled, active, allowed_user_class,
+               organization_strategy, organization_id, created_at, updated_at
+        FROM identity_sources
+        WHERE ($1::text IS NULL OR organization_id = $1)
+        ORDER BY created_at DESC
+        "#,
+    )
+    .bind(organization_id)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
     Ok(sources)
 }
 
@@ -192,6 +327,32 @@ pub async fn get_identity_source(pool: &PgPool, id: &str) -> Result<Option<Ident
     .fetch_optional(pool)
     .await?;
 
+    Ok(source)
+}
+
+/// Read one identity source inside an explicitly verified Tenant or Global scope.
+pub async fn get_identity_source_scoped(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    id: &str,
+) -> Result<Option<IdentitySource>> {
+    let mut transaction =
+        begin_identity_scope_transaction(pool, principal_id, organization_id).await?;
+    let source = sqlx::query_as::<_, IdentitySource>(
+        r#"
+        SELECT id, name, source_type, display_name, description, config, claim_mapping,
+               jit_enabled, auto_link_enabled, active, allowed_user_class,
+               organization_strategy, organization_id, created_at, updated_at
+        FROM identity_sources
+        WHERE id = $1 AND ($2::text IS NULL OR organization_id = $2)
+        "#,
+    )
+    .bind(id)
+    .bind(organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
     Ok(source)
 }
 

@@ -222,6 +222,22 @@ fn require_db(state: &AppState) -> Result<&sqlx::PgPool, AuthError> {
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))
 }
 
+/// Resolve the signed Tenant or explicit Global scope for identity-source administration.
+/// A request payload cannot create a trusted Tenant context.
+fn identity_admin_scope(claims: &Claims) -> Result<(Option<String>, Option<String>), AuthError> {
+    if let Some(organization_id) = claims.organization_id.as_deref() {
+        let principal_id = claims.principal_id.clone().ok_or(AuthError::InvalidToken)?;
+        return Ok((Some(principal_id), Some(organization_id.to_string())));
+    }
+    if claims.has_scope("admin")
+        || claims.has_role("admin")
+        || matches!(claims.principal_type.as_deref(), Some("client"))
+    {
+        return Ok((None, None));
+    }
+    Err(AuthError::Forbidden)
+}
+
 fn normalized_required(field_name: &str, value: &str) -> Result<String, AuthError> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -756,10 +772,12 @@ async fn resolve_oidc_upstream_user(
 }
 
 pub async fn list_identity_sources(
+    claims: Claims,
     State(state): State<AppState>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, AuthError> {
     let db = require_db(&state)?;
+    let (scope_principal_id, scope_organization_id) = identity_admin_scope(&claims)?;
     let has_explicit_pagination = params.contains_key("limit") || params.contains_key("offset");
     let requested_limit = params
         .get("limit")
@@ -772,15 +790,24 @@ pub async fn list_identity_sources(
         .unwrap_or(0)
         .max(0);
     let (sources, has_more, limit, offset) = if has_explicit_pagination {
-        let (sources, has_more) =
-            identity_db::list_identity_sources_page(db, requested_limit, requested_offset)
-                .await
-                .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+        let (sources, has_more) = identity_db::list_identity_sources_page_scoped(
+            db,
+            scope_principal_id.as_deref(),
+            scope_organization_id.as_deref(),
+            requested_limit,
+            requested_offset,
+        )
+        .await
+        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
         (sources, has_more, requested_limit, requested_offset)
     } else {
-        let sources = identity_db::list_identity_sources(db)
-            .await
-            .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+        let sources = identity_db::list_identity_sources_scoped(
+            db,
+            scope_principal_id.as_deref(),
+            scope_organization_id.as_deref(),
+        )
+        .await
+        .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
         let count = sources.len() as i64;
         (sources, false, count, 0)
     };
@@ -800,6 +827,7 @@ pub async fn list_identity_sources(
 }
 
 pub async fn create_identity_source(
+    claims: Claims,
     State(state): State<AppState>,
     Json(payload): Json<CreateIdentitySourceRequest>,
 ) -> Result<Json<IdentitySource>, AuthError> {
@@ -830,8 +858,16 @@ pub async fn create_identity_source(
         )?;
 
     let db = require_db(&state)?;
-    let source = identity_db::create_identity_source(
+    let (scope_principal_id, scope_organization_id) = identity_admin_scope(&claims)?;
+    if let Some(scope_organization_id) = scope_organization_id.as_deref() {
+        if organization_id.as_deref() != Some(scope_organization_id) {
+            return Err(AuthError::Forbidden);
+        }
+    }
+    let source = identity_db::create_identity_source_scoped(
         db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
         identity_db::CreateIdentitySourceParams {
             name: &name,
             source_type: &source_type,
@@ -863,14 +899,21 @@ pub async fn create_identity_source(
 }
 
 pub async fn get_identity_source(
+    claims: Claims,
     State(state): State<AppState>,
     Path(source_id): Path<String>,
 ) -> Result<Json<IdentitySource>, AuthError> {
     let db = require_db(&state)?;
-    let source = identity_db::get_identity_source(db, &source_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?
-        .ok_or(AuthError::NotFound)?;
+    let (scope_principal_id, scope_organization_id) = identity_admin_scope(&claims)?;
+    let source = identity_db::get_identity_source_scoped(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &source_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?
+    .ok_or(AuthError::NotFound)?;
 
     Ok(Json(source.redacted_for_response()))
 }
