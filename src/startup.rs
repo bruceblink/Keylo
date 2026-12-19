@@ -221,6 +221,40 @@ pub async fn run_database_migrations() -> Result<(), anyhow::Error> {
     Ok(())
 }
 
+/// Run the explicitly configured admin-client bootstrap after migrations.
+/// This command never invents a secret and refuses an incomplete migration ledger.
+pub async fn run_admin_client_seed() -> Result<(), anyhow::Error> {
+    crate::config::load_dotenv();
+    let config = Config::from_env_checked().map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    let (client_id, client_secret) = explicit_admin_credentials(&config)?;
+    let database_url = resolve_database_url(&config.database_url)?;
+    let db = connect_postgres_with_retry(&database_url).await?;
+    let status = crate::db::migration_status(&db).await?;
+    anyhow::ensure!(
+        status.current,
+        "Database migrations are incomplete; run the keylo migrate command before seed-admin"
+    );
+    crate::db::seed_default_clients_with_admin(&db, Some(client_id), Some(client_secret)).await?;
+    tracing::info!(client_id = %client_id, "Explicit admin client seed completed");
+    db.close().await;
+    Ok(())
+}
+
+/// Require explicit admin credentials for the one-shot bootstrap command.
+fn explicit_admin_credentials(config: &Config) -> Result<(&str, &str), anyhow::Error> {
+    let client_id = config
+        .admin_client_id
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| anyhow::anyhow!("ADMIN_CLIENT_ID is required for seed-admin"))?;
+    let client_secret = config
+        .admin_client_secret
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| anyhow::anyhow!("ADMIN_CLIENT_SECRET is required for seed-admin"))?;
+    Ok((client_id, client_secret))
+}
+
 async fn warn_if_management_client_is_missing(pool: &sqlx::PgPool, config: &Config) {
     if config.is_production() {
         return;
@@ -698,6 +732,22 @@ wwIDAQAB
 
         std::env::remove_var("ADMIN_CLIENT_ID");
         std::env::remove_var("ADMIN_CLIENT_SECRET");
+    }
+
+    #[test]
+    fn seed_admin_requires_both_explicit_credentials() {
+        let mut config = test_config();
+        assert_eq!(
+            explicit_admin_credentials(&config).unwrap(),
+            ("cli-admin-root", "test-admin-secret")
+        );
+        config.admin_client_secret = None;
+        let error = explicit_admin_credentials(&config).unwrap_err().to_string();
+        assert!(error.contains("ADMIN_CLIENT_SECRET"));
+        config.admin_client_id = None;
+        config.admin_client_secret = Some("secret".to_string());
+        let error = explicit_admin_credentials(&config).unwrap_err().to_string();
+        assert!(error.contains("ADMIN_CLIENT_ID"));
     }
 
     #[test]

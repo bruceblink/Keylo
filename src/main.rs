@@ -107,6 +107,9 @@ async fn main() -> Result<(), anyhow::Error> {
         }
         Some(argument) if argument == "healthcheck" => return healthcheck().await,
         Some(argument) if argument == "migrate" => return startup::run_database_migrations().await,
+        Some(argument) if argument == "seed-admin" => {
+            return startup::run_admin_client_seed().await
+        }
         Some(argument) if argument == "--version" => {
             println!("keylo {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
