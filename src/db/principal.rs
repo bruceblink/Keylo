@@ -1,5 +1,5 @@
 use anyhow::Result;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::models::{
@@ -23,8 +23,11 @@ async fn begin_principal_scope_transaction<'a>(
     pool: &'a PgPool,
     actor_principal_id: Option<&str>,
     organization_id: Option<&str>,
-) -> Result<sqlx::Transaction<'a, sqlx::Postgres>> {
+) -> Result<Transaction<'a, Postgres>> {
     let mut transaction = pool.begin().await?;
+    // Resolve any organization metadata from an explicit Global scope before
+    // narrowing the same transaction to a verified Tenant.
+    crate::db::set_global_scope(&mut transaction).await?;
     if let Some(organization_id) = organization_id {
         let actor_principal_id = actor_principal_id
             .ok_or_else(|| anyhow::anyhow!("principal_tenant_scope_requires_actor"))?;
@@ -40,8 +43,24 @@ async fn begin_principal_scope_transaction<'a>(
     Ok(transaction)
 }
 
-pub async fn upsert_principal(
-    pool: &PgPool,
+/// Begin a read transaction anchored to an organization source rather than a
+/// caller membership. This is used by public protocol and legacy compatibility
+/// helpers that already receive the exact organization identifier.
+async fn begin_principal_public_scope_transaction<'a>(
+    pool: &'a PgPool,
+    organization_id: Option<&str>,
+) -> Result<Transaction<'a, Postgres>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    if let Some(organization_id) = organization_id {
+        crate::db::set_public_tenant_context_for_organization(&mut transaction, organization_id)
+            .await?;
+    }
+    Ok(transaction)
+}
+
+async fn upsert_principal_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
     principal_type: &str,
     ref_id: &str,
     display_name: &str,
@@ -50,7 +69,7 @@ pub async fn upsert_principal(
     let id = principal_id(principal_type, ref_id);
     let subject = subject(principal_type, ref_id);
 
-    let principal = sqlx::query_as::<_, Principal>(
+    Ok(sqlx::query_as::<_, Principal>(
         r#"
         INSERT INTO principals (id, principal_type, subject, ref_id, display_name, active)
         VALUES ($1, $2, $3, $4, $5, $6)
@@ -68,17 +87,38 @@ pub async fn upsert_principal(
     .bind(ref_id)
     .bind(display_name)
     .bind(active)
-    .fetch_one(pool)
-    .await?;
+    .fetch_one(&mut **transaction)
+    .await?)
+}
 
+pub async fn upsert_principal(
+    pool: &PgPool,
+    principal_type: &str,
+    ref_id: &str,
+    display_name: &str,
+    active: bool,
+) -> Result<Principal> {
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
+    let principal = upsert_principal_in_transaction(
+        &mut transaction,
+        principal_type,
+        ref_id,
+        display_name,
+        active,
+    )
+    .await?;
+    transaction.commit().await?;
     Ok(principal)
 }
 
 pub async fn get_principal_by_id(pool: &PgPool, principal_id: &str) -> Result<Option<Principal>> {
-    Ok(sqlx::query_as::<_, Principal>("SELECT id, principal_type, subject, ref_id, display_name, active, created_at, updated_at FROM principals WHERE id = $1")
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
+    let principal = sqlx::query_as::<_, Principal>("SELECT id, principal_type, subject, ref_id, display_name, active, created_at, updated_at FROM principals WHERE id = $1")
         .bind(principal_id)
-        .fetch_optional(pool)
-        .await?)
+        .fetch_optional(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(principal)
 }
 
 pub async fn get_principal_by_ref(
@@ -86,18 +126,24 @@ pub async fn get_principal_by_ref(
     principal_type: &str,
     ref_id: &str,
 ) -> Result<Option<Principal>> {
-    Ok(sqlx::query_as::<_, Principal>("SELECT id, principal_type, subject, ref_id, display_name, active, created_at, updated_at FROM principals WHERE principal_type = $1 AND ref_id = $2")
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
+    let principal = sqlx::query_as::<_, Principal>("SELECT id, principal_type, subject, ref_id, display_name, active, created_at, updated_at FROM principals WHERE principal_type = $1 AND ref_id = $2")
         .bind(principal_type)
         .bind(ref_id)
-        .fetch_optional(pool)
-        .await?)
+        .fetch_optional(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(principal)
 }
 
 pub async fn get_principal_by_subject(pool: &PgPool, subject: &str) -> Result<Option<Principal>> {
-    Ok(sqlx::query_as::<_, Principal>("SELECT id, principal_type, subject, ref_id, display_name, active, created_at, updated_at FROM principals WHERE subject = $1")
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
+    let principal = sqlx::query_as::<_, Principal>("SELECT id, principal_type, subject, ref_id, display_name, active, created_at, updated_at FROM principals WHERE subject = $1")
         .bind(subject)
-        .fetch_optional(pool)
-        .await?)
+        .fetch_optional(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(principal)
 }
 
 /// List one Principal page and report whether another page exists.
@@ -108,27 +154,8 @@ pub async fn list_principals_page(
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<Principal>, bool)> {
-    let limit = limit.max(0);
-    let mut rows = sqlx::query_as::<_, Principal>(
-        r#"
-        SELECT id, principal_type, subject, ref_id, display_name, active, created_at, updated_at
-        FROM principals
-        WHERE ($1::text IS NULL OR principal_type = $1)
-          AND ($2::boolean IS NULL OR active = $2)
-        ORDER BY updated_at DESC, id
-        LIMIT $3 OFFSET $4
-        "#,
-    )
-    .bind(principal_type)
-    .bind(active)
-    .bind(limit + 1)
-    .bind(offset)
-    .fetch_all(pool)
-    .await?;
-
-    let has_more = rows.len() > limit as usize;
-    rows.truncate(limit as usize);
-    Ok((rows, has_more))
+    list_principals_page_in_verified_scope(pool, None, None, principal_type, active, limit, offset)
+        .await
 }
 
 pub async fn list_principals(
@@ -231,60 +258,90 @@ pub async fn get_principal_by_id_in_verified_scope(
 }
 
 pub async fn ensure_user_principal(pool: &PgPool, user_id: &str) -> Result<Option<Principal>> {
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
     let row = sqlx::query("SELECT username, active FROM users WHERE id = $1")
         .bind(user_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *transaction)
         .await?;
 
-    match row {
+    let principal = match row {
         Some(row) => {
             let username: String = row.get("username");
             let active: bool = row.get("active");
-            Ok(Some(
-                upsert_principal(pool, "user", user_id, &username, active).await?,
-            ))
+            Some(
+                upsert_principal_in_transaction(
+                    &mut transaction,
+                    "user",
+                    user_id,
+                    &username,
+                    active,
+                )
+                .await?,
+            )
         }
-        None => Ok(None),
-    }
+        None => None,
+    };
+    transaction.commit().await?;
+    Ok(principal)
 }
 
 pub async fn ensure_client_principal(pool: &PgPool, client_id: &str) -> Result<Option<Principal>> {
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
     let row = sqlx::query("SELECT name, active FROM clients WHERE id = $1")
         .bind(client_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *transaction)
         .await?;
 
-    match row {
+    let principal = match row {
         Some(row) => {
             let name: String = row.get("name");
             let active: bool = row.get("active");
-            Ok(Some(
-                upsert_principal(pool, "client", client_id, &name, active).await?,
-            ))
+            Some(
+                upsert_principal_in_transaction(
+                    &mut transaction,
+                    "client",
+                    client_id,
+                    &name,
+                    active,
+                )
+                .await?,
+            )
         }
-        None => Ok(None),
-    }
+        None => None,
+    };
+    transaction.commit().await?;
+    Ok(principal)
 }
 
 pub async fn ensure_service_principal(
     pool: &PgPool,
     service_id: &str,
 ) -> Result<Option<Principal>> {
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
     let row = sqlx::query("SELECT name, active FROM service_clients WHERE service_id = $1")
         .bind(service_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *transaction)
         .await?;
 
-    match row {
+    let principal = match row {
         Some(row) => {
             let name: String = row.get("name");
             let active: bool = row.get("active");
-            Ok(Some(
-                upsert_principal(pool, "service", service_id, &name, active).await?,
-            ))
+            Some(
+                upsert_principal_in_transaction(
+                    &mut transaction,
+                    "service",
+                    service_id,
+                    &name,
+                    active,
+                )
+                .await?,
+            )
         }
-        None => Ok(None),
-    }
+        None => None,
+    };
+    transaction.commit().await?;
+    Ok(principal)
 }
 
 pub async fn assign_role_to_principal(
@@ -455,7 +512,8 @@ pub async fn revoke_role_from_principal(
 }
 
 pub async fn get_principal_roles(pool: &PgPool, principal_id: &str) -> Result<Vec<Role>> {
-    Ok(sqlx::query_as::<_, Role>(
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
+    let roles = sqlx::query_as::<_, Role>(
         r#"
         SELECT r.id, r.name, r.description, r.assignable_to, r.system, r.version, r.created_at, r.updated_at
         FROM roles r
@@ -471,8 +529,10 @@ pub async fn get_principal_roles(pool: &PgPool, principal_id: &str) -> Result<Ve
         "#,
     )
     .bind(principal_id)
-    .fetch_all(pool)
-    .await?)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(roles)
 }
 
 /// Lists roles that are effective only inside one live organization context.
@@ -484,7 +544,9 @@ pub async fn get_principal_organization_roles(
     principal_id: &str,
     organization_id: &str,
 ) -> Result<Vec<Role>> {
-    Ok(sqlx::query_as::<_, Role>(
+    let mut transaction =
+        begin_principal_public_scope_transaction(pool, Some(organization_id)).await?;
+    let roles = sqlx::query_as::<_, Role>(
         r#"
         SELECT r.id, r.name, r.description, r.assignable_to, r.system, r.version, r.created_at, r.updated_at
         FROM roles r
@@ -515,15 +577,18 @@ pub async fn get_principal_organization_roles(
     )
     .bind(principal_id)
     .bind(organization_id)
-    .fetch_all(pool)
-    .await?)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(roles)
 }
 
 pub async fn get_principal_permissions(
     pool: &PgPool,
     principal_id: &str,
 ) -> Result<Vec<Permission>> {
-    Ok(sqlx::query_as::<_, Permission>(
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
+    let permissions = sqlx::query_as::<_, Permission>(
         r#"
         SELECT DISTINCT p.id, p.name, p.description, p.version, p.created_at, p.updated_at
         FROM permissions p
@@ -541,8 +606,10 @@ pub async fn get_principal_permissions(
         "#,
     )
     .bind(principal_id)
-    .fetch_all(pool)
-    .await?)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(permissions)
 }
 
 /// Return effective roles inside an explicitly verified Tenant or Global scope.
@@ -666,7 +733,9 @@ pub async fn get_principal_organization_permissions(
     principal_id: &str,
     organization_id: &str,
 ) -> Result<Vec<Permission>> {
-    Ok(sqlx::query_as::<_, Permission>(
+    let mut transaction =
+        begin_principal_public_scope_transaction(pool, Some(organization_id)).await?;
+    let permissions = sqlx::query_as::<_, Permission>(
         r#"
         SELECT DISTINCT p.id, p.name, p.description, p.version, p.created_at, p.updated_at
         FROM permissions p
@@ -699,8 +768,10 @@ pub async fn get_principal_organization_permissions(
     )
     .bind(principal_id)
     .bind(organization_id)
-    .fetch_all(pool)
-    .await?)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(permissions)
 }
 
 pub async fn principal_has_permission(
@@ -708,6 +779,7 @@ pub async fn principal_has_permission(
     principal_id: &str,
     permission_name: &str,
 ) -> Result<bool> {
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
     let row = sqlx::query(
         r#"
         SELECT 1
@@ -728,8 +800,9 @@ pub async fn principal_has_permission(
     )
     .bind(principal_id)
     .bind(permission_name)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(row.is_some())
 }
@@ -742,6 +815,8 @@ pub async fn principal_has_organization_permission(
     organization_id: &str,
     permission_name: &str,
 ) -> Result<bool> {
+    let mut transaction =
+        begin_principal_public_scope_transaction(pool, Some(organization_id)).await?;
     let row = sqlx::query(
         r#"
         SELECT 1
@@ -776,8 +851,9 @@ pub async fn principal_has_organization_permission(
     .bind(principal_id)
     .bind(organization_id)
     .bind(permission_name)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(row.is_some())
 }
@@ -792,6 +868,7 @@ pub async fn principal_has_organization_wildcard_permission(
 }
 
 pub async fn principal_has_wildcard_permission(pool: &PgPool, principal_id: &str) -> Result<bool> {
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
     let row = sqlx::query(
         r#"
         SELECT 1
@@ -811,8 +888,9 @@ pub async fn principal_has_wildcard_permission(pool: &PgPool, principal_id: &str
         "#,
     )
     .bind(principal_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(row.is_some())
 }
@@ -824,6 +902,7 @@ pub async fn permission_for_resource(
     resource_code: &str,
     organization_id: Option<&str>,
 ) -> Result<Option<ResolvedResourcePermissionTarget>> {
+    let mut transaction = begin_principal_public_scope_transaction(pool, organization_id).await?;
     let row = sqlx::query(
         r#"
         WITH candidate_resource AS (
@@ -855,8 +934,9 @@ pub async fn permission_for_resource(
     .bind(resource_type)
     .bind(resource_code)
     .bind(organization_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(row.map(|row| ResolvedResourcePermissionTarget {
         permission_name: row.get("name"),
@@ -897,14 +977,11 @@ pub async fn create_authorization_audit_log_in_organization(
     detail: Option<&str>,
 ) -> Result<()> {
     let mut transaction = pool.begin().await?;
-    if let Some(organization_id) = organization_id {
-        crate::db::set_tenant_context_for_organization_if_member(
-            &mut transaction,
-            principal_id,
-            organization_id,
-        )
-        .await?;
-    }
+    // Authorization audit writes may record denied requests from principals
+    // without active membership. The organization_id remains an exact audit
+    // field, while the write uses explicit Global scope so archived or denied
+    // organization contexts remain auditable without an unset connection.
+    crate::db::set_global_scope(&mut transaction).await?;
     sqlx::query(
         r#"
         INSERT INTO authorization_audit_logs
@@ -994,6 +1071,10 @@ pub async fn list_authorization_audit_logs_in_organization_page(
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<AuthorizationAuditLog>, bool)> {
+    // This compatibility list is used by platform administration and support
+    // routes. Keep the exact organization filter in SQL while selecting an
+    // explicit Global scope for the cross-organization read.
+    let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
     let limit = limit.max(0);
     let logs = sqlx::query_as::<_, AuthorizationAuditLog>(
         r#"
@@ -1015,12 +1096,13 @@ pub async fn list_authorization_audit_logs_in_organization_page(
     .bind(resource_id)
     .bind(limit.saturating_add(1))
     .bind(offset.max(0))
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
 
     let has_more = logs.len() > limit as usize;
     let mut logs = logs;
     logs.truncate(limit as usize);
+    transaction.commit().await?;
     Ok((logs, has_more))
 }
 
