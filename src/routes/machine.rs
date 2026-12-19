@@ -465,10 +465,15 @@ async fn list_organization_devices_handler(
     let db = require_db(&state)?;
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
-    let (devices, has_more) =
-        machine_db::list_devices_in_scope_page(db, Some(&organization_id), limit, offset)
-            .await
-            .map_err(map_delegated_machine_error)?;
+    let (devices, has_more) = machine_db::list_devices_in_verified_scope_page(
+        db,
+        Some(&actor.id),
+        Some(&organization_id),
+        limit,
+        offset,
+    )
+    .await
+    .map_err(map_delegated_machine_error)?;
     audit_machine_event(
         db,
         "machine.device.listed",
@@ -493,12 +498,17 @@ async fn get_organization_device_handler(
     State(state): State<AppState>,
     Path((organization_id, device_id)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    organization::require_delegated_manager(&state, &claims, &organization_id).await?;
+    let actor = organization::require_delegated_manager(&state, &claims, &organization_id).await?;
     let db = require_db(&state)?;
-    let device = machine_db::get_device_in_scope(db, Some(&organization_id), &device_id)
-        .await
-        .map_err(map_delegated_machine_error)?
-        .ok_or(AuthError::NotFound)?;
+    let device = machine_db::get_device_in_verified_scope(
+        db,
+        Some(&actor.id),
+        Some(&organization_id),
+        &device_id,
+    )
+    .await
+    .map_err(map_delegated_machine_error)?
+    .ok_or(AuthError::NotFound)?;
     Ok(Json(json!({ "success": true, "data": device })))
 }
 
@@ -577,10 +587,15 @@ async fn update_organization_device_handler(
     if !updated {
         return Err(AuthError::NotFound);
     }
-    let device = machine_db::get_device_in_scope(db, Some(&organization_id), &device_id)
-        .await
-        .map_err(map_delegated_machine_error)?
-        .ok_or(AuthError::NotFound)?;
+    let device = machine_db::get_device_in_verified_scope(
+        db,
+        Some(&actor.id),
+        Some(&organization_id),
+        &device_id,
+    )
+    .await
+    .map_err(map_delegated_machine_error)?
+    .ok_or(AuthError::NotFound)?;
     audit_machine_event(
         db,
         "machine.device.updated",
@@ -600,12 +615,13 @@ async fn list_organization_api_keys_handler(
     Path((organization_id, principal_id)): Path<(String, String)>,
     Query(query): Query<MachinePaginationQuery>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
-    organization::require_delegated_manager(&state, &claims, &organization_id).await?;
+    let actor = organization::require_delegated_manager(&state, &claims, &organization_id).await?;
     let db = require_db(&state)?;
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
-    let (credentials, has_more) = machine_db::list_machine_credentials_in_scope_page(
+    let (credentials, has_more) = machine_db::list_machine_credentials_in_verified_scope_page(
         db,
+        Some(&actor.id),
         &principal_id,
         Some(&organization_id),
         limit,

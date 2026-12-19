@@ -64,6 +64,30 @@ pub enum MachineCredentialVerification {
     Invalid,
 }
 
+/// Begin one machine read/write transaction with an explicit Tenant or Global scope.
+/// Organization routes pass the already verified manager Principal; platform
+/// compatibility routes use the explicit Global branch.
+async fn begin_machine_scope_transaction<'a>(
+    pool: &'a PgPool,
+    actor_principal_id: Option<&str>,
+    organization_id: Option<&str>,
+) -> Result<Transaction<'a, sqlx::Postgres>> {
+    let mut transaction = pool.begin().await?;
+    if let Some(organization_id) = organization_id {
+        let actor_principal_id = actor_principal_id
+            .ok_or_else(|| anyhow::anyhow!("machine_tenant_scope_requires_actor"))?;
+        crate::db::set_tenant_context_for_organization(
+            &mut transaction,
+            actor_principal_id,
+            organization_id,
+        )
+        .await?;
+    } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
+    Ok(transaction)
+}
+
 /// Creates a platform or organization device and records its immutable scope.
 pub async fn create_device(pool: &PgPool, params: CreateDeviceParams<'_>) -> Result<DeviceInfo> {
     let organization_id = normalize_organization_id(params.organization_id)?;
@@ -117,39 +141,36 @@ pub async fn list_devices_in_scope(
     pool: &PgPool,
     organization_id: Option<&str>,
 ) -> Result<Vec<DeviceInfo>> {
-    let rows = sqlx::query_as::<_, DeviceInfo>(
-        r#"
-        SELECT principal.id AS principal_id,
-               principal.ref_id AS device_id,
-               principal.display_name,
-               principal.active,
-               device_scope.scope_kind,
-               device_scope.organization_id,
-               principal.created_at,
-               principal.updated_at
-        FROM device_principal_scopes AS device_scope
-        INNER JOIN principals AS principal ON principal.id = device_scope.principal_id
-        WHERE device_scope.organization_id IS NOT DISTINCT FROM $1::TEXT
-        ORDER BY principal.created_at DESC, principal.id
-        "#,
-    )
-    .bind(organization_id)
-    .fetch_all(pool)
-    .await?;
+    let mut transaction = begin_machine_scope_transaction(pool, None, None).await?;
+    let rows =
+        list_devices_in_scope_transaction(&mut transaction, organization_id, None, None).await?;
+    transaction.commit().await?;
     Ok(rows)
 }
 
-/// Return a bounded device page for one exact persisted machine scope.
-pub async fn list_devices_in_scope_page(
+/// Lists devices inside one verified Tenant or explicit Global transaction.
+pub async fn list_devices_in_verified_scope(
     pool: &PgPool,
+    actor_principal_id: Option<&str>,
     organization_id: Option<&str>,
-    limit: i64,
-    offset: i64,
-) -> Result<(Vec<DeviceInfo>, bool)> {
-    let limit = limit.clamp(1, 200);
-    let offset = offset.max(0);
-    let rows = sqlx::query_as::<_, DeviceInfo>(
-        r#"
+) -> Result<Vec<DeviceInfo>> {
+    let mut transaction =
+        begin_machine_scope_transaction(pool, actor_principal_id, organization_id).await?;
+    let rows =
+        list_devices_in_scope_transaction(&mut transaction, organization_id, None, None).await?;
+    transaction.commit().await?;
+    Ok(rows)
+}
+
+async fn list_devices_in_scope_transaction(
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    organization_id: Option<&str>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+) -> Result<Vec<DeviceInfo>> {
+    let rows = if let (Some(limit), Some(offset)) = (limit, offset) {
+        sqlx::query_as::<_, DeviceInfo>(
+            r#"
         SELECT principal.id AS principal_id,
                principal.ref_id AS device_id,
                principal.display_name,
@@ -164,19 +185,112 @@ pub async fn list_devices_in_scope_page(
         ORDER BY principal.created_at DESC, principal.id
         LIMIT $2 OFFSET $3
         "#,
+        )
+        .bind(organization_id)
+        .bind(limit + 1)
+        .bind(offset)
+        .fetch_all(&mut **transaction)
+        .await?
+    } else {
+        sqlx::query_as::<_, DeviceInfo>(
+            r#"
+        SELECT principal.id AS principal_id,
+               principal.ref_id AS device_id,
+               principal.display_name,
+               principal.active,
+               device_scope.scope_kind,
+               device_scope.organization_id,
+               principal.created_at,
+               principal.updated_at
+        FROM device_principal_scopes AS device_scope
+        INNER JOIN principals AS principal ON principal.id = device_scope.principal_id
+        WHERE device_scope.organization_id IS NOT DISTINCT FROM $1::TEXT
+        ORDER BY principal.created_at DESC, principal.id
+        "#,
+        )
+        .bind(organization_id)
+        .fetch_all(&mut **transaction)
+        .await?
+    };
+    Ok(rows)
+}
+
+/// Return a bounded device page inside one verified Tenant or Global scope.
+pub async fn list_devices_in_verified_scope_page(
+    pool: &PgPool,
+    actor_principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<DeviceInfo>, bool)> {
+    let limit = limit.clamp(1, 200);
+    let offset = offset.max(0);
+    let mut transaction =
+        begin_machine_scope_transaction(pool, actor_principal_id, organization_id).await?;
+    let rows = list_devices_in_scope_transaction(
+        &mut transaction,
+        organization_id,
+        Some(limit),
+        Some(offset),
     )
-    .bind(organization_id)
-    .bind(limit + 1)
-    .bind(offset)
-    .fetch_all(pool)
     .await?;
     let has_more = rows.len() > limit as usize;
-    Ok((rows.into_iter().take(limit as usize).collect(), has_more))
+    let rows = rows.into_iter().take(limit as usize).collect();
+    transaction.commit().await?;
+    Ok((rows, has_more))
+}
+
+/// Return a bounded device page for one exact persisted machine scope.
+pub async fn list_devices_in_scope_page(
+    pool: &PgPool,
+    organization_id: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<DeviceInfo>, bool)> {
+    let limit = limit.clamp(1, 200);
+    let offset = offset.max(0);
+    let mut transaction = begin_machine_scope_transaction(pool, None, None).await?;
+    let rows = list_devices_in_scope_transaction(
+        &mut transaction,
+        organization_id,
+        Some(limit),
+        Some(offset),
+    )
+    .await?;
+    let has_more = rows.len() > limit as usize;
+    let rows = rows.into_iter().take(limit as usize).collect();
+    transaction.commit().await?;
+    Ok((rows, has_more))
 }
 
 /// Reads a device only when its immutable scope matches the requested boundary.
 pub async fn get_device_in_scope(
     pool: &PgPool,
+    organization_id: Option<&str>,
+    device_id: &str,
+) -> Result<Option<DeviceInfo>> {
+    let mut transaction = begin_machine_scope_transaction(pool, None, None).await?;
+    let row = get_device_in_scope_transaction(&mut transaction, organization_id, device_id).await?;
+    transaction.commit().await?;
+    Ok(row)
+}
+
+/// Reads one device inside a verified Tenant or explicit Global scope.
+pub async fn get_device_in_verified_scope(
+    pool: &PgPool,
+    actor_principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    device_id: &str,
+) -> Result<Option<DeviceInfo>> {
+    let mut transaction =
+        begin_machine_scope_transaction(pool, actor_principal_id, organization_id).await?;
+    let row = get_device_in_scope_transaction(&mut transaction, organization_id, device_id).await?;
+    transaction.commit().await?;
+    Ok(row)
+}
+
+async fn get_device_in_scope_transaction(
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
     organization_id: Option<&str>,
     device_id: &str,
 ) -> Result<Option<DeviceInfo>> {
@@ -199,7 +313,7 @@ pub async fn get_device_in_scope(
     )
     .bind(device_id)
     .bind(organization_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **transaction)
     .await?;
     Ok(row)
 }
@@ -227,7 +341,14 @@ pub async fn update_device_as_organization_manager(
     device_id: &str,
     params: UpdateDeviceParams<'_>,
 ) -> Result<bool> {
-    let Some(device) = get_device_in_scope(pool, Some(organization_id), device_id).await? else {
+    let Some(device) = get_device_in_verified_scope(
+        pool,
+        Some(actor_principal_id),
+        Some(organization_id),
+        device_id,
+    )
+    .await?
+    else {
         return Ok(false);
     };
     let mut transaction = pool.begin().await?;
@@ -289,36 +410,50 @@ pub async fn list_machine_credentials_in_scope(
     principal_id: &str,
     organization_id: Option<&str>,
 ) -> Result<Vec<MachineCredentialInfo>> {
-    let rows = sqlx::query_as::<_, MachineCredentialInfo>(
-        r#"
-        SELECT key_id, prefix, principal_id, organization_id, status, expires_at,
-               last_used_at, created_by_principal_id, allowed_scopes, allowed_audiences,
-               created_at, updated_at
-        FROM machine_credentials
-        WHERE principal_id = $1
-          AND organization_id IS NOT DISTINCT FROM $2::TEXT
-        ORDER BY created_at DESC, key_id
-        "#,
+    let mut transaction = begin_machine_scope_transaction(pool, None, None).await?;
+    let rows = list_machine_credentials_in_scope_transaction(
+        &mut transaction,
+        principal_id,
+        organization_id,
+        None,
+        None,
     )
-    .bind(principal_id)
-    .bind(organization_id)
-    .fetch_all(pool)
     .await?;
+    transaction.commit().await?;
     Ok(rows)
 }
 
-/// Return a bounded API-key metadata page for one fixed machine scope.
-pub async fn list_machine_credentials_in_scope_page(
+/// Lists API-key metadata inside one verified Tenant or explicit Global scope.
+pub async fn list_machine_credentials_in_verified_scope(
     pool: &PgPool,
+    actor_principal_id: Option<&str>,
     principal_id: &str,
     organization_id: Option<&str>,
-    limit: i64,
-    offset: i64,
-) -> Result<(Vec<MachineCredentialInfo>, bool)> {
-    let limit = limit.clamp(1, 200);
-    let offset = offset.max(0);
-    let rows = sqlx::query_as::<_, MachineCredentialInfo>(
-        r#"
+) -> Result<Vec<MachineCredentialInfo>> {
+    let mut transaction =
+        begin_machine_scope_transaction(pool, actor_principal_id, organization_id).await?;
+    let rows = list_machine_credentials_in_scope_transaction(
+        &mut transaction,
+        principal_id,
+        organization_id,
+        None,
+        None,
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(rows)
+}
+
+async fn list_machine_credentials_in_scope_transaction(
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    principal_id: &str,
+    organization_id: Option<&str>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+) -> Result<Vec<MachineCredentialInfo>> {
+    let rows = if let (Some(limit), Some(offset)) = (limit, offset) {
+        sqlx::query_as::<_, MachineCredentialInfo>(
+            r#"
         SELECT key_id, prefix, principal_id, organization_id, status, expires_at,
                last_used_at, created_by_principal_id, allowed_scopes, allowed_audiences,
                created_at, updated_at
@@ -328,15 +463,83 @@ pub async fn list_machine_credentials_in_scope_page(
         ORDER BY created_at DESC, key_id
         LIMIT $3 OFFSET $4
         "#,
+        )
+        .bind(principal_id)
+        .bind(organization_id)
+        .bind(limit + 1)
+        .bind(offset)
+        .fetch_all(&mut **transaction)
+        .await?
+    } else {
+        sqlx::query_as::<_, MachineCredentialInfo>(
+            r#"
+        SELECT key_id, prefix, principal_id, organization_id, status, expires_at,
+               last_used_at, created_by_principal_id, allowed_scopes, allowed_audiences,
+               created_at, updated_at
+        FROM machine_credentials
+        WHERE principal_id = $1
+          AND organization_id IS NOT DISTINCT FROM $2::TEXT
+        ORDER BY created_at DESC, key_id
+        "#,
+        )
+        .bind(principal_id)
+        .bind(organization_id)
+        .fetch_all(&mut **transaction)
+        .await?
+    };
+    Ok(rows)
+}
+
+/// Return a bounded API-key page inside one verified Tenant or Global scope.
+pub async fn list_machine_credentials_in_verified_scope_page(
+    pool: &PgPool,
+    actor_principal_id: Option<&str>,
+    principal_id: &str,
+    organization_id: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<MachineCredentialInfo>, bool)> {
+    let limit = limit.clamp(1, 200);
+    let offset = offset.max(0);
+    let mut transaction =
+        begin_machine_scope_transaction(pool, actor_principal_id, organization_id).await?;
+    let rows = list_machine_credentials_in_scope_transaction(
+        &mut transaction,
+        principal_id,
+        organization_id,
+        Some(limit),
+        Some(offset),
     )
-    .bind(principal_id)
-    .bind(organization_id)
-    .bind(limit + 1)
-    .bind(offset)
-    .fetch_all(pool)
     .await?;
     let has_more = rows.len() > limit as usize;
-    Ok((rows.into_iter().take(limit as usize).collect(), has_more))
+    let rows = rows.into_iter().take(limit as usize).collect();
+    transaction.commit().await?;
+    Ok((rows, has_more))
+}
+
+/// Return a bounded API-key page for one exact machine scope.
+pub async fn list_machine_credentials_in_scope_page(
+    pool: &PgPool,
+    principal_id: &str,
+    organization_id: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<MachineCredentialInfo>, bool)> {
+    let limit = limit.clamp(1, 200);
+    let offset = offset.max(0);
+    let mut transaction = begin_machine_scope_transaction(pool, None, None).await?;
+    let rows = list_machine_credentials_in_scope_transaction(
+        &mut transaction,
+        principal_id,
+        organization_id,
+        Some(limit),
+        Some(offset),
+    )
+    .await?;
+    let has_more = rows.len() > limit as usize;
+    let rows = rows.into_iter().take(limit as usize).collect();
+    transaction.commit().await?;
+    Ok((rows, has_more))
 }
 
 /// Rotates by creating a new active key and leaving the old key usable for overlap.
@@ -426,7 +629,30 @@ pub async fn revoke_machine_credential_in_scope(
     key_id: &str,
     reason: Option<&str>,
 ) -> Result<bool> {
-    let mut transaction = pool.begin().await?;
+    let mut transaction = begin_machine_scope_transaction(pool, None, None).await?;
+    let revoked = revoke_machine_credential_in_scope_transaction(
+        &mut transaction,
+        principal_id,
+        organization_id,
+        key_id,
+        reason,
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(revoked)
+}
+
+/// Revokes a credential inside one verified Tenant or explicit Global scope.
+pub async fn revoke_machine_credential_in_verified_scope(
+    pool: &PgPool,
+    actor_principal_id: Option<&str>,
+    principal_id: &str,
+    organization_id: Option<&str>,
+    key_id: &str,
+    reason: Option<&str>,
+) -> Result<bool> {
+    let mut transaction =
+        begin_machine_scope_transaction(pool, actor_principal_id, organization_id).await?;
     let revoked = revoke_machine_credential_in_scope_transaction(
         &mut transaction,
         principal_id,
