@@ -167,7 +167,15 @@ async fn resolve_tenant_for_organization(
     organization_id: &str,
     principal_id: &str,
 ) -> Result<String, AuthError> {
-    sqlx::query_scalar::<_, String>(
+    let mut transaction = db.begin().await.map_err(|_| {
+        AuthError::DatabaseError("Failed to resolve organization Tenant".to_string())
+    })?;
+    crate::db::set_global_scope(&mut transaction)
+        .await
+        .map_err(|_| {
+            AuthError::DatabaseError("Failed to resolve organization Tenant".to_string())
+        })?;
+    let tenant_id = sqlx::query_scalar::<_, String>(
         "SELECT organization.tenant_id
          FROM organizations AS organization
          INNER JOIN organization_memberships AS membership
@@ -179,10 +187,13 @@ async fn resolve_tenant_for_organization(
     )
     .bind(organization_id)
     .bind(principal_id)
-    .fetch_optional(db)
+    .fetch_optional(&mut *transaction)
     .await
-    .map_err(|_| AuthError::DatabaseError("Failed to resolve organization Tenant".to_string()))?
-    .ok_or(AuthError::Forbidden)
+    .map_err(|_| AuthError::DatabaseError("Failed to resolve organization Tenant".to_string()))?;
+    transaction.commit().await.map_err(|_| {
+        AuthError::DatabaseError("Failed to resolve organization Tenant".to_string())
+    })?;
+    tenant_id.ok_or(AuthError::Forbidden)
 }
 
 /// Preserves a generic authorization failure when a lifecycle change wins the
