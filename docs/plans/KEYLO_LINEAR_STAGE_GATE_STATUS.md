@@ -90,6 +90,8 @@ K3 RLS enablement 已推送 `b154f7f`：`20261222140000_enable_tenant_rls.sql` �
 
 K3 audit read scope 已推送 `03d2411`：审计日志 recent/list/page/export 读取统一使用显式 Global transaction；`k3_audit_read_scope_legacy_pool` fresh PostgreSQL 17 1/1 覆盖 Global 读取、Tenant 行过滤、缺失 scope 默认拒绝和连接池 context 清理。生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍未完成。
 
+K3 Tenant helper RLS bootstrap 已推送 `2d2abf6`：新事务的 Tenant helper 在首条 Organizations、membership、actor、user 或 onboarding 查询前补充显式 Global scope，已有 Tenant/Global scope 保持，unknown scope 拒绝；organization manager lookup path 复用该 bootstrap。`k3_tenant_helper_rls_bootstrap` 1/1 通过，覆盖非 bypass RLS fixture、scope mismatch、pending onboarding 和连接池清理。RLS 已启用；生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍待核验。
+
 历史 Redis journal、dual-run、旧卷转换和 Redis→PostgreSQL 迁移 CLI 不属于 3.0 全新安装范围。新安装直接使用 PostgreSQL-only 初始化。
 
 K1.2 Rust 复核说明：首轮并发执行失败来自共享 fixture 残留和测试隔离问题，不作为实现失败；清理残留后，串行全矩阵最终通过。
