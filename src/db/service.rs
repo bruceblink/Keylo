@@ -248,6 +248,8 @@ pub async fn verify_service_credentials(
     service_id: &str,
     service_secret: &str,
 ) -> Result<ServiceCredentialVerification> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let row = sqlx::query(
         "SELECT secret_hash, allowed_scopes, allowed_audiences, introspection_allowed,
                 token_ttl_seconds
@@ -255,10 +257,10 @@ pub async fn verify_service_credentials(
          WHERE service_id = $1 AND active = TRUE",
     )
     .bind(service_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
 
-    match row {
+    let result = match row {
         None => Ok(ServiceCredentialVerification::NotAuthorized),
         Some(r) => {
             let secret_hash: String = r.get("secret_hash");
@@ -277,7 +279,9 @@ pub async fn verify_service_credentials(
                 Ok(ServiceCredentialVerification::WrongSecret)
             }
         }
-    }
+    };
+    transaction.commit().await?;
+    result
 }
 
 /// Returns the persisted tenant boundary for an existing service client.
@@ -288,6 +292,8 @@ pub async fn get_service_client_scope(
     pool: &PgPool,
     service_id: &str,
 ) -> Result<Option<ServiceClientScope>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let row = sqlx::query(
         r#"
         SELECT scope_kind, organization_id
@@ -296,13 +302,15 @@ pub async fn get_service_client_scope(
         "#,
     )
     .bind(service_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
 
-    Ok(row.map(|row| ServiceClientScope {
+    let scope = row.map(|row| ServiceClientScope {
         scope_kind: row.get("scope_kind"),
         organization_id: row.get("organization_id"),
-    }))
+    });
+    transaction.commit().await?;
+    Ok(scope)
 }
 
 /// 获取单个服务客户端信息
@@ -335,6 +343,9 @@ pub async fn get_service_client_in_organization(
     organization_id: &str,
     service_id: &str,
 ) -> Result<Option<ServiceInfo>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_public_tenant_context_for_organization(&mut transaction, organization_id)
+        .await?;
     let row = sqlx::query(
         "SELECT service_id, name, description, scope_kind, organization_id, allowed_scopes,
                 allowed_audiences, active, integration_type, introspection_allowed,
@@ -348,10 +359,12 @@ pub async fn get_service_client_in_organization(
     )
     .bind(service_id)
     .bind(organization_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
 
-    Ok(row.map(service_info_from_row))
+    let service = row.map(service_info_from_row);
+    transaction.commit().await?;
+    Ok(service)
 }
 
 /// Read one organization service only after deriving Tenant scope from an active manager.
@@ -671,6 +684,8 @@ pub async fn update_service_client_as_organization_manager(
 }
 
 pub async fn service_introspection_allowed(pool: &PgPool, service_id: &str) -> Result<bool> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let row = sqlx::query(
         "SELECT introspection_allowed
          FROM service_clients
@@ -680,21 +695,27 @@ pub async fn service_introspection_allowed(pool: &PgPool, service_id: &str) -> R
            AND organization_id IS NULL",
     )
     .bind(service_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
 
-    Ok(row
+    let allowed = row
         .map(|r| r.get::<bool, _>("introspection_allowed"))
-        .unwrap_or(false))
+        .unwrap_or(false);
+    transaction.commit().await?;
+    Ok(allowed)
 }
 
 /// Return whether a service still exists and is enabled for tokens issued in its name.
 pub async fn service_client_is_active(pool: &PgPool, service_id: &str) -> Result<bool> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let row = sqlx::query("SELECT active FROM service_clients WHERE service_id = $1")
         .bind(service_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *transaction)
         .await?;
-    Ok(row.map(|row| row.get::<bool, _>("active")).unwrap_or(false))
+    let active = row.map(|row| row.get::<bool, _>("active")).unwrap_or(false);
+    transaction.commit().await?;
+    Ok(active)
 }
 
 /// Verifies that a service token still names the same live machine identity.
@@ -708,6 +729,8 @@ pub async fn service_token_context_is_active(
     expected_principal_id: Option<&str>,
     expected_organization_id: Option<&str>,
 ) -> Result<bool> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let row = sqlx::query(
         r#"
         SELECT 1
@@ -747,10 +770,12 @@ pub async fn service_token_context_is_active(
     .bind(service_id)
     .bind(expected_principal_id)
     .bind(expected_organization_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
 
-    Ok(row.is_some())
+    let active = row.is_some();
+    transaction.commit().await?;
+    Ok(active)
 }
 
 /// 轮换服务密钥
