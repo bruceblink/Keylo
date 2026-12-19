@@ -4,9 +4,10 @@
 //! source fixed to one Organization cannot be read through another Tenant.
 
 use keylo::db::{
-    create_identity_source_scoped, create_user, get_principal_by_ref, init_db_pool,
-    list_identity_sources_scoped, run_migrations, upsert_organization_membership,
-    CreateIdentitySourceParams,
+    create_external_user_mapping, create_identity_source_scoped, create_user, get_principal_by_ref,
+    init_db_pool, list_identity_sources_scoped, list_linked_oidc_identity_sources_scoped,
+    run_migrations, unlink_external_user_mapping_for_user_scoped, update_identity_source,
+    upsert_organization_membership, CreateIdentitySourceParams, UpdateIdentitySourceParams,
 };
 use serde_json::json;
 use sqlx::PgPool;
@@ -176,5 +177,106 @@ async fn identity_source_admin_paths_require_verified_tenant_or_global_scope() {
         .execute(&pool)
         .await
         .expect("clean second Tenant");
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the K3 Rust acceptance step"]
+async fn identity_source_user_links_and_update_use_verified_scope() {
+    let pool = test_pool().await;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let config = json!({
+        "issuer": "https://idp.example.test/",
+        "client_id": "k3-link-client",
+        "client_secret": "k3-link-secret",
+        "redirect_uri": "https://keylo.example.test/callback"
+    });
+    let claim_mapping = json!({});
+    let username = format!("k3-link-user-{suffix}");
+    let user = create_user(
+        &pool,
+        &username,
+        &format!("{username}@example.test"),
+        Some("K3-Link-Password#123"),
+    )
+    .await
+    .expect("create linked identity user");
+    sqlx::query("UPDATE users SET user_class = 'internal_employee' WHERE id = $1")
+        .bind(&user.id)
+        .execute(&pool)
+        .await
+        .expect("classify linked identity user");
+    let principal = get_principal_by_ref(&pool, "user", &user.id)
+        .await
+        .expect("read linked identity principal")
+        .expect("linked identity principal must exist");
+    upsert_organization_membership(&pool, "org-internal", &principal.id, "active", None, None)
+        .await
+        .expect("create linked identity membership");
+
+    let source = create_identity_source_scoped(
+        &pool,
+        Some(&principal.id),
+        Some("org-internal"),
+        source_params(
+            &format!("k3-link-source-{suffix}"),
+            Some("org-internal"),
+            &config,
+            &claim_mapping,
+        ),
+    )
+    .await
+    .expect("create linked identity source");
+    let provider = format!("oidc_upstream:{}", source.id);
+    create_external_user_mapping(&pool, &provider, "auth0|github-k3-user", &user.id, None)
+        .await
+        .expect("create linked identity mapping");
+
+    let linked = list_linked_oidc_identity_sources_scoped(&pool, &user.id)
+        .await
+        .expect("list linked identity sources in user scope");
+    assert!(linked.iter().any(|item| item.source_id == source.id));
+
+    let updated = update_identity_source(
+        &pool,
+        UpdateIdentitySourceParams {
+            id: &source.id,
+            display_name: Some("Updated K3 Link Source"),
+            description: None,
+            config: None,
+            claim_mapping: None,
+            jit_enabled: None,
+            auto_link_enabled: None,
+            active: None,
+            allowed_user_class: None,
+            organization_strategy: None,
+            organization_id: None,
+        },
+        Some(&principal.id),
+        Some(&principal.id),
+        Some("org-internal"),
+    )
+    .await
+    .expect("update identity source in verified scope")
+    .expect("identity source must exist");
+    assert_eq!(updated.display_name, "Updated K3 Link Source");
+
+    assert_eq!(
+        unlink_external_user_mapping_for_user_scoped(&pool, &user.id, &provider)
+            .await
+            .expect("unlink identity mapping in verified scope"),
+        keylo::db::ExternalUserMappingUnlinkResult::Unlinked
+    );
+
+    sqlx::query("DELETE FROM identity_sources WHERE id = $1")
+        .bind(&source.id)
+        .execute(&pool)
+        .await
+        .expect("clean linked identity source");
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(&user.id)
+        .execute(&pool)
+        .await
+        .expect("clean linked identity user");
     pool.close().await;
 }

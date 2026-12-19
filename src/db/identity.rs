@@ -1,6 +1,6 @@
 use anyhow::Result;
 use serde_json::Value;
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::models::{
@@ -56,6 +56,22 @@ async fn begin_identity_scope_transaction<'a>(
         )
         .await?;
     } else {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
+    Ok(transaction)
+}
+
+/// Start a scope for a user-owned identity operation. A user with one active
+/// Tenant uses that verified membership; a platform-only user uses Global.
+async fn begin_user_identity_scope_transaction<'a>(
+    pool: &'a PgPool,
+    user_id: &str,
+) -> Result<Transaction<'a, Postgres>> {
+    let mut transaction = pool.begin().await?;
+    if crate::db::set_tenant_context_for_user(&mut transaction, user_id)
+        .await?
+        .is_none()
+    {
         crate::db::set_global_scope(&mut transaction).await?;
     }
     Ok(transaction)
@@ -356,6 +372,29 @@ pub async fn get_identity_source_scoped(
     Ok(source)
 }
 
+/// Read an identity source inside the caller's user-derived Tenant scope.
+pub async fn get_identity_source_for_user_scoped(
+    pool: &PgPool,
+    user_id: &str,
+    id: &str,
+) -> Result<Option<IdentitySource>> {
+    let mut transaction = begin_user_identity_scope_transaction(pool, user_id).await?;
+    let source = sqlx::query_as::<_, IdentitySource>(
+        r#"
+        SELECT id, name, source_type, display_name, description, config, claim_mapping,
+               jit_enabled, auto_link_enabled, active, allowed_user_class,
+               organization_strategy, organization_id, created_at, updated_at
+        FROM identity_sources
+        WHERE id = $1
+        "#,
+    )
+    .bind(id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(source)
+}
+
 /// Find an active identity source by its stable public name.
 pub async fn get_active_identity_source_by_name(
     pool: &PgPool,
@@ -389,6 +428,39 @@ pub async fn list_linked_oidc_identity_sources(
     .await?)
 }
 
+/// List linked upstream sources inside the user's verified Tenant scope.
+/// A user without an active membership remains in explicit Global scope so
+/// platform-scoped links retain the existing behavior without leaking a
+/// transaction-local setting into the pool.
+pub async fn list_linked_oidc_identity_sources_scoped(
+    pool: &PgPool,
+    user_id: &str,
+) -> Result<Vec<LinkedOidcIdentitySource>> {
+    let mut transaction = pool.begin().await?;
+    if crate::db::set_tenant_context_for_user(&mut transaction, user_id)
+        .await?
+        .is_none()
+    {
+        crate::db::set_global_scope(&mut transaction).await?;
+    }
+    let sources = sqlx::query_as::<_, LinkedOidcIdentitySource>(
+        r#"
+        SELECT source.id AS source_id, source.name, source.display_name,
+               mapping.created_at AS linked_at
+        FROM external_user_mappings AS mapping
+        INNER JOIN identity_sources AS source
+            ON mapping.provider = CONCAT('oidc_upstream:', source.id)
+        WHERE mapping.user_id = $1
+        ORDER BY mapping.created_at DESC
+        "#,
+    )
+    .bind(user_id)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(sources)
+}
+
 /// List local users linked to one upstream source without returning external subject values.
 pub async fn list_oidc_identity_source_links(
     pool: &PgPool,
@@ -411,6 +483,162 @@ pub async fn list_oidc_identity_source_links(
     .await?)
 }
 
+/// List users linked to one source after checking the administrator's scope.
+pub async fn list_oidc_identity_source_links_scoped(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    source_id: &str,
+) -> Result<Vec<OidcIdentitySourceLink>> {
+    let mut transaction =
+        begin_identity_scope_transaction(pool, principal_id, organization_id).await?;
+    let links = sqlx::query_as::<_, OidcIdentitySourceLink>(
+        r#"
+        SELECT user_record.id AS user_id,
+               user_record.username,
+               user_record.email,
+               mapping.created_at AS linked_at
+        FROM external_user_mappings AS mapping
+        INNER JOIN users AS user_record ON user_record.id = mapping.user_id
+        INNER JOIN identity_sources AS source
+            ON source.id = $1
+           AND mapping.provider = CONCAT('oidc_upstream:', source.id)
+        WHERE ($2::text IS NULL OR source.organization_id = $2)
+        ORDER BY mapping.created_at DESC, user_record.id
+        "#,
+    )
+    .bind(source_id)
+    .bind(organization_id)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(links)
+}
+
+/// Remove one linked source inside a verified Tenant or Global transaction.
+/// The last-login-method guard matches the existing user-domain operation;
+/// this wrapper only adds the database scope and connection-pool boundary.
+pub async fn unlink_external_user_mapping_scoped(
+    pool: &PgPool,
+    principal_id: Option<&str>,
+    organization_id: Option<&str>,
+    provider: &str,
+    user_id: &str,
+) -> Result<crate::db::ExternalUserMappingUnlinkResult> {
+    let mut transaction =
+        begin_identity_scope_transaction(pool, principal_id, organization_id).await?;
+    let user = sqlx::query(
+        "SELECT password_hash IS NOT NULL AS has_password FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some(user) = user else {
+        transaction.commit().await?;
+        return Ok(crate::db::ExternalUserMappingUnlinkResult::NotFound);
+    };
+    let mapping_exists = sqlx::query(
+        "SELECT 1 FROM external_user_mappings WHERE provider = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(provider)
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .is_some();
+    if !mapping_exists {
+        transaction.commit().await?;
+        return Ok(crate::db::ExternalUserMappingUnlinkResult::NotFound);
+    }
+
+    let has_password: bool = user.get("has_password");
+    let has_other_external_mapping = sqlx::query(
+        "SELECT 1 FROM external_user_mappings WHERE user_id = $1 AND provider <> $2 LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(provider)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .is_some();
+    let has_oauth_account =
+        sqlx::query("SELECT 1 FROM user_oauth_accounts WHERE user_id = $1 LIMIT 1")
+            .bind(user_id)
+            .fetch_optional(&mut *transaction)
+            .await?
+            .is_some();
+    if !has_password && !has_other_external_mapping && !has_oauth_account {
+        transaction.commit().await?;
+        return Ok(crate::db::ExternalUserMappingUnlinkResult::LastLoginMethod);
+    }
+
+    sqlx::query("DELETE FROM external_user_mappings WHERE provider = $1 AND user_id = $2")
+        .bind(provider)
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(crate::db::ExternalUserMappingUnlinkResult::Unlinked)
+}
+
+/// Remove one linked source for the current user after deriving its scope from
+/// active memberships. The client cannot select a Tenant identifier here.
+pub async fn unlink_external_user_mapping_for_user_scoped(
+    pool: &PgPool,
+    user_id: &str,
+    provider: &str,
+) -> Result<crate::db::ExternalUserMappingUnlinkResult> {
+    let mut transaction = begin_user_identity_scope_transaction(pool, user_id).await?;
+    let user = sqlx::query(
+        "SELECT password_hash IS NOT NULL AS has_password FROM users WHERE id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some(user) = user else {
+        transaction.commit().await?;
+        return Ok(crate::db::ExternalUserMappingUnlinkResult::NotFound);
+    };
+    let mapping_exists = sqlx::query(
+        "SELECT 1 FROM external_user_mappings WHERE provider = $1 AND user_id = $2 LIMIT 1",
+    )
+    .bind(provider)
+    .bind(user_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .is_some();
+    if !mapping_exists {
+        transaction.commit().await?;
+        return Ok(crate::db::ExternalUserMappingUnlinkResult::NotFound);
+    }
+
+    let has_password: bool = user.get("has_password");
+    let has_other_external_mapping = sqlx::query(
+        "SELECT 1 FROM external_user_mappings WHERE user_id = $1 AND provider <> $2 LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(provider)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .is_some();
+    let has_oauth_account =
+        sqlx::query("SELECT 1 FROM user_oauth_accounts WHERE user_id = $1 LIMIT 1")
+            .bind(user_id)
+            .fetch_optional(&mut *transaction)
+            .await?
+            .is_some();
+    if !has_password && !has_other_external_mapping && !has_oauth_account {
+        transaction.commit().await?;
+        return Ok(crate::db::ExternalUserMappingUnlinkResult::LastLoginMethod);
+    }
+
+    sqlx::query("DELETE FROM external_user_mappings WHERE provider = $1 AND user_id = $2")
+        .bind(provider)
+        .bind(user_id)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(crate::db::ExternalUserMappingUnlinkResult::Unlinked)
+}
+
 /// Update one source and atomically invalidate OIDC state when its trust boundary changes.
 ///
 /// The actor is recorded with the security event, so a failed audit write rolls back the
@@ -419,8 +647,11 @@ pub async fn update_identity_source(
     pool: &PgPool,
     params: UpdateIdentitySourceParams<'_>,
     actor: Option<&str>,
+    principal_id: Option<&str>,
+    scope_organization_id: Option<&str>,
 ) -> Result<Option<IdentitySource>> {
-    let mut transaction = pool.begin().await?;
+    let mut transaction =
+        begin_identity_scope_transaction(pool, principal_id, scope_organization_id).await?;
     let previous = sqlx::query_as::<_, IdentitySource>(
         r#"
         SELECT id, name, source_type, display_name, description, config, claim_mapping,
@@ -438,6 +669,11 @@ pub async fn update_identity_source(
         transaction.commit().await?;
         return Ok(None);
     };
+    if let Some(scope_organization_id) = scope_organization_id {
+        if previous.organization_id.as_deref() != Some(scope_organization_id) {
+            anyhow::bail!("identity_source_organization_scope_mismatch");
+        }
+    }
     let new_allowed_user_class = params
         .allowed_user_class
         .unwrap_or(&previous.allowed_user_class);

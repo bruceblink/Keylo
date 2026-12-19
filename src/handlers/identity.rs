@@ -920,20 +920,30 @@ pub async fn get_identity_source(
 
 /// List safely redacted local users associated with one upstream OIDC identity source.
 pub async fn list_oidc_identity_source_links(
+    claims: Claims,
     State(state): State<AppState>,
     Path(source_id): Path<String>,
 ) -> Result<Json<Value>, AuthError> {
     let db = require_db(&state)?;
-    let source = identity_db::get_identity_source(db, &source_id)
-        .await
-        .map_err(|error| AuthError::DatabaseError(error.to_string()))?
-        .filter(|source| source.source_type == "oidc_upstream")
-        .ok_or(AuthError::NotFound)?;
-    let links = identity_db::list_oidc_identity_source_links(db, &source.id)
-        .await
-        .map_err(|_| {
-            AuthError::DatabaseError("Failed to list identity source links".to_string())
-        })?;
+    let (scope_principal_id, scope_organization_id) = identity_admin_scope(&claims)?;
+    let source = identity_db::get_identity_source_scoped(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &source_id,
+    )
+    .await
+    .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+    .filter(|source| source.source_type == "oidc_upstream")
+    .ok_or(AuthError::NotFound)?;
+    let links = identity_db::list_oidc_identity_source_links_scoped(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &source.id,
+    )
+    .await
+    .map_err(|_| AuthError::DatabaseError("Failed to list identity source links".to_string()))?;
     Ok(Json(json!({"source_id": source.id, "links": links})))
 }
 
@@ -944,15 +954,27 @@ pub async fn unlink_oidc_identity_source_link(
     Path((source_id, user_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AuthError> {
     let db = require_db(&state)?;
-    let source = identity_db::get_identity_source(db, &source_id)
-        .await
-        .map_err(|error| AuthError::DatabaseError(error.to_string()))?
-        .filter(|source| source.source_type == "oidc_upstream")
-        .ok_or(AuthError::NotFound)?;
+    let (scope_principal_id, scope_organization_id) = identity_admin_scope(&claims)?;
+    let source = identity_db::get_identity_source_scoped(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &source_id,
+    )
+    .await
+    .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+    .filter(|source| source.source_type == "oidc_upstream")
+    .ok_or(AuthError::NotFound)?;
     let provider = oidc_mapping_provider(&source);
-    match crate::db::unlink_external_user_mapping(db, &provider, &user_id)
-        .await
-        .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+    match identity_db::unlink_external_user_mapping_scoped(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &provider,
+        &user_id,
+    )
+    .await
+    .map_err(|error| AuthError::DatabaseError(error.to_string()))?
     {
         crate::db::ExternalUserMappingUnlinkResult::NotFound => Err(AuthError::NotFound),
         crate::db::ExternalUserMappingUnlinkResult::LastLoginMethod => Err(AuthError::Conflict(
@@ -1258,10 +1280,16 @@ pub async fn update_identity_source(
     let claim_mapping = optional_json_object("claim_mapping", payload.claim_mapping)?;
 
     let db = require_db(&state)?;
-    let existing = identity_db::get_identity_source(db, &source_id)
-        .await
-        .map_err(|e| AuthError::DatabaseError(e.to_string()))?
-        .ok_or(AuthError::NotFound)?;
+    let (scope_principal_id, scope_organization_id) = identity_admin_scope(&claims)?;
+    let existing = identity_db::get_identity_source_scoped(
+        db,
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
+        &source_id,
+    )
+    .await
+    .map_err(|e| AuthError::DatabaseError(e.to_string()))?
+    .ok_or(AuthError::NotFound)?;
     if let Some(config) = config.as_mut() {
         preserve_redacted_identity_secrets(&existing.config, config);
         validate_identity_source_config(&existing.source_type, config)?;
@@ -1309,6 +1337,8 @@ pub async fn update_identity_source(
             organization_id: organization_id.as_deref(),
         },
         Some(&claims.sub),
+        scope_principal_id.as_deref(),
+        scope_organization_id.as_deref(),
     )
     .await
     .map_err(map_identity_source_persistence_error)?
@@ -1328,13 +1358,13 @@ pub async fn unlink_oidc_upstream_identity(
     }
     let user_id = claims.uid.as_deref().ok_or(AuthError::Unauthorized)?;
     let db = require_db(&state)?;
-    let source = identity_db::get_identity_source(db, &source_id)
+    let source = identity_db::get_identity_source_for_user_scoped(db, user_id, &source_id)
         .await
         .map_err(|error| AuthError::DatabaseError(error.to_string()))?
         .filter(|source| source.source_type == "oidc_upstream")
         .ok_or(AuthError::NotFound)?;
     let provider = oidc_mapping_provider(&source);
-    match crate::db::unlink_external_user_mapping(db, &provider, user_id)
+    match identity_db::unlink_external_user_mapping_for_user_scoped(db, user_id, &provider)
         .await
         .map_err(|error| AuthError::DatabaseError(error.to_string()))?
     {
@@ -1383,7 +1413,7 @@ pub async fn list_my_oidc_upstream_identities(
     }
     let user_id = claims.uid.as_deref().ok_or(AuthError::Unauthorized)?;
     let db = require_db(&state)?;
-    let identity_sources = identity_db::list_linked_oidc_identity_sources(db, user_id)
+    let identity_sources = identity_db::list_linked_oidc_identity_sources_scoped(db, user_id)
         .await
         .map_err(|_| {
             AuthError::DatabaseError("Failed to list linked identity sources".to_string())
