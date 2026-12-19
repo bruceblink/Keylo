@@ -28,6 +28,7 @@ pub mod resource;
 pub mod security_state;
 pub mod service;
 pub mod settings;
+pub mod tenant;
 pub mod user;
 
 pub use customer_support::*;
@@ -48,6 +49,7 @@ pub use resource::*;
 pub use security_state::*;
 pub use service::*;
 pub use settings::*;
+pub use tenant::*;
 pub use user::*;
 
 fn token_hash(token: &str) -> String {
