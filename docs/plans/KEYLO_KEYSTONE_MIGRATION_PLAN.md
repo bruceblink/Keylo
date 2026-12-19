@@ -37,6 +37,8 @@ K1.5 追加证据：只读 Redis inventory Rust 预演在 Redis 8 fixture 中通
 退出：真实 PostgreSQL-only 生产启动、重启、登录、OIDC、限流、故障、迁移测试全通过；安全行为不弱于基线。旧生产 Redis 状态迁移/失效处理单独演练，不能默认清空账号锁定或额度。
 
 ### K2 — Cluster-ready IAM
+
+K2.1 JWT keyset 纯校验切片已补充固定时钟 helper：passive `expires_at > now` 才可验签，等于、早于当前时间、unknown/retired `kid` 均拒绝；active/passive `kid` 不重复，现有 rotation/rollback/reload 和 persistence failure 保持原文件语义。Rust 单测覆盖固定边界；双进程共享 keyset、HA 存储、生产密钥窗口和跨节点协调仍未完成。
 统一签名 keyset、加密根密钥、跨节点签发/轮换/回滚/恢复；统一会话、撤销、MFA、issuer/cookie；无黏性双实例，通知丢失、滚动兼容、数据库故障场景；明确离线 JWT 与在线撤销语义。密钥迁移不重生成旧密钥。退出：实际两个进程共享数据库通过安全与并发矩阵；数据库高可用另行验收，不夸大保证。
 
 ### K3 — Multi-tenancy Foundation

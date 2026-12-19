@@ -172,6 +172,24 @@ struct KeyPair {
     expires_at: Option<i64>,
 }
 
+/// 固定时钟下判断 key 是否仍可用于验证。到期时刻本身不可用。
+pub(crate) fn jwt_key_is_live_at(expires_at: Option<i64>, now: i64) -> bool {
+    match expires_at {
+        Some(expires_at) => expires_at > now,
+        None => true,
+    }
+}
+
+/// 固定时钟下判断 passive kid 是否可以参与验签。
+pub(crate) fn jwt_passive_key_matches(
+    requested_kid: &str,
+    key_id: &str,
+    expires_at: Option<i64>,
+    now: i64,
+) -> bool {
+    requested_kid == key_id && jwt_key_is_live_at(expires_at, now)
+}
+
 impl KeyPair {
     fn from_pem(
         key_id: String,
@@ -215,7 +233,7 @@ impl KeyPair {
     }
 
     fn is_live(&self, now: i64) -> bool {
-        self.expires_at.is_none_or(|expires_at| expires_at > now)
+        jwt_key_is_live_at(self.expires_at, now)
     }
 }
 
@@ -500,10 +518,12 @@ impl Keys {
             return decode(token, &active.decoding, validation);
         }
         let passive = self.passive.read().expect("JWT passive key lock poisoned");
-        let Some(key) = passive
-            .iter()
-            .find(|key| header.kid.as_deref() == Some(key.key_id.as_str()) && key.is_live(now))
-        else {
+        let Some(key) = passive.iter().find(|key| {
+            header
+                .kid
+                .as_deref()
+                .is_some_and(|kid| jwt_passive_key_matches(kid, &key.key_id, key.expires_at, now))
+        }) else {
             return Err(jsonwebtoken::errors::Error::from(ErrorKind::InvalidToken));
         };
         decode(token, &key.decoding, validation)
@@ -629,6 +649,44 @@ mod tests {
             iat: chrono::Utc::now().timestamp(),
             jti: "rotation-test-jti".to_string(),
         }
+    }
+
+    #[test]
+    fn passive_key_liveness_uses_strict_fixed_clock_boundary() {
+        let now = 1_700_000_000;
+        assert!(jwt_key_is_live_at(Some(now + 1), now));
+        assert!(!jwt_key_is_live_at(Some(now), now));
+        assert!(!jwt_key_is_live_at(Some(now - 1), now));
+        assert!(jwt_key_is_live_at(None, now));
+    }
+
+    #[test]
+    fn passive_kid_selection_rejects_unknown_and_retired_keys() {
+        let now = 1_700_000_000;
+        assert!(jwt_passive_key_matches(
+            "passive",
+            "passive",
+            Some(now + 1),
+            now
+        ));
+        assert!(!jwt_passive_key_matches(
+            "unknown",
+            "passive",
+            Some(now + 1),
+            now
+        ));
+        assert!(!jwt_passive_key_matches(
+            "passive",
+            "passive",
+            Some(now),
+            now
+        ));
+        assert!(!jwt_passive_key_matches(
+            "passive",
+            "passive",
+            Some(now - 1),
+            now
+        ));
     }
 
     #[tokio::test]
