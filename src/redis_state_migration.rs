@@ -590,11 +590,6 @@ async fn target_state(
         let Some(bucket_start) = Utc.timestamp_opt(bucket_epoch, 0).single() else {
             return Ok(MigrationTargetState::Mismatch);
         };
-        let Some(expires_at) =
-            bucket_start.checked_add_signed(chrono::Duration::seconds(rate_window_seconds))
-        else {
-            return Ok(MigrationTargetState::Mismatch);
-        };
         let count = value.parse::<i64>().unwrap_or_default();
         let Some(digest) = mapping_digest(mapping) else {
             return Ok(MigrationTargetState::Mismatch);
@@ -616,16 +611,12 @@ async fn target_state(
             Some((_, _, None, None, None, None)) => MigrationTargetState::Legacy,
             Some((
                 stored_count,
-                stored_expires,
+                _stored_expires,
                 Some(1),
                 Some(1),
                 Some(namespace),
                 Some(logical),
-            )) if stored_count == count
-                && stored_expires == expires_at
-                && namespace == key_prefix
-                && logical == logical_key =>
-            {
+            )) if stored_count == count && namespace == key_prefix && logical == logical_key => {
                 MigrationTargetState::Matching
             }
             Some(_) => MigrationTargetState::Mismatch,
@@ -779,6 +770,199 @@ struct OAuthMigrationCandidate {
     payload: Value,
     expires_at: DateTime<Utc>,
     digest: [u8; 32],
+}
+
+struct RateMigrationCandidate {
+    scope: &'static str,
+    logical_key: String,
+    digest: [u8; 32],
+    bucket_start: DateTime<Utc>,
+    expires_at: DateTime<Utc>,
+    count: i64,
+}
+
+/// 显式执行 rate Redis→PostgreSQL apply。
+///
+/// 该入口只处理 `auth:rate`。它要求传入的只读计划保持不变，并在一个
+/// PostgreSQL 事务中写入 v1 metadata。Redis key 不会删除或修改；lock、
+/// OAuth、AppState、TTL 转换策略和回滚不属于该入口。
+pub async fn apply_rate_state_migration(
+    redis_url: &str,
+    pool: &PgPool,
+    key_prefix: &str,
+    rate_window_seconds: i64,
+    expected: &MigrationPlanSummary,
+) -> anyhow::Result<MigrationPlanSummary> {
+    let current = build_redis_state_migration_plan_with_target(
+        redis_url,
+        pool,
+        key_prefix,
+        rate_window_seconds,
+    )
+    .await?;
+    if &current != expected {
+        return Err(anyhow::anyhow!("migration_plan_changed"));
+    }
+    if current
+        .by_family
+        .get("auth:rate")
+        .is_some_and(|family| family.conflicts > 0 || family.invalid > 0)
+    {
+        return Err(anyhow::anyhow!("rate_migration_conflict"));
+    }
+    let candidates = read_rate_candidates(redis_url, key_prefix, rate_window_seconds).await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|_| anyhow::anyhow!("postgres transaction unavailable"))?;
+    for candidate in candidates {
+        let row: Option<RateTargetRow> = sqlx::query_as(
+            "SELECT \"count\", expires_at, key_version, key_family,
+                    key_namespace, key_logical_key
+             FROM public.security_rate_buckets
+             WHERE scope = $1 AND key_digest = $2 AND bucket_start = $3",
+        )
+        .bind(candidate.scope)
+        .bind(candidate.digest.to_vec())
+        .bind(candidate.bucket_start)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|_| anyhow::anyhow!("postgres read unavailable"))?;
+        match row {
+            None => {
+                sqlx::query(
+                    "INSERT INTO public.security_rate_buckets
+                         (scope, key_digest, bucket_start, \"count\", expires_at,
+                          key_version, key_family, key_namespace, key_logical_key)
+                     VALUES ($1, $2, $3, $4, $5, 1, 1, $6, $7)",
+                )
+                .bind(candidate.scope)
+                .bind(candidate.digest.to_vec())
+                .bind(candidate.bucket_start)
+                .bind(candidate.count)
+                .bind(candidate.expires_at)
+                .bind(key_prefix)
+                .bind(&candidate.logical_key)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|_| anyhow::anyhow!("rate migration insert failed"))?;
+            }
+            Some((stored_count, _, Some(1), Some(1), Some(namespace), Some(logical)))
+                if stored_count == candidate.count
+                    && namespace == key_prefix
+                    && logical == candidate.logical_key => {}
+            Some((_, _, None, None, None, None)) => {
+                return Err(anyhow::anyhow!("rate_migration_conflict"));
+            }
+            Some(_) => return Err(anyhow::anyhow!("rate_migration_conflict")),
+        }
+    }
+    transaction
+        .commit()
+        .await
+        .map_err(|_| anyhow::anyhow!("rate migration commit failed"))?;
+    build_redis_state_migration_plan_with_target(redis_url, pool, key_prefix, rate_window_seconds)
+        .await
+}
+
+async fn read_rate_candidates(
+    redis_url: &str,
+    key_prefix: &str,
+    rate_window_seconds: i64,
+) -> anyhow::Result<Vec<RateMigrationCandidate>> {
+    if !(1..=365 * 24 * 60 * 60).contains(&rate_window_seconds) {
+        return Err(anyhow::anyhow!("invalid_rate_window"));
+    }
+    let client =
+        redis::Client::open(redis_url).map_err(|_| anyhow::anyhow!("redis unavailable"))?;
+    let mut connection = client
+        .get_multiplexed_async_connection()
+        .await
+        .map_err(|_| anyhow::anyhow!("redis unavailable"))?;
+    let server_time_ms = redis_server_time_ms(&mut connection)
+        .await
+        .map_err(|_| anyhow::anyhow!("redis time unavailable"))?;
+    let pattern = format!("{key_prefix}:auth:rate:*");
+    let mut cursor = 0_u64;
+    let mut candidates = Vec::new();
+    loop {
+        let (next, keys): (u64, Vec<String>) = redis::cmd("SCAN")
+            .arg(cursor)
+            .arg("MATCH")
+            .arg(&pattern)
+            .arg("COUNT")
+            .arg(256)
+            .query_async(&mut connection)
+            .await
+            .map_err(|_| anyhow::anyhow!("redis scan unavailable"))?;
+        for key in keys {
+            let suffix = key
+                .strip_prefix(&format!("{key_prefix}:"))
+                .unwrap_or_default();
+            let Some(rest) = suffix.strip_prefix("auth:rate:") else {
+                continue;
+            };
+            let Some((logical_key, bucket_text)) = rest.rsplit_once(':') else {
+                return Err(anyhow::anyhow!("rate key invalid"));
+            };
+            let bucket = bucket_text
+                .parse::<i64>()
+                .ok()
+                .filter(|bucket| *bucket >= 0)
+                .ok_or_else(|| anyhow::anyhow!("rate bucket invalid"))?;
+            let Some(scope) = legacy_rate_scope(logical_key) else {
+                return Err(anyhow::anyhow!("rate scope unmapped"));
+            };
+            let mapping = crate::redis_inventory::map_legacy_suffix(key_prefix, suffix);
+            let Some(digest) = mapping_digest(&mapping) else {
+                return Err(anyhow::anyhow!("rate mapping invalid"));
+            };
+            let count_text: String = connection
+                .get(&key)
+                .await
+                .map_err(|_| anyhow::anyhow!("rate value unavailable"))?;
+            let count = count_text
+                .parse::<i64>()
+                .ok()
+                .filter(|count| *count >= 0)
+                .ok_or_else(|| anyhow::anyhow!("rate count invalid"))?;
+            let ttl_ms: i64 = redis::cmd("PTTL")
+                .arg(&key)
+                .query_async(&mut connection)
+                .await
+                .map_err(|_| anyhow::anyhow!("redis ttl unavailable"))?;
+            if ttl_ms <= 0 {
+                return Err(anyhow::anyhow!("rate ttl invalid"));
+            }
+            let bucket_epoch = bucket
+                .checked_mul(rate_window_seconds)
+                .ok_or_else(|| anyhow::anyhow!("rate bucket invalid"))?;
+            let bucket_start = Utc
+                .timestamp_opt(bucket_epoch, 0)
+                .single()
+                .ok_or_else(|| anyhow::anyhow!("rate bucket invalid"))?;
+            let expires_at = Utc
+                .timestamp_millis_opt(server_time_ms.saturating_add(ttl_ms))
+                .single()
+                .ok_or_else(|| anyhow::anyhow!("rate expiry invalid"))?;
+            if expires_at <= bucket_start {
+                return Err(anyhow::anyhow!("rate expiry invalid"));
+            }
+            candidates.push(RateMigrationCandidate {
+                scope,
+                logical_key: logical_key.to_owned(),
+                digest: *digest,
+                bucket_start,
+                expires_at,
+                count,
+            });
+        }
+        cursor = next;
+        if cursor == 0 {
+            break;
+        }
+    }
+    Ok(candidates)
 }
 
 /// 显式执行 OAuth Redis→PostgreSQL apply。

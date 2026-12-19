@@ -6,7 +6,7 @@ use keylo::db::{init_db_pool, run_migrations};
 use keylo::models::{OAuthAuthorizationTransaction, OAuthProvider, OAuthTransactionPurpose};
 use keylo::redis_inventory::{map_legacy_suffix, LegacyKeyMapping};
 use keylo::redis_state_migration::{
-    apply_oauth_state_migration, build_redis_state_migration_plan,
+    apply_oauth_state_migration, apply_rate_state_migration, build_redis_state_migration_plan,
     build_redis_state_migration_plan_with_target, classify_mapping, MigrationClassification,
     MigrationPlanSummary, MigrationTargetState, MigrationValueKind,
 };
@@ -648,5 +648,150 @@ async fn oauth_apply_requires_expected_plan_and_keeps_redis_state() {
         .execute(&pool)
         .await
         .expect("clean conflict row");
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires isolated Redis 8 and PostgreSQL 17 fixtures"]
+async fn rate_apply_preserves_ttl_and_rejects_legacy_target() {
+    let redis_url = std::env::var("TEST_REDIS_URL").expect("TEST_REDIS_URL must be set");
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let pool = init_db_pool(&database_url)
+        .await
+        .expect("connect PostgreSQL fixture");
+    run_migrations(&pool)
+        .await
+        .expect("run PostgreSQL migrations");
+    let prefix = format!("keylo-rate-apply-{}", Uuid::new_v4().simple());
+    let logical = "source:apply";
+    let rate_key = SecurityStateKey::rate(&prefix, logical).expect("rate key");
+    let redis_key = format!("{prefix}:auth:rate:{logical}:42");
+    let client = redis::Client::open(redis_url.as_str()).expect("open Redis fixture");
+    let mut connection = client
+        .get_multiplexed_async_connection()
+        .await
+        .expect("connect Redis fixture");
+    redis::cmd("SET")
+        .arg(&redis_key)
+        .arg("5")
+        .arg("PX")
+        .arg(60_000)
+        .query_async::<()>(&mut connection)
+        .await
+        .expect("seed rate apply key");
+    let before_value: Option<String> = connection.get(&redis_key).await.expect("read rate before");
+    let expected = build_redis_state_migration_plan_with_target(&redis_url, &pool, &prefix, 60)
+        .await
+        .expect("read rate apply plan");
+    assert_eq!(expected.ready, 1);
+    let applied = apply_rate_state_migration(&redis_url, &pool, &prefix, 60, &expected)
+        .await
+        .expect("apply rate state");
+    assert_eq!(applied.already_present, 1);
+    let row: (i64, chrono::DateTime<Utc>, i16, i16, String, String) = sqlx::query_as(
+        "SELECT \"count\", expires_at, key_version, key_family,
+                key_namespace, key_logical_key
+         FROM public.security_rate_buckets WHERE key_digest = $1",
+    )
+    .bind(rate_key.digest())
+    .fetch_one(&pool)
+    .await
+    .expect("read applied rate row");
+    assert_eq!(row.0, 5);
+    assert_eq!(row.2, 1);
+    assert_eq!(row.3, 1);
+    assert_eq!(row.4, prefix);
+    assert_eq!(row.5, logical);
+    assert!(row.1 > Utc.timestamp_opt(42 * 60, 0).unwrap());
+    assert_eq!(
+        connection
+            .get::<_, Option<String>>(&redis_key)
+            .await
+            .unwrap(),
+        before_value
+    );
+    let expected_after =
+        build_redis_state_migration_plan_with_target(&redis_url, &pool, &prefix, 60)
+            .await
+            .expect("read repeated rate plan");
+    let repeated = apply_rate_state_migration(&redis_url, &pool, &prefix, 60, &expected_after)
+        .await
+        .expect("repeat rate apply");
+    assert_eq!(repeated.already_present, 1);
+    let row_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.security_rate_buckets WHERE key_digest = $1",
+    )
+    .bind(rate_key.digest())
+    .fetch_one(&pool)
+    .await
+    .expect("count repeated rate rows");
+    assert_eq!(row_count, 1);
+
+    let conflict_prefix = format!("keylo-rate-conflict-{}", Uuid::new_v4().simple());
+    let conflict_logical = "source:conflict";
+    let conflict_key =
+        SecurityStateKey::rate(&conflict_prefix, conflict_logical).expect("conflict rate key");
+    let conflict_redis_key = format!("{conflict_prefix}:auth:rate:{conflict_logical}:42");
+    redis::cmd("SET")
+        .arg(&conflict_redis_key)
+        .arg("3")
+        .arg("PX")
+        .arg(60_000)
+        .query_async::<()>(&mut connection)
+        .await
+        .expect("seed conflict rate key");
+    sqlx::query(
+        "INSERT INTO public.security_rate_buckets
+             (scope, key_digest, bucket_start, \"count\", expires_at)
+         VALUES ('source', $1, $2, 3, $3)",
+    )
+    .bind(conflict_key.digest())
+    .bind(Utc.timestamp_opt(42 * 60, 0).unwrap())
+    .bind(Utc.timestamp_opt(43 * 60, 0).unwrap())
+    .execute(&pool)
+    .await
+    .expect("seed legacy rate row");
+    let conflict_expected =
+        build_redis_state_migration_plan_with_target(&redis_url, &pool, &conflict_prefix, 60)
+            .await
+            .expect("read conflict rate plan");
+    assert!(apply_rate_state_migration(
+        &redis_url,
+        &pool,
+        &conflict_prefix,
+        60,
+        &conflict_expected
+    )
+    .await
+    .is_err());
+    let conflict_metadata: (Option<i16>, Option<i16>) = sqlx::query_as(
+        "SELECT key_version, key_family FROM public.security_rate_buckets WHERE key_digest = $1",
+    )
+    .bind(conflict_key.digest())
+    .fetch_one(&pool)
+    .await
+    .expect("read unchanged legacy rate metadata");
+    assert_eq!(conflict_metadata, (None, None));
+    assert_eq!(
+        connection
+            .get::<_, Option<String>>(&conflict_redis_key)
+            .await
+            .unwrap(),
+        Some("3".to_owned())
+    );
+
+    let _: usize = redis::cmd("DEL")
+        .arg(&[redis_key, conflict_redis_key])
+        .query_async(&mut connection)
+        .await
+        .expect("clean rate apply keys");
+    sqlx::query(
+        "DELETE FROM public.security_rate_buckets WHERE key_digest = $1 OR key_digest = $2",
+    )
+    .bind(rate_key.digest())
+    .bind(conflict_key.digest())
+    .execute(&pool)
+    .await
+    .expect("clean rate apply rows");
     pool.close().await;
 }
