@@ -1227,7 +1227,7 @@ pub async fn complete_oidc_upstream_login(
             .map_err(AuthError::InvalidRequest)?;
     let user = resolve_oidc_upstream_user(db, &current_source, &profile).await?;
     let organization_id =
-        identity_db::identity_source_login_organization(db, &current_source, &user.id)
+        identity_db::identity_source_login_organization_scoped(db, &current_source, &user.id)
             .await
             .map_err(|_| {
                 AuthError::DatabaseError(

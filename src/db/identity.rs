@@ -55,6 +55,9 @@ async fn begin_identity_scope_transaction<'a>(
     organization_id: Option<&str>,
 ) -> Result<Transaction<'a, Postgres>> {
     let mut transaction = pool.begin().await?;
+    // Resolve organization metadata from an explicit Global scope first. The
+    // helper may then narrow the same transaction to the verified Tenant.
+    crate::db::set_global_scope(&mut transaction).await?;
     if let Some(organization_id) = organization_id {
         let principal_id = principal_id
             .ok_or_else(|| anyhow::anyhow!("identity_source_tenant_scope_requires_principal"))?;
@@ -81,6 +84,7 @@ async fn begin_identity_source_public_scope_transaction<'a>(
     source: &IdentitySource,
 ) -> Result<Transaction<'a, Postgres>> {
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let source_is_active: bool = sqlx::query_scalar(
         "SELECT EXISTS(
             SELECT 1 FROM identity_sources
@@ -117,6 +121,7 @@ async fn begin_user_identity_scope_transaction<'a>(
     user_id: &str,
 ) -> Result<Transaction<'a, Postgres>> {
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     if crate::db::set_tenant_context_for_user(&mut transaction, user_id)
         .await?
         .is_none()
@@ -283,25 +288,7 @@ pub async fn list_identity_sources_page(
     limit: i64,
     offset: i64,
 ) -> Result<(Vec<IdentitySource>, bool)> {
-    let limit = limit.max(0);
-    let mut sources = sqlx::query_as::<_, IdentitySource>(
-        r#"
-        SELECT id, name, source_type, display_name, description, config, claim_mapping,
-               jit_enabled, auto_link_enabled, active, allowed_user_class,
-               organization_strategy, organization_id, created_at, updated_at
-        FROM identity_sources
-        ORDER BY created_at DESC
-        LIMIT $1 OFFSET $2
-        "#,
-    )
-    .bind(limit + 1)
-    .bind(offset.max(0))
-    .fetch_all(pool)
-    .await?;
-
-    let has_more = sources.len() > limit as usize;
-    sources.truncate(limit as usize);
-    Ok((sources, has_more))
+    list_identity_sources_page_scoped(pool, None, None, limit, offset).await
 }
 
 /// List identity sources inside an explicitly verified Tenant or Global scope.
@@ -338,19 +325,7 @@ pub async fn list_identity_sources_page_scoped(
 }
 
 pub async fn list_identity_sources(pool: &PgPool) -> Result<Vec<IdentitySource>> {
-    let sources = sqlx::query_as::<_, IdentitySource>(
-        r#"
-        SELECT id, name, source_type, display_name, description, config, claim_mapping,
-               jit_enabled, auto_link_enabled, active, allowed_user_class,
-               organization_strategy, organization_id, created_at, updated_at
-        FROM identity_sources
-        ORDER BY created_at DESC
-        "#,
-    )
-    .fetch_all(pool)
-    .await?;
-
-    Ok(sources)
+    list_identity_sources_scoped(pool, None, None).await
 }
 
 /// List all identity sources inside an explicitly verified Tenant or Global scope.
@@ -379,6 +354,8 @@ pub async fn list_identity_sources_scoped(
 }
 
 pub async fn get_identity_source(pool: &PgPool, id: &str) -> Result<Option<IdentitySource>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let source = sqlx::query_as::<_, IdentitySource>(
         r#"
         SELECT id, name, source_type, display_name, description, config, claim_mapping,
@@ -389,9 +366,18 @@ pub async fn get_identity_source(pool: &PgPool, id: &str) -> Result<Option<Ident
         "#,
     )
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
-
+    if let Some(source) = source.as_ref() {
+        if let Some(organization_id) = source.organization_id.as_deref() {
+            crate::db::set_public_tenant_context_for_organization(
+                &mut transaction,
+                organization_id,
+            )
+            .await?;
+        }
+    }
+    transaction.commit().await?;
     Ok(source)
 }
 
@@ -449,12 +435,25 @@ pub async fn get_active_identity_source_by_name(
     pool: &PgPool,
     name: &str,
 ) -> Result<Option<IdentitySource>> {
-    Ok(sqlx::query_as::<_, IdentitySource>(
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let source = sqlx::query_as::<_, IdentitySource>(
         "SELECT id, name, source_type, display_name, description, config, claim_mapping, jit_enabled, auto_link_enabled, active, allowed_user_class, organization_strategy, organization_id, created_at, updated_at FROM identity_sources WHERE name = $1 AND active = TRUE",
     )
     .bind(name)
-    .fetch_optional(pool)
-    .await?)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    if let Some(source) = source.as_ref() {
+        if let Some(organization_id) = source.organization_id.as_deref() {
+            crate::db::set_public_tenant_context_for_organization(
+                &mut transaction,
+                organization_id,
+            )
+            .await?;
+        }
+    }
+    transaction.commit().await?;
+    Ok(source)
 }
 
 /// Resolve one active upstream source for a public browser redirect while
@@ -464,6 +463,7 @@ pub async fn get_active_identity_source_by_name_public(
     name: &str,
 ) -> Result<Option<IdentitySource>> {
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let source = sqlx::query_as::<_, IdentitySource>(
         "SELECT id, name, source_type, display_name, description, config, claim_mapping,
                 jit_enabled, auto_link_enabled, active, allowed_user_class,
@@ -499,6 +499,7 @@ pub async fn get_identity_source_for_public_callback(
     source_id: &str,
 ) -> Result<Option<IdentitySource>> {
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     let source = sqlx::query_as::<_, IdentitySource>(
         "SELECT id, name, source_type, display_name, description, config, claim_mapping,
                 jit_enabled, auto_link_enabled, active, allowed_user_class,
@@ -532,19 +533,7 @@ pub async fn list_linked_oidc_identity_sources(
     pool: &PgPool,
     user_id: &str,
 ) -> Result<Vec<LinkedOidcIdentitySource>> {
-    Ok(sqlx::query_as::<_, LinkedOidcIdentitySource>(
-        r#"
-        SELECT source.id AS source_id, source.name, source.display_name, mapping.created_at AS linked_at
-        FROM external_user_mappings AS mapping
-        INNER JOIN identity_sources AS source
-            ON mapping.provider = CONCAT('oidc_upstream:', source.id)
-        WHERE mapping.user_id = $1 AND source.source_type = 'oidc_upstream'
-        ORDER BY mapping.created_at DESC
-        "#,
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await?)
+    list_linked_oidc_identity_sources_scoped(pool, user_id).await
 }
 
 /// List linked upstream sources inside the user's verified Tenant scope.
@@ -556,6 +545,7 @@ pub async fn list_linked_oidc_identity_sources_scoped(
     user_id: &str,
 ) -> Result<Vec<LinkedOidcIdentitySource>> {
     let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
     if crate::db::set_tenant_context_for_user(&mut transaction, user_id)
         .await?
         .is_none()
@@ -569,7 +559,7 @@ pub async fn list_linked_oidc_identity_sources_scoped(
         FROM external_user_mappings AS mapping
         INNER JOIN identity_sources AS source
             ON mapping.provider = CONCAT('oidc_upstream:', source.id)
-        WHERE mapping.user_id = $1
+        WHERE mapping.user_id = $1 AND source.source_type = 'oidc_upstream'
         ORDER BY mapping.created_at DESC
         "#,
     )
@@ -585,7 +575,21 @@ pub async fn list_oidc_identity_source_links(
     pool: &PgPool,
     source_id: &str,
 ) -> Result<Vec<OidcIdentitySourceLink>> {
-    Ok(sqlx::query_as::<_, OidcIdentitySourceLink>(
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let organization_id: Option<String> = sqlx::query_scalar(
+        "SELECT organization_id FROM identity_sources
+         WHERE id = $1 AND source_type = 'oidc_upstream'",
+    )
+    .bind(source_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .flatten();
+    if let Some(organization_id) = organization_id {
+        crate::db::set_public_tenant_context_for_organization(&mut transaction, &organization_id)
+            .await?;
+    }
+    let links = sqlx::query_as::<_, OidcIdentitySourceLink>(
         r#"
         SELECT user_record.id AS user_id,
                user_record.username,
@@ -598,8 +602,10 @@ pub async fn list_oidc_identity_source_links(
         "#,
     )
     .bind(source_id)
-    .fetch_all(pool)
-    .await?)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(links)
 }
 
 /// List users linked to one source after checking the administrator's scope.
@@ -1008,28 +1014,7 @@ pub async fn ensure_identity_source_membership(
     source: &IdentitySource,
     user_id: &str,
 ) -> Result<()> {
-    let Some(organization_id) = source.organization_id.as_deref() else {
-        return Ok(());
-    };
-    let principal = crate::db::ensure_user_principal(pool, user_id)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("identity_source_user_principal_not_found"))?;
-    if crate::db::get_organization_membership(pool, organization_id, &principal.id)
-        .await?
-        .is_some()
-    {
-        return Ok(());
-    }
-    crate::db::upsert_organization_membership(
-        pool,
-        organization_id,
-        &principal.id,
-        "active",
-        Some(&format!("identity_source:{}", source.id)),
-        None,
-    )
-    .await?;
-    Ok(())
+    ensure_identity_source_membership_scoped(pool, source, user_id).await
 }
 
 /// Create a fixed source membership inside the source's verified Tenant scope.
@@ -1082,17 +1067,7 @@ pub async fn identity_source_login_organization(
     source: &IdentitySource,
     user_id: &str,
 ) -> Result<Option<String>> {
-    let Some(organization_id) = source.organization_id.as_deref() else {
-        return Ok(None);
-    };
-    let principal = crate::db::ensure_user_principal(pool, user_id)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("identity_source_user_principal_not_found"))?;
-    Ok(
-        crate::db::get_active_organization_membership(pool, organization_id, &principal.id)
-            .await?
-            .map(|membership| membership.organization_id),
-    )
+    identity_source_login_organization_scoped(pool, source, user_id).await
 }
 
 /// Return a fixed source organization only after checking the user's live membership
