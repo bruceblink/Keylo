@@ -16,9 +16,10 @@
 - K1.5 使用 PostgreSQL-only 全新安装初始化；旧 Redis 状态迁移、迁移 CLI 和旧数据卷转换不在 3.0 当前范围。
 - K1.5 PostgreSQL-only Compose：已推送 `1e50618`；seed-admin 成功后默认关闭 setup wizard，Docker 29.10.1、Compose 5.8.1 和 PostgreSQL 17-alpine 的 config/build、启动、健康检查、管理员 API、运行角色权限和重启恢复通过；真实生产切换、镜像 digest 和多节点保持独立边界。
 - 历史 K0 Python 研究执行器及其专用工作流已经删除；当前 K0/K1 验收只使用 Rust 测试和真实 PostgreSQL 集成测试，部署/发布 Python 工具仍按现有流程保留。
+- K2.1/K2.2 核心验收已完成：JWT keyset 9/9+7/7、refresh/MFA/blacklist 双 Router 矩阵和真实 OS refresh-session 进程竞争 1/1；下一项进入 K3 Tenant 基础。数据库 HA、生产窗口和 Passkey 保持独立边界。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的待决事项；不代表 K3 已实现。
-- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、初始化路径、未完成项和下一阶段限制；当前 K0/K1 核心已阶段验收，K2 已获授权但尚未完成。
+- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、初始化路径、未完成项和下一阶段限制；当前 K0/K1/K2 核心已阶段验收，下一项为 K3 Tenant 基础。
 - [K4 API 路由注册表基线（候选）](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：记录当前路由挂载、访问检查和注册表缺口；不代表 K4 已实现。
 - [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)：历史交付、现有能力及未决安全证据；不作为并行新增路线。
 
