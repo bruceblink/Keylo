@@ -22,15 +22,16 @@
 
 ## 当前 HEAD 核心隔离验收记录
 
-当前 HEAD 为 `8af0ee7575e5dc7d0bc425aa57f6e6c63f76525e`（2026-12-19）。以下结果是当前源码树上的 Rust 和真实 PostgreSQL 隔离证据。它们记录 K0/K1 核心范围的验收结果，不代表生产切换、K1 全阶段退出或 K2 启动授权。
+当前 HEAD 为 `e0b0a69906b303764d2f570c61bbffed1818b7f3`（2026-12-19）。以下结果是当前源码树上的 Rust 和真实 PostgreSQL 隔离证据。它们记录 K0/K1 核心范围的验收结果，不代表生产切换、K1 全阶段退出或 K2 启动授权。
 
 - **K0 初始化与基础 schema**：`k0_schema_baseline` 1/1；SQLx migration ledger、checksum、失败记录和 6 张核心表通过。`k4_default_ordinary_role` Rust 验收 1/1，核对 `ordinary_user` 稳定身份、三项只读菜单、注册和管理员创建时的默认角色、`super_admin` seed、`admin.full` 及幂等初始化。该测试仅作为 K0 初始化证据，不启动 K4 功能开发。
 - **K0 失败和恢复路径**：`rate11_postgres_transaction_cancellation_does_not_commit_partial_state`、`rate12_postgres_pool_exhaustion_returns_unavailable_and_recovers`、`rate13_postgres_lost_commit_ack_returns_unavailable_without_replay`、`lock08_postgres_complete_success_lost_commit_ack_is_unavailable`、`lock08_postgres_recheck_lost_commit_ack_returns_unavailable_without_replay` 共 5/5 通过。结果覆盖取消、连接池恢复和提交应答丢失的拒绝行为；未知提交不被解释为回滚或成功。
 - **K1.2 PostgreSQL 安全状态**：PostgreSQL 17.12 loopback 隔离 Compose 服务健康并完成实际连接核验，测试后已删除容器和网络。`k1_postgres_fixed_vectors` 2/2（RATE-01 至 RATE-09、LOCK-01 至 LOCK-08）；`k1_postgres_security_state` 29/29（含清理、并发、锁等待、取消和 lost COMMIT acknowledgement）；K1.2 范围内的独立进程竞争 1/1；`k1_postgres_appstate_security_dual` 1/1；`k1_postgres_role_boundary` 1/1。该轮未运行按 ignore 归入 K1.5 的其他进程测试，也未运行 K1.3 OAuth transaction 测试。
 - **K1.3 AppState/OAuth transaction 回归**：在 PostgreSQL 17.12 loopback 隔离服务中，`k1_postgres_oauth_transactions` 6/6、`k1_postgres_appstate_oauth_backend` 1/1（包含跨 Router 消费和无 pool 时拒绝 local fallback）、`k1_postgres_appstate_combined` 1/1、`k1_postgres_typed_security_keys` 9/9 通过；typed metadata、跨 Router 消费/重放拒绝、错误登录失败记录持久化和 `Unavailable` 提交应答丢失边界均已核对。OIDC API mock 1/1、account recovery safe headers 1/1 通过。该轮只证明隔离 Rust/PostgreSQL 和 API mock 范围，不证明真实 IdP、生产切换或 K1 全阶段完成。
+- **K1.4 OIDC metadata cache 回归**：`handlers::identity::tests` 10/10 通过，包含并发 discovery single-fill、`source.updated_at` 版本校验和缓存 JWKS；setup 的 PostgreSQL backend 不要求 Redis 1/1；metadata cache 正容量/TTL 配置 1/1；过期淘汰和迟到版本拒绝 1/1。结果只覆盖 Rust 单测/API mock 和隔离配置边界；生产镜像、多节点行为和生产配置仍未验证。
 - **工具和清理**：`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`git diff --check` 通过。真实数据库测试只使用 Rust 测试代码和 PostgreSQL 17.12 隔离服务。
 
-本记录不把生产运行角色授权、生产-only 切换、远程 CI、外部消费者兼容、历史性能诊断或生产数据迁移写成当前 K0/K1.2 核心阻塞。生产-only 切换留在 K1.5/部署验收，生产数据迁移留在 K10，消费者迁移留在 K11；性能长尾和历史取消归因继续作为诊断记录。当前 K0/K1 仍保持实施中，K2 不允许进入。
+本记录不把生产运行角色授权、生产-only 切换、远程 CI、外部消费者兼容、历史性能诊断或生产数据迁移写成当前 K0/K1 核心阻塞。生产-only 切换留在 K1.5/部署验收，生产数据迁移留在 K10，消费者迁移留在 K11；性能长尾和历史取消归因继续作为诊断记录。当前 K0/K1 仍保持实施中，K2 不允许进入。
 
 ## 阶段状态表
 
@@ -40,7 +41,7 @@
 | K1.1 安全状态契约 | 实施中 / 核心契约和预算证据已汇总 | [安全状态契约](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)、[超时预算](../design/KEYLO_K1_TIMEOUT_BUDGET.md)、当前 HEAD K0/K1 核心验收记录 | K1 核心阶段仍需按线性计划完成统一记录；消费者兼容盘点列入 K11 | 否 |
 | K1.2 PostgreSQL 安全状态 | 实施中 / 隔离核心验收已通过 | 已推送 `c869619`：生产 OAuth 或 security backend 任一不是 postgres 时强制 Redis 密文/ACL 校验，两者均为 postgres 时不要求 Redis；已推送 `85bfd95`：生产仅两个 backend 都是 postgres 时跳过 Redis readiness，混合 backend 强制检查 Redis readiness；startup Rust tests 2/2、配置测试 3/3；当前 HEAD 固定向量 2/2、安全状态矩阵 29/29、K1.2 进程竞争 1/1、AppState security dual 1/1、角色边界 1/1，详见上文 | 生产-only 切换归入 K1.5；生产角色和发布证据不作为本适配器核心记录的阻塞 | 否 |
 | K1.3 OAuth transaction | 实施中 / 隔离证据已通过 | 已推送 `0a66eff`，Postgres AppState 强制使用 `SecurityStateKey` typed store/consume；[OAuth transaction 测试](../../tests/k1_postgres_oauth_transactions.rs) 6/6；[AppState OAuth backend 测试](../../tests/k1_postgres_appstate_oauth_backend.rs) 1/1；[AppState 组合测试](../../tests/k1_postgres_appstate_combined.rs) 1/1（断言 versioned typed metadata）；[typed SecurityStateKey 测试](../../tests/k1_postgres_typed_security_keys.rs) 9/9。当前 HEAD 另完成跨 Router 消费/重放、错误登录失败持久化、Unavailable 提交应答边界、OIDC API mock 1/1 和 account recovery safe headers 1/1。已推送 `4fa135d`：account fallback 缺少 `<div id="root"></div>`，OIDC API mock 使用 UUID `client_id`；完整 Rust 回归和工具检查通过 | 真实 IdP、生产切换和部署配置仍未验收，不作为当前核心隔离证据的替代项 | 否 |
-| K1.4 OIDC metadata cache | 实施中 / 隔离证据已通过 | 主计划记录 Rust 容量、版本和并发 miss 验收 | 生产镜像、多节点行为和生产配置仍缺 | 否 |
+| K1.4 OIDC metadata cache | 实施中 / 隔离 Rust 证据已通过 | `handlers::identity` 10/10；setup PostgreSQL backend no-Redis 1/1；capacity/TTL 1/1；eviction/late-version 1/1；当前 HEAD 记录见上文 | 生产镜像、多节点行为和生产配置仍缺 | 否 |
 | K1.5 PostgreSQL-only 新安装 | 实施中 / 新安装核心验收 | [PostgreSQL-only Compose](../../docker-compose.postgres-only.yml)；[固定向量测试](../../tests/k1_postgres_fixed_vectors.rs) 2/2；[安全状态全矩阵](../../tests/k1_postgres_security_state.rs) 29/29；[AppState 组合测试](../../tests/k1_postgres_appstate_combined.rs) 1/1 | 生产镜像/配置和真实部署回归仍缺 | 否 |
 | K2 Cluster-ready IAM | 实施中但等待 K1 | [刷新会话 HTTP 双 Router](../../tests/k2_refresh_session_http_dual.rs)、[黑名单 HTTP 双 Router](../../tests/k2_blacklist_http_dual.rs) 等隔离证据 | 真实多进程、数据库 HA、生产密钥窗口、生产撤销时限、Passkey 和生产 IdP | 否 |
 | K3 Multi-tenancy | 实施中 / 等待决策 | [Tenant 决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)；[组织约束测试](../../tests/k3_organization_scope_constraints.rs) | 客户到 Tenant 映射、平台对象归属、RLS 表清单、JWT/session context、事务上下文和回滚方案 | 否 |
