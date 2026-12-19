@@ -1,5 +1,5 @@
 use anyhow::Result;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::models::*;
@@ -7,6 +7,16 @@ use crate::provider_credentials::{ProviderCredentialDomain::LegacyOAuth, Provide
 
 const LEGACY_FORMAT: &str = "plaintext-v0";
 const ENCRYPTED_FORMAT: &str = "aes-256-gcm-v1";
+
+/// OAuth provider and linked-account tables are platform-owned legacy tables.
+/// Every production read/write must select Global scope on the same transaction
+/// before touching them. This prevents a pooled connection from inheriting an
+/// unrelated request-local Tenant setting when RLS is enabled later.
+async fn begin_oauth_global_transaction<'a>(pool: &'a PgPool) -> Result<Transaction<'a, Postgres>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    Ok(transaction)
+}
 
 fn credential_for_write(
     provider_id: &str,
@@ -27,11 +37,13 @@ pub async fn require_oauth_provider_keyring(
     pool: &PgPool,
     keyring: Option<&ProviderKeyring>,
 ) -> Result<()> {
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     let required = sqlx::query_scalar::<_, bool>(
         "SELECT encryption_required FROM oauth_provider_credential_policy WHERE singleton = TRUE",
     )
-    .fetch_one(pool)
+    .fetch_one(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     anyhow::ensure!(
         !required || keyring.is_some(),
         "OAuth provider credential encryption requires the configured keyring"
@@ -69,6 +81,7 @@ pub async fn create_oauth_provider(
     require_oauth_provider_keyring(pool, keyring).await?;
     let (stored_secret, secret_format) = credential_for_write(&id, client_secret, keyring)?;
     let now = chrono::Local::now().naive_utc();
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
 
     let provider = sqlx::query_as::<_, OAuthProvider>(
         r#"
@@ -95,21 +108,25 @@ pub async fn create_oauth_provider(
     .bind(now)
     .bind(now)
     .bind(secret_format)
-    .fetch_one(pool)
+    .fetch_one(&mut *transaction)
     .await?;
+
+    transaction.commit().await?;
 
     Ok(provider)
 }
 
 /// 获取所有OAuth提供商
 pub async fn get_all_oauth_providers(pool: &PgPool) -> Result<Vec<OAuthProvider>> {
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     let providers = sqlx::query_as::<_, OAuthProvider>(
         "SELECT id, name, client_id, authorization_url,
                 token_url, user_info_url, scope, redirect_url, active, created_at, updated_at
          FROM oauth_providers WHERE active = TRUE ORDER BY name",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(providers)
 }
@@ -119,14 +136,16 @@ pub async fn get_oauth_provider_by_id(
     pool: &PgPool,
     provider_id: &str,
 ) -> Result<Option<OAuthProvider>> {
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     let provider = sqlx::query_as::<_, OAuthProvider>(
         "SELECT id, name, client_id, authorization_url,
                 token_url, user_info_url, scope, redirect_url, active, created_at, updated_at
          FROM oauth_providers WHERE id = $1 AND active = TRUE",
     )
     .bind(provider_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(provider)
 }
@@ -136,14 +155,16 @@ pub async fn get_oauth_provider_by_name(
     pool: &PgPool,
     name: &str,
 ) -> Result<Option<OAuthProvider>> {
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     let provider = sqlx::query_as::<_, OAuthProvider>(
         "SELECT id, name, client_id, authorization_url,
                 token_url, user_info_url, scope, redirect_url, active, created_at, updated_at
          FROM oauth_providers WHERE name = $1 AND active = TRUE",
     )
     .bind(name)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(provider)
 }
@@ -159,6 +180,7 @@ pub(crate) async fn get_oauth_provider_exchange_secret(
     if !provider.active {
         return Ok(None);
     }
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     // Read the policy and credential in the same statement/snapshot. Missing
     // policy rows are errors, not permission to return legacy plaintext.
     let stored = sqlx::query_as::<_, (String, String, Option<bool>)>(
@@ -168,8 +190,9 @@ pub(crate) async fn get_oauth_provider_exchange_secret(
     )
     .bind(&provider.id)
     .bind(provider.updated_at)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
     let Some((format, value, required)) = stored else {
         return Ok(None);
     };
@@ -226,6 +249,7 @@ pub async fn update_oauth_provider(
         }
         None => (None, None),
     };
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     let provider = sqlx::query_as::<_, OAuthProvider>(
         r#"
         UPDATE oauth_providers
@@ -257,20 +281,24 @@ pub async fn update_oauth_provider(
     .bind(active)
     .bind(now)
     .bind(secret_format)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(provider)
 }
 
 /// 删除OAuth提供商
 pub async fn delete_oauth_provider(pool: &PgPool, provider_id: &str) -> Result<bool> {
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     let result = sqlx::query("DELETE FROM oauth_providers WHERE id = $1")
         .bind(provider_id)
-        .execute(pool)
+        .execute(&mut *transaction)
         .await?;
+    let deleted = result.rows_affected() > 0;
+    transaction.commit().await?;
 
-    Ok(result.rows_affected() > 0)
+    Ok(deleted)
 }
 
 /// Link an OAuth identity without retaining upstream access or refresh tokens.
@@ -284,6 +312,7 @@ pub async fn link_oauth_account(
 ) -> Result<UserOAuthAccount> {
     let id = Uuid::new_v4().to_string();
     let now = chrono::Local::now().naive_utc();
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
 
     let account = sqlx::query_as::<_, UserOAuthAccount>(
         r#"
@@ -303,8 +332,9 @@ pub async fn link_oauth_account(
     .bind(provider_username)
     .bind(provider_email)
     .bind(now)
-    .fetch_one(pool)
+    .fetch_one(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(account)
 }
@@ -315,6 +345,7 @@ pub async fn record_oauth_account_login(
     account_id: &str,
 ) -> Result<Option<UserOAuthAccount>> {
     let now = chrono::Local::now().naive_utc();
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     let account = sqlx::query_as::<_, UserOAuthAccount>(
         r#"
         UPDATE user_oauth_accounts
@@ -326,8 +357,9 @@ pub async fn record_oauth_account_login(
     )
     .bind(account_id)
     .bind(now)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(account)
 }
@@ -338,6 +370,7 @@ pub async fn find_oauth_account_by_provider_user_id(
     provider_id: &str,
     provider_user_id: &str,
 ) -> Result<Option<UserOAuthAccount>> {
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     let account = sqlx::query_as::<_, UserOAuthAccount>(
         "SELECT id, user_id, provider_id, provider_user_id, provider_username,
                 provider_email, token_expires_at,
@@ -347,8 +380,9 @@ pub async fn find_oauth_account_by_provider_user_id(
     )
     .bind(provider_id)
     .bind(provider_user_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(account)
 }
@@ -358,6 +392,7 @@ pub async fn get_user_oauth_accounts(
     pool: &PgPool,
     user_id: &str,
 ) -> Result<Vec<UserOAuthAccount>> {
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     let accounts = sqlx::query_as::<_, UserOAuthAccount>(
         "SELECT id, user_id, provider_id, provider_user_id, provider_username,
                 provider_email, token_expires_at,
@@ -367,22 +402,26 @@ pub async fn get_user_oauth_accounts(
          ORDER BY linked_at DESC",
     )
     .bind(user_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *transaction)
     .await?;
+    transaction.commit().await?;
 
     Ok(accounts)
 }
 
 /// 取消关联OAuth账户
 pub async fn unlink_oauth_account(pool: &PgPool, user_id: &str, provider_id: &str) -> Result<bool> {
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     let result =
         sqlx::query("DELETE FROM user_oauth_accounts WHERE user_id = $1 AND provider_id = $2")
             .bind(user_id)
             .bind(provider_id)
-            .execute(pool)
+            .execute(&mut *transaction)
             .await?;
+    let unlinked = result.rows_affected() > 0;
+    transaction.commit().await?;
 
-    Ok(result.rows_affected() > 0)
+    Ok(unlinked)
 }
 
 /// 获取OAuth账户的提供商信息
@@ -390,6 +429,7 @@ pub async fn get_oauth_account_with_provider(
     pool: &PgPool,
     account_id: &str,
 ) -> Result<Option<(UserOAuthAccount, OAuthProvider)>> {
+    let mut transaction = begin_oauth_global_transaction(pool).await?;
     let result = sqlx::query(
         r#"
         SELECT
@@ -405,10 +445,10 @@ pub async fn get_oauth_account_with_provider(
         "#,
     )
     .bind(account_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
 
-    match result {
+    let account_with_provider = match result {
         Some(row) => {
             let provider_id: String = row.get("provider_id");
             let account = UserOAuthAccount {
@@ -437,10 +477,12 @@ pub async fn get_oauth_account_with_provider(
                 updated_at: row.get("provider_updated_at"),
             };
 
-            Ok(Some((account, provider)))
+            Some((account, provider))
         }
-        None => Ok(None),
-    }
+        None => None,
+    };
+    transaction.commit().await?;
+    Ok(account_with_provider)
 }
 
 #[cfg(test)]
