@@ -22,7 +22,7 @@
 
 ## 当前 HEAD 核心隔离验收记录
 
-当前 HEAD 为 `59487bb3ca21a20d79781ff5212e8273aef33dd3`（2026-12-19）。以下结果是当前源码树上的 Rust 和真实 PostgreSQL 隔离证据。它们记录 K0/K1 核心范围的验收结果，不代表生产切换、K1 全阶段退出或 K2 启动授权。
+当前 HEAD 为 `ff66f085a8f16686a50ac24782d54d83ac83c892`（2026-12-19）。以下结果是当前源码树上的 Rust 和真实 PostgreSQL 隔离证据。它们记录 K0/K1 核心范围的验收结果，不代表生产切换、K1 全阶段退出或 K2 启动授权。
 
 - **K0 初始化与基础 schema**：`k0_schema_baseline` 1/1；SQLx migration ledger、checksum、失败记录和 6 张核心表通过。`k4_default_ordinary_role` Rust 验收 1/1，核对 `ordinary_user` 稳定身份、三项只读菜单、注册和管理员创建时的默认角色、`super_admin` seed、`admin.full` 及幂等初始化。该测试仅作为 K0 初始化证据，不启动 K4 功能开发。
 - **K0 失败和恢复路径**：`rate11_postgres_transaction_cancellation_does_not_commit_partial_state`、`rate12_postgres_pool_exhaustion_returns_unavailable_and_recovers`、`rate13_postgres_lost_commit_ack_returns_unavailable_without_replay`、`lock08_postgres_complete_success_lost_commit_ack_is_unavailable`、`lock08_postgres_recheck_lost_commit_ack_returns_unavailable_without_replay` 共 5/5 通过。结果覆盖取消、连接池恢复和提交应答丢失的拒绝行为；未知提交不被解释为回滚或成功。
