@@ -3,7 +3,11 @@ use keylo::db::{
     init_db_pool, run_migrations, OAuthTransactionStoreError, PostgresOAuthTransactionStore,
 };
 use keylo::models::{OAuthAuthorizationTransaction, OAuthProvider, OAuthTransactionPurpose};
-use sqlx::PgPool;
+use sqlx::{postgres::PgPoolOptions, PgPool};
+use std::time::Duration as StdDuration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::oneshot;
 
 async fn test_pool() -> PgPool {
     let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
@@ -50,6 +54,59 @@ async fn cleanup(pool: &PgPool, state: &str) {
         .execute(pool)
         .await
         .expect("cleanup OAuth transaction");
+}
+
+async fn forward_until_commit(
+    mut backend: tokio::net::tcp::OwnedReadHalf,
+    mut frontend: tokio::net::tcp::OwnedWriteHalf,
+) -> std::io::Result<()> {
+    loop {
+        let tag = backend.read_u8().await?;
+        let length = backend.read_u32().await?;
+        if !(4..=1024 * 1024).contains(&length) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "invalid PostgreSQL backend frame length",
+            ));
+        }
+        let mut payload = vec![0; (length - 4) as usize];
+        backend.read_exact(&mut payload).await?;
+        if tag == b'C' && payload.as_slice() == b"COMMIT\0" {
+            return Ok(());
+        }
+        frontend.write_u8(tag).await?;
+        frontend.write_u32(length).await?;
+        frontend.write_all(&payload).await?;
+    }
+}
+
+async fn drop_commit_ack(client: TcpStream, server: TcpStream) -> std::io::Result<()> {
+    let (mut from_client, to_client) = client.into_split();
+    let (from_server, mut to_server) = server.into_split();
+    tokio::select! {
+        result = forward_until_commit(from_server, to_client) => result,
+        result = tokio::io::copy(&mut from_client, &mut to_server) => {
+            result?;
+            Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "client disconnected before PostgreSQL confirmed COMMIT",
+            ))
+        }
+    }
+}
+
+async fn oauth_commit_ack_proxy(
+    listener: TcpListener,
+    upstream_host: String,
+    upstream_port: u16,
+    dropped: oneshot::Sender<()>,
+) -> std::io::Result<()> {
+    let (client, _) = listener.accept().await?;
+    let server = TcpStream::connect((upstream_host.as_str(), upstream_port)).await?;
+    drop_commit_ack(client, server).await?;
+    dropped.send(()).map_err(|_| {
+        std::io::Error::new(std::io::ErrorKind::BrokenPipe, "fault observer disappeared")
+    })
 }
 
 #[tokio::test]
@@ -150,4 +207,83 @@ async fn postgres_oauth_transaction_store_rejects_invalid_and_purges_expired() {
     .expect("read purged transaction");
     assert_eq!(remaining, 0);
     pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.3 Rust acceptance step"]
+async fn postgres_oauth_transaction_store_returns_unavailable_on_lost_commit_ack() {
+    let observer = test_pool().await;
+    let state = uuid::Uuid::new_v4().to_string();
+    let original = transaction(state.clone(), Utc::now().timestamp() + 300);
+    cleanup(&observer, &state).await;
+    PostgresOAuthTransactionStore::new(&observer)
+        .store(&original)
+        .await
+        .expect("store transaction before fault injection");
+
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let options: sqlx::postgres::PgConnectOptions =
+        database_url.parse().expect("parse PostgreSQL test URL");
+    let host = options.get_host().to_owned();
+    let port = options.get_port();
+    assert!(
+        matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1"),
+        "fault proxy requires an isolated loopback database"
+    );
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind PostgreSQL fault proxy");
+    let proxy_port = listener.local_addr().expect("read proxy address").port();
+    let fault_options = options
+        .host("127.0.0.1")
+        .port(proxy_port)
+        .ssl_mode(sqlx::postgres::PgSslMode::Disable);
+    let (dropped_tx, dropped_rx) = oneshot::channel();
+    let proxy = tokio::spawn(oauth_commit_ack_proxy(listener, host, port, dropped_tx));
+
+    let fault_pool = PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(StdDuration::from_secs(2))
+        .connect_with(fault_options)
+        .await
+        .expect("connect through PostgreSQL fault proxy");
+    let result = tokio::time::timeout(
+        StdDuration::from_secs(5),
+        PostgresOAuthTransactionStore::new(&fault_pool).consume(&state),
+    )
+    .await
+    .expect("lost commit acknowledgement must be bounded");
+    dropped_rx
+        .await
+        .expect("proxy must observe COMMIT before dropping acknowledgement");
+    assert!(matches!(
+        result,
+        Err(OAuthTransactionStoreError::Unavailable)
+    ));
+
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.oauth_authorization_transactions WHERE state = $1",
+    )
+    .bind(&state)
+    .fetch_one(&observer)
+    .await
+    .expect("read transaction after unknown commit outcome");
+    assert!(matches!(remaining, 0 | 1));
+    fault_pool.close().await;
+    proxy.abort();
+    let _ = proxy.await;
+    cleanup(&observer, &state).await;
+    observer.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.3 Rust acceptance step"]
+async fn postgres_oauth_transaction_store_returns_unavailable_on_closed_pool() {
+    let pool = test_pool().await;
+    let store = PostgresOAuthTransactionStore::new(&pool);
+    pool.close().await;
+    assert!(matches!(
+        store.consume(&uuid::Uuid::new_v4().to_string()).await,
+        Err(OAuthTransactionStoreError::Unavailable)
+    ));
 }

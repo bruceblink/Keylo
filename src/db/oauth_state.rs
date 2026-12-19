@@ -68,15 +68,24 @@ impl<'a> PostgresOAuthTransactionStore<'a> {
         if crate::models::canonical_oauth_state(state).is_none() {
             return Ok(None);
         }
+        let mut transaction = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
         let row = sqlx::query_scalar::<_, serde_json::Value>(
             "DELETE FROM public.oauth_authorization_transactions
              WHERE state = $1 AND expires_at > CURRENT_TIMESTAMP
              RETURNING transaction",
         )
         .bind(state)
-        .fetch_optional(self.pool)
+        .fetch_optional(&mut *transaction)
         .await
         .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
+        transaction
+            .commit()
+            .await
+            .map_err(|_| OAuthTransactionStoreError::Unavailable)?;
         row.map(|payload| {
             serde_json::from_value(payload).map_err(|_| OAuthTransactionStoreError::Unavailable)
         })
