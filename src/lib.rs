@@ -11,6 +11,7 @@ pub mod provider_keyring_file;
 pub mod provider_migration_cli;
 pub mod redis_inventory;
 pub mod routes;
+pub mod security_state_key;
 pub mod startup;
 pub mod state;
 pub mod utils;
