@@ -377,6 +377,13 @@ mod tests {
         let context_claims = jwt_payload(&context_token);
         assert_eq!(context_claims["token_type"], "customer_support_access");
         assert_eq!(context_claims["organization_id"], organization_a.id);
+        let organization_tenant_id: String =
+            sqlx::query_scalar("SELECT tenant_id FROM organizations WHERE id = $1")
+                .bind(&organization_a.id)
+                .fetch_one(&pool)
+                .await
+                .expect("customer-support organization Tenant should be queryable");
+        assert_eq!(context_claims["tenant_id"], organization_tenant_id);
         assert_eq!(context_claims["customer_support_grant_id"], grant_id);
         assert_eq!(
             context_claims["scope"],

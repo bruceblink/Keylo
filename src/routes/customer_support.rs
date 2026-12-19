@@ -266,14 +266,10 @@ async fn mint_customer_support_context(
     if exp <= now {
         return Err(AuthError::Forbidden);
     }
-    let tenant_id: String = sqlx::query_scalar(
-        "SELECT tenant_id FROM organizations WHERE id = $1 AND status = 'active'",
-    )
-    .bind(&context.organization_id)
-    .fetch_optional(db)
-    .await
-    .map_err(|error| AuthError::DatabaseError(error.to_string()))?
-    .ok_or(AuthError::Forbidden)?;
+    let tenant_id = crate::db::get_active_organization_tenant_id(db, &context.organization_id)
+        .await
+        .map_err(support_db_error)?
+        .ok_or(AuthError::Forbidden)?;
     let support_claims = Claims {
         sub: claims.sub,
         uid: claims.uid,

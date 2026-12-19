@@ -359,6 +359,29 @@ pub async fn get_organization_by_id(
     Ok(organization)
 }
 
+/// Resolve an active Organization's Tenant for a support-context claim.
+///
+/// The caller already validated the support grant separately, so this lookup
+/// uses explicit Global scope to read the organization mapping under FORCE RLS
+/// and commits the transaction before the caller signs a token.
+pub async fn get_active_organization_tenant_id(
+    pool: &PgPool,
+    organization_id: &str,
+) -> Result<Option<String>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let tenant_id = sqlx::query_scalar::<_, String>(
+        "SELECT tenant_id
+         FROM organizations
+         WHERE id = $1 AND status = 'active'",
+    )
+    .bind(organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(tenant_id)
+}
+
 pub async fn get_organization_by_slug(pool: &PgPool, slug: &str) -> Result<Option<Organization>> {
     let mut transaction = pool.begin().await?;
     crate::db::set_global_scope(&mut transaction).await?;
