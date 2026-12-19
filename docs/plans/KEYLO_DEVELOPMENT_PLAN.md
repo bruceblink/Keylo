@@ -10,6 +10,15 @@
 >
 > 本文是 Keylo 唯一维护中的开发计划和功能清单。主线设计只描述产品边界和技术规则，接口、使用、运维和历史发布文档分别承担各自职责；`docs/archive/` 不作为开发依据。
 
+## 当前 K3 执行记录（2026-12-19）
+
+K0/K1/K2 核心已经完成阶段验收。当前唯一实施阶段是 K3，K4 保持暂停。最近两个 K3 请求路径切片已完成并分别推送：
+
+- `f3ffb57` 接入 resource create/list 的显式 Tenant/Global context；Rust PostgreSQL 17 `resource_create_and_list_require_matching_tenant_scope` 1/1，现有 `test_organization_authorization_is_live_and_cross_tenant_safe` 1/1。resource update/history/permission 管理路径仍未完成。
+- `0f3b227` 接入组织 manager 的 OIDC/service client create/list/get/update/rotate 的 Tenant context 和平台 Global scope；Rust PostgreSQL 17 `oidc_and_service_paths_keep_organization_scope_in_one_tenant` 1/1，`test_organization_oidc_client_is_scoped_and_live` 1/1、`test_external_customer_owner_manages_only_organization_services` 1/1。
+
+JWT/session 全流程、RLS、后台任务和全部 legacy pool 请求的 Tenant/Global context 接入仍未完成。上述结果只记录本切片定向 Rust PostgreSQL 17 和 HTTP 集成测试；本批次没有重跑 `scripts/run_tests.sh` 全套测试，不把完整测试套件标记为通过。下一项仍留在 K3，完成剩余 context 路径后再按表启用 RLS；不进入 K4。
+
 ## 1. 使用规则
 
 Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障。开发顺序固定为：

@@ -14,13 +14,13 @@
 
 1. 当前仓库有 `organizations`、`organization_memberships` 和 `organization_role_bindings`。
 2. 多个表已经有可选 `organization_id`，包括资源、OIDC client、service client、device scope、machine credential、refresh session、identity source 和客服授权记录。
-3. 当前已有 `tenants` 表、`organizations.tenant_id` 基础约束、核心对象、设备/机器凭据/refresh session、browser session、audit 和 customer support Tenant scope，以及 `VerifiedTenantScope::{Tenant,Global}` transaction-local helper；组织管理和成员/组织角色绑定的部分请求路径已接入 context，仍没有 RLS policy。
-4. 当前 Rust 验收覆盖默认 Tenant、`org-internal` 映射、核心对象与设备/机器凭据/refresh session scope、browser session/audit/customer support scope、跨 Tenant 错配拒绝、refresh rotation、Tenant/Global scope 和 transaction context；`k3_organization_path_context` 1/1 覆盖组织创建/列表、成员绑定、组织角色绑定、跨 Tenant 拒绝和 rollback/cancel/池复用；原有[组织边界测试](../../tests/k3_organization_scope_constraints.rs)继续覆盖孤儿 membership 和跨组织 role binding。
+3. 当前已有 `tenants` 表、`organizations.tenant_id` 基础约束、核心对象、设备/机器凭据/refresh session、browser session、audit 和 customer support Tenant scope，以及 `VerifiedTenantScope::{Tenant,Global}` transaction-local helper；组织管理、成员/组织角色绑定、resource create/list 和 OIDC/service client 管理的部分请求路径已接入 context，仍没有 RLS policy。
+4. 当前 Rust 验收覆盖默认 Tenant、`org-internal` 映射、核心对象与设备/机器凭据/refresh session scope、browser session/audit/customer support scope、跨 Tenant 错配拒绝、refresh rotation、Tenant/Global scope 和 transaction context；`k3_organization_path_context` 1/1 覆盖组织创建/列表、成员绑定、组织角色绑定、跨 Tenant 拒绝和 rollback/cancel/池复用；`k3_resource_path_context` 1/1 覆盖资源 create/list 和父级范围拒绝，`k3_oidc_service_path_context` 1/1 覆盖 OIDC/service client create/list/get/update/rotate 和跨组织拒绝；现有 `test_organization_authorization_is_live_and_cross_tenant_safe` 1/1、`test_organization_oidc_client_is_scoped_and_live` 1/1 和 `test_external_customer_owner_manages_only_organization_services` 1/1 继续覆盖 HTTP 负例。原有[组织边界测试](../../tests/k3_organization_scope_constraints.rs)继续覆盖孤儿 membership 和跨组织 role binding。
 5. 当前证据没有提供真实客户到 Tenant 的映射、平台对象归属、生产角色权限或旧数据迁移清单。
 
 ## 当前 K3 预检记录
 
-基于当前 `main` 的 K2 阶段验收结果，K3 预检核对了现有 migration、组织数据库访问和 Rust 组织边界测试。维护者随后批准了新安装 profile 的 K3-D01 和 K3-D02；基础切片已建立 `tenant-default`、`organizations.tenant_id`、核心对象 scope、设备/机器凭据/refresh session scope、browser session/audit/customer support scope 和独立 transaction context helper。`531743b` 将已核验 Tenant context 接入设备、机器凭据和 refresh session 的部分路径，`1b5a0e9` 接入 sessions、browser sessions 和 audit 写入路径，`3b97ceb` 接入 customer support grant、operation 和 audit 写入路径，`5e8a35b` 增加显式 Tenant/Global scope helper 和 2/2 Rust preflight，`b7c0983` 接入 organization 管理、成员列表/写入和组织角色读取/绑定/撤销路径，并以 Rust PostgreSQL 17 1/1、database integration 3/3 和 HTTP integration 2/2 验收。`join` pending 成员路径仍使用显式 Global，因为 pending 用户还没有 active membership；该路径需要单独的 onboarding context 决策。其他 legacy pool 路径仍未统一传入 context/global scope，所以 RLS 暂不启用。
+基于当前 `main` 的 K2 阶段验收结果，K3 预检核对了现有 migration、组织数据库访问和 Rust 组织边界测试。维护者随后批准了新安装 profile 的 K3-D01 和 K3-D02；基础切片已建立 `tenant-default`、`organizations.tenant_id`、核心对象 scope、设备/机器凭据/refresh session scope、browser session/audit/customer support scope 和独立 transaction context helper。`531743b` 将已核验 Tenant context 接入设备、机器凭据和 refresh session 的部分路径，`1b5a0e9` 接入 sessions、browser sessions 和 audit 写入路径，`3b97ceb` 接入 customer support grant、operation 和 audit 写入路径，`5e8a35b` 增加显式 Tenant/Global scope helper 和 2/2 Rust preflight，`b7c0983` 接入 organization 管理、成员列表/写入和组织角色读取/绑定/撤销路径，`f3ffb57` 接入 resource create/list 路径，`0f3b227` 接入 OIDC/service client manager 路径。后两项分别以 Rust PostgreSQL 17 1/1、resource cross-tenant HTTP 1/1，以及 OIDC/service Rust 1/1、HTTP 2/2 验收。`join` pending 成员路径仍使用显式 Global，因为 pending 用户还没有 active membership；该路径需要单独的 onboarding context 决策。resource update/history/permission、JWT/session 全流程、全部 legacy pool 路径和后台任务仍未统一传入 context/global scope，所以 RLS 暂不启用。
 
 ## 决策矩阵
 
@@ -33,7 +33,7 @@
 | K3-D05 | NULL/平台范围兼容 | NULL 只表示平台范围；租户表禁止 NULL；迁移后用约束阻止混用 | 继续允许 NULL 会让查询忘记范围时返回不完整或跨租户数据 | SQL 约束和查询清单 |
 | K3-D06 | JWT 与 session context | 增加已验证的 `tenant_id` context；切换 Tenant 重新检查 Membership 并签发新 context | 只依赖历史 JWT role 不能支持在线撤权和切换 | Token schema、刷新流程和撤权测试 |
 | K3-D07 | RLS 表和策略 | 先 expand 字段和索引，再由非 owner、无 `BYPASSRLS` 的运行角色启用并 `FORCE RLS` | 过早启用会阻断现有启动/迁移；遗漏表会留下旁路 | 运行角色 ACL、RLS policy catalog、负例测试 |
-| K3-D08 | 事务上下文 | **第一切片：`VerifiedTenantId` + `VerifiedTenantScope::{Tenant,Global}` + `SET LOCAL`；active membership 后才可设置 Tenant；Global 必须显式选择**；缺少 context 拒绝；连接归还前自动清理 | 已接入设备、机器凭据、refresh session、sessions、browser sessions、audit、customer support 和 organization 管理/成员/组织角色的部分路径；`join` pending 成员路径因缺少 active membership 仍使用显式 Global，需单独 onboarding context 决策；其他 legacy pool 请求和后台任务仍未统一接入 | `9bdb81c` helper；`531743b`、`1b5a0e9`、`3b97ceb`、`b7c0983` path integration；`5e8a35b` Tenant/Global preflight；K3 Rust PostgreSQL 17、database integration 和 HTTP integration 测试 |
+| K3-D08 | 事务上下文 | **第一切片：`VerifiedTenantId` + `VerifiedTenantScope::{Tenant,Global}` + `SET LOCAL`；active membership 后才可设置 Tenant；Global 必须显式选择**；缺少 context 拒绝；连接归还前自动清理 | 已接入设备、机器凭据、refresh session、sessions、browser sessions、audit、customer support、organization 管理/成员/组织角色、resource create/list 和 OIDC/service client manager 的部分路径；resource update/history/permission、`join` pending 成员路径因缺少 active membership 仍需 onboarding context 决策；其他全部 legacy pool 请求和后台任务仍未统一接入 | `9bdb81c` helper；`531743b`、`1b5a0e9`、`3b97ceb`、`b7c0983`、`f3ffb57`、`0f3b227` path integration；`5e8a35b` Tenant/Global preflight；K3 Rust PostgreSQL 17、database integration 和 HTTP integration 测试 |
 | K3-D09 | 后台任务和平台运维 | 任务显式携带 Tenant context；平台任务使用独立 global scope | 隐式使用请求上下文会导致后台任务错租户或无范围执行 | scheduler/job contract 和审计记录 |
 | K3-D10 | 迁移与回滚 | expand/dual-read/验证/contract；保留旧列和备份直到验证完成 | 直接 `NOT NULL` 或删除旧语义会使旧版本无法启动 | 迁移脚本、回滚脚本、备份恢复记录 |
 
@@ -41,11 +41,11 @@
 
 维护者已批准 K3-D01 和 K3-D02 的新安装 profile：迁移创建稳定的 `tenant-default`，并将现有新安装 bootstrap 组织 `org-internal` 映射到该 Tenant。该决定不表示旧生产组织已经完成映射，也不允许把未知旧组织自动归入默认 Tenant。旧生产数据仍需 K10 的独立清单、备份和回滚证据。
 
-当前基础切片已增加 `tenants`、`organizations.tenant_id`、三类核心对象、`device_principal_scopes`、`machine_credentials`、`refresh_sessions`、`sessions`、`oidc_browser_sessions`、`audit_logs`、`authorization_audit_logs` 和 customer support 三张表的 `tenant_id` 约束，并保留独立 transaction context helper。`531743b`、`1b5a0e9`、`3b97ceb` 和 `b7c0983` 将 context 接入这些对象及 organization 管理、成员和组织角色路径的部分写入/读取，`5e8a35b` 增加显式 Tenant/Global scope。`join` pending 成员路径仍使用显式 Global，等待 onboarding context 决策。由于 legacy pool 路径未统一接入 scope，RLS 暂不启用；这不表示 JWT/session 全流程和所有请求路径已完成。
+当前基础切片已增加 `tenants`、`organizations.tenant_id`、三类核心对象、`device_principal_scopes`、`machine_credentials`、`refresh_sessions`、`sessions`、`oidc_browser_sessions`、`audit_logs`、`authorization_audit_logs` 和 customer support 三张表的 `tenant_id` 约束，并保留独立 transaction context helper。`531743b`、`1b5a0e9`、`3b97ceb`、`b7c0983`、`f3ffb57` 和 `0f3b227` 将 context 接入这些对象及 organization 管理、成员、组织角色、resource create/list 和 OIDC/service client manager 路径的部分写入/读取，`5e8a35b` 增加显式 Tenant/Global scope。resource update/history/permission、`join` pending 成员路径仍使用显式 Global 或未接入完整 context，等待对应决策和切片。由于全部 legacy pool 路径未统一接入 scope，RLS 暂不启用；这不表示 JWT/session 全流程和所有请求路径已完成。
 
 ## 当前结论
 
-K3-D03 和 K3-D04 的新安装对象范围已经按决策矩阵批准，并完成 `organizations`、资源、OIDC/service clients、devices、machine credentials、refresh sessions、browser sessions、audit records 和 customer support records 的部分字段与范围约束。`b7c0983` 将 organization 管理、成员列表/写入和组织角色读取/绑定/撤销接入已核验 Tenant context；Rust PostgreSQL 17 组织路径测试 1/1、database integration 3/3、HTTP integration 2/2。`join` pending 成员路径仍使用显式 Global，原因是 pending 用户没有 active membership，需要单独 onboarding context 决策。legacy pool 请求路径和后台任务仍未统一接入 scope，JWT/session 全流程仍未完成。K3-D07 的 RLS 策略尚未实现。
+K3-D03 和 K3-D04 的新安装对象范围已经按决策矩阵批准，并完成 `organizations`、资源、OIDC/service clients、devices、machine credentials、refresh sessions、browser sessions、audit records 和 customer support records 的部分字段与范围约束。`b7c0983` 将 organization 管理、成员列表/写入和组织角色读取/绑定/撤销接入已核验 Tenant context；`f3ffb57` 将 resource create/list 接入 context；`0f3b227` 将 OIDC/service client manager 的 create/list/get/update/rotate 接入 context。对应 Rust PostgreSQL 17 测试分别为 organization 1/1、resource 1/1、OIDC/service 1/1；现有 cross-tenant HTTP 测试为 resource 1/1、OIDC 1/1、service 1/1。resource update/history/permission 管理路径仍未完成，`join` pending 成员路径仍使用显式 Global，原因是 pending 用户没有 active membership，需要单独 onboarding context 决策。全部 legacy pool 请求、后台任务和 JWT/session 全流程仍未统一接入 scope，K3-D07 的 RLS 策略尚未实现。
 
 后续切片先接入剩余 legacy pool 请求路径和后台任务的 Tenant/Global scope，再启用 RLS；不把 `organization_id` 直接改名为 `tenant_id`。migration 对未知或错配的旧 Organization 映射明确失败，不自动归入 `tenant-default`。已完成切片只服务 3.0 新安装 profile，不改变旧生产数据的映射结果。
 
@@ -54,6 +54,6 @@ K3-D03 和 K3-D04 的新安装对象范围已经按决策矩阵批准，并完�
 1. 责任方提供脱敏的组织、客户、应用和数据归属清单。
 2. 维护者继续批准 K3-D03 至 K3-D10 的选项和默认 Tenant 对象范围。
 3. 依据批准结果生成表级 `tenant_id` 迁移清单、复合约束清单和回滚步骤。
-4. 使用 Rust + PostgreSQL 17 验收：无孤儿映射、跨租户查询拒绝、RLS 负例、事务 context 缺失拒绝、连接池复用无泄露、后台任务显式范围和回滚恢复。
+4. 使用 Rust + PostgreSQL 17 验收：resource update/history/permission、OIDC/service legacy pool 路径、无孤儿映射、跨租户查询拒绝、RLS 负例、事务 context 缺失拒绝、连接池复用无泄露、后台任务显式范围和回滚恢复。
 
 本文件不表示 RLS 或 K3 已完成。已实现的 Tenant context helper 仅在记录的 Rust/PostgreSQL 17 测试和已接入的对象写入路径范围内有效。

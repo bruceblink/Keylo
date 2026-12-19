@@ -25,9 +25,11 @@
 - K3 customer support Tenant scope 已推送 `3b97ceb`：新增可重跑 `tenant_id` migration，按 Organization 回填，未知 Organization 明确失败；新增 parity CHECK、复合外键、Tenant 索引、scope trigger 和 grant/audit immutable 约束。客服 grant、operation、创建/撤销审计写入接入已核验 membership context；Rust PostgreSQL 17 `k3_customer_support_tenant_scope` 1/1，现有 customer_support integration 1/1。RLS、JWT/session 全流程、后台任务和所有请求路径仍未完成。
 - K3 RLS scope preflight 已推送 `5e8a35b`：新增 `VerifiedTenantScope::{Tenant,Global}` 显式 transaction helper，Tenant/Global 都使用 `SET LOCAL`，缺少 scope 默认拒绝；Rust PostgreSQL 17 `k3_tenant_scope_context` 2/2 覆盖 Tenant/Global、平台 NULL global read、连接池复用、rollback、cancel 和 runtime role fixture。未启用任何表 RLS，原因是 legacy pool 请求和全局管理路径尚未统一传入 Tenant/Global context；下一步先接入这些路径再按表启用 RLS。
 - K3 organization 请求路径 context 已推送 `b7c0983`：平台 organization 创建/列表/状态、成员和角色 binding 使用显式 Global transaction；delegated 成员列表/写入和组织角色读取/绑定/撤销从已验证 Claims 的 active membership 派生 Tenant context。Rust PostgreSQL 17 `k3_organization_path_context` 1/1，database integration 3/3，HTTP integration 2/2。`join` pending 成员路径仍使用显式 Global，因为 pending 用户没有 active membership，需要单独 onboarding context 决策；RLS、其他 legacy pool 请求、后台任务和 JWT/session 全流程仍未完成。
+- K3 resource 请求路径 context 已推送 `f3ffb57`：资源 create/list 使用显式 Tenant/Global transaction，父级范围错配拒绝；Rust PostgreSQL 17 `resource_create_and_list_require_matching_tenant_scope` 1/1，现有 HTTP `test_organization_authorization_is_live_and_cross_tenant_safe` 1/1。resource update/history/permission 管理路径尚未全部接入 context，RLS、JWT/session 全流程和其他 legacy pool 请求仍未完成。
+- K3 OIDC/service client 请求路径 context 已推送 `0f3b227`：组织 manager 的 OIDC/service client create/list/get/update/rotate 使用已核验 Tenant context，平台对象使用显式 Global；Rust PostgreSQL 17 `oidc_and_service_paths_keep_organization_scope_in_one_tenant` 1/1，HTTP `test_organization_oidc_client_is_scoped_and_live` 1/1、`test_external_customer_owner_manages_only_organization_services` 1/1。RLS、JWT/session 全流程、后台任务和全部 legacy pool 请求仍未完成。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的当前决策与待决事项；不代表 K3 已实现。
-- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、初始化路径、未完成项和下一阶段限制；当前 K0/K1/K2 核心已阶段验收，下一项为 K3 Tenant 基础。
+- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：按 K0–K11 记录阶段证据、初始化路径、未完成项和下一阶段限制；当前 K0/K1/K2 核心已阶段验收，K3 仍在实施，未进入 K4。
 - [K4 API 路由注册表基线（候选）](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：记录当前路由挂载、访问检查和注册表缺口；不代表 K4 已实现。
 - [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)：历史交付、现有能力及未决安全证据；不作为并行新增路线。
 
