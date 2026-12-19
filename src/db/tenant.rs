@@ -193,6 +193,110 @@ pub async fn set_tenant_context_for_organization(
     Ok(verified)
 }
 
+/// 为待加入组织的主体设置一次性租户上下文。
+///
+/// pending 成员还不能通过 active membership 校验，但邀请行和已签名主体
+/// 仍然可以组成受限的 onboarding scope。该上下文只允许完成当前邀请的升级，
+/// 不允许读取其他租户的成员、角色或资源。
+pub async fn set_onboarding_tenant_context(
+    transaction: &mut Transaction<'_, Postgres>,
+    principal_id: &str,
+    organization_id: &str,
+) -> Result<VerifiedTenantId> {
+    let principal_id = principal_id.trim();
+    let organization_id = organization_id.trim();
+    if principal_id.is_empty() {
+        bail!("onboarding_principal_required");
+    }
+    if organization_id.is_empty() {
+        bail!("onboarding_organization_required");
+    }
+
+    let row = sqlx::query_as::<_, (String, String, String, String, String, bool, bool)>(
+        "SELECT organization.tenant_id, tenant.status, organization.status,
+                membership.status, principal.id, principal.active, user_account.active
+         FROM organizations AS organization
+         INNER JOIN tenants AS tenant ON tenant.id = organization.tenant_id
+         INNER JOIN organization_memberships AS membership
+             ON membership.organization_id = organization.id
+            AND membership.principal_id = $2
+         INNER JOIN principals AS principal ON principal.id = membership.principal_id
+         INNER JOIN users AS user_account ON user_account.id = principal.ref_id
+         WHERE organization.id = $1
+         FOR UPDATE OF organization, tenant, membership, principal, user_account",
+    )
+    .bind(organization_id)
+    .bind(principal_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    let Some((
+        tenant_id,
+        tenant_status,
+        organization_status,
+        membership_status,
+        resolved_principal,
+        principal_active,
+        user_active,
+    )) = row
+    else {
+        bail!("onboarding_invitation_not_found");
+    };
+    if resolved_principal != principal_id {
+        bail!("onboarding_principal_mismatch");
+    }
+    if tenant_status != "active" {
+        bail!("onboarding_tenant_not_active");
+    }
+    if organization_status != "active" {
+        bail!("onboarding_organization_not_active");
+    }
+    if membership_status != "pending" {
+        bail!("onboarding_membership_not_pending");
+    }
+    if !principal_active || !user_active {
+        bail!("onboarding_principal_inactive");
+    }
+
+    let verified = VerifiedTenantId(tenant_id);
+    set_tenant_context(transaction, &verified).await?;
+    Ok(verified)
+}
+
+/// Set a Tenant context for a public identity flow that is anchored to an
+/// active organization-scoped identity source. This does not authorize a
+/// caller or establish membership. It only binds the database transaction to
+/// the source's active Tenant before the browser state is written or consumed.
+pub async fn set_public_tenant_context_for_organization(
+    transaction: &mut Transaction<'_, Postgres>,
+    organization_id: &str,
+) -> Result<VerifiedTenantId> {
+    let row = sqlx::query_as::<_, (String, String)>(
+        "SELECT organization.tenant_id, tenant.status
+         FROM organizations AS organization
+         INNER JOIN tenants AS tenant ON tenant.id = organization.tenant_id
+         WHERE organization.id = $1 AND organization.status = 'active'",
+    )
+    .bind(organization_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    let Some((tenant_id, tenant_status)) = row else {
+        bail!("tenant_context_organization_not_found_or_inactive");
+    };
+    if tenant_status != "active" {
+        bail!("tenant_context_tenant_not_active");
+    }
+    let verified = VerifiedTenantId(tenant_id);
+    if let Some(current) = current_tenant_context(transaction).await? {
+        if current != verified {
+            bail!("tenant_context_scope_mismatch");
+        }
+    } else {
+        set_tenant_context(transaction, &verified).await?;
+    }
+    Ok(verified)
+}
+
 /// Set the Tenant context for a user when its active memberships identify one
 /// Tenant. A user with no active membership remains platform-scoped; a user
 /// with memberships in multiple Tenants must select a Tenant explicitly in a

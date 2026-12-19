@@ -925,7 +925,33 @@ pub async fn join_organization_membership(
     principal_id: &str,
 ) -> Result<OrganizationMembership> {
     let mut transaction = pool.begin().await?;
-    crate::db::set_global_scope(&mut transaction).await?;
+    let membership_status: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM organization_memberships
+         WHERE organization_id = $1 AND principal_id = $2",
+    )
+    .bind(organization_id)
+    .bind(principal_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    match membership_status.as_deref() {
+        Some("pending") => {
+            crate::db::set_onboarding_tenant_context(
+                &mut transaction,
+                principal_id,
+                organization_id,
+            )
+            .await?;
+        }
+        Some("active") => {
+            crate::db::set_tenant_context_for_organization(
+                &mut transaction,
+                principal_id,
+                organization_id,
+            )
+            .await?;
+        }
+        Some(_) | None => anyhow::bail!("organization_invitation_not_found"),
+    }
     let organization = sqlx::query_as::<_, Organization>(
         r#"
         SELECT id, slug, name, kind, status, created_at, updated_at
