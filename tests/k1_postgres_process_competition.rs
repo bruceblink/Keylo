@@ -1,4 +1,6 @@
-use keylo::db::{init_db_pool, run_migrations};
+use chrono::Utc;
+use keylo::db::{init_db_pool, run_migrations, PostgresOAuthTransactionStore};
+use keylo::models::{OAuthAuthorizationTransaction, OAuthProvider, OAuthTransactionPurpose};
 use std::process::Output;
 use tokio::process::Command;
 
@@ -19,6 +21,14 @@ async fn cleanup(pool: &sqlx::PgPool, digest: &[u8; 32]) {
         .execute(pool)
         .await
         .expect("clean process competition state");
+}
+
+async fn cleanup_oauth_state(pool: &sqlx::PgPool, state: &str) {
+    sqlx::query("DELETE FROM public.oauth_authorization_transactions WHERE state = $1")
+        .bind(state)
+        .execute(pool)
+        .await
+        .expect("clean OAuth process competition state");
 }
 
 fn output_text(output: Output) -> String {
@@ -72,5 +82,71 @@ async fn process_competition_postgres_two_independent_probes_share_one_bucket() 
     assert_eq!(count, 2);
 
     cleanup(&pool, &digest).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL database; run in the K1.5 Rust acceptance step"]
+async fn process_competition_postgres_two_independent_oauth_consumers_allow_one() {
+    let pool = test_pool().await;
+    let state = uuid::Uuid::new_v4().to_string();
+    cleanup_oauth_state(&pool, &state).await;
+    let now = Utc::now().naive_utc();
+    let provider = OAuthProvider {
+        id: "k15-process-provider".to_owned(),
+        name: "K1.5 process provider".to_owned(),
+        client_id: "k15-process-client".to_owned(),
+        authorization_url: "https://idp.example.test/authorize".to_owned(),
+        token_url: "https://idp.example.test/token".to_owned(),
+        user_info_url: "https://idp.example.test/userinfo".to_owned(),
+        scope: "openid profile".to_owned(),
+        redirect_url: "https://keylo.example.test/callback".to_owned(),
+        active: true,
+        created_at: now,
+        updated_at: now,
+    };
+    let transaction = OAuthAuthorizationTransaction::new(
+        state.clone(),
+        Utc::now().timestamp() + 300,
+        &provider,
+        OAuthTransactionPurpose::Login,
+        &"k15-browser-proof".repeat(8),
+    );
+    PostgresOAuthTransactionStore::new(pool.clone())
+        .store(&transaction)
+        .await
+        .expect("store OAuth transaction before process competition");
+
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let probe = env!("CARGO_BIN_EXE_k1_oauth_state_probe");
+    let first = Command::new(probe)
+        .arg(&state)
+        .env("TEST_DATABASE_URL", &database_url)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn first OAuth process probe");
+    let second = Command::new(probe)
+        .arg(&state)
+        .env("TEST_DATABASE_URL", &database_url)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn second OAuth process probe");
+    let (first, second) = tokio::join!(first.wait_with_output(), second.wait_with_output());
+    let mut outputs = [
+        output_text(first.expect("wait for first OAuth process probe")),
+        output_text(second.expect("wait for second OAuth process probe")),
+    ];
+    outputs.sort();
+    assert_eq!(outputs, ["consumed", "missing"]);
+
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.oauth_authorization_transactions WHERE state = $1",
+    )
+    .bind(&state)
+    .fetch_one(&pool)
+    .await
+    .expect("read OAuth transaction after process competition");
+    assert_eq!(remaining, 0);
+    cleanup_oauth_state(&pool, &state).await;
     pool.close().await;
 }
