@@ -661,11 +661,14 @@ async fn target_state(
                 Some(2),
                 Some(namespace),
                 Some(logical),
-            )) if stored_count == failed_count
-                && stored_failure == failure_expires_at
-                && stored_lock == locked_until
-                && namespace == key_prefix
-                && logical == principal =>
+            )) if namespace == key_prefix
+                && logical == principal
+                && if suffix.starts_with("auth:fail:") {
+                    stored_count == failed_count
+                        && datetime_close(stored_failure, failure_expires_at)
+                } else {
+                    stored_lock == locked_until
+                } =>
             {
                 MigrationTargetState::Matching
             }
@@ -734,6 +737,16 @@ fn mapping_digest(mapping: &LegacyKeyMapping) -> Option<&[u8; 32]> {
         | LegacyKeyMapping::Lock { digest, .. }
         | LegacyKeyMapping::OAuth { digest } => Some(digest),
         LegacyKeyMapping::Invalid { .. } => None,
+    }
+}
+
+fn datetime_close(left: Option<DateTime<Utc>>, right: Option<DateTime<Utc>>) -> bool {
+    match (left, right) {
+        (Some(left), Some(right)) => {
+            (left.timestamp_millis() - right.timestamp_millis()).abs() <= 2_000
+        }
+        (None, None) => true,
+        _ => false,
     }
 }
 
@@ -963,6 +976,210 @@ async fn read_rate_candidates(
         }
     }
     Ok(candidates)
+}
+
+struct LockMigrationCandidate {
+    principal: String,
+    digest: [u8; 32],
+    failed_count: i64,
+    failure_expires_at: Option<DateTime<Utc>>,
+    locked_until: Option<DateTime<Utc>>,
+    saw_failure: bool,
+    saw_lock: bool,
+}
+
+/// 显式执行 fail/lock Redis→PostgreSQL apply。
+///
+/// `auth:fail` 和 `auth:lock` 使用同一 digest，并在一个 PostgreSQL 事务
+/// 中合并为一行。Redis key 不会删除或修改；rate、OAuth、AppState、TTL
+/// 转换策略和回滚不属于该入口。
+pub async fn apply_lock_state_migration(
+    redis_url: &str,
+    pool: &PgPool,
+    key_prefix: &str,
+    expected: &MigrationPlanSummary,
+) -> anyhow::Result<MigrationPlanSummary> {
+    let current =
+        build_redis_state_migration_plan_with_target(redis_url, pool, key_prefix, 60).await?;
+    if &current != expected {
+        return Err(anyhow::anyhow!("migration_plan_changed"));
+    }
+    for family in ["auth:fail", "auth:lock"] {
+        if current
+            .by_family
+            .get(family)
+            .is_some_and(|summary| summary.conflicts > 0 || summary.invalid > 0)
+        {
+            return Err(anyhow::anyhow!("lock_migration_conflict"));
+        }
+    }
+    let candidates = read_lock_candidates(redis_url, key_prefix).await?;
+    let mut transaction = pool
+        .begin()
+        .await
+        .map_err(|_| anyhow::anyhow!("postgres transaction unavailable"))?;
+    for candidate in candidates {
+        let row: Option<LockTargetRow> = sqlx::query_as(
+            "SELECT failed_count, failure_expires_at, locked_until,
+                    key_version, key_family, key_namespace, key_logical_key
+             FROM public.security_login_states WHERE key_digest = $1",
+        )
+        .bind(candidate.digest.to_vec())
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(|_| anyhow::anyhow!("postgres read unavailable"))?;
+        match row {
+            None => {
+                sqlx::query(
+                    "INSERT INTO public.security_login_states
+                         (key_digest, failed_count, failure_expires_at, locked_until,
+                          key_version, key_family, key_namespace, key_logical_key)
+                     VALUES ($1, $2, $3, $4, 1, 2, $5, $6)",
+                )
+                .bind(candidate.digest.to_vec())
+                .bind(candidate.failed_count)
+                .bind(candidate.failure_expires_at)
+                .bind(candidate.locked_until)
+                .bind(key_prefix)
+                .bind(&candidate.principal)
+                .execute(&mut *transaction)
+                .await
+                .map_err(|_| anyhow::anyhow!("lock migration insert failed"))?;
+            }
+            Some((
+                stored_count,
+                stored_failure,
+                stored_lock,
+                Some(1),
+                Some(2),
+                Some(namespace),
+                Some(logical),
+            )) if stored_count == candidate.failed_count
+                && datetime_close(stored_failure, candidate.failure_expires_at)
+                && datetime_close(stored_lock, candidate.locked_until)
+                && namespace == key_prefix
+                && logical == candidate.principal => {}
+            Some((_, _, _, None, None, None, None)) => {
+                return Err(anyhow::anyhow!("lock_migration_conflict"));
+            }
+            Some(_) => return Err(anyhow::anyhow!("lock_migration_conflict")),
+        }
+    }
+    transaction
+        .commit()
+        .await
+        .map_err(|_| anyhow::anyhow!("lock migration commit failed"))?;
+    build_redis_state_migration_plan_with_target(redis_url, pool, key_prefix, 60).await
+}
+
+async fn read_lock_candidates(
+    redis_url: &str,
+    key_prefix: &str,
+) -> anyhow::Result<Vec<LockMigrationCandidate>> {
+    let client =
+        redis::Client::open(redis_url).map_err(|_| anyhow::anyhow!("redis unavailable"))?;
+    let mut connection = client
+        .get_multiplexed_async_connection()
+        .await
+        .map_err(|_| anyhow::anyhow!("redis unavailable"))?;
+    let server_time_ms = redis_server_time_ms(&mut connection)
+        .await
+        .map_err(|_| anyhow::anyhow!("redis time unavailable"))?;
+    let now_seconds = server_time_ms / 1_000;
+    let pattern = format!("{key_prefix}:auth:*");
+    let mut cursor = 0_u64;
+    let mut candidates: BTreeMap<[u8; 32], LockMigrationCandidate> = BTreeMap::new();
+    loop {
+        let (next, keys): (u64, Vec<String>) = redis::cmd("SCAN")
+            .arg(cursor)
+            .arg("MATCH")
+            .arg(&pattern)
+            .arg("COUNT")
+            .arg(256)
+            .query_async(&mut connection)
+            .await
+            .map_err(|_| anyhow::anyhow!("redis scan unavailable"))?;
+        for key in keys {
+            let suffix = key
+                .strip_prefix(&format!("{key_prefix}:"))
+                .unwrap_or_default();
+            let is_failure = suffix.starts_with("auth:fail:");
+            let is_lock = suffix.starts_with("auth:lock:");
+            if !is_failure && !is_lock {
+                continue;
+            }
+            let principal = suffix
+                .strip_prefix("auth:fail:")
+                .or_else(|| suffix.strip_prefix("auth:lock:"))
+                .unwrap_or_default();
+            if principal.is_empty() {
+                return Err(anyhow::anyhow!("lock key invalid"));
+            }
+            let mapping = crate::redis_inventory::map_legacy_suffix(key_prefix, suffix);
+            let Some(digest) = mapping_digest(&mapping) else {
+                return Err(anyhow::anyhow!("lock mapping invalid"));
+            };
+            let raw: String = connection
+                .get(&key)
+                .await
+                .map_err(|_| anyhow::anyhow!("lock value unavailable"))?;
+            let ttl_ms: i64 = redis::cmd("PTTL")
+                .arg(&key)
+                .query_async(&mut connection)
+                .await
+                .map_err(|_| anyhow::anyhow!("redis ttl unavailable"))?;
+            if ttl_ms <= 0 {
+                return Err(anyhow::anyhow!("lock ttl invalid"));
+            }
+            let entry = candidates
+                .entry(*digest)
+                .or_insert_with(|| LockMigrationCandidate {
+                    principal: principal.to_owned(),
+                    digest: *digest,
+                    failed_count: 0,
+                    failure_expires_at: None,
+                    locked_until: None,
+                    saw_failure: false,
+                    saw_lock: false,
+                });
+            if is_failure {
+                if entry.saw_failure {
+                    return Err(anyhow::anyhow!("lock duplicate failure key"));
+                }
+                entry.failed_count = raw
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|count| *count >= 0)
+                    .ok_or_else(|| anyhow::anyhow!("failure count invalid"))?;
+                entry.failure_expires_at = Utc
+                    .timestamp_millis_opt(server_time_ms.saturating_add(ttl_ms))
+                    .single();
+                if entry.failure_expires_at.is_none() {
+                    return Err(anyhow::anyhow!("failure expiry invalid"));
+                }
+                entry.saw_failure = true;
+            } else {
+                if entry.saw_lock {
+                    return Err(anyhow::anyhow!("lock duplicate marker"));
+                }
+                let deadline = raw
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|deadline| *deadline > now_seconds)
+                    .ok_or_else(|| anyhow::anyhow!("lock deadline invalid"))?;
+                entry.locked_until = Utc.timestamp_opt(deadline, 0).single();
+                if entry.locked_until.is_none() {
+                    return Err(anyhow::anyhow!("lock deadline invalid"));
+                }
+                entry.saw_lock = true;
+            }
+        }
+        cursor = next;
+        if cursor == 0 {
+            break;
+        }
+    }
+    Ok(candidates.into_values().collect())
 }
 
 /// 显式执行 OAuth Redis→PostgreSQL apply。

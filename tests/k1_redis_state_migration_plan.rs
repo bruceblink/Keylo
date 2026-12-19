@@ -6,13 +6,24 @@ use keylo::db::{init_db_pool, run_migrations};
 use keylo::models::{OAuthAuthorizationTransaction, OAuthProvider, OAuthTransactionPurpose};
 use keylo::redis_inventory::{map_legacy_suffix, LegacyKeyMapping};
 use keylo::redis_state_migration::{
-    apply_oauth_state_migration, apply_rate_state_migration, build_redis_state_migration_plan,
-    build_redis_state_migration_plan_with_target, classify_mapping, MigrationClassification,
-    MigrationPlanSummary, MigrationTargetState, MigrationValueKind,
+    apply_lock_state_migration, apply_oauth_state_migration, apply_rate_state_migration,
+    build_redis_state_migration_plan, build_redis_state_migration_plan_with_target,
+    classify_mapping, MigrationClassification, MigrationPlanSummary, MigrationTargetState,
+    MigrationValueKind,
 };
 use keylo::security_state_key::SecurityStateKey;
 use redis::AsyncCommands;
 use uuid::Uuid;
+
+type LockApplyRow = (
+    i64,
+    Option<chrono::DateTime<Utc>>,
+    Option<chrono::DateTime<Utc>>,
+    i16,
+    i16,
+    String,
+    String,
+);
 
 #[test]
 fn valid_rate_is_ready_and_negative_count_is_invalid() {
@@ -793,5 +804,168 @@ async fn rate_apply_preserves_ttl_and_rejects_legacy_target() {
     .execute(&pool)
     .await
     .expect("clean rate apply rows");
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires isolated Redis 8 and PostgreSQL 17 fixtures"]
+async fn lock_apply_merges_fail_and_lock_and_is_idempotent() {
+    let redis_url = std::env::var("TEST_REDIS_URL").expect("TEST_REDIS_URL must be set");
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let pool = init_db_pool(&database_url)
+        .await
+        .expect("connect PostgreSQL fixture");
+    run_migrations(&pool)
+        .await
+        .expect("run PostgreSQL migrations");
+    let prefix = format!("keylo-lock-apply-{}", Uuid::new_v4().simple());
+    let principal = "merged-principal";
+    let lock_key = SecurityStateKey::lock(&prefix, principal).expect("lock key");
+    let fail_redis_key = format!("{prefix}:auth:fail:{principal}");
+    let lock_redis_key = format!("{prefix}:auth:lock:{principal}");
+    let lock_deadline = Utc::now().timestamp() + 300;
+    let client = redis::Client::open(redis_url.as_str()).expect("open Redis fixture");
+    let mut connection = client
+        .get_multiplexed_async_connection()
+        .await
+        .expect("connect Redis fixture");
+    for (key, value) in [
+        (&fail_redis_key, "2".to_owned()),
+        (&lock_redis_key, lock_deadline.to_string()),
+    ] {
+        redis::cmd("SET")
+            .arg(key)
+            .arg(value)
+            .arg("PX")
+            .arg(60_000)
+            .query_async::<()>(&mut connection)
+            .await
+            .expect("seed lock apply key");
+    }
+    let before_fail: Option<String> = connection.get(&fail_redis_key).await.unwrap();
+    let before_lock: Option<String> = connection.get(&lock_redis_key).await.unwrap();
+    let expected = build_redis_state_migration_plan_with_target(&redis_url, &pool, &prefix, 60)
+        .await
+        .expect("read lock apply plan");
+    assert_eq!(expected.ready, 2);
+    let applied = apply_lock_state_migration(&redis_url, &pool, &prefix, &expected)
+        .await
+        .expect("apply merged lock state");
+    assert_eq!(applied.already_present, 2);
+    let row: LockApplyRow = sqlx::query_as(
+        "SELECT failed_count, failure_expires_at, locked_until,
+                key_version, key_family, key_namespace, key_logical_key
+         FROM public.security_login_states WHERE key_digest = $1",
+    )
+    .bind(lock_key.digest())
+    .fetch_one(&pool)
+    .await
+    .expect("read merged lock row");
+    assert_eq!(row.0, 2);
+    assert!(row.1.is_some());
+    assert_eq!(row.2.unwrap().timestamp(), lock_deadline);
+    assert_eq!(row.3, 1);
+    assert_eq!(row.4, 2);
+    assert_eq!(row.5, prefix);
+    assert_eq!(row.6, principal);
+    assert_eq!(
+        connection
+            .get::<_, Option<String>>(&fail_redis_key)
+            .await
+            .unwrap(),
+        before_fail
+    );
+    assert_eq!(
+        connection
+            .get::<_, Option<String>>(&lock_redis_key)
+            .await
+            .unwrap(),
+        before_lock
+    );
+    let expected_after =
+        build_redis_state_migration_plan_with_target(&redis_url, &pool, &prefix, 60)
+            .await
+            .expect("read repeated lock plan");
+    let repeated = apply_lock_state_migration(&redis_url, &pool, &prefix, &expected_after)
+        .await
+        .expect("repeat lock apply");
+    assert_eq!(repeated.already_present, 2);
+    let row_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.security_login_states WHERE key_digest = $1",
+    )
+    .bind(lock_key.digest())
+    .fetch_one(&pool)
+    .await
+    .expect("count repeated lock rows");
+    assert_eq!(row_count, 1);
+
+    let _: usize = redis::cmd("DEL")
+        .arg(&[fail_redis_key, lock_redis_key])
+        .query_async(&mut connection)
+        .await
+        .expect("clean lock apply keys");
+    sqlx::query("DELETE FROM public.security_login_states WHERE key_digest = $1")
+        .bind(lock_key.digest())
+        .execute(&pool)
+        .await
+        .expect("clean lock apply row");
+
+    let conflict_prefix = format!("keylo-lock-conflict-{}", Uuid::new_v4().simple());
+    let conflict_principal = "legacy-principal";
+    let conflict_key =
+        SecurityStateKey::lock(&conflict_prefix, conflict_principal).expect("conflict lock key");
+    let conflict_fail = format!("{conflict_prefix}:auth:fail:{conflict_principal}");
+    let conflict_lock = format!("{conflict_prefix}:auth:lock:{conflict_principal}");
+    redis::cmd("SET")
+        .arg(&conflict_fail)
+        .arg("1")
+        .arg("PX")
+        .arg(60_000)
+        .query_async::<()>(&mut connection)
+        .await
+        .expect("seed conflict failure key");
+    redis::cmd("SET")
+        .arg(&conflict_lock)
+        .arg((Utc::now().timestamp() + 300).to_string())
+        .arg("PX")
+        .arg(60_000)
+        .query_async::<()>(&mut connection)
+        .await
+        .expect("seed conflict lock key");
+    sqlx::query(
+        "INSERT INTO public.security_login_states (key_digest, failed_count)
+         VALUES ($1, 1)",
+    )
+    .bind(conflict_key.digest())
+    .execute(&pool)
+    .await
+    .expect("seed legacy lock row");
+    let conflict_expected =
+        build_redis_state_migration_plan_with_target(&redis_url, &pool, &conflict_prefix, 60)
+            .await
+            .expect("read conflict lock plan");
+    assert!(
+        apply_lock_state_migration(&redis_url, &pool, &conflict_prefix, &conflict_expected)
+            .await
+            .is_err()
+    );
+    let conflict_metadata: (Option<i16>, Option<i16>) = sqlx::query_as(
+        "SELECT key_version, key_family FROM public.security_login_states WHERE key_digest = $1",
+    )
+    .bind(conflict_key.digest())
+    .fetch_one(&pool)
+    .await
+    .expect("read unchanged legacy lock metadata");
+    assert_eq!(conflict_metadata, (None, None));
+    let _: usize = redis::cmd("DEL")
+        .arg(&[conflict_fail, conflict_lock])
+        .query_async(&mut connection)
+        .await
+        .expect("clean conflict lock keys");
+    sqlx::query("DELETE FROM public.security_login_states WHERE key_digest = $1")
+        .bind(conflict_key.digest())
+        .execute(&pool)
+        .await
+        .expect("clean legacy lock row");
     pool.close().await;
 }
