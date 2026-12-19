@@ -5,6 +5,7 @@
 //! 该测试不连接 Redis，也不把两个 Router 解释为真实的多进程或数据库高可用证明。
 
 use axum_test::TestServer;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::{NaiveDateTime, Utc};
 use http::StatusCode;
 use keylo::db::{create_refresh_session, init_db_pool, run_migrations, CreateRefreshSessionParams};
@@ -13,10 +14,27 @@ use keylo::{config::Config, startup};
 use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
 use serde_json::json;
 use sqlx::PgPool;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use uuid::Uuid;
 
 const ADMIN_CLIENT_ID: &str = "k2-refresh-http-admin";
+
+fn fixture_provider_keyring() -> Arc<keylo::provider_credentials::ProviderKeyring> {
+    let config = json!({
+        "version": 1,
+        "active_key_id": "k2-http-fixture-key",
+        "keys": [{
+            "key_id": "k2-http-fixture-key",
+            "key": URL_SAFE_NO_PAD.encode([7_u8; 32])
+        }]
+    });
+    Arc::new(
+        keylo::provider_credentials::ProviderKeyring::parse(
+            &serde_json::to_vec(&config).expect("encode fixture provider keyring"),
+        )
+        .expect("parse fixture provider keyring"),
+    )
+}
 
 static JWT_KEYS: LazyLock<(String, String)> = LazyLock::new(|| {
     let private = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048)
@@ -58,6 +76,7 @@ fn postgres_config(database_url: &str) -> Config {
         mail_provider: "disabled".to_owned(),
         enable_setup_wizard: false,
         enable_super_admin_bootstrap: false,
+        provider_credential_keyring: Some(fixture_provider_keyring()),
         ..Config::default()
     }
 }
