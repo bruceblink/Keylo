@@ -17,7 +17,8 @@ use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::time::Duration;
 
-const SUPPORTED_SOURCE_TYPES: [&str; 4] = ["local_password", "oauth2", "oidc_upstream", "ldap"];
+const SUPPORTED_SOURCE_TYPES: [&str; 5] =
+    ["local_password", "oauth2", "oidc_upstream", "auth0", "ldap"];
 const OIDC_UPSTREAM_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Deserialize)]
@@ -25,6 +26,20 @@ pub struct OidcUpstreamCallbackQuery {
     pub code: Option<String>,
     pub state: Option<String>,
     pub error: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct OidcUpstreamLoginQuery {
+    /// Auth0 Social Connection 名称，例如 `github`。
+    pub connection: Option<String>,
+}
+
+/// Validate one optional Auth0 connection token before adding it to the redirect URL.
+fn normalize_oidc_connection(value: Option<&str>) -> Result<Option<String>, AuthError> {
+    value
+        .map(crate::models::normalize_oidc_connection)
+        .transpose()
+        .map_err(AuthError::InvalidRequest)
 }
 
 /// Build one bounded HTTP client for upstream metadata and token requests.
@@ -242,7 +257,86 @@ fn normalize_source_type(value: &str) -> Result<String, AuthError> {
             SUPPORTED_SOURCE_TYPES.join(", ")
         )));
     }
-    Ok(source_type)
+    // Auth0 uses the existing OIDC transaction and mapping implementation.
+    Ok(if source_type == "auth0" {
+        "oidc_upstream".to_string()
+    } else {
+        source_type
+    })
+}
+
+/// Build the generic OIDC config for an Auth0 tenant or custom domain.
+fn normalize_auth0_config(config: &Value) -> Result<Value, AuthError> {
+    let mut object = config
+        .as_object()
+        .cloned()
+        .ok_or_else(|| AuthError::InvalidRequest("config must be a JSON object".to_string()))?;
+    if object.contains_key("tenant") && object.contains_key("domain") {
+        return Err(AuthError::InvalidRequest(
+            "Auth0 config must contain only one tenant or domain".to_string(),
+        ));
+    }
+    let tenant = object
+        .remove("tenant")
+        .or_else(|| object.remove("domain"))
+        .and_then(|value| value.as_str().map(str::to_string))
+        .ok_or_else(|| {
+            AuthError::InvalidRequest("Auth0 config requires tenant or domain".to_string())
+        })?;
+    let issuer = normalize_auth0_issuer(&tenant)?;
+    let connection = object
+        .get("connection")
+        .and_then(Value::as_str)
+        .map(|value| normalize_oidc_connection(Some(value)))
+        .transpose()?
+        .flatten();
+    object.insert("provider".to_string(), json!("auth0"));
+    object.insert("issuer".to_string(), json!(issuer));
+    if let Some(connection) = connection {
+        object.insert("connection".to_string(), json!(connection));
+    }
+    Ok(Value::Object(object))
+}
+
+/// Convert a tenant label or HTTPS custom domain into a stable Auth0 issuer.
+fn normalize_auth0_issuer(value: &str) -> Result<String, AuthError> {
+    let value = value.trim().trim_end_matches('/');
+    if value.is_empty() || value.chars().any(char::is_whitespace) {
+        return Err(AuthError::InvalidRequest(
+            "Auth0 tenant or domain must not be empty or contain whitespace".to_string(),
+        ));
+    }
+    let candidate = if value.contains("://") {
+        value.to_string()
+    } else if value
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_'))
+    {
+        format!("https://{value}.auth0.com")
+    } else {
+        format!("https://{value}")
+    };
+    let parsed = candidate.parse::<url::Url>().map_err(|_| {
+        AuthError::InvalidRequest("Auth0 tenant or domain must be a valid HTTPS host".to_string())
+    })?;
+    if parsed.scheme() != "https"
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || !matches!(parsed.path(), "" | "/")
+        || parsed.host_str().is_some_and(|host| !host.contains('.'))
+    {
+        return Err(AuthError::InvalidRequest(
+            "Auth0 tenant or domain must be a valid HTTPS host".to_string(),
+        ));
+    }
+    Ok(format!(
+        "https://{}/",
+        parsed.host_str().unwrap_or_default()
+    ))
 }
 
 /// Normalize API policy fields without accepting claim-derived organization selection.
@@ -710,9 +804,15 @@ pub async fn create_identity_source(
     Json(payload): Json<CreateIdentitySourceRequest>,
 ) -> Result<Json<IdentitySource>, AuthError> {
     let name = normalized_required("name", &payload.name)?;
-    let source_type = normalize_source_type(&payload.source_type)?;
+    let requested_source_type = normalized_required("source_type", &payload.source_type)?;
+    let source_type = normalize_source_type(&requested_source_type)?;
     let display_name = normalize_display_name(&payload.display_name)?;
     let config = json_object_or_default("config", payload.config)?;
+    let config = if requested_source_type == "auth0" {
+        normalize_auth0_config(&config)?
+    } else {
+        config
+    };
     validate_identity_source_config(&source_type, &config)?;
     let claim_mapping = json_object_or_default("claim_mapping", payload.claim_mapping)?;
     validate_identity_source_claim_mapping(&source_type, &claim_mapping)?;
@@ -873,7 +973,9 @@ pub async fn discover_oidc_upstream(
 pub async fn begin_oidc_upstream_login(
     State(state): State<AppState>,
     Path(source_name): Path<String>,
+    Query(query): Query<OidcUpstreamLoginQuery>,
 ) -> Result<Redirect, AuthError> {
+    let requested_connection = normalize_oidc_connection(query.connection.as_deref())?;
     let db = require_db(&state)?;
     let source = identity_db::get_active_identity_source_by_name(db, &source_name)
         .await
@@ -900,18 +1002,40 @@ pub async fn begin_oidc_upstream_login(
     )
     .await
     .map_err(|e| AuthError::DatabaseError(e.to_string()))?;
+    let connection = requested_connection.or_else(|| config.connection.clone());
+    let url =
+        build_oidc_authorization_url(&discovery, &config, &transaction, connection.as_deref());
+    Ok(Redirect::temporary(&url))
+}
+
+/// Build the authorization redirect while preserving state, nonce and PKCE material.
+fn build_oidc_authorization_url(
+    discovery: &OidcUpstreamDiscovery,
+    config: &crate::models::OidcUpstreamConfig,
+    transaction: &crate::models::OidcUpstreamAuthorizationState,
+    connection: Option<&str>,
+) -> String {
+    let separator = if discovery.authorization_endpoint.contains('?') {
+        '&'
+    } else {
+        '?'
+    };
+    let connection = connection.map_or_else(String::new, |value| {
+        format!("&connection={}", urlencoding::encode(value))
+    });
     let scope = config.scopes.join(" ");
-    let url = format!(
-        "{}?response_type=code&client_id={}&redirect_uri={}&scope={}&state={}&nonce={}&code_challenge={}&code_challenge_method=S256",
+    format!(
+        "{}{}response_type=code&client_id={}&redirect_uri={}&scope={}&state={}&nonce={}&code_challenge={}&code_challenge_method=S256{}",
         discovery.authorization_endpoint,
+        separator,
         urlencoding::encode(&config.client_id),
         urlencoding::encode(&config.redirect_uri),
         urlencoding::encode(&scope),
         urlencoding::encode(&transaction.state),
         urlencoding::encode(&transaction.nonce),
         urlencoding::encode(&transaction.code_challenge),
-    );
-    Ok(Redirect::temporary(&url))
+        connection,
+    )
 }
 
 /// Consume an upstream callback, verify its identity, and resolve it to a Keylo user.
@@ -1231,6 +1355,7 @@ mod tests {
     #[test]
     fn normalize_source_type_accepts_supported_values() {
         assert_eq!(normalize_source_type(" OAUTH2 ").unwrap(), "oauth2");
+        assert_eq!(normalize_source_type(" auth0 ").unwrap(), "oidc_upstream");
     }
 
     #[test]
@@ -1238,6 +1363,91 @@ mod tests {
         let err = normalize_source_type("saml").unwrap_err();
 
         assert!(matches!(err, AuthError::InvalidRequest(_)));
+    }
+
+    #[test]
+    fn auth0_preset_normalizes_tenant_and_github_connection() {
+        let config = normalize_auth0_config(&json!({
+            "tenant": "keylo-example",
+            "client_id": "auth0-client",
+            "client_secret": "auth0-secret",
+            "redirect_uri": "https://identity.example.test/v1/upstream/oidc/callback",
+            "connection": "github"
+        }))
+        .unwrap();
+        assert_eq!(config["provider"], "auth0");
+        assert_eq!(config["issuer"], "https://keylo-example.auth0.com/");
+        assert_eq!(config["connection"], "github");
+        let parsed = parse_oidc_upstream_config(&config).unwrap();
+        assert_eq!(parsed.connection.as_deref(), Some("github"));
+    }
+
+    #[test]
+    fn auth0_preset_rejects_invalid_domain_and_connection_tokens() {
+        assert!(normalize_auth0_config(&json!({
+            "domain": "https://user:secret@auth0.example.com",
+            "client_id": "auth0-client",
+            "client_secret": "auth0-secret",
+            "redirect_uri": "https://identity.example.test/callback"
+        }))
+        .is_err());
+        assert!(normalize_oidc_connection(Some("github&redirect=https://evil.example")).is_err());
+    }
+
+    #[test]
+    fn auth0_github_redirect_preserves_state_nonce_and_pkce() {
+        let config: crate::models::OidcUpstreamConfig = serde_json::from_value(json!({
+            "issuer": "https://keylo-example.us.auth0.com/",
+            "client_id": "auth0-client",
+            "client_secret": "auth0-secret",
+            "redirect_uri": "https://identity.example.test/v1/upstream/oidc/callback",
+            "connection": "github"
+        }))
+        .unwrap();
+        let discovery = OidcUpstreamDiscovery {
+            issuer: config.issuer.clone(),
+            authorization_endpoint: "https://keylo-example.us.auth0.com/authorize".to_string(),
+            token_endpoint: "https://keylo-example.us.auth0.com/oauth/token".to_string(),
+            jwks_uri: "https://keylo-example.us.auth0.com/.well-known/jwks.json".to_string(),
+            userinfo_endpoint: Some("https://keylo-example.us.auth0.com/userinfo".to_string()),
+            response_types_supported: vec!["code".to_string()],
+            grant_types_supported: Some(vec!["authorization_code".to_string()]),
+            token_endpoint_auth_methods_supported: Some(vec!["client_secret_basic".to_string()]),
+            id_token_signing_alg_values_supported: Some(vec!["RS256".to_string()]),
+        };
+        let transaction = crate::models::new_oidc_upstream_authorization_state();
+        let redirect = build_oidc_authorization_url(
+            &discovery,
+            &config,
+            &transaction,
+            config.connection.as_deref(),
+        );
+        let parsed = url::Url::parse(&redirect).unwrap();
+        let query = parsed
+            .query_pairs()
+            .collect::<std::collections::HashMap<_, _>>();
+        assert_eq!(
+            query.get("connection").map(|value| value.as_ref()),
+            Some("github")
+        );
+        assert_eq!(
+            query.get("state").map(|value| value.as_ref()),
+            Some(transaction.state.as_str())
+        );
+        assert_eq!(
+            query.get("nonce").map(|value| value.as_ref()),
+            Some(transaction.nonce.as_str())
+        );
+        assert_eq!(
+            query.get("code_challenge").map(|value| value.as_ref()),
+            Some(transaction.code_challenge.as_str())
+        );
+        assert_eq!(
+            query
+                .get("code_challenge_method")
+                .map(|value| value.as_ref()),
+            Some("S256")
+        );
     }
 
     #[test]

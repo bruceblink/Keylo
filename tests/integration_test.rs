@@ -3841,6 +3841,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_admin_can_create_auth0_identity_source_preset() {
+        let server = setup_database_test_server().await;
+        let admin_login_resp = self::admin_login(&server).await;
+        admin_login_resp.assert_status_ok();
+        let admin_access_token = admin_login_resp.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let source_name = format!(
+            "auth0-github-{}",
+            TEST_PREFIX_COUNTER.fetch_add(1, Ordering::Relaxed)
+        );
+
+        let response = server
+            .post("/v1/admin/identity-sources")
+            .add_header("Authorization", format!("Bearer {admin_access_token}"))
+            .json(&json!({
+                "name": source_name,
+                "source_type": "auth0",
+                "display_name": "Auth0 GitHub",
+                "config": {
+                    "tenant": "keylo-example",
+                    "client_id": "auth0-client",
+                    "client_secret": "auth0-secret",
+                    "redirect_uri": "https://keylo.example.test/v1/upstream/oidc/callback",
+                    "connection": "github"
+                }
+            }))
+            .await;
+        response.assert_status_ok();
+        let source: serde_json::Value = response.json();
+        assert_eq!(source["source_type"], "oidc_upstream");
+        assert_eq!(source["config"]["provider"], "auth0");
+        assert_eq!(
+            source["config"]["issuer"],
+            "https://keylo-example.auth0.com/"
+        );
+        assert_eq!(source["config"]["connection"], "github");
+        assert_eq!(source["config"]["client_secret"], "[REDACTED]");
+    }
+
+    #[tokio::test]
     async fn test_user_can_list_and_unlink_oidc_identity_without_revoking_local_sessions() {
         let server = setup_database_test_server().await;
         let pool = setup_organization_test_pool().await;

@@ -132,6 +132,9 @@ pub struct OidcUpstreamConfig {
     pub client_id: String,
     pub client_secret: String,
     pub redirect_uri: String,
+    /// Optional provider-specific connection selector, such as Auth0's `github`.
+    #[serde(default)]
+    pub connection: Option<String>,
     /// Permit HTTP only for an explicitly isolated internal identity-provider path.
     #[serde(default)]
     pub allow_insecure_internal_http: bool,
@@ -521,6 +524,20 @@ fn default_oidc_scopes() -> Vec<String> {
     ]
 }
 
+/// Normalize one provider connection selector without allowing URL syntax or whitespace.
+pub fn normalize_oidc_connection(value: &str) -> Result<String, String> {
+    let value = value.trim();
+    if value.is_empty()
+        || value.len() > 128
+        || !value.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.')
+        })
+    {
+        return Err("OIDC connection must be a single safe token".to_string());
+    }
+    Ok(value.to_string())
+}
+
 /// Parse and validate an OIDC upstream configuration before it can be persisted.
 pub fn parse_oidc_upstream_config(config: &Value) -> Result<OidcUpstreamConfig, String> {
     let parsed: OidcUpstreamConfig = serde_json::from_value(config.clone()).map_err(|_| {
@@ -551,11 +568,17 @@ pub fn parse_oidc_upstream_config(config: &Value) -> Result<OidcUpstreamConfig, 
     {
         return Err("oidc_upstream scopes must be unique and include openid".to_string());
     }
+    let connection = parsed
+        .connection
+        .as_deref()
+        .map(normalize_oidc_connection)
+        .transpose()?;
 
     Ok(OidcUpstreamConfig {
         issuer,
         redirect_uri,
         scopes,
+        connection,
         ..parsed
     })
 }
@@ -721,6 +744,51 @@ mod tests {
             super::parse_oidc_upstream_discovery("https://idp.example/realms/acme", &invalid)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn auth0_oidc_example_accepts_discovery_and_verified_claims() {
+        let issuer = "https://keylo-example.us.auth0.com/";
+        let discovery = json!({
+            "issuer": issuer,
+            "authorization_endpoint": "https://keylo-example.us.auth0.com/authorize",
+            "token_endpoint": "https://keylo-example.us.auth0.com/oauth/token",
+            "jwks_uri": "https://keylo-example.us.auth0.com/.well-known/jwks.json",
+            "userinfo_endpoint": "https://keylo-example.us.auth0.com/userinfo",
+            "response_types_supported": ["code"],
+            "grant_types_supported": ["authorization_code"],
+            "token_endpoint_auth_methods_supported": ["client_secret_basic"],
+            "id_token_signing_alg_values_supported": ["RS256"]
+        });
+        assert!(super::parse_oidc_upstream_discovery(issuer, &discovery).is_ok());
+
+        let nonce = "auth0-example-nonce";
+        let claims = super::OidcUpstreamIdTokenClaims {
+            iss: issuer.to_string(),
+            sub: "auth0|github-user-17".to_string(),
+            aud: json!("auth0-client"),
+            azp: Some("auth0-client".to_string()),
+            exp: 2_000,
+            nonce: Some(nonce.to_string()),
+            email: Some("GitHub.User@example.com".to_string()),
+            email_verified: Some(true),
+            preferred_username: Some("GitHub User".to_string()),
+            additional_claims: serde_json::Map::new(),
+        };
+        let nonce_hash = hex::encode(Sha256::digest(nonce.as_bytes()));
+        assert!(super::validate_oidc_upstream_id_token_claims(
+            &claims,
+            issuer,
+            "auth0-client",
+            &nonce_hash,
+            1_000,
+        )
+        .is_ok());
+        let profile = super::oidc_upstream_profile(&claims).unwrap();
+        assert_eq!(profile.external_subject, "auth0|github-user-17");
+        assert_eq!(profile.email, "github.user@example.com");
+        assert_eq!(profile.username, "githubuser");
+        assert!(profile.email_verified);
     }
 
     #[test]
