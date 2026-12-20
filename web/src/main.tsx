@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AccountCenterPage } from './account-center';
+import {
+  RuntimeModePanel,
+  SetupModeManifest,
+  setupModeDependencyLabel,
+  setupModeLabel,
+  setupModeModuleLabel,
+  useRuntimeModeManifest
+} from './mode-manifest';
 // @ts-ignore: CSS side-effect import without type declarations
 import './styles.css';
 
@@ -21,25 +29,6 @@ type SetupEndpoints = {
   service_token_endpoint: string;
 };
 
-type SetupModeModule = {
-  key: string;
-  state: string;
-  enabled: boolean;
-  message: string;
-};
-
-type SetupModeDependency = {
-  key: string;
-  available: boolean;
-  message: string;
-};
-
-type SetupModeManifest = {
-  mode: string;
-  modules: SetupModeModule[];
-  dependencies: SetupModeDependency[];
-};
-
 type SetupStatus = {
   enabled: boolean;
   completed: boolean;
@@ -51,47 +40,6 @@ type SetupStatus = {
   checks: SetupCheck[];
   endpoints: SetupEndpoints;
 };
-
-function setupModeLabel(mode?: string): string {
-  switch (mode) {
-    case 'standalone-admin':
-      return 'Standalone Admin';
-    case 'standalone-iam':
-      return 'Standalone IAM';
-    case 'saas-platform':
-      return 'SaaS Platform';
-    default:
-      return '模式未声明';
-  }
-}
-
-function setupModeModuleLabel(key: string): string {
-  const labels: Record<string, string> = {
-    authentication: '认证与登录',
-    authorization: '授权与权限',
-    administration: '管理控制台',
-    'account-center': '账户中心',
-    applications: '应用与客户端',
-    'organization-management': '组织管理',
-    resources: '资源管理',
-    'customer-support': '客户支持',
-    'tenant-self-service': '租户自助',
-    scheduler: '持久任务',
-    entitlements: '产品权益',
-    quota: '用量配额'
-  };
-  return labels[key] ?? key;
-}
-
-function setupModeDependencyLabel(key: string): string {
-  const labels: Record<string, string> = {
-    postgresql: 'PostgreSQL',
-    'scheduler-catalog': '任务目录',
-    'entitlement-engine': '权益引擎',
-    'quota-store': '配额存储'
-  };
-  return labels[key] ?? key;
-}
 
 type SetupInitializeResponse = {
   completed: boolean;
@@ -280,6 +228,7 @@ async function adminGet<T>(token: string, path: string): Promise<T> {
 }
 
 function AdminPage() {
+  const runtimeMode = useRuntimeModeManifest();
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [token, setToken] = useState('');
@@ -523,6 +472,7 @@ function AdminPage() {
             <p>使用管理员客户端凭据登录。凭据只在当前页面内使用，退出后会清除。</p>
           </div>
         </header>
+        <RuntimeModePanel state={runtimeMode} />
         <section className="panel admin-login-panel">
           <form
             action="/v1/admin/token"
@@ -588,6 +538,8 @@ function AdminPage() {
           <button type="button" className="secondary" onClick={logout}>退出</button>
         </div>
       </header>
+
+      <RuntimeModePanel state={runtimeMode} />
 
       <nav className="admin-tabs" aria-label="管理页面">
         <button type="button" className={tab === 'users' ? 'tab active' : 'tab'} onClick={() => setTab('users')}>

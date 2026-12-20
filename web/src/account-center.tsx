@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { RuntimeModePanel, useRuntimeModeManifest } from './mode-manifest';
 
 type ApiError = {
   message?: string;
@@ -65,6 +66,7 @@ function formatLinkedAt(value?: string): string {
 }
 
 export function AccountCenterPage() {
+  const runtimeMode = useRuntimeModeManifest();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
@@ -201,6 +203,7 @@ export function AccountCenterPage() {
             <p>使用本地用户凭据登录，查看账户状态并管理账户安全设置。</p>
           </div>
         </header>
+        <RuntimeModePanel state={runtimeMode} />
         <section className="panel account-center-login-panel">
           <form onSubmit={(event) => void login(event)} aria-labelledby="account-center-heading">
             <h2 id="account-center-heading">账户登录</h2>
@@ -260,6 +263,8 @@ export function AccountCenterPage() {
           </button>
         </div>
       </header>
+
+      <RuntimeModePanel state={runtimeMode} />
 
       <div className="account-center-status-row">
         <p className="status" role="status" aria-live="polite">

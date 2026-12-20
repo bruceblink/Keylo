@@ -442,6 +442,76 @@ p {
   color: var(--warn);
 }
 
+.runtime-mode-panel {
+  margin-bottom: 12px;
+}
+
+.runtime-mode-summary {
+  margin-bottom: 0;
+}
+
+.runtime-mode-status {
+  margin-bottom: 0;
+}
+
+.runtime-mode-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.runtime-mode-group {
+  margin-top: 16px;
+}
+
+.runtime-mode-group h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.runtime-mode-list {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.runtime-mode-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.runtime-mode-list li > div {
+  min-width: 0;
+}
+
+.runtime-mode-list strong,
+.runtime-mode-list span:not(.badge) {
+  display: block;
+}
+
+.runtime-mode-list span:not(.badge) {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.runtime-mode-disabled-entry {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 10px;
+  color: var(--warn);
+}
+
 .checks {
   display: grid;
   gap: 10px;
