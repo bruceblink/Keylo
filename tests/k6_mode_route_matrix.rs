@@ -74,19 +74,19 @@ const SHARED_ROUTES: [RouteCase; 4] = [
 ];
 
 fn test_config(mode: KeyloMode) -> Config {
-    let mut config = Config::default();
-    config.mode = mode;
-    config.environment = "test".to_string();
-    config.database_url =
-        "postgres://mode-user:mode-password@127.0.0.1/keylo-mode-fixture".to_string();
-    config.redis_url = None;
-    config.oauth_state_backend = "local".to_string();
-    config.security_state_backend = "local".to_string();
-    config.mail_provider = "disabled".to_string();
-    config.admin_client_id = Some("mode-fixture-admin".to_string());
-    config.admin_client_secret = Some("mode-fixture-secret".to_string());
-    config.smtp_password = Some("mode-fixture-smtp-secret".to_string());
-    config
+    Config {
+        mode,
+        environment: "test".to_string(),
+        database_url: "postgres://mode-user:mode-password@127.0.0.1/keylo-mode-fixture".to_string(),
+        redis_url: None,
+        oauth_state_backend: "local".to_string(),
+        security_state_backend: "local".to_string(),
+        mail_provider: "disabled".to_string(),
+        admin_client_id: Some("mode-fixture-admin".to_string()),
+        admin_client_secret: Some("mode-fixture-secret".to_string()),
+        smtp_password: Some("mode-fixture-smtp-secret".to_string()),
+        ..Config::default()
+    }
 }
 
 /// Build the route families from `startup::database_router` without opening a
