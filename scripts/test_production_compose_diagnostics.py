@@ -34,6 +34,18 @@ class ProductionComposeDiagnosticsTests(unittest.TestCase):
         self.assertNotIn("do-not-print", rendered)
         self.assertNotIn("database_password", rendered)
 
+    def test_permission_failure_keeps_the_service_boundary(self) -> None:
+        categories = classify_service_output(
+            "keylo-migrate",
+            "permission denied for schema public",
+            "",
+            exit_code=1,
+        )
+        self.assertEqual(
+            categories,
+            ("permission denied", "database migration failed"),
+        )
+
     def test_healthy_service_with_unclassified_output_has_no_failure_category(self) -> None:
         categories = classify_service_output(
             "postgres", "ready for connections", "", exit_code=0, health="healthy"

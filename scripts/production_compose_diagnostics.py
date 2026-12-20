@@ -63,6 +63,8 @@ def classify_service_output(
     haystack = f"{stdout}\n{stderr}".lower()
     detected = [description for marker, description in _MARKERS if marker in haystack]
     failed = exit_code not in (None, 0) or health == "unhealthy"
-    if failed and not detected:
-        detected.append(_SERVICE_FALLBACKS.get(service, "service initialization failed"))
+    if failed:
+        fallback = _SERVICE_FALLBACKS.get(service, "service initialization failed")
+        if fallback not in detected:
+            detected.append(fallback)
     return _unique(detected)
