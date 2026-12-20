@@ -86,6 +86,14 @@ async fn config_entries_cover_migration_crud_redaction_and_boundaries() -> anyho
         db::run_migrations(&pool)
             .await
             .context("migration rerun must be idempotent")?;
+        let migration = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/migrations/20261223130000_add_config_entries.sql"
+        ))?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(migration))
+            .execute(&pool)
+            .await
+            .context("config entry migration body must be safe to rerun")?;
         let status = db::migration_status(&pool).await?;
         anyhow::ensure!(
             status.current,
