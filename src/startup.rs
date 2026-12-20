@@ -586,6 +586,17 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                 )),
         )
         .merge(
+            routes::quota::quota_admin_routes()
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::admin_authorization_middleware,
+                ))
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::platform_admin_authorization_middleware,
+                )),
+        )
+        .merge(
             routes::organization::organization_member_routes()
                 .route_layer(middleware::from_fn(auth::user_authorization_middleware)),
         )
@@ -599,6 +610,10 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
         )
         .merge(
             routes::entitlement::entitlement_tenant_routes()
+                .route_layer(middleware::from_fn(auth::user_authorization_middleware)),
+        )
+        .merge(
+            routes::quota::quota_tenant_routes()
                 .route_layer(middleware::from_fn(auth::user_authorization_middleware)),
         )
         .merge(

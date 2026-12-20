@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 256,
+  "route_declaration_count": 262,
   "entries": [
     {
       "source_path": "src/routes/application.rs",
@@ -1281,6 +1281,36 @@
     {
       "source_path": "src/routes/entitlement.rs",
       "line_number": 36,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 20,
+      "declaration_text": ".route(\"/v1/admin/quotas\", get(list_quotas).post(create_quota))"
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 21,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 29,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 33,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 37,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 41,
       "declaration_text": ".route("
     }
   ]

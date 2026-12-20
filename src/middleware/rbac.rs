@@ -54,6 +54,9 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     if segments.starts_with(&["v1", "admin", "entitlements"]) {
         return entitlement_permission(method, &segments[3..]);
     }
+    if segments.starts_with(&["v1", "admin", "quotas"]) {
+        return quota_permission(method, &segments[3..]);
+    }
     if segments.starts_with(&["v1", "admin", "monitoring"]) {
         return monitoring_permission(method, &segments[3..]);
     }
@@ -349,6 +352,16 @@ fn entitlement_permission(method: &Method, segments: &[&str]) -> Option<&'static
         [] if *method == Method::POST => Some("platform.entitlements.write"),
         [_] if *method == Method::GET => Some("platform.entitlements.read"),
         [_] if *method == Method::PUT => Some("platform.entitlements.write"),
+        _ => None,
+    }
+}
+
+fn quota_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::GET => Some("platform.quotas.read"),
+        [] if *method == Method::POST => Some("platform.quotas.write"),
+        [_] if *method == Method::GET => Some("platform.quotas.read"),
+        [_] if *method == Method::PUT => Some("platform.quotas.write"),
         _ => None,
     }
 }

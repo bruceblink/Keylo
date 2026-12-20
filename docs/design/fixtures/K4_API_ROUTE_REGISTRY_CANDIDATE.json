@@ -2798,6 +2798,159 @@
       "source_path": "src/routes/entitlement.rs",
       "status": "active",
       "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "platform.quotas.list",
+      "method": "GET",
+      "path_template": "/v1/admin/quotas",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.quotas.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/quota.rs",
+      "mount_constructor": "quota_admin_routes",
+      "route_declaration": "get(list_quotas)",
+      "source_path": "src/routes/quota.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.quotas.create",
+      "method": "POST",
+      "path_template": "/v1/admin/quotas",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.quotas.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/quota.rs",
+      "mount_constructor": "quota_admin_routes",
+      "route_declaration": "post(create_quota)",
+      "source_path": "src/routes/quota.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.quotas.get",
+      "method": "GET",
+      "path_template": "/v1/admin/quotas/{quota_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.quotas.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/quota.rs",
+      "mount_constructor": "quota_admin_routes",
+      "route_declaration": "get(get_quota)",
+      "source_path": "src/routes/quota.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.quotas.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/quotas/{quota_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.quotas.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/quota.rs",
+      "mount_constructor": "quota_admin_routes",
+      "route_declaration": "put(update_quota)",
+      "source_path": "src/routes/quota.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "tenant.quotas.list",
+      "method": "GET",
+      "path_template": "/v1/tenant/quotas",
+      "access_type": "user",
+      "required_permissions": [
+        "tenant.quotas.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/quota.rs",
+      "mount_constructor": "quota_tenant_routes",
+      "route_declaration": "get(list_current_tenant_quotas)",
+      "source_path": "src/routes/quota.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "tenant.quotas.create",
+      "method": "POST",
+      "path_template": "/v1/tenant/quotas",
+      "access_type": "user",
+      "required_permissions": [
+        "tenant.quotas.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/quota.rs",
+      "mount_constructor": "quota_tenant_routes",
+      "route_declaration": "post(create_current_tenant_quota)",
+      "source_path": "src/routes/quota.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "tenant.quotas.update",
+      "method": "PUT",
+      "path_template": "/v1/tenant/quotas/{quota_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "tenant.quotas.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/quota.rs",
+      "mount_constructor": "quota_tenant_routes",
+      "route_declaration": "put(update_current_tenant_quota)",
+      "source_path": "src/routes/quota.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "tenant.quotas.consume",
+      "method": "POST",
+      "path_template": "/v1/tenant/quotas/{quota_id}/consume",
+      "access_type": "user",
+      "required_permissions": [
+        "tenant.quotas.consume"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/quota.rs",
+      "mount_constructor": "quota_tenant_routes",
+      "route_declaration": "post(consume_current_tenant_quota)",
+      "source_path": "src/routes/quota.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "tenant.quotas.release",
+      "method": "POST",
+      "path_template": "/v1/tenant/quotas/{quota_id}/release",
+      "access_type": "user",
+      "required_permissions": [
+        "tenant.quotas.release"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/quota.rs",
+      "mount_constructor": "quota_tenant_routes",
+      "route_declaration": "post(release_current_tenant_quota)",
+      "source_path": "src/routes/quota.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     }
   ]
 }

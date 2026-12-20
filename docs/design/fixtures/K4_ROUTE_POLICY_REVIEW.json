@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 256,
+  "entry_count": 262,
   "entries": [
     {
       "operation_id": "route.src.routes.application.rs.17.get",
@@ -3074,6 +3074,78 @@
       "status": "review_required",
       "source_path": "src/routes/entitlement.rs",
       "line": 36
+    },
+    {
+      "operation_id": "route.src.routes.quota.rs.20.get",
+      "method": "GET",
+      "path_template": "/review-required/20",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/quota.rs",
+      "line": 20
+    },
+    {
+      "operation_id": "route.src.routes.quota.rs.21.get",
+      "method": "GET",
+      "path_template": "/review-required/21",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/quota.rs",
+      "line": 21
+    },
+    {
+      "operation_id": "route.src.routes.quota.rs.29.get",
+      "method": "GET",
+      "path_template": "/review-required/29",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/quota.rs",
+      "line": 29
+    },
+    {
+      "operation_id": "route.src.routes.quota.rs.33.get",
+      "method": "GET",
+      "path_template": "/review-required/33",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/quota.rs",
+      "line": 33
+    },
+    {
+      "operation_id": "route.src.routes.quota.rs.37.get",
+      "method": "GET",
+      "path_template": "/review-required/37",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/quota.rs",
+      "line": 37
+    },
+    {
+      "operation_id": "route.src.routes.quota.rs.41.get",
+      "method": "GET",
+      "path_template": "/review-required/41",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/quota.rs",
+      "line": 41
     }
   ]
 }
