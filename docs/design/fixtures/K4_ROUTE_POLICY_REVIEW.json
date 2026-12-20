@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 234,
+  "entry_count": 236,
   "entries": [
     {
       "operation_id": "route.src.startup.rs.327.get",
@@ -2810,6 +2810,30 @@
       "status": "review_required",
       "source_path": "src/routes/file.rs",
       "line": 26
+    },
+    {
+      "operation_id": "route.src.routes.monitoring.rs.9.get",
+      "method": "GET",
+      "path_template": "/review-required/9",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/monitoring.rs",
+      "line": 9
+    },
+    {
+      "operation_id": "route.src.routes.monitoring.rs.13.get",
+      "method": "GET",
+      "path_template": "/review-required/13",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/monitoring.rs",
+      "line": 13
     }
   ]
 }

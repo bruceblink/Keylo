@@ -2254,6 +2254,40 @@
       "source_path": "src/routes/file.rs",
       "status": "active",
       "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "admin.monitoring.audit_logs.list",
+      "method": "GET",
+      "path_template": "/v1/admin/monitoring/audit-logs",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.audit.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/monitoring.rs",
+      "mount_constructor": "monitoring_admin_routes",
+      "route_declaration": "get(admin_business_audit_logs)",
+      "source_path": "src/routes/monitoring.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.monitoring.summary",
+      "method": "GET",
+      "path_template": "/v1/admin/monitoring/summary",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.audit.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/monitoring.rs",
+      "mount_constructor": "monitoring_admin_routes",
+      "route_declaration": "get(admin_monitoring_summary)",
+      "source_path": "src/routes/monitoring.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     }
   ]
 }

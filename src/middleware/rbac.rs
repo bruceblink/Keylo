@@ -39,6 +39,9 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     if segments.starts_with(&["v1", "admin", "authorization-audit-logs"]) {
         return audit_permission(method, &segments[3..]);
     }
+    if segments.starts_with(&["v1", "admin", "monitoring"]) {
+        return monitoring_permission(method, &segments[3..]);
+    }
     if segments.starts_with(&["v1", "admin", "refresh-sessions"]) {
         return session_permission(method, &segments[3..]);
     }
@@ -290,6 +293,13 @@ fn audit_permission(method: &Method, segments: &[&str]) -> Option<&'static str> 
     match segments {
         [] if *method == Method::GET => Some("admin.audit.read"),
         ["cleanup"] if *method == Method::POST => Some("admin.audit.write"),
+        _ => None,
+    }
+}
+
+fn monitoring_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        ["audit-logs"] | ["summary"] if *method == Method::GET => Some("admin.audit.read"),
         _ => None,
     }
 }

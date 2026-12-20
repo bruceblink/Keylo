@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 234,
+  "route_declaration_count": 236,
   "entries": [
     {
       "source_path": "src/startup.rs",
@@ -1171,6 +1171,16 @@
     {
       "source_path": "src/routes/file.rs",
       "line_number": 26,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/monitoring.rs",
+      "line_number": 9,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/monitoring.rs",
+      "line_number": 13,
       "declaration_text": ".route("
     }
   ]

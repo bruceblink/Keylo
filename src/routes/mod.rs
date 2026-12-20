@@ -10,6 +10,7 @@ pub mod file;
 pub mod identity;
 pub mod machine;
 pub mod mfa;
+pub mod monitoring;
 pub mod notice;
 pub mod oauth;
 pub mod oidc;

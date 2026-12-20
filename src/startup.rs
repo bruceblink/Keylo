@@ -530,6 +530,9 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                     auth::platform_admin_authorization_middleware,
                 )),
         )
+        .merge(routes::monitoring::monitoring_admin_routes().route_layer(
+            middleware::from_fn_with_state(app_state.clone(), auth::admin_authorization_middleware),
+        ))
         .merge(
             routes::customer_support::customer_support_admin_routes()
                 .route_layer(middleware::from_fn_with_state(
