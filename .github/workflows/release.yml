@@ -215,6 +215,7 @@ jobs:
             printf -- '- Image: %s@%s (linux/amd64)\n' "$IMAGE" "$DIGEST"
             printf -- '- Git tag signature status: %s\n' "$git_tag_signature"
             printf -- '- Cosign identity: https://github.com/%s/.github/workflows/release.yml@refs/tags/%s\n' "$GITHUB_REPOSITORY" "$TAG"
+            printf -- '- Artifact manifest asset: keylo-artifact-manifest.json\n'
             printf -- '- Production Compose and digest smoke: passed\n- BuildKit SBOM and provenance: retrieved\n- Cosign verification: passed\n'
           } >> release-notes.md
 
@@ -227,7 +228,8 @@ jobs:
           flags=()
           if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease --latest=false); else flags+=(--latest); fi
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md "${flags[@]}" \
-            "$RUNNER_TEMP/keylo-sbom.json" "$RUNNER_TEMP/keylo-provenance.json" "$RUNNER_TEMP/keylo-signature.json"
+            "$RUNNER_TEMP/keylo-artifact-manifest.json" "$RUNNER_TEMP/keylo-sbom.json" \
+            "$RUNNER_TEMP/keylo-provenance.json" "$RUNNER_TEMP/keylo-signature.json"
 
       - name: Verify public Release and immutable image again
         env:
@@ -241,7 +243,7 @@ jobs:
           gh release view "$TAG" --json tagName,isDraft,isPrerelease,body,assets,url | jq -e --arg tag "$TAG" --arg sha "$SHA" --arg image "$IMAGE@$DIGEST" --argjson pre "$PRERELEASE" '
             .tagName == $tag and .isDraft == false and .isPrerelease == $pre and
             (.body | contains($sha) and contains($image)) and
-            ([.assets[].name] | sort == ["keylo-provenance.json","keylo-sbom.json","keylo-signature.json"])'
+            ([.assets[].name] | sort == ["keylo-artifact-manifest.json","keylo-provenance.json","keylo-sbom.json","keylo-signature.json"])'
           actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$TAG" | jq -er '.digest')
           test "$actual" = "$DIGEST"
           cosign verify --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$IMAGE@$DIGEST" > /dev/null

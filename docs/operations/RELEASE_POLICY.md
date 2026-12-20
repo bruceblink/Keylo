@@ -42,7 +42,7 @@ git push origin "refs/tags/v$VERSION"
 3. 从 GHCR 以 digest 拉取候选镜像，检查可执行文件报告的版本与 Tag 一致，并使用现有隔离生产 Compose 验收脚本验证真实 PostgreSQL、Redis、启动、readiness、重启、OAuth/MFA/JWT 等既有用例。失败即停止。
 4. 对镜像 index digest 执行 Cosign keyless 签名与验签。限制 GitHub OIDC issuer 为 `https://token.actions.githubusercontent.com`，证书身份为 `https://github.com/bruceblink/Keylo/.github/workflows/release.yml@refs/tags/<tag>`。不得使用宽泛正则替代身份约束。
 5. 校验 amd64 运行 manifest 及 SBOM/provenance 数据存在；使用[Release 产物元数据门禁](RELEASE_ARTIFACT_GATE.md)生成并核对本地候选产物清单，确认版本、源码 SHA、镜像 digest、架构、签名身份和辅助文件摘要一致。只有通过后才按同一 digest 提升正式 v 版本、无 v 版本和完整 SHA 标签，确认远端解析一致；不覆盖已有版本标签。稳定版本继续提升 major.minor 与 latest，预发布不提升浮动稳定标签。
-6. 生成 GitHub Release，记录版本、源码 SHA、CI run、镜像 digest、签名身份、SBOM/provenance 和发布流水线。核验 GitHub Release 已公开（非 draft）、标签、预发布状态以及证据字段，重新核验正式镜像 digest 和签名。记录 Git Tag 自身的签名状态，它与镜像签名是两种证据。
+6. 生成 GitHub Release，并上传 `keylo-artifact-manifest.json`、`keylo-sbom.json`、`keylo-provenance.json` 和 `keylo-signature.json` 四个证据资产。记录版本、源码 SHA、CI run、镜像 digest、签名身份和发布流水线。核验 GitHub Release 已公开（非 draft）、标签、预发布状态、四个资产和证据字段，重新核验正式镜像 digest 和签名。记录 Git Tag 自身的签名状态，它与镜像签名是两种证据。产物清单是发布证据资产，不等于远端或生产验收。
 
 任何一步失败均不得标记已完成。若正式镜像已部分提升但 Release 失败，应从同一次成功验证的 candidate digest 核对并恢复，禁止盲目重跑构建覆盖版本。保留日志和原 Tag，待明确修复方案；候选标签不是发布版本。跨 GHCR 与 GitHub Release 不是原子事务，必须检查部分发布状态。不得回退生产数据库或重新生成 JWT/MFA 密钥以解决发布错误。
 
@@ -52,7 +52,7 @@ git push origin "refs/tags/v$VERSION"
 - PR 与独立 main CI 的 run URL、四个 job 结论、专项验收与未覆盖项。
 - GHCR 正式 Tag 与 digest、linux/amd64 运行 manifest、版本输出；镜像签名验证通过。
 - SBOM/provenance 可读取且对应同一镜像；其存在不等于通过独立内容审计。
-- GitHub Release URL、日期、版本、变更记录和镜像证据一致；部署说明指向已验收 digest。
+- GitHub Release URL、日期、版本、变更记录、四个证据资产和镜像证据一致；部署说明指向已验收 digest。`keylo-artifact-manifest.json` 的存在不等于 GHCR、签名链或生产部署已重新验收。
 - 生产部署另按 [部署手册](DEPLOYMENT.md) 验收；Release 通过不表示已部署。
 
 无容器的未来交付物也必须核对构建产物、校验和与签名；当前 Keylo 有 GHCR 镜像，镜像步骤全部适用。

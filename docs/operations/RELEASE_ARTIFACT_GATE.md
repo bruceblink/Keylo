@@ -64,3 +64,14 @@ python3 scripts/release_artifact_gate.py verify \
 ```
 
 检查失败时不得提升镜像标签或创建 GitHub Release。清单只说明本地文件之间的字段和摘要一致；它不证明镜像已经从 GHCR 拉取成功，不证明签名链在远端有效，也不证明生产部署已经完成。
+
+## GitHub Release 证据资产
+
+Release workflow 会将已生成并再次验证的清单作为 `keylo-artifact-manifest.json` 上传到 GitHub Release。最终 Release 检查要求同时存在以下四个资产：
+
+- `keylo-artifact-manifest.json`
+- `keylo-provenance.json`
+- `keylo-sbom.json`
+- `keylo-signature.json`
+
+`keylo-artifact-manifest.json` 是发布证据资产。它证明 workflow 在本地步骤中核对了清单字段和文件摘要。资产存在不等于 GHCR digest 已从远端重新核验，不等于 Cosign 信任链已在发布后重新核验，也不等于生产部署或生产迁移已完成。

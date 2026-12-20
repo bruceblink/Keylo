@@ -13,6 +13,7 @@ import unittest
 
 
 SCRIPT = Path(__file__).with_name("release_artifact_gate.py")
+WORKFLOW = Path(__file__).parents[1] / ".github" / "workflows" / "release.yml"
 SPEC = importlib.util.spec_from_file_location("release_artifact_gate", SCRIPT)
 if SPEC is None or SPEC.loader is None:
     raise RuntimeError("Unable to load release_artifact_gate.py")
@@ -78,6 +79,16 @@ class ReleaseArtifactGateTests(unittest.TestCase):
             [item["name"] for item in self.manifest["artifacts"]],
             ["keylo-sbom.json", "keylo-provenance.json", "keylo-signature.json"],
         )
+
+    def test_release_workflow_publishes_and_verifies_manifest_asset(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('"$RUNNER_TEMP/keylo-artifact-manifest.json"', workflow)
+        self.assertIn(
+            '["keylo-artifact-manifest.json","keylo-provenance.json",'
+            '"keylo-sbom.json","keylo-signature.json"]',
+            workflow,
+        )
+        self.assertIn("Artifact manifest asset: keylo-artifact-manifest.json", workflow)
 
     def test_manifest_rejects_version_source_digest_and_platform_mismatches(self) -> None:
         cases = [
