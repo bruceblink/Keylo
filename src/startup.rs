@@ -360,7 +360,10 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
     Router::new()
         .route("/protected", get(protected))
         .merge(routes::auth::protected_router())
-        .merge(routes::customer_support::customer_support_context_routes())
+        .merge(
+            routes::customer_support::customer_support_context_routes()
+                .route_layer(middleware::from_fn(auth::user_authorization_middleware)),
+        )
         .merge(
             routes::user::self_user_routes()
                 .route_layer(middleware::from_fn(auth::user_authorization_middleware)),
@@ -436,7 +439,10 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                     auth::platform_admin_authorization_middleware,
                 )),
         )
-        .merge(routes::organization::organization_member_routes())
+        .merge(
+            routes::organization::organization_member_routes()
+                .route_layer(middleware::from_fn(auth::user_authorization_middleware)),
+        )
         .merge(routes::oidc::organization_routes())
         .merge(routes::machine::organization_machine_routes())
         .nest(
