@@ -483,7 +483,7 @@ pub async fn revoke_role_from_principal(
         crate::db::rbac::enforce_last_platform_admin_guard(
             &mut transaction,
             &ref_id,
-            crate::k4_admin_guard::Operation::RevokeRole,
+            crate::admin_guard::Operation::RevokeRole,
             Some(role_id),
         )
         .await?;

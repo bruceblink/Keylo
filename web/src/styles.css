@@ -153,34 +153,34 @@ body {
   margin-top: 12px;
 }
 
-.k7-enterprise-panel,
-.k7-user-panel {
+.enterprise-panel,
+.enterprise-user-panel {
   display: grid;
   gap: 12px;
   margin-top: 12px;
 }
 
-.k7-enterprise-toolbar {
+.enterprise-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
 }
 
-.k7-enterprise-toolbar h2 {
+.enterprise-toolbar h2 {
   margin: 0;
 }
 
-.k7-enterprise-toolbar p {
+.enterprise-toolbar p {
   margin: 4px 0 0;
   color: var(--muted);
 }
 
-.k7-summary-grid {
+.enterprise-summary-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.k7-data-panel {
+.enterprise-data-panel {
   margin-top: 0;
 }
 
@@ -729,12 +729,12 @@ pre {
     align-items: flex-start;
   }
 
-  .k7-enterprise-toolbar {
+  .enterprise-toolbar {
     align-items: stretch;
     flex-direction: column;
   }
 
-  .k7-summary-grid {
+  .enterprise-summary-grid {
     grid-template-columns: 1fr;
   }
 

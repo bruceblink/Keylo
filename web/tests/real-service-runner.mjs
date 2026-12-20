@@ -18,7 +18,7 @@ const SAFE_TEST_TITLES = new Set([
   'OIDC login failures can be retried without retaining passwords',
   'real SMTP links verify email and reset a password exactly once',
   'Admin console loads against the Rust service',
-  'K7 enterprise panels load against the Rust service'
+  'Enterprise panels load against the Rust service'
 ]);
 
 class RunnerFailure extends Error {

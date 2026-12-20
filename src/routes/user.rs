@@ -167,12 +167,12 @@ fn user_admin_write_error_response(
     error: &anyhow::Error,
     action: &str,
 ) -> (StatusCode, Json<serde_json::Value>) {
-    if error.to_string() == crate::k4_admin_guard::LAST_PLATFORM_ADMIN_REASON {
+    if error.to_string() == crate::admin_guard::LAST_PLATFORM_ADMIN_REASON {
         return (
             StatusCode::CONFLICT,
             Json(json!({
                 "success": false,
-                "error": crate::k4_admin_guard::LAST_PLATFORM_ADMIN_REASON,
+                "error": crate::admin_guard::LAST_PLATFORM_ADMIN_REASON,
                 "message": "At least one active platform administrator must remain",
             })),
         );

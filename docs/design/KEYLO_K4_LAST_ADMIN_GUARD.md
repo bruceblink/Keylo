@@ -13,7 +13,7 @@
 ## 目标和边界
 
 K4 需要在撤销平台管理员角色和停用平台管理员用户前保留至少一名活跃平台管理员。
-`src/k4_admin_guard.rs` 提供一个纯 Rust 检查函数。该函数不读取数据库，不修改用户或
+`src/admin_guard.rs` 提供一个纯 Rust 检查函数。该函数不读取数据库，不修改用户或
 角色，不执行认证或授权，也不替代写入操作的事务检查。
 
 ## 接口
@@ -53,7 +53,7 @@ pub fn evaluate(
 本纯函数只检查调用方提供的快照，不能单独防止并发写入。数据库事务、行锁、审计和
 接口错误映射仍由各自的写入路径负责。
 
-验收测试位于 `tests/k4_last_admin_guard.rs`，覆盖两种操作、零管理员输入、最后管理员
+验收测试位于 `tests/last_admin_guard.rs`，覆盖两种操作、零管理员输入、最后管理员
 拒绝、非管理员目标和保留其他管理员时的允许结果。
 
 ## 运行时接入和 PostgreSQL 验收
@@ -71,12 +71,12 @@ pub fn evaluate(
 - `delete_user`
 
 拒绝时事务不会执行目标写入，并返回 `last_platform_admin`。RBAC、Principal 和用户
-管理 HTTP 路由把该原因映射为 HTTP 409。`tests/k4_last_admin_runtime.rs` 在隔离
+管理 HTTP 路由把该原因映射为 HTTP 409。`tests/last_admin_runtime.rs` 在隔离
 PostgreSQL 17 中覆盖最后管理员撤销、主体角色撤销、保留第二名管理员时的停用、最后
 管理员停用拒绝，以及拒绝后的用户状态和角色保持不变。
 
 定向验收命令如下：
 
 ```text
-TEST_DATABASE_URL=<fresh PostgreSQL 17 URL> cargo test --locked --test k4_last_admin_runtime -- --ignored --nocapture --test-threads=1
+TEST_DATABASE_URL=<fresh PostgreSQL 17 URL> cargo test --locked --test last_admin_runtime -- --ignored --nocapture --test-threads=1
 ```

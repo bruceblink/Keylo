@@ -1,4 +1,4 @@
-//! K5 policy version lifecycle and deterministic simulation.
+//! Policy version lifecycle and deterministic simulation.
 //!
 //! This module keeps policy version transitions in memory. Persistence and
 //! authorization for lifecycle operations remain outside this pure component.

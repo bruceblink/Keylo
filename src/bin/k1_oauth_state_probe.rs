@@ -1,4 +1,4 @@
-//! K1.5 隔离验收进程，用于验证两个独立进程对 OAuth state 的原子消费。
+//! 隔离验收进程，用于验证两个独立进程对 OAuth state 的原子消费。
 
 use keylo::db::{init_db_pool, PostgresOAuthTransactionStore};
 use std::env;

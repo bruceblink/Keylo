@@ -1,4 +1,4 @@
-//! Evaluation implementation for the public K5 policy types.
+//! Evaluation implementation for the public policy types.
 
 use crate::abac_policy::{
     AttributeValue, Attributes, Decision, DecisionReason, EvaluationBudget, EvaluationError,

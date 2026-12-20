@@ -17,7 +17,7 @@ const modes = [
     mode: 'saas-platform',
     label: 'SaaS Platform',
     unavailable: '租户自助',
-    reason: 'K9 SaaS tenant self-service is not implemented'
+    reason: 'SaaS tenant self-service is not implemented'
   }
 ] as const;
 
@@ -55,15 +55,15 @@ function manifest(mode: string, tenantMessage: string) {
         enabled: false,
         message: tenantMessage
       },
-      { key: 'scheduler', state: 'unavailable', enabled: false, message: 'K8 scheduler catalog is not implemented' },
-      { key: 'entitlements', state: 'unavailable', enabled: false, message: 'K9 entitlement engine is not implemented' },
-      { key: 'quota', state: 'unavailable', enabled: false, message: 'K9 quota store is not implemented' }
+      { key: 'scheduler', state: 'unavailable', enabled: false, message: 'distributed scheduler catalog is not implemented' },
+      { key: 'entitlements', state: 'unavailable', enabled: false, message: 'entitlement engine is not implemented' },
+      { key: 'quota', state: 'unavailable', enabled: false, message: 'quota store is not implemented' }
     ],
     dependencies: [
       { key: 'postgresql', available: true, message: 'PostgreSQL-backed runtime is implemented' },
-      { key: 'scheduler-catalog', available: false, message: 'K8 scheduler catalog is not implemented' },
-      { key: 'entitlement-engine', available: false, message: 'K9 entitlement engine is not implemented' },
-      { key: 'quota-store', available: false, message: 'K9 quota store is not implemented' }
+      { key: 'scheduler-catalog', available: false, message: 'distributed scheduler catalog is not implemented' },
+      { key: 'entitlement-engine', available: false, message: 'entitlement engine is not implemented' },
+      { key: 'quota-store', available: false, message: 'quota store is not implemented' }
     ]
   };
 }
@@ -120,7 +120,7 @@ test('account center reports a mode read error and retries the manifest request'
       await route.fulfill({ status: 503, json: { message: 'Temporary mode service failure' } });
       return;
     }
-    await route.fulfill({ json: manifest('saas-platform', 'K9 SaaS tenant self-service is not implemented') });
+    await route.fulfill({ json: manifest('saas-platform', 'SaaS tenant self-service is not implemented') });
   });
 
   await page.goto('/setup/account/');

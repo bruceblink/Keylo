@@ -1,4 +1,4 @@
-//! K5 data scope filtering adapters.
+//! Data scope filtering adapters.
 //!
 //! This module evaluates an already validated ABAC policy against trusted row
 //! attributes. It does not build SQL or fetch rows.

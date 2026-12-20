@@ -1,4 +1,4 @@
-//! K4 last-platform-admin protection.
+//! Last-platform-admin protection.
 //!
 //! This module is a pure decision function. It does not query PostgreSQL,
 //! mutate roles or users, or perform authorization for the caller.

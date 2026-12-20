@@ -195,22 +195,22 @@ impl KeyloMode {
         } else if saas {
             unavailable(
                 "tenant-self-service",
-                "K9 SaaS tenant self-service is not implemented",
+                "SaaS tenant self-service is not implemented",
             )
         } else {
             unavailable("tenant-self-service", "Not part of this standalone mode")
         });
         modules.push(unavailable(
             "scheduler",
-            invalid_reason.unwrap_or("K8 scheduler catalog is not implemented"),
+            invalid_reason.unwrap_or("distributed scheduler catalog is not implemented"),
         ));
         modules.push(unavailable(
             "entitlements",
-            invalid_reason.unwrap_or("K9 entitlement engine is not implemented"),
+            invalid_reason.unwrap_or("entitlement engine is not implemented"),
         ));
         modules.push(unavailable(
             "quota",
-            invalid_reason.unwrap_or("K9 quota store is not implemented"),
+            invalid_reason.unwrap_or("quota store is not implemented"),
         ));
 
         let dependencies = if invalid {
@@ -230,14 +230,14 @@ impl KeyloMode {
                 dependency(
                     "scheduler-catalog",
                     false,
-                    "K8 scheduler catalog is not implemented",
+                    "distributed scheduler catalog is not implemented",
                 ),
                 dependency(
                     "entitlement-engine",
                     false,
-                    "K9 entitlement engine is not implemented",
+                    "entitlement engine is not implemented",
                 ),
-                dependency("quota-store", false, "K9 quota store is not implemented"),
+                dependency("quota-store", false, "quota store is not implemented"),
             ]
         };
 
@@ -389,7 +389,7 @@ mod tests {
     use super::{KeyloMode, ModeDependencyHealthState, ModeModuleState};
 
     #[test]
-    fn manifests_keep_shared_modules_and_report_missing_k8_k9_dependencies() {
+    fn manifests_keep_shared_modules_and_report_missing_scheduler_dependencies() {
         let manifest = KeyloMode::SaasPlatform.mode_manifest();
 
         assert_eq!(manifest.mode, "saas-platform");
@@ -485,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn saas_mode_blocks_startup_when_k8_k9_dependencies_are_unsupported() {
+    fn saas_mode_blocks_startup_when_scheduler_dependencies_are_unsupported() {
         let health = KeyloMode::SaasPlatform.startup_dependency_health(true, true, false);
 
         assert!(!health.ready);

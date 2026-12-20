@@ -26,7 +26,7 @@ async function waitForApiResponses(page: Page, paths: string[]) {
   await Promise.all(responses);
 }
 
-test('K7 enterprise panels load against the Rust service', async ({ page, request }) => {
+test('Enterprise panels load against the Rust service', async ({ page, request }) => {
   await page.goto('/setup/admin/');
   await expect(page.getByRole('heading', { name: '管理控制台' })).toBeVisible();
   await page.getByLabel('Admin Client ID').fill(adminClientId);
@@ -51,8 +51,8 @@ test('K7 enterprise panels load against the Rust service', async ({ page, reques
   await expect(page.getByRole('heading', { name: '监控摘要' })).toBeVisible();
   await assertPageFitsViewport(page);
 
-  const username = `k7-real-${randomUUID()}`;
-  const password = `K7Real#${randomUUID()}aA1`;
+  const username = `enterprise-real-${randomUUID()}`;
+  const password = `EnterpriseReal#${randomUUID()}aA1`;
   const registration = await request.post('/v1/auth/register', {
     data: { username, email: `${username}@example.test`, password }
   });

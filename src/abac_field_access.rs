@@ -1,4 +1,4 @@
-//! K5 field-level access and redaction adapters.
+//! Field-level access and redaction adapters.
 //!
 //! The catalog consumes trusted attributes and policy definitions. It does not
 //! extract values from HTTP or databases. A caller supplies the value only for

@@ -1,4 +1,4 @@
-//! PostgreSQL persistence for K5 ABAC policy versions.
+//! PostgreSQL persistence for ABAC policy versions.
 //!
 //! Each lifecycle mutation locks a transaction-local advisory key derived from
 //! the policy id. This serializes version allocation and publish/rollback state

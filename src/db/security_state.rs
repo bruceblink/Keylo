@@ -15,7 +15,7 @@ const SECURITY_STATE_NOW_SETTING: &str = "keylo.security_state_now";
 const SECURITY_STATE_NOW_SQL: &str =
     "COALESCE(current_setting('keylo.security_state_now', true)::timestamptz, CURRENT_TIMESTAMP)";
 
-/// K1.1 PostgreSQL 安全状态操作的固定时间预算。
+/// PostgreSQL 安全状态操作的固定时间预算。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SecurityStateTimeoutBudget {
     /// 获取连接和建立事务的最长等待时间。
@@ -92,7 +92,7 @@ pub enum LoginRecheckDecision {
     Unavailable,
 }
 
-/// PostgreSQL-backed security-state operations for K1.2.
+/// PostgreSQL-backed security-state operations.
 ///
 /// This adapter is intentionally separate from AppState while the fixed-vector
 /// and failure-injection acceptance is running. Existing Redis entry points

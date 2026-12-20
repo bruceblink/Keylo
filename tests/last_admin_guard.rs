@@ -1,11 +1,9 @@
-//! K4 last-platform-admin guard acceptance.
+//! Last-platform-admin guard acceptance.
 //!
 //! These tests exercise only the pure Rust decision function. They do not
 //! connect to PostgreSQL and do not mutate role or user state.
 
-use keylo::k4_admin_guard::{
-    evaluate, Decision, GuardError, Operation, LAST_PLATFORM_ADMIN_REASON,
-};
+use keylo::admin_guard::{evaluate, Decision, GuardError, Operation, LAST_PLATFORM_ADMIN_REASON};
 
 const OPERATIONS: [Operation; 2] = [Operation::RevokeRole, Operation::DeactivateUser];
 

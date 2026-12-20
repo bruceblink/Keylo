@@ -1,4 +1,4 @@
-//! K4 runtime acceptance for the last platform administrator guard.
+//! Runtime acceptance for the last platform administrator guard.
 //!
 //! The test uses the real PostgreSQL role and user writers. It verifies that
 //! role revocation and account deactivation re-read the administrator set in
@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 async fn test_pool() -> PgPool {
     let database_url = std::env::var("TEST_DATABASE_URL")
-        .expect("TEST_DATABASE_URL must be set for K4 last-admin acceptance");
+        .expect("TEST_DATABASE_URL must be set for last-admin acceptance");
     let pool = init_db_pool(&database_url)
         .await
         .expect("connect to PostgreSQL acceptance database");
@@ -27,7 +27,7 @@ async fn test_pool() -> PgPool {
 }
 
 #[tokio::test]
-#[ignore = "requires an isolated PostgreSQL 17 database; run in the K4 Rust acceptance step"]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the Rust acceptance step"]
 async fn live_last_platform_admin_guard_protects_role_and_deactivation_writers() -> Result<()> {
     let pool = test_pool().await;
     let suffix = Uuid::new_v4().simple().to_string();

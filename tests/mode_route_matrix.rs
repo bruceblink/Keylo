@@ -1,4 +1,4 @@
-//! K6 runtime mode HTTP route matrix.
+//! Runtime mode HTTP route matrix.
 //!
 //! This fixture mounts the same route modules used by the database router, but
 //! keeps the database absent.  Requests without credentials therefore stop at

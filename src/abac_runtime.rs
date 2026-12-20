@@ -1,4 +1,4 @@
-//! K5 runtime policy adapters.
+//! Runtime policy adapters.
 //!
 //! This module turns already verified authorization context into typed ABAC
 //! attributes. It does not extract attributes from HTTP or PostgreSQL. The

@@ -941,7 +941,7 @@ pub async fn revoke_role_from_user(pool: &PgPool, user_id: &str, role_id: &str) 
     enforce_last_platform_admin_guard(
         &mut transaction,
         user_id,
-        crate::k4_admin_guard::Operation::RevokeRole,
+        crate::admin_guard::Operation::RevokeRole,
         Some(role_id),
     )
     .await?;
@@ -1096,7 +1096,7 @@ pub async fn user_is_platform_admin(pool: &PgPool, user_id: &str) -> Result<bool
 pub(crate) async fn enforce_last_platform_admin_guard(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    operation: crate::k4_admin_guard::Operation,
+    operation: crate::admin_guard::Operation,
     removed_role_id: Option<&str>,
 ) -> Result<()> {
     sqlx::query_scalar::<_, String>(
@@ -1180,9 +1180,9 @@ pub(crate) async fn enforce_last_platform_admin_guard(
         }
     }
 
-    match crate::k4_admin_guard::evaluate(active_admin_count, target_is_admin, operation) {
-        Ok(crate::k4_admin_guard::Decision::Allow) => Ok(()),
-        Ok(crate::k4_admin_guard::Decision::Reject { reason }) => anyhow::bail!(reason),
+    match crate::admin_guard::evaluate(active_admin_count, target_is_admin, operation) {
+        Ok(crate::admin_guard::Decision::Allow) => Ok(()),
+        Ok(crate::admin_guard::Decision::Reject { reason }) => anyhow::bail!(reason),
         Err(error) => Err(anyhow::anyhow!(error.to_string())),
     }
 }

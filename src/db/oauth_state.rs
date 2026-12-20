@@ -17,7 +17,7 @@ pub enum OAuthTransactionStoreError {
     Unavailable,
 }
 
-/// PostgreSQL storage for OAuth transactions during K1.3 migration work.
+/// PostgreSQL storage for OAuth transactions during migration work.
 /// The application state backend remains unchanged until this adapter passes
 /// its fixed-vector and failure acceptance.
 #[derive(Clone)]

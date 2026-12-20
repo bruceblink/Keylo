@@ -1,4 +1,4 @@
-//! K5 typed policy-management service.
+//! Typed policy-management service.
 //!
 //! This service provides a deterministic request/response boundary around the
 //! in-memory policy-version catalog. It does not persist policies or extract

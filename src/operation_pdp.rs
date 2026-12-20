@@ -1,4 +1,4 @@
-//! K4 operation policy decision point.
+//! Operation policy decision point.
 //!
 //! The decision point resolves an active registry entry and evaluates its
 //! access, application, organization, and permission requirements. It is pure

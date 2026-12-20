@@ -1,4 +1,4 @@
-//! K1.2 隔离验收进程；不属于生产服务启动路径。
+//! 隔离验收进程；不属于生产服务启动路径。
 
 use keylo::db::{init_db_pool, PostgresSecurityStateStore, RateDecision};
 use std::env;

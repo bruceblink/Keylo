@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AccountCenterPage } from './account-center';
-import { K7AdminPanel } from './k7-panels';
+import { EnterpriseAdminPanel } from './enterprise-panels';
 import {
   RuntimeModePanel,
   SetupModeManifest,
@@ -636,7 +636,7 @@ function AdminPage() {
           onUpdateStatus={(source) => void updateIdentitySourceStatus(source)}
         />
       ) : null}
-      {tab === 'enterprise' ? <K7AdminPanel token={token} /> : null}
+      {tab === 'enterprise' ? <EnterpriseAdminPanel token={token} /> : null}
     </main>
   );
 }

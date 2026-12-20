@@ -1,4 +1,4 @@
-//! K4 候选 API 路由注册表。
+//! API 路由注册表。
 //!
 //! 本模块只加载和校验接口描述。它不参与 Axum 路由构造，也不执行授权检查。
 
@@ -150,7 +150,7 @@ pub struct RouteRegistryEntry {
     pub runtime_policy: String,
 }
 
-/// K4 候选注册表。
+/// 候选注册表。
 #[derive(Debug, Clone, Deserialize, Eq, PartialEq)]
 pub struct CandidateRouteRegistry {
     pub schema_version: u32,
@@ -522,7 +522,7 @@ fn validate_relative_path(
     Ok(root.join(path))
 }
 
-/// 加载并校验仓库内的 K4 候选注册表 fixture。
+/// 加载并校验仓库内的候选注册表 fixture。
 pub fn candidate_registry() -> Result<CandidateRouteRegistry, RouteRegistryError> {
     let registry: CandidateRouteRegistry = serde_json::from_str(CANDIDATE_REGISTRY_JSON)?;
     registry.validate()?;

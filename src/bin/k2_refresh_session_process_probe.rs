@@ -1,4 +1,4 @@
-//! K2.2 真实进程验收探针；每次运行只处理一个合成 refresh token。
+//! 真实进程验收探针；每次运行只处理一个合成 refresh token。
 
 use keylo::db::{consume_and_rotate_refresh_session, init_db_pool, ConsumeRefreshSessionResult};
 use std::env;

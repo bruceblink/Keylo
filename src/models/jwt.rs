@@ -50,7 +50,7 @@ pub struct Claims {
     /// Tenant context derived from the active organization membership.
     ///
     /// This field is optional for compatibility with tokens issued before the
-    /// K3 Tenant context rollout. New organization-scoped tokens always carry
+    /// Tenant context rollout. New organization-scoped tokens always carry
     /// the database-derived value; callers must never accept a client-supplied
     /// value without rechecking the membership and organization mapping.
     #[serde(default, skip_serializing_if = "Option::is_none")]

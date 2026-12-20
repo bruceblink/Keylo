@@ -146,10 +146,10 @@ fn role_assignment_error_response(err: &anyhow::Error) -> (StatusCode, Json<serd
 }
 
 fn role_revoke_error_response(err: &anyhow::Error) -> (StatusCode, Json<serde_json::Value>) {
-    if err.to_string() == crate::k4_admin_guard::LAST_PLATFORM_ADMIN_REASON {
+    if err.to_string() == crate::admin_guard::LAST_PLATFORM_ADMIN_REASON {
         return error_response(
             StatusCode::CONFLICT,
-            crate::k4_admin_guard::LAST_PLATFORM_ADMIN_REASON,
+            crate::admin_guard::LAST_PLATFORM_ADMIN_REASON,
             "At least one active platform administrator must remain",
         );
     }

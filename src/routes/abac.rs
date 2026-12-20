@@ -1,4 +1,4 @@
-//! K5 ABAC policy administration routes.
+//! ABAC policy administration routes.
 //!
 //! The route layer validates the caller's live policy-management permission
 //! before delegating to the PostgreSQL repository. Policy JSON and attributes

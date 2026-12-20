@@ -85,7 +85,7 @@ const DEFAULT_SMTP_PASSWORD_KEY_PATHS: [&str; 3] = [
 /// Functional deployment mode declared by `KEYLO_MODE`.
 ///
 /// The mode is metadata in this slice. Route and task gating remains a later
-/// K6 slice because its module mapping is not yet defined by the plan.
+/// The route and task mapping is defined by the active mode manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeyloMode {
     StandaloneAdmin,

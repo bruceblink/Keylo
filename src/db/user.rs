@@ -455,7 +455,7 @@ pub async fn update_user(
         crate::db::rbac::enforce_last_platform_admin_guard(
             &mut transaction,
             user_id,
-            crate::k4_admin_guard::Operation::DeactivateUser,
+            crate::admin_guard::Operation::DeactivateUser,
             None,
         )
         .await?;
@@ -569,7 +569,7 @@ pub async fn set_user_active(pool: &PgPool, user_id: &str, active: bool) -> Resu
         crate::db::rbac::enforce_last_platform_admin_guard(
             &mut transaction,
             user_id,
-            crate::k4_admin_guard::Operation::DeactivateUser,
+            crate::admin_guard::Operation::DeactivateUser,
             None,
         )
         .await?;
@@ -625,7 +625,7 @@ pub async fn delete_user(pool: &PgPool, user_id: &str, actor: Option<&str>) -> R
     crate::db::rbac::enforce_last_platform_admin_guard(
         &mut transaction,
         user_id,
-        crate::k4_admin_guard::Operation::DeactivateUser,
+        crate::admin_guard::Operation::DeactivateUser,
         None,
     )
     .await?;

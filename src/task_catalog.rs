@@ -2,9 +2,9 @@ use crate::config::KeyloMode;
 
 /// Explicit asynchronous task categories currently exposed by the runtime.
 ///
-/// This catalog is intentionally small. K8's persistent scheduler and task
-/// claiming protocol are not implemented yet. Every future task must be added
-/// here before a handler can start it.
+/// This catalog is intentionally small. It is the controlled task-type
+/// allowlist. Persistent scheduler claim and result paths execute only types
+/// registered here before a handler can start them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskKind {
     ThirdPartyUserImport,
@@ -22,7 +22,8 @@ impl TaskKind {
 ///
 /// Standalone IAM has no general data-import task surface. Invalid modes fail
 /// closed. Standalone Admin and SaaS Platform retain the existing import API;
-/// this does not claim that the K8 persistent scheduler exists.
+/// Persistent task catalog entries are separate from runtime worker admission;
+/// this module does not execute tasks or write scheduler claims.
 pub const fn task_enabled(mode: &KeyloMode, task: TaskKind) -> bool {
     match task {
         TaskKind::ThirdPartyUserImport => {

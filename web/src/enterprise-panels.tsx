@@ -24,7 +24,7 @@ async function getJson<T>(token: string, path: string): Promise<T> {
 }
 
 function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : '读取 K7 数据失败。';
+  return error instanceof Error ? error.message : '读取企业数据失败。';
 }
 
 function formatBytes(value: number): string {
@@ -35,14 +35,14 @@ function formatBytes(value: number): string {
 
 function DataTable({ title, children, empty }: { title: string; children: React.ReactNode; empty: boolean }) {
   return (
-    <section className="panel account-center-panel k7-data-panel">
+    <section className="panel account-center-panel enterprise-data-panel">
       <div className="panel-title"><h3>{title}</h3></div>
       {empty ? <p className="empty-state">暂无数据。</p> : children}
     </section>
   );
 }
 
-export function K7AdminPanel({ token }: { token: string }) {
+export function EnterpriseAdminPanel({ token }: { token: string }) {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [files, setFiles] = useState<PlatformFile[]>([]);
   const [summary, setSummary] = useState<MonitoringSummary | null>(null);
@@ -71,8 +71,8 @@ export function K7AdminPanel({ token }: { token: string }) {
   }
 
   return (
-    <section className="k7-enterprise-panel" aria-label="企业管理">
-      <div className="panel k7-enterprise-toolbar">
+    <section className="enterprise-panel" aria-label="企业管理">
+      <div className="panel enterprise-toolbar">
         <div><h2>企业管理</h2><p>公告、文件和监控审计使用 API-first 接口。</p></div>
         <button type="button" onClick={() => void load()} disabled={loading}>
           {loading ? '读取中...' : loaded ? '刷新企业数据' : '读取企业数据'}
@@ -81,7 +81,7 @@ export function K7AdminPanel({ token }: { token: string }) {
       {error ? <p className="status error" role="alert">读取失败：{error}</p> : null}
       {summary ? (
         <DataTable title="监控摘要" empty={false}>
-          <dl className="account-details k7-summary-grid">
+          <dl className="account-details enterprise-summary-grid">
             <div><dt>24 小时业务审计</dt><dd>{summary.database?.audit_events_24h ?? 0}</dd></div>
             <div><dt>24 小时授权审计</dt><dd>{summary.database?.authorization_events_24h ?? 0}</dd></div>
           </dl>
@@ -109,7 +109,7 @@ export function K7AdminPanel({ token }: { token: string }) {
   );
 }
 
-export function K7UserPanel({ token }: { token: string }) {
+export function EnterpriseUserPanel({ token }: { token: string }) {
   const [menus, setMenus] = useState<MenuNode[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [passkeys, setPasskeys] = useState<Passkey[]>([]);
@@ -149,8 +149,8 @@ export function K7UserPanel({ token }: { token: string }) {
   }
 
   return (
-    <section className="k7-user-panel" aria-label="企业自助服务">
-      <div className="panel k7-enterprise-toolbar">
+    <section className="enterprise-user-panel" aria-label="企业自助服务">
+      <div className="panel enterprise-toolbar">
         <div><h2>企业自助服务</h2><p>读取当前用户菜单、通知和 Passkey 状态。</p></div>
         <button type="button" onClick={() => void load()} disabled={loading}>{loading ? '读取中...' : loaded ? '刷新自助数据' : '读取自助数据'}</button>
       </div>

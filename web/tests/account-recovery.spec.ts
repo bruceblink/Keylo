@@ -157,7 +157,7 @@ test('shared frontend shell continues to render the setup status page', async ({
               key: 'scheduler',
               state: 'unavailable',
               enabled: false,
-              message: 'K8 scheduler catalog is not implemented'
+              message: 'distributed scheduler catalog is not implemented'
             }
           ],
           dependencies: [
@@ -169,7 +169,7 @@ test('shared frontend shell continues to render the setup status page', async ({
             {
               key: 'scheduler-catalog',
               available: false,
-              message: 'K8 scheduler catalog is not implemented'
+              message: 'distributed scheduler catalog is not implemented'
             }
           ]
         },
