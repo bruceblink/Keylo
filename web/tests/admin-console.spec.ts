@@ -372,6 +372,27 @@ test('admin console renders read-only refresh sessions and identity sources', as
   await expect(page.getByText('oidc_upstream', { exact: true })).toBeVisible();
 });
 
+test('admin console shows the session loading state while the API is pending', async ({ page }) => {
+  await mockAdminData(page);
+  let releaseRequest!: () => void;
+  const requestRelease = new Promise<void>((resolve) => {
+    releaseRequest = resolve;
+  });
+  await page.route('**/v1/admin/refresh-sessions?limit=50', async (route) => {
+    await requestRelease;
+    await route.fulfill({ json: { success: true, data: [], pagination: { limit: 50, offset: 0, has_more: false } } });
+  });
+
+  await page.goto(adminRoute);
+  const loginPromise = login(page);
+  await expect(page.getByRole('button', { name: '会话' })).toBeVisible();
+  await page.getByRole('button', { name: '会话' }).click();
+  await expect(page.getByText('正在读取会话数据...')).toBeVisible();
+  releaseRequest();
+  await loginPromise;
+  await expect(page.getByText('暂无会话数据。')).toBeVisible();
+});
+
 test('admin console shows empty states for sessions and identity sources', async ({ page }) => {
   await mockAdminData(page);
   await page.route('**/v1/admin/refresh-sessions?limit=50', async (route) => {
