@@ -23,4 +23,5 @@ pub mod rbac;
 pub mod resource;
 pub mod service;
 pub mod setup;
+pub mod tabular;
 pub mod user;

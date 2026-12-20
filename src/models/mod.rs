@@ -19,6 +19,7 @@ mod rbac;
 mod resource;
 pub mod service;
 mod setup;
+mod tabular;
 mod user;
 
 pub use auth::*;
@@ -42,4 +43,5 @@ pub use rbac::*;
 pub use resource::*;
 pub use service::*;
 pub use setup::*;
+pub use tabular::*;
 pub use user::*;

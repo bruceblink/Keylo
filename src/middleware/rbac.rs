@@ -46,6 +46,10 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
         return session_permission(method, &segments[3..]);
     }
     if segments.starts_with(&["v1", "admin", "users"]) {
+        if segments.starts_with(&["v1", "admin", "users", "tabular"]) {
+            return tabular_user_permission(method, &segments[4..]);
+        }
+
         return user_admin_permission(method, &segments[3..]);
     }
     if segments == ["v1", "admin", "security", "jwt-keys", "rotate"] && *method == Method::POST {
@@ -326,6 +330,14 @@ fn user_admin_permission(method: &Method, segments: &[&str]) -> Option<&'static 
         }
         [_] if *method == Method::GET => Some("admin.users.read"),
         [_] if *method == Method::PUT || *method == Method::DELETE => Some("admin.users.write"),
+        _ => None,
+    }
+}
+
+fn tabular_user_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        ["import"] if *method == Method::POST => Some("platform.users.import"),
+        ["export"] if *method == Method::GET => Some("platform.users.export"),
         _ => None,
     }
 }

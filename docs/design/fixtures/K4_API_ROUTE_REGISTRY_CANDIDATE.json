@@ -2407,6 +2407,40 @@
       "source_path": "src/routes/passkey.rs",
       "status": "active",
       "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "platform.users.tabular_import",
+      "method": "POST",
+      "path_template": "/v1/admin/users/tabular/import",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.users.import"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/tabular.rs",
+      "mount_constructor": "tabular_user_routes",
+      "route_declaration": "post(import_users_csv_handler)",
+      "source_path": "src/routes/tabular.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.users.tabular_export",
+      "method": "GET",
+      "path_template": "/v1/admin/users/tabular/export",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.users.export"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/tabular.rs",
+      "mount_constructor": "tabular_user_routes",
+      "route_declaration": "get(export_users_csv_handler)",
+      "source_path": "src/routes/tabular.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     }
   ]
 }

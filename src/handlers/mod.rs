@@ -15,6 +15,7 @@ pub mod password_reset;
 pub mod post;
 pub mod service;
 pub mod setup;
+pub mod tabular;
 pub mod user;
 
 pub use account::*;
@@ -30,4 +31,5 @@ pub use passkey::*;
 pub use password_reset::*;
 pub use service::*;
 pub use setup::*;
+pub use tabular::*;
 pub use user::*;

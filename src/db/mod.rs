@@ -36,6 +36,7 @@ pub mod resource;
 pub mod security_state;
 pub mod service;
 pub mod settings;
+pub mod tabular;
 pub mod tenant;
 pub mod user;
 
@@ -65,6 +66,7 @@ pub use resource::*;
 pub use security_state::*;
 pub use service::*;
 pub use settings::*;
+pub use tabular::*;
 pub use tenant::*;
 pub use user::*;
 
