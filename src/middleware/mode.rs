@@ -13,9 +13,11 @@ use crate::{config::KeyloMode, state::AppState};
 /// Protocol, account, identity, client, service and authorization routes remain
 /// available in Standalone IAM. The list is intentionally explicit so a new
 /// route cannot be silently classified as an IAM route by a broad catch-all.
-const STANDALONE_IAM_DISABLED_PREFIXES: [&str; 6] = [
+const STANDALONE_IAM_DISABLED_PREFIXES: [&str; 8] = [
     "/v1/customer-support",
     "/v1/admin/customer-support",
+    "/v1/admin/customer-support-grants",
+    "/v1/admin/customer-support-audit-logs",
     "/v1/admin/organizations",
     "/v1/organizations",
     "/v1/admin/resources",
@@ -82,6 +84,11 @@ mod tests {
     fn standalone_iam_disables_explicit_business_prefixes_only() {
         let mode = KeyloMode::StandaloneIam;
         assert!(!route_enabled(&mode, "/v1/customer-support/context"));
+        assert!(!route_enabled(&mode, "/v1/admin/customer-support-grants"));
+        assert!(!route_enabled(
+            &mode,
+            "/v1/admin/customer-support-audit-logs"
+        ));
         assert!(!route_enabled(&mode, "/v1/admin/organizations/org-1"));
         assert!(!route_enabled(&mode, "/v1/organizations/org-1/services"));
         assert!(!route_enabled(&mode, "/v1/admin/resources/resource-1"));
