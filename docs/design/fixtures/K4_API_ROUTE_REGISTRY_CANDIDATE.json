@@ -2511,6 +2511,74 @@
       "runtime_policy": "admin_platform_permission_middleware"
     },
     {
+      "operation_id": "organization.applications.list",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/applications",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.applications.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/application.rs",
+      "mount_constructor": "organization_routes",
+      "route_declaration": "get(list_applications)",
+      "source_path": "src/routes/application.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.applications.create",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/applications",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.applications.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/application.rs",
+      "mount_constructor": "organization_routes",
+      "route_declaration": "post(create_application)",
+      "source_path": "src/routes/application.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.applications.get",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/applications/{application_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.applications.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/application.rs",
+      "mount_constructor": "organization_routes",
+      "route_declaration": "get(get_application)",
+      "source_path": "src/routes/application.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.applications.update",
+      "method": "PUT",
+      "path_template": "/v1/organizations/{organization_id}/applications/{application_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.applications.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/application.rs",
+      "mount_constructor": "organization_routes",
+      "route_declaration": "put(update_application)",
+      "source_path": "src/routes/application.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
       "operation_id": "platform.scheduler.catalog.list",
       "method": "GET",
       "path_template": "/v1/admin/scheduler/catalog",

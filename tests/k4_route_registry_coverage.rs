@@ -160,7 +160,7 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
         })
         .collect::<Vec<_>>();
 
-    assert_eq!(entries.len(), 48);
+    assert_eq!(entries.len(), 52);
     for entry in entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         assert!(!entry.runtime_policy.is_empty());
@@ -171,6 +171,7 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
                 || entry.handler_module == "src/routes/organization.rs"
                 || entry.handler_module == "src/routes/department.rs"
                 || entry.handler_module == "src/routes/post.rs"
+                || entry.handler_module == "src/routes/application.rs"
         );
     }
 
@@ -246,7 +247,7 @@ fn global_config_entry_routes_have_platform_policy_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 149);
+    assert_eq!(registry.entries.len(), 153);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.access_type {
@@ -295,7 +296,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 149);
+    assert_eq!(registry.entries.len(), 153);
 
     for entry in &registry.entries {
         let path = entry

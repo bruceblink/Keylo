@@ -579,6 +579,10 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                 .route_layer(middleware::from_fn(auth::user_authorization_middleware)),
         )
         .merge(
+            routes::application::organization_routes()
+                .route_layer(middleware::from_fn(auth::user_authorization_middleware)),
+        )
+        .merge(
             routes::department::department_member_routes()
                 .route_layer(middleware::from_fn(auth::user_authorization_middleware)),
         )

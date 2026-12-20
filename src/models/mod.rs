@@ -1,3 +1,4 @@
+mod application;
 mod auth;
 mod config_entry;
 mod customer_support;
@@ -24,6 +25,7 @@ mod setup;
 mod tabular;
 mod user;
 
+pub use application::*;
 pub use auth::*;
 pub use config_entry::*;
 pub use customer_support::*;
