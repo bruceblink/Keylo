@@ -451,6 +451,15 @@ pub async fn update_user(
 
     let mut transaction = pool.begin().await?;
     set_user_scope_or_global(&mut transaction, user_id).await?;
+    if active == Some(false) {
+        crate::db::rbac::enforce_last_platform_admin_guard(
+            &mut transaction,
+            user_id,
+            crate::k4_admin_guard::Operation::DeactivateUser,
+            None,
+        )
+        .await?;
+    }
     let previous_email = if email.is_some() {
         sqlx::query_scalar::<_, String>("SELECT email FROM users WHERE id = $1 FOR UPDATE")
             .bind(user_id)
@@ -556,6 +565,15 @@ pub async fn update_user(
 pub async fn set_user_active(pool: &PgPool, user_id: &str, active: bool) -> Result<bool> {
     let mut transaction = pool.begin().await?;
     set_user_scope_or_global(&mut transaction, user_id).await?;
+    if !active {
+        crate::db::rbac::enforce_last_platform_admin_guard(
+            &mut transaction,
+            user_id,
+            crate::k4_admin_guard::Operation::DeactivateUser,
+            None,
+        )
+        .await?;
+    }
     let result = sqlx::query("UPDATE users SET active = $2, updated_at = $3 WHERE id = $1")
         .bind(user_id)
         .bind(active)
@@ -604,6 +622,13 @@ pub async fn set_user_active(pool: &PgPool, user_id: &str, active: bool) -> Resu
 pub async fn delete_user(pool: &PgPool, user_id: &str, actor: Option<&str>) -> Result<bool> {
     let mut transaction = pool.begin().await?;
     set_user_scope_or_global(&mut transaction, user_id).await?;
+    crate::db::rbac::enforce_last_platform_admin_guard(
+        &mut transaction,
+        user_id,
+        crate::k4_admin_guard::Operation::DeactivateUser,
+        None,
+    )
+    .await?;
     let exists = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 FOR UPDATE)",
     )

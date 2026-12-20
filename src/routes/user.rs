@@ -60,6 +60,30 @@ fn invalid_password_response(message: &str) -> (StatusCode, Json<serde_json::Val
     )
 }
 
+fn user_admin_write_error_response(
+    error: &anyhow::Error,
+    action: &str,
+) -> (StatusCode, Json<serde_json::Value>) {
+    if error.to_string() == crate::k4_admin_guard::LAST_PLATFORM_ADMIN_REASON {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "success": false,
+                "error": crate::k4_admin_guard::LAST_PLATFORM_ADMIN_REASON,
+                "message": "At least one active platform administrator must remain",
+            })),
+        );
+    }
+
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({
+            "success": false,
+            "error": format!("Failed to {action} user: {error}"),
+        })),
+    )
+}
+
 /// Resolve a signed administrator Tenant scope before reading or mutating a user.
 /// Platform administrators use explicit Global scope; tenant administrators must
 /// have active membership and the target user must belong to the same organization.
@@ -477,13 +501,7 @@ async fn update_user_handler(
                 "error": "User not found",
             })),
         )),
-        Err(e) => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({
-                "success": false,
-                "error": format!("Failed to update user: {}", e),
-            })),
-        )),
+        Err(e) => Err(user_admin_write_error_response(&e, "update")),
     }
 }
 
@@ -510,13 +528,7 @@ async fn delete_user_handler(
                 "error": "User not found",
             })),
         )),
-        Err(e) => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({
-                "success": false,
-                "error": format!("Failed to delete user: {}", e),
-            })),
-        )),
+        Err(e) => Err(user_admin_write_error_response(&e, "delete")),
     }
 }
 

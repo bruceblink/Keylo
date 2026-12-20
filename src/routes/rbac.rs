@@ -145,6 +145,24 @@ fn role_assignment_error_response(err: &anyhow::Error) -> (StatusCode, Json<serd
     )
 }
 
+fn role_revoke_error_response(err: &anyhow::Error) -> (StatusCode, Json<serde_json::Value>) {
+    if err.to_string() == crate::k4_admin_guard::LAST_PLATFORM_ADMIN_REASON {
+        return error_response(
+            StatusCode::CONFLICT,
+            crate::k4_admin_guard::LAST_PLATFORM_ADMIN_REASON,
+            "At least one active platform administrator must remain",
+        );
+    }
+
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({
+            "success": false,
+            "error": format!("Failed to revoke role from user: {err}"),
+        })),
+    )
+}
+
 fn role_update_error_response(err: &anyhow::Error) -> (StatusCode, Json<serde_json::Value>) {
     let message = err.to_string();
     if message.starts_with("role_assignable_to_conflicts_with_existing_assignments") {
@@ -1036,8 +1054,7 @@ async fn assign_role_to_user_handler(
 async fn revoke_role_from_user_handler(
     claims: Claims,
     State(state): State<AppState>,
-    Path(user_id): Path<String>,
-    Path(role_id): Path<String>,
+    Path((user_id, role_id)): Path<(String, String)>,
 ) -> ApiResponse {
     crate::routes::mfa::require_recent_mfa_for_user_claims(&state, &claims).await?;
     match revoke_role_from_user(require_db(&state)?, &user_id, &role_id).await {
@@ -1059,13 +1076,7 @@ async fn revoke_role_from_user_handler(
             "role_not_bound",
             "User role assignment not found",
         )),
-        Err(e) => Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({
-                "success": false,
-                "error": format!("Failed to revoke role from user: {}", e)
-            })),
-        )),
+        Err(e) => Err(role_revoke_error_response(&e)),
     }
 }
 
@@ -1125,8 +1136,7 @@ async fn assign_permission_to_role_handler(
 async fn revoke_permission_from_role_handler(
     claims: Claims,
     State(state): State<AppState>,
-    Path(role_id): Path<String>,
-    Path(permission_id): Path<String>,
+    Path((role_id, permission_id)): Path<(String, String)>,
 ) -> ApiResponse {
     crate::routes::mfa::require_recent_mfa_for_user_claims(&state, &claims).await?;
     match revoke_permission_from_role(require_db(&state)?, &role_id, &permission_id).await {

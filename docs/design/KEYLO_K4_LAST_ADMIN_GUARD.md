@@ -55,3 +55,28 @@ pub fn evaluate(
 
 验收测试位于 `tests/k4_last_admin_guard.rs`，覆盖两种操作、零管理员输入、最后管理员
 拒绝、非管理员目标和保留其他管理员时的允许结果。
+
+## 运行时接入和 PostgreSQL 验收
+
+`enforce_last_platform_admin_guard` 位于 `src/db/rbac.rs`。它在同一 PostgreSQL
+写入事务中先按稳定的用户 ID 顺序锁定活跃内部员工，再通过平台角色继承关系重新计算
+活跃平台管理员数量和目标状态。角色撤销路径还会模拟移除目标绑定后的有效角色集合，
+只有目标会失去全部平台管理员来源时才执行最后管理员拒绝。普通角色撤销和非管理员
+停用保持原有行为。它已接入以下写路径：
+
+- `revoke_role_from_user`
+- `revoke_role_from_principal`
+- `update_user(active = false)`
+- `set_user_active(false)`
+- `delete_user`
+
+拒绝时事务不会执行目标写入，并返回 `last_platform_admin`。RBAC、Principal 和用户
+管理 HTTP 路由把该原因映射为 HTTP 409。`tests/k4_last_admin_runtime.rs` 在隔离
+PostgreSQL 17 中覆盖最后管理员撤销、主体角色撤销、保留第二名管理员时的停用、最后
+管理员停用拒绝，以及拒绝后的用户状态和角色保持不变。
+
+定向验收命令如下：
+
+```text
+TEST_DATABASE_URL=<fresh PostgreSQL 17 URL> cargo test --locked --test k4_last_admin_runtime -- --ignored --nocapture --test-threads=1
+```

@@ -425,6 +425,16 @@ async fn revoke_principal_role_handler(
         crate::db::revoke_role_from_principal(db, &principal_id, &role_id).await
     }
     .map_err(|e| {
+        if e.to_string() == crate::k4_admin_guard::LAST_PLATFORM_ADMIN_REASON {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "success": false,
+                    "error": crate::k4_admin_guard::LAST_PLATFORM_ADMIN_REASON,
+                    "message": "At least one active platform administrator must remain",
+                })),
+            );
+        }
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({ "success": false, "error": format!("Failed to revoke principal role: {e}") })),

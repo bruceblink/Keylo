@@ -480,6 +480,13 @@ pub async fn revoke_role_from_principal(
     let principal_type: String = principal.get("principal_type");
     let ref_id: String = principal.get("ref_id");
     if principal_type == "user" {
+        crate::db::rbac::enforce_last_platform_admin_guard(
+            &mut transaction,
+            &ref_id,
+            crate::k4_admin_guard::Operation::RevokeRole,
+            Some(role_id),
+        )
+        .await?;
         // Keep the same user-first lock order as every human role writer.
         let user_exists = sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
             .bind(&ref_id)

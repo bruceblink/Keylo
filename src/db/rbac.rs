@@ -938,6 +938,13 @@ pub async fn assign_roles_to_user_batch(
 pub async fn revoke_role_from_user(pool: &PgPool, user_id: &str, role_id: &str) -> Result<bool> {
     let mut transaction = pool.begin().await?;
     crate::db::set_global_scope(&mut transaction).await?;
+    enforce_last_platform_admin_guard(
+        &mut transaction,
+        user_id,
+        crate::k4_admin_guard::Operation::RevokeRole,
+        Some(role_id),
+    )
+    .await?;
     let user_exists = sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
         .bind(user_id)
         .fetch_optional(&mut *transaction)
@@ -1076,6 +1083,108 @@ pub async fn user_is_platform_admin(pool: &PgPool, user_id: &str) -> Result<bool
 
     let count: i64 = row.get::<Option<i64>, _>("count").unwrap_or(0);
     Ok(count > 0)
+}
+
+/// Re-read the live platform administrator set inside a writer transaction.
+///
+/// Every active internal employee row is locked in a stable order before the
+/// effective role query runs. This serializes administrator removals and
+/// deactivations that could otherwise each observe one remaining administrator
+/// and commit a state with none. Role grants to an existing employee also wait
+/// on the same row lock, while a newly inserted administrator can only increase
+/// the count and therefore cannot invalidate this guard.
+pub(crate) async fn enforce_last_platform_admin_guard(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    operation: crate::k4_admin_guard::Operation,
+    removed_role_id: Option<&str>,
+) -> Result<()> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT id FROM users WHERE active = TRUE AND user_class = $1 ORDER BY id FOR UPDATE",
+    )
+    .bind(USER_CLASS_INTERNAL_EMPLOYEE)
+    .fetch_all(&mut **transaction)
+    .await?;
+
+    let row = sqlx::query(
+        r#"
+        WITH RECURSIVE effective_roles(user_id, role_id) AS (
+            SELECT ur.user_id, ur.role_id
+            FROM user_roles ur
+            UNION
+            SELECT effective.user_id, inheritance.parent_role_id
+            FROM effective_roles effective
+            INNER JOIN role_inheritances inheritance
+                ON inheritance.child_role_id = effective.role_id
+               AND inheritance.scope = 'platform'
+        ), admins AS (
+            SELECT DISTINCT u.id
+            FROM users u
+            INNER JOIN effective_roles effective ON effective.user_id = u.id
+            INNER JOIN roles r ON r.id = effective.role_id
+            WHERE u.active = TRUE
+              AND u.user_class = $2
+              AND r.scope = 'platform'
+              AND r.name IN ('super_admin', 'admin')
+        )
+        SELECT
+            (SELECT COUNT(*) FROM admins) AS active_admin_count,
+            EXISTS (SELECT 1 FROM admins WHERE id = $1) AS target_is_admin
+        "#,
+    )
+    .bind(user_id)
+    .bind(USER_CLASS_INTERNAL_EMPLOYEE)
+    .fetch_one(&mut **transaction)
+    .await?;
+    let active_admin_count = row.get::<Option<i64>, _>("active_admin_count").unwrap_or(0);
+    let active_admin_count = u32::try_from(active_admin_count)
+        .map_err(|_| anyhow::anyhow!("active_admin_count_out_of_range"))?;
+    let target_is_admin = row.get::<bool, _>("target_is_admin");
+
+    // A role writer can remove an unrelated role from an administrator. The
+    // guard only applies when the requested binding is the last source of the
+    // target's platform-admin authority.
+    if !target_is_admin {
+        return Ok(());
+    }
+    if let Some(removed_role_id) = removed_role_id {
+        let target_remains_admin = sqlx::query_scalar::<_, bool>(
+            r#"
+            WITH RECURSIVE effective_roles(role_id) AS (
+                SELECT ur.role_id
+                FROM user_roles ur
+                WHERE ur.user_id = $1
+                  AND ur.role_id <> $2
+                UNION
+                SELECT inheritance.parent_role_id
+                FROM role_inheritances inheritance
+                INNER JOIN effective_roles effective
+                    ON effective.role_id = inheritance.child_role_id
+                   AND inheritance.scope = 'platform'
+            )
+            SELECT EXISTS (
+                SELECT 1
+                FROM effective_roles effective
+                INNER JOIN roles r ON r.id = effective.role_id
+                WHERE r.scope = 'platform'
+                  AND r.name IN ('super_admin', 'admin')
+            )
+            "#,
+        )
+        .bind(user_id)
+        .bind(removed_role_id)
+        .fetch_one(&mut **transaction)
+        .await?;
+        if target_remains_admin {
+            return Ok(());
+        }
+    }
+
+    match crate::k4_admin_guard::evaluate(active_admin_count, target_is_admin, operation) {
+        Ok(crate::k4_admin_guard::Decision::Allow) => Ok(()),
+        Ok(crate::k4_admin_guard::Decision::Reject { reason }) => anyhow::bail!(reason),
+        Err(error) => Err(anyhow::anyhow!(error.to_string())),
+    }
 }
 
 /// 角色权限关系操作
