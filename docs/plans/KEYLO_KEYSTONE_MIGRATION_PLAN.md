@@ -79,8 +79,8 @@ K3 service/OIDC organization lock RLS bootstrap 已推送 `93c8f83`：service or
 K8 退出条件已覆盖双实例争抢、执行崩溃和租约恢复、续租、retry/cancel、fenced result/effect、脱敏审计以及 Tokio cancellation/abort/graceful shutdown。运行时不定义通用 Supervisor；Tokio 负责进程内任务生命周期，PostgreSQL claims 负责任务状态、租约、fencing、重试和幂等记录。生产多节点、数据库 HA、外部消费者、真实硬件 Passkey、生产备份调度和生产运维仍属于独立边界。下一阶段进入 K9，不再扩展 K8。
 
 ### K9 — SaaS Application Foundation
-当前状态：实施中。`e9a4fd1` 完成 Tenant/Organization 应用注册，`7597a36` 完成 `/v1/tenant/self` 租户自助 profile。应用注册提供组织管理员 API-first 管理路径，使用 Tenant/Organization/RLS 隔离，校验 slug 和 status 转换，并记录脱敏审计；不保存 secret/token，不接入计费。租户自助使用 claims 派生 Tenant 和 RLS，支持 GET 成员及 PATCH owner/admin + recent MFA，仅更新 name，不改 slug/status/计费。fresh PostgreSQL 17 `application_registration` 1/1、`tenant_self_service` 1/1、受影响 K4 registry/source/policy/method/lookup 20/20、`cargo fmt`、workspace check 和严格 Clippy 通过。
-剩余范围：权益、配额和完整隔离验收。应用注册和租户自助仍需在后续 K9 矩阵中与权益、配额组合验证。退出：使用合成 SaaS 应用验证多租户授权、权益变更、资源约束和隔离；不依赖 ForgeLab 接入，不新增未授权计费。
+当前状态：实施中。`e9a4fd1` 完成 Tenant/Organization 应用注册，`7597a36` 完成 `/v1/tenant/self` 租户自助 profile，`c8bc123` 完成权益生命周期，`c831309` 完成租户管理员权益写入。应用注册提供组织管理员 API-first 管理路径，使用 Tenant/Organization/RLS 隔离，校验 slug 和 status 转换，并记录脱敏审计；不保存 secret/token，不接入计费。租户自助使用 claims 派生 Tenant 和 RLS，支持 GET 成员及 PATCH owner/admin + recent MFA，仅更新 name，不改 slug/status/计费。权益使用 `tenant_entitlements` 保存 active/disabled/expired 生命周期，提供平台 CRUD、租户成员读取和 current Tenant/RLS 下 owner/admin 写入；不接入 payment、secret 或 quota。fresh PostgreSQL 17 `application_registration` 1/1、`tenant_self_service` 1/1、`entitlements` 1/1、受影响 K4 registry/source/policy/method/lookup 20/20、`cargo fmt`、workspace check 和严格 Clippy 通过。
+剩余范围：配额和完整 SaaS isolation 验收。应用注册、租户自助和权益仍需在后续 K9 矩阵中组合验证。退出：使用合成 SaaS 应用验证多租户授权、权益变更、资源约束和隔离；不依赖 ForgeLab 接入，不新增未授权计费。
 
 ### K10 — Migration and Release Acceptance
 完成隔离环境 Keystone 数据迁移演练、功能兼容、备份/还原、生产候选性能与安全、发布准备。核心 3.0 可在 ForgeLab 未切换时发行，前提是核心范围验收通过且明确兼容与未完成集成边界。发布遵守现行规范，不复用原 RC 授权。
@@ -129,5 +129,5 @@ K3 后续定向验收已补充：`5692074` 完成 resource update/get/history/re
 
 每个可独立验收的功能必须完成实现及相应测试后单独 Commit 并立即 Push，禁止将多个功能积累到阶段末一次提交；每个切片独立 PR，先证据/测试再修复，验收并合并后再进入下一功能切片。前置门禁未通过时只提交该切片的修复或证据，不提前启动并行功能。CI 按相关路径触发，纯文档不触发昂贵构建但保留文档检查。Rebase 合并、合并后删除源分支；禁止绕过门禁。保留现有 Rust 锁定工具链与依赖审计，按需增量重构；不为迁移而无条件升级。
 阶段报告包含 SHA、PR、CI、测试数、明确未验证项、基线对照、下一步与阻塞。性能记录按需保留，不把未要求的正式性能判据作为 K0/K1 阶段阻塞。发布准备提交 CI 通过才创建正式 Tag；核验 digest、镜像烟测、签名、SBOM、provenance、GitHub Release；不得擅自发布。
-下一项实际工作：继续 K9 SaaS Application Foundation，核验 `e9a4fd1` 应用注册和 `7597a36` 租户自助 profile 的边界，再补齐权益、配额和隔离验收。K8 已达到阶段验收 / 核心完成，不再扩展 K8。K3 的 Tenant/RLS 核心和外部部署证据保持历史记录，不重新打开已完成阶段。生产部署、镜像 digest、多节点发布、数据库 HA、真实 Auth0/GitHub 网络、历史数据迁移和消费者迁移按各自阶段保持独立边界。
-当前 K9 未完成范围以开发计划为准：权益、配额、资源约束和完整隔离；应用注册与租户自助已完成基础切片但尚未形成完整 K9 阶段矩阵。不得因为 K8 已完成而扩大 K9 之外的范围。
+下一项实际工作：继续 K9 SaaS Application Foundation，核验应用注册、租户自助 profile 和权益生命周期/管理员写入边界，再补齐 quota 和完整 SaaS isolation 验收。K8 已达到阶段验收 / 核心完成，不再扩展 K8。K3 的 Tenant/RLS 核心和外部部署证据保持历史记录，不重新打开已完成阶段。生产部署、镜像 digest、多节点发布、数据库 HA、真实 Auth0/GitHub 网络、历史数据迁移和消费者迁移按各自阶段保持独立边界。
+当前 K9 未完成范围以开发计划为准：quota、资源约束和完整 SaaS isolation；应用注册、租户自助和权益已完成基础切片但尚未形成完整 K9 阶段矩阵。不得因为 K8 已完成而扩大 K9 之外的范围。
