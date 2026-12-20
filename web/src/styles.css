@@ -226,6 +226,11 @@ th {
   font-size: 13px;
 }
 
+.muted-detail {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .loading-mark {
   width: 28px;
   height: 28px;

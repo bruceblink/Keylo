@@ -43,7 +43,7 @@ type ApiError = {
 
 type AccountMode = 'setup' | 'password-reset' | 'email-verification';
 
-type AdminTab = 'users' | 'clients' | 'access';
+type AdminTab = 'users' | 'clients' | 'access' | 'sessions' | 'identity-sources';
 
 type AdminMe = {
   sub: string;
@@ -83,6 +83,38 @@ type AdminPermission = {
   id: string;
   name: string;
   description?: string;
+};
+
+type AdminRefreshSession = {
+  id: string;
+  principal_id: string;
+  client_id: string;
+  organization_id?: string | null;
+  login_ip?: string | null;
+  user_agent?: string | null;
+  issued_at: number;
+  expires_at: number;
+  revoked_at?: number | null;
+  revoke_reason?: string | null;
+};
+
+type AdminIdentitySource = {
+  id: string;
+  name: string;
+  source_type: string;
+  display_name: string;
+  description?: string | null;
+  jit_enabled?: boolean;
+  auto_link_enabled?: boolean;
+  active?: boolean;
+  allowed_user_class?: string;
+  organization_strategy?: string;
+  organization_id?: string | null;
+};
+
+type AdminIdentitySourceListResponse = {
+  identity_sources?: AdminIdentitySource[];
+  data?: AdminIdentitySource[];
 };
 
 function accountMode(): AccountMode {
@@ -165,6 +197,8 @@ function AdminPage() {
   const [clients, setClients] = useState<AdminClient[]>([]);
   const [roles, setRoles] = useState<AdminRole[]>([]);
   const [permissions, setPermissions] = useState<AdminPermission[]>([]);
+  const [sessions, setSessions] = useState<AdminRefreshSession[]>([]);
+  const [identitySources, setIdentitySources] = useState<AdminIdentitySource[]>([]);
   const [tab, setTab] = useState<AdminTab>('users');
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -177,7 +211,15 @@ function AdminPage() {
     setLoadError(false);
     setMessage('正在读取管理数据...');
     try {
-      const [meResponse, usersResponse, clientsResponse, rolesResponse, permissionsResponse] =
+      const [
+        meResponse,
+        usersResponse,
+        clientsResponse,
+        rolesResponse,
+        permissionsResponse,
+        sessionsResponse,
+        identitySourcesResponse
+      ] =
         await Promise.all([
           adminGet<AdminMe>(nextToken, '/v1/auth/me'),
           adminGet<AdminListResponse<AdminUser>>(nextToken, '/v1/admin/users?limit=50'),
@@ -186,6 +228,14 @@ function AdminPage() {
           adminGet<AdminListResponse<AdminPermission>>(
             nextToken,
             '/api/rbac/permissions?limit=50'
+          ),
+          adminGet<AdminListResponse<AdminRefreshSession>>(
+            nextToken,
+            '/v1/admin/refresh-sessions?limit=50'
+          ),
+          adminGet<AdminIdentitySourceListResponse>(
+            nextToken,
+            '/v1/admin/identity-sources?limit=50'
           )
         ]);
       setMe(meResponse);
@@ -193,6 +243,8 @@ function AdminPage() {
       setClients(clientsResponse.data ?? []);
       setRoles(rolesResponse.data ?? []);
       setPermissions(permissionsResponse.data ?? []);
+      setSessions(sessionsResponse.data ?? []);
+      setIdentitySources(identitySourcesResponse.identity_sources ?? identitySourcesResponse.data ?? []);
       setMessage('数据已更新。');
     } catch (error) {
       setLoadError(true);
@@ -286,6 +338,8 @@ function AdminPage() {
     setClients([]);
     setRoles([]);
     setPermissions([]);
+    setSessions([]);
+    setIdentitySources([]);
     setLoadError(false);
     setUpdatingUserId(null);
     setUpdatingClientId(null);
@@ -379,6 +433,12 @@ function AdminPage() {
         <button type="button" className={tab === 'access' ? 'tab active' : 'tab'} onClick={() => setTab('access')}>
           角色与权限
         </button>
+        <button type="button" className={tab === 'sessions' ? 'tab active' : 'tab'} onClick={() => setTab('sessions')}>
+          会话
+        </button>
+        <button type="button" className={tab === 'identity-sources' ? 'tab active' : 'tab'} onClick={() => setTab('identity-sources')}>
+          身份源
+        </button>
       </nav>
 
       <div className="admin-status-row">
@@ -418,6 +478,10 @@ function AdminPage() {
           token={token}
           onRoleCreated={(role) => setRoles((current) => [...current, role])}
         />
+      ) : null}
+      {tab === 'sessions' ? <AdminSessions sessions={sessions} loading={loading} /> : null}
+      {tab === 'identity-sources' ? (
+        <AdminIdentitySources identitySources={identitySources} loading={loading} />
       ) : null}
     </main>
   );
@@ -510,6 +574,65 @@ function AdminClients({
                 </tr>
               );
             })}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function formatAdminTimestamp(value: number | null | undefined): string {
+  if (value === null || value === undefined) {
+    return '—';
+  }
+  const timestamp = new Date(value * 1000);
+  return Number.isNaN(timestamp.getTime()) ? '—' : timestamp.toLocaleString();
+}
+
+function AdminSessions({ sessions, loading }: { sessions: AdminRefreshSession[]; loading: boolean }) {
+  return (
+    <section className="panel admin-panel">
+      <div className="panel-title"><h2 id="admin-sessions-heading">会话</h2><span>{sessions.length} 条</span></div>
+      {loading ? <p className="empty-state">正在读取会话数据...</p> : sessions.length === 0 ? <p className="empty-state">暂无会话数据。</p> : (
+        <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="admin-sessions-heading">
+          <table><caption className="visually-hidden">刷新会话列表</caption><thead><tr><th scope="col">会话 ID</th><th scope="col">主体</th><th scope="col">客户端</th><th scope="col">组织</th><th scope="col">登录地址</th><th scope="col">签发时间</th><th scope="col">到期时间</th><th scope="col">状态</th></tr></thead>
+            <tbody>{sessions.map((session) => (
+              <tr key={session.id}>
+                <td>{session.id}</td>
+                <td>{session.principal_id}</td>
+                <td>{session.client_id}</td>
+                <td>{session.organization_id ?? '平台'}</td>
+                <td>{session.login_ip ?? '—'}</td>
+                <td>{formatAdminTimestamp(session.issued_at)}</td>
+                <td>{formatAdminTimestamp(session.expires_at)}</td>
+                <td>{session.revoked_at === null || session.revoked_at === undefined ? '有效' : '已撤销'}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AdminIdentitySources({ identitySources, loading }: { identitySources: AdminIdentitySource[]; loading: boolean }) {
+  return (
+    <section className="panel admin-panel">
+      <div className="panel-title"><h2 id="admin-identity-sources-heading">身份源</h2><span>{identitySources.length} 条</span></div>
+      {loading ? <p className="empty-state">正在读取身份源数据...</p> : identitySources.length === 0 ? <p className="empty-state">暂无身份源数据。</p> : (
+        <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="admin-identity-sources-heading">
+          <table><caption className="visually-hidden">身份源列表</caption><thead><tr><th scope="col">名称</th><th scope="col">类型</th><th scope="col">组织</th><th scope="col">用户类型</th><th scope="col">JIT</th><th scope="col">自动关联</th><th scope="col">状态</th></tr></thead>
+            <tbody>{identitySources.map((source) => (
+              <tr key={source.id}>
+                <td><strong>{source.display_name || source.name}</strong><br /><span className="muted-detail">{source.name}</span></td>
+                <td>{source.source_type}</td>
+                <td>{source.organization_id ?? (source.organization_strategy === 'fixed' ? '固定组织' : '平台')}</td>
+                <td>{source.allowed_user_class ?? '—'}</td>
+                <td>{source.jit_enabled ? '启用' : '停用'}</td>
+                <td>{source.auto_link_enabled ? '启用' : '停用'}</td>
+                <td>{source.active === false ? '停用' : '启用'}</td>
+              </tr>
+            ))}</tbody>
           </table>
         </div>
       )}

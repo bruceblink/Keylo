@@ -42,6 +42,47 @@ async function mockAdminData(page: import('@playwright/test').Page) {
   await page.route('**/api/rbac/permissions?limit=50', async (route) => {
     await route.fulfill({ json: { data: [{ id: 'permission-1', name: 'users:read' }] } });
   });
+  await page.route('**/v1/admin/refresh-sessions?limit=50', async (route) => {
+    await route.fulfill({
+      json: {
+        success: true,
+        data: [
+          {
+            id: 'session-1',
+            principal_id: 'user-1',
+            client_id: 'client-1',
+            organization_id: 'org-1',
+            login_ip: '192.0.2.10',
+            issued_at: 1_735_689_600,
+            expires_at: 1_735_776_000,
+            revoked_at: null
+          }
+        ],
+        pagination: { limit: 50, offset: 0, has_more: false, next_offset: null }
+      }
+    });
+  });
+  await page.route('**/v1/admin/identity-sources?limit=50', async (route) => {
+    await route.fulfill({
+      json: {
+        identity_sources: [
+          {
+            id: 'source-1',
+            name: 'corp-oidc',
+            source_type: 'oidc_upstream',
+            display_name: '企业 OIDC',
+            active: true,
+            jit_enabled: true,
+            auto_link_enabled: true,
+            allowed_user_class: 'internal_employee',
+            organization_strategy: 'fixed',
+            organization_id: 'org-1'
+          }
+        ],
+        pagination: { limit: 50, offset: 0, has_more: false, next_offset: null }
+      }
+    });
+  });
 }
 
 async function login(page: import('@playwright/test').Page) {
@@ -108,6 +149,12 @@ test('admin console reports forbidden management data and keeps the session view
     await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
   });
   await page.route('**/api/rbac/**', async (route) => {
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+  await page.route('**/v1/admin/refresh-sessions**', async (route) => {
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+  await page.route('**/v1/admin/identity-sources**', async (route) => {
     await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
   });
   await page.goto(adminRoute);
@@ -305,4 +352,39 @@ test('admin console exposes a retry action after a dashboard read error', async 
   await expect(page.getByRole('status')).toHaveText('数据已更新。');
   await expect(page.getByText('alice', { exact: true })).toBeVisible();
   expect(userRequests).toBe(2);
+});
+
+test('admin console renders read-only refresh sessions and identity sources', async ({ page }) => {
+  await mockAdminData(page);
+  await page.goto(adminRoute);
+  await login(page);
+
+  await page.getByRole('button', { name: '会话' }).click();
+  await expect(page.getByRole('heading', { name: '会话' })).toBeVisible();
+  await expect(page.getByText('session-1', { exact: true })).toBeVisible();
+  await expect(page.getByText('192.0.2.10', { exact: true })).toBeVisible();
+  await expect(page.getByText('有效', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: '身份源' }).click();
+  await expect(page.getByRole('heading', { name: '身份源' })).toBeVisible();
+  await expect(page.getByText('企业 OIDC', { exact: true })).toBeVisible();
+  await expect(page.getByText('corp-oidc', { exact: true })).toBeVisible();
+  await expect(page.getByText('oidc_upstream', { exact: true })).toBeVisible();
+});
+
+test('admin console shows empty states for sessions and identity sources', async ({ page }) => {
+  await mockAdminData(page);
+  await page.route('**/v1/admin/refresh-sessions?limit=50', async (route) => {
+    await route.fulfill({ json: { success: true, data: [], pagination: { limit: 50, offset: 0, has_more: false } } });
+  });
+  await page.route('**/v1/admin/identity-sources?limit=50', async (route) => {
+    await route.fulfill({ json: { identity_sources: [], pagination: { limit: 50, offset: 0, has_more: false } } });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '会话' }).click();
+  await expect(page.getByText('暂无会话数据。')).toBeVisible();
+  await page.getByRole('button', { name: '身份源' }).click();
+  await expect(page.getByText('暂无身份源数据。')).toBeVisible();
 });
