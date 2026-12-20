@@ -5,6 +5,8 @@
 
 当前版本准备目标为 `v3.0.0-rc.2`（拟定日期 2026-12-21）。本次仅同步版本元数据和当前计划文档，尚未创建 Tag 或 GitHub Release；精确 main CI、镜像、签名、SBOM/provenance、升级/回滚和生产迁移仍需按 [Release 规范](../operations/RELEASE_POLICY.md)独立验收。
 
+`8529b24` 已同步 Cargo、README、CHANGELOG、开发计划和部署手册的 `v3.0.0-rc.2` 计划版本元数据。该提交未创建 Tag 或 GitHub Release，也不代表远程 CI、GHCR 资产或生产候选已验收。
+
 ## 1. 当前事实与范围
 
 基线快照：Keylo main 125ce404a1a984f8c8404b3a957fc0eba813b35b，稳定版 v2.2.0；Keystone Phoenix main 4ab1989481ea50f306adf1bcb220998d7b30867a，稳定版 v1.1.6。实际部署版本需从生产记录独立核对。原 Keylo 3.0.0-rc.1 发布冻结已解除，不能沿用其发布授权。Keystone Phoenix 仍服务现有 ForgeLab 接入；核查时 PR #60（ForgeLab 注销/续期并发测试）开放，须分类审查，不自动合并或关闭。
@@ -92,7 +94,9 @@ K8 退出条件已覆盖双实例争抢、执行崩溃和租约恢复、续租�
 `a42a4e9` 修复 Docker 构建上下文中的 compile-time fixture allowlist。Docker 29.10.1/Compose 5.8.1 在本机 arm64 构建临时 scratch 镜像 `keylo-k10-local:a42a4e9`，镜像 digest 为 `sha256:3593d4762ec8246d09f68804ed104d7b5b35a57ccfb2266d908204981be7ab55`。使用仓库 `.venv` 的 Python 3.13.18 执行 `scripts/check_production_compose.py --image keylo-k10-local:a42a4e9`，完整本地矩阵退出码为 0，覆盖启动、setup、readiness、JWT 恢复、Redis 故障与 ACL、PostgreSQL 运行角色边界、OAuth 状态与令牌计数、登录锁定和 OAuth 协议检查。临时 Compose 资源、容器、卷和凭据已清理，持久 `keylo-redis8` 未停止。系统 `python3` 因缺少 `cryptography` 未执行该脚本，改用仓库 `.venv` 完成验收。
 `27d9d18` 新增离线 release gate 单元测试，`python3 scripts/test_release_gate.py` 5/5、`python3 -m py_compile scripts/release_gate.py scripts/test_release_gate.py` 通过；该测试不访问网络、不创建 Tag/Release、不修改仓库版本。
 `e59328d` 完成合成升级/回滚演练：从 pre-upgrade migration cutoff 创建合成 User、Principal、Membership、Session、token_hash 撤销记录和审计记录，使用 PostgreSQL `TEMPLATE` 保存升级前恢复点；升级副本执行当前 migrations 两次并写入应用、撤销和审计标记，再恢复到新的 rollback target。恢复目标保留升级前 ledger、核心行、Session、撤销和审计状态，应用表和升级后写入不存在。该测试明确记录回滚产生的数据损失边界，不运行旧二进制连接新 schema，不证明生产 WAL/PITR、跨集群恢复或生产回滚窗口。fresh PostgreSQL 17 `upgrade_rollback_rehearsal` 1/1，`cargo fmt`、workspace check 和严格 Clippy 通过。
-上述镜像证据只覆盖本机 linux/arm64 本地 Compose smoke，升级/回滚证据只覆盖合成同集群恢复，不代表 amd64、GHCR、SBOM、provenance、Tag、Release、旧二进制兼容或生产部署。剩余范围：Release 资产、版本目标、生产候选性能/安全和 K11 的实际消费者迁移。生产迁移仍需独立受控窗口。
+`b0c96de` 新增 loopback-only runtime candidate check：仅接受 `localhost`、`127.0.0.1` 和 `::1`，检查 `/healthz` 延迟预算、`/readyz`、固定标签 metrics、匿名保护路由、无凭据 token 请求和敏感字段拒绝；`fedb8dd` 修复报告写入失败时的路径脱敏。`python3 scripts/test_runtime_candidate.py` 5/5、Python 编译检查通过。该结果只覆盖进程内 loopback HTTP fixture，不连接 Docker、PostgreSQL、Redis、GitHub 或远程服务；延迟预算不是生产 SLA，也不证明生产容量、跨节点性能或外部网络行为。
+`b8e938c` 将 Release artifact metadata gate 接入 Release workflow 的候选镜像提升前步骤。门禁生成并校验本地 JSON 清单，核对 tag/version、源码 SHA、GHCR 引用、linux/amd64、镜像 digest、GitHub Actions OIDC issuer/workflow identity、Cosign 签名 digest、SBOM/provenance/signature 文件 SHA-256 和 JSON 结构。`python3 scripts/test_release_artifact_gate.py` 8/8、`python3 scripts/test_release_gate.py` 5/5、Python 编译检查和 CLI build/verify smoke 通过。该结果不访问网络、不创建 Tag/Release，不证明 GHCR 资产、远程 main CI、远端签名链、SBOM/provenance 公开可取或生产部署。
+上述镜像证据只覆盖本机 linux/arm64 本地 Compose smoke，升级/回滚证据只覆盖合成同集群恢复，loopback 检查和 Release artifact metadata gate 也只覆盖本地脚本与 fixture，不代表 amd64、GHCR、Tag、Release、旧二进制兼容或生产部署。剩余范围：精确 main CI、GHCR/Release 资产、远端 SBOM/provenance、生产候选性能/安全和 K11 的实际消费者迁移。生产迁移仍需独立受控窗口。
 完成隔离环境 Keystone 数据迁移演练、功能兼容、备份/还原、生产候选性能与安全、发布准备。核心 3.0 可在 ForgeLab 未切换时发行，前提是核心范围验收通过且明确兼容与未完成集成边界。发布遵守现行规范，不复用原 RC 授权。
 退出：所有核心门禁、Release 资产、真实镜像、升级/回滚证据通过；生产迁移仍需独立受控窗口。
 
@@ -139,5 +143,5 @@ K3 后续定向验收已补充：`5692074` 完成 resource update/get/history/re
 
 每个可独立验收的功能必须完成实现及相应测试后单独 Commit 并立即 Push，禁止将多个功能积累到阶段末一次提交；每个切片独立 PR，先证据/测试再修复，验收并合并后再进入下一功能切片。前置门禁未通过时只提交该切片的修复或证据，不提前启动并行功能。CI 按相关路径触发，纯文档不触发昂贵构建但保留文档检查。Rebase 合并、合并后删除源分支；禁止绕过门禁。保留现有 Rust 锁定工具链与依赖审计，按需增量重构；不为迁移而无条件升级。
 阶段报告包含 SHA、PR、CI、测试数、明确未验证项、基线对照、下一步与阻塞。性能记录按需保留，不把未要求的正式性能判据作为 K0/K1 阶段阻塞。发布准备提交 CI 通过才创建正式 Tag；核验 digest、镜像烟测、签名、SBOM、provenance、GitHub Release；不得擅自发布。
-当前实际工作：K10 继续完成 `v3.0.0-rc.2` 版本准备和发布验收。Cargo/README/CHANGELOG/开发计划/部署手册已同步，离线 `validate_version` 已通过；尚未创建 Tag 或 GitHub Release。剩余工作包括精确 main CI、GHCR/Release 资产、SBOM/provenance、生产候选性能与安全及受控生产迁移。K8、K9 已达到阶段验收 / 核心完成，不再扩展已完成阶段。K3 的 Tenant/RLS 核心和外部部署证据保持历史记录，不重新打开已完成阶段。生产部署、镜像 digest、多节点发布、数据库 HA、真实 Auth0/GitHub 网络、历史数据迁移和消费者迁移按各自阶段保持独立边界。
+当前实际工作：K10 继续完成 `v3.0.0-rc.2` 版本准备和发布验收。`8529b24` 已同步版本元数据；`b0c96de`/`fedb8dd` 完成 loopback runtime candidate check 和路径脱敏；`b8e938c` 接入 Release artifact metadata gate。Cargo/README/CHANGELOG/开发计划/部署手册已同步，离线 `validate_version`、runtime candidate 5/5、artifact gate 8/8、release gate 5/5 和 CLI smoke 已通过；尚未创建 Tag 或 GitHub Release。剩余工作包括精确 main CI、GHCR/Release 资产、远端 SBOM/provenance、生产候选性能与安全及受控生产迁移。K8、K9 已达到阶段验收 / 核心完成，不再扩展已完成阶段。K3 的 Tenant/RLS 核心和外部部署证据保持历史记录，不重新打开已完成阶段。生产部署、镜像 digest、多节点发布、数据库 HA、真实 Auth0/GitHub 网络、历史数据迁移和消费者迁移按各自阶段保持独立边界。
 K9 的核心范围已完成，后续只在 K10/K11 或独立运行范围处理生产多节点、数据库 HA、真实消费者、ForgeLab 接入、真实硬件 Passkey、生产备份调度、历史数据迁移和消费者兼容；不得因为 K9 完成而提前声明 K10/K11 已完成。
