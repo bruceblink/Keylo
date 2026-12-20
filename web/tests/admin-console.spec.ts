@@ -1,0 +1,118 @@
+import { expect, test } from '@playwright/test';
+
+const adminRoute = '/setup/admin/';
+
+async function mockAdminData(page: import('@playwright/test').Page) {
+  await page.route('**/v1/admin/token', async (route) => {
+    await route.fulfill({ json: { access_token: 'admin-access-token' } });
+  });
+  await page.route('**/v1/auth/me', async (route) => {
+    await route.fulfill({
+      json: {
+        sub: 'client:admin-root',
+        principal_type: 'client',
+        scope: ['admin'],
+        role: ['admin']
+      }
+    });
+  });
+  await page.route('**/v1/admin/users?limit=50', async (route) => {
+    await route.fulfill({
+      json: {
+        data: [
+          {
+            id: 'user-1',
+            username: 'alice',
+            email: 'alice@example.test',
+            user_class: 'internal_employee',
+            active: true
+          }
+        ]
+      }
+    });
+  });
+  await page.route('**/v1/admin/clients?limit=50', async (route) => {
+    await route.fulfill({
+      json: { data: [{ id: 'client-1', name: 'Portal', description: 'Portal client', active: true }] }
+    });
+  });
+  await page.route('**/api/rbac/roles?limit=50', async (route) => {
+    await route.fulfill({ json: { data: [{ id: 'role-1', name: 'admin', scope: 'platform' }] } });
+  });
+  await page.route('**/api/rbac/permissions?limit=50', async (route) => {
+    await route.fulfill({ json: { data: [{ id: 'permission-1', name: 'users:read' }] } });
+  });
+}
+
+async function login(page: import('@playwright/test').Page) {
+  await page.getByLabel('Admin Client ID').fill('admin-root');
+  await page.getByLabel('Admin Client Secret').fill('test-secret');
+  await page.getByRole('button', { name: '登录' }).click();
+}
+
+test('admin console defaults to a login form and keeps management data hidden', async ({ page }) => {
+  let managementRequests = 0;
+  await page.route('**/v1/admin/**', async (route) => {
+    managementRequests += 1;
+    await route.fulfill({ status: 401, json: { error: 'unauthorized' } });
+  });
+
+  await page.goto(adminRoute);
+
+  await expect(page.getByRole('heading', { name: '管理控制台' })).toBeVisible();
+  await expect(page.getByLabel('Admin Client Secret')).toBeVisible();
+  await expect(page.getByText('用户', { exact: true })).toHaveCount(0);
+  expect(managementRequests).toBe(0);
+});
+
+test('admin console displays a stable error for rejected credentials', async ({ page }) => {
+  await page.route('**/v1/admin/token', async (route) => {
+    await route.fulfill({ status: 401, json: { message: 'Invalid admin credentials' } });
+  });
+  await page.goto(adminRoute);
+  await login(page);
+
+  await expect(page.getByRole('status')).toHaveText('Invalid admin credentials');
+  await expect(page.getByLabel('Admin Client Secret')).toBeVisible();
+});
+
+test('admin console renders users, clients, roles and permissions and clears token on logout', async ({ page }) => {
+  await mockAdminData(page);
+  await page.goto(adminRoute);
+  await login(page);
+
+  await expect(page.getByText('alice', { exact: true })).toBeVisible();
+  await expect(page.getByText('alice@example.test', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '客户端' }).click();
+  await expect(page.getByText('Portal', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '角色与权限' }).click();
+  await expect(page.getByText('admin', { exact: true })).toBeVisible();
+  await expect(page.getByText('users:read', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: '退出' }).click();
+  await expect(page.getByLabel('Admin Client Secret')).toBeVisible();
+  await expect(page.getByText('alice@example.test', { exact: true })).toHaveCount(0);
+});
+
+test('admin console reports forbidden management data and keeps the session view', async ({ page }) => {
+  await page.route('**/v1/admin/token', async (route) => {
+    await route.fulfill({ json: { access_token: 'admin-access-token' } });
+  });
+  await page.route('**/v1/auth/me', async (route) => {
+    await route.fulfill({ json: { sub: 'client:admin-root', scope: ['admin'] } });
+  });
+  await page.route('**/v1/admin/users**', async (route) => {
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+  await page.route('**/v1/admin/clients**', async (route) => {
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+  await page.route('**/api/rbac/**', async (route) => {
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+  await page.goto(adminRoute);
+  await login(page);
+
+  await expect(page.getByRole('status')).toHaveText('没有权限访问管理数据（403）。');
+  await expect(page.getByRole('button', { name: '退出' })).toBeVisible();
+});

@@ -43,12 +43,63 @@ type ApiError = {
 
 type AccountMode = 'setup' | 'password-reset' | 'email-verification';
 
+type AdminTab = 'users' | 'clients' | 'access';
+
+type AdminMe = {
+  sub: string;
+  principal_type?: string;
+  scope?: string[];
+  role?: string[];
+  exp?: number;
+};
+
+type AdminListResponse<T> = {
+  data?: T[];
+};
+
+type AdminUser = {
+  id: string;
+  username?: string;
+  email?: string;
+  active?: boolean;
+  user_class?: string;
+};
+
+type AdminClient = {
+  id: string;
+  name?: string;
+  description?: string;
+  active?: boolean;
+};
+
+type AdminRole = {
+  id: string;
+  name: string;
+  scope?: string;
+  description?: string;
+};
+
+type AdminPermission = {
+  id: string;
+  name: string;
+  description?: string;
+};
+
 function accountMode(): AccountMode {
   return window.location.pathname.endsWith('/account/password-reset')
     ? 'password-reset'
     : window.location.pathname.endsWith('/account/email-verification')
       ? 'email-verification'
       : 'setup';
+}
+
+function isAdminPath(): boolean {
+  return (
+    window.location.pathname === '/admin' ||
+    window.location.pathname.startsWith('/admin/') ||
+    window.location.pathname === '/setup/admin' ||
+    window.location.pathname.startsWith('/setup/admin/')
+  );
 }
 
 function takeFragmentToken(): string {
@@ -75,6 +126,9 @@ async function readJson<T>(response: Response): Promise<T> {
 }
 
 function App() {
+  if (isAdminPath()) {
+    return <AdminPage />;
+  }
   const mode = accountMode();
   if (mode === 'password-reset') {
     return <PasswordResetPage />;
@@ -83,6 +137,235 @@ function App() {
     return <EmailVerificationPage />;
   }
   return <SetupPage />;
+}
+
+function apiErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return fallback;
+}
+
+async function adminGet<T>(token: string, path: string): Promise<T> {
+  const response = await fetch(path, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (response.status === 403) {
+    throw new Error('HTTP 403');
+  }
+  return readJson<T>(response);
+}
+
+function AdminPage() {
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
+  const [token, setToken] = useState('');
+  const [me, setMe] = useState<AdminMe | null>(null);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [clients, setClients] = useState<AdminClient[]>([]);
+  const [roles, setRoles] = useState<AdminRole[]>([]);
+  const [permissions, setPermissions] = useState<AdminPermission[]>([]);
+  const [tab, setTab] = useState<AdminTab>('users');
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function loadDashboard(nextToken: string) {
+    setLoading(true);
+    setMessage('正在读取管理数据...');
+    try {
+      const [meResponse, usersResponse, clientsResponse, rolesResponse, permissionsResponse] =
+        await Promise.all([
+          adminGet<AdminMe>(nextToken, '/v1/auth/me'),
+          adminGet<AdminListResponse<AdminUser>>(nextToken, '/v1/admin/users?limit=50'),
+          adminGet<AdminListResponse<AdminClient>>(nextToken, '/v1/admin/clients?limit=50'),
+          adminGet<AdminListResponse<AdminRole>>(nextToken, '/api/rbac/roles?limit=50'),
+          adminGet<AdminListResponse<AdminPermission>>(
+            nextToken,
+            '/api/rbac/permissions?limit=50'
+          )
+        ]);
+      setMe(meResponse);
+      setUsers(usersResponse.data ?? []);
+      setClients(clientsResponse.data ?? []);
+      setRoles(rolesResponse.data ?? []);
+      setPermissions(permissionsResponse.data ?? []);
+      setMessage('数据已更新。');
+    } catch (error) {
+      const detail = apiErrorMessage(error, '读取管理数据失败。');
+      setMessage(detail.includes('403') ? '没有权限访问管理数据（403）。' : detail);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function login(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLoading(true);
+    setMessage('正在登录...');
+    try {
+      const response = await fetch('/v1/admin/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_id: clientId.trim(), client_secret: clientSecret })
+      });
+      const body = await readJson<{ access_token: string }>(response);
+      setClientSecret('');
+      setToken(body.access_token);
+      await loadDashboard(body.access_token);
+    } catch (error) {
+      setMessage(apiErrorMessage(error, '登录失败，请检查管理员凭据。'));
+      setLoading(false);
+    }
+  }
+
+  function logout() {
+    setToken('');
+    setMe(null);
+    setUsers([]);
+    setClients([]);
+    setRoles([]);
+    setPermissions([]);
+    setClientSecret('');
+    setMessage('已退出管理控制台。');
+  }
+
+  if (!token) {
+    return (
+      <main className="page account-page admin-login-page">
+        <header className="header">
+          <div>
+            <p className="eyebrow">KEYLO ADMINISTRATION</p>
+            <h1 id="admin-console-heading">管理控制台</h1>
+            <p>使用管理员客户端凭据登录。凭据只在当前页面内使用，退出后会清除。</p>
+          </div>
+        </header>
+        <section className="panel admin-login-panel">
+          <form
+            action="/v1/admin/token"
+            method="post"
+            aria-labelledby="admin-console-heading"
+            onSubmit={(event) => void login(event)}
+          >
+            <label htmlFor="admin-console-client-id">Admin Client ID</label>
+            <input
+              id="admin-console-client-id"
+              name="client_id"
+              autoComplete="username"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              aria-describedby="admin-console-client-id-help"
+              required
+              value={clientId}
+              onChange={(event) => setClientId(event.target.value)}
+            />
+            <p id="admin-console-client-id-help" className="hint">请输入管理员客户端标识。</p>
+            <label htmlFor="admin-console-client-secret">Admin Client Secret</label>
+            <input
+              id="admin-console-client-secret"
+              name="client_secret"
+              type="password"
+              autoComplete="current-password"
+              aria-describedby="admin-console-client-secret-help"
+              required
+              value={clientSecret}
+              onChange={(event) => setClientSecret(event.target.value)}
+            />
+            <p id="admin-console-client-secret-help" className="hint">凭据只用于本次登录请求。</p>
+            <div className="actions">
+              <button type="submit" disabled={loading}>
+                登录
+              </button>
+            </div>
+          </form>
+          <p className="status" role="status" aria-live="polite">{message}</p>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="page admin-page">
+      <header className="header admin-header">
+        <div>
+          <p className="eyebrow">KEYLO ADMINISTRATION</p>
+          <h1>管理控制台</h1>
+          <p>{me?.sub ?? '管理员'} · {me?.scope?.join(', ') ?? 'admin'}</p>
+        </div>
+        <div className="admin-actions">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => void loadDashboard(token)}
+            disabled={loading}
+          >
+            刷新
+          </button>
+          <button type="button" className="secondary" onClick={logout}>退出</button>
+        </div>
+      </header>
+
+      <nav className="admin-tabs" aria-label="管理页面">
+        <button type="button" className={tab === 'users' ? 'tab active' : 'tab'} onClick={() => setTab('users')}>
+          用户
+        </button>
+        <button type="button" className={tab === 'clients' ? 'tab active' : 'tab'} onClick={() => setTab('clients')}>
+          客户端
+        </button>
+        <button type="button" className={tab === 'access' ? 'tab active' : 'tab'} onClick={() => setTab('access')}>
+          角色与权限
+        </button>
+      </nav>
+
+      <p className="status" role="status" aria-live="polite">{loading ? '正在读取管理数据...' : message}</p>
+      {tab === 'users' ? <AdminUsers users={users} /> : null}
+      {tab === 'clients' ? <AdminClients clients={clients} /> : null}
+      {tab === 'access' ? <AdminAccess roles={roles} permissions={permissions} /> : null}
+    </main>
+  );
+}
+
+function AdminUsers({ users }: { users: AdminUser[] }) {
+  return (
+    <section className="panel admin-panel">
+      <div className="panel-title"><h2 id="admin-users-heading">用户</h2><span>{users.length} 条</span></div>
+      {users.length === 0 ? <p className="empty-state">暂无用户数据。</p> : (
+        <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="admin-users-heading">
+          <table><caption className="visually-hidden">用户列表</caption><thead><tr><th scope="col">用户名</th><th scope="col">邮箱</th><th scope="col">类型</th><th scope="col">状态</th></tr></thead>
+            <tbody>{users.map((user) => <tr key={user.id}><td>{user.username ?? user.id}</td><td>{user.email ?? '—'}</td><td>{user.user_class ?? '—'}</td><td>{user.active === false ? '停用' : '启用'}</td></tr>)}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AdminClients({ clients }: { clients: AdminClient[] }) {
+  return (
+    <section className="panel admin-panel">
+      <div className="panel-title"><h2 id="admin-clients-heading">客户端</h2><span>{clients.length} 条</span></div>
+      {clients.length === 0 ? <p className="empty-state">暂无客户端数据。</p> : (
+        <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="admin-clients-heading">
+          <table><caption className="visually-hidden">客户端列表</caption><thead><tr><th scope="col">ID</th><th scope="col">名称</th><th scope="col">描述</th><th scope="col">状态</th></tr></thead>
+            <tbody>{clients.map((client) => <tr key={client.id}><td>{client.id}</td><td>{client.name ?? '—'}</td><td>{client.description ?? '—'}</td><td>{client.active === false ? '停用' : '启用'}</td></tr>)}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AdminAccess({ roles, permissions }: { roles: AdminRole[]; permissions: AdminPermission[] }) {
+  return (
+    <div className="admin-access-grid">
+      <section className="panel admin-panel"><div className="panel-title"><h2>角色</h2><span>{roles.length} 条</span></div>
+        {roles.length === 0 ? <p className="empty-state">暂无角色数据。</p> : <ul className="compact-list">{roles.map((role) => <li key={role.id}><strong>{role.name}</strong><span>{role.scope ?? 'platform'}</span></li>)}</ul>}
+      </section>
+      <section className="panel admin-panel"><div className="panel-title"><h2>权限</h2><span>{permissions.length} 条</span></div>
+        {permissions.length === 0 ? <p className="empty-state">暂无权限数据。</p> : <ul className="compact-list">{permissions.map((permission) => <li key={permission.id}><strong>{permission.name}</strong><span>{permission.description ?? '—'}</span></li>)}</ul>}
+      </section>
+    </div>
+  );
 }
 
 function SetupPage() {
@@ -172,7 +455,7 @@ function SetupPage() {
           <h1>Keylo Setup</h1>
           <p>首次安装向导用于检查部署依赖、初始化管理客户端，并输出第三方服务接入端点。RSA 密钥缺失时会在服务启动时自动生成并通过 JWKS 发布公钥。</p>
         </div>
-        <button className="secondary" onClick={() => void loadStatus()} disabled={loading}>
+        <button type="button" className="secondary" onClick={() => void loadStatus()} disabled={loading}>
           刷新状态
         </button>
       </header>
