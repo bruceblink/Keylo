@@ -18,6 +18,7 @@ use crate::models::{
     ThirdPartyUserImportRequest, ThirdPartyUserImportResultItem, ThirdPartyUserImportSummary,
 };
 use crate::state::AppState;
+use crate::task_catalog::{ensure_task_enabled, TaskKind};
 use crate::utils::{validate_password_complexity, ApiResponse};
 
 /// 用户注册处理器
@@ -514,6 +515,14 @@ pub async fn import_third_party_users(
     claims: Claims,
     Json(req): Json<ThirdPartyUserImportRequest>,
 ) -> ApiResponse {
+    if let Err(reason) = ensure_task_enabled(&state.config.mode, TaskKind::ThirdPartyUserImport) {
+        return Err(migration_error_response(
+            StatusCode::NOT_FOUND,
+            MigrationErrorCode::NotFound,
+            reason,
+        ));
+    }
+
     let db = match &state.db {
         Some(db) => db,
         None => {
@@ -710,6 +719,14 @@ pub async fn start_third_party_import_job(
     claims: Claims,
     Json(req): Json<ThirdPartyUserImportRequest>,
 ) -> ApiResponse {
+    if let Err(reason) = ensure_task_enabled(&state.config.mode, TaskKind::ThirdPartyUserImport) {
+        return Err(migration_error_response(
+            StatusCode::NOT_FOUND,
+            MigrationErrorCode::NotFound,
+            reason,
+        ));
+    }
+
     crate::routes::user::require_global_user_admin(&claims)?;
     if req.users.is_empty() {
         return Err(migration_error_response(

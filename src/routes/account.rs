@@ -1,6 +1,7 @@
 use crate::handlers::account::{
     account_center_page, admin_console_page, email_verification_page, password_reset_page,
 };
+use crate::handlers::setup::platform_mode;
 use crate::state::AppState;
 use axum::routing::get;
 use axum::Router;
@@ -15,4 +16,5 @@ pub fn account_routes() -> Router<AppState> {
         .route("/setup/admin/", get(admin_console_page))
         .route("/setup/account", get(account_center_page))
         .route("/setup/account/", get(account_center_page))
+        .route("/v1/platform/mode", get(platform_mode))
 }

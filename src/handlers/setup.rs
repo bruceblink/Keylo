@@ -442,6 +442,12 @@ pub async fn setup_status(
     }))
 }
 
+/// Return the current mode manifest without requiring setup-wizard state or credentials.
+/// The response only describes compiled module and dependency boundaries.
+pub async fn platform_mode(State(state): State<AppState>) -> Json<SetupModeManifest> {
+    Json(setup_mode_manifest(state.config.mode.mode_manifest()))
+}
+
 /// PostgreSQL OAuth backend does not require Redis for production setup checks.
 fn redis_required_for_setup(config: &crate::config::Config) -> bool {
     config.is_production() && config.oauth_state_backend != "postgres"

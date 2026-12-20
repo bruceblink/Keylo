@@ -30,4 +30,5 @@ pub mod routes;
 pub mod security_state_key;
 pub mod startup;
 pub mod state;
+pub mod task_catalog;
 pub mod utils;

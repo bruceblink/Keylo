@@ -47,4 +47,4 @@
 
 ## 未完成边界
 
-当前切片完成模式声明、只读返回、typed module manifest 和 Standalone IAM 的显式路由边界。后台任务目录尚未存在，因此后台任务禁用和运行时依赖启动校验仍未完成。SaaS Platform 的权益、配额、租户自助及其他模块化路由边界仍需后续 K6/K9 切片实现和验收。
+当前切片完成模式声明、只读返回、typed module manifest、Standalone IAM 的显式路由边界和空任务目录边界。`ThirdPartyUserImport` 任务只在 Standalone Admin 与 SaaS Platform 中允许启动；Standalone IAM 和无效模式在真实导入与批次任务 handler 中返回稳定 404，且不会创建后台任务。K8 持久任务领取、恢复和幂等机制仍未实现，运行时依赖启动校验仍未完成。SaaS Platform 的权益、配额、租户自助及其他模块化路由边界仍需后续 K9 切片实现和验收。
