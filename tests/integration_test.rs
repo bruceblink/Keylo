@@ -7592,6 +7592,120 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn test_platform_mode_manifest_endpoint_reports_mode_boundaries() {
+            for (mode, expected_mode, organization_enabled, resource_enabled) in [
+                (
+                    keylo::config::KeyloMode::StandaloneAdmin,
+                    "standalone-admin",
+                    true,
+                    true,
+                ),
+                (
+                    keylo::config::KeyloMode::StandaloneIam,
+                    "standalone-iam",
+                    false,
+                    false,
+                ),
+                (
+                    keylo::config::KeyloMode::SaasPlatform,
+                    "saas-platform",
+                    true,
+                    true,
+                ),
+            ] {
+                let mut config = test_config();
+                config.mode = mode;
+                let server = setup_memory_test_server_with_config(config).await;
+                let response = server.get("/v1/platform/mode").await;
+                response.assert_status_ok();
+                let body: serde_json::Value = response.json();
+
+                assert_eq!(body["mode"], expected_mode);
+                assert_eq!(
+                    body["modules"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|module| module["key"] == "organization-management")
+                        .unwrap()["enabled"],
+                    organization_enabled
+                );
+                assert_eq!(
+                    body["modules"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|module| module["key"] == "resources")
+                        .unwrap()["enabled"],
+                    resource_enabled
+                );
+                assert_eq!(
+                    body["dependencies"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|dependency| dependency["key"] == "scheduler-catalog")
+                        .unwrap()["available"],
+                    false
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn test_standalone_iam_blocks_import_handlers_without_creating_jobs() {
+            let mut config = test_config();
+            config.mode = keylo::config::KeyloMode::StandaloneIam;
+            let state = keylo::state::AppState::new(config, None)
+                .expect("Standalone IAM mode state should initialize");
+            let claims = Claims {
+                sub: "client:mode-boundary".to_string(),
+                uid: None,
+                principal_id: None,
+                principal_type: Some("client".to_string()),
+                organization_id: None,
+                tenant_id: None,
+                customer_support_grant_id: None,
+                iss: "keylo".to_string(),
+                aud: "admin-backend".to_string(),
+                scope: vec!["admin".to_string()],
+                role: vec!["admin".to_string()],
+                token_type: "access".to_string(),
+                password_change_required: false,
+                exp: 2_000_000_000,
+                iat: 1_900_000_000,
+                jti: "mode-boundary-jti".to_string(),
+            };
+            let request = keylo::models::ThirdPartyUserImportRequest {
+                provider: "agileboot".to_string(),
+                users: Vec::new(),
+                dry_run: Some(true),
+            };
+
+            let import_error = keylo::handlers::user::import_third_party_users(
+                AxumState(state.clone()),
+                claims.clone(),
+                AxumJson(request),
+            )
+            .await
+            .expect_err("Standalone IAM import must be disabled before database access");
+            assert_eq!(import_error.0, StatusCode::NOT_FOUND);
+
+            let job_error = keylo::handlers::user::start_third_party_import_job(
+                AxumState(state.clone()),
+                claims,
+                AxumJson(keylo::models::ThirdPartyUserImportRequest {
+                    provider: "agileboot".to_string(),
+                    users: Vec::new(),
+                    dry_run: Some(true),
+                }),
+            )
+            .await
+            .expect_err("Standalone IAM import jobs must be disabled before task creation");
+            assert_eq!(job_error.0, StatusCode::NOT_FOUND);
+            assert!(state.migration_jobs.read().await.is_empty());
+        }
+
+        #[tokio::test]
         async fn test_admin_and_account_center_shell_routes_are_public_and_safe() {
             let server = setup_memory_test_server().await;
 
