@@ -209,6 +209,35 @@ async fn dictionary_migration_is_idempotent_and_global_lifecycle_is_versioned() 
         .expect("delete dictionary type")
         .expect("deleted dictionary type exists");
 
+    assert!(
+        keylo::db::get_dictionary_type_for_platform(&pool, &dictionary_type.id)
+            .await
+            .expect("read deleted dictionary type")
+            .is_none(),
+        "deleted dictionary type must be hidden from direct reads"
+    );
+    assert!(
+        keylo::db::update_dictionary_type_for_platform(
+            &pool,
+            &dictionary_type.id,
+            &UpdateDictionaryTypeRequest {
+                name: Some("must remain deleted".to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("update deleted dictionary type")
+        .is_none(),
+        "deleted dictionary type must not be mutable"
+    );
+    assert!(
+        keylo::db::get_dictionary_data_for_platform(&pool, &dictionary_data.id)
+            .await
+            .expect("read deleted dictionary data")
+            .is_none(),
+        "deleted dictionary data must be hidden from direct reads"
+    );
+
     let (visible, _) = keylo::db::list_dictionary_types_for_platform(
         &pool,
         &DictionaryTypeListQuery {

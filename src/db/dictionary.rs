@@ -161,7 +161,7 @@ pub async fn get_dictionary_type_for_platform(
         "SELECT id, code, name, label, status, enabled, remark, deleted, version,
                 created_at, updated_at
          FROM dictionary_types
-         WHERE id = $1",
+         WHERE id = $1 AND deleted = FALSE",
     )
     .bind(type_id)
     .fetch_optional(&mut *transaction)
@@ -222,7 +222,7 @@ pub async fn update_dictionary_type_for_platform(
     let current = sqlx::query_as::<_, DictionaryType>(
         "SELECT id, code, name, label, status, enabled, remark, deleted, version,
                 created_at, updated_at
-         FROM dictionary_types WHERE id = $1 FOR UPDATE",
+         FROM dictionary_types WHERE id = $1 AND deleted = FALSE FOR UPDATE",
     )
     .bind(&type_id)
     .fetch_optional(&mut *transaction)
@@ -407,7 +407,7 @@ pub async fn get_dictionary_data_for_platform(
         "SELECT id, dictionary_type_id, code, name, label, value, sort_order,
                 is_default, enabled, status, remark, deleted, version,
                 created_at, updated_at
-         FROM dictionary_data WHERE id = $1",
+         FROM dictionary_data WHERE id = $1 AND deleted = FALSE",
     )
     .bind(data_id)
     .fetch_optional(&mut *transaction)
@@ -499,7 +499,7 @@ pub async fn update_dictionary_data_for_platform(
         "SELECT id, dictionary_type_id, code, name, label, value, sort_order,
                 is_default, enabled, status, remark, deleted, version,
                 created_at, updated_at
-         FROM dictionary_data WHERE id = $1 FOR UPDATE",
+         FROM dictionary_data WHERE id = $1 AND deleted = FALSE FOR UPDATE",
     )
     .bind(&data_id)
     .fetch_optional(&mut *transaction)
