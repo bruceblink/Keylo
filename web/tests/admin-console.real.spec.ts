@@ -134,6 +134,40 @@ test('Admin console loads against the Rust service', async ({ page, request }) =
       await assertPageFitsViewport(page);
     }
 
+    const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const serviceId = `real-ui-${suffix}`;
+    setStage('create_application');
+    await page.getByRole('button', { name: '应用', exact: true }).click();
+    await page.getByLabel('服务 ID').fill(serviceId);
+    await page.getByLabel('服务密钥').fill(`secret-${suffix}`);
+    await page.getByLabel('应用名称').fill(`Real UI ${suffix}`);
+    await page.getByLabel('描述（可选）').fill('Rust browser acceptance');
+    const applicationResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith('/v1/admin/services') && response.request().method() === 'POST'
+    );
+    await page.getByRole('button', { name: '创建应用' }).click();
+    const applicationResponse = await applicationResponsePromise;
+    expect(applicationResponse.ok()).toBe(true);
+    await expect(page.getByRole('status', { name: '应用管理状态' })).toHaveText('应用已创建。');
+    await expect(page.getByText(serviceId, { exact: true })).toBeVisible();
+    await expect(page.getByLabel('服务密钥')).toHaveValue('');
+    await assertPageFitsViewport(page);
+
+    const roleName = `real_ui_${suffix.replaceAll('-', '_')}`;
+    setStage('create_role');
+    await page.getByRole('button', { name: '角色与权限', exact: true }).click();
+    await page.getByLabel('角色名称').fill(roleName);
+    await page.getByLabel('可分配给').selectOption('user');
+    const roleResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith('/api/rbac/roles') && response.request().method() === 'POST'
+    );
+    await page.getByRole('button', { name: '创建角色' }).click();
+    const roleResponse = await roleResponsePromise;
+    expect(roleResponse.ok()).toBe(true);
+    await expect(page.getByRole('status', { name: '角色管理状态' })).toHaveText('角色已创建。');
+    await expect(page.getByText(roleName, { exact: true })).toBeVisible();
+    await assertPageFitsViewport(page);
+
     setStage('logout');
     await page.getByRole('button', { name: '退出' }).click();
     await expect(page.getByRole('button', { name: '登录' })).toBeVisible();
