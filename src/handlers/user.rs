@@ -844,3 +844,67 @@ pub async fn get_third_party_import_job_status(
         "job": job
     })))
 }
+
+#[cfg(test)]
+mod task_catalog_tests {
+    use super::{import_third_party_users, start_third_party_import_job};
+    use crate::config::{Config, KeyloMode};
+    use crate::models::{Claims, ThirdPartyUserImportRequest};
+    use crate::state::AppState;
+    use axum::extract::State;
+    use axum::Json;
+
+    fn admin_claims() -> Claims {
+        Claims {
+            sub: "client:test-admin".to_owned(),
+            uid: None,
+            principal_id: Some("principal-test-admin".to_owned()),
+            principal_type: Some("client".to_owned()),
+            organization_id: None,
+            tenant_id: None,
+            customer_support_grant_id: None,
+            iss: "keylo-test".to_owned(),
+            aud: "admin-backend".to_owned(),
+            scope: vec!["admin".to_owned()],
+            role: vec!["admin".to_owned()],
+            token_type: "access".to_owned(),
+            password_change_required: false,
+            exp: 2_000_000_000,
+            iat: 1_900_000_000,
+            jti: "jti-task-catalog-test".to_owned(),
+        }
+    }
+
+    fn import_request() -> ThirdPartyUserImportRequest {
+        ThirdPartyUserImportRequest {
+            provider: "agileboot".to_owned(),
+            users: Vec::new(),
+            dry_run: Some(true),
+        }
+    }
+
+    #[tokio::test]
+    async fn standalone_iam_import_is_rejected_before_database_or_job_access() {
+        let config = Config {
+            mode: KeyloMode::StandaloneIam,
+            ..Config::default()
+        };
+        let state = AppState::new(config, None).expect("mode test state should be valid");
+
+        let response =
+            import_third_party_users(State(state.clone()), admin_claims(), Json(import_request()))
+                .await
+                .expect_err("Standalone IAM must disable the import task");
+        assert_eq!(response.0, axum::http::StatusCode::NOT_FOUND);
+
+        let response = start_third_party_import_job(
+            State(state.clone()),
+            admin_claims(),
+            Json(import_request()),
+        )
+        .await
+        .expect_err("Standalone IAM must not create a background import job");
+        assert_eq!(response.0, axum::http::StatusCode::NOT_FOUND);
+        assert!(state.migration_jobs.read().await.is_empty());
+    }
+}
