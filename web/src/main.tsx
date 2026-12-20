@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { AccountCenterPage } from './account-center';
 // @ts-ignore: CSS side-effect import without type declarations
 import './styles.css';
 
@@ -41,7 +42,7 @@ type ApiError = {
   error?: string;
 };
 
-type AccountMode = 'setup' | 'password-reset' | 'email-verification';
+type AccountMode = 'setup' | 'account-center' | 'password-reset' | 'email-verification';
 
 type AdminTab = 'users' | 'clients' | 'applications' | 'access' | 'sessions' | 'identity-sources';
 
@@ -145,6 +146,8 @@ function accountMode(): AccountMode {
     ? 'password-reset'
     : window.location.pathname.endsWith('/account/email-verification')
       ? 'email-verification'
+      : window.location.pathname === '/setup/account' || window.location.pathname === '/setup/account/'
+        ? 'account-center'
       : 'setup';
 }
 
@@ -190,6 +193,9 @@ function App() {
   }
   if (mode === 'email-verification') {
     return <EmailVerificationPage />;
+  }
+  if (mode === 'account-center') {
+    return <AccountCenterPage />;
   }
   return <SetupPage />;
 }
