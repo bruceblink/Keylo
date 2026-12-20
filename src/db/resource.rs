@@ -23,12 +23,15 @@ async fn begin_resource_scope_transaction<'a>(
             }
             let principal_id = principal_id
                 .ok_or_else(|| anyhow::anyhow!("resource_tenant_scope_requires_principal"))?;
-            crate::db::set_tenant_context_for_organization(
+            let organization_membership = crate::db::set_tenant_context_for_organization_if_member(
                 &mut transaction,
-                principal_id,
+                Some(principal_id),
                 organization_id,
             )
             .await?;
+            if organization_membership.is_none() {
+                anyhow::bail!("resource_organization_membership_required");
+            }
         }
         None => crate::db::set_global_scope(&mut transaction).await?,
     }

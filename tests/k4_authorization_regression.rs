@@ -63,10 +63,9 @@ async fn cleanup_fixture(
             .await?;
     }
     for user_id in user_ids {
-        sqlx::query("DELETE FROM user_roles WHERE user_id = $1")
-            .bind(user_id)
-            .execute(&mut *transaction)
-            .await?;
+        // user_roles has an ON DELETE CASCADE foreign key. Deleting the user
+        // lets PostgreSQL remove both the fixture role and the seeded
+        // ordinary_user binding without violating its immutable permissions.
         sqlx::query("DELETE FROM users WHERE id = $1")
             .bind(user_id)
             .execute(&mut *transaction)
@@ -277,9 +276,12 @@ async fn organization_resources_reject_cross_organization_access() -> Result<()>
         "menu",
     )
     .await;
-    assert!(
-        cross_organization.is_err(),
-        "a principal without active membership must not read the other organization"
+    let cross_organization_error = cross_organization.expect_err(
+        "a principal without active organization membership must not read the other organization",
+    );
+    assert_eq!(
+        cross_organization_error.to_string(),
+        "resource_organization_membership_required"
     );
 
     cleanup_fixture(
