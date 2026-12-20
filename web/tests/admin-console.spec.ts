@@ -163,8 +163,18 @@ test('admin console reports a forbidden user write without changing the row', as
 test('admin console updates a client status and reflects the API response', async ({ page }) => {
   await mockAdminData(page);
   let requestBody: unknown;
+  let markRequestStarted!: () => void;
+  const requestStarted = new Promise<void>((resolve) => {
+    markRequestStarted = resolve;
+  });
+  let releaseRequest!: () => void;
+  const requestRelease = new Promise<void>((resolve) => {
+    releaseRequest = resolve;
+  });
   await page.route('**/v1/admin/clients/client-1', async (route) => {
     requestBody = route.request().postDataJSON();
+    markRequestStarted();
+    await requestRelease;
     await route.fulfill({ json: { success: true, client_id: 'client-1' } });
   });
 
@@ -172,6 +182,10 @@ test('admin console updates a client status and reflects the API response', asyn
   await login(page);
   await page.getByRole('button', { name: '客户端' }).click();
   await page.getByRole('button', { name: '停用 Portal' }).click();
+  await requestStarted;
+  await expect(page.getByRole('button', { name: '停用 Portal' })).toHaveText('处理中...');
+  await expect(page.getByRole('button', { name: '停用 Portal' })).toBeDisabled();
+  releaseRequest();
 
   await expect(page.getByRole('status')).toHaveText('客户端已停用。');
   expect(requestBody).toEqual({ active: false });
