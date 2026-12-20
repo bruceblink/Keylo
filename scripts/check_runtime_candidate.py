@@ -269,7 +269,11 @@ def main(argv: list[str] | None = None) -> int:
             with open(args.json_path, "x", encoding="utf-8") as output:
                 output.write(encoded)
         except OSError as error:
-            print(f"runtime candidate check failed: cannot write report: {error}", file=sys.stderr)
+            print(
+                "runtime candidate check failed: cannot write report: "
+                f"{type(error).__name__}",
+                file=sys.stderr,
+            )
             return 1
     print(encoded, end="")
     return 0

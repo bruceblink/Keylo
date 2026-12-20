@@ -3,13 +3,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import sys
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 
 MODULE_PATH = Path(__file__).with_name("check_runtime_candidate.py")
@@ -113,6 +117,22 @@ class RuntimeCandidateTests(unittest.TestCase):
         self.assertEqual(report["readiness_status"], 200)
         self.assertEqual(report["safety_checks"]["metrics_cardinality"], "passed")
         json.dumps(report)
+
+    def test_report_write_failure_redacts_target_path(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "sensitive-report.json"
+            target.write_text("existing", encoding="utf-8")
+            stderr = io.StringIO()
+            with (
+                mock.patch.object(MODULE, "run_probe", return_value={"result": "passed"}),
+                contextlib.redirect_stderr(stderr),
+            ):
+                result = MODULE.main(
+                    ["http://127.0.0.1:2345", "--json", str(target)]
+                )
+        self.assertEqual(result, 1)
+        self.assertIn("FileExistsError", stderr.getvalue())
+        self.assertNotIn(str(target), stderr.getvalue())
 
 
 if __name__ == "__main__":
