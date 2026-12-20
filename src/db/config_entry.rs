@@ -390,6 +390,9 @@ pub async fn update_config_entry_for_platform_with_actor(
         .transpose()?
         .unwrap_or(current.name.clone());
     let sensitive = request.sensitive.unwrap_or(current.sensitive);
+    if !sensitive && request.secret_ref.is_some() {
+        bail!("config_entry_secret_ref_forbidden");
+    }
     let value = if sensitive {
         None
     } else {

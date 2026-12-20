@@ -201,10 +201,12 @@ async fn config_entries_cover_migration_crud_redaction_and_boundaries() -> anyho
         .await?
         .expect("entry must exist before deactivation");
         assert!(!deactivated.enabled);
-        assert!(!db::get_config_entry_for_platform(&pool, "k7.config.mode")
-            .await?
-            .expect("deactivated entries remain queryable")
-            .enabled);
+        assert!(
+            !db::get_config_entry_for_platform(&pool, "k7.config.mode")
+                .await?
+                .expect("deactivated entries remain queryable")
+                .enabled
+        );
         let (deleted_rows, _) = db::list_config_entries_for_platform(
             &pool,
             &ConfigEntryListQuery {
