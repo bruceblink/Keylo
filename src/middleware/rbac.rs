@@ -150,6 +150,22 @@ fn organization_permission(method: &Method, segments: &[&str]) -> Option<&'stati
         {
             Some("platform.organizations.departments.write")
         }
+        [organization_id, "posts"] if !organization_id.is_empty() && *method == Method::GET => {
+            Some("platform.organizations.posts.read")
+        }
+        [organization_id, "posts"] if !organization_id.is_empty() && *method == Method::POST => {
+            Some("platform.organizations.posts.write")
+        }
+        [organization_id, "posts", post_id]
+            if !organization_id.is_empty() && !post_id.is_empty() && *method == Method::PUT =>
+        {
+            Some("platform.organizations.posts.write")
+        }
+        [organization_id, "posts", post_id, "deactivate"]
+            if !organization_id.is_empty() && !post_id.is_empty() && *method == Method::POST =>
+        {
+            Some("platform.organizations.posts.write")
+        }
         _ => None,
     }
 }

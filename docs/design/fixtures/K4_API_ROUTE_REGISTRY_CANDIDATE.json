@@ -1510,6 +1510,142 @@
       "source_path": "src/routes/department.rs",
       "status": "active",
       "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "platform.organization.posts.list",
+      "method": "GET",
+      "path_template": "/v1/admin/organizations/{organization_id}/posts",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.posts.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/post.rs",
+      "mount_constructor": "post_admin_routes",
+      "route_declaration": "get(list_platform_posts_handler)",
+      "source_path": "src/routes/post.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.organization.posts.create",
+      "method": "POST",
+      "path_template": "/v1/admin/organizations/{organization_id}/posts",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.posts.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/post.rs",
+      "mount_constructor": "post_admin_routes",
+      "route_declaration": "post(create_platform_post_handler)",
+      "source_path": "src/routes/post.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.organization.posts.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/organizations/{organization_id}/posts/{post_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.posts.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/post.rs",
+      "mount_constructor": "post_admin_routes",
+      "route_declaration": "put(update_platform_post_handler)",
+      "source_path": "src/routes/post.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.organization.posts.deactivate",
+      "method": "POST",
+      "path_template": "/v1/admin/organizations/{organization_id}/posts/{post_id}/deactivate",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.posts.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/post.rs",
+      "mount_constructor": "post_admin_routes",
+      "route_declaration": "post(deactivate_platform_post_handler)",
+      "source_path": "src/routes/post.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "organization.posts.list",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/posts",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.posts.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/post.rs",
+      "mount_constructor": "post_member_routes",
+      "route_declaration": "get(list_organization_posts_handler)",
+      "source_path": "src/routes/post.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.posts.create",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/posts",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.posts.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/post.rs",
+      "mount_constructor": "post_member_routes",
+      "route_declaration": "post(create_organization_post_handler)",
+      "source_path": "src/routes/post.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.posts.update",
+      "method": "PUT",
+      "path_template": "/v1/organizations/{organization_id}/posts/{post_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.posts.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/post.rs",
+      "mount_constructor": "post_member_routes",
+      "route_declaration": "put(update_organization_post_handler)",
+      "source_path": "src/routes/post.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.posts.deactivate",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/posts/{post_id}/deactivate",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.posts.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/post.rs",
+      "mount_constructor": "post_member_routes",
+      "route_declaration": "post(deactivate_organization_post_handler)",
+      "source_path": "src/routes/post.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     }
   ]
 }

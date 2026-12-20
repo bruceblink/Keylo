@@ -1,8 +1,43 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 207,
+  "route_declaration_count": 213,
   "entries": [
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 327,
+      "declaration_text": ".route(\"/healthz\", get(healthz))"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 328,
+      "declaration_text": ".route(\"/metrics\", get(metrics))"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 329,
+      "declaration_text": ".route(\"/readyz\", get(readyz))"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 330,
+      "declaration_text": ".route(\"/favicon.ico\", get(favicon))"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 331,
+      "declaration_text": ".route(\"/\", get(index));"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 343,
+      "declaration_text": ".route(\"/protected\", get(protected))"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 387,
+      "declaration_text": ".route(\"/protected\", get(protected))"
+    },
     {
       "source_path": "src/routes/abac.rs",
       "line_number": 40,
@@ -644,6 +679,36 @@
       "declaration_text": ".route("
     },
     {
+      "source_path": "src/routes/post.rs",
+      "line_number": 19,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/post.rs",
+      "line_number": 23,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/post.rs",
+      "line_number": 27,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/post.rs",
+      "line_number": 36,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/post.rs",
+      "line_number": 40,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/post.rs",
+      "line_number": 44,
+      "declaration_text": ".route("
+    },
+    {
       "source_path": "src/routes/principal.rs",
       "line_number": 24,
       "declaration_text": ".route(\"/v1/admin/principals\", get(list_principals_handler))"
@@ -1002,41 +1067,6 @@
       "source_path": "src/routes/user.rs",
       "line_number": 315,
       "declaration_text": ".route(\"/v1/user/change-password\", post(change_password_handler))"
-    },
-    {
-      "source_path": "src/startup.rs",
-      "line_number": 327,
-      "declaration_text": ".route(\"/healthz\", get(healthz))"
-    },
-    {
-      "source_path": "src/startup.rs",
-      "line_number": 328,
-      "declaration_text": ".route(\"/metrics\", get(metrics))"
-    },
-    {
-      "source_path": "src/startup.rs",
-      "line_number": 329,
-      "declaration_text": ".route(\"/readyz\", get(readyz))"
-    },
-    {
-      "source_path": "src/startup.rs",
-      "line_number": 330,
-      "declaration_text": ".route(\"/favicon.ico\", get(favicon))"
-    },
-    {
-      "source_path": "src/startup.rs",
-      "line_number": 331,
-      "declaration_text": ".route(\"/\", get(index));"
-    },
-    {
-      "source_path": "src/startup.rs",
-      "line_number": 343,
-      "declaration_text": ".route(\"/protected\", get(protected))"
-    },
-    {
-      "source_path": "src/startup.rs",
-      "line_number": 387,
-      "declaration_text": ".route(\"/protected\", get(protected))"
     }
   ]
 }
