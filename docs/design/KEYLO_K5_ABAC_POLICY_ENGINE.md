@@ -15,6 +15,8 @@
 
 `src/abac_runtime.rs` 提供首个运行时适配入口。客服授权操作在数据库边界完成 live grant、主体和组织状态检查后，将已验证的 grant operation 列表转换为 typed attributes，再通过 ABAC 策略复核请求 operation。缺失 operation、类型错误或策略评估错误都返回拒绝。
 
+`src/abac_policy_lifecycle.rs` 提供纯 Rust 策略版本目录。目录只允许 draft 发布，发布新版本会把当前版本转为 rolled_back，rollback 只能恢复已经发布过的版本。模拟不改变目录状态，使用同一 `EvaluationOutcome` 和解释树返回确定性结果。未知版本、非法状态转换和无 published 版本都失败关闭。
+
 当前表达式支持字符串、布尔值、整数和字符串集合。支持相等、不等、字符串集合成员、集合包含、集合交集、整数比较、`AND`、`OR` 和 `NOT`。表达式使用受控类型，属性类型不匹配时返回错误结果。
 
 ## 安全边界
@@ -39,6 +41,8 @@
 本切片的验证结果为 `cargo test --test k5_policy_engine -- --nocapture` 通过 6/6，`cargo fmt --all` 通过，`cargo clippy --locked --workspace --all-targets -- -D warnings` 通过。
 
 运行时入口测试位于 `tests/k5_runtime_entry.rs`，覆盖允许的 grant operation、缺失 operation 和缺少属性时的默认拒绝。
+
+版本生命周期测试位于 `tests/k5_policy_lifecycle.rs`，覆盖发布、回滚、非法转换、模拟和 published 评估。
 
 ## 未完成范围
 
