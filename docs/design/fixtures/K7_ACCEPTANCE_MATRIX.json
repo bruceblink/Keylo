@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "stage": "K7",
+  "status": "in_progress",
+  "entries": [
+    {
+      "id": "K7-5-notice-notification",
+      "area": "公告与通知",
+      "status": "passed",
+      "evidence_test": "tests/k7_notice_api.rs",
+      "migration": "migrations/20261223141000_add_notices_and_user_notifications.sql",
+      "required_operations": [
+        "platform.notices.list",
+        "platform.notices.create",
+        "platform.notices.publish",
+        "user.notifications.list",
+        "user.notifications.read"
+      ],
+      "acceptance": [
+        "migration replay",
+        "Global and SELF RLS",
+        "notification single read",
+        "permission and anonymous rejection"
+      ],
+      "boundary": "真实浏览器公告界面尚未验收"
+    },
+    {
+      "id": "K7-6-file-import-export",
+      "area": "文件导入与导出",
+      "status": "passed",
+      "evidence_test": "tests/k7_file_api.rs",
+      "migration": "migrations/20261223150000_add_platform_files.sql",
+      "required_operations": [
+        "platform.files.list",
+        "platform.files.create",
+        "platform.files.download",
+        "platform.files.delete"
+      ],
+      "acceptance": [
+        "migration replay",
+        "Global RLS runtime role boundary",
+        "SHA-256 content integrity",
+        "soft delete and audit"
+      ],
+      "boundary": "生产对象存储、多节点共享存储和生产恢复窗口尚未验收"
+    },
+    {
+      "id": "K7-7-monitoring-audit",
+      "area": "监控与业务审计",
+      "status": "passed",
+      "evidence_test": "tests/k7_monitor_audit_api.rs",
+      "required_operations": [
+        "admin.monitoring.audit_logs.list",
+        "admin.monitoring.summary"
+      ],
+      "acceptance": [
+        "PostgreSQL scope",
+        "filter and pagination",
+        "sensitive detail redaction",
+        "unauthorized rejection"
+      ],
+      "boundary": "生产监控后端和外部运维日志尚未验收"
+    },
+    {
+      "id": "K7-8-backup-restore",
+      "area": "备份与恢复",
+      "status": "passed",
+      "evidence_test": "tests/k7_backup_restore.rs",
+      "acceptance": [
+        "PostgreSQL template restore",
+        "K7 table and file digest preservation",
+        "RLS runtime role boundary",
+        "failed restore leaves sentinel unchanged"
+      ],
+      "boundary": "生产备份调度、外部对象存储和多节点恢复尚未验收"
+    },
+    {
+      "id": "K7-9-menu",
+      "area": "用户菜单",
+      "status": "passed",
+      "evidence_test": "tests/k7_menu_api.rs",
+      "required_operations": [
+        "user.menus.list"
+      ],
+      "acceptance": [
+        "effective permission filtering",
+        "active membership check",
+        "anonymous rejection"
+      ],
+      "boundary": "完整菜单管理界面和浏览器验收尚未完成"
+    },
+    {
+      "id": "K7-10-passkey",
+      "area": "Passkey 与敏感操作认证",
+      "status": "passed",
+      "evidence_test": "tests/k7_passkey_api.rs",
+      "migration": "migrations/20261223160000_add_passkeys.sql",
+      "required_operations": [
+        "user.passkeys.list",
+        "user.passkeys.registration.options",
+        "user.passkeys.registration.complete",
+        "user.passkeys.authentication.options",
+        "user.passkeys.authentication.complete",
+        "user.passkeys.revoke"
+      ],
+      "acceptance": [
+        "challenge single use and expiry",
+        "SELF RLS isolation",
+        "credential revocation",
+        "recent-auth MFA gate"
+      ],
+      "boundary": "真实浏览器、硬件认证器和生产 RP ID/origin 尚未验收"
+    },
+    {
+      "id": "K7-11-excel-import-export",
+      "area": "Excel 导入导出扩展",
+      "status": "passed",
+      "acceptance": [
+        "Excel-compatible UTF-8 CSV format boundary",
+        "bounded user update import",
+        "dry-run and atomic failure rollback",
+        "export excludes passwords and roles",
+        "permission and anonymous rejection"
+      ],
+      "boundary": "当前实现使用 UTF-8 CSV（Excel-compatible）而不是 XLSX；生产浏览器界面和更大异步批处理仍未验收",
+      "evidence_test": "tests/k7_tabular_api.rs",
+      "required_operations": [
+        "platform.users.tabular_import",
+        "platform.users.tabular_export"
+      ]
+    },
+    {
+      "id": "K7-browser-complete",
+      "area": "K7 完整浏览器验收",
+      "status": "pending",
+      "acceptance": [
+        "桌面真实窗口",
+        "移动视口",
+        "加载、空、错误和重试",
+        "写操作和权限拒绝"
+      ],
+      "boundary": "当前 K7 新增入口尚未全部完成真实浏览器闭环"
+    }
+  ]
+}
