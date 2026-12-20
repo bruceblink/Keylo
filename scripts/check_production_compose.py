@@ -1061,8 +1061,13 @@ def verify(image):
         services = config["services"]
         service = services["keylo"]
         migration_service = services["keylo-migrate"]
+        postgres_healthcheck = services["postgres"]["healthcheck"]["test"]
+        postgres_healthcheck_command = " ".join(postgres_healthcheck)
         check(services["postgres"]["environment"]["POSTGRES_USER"] == "keylo_migrator",
               "PostgreSQL migration role mapping")
+        check("pg_roles" in postgres_healthcheck_command
+              and "POSTGRES_RUNTIME_USER" in postgres_healthcheck_command,
+              "PostgreSQL healthcheck must wait for the runtime role")
         check(service["environment"]["DATABASE_URL"].startswith("postgres://keylo_runtime@"),
               "Runtime database role mapping")
         check(service["environment"]["RUN_DATABASE_MIGRATIONS"] == "false",
