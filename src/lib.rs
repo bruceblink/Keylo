@@ -8,6 +8,7 @@ pub mod abac_runtime;
 pub mod admin_guard;
 pub mod api_registry;
 pub mod config;
+pub mod consumer_compatibility;
 pub mod db;
 pub mod errors;
 pub mod handlers;

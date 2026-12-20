@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "kind": "consumer_compatibility_matrix",
+  "entries": [
+    {
+      "consumer": "keylo-setup-web",
+      "repository": "bruceblink/Keylo",
+      "source_commit": "ee6a832497b8e2eab6a613b30b427ce152bebe04",
+      "contracts": ["/setup/status", "/setup/initialize", "/readyz"],
+      "evidence_level": "source_static_and_local_runtime",
+      "decision": "continue",
+      "required_adapters": [],
+      "unverified_boundaries": ["真实生产反向代理和浏览器环境", "移动端交互"]
+    },
+    {
+      "consumer": "keylo-oidc-samples",
+      "repository": "bruceblink/Keylo",
+      "source_commit": "ee6a832497b8e2eab6a613b30b427ce152bebe04",
+      "contracts": ["Discovery", "issuer", "audience", "JWKS", "authorization_code_pkce", "/v1/authorize/check"],
+      "evidence_level": "source_static",
+      "decision": "adapter-required",
+      "required_adapters": ["issuer、audience 和 redirect 配置", "OIDC client registration"],
+      "unverified_boundaries": ["真实外部 RP 部署", "真实 IdP、TLS、代理和滚动升级"]
+    },
+    {
+      "consumer": "keystone-admin-web",
+      "repository": "bruceblink/keystone-admin-web",
+      "source_commit": "20441fed1e3082d73ac0645461c2f46b6c0b20f3",
+      "contracts": ["/api/v1", "auth_login", "auth_refresh", "auth_logout", "auth_mfa", "error_envelope"],
+      "evidence_level": "external_source_reference",
+      "decision": "defer",
+      "required_adapters": ["API envelope and authentication/session adapter", "route permission and data scope adapter"],
+      "unverified_boundaries": ["当前 Keylo 端点适配", "真实桌面和移动浏览器会话", "逐路由权限和 step-up"]
+    },
+    {
+      "consumer": "keystone-native",
+      "repository": "bruceblink/keystone-native",
+      "source_commit": "35888288540031fa3dfac2b3f4099878da6f271f",
+      "contracts": ["/api/v1", "error_codes", "MFA", "API_keys", "session_rotation"],
+      "evidence_level": "external_source_reference",
+      "decision": "defer",
+      "required_adapters": ["MySQL/Flyway to PostgreSQL mapping", "API and error contract adapter"],
+      "unverified_boundaries": ["Keylo 替换路径", "真实 Native 与管理前端联调", "数据库权限语义"]
+    },
+    {
+      "consumer": "forgelab",
+      "repository": "bruceblink/forgelab",
+      "source_commit": "3d1203b420afdaa49c9d8eb428fcf60439b09cf8",
+      "contracts": ["/login", "/forgelab/session", "/forgelab/session/logout", "/api/v1/forgelab/access"],
+      "evidence_level": "external_source_reference",
+      "decision": "defer",
+      "required_adapters": ["OIDC and tenant membership adapter", "application authorization and revocation adapter"],
+      "unverified_boundaries": ["继续使用 Keystone 的生产入口", "真实跨站浏览器、撤权、并发续期和注销"]
+    },
+    {
+      "consumer": "unknown-production-consumers",
+      "repository": "unknown",
+      "source_commit": "unknown",
+      "contracts": ["unknown production contract"],
+      "evidence_level": "unknown",
+      "decision": "manual-review",
+      "required_adapters": ["consumer inventory approval", "contract and credential boundary review"],
+      "unverified_boundaries": ["实际生产部署", "客户软件和旧版本客户端", "动态代理、网关和未跟踪配置"]
+    }
+  ]
+}
