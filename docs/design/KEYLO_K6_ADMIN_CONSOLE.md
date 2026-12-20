@@ -16,6 +16,7 @@
 - 账户中心入口 `/setup/account/`。用户登录后可查看账户资料、关联身份源和授权范围。
 - 账户中心支持刷新和重试账户读取、退出、解除身份源关联以及修改密码。
 - Setup 页面展示当前运行模式的模块和依赖状态。`dcf463d` 通过 typed `mode_manifest` 渲染共享模块、不可用模块和不可用依赖。
+- `/v1/platform/mode` 返回当前 typed `mode_manifest`。`ThirdPartyUserImport` 任务只在 Standalone Admin 和 SaaS Platform 允许启动，在 Standalone IAM 和无效模式下返回稳定 404。
 - 用户启用和停用操作。操作使用 `PUT /v1/admin/users/{id}`，并在成功后更新当前行。
 - 客户端启用和停用操作。操作使用 `PUT /v1/admin/clients/{id}`，并在成功后更新当前行。
 - 角色创建操作。操作使用 `POST /api/rbac/roles`，成功后把返回的角色加入当前列表。
@@ -58,6 +59,7 @@ npm run test:e2e -- --reporter=line
 - 真实浏览器验收前，`cargo metadata` 输出被本地截断导致 runner 无法解析目标目录的问题已通过 `37564d0` 调整输出上限修复。Admin shell 和管理 API 曾出现的 404/403 边界问题已由 `b73548c`、`ec7b032` 修复，并由 8/8 真实 Rust 浏览器结果复核。
 - `e37b478` 新增 typed `mode_manifest` 模块和依赖清单。`/setup/status` 现在展示 authentication、authorization、administration、account-center 和 applications 等共享模块；Standalone IAM 对 organization-management、resources 和 customer-support 返回 `unavailable`；SaaS/未实现能力中的 tenant-self-service、scheduler、entitlements、quota 及其 K8/K9 依赖也明确返回 `unavailable`。该清单只描述代码和路由状态，不等同于生产部署完成。
 - `350ed28` 在真实 Rust runner 中核对静态前端托管：Rust 二进制返回 shell 和 web 资源，进程树中没有独立 Vite 前端进程。该检查与 `npm run test:e2e:real` 的 8/8 隔离浏览器结果共同构成本地托管验收。
+- `c7d3c7f` 增加 `/v1/platform/mode` 和 `ThirdPartyUserImport` 任务目录边界。该任务在 Standalone Admin/SaaS Platform 保持现有入口，在 Standalone IAM/无效模式下于 handler 前返回稳定 404，且不会创建后台任务；K8 持久任务领取、恢复和幂等仍未实现。
 
 ## K6 需求矩阵
 
@@ -65,7 +67,7 @@ npm run test:e2e -- --reporter=line
 
 | K6 要求 | 当前结果 | 证据或缺口 |
 | --- | --- | --- |
-| 三种运行模式：Standalone Admin、Standalone IAM、SaaS Platform | 部分完成（运行时切片） | `KEYLO_MODE` 配置、三种值的校验、typed `mode_manifest`、Setup 页面模式能力展示和 Standalone IAM 路由禁用已接入，详见 [K6 运行模式声明切片](KEYLO_K6_RUNTIME_MODES.md)。`/setup/status` 展示共享模块；Standalone IAM 的 organization-management、resources、customer-support 以及 K8/K9 的 scheduler、entitlements、quota 能力明确为 `unavailable`。管理控制台的模式化页面边界、后台任务禁用和完整三模式浏览器验收仍未完成。 |
+| 三种运行模式：Standalone Admin、Standalone IAM、SaaS Platform | 部分完成（运行时切片） | `KEYLO_MODE` 配置、三种值的校验、typed `mode_manifest`、Setup 页面模式能力展示、Standalone IAM 路由禁用和 `ThirdPartyUserImport` 任务 mode gate 已接入，详见 [K6 运行模式声明切片](KEYLO_K6_RUNTIME_MODES.md)。`/setup/status` 和 `/v1/platform/mode` 展示共享模块；Standalone IAM 的 organization-management、resources、customer-support 以及 K8/K9 的 scheduler、entitlements、quota 能力明确为 `unavailable`。完整三模式管理页面、持久任务机制和生产浏览器验收仍未完成。 |
 | IAM 管理页面 | 部分完成 | 控制台已有管理员登录、用户、客户端、角色和权限页面；应用创建、刷新会话撤销和身份源启停已接入本地写操作。 |
 | 账户中心 | 已完成本地切片 | `/setup/account/` 已接入用户登录、账户资料、关联身份源读取/解除、密码修改、刷新、重试和退出；账户中心专项 Playwright 5/5 通过，移动视口专项包含账户中心并通过。Rust 服务已公开提供账户 shell，但真实账户 API、真实生产凭据和发布环境仍未验收。 |
 | 用户写操作 | 已完成本地切片 | 用户启用/停用成功和 403 测试通过，使用 `PUT /v1/admin/users/{id}`。 |
@@ -74,14 +76,14 @@ npm run test:e2e -- --reporter=line
 | 应用、会话、身份源写操作 | 已完成本地切片 | 应用创建、刷新会话撤销和身份源启停的成功、403 结果均有测试；对应接口为 `POST /v1/admin/services`、`DELETE /v1/admin/refresh-sessions/{id}` 和 `PUT /v1/admin/identity-sources/{id}`。 |
 | 加载、空状态、错误、重试 | 部分完成 | 全局读取错误和重试、会话加载、会话/身份源空状态、应用加载/空状态以及账户中心读取重试已有测试；应用、会话和身份源的独立读取错误/重试断言仍需补齐。 |
 | 权限拒绝 | 已完成 mock 矩阵 | 管理数据读取、用户写入、客户端写入、角色写入、权限写入、应用创建、会话撤销和身份源状态更新的 403 测试通过；真实 PDP、真实管理员权限和撤权时效尚未验证。 |
-| 路由与任务禁用策略 | 部分完成 | Standalone IAM 的显式路由禁用已由 Rust middleware 接入，证据见 [K6 运行模式声明切片](KEYLO_K6_RUNTIME_MODES.md)；后台任务目录、任务禁用和依赖启动检查仍未实现或验收。 |
+| 路由与任务禁用策略 | 部分完成 | Standalone IAM 的显式路由禁用和 `ThirdPartyUserImport` mode gate 已由 Rust 接入；`/v1/platform/mode` 返回 typed manifest，Standalone IAM/无效模式的导入入口稳定返回 404，Admin/SaaS 保持入口。K8 持久任务目录、领取/恢复/幂等和依赖启动检查仍未实现或验收。 |
 | 桌面和移动浏览器 | 已完成本地隔离验收 | `npm run test:e2e:real` 通过 8/8，真实 Admin browser 通过 2/2，覆盖 Rust 服务的 Admin console 桌面和 `390x844` 浏览器；应用创建和角色创建已在真实 Rust 服务中通过，OIDC recovery 和 SMTP recovery 同时通过。真实生产环境、生产凭据和外部 IdP/SMTP 仍未验收。 |
 | 无独立 Node 运行时 | 已完成本地隔离验收 | `350ed28` 在真实 Rust runner 中核对 Rust 二进制托管 `web/dist`、返回 shell 和资源，且没有独立 Vite 前端进程。生产镜像、部署编排和生产环境 Node 进程约束仍需独立验收。 |
 
 ## 阶段审计结论
 
-当前结果是 K6 的管理控制台和账户中心本地切片，不是 K6 阶段验收。可复核的本地证据为 `npm run build`、管理控制台 Playwright 23/23、账户中心 Playwright 5/5、移动视口专项 2/2、`--trace=off` 单 worker 前端全量 Playwright 38/38、`npm run test:e2e:real` 真实 Rust 浏览器 8/8、真实 Admin browser 写入 2/2，以及 `350ed28` 的 Rust 静态托管/无独立 Vite 进程检查。真实 runner 覆盖隔离 Rust build、PostgreSQL 17、Mailpit、healthz/readyz、Admin console 桌面/移动浏览器和清理；真实 Admin browser 还覆盖应用和角色写入。默认 trace 模式的本地执行仍受 trace `ENOENT` 运行器产物限制；该限制不影响 `--trace=off` 的 38/38 结果。阶段退出前仍需完成完整三模式页面边界、后台任务禁用和依赖启动检查，补充应用/会话/身份源错误专项断言，并完成真实生产环境、生产凭据、生产镜像托管和运行时进程树验收。
+当前结果是 K6 的管理控制台和账户中心本地切片，不是 K6 阶段验收。可复核的本地证据为 `npm run build`、管理控制台 Playwright 23/23、账户中心 Playwright 5/5、移动视口专项 2/2、`--trace=off` 单 worker 前端全量 Playwright 38/38、`npm run test:e2e:real` 真实 Rust 浏览器 8/8、真实 Admin browser 写入 2/2、`c7d3c7f` 的 mode/task gate，以及 `350ed28` 的 Rust 静态托管/无独立 Vite 进程检查。真实 runner 覆盖隔离 Rust build、PostgreSQL 17、Mailpit、healthz/readyz、Admin console 桌面/移动浏览器和清理；真实 Admin browser 还覆盖应用和角色写入。默认 trace 模式的本地执行仍受 trace `ENOENT` 运行器产物限制；该限制不影响 `--trace=off` 的 38/38 结果。阶段退出前仍需完成完整三模式管理页面、K8 持久任务领取/恢复/幂等、依赖启动检查，补充应用/会话/身份源错误专项断言，并完成真实生产环境、生产凭据、生产镜像托管和运行时进程树验收。
 
 ## 未完成验收项
 
-模拟 Playwright 和可见窗口检查仍使用本地接口模拟响应；`npm run test:e2e:real` 已在隔离 Rust 服务中通过 8/8，真实 Admin browser 写入 2/2，`350ed28` 已完成本地静态托管和无独立 Vite 进程检查。真实生产后端、真实生产管理员/用户凭据、真实发布镜像、生产浏览器和生产运行时 Node 进程约束仍未完成验收。当前写操作覆盖用户、客户端启用/停用、角色和权限创建、应用创建、会话撤销、身份源启停、账户中心密码修改和身份源解除。三种运行模式的完整页面边界、后台任务禁用、依赖启动检查和真实生产权限撤销并发仍未完成验收。权限拒绝已经由 mock 和部分真实 admin boundary 检查覆盖，但生产权限配置和生产撤权时效仍需独立验收。本记录不表示 K6 阶段完成。
+模拟 Playwright 和可见窗口检查仍使用本地接口模拟响应；`npm run test:e2e:real` 已在隔离 Rust 服务中通过 8/8，真实 Admin browser 写入 2/2，`c7d3c7f` 已完成 `ThirdPartyUserImport` 的模式禁用和稳定 404 检查，`350ed28` 已完成本地静态托管和无独立 Vite 进程检查。真实生产后端、真实生产管理员/用户凭据、真实发布镜像、生产浏览器和生产运行时 Node 进程约束仍未完成验收。当前写操作覆盖用户、客户端启用/停用、角色和权限创建、应用创建、会话撤销、身份源启停、账户中心密码修改和身份源解除。完整三模式页面边界、K8 持久任务领取/恢复/幂等、依赖启动检查和真实生产权限撤销并发仍未完成验收。权限拒绝已经由 mock 和部分真实 admin boundary 检查覆盖，但生产权限配置和生产撤权时效仍需独立验收。本记录不表示 K6 阶段完成。
