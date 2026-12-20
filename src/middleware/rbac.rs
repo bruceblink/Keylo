@@ -21,6 +21,9 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     if segments.starts_with(&["v1", "admin", "organizations"]) {
         return organization_permission(method, &segments[3..]);
     }
+    if segments.starts_with(&["v1", "admin", "dictionaries"]) {
+        return dictionary_permission(method, &segments[3..]);
+    }
     if segments.starts_with(&["v1", "admin", "principals"]) {
         return principal_permission(method, &segments[3..]);
     }
@@ -165,6 +168,41 @@ fn organization_permission(method: &Method, segments: &[&str]) -> Option<&'stati
             if !organization_id.is_empty() && !post_id.is_empty() && *method == Method::POST =>
         {
             Some("platform.organizations.posts.write")
+        }
+        _ => None,
+    }
+}
+
+fn dictionary_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        ["types"] if *method == Method::GET => Some("platform.dictionaries.types.read"),
+        ["types"] if *method == Method::POST => Some("platform.dictionaries.types.write"),
+        ["types", type_id] if !type_id.is_empty() && *method == Method::GET => {
+            Some("platform.dictionaries.types.read")
+        }
+        ["types", type_id]
+            if !type_id.is_empty() && (*method == Method::PUT || *method == Method::DELETE) =>
+        {
+            Some("platform.dictionaries.types.write")
+        }
+        ["types", type_id, "deactivate"] if !type_id.is_empty() && *method == Method::POST => {
+            Some("platform.dictionaries.types.write")
+        }
+        ["data"] if *method == Method::GET => Some("platform.dictionaries.data.read"),
+        ["data"] if *method == Method::POST => Some("platform.dictionaries.data.write"),
+        ["data", data_id] if !data_id.is_empty() && *method == Method::GET => {
+            Some("platform.dictionaries.data.read")
+        }
+        ["data", data_id]
+            if !data_id.is_empty() && (*method == Method::PUT || *method == Method::DELETE) =>
+        {
+            Some("platform.dictionaries.data.write")
+        }
+        ["data", data_id, "deactivate"] if !data_id.is_empty() && *method == Method::POST => {
+            Some("platform.dictionaries.data.write")
+        }
+        ["cache", "refresh"] if *method == Method::POST => {
+            Some("platform.dictionaries.cache.write")
         }
         _ => None,
     }
@@ -325,6 +363,59 @@ mod operation_permission_tests {
         assert_eq!(
             admin_permission_for_request(&Method::POST, "/v1/admin/organizations/org/departments"),
             Some("platform.organizations.departments.write")
+        );
+    }
+
+    #[test]
+    fn maps_global_dictionary_reads_writes_and_refresh() {
+        let cases = [
+            (
+                Method::GET,
+                "/v1/admin/dictionaries/types",
+                "platform.dictionaries.types.read",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/dictionaries/types",
+                "platform.dictionaries.types.write",
+            ),
+            (
+                Method::DELETE,
+                "/v1/admin/dictionaries/types/type-id",
+                "platform.dictionaries.types.write",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/dictionaries/types/type-id/deactivate",
+                "platform.dictionaries.types.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/dictionaries/data",
+                "platform.dictionaries.data.read",
+            ),
+            (
+                Method::PUT,
+                "/v1/admin/dictionaries/data/data-id",
+                "platform.dictionaries.data.write",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/dictionaries/data/data-id/deactivate",
+                "platform.dictionaries.data.write",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/dictionaries/cache/refresh",
+                "platform.dictionaries.cache.write",
+            ),
+        ];
+        for (method, path, expected) in cases {
+            assert_eq!(admin_permission_for_request(&method, path), Some(expected));
+        }
+        assert_eq!(
+            admin_permission_for_request(&Method::PATCH, "/v1/admin/dictionaries/types"),
+            None
         );
     }
 

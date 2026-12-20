@@ -2,6 +2,7 @@ pub mod account;
 mod auth;
 mod common;
 pub mod department;
+pub mod dictionary;
 pub mod email;
 pub mod identity;
 pub mod oidc;

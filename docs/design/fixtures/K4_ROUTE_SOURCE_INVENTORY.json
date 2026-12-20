@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 213,
+  "route_declaration_count": 220,
   "entries": [
     {
       "source_path": "src/startup.rs",
@@ -1067,6 +1067,41 @@
       "source_path": "src/routes/user.rs",
       "line_number": 315,
       "declaration_text": ".route(\"/v1/user/change-password\", post(change_password_handler))"
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 21,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 25,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 31,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 35,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 39,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 45,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 49,
+      "declaration_text": ".route("
     }
   ]
 }

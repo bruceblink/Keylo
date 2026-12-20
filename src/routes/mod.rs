@@ -4,6 +4,7 @@ pub mod auth;
 pub mod authorization;
 pub mod customer_support;
 pub mod department;
+pub mod dictionary;
 pub mod identity;
 pub mod machine;
 pub mod mfa;

@@ -1646,6 +1646,240 @@
       "source_path": "src/routes/post.rs",
       "status": "active",
       "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.types.list",
+      "method": "GET",
+      "path_template": "/v1/admin/dictionaries/types",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.types.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "get(list_dictionary_types_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.types.create",
+      "method": "POST",
+      "path_template": "/v1/admin/dictionaries/types",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.types.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "post(create_dictionary_type_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.types.get",
+      "method": "GET",
+      "path_template": "/v1/admin/dictionaries/types/{type_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.types.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "get(get_dictionary_type_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.types.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/dictionaries/types/{type_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.types.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "put(update_dictionary_type_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.types.delete",
+      "method": "DELETE",
+      "path_template": "/v1/admin/dictionaries/types/{type_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.types.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "delete(delete_dictionary_type_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.types.deactivate",
+      "method": "POST",
+      "path_template": "/v1/admin/dictionaries/types/{type_id}/deactivate",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.types.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "post(deactivate_dictionary_type_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.data.list",
+      "method": "GET",
+      "path_template": "/v1/admin/dictionaries/data",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.data.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "get(list_dictionary_data_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.data.create",
+      "method": "POST",
+      "path_template": "/v1/admin/dictionaries/data",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.data.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "post(create_dictionary_data_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.data.get",
+      "method": "GET",
+      "path_template": "/v1/admin/dictionaries/data/{data_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.data.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "get(get_dictionary_data_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.data.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/dictionaries/data/{data_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.data.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "put(update_dictionary_data_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.data.delete",
+      "method": "DELETE",
+      "path_template": "/v1/admin/dictionaries/data/{data_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.data.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "delete(delete_dictionary_data_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.data.deactivate",
+      "method": "POST",
+      "path_template": "/v1/admin/dictionaries/data/{data_id}/deactivate",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.data.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "post(deactivate_dictionary_data_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.dictionary.cache.refresh",
+      "method": "POST",
+      "path_template": "/v1/admin/dictionaries/cache/refresh",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.dictionaries.cache.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/dictionary.rs",
+      "mount_constructor": "dictionary_admin_routes",
+      "mount_prefix": "",
+      "route_declaration": "post(refresh_dictionary_cache_handler)",
+      "source_path": "src/routes/dictionary.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     }
   ]
 }

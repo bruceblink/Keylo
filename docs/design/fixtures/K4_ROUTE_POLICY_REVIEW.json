@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 213,
+  "entry_count": 220,
   "entries": [
     {
       "operation_id": "route.src.startup.rs.327.get",
@@ -2558,6 +2558,90 @@
       "status": "review_required",
       "source_path": "src/routes/user.rs",
       "line": 315
+    },
+    {
+      "operation_id": "route.src.routes.dictionary.rs.21.get",
+      "method": "GET",
+      "path_template": "/review-required/21",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/dictionary.rs",
+      "line": 21
+    },
+    {
+      "operation_id": "route.src.routes.dictionary.rs.25.get",
+      "method": "GET",
+      "path_template": "/review-required/25",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/dictionary.rs",
+      "line": 25
+    },
+    {
+      "operation_id": "route.src.routes.dictionary.rs.31.get",
+      "method": "GET",
+      "path_template": "/review-required/31",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/dictionary.rs",
+      "line": 31
+    },
+    {
+      "operation_id": "route.src.routes.dictionary.rs.35.get",
+      "method": "GET",
+      "path_template": "/review-required/35",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/dictionary.rs",
+      "line": 35
+    },
+    {
+      "operation_id": "route.src.routes.dictionary.rs.39.get",
+      "method": "GET",
+      "path_template": "/review-required/39",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/dictionary.rs",
+      "line": 39
+    },
+    {
+      "operation_id": "route.src.routes.dictionary.rs.45.get",
+      "method": "GET",
+      "path_template": "/review-required/45",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/dictionary.rs",
+      "line": 45
+    },
+    {
+      "operation_id": "route.src.routes.dictionary.rs.49.get",
+      "method": "GET",
+      "path_template": "/review-required/49",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/dictionary.rs",
+      "line": 49
     }
   ]
 }
