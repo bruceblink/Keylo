@@ -28,6 +28,8 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from production_compose_diagnostics import classify_service_output
+
 ROOT = Path(__file__).resolve().parents[1]
 ISSUER = "https://identity.example.test"
 ADMIN_ID = "compose-smoke-admin"
@@ -1121,26 +1123,7 @@ def verify(image):
 
         def report_failure():
             # Do not print raw container logs, inspect output, or resolved
-            # environment variables. Report only allowlisted diagnostics.
-            markers = {
-                "GLIBC_": "Runtime libc ABI mismatch",
-                "not found (required by": "Missing runtime library version",
-                "error while loading shared libraries": "Runtime shared library loading failed",
-                "Permission denied": "Permission denied",
-                "permission denied": "Permission denied",
-                "Failed to initialize Keylo": "Keylo initialization failed",
-                "Redis not ready": "Redis dependency not ready",
-                "Postgres not ready": "PostgreSQL dependency not ready",
-                "Production requires explicitly configured persistent JWT RSA keys": "Persistent JWT keys unavailable",
-                "OIDC_PUBLIC_ISSUER must be": "Issuer validation failed",
-                "MFA_SECRET_KEY must be": "MFA key validation failed",
-                "failed to decrypt": "Encrypted credential decryption failed",
-                "WRONGPASS": "Dependency authentication failed",
-                "password authentication failed": "Dependency authentication failed",
-                "NOAUTH": "Dependency authentication required",
-                "NOPERM": "Dependency ACL denied an operation",
-                "Address already in use": "Listener address already in use",
-            }
+            # environment variables. Report only fixed diagnostic categories.
             for name in services:
                 try:
                     container = cmd(["ps", "-a", "-q", name], f"Inspect {name}").strip()
@@ -1161,10 +1144,13 @@ def verify(image):
                         ["docker", "logs", "--tail", "150", container],
                         cwd=work, env=env, capture_output=True, text=True, timeout=20,
                     )
-                    detected = sorted({
-                        description for marker, description in markers.items()
-                        if marker in logs.stdout or marker in logs.stderr
-                    })
+                    detected = classify_service_output(
+                        name,
+                        logs.stdout,
+                        logs.stderr,
+                        exit_code=int(state.get("ExitCode", -1)),
+                        health=state.get("Health", {}).get("Status", "none"),
+                    )
                     print(
                         f"Diagnostic {name}: " + (", ".join(detected) or "no classified error"),
                         flush=True,
