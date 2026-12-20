@@ -6,6 +6,7 @@ pub mod db;
 pub mod errors;
 pub mod handlers;
 mod jwt_key_storage;
+pub mod k4_admin_guard;
 pub mod mail;
 pub mod middleware;
 pub mod models;
