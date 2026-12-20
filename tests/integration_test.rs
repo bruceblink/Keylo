@@ -7573,6 +7573,31 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn test_admin_and_account_center_shell_routes_are_public_and_safe() {
+            let server = setup_memory_test_server().await;
+
+            for path in [
+                "/setup/admin",
+                "/setup/admin/",
+                "/setup/account",
+                "/setup/account/",
+            ] {
+                let response = server.get(path).await;
+                response.assert_status_ok();
+                assert_eq!(response.header("cache-control"), "no-store");
+                assert_eq!(response.header("referrer-policy"), "no-referrer");
+                assert_eq!(response.header("x-content-type-options"), "nosniff");
+                assert_eq!(response.header("x-frame-options"), "DENY");
+                assert!(response
+                    .header("content-security-policy")
+                    .to_str()
+                    .unwrap()
+                    .contains("default-src 'self'"));
+                assert!(response.text().contains("<div id=\"root\"></div>"));
+            }
+        }
+
+        #[tokio::test]
         async fn test_index_redirects_to_setup_when_wizard_enabled_and_incomplete() {
             let mut config = test_config();
             config.enable_setup_wizard = true;

@@ -8,7 +8,12 @@ const ACCOUNT_PAGE_POLICY: &str = "default-src 'self'; script-src 'self'; style-
 
 /// Serve the shared frontend shell with headers that keep one-time recovery
 /// fragments out of caches, referrers, frames, and unexpected resource origins.
-fn account_page_html() -> Response {
+/// Serve the shared frontend shell for public browser entry points.
+///
+/// The shell contains no credentials or route-specific state. Route APIs keep
+/// their existing authentication and operation policy checks after the browser
+/// loads the shell.
+pub(crate) fn account_page_html() -> Response {
     let mut response = match std::fs::read_to_string(Path::new(SETUP_DIST_DIR).join("index.html")) {
         Ok(html) => Html(html).into_response(),
         Err(_) => Html(
@@ -42,5 +47,15 @@ pub async fn password_reset_page() -> Response {
 /// Return the email verification shell; token consumption remains in the
 /// existing JSON API and keeps its rate limits and audit behavior.
 pub async fn email_verification_page() -> Response {
+    account_page_html()
+}
+
+/// Serve the administration console shell without requiring setup-wizard state.
+pub async fn admin_console_page() -> Response {
+    account_page_html()
+}
+
+/// Serve the account-center shell without requiring setup-wizard state.
+pub async fn account_center_page() -> Response {
     account_page_html()
 }
