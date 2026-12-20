@@ -395,6 +395,9 @@ pub async fn create_customer_support_access_grant(
         "customer_support_granted_by_principal_id",
         params.granted_by_principal_id,
     )?;
+    if support_principal_id == granted_by_principal_id {
+        anyhow::bail!("customer_support_separation_of_duties_required");
+    }
     let reason = normalize_customer_support_reason(params.reason)
         .map_err(|reason| anyhow::anyhow!(reason))?;
     let operations = normalize_customer_support_operations(params.operations)

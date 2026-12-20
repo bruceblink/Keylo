@@ -300,6 +300,24 @@ mod tests {
             "customer support access must not be represented as customer membership"
         );
 
+        let same_actor_error = db::create_customer_support_access_grant(
+            &pool,
+            keylo::models::CreateCustomerSupportAccessGrantParams {
+                support_principal_id: &support_principal.id,
+                organization_id: &organization_a.id,
+                reason: "same actor separation of duties check",
+                granted_by_principal_id: &support_principal.id,
+                expires_at: (Utc::now() + Duration::minutes(10)).naive_utc(),
+                operations: &["organization.read".to_string()],
+            },
+        )
+        .await
+        .expect_err("support actor must not approve its own temporary grant");
+        assert_eq!(
+            same_actor_error.to_string(),
+            "customer_support_separation_of_duties_required"
+        );
+
         let grant_response = server
             .post("/v1/admin/customer-support-grants")
             .add_header("Authorization", format!("Bearer {admin_token}"))
