@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Offline unit tests for the release gate helpers."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+import unittest
+
+
+SCRIPT = Path(__file__).with_name("release_gate.py")
+SPEC = importlib.util.spec_from_file_location("release_gate", SCRIPT)
+if SPEC is None or SPEC.loader is None:
+    raise RuntimeError("Unable to load release_gate.py")
+release_gate = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(release_gate)
+
+
+SHA = "a" * 40
+
+
+def workflow_run(
+    run_id: int = 1,
+    *,
+    sha: str = SHA,
+    branch: str = "main",
+    event: str = "push",
+    status: str = "completed",
+    conclusion: str = "success",
+) -> dict[str, object]:
+    return {
+        "id": run_id,
+        "head_sha": sha,
+        "head_branch": branch,
+        "event": event,
+        "status": status,
+        "conclusion": conclusion,
+    }
+
+
+def job(name: str, *, status: str = "completed", conclusion: str = "success") -> dict[str, str]:
+    return {"name": name, "status": status, "conclusion": conclusion}
+
+
+class ReleaseGateTests(unittest.TestCase):
+    def test_version_tuple_accepts_stable_and_prerelease_tags(self) -> None:
+        self.assertEqual(release_gate.version_tuple("v3.0.0"), ((3, 0, 0), False))
+        self.assertEqual(
+            release_gate.version_tuple("v3.0.0-rc.1"), ((3, 0, 0), True)
+        )
+        with self.assertRaisesRegex(ValueError, "Invalid numeric prerelease identifier"):
+            release_gate.version_tuple("v3.0.0-rc.01")
+        with self.assertRaisesRegex(ValueError, "Invalid release tag"):
+            release_gate.version_tuple("3.0.0")
+
+    def test_validate_version_requires_matching_manifest_lock_and_changelog(self) -> None:
+        manifest = {"package": {"name": "keylo", "version": "3.0.0-rc.1"}}
+        lock = {"package": [{"name": "keylo", "version": "3.0.0-rc.1"}]}
+        changelog = "## [Unreleased]\n\n## [3.0.0-rc.1] - 2026-12-20\n"
+
+        release_gate.validate_version("v3.0.0-rc.1", manifest, lock, changelog)
+
+        with self.assertRaisesRegex(ValueError, "Cargo.toml"):
+            release_gate.validate_version(
+                "v3.0.0-rc.1",
+                {"package": {"name": "other", "version": "3.0.0-rc.1"}},
+                lock,
+                changelog,
+            )
+        with self.assertRaisesRegex(ValueError, "Cargo.lock"):
+            release_gate.validate_version(
+                "v3.0.0-rc.1",
+                manifest,
+                {"package": [{"name": "keylo", "version": "2.0.0"}]},
+                changelog,
+            )
+        with self.assertRaisesRegex(ValueError, "CHANGELOG"):
+            release_gate.validate_version("v3.0.0-rc.1", manifest, lock, "## [Unreleased]\n")
+
+    def test_select_run_requires_latest_exact_main_push_success(self) -> None:
+        selected = release_gate.select_run(
+            [
+                workflow_run(1),
+                workflow_run(2, branch="feature"),
+                workflow_run(3, event="pull_request"),
+                workflow_run(4),
+            ],
+            SHA,
+        )
+        self.assertEqual(selected["id"], 4)
+
+        with self.assertRaisesRegex(ValueError, "Latest exact main push CI"):
+            release_gate.select_run(
+                [workflow_run(1), workflow_run(2, status="in_progress")], SHA
+            )
+        with self.assertRaisesRegex(ValueError, "No exact main push CI run"):
+            release_gate.select_run([workflow_run(1, sha="b" * 40)], SHA)
+
+    def test_validate_jobs_requires_exact_successful_job_set(self) -> None:
+        jobs = [job(name) for name in sorted(release_gate.REQUIRED_JOBS)]
+        release_gate.validate_jobs(jobs)
+
+        with self.assertRaisesRegex(ValueError, "Missing, unexpected or duplicate"):
+            release_gate.validate_jobs(jobs[:-1] + [job("Unexpected")])
+        with self.assertRaisesRegex(ValueError, "Required CI job not successful"):
+            release_gate.validate_jobs(
+                jobs[:-1] + [job(sorted(release_gate.REQUIRED_JOBS)[-1], conclusion="failure")]
+            )
+
+    def test_validate_releases_rejects_existing_or_nonadvancing_stable_versions(self) -> None:
+        release_gate.validate_releases(
+            [
+                {"tag_name": "v2.2.0", "draft": False, "prerelease": False},
+                {"tag_name": "v3.0.0-rc.1", "draft": False, "prerelease": False},
+                {"tag_name": "v9.0.0", "draft": True, "prerelease": False},
+                {"tag_name": "v8.0.0", "draft": False, "prerelease": True},
+            ],
+            "v3.0.0",
+        )
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            release_gate.validate_releases(
+                [{"tag_name": "v3.0.0", "draft": False, "prerelease": False}],
+                "v3.0.0",
+            )
+        with self.assertRaisesRegex(ValueError, "stable version line"):
+            release_gate.validate_releases(
+                [{"tag_name": "v3.1.0", "draft": False, "prerelease": False}],
+                "v3.0.0",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
