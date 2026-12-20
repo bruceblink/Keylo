@@ -1,13 +1,74 @@
 use axum::{
     body::Body,
     extract::State,
-    http::{Request, StatusCode},
+    http::{Method, Request, StatusCode},
     middleware::Next,
     response::{IntoResponse, Json, Response},
 };
 use serde_json::json;
 
 use crate::{db::user_has_permission, models::Claims, state::AppState};
+
+/// Resolve operation permissions for registered administrative write routes.
+pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'static str> {
+    let segments = path.trim_matches('/').split('/').collect::<Vec<_>>();
+    if segments.starts_with(&["api", "rbac"]) {
+        return rbac_permission(method, &segments[2..]);
+    }
+    if segments.starts_with(&["v1", "admin", "organizations"]) {
+        return organization_permission(method, &segments[3..]);
+    }
+    None
+}
+
+fn rbac_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        ["roles"] if *method == Method::POST => Some("admin.rbac.roles.write"),
+        ["roles", _] if *method == Method::PUT || *method == Method::DELETE => {
+            Some("admin.rbac.roles.write")
+        }
+        ["roles", _, "changes", _, "revert"] if *method == Method::POST => {
+            Some("admin.rbac.roles.write")
+        }
+        ["permissions"] if *method == Method::POST => Some("admin.rbac.permissions.write"),
+        ["permissions", _] if *method == Method::PUT || *method == Method::DELETE => {
+            Some("admin.rbac.permissions.write")
+        }
+        ["permissions", _, "changes", _, "revert"] if *method == Method::POST => {
+            Some("admin.rbac.permissions.write")
+        }
+        ["users", _, "roles"] if *method == Method::POST => Some("admin.rbac.bindings.write"),
+        ["users", _, "roles", "batch"] if *method == Method::POST => {
+            Some("admin.rbac.bindings.write")
+        }
+        ["users", _, "roles", _] if *method == Method::DELETE => Some("admin.rbac.bindings.write"),
+        ["roles", _, "permissions"] if *method == Method::POST => Some("admin.rbac.bindings.write"),
+        ["roles", _, "permissions", "batch"] if *method == Method::POST => {
+            Some("admin.rbac.bindings.write")
+        }
+        ["roles", _, "permissions", _] if *method == Method::DELETE => {
+            Some("admin.rbac.bindings.write")
+        }
+        _ => None,
+    }
+}
+
+fn organization_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::POST => Some("platform.organizations.write"),
+        [organization_id, "status"] if !organization_id.is_empty() && *method == Method::PUT => {
+            Some("platform.organizations.write")
+        }
+        [organization_id, "memberships", principal_id]
+            if !organization_id.is_empty()
+                && !principal_id.is_empty()
+                && *method == Method::PUT =>
+        {
+            Some("platform.organizations.memberships.write")
+        }
+        _ => None,
+    }
+}
 
 /// 权限检查中间件
 pub async fn require_permission(
@@ -72,5 +133,46 @@ pub fn permission_middleware(
     move |state, request, next| {
         let permission = permission.clone();
         Box::pin(require_permission(state, permission, request, next))
+    }
+}
+
+#[cfg(test)]
+mod operation_permission_tests {
+    use super::admin_permission_for_request;
+    use axum::http::Method;
+
+    #[test]
+    fn maps_registered_rbac_writes() {
+        assert_eq!(
+            admin_permission_for_request(&Method::POST, "/api/rbac/roles"),
+            Some("admin.rbac.roles.write")
+        );
+        assert_eq!(
+            admin_permission_for_request(&Method::DELETE, "/api/rbac/users/u/roles/r"),
+            Some("admin.rbac.bindings.write")
+        );
+        assert_eq!(
+            admin_permission_for_request(&Method::GET, "/api/rbac/roles"),
+            None
+        );
+    }
+
+    #[test]
+    fn maps_registered_organization_writes_and_rejects_method_mismatch() {
+        assert_eq!(
+            admin_permission_for_request(&Method::POST, "/v1/admin/organizations"),
+            Some("platform.organizations.write")
+        );
+        assert_eq!(
+            admin_permission_for_request(
+                &Method::PUT,
+                "/v1/admin/organizations/org/memberships/principal"
+            ),
+            Some("platform.organizations.memberships.write")
+        );
+        assert_eq!(
+            admin_permission_for_request(&Method::POST, "/v1/admin/organizations/org/status"),
+            None
+        );
     }
 }

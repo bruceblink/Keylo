@@ -356,34 +356,49 @@ pub async fn admin_authorization_middleware(
         return Ok(AuthError::InsufficientRole.into_response());
     }
 
-    // The admin role establishes the route family boundary. A separate live
-    // permission check keeps every administrative route fail-closed when a
-    // user retains a stale role binding without the explicit administrator
-    // permission. Service clients use their existing live admin flag because
-    // their authority is stored on the client record rather than user roles.
+    // The admin role establishes the route family boundary. Registered write
+    // routes add an operation permission check. `admin.full` remains the
+    // explicit break-glass permission for existing administrators.
     if claims.principal_type.as_deref() == Some("user") {
         let Some(user_id) = claims.uid.as_deref() else {
             return Ok(AuthError::InvalidToken.into_response());
         };
-        match crate::db::user_has_permission(db, user_id, "admin.full").await {
-            Ok(true) => {}
-            Ok(false) => {
-                return Ok((
-                    StatusCode::FORBIDDEN,
-                    axum::Json(json!({
-                        "success": false,
-                        "error": "admin_permission_required",
-                        "message": "The admin.full permission is required",
-                    })),
-                )
-                    .into_response())
+        let required_permission = crate::middleware::rbac::admin_permission_for_request(
+            request.method(),
+            request.uri().path(),
+        )
+        .unwrap_or("admin.full");
+        let allowed = match crate::db::user_has_permission(db, user_id, required_permission).await {
+            Ok(true) => true,
+            Ok(false) if required_permission != "admin.full" => {
+                match crate::db::user_has_permission(db, user_id, "admin.full").await {
+                    Ok(has_full_permission) => has_full_permission,
+                    Err(_) => {
+                        return Ok(AuthError::DatabaseError(
+                            "Database error during admin permission check".to_string(),
+                        )
+                        .into_response())
+                    }
+                }
             }
+            Ok(false) => false,
             Err(_) => {
                 return Ok(AuthError::DatabaseError(
                     "Database error during admin permission check".to_string(),
                 )
                 .into_response())
             }
+        };
+        if !allowed {
+            return Ok((
+                StatusCode::FORBIDDEN,
+                axum::Json(json!({
+                    "success": false,
+                    "error": "admin_permission_required",
+                    "message": format!("The {required_permission} permission is required"),
+                })),
+            )
+                .into_response());
         }
     }
 
