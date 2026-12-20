@@ -2441,6 +2441,74 @@
       "source_path": "src/routes/tabular.rs",
       "status": "active",
       "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.scheduler.catalog.list",
+      "method": "GET",
+      "path_template": "/v1/admin/scheduler/catalog",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.scheduler.catalog.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/scheduler.rs",
+      "mount_constructor": "scheduler_admin_routes",
+      "route_declaration": "get(list_scheduler_catalog_handler)",
+      "source_path": "src/routes/scheduler.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.scheduler.tasks.enqueue",
+      "method": "POST",
+      "path_template": "/v1/admin/scheduler/tasks",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.scheduler.tasks.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/scheduler.rs",
+      "mount_constructor": "scheduler_admin_routes",
+      "route_declaration": "post(enqueue_scheduler_task_handler)",
+      "source_path": "src/routes/scheduler.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.scheduler.tasks.get",
+      "method": "GET",
+      "path_template": "/v1/admin/scheduler/tasks/{task_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.scheduler.tasks.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/scheduler.rs",
+      "mount_constructor": "scheduler_admin_routes",
+      "route_declaration": "get(get_scheduler_task_handler)",
+      "source_path": "src/routes/scheduler.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.scheduler.tasks.cancel",
+      "method": "POST",
+      "path_template": "/v1/admin/scheduler/tasks/{task_id}/cancel",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.scheduler.tasks.cancel"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/scheduler.rs",
+      "mount_constructor": "scheduler_admin_routes",
+      "route_declaration": "post(cancel_scheduler_task_handler)",
+      "source_path": "src/routes/scheduler.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     }
   ]
 }

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 245,
+  "route_declaration_count": 249,
   "entries": [
     {
       "source_path": "src/startup.rs",
@@ -1226,6 +1226,26 @@
     {
       "source_path": "src/routes/tabular.rs",
       "line_number": 18,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/scheduler.rs",
+      "line_number": 17,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/scheduler.rs",
+      "line_number": 21,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/scheduler.rs",
+      "line_number": 25,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/scheduler.rs",
+      "line_number": 29,
       "declaration_text": ".route("
     }
   ]

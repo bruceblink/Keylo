@@ -21,6 +21,7 @@ pub mod post;
 pub mod principal;
 pub mod rbac;
 pub mod resource;
+pub mod scheduler;
 pub mod service;
 pub mod setup;
 pub mod tabular;
