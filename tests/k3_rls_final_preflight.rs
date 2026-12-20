@@ -12,6 +12,7 @@ use std::path::Path;
 use uuid::Uuid;
 
 const TENANT_TABLES: &[&str] = &[
+    "departments",
     "organizations",
     "resources",
     "oidc_clients",
@@ -33,6 +34,7 @@ const TENANT_TABLES: &[&str] = &[
 // preflight merely because its compatibility helper uses a pooled connection.
 const TENANT_SCOPE_SCAN_FILES: &[&str] = &[
     "src/db/customer_support.rs",
+    "src/db/department.rs",
     "src/db/identity.rs",
     "src/db/machine.rs",
     "src/db/oidc.rs",

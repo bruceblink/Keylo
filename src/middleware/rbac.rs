@@ -126,6 +126,30 @@ fn organization_permission(method: &Method, segments: &[&str]) -> Option<&'stati
         {
             Some("platform.organizations.memberships.write")
         }
+        [organization_id, "departments"]
+            if !organization_id.is_empty() && *method == Method::GET =>
+        {
+            Some("platform.organizations.departments.read")
+        }
+        [organization_id, "departments"]
+            if !organization_id.is_empty() && *method == Method::POST =>
+        {
+            Some("platform.organizations.departments.write")
+        }
+        [organization_id, "departments", department_id]
+            if !organization_id.is_empty()
+                && !department_id.is_empty()
+                && *method == Method::PUT =>
+        {
+            Some("platform.organizations.departments.write")
+        }
+        [organization_id, "departments", department_id, "deactivate"]
+            if !organization_id.is_empty()
+                && !department_id.is_empty()
+                && *method == Method::POST =>
+        {
+            Some("platform.organizations.departments.write")
+        }
         _ => None,
     }
 }
@@ -281,6 +305,10 @@ mod operation_permission_tests {
         assert_eq!(
             admin_permission_for_request(&Method::POST, "/v1/admin/organizations/org/status"),
             None
+        );
+        assert_eq!(
+            admin_permission_for_request(&Method::POST, "/v1/admin/organizations/org/departments"),
+            Some("platform.organizations.departments.write")
         );
     }
 

@@ -1374,6 +1374,142 @@
       "source_path": "src/routes/organization.rs",
       "status": "active",
       "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "platform.organization.departments.list",
+      "method": "GET",
+      "path_template": "/v1/admin/organizations/{organization_id}/departments",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.departments.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/department.rs",
+      "mount_constructor": "department_admin_routes",
+      "route_declaration": "get(list_platform_departments_handler)",
+      "source_path": "src/routes/department.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.organization.departments.create",
+      "method": "POST",
+      "path_template": "/v1/admin/organizations/{organization_id}/departments",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.departments.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/department.rs",
+      "mount_constructor": "department_admin_routes",
+      "route_declaration": "post(create_platform_department_handler)",
+      "source_path": "src/routes/department.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.organization.departments.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/organizations/{organization_id}/departments/{department_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.departments.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/department.rs",
+      "mount_constructor": "department_admin_routes",
+      "route_declaration": "put(update_platform_department_handler)",
+      "source_path": "src/routes/department.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.organization.departments.deactivate",
+      "method": "POST",
+      "path_template": "/v1/admin/organizations/{organization_id}/departments/{department_id}/deactivate",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.departments.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/department.rs",
+      "mount_constructor": "department_admin_routes",
+      "route_declaration": "post(deactivate_platform_department_handler)",
+      "source_path": "src/routes/department.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "organization.departments.list",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/departments",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.departments.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/department.rs",
+      "mount_constructor": "department_member_routes",
+      "route_declaration": "get(list_organization_departments_handler)",
+      "source_path": "src/routes/department.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.departments.create",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/departments",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.departments.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/department.rs",
+      "mount_constructor": "department_member_routes",
+      "route_declaration": "post(create_organization_department_handler)",
+      "source_path": "src/routes/department.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.departments.update",
+      "method": "PUT",
+      "path_template": "/v1/organizations/{organization_id}/departments/{department_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.departments.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/department.rs",
+      "mount_constructor": "department_member_routes",
+      "route_declaration": "put(update_organization_department_handler)",
+      "source_path": "src/routes/department.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.departments.deactivate",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/departments/{department_id}/deactivate",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.departments.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/department.rs",
+      "mount_constructor": "department_member_routes",
+      "route_declaration": "post(deactivate_organization_department_handler)",
+      "source_path": "src/routes/department.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     }
   ]
 }

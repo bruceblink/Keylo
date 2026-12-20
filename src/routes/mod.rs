@@ -3,6 +3,7 @@ pub mod account;
 pub mod auth;
 pub mod authorization;
 pub mod customer_support;
+pub mod department;
 pub mod identity;
 pub mod machine;
 pub mod mfa;

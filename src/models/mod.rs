@@ -1,5 +1,6 @@
 mod auth;
 mod customer_support;
+mod department;
 mod identity;
 mod jwt;
 mod machine;
@@ -16,6 +17,7 @@ mod user;
 
 pub use auth::*;
 pub use customer_support::*;
+pub use department::*;
 pub use identity::*;
 pub use jwt::*;
 pub use machine::*;

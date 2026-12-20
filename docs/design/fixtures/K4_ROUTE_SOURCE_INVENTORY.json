@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 201,
+  "route_declaration_count": 207,
   "entries": [
     {
       "source_path": "src/routes/abac.rs",
@@ -266,6 +266,36 @@
     {
       "source_path": "src/routes/customer_support.rs",
       "line_number": 85,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/department.rs",
+      "line_number": 19,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/department.rs",
+      "line_number": 23,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/department.rs",
+      "line_number": 27,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/department.rs",
+      "line_number": 36,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/department.rs",
+      "line_number": 40,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/department.rs",
+      "line_number": 44,
       "declaration_text": ".route("
     },
     {

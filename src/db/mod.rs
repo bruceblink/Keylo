@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 pub mod abac_policy;
 pub mod customer_support;
+pub mod department;
 pub mod email_verification;
 pub mod identity;
 pub mod machine;
@@ -34,6 +35,7 @@ pub mod user;
 
 pub use abac_policy::*;
 pub use customer_support::*;
+pub use department::*;
 pub use email_verification::*;
 pub use identity::*;
 pub use machine::*;

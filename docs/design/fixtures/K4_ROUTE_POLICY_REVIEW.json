@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 201,
+  "entry_count": 207,
   "entries": [
     {
       "operation_id": "route.src.routes.abac.rs.40.get",
@@ -638,6 +638,78 @@
       "status": "review_required",
       "source_path": "src/routes/customer_support.rs",
       "line": 85
+    },
+    {
+      "operation_id": "route.src.routes.department.rs.19.get",
+      "method": "GET",
+      "path_template": "/review-required/19",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/department.rs",
+      "line": 19
+    },
+    {
+      "operation_id": "route.src.routes.department.rs.23.get",
+      "method": "GET",
+      "path_template": "/review-required/23",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/department.rs",
+      "line": 23
+    },
+    {
+      "operation_id": "route.src.routes.department.rs.27.get",
+      "method": "GET",
+      "path_template": "/review-required/27",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/department.rs",
+      "line": 27
+    },
+    {
+      "operation_id": "route.src.routes.department.rs.36.get",
+      "method": "GET",
+      "path_template": "/review-required/36",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/department.rs",
+      "line": 36
+    },
+    {
+      "operation_id": "route.src.routes.department.rs.40.get",
+      "method": "GET",
+      "path_template": "/review-required/40",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/department.rs",
+      "line": 40
+    },
+    {
+      "operation_id": "route.src.routes.department.rs.44.get",
+      "method": "GET",
+      "path_template": "/review-required/44",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/department.rs",
+      "line": 44
     },
     {
       "operation_id": "route.src.routes.identity.rs.14.get",
