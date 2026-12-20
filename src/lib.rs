@@ -2,6 +2,7 @@ pub mod abac_data_filter;
 pub mod abac_policy;
 mod abac_policy_eval;
 pub mod abac_policy_lifecycle;
+pub mod abac_policy_service;
 pub mod abac_runtime;
 pub mod api_registry;
 pub mod config;
