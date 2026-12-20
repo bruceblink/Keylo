@@ -75,8 +75,8 @@ K3 service/OIDC organization lock RLS bootstrap 已推送 `93c8f83`：service or
 部门、岗位、菜单、字典、配置、公告/通知、文件、导入导出、个人资料、监控及业务审计按独立切片迁移；补齐 Passkey 及敏感操作认证（可依赖 K2 提前实现）。退出：功能与安全等价矩阵、真实 PostgreSQL、浏览器、文件持久化与备份恢复通过。多节点文件需共享存储或明确禁用。
 
 ### K8 — Distributed Scheduler
-当前状态：实施中。已推送 `9ec0be6`（可重放任务目录、持久化任务状态、幂等入队、取消和管理 API）、`779d30c`（PostgreSQL 认领记录、租约、fencing、续约、终态和任务结果原子写入）以及 `0736a43`（基于 Tokio 原语的有界运行时接入、恢复候选扫描、panic/abort 结果和优雅关闭）。fresh PostgreSQL 17 的 `scheduler_catalog` 1/1 和 `scheduler_claims` 1/1 通过；运行时单元测试 7/7，`cargo fmt`、workspace check 和严格 Clippy 通过。运行时不定义通用 Supervisor；Tokio 负责进程内任务生命周期，PostgreSQL claims 负责任务状态、租约、fencing、重试和幂等记录。
-未完成项：真实 worker 与 `scheduler_tasks`/`scheduler_claims` 集成、双实例执行争抢、执行中崩溃后的恢复扫描、lease 续期和超时、重试/取消审计、重复副作用控制以及真实优雅关闭。阶段退出仍要求这些证据通过，不能因为局部 Rust 测试通过而进入 K9。
+当前状态：阶段验收 / 核心完成。已推送 `9ec0be6`（可重放任务目录、持久化任务状态、幂等入队、取消和管理 API）、`779d30c`（PostgreSQL 认领记录、租约、fencing、续约、终态和任务结果原子写入）、`0736a43`（基于 Tokio 原语的有界运行时接入、恢复候选扫描、panic/abort 结果和优雅关闭）、`24c1f57`（持久化 worker 集成）和 `b44a923`（customer-support 路由注册修复）。fresh PostgreSQL 17 的 `scheduler_catalog`、`scheduler_claims` 和 `scheduler_worker` 各 1/1 通过；运行时单元测试 7/7；`scripts/run_tests.sh` 全量结果为 lib 309/13 ignored、load 3/3、HTTP 15/2 ignored、customer-support 1/1、database 32/32、integration 102/3 ignored、RBAC 13/13、SMTP 4/4、user 16/16；K4 targeted 20/20；`cargo fmt`、workspace check 和严格 Clippy 通过。
+K8 退出条件已覆盖双实例争抢、执行崩溃和租约恢复、续租、retry/cancel、fenced result/effect、脱敏审计以及 Tokio cancellation/abort/graceful shutdown。运行时不定义通用 Supervisor；Tokio 负责进程内任务生命周期，PostgreSQL claims 负责任务状态、租约、fencing、重试和幂等记录。生产多节点、数据库 HA、外部消费者、真实硬件 Passkey、生产备份调度和生产运维仍属于独立边界。下一阶段进入 K9，不再扩展 K8。
 
 ### K9 — SaaS Application Foundation
 应用注册、租户自助、权益、配额；完善 API-first 集成和 SDK 样例，优先 Rust/Go，其他语言按实际需求。退出：使用合成 SaaS 应用验证多租户授权、权益变更、资源约束和隔离；不依赖 ForgeLab 接入，不新增未授权计费。
@@ -128,5 +128,5 @@ K3 后续定向验收已补充：`5692074` 完成 resource update/get/history/re
 
 每个可独立验收的功能必须完成实现及相应测试后单独 Commit 并立即 Push，禁止将多个功能积累到阶段末一次提交；每个切片独立 PR，先证据/测试再修复，验收并合并后再进入下一功能切片。前置门禁未通过时只提交该切片的修复或证据，不提前启动并行功能。CI 按相关路径触发，纯文档不触发昂贵构建但保留文档检查。Rebase 合并、合并后删除源分支；禁止绕过门禁。保留现有 Rust 锁定工具链与依赖审计，按需增量重构；不为迁移而无条件升级。
 阶段报告包含 SHA、PR、CI、测试数、明确未验证项、基线对照、下一步与阻塞。性能记录按需保留，不把未要求的正式性能判据作为 K0/K1 阶段阻塞。发布准备提交 CI 通过才创建正式 Tag；核验 digest、镜像烟测、签名、SBOM、provenance、GitHub Release；不得擅自发布。
-下一项实际工作：继续完成 K8 Distributed Scheduler 的真实 worker 集成、双实例执行争抢、崩溃恢复、lease 续期/超时、重试和取消审计、重复副作用控制以及优雅关闭验收。K9 SaaS Application Foundation 保持未开始。K3 的 Tenant/RLS 核心和外部部署证据保持历史记录，不重新打开已完成阶段。生产部署、镜像 digest、多节点发布、真实 Auth0/GitHub 网络、历史数据迁移和消费者迁移按各自阶段保持独立边界。
-当前 K8 未完成范围以最新切片记录为准：真实 worker 执行集成、双实例运行矩阵、崩溃恢复扫描、租约续期/超时、重试/取消审计、重复副作用控制和真实优雅关闭。局部 Rust/数据库测试通过不表示 K8 阶段验收完成。
+下一项实际工作：进入 K9 SaaS Application Foundation，只完成应用注册、租户自助、权益、配额和隔离验收。K8 已达到阶段验收 / 核心完成，不再扩展 K8。K3 的 Tenant/RLS 核心和外部部署证据保持历史记录，不重新打开已完成阶段。生产部署、镜像 digest、多节点发布、数据库 HA、真实 Auth0/GitHub 网络、历史数据迁移和消费者迁移按各自阶段保持独立边界。
+当前 K9 未完成范围以开发计划为准：应用注册、租户自助、权益、配额、资源约束和隔离；不得因为 K8 局部实现而提前扩大 K9 范围。
