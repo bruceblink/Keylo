@@ -17,6 +17,8 @@
 
 `src/abac_policy_lifecycle.rs` 提供纯 Rust 策略版本目录。目录只允许 draft 发布，发布新版本会把当前版本转为 rolled_back，rollback 只能恢复已经发布过的版本。模拟不改变目录状态，使用同一 `EvaluationOutcome` 和解释树返回确定性结果。未知版本、非法状态转换和无 published 版本都失败关闭。
 
+`src/abac_data_filter.rs` 提供有界数据范围过滤适配器。调用方提供已类型化的行属性和 `FilterLimits`，适配器按策略生成稳定的 included IDs、逐行解释和分页元数据。重复行 ID、超过行数上限、缺少属性、类型错误和评估预算耗尽都失败关闭。适配器不生成 SQL，也不读取数据库。
+
 当前表达式支持字符串、布尔值、整数和字符串集合。支持相等、不等、字符串集合成员、集合包含、集合交集、整数比较、`AND`、`OR` 和 `NOT`。表达式使用受控类型，属性类型不匹配时返回错误结果。
 
 ## 安全边界
@@ -43,6 +45,8 @@
 运行时入口测试位于 `tests/k5_runtime_entry.rs`，覆盖允许的 grant operation、缺失 operation 和缺少属性时的默认拒绝。
 
 版本生命周期测试位于 `tests/k5_policy_lifecycle.rs`，覆盖发布、回滚、非法转换、模拟和 published 评估。
+
+数据范围过滤测试位于 `tests/k5_data_scope_filter.rs`，覆盖拒绝优先、稳定分页、重复 ID、行数上限、缺少属性和评估预算。
 
 ## 未完成范围
 
