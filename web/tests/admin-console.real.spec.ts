@@ -1,0 +1,143 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const adminClientId = process.env.KEYLO_REAL_ADMIN_ID;
+const adminClientSecret = process.env.KEYLO_REAL_ADMIN_SECRET;
+
+if (!adminClientId || !adminClientSecret) {
+  throw new Error('KEYLO_REAL_ADMIN_ID and KEYLO_REAL_ADMIN_SECRET are required');
+}
+
+async function assertPageFitsViewport(page: Page) {
+  const dimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    content: document.documentElement.scrollWidth,
+    body: document.body.scrollWidth
+  }));
+  expect(dimensions.content).toBeLessThanOrEqual(dimensions.viewport);
+  expect(dimensions.body).toBeLessThanOrEqual(dimensions.viewport);
+}
+
+async function realBrowserFlow(page: Page, action: (setStage: (stage: string) => void) => Promise<void>) {
+  let stage = 'initialization';
+  try {
+    await action((nextStage) => {
+      stage = nextStage;
+    });
+  } catch {
+    throw new Error(`Real-service check failed: Admin console at ${stage}. Sensitive diagnostics suppressed.`);
+  }
+}
+
+test('Admin console loads against the Rust service', async ({ page, request }) => {
+  await realBrowserFlow(page, async (setStage) => {
+    const failedDashboardRoutes = new Set<string>();
+    const dashboardRouteLabels: Record<string, string> = {
+      '/v1/auth/me': 'auth_me',
+      '/v1/admin/users': 'users',
+      '/v1/admin/clients': 'clients',
+      '/v1/admin/services': 'services',
+      '/api/rbac/roles': 'roles',
+      '/api/rbac/permissions': 'permissions',
+      '/v1/admin/refresh-sessions': 'sessions',
+      '/v1/admin/identity-sources': 'identity_sources'
+    };
+    page.on('response', (response) => {
+      if (response.status() < 400) return;
+      const label = dashboardRouteLabels[new URL(response.url()).pathname];
+      if (label) failedDashboardRoutes.add(`${label}_${response.status()}`);
+    });
+    setStage('open_admin_login');
+    const loginResponse = await page.goto('/setup/admin/');
+    expect(loginResponse?.ok()).toBe(true);
+    await expect(page.getByRole('heading', { name: '管理控制台' })).toBeVisible();
+    await expect(page.getByLabel('Admin Client ID')).toBeVisible();
+    await assertPageFitsViewport(page);
+
+    setStage('submit_admin_credentials');
+    await page.getByLabel('Admin Client ID').fill(adminClientId);
+    await page.getByLabel('Admin Client Secret').fill(adminClientSecret);
+    const tokenResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith('/v1/admin/token') && response.request().method() === 'POST'
+    );
+    await page.getByRole('button', { name: '登录' }).click();
+    const tokenResponse = await tokenResponsePromise;
+    setStage(`admin_token_${tokenResponse.status()}`);
+    expect(tokenResponse.ok()).toBe(true);
+    const tokenBody = await tokenResponse.json() as { access_token?: string };
+    const dashboardProbes = [
+      ['/v1/auth/me', 'auth_me'],
+      ['/v1/admin/users?limit=50', 'users'],
+      ['/v1/admin/clients?limit=50', 'clients'],
+      ['/v1/admin/services?limit=50', 'services'],
+      ['/api/rbac/roles?limit=50', 'roles'],
+      ['/api/rbac/permissions?limit=50', 'permissions'],
+      ['/v1/admin/refresh-sessions?limit=50', 'sessions'],
+      ['/v1/admin/identity-sources?limit=50', 'identity_sources']
+    ] as const;
+    for (const [path, label] of dashboardProbes) {
+      const probe = await request.get(path, {
+        headers: { Authorization: `Bearer ${tokenBody.access_token ?? ''}` },
+        timeout: 10_000
+      });
+      if (!probe.ok()) {
+        let body: { error?: string; code?: number } = {};
+        let jsonBody = true;
+        try {
+          body = await probe.json();
+        } catch {
+          jsonBody = false;
+        }
+        const errorText = typeof body.error === 'string' ? body.error.toLowerCase() : '';
+        const reason = errorText.includes('admin_permission_required')
+          ? 'admin_permission'
+          : errorText.includes('administrator context') || errorText === 'forbidden'
+            ? 'admin_context'
+          : errorText.includes('operation_not_registered')
+              ? 'operation_not_registered'
+              : errorText.includes('insufficient_role')
+                ? 'insufficient_role'
+                : errorText.includes('insufficient_scope')
+                  ? 'insufficient_scope'
+                  : body.code === 1009
+                    ? 'code_1009'
+                    : body.code === 1014
+                      ? 'code_1014'
+                      : jsonBody
+                        ? (errorText.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80) || 'json_other')
+                        : 'non_json';
+        setStage(`probe_${label}_${probe.status()}_${reason}`);
+        throw new Error('Dashboard probe failed');
+      }
+    }
+    setStage('load_dashboard');
+    try {
+      await expect(page.getByText('数据已更新。')).toBeVisible({ timeout: 20_000 });
+    } catch (error) {
+      setStage(`dashboard_${[...failedDashboardRoutes].join('_') || 'unknown'}`);
+      throw error;
+    }
+    await expect(page.getByRole('button', { name: '退出' })).toBeVisible();
+    await assertPageFitsViewport(page);
+
+    setStage('check_management_tabs');
+    const tabs = [
+      ['用户', '用户'],
+      ['客户端', '客户端'],
+      ['应用', '应用'],
+      ['角色与权限', '角色'],
+      ['会话', '会话'],
+      ['身份源', '身份源']
+    ] as const;
+    for (const [tabLabel, heading] of tabs) {
+      await page.getByRole('button', { name: tabLabel, exact: true }).click();
+      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+      await assertPageFitsViewport(page);
+    }
+
+    setStage('logout');
+    await page.getByRole('button', { name: '退出' }).click();
+    await expect(page.getByRole('button', { name: '登录' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '用户', exact: true })).toHaveCount(0);
+    await assertPageFitsViewport(page);
+  });
+});

@@ -16,7 +16,8 @@ const CONTAINER_READINESS_TIMEOUT_MS = 60_000;
 const SAFE_TEST_TITLES = new Set([
   'OIDC recovery opens an isolated tab and preserves authorization state',
   'OIDC login failures can be retried without retaining passwords',
-  'real SMTP links verify email and reset a password exactly once'
+  'real SMTP links verify email and reset a password exactly once',
+  'Admin console loads against the Rust service'
 ]);
 
 class RunnerFailure extends Error {
@@ -233,7 +234,8 @@ function runCommand(command, args, options = {}) {
     if (options.captureStdout) {
       child.stdout?.on('data', (chunk) => {
         const value = chunk.toString('utf8');
-        if (stdout.length < 16_384) stdout += value.slice(0, 16_384 - stdout.length);
+        const stdoutLimit = options.maxStdoutBytes ?? 16_384;
+        if (stdout.length < stdoutLimit) stdout += value.slice(0, stdoutLimit - stdout.length);
         if (options.onStdout) options.onStdout(value);
       });
     }
@@ -362,6 +364,10 @@ async function cargoTargetDirectory() {
     cwd: REPO_ROOT,
     env: sanitizedBuildEnvironment(),
     captureStdout: true,
+    // cargo metadata places target_directory after the package records. Keep
+    // enough output to parse the complete JSON without changing normal command
+    // diagnostics or exposing child output.
+    maxStdoutBytes: 1_048_576,
     timeoutMs: 60_000
   });
   if (result.code !== 0) fail('cargo_metadata_failed');
