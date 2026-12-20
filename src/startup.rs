@@ -705,6 +705,7 @@ wwIDAQAB
             provider_credential_keyring: None,
             mfa_require_for_admins: false,
             environment: "development".to_string(),
+            mode: crate::config::KeyloMode::StandaloneAdmin,
             token_expiry_seconds: 900,
             refresh_token_expiry_seconds: 2_592_000,
             session_policy: "multi_session".to_string(),

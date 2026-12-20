@@ -37,6 +37,7 @@ const DEFAULT_JWT_PASSIVE_KEY_EXPIRES_AT_PATH: &str = "./keys/passive-key-expire
 const DEFAULT_JWT_KEY_OVERLAP_SECONDS: i64 = 300;
 const DEFAULT_OIDC_METADATA_CACHE_CAPACITY: usize = 256;
 const DEFAULT_OIDC_METADATA_CACHE_TTL_SECONDS: i64 = 300;
+const DEFAULT_KEYLO_MODE: &str = "standalone-admin";
 const DEFAULT_DATABASE_PASSWORD_ENC_PATHS: [&str; 6] = [
     "./.secrets/.database_password.enc",
     "/run/secrets/.database_password.enc",
@@ -80,6 +81,48 @@ const DEFAULT_SMTP_PASSWORD_KEY_PATHS: [&str; 3] = [
     "/run/secrets/.smtp_password.key",
     "/run/secrets/smtp_password.key",
 ];
+
+/// Functional deployment mode declared by `KEYLO_MODE`.
+///
+/// The mode is metadata in this slice. Route and task gating remains a later
+/// K6 slice because its module mapping is not yet defined by the plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeyloMode {
+    StandaloneAdmin,
+    StandaloneIam,
+    SaasPlatform,
+    Invalid(String),
+}
+
+impl KeyloMode {
+    pub fn parse(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "standalone-admin" => Self::StandaloneAdmin,
+            "standalone-iam" => Self::StandaloneIam,
+            "saas-platform" => Self::SaasPlatform,
+            value => Self::Invalid(value.to_string()),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::StandaloneAdmin => "standalone-admin",
+            Self::StandaloneIam => "standalone-iam",
+            Self::SaasPlatform => "saas-platform",
+            Self::Invalid(value) => value,
+        }
+    }
+
+    fn validation_error(&self) -> Option<String> {
+        match self {
+            Self::Invalid(value) => Some(format!(
+                "KEYLO_MODE has unsupported value '{}'; expected standalone-admin, standalone-iam, or saas-platform",
+                value
+            )),
+            _ => None,
+        }
+    }
+}
 
 /// Serializes test-only process environment reads and mutations across modules.
 ///
@@ -696,6 +739,8 @@ pub struct Config {
     pub mfa_require_for_admins: bool,
     /// 环境
     pub environment: String,
+    /// Functional deployment mode declared by KEYLO_MODE.
+    pub mode: KeyloMode,
     /// JWT token过期时间（秒）
     pub token_expiry_seconds: i64,
     /// 刷新token过期时间（秒）
@@ -779,6 +824,7 @@ impl fmt::Debug for Config {
         formatter
             .debug_struct("Config")
             .field("environment", &self.environment)
+            .field("mode", &self.mode)
             .field("server_addr", &self.server_addr)
             .field("server_port", &self.server_port)
             .field("oidc_public_issuer", &self.oidc_public_issuer)
@@ -834,6 +880,11 @@ impl Config {
                 .map(Arc::new);
 
         let environment = env::var("ENVIRONMENT").unwrap_or_else(|_| "development".to_string());
+        let mode = env::var("KEYLO_MODE")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .map(|value| KeyloMode::parse(&value))
+            .unwrap_or_else(|| KeyloMode::parse(DEFAULT_KEYLO_MODE));
         let allow_generated_jwt_keys = !environment.eq_ignore_ascii_case("production");
         // Refuse interrupted keyset writes before loading or auto-generating any key.
         let jwt_key_id_path = env_or_default_path("JWT_KEY_ID_PATH", DEFAULT_JWT_KEY_ID_PATH);
@@ -1033,6 +1084,7 @@ impl Config {
             provider_credential_keyring,
             mfa_require_for_admins,
             environment,
+            mode,
             token_expiry_seconds,
             refresh_token_expiry_seconds,
             session_policy,
@@ -1397,6 +1449,9 @@ impl Config {
         );
 
         require_non_empty(errors, "ENVIRONMENT", &self.environment);
+        if let Some(error) = self.mode.validation_error() {
+            errors.push(error);
+        }
         require_non_empty(errors, "SERVER_ADDR", &self.server_addr);
         require_positive(errors, "SERVER_PORT", self.server_port as i64);
         if self.is_production() {
@@ -1603,6 +1658,7 @@ mod tests {
             provider_credential_keyring: None,
             mfa_require_for_admins: false,
             environment: "development".to_string(),
+            mode: KeyloMode::StandaloneAdmin,
             token_expiry_seconds: 900,
             refresh_token_expiry_seconds: 2_592_000,
             session_policy: "multi_session".to_string(),
@@ -1655,6 +1711,35 @@ mod tests {
         assert!(config.validate_for_database_startup().is_ok());
         config.oauth_state_backend = "unknown".to_string();
         assert!(config.validate_for_database_startup().is_err());
+    }
+
+    #[test]
+    fn keylo_mode_parses_supported_values_and_preserves_invalid_values() {
+        assert_eq!(
+            KeyloMode::parse("standalone-admin"),
+            KeyloMode::StandaloneAdmin
+        );
+        assert_eq!(KeyloMode::parse("Standalone-IAM"), KeyloMode::StandaloneIam);
+        assert_eq!(KeyloMode::parse("saas-platform"), KeyloMode::SaasPlatform);
+        assert_eq!(KeyloMode::parse("unknown-mode").as_str(), "unknown-mode");
+    }
+
+    #[test]
+    fn keylo_mode_validation_accepts_declared_modes_and_rejects_unknown() {
+        let mut config = valid_config();
+        for mode in [
+            KeyloMode::StandaloneAdmin,
+            KeyloMode::StandaloneIam,
+            KeyloMode::SaasPlatform,
+        ] {
+            config.mode = mode;
+            assert!(config.validate_for_database_startup().is_ok());
+        }
+
+        config.mode = KeyloMode::Invalid("unsupported".to_string());
+        let error = config.validate_for_database_startup().unwrap_err();
+        assert!(error.contains("KEYLO_MODE"));
+        assert!(error.contains("unsupported"));
     }
 
     #[test]

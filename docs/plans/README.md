@@ -7,6 +7,7 @@
 - [K1.1 安全状态契约与 Redis 依赖审计](../design/KEYLO_K1_SECURITY_STATE_CONTRACT.md)：当前静态审计与向量候选，不代表阶段已验收。
 - [K1.1 超时预算复核](../design/KEYLO_K1_TIMEOUT_BUDGET.md)：记录 Rust 验收的固定数据库预算，不作为 HTTP 时限或阶段阻塞项。
 - [K1.2 PostgreSQL 安全状态实现契约](../design/KEYLO_K1_2_POSTGRES_SECURITY_STATE.md)：记录隔离适配器的限流与登录锁定边界；不代表运行时已切换或阶段已验收。
+- [K6 运行模式声明切片](../design/KEYLO_K6_RUNTIME_MODES.md)：记录 `KEYLO_MODE` 的三种受支持值、默认值、`/setup/status` 返回和当前未完成的路由/任务禁用边界。
 - K1.2 Rust 复核：清理专用 PostgreSQL 17 fixture 残留后单线程全矩阵 29/29；`k1_postgres_process_competition` 3/3、`k1_postgres_appstate_security_dual` 3/3、`k1_postgres_role_boundary` 1/1。`b021c41` 已将普通密码认证和 OIDC 密码登录的成功签发前事务复核接入运行路径。首轮并发失败来自共享 fixture 残留和测试隔离，不作为实现失败。
 - K1.2 生产配置保护：已推送 `c869619`；OAuth 或 security backend 任一不是 postgres 时必须通过 Redis 密文/ACL 校验，两者均为 postgres 时不要求 Redis；Rust 配置测试 3/3，fmt/Clippy 通过。
 - K1.2 Redis readiness：已推送 `85bfd95`；生产仅 OAuth 和 security 都为 postgres 时跳过 Redis readiness，混合 backend 强制检查 Redis readiness；startup Rust tests 2/2，配置测试 3/3，fmt/Clippy 通过。
