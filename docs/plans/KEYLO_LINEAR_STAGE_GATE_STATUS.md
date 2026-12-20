@@ -22,7 +22,7 @@
 
 ## 当前 HEAD 核心隔离验收记录
 
-当前代码和计划基线为 `ccdd6cb`（模式感知页面为 `722d140`，模式依赖 readiness/startup 为 `a8788b2`，独立读取失败重试为 `aeb4a31`，三模式真实 Rust 路由矩阵为 `fadfe4b`，固定端口 readiness 恢复为 `ccdd6cb`）。K1.2 核心代码证据来自 `b021c41`，后续代码基线增加了 Auth0 preset、PostgreSQL-only Compose 配置修复、K2.2 HTTP 测试 fixture 修复、真实 OS 进程 refresh-session 验收、K3 基础切片、K4/K5 授权实现和 K6 管理控制台、账户中心、移动视口、权限创建、应用创建、会话撤销、身份源启停、`KEYLO_MODE` 路由声明、typed mode module manifest、模式清单 UI、浏览器 shell、真实隔离浏览器验收、Rust 静态前端托管检查、真实管理员应用/角色写入、平台模式 endpoint、任务模式限制、独立读取重试、三模式真实路由矩阵和 readiness 故障恢复验收切片。以下结果记录仓库内可复核的核心验收；数据库 HA、真实生产切换和其他外部边界保持独立。
+当前代码和计划基线为 `7aca07d`（账户中心 profile 切片为 `baa01ab`，模式感知页面为 `722d140`，模式依赖 readiness/startup 为 `a8788b2`，独立读取失败重试为 `aeb4a31`，三模式真实 Rust 路由矩阵为 `fadfe4b`，固定端口 readiness 恢复为 `ccdd6cb`）。K1.2 核心代码证据来自 `b021c41`，后续代码基线增加了 Auth0 preset、PostgreSQL-only Compose 配置修复、K2.2 HTTP 测试 fixture 修复、真实 OS 进程 refresh-session 验收、K3 基础切片、K4/K5 授权实现和 K6 管理控制台、账户中心、移动视口、权限创建、应用创建、会话撤销、身份源启停、`KEYLO_MODE` 路由声明、typed mode module manifest、模式清单 UI、浏览器 shell、真实隔离浏览器验收、Rust 静态前端托管检查、真实管理员应用/角色写入、平台模式 endpoint、任务模式限制、独立读取重试、三模式真实路由矩阵和 readiness 故障恢复验收切片。以下结果记录仓库内可复核的核心验收；数据库 HA、真实生产切换和其他外部边界保持独立。
 
 - **K0 初始化与基础 schema**：`k0_schema_baseline` 1/1；SQLx migration ledger、checksum、失败记录和 6 张核心表通过。`k4_default_ordinary_role` Rust 验收 1/1，核对 `ordinary_user` 稳定身份、三项只读菜单、注册和管理员创建时的默认角色、`super_admin` seed、`admin.full` 及幂等初始化。该测试仅作为 K0 初始化证据，不启动 K4 功能开发。
 - **K0 失败和恢复路径**：`rate11_postgres_transaction_cancellation_does_not_commit_partial_state`、`rate12_postgres_pool_exhaustion_returns_unavailable_and_recovers`、`rate13_postgres_lost_commit_ack_returns_unavailable_without_replay`、`lock08_postgres_complete_success_lost_commit_ack_is_unavailable`、`lock08_postgres_recheck_lost_commit_ack_returns_unavailable_without_replay` 共 5/5 通过。结果覆盖取消、连接池恢复和提交应答丢失的拒绝行为；未知提交不被解释为回滚或成功。
@@ -61,6 +61,10 @@ K6 核心阶段验收：`b8f49ee` 接入应用、刷新会话和身份源只读�
 
 K6 退出审计（2026-12-20，HEAD `ccdd6cb`，代码切片已提交并推送）：按计划 K6 退出条件已满足，核心阶段验收完成，可以进入 K7。模式感知 Admin/Account 页面已读取 `/v1/platform/mode` 并显示当前模式、模块/依赖状态、不可用原因、加载和重试状态；模式专项 Playwright 8/8，管理控制台 26/26、账户中心 5/5、移动视口 2/2，应用/刷新会话/身份源独立读取失败重试专项 3/3，关闭 trace 的前端全量 49/49（原 46/46 加 3 项）。`fadfe4b` 的三模式真实 Rust 路由矩阵通过 2/2，并修复 Standalone IAM 的两个客服前缀；`e07a62b` 仅格式化。真实 runner 8/8 通过，Rust build、PostgreSQL 17、Mailpit、healthz/readyz、静态 shell/assets、无独立 Vite 进程和 Admin desktop/mobile 均通过；`ccdd6cb` 的 readiness 故障矩阵明确验证健康 `/readyz` 200 → 停止 PostgreSQL 后 503 `database_not_ready` → 重启后 200 恢复，且固定宿主端口在恢复后保持不变，临时资源已清理。`mode_manifest`、readiness handler、startup helper 定向 Rust 测试分别为 8/8、3/3、17/17；`cargo fmt --all` 和 `git diff --check` 通过。该证据满足 K6 核心阶段退出条件，当前阶段状态为“阶段验收”。本地检查已区分静态 manifest `available` 与运行时依赖 `state/ready`，`/readyz` 返回 `checks.mode_dependencies`，Standalone Admin/IAM 保留本地可用边界，SaaS Platform 对未实现的 K8/K9 依赖 fail closed，invalid mode 也 fail closed。真实生产权限、真实生产凭据、真实生产镜像和生产环境无独立 Node 运行时属于独立生产边界；K8/K9 后续功能和阶段验收按线性计划处理。cargo check 和严格 Clippy 已通过；真实 runner 8/8 已通过。
 
+K7-1 账户中心 profile 切片：已提交 `baa01ab`，新增 `GET /v1/user/profile` 和 `PUT /v1/user/profile`。Rust unit 9/9、HTTP PostgreSQL 1/1、账户中心 Playwright 7/7 通过；共享环境未配置 `TEST_DATABASE_URL`。
+
+K7-2 部门 API 切片：已提交 `7aca07d`，fresh PostgreSQL 17 的 `k7_department_api` 2/2 通过；K4 registry/source/policy/method 19 tests、fmt、check 和严格 Clippy 通过。
+
 本记录不把真实生产运行角色授权、远程 CI、外部消费者兼容、历史性能诊断、生产数据迁移、镜像 digest、多节点或真实 Auth0/GitHub 网络写成 K0/K1/K2 核心阻塞。K0/K1 核心阶段和 K2 IAM 核心阶段已完成验收，生产数据迁移留在 K10，消费者迁移留在 K11；数据库 HA 和生产窗口按独立部署范围核对。
 
 ## 阶段状态表
@@ -78,7 +82,7 @@ K6 退出审计（2026-12-20，HEAD `ccdd6cb`，代码切片已提交并推送�
 | K4 Enterprise RBAC/API Registry | 阶段验收 / 核心完成 | 77 个 active 路由登记、逐 operation PDP、运行时权限映射、BOLA/BFLA、委派/撤权并发、最后管理员保护和 user/service/customer-support/setup/public 边界的 Rust/HTTP 回归已由当前提交记录覆盖 | 真实生产消费者、部署 schema、远程 CI 和运维证据保持独立范围 | 是 |
 | K5 ABAC Policy Engine | 阶段验收 / 核心完成 | K5 固定向量、运行时入口、生命周期、数据范围、字段读写/脱敏、PostgreSQL 17 持久化、HTTP 管理边界、权限拒绝审计和可恢复脱敏导出测试已通过，证据见上文 | 真实生产部署、外部消费者和发布资产保持 K10/K11 或独立运行范围 | 是 |
 | K6 Administration Console | 阶段验收 | 已提交 `722d140`、`a8788b2`、`aeb4a31`、`fadfe4b`、`e07a62b`、`ccdd6cb`；Admin 26/26、账户中心 5/5、移动视口 2/2、模式专项 8/8、独立读取 3/3、单 worker 且关闭 trace 的前端全量 49/49、模式路由 2/2、`readiness_fault_matrix` 1/1 + ignored 1/1、真实 runner 8/8，Rust `mode_manifest`/readiness/startup 定向测试 8/8+3/3+17/17，`cargo check`、严格 Clippy 和 Rust 静态托管证据均已记录，当前限制见上文 | 真实生产权限、真实生产凭据、真实生产镜像和生产环境 Node 运行时边界保持独立；K8/K9 按线性计划后续处理 | 是 |
-| K7 Enterprise Administration | 待开始 | 无阶段退出证据 | 部门、岗位、菜单、文件、导入导出、Passkey 和浏览器验收 | 否 |
+| K7 Enterprise Administration | 实施中 | 已提交 `baa01ab`（GET/PUT `/v1/user/profile`；Rust unit 9/9、HTTP PostgreSQL 1/1、账户中心 Playwright 7/7；共享环境未配置 `TEST_DATABASE_URL`）和 `7aca07d`（fresh PostgreSQL 17 `k7_department_api` 2/2；K4 registry/source/policy/method 19 tests；fmt/check/clippy） | 岗位、菜单、字典、配置、公告通知、文件导入导出、Passkey、监控审计、备份恢复和完整浏览器验收仍未完成 | 否 |
 | K8 Distributed Scheduler | 待开始 | 无阶段退出证据 | 持久化任务、领取锁、fencing、恢复、幂等和双实例验收 | 否 |
 | K9 SaaS Application Foundation | 待开始 | 无阶段退出证据 | 应用注册、租户自助、权益、配额和隔离验收 | 否 |
 | K10 Migration and Release Acceptance | 待开始 | 无阶段退出证据 | Keystone 迁移、备份恢复、真实镜像、发布资产和回滚证据 | 否 |
@@ -86,7 +90,7 @@ K6 退出审计（2026-12-20，HEAD `ccdd6cb`，代码切片已提交并推送�
 
 ## 当前下一步
 
-K6 切片已同步提交：`722d140` 接入模式感知 Admin/Account 页面，`a8788b2` 接入模式依赖 readiness/startup 检查，`aeb4a31` 补齐独立读取失败重试，`fadfe4b` 补齐三模式真实 Rust 路由矩阵，`e07a62b` 完成格式化，`ccdd6cb` 补齐 readiness 故障恢复验收。当前证据为 Admin 26/26、账户中心 5/5、移动视口 2/2、模式专项 8/8、独立读取 3/3、前端全量 49/49、模式路由 2/2、`readiness_fault_matrix` 1/1 + ignored 1/1、真实 runner 8/8；K6 核心验收已完成，下一阶段进入 K7。
+K7 切片已同步提交：`baa01ab` 补齐账户中心 `GET/PUT /v1/user/profile`，Rust unit 9/9、HTTP PostgreSQL 1/1、账户中心 Playwright 7/7；`7aca07d` 补齐部门 API，fresh PostgreSQL 17 `k7_department_api` 2/2、K4 registry/source/policy/method 19 tests、fmt/check/clippy。当前阶段保持“实施中”，当前下一步补充 K7-2 部门岗位/资料后续。
 
 生产客户清单属于运行时数据，不作为 K0/K1 阶段阻塞项。HTTP 端到端时限和正式性能判据也不作为本轮阻塞项。
 
