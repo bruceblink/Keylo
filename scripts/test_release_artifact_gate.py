@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Offline tests for the release artifact manifest gate."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+
+SCRIPT = Path(__file__).with_name("release_artifact_gate.py")
+SPEC = importlib.util.spec_from_file_location("release_artifact_gate", SCRIPT)
+if SPEC is None or SPEC.loader is None:
+    raise RuntimeError("Unable to load release_artifact_gate.py")
+gate = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(gate)
+
+
+TAG = "v3.0.0-rc.2"
+SOURCE_SHA = "a" * 40
+IMAGE = "ghcr.io/bruceblink/keylo"
+DIGEST = "sha256:" + "b" * 64
+ISSUER = gate.SIGNATURE_ISSUER
+IDENTITY = f"https://github.com/bruceblink/Keylo/.github/workflows/release.yml@refs/tags/{TAG}"
+
+
+class ReleaseArtifactGateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.directory = Path(self.temporary.name)
+        self._write("keylo-sbom.json", {"schemaVersion": "2.2", "bomFormat": "CycloneDX"})
+        self._write("keylo-provenance.json", {"predicateType": "https://slsa.dev/provenance/v1"})
+        self._write(
+            "keylo-signature.json",
+            [
+                {
+                    "critical": {
+                        "identity": {"docker-manifest-digest": DIGEST},
+                        "image": {"docker-manifest-digest": DIGEST},
+                    },
+                    "optional": {"Issuer": ISSUER, "Subject": IDENTITY},
+                }
+            ],
+        )
+        self.manifest = gate.build_manifest(
+            tag=TAG,
+            source_sha=SOURCE_SHA,
+            image_reference=IMAGE,
+            image_digest=DIGEST,
+            platform="linux/amd64",
+            signature_issuer=ISSUER,
+            signature_identity=IDENTITY,
+            sbom_path=self.directory / "keylo-sbom.json",
+            provenance_path=self.directory / "keylo-provenance.json",
+            signature_path=self.directory / "keylo-signature.json",
+        )
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def _write(self, name: str, value: object) -> None:
+        (self.directory / name).write_text(
+            json.dumps(value, sort_keys=True) + "\n", encoding="utf-8"
+        )
+
+    def test_build_and_verify_manifest_is_deterministic(self) -> None:
+        self.assertEqual(gate.validate_manifest(self.manifest), self.manifest)
+        gate.validate_artifact_files(self.manifest, self.directory)
+        self.assertEqual(self.manifest["version"], "3.0.0-rc.2")
+        self.assertEqual(
+            self.manifest["signature"]["subject_digest"], self.manifest["image"]["digest"]
+        )
+        self.assertEqual(
+            [item["name"] for item in self.manifest["artifacts"]],
+            ["keylo-sbom.json", "keylo-provenance.json", "keylo-signature.json"],
+        )
+
+    def test_manifest_rejects_version_source_digest_and_platform_mismatches(self) -> None:
+        cases = [
+            ({"version": "3.0.0"}, "manifest.version"),
+            ({"source_sha": "A" * 40}, "manifest.source_sha"),
+            ({"image": {"digest": "sha256:" + "C" * 64}}, "manifest.image.digest"),
+            ({"image": {"platform": "linux/arm64"}}, "manifest.image.platform"),
+        ]
+        for changes, message in cases:
+            candidate = copy.deepcopy(self.manifest)
+            if "image" in changes:
+                candidate["image"].update(changes["image"])
+            else:
+                candidate.update(changes)
+            with self.subTest(message=message):
+                with self.assertRaisesRegex(ValueError, message):
+                    gate.validate_manifest(candidate)
+
+    def test_manifest_rejects_unknown_sensitive_fields_and_artifact_shape_changes(self) -> None:
+        candidate = copy.deepcopy(self.manifest)
+        candidate["admin_secret"] = "must never be recorded"
+        with self.assertRaisesRegex(ValueError, "invalid field set"):
+            gate.validate_manifest(candidate)
+
+        candidate = copy.deepcopy(self.manifest)
+        candidate["artifacts"] = candidate["artifacts"][:-1]
+        with self.assertRaisesRegex(ValueError, "exactly"):
+            gate.validate_manifest(candidate)
+
+    def test_manifest_rejects_signature_identity_issuer_and_digest_mismatches(self) -> None:
+        for field, value, message in (
+            ("issuer", "https://example.invalid", "issuer"),
+            ("identity", IDENTITY.replace(TAG, "v3.0.0"), "identity"),
+            ("subject_digest", "sha256:" + "c" * 64, "subject_digest"),
+        ):
+            candidate = copy.deepcopy(self.manifest)
+            candidate["signature"][field] = value
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(ValueError, message):
+                    gate.validate_manifest(candidate)
+
+        self._write(
+            "keylo-signature.json",
+            [
+                {
+                    "critical": {"identity": {"docker-manifest-digest": "sha256:" + "c" * 64}},
+                    "optional": {"Issuer": ISSUER, "Subject": IDENTITY},
+                }
+            ],
+        )
+        candidate = copy.deepcopy(self.manifest)
+        tampered_hash = hashlib.sha256(
+            (self.directory / "keylo-signature.json").read_bytes()
+        ).hexdigest()
+        candidate["signature"]["artifact_sha256"] = tampered_hash
+        for artifact in candidate["artifacts"]:
+            if artifact["name"] == "keylo-signature.json":
+                artifact["sha256"] = tampered_hash
+        with self.assertRaisesRegex(ValueError, "different image digest"):
+            gate.validate_artifact_files(candidate, self.directory)
+
+    def test_signature_must_reference_the_image_digest(self) -> None:
+        self._write(
+            "keylo-signature.json",
+            [{"optional": {"Issuer": ISSUER, "Subject": IDENTITY}}],
+        )
+        candidate = copy.deepcopy(self.manifest)
+        signature_hash = hashlib.sha256(
+            (self.directory / "keylo-signature.json").read_bytes()
+        ).hexdigest()
+        candidate["signature"]["artifact_sha256"] = signature_hash
+        for artifact in candidate["artifacts"]:
+            if artifact["name"] == "keylo-signature.json":
+                artifact["sha256"] = signature_hash
+        with self.assertRaisesRegex(ValueError, "lacks a docker-manifest-digest"):
+            gate.validate_artifact_files(candidate, self.directory)
+
+    def test_build_rejects_missing_or_empty_metadata_documents(self) -> None:
+        (self.directory / "keylo-provenance.json").unlink()
+        with self.assertRaisesRegex(ValueError, "does not exist"):
+            gate.build_manifest(
+                tag=TAG,
+                source_sha=SOURCE_SHA,
+                image_reference=IMAGE,
+                image_digest=DIGEST,
+                platform="linux/amd64",
+                signature_issuer=ISSUER,
+                signature_identity=IDENTITY,
+                sbom_path=self.directory / "keylo-sbom.json",
+                provenance_path=self.directory / "keylo-provenance.json",
+                signature_path=self.directory / "keylo-signature.json",
+            )
+
+        self._write("keylo-provenance.json", {})
+        with self.assertRaisesRegex(ValueError, "non-empty JSON object"):
+            gate.build_manifest(
+                tag=TAG,
+                source_sha=SOURCE_SHA,
+                image_reference=IMAGE,
+                image_digest=DIGEST,
+                platform="linux/amd64",
+                signature_issuer=ISSUER,
+                signature_identity=IDENTITY,
+                sbom_path=self.directory / "keylo-sbom.json",
+                provenance_path=self.directory / "keylo-provenance.json",
+                signature_path=self.directory / "keylo-signature.json",
+            )
+
+    def test_verify_rejects_tampered_file_hash(self) -> None:
+        (self.directory / "keylo-sbom.json").write_text(
+            json.dumps({"schemaVersion": "2.2", "bomFormat": "tampered"}) + "\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "hash does not match"):
+            gate.validate_artifact_files(self.manifest, self.directory)
+
+    def test_manifest_artifact_hashes_are_sha256_values(self) -> None:
+        for artifact in self.manifest["artifacts"]:
+            path = self.directory / artifact["name"]
+            self.assertEqual(
+                artifact["sha256"], hashlib.sha256(path.read_bytes()).hexdigest()
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

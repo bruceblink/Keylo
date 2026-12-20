@@ -139,6 +139,31 @@ jobs:
           cosign verify --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" > "$RUNNER_TEMP/keylo-signature.json"
           jq -e 'type == "array" and length > 0' "$RUNNER_TEMP/keylo-signature.json"
 
+      - name: Validate release artifact manifest
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          set -euo pipefail
+          identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG"
+          python3 scripts/release_artifact_gate.py build \
+            --tag "$TAG" \
+            --source-sha "$SHA" \
+            --image "$IMAGE" \
+            --image-digest "$DIGEST" \
+            --platform linux/amd64 \
+            --signature-issuer https://token.actions.githubusercontent.com \
+            --signature-identity "$identity" \
+            --sbom "$RUNNER_TEMP/keylo-sbom.json" \
+            --provenance "$RUNNER_TEMP/keylo-provenance.json" \
+            --signature "$RUNNER_TEMP/keylo-signature.json" \
+            --output "$RUNNER_TEMP/keylo-artifact-manifest.json"
+          python3 scripts/release_artifact_gate.py verify \
+            --manifest "$RUNNER_TEMP/keylo-artifact-manifest.json" \
+            --artifact-directory "$RUNNER_TEMP"
+
       - name: Promote verified digest and check every alias
         env:
           IMAGE: ${{ steps.image.outputs.image }}
