@@ -9,6 +9,11 @@ import tomllib
 from pathlib import Path
 
 REQUIRED_JOBS = {"Run Tests", "Production Compose", "Security Audit", "Integration Examples"}
+RELEASE_NOTE_HEADINGS = (
+    "### 🚀 新功能 / Features",
+    "### 🔒 安全 / Security",
+    "### 🧰 维护、文档与测试 / Maintenance, Docs & Tests",
+)
 TAG_RE = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?")
 
 
@@ -22,6 +27,40 @@ def version_tuple(tag):
     return tuple(map(int, match.groups()[:3])), bool(prerelease)
 
 
+def _non_empty_section(changelog, heading, section_label):
+    pattern = re.compile(
+        r"(?ms)^" + re.escape(heading) + r"\s*$\n(?P<body>.*?)(?=^### |\Z)"
+    )
+    matches = list(pattern.finditer(changelog))
+    if len(matches) != 1 or not matches[0].group("body").strip():
+        raise ValueError(f"CHANGELOG {section_label} section is missing or empty")
+
+
+def validate_changelog_structure(changelog, version):
+    """Require the planned release notes to keep the shared bilingual layout."""
+    unreleased = re.compile(r"(?ms)^## \[Unreleased\]\s*$\n(?P<body>.*?)(?=^## |\Z)")
+    unreleased_matches = list(unreleased.finditer(changelog))
+    if len(unreleased_matches) != 1 or not unreleased_matches[0].group("body").strip():
+        raise ValueError("CHANGELOG Unreleased section is missing or empty")
+
+    version_heading = re.compile(
+        r"(?m)^## \[" + re.escape(version) + r"\] - \d{4}-\d{2}-\d{2}$"
+    )
+    if len(version_heading.findall(changelog)) != 1:
+        raise ValueError("CHANGELOG lacks a unique version heading")
+
+    version_section = re.compile(
+        r"(?ms)^## \[" + re.escape(version) + r"\] - \d{4}-\d{2}-\d{2}\s*$\n"
+        r"(?P<body>.*?)(?=^## |\Z)"
+    )
+    matches = list(version_section.finditer(changelog))
+    if len(matches) != 1 or not matches[0].group("body").strip():
+        raise ValueError("CHANGELOG version section is missing or empty")
+    body = matches[0].group("body")
+    for heading in RELEASE_NOTE_HEADINGS:
+        _non_empty_section(body, heading, heading.split(" / ", 1)[-1])
+
+
 def validate_version(tag, manifest, lock, changelog):
     version_tuple(tag)
     version = tag[1:]
@@ -30,9 +69,7 @@ def validate_version(tag, manifest, lock, changelog):
         raise ValueError("Cargo.toml does not match release tag")
     if len(packages) != 1 or packages[0]["version"] != version:
         raise ValueError("Cargo.lock does not match release tag")
-    heading = r"(?m)^## \[" + re.escape(version) + r"\] - \d{4}-\d{2}-\d{2}$"
-    if len(re.findall(heading, changelog)) != 1 or "## [Unreleased]" not in changelog:
-        raise ValueError("CHANGELOG lacks unique version heading or Unreleased")
+    validate_changelog_structure(changelog, version)
 
 
 def select_run(runs, sha):

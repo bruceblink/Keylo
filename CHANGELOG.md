@@ -8,7 +8,7 @@
 
 ## [3.0.0-rc.2] - 2026-12-21
 
-这是 `v3.0.0-rc.2` 的计划版本准备章节，日期为拟定日期。当前尚未创建 Tag 或 GitHub Release。镜像、签名、SBOM/provenance、精确 main CI 和生产部署仍需按 Release 规范独立验收；本章节或 Cargo 版本不构成已发布状态。
+这是 `v3.0.0-rc.2` 的计划版本准备章节，日期为拟定日期。当前尚未创建 Tag 或 GitHub Release。代码基线 `f56d91b` 的精确 main CI run `50674797146` 四项 job 已成功；镜像、签名、SBOM/provenance、Release 资产实际核验和生产部署仍需按 Release 规范独立验收。本章节或 Cargo 版本不构成已发布状态。
 
 五个既有切片已完成代码收敛及独立 main CI，现恢复线性研发。2026-12-13 维护者明确解除原 `v3.0.0-rc.1` 发布冻结；原准备提交 `ddb1540b74cb62c9069bd904fda5edda5af76f5c` 未创建 Tag 或 GitHub Release。原计划内容已从 Unreleased 移入本计划版本章节；包版本现同步为 `3.0.0-rc.2`，不允许据此创建正式 Tag。
 
@@ -32,8 +32,11 @@
 - **Consumer compatibility inventory / 消费者兼容清单**：`748fceb` 登记 6 个已知或未决消费者，记录 contracts、evidence、decision 和 required adapters；Admin Web/ForgeLab 保持 defer，未知生产消费者要求 manual review，不代表真实消费者已经迁移。
 - **Local image smoke and offline release gate / 本地镜像与离线发布门禁**：`a42a4e9` 在本机 arm64 scratch 镜像上完成 Compose 启动、readiness、JWT/Redis/PostgreSQL 权限和 OAuth/锁定矩阵，退出码为 0；`27d9d18` 的离线 release gate 测试 5/5 通过，不访问网络、不创建 Tag/Release。
 - **Upgrade and rollback rehearsal / 升级与回退演练**：`e59328d` 在合成同集群环境验证升级后的 ledger、核心行、撤销和审计状态恢复，并记录回退产生的数据损失边界；不证明旧二进制兼容、跨集群 WAL/PITR 或生产回退窗口。
+- **Runtime candidate and Compose safety / 候选运行与 Compose 安全检查**：`b0c96de`/`fedb8dd` 增加 loopback-only health、readiness、metrics、匿名拒绝和敏感信息检查；`c82fba2`/`7f1c36f` 增加固定失败分类；`f56d91b` 修复 Linux Compose secret 权限和 PostgreSQL runtime role readiness。相关离线测试 5/5、5/5、Compose 结构检查和本机 arm64 smoke 已通过。
+- **Release artifact evidence / Release 产物证据**：`b8e938c` 校验 tag/version、源码 SHA、镜像 digest、架构、签名身份、SBOM/provenance/signature 摘要；`6e58034` 将 `keylo-artifact-manifest.json` 与 provenance、SBOM、signature 一起配置为 Release 证据资产。离线 artifact gate 9/9 通过，但未访问 GHCR 或创建 Release。
+- **Exact main CI / 精确主线 CI**：`f56d91b` 的 run `50674797146` 中 Run Tests、Production Compose、Security Audit 和 Integration Examples 四项均成功。该证据绑定代码 SHA，不证明 GHCR candidate、远端 SBOM/provenance、Cosign 证书或生产部署。
 
-以上证据覆盖合成数据、fresh PostgreSQL 17 和本机 arm64 Compose。它们不证明 linux/amd64 GHCR 镜像、SBOM/provenance、远程 CI、生产迁移、真实消费者迁移或生产部署已经完成。
+以上证据覆盖合成数据、fresh PostgreSQL 17、本机 arm64 Compose 和代码基线的远程 CI。它们不证明 GHCR candidate、Release 资产已实际公开、远端 SBOM/provenance/Cosign 证据、生产迁移、真实消费者迁移或生产部署已经完成。
 
 ### R16 后续收敛
 

@@ -56,7 +56,24 @@ class ReleaseGateTests(unittest.TestCase):
     def test_validate_version_requires_matching_manifest_lock_and_changelog(self) -> None:
         manifest = {"package": {"name": "keylo", "version": "3.0.0-rc.1"}}
         lock = {"package": [{"name": "keylo", "version": "3.0.0-rc.1"}]}
-        changelog = "## [Unreleased]\n\n## [3.0.0-rc.1] - 2026-12-20\n"
+        changelog = """## [Unreleased]
+
+planned
+
+## [3.0.0-rc.1] - 2026-12-20
+
+### 🚀 新功能 / Features
+
+- feature
+
+### 🔒 安全 / Security
+
+- security
+
+### 🧰 维护、文档与测试 / Maintenance, Docs & Tests
+
+- tests
+"""
 
         release_gate.validate_version("v3.0.0-rc.1", manifest, lock, changelog)
 
@@ -76,6 +93,105 @@ class ReleaseGateTests(unittest.TestCase):
             )
         with self.assertRaisesRegex(ValueError, "CHANGELOG"):
             release_gate.validate_version("v3.0.0-rc.1", manifest, lock, "## [Unreleased]\n")
+
+    def test_validate_changelog_structure_accepts_required_bilingual_sections(self) -> None:
+        changelog = """## [Unreleased]
+
+planned
+
+## [3.0.0-rc.1] - 2026-12-20
+
+### 🚀 新功能 / Features
+
+- feature
+
+### 🔒 安全 / Security
+
+- security
+
+### 🧰 维护、文档与测试 / Maintenance, Docs & Tests
+
+- tests
+"""
+        release_gate.validate_changelog_structure(changelog, "3.0.0-rc.1")
+
+    def test_validate_changelog_structure_rejects_missing_feature_section(self) -> None:
+        changelog = """## [Unreleased]
+
+planned
+
+## [3.0.0-rc.1] - 2026-12-20
+
+### 🔒 安全 / Security
+
+- security
+
+### 🧰 维护、文档与测试 / Maintenance, Docs & Tests
+
+- tests
+"""
+        with self.assertRaisesRegex(ValueError, "Features section"):
+            release_gate.validate_changelog_structure(changelog, "3.0.0-rc.1")
+
+    def test_validate_changelog_structure_rejects_empty_security_section(self) -> None:
+        changelog = """## [Unreleased]
+
+planned
+
+## [3.0.0-rc.1] - 2026-12-20
+
+### 🚀 新功能 / Features
+
+- feature
+
+### 🔒 安全 / Security
+
+### 🧰 维护、文档与测试 / Maintenance, Docs & Tests
+
+- tests
+"""
+        with self.assertRaisesRegex(ValueError, "Security section"):
+            release_gate.validate_changelog_structure(changelog, "3.0.0-rc.1")
+
+    def test_validate_changelog_structure_rejects_empty_unreleased(self) -> None:
+        changelog = """## [Unreleased]
+
+## [3.0.0-rc.1] - 2026-12-20
+
+### 🚀 新功能 / Features
+
+- feature
+
+### 🔒 安全 / Security
+
+- security
+
+### 🧰 维护、文档与测试 / Maintenance, Docs & Tests
+
+- tests
+"""
+        with self.assertRaisesRegex(ValueError, "Unreleased section"):
+            release_gate.validate_changelog_structure(changelog, "3.0.0-rc.1")
+
+    def test_validate_changelog_structure_rejects_empty_maintenance_section(self) -> None:
+        changelog = """## [Unreleased]
+
+planned
+
+## [3.0.0-rc.1] - 2026-12-20
+
+### 🚀 新功能 / Features
+
+- feature
+
+### 🔒 安全 / Security
+
+- security
+
+### 🧰 维护、文档与测试 / Maintenance, Docs & Tests
+"""
+        with self.assertRaisesRegex(ValueError, "Maintenance, Docs & Tests section"):
+            release_gate.validate_changelog_structure(changelog, "3.0.0-rc.1")
 
     def test_select_run_requires_latest_exact_main_push_success(self) -> None:
         selected = release_gate.select_run(

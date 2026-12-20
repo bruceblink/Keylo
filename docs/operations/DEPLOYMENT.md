@@ -1,6 +1,6 @@
 # Keylo 生产部署手册
 
-适用范围：单实例 Keylo、PostgreSQL、Redis，linux/amd64 scratch 镜像。当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。当前计划版本为 `v3.0.0-rc.2`（版本准备日期 2026-12-21），仅完成版本元数据和文档准备，尚未创建 Tag、GitHub Release 或已验收候选镜像。原 `v3.0.0-rc.1` 发布准备已解除冻结、未发布；不得按原准备说明直接部署或创建 Tag。参见 [原候选版升级说明](UPGRADE_3_0_0_RC_1.md)，仅保留历史范围，新的版本须重新准备及验收。历史版本没有新规范的 Cosign 签名证据，使用前需记录遗留风险；新版本必须满足 [Release 规范](RELEASE_POLICY.md)。不承诺多实例滚动升级、arm64 或跨区域高可用。
+适用范围：单实例 Keylo、PostgreSQL、Redis，linux/amd64 scratch 镜像。当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。当前计划版本为 `v3.0.0-rc.2`（版本准备日期 2026-12-21）；代码基线 `f56d91b` 的精确 main CI run `50674797146` 四项 job 已成功，但尚未创建 Tag、GitHub Release、GHCR candidate 或已验收候选镜像。原 `v3.0.0-rc.1` 发布准备已解除冻结、未发布；不得按原准备说明直接部署或创建 Tag。参见 [原候选版升级说明](UPGRADE_3_0_0_RC_1.md)，仅保留历史范围，新的版本须重新准备及验收。历史版本没有新规范的 Cosign 签名证据，使用前需记录遗留风险；新版本必须满足 [Release 规范](RELEASE_POLICY.md)。不承诺多实例滚动升级、arm64 或跨区域高可用。
 
 ## 1. 选择发布产物
 

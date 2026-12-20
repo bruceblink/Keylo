@@ -10,7 +10,7 @@
 ## 2. 版本准备（创建 Tag 之前）
 
 1. 冻结范围：确认 main、开放 PR、版本差异、API 兼容性、迁移和部署风险。无并行发布者；不要纳入未验收 PR。
-2. 在独立 release preparation PR 中同步 `Cargo.toml`、`Cargo.lock` 中 keylo 包版本、README、[CHANGELOG](../../CHANGELOG.md)、[开发计划](../plans/KEYLO_DEVELOPMENT_PLAN.md) 和 [部署手册](DEPLOYMENT.md)。将 Unreleased 中本次发布内容移至带日期的版本标题，保留新的 Unreleased。版本日期为准备时拟定日期，正式发布日期以 GitHub Release 为准。标注计划发布，不提前声称镜像已存在。
+2. 在独立 release preparation PR 中同步 `Cargo.toml`、`Cargo.lock` 中 keylo 包版本、README、[CHANGELOG](../../CHANGELOG.md)、[开发计划](../plans/KEYLO_DEVELOPMENT_PLAN.md) 和 [部署手册](DEPLOYMENT.md)。将 Unreleased 中本次发布内容移至带日期的版本标题，保留新的 Unreleased；离线 gate 同时检查 Unreleased 和版本章节的双语 Features、Security、Maintenance, Docs & Tests 三个非空章节。版本日期为准备时拟定日期，正式发布日期以 GitHub Release 为准。标注计划发布，不提前声称镜像已存在。
 3. 保留四项 CI：Run Tests、Production Compose、Security Audit、Integration Examples，以及与变更相关的显式专项。普通 PR 可按实际合并树差异跳过不适用 Job；Security Audit 执行统一范围判定与按需审计。版本准备、依赖、工具链、CI、Release 等变更必须执行完整四项验收。核对失败、跳过、取消及适用范围；不以旧缓存、祖先 SHA 或 PR head 的结果代替合并后的提交。
 4. 合并后独立 main push CI 必须在精确 SHA 上四项全成功。版本文件变更触发完整 CI；如果其后有新提交（包括纯文档），重新冻结并取得该 SHA 的独立 main push CI，不能借用旧结果。必要时提交包含实际发布准备变更的 PR；不要制造虚假测试结果或修改门禁。
 5. 确认目标 Tag、GitHub Release 及版本镜像未被占用，无并行发布任务。检查并记录签名身份、迁移与备份恢复演练、linux/amd64 支持边界。
