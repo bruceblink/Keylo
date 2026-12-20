@@ -884,6 +884,126 @@ wwIDAQAB
     }
 
     #[tokio::test]
+    async fn test_user_profile_self_service_limits_fields_and_revokes_email_tokens() {
+        let server = setup_test_server().await;
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let username = format!("profile-user-{suffix}");
+        let email = format!("profile-{suffix}@example.test");
+        let new_username = format!("profile-user-updated-{suffix}");
+        let new_email = format!("profile-updated-{suffix}@example.test");
+
+        let registration = server
+            .post("/v1/auth/register")
+            .json(&json!({
+                "username": username,
+                "email": email,
+                "password": "ProfilePassword#123"
+            }))
+            .await;
+        registration.assert_status_ok();
+        let registration_body: serde_json::Value = registration.json::<serde_json::Value>();
+        let user_id = registration_body["data"]["id"]
+            .as_str()
+            .expect("registration must return a user id")
+            .to_string();
+
+        let pool = db::init_db_pool(&test_database_url())
+            .await
+            .expect("the profile test database must be reachable");
+        let pending_verification = db::issue_email_verification_token(&pool, &user_id, 900)
+            .await
+            .expect("email verification token issue must succeed")
+            .expect("new users start with an unverified email");
+
+        let login = server
+            .post("/v1/auth/token")
+            .json(&json!({
+                "client_id": username,
+                "client_secret": "ProfilePassword#123"
+            }))
+            .await;
+        login.assert_status_ok();
+        let access_token = login.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .expect("user login must return an access token")
+            .to_string();
+
+        let unauthenticated = server.get("/v1/user/profile").await;
+        assert_eq!(unauthenticated.status_code(), 401);
+
+        let initial = server
+            .get("/v1/user/profile")
+            .add_header("Authorization", format!("Bearer {access_token}"))
+            .await;
+        initial.assert_status_ok();
+        let initial_body: serde_json::Value = initial.json::<serde_json::Value>();
+        assert_eq!(initial_body["data"]["id"], user_id);
+        assert_eq!(
+            initial_body["data"]["username"],
+            format!("profile-user-{suffix}")
+        );
+        assert_eq!(initial_body["data"]["email_verified"], false);
+        assert_eq!(initial_body["data"]["user_class"], "external_customer");
+        assert_eq!(initial_body["data"]["active"], true);
+        assert!(initial_body["data"].get("password_hash").is_none());
+        assert!(initial_body["data"].get("roles").is_none());
+
+        let forbidden_fields = server
+            .put("/v1/user/profile")
+            .add_header("Authorization", format!("Bearer {access_token}"))
+            .json(&json!({
+                "username": "must-not-apply",
+                "active": false,
+                "roles": [],
+                "user_class": "internal_employee",
+                "password_hash": "must-not-apply"
+            }))
+            .await;
+        assert_eq!(forbidden_fields.status_code(), 422);
+
+        let updated = server
+            .put("/v1/user/profile")
+            .add_header("Authorization", format!("Bearer {access_token}"))
+            .json(&json!({
+                "username": new_username,
+                "email": new_email
+            }))
+            .await;
+        updated.assert_status_ok();
+        let updated_body: serde_json::Value = updated.json::<serde_json::Value>();
+        assert_eq!(updated_body["data"]["username"], new_username);
+        assert_eq!(updated_body["data"]["email"], new_email);
+        assert_eq!(updated_body["data"]["email_verified"], false);
+        assert_eq!(updated_body["data"]["user_class"], "external_customer");
+        assert_eq!(updated_body["data"]["active"], true);
+        assert!(updated_body["data"].get("password_hash").is_none());
+        assert!(updated_body["data"].get("roles").is_none());
+
+        let token_revoked: bool = sqlx::query_scalar(
+            "SELECT revoked_at IS NOT NULL FROM email_verification_tokens WHERE id = $1",
+        )
+        .bind(&pending_verification.id)
+        .fetch_one(&pool)
+        .await
+        .expect("the pending verification token must remain queryable");
+        assert!(
+            token_revoked,
+            "changing email must revoke the pending token"
+        );
+
+        let stored = db::get_user_by_id(&pool, &user_id)
+            .await
+            .expect("the updated user must be readable")
+            .expect("the updated user must exist");
+        assert_eq!(stored.username, new_username);
+        assert_eq!(stored.email, new_email);
+        assert!(!stored.email_verified);
+        assert!(stored.active);
+        assert_eq!(stored.user_class, "external_customer");
+        pool.close().await;
+    }
+
+    #[tokio::test]
     async fn test_change_password_success() {
         let server = setup_test_server().await;
 

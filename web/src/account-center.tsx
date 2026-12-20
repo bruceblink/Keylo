@@ -20,6 +20,20 @@ type AccountMe = {
   password_change_required?: boolean;
 };
 
+type AccountProfile = {
+  id: string;
+  username: string;
+  email: string;
+  email_verified: boolean;
+  user_class: string;
+  active: boolean;
+};
+
+type AccountProfileResponse = {
+  success?: boolean;
+  data?: AccountProfile;
+};
+
 type LinkedIdentitySource = {
   source_id: string;
   name: string;
@@ -71,10 +85,15 @@ export function AccountCenterPage() {
   const [password, setPassword] = useState('');
   const [token, setToken] = useState('');
   const [me, setMe] = useState<AccountMe | null>(null);
+  const [profile, setProfile] = useState<AccountProfile | null>(null);
+  const [profileUsername, setProfileUsername] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
   const [identitySources, setIdentitySources] = useState<LinkedIdentitySource[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [message, setMessage] = useState('');
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
@@ -83,17 +102,26 @@ export function AccountCenterPage() {
   async function loadAccount(nextToken: string, nextMessage = '正在读取账户信息...') {
     setLoading(true);
     setLoadError(false);
+    setProfileError(false);
     setMessage(nextMessage);
     try {
-      const [meResponse, identityResponse] = await Promise.all([
+      const [meResponse, profileResponse, identityResponse] = await Promise.all([
         accountGet<AccountMe>(nextToken, '/v1/auth/me'),
+        accountGet<AccountProfileResponse>(nextToken, '/v1/user/profile'),
         accountGet<IdentitySourceResponse>(nextToken, '/v1/user/identity-sources/links')
       ]);
+      if (!profileResponse.data) {
+        throw new Error('个人资料响应缺少数据。');
+      }
       setMe(meResponse);
+      setProfile(profileResponse.data);
+      setProfileUsername(profileResponse.data.username);
+      setProfileEmail(profileResponse.data.email);
       setIdentitySources(identityResponse.identity_sources ?? []);
       setMessage('账户信息已更新。');
     } catch (error) {
       setLoadError(true);
+      setProfileError(true);
       setMessage(accountError(error, '读取账户信息失败。'));
     } finally {
       setLoading(false);
@@ -127,10 +155,14 @@ export function AccountCenterPage() {
   function clearSession() {
     setToken('');
     setMe(null);
+    setProfile(null);
+    setProfileUsername('');
+    setProfileEmail('');
     setIdentitySources([]);
     setCurrentPassword('');
     setNewPassword('');
     setLoadError(false);
+    setProfileError(false);
     setMessage('已退出账户中心。');
   }
 
@@ -169,6 +201,44 @@ export function AccountCenterPage() {
       setMessage(accountError(error, '修改密码失败。'));
     } finally {
       setChangingPassword(false);
+    }
+  }
+
+  async function saveProfile(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setProfileSaving(true);
+    setProfileError(false);
+    setMessage('正在保存个人资料...');
+    try {
+      const response = await readJson<AccountProfileResponse>(
+        await fetch('/v1/user/profile', {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            username: profileUsername,
+            email: profileEmail
+          })
+        })
+      );
+      if (!response.data) {
+        throw new Error('个人资料响应缺少数据。');
+      }
+      setProfile(response.data);
+      setProfileUsername(response.data.username);
+      setProfileEmail(response.data.email);
+      setMessage(
+        response.data.email_verified
+          ? '个人资料已保存。'
+          : '个人资料已保存，邮箱待验证。'
+      );
+    } catch (error) {
+      setProfileError(true);
+      setMessage(accountError(error, '保存个人资料失败。'));
+    } finally {
+      setProfileSaving(false);
     }
   }
 
@@ -298,6 +368,57 @@ export function AccountCenterPage() {
           </dl>
         ) : (
           <p className="empty-state">账户资料暂不可用，请重试。</p>
+        )}
+      </section>
+
+      <section className="panel account-center-panel">
+        <div className="panel-title">
+          <h2>个人资料</h2>
+          <span>{profile?.email_verified ? '邮箱已验证' : '邮箱未验证'}</span>
+        </div>
+        {profile ? (
+          <form onSubmit={(event) => void saveProfile(event)}>
+            <label htmlFor="account-profile-username">用户名</label>
+            <input
+              id="account-profile-username"
+              name="profile_username"
+              autoComplete="username"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              required
+              value={profileUsername}
+              onChange={(event) => setProfileUsername(event.target.value)}
+            />
+            <label htmlFor="account-profile-email">邮箱</label>
+            <input
+              id="account-profile-email"
+              name="profile_email"
+              type="email"
+              autoComplete="email"
+              required
+              value={profileEmail}
+              onChange={(event) => setProfileEmail(event.target.value)}
+            />
+            <div className="actions">
+              <button type="submit" disabled={profileSaving}>
+                {profileSaving ? '保存中...' : '保存个人资料'}
+              </button>
+              {profileError ? (
+                <button
+                  type="button"
+                  className="secondary"
+                  aria-label="重试个人资料"
+                  onClick={() => void loadAccount(token)}
+                  disabled={loading || profileSaving}
+                >
+                  重试
+                </button>
+              ) : null}
+            </div>
+          </form>
+        ) : (
+          <p className="empty-state">个人资料暂不可用，请重试。</p>
         )}
       </section>
 

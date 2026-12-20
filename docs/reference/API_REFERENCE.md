@@ -421,11 +421,19 @@ OIDC 公开端点：`GET /v1/oidc/authorize`、`POST /v1/oidc/login`、`POST /v1
 
 | 方法 | 路径 | 鉴权 | 说明 |
 |---|---|---|---|
+| GET | `/v1/user/profile` | user access token | 读取当前用户的个人资料 |
+| PUT | `/v1/user/profile` | user access token | 修改当前用户的 `username` 和 `email` |
 | POST | `/v1/user/change-password` | user access token | 修改当前用户密码 |
 | POST | `/v1/user/mfa/totp/enroll` | user access token | 创建待确认的 TOTP enrollment |
 | POST | `/v1/user/mfa/totp/verify` | user access token | 用验证码确认并启用待确认的 TOTP |
 | POST | `/v1/user/mfa/totp/reset` | user access token + recent MFA | 删除当前 TOTP 与全部恢复码 |
 | POST | `/v1/user/mfa/verify` | user access token | 验证 TOTP 或恢复码，创建短时 MFA 凭据 |
+
+`GET /v1/user/profile` 和 `PUT /v1/user/profile` 只使用已验证 access token 中的 `uid` 定位当前用户。响应的 `data` 只包含 `id`、`username`、`email`、`email_verified`、`user_class` 和 `active`。响应不会包含 `password_hash`、角色或权限。
+
+`PUT /v1/user/profile` 的请求体只允许 `username` 和 `email`，并且至少提供一个字段。两个字段都必须是非空字符串；`username` 最多 255 字节，`email` 最多 320 字节并且必须包含一个 `@`。`active`、`roles`、`user_class` 和 `password_hash` 等字段会被拒绝。JSON 结构或字段白名单错误返回 `422`；字段值校验错误返回 `400`；用户名或邮箱冲突返回 `409 profile_conflict`；用户不存在返回 `404`。
+
+修改邮箱会在同一事务中将 `email_verified` 设为 `false`，并撤销该用户尚未消费的邮箱验证 token。客户端应在保存成功后重新申请当前邮箱的验证邮件。
 
 `POST /v1/user/mfa/totp/enroll` 只可由带稳定 `uid` 的用户 token 调用。它会生成新 Base32 seed、加密保存待确认状态，并一次性返回 `manual_entry_key` 和标准 `provisioning_uri`；响应不得写入客户端日志。已经启用 TOTP 的账户不能通过此接口直接覆盖现有凭据。
 

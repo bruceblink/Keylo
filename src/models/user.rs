@@ -57,6 +57,57 @@ pub struct UpdateUserRequest {
     pub active: Option<bool>,
 }
 
+/// Fields that the authenticated user may update through the self-service
+/// profile endpoint. The nested `Option` distinguishes an omitted field from
+/// an explicit JSON `null`, which is rejected by the route validator.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserProfileUpdateRequest {
+    #[serde(default, deserialize_with = "deserialize_profile_string")]
+    pub username: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_profile_string")]
+    pub email: Option<Option<String>>,
+}
+
+fn deserialize_profile_string<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.is_null() {
+        return Ok(Some(None));
+    }
+    let text = value
+        .as_str()
+        .ok_or_else(|| serde::de::Error::custom("profile fields must be strings"))?;
+    Ok(Some(Some(text.to_string())))
+}
+
+/// Stable self-service profile projection. It intentionally excludes password
+/// hashes, role assignments, timestamps, and other administrative fields.
+#[derive(Debug, Clone, Serialize)]
+pub struct UserProfileResponse {
+    pub id: String,
+    pub username: String,
+    pub email: String,
+    pub email_verified: bool,
+    pub user_class: String,
+    pub active: bool,
+}
+
+impl From<&User> for UserProfileResponse {
+    fn from(user: &User) -> Self {
+        Self {
+            id: user.id.clone(),
+            username: user.username.clone(),
+            email: user.email.clone(),
+            email_verified: user.email_verified,
+            user_class: user.user_class.clone(),
+            active: user.active,
+        }
+    }
+}
+
 /// 重置密码请求
 #[derive(Debug, Deserialize)]
 pub struct ResetPasswordRequest {

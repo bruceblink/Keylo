@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 const INVENTORY_JSON: &str = include_str!("../docs/design/fixtures/K4_ROUTE_SOURCE_INVENTORY.json");
-const EXPECTED_ROUTE_DECLARATIONS: usize = 189;
-const EXPECTED_METHOD_DECLARATIONS: usize = 205;
-const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 203;
+const EXPECTED_ROUTE_DECLARATIONS: usize = 201;
+const EXPECTED_METHOD_DECLARATIONS: usize = 218;
+const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 216;
 const MAX_LINES_AFTER_DECLARATION: usize = 8;
 
 const AXUM_METHODS: [(&str, &str); 5] = [
@@ -300,10 +300,10 @@ fn duplicate_method_path_pairs_are_explicit_and_limited() {
     assert_eq!(protected.len(), 2);
     assert!(protected
         .iter()
-        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 317 }));
+        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 343 }));
     assert!(protected
         .iter()
-        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 361 }));
+        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 387 }));
 
     let token = matching(&routes, "POST", "/v1/auth/token");
     assert_eq!(token.len(), 2);

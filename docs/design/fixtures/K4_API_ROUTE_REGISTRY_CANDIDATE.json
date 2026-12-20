@@ -66,6 +66,40 @@
       "runtime_policy": "user_authorization_middleware"
     },
     {
+      "operation_id": "user.profile.read",
+      "method": "GET",
+      "path_template": "/v1/user/profile",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "self_user_routes",
+      "route_declaration": "get(get_user_profile_handler)",
+      "source_path": "src/routes/user.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "user.profile.update",
+      "method": "PUT",
+      "path_template": "/v1/user/profile",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "self_user_routes",
+      "route_declaration": "put(update_user_profile_handler)",
+      "source_path": "src/routes/user.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
       "operation_id": "admin.user.list",
       "method": "GET",
       "path_template": "/v1/admin/users",

@@ -42,6 +42,109 @@ fn self_user_identity_from_claims(claims: &Claims) -> Result<SelfUserIdentity<'_
         .ok_or("Missing uid in token")
 }
 
+fn current_profile_user_id(claims: &Claims) -> Result<&str, (StatusCode, Json<serde_json::Value>)> {
+    if claims.principal_type.as_deref() != Some("user") {
+        return Err(profile_error(
+            StatusCode::UNAUTHORIZED,
+            "user_claim_required",
+            "A user access token is required",
+        ));
+    }
+
+    claims
+        .uid
+        .as_deref()
+        .filter(|user_id| !user_id.trim().is_empty())
+        .ok_or_else(|| {
+            profile_error(
+                StatusCode::UNAUTHORIZED,
+                "user_claim_required",
+                "The access token does not identify a user",
+            )
+        })
+}
+
+fn profile_error(
+    status: StatusCode,
+    error: &str,
+    message: &str,
+) -> (StatusCode, Json<serde_json::Value>) {
+    (
+        status,
+        Json(json!({
+            "success": false,
+            "error": error,
+            "message": message,
+        })),
+    )
+}
+
+fn normalize_profile_field(
+    field: &'static str,
+    value: Option<Option<String>>,
+    max_bytes: usize,
+) -> Result<Option<String>, &'static str> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let Some(value) = value else {
+        return Err(match field {
+            "username" => "username_must_be_string",
+            "email" => "email_must_be_string",
+            _ => "profile_field_must_be_string",
+        });
+    };
+
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(match field {
+            "username" => "username_must_not_be_empty",
+            "email" => "email_must_not_be_empty",
+            _ => "profile_field_must_not_be_empty",
+        });
+    }
+    if value.len() > max_bytes {
+        return Err(match field {
+            "username" => "username_too_long",
+            "email" => "email_too_long",
+            _ => "profile_field_too_long",
+        });
+    }
+    if value.chars().any(char::is_control) {
+        return Err(match field {
+            "username" => "username_contains_control_character",
+            "email" => "email_contains_control_character",
+            _ => "profile_field_contains_control_character",
+        });
+    }
+    Ok(Some(value.to_string()))
+}
+
+fn normalize_profile_update(
+    request: UserProfileUpdateRequest,
+) -> Result<(Option<String>, Option<String>), &'static str> {
+    let has_username = request.username.is_some();
+    let has_email = request.email.is_some();
+    let username = normalize_profile_field("username", request.username, 255)?;
+    let email = normalize_profile_field("email", request.email, 320)?;
+    if !has_username && !has_email {
+        return Err("profile_update_requires_username_or_email");
+    }
+    if let Some(email) = &email {
+        if email.matches('@').count() != 1 {
+            return Err("email_must_be_valid");
+        }
+        let Some((local, domain)) = email.split_once('@') else {
+            return Err("email_must_be_valid");
+        };
+        if local.is_empty() || domain.is_empty() || email.chars().any(char::is_whitespace) {
+            return Err("email_must_be_valid");
+        }
+    }
+
+    Ok((username, email))
+}
+
 fn validate_optional_password(password: Option<&str>) -> Result<(), &'static str> {
     if let Some(password) = password {
         validate_password_complexity(password)?;
@@ -202,11 +305,94 @@ pub fn admin_user_routes() -> Router<AppState> {
 pub fn self_user_routes() -> Router<AppState> {
     Router::new()
         .route(
+            "/v1/user/profile",
+            get(get_user_profile_handler).put(update_user_profile_handler),
+        )
+        .route(
             "/v1/user/email-verification/request",
             post(request_email_verification),
         )
         .route("/v1/user/change-password", post(change_password_handler))
         .merge(crate::routes::mfa::mfa_routes())
+}
+
+async fn get_user_profile_handler(claims: Claims, State(state): State<AppState>) -> ApiResponse {
+    let db = require_db(&state)?;
+    let user_id = current_profile_user_id(&claims)?;
+
+    match get_user_by_id(db, user_id).await {
+        Ok(Some(user)) => Ok(Json(json!({
+            "success": true,
+            "data": UserProfileResponse::from(&user),
+        }))),
+        Ok(None) => Err(profile_error(
+            StatusCode::NOT_FOUND,
+            "user_not_found",
+            "The current user was not found",
+        )),
+        Err(error) => {
+            tracing::warn!(user_id = %user_id, %error, "Failed to read the current user profile");
+            Err(profile_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "profile_read_failed",
+                "The user profile could not be read",
+            ))
+        }
+    }
+}
+
+async fn update_user_profile_handler(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(request): Json<UserProfileUpdateRequest>,
+) -> ApiResponse {
+    let db = require_db(&state)?;
+    let user_id = current_profile_user_id(&claims)?;
+    let (username, email) = match normalize_profile_update(request) {
+        Ok(values) => values,
+        Err(error) => {
+            return Err(profile_error(
+                StatusCode::BAD_REQUEST,
+                error,
+                "The profile update contains an invalid value",
+            ))
+        }
+    };
+
+    match update_user(
+        db,
+        user_id,
+        username.as_deref(),
+        email.as_deref(),
+        None,
+        None,
+        Some(&claims.sub),
+    )
+    .await
+    {
+        Ok(Some(user)) => Ok(Json(json!({
+            "success": true,
+            "data": UserProfileResponse::from(&user),
+        }))),
+        Ok(None) => Err(profile_error(
+            StatusCode::NOT_FOUND,
+            "user_not_found",
+            "The current user was not found",
+        )),
+        Err(error) if is_unique_violation(error.as_ref()) => Err(profile_error(
+            StatusCode::CONFLICT,
+            "profile_conflict",
+            "The username or email is already in use",
+        )),
+        Err(error) => {
+            tracing::warn!(user_id = %user_id, %error, "Failed to update the current user profile");
+            Err(profile_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "profile_update_failed",
+                "The user profile could not be updated",
+            ))
+        }
+    }
 }
 
 async fn list_users_handler(
@@ -785,5 +971,79 @@ mod tests {
     #[test]
     fn validate_optional_password_accepts_complex_password() {
         assert!(validate_optional_password(Some("Password123!")).is_ok());
+    }
+
+    #[test]
+    fn profile_update_accepts_only_username_and_email() {
+        let request = serde_json::from_value::<UserProfileUpdateRequest>(json!({
+            "username": " alice ",
+            "email": "alice@example.test"
+        }))
+        .expect("profile fields should deserialize");
+
+        let (username, email) = normalize_profile_update(request).expect("profile is valid");
+        assert_eq!(username.as_deref(), Some("alice"));
+        assert_eq!(email.as_deref(), Some("alice@example.test"));
+        assert!(serde_json::from_value::<UserProfileUpdateRequest>(json!({
+            "active": false
+        }))
+        .is_err());
+        assert!(serde_json::from_value::<UserProfileUpdateRequest>(json!({
+            "roles": []
+        }))
+        .is_err());
+        assert!(serde_json::from_value::<UserProfileUpdateRequest>(json!({
+            "password_hash": "not-accepted"
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn profile_update_rejects_empty_null_and_invalid_email_values() {
+        let empty = serde_json::from_value::<UserProfileUpdateRequest>(json!({
+            "username": "  "
+        }))
+        .expect("JSON shape is valid");
+        assert_eq!(
+            normalize_profile_update(empty).unwrap_err(),
+            "username_must_not_be_empty"
+        );
+
+        let null = serde_json::from_value::<UserProfileUpdateRequest>(json!({
+            "email": null
+        }))
+        .expect("JSON shape is valid");
+        assert_eq!(
+            normalize_profile_update(null).unwrap_err(),
+            "email_must_be_string"
+        );
+
+        let invalid_email = serde_json::from_value::<UserProfileUpdateRequest>(json!({
+            "email": "not-an-email"
+        }))
+        .expect("JSON shape is valid");
+        assert_eq!(
+            normalize_profile_update(invalid_email).unwrap_err(),
+            "email_must_be_valid"
+        );
+    }
+
+    #[test]
+    fn profile_user_id_requires_a_verified_user_claim() {
+        assert!(
+            current_profile_user_id(&claims("user:alice", Some("user-id"), Some("user"))).is_ok()
+        );
+        assert_eq!(
+            current_profile_user_id(&claims("client:web", Some("client-id"), Some("client")))
+                .unwrap_err()
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            current_profile_user_id(&claims("user:alice", None, Some("user")))
+                .unwrap_err()
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
     }
 }

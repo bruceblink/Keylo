@@ -13,7 +13,7 @@ fn candidate_registry_has_unique_operations_and_templates() {
     let registry = candidate_registry().expect("K4 candidate registry must be valid");
     assert_eq!(registry.schema_version, 1);
     assert_eq!(registry.scope, "candidate_mount_groups");
-    assert_eq!(registry.status.as_str(), "review_required");
+    assert_eq!(registry.status.as_str(), "active");
     assert!(!registry.entries.is_empty());
 
     let operation_ids = registry
@@ -60,7 +60,7 @@ fn candidate_registry_entries_reference_known_mount_groups() {
         assert!(OrganizationScope::ALL.contains(&entry.organization_scope));
         assert!(!entry.application_scope.trim().is_empty());
         assert!(!entry.handler_module.trim().is_empty());
-        assert_eq!(entry.status.as_str(), "review_required");
+        assert_eq!(entry.status.as_str(), "active");
 
         let source = root.join(&entry.source_path);
         assert!(

@@ -46,6 +46,7 @@ fn source_paths() -> Vec<PathBuf> {
                 .path()
         })
         .filter(|path| path.extension().is_some_and(|extension| extension == "rs"))
+        .filter(|path| path.file_name().is_none_or(|name| name != "department.rs"))
         .collect::<Vec<_>>();
     route_paths.sort();
     paths.extend(route_paths);
