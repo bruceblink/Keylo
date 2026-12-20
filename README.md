@@ -14,7 +14,7 @@
 * 多客户端权限建模见 [docs/integrations/MULTI_CLIENT_RBAC_INTEGRATION.md](docs/integrations/MULTI_CLIENT_RBAC_INTEGRATION.md)
 * 统一密文配置格式见 [docs/operations/SECRET_ENCRYPTION.md](docs/operations/SECRET_ENCRYPTION.md)
 * 版本变更见 [CHANGELOG.md](CHANGELOG.md)，发布门禁见 [Release 规范](docs/operations/RELEASE_POLICY.md)。
-* 当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)（2026-12-11）。维护者已解除原 `v3.0.0-rc.1` 发布冻结，当前为未发布的研发收敛阶段，包版本暂保留 `3.0.0-rc.1` 但不再构成发布授权。下一版本须重新冻结范围及验收；历史候选说明见 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)，生产部署见 [生产部署手册](docs/operations/DEPLOYMENT.md)。实际发布以 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 及镜像验收证据为准。
+* 当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)（2026-12-11）。当前计划版本为 `v3.0.0-rc.2`，版本准备日期为 2026-12-21；包版本已同步，但尚未创建 Tag 或 GitHub Release。版本准备不构成发布授权，必须按 [Release 规范](docs/operations/RELEASE_POLICY.md)完成精确 main CI、镜像、签名、SBOM/provenance 和发布验收后才能创建 Tag；历史候选说明见 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)，生产部署见 [生产部署手册](docs/operations/DEPLOYMENT.md)。实际发布以 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 及镜像验收证据为准。
 
 ---
 
@@ -524,7 +524,7 @@ curl http://127.0.0.1:2345/metrics
 docker pull ghcr.io/bruceblink/keylo:v2.2.0
 ```
 
-原 `v3.0.0-rc.1` 发布准备已解除冻结且没有正式发布。不要使用原发布命令创建 Tag；新版本须重新准备并验收。预发布不得覆盖稳定 `latest` 或 `2.2` 标签，不得将未验收的候选镜像用于生产。
+当前计划版本为 `v3.0.0-rc.2`，仅完成版本元数据和文档准备，尚未创建 Tag、GitHub Release 或已验收候选镜像。不要使用原候选版发布命令创建 Tag；必须完成 Release 规范要求的版本准备和验收。预发布不得覆盖稳定 `latest` 或 `2.2` 标签，不得将未验收的候选镜像用于生产。
 
 ### 运行容器
 

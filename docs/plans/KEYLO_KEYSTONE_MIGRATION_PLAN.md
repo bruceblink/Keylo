@@ -3,6 +3,8 @@
 日期：2026-12-14。状态：总体方向已获维护者确认；待 PR 合并成为研发基线。
 唯一长期产品仓库：bruceblink/Keylo。Keystone Phoenix 即日起冻结新增功能，进入受限迁移维护；迁移完成后归档，不再作为独立产品维护。本文与[总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)共同构成目标研发基线，不构成生产切换或发布授权。
 
+当前版本准备目标为 `v3.0.0-rc.2`（拟定日期 2026-12-21）。本次仅同步版本元数据和当前计划文档，尚未创建 Tag 或 GitHub Release；精确 main CI、镜像、签名、SBOM/provenance、升级/回滚和生产迁移仍需按 [Release 规范](../operations/RELEASE_POLICY.md)独立验收。
+
 ## 1. 当前事实与范围
 
 基线快照：Keylo main 125ce404a1a984f8c8404b3a957fc0eba813b35b，稳定版 v2.2.0；Keystone Phoenix main 4ab1989481ea50f306adf1bcb220998d7b30867a，稳定版 v1.1.6。实际部署版本需从生产记录独立核对。原 Keylo 3.0.0-rc.1 发布冻结已解除，不能沿用其发布授权。Keystone Phoenix 仍服务现有 ForgeLab 接入；核查时 PR #60（ForgeLab 注销/续期并发测试）开放，须分类审查，不自动合并或关闭。
@@ -83,6 +85,8 @@ K8 退出条件已覆盖双实例争抢、执行崩溃和租约恢复、续租�
 退出条件已满足：合成 SaaS 应用验证了多租户授权、权益变更、资源约束和隔离；不依赖 ForgeLab 接入，不新增未授权计费。生产多节点、数据库 HA、真实消费者、真实硬件 Passkey、生产备份调度和生产运维保持独立边界。下一阶段进入 K10 Migration and Release Acceptance。
 
 ### K10 — Migration and Release Acceptance
+当前版本准备目标为 `v3.0.0-rc.2`（拟定日期 2026-12-21），仅表示可逆的版本元数据准备。尚未创建 Tag 或 GitHub Release，不将当前包版本、计划章节或本地证据视为已发布。
+
 当前状态：实施中。`1386443` 完成合成 Keylo 升级迁移与数据库恢复演练：在 pre-application migration cutoff 上创建合成旧 User、Principal、Membership 和 MFA 数据，执行当前 SQLx migrations 两次，重放应用、权益和配额 migration，核对 ledger/checksum、外键、RLS policy、非 bypass runtime role ACL 和 `_sqlx_migrations` 写权限；通过 PostgreSQL `TEMPLATE` 创建恢复库，核对核心行和 schema fingerprint，故意恢复到已存在目标时保持 sentinel 不变，并清理测试数据库和角色。`86b635f` 完成只读 Keystone Phoenix schema/data mapping dry-run：固定冻结提交 `284fed58a37ebfcc8a01feeedb83b5e56bf11945`、tree `0b939df574a2c9de95b763f80060e65dfc203d34` 和 catalog digest，覆盖 39 张 public 表、385 个字段、migrate/derive/archive/reject/manual-review 处置、身份/Tenant/RBAC/应用/会话/文件/审计/冲突领域；输出不连接数据库、不写入数据、不包含敏感值，未知表/字段和写入动作失败关闭。`ee6a832` 完成纯 Rust 合成 Keystone 转换 dry-run：只接受 BTreeMap 合成行、显式 Tenant/Organization/ID 映射和目标冲突集合，输出稳定 ConversionReport；安全迁移/关系派生、用户/部门/MFA/API key/服务主体人工复核、会话/令牌归档、定时任务拒绝、缺少 Tenant/引用/重复目标/未知表失败关闭均有 5/5 Rust 测试。fresh PostgreSQL 17 `release_migration_rehearsal` 1/1、mapping dry-run 4/4、conversion dry-run 5/5，`cargo fmt`、workspace check 和严格 Clippy 通过。上述证据只覆盖合成 Keylo schema 升级、同集群恢复、冻结 schema 证据分类和合成转换计划，不代表 Keystone Phoenix 生产数据转换、真实消费者兼容、真实跨集群 WAL/PITR、真实镜像、Release 资产或生产回滚。
 `748fceb` 完成机器可读消费者兼容矩阵：登记 6 个已知或未决消费者，记录 contracts、evidence、decision、required adapters 和 unverified boundaries；Admin Web/ForgeLab 保持 `defer`，unknown production consumers 要求 `manual-review`。矩阵不连接网络、数据库或生产资源，不证明真实浏览器或客户端兼容。
 `a42a4e9` 修复 Docker 构建上下文中的 compile-time fixture allowlist。Docker 29.10.1/Compose 5.8.1 在本机 arm64 构建临时 scratch 镜像 `keylo-k10-local:a42a4e9`，镜像 digest 为 `sha256:3593d4762ec8246d09f68804ed104d7b5b35a57ccfb2266d908204981be7ab55`。使用仓库 `.venv` 的 Python 3.13.18 执行 `scripts/check_production_compose.py --image keylo-k10-local:a42a4e9`，完整本地矩阵退出码为 0，覆盖启动、setup、readiness、JWT 恢复、Redis 故障与 ACL、PostgreSQL 运行角色边界、OAuth 状态与令牌计数、登录锁定和 OAuth 协议检查。临时 Compose 资源、容器、卷和凭据已清理，持久 `keylo-redis8` 未停止。系统 `python3` 因缺少 `cryptography` 未执行该脚本，改用仓库 `.venv` 完成验收。
@@ -135,5 +139,5 @@ K3 后续定向验收已补充：`5692074` 完成 resource update/get/history/re
 
 每个可独立验收的功能必须完成实现及相应测试后单独 Commit 并立即 Push，禁止将多个功能积累到阶段末一次提交；每个切片独立 PR，先证据/测试再修复，验收并合并后再进入下一功能切片。前置门禁未通过时只提交该切片的修复或证据，不提前启动并行功能。CI 按相关路径触发，纯文档不触发昂贵构建但保留文档检查。Rebase 合并、合并后删除源分支；禁止绕过门禁。保留现有 Rust 锁定工具链与依赖审计，按需增量重构；不为迁移而无条件升级。
 阶段报告包含 SHA、PR、CI、测试数、明确未验证项、基线对照、下一步与阻塞。性能记录按需保留，不把未要求的正式性能判据作为 K0/K1 阶段阻塞。发布准备提交 CI 通过才创建正式 Tag；核验 digest、镜像烟测、签名、SBOM、provenance、GitHub Release；不得擅自发布。
-下一项实际工作：进入 K10 Migration and Release Acceptance，执行隔离环境 Keystone 数据迁移演练、功能兼容、备份/还原、生产候选性能与安全和发布准备。K8、K9 已达到阶段验收 / 核心完成，不再扩展已完成阶段。K3 的 Tenant/RLS 核心和外部部署证据保持历史记录，不重新打开已完成阶段。生产部署、镜像 digest、多节点发布、数据库 HA、真实 Auth0/GitHub 网络、历史数据迁移和消费者迁移按各自阶段保持独立边界。
+当前实际工作：K10 继续完成 `v3.0.0-rc.2` 版本准备和发布验收。Cargo/README/CHANGELOG/开发计划/部署手册已同步，离线 `validate_version` 已通过；尚未创建 Tag 或 GitHub Release。剩余工作包括精确 main CI、GHCR/Release 资产、SBOM/provenance、生产候选性能与安全及受控生产迁移。K8、K9 已达到阶段验收 / 核心完成，不再扩展已完成阶段。K3 的 Tenant/RLS 核心和外部部署证据保持历史记录，不重新打开已完成阶段。生产部署、镜像 digest、多节点发布、数据库 HA、真实 Auth0/GitHub 网络、历史数据迁移和消费者迁移按各自阶段保持独立边界。
 K9 的核心范围已完成，后续只在 K10/K11 或独立运行范围处理生产多节点、数据库 HA、真实消费者、ForgeLab 接入、真实硬件 Passkey、生产备份调度、历史数据迁移和消费者兼容；不得因为 K9 完成而提前声明 K10/K11 已完成。

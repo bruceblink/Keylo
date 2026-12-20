@@ -47,7 +47,7 @@ Keylo 的主线目标是让通用 IAM 更容易部署、接入、理解和排障
 
 ### 1.1 交付与发布边界（2026-12-13）
 
-- 稳定版本为 `v2.2.0`；原 `v3.0.0-rc.1` 准备已解除冻结且未发布。暂保留包版本，不授权创建 Tag；[CHANGELOG](../../CHANGELOG.md) 将原计划归入 Unreleased。[候选版本升级说明](../operations/UPGRADE_3_0_0_RC_1.md) 仅为原历史范围。下一版本需独立准备和验收。不将版本号、合并、CI 通过或候选镜像等同正式发布。
+- 稳定版本为 `v2.2.0`；原 `v3.0.0-rc.1` 准备已解除冻结且未发布。当前计划版本为 `v3.0.0-rc.2`，版本准备日期为 2026-12-21；Cargo 版本、README、CHANGELOG、本开发计划和部署手册已同步，尚未创建 Tag 或 GitHub Release。[CHANGELOG](../../CHANGELOG.md) 已将本次准备前的 Unreleased 内容移入计划版本章节。[候选版本升级说明](../operations/UPGRADE_3_0_0_RC_1.md) 仅为原历史范围。版本准备不等于正式发布，不声明候选镜像、签名、SBOM/provenance 或生产部署已完成。
 - R16-A 运行时提交 `f1da09d912f9ef9d2ff8be125fa8aa7f1e095a8f` 的 [独立 main CI 48974248381](https://github.com/bruceblink/Keylo/actions/runs/48974248381) 四个 job 已全部成功；其后的 `63abe67f0a1d9e8793b153b99d84a89416ea5cb7` 仅修改本计划。R16-B1 [PR #31](https://github.com/bruceblink/Keylo/pull/31) 已通过四项 PR CI 并 Rebase 合并为 `8f6750b84d13c672be8fd23ea906ec63be1c8a2f`；独立 [main CI 49052892348](https://github.com/bruceblink/Keylo/actions/runs/49052892348) 已通过四项检查。状态变化以实际 CI 与最新阶段记录为准。
 - 版本号须根据实际变更和公开 API 兼容性确定；R16-A 移除凭据字段的客户端影响必须在版本冻结前复核。R16-B/R16-C 不因发布治理自动完成或合并。
 - 版本准备提交统一同步 Cargo.toml、Cargo.lock、README、CHANGELOG、开发计划和生产部署手册，并通过 PR 及精确版本提交的独立 main CI 后才可创建正式 Tag。只改文档的提交不继承其他 SHA 的发布资格。

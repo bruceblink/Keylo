@@ -4,7 +4,36 @@
 
 ## [Unreleased]
 
-五个既有切片已完成代码收敛及独立 main CI，现恢复线性研发。2026-12-13 维护者明确解除原 `v3.0.0-rc.1` 发布冻结；原准备提交 `ddb1540b74cb62c9069bd904fda5edda5af76f5c` 未创建 Tag 或 GitHub Release。包版本暂保留，不允许据此创建正式 Tag。下方保留原计划内容并归入 Unreleased；移除带日期的未发布版本标题，使现行版本一致性门禁拒绝该开发快照。下一版本在所有既定切片逐一验收后另行准备。
+暂无 `v3.0.0-rc.2` 之后已冻结的用户可见变更。后续变更须在新的版本准备时移动到带日期章节。
+
+## [3.0.0-rc.2] - 2026-12-21
+
+这是 `v3.0.0-rc.2` 的计划版本准备章节，日期为拟定日期。当前尚未创建 Tag 或 GitHub Release。镜像、签名、SBOM/provenance、精确 main CI 和生产部署仍需按 Release 规范独立验收；本章节或 Cargo 版本不构成已发布状态。
+
+五个既有切片已完成代码收敛及独立 main CI，现恢复线性研发。2026-12-13 维护者明确解除原 `v3.0.0-rc.1` 发布冻结；原准备提交 `ddb1540b74cb62c9069bd904fda5edda5af76f5c` 未创建 Tag 或 GitHub Release。原计划内容已从 Unreleased 移入本计划版本章节；包版本现同步为 `3.0.0-rc.2`，不允许据此创建正式 Tag。
+
+### 🚀 新功能 / Features
+
+- **SaaS application registration / SaaS 应用注册**：平台管理员和组织管理员获得 API-first 的应用注册路径。实现 Tenant/Organization/RLS 隔离、slug 和状态转换校验，并记录不含 secret/token 的脱敏审计。
+- **Tenant self-service / 租户自助**：租户成员可以读取成员列表；owner/admin 在完成最近 MFA 后可以更新租户名称。slug、status 和计费字段保持受保护。
+- **Entitlements and quota / 权益与配额**：提供 active、disabled、expired 权益生命周期和租户配额控制。配额 consume/release 使用原子资源约束，覆盖并发消耗、超限、不可用和释放不足失败。
+- **Scheduler / 调度任务**：提供可重放任务目录、持久化状态、幂等入队、取消和管理 API；PostgreSQL 记录任务领取、到期、fencing、重试和结果，Tokio 运行时提供有界执行、恢复扫描和优雅关闭。
+- **Runtime modes / 运行模式**：`KEYLO_MODE` 支持 `standalone-admin`、`standalone-iam` 和 `saas-platform`。`/setup/status` 与 `/v1/platform/mode` 返回 typed module manifest；禁用或无效模式的路由 fail closed，SaaS 模块依赖状态明确返回。
+
+### 🔒 安全 / Security
+
+- **API authorization / API 授权**：完成集中路由登记和逐 operation PDP 接入。162 个 active 路由已登记，113 个 active 路由完成运行时权限检查；BOLA/BFLA、委派与撤权并发、最后管理员保护及 user/service/customer-support/setup/public 边界均有 Rust/HTTP 回归。
+- **ABAC policy controls / ABAC 策略控制**：固定策略向量覆盖数据范围、字段读写、脱敏、策略生命周期、权限拒绝审计和可恢复脱敏导出；缺少属性、类型错误和越权请求保持默认拒绝。
+
+### 🧰 维护、文档与测试 / Maintenance, Docs & Tests
+
+- **Migration rehearsal / 迁移演练**：`1386443` 在合成 Keylo 数据上完成 SQLx migration replay、RLS policy、runtime ACL、ledger/checksum 和 PostgreSQL `TEMPLATE` 恢复核对，`release_migration_rehearsal` 1/1 通过。
+- **Keystone mapping and conversion dry-run / Keystone 映射与转换演练**：`86b635f` 固定 39 张源表和 385 个字段，输出只读处置分类；`ee6a832` 的 Rust conversion dry-run 以稳定 `ConversionReport` 验证 ID/Tenant 映射、关系派生、人工复核和失败关闭，mapping 4/4、conversion 5/5 通过。
+- **Consumer compatibility inventory / 消费者兼容清单**：`748fceb` 登记 6 个已知或未决消费者，记录 contracts、evidence、decision 和 required adapters；Admin Web/ForgeLab 保持 defer，未知生产消费者要求 manual review，不代表真实消费者已经迁移。
+- **Local image smoke and offline release gate / 本地镜像与离线发布门禁**：`a42a4e9` 在本机 arm64 scratch 镜像上完成 Compose 启动、readiness、JWT/Redis/PostgreSQL 权限和 OAuth/锁定矩阵，退出码为 0；`27d9d18` 的离线 release gate 测试 5/5 通过，不访问网络、不创建 Tag/Release。
+- **Upgrade and rollback rehearsal / 升级与回退演练**：`e59328d` 在合成同集群环境验证升级后的 ledger、核心行、撤销和审计状态恢复，并记录回退产生的数据损失边界；不证明旧二进制兼容、跨集群 WAL/PITR 或生产回退窗口。
+
+以上证据覆盖合成数据、fresh PostgreSQL 17 和本机 arm64 Compose。它们不证明 linux/amd64 GHCR 镜像、SBOM/provenance、远程 CI、生产迁移、真实消费者迁移或生产部署已经完成。
 
 ### R16 后续收敛
 
@@ -72,5 +101,6 @@
 参见 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 与 [历史发布说明](docs/archive/releases/README.md)。
 
 [Unreleased]: https://github.com/bruceblink/Keylo/compare/v2.2.0...main
+[3.0.0-rc.2]: https://github.com/bruceblink/Keylo/compare/v2.2.0...main
 [2.2.0]: https://github.com/bruceblink/Keylo/compare/v2.1.2...v2.2.0
 [2.1.2]: https://github.com/bruceblink/Keylo/releases/tag/v2.1.2
