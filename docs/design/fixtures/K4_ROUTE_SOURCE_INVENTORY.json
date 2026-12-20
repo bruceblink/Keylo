@@ -1,0 +1,952 @@
+{
+  "schema_version": 1,
+  "scope": "source_route_declarations",
+  "route_declaration_count": 189,
+  "entries": [
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 302,
+      "declaration_text": ".route(\"/healthz\", get(healthz))"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 303,
+      "declaration_text": ".route(\"/metrics\", get(metrics))"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 304,
+      "declaration_text": ".route(\"/readyz\", get(readyz))"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 305,
+      "declaration_text": ".route(\"/favicon.ico\", get(favicon))"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 306,
+      "declaration_text": ".route(\"/\", get(index));"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 317,
+      "declaration_text": ".route(\"/protected\", get(protected))"
+    },
+    {
+      "source_path": "src/startup.rs",
+      "line_number": 361,
+      "declaration_text": ".route(\"/protected\", get(protected))"
+    },
+    {
+      "source_path": "src/routes/account.rs",
+      "line_number": 10,
+      "declaration_text": ".route(\"/account/password-reset\", get(password_reset_page))"
+    },
+    {
+      "source_path": "src/routes/account.rs",
+      "line_number": 11,
+      "declaration_text": ".route(\"/account/email-verification\", get(email_verification_page))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 16,
+      "declaration_text": ".route(\"/v1/auth/logout\", post(auth_logout))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 17,
+      "declaration_text": ".route(\"/v1/auth/me\", get(auth_me))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 18,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 26,
+      "declaration_text": ".route(\"/v1/admin/blacklist\", post(auth_blacklist_token))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 27,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 31,
+      "declaration_text": ".route(\"/v1/admin/audit-logs\", get(auth_get_audit_logs))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 32,
+      "declaration_text": ".route(\"/v1/admin/audit-logs/export\", get(auth_export_audit_logs))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 33,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 37,
+      "declaration_text": ".route(\"/v1/admin/clients\", get(auth_list_clients))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 38,
+      "declaration_text": ".route(\"/v1/admin/clients\", post(auth_create_client))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 39,
+      "declaration_text": ".route(\"/v1/admin/clients/{client_id}\", put(auth_update_client))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 40,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 48,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 52,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 56,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 63,
+      "declaration_text": "Router::new().route(\"/v1/auth/introspect\", post(auth_introspect))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 68,
+      "declaration_text": ".route(\"/.well-known/keylo-configuration\", get(keylo_configuration))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 69,
+      "declaration_text": ".route(\"/.well-known/jwks.json\", get(auth_jwks))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 70,
+      "declaration_text": ".route(\"/v1/auth/register\", post(register_user))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 71,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 75,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 79,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 83,
+      "declaration_text": ".route(\"/v1/auth/migrations/jit-register\", post(jit_register_user))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 84,
+      "declaration_text": ".route(\"/v1/auth/token\", post(auth_token))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 85,
+      "declaration_text": ".route(\"/v1/admin/token\", post(admin_token))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 86,
+      "declaration_text": ".route(\"/v1/auth/refresh\", post(auth_refresh))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 87,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/authorization.rs",
+      "line_number": 85,
+      "declaration_text": ".route(\"/v1/authorize/check\", post(authorize_check))"
+    },
+    {
+      "source_path": "src/routes/authorization.rs",
+      "line_number": 86,
+      "declaration_text": ".route(\"/v1/authorize/batch-check\", post(authorize_batch_check))"
+    },
+    {
+      "source_path": "src/routes/authorization.rs",
+      "line_number": 87,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/authorization.rs",
+      "line_number": 91,
+      "declaration_text": ".route(\"/v1/principals/me/resource-tree\", get(my_resource_tree))"
+    },
+    {
+      "source_path": "src/routes/customer_support.rs",
+      "line_number": 42,
+      "declaration_text": "Router::new().route("
+    },
+    {
+      "source_path": "src/routes/customer_support.rs",
+      "line_number": 51,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/customer_support.rs",
+      "line_number": 55,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/customer_support.rs",
+      "line_number": 59,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/customer_support.rs",
+      "line_number": 63,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/customer_support.rs",
+      "line_number": 67,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/customer_support.rs",
+      "line_number": 77,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/customer_support.rs",
+      "line_number": 81,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/customer_support.rs",
+      "line_number": 85,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 14,
+      "declaration_text": ".route(\"/v1/admin/identity-sources\", get(list_identity_sources))"
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 15,
+      "declaration_text": ".route(\"/v1/admin/identity-sources\", post(create_identity_source))"
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 16,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 20,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 24,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 28,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 32,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 41,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 45,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 54,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 58,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine.rs",
+      "line_number": 41,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine.rs",
+      "line_number": 45,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine.rs",
+      "line_number": 49,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine.rs",
+      "line_number": 53,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine.rs",
+      "line_number": 57,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine.rs",
+      "line_number": 67,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine.rs",
+      "line_number": 71,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine.rs",
+      "line_number": 75,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine.rs",
+      "line_number": 79,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine.rs",
+      "line_number": 83,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/mfa.rs",
+      "line_number": 33,
+      "declaration_text": ".route(\"/v1/user/mfa/totp/enroll\", post(start_totp_enrollment))"
+    },
+    {
+      "source_path": "src/routes/mfa.rs",
+      "line_number": 34,
+      "declaration_text": ".route(\"/v1/user/mfa/totp/verify\", post(verify_totp_enrollment))"
+    },
+    {
+      "source_path": "src/routes/mfa.rs",
+      "line_number": 35,
+      "declaration_text": ".route(\"/v1/user/mfa/totp/reset\", post(reset_totp_enrollment))"
+    },
+    {
+      "source_path": "src/routes/mfa.rs",
+      "line_number": 36,
+      "declaration_text": ".route(\"/v1/user/mfa/verify\", post(verify_recent_mfa))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 27,
+      "declaration_text": ".route(\"/providers\", get(get_oauth_providers))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 28,
+      "declaration_text": ".route(\"/providers\", post(create_oauth_provider_handler))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 29,
+      "declaration_text": ".route(\"/providers/{provider_id}\", get(get_oauth_provider))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 30,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 34,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 39,
+      "declaration_text": ".route(\"/accounts\", get(get_user_oauth_accounts_handler))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 40,
+      "declaration_text": ".route(\"/link/start/{provider}\", post(begin_oauth_account_link))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 41,
+      "declaration_text": ".route(\"/link\", post(link_oauth_account_handler))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 42,
+      "declaration_text": ".route(\"/unlink/{provider}\", delete(unlink_oauth_account_handler))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 48,
+      "declaration_text": ".route(\"/login/{provider}\", get(oauth_login))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 49,
+      "declaration_text": ".route(\"/callback/{provider}\", get(oauth_callback))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 2021,
+      "declaration_text": ".route(\"/v1/auth/oauth/login/{provider}\", get(oauth_login))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 2022,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 2331,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 2335,
+      "declaration_text": ".route(\"/api/oauth/accounts\", get(get_user_oauth_accounts_handler))"
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 2336,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 2366,
+      "declaration_text": ".route(\"/v1/auth/token\", post(crate::handlers::auth_token))"
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 9,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 13,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 17,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 26,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 30,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 34,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 42,
+      "declaration_text": ".route(\"/v1/oidc/authorize\", get(oidc::authorize))"
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 43,
+      "declaration_text": ".route(\"/v1/oidc/login\", post(oidc::login))"
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 44,
+      "declaration_text": ".route(\"/v1/oidc/consent\", post(oidc::consent))"
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 45,
+      "declaration_text": ".route(\"/v1/oidc/logout\", post(oidc::logout))"
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 46,
+      "declaration_text": ".route(\"/v1/oidc/token\", post(oidc::token))"
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 47,
+      "declaration_text": ".route(\"/v1/oidc/userinfo\", get(oidc::userinfo))"
+    },
+    {
+      "source_path": "src/routes/oidc.rs",
+      "line_number": 48,
+      "declaration_text": ".route(\"/.well-known/openid-configuration\", get(oidc::discovery))"
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 28,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 32,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 36,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 40,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 44,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 54,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 58,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 62,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 66,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 70,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 74,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 78,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 82,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/organization.rs",
+      "line_number": 86,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 24,
+      "declaration_text": ".route(\"/v1/admin/principals\", get(list_principals_handler))"
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 25,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 29,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 33,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 37,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 41,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 45,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 49,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 53,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 57,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 61,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 65,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/principal.rs",
+      "line_number": 69,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 23,
+      "declaration_text": ".route(\"/roles\", get(get_roles))"
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 24,
+      "declaration_text": ".route(\"/roles\", post(create_role_handler))"
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 25,
+      "declaration_text": ".route(\"/roles/{role_id}\", get(get_role))"
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 26,
+      "declaration_text": ".route(\"/roles/{role_id}\", put(update_role_handler))"
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 27,
+      "declaration_text": ".route(\"/roles/{role_id}\", delete(delete_role_handler))"
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 28,
+      "declaration_text": ".route(\"/roles/{role_id}/changes\", get(list_role_changes_handler))"
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 29,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 34,
+      "declaration_text": ".route(\"/permissions\", get(get_permissions))"
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 35,
+      "declaration_text": ".route(\"/permissions\", post(create_permission_handler))"
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 36,
+      "declaration_text": ".route(\"/permissions/{permission_id}\", get(get_permission))"
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 37,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 41,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 45,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 49,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 54,
+      "declaration_text": ".route(\"/users/{user_id}/roles\", get(get_user_roles_handler))"
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 55,
+      "declaration_text": ".route(\"/users/{user_id}/roles\", post(assign_role_to_user_handler))"
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 56,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 60,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 65,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 69,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 73,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 77,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 82,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/rbac.rs",
+      "line_number": 86,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/resource.rs",
+      "line_number": 21,
+      "declaration_text": ".route(\"/v1/admin/resources\", get(list_resources_handler))"
+    },
+    {
+      "source_path": "src/routes/resource.rs",
+      "line_number": 22,
+      "declaration_text": ".route(\"/v1/admin/resources\", post(create_resource_handler))"
+    },
+    {
+      "source_path": "src/routes/resource.rs",
+      "line_number": 23,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/resource.rs",
+      "line_number": 27,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/resource.rs",
+      "line_number": 31,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/resource.rs",
+      "line_number": 35,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/resource.rs",
+      "line_number": 39,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/resource.rs",
+      "line_number": 43,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/service.rs",
+      "line_number": 13,
+      "declaration_text": "Router::new().route(\"/v1/service/token\", post(service_token))"
+    },
+    {
+      "source_path": "src/routes/service.rs",
+      "line_number": 19,
+      "declaration_text": "Router::new().route(\"/v1/service/introspect\", post(service_introspect))"
+    },
+    {
+      "source_path": "src/routes/service.rs",
+      "line_number": 25,
+      "declaration_text": ".route(\"/v1/admin/services\", get(list_services))"
+    },
+    {
+      "source_path": "src/routes/service.rs",
+      "line_number": 26,
+      "declaration_text": ".route(\"/v1/admin/services\", post(register_service))"
+    },
+    {
+      "source_path": "src/routes/service.rs",
+      "line_number": 27,
+      "declaration_text": ".route(\"/v1/admin/services/{service_id}\", get(get_service))"
+    },
+    {
+      "source_path": "src/routes/service.rs",
+      "line_number": 28,
+      "declaration_text": ".route(\"/v1/admin/services/{service_id}\", put(update_service))"
+    },
+    {
+      "source_path": "src/routes/service.rs",
+      "line_number": 29,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/setup.rs",
+      "line_number": 10,
+      "declaration_text": ".route(\"/setup\", get(setup_page))"
+    },
+    {
+      "source_path": "src/routes/setup.rs",
+      "line_number": 11,
+      "declaration_text": ".route(\"/setup/status-page\", get(setup_status_page))"
+    },
+    {
+      "source_path": "src/routes/setup.rs",
+      "line_number": 12,
+      "declaration_text": ".route(\"/setup/assets/{*path}\", get(setup_asset))"
+    },
+    {
+      "source_path": "src/routes/setup.rs",
+      "line_number": 13,
+      "declaration_text": ".route(\"/setup/status\", get(setup_status))"
+    },
+    {
+      "source_path": "src/routes/setup.rs",
+      "line_number": 14,
+      "declaration_text": ".route(\"/setup/initialize\", post(setup_initialize))"
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 146,
+      "declaration_text": ".route(\"/v1/admin/users\", get(list_users_handler))"
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 147,
+      "declaration_text": ".route(\"/v1/admin/users\", post(create_user_handler))"
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 148,
+      "declaration_text": ".route(\"/v1/admin/users/provision\", post(provision_user_handler))"
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 149,
+      "declaration_text": ".route(\"/v1/admin/users/{user_id}\", get(get_user_handler))"
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 150,
+      "declaration_text": ".route(\"/v1/admin/users/{user_id}\", put(update_user_handler))"
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 151,
+      "declaration_text": ".route(\"/v1/admin/users/{user_id}\", delete(delete_user_handler))"
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 152,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 156,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 160,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 164,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 168,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 172,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 180,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 184,
+      "declaration_text": ".route(\"/v1/user/change-password\", post(change_password_handler))"
+    }
+  ]
+}
