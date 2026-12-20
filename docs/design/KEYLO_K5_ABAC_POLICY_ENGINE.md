@@ -54,7 +54,7 @@
 
 版本生命周期测试位于 `tests/k5_policy_lifecycle.rs`，覆盖发布、回滚、非法转换、模拟和 published 评估。
 
-策略管理服务测试位于 `tests/k5_policy_management.rs`，覆盖权限边界、策略校验、模拟、发布和回滚。
+策略管理服务测试位于 `tests/k5_policy_management.rs`，覆盖权限边界、权限撤销后的后续拒绝、策略校验、模拟、发布和回滚。
 
 数据范围过滤测试位于 `tests/k5_data_scope_filter.rs`，覆盖拒绝优先、稳定分页、重复 ID、行数上限、缺少属性和评估预算。
 

@@ -52,6 +52,44 @@ fn rejects_missing_permission_before_lifecycle_mutation() {
 }
 
 #[test]
+fn revoked_publish_permission_denies_follow_up_without_mutating_catalog() {
+    let mut service = PolicyManagementService::new("k5.revocation").unwrap();
+    let version = draft_version(
+        service
+            .handle(
+                &actor(POLICY_WRITE_PERMISSION),
+                PolicyManagementRequest::CreateDraft {
+                    policy: policy("k5.revocation", "subject.active"),
+                },
+            )
+            .unwrap(),
+    );
+
+    let revoked = service
+        .handle(
+            &PolicyManagementActor::default(),
+            PolicyManagementRequest::Publish { version },
+        )
+        .expect_err("revoked publish permission must deny the follow-up request");
+    assert_eq!(
+        revoked,
+        PolicyManagementError::PermissionDenied {
+            permission: POLICY_PUBLISH_PERMISSION,
+        }
+    );
+    assert_eq!(service.published_version(), None);
+    assert_eq!(
+        service
+            .handle(
+                &actor(POLICY_PUBLISH_PERMISSION),
+                PolicyManagementRequest::Publish { version },
+            )
+            .unwrap(),
+        PolicyManagementResponse::Published { version }
+    );
+}
+
+#[test]
 fn validates_simulates_and_publishes_with_typed_responses() {
     let mut service = PolicyManagementService::new("k5.management").unwrap();
     let validate = service
