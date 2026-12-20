@@ -7520,6 +7520,9 @@ mod tests {
 
             let status_resp = server.get("/setup/status").await;
             assert_eq!(status_resp.status_code(), StatusCode::NOT_FOUND);
+
+            let asset_resp = server.get("/setup/assets/app.js").await;
+            assert_eq!(asset_resp.status_code(), StatusCode::NOT_FOUND);
         }
 
         #[tokio::test]

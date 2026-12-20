@@ -125,3 +125,15 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 - 真实生产运行角色授权、部署 schema、远程 CI、外部消费者兼容和生产运维证据。
 
 因此，本记录的状态是“局部回归通过，K4 实施中”。不得将本记录写成 K4 阶段完成或生产发布证据。
+
+## Service、Setup 和公开协议边界
+
+以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：
+
+- service integration 路由要求 service token、`admin-backend` audience、`read` scope、live service 状态和 introspection 开关。
+- service introspection 路由要求有效 service token、`read` scope、live service 状态和 introspection 开关。
+- setup 页面、状态和初始化路由要求 `ENABLE_SETUP_WIZARD`，初始化完成后再次初始化返回拒绝。
+- setup asset 路由在 setup wizard 关闭时返回 404，避免配置关闭后继续暴露 setup 资源。
+- public health、JWKS、token 和 OAuth/OIDC 路由继续使用各自的协议校验、state/client binding 和公开输入限制。
+
+本节记录的是现有检查和定向负例边界。它不替代真实 service consumer、外部 IdP 或生产 setup 配置验收。
