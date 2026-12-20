@@ -7682,5 +7682,104 @@ mod tests {
                 assert!(!detail.contains("deny"));
             }
         }
+
+        #[tokio::test]
+        #[ignore = "requires an isolated PostgreSQL 17 database; run in the K5 Rust acceptance step"]
+        async fn test_k5_policy_permission_denial_audit_for_human_admin() {
+            let database_url = required_test_database_url();
+            let pool = db::init_db_pool(&database_url)
+                .await
+                .expect("policy denial fixture pool must connect");
+            db::run_migrations(&pool)
+                .await
+                .expect("policy denial fixture migrations must apply");
+            let suffix = uuid::Uuid::new_v4().simple().to_string();
+            let username = format!("k5-policy-admin-{suffix}");
+            let password = "K5PolicyAdmin#123";
+            let user = db::create_user_with_email_verified_as_class(
+                &pool,
+                &username,
+                &format!("{username}@example.test"),
+                Some(password),
+                true,
+                keylo::models::USER_CLASS_INTERNAL_EMPLOYEE,
+            )
+            .await
+            .expect("human policy administrator must be created");
+            let admin_role_id = sqlx::query_scalar::<_, String>(
+                "SELECT id FROM roles WHERE name = 'admin' AND scope = 'platform' LIMIT 1",
+            )
+            .fetch_one(&pool)
+            .await
+            .expect("admin role must exist");
+            let admin_full_permission_id = sqlx::query_scalar::<_, String>(
+                "SELECT id FROM permissions WHERE name = 'admin.full' LIMIT 1",
+            )
+            .fetch_one(&pool)
+            .await
+            .expect("admin.full permission must exist");
+            db::assign_role_to_user(&pool, &user.id, &admin_role_id)
+                .await
+                .expect("human policy administrator must receive admin role");
+            sqlx::query("DELETE FROM role_permissions WHERE role_id = $1 AND permission_id = $2")
+                .bind(&admin_role_id)
+                .bind(&admin_full_permission_id)
+                .execute(&pool)
+                .await
+                .expect("admin.full must be removed from the isolated fixture role");
+
+            let server = setup_database_test_server().await;
+            let login = server
+                .post("/v1/auth/token")
+                .json(&json!({"client_id": username, "client_secret": password}))
+                .await;
+            login.assert_status_ok();
+            let access_token = login.json::<serde_json::Value>()["access_token"]
+                .as_str()
+                .expect("human policy administrator token must exist")
+                .to_owned();
+            let response = server
+                .post("/v1/admin/abac/policies/validate")
+                .add_header("Authorization", format!("Bearer {access_token}"))
+                .json(&json!({"id": "k5.denied", "deny": [], "allow": []}))
+                .await;
+            assert_eq!(response.status_code(), StatusCode::FORBIDDEN);
+
+            let audit_rows = sqlx::query_as::<_, (String, Option<String>)>(
+                "SELECT event_type, detail
+                 FROM audit_logs
+                 WHERE event_type = 'abac.policy.permission_denied'
+                   AND actor = $1
+                 ORDER BY created_at DESC
+                 LIMIT 1",
+            )
+            .bind(&user.id)
+            .fetch_optional(&pool)
+            .await
+            .expect("permission denial audit query must succeed")
+            .expect("permission denial audit row must exist");
+            assert_eq!(audit_rows.0, "abac.policy.permission_denied");
+            let detail = audit_rows.1.expect("permission denial detail must exist");
+            assert!(detail.contains("permission=abac.policy.validate"));
+            assert!(detail.contains("/v1/admin/abac/policies/validate"));
+            assert!(!detail.contains("k5.denied"));
+            assert!(!detail.contains("allow"));
+            assert!(!detail.contains("deny"));
+
+            sqlx::query(
+                "INSERT INTO role_permissions (role_id, permission_id)
+                 VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            )
+            .bind(&admin_role_id)
+            .bind(&admin_full_permission_id)
+            .execute(&pool)
+            .await
+            .expect("isolated admin.full role permission must be restored");
+            sqlx::query("DELETE FROM users WHERE id = $1")
+                .bind(&user.id)
+                .execute(&pool)
+                .await
+                .expect("human policy administrator fixture must be removed");
+        }
     }
 }
