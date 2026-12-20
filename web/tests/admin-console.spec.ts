@@ -160,6 +160,70 @@ test('admin console reports a forbidden user write without changing the row', as
   await expect(page.getByRole('button', { name: '停用 alice' })).toBeVisible();
 });
 
+test('admin console creates a role and appends the API response', async ({ page }) => {
+  await mockAdminData(page);
+  let requestBody: unknown;
+  await page.route('**/api/rbac/roles', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.fallback();
+      return;
+    }
+    requestBody = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        success: true,
+        data: {
+          id: 'role-2',
+          name: 'support_operator',
+          description: 'Support operator',
+          assignable_to: 'user',
+          scope: 'platform'
+        }
+      }
+    });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '角色与权限' }).click();
+  await page.getByLabel('角色名称').fill('support_operator');
+  await page.getByLabel('描述（可选）').fill('Support operator');
+  await page.getByLabel('可分配给').selectOption('user');
+  await page.getByRole('button', { name: '创建角色' }).click();
+
+  await expect(page.getByRole('status', { name: '角色管理状态' })).toHaveText('角色已创建。');
+  await expect(page.getByText('support_operator', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('角色名称')).toHaveValue('');
+  expect(requestBody).toEqual({
+    name: 'support_operator',
+    description: 'Support operator',
+    assignable_to: 'user'
+  });
+});
+
+test('admin console reports a forbidden role write and keeps the form data', async ({ page }) => {
+  await mockAdminData(page);
+  await page.route('**/api/rbac/roles', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '角色与权限' }).click();
+  await page.getByLabel('角色名称').fill('restricted_operator');
+  await page.getByLabel('描述（可选）').fill('Restricted operator');
+  await page.getByRole('button', { name: '创建角色' }).click();
+
+  await expect(page.getByRole('status', { name: '角色管理状态' })).toHaveText('没有权限创建角色（403）。');
+  await expect(page.getByLabel('角色名称')).toHaveValue('restricted_operator');
+  await expect(page.getByText('restricted_operator', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '创建角色' })).toBeEnabled();
+});
+
 test('admin console exposes a retry action after a dashboard read error', async ({ page }) => {
   await mockAdminData(page);
   let userRequests = 0;

@@ -375,7 +375,14 @@ function AdminPage() {
         />
       ) : null}
       {tab === 'clients' ? <AdminClients clients={clients} /> : null}
-      {tab === 'access' ? <AdminAccess roles={roles} permissions={permissions} /> : null}
+      {tab === 'access' ? (
+        <AdminAccess
+          roles={roles}
+          permissions={permissions}
+          token={token}
+          onRoleCreated={(role) => setRoles((current) => [...current, role])}
+        />
+      ) : null}
     </main>
   );
 }
@@ -442,10 +449,107 @@ function AdminClients({ clients }: { clients: AdminClient[] }) {
   );
 }
 
-function AdminAccess({ roles, permissions }: { roles: AdminRole[]; permissions: AdminPermission[] }) {
+function AdminAccess({
+  roles,
+  permissions,
+  token,
+  onRoleCreated
+}: {
+  roles: AdminRole[];
+  permissions: AdminPermission[];
+  token: string;
+  onRoleCreated: (role: AdminRole) => void;
+}) {
+  const [roleName, setRoleName] = useState('');
+  const [roleDescription, setRoleDescription] = useState('');
+  const [roleAssignableTo, setRoleAssignableTo] = useState('all');
+  const [creatingRole, setCreatingRole] = useState(false);
+  const [roleMessage, setRoleMessage] = useState('');
+
+  async function createRole(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = roleName.trim();
+    if (!name) {
+      setRoleMessage('角色名称不能为空。');
+      return;
+    }
+
+    setCreatingRole(true);
+    setRoleMessage('正在创建角色...');
+    try {
+      const response = await fetch('/api/rbac/roles', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          name,
+          description: roleDescription.trim() || undefined,
+          assignable_to: roleAssignableTo
+        })
+      });
+      if (response.status === 403) {
+        throw new Error('HTTP 403');
+      }
+      const body = await readJson<{ data?: AdminRole }>(response);
+      if (!body.data) {
+        throw new Error('创建角色响应缺少角色数据。');
+      }
+      onRoleCreated(body.data);
+      setRoleName('');
+      setRoleDescription('');
+      setRoleAssignableTo('all');
+      setRoleMessage('角色已创建。');
+    } catch (error) {
+      const detail = apiErrorMessage(error, '创建角色失败。');
+      setRoleMessage(detail.includes('403') ? '没有权限创建角色（403）。' : detail);
+    } finally {
+      setCreatingRole(false);
+    }
+  }
+
   return (
     <div className="admin-access-grid">
-      <section className="panel admin-panel"><div className="panel-title"><h2>角色</h2><span>{roles.length} 条</span></div>
+      <section className="panel admin-panel">
+        <div className="panel-title"><h2>角色</h2><span>{roles.length} 条</span></div>
+        <form className="admin-create-form" onSubmit={(event) => void createRole(event)}>
+          <label htmlFor="admin-role-name">角色名称</label>
+          <input
+            id="admin-role-name"
+            name="name"
+            required
+            value={roleName}
+            onChange={(event) => setRoleName(event.target.value)}
+          />
+          <label htmlFor="admin-role-description">描述（可选）</label>
+          <input
+            id="admin-role-description"
+            name="description"
+            value={roleDescription}
+            onChange={(event) => setRoleDescription(event.target.value)}
+          />
+          <label htmlFor="admin-role-assignable-to">可分配给</label>
+          <select
+            id="admin-role-assignable-to"
+            name="assignable_to"
+            value={roleAssignableTo}
+            onChange={(event) => setRoleAssignableTo(event.target.value)}
+          >
+            <option value="all">全部主体</option>
+            <option value="user">用户</option>
+            <option value="service">服务</option>
+            <option value="client">客户端</option>
+          </select>
+          <div className="actions">
+            <button type="submit" disabled={creatingRole}>
+              {creatingRole ? '创建中...' : '创建角色'}
+            </button>
+          </div>
+          <p className="status" role="status" aria-live="polite" aria-label="角色管理状态">
+            {roleMessage}
+          </p>
+        </form>
         {roles.length === 0 ? <p className="empty-state">暂无角色数据。</p> : <ul className="compact-list">{roles.map((role) => <li key={role.id}><strong>{role.name}</strong><span>{role.scope ?? 'platform'}</span></li>)}</ul>}
       </section>
       <section className="panel admin-panel"><div className="panel-title"><h2>权限</h2><span>{permissions.length} 条</span></div>
