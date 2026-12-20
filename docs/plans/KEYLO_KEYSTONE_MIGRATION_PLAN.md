@@ -87,7 +87,8 @@ K8 退出条件已覆盖双实例争抢、执行崩溃和租约恢复、续租�
 `748fceb` 完成机器可读消费者兼容矩阵：登记 6 个已知或未决消费者，记录 contracts、evidence、decision、required adapters 和 unverified boundaries；Admin Web/ForgeLab 保持 `defer`，unknown production consumers 要求 `manual-review`。矩阵不连接网络、数据库或生产资源，不证明真实浏览器或客户端兼容。
 `a42a4e9` 修复 Docker 构建上下文中的 compile-time fixture allowlist。Docker 29.10.1/Compose 5.8.1 在本机 arm64 构建临时 scratch 镜像 `keylo-k10-local:a42a4e9`，镜像 digest 为 `sha256:3593d4762ec8246d09f68804ed104d7b5b35a57ccfb2266d908204981be7ab55`。使用仓库 `.venv` 的 Python 3.13.18 执行 `scripts/check_production_compose.py --image keylo-k10-local:a42a4e9`，完整本地矩阵退出码为 0，覆盖启动、setup、readiness、JWT 恢复、Redis 故障与 ACL、PostgreSQL 运行角色边界、OAuth 状态与令牌计数、登录锁定和 OAuth 协议检查。临时 Compose 资源、容器、卷和凭据已清理，持久 `keylo-redis8` 未停止。系统 `python3` 因缺少 `cryptography` 未执行该脚本，改用仓库 `.venv` 完成验收。
 `27d9d18` 新增离线 release gate 单元测试，`python3 scripts/test_release_gate.py` 5/5、`python3 -m py_compile scripts/release_gate.py scripts/test_release_gate.py` 通过；该测试不访问网络、不创建 Tag/Release、不修改仓库版本。
-上述镜像证据只覆盖本机 linux/arm64 本地 Compose smoke，不代表 amd64、GHCR、SBOM、provenance、Tag、Release 或生产部署。剩余范围：Release 资产、升级/回滚证据，以及 K11 的实际消费者迁移。生产迁移仍需独立受控窗口。
+`e59328d` 完成合成升级/回滚演练：从 pre-upgrade migration cutoff 创建合成 User、Principal、Membership、Session、token_hash 撤销记录和审计记录，使用 PostgreSQL `TEMPLATE` 保存升级前恢复点；升级副本执行当前 migrations 两次并写入应用、撤销和审计标记，再恢复到新的 rollback target。恢复目标保留升级前 ledger、核心行、Session、撤销和审计状态，应用表和升级后写入不存在。该测试明确记录回滚产生的数据损失边界，不运行旧二进制连接新 schema，不证明生产 WAL/PITR、跨集群恢复或生产回滚窗口。fresh PostgreSQL 17 `upgrade_rollback_rehearsal` 1/1，`cargo fmt`、workspace check 和严格 Clippy 通过。
+上述镜像证据只覆盖本机 linux/arm64 本地 Compose smoke，升级/回滚证据只覆盖合成同集群恢复，不代表 amd64、GHCR、SBOM、provenance、Tag、Release、旧二进制兼容或生产部署。剩余范围：Release 资产、版本目标、生产候选性能/安全和 K11 的实际消费者迁移。生产迁移仍需独立受控窗口。
 完成隔离环境 Keystone 数据迁移演练、功能兼容、备份/还原、生产候选性能与安全、发布准备。核心 3.0 可在 ForgeLab 未切换时发行，前提是核心范围验收通过且明确兼容与未完成集成边界。发布遵守现行规范，不复用原 RC 授权。
 退出：所有核心门禁、Release 资产、真实镜像、升级/回滚证据通过；生产迁移仍需独立受控窗口。
 
