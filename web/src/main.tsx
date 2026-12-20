@@ -248,6 +248,8 @@ function AdminPage() {
   const [loadError, setLoadError] = useState(false);
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
   const [updatingClientId, setUpdatingClientId] = useState<string | null>(null);
+  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
+  const [updatingIdentitySourceId, setUpdatingIdentitySourceId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
 
   async function loadDashboard(nextToken: string) {
@@ -358,6 +360,72 @@ function AdminPage() {
     }
   }
 
+  async function revokeSession(session: AdminRefreshSession) {
+    if (session.revoked_at !== null && session.revoked_at !== undefined) {
+      return;
+    }
+    setRevokingSessionId(session.id);
+    setMessage('正在撤销会话...');
+    try {
+      const response = await fetch(
+        `/v1/admin/refresh-sessions/${encodeURIComponent(session.id)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        }
+      );
+      if (response.status === 403) {
+        throw new Error('HTTP 403');
+      }
+      await readJson(response);
+      setSessions((current) =>
+        current.map((item) =>
+          item.id === session.id
+            ? { ...item, revoked_at: Math.floor(Date.now() / 1000), revoke_reason: 'admin_revoked' }
+            : item
+        )
+      );
+      setMessage('会话已撤销。');
+    } catch (error) {
+      const detail = apiErrorMessage(error, '撤销会话失败。');
+      setMessage(detail.includes('403') ? '没有权限撤销会话（403）。' : detail);
+    } finally {
+      setRevokingSessionId(null);
+    }
+  }
+
+  async function updateIdentitySourceStatus(source: AdminIdentitySource) {
+    const active = source.active === false;
+    setUpdatingIdentitySourceId(source.id);
+    setMessage(active ? '正在启用身份源...' : '正在停用身份源...');
+    try {
+      const response = await fetch(
+        `/v1/admin/identity-sources/${encodeURIComponent(source.id)}`,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ active })
+        }
+      );
+      if (response.status === 403) {
+        throw new Error('HTTP 403');
+      }
+      const updated = await readJson<AdminIdentitySource>(response);
+      setIdentitySources((current) =>
+        current.map((item) => (item.id === source.id ? { ...item, ...updated, active } : item))
+      );
+      setMessage(active ? '身份源已启用。' : '身份源已停用。');
+    } catch (error) {
+      const detail = apiErrorMessage(error, '更新身份源状态失败。');
+      setMessage(detail.includes('403') ? '没有权限更新身份源（403）。' : detail);
+    } finally {
+      setUpdatingIdentitySourceId(null);
+    }
+  }
+
   async function login(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
@@ -391,6 +459,8 @@ function AdminPage() {
     setLoadError(false);
     setUpdatingUserId(null);
     setUpdatingClientId(null);
+    setRevokingSessionId(null);
+    setUpdatingIdentitySourceId(null);
     setClientSecret('');
     setMessage('已退出管理控制台。');
   }
@@ -546,9 +616,21 @@ function AdminPage() {
           }
         />
       ) : null}
-      {tab === 'sessions' ? <AdminSessions sessions={sessions} loading={loading} /> : null}
+      {tab === 'sessions' ? (
+        <AdminSessions
+          sessions={sessions}
+          loading={loading}
+          revokingSessionId={revokingSessionId}
+          onRevoke={(session) => void revokeSession(session)}
+        />
+      ) : null}
       {tab === 'identity-sources' ? (
-        <AdminIdentitySources identitySources={identitySources} loading={loading} />
+        <AdminIdentitySources
+          identitySources={identitySources}
+          loading={loading}
+          updatingIdentitySourceId={updatingIdentitySourceId}
+          onUpdateStatus={(source) => void updateIdentitySourceStatus(source)}
+        />
       ) : null}
     </main>
   );
@@ -843,13 +925,23 @@ function formatAdminTimestamp(value: number | null | undefined): string {
   return Number.isNaN(timestamp.getTime()) ? '—' : timestamp.toLocaleString();
 }
 
-function AdminSessions({ sessions, loading }: { sessions: AdminRefreshSession[]; loading: boolean }) {
+function AdminSessions({
+  sessions,
+  loading,
+  revokingSessionId,
+  onRevoke
+}: {
+  sessions: AdminRefreshSession[];
+  loading: boolean;
+  revokingSessionId: string | null;
+  onRevoke: (session: AdminRefreshSession) => void;
+}) {
   return (
     <section className="panel admin-panel">
       <div className="panel-title"><h2 id="admin-sessions-heading">会话</h2><span>{sessions.length} 条</span></div>
       {loading ? <p className="empty-state">正在读取会话数据...</p> : sessions.length === 0 ? <p className="empty-state">暂无会话数据。</p> : (
         <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="admin-sessions-heading">
-          <table><caption className="visually-hidden">刷新会话列表</caption><thead><tr><th scope="col">会话 ID</th><th scope="col">主体</th><th scope="col">客户端</th><th scope="col">组织</th><th scope="col">登录地址</th><th scope="col">签发时间</th><th scope="col">到期时间</th><th scope="col">状态</th></tr></thead>
+          <table><caption className="visually-hidden">刷新会话列表</caption><thead><tr><th scope="col">会话 ID</th><th scope="col">主体</th><th scope="col">客户端</th><th scope="col">组织</th><th scope="col">登录地址</th><th scope="col">签发时间</th><th scope="col">到期时间</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
             <tbody>{sessions.map((session) => (
               <tr key={session.id}>
                 <td>{session.id}</td>
@@ -860,6 +952,24 @@ function AdminSessions({ sessions, loading }: { sessions: AdminRefreshSession[];
                 <td>{formatAdminTimestamp(session.issued_at)}</td>
                 <td>{formatAdminTimestamp(session.expires_at)}</td>
                 <td>{session.revoked_at === null || session.revoked_at === undefined ? '有效' : '已撤销'}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="secondary compact-button"
+                    aria-label={`${session.revoked_at === null || session.revoked_at === undefined ? '撤销' : '已撤销'}会话 ${session.id}`}
+                    onClick={() => onRevoke(session)}
+                    disabled={
+                      revokingSessionId === session.id ||
+                      (session.revoked_at !== null && session.revoked_at !== undefined)
+                    }
+                  >
+                    {revokingSessionId === session.id
+                      ? '处理中...'
+                      : session.revoked_at === null || session.revoked_at === undefined
+                        ? '撤销'
+                        : '已撤销'}
+                  </button>
+                </td>
               </tr>
             ))}</tbody>
           </table>
@@ -869,13 +979,23 @@ function AdminSessions({ sessions, loading }: { sessions: AdminRefreshSession[];
   );
 }
 
-function AdminIdentitySources({ identitySources, loading }: { identitySources: AdminIdentitySource[]; loading: boolean }) {
+function AdminIdentitySources({
+  identitySources,
+  loading,
+  updatingIdentitySourceId,
+  onUpdateStatus
+}: {
+  identitySources: AdminIdentitySource[];
+  loading: boolean;
+  updatingIdentitySourceId: string | null;
+  onUpdateStatus: (source: AdminIdentitySource) => void;
+}) {
   return (
     <section className="panel admin-panel">
       <div className="panel-title"><h2 id="admin-identity-sources-heading">身份源</h2><span>{identitySources.length} 条</span></div>
       {loading ? <p className="empty-state">正在读取身份源数据...</p> : identitySources.length === 0 ? <p className="empty-state">暂无身份源数据。</p> : (
         <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="admin-identity-sources-heading">
-          <table><caption className="visually-hidden">身份源列表</caption><thead><tr><th scope="col">名称</th><th scope="col">类型</th><th scope="col">组织</th><th scope="col">用户类型</th><th scope="col">JIT</th><th scope="col">自动关联</th><th scope="col">状态</th></tr></thead>
+          <table><caption className="visually-hidden">身份源列表</caption><thead><tr><th scope="col">名称</th><th scope="col">类型</th><th scope="col">组织</th><th scope="col">用户类型</th><th scope="col">JIT</th><th scope="col">自动关联</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
             <tbody>{identitySources.map((source) => (
               <tr key={source.id}>
                 <td><strong>{source.display_name || source.name}</strong><br /><span className="muted-detail">{source.name}</span></td>
@@ -885,6 +1005,21 @@ function AdminIdentitySources({ identitySources, loading }: { identitySources: A
                 <td>{source.jit_enabled ? '启用' : '停用'}</td>
                 <td>{source.auto_link_enabled ? '启用' : '停用'}</td>
                 <td>{source.active === false ? '停用' : '启用'}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="secondary compact-button"
+                    aria-label={`${source.active === false ? '启用' : '停用'} ${source.display_name || source.name}`}
+                    onClick={() => onUpdateStatus(source)}
+                    disabled={updatingIdentitySourceId === source.id}
+                  >
+                    {updatingIdentitySourceId === source.id
+                      ? '处理中...'
+                      : source.active === false
+                        ? '启用'
+                        : '停用'}
+                  </button>
+                </td>
               </tr>
             ))}</tbody>
           </table>

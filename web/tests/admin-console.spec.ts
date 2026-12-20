@@ -454,6 +454,91 @@ test('admin console renders read-only refresh sessions and identity sources', as
   await expect(page.getByText('oidc_upstream', { exact: true })).toBeVisible();
 });
 
+test('admin console revokes a refresh session and updates its state', async ({ page }) => {
+  await mockAdminData(page);
+  let requestMethod = '';
+  await page.route('**/v1/admin/refresh-sessions/session-1', async (route) => {
+    requestMethod = route.request().method();
+    await route.fulfill({ json: { success: true, message: 'Refresh session revoked successfully' } });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '会话' }).click();
+  await page.getByRole('button', { name: '撤销会话 session-1' }).click();
+
+  await expect(page.getByRole('status')).toHaveText('会话已撤销。');
+  expect(requestMethod).toBe('DELETE');
+  await expect(page.getByRole('cell', { name: '已撤销', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '已撤销会话 session-1' })).toBeDisabled();
+});
+
+test('admin console preserves a refresh session after forbidden revoke', async ({ page }) => {
+  await mockAdminData(page);
+  await page.route('**/v1/admin/refresh-sessions/session-1', async (route) => {
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '会话' }).click();
+  await page.getByRole('button', { name: '撤销会话 session-1' }).click();
+
+  await expect(page.getByRole('status')).toHaveText('没有权限撤销会话（403）。');
+  await expect(page.getByText('有效', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '撤销会话 session-1' })).toBeEnabled();
+});
+
+test('admin console updates an identity source status and reflects the API response', async ({ page }) => {
+  await mockAdminData(page);
+  let requestBody: unknown;
+  await page.route('**/v1/admin/identity-sources/source-1', async (route) => {
+    requestBody = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        id: 'source-1',
+        name: 'corp-oidc',
+        source_type: 'oidc_upstream',
+        display_name: '企业 OIDC',
+        active: false,
+        jit_enabled: true,
+        auto_link_enabled: true,
+        allowed_user_class: 'internal_employee',
+        organization_strategy: 'fixed',
+        organization_id: 'org-1',
+        config: { client_secret: '[REDACTED]' }
+      }
+    });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '身份源' }).click();
+  await page.getByRole('button', { name: '停用 企业 OIDC' }).click();
+
+  await expect(page.getByRole('status')).toHaveText('身份源已停用。');
+  expect(requestBody).toEqual({ active: false });
+  await expect(page.getByRole('button', { name: '启用 企业 OIDC' })).toBeVisible();
+});
+
+test('admin console preserves an identity source after forbidden status update', async ({ page }) => {
+  await mockAdminData(page);
+  await page.route('**/v1/admin/identity-sources/source-1', async (route) => {
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '身份源' }).click();
+  await page.getByRole('button', { name: '停用 企业 OIDC' }).click();
+
+  await expect(page.getByRole('status')).toHaveText('没有权限更新身份源（403）。');
+  await expect(page.getByRole('button', { name: '停用 企业 OIDC' })).toBeEnabled();
+  await expect(
+    page.getByRole('row').filter({ hasText: '企业 OIDC' }).getByRole('cell', { name: '启用', exact: true })
+  ).toHaveCount(3);
+});
+
 test('admin console shows the session loading state while the API is pending', async ({ page }) => {
   await mockAdminData(page);
   let releaseRequest!: () => void;
