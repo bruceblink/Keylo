@@ -962,7 +962,49 @@ PostgreSQL 备份或还原点恢复，并按受控运维流程检查删除状态
 监控摘要都在 PostgreSQL 明确选择 Global 或已核验 Tenant 的事务中读取，缺少有效范围时
 由 RLS 拒绝读取。
 
-### 7.12 Refresh Session 与会话策略
+### 7.12 用户菜单
+
+用户菜单接口只返回当前签名用户可以看到的 active `keylo/menu` 资源。接口固定应用和资源类型，
+调用方不能通过查询参数把菜单接口转换成任意资源或权限查询。接口需要用户 access token 和
+`user.self` 权限；它会重新核验 Principal 以及请求中的 active Organization membership。
+菜单数据用于导航显示，不承担授权判断。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/user/menus` | 返回当前用户的有效菜单树 |
+
+响应的 `data` 是资源树数组。没有有效菜单时返回空数组。停用、删除或缺少有效权限的菜单及其
+不可见分支不会出现在响应中。匿名请求返回 `401`；Principal 停用、Organization membership
+失效或数据库范围不匹配时拒绝请求。该接口复用既有 effective resource tree 读取逻辑，
+不会修改角色、权限或菜单资源。
+
+### 7.13 Passkey 与敏感操作认证
+
+Passkey 接口使用 `webauthn-rs 0.6.3` 完成 WebAuthn 注册和断言验证。服务端保存凭据公钥、
+凭据计数器和撤销状态，不保存私钥。注册和认证 ceremony state 只保存在服务端，并通过
+`challenge_id` 关联；challenge 默认有效期为 300 秒，消费是一次性的，过期或重放都会拒绝。
+凭据和 challenge 使用 PostgreSQL `SELF` RLS 范围，不能读取其他用户的记录。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/user/passkeys` | 列出当前用户启用的 Passkey 元数据 |
+| DELETE | `/v1/user/passkeys/{passkey_id}` | 撤销当前用户的 Passkey；操作需要近期 MFA/Passkey 验证 |
+| POST | `/v1/user/passkeys/registration/options` | 创建注册 options 和一次性 `challenge_id` |
+| POST | `/v1/user/passkeys/registration/complete` | 提交注册 credential，完成公钥保存 |
+| POST | `/v1/user/passkeys/authentication/options` | 创建断言 options 和一次性 `challenge_id` |
+| POST | `/v1/user/passkeys/authentication/complete` | 验证断言、更新计数器并写入近期认证证明 |
+
+注册完成请求包含 `challenge_id`、WebAuthn `credential` 和可选的显示名称。认证完成请求包含
+`challenge_id` 和断言 credential。服务端会校验 RP ID、origin、签名、用户绑定和凭据计数器；
+验证成功后，当前 access token 可以用于需要近期认证的敏感操作。Passkey origin 从配置的 OIDC
+issuer 派生，生产要求 HTTPS；内部 HTTP 只有在显式启用内部 HTTP 配置时允许。
+
+Passkey 注册、验证和撤销写入业务审计。匿名请求、其他用户的 `passkey_id`、错误 origin、
+过期 challenge、重复 challenge 和已撤销凭据都会拒绝。当前 Rust/PostgreSQL 验收覆盖
+迁移重放、SELF RLS、一次性消费、过期和撤销；真实浏览器、硬件认证器、生产 RP ID/origin
+和跨设备认证尚未完成验收。
+
+### 7.14 Refresh Session 与会话策略
 
 Keylo 2.0 使用 refresh session 作为稳定会话索引：
 
