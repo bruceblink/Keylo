@@ -3329,6 +3329,28 @@ mod tests {
         let service_login_body: serde_json::Value = service_login_resp.json();
         assert_eq!(service_login_body["expires_in"], 120);
         assert_eq!(service_login_body["scope"], "read");
+
+        let wrong_audience = server
+            .post("/v1/service/token")
+            .json(&json!({
+                "service_id": service_id,
+                "service_secret": "service-secret",
+                "audience": "other-service",
+                "scope": "read"
+            }))
+            .await;
+        assert_eq!(wrong_audience.status_code(), StatusCode::FORBIDDEN);
+
+        let wrong_scope = server
+            .post("/v1/service/token")
+            .json(&json!({
+                "service_id": service_id,
+                "service_secret": "service-secret",
+                "audience": "inventory-svc",
+                "scope": "admin"
+            }))
+            .await;
+        assert_eq!(wrong_scope.status_code(), StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]
