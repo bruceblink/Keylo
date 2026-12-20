@@ -76,6 +76,24 @@ fn enforce_registered_operation_boundary(
     }
 }
 
+/// Select the registry boundary context from the route's declared access type.
+///
+/// The authentication layer runs before the route-family middleware. Admin
+/// routes therefore need the Admin/PlatformAdmin boundary here so an admin
+/// access token can reach the live administrator check. User and legacy
+/// authenticated routes retain the client application scope.
+fn authenticated_boundary_context(
+    method: &Method,
+    path: &str,
+) -> (Option<AccessType>, Option<&'static str>) {
+    match operation_pdp::access_type_for_request(method, path) {
+        Ok(AccessType::Admin) => (Some(AccessType::Admin), Some("admin")),
+        Ok(AccessType::PlatformAdmin) => (Some(AccessType::PlatformAdmin), Some("admin")),
+        Ok(AccessType::User) => (Some(AccessType::User), Some("client")),
+        Ok(_) | Err(_) => (Some(AccessType::Authenticated), Some("client")),
+    }
+}
+
 pub async fn public_operation_pdp_middleware(
     request: Request<Body>,
     next: Next,
@@ -299,10 +317,12 @@ pub async fn auth_middleware(
         }
     }
 
+    let (boundary_access_type, boundary_application_scope) =
+        authenticated_boundary_context(request.method(), request.uri().path());
     if let Some(response) = enforce_registered_operation_boundary(
         &request,
-        Some(AccessType::Authenticated),
-        Some("client"),
+        boundary_access_type,
+        boundary_application_scope,
         claims.organization_id.as_deref().or(Some("global")),
     ) {
         return Ok(response);
@@ -869,4 +889,39 @@ pub async fn service_read_authorization_middleware(
     }
 
     Ok(next.run(request).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::authenticated_boundary_context;
+    use crate::api_registry::AccessType;
+    use axum::http::Method;
+
+    #[test]
+    fn admin_registry_routes_use_admin_boundary_context() {
+        assert_eq!(
+            authenticated_boundary_context(&Method::GET, "/v1/admin/users"),
+            (Some(AccessType::Admin), Some("admin"))
+        );
+        assert_eq!(
+            authenticated_boundary_context(&Method::GET, "/api/rbac/roles"),
+            (Some(AccessType::Admin), Some("admin"))
+        );
+        assert_eq!(
+            authenticated_boundary_context(&Method::GET, "/v1/admin/refresh-sessions"),
+            (Some(AccessType::Admin), Some("admin"))
+        );
+    }
+
+    #[test]
+    fn user_and_legacy_routes_keep_authenticated_client_boundary() {
+        assert_eq!(
+            authenticated_boundary_context(&Method::POST, "/v1/user/change-password"),
+            (Some(AccessType::User), Some("client"))
+        );
+        assert_eq!(
+            authenticated_boundary_context(&Method::GET, "/v1/unknown-legacy-route"),
+            (Some(AccessType::Authenticated), Some("client"))
+        );
+    }
 }
