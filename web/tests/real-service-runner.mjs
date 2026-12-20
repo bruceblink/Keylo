@@ -507,6 +507,11 @@ async function getContainerPort(container, internalPort) {
   return port;
 }
 
+async function assertPostgresPublishedPort(state, stage) {
+  const publishedPort = await getContainerPort(state.postgresContainer, 5432);
+  if (publishedPort !== state.databasePort) fail(stage);
+}
+
 async function startContainer(container) {
   const result = await dockerCommand(['start', container.name]);
   if (result.code !== 0) fail(container.stage);
@@ -528,6 +533,10 @@ async function waitFor(check, stage, timeoutMs, intervalMs = 500) {
 }
 
 async function provisionPostgres(state) {
+  // Docker can reassign an omitted host port when this container is restarted;
+  // keep the DATABASE_URL endpoint stable across the outage probe.
+  const databasePort = await getFreeLoopbackPort();
+  state.databasePort = databasePort;
   const container = {
     name: `keylo-real-pg-${state.runId}`,
     owner: state.runId,
@@ -535,18 +544,19 @@ async function provisionPostgres(state) {
     created: false
   };
   state.containers.push(container);
+  state.postgresContainer = container;
   const passwordPath = state.databaseCredentials.postgresPasswordFile;
   await createContainer(container, [
     '--env', 'POSTGRES_USER=postgres',
     '--env', 'POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password',
     '--env', 'POSTGRES_DB=keylo_test',
     '--volume', `${passwordPath}:/run/secrets/postgres_password:ro`,
-    '--publish', '127.0.0.1::5432',
+    '--publish', `127.0.0.1:${databasePort}:5432`,
     '--volume', '/var/lib/postgresql/data',
     POSTGRES_IMAGE
   ]);
   await startContainer(container);
-  state.databasePort = await getContainerPort(container, 5432);
+  await assertPostgresPublishedPort(state, 'postgres_published_port_changed');
   await waitFor(async () => {
     const ready = await dockerCommand(['exec', container.name, 'pg_isready', '-U', 'postgres', '-d', 'keylo_test'], {
       timeoutMs: 10_000
@@ -635,6 +645,88 @@ async function initializeKeyloSetup(state) {
     return body.status === 'ok' && body.service === 'keylo' && body.checks?.database === 'ok';
   }, 'keylo_readiness_timed_out', SERVICE_READINESS_TIMEOUT_MS, 400);
   writeStatus(`Keylo ready: ${state.keyloURL}/readyz reports database readiness.`);
+}
+
+async function readReadiness(state) {
+  // setup status and the database probe each have the service's bounded
+  // readiness budget; allow both bounded checks to finish before aborting the
+  // client request so an outage probe does not leave an in-flight handler.
+  const response = await fetch(`${state.keyloURL}/readyz`, { signal: AbortSignal.timeout(8_000) });
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    body = undefined;
+  }
+  return { status: response.status, body };
+}
+
+function postgresDependency(body) {
+  return body?.checks?.mode_dependencies?.dependencies?.find(
+    (dependency) => dependency.key === 'postgresql'
+  );
+}
+
+function healthyReadiness(result) {
+  const dependency = postgresDependency(result.body);
+  return result.status === 200
+    && result.body?.status === 'ok'
+    && result.body?.checks?.database === 'ok'
+    && result.body?.checks?.mode_dependencies?.ready === true
+    && dependency?.state === 'ready'
+    && dependency?.ready === true;
+}
+
+async function waitForPostgresContainer(state, stage) {
+  await waitFor(async () => {
+    const ready = await dockerCommand([
+      'exec', state.postgresContainer.name, 'pg_isready', '-U', 'postgres', '-d', 'keylo_test'
+    ], { timeoutMs: 10_000 });
+    return ready.code === 0;
+  }, stage, CONTAINER_READINESS_TIMEOUT_MS);
+}
+
+// Exercise the live service while the isolated PostgreSQL 17 container is
+// healthy, stopped, and recovered. Mode and missing-database branches are
+// covered by the Rust matrix test because changing KEYLO_MODE requires a fresh
+// process and the production startup path intentionally fails closed first.
+async function verifyReadinessFaultMatrix(state) {
+  const healthy = await readReadiness(state);
+  if (!healthyReadiness(healthy)) fail('readiness_healthy_database_failed');
+  writeStatus('Readiness fault matrix: PostgreSQL 17 healthy -> /readyz 200 with database and mode dependency ready.');
+
+  if (!state.postgresContainer?.created) fail('readiness_postgres_container_missing');
+  const stopped = await dockerCommand(['stop', '--time', '1', state.postgresContainer.name]);
+  if (stopped.code !== 0) fail('readiness_database_stop_failed');
+
+  let outageError;
+  try {
+    await waitFor(async () => {
+      const result = await readReadiness(state);
+      return result.status === 503 && result.body?.error_code === 'database_not_ready';
+    }, 'readiness_database_outage_not_observed', 15_000, 250);
+  } catch (error) {
+    outageError = error;
+  }
+
+  const restarted = await dockerCommand(['start', state.postgresContainer.name]);
+  if (restarted.code !== 0) fail('readiness_database_restart_failed');
+  await assertPostgresPublishedPort(state, 'readiness_database_port_changed_after_restart');
+  await waitForPostgresContainer(state, 'readiness_database_restart_timed_out');
+  let recoveryResult;
+  try {
+    await waitFor(async () => {
+      recoveryResult = await readReadiness(state);
+      return healthyReadiness(recoveryResult);
+    }, 'readiness_database_recovery_timed_out', 60_000, 250);
+  } catch (error) {
+    const dependency = postgresDependency(recoveryResult?.body);
+    writeStatus(`Readiness recovery observation: HTTP ${recoveryResult?.status ?? 'unobserved'}, error ${recoveryResult?.body?.error_code ?? 'none'}, database ${recoveryResult?.body?.checks?.database ?? 'unobserved'}, setup ${JSON.stringify(recoveryResult?.body?.checks?.setup ?? null)}, PostgreSQL state ${dependency?.state ?? 'unobserved'}, body ${JSON.stringify(recoveryResult?.body ?? null)}.`);
+    throw error;
+  }
+
+  if (outageError) throw outageError;
+  writeStatus('Readiness fault matrix: PostgreSQL 17 stopped -> /readyz 503 database_not_ready; restart -> /readyz 200 recovered.');
 }
 
 function createReporterFilter() {
@@ -864,6 +956,7 @@ async function main() {
     await startKeylo(state);
     await verifyRustStaticHosting(state);
     await initializeKeyloSetup(state);
+    await verifyReadinessFaultMatrix(state);
 
     if (options.serve) {
       await provisionDemoClient(state);

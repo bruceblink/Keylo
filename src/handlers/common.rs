@@ -22,9 +22,14 @@ async fn setup_status_value(state: &AppState) -> Value {
     }
 
     let completed = match &state.db {
-        Some(db) => crate::db::setup_completed(db.as_ref())
-            .await
-            .unwrap_or(false),
+        Some(db) => tokio::time::timeout(
+            READINESS_PROBE_TIMEOUT,
+            crate::db::setup_completed(db.as_ref()),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or(false),
         None => false,
     };
 
