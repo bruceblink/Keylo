@@ -1,4 +1,4 @@
-app = "keylo"
+app = "keylo-platform-3"
 primary_region = "sin"
 
 kill_signal = "SIGINT"
@@ -7,6 +7,14 @@ processes = []
 
 [env]
 APP_ENV = "production"
+ENVIRONMENT = "production"
+SERVER_ADDR = "0.0.0.0"
+RUN_DATABASE_MIGRATIONS = "false"
+DATABASE_RUNTIME_ROLE = "keylo_runtime"
+OAUTH_STATE_BACKEND = "postgres"
+SECURITY_STATE_BACKEND = "postgres"
+ENABLE_SETUP_WIZARD = "false"
+ALLOW_IN_MEMORY_FALLBACK = "false"
 TZ = "Asia/Shanghai"
 
 [[services]]
@@ -21,6 +29,13 @@ handlers = ["http"]  # HTTP 流量
 [[services.ports]]
 port = 443
 handlers = ["tls", "http"]  # HTTPS 流量
+
+[[services.http_checks]]
+interval = "10s"
+timeout = "5s"
+grace_period = "20s"
+method = "GET"
+path = "/readyz"
 
 [[vm]]
 cpu_kind = "shared"
