@@ -1743,6 +1743,18 @@ mod tests {
     }
 
     #[test]
+    fn config_reads_keylo_mode_from_environment() {
+        let _guard = test_process_env_lock();
+        let previous = std::env::var("KEYLO_MODE").ok();
+        std::env::set_var("KEYLO_MODE", "saas-platform");
+
+        let config = Config::from_env();
+
+        restore_env("KEYLO_MODE", previous);
+        assert_eq!(config.mode, KeyloMode::SaasPlatform);
+    }
+
+    #[test]
     fn production_rejects_local_oauth_state_backend() {
         let mut config = valid_config();
         config.environment = "production".to_string();
