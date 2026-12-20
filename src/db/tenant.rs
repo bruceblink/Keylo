@@ -6,8 +6,11 @@ use std::collections::BTreeMap;
 pub const TENANT_CONTEXT_SETTING: &str = "keylo.tenant_id";
 /// PostgreSQL transaction-local setting that selects tenant or explicit global scope.
 pub const SCOPE_CONTEXT_SETTING: &str = "keylo.scope";
+/// Transaction-local user id used by SELF-scoped tables.
+pub const USER_CONTEXT_SETTING: &str = "keylo.user_id";
 pub const TENANT_SCOPE_VALUE: &str = "tenant";
 pub const GLOBAL_SCOPE_VALUE: &str = "global";
+pub const SELF_SCOPE_VALUE: &str = "self";
 
 /// Tenant ID created only after an active membership has been checked in the
 /// same PostgreSQL transaction that will use it.
@@ -26,6 +29,7 @@ impl VerifiedTenantId {
 pub enum VerifiedTenantScope {
     Tenant(VerifiedTenantId),
     Global,
+    SelfUser(String),
 }
 
 /// Ensure a lookup transaction has an explicit scope before it reads a table
@@ -40,7 +44,7 @@ pub(crate) async fn ensure_scope_for_lookup(
         .await?;
     match scope.as_deref() {
         None => set_global_scope(transaction).await,
-        Some(GLOBAL_SCOPE_VALUE) | Some(TENANT_SCOPE_VALUE) => Ok(()),
+        Some(GLOBAL_SCOPE_VALUE) | Some(TENANT_SCOPE_VALUE) | Some(SELF_SCOPE_VALUE) => Ok(()),
         Some(value) => bail!("unknown_tenant_scope:{value}"),
     }
 }
@@ -111,6 +115,10 @@ pub async fn set_tenant_context(
         .bind(TENANT_SCOPE_VALUE)
         .execute(&mut **transaction)
         .await?;
+    sqlx::query("SELECT set_config($1, '', true)")
+        .bind(USER_CONTEXT_SETTING)
+        .execute(&mut **transaction)
+        .await?;
     sqlx::query("SELECT set_config($1, $2, true)")
         .bind(TENANT_CONTEXT_SETTING)
         .bind(tenant_id.as_str())
@@ -142,6 +150,10 @@ pub async fn set_global_scope(transaction: &mut Transaction<'_, Postgres>) -> Re
         .bind(TENANT_CONTEXT_SETTING)
         .execute(&mut **transaction)
         .await?;
+    sqlx::query("SELECT set_config($1, '', true)")
+        .bind(USER_CONTEXT_SETTING)
+        .execute(&mut **transaction)
+        .await?;
     let current: Option<String> =
         sqlx::query_scalar("SELECT NULLIF(current_setting($1, true), '')")
             .bind(SCOPE_CONTEXT_SETTING)
@@ -149,6 +161,44 @@ pub async fn set_global_scope(transaction: &mut Transaction<'_, Postgres>) -> Re
             .await?;
     if current.as_deref() != Some(GLOBAL_SCOPE_VALUE) {
         bail!("global_scope_set_failed");
+    }
+    Ok(())
+}
+
+/// Select the authenticated user's SELF scope for one transaction.
+///
+/// This scope is independent from Tenant membership.  The user id comes from
+/// the verified access token at the handler boundary and is then used only by
+/// PostgreSQL RLS for rows owned by that same user.
+pub async fn set_user_scope(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<()> {
+    let user_id = user_id.trim();
+    if user_id.is_empty() {
+        bail!("user_scope_user_required");
+    }
+    sqlx::query("SELECT set_config($1, $2, true)")
+        .bind(SCOPE_CONTEXT_SETTING)
+        .bind(SELF_SCOPE_VALUE)
+        .execute(&mut **transaction)
+        .await?;
+    sqlx::query("SELECT set_config($1, '', true)")
+        .bind(TENANT_CONTEXT_SETTING)
+        .execute(&mut **transaction)
+        .await?;
+    sqlx::query("SELECT set_config($1, $2, true)")
+        .bind(USER_CONTEXT_SETTING)
+        .bind(user_id)
+        .execute(&mut **transaction)
+        .await?;
+    let current: Option<String> =
+        sqlx::query_scalar("SELECT NULLIF(current_setting($1, true), '')")
+            .bind(USER_CONTEXT_SETTING)
+            .fetch_one(&mut **transaction)
+            .await?;
+    if current.as_deref() != Some(user_id) {
+        bail!("user_scope_set_failed");
     }
     Ok(())
 }
@@ -163,6 +213,9 @@ pub async fn current_tenant_scope(
         .await?;
     match scope.as_deref() {
         Some(GLOBAL_SCOPE_VALUE) => Ok(Some(VerifiedTenantScope::Global)),
+        Some(SELF_SCOPE_VALUE) => Ok(current_user_scope(transaction)
+            .await?
+            .map(VerifiedTenantScope::SelfUser)),
         Some(TENANT_SCOPE_VALUE) | None => Ok(current_tenant_context(transaction)
             .await?
             .map(VerifiedTenantScope::Tenant)),
@@ -175,8 +228,18 @@ pub async fn require_global_scope(transaction: &mut Transaction<'_, Postgres>) -
     match current_tenant_scope(transaction).await? {
         Some(VerifiedTenantScope::Global) => Ok(()),
         Some(VerifiedTenantScope::Tenant(_)) => bail!("global_scope_required"),
+        Some(VerifiedTenantScope::SelfUser(_)) => bail!("global_scope_required"),
         None => bail!("database_scope_required"),
     }
+}
+
+async fn current_user_scope(transaction: &mut Transaction<'_, Postgres>) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT NULLIF(current_setting($1, true), '')")
+            .bind(USER_CONTEXT_SETTING)
+            .fetch_one(&mut **transaction)
+            .await?,
+    )
 }
 
 /// Resolve an Organization to its stored Tenant and set that Tenant after

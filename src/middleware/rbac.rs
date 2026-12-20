@@ -27,6 +27,9 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     if segments.starts_with(&["v1", "admin", "config", "entries"]) {
         return config_entry_permission(method, &segments[4..]);
     }
+    if segments.starts_with(&["v1", "admin", "notices"]) {
+        return notice_permission(method, &segments[3..]);
+    }
     if segments.starts_with(&["v1", "admin", "principals"]) {
         return principal_permission(method, &segments[3..]);
     }
@@ -224,6 +227,28 @@ fn config_entry_permission(method: &Method, segments: &[&str]) -> Option<&'stati
         }
         ["cache", "refresh"] if *method == Method::POST => {
             Some("platform.config.entries.cache.write")
+        }
+        _ => None,
+    }
+}
+
+fn notice_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::GET => Some("platform.notices.read"),
+        [] if *method == Method::POST => Some("platform.notices.write"),
+        [notice_id] if !notice_id.is_empty() && *method == Method::GET => {
+            Some("platform.notices.read")
+        }
+        [notice_id] if !notice_id.is_empty() && *method == Method::PUT => {
+            Some("platform.notices.write")
+        }
+        [notice_id] if !notice_id.is_empty() && *method == Method::DELETE => {
+            Some("platform.notices.write")
+        }
+        [notice_id, "publish"] | [notice_id, "archive"]
+            if !notice_id.is_empty() && *method == Method::POST =>
+        {
+            Some("platform.notices.publish")
         }
         _ => None,
     }
@@ -486,6 +511,42 @@ mod operation_permission_tests {
             admin_permission_for_request(&Method::PATCH, "/v1/admin/config/entries"),
             None
         );
+    }
+
+    #[test]
+    fn maps_platform_notice_lifecycle_routes() {
+        let cases = [
+            (Method::GET, "/v1/admin/notices", "platform.notices.read"),
+            (Method::POST, "/v1/admin/notices", "platform.notices.write"),
+            (
+                Method::GET,
+                "/v1/admin/notices/notice-id",
+                "platform.notices.read",
+            ),
+            (
+                Method::PUT,
+                "/v1/admin/notices/notice-id",
+                "platform.notices.write",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/notices/notice-id/publish",
+                "platform.notices.publish",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/notices/notice-id/archive",
+                "platform.notices.publish",
+            ),
+            (
+                Method::DELETE,
+                "/v1/admin/notices/notice-id",
+                "platform.notices.write",
+            ),
+        ];
+        for (method, path, expected) in cases {
+            assert_eq!(admin_permission_for_request(&method, path), Some(expected));
+        }
     }
 
     #[test]

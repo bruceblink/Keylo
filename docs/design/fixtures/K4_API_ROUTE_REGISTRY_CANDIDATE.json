@@ -1999,6 +1999,176 @@
       "source_path": "src/routes/config_entry.rs",
       "status": "active",
       "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "access_type": "platform_admin",
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/notice.rs",
+      "mount_constructor": "notice_admin_routes",
+      "source_path": "src/routes/notice.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware",
+      "operation_id": "platform.notices.list",
+      "method": "GET",
+      "path_template": "/v1/admin/notices",
+      "required_permissions": [
+        "platform.notices.read"
+      ],
+      "route_declaration": "get(list_notices_handler)"
+    },
+    {
+      "access_type": "platform_admin",
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/notice.rs",
+      "mount_constructor": "notice_admin_routes",
+      "source_path": "src/routes/notice.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware",
+      "operation_id": "platform.notices.create",
+      "method": "POST",
+      "path_template": "/v1/admin/notices",
+      "required_permissions": [
+        "platform.notices.write"
+      ],
+      "route_declaration": "post(create_notice_handler)"
+    },
+    {
+      "access_type": "platform_admin",
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/notice.rs",
+      "mount_constructor": "notice_admin_routes",
+      "source_path": "src/routes/notice.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware",
+      "operation_id": "platform.notices.get",
+      "method": "GET",
+      "path_template": "/v1/admin/notices/{notice_id}",
+      "required_permissions": [
+        "platform.notices.read"
+      ],
+      "route_declaration": "get(get_notice_handler)"
+    },
+    {
+      "access_type": "platform_admin",
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/notice.rs",
+      "mount_constructor": "notice_admin_routes",
+      "source_path": "src/routes/notice.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware",
+      "operation_id": "platform.notices.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/notices/{notice_id}",
+      "required_permissions": [
+        "platform.notices.write"
+      ],
+      "route_declaration": "put(update_notice_handler)"
+    },
+    {
+      "access_type": "platform_admin",
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/notice.rs",
+      "mount_constructor": "notice_admin_routes",
+      "source_path": "src/routes/notice.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware",
+      "operation_id": "platform.notices.delete",
+      "method": "DELETE",
+      "path_template": "/v1/admin/notices/{notice_id}",
+      "required_permissions": [
+        "platform.notices.write"
+      ],
+      "route_declaration": "delete(delete_notice_handler)"
+    },
+    {
+      "access_type": "platform_admin",
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/notice.rs",
+      "mount_constructor": "notice_admin_routes",
+      "source_path": "src/routes/notice.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware",
+      "operation_id": "platform.notices.publish",
+      "method": "POST",
+      "path_template": "/v1/admin/notices/{notice_id}/publish",
+      "required_permissions": [
+        "platform.notices.publish"
+      ],
+      "route_declaration": "post(publish_notice_handler)"
+    },
+    {
+      "access_type": "platform_admin",
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/notice.rs",
+      "mount_constructor": "notice_admin_routes",
+      "source_path": "src/routes/notice.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware",
+      "operation_id": "platform.notices.archive",
+      "method": "POST",
+      "path_template": "/v1/admin/notices/{notice_id}/archive",
+      "required_permissions": [
+        "platform.notices.publish"
+      ],
+      "route_declaration": "post(archive_notice_handler)"
+    },
+    {
+      "access_type": "user",
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/notice.rs",
+      "mount_constructor": "notification_user_routes",
+      "source_path": "src/routes/notice.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware",
+      "operation_id": "user.notifications.list",
+      "method": "GET",
+      "path_template": "/v1/user/notifications",
+      "required_permissions": [
+        "user.self"
+      ],
+      "route_declaration": "get(list_user_notifications_handler)"
+    },
+    {
+      "access_type": "user",
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/notice.rs",
+      "mount_constructor": "notification_user_routes",
+      "source_path": "src/routes/notice.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware",
+      "operation_id": "user.notifications.get",
+      "method": "GET",
+      "path_template": "/v1/user/notifications/{notice_id}",
+      "required_permissions": [
+        "user.self"
+      ],
+      "route_declaration": "get(get_user_notification_handler)"
+    },
+    {
+      "access_type": "user",
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/notice.rs",
+      "mount_constructor": "notification_user_routes",
+      "source_path": "src/routes/notice.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware",
+      "operation_id": "user.notifications.read",
+      "method": "POST",
+      "path_template": "/v1/user/notifications/{notice_id}/read",
+      "required_permissions": [
+        "user.self"
+      ],
+      "route_declaration": "post(mark_user_notification_read_handler)"
     }
   ]
 }

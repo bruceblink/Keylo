@@ -9,6 +9,7 @@ pub mod dictionary;
 pub mod identity;
 pub mod machine;
 pub mod mfa;
+pub mod notice;
 pub mod oauth;
 pub mod oidc;
 pub mod organization;
