@@ -104,6 +104,8 @@ K3 真实 Neon/Fly 验收证据（2026-12-20 01:43 UTC）：对 Neon `developmen
 
 K3 真实凭据与平台运维补充核对（2026-12-20 01:51 UTC）：Fly machine `8655272f764548`、release `v2` 当前运行镜像 digest 为 `sha256:92107f80bb4a0aea3428257896196b628d452af6c42aca793df646c74469ca53`，应用状态为 started，service check 为 passing。Neon API `list_operations` 返回 development 分支创建、compute start/suspend 和配置保护操作，全部 `finished` 且 `failures_count=0`。Neon `query_logs` 对 development 分支执行 `source=pg_endpoint`、`since=24h` 查询，返回 46 条 `neon-postgres-compute` 的 `LOG stats` 记录，时间范围为 `01:06:08Z` 至 `01:51:08Z`；ERROR 过滤和 `permission` 过滤均返回 0 条。当前日志接口提供 compute 统计和平台操作元数据，没有返回 SQL 语句级审计记录。Fly secret 值不能通过当前 CLI 读取，未轮换管理员 secret，因此本轮没有执行真实管理员凭据下的跨 Tenant API 矩阵；该矩阵保持未验证。K3 阶段继续保持实施中。
 
+K3 真实管理员凭据跨组织矩阵（2026-12-20 02:04 UTC）：通过 `flyctl secrets import` 轮换 `ADMIN_CLIENT_SECRET`，在 Fly machine `8655272f764548` 执行 `/app/keylo seed-admin`，随后真实 `POST /v1/admin/token` 返回 200。真实管理员 token 下，`GET /v1/admin/organizations`、`GET /v1/admin/organizations/org-internal/memberships`、`GET /v1/admin/services` 和 `GET /v1/admin/clients` 均返回 200。平台管理员访问组织成员入口 `/v1/organizations/org-internal/services` 返回 403，访问未知组织 `/v1/organizations/org-other/services` 返回 403，访问未知平台组织 `/v1/admin/organizations/org-other` 返回 404。Neon development 分支当前只有 `tenant-default` 和 `org-internal`，没有第二个 Tenant，无法形成真实 Tenant A/Tenant B 数据矩阵；本次结果记录真实凭据签发、平台管理路径和组织边界拒绝，跨 Tenant 成对资源读写仍待第二个 Tenant 数据后复验。轮换过程中未记录或保留 secret/token。
+
 历史 Redis journal、dual-run、旧卷转换和 Redis→PostgreSQL 迁移 CLI 不属于 3.0 全新安装范围。新安装直接使用 PostgreSQL-only 初始化。
 
 K1.2 Rust 复核说明：首轮并发执行失败来自共享 fixture 残留和测试隔离问题，不作为实现失败；清理残留后，串行全矩阵最终通过。
