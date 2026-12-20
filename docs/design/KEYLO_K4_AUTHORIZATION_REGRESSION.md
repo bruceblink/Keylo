@@ -1,0 +1,127 @@
+# K4 授权回归记录
+
+## 术语和命名规则
+
+| 术语 | 英文 | 职责 | 不包含的职责 |
+| --- | --- | --- | --- |
+| BOLA | Broken Object Level Authorization | 检查主体是否能访问指定组织和对象 | 不替代全部路由策略检查 |
+| 组织成员关系 | organization membership | 表示主体在组织中的 active 成员状态 | 不等同于角色或权限 |
+| `ordinary_user` | `ordinary_user` | 默认普通用户角色 | 不授予平台管理员权限 |
+| 角色权限触发器 | role-permission trigger | 在 `role_permissions` 写入、更新和删除时执行不变性检查 | 不替代角色或组织成员关系检查 |
+| 隔离验收库 | isolated acceptance database | 为本次测试新建的 PostgreSQL 17 数据库 | 不代表生产数据库或生产数据 |
+
+本文中的“组织成员关系”固定指 `organization_memberships` 中状态为
+`active` 的记录。本文中的“精确组织范围”指先核验主体对目标组织的 active
+membership，再设置同一事务的 Tenant context。
+
+## 范围和结论
+
+本记录覆盖以下两个 K4 授权回归切片：
+
+1. 组织资源读取必须先通过目标组织的 active membership 检查。
+2. `ordinary_user` 权限触发器必须允许非普通角色的外键级联删除，并继续保护
+   `ordinary_user` 的固定权限。
+
+这两个切片已在新建 PostgreSQL 17 隔离验收库中通过定向 Rust 测试。它们不表示
+K4 阶段已经完成。当前 K4 状态仍为“实施中”。
+
+## BOLA：精确组织成员关系修复
+
+### 修复内容
+
+`begin_resource_scope_transaction` 在组织资源路径中改为调用
+`set_tenant_context_for_organization_if_member`，并传入当前 `principal_id` 和目标
+`organization_id`。该 helper 只在组织处于 active 状态且主体具有 active
+membership 时返回 Tenant context。
+
+如果主体缺少目标组织的 active membership，资源路径立即返回
+`resource_organization_membership_required`。检查发生在
+`authorized_resources_for_principal_in_organization` 读取资源和计算通配权限之前，
+因此角色或权限记录不能单独绕过组织边界。缺少主体标识时，路径继续返回
+`resource_tenant_scope_requires_principal`。
+
+相关实现：
+
+- [`src/db/resource.rs`](../../src/db/resource.rs) 的
+  `begin_resource_scope_transaction`。
+- [`src/db/tenant.rs`](../../src/db/tenant.rs) 的
+  `set_tenant_context_for_organization_if_member`。
+- [`tests/k4_authorization_regression.rs`](../../tests/k4_authorization_regression.rs)
+  的 `organization_resources_reject_cross_organization_access`。
+
+### 回归断言
+
+测试为主体建立 Organization A 的 active membership 和角色权限，并创建
+Organization A、Organization B 的资源。结果必须同时满足：
+
+- 读取 Organization A 的资源成功。
+- 主体没有 Organization B 的资源权限。
+- 直接请求 Organization B 的资源失败，错误文本精确为
+  `resource_organization_membership_required`。
+
+该测试验证一个组织资源路径的 BOLA 负例。它不能代表所有 API 路由和所有对象类型
+都已经完成 BOLA/BFLA 验收。
+
+## `ordinary_user` 级联触发器 NULL 安全修复
+
+新增迁移
+[`migrations/20261222160000_fix_ordinary_role_permission_cascade.sql`](../../migrations/20261222160000_fix_ordinary_role_permission_cascade.sql)，
+用 `CREATE OR REPLACE FUNCTION enforce_ordinary_user_role_permissions()` 替换现有
+函数实现。
+
+触发器先按 `COALESCE(NEW.role_id, OLD.role_id)` 查询角色名称：
+
+- `DELETE` 时，如果查询结果为 `NULL` 或角色名称不是 `ordinary_user`，返回 `OLD`。
+  这样外键级联删除在父角色已不可见时仍可完成。
+- `DELETE` 时，如果角色名称为 `ordinary_user`，继续抛出
+  `ordinary_user role permissions are immutable`。
+- `INSERT` 或 `UPDATE` 时，如果查询结果为 `NULL` 或角色名称不是
+  `ordinary_user`，返回 `NEW`。
+- `ordinary_user` 的权限名称白名单保持不变，只允许
+  `keylo:menu:dashboard:read`、`keylo:menu:profile:read` 和
+  `keylo:menu:sessions:read`。
+
+该迁移只替换函数定义。已有
+`trg_ordinary_user_role_permissions` 触发器会继续调用同名函数。
+
+## PostgreSQL 17 定向验收
+
+验收在新建 PostgreSQL 17 隔离数据库中执行。测试通过 `TEST_DATABASE_URL` 连接，
+每个测试在启动时运行当前仓库迁移；数据库、测试数据和连接配置不代表生产环境。
+
+| 测试目标 | 测试文件 | 结果 | 覆盖范围 |
+| --- | --- | ---: | --- |
+| 平台角色继承 runtime | `k4_role_inheritance_runtime` | 1/1 | parent→child 权限传递、用户和 Principal 读取、重复边、周期边、组织角色跨 scope 拒绝、撤销后失效 |
+| K4 授权回归 | `k4_authorization_regression` | 3/3 | 普通客户默认拒绝、组织资源 BOLA 负例、并发权限撤销单胜者和实时拒绝 |
+
+可复跑命令如下。`TEST_DATABASE_URL` 必须指向本次新建的 PostgreSQL 17 验收库：
+
+```text
+TEST_DATABASE_URL=<fresh PostgreSQL 17 URL> cargo test --locked --test k4_role_inheritance_runtime -- --ignored --nocapture
+TEST_DATABASE_URL=<fresh PostgreSQL 17 URL> cargo test --locked --test k4_authorization_regression -- --ignored --nocapture
+```
+
+## Rust 工具检查
+
+以下检查通过：
+
+```text
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+```
+
+格式检查和严格 Clippy 只证明当前 Rust 代码覆盖的静态范围。它们不替代 PostgreSQL
+隔离验收、生产数据库权限核对、真实外部消费者兼容或完整 K4 阶段验收。
+
+## 剩余 K4 未完成项
+
+当前已通过的 1/1 和 3/3 是定向切片结果。以下工作仍未完成：
+
+- 全量 API 路由分类、稳定 `operation_id`、逐操作权限映射和默认拒绝矩阵。
+- 角色继承在所有授权读写路径中的完整接入和跨 scope 运行时证据；当前只覆盖平台角色继承的定向测试。
+- 临时授权、职责分离、委派和最后管理员保护。
+- BFLA 及更广的 BOLA 矩阵，包括其他资源类型、管理入口、服务入口和跨组织路径。
+- 更广的撤权并发、缓存失效和实时授权检查矩阵；当前只覆盖角色权限撤销路径。
+- 真实生产运行角色授权、部署 schema、远程 CI、外部消费者兼容和生产运维证据。
+
+因此，本记录的状态是“局部回归通过，K4 实施中”。不得将本记录写成 K4 阶段完成或生产发布证据。
