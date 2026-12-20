@@ -9,6 +9,7 @@ use sqlx::{Postgres, Row, Transaction};
 use std::time::Duration;
 use uuid::Uuid;
 
+pub mod abac_policy;
 pub mod customer_support;
 pub mod email_verification;
 pub mod identity;
@@ -31,6 +32,7 @@ pub mod settings;
 pub mod tenant;
 pub mod user;
 
+pub use abac_policy::*;
 pub use customer_support::*;
 pub use email_verification::*;
 pub use identity::*;

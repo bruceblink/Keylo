@@ -6,11 +6,13 @@
 //! deny rules and allow rules. Deny rules run first, and a missing attribute,
 //! type mismatch, or exhausted evaluation budget denies the request.
 
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// A controlled value that may be supplied to an ABAC policy.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "value")]
 pub enum AttributeValue {
     String(String),
     Bool(bool),
@@ -35,7 +37,8 @@ impl AttributeValue {
 }
 
 /// Attributes supplied by the trusted request boundary.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct Attributes(BTreeMap<String, AttributeValue>);
 
 impl Attributes {
@@ -63,7 +66,7 @@ impl Attributes {
 
 /// A policy expression. Attribute names are resolved only against the
 /// `Attributes` value passed to `Policy::evaluate`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Expr {
     Always,
     Never,
@@ -265,7 +268,7 @@ pub struct EvaluationOutcome {
 }
 
 /// A policy with deny rules and allow rules. Deny rules always have priority.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Policy {
     pub id: String,
     pub deny: Vec<Expr>,
