@@ -10,6 +10,7 @@ pub mod k4_admin_guard;
 pub mod mail;
 pub mod middleware;
 pub mod models;
+pub mod operation_pdp;
 pub mod provider_credentials;
 pub mod provider_keyring_file;
 pub mod provider_migration_cli;

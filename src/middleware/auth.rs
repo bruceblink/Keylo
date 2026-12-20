@@ -368,6 +368,49 @@ pub async fn admin_authorization_middleware(
             request.uri().path(),
         )
         .unwrap_or("admin.full");
+        let registered_access_type = match crate::operation_pdp::access_type_for_request(
+            request.method(),
+            request.uri().path(),
+        ) {
+            Ok(access_type) => access_type,
+            Err(_) => {
+                return Ok((
+                    StatusCode::FORBIDDEN,
+                    axum::Json(json!({
+                        "success": false,
+                        "error": "operation_not_registered",
+                    })),
+                )
+                    .into_response())
+            }
+        };
+        if matches!(
+            registered_access_type,
+            crate::api_registry::AccessType::Admin | crate::api_registry::AccessType::PlatformAdmin
+        ) {
+            let method = crate::operation_pdp::http_method(request.method())
+                .expect("registry access lookup already validated the method");
+            let operation_permissions = [required_permission, "admin.full"];
+            if let Err(error) =
+                crate::operation_pdp::evaluate(crate::operation_pdp::OperationRequest {
+                    method,
+                    path: request.uri().path(),
+                    access_type: Some(registered_access_type),
+                    application_scope: Some("admin"),
+                    organization_id: claims.organization_id.as_deref().or(Some("global")),
+                    permissions: &operation_permissions,
+                })
+            {
+                return Ok((
+                    StatusCode::FORBIDDEN,
+                    axum::Json(json!({
+                        "success": false,
+                        "error": error.to_string(),
+                    })),
+                )
+                    .into_response());
+            }
+        }
         let allowed = match crate::db::user_has_permission(db, user_id, required_permission).await {
             Ok(true) => true,
             Ok(false) if required_permission != "admin.full" => {
