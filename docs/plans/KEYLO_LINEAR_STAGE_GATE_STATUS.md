@@ -106,6 +106,8 @@ K3 真实凭据与平台运维补充核对（2026-12-20 01:51 UTC）：Fly machi
 
 K3 真实管理员凭据跨组织矩阵（2026-12-20 02:04 UTC）：通过 `flyctl secrets import` 轮换 `ADMIN_CLIENT_SECRET`，在 Fly machine `8655272f764548` 执行 `/app/keylo seed-admin`，随后真实 `POST /v1/admin/token` 返回 200。真实管理员 token 下，`GET /v1/admin/organizations`、`GET /v1/admin/organizations/org-internal/memberships`、`GET /v1/admin/services` 和 `GET /v1/admin/clients` 均返回 200。平台管理员访问组织成员入口 `/v1/organizations/org-internal/services` 返回 403，访问未知组织 `/v1/organizations/org-other/services` 返回 403，访问未知平台组织 `/v1/admin/organizations/org-other` 返回 404。Neon development 分支当前只有 `tenant-default` 和 `org-internal`，没有第二个 Tenant，无法形成真实 Tenant A/Tenant B 数据矩阵；本次结果记录真实凭据签发、平台管理路径和组织边界拒绝，跨 Tenant 成对资源读写仍待第二个 Tenant 数据后复验。轮换过程中未记录或保留 secret/token。
 
+K3 Tenant A/B 真实凭据矩阵（2026-12-20 02:08 UTC）：在 Neon `development` 分支创建测试 Tenant `tenant-k3-test-b` 和 customer Organization `org-k3-test-b`，保留既有 `tenant-default`/`org-internal`。创建测试用户 `k3-test-user-b`，建立 `org-k3-test-b` 的 active owner membership。安全轮换管理员 secret 后，真实管理员 token 返回 200；测试用户 token 返回 200，JWT claims 为 `organization_id=org-k3-test-b`、`tenant_id=tenant-k3-test-b`。Tenant B memberships/services GET 和 service POST/GET 均返回 200。使用同一 Tenant B token 访问 Tenant A `org-internal` 和未知组织的 memberships/services GET、service GET/POST 均返回 403。平台管理员读取 Tenant A/B 组织均返回 200，未知组织返回 404。测试 service 为 `svc-k3-test-b`，测试数据保留在 development 分支以支持后续复验。Fly SSH shell 认证失败，测试通过本机 API 与 Fly machine exec 的 `seed-admin` 完成；临时 secret 和 token 未记录。K3 继续实施，待后续补充 Tenant B 资源读写和清理策略核对。
+
 历史 Redis journal、dual-run、旧卷转换和 Redis→PostgreSQL 迁移 CLI 不属于 3.0 全新安装范围。新安装直接使用 PostgreSQL-only 初始化。
 
 K1.2 Rust 复核说明：首轮并发执行失败来自共享 fixture 残留和测试隔离问题，不作为实现失败；清理残留后，串行全矩阵最终通过。
