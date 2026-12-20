@@ -7652,6 +7652,35 @@ mod tests {
                 .add_header("Authorization", format!("Bearer {admin_token}"))
                 .await;
             assert_eq!(unknown.status_code(), StatusCode::NOT_FOUND);
+
+            let pool = db::init_db_pool(&required_test_database_url())
+                .await
+                .expect("policy audit query pool must connect");
+            let audit_rows = sqlx::query_as::<_, (String, Option<String>)>(
+                "SELECT event_type, detail
+                 FROM audit_logs
+                 WHERE event_type LIKE 'abac.policy.%'
+                   AND detail LIKE $1
+                 ORDER BY created_at",
+            )
+            .bind(format!("%policy_id={policy_id}%"))
+            .fetch_all(&pool)
+            .await
+            .expect("policy audit rows must be queryable");
+            let event_types = audit_rows
+                .iter()
+                .map(|(event_type, _)| event_type.as_str())
+                .collect::<Vec<_>>();
+            assert!(event_types.contains(&"abac.policy.draft_created"));
+            assert!(event_types.contains(&"abac.policy.simulated"));
+            assert!(event_types.contains(&"abac.policy.published"));
+            assert!(event_types.contains(&"abac.policy.evaluated"));
+            for (_, detail) in audit_rows {
+                let detail = detail.expect("policy audit detail must be present");
+                assert!(!detail.contains("subject.active"));
+                assert!(!detail.contains("allow"));
+                assert!(!detail.contains("deny"));
+            }
         }
     }
 }

@@ -217,6 +217,7 @@ async fn require_policy_permission(
                 )
             })?;
     if !allowed {
+        audit_policy_permission_denied(state, claims, permission).await;
         return Err(error_response(
             StatusCode::FORBIDDEN,
             "policy_permission_required",
@@ -237,6 +238,22 @@ async fn audit_policy_event(state: &AppState, event_type: &str, claims: &Claims,
         .await
         {
             tracing::warn!("Failed to write ABAC policy audit log: {error}");
+        }
+    }
+}
+
+async fn audit_policy_permission_denied(state: &AppState, claims: &Claims, permission: &str) {
+    if let Some(db) = &state.db {
+        let detail = format!("permission={permission}");
+        if let Err(error) = create_audit_log(
+            db,
+            "abac.policy.permission_denied",
+            Some(&claims.sub),
+            Some(&detail),
+        )
+        .await
+        {
+            tracing::warn!("Failed to write ABAC policy denial audit log: {error}");
         }
     }
 }
