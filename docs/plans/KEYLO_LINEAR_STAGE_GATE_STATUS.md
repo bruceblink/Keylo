@@ -18,11 +18,11 @@
 
 ## 当前线性位置
 
-当前线性位置是 **K3**。K0/K1 核心功能和 K2 IAM 核心功能已经完成 Rust 与 PostgreSQL 17.12 隔离验收。K3 是当前唯一线性实施阶段，未进入 K4。真实生产切换、数据库 HA、镜像 digest 发布、多节点部署、真实 Auth0/GitHub 网络和历史数据迁移仍保持独立边界。
+当前线性位置是 **K3**。K0/K1 核心功能和 K2 IAM 核心功能已经完成 Rust 与 PostgreSQL 17.12 隔离验收。K3 是当前唯一线性实施阶段，未进入 K4。Fly.io 应用和 Neon development 分支已有独立启动与就绪证据；真实生产切换、数据库 HA、镜像 digest 发布、多节点部署、真实 Auth0/GitHub 网络和历史数据迁移仍保持独立边界。
 
 ## 当前 HEAD 核心隔离验收记录
 
-当前代码基线为 `d10e29f`。K1.2 核心代码证据来自 `b021c41`，后续代码基线增加了 Auth0 preset、PostgreSQL-only Compose 配置修复、K2.2 HTTP 测试 fixture 修复、真实 OS 进程 refresh-session 验收和 K3 基础切片。以下结果记录 K0/K1、K2 核心隔离 Rust 验收及 K3 基础切片；数据库 HA、真实生产切换和其他外部边界保持独立。
+当前代码基线为 `1246f19`。K1.2 核心代码证据来自 `b021c41`，后续代码基线增加了 Auth0 preset、PostgreSQL-only Compose 配置修复、K2.2 HTTP 测试 fixture 修复、真实 OS 进程 refresh-session 验收、K3 基础切片和 Fly.io/Neon 部署配置。以下结果记录 K0/K1、K2 核心隔离 Rust 验收及 K3 基础切片；数据库 HA、真实生产切换和其他外部边界保持独立。
 
 - **K0 初始化与基础 schema**：`k0_schema_baseline` 1/1；SQLx migration ledger、checksum、失败记录和 6 张核心表通过。`k4_default_ordinary_role` Rust 验收 1/1，核对 `ordinary_user` 稳定身份、三项只读菜单、注册和管理员创建时的默认角色、`super_admin` seed、`admin.full` 及幂等初始化。该测试仅作为 K0 初始化证据，不启动 K4 功能开发。
 - **K0 失败和恢复路径**：`rate11_postgres_transaction_cancellation_does_not_commit_partial_state`、`rate12_postgres_pool_exhaustion_returns_unavailable_and_recovers`、`rate13_postgres_lost_commit_ack_returns_unavailable_without_replay`、`lock08_postgres_complete_success_lost_commit_ack_is_unavailable`、`lock08_postgres_recheck_lost_commit_ack_returns_unavailable_without_replay` 共 5/5 通过。结果覆盖取消、连接池恢复和提交应答丢失的拒绝行为；未知提交不被解释为回滚或成功。
@@ -97,6 +97,8 @@ K3 service/OIDC organization lock RLS bootstrap 已推送 `93c8f83`：service or
 K3 RLS 首次查询补齐已继续推送八个独立切片：`85ae563` 补齐设备、机器凭据、机器主体上下文和 `revoke_session`，`k3_machine_session_rls_bootstrap` fresh PostgreSQL 17 1/1；`6dc55bb` 补齐 OIDC browser session resolve/revoke，`k3_oidc_browser_session_rls_bootstrap` 1/1；`aa3a32c` 补齐 legacy `create_identity_source` 的 Organization 校验，`k3_identity_source_rls_bootstrap` 1/1；`2480024` 补齐 security-state 登录复核审计写入，`k3_security_state_audit_rls_bootstrap` 1/1；`4d94c2a` 补齐 auth Tenant claim lookup，`k3_auth_tenant_claim_rls_scope` 1/1；`12f7910` 补齐 customer-support Tenant lookup，`k3_customer_support_route_rls_scope` 1/1。定向测试覆盖 JWT `tenant_id`、active/disabled/unknown Organization、Tenant/Global scope、跨 Tenant 拒绝或保留、歧义 fail closed 和连接池 scope 清理；现有 customer-support HTTP integration 的 `tenant_id` claim 断言保持通过；`d0e702b` 补齐 identity cleanup/audit，`k3_identity_cleanup_audit_rls` 在 fresh PostgreSQL 17、`NOSUPERUSER/NOBYPASSRLS` fixture 中 1/1；`04b8647` 补齐 background audit/authorization cleanup，`k3_background_rls_scope` 在 fresh PostgreSQL 17、`NOSUPERUSER/NOBYPASSRLS` fixture 中 1/1，覆盖 detached writer、强制删除失败回滚和 scope 清理。RLS 继续保持 14/14 ENABLE+FORCE、14 policy、status=`enabled`；生产 runtime ACL、部署 schema 和外部 RLS 运维证据仍未验收，K4 保持暂停。
 
 `runtime_acl_deployed_schema_review` 已完成本机 disposable Compose 复核：scratch image `keylo-runtime-acl-review:current`（Keylo 3.0.0-rc.1）上的 `scripts/check_production_compose.py` 全矩阵通过，覆盖 startup/setup/readiness、JWT rollback/restart、Redis outage/recovery、Redis ACL EVAL rejection、migration/runtime role boundaries 和 OAuth/lockout。独立 PostgreSQL 17 catalog 核对 migrator/runtime 角色属性、RLS 14/14 ENABLE+FORCE、14 policy、MIGRATIONS 62/latest `20261222140000`/success=true、RUNTIME_PRIV、OWNERS 14/14 migrator、runtime owner=0、MEMBERSHIPS=0，以及 runtime 无 scope organizations=0、Global 可见、未设置 tenant scope 时 Tenant 行=0、CREATE TABLE/TRUNCATE/写 migration 拒绝；临时资源已清理。真实生产 ACL、已部署 schema 和外部 RLS 运维日志仍未核验，K3 不能标记完成。
+
+K3 Fly.io/Neon 部署证据（2026-12-20 UTC）：`1246f19` 已推送，Fly 应用 `keylo-platform-3` 使用 `fly.toml` 的远程 amd64 构建与部署配置，访问地址为 `https://keylo-platform-3.fly.dev`，machine 位于 `sin`。Neon 使用独立项目 `keylo-platform-3` 的 `development` 分支。运行日志显示 runtime 完成数据库初始化检查，migration ledger 为 62 项，最新版本为 `20261222140000`。外部 `GET /healthz` 和 `GET /readyz` 均返回 200，`readyz` 报告 `database=ok`、`redis=disabled`、`setup=disabled`，Fly service check 为 passing。该证据确认 Fly 部署可以连接 Neon development 分支并启动，不等同于完整 K3 阶段验收；真实 runtime ACL catalog、RLS 运维日志、历史数据迁移、镜像 digest、多节点和外部消费者证据仍需独立核验。
 
 历史 Redis journal、dual-run、旧卷转换和 Redis→PostgreSQL 迁移 CLI 不属于 3.0 全新安装范围。新安装直接使用 PostgreSQL-only 初始化。
 
