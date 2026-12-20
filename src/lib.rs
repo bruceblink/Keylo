@@ -1,4 +1,5 @@
 pub mod abac_data_filter;
+pub mod abac_field_access;
 pub mod abac_policy;
 mod abac_policy_eval;
 pub mod abac_policy_lifecycle;
