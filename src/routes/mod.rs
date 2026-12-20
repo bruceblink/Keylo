@@ -9,6 +9,7 @@ pub mod dictionary;
 pub mod file;
 pub mod identity;
 pub mod machine;
+pub mod menu;
 pub mod mfa;
 pub mod monitoring;
 pub mod notice;

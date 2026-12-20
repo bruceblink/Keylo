@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 236,
+  "route_declaration_count": 237,
   "entries": [
     {
       "source_path": "src/startup.rs",
@@ -1182,6 +1182,11 @@
       "source_path": "src/routes/monitoring.rs",
       "line_number": 13,
       "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/menu.rs",
+      "line_number": 8,
+      "declaration_text": "Router::new().route(\"/v1/user/menus\", get(list_my_menus))"
     }
   ]
 }

@@ -2288,6 +2288,23 @@
       "source_path": "src/routes/monitoring.rs",
       "status": "active",
       "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "user.menus.list",
+      "method": "GET",
+      "path_template": "/v1/user/menus",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/menu.rs",
+      "mount_constructor": "menu_routes",
+      "route_declaration": "get(list_my_menus)",
+      "source_path": "src/routes/menu.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     }
   ]
 }
