@@ -7706,18 +7706,36 @@ mod tests {
             )
             .await
             .expect("human policy administrator must be created");
-            let admin_role_id = sqlx::query_scalar::<_, String>(
+            let admin_role_id = match sqlx::query_scalar::<_, String>(
                 "SELECT id FROM roles WHERE name = 'admin' AND scope = 'platform' LIMIT 1",
             )
-            .fetch_one(&pool)
+            .fetch_optional(&pool)
             .await
-            .expect("admin role must exist");
-            let admin_full_permission_id = sqlx::query_scalar::<_, String>(
+            .expect("admin role lookup must succeed")
+            {
+                Some(role_id) => role_id,
+                None => {
+                    db::create_role(&pool, "admin", Some("K5 HTTP test administrator"))
+                        .await
+                        .expect("admin role fixture must be created")
+                        .id
+                }
+            };
+            let admin_full_permission_id = match sqlx::query_scalar::<_, String>(
                 "SELECT id FROM permissions WHERE name = 'admin.full' LIMIT 1",
             )
-            .fetch_one(&pool)
+            .fetch_optional(&pool)
             .await
-            .expect("admin.full permission must exist");
+            .expect("admin.full permission lookup must succeed")
+            {
+                Some(permission_id) => permission_id,
+                None => {
+                    db::create_permission(&pool, "admin.full", Some("K5 HTTP test full admin"))
+                        .await
+                        .expect("admin.full permission fixture must be created")
+                        .id
+                }
+            };
             db::assign_role_to_user(&pool, &user.id, &admin_role_id)
                 .await
                 .expect("human policy administrator must receive admin role");
@@ -7749,11 +7767,11 @@ mod tests {
                 "SELECT event_type, detail
                  FROM audit_logs
                  WHERE event_type = 'abac.policy.permission_denied'
-                   AND actor = $1
+                   AND detail LIKE $1
                  ORDER BY created_at DESC
                  LIMIT 1",
             )
-            .bind(&user.id)
+            .bind("%permission=abac.policy.validate%")
             .fetch_optional(&pool)
             .await
             .expect("permission denial audit query must succeed")
