@@ -2679,6 +2679,91 @@
       "source_path": "src/routes/scheduler.rs",
       "status": "active",
       "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.entitlements.list",
+      "method": "GET",
+      "path_template": "/v1/admin/entitlements",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.entitlements.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/entitlement.rs",
+      "mount_constructor": "entitlement_admin_routes",
+      "route_declaration": "get(list_entitlements)",
+      "source_path": "src/routes/entitlement.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.entitlements.create",
+      "method": "POST",
+      "path_template": "/v1/admin/entitlements",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.entitlements.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/entitlement.rs",
+      "mount_constructor": "entitlement_admin_routes",
+      "route_declaration": "post(create_entitlement)",
+      "source_path": "src/routes/entitlement.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.entitlements.get",
+      "method": "GET",
+      "path_template": "/v1/admin/entitlements/{entitlement_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.entitlements.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/entitlement.rs",
+      "mount_constructor": "entitlement_admin_routes",
+      "route_declaration": "get(get_entitlement)",
+      "source_path": "src/routes/entitlement.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.entitlements.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/entitlements/{entitlement_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.entitlements.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/entitlement.rs",
+      "mount_constructor": "entitlement_admin_routes",
+      "route_declaration": "put(update_entitlement)",
+      "source_path": "src/routes/entitlement.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "tenant.entitlements.list",
+      "method": "GET",
+      "path_template": "/v1/tenant/entitlements",
+      "access_type": "user",
+      "required_permissions": [
+        "tenant.entitlements.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/entitlement.rs",
+      "mount_constructor": "entitlement_tenant_routes",
+      "route_declaration": "get(list_current_tenant_entitlements)",
+      "source_path": "src/routes/entitlement.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     }
   ]
 }

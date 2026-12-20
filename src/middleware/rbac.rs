@@ -51,6 +51,9 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
             _ => None,
         };
     }
+    if segments.starts_with(&["v1", "admin", "entitlements"]) {
+        return entitlement_permission(method, &segments[3..]);
+    }
     if segments.starts_with(&["v1", "admin", "monitoring"]) {
         return monitoring_permission(method, &segments[3..]);
     }
@@ -336,6 +339,16 @@ fn customer_support_grant_permission(method: &Method, segments: &[&str]) -> Opti
         [] if *method == Method::GET => Some("platform.customer_support.grants.read"),
         [] if *method == Method::POST => Some("platform.customer_support.grants.write"),
         [_] if *method == Method::DELETE => Some("platform.customer_support.grants.write"),
+        _ => None,
+    }
+}
+
+fn entitlement_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::GET => Some("platform.entitlements.read"),
+        [] if *method == Method::POST => Some("platform.entitlements.write"),
+        [_] if *method == Method::GET => Some("platform.entitlements.read"),
+        [_] if *method == Method::PUT => Some("platform.entitlements.write"),
         _ => None,
     }
 }
@@ -740,6 +753,39 @@ mod operation_permission_tests {
                 &Method::PUT,
                 "/v1/admin/customer-support-grants/grant-id"
             ),
+            None
+        );
+    }
+
+    #[test]
+    fn maps_entitlement_admin_routes() {
+        let cases = [
+            (
+                Method::GET,
+                "/v1/admin/entitlements",
+                "platform.entitlements.read",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/entitlements",
+                "platform.entitlements.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/entitlements/entitlement-id",
+                "platform.entitlements.read",
+            ),
+            (
+                Method::PUT,
+                "/v1/admin/entitlements/entitlement-id",
+                "platform.entitlements.write",
+            ),
+        ];
+        for (method, path, expected) in cases {
+            assert_eq!(admin_permission_for_request(&method, path), Some(expected));
+        }
+        assert_eq!(
+            admin_permission_for_request(&Method::DELETE, "/v1/admin/entitlements/entitlement-id"),
             None
         );
     }

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 252,
+  "route_declaration_count": 255,
   "entries": [
     {
       "source_path": "src/routes/application.rs",
@@ -1262,6 +1262,21 @@
       "source_path": "src/routes/scheduler.rs",
       "line_number": 29,
       "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/entitlement.rs",
+      "line_number": 20,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/entitlement.rs",
+      "line_number": 24,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/entitlement.rs",
+      "line_number": 31,
+      "declaration_text": "Router::new().route("
     }
   ]
 }
