@@ -4802,6 +4802,95 @@ mod tests {
         assert_eq!(owner_principal.principal_type, "user");
     }
 
+    #[tokio::test]
+    async fn test_organization_owner_cannot_cross_org_or_reach_platform_admin_routes() {
+        let pool = setup_organization_test_pool().await;
+        let server = setup_database_test_server().await;
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let organization_a = db::create_organization(
+            &pool,
+            &format!("http-bola-a-{suffix}"),
+            "HTTP BOLA organization A",
+            keylo::models::ORGANIZATION_KIND_CUSTOMER,
+        )
+        .await
+        .expect("Failed to create organization A");
+        let organization_b = db::create_organization(
+            &pool,
+            &format!("http-bola-b-{suffix}"),
+            "HTTP BOLA organization B",
+            keylo::models::ORGANIZATION_KIND_CUSTOMER,
+        )
+        .await
+        .expect("Failed to create organization B");
+        let owner = db::create_user(
+            &pool,
+            &format!("http-bola-owner-{suffix}"),
+            &format!("http-bola-owner-{suffix}@example.test"),
+            Some("HttpBolaOwner#123"),
+        )
+        .await
+        .expect("Failed to create organization owner");
+        let owner_principal = db::get_principal_by_ref(&pool, "user", &owner.id)
+            .await
+            .expect("Failed to load owner principal")
+            .expect("Owner principal should exist");
+        db::upsert_organization_membership(
+            &pool,
+            &organization_a.id,
+            &owner_principal.id,
+            "active",
+            None,
+            Some(keylo::models::ORGANIZATION_MANAGEMENT_ROLE_OWNER),
+        )
+        .await
+        .expect("Failed to create owner membership");
+
+        let login = server
+            .post("/v1/auth/token")
+            .json(&json!({
+                "client_id": owner.username,
+                "client_secret": "HttpBolaOwner#123"
+            }))
+            .await;
+        login.assert_status_ok();
+        let access_token = login.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .expect("Owner access token should exist")
+            .to_string();
+        let context = server
+            .post("/v1/auth/organization-context")
+            .add_header("Authorization", format!("Bearer {access_token}"))
+            .json(&json!({"organization_id": organization_a.id}))
+            .await;
+        context.assert_status_ok();
+        let organization_token = context.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .expect("Organization token should exist")
+            .to_string();
+
+        let cross_organization = server
+            .get(&format!(
+                "/v1/organizations/{}/memberships",
+                organization_b.id
+            ))
+            .add_header("Authorization", format!("Bearer {organization_token}"))
+            .await;
+        assert_eq!(cross_organization.status_code(), StatusCode::FORBIDDEN);
+
+        let platform_admin_read = server
+            .get(&format!("/v1/admin/organizations/{}", organization_a.id))
+            .add_header("Authorization", format!("Bearer {organization_token}"))
+            .await;
+        assert_eq!(platform_admin_read.status_code(), StatusCode::FORBIDDEN);
+
+        let platform_admin_list = server
+            .get("/v1/admin/organizations")
+            .add_header("Authorization", format!("Bearer {organization_token}"))
+            .await;
+        assert_eq!(platform_admin_list.status_code(), StatusCode::FORBIDDEN);
+    }
+
     /// Ensures customer organization owners can manage only their own service clients.
     #[tokio::test]
     async fn test_external_customer_owner_manages_only_organization_services() {
