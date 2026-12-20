@@ -18,30 +18,55 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     if segments.starts_with(&["v1", "admin", "organizations"]) {
         return organization_permission(method, &segments[3..]);
     }
+    if segments.starts_with(&["v1", "admin", "principals"]) {
+        return principal_permission(method, &segments[3..]);
+    }
+    if segments.starts_with(&["v1", "admin", "authorization-audit-logs"]) {
+        return audit_permission(method, &segments[3..]);
+    }
+    if segments.starts_with(&["v1", "admin", "refresh-sessions"]) {
+        return session_permission(method, &segments[3..]);
+    }
+    if segments.starts_with(&["v1", "admin", "users"]) {
+        return user_admin_permission(method, &segments[3..]);
+    }
+    if segments == ["v1", "admin", "security", "jwt-keys", "rotate"] && *method == Method::POST {
+        return Some("platform.jwt.manage");
+    }
     None
 }
 
 fn rbac_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
     match segments {
+        ["roles"] if *method == Method::GET => Some("admin.rbac.roles.read"),
         ["roles"] if *method == Method::POST => Some("admin.rbac.roles.write"),
+        ["roles", _] if *method == Method::GET => Some("admin.rbac.roles.read"),
         ["roles", _] if *method == Method::PUT || *method == Method::DELETE => {
             Some("admin.rbac.roles.write")
         }
+        ["roles", _, "changes"] if *method == Method::GET => Some("admin.rbac.roles.read"),
         ["roles", _, "changes", _, "revert"] if *method == Method::POST => {
             Some("admin.rbac.roles.write")
         }
+        ["permissions"] if *method == Method::GET => Some("admin.rbac.permissions.read"),
         ["permissions"] if *method == Method::POST => Some("admin.rbac.permissions.write"),
+        ["permissions", _] if *method == Method::GET => Some("admin.rbac.permissions.read"),
         ["permissions", _] if *method == Method::PUT || *method == Method::DELETE => {
             Some("admin.rbac.permissions.write")
+        }
+        ["permissions", _, "changes"] if *method == Method::GET => {
+            Some("admin.rbac.permissions.read")
         }
         ["permissions", _, "changes", _, "revert"] if *method == Method::POST => {
             Some("admin.rbac.permissions.write")
         }
+        ["users", _, "roles"] if *method == Method::GET => Some("admin.rbac.bindings.read"),
         ["users", _, "roles"] if *method == Method::POST => Some("admin.rbac.bindings.write"),
         ["users", _, "roles", "batch"] if *method == Method::POST => {
             Some("admin.rbac.bindings.write")
         }
         ["users", _, "roles", _] if *method == Method::DELETE => Some("admin.rbac.bindings.write"),
+        ["roles", _, "permissions"] if *method == Method::GET => Some("admin.rbac.bindings.read"),
         ["roles", _, "permissions"] if *method == Method::POST => Some("admin.rbac.bindings.write"),
         ["roles", _, "permissions", "batch"] if *method == Method::POST => {
             Some("admin.rbac.bindings.write")
@@ -49,15 +74,35 @@ fn rbac_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
         ["roles", _, "permissions", _] if *method == Method::DELETE => {
             Some("admin.rbac.bindings.write")
         }
+        ["users", _, "permissions"] if *method == Method::GET => Some("admin.rbac.bindings.read"),
+        ["users", _, "check-permission", _] if *method == Method::GET => {
+            Some("admin.rbac.bindings.read")
+        }
         _ => None,
     }
 }
 
 fn organization_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
     match segments {
+        [] if *method == Method::GET => Some("platform.organizations.read"),
         [] if *method == Method::POST => Some("platform.organizations.write"),
+        [organization_id] if !organization_id.is_empty() && *method == Method::GET => {
+            Some("platform.organizations.read")
+        }
         [organization_id, "status"] if !organization_id.is_empty() && *method == Method::PUT => {
             Some("platform.organizations.write")
+        }
+        [organization_id, "memberships"]
+            if !organization_id.is_empty() && *method == Method::GET =>
+        {
+            Some("platform.organizations.memberships.read")
+        }
+        [organization_id, "memberships", principal_id]
+            if !organization_id.is_empty()
+                && !principal_id.is_empty()
+                && *method == Method::GET =>
+        {
+            Some("platform.organizations.memberships.read")
         }
         [organization_id, "memberships", principal_id]
             if !organization_id.is_empty()
@@ -66,6 +111,54 @@ fn organization_permission(method: &Method, segments: &[&str]) -> Option<&'stati
         {
             Some("platform.organizations.memberships.write")
         }
+        _ => None,
+    }
+}
+
+fn principal_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] | [_] if *method == Method::GET => Some("admin.principals.read"),
+        [_, "roles"] if *method == Method::GET => Some("admin.rbac.bindings.read"),
+        [_, "roles"] if *method == Method::POST => Some("admin.rbac.bindings.write"),
+        [_, "roles", _] if *method == Method::DELETE => Some("admin.rbac.bindings.write"),
+        [_, "effective-permissions"] if *method == Method::GET => Some("admin.rbac.bindings.read"),
+        [_, "refresh-sessions"] if *method == Method::GET => Some("admin.sessions.read"),
+        [_, "refresh-sessions"] if *method == Method::DELETE => Some("admin.sessions.write"),
+        [_, "refresh-sessions", _] if *method == Method::DELETE => Some("admin.sessions.write"),
+        _ => None,
+    }
+}
+
+fn audit_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::GET => Some("admin.audit.read"),
+        ["cleanup"] if *method == Method::POST => Some("admin.audit.write"),
+        _ => None,
+    }
+}
+
+fn session_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::GET => Some("admin.sessions.read"),
+        [_] if *method == Method::DELETE => Some("admin.sessions.write"),
+        _ => None,
+    }
+}
+
+fn user_admin_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::GET => Some("admin.users.read"),
+        [] if *method == Method::POST => Some("admin.users.write"),
+        ["provision"] if *method == Method::POST => Some("admin.users.write"),
+        [_, "effective-permissions"] if *method == Method::GET => Some("admin.users.read"),
+        ["migrations", "import"] if *method == Method::POST => Some("admin.users.write"),
+        ["migrations", "jobs"] if *method == Method::POST => Some("admin.users.write"),
+        ["migrations", "jobs", _] if *method == Method::GET => Some("admin.users.read"),
+        [_, "reset-password"] | [_, "verify-email"] if *method == Method::POST => {
+            Some("admin.users.write")
+        }
+        [_] if *method == Method::GET => Some("admin.users.read"),
+        [_] if *method == Method::PUT || *method == Method::DELETE => Some("admin.users.write"),
         _ => None,
     }
 }
@@ -153,7 +246,7 @@ mod operation_permission_tests {
         );
         assert_eq!(
             admin_permission_for_request(&Method::GET, "/api/rbac/roles"),
-            None
+            Some("admin.rbac.roles.read")
         );
     }
 
@@ -174,5 +267,46 @@ mod operation_permission_tests {
             admin_permission_for_request(&Method::POST, "/v1/admin/organizations/org/status"),
             None
         );
+    }
+
+    #[test]
+    fn maps_registered_admin_read_and_write_routes() {
+        let cases = [
+            (Method::GET, "/v1/admin/users", "admin.users.read"),
+            (Method::POST, "/v1/admin/users", "admin.users.write"),
+            (
+                Method::DELETE,
+                "/v1/admin/users/user-id",
+                "admin.users.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/principals/principal-id/refresh-sessions",
+                "admin.sessions.read",
+            ),
+            (
+                Method::DELETE,
+                "/v1/admin/refresh-sessions/session-id",
+                "admin.sessions.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/authorization-audit-logs",
+                "admin.audit.read",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/authorization-audit-logs/cleanup",
+                "admin.audit.write",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/security/jwt-keys/rotate",
+                "platform.jwt.manage",
+            ),
+        ];
+        for (method, path, expected) in cases {
+            assert_eq!(admin_permission_for_request(&method, path), Some(expected));
+        }
     }
 }

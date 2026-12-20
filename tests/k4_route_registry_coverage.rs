@@ -5,7 +5,9 @@
 //! candidate still names a real source declaration and that public or protocol
 //! entries remain explicit review candidates with no implicit permission.
 
-use keylo::api_registry::{candidate_registry, RegistryStatus};
+use axum::http::Method;
+use keylo::api_registry::{candidate_registry, AccessType, HttpMethod, RegistryStatus};
+use keylo::middleware::rbac::admin_permission_for_request;
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -186,4 +188,29 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
     assert_eq!(organization_service.access_type.as_str(), "user");
     assert_eq!(organization_service.organization_scope.as_str(), "active");
     assert_eq!(organization_service.application_scope, "client");
+}
+
+#[test]
+fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let mut checked = 0usize;
+    for entry in registry.entries.iter().filter(|entry| {
+        matches!(
+            entry.access_type,
+            AccessType::Admin | AccessType::PlatformAdmin
+        )
+    }) {
+        let method = match entry.method {
+            HttpMethod::Get => Method::GET,
+            HttpMethod::Post => Method::POST,
+            HttpMethod::Put => Method::PUT,
+            HttpMethod::Patch => Method::PATCH,
+            HttpMethod::Delete => Method::DELETE,
+        };
+        let permission = admin_permission_for_request(&method, &entry.path_template)
+            .unwrap_or_else(|| panic!("{} has no runtime permission mapping", entry.operation_id));
+        assert_eq!(permission, entry.required_permissions[0]);
+        checked += 1;
+    }
+    assert_eq!(checked, 57);
 }
