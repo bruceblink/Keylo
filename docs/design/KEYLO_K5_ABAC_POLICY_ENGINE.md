@@ -23,6 +23,8 @@
 
 `src/db/abac_policy.rs` 和 `20261223090000_add_abac_policy_versions.sql` 提供 PostgreSQL 策略版本持久化。版本 JSON 使用固定 schema version，草稿、发布和回滚状态在事务内更新，同一 policy_id 通过事务级 advisory lock 串行化版本分配和状态切换，并由唯一索引保证最多一个 published 版本。读取时重新校验 JSON policy 和 schema version。
 
+`src/routes/abac.rs` 提供最小管理员 HTTP 策略管理入口。每个操作使用独立权限检查，处理策略校验、草稿创建、模拟、发布、回滚和已发布版本评估。成功和拒绝事件只记录 policy_id，不记录策略属性或策略 JSON。未知版本和非法生命周期状态返回稳定的 404 或 409 错误。
+
 `src/abac_data_filter.rs` 提供有界数据范围过滤适配器。调用方提供已类型化的行属性和 `FilterLimits`，适配器按策略生成稳定的 included IDs、逐行解释和分页元数据。重复行 ID、超过行数上限、缺少属性、类型错误和评估预算耗尽都失败关闭。适配器不生成 SQL，也不读取数据库。
 
 当前表达式支持字符串、布尔值、整数和字符串集合。支持相等、不等、字符串集合成员、集合包含、集合交集、整数比较、`AND`、`OR` 和 `NOT`。表达式使用受控类型，属性类型不匹配时返回错误结果。
@@ -58,6 +60,8 @@
 
 字段访问测试位于 `tests/k5_field_access.rs`，覆盖读写策略、敏感字段脱敏、原值显示、拒绝优先、缺少属性和未知字段。
 
+HTTP 策略管理测试位于 `tests/integration_test.rs`，覆盖权限边界、无效策略、草稿、模拟、发布、评估和未知版本。
+
 PostgreSQL 持久化测试位于 `tests/k5_policy_persistence.rs`，覆盖迁移重复执行、版本持久化、发布/回滚、published 评估和同一草稿的并发发布单成功者。
 
 ## 未完成范围
@@ -67,6 +71,6 @@ PostgreSQL 持久化测试位于 `tests/k5_policy_persistence.rs`，覆盖迁移
 - 增加策略版本的 HTTP 管理入口和持久化权限审计。
 - 将更多策略评估接入实际授权路由和资源过滤。
 - 增加字段读写控制、脱敏、数据范围和分页/导出约束。
-- 建立策略管理 HTTP API 和管理界面。
+- 将策略管理 HTTP API 接入持久化权限审计和管理界面。
 - 完成版本化 API 注册表评审、跨 Tenant 负例和生产消费者验收。
 - 未创建发布 Tag，也未发布镜像或 Release 资产。

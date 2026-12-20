@@ -380,6 +380,12 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
             )),
         )
         .merge(
+            routes::abac::policy_admin_routes().route_layer(middleware::from_fn_with_state(
+                app_state.clone(),
+                auth::admin_authorization_middleware,
+            )),
+        )
+        .merge(
             routes::auth::jwt_key_management_routes()
                 .route_layer(middleware::from_fn_with_state(
                     app_state.clone(),

@@ -168,7 +168,7 @@ impl Default for EvaluationBudget {
 }
 
 /// Errors are part of the audit result. Every error fails closed.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum EvaluationError {
     MissingAttribute {
         attribute: String,
@@ -228,7 +228,7 @@ impl fmt::Display for EvaluationError {
 impl std::error::Error for EvaluationError {}
 
 /// The result recorded for one expression in the explanation tree.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum ExplainResult {
     Matched,
     NotMatched,
@@ -236,7 +236,7 @@ pub enum ExplainResult {
 }
 
 /// Deterministic, auditable evaluation trace.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ExplainNode {
     pub expression: String,
     pub result: ExplainResult,
@@ -245,13 +245,13 @@ pub struct ExplainNode {
 
 /// Final policy result. `Deny` is the only result used for an error or when no
 /// allow rule matches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Decision {
     Allow,
     Deny,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub enum DecisionReason {
     AllowRuleMatched,
     DenyRuleMatched,
@@ -259,7 +259,7 @@ pub enum DecisionReason {
     EvaluationError(EvaluationError),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct EvaluationOutcome {
     pub decision: Decision,
     pub reason: DecisionReason,

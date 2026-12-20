@@ -7582,5 +7582,76 @@ mod tests {
             assert_eq!(response.status_code(), StatusCode::SEE_OTHER);
             assert_eq!(response.headers()["location"].to_str().unwrap(), "/setup");
         }
+
+        #[tokio::test]
+        #[ignore = "requires an isolated PostgreSQL 17 database; run in the K5 Rust acceptance step"]
+        async fn test_k5_policy_management_http_boundary() {
+            let server = setup_database_test_server().await;
+            let admin_token = admin_login(&server).await.json::<serde_json::Value>()
+                ["access_token"]
+                .as_str()
+                .expect("admin token must exist")
+                .to_owned();
+            let policy_id = format!("k5.http.{}", uuid::Uuid::new_v4());
+            let policy = json!({
+                "id": policy_id,
+                "deny": [],
+                "allow": [{
+                    "Eq": {
+                        "attribute": "subject.active",
+                        "value": {"kind": "Bool", "value": true}
+                    }
+                }]
+            });
+            let invalid = server
+                .post("/v1/admin/abac/policies/validate")
+                .add_header("Authorization", format!("Bearer {admin_token}"))
+                .json(&json!({"id": "", "deny": [], "allow": []}))
+                .await;
+            assert_eq!(invalid.status_code(), StatusCode::BAD_REQUEST);
+
+            let draft = server
+                .post(&format!("/v1/admin/abac/policies/{policy_id}/drafts"))
+                .add_header("Authorization", format!("Bearer {admin_token}"))
+                .json(&policy)
+                .await;
+            assert_eq!(draft.status_code(), StatusCode::OK);
+            let version = draft.json::<serde_json::Value>()["version"]
+                .as_u64()
+                .expect("draft version must exist");
+
+            let simulated = server
+                .post(&format!(
+                    "/v1/admin/abac/policies/{policy_id}/versions/{version}/simulate"
+                ))
+                .add_header("Authorization", format!("Bearer {admin_token}"))
+                .json(&json!({"attributes": {"subject.active": {"kind": "Bool", "value": true}}}))
+                .await;
+            assert_eq!(simulated.status_code(), StatusCode::OK);
+            assert_eq!(simulated.json::<serde_json::Value>()["decision"], "Allow");
+
+            let published = server
+                .post(&format!(
+                    "/v1/admin/abac/policies/{policy_id}/versions/{version}/publish"
+                ))
+                .add_header("Authorization", format!("Bearer {admin_token}"))
+                .await;
+            assert_eq!(published.status_code(), StatusCode::OK);
+
+            let evaluated = server
+                .post(&format!("/v1/admin/abac/policies/{policy_id}/evaluate"))
+                .add_header("Authorization", format!("Bearer {admin_token}"))
+                .json(&json!({"attributes": {"subject.active": {"kind": "Bool", "value": true}}}))
+                .await;
+            assert_eq!(evaluated.status_code(), StatusCode::OK);
+
+            let unknown = server
+                .post(&format!(
+                    "/v1/admin/abac/policies/{policy_id}/versions/999/rollback"
+                ))
+                .add_header("Authorization", format!("Bearer {admin_token}"))
+                .await;
+            assert_eq!(unknown.status_code(), StatusCode::NOT_FOUND);
+        }
     }
 }
