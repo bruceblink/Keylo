@@ -173,6 +173,7 @@ async fn main() -> Result<(), anyhow::Error> {
         config
             .validate_for_in_memory_startup()
             .map_err(anyhow::Error::msg)?;
+        startup::validate_mode_startup_dependencies(&config)?;
     } else {
         config
             .validate_for_database_startup()

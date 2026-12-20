@@ -32,6 +32,69 @@ pub struct ModeDependencyStatus {
     pub reason: &'static str,
 }
 
+/// Runtime state of one mode dependency during startup/readiness checks.
+///
+/// `ModeDependencyStatus::available` is static manifest metadata. This enum is
+/// deliberately separate so a mode can advertise an unavailable optional
+/// capability without making the normal standalone runtime unready.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModeDependencyHealthState {
+    Ready,
+    Disabled,
+    NotConfigured,
+    NotReady,
+    Unsupported,
+    InvalidMode,
+}
+
+impl ModeDependencyHealthState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::Disabled => "disabled",
+            Self::NotConfigured => "not_configured",
+            Self::NotReady => "not_ready",
+            Self::Unsupported => "unsupported",
+            Self::InvalidMode => "invalid_mode",
+        }
+    }
+}
+
+/// Runtime readiness for one dependency declared by a mode manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModeDependencyHealth {
+    pub key: &'static str,
+    /// Static capability metadata copied from the mode manifest.
+    pub available: bool,
+    /// Whether this mode must have the dependency before it can be ready.
+    pub required: bool,
+    pub state: ModeDependencyHealthState,
+    pub ready: bool,
+    pub reason: &'static str,
+}
+
+/// Runtime startup/readiness result for all dependencies declared by a mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModeStartupHealth {
+    pub mode: String,
+    pub dependencies: Vec<ModeDependencyHealth>,
+    pub ready: bool,
+}
+
+impl ModeStartupHealth {
+    pub fn dependency(&self, key: &str) -> Option<&ModeDependencyHealth> {
+        self.dependencies
+            .iter()
+            .find(|dependency| dependency.key == key)
+    }
+
+    pub fn blocking_dependency(&self) -> Option<&ModeDependencyHealth> {
+        self.dependencies
+            .iter()
+            .find(|dependency| dependency.required && !dependency.ready)
+    }
+}
+
 /// Complete, deterministic description of the selected functional mode.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyloModeManifest {
@@ -184,6 +247,113 @@ impl KeyloMode {
             dependencies,
         }
     }
+
+    /// Check mode dependencies using only startup state already known by the
+    /// caller. The manifest remains static metadata; this method reports
+    /// actual configuration and connection state separately.
+    pub fn startup_dependency_health(
+        &self,
+        database_configured: bool,
+        database_ready: bool,
+        database_disabled: bool,
+    ) -> ModeStartupHealth {
+        let manifest = self.mode_manifest();
+        let invalid = matches!(self, Self::Invalid(_));
+        let dependencies = manifest
+            .dependencies
+            .iter()
+            .map(|dependency| {
+                let required = self.dependency_required(dependency.key);
+                if invalid {
+                    return ModeDependencyHealth {
+                        key: dependency.key,
+                        available: dependency.available,
+                        required: true,
+                        state: ModeDependencyHealthState::InvalidMode,
+                        ready: false,
+                        reason: "KEYLO_MODE is invalid; dependency startup is blocked",
+                    };
+                }
+
+                if dependency.key == "postgresql" {
+                    return if database_disabled {
+                        ModeDependencyHealth {
+                            key: dependency.key,
+                            available: dependency.available,
+                            required,
+                            state: ModeDependencyHealthState::Disabled,
+                            ready: true,
+                            reason: "PostgreSQL is disabled by explicit in-memory fallback",
+                        }
+                    } else if database_ready {
+                        ModeDependencyHealth {
+                            key: dependency.key,
+                            available: dependency.available,
+                            required,
+                            state: ModeDependencyHealthState::Ready,
+                            ready: true,
+                            reason: "PostgreSQL connection is ready",
+                        }
+                    } else if !database_configured {
+                        ModeDependencyHealth {
+                            key: dependency.key,
+                            available: dependency.available,
+                            required,
+                            state: ModeDependencyHealthState::NotConfigured,
+                            ready: false,
+                            reason: "DATABASE_URL is not configured",
+                        }
+                    } else {
+                        ModeDependencyHealth {
+                            key: dependency.key,
+                            available: dependency.available,
+                            required,
+                            state: ModeDependencyHealthState::NotReady,
+                            ready: false,
+                            reason: "PostgreSQL connection is not ready",
+                        }
+                    };
+                }
+
+                if dependency.available {
+                    ModeDependencyHealth {
+                        key: dependency.key,
+                        available: true,
+                        required,
+                        state: ModeDependencyHealthState::Ready,
+                        ready: true,
+                        reason: dependency.reason,
+                    }
+                } else {
+                    ModeDependencyHealth {
+                        key: dependency.key,
+                        available: false,
+                        required,
+                        state: ModeDependencyHealthState::Unsupported,
+                        ready: false,
+                        reason: dependency.reason,
+                    }
+                }
+            })
+            .collect::<Vec<_>>();
+        let ready = dependencies
+            .iter()
+            .all(|dependency| !dependency.required || dependency.ready);
+
+        ModeStartupHealth {
+            mode: self.as_str().to_owned(),
+            dependencies,
+            ready,
+        }
+    }
+
+    fn dependency_required(&self, key: &str) -> bool {
+        match self {
+            Self::StandaloneAdmin | Self::StandaloneIam => key == "postgresql",
+            Self::SaasPlatform => true,
+            Self::Invalid(_) => true,
+        }
+    }
 }
 
 fn module(key: &'static str, enabled: bool, reason: &'static str) -> ModeModuleStatus {
@@ -216,7 +386,7 @@ fn dependency(key: &'static str, available: bool, reason: &'static str) -> ModeD
 
 #[cfg(test)]
 mod tests {
-    use super::{KeyloMode, ModeModuleState};
+    use super::{KeyloMode, ModeDependencyHealthState, ModeModuleState};
 
     #[test]
     fn manifests_keep_shared_modules_and_report_missing_k8_k9_dependencies() {
@@ -270,5 +440,93 @@ mod tests {
             .dependencies
             .iter()
             .all(|dependency| !dependency.available));
+    }
+
+    #[test]
+    fn startup_health_separates_manifest_metadata_for_all_supported_modes() {
+        for mode in [
+            KeyloMode::StandaloneAdmin,
+            KeyloMode::StandaloneIam,
+            KeyloMode::SaasPlatform,
+        ] {
+            let manifest = mode.mode_manifest();
+            let health = mode.startup_dependency_health(true, true, false);
+
+            assert_eq!(manifest.mode, health.mode);
+            assert!(manifest.dependency("postgresql").unwrap().available);
+            assert_eq!(
+                health.dependency("postgresql").unwrap().state,
+                ModeDependencyHealthState::Ready
+            );
+            assert_eq!(
+                health.dependency("postgresql").unwrap().available,
+                manifest.dependency("postgresql").unwrap().available
+            );
+            assert_eq!(
+                health.dependency("scheduler-catalog").unwrap().state,
+                ModeDependencyHealthState::Unsupported
+            );
+        }
+    }
+
+    #[test]
+    fn standalone_modes_allow_optional_unimplemented_dependencies() {
+        for mode in [KeyloMode::StandaloneAdmin, KeyloMode::StandaloneIam] {
+            let health = mode.startup_dependency_health(true, true, false);
+
+            assert!(health.ready);
+            for key in ["scheduler-catalog", "entitlement-engine", "quota-store"] {
+                let dependency = health.dependency(key).unwrap();
+                assert!(!dependency.required);
+                assert!(!dependency.ready);
+                assert_eq!(dependency.state, ModeDependencyHealthState::Unsupported);
+            }
+        }
+    }
+
+    #[test]
+    fn saas_mode_blocks_startup_when_k8_k9_dependencies_are_unsupported() {
+        let health = KeyloMode::SaasPlatform.startup_dependency_health(true, true, false);
+
+        assert!(!health.ready);
+        assert_eq!(
+            health.blocking_dependency().unwrap().key,
+            "scheduler-catalog"
+        );
+        for key in ["scheduler-catalog", "entitlement-engine", "quota-store"] {
+            let dependency = health.dependency(key).unwrap();
+            assert!(dependency.required);
+            assert!(!dependency.ready);
+            assert_eq!(dependency.state, ModeDependencyHealthState::Unsupported);
+        }
+    }
+
+    #[test]
+    fn invalid_mode_dependency_health_fails_closed() {
+        let health =
+            KeyloMode::Invalid("unknown".to_owned()).startup_dependency_health(true, true, false);
+
+        assert!(!health.ready);
+        assert!(health.dependencies.iter().all(|dependency| dependency.state
+            == ModeDependencyHealthState::InvalidMode
+            && !dependency.ready
+            && dependency.required));
+    }
+
+    #[test]
+    fn postgres_dependency_reports_missing_and_explicit_fallback_states() {
+        let missing = KeyloMode::StandaloneAdmin.startup_dependency_health(false, false, false);
+        assert_eq!(
+            missing.dependency("postgresql").unwrap().state,
+            ModeDependencyHealthState::NotConfigured
+        );
+        assert!(!missing.ready);
+
+        let disabled = KeyloMode::StandaloneAdmin.startup_dependency_health(false, false, true);
+        assert_eq!(
+            disabled.dependency("postgresql").unwrap().state,
+            ModeDependencyHealthState::Disabled
+        );
+        assert!(disabled.ready);
     }
 }

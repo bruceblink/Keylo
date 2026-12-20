@@ -1,4 +1,5 @@
 use crate::errors::AuthError;
+use crate::mode_manifest::{ModeDependencyHealthState, ModeStartupHealth};
 use crate::models::Claims;
 use crate::state::AppState;
 use axum::extract::State;
@@ -114,14 +115,64 @@ fn readiness_unavailable(
     )
 }
 
+fn mode_dependency_health_value(health: &ModeStartupHealth) -> Value {
+    let dependencies = health
+        .dependencies
+        .iter()
+        .map(|dependency| {
+            json!({
+                "key": dependency.key,
+                // `available` comes from the static manifest. `state` and
+                // `ready` are the separate runtime startup result.
+                "available": dependency.available,
+                "required": dependency.required,
+                "state": dependency.state.as_str(),
+                "ready": dependency.ready,
+                "message": dependency.reason
+            })
+        })
+        .collect::<Vec<_>>();
+
+    json!({
+        "mode": &health.mode,
+        "ready": health.ready,
+        "dependencies": dependencies
+    })
+}
+
+fn mode_dependency_health_is_invalid(health: &ModeStartupHealth) -> bool {
+    health
+        .dependencies
+        .iter()
+        .any(|dependency| dependency.state == ModeDependencyHealthState::InvalidMode)
+}
+
 /// Probe database, setup, and configured Redis dependencies before reporting service readiness.
 pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     let redis_configured = state.config.redis_url.is_some();
+    let database_configured = !state.config.database_url.trim().is_empty();
+    let database_disabled = state.db.is_none() && state.config.allow_in_memory_fallback;
+    let mut mode_health =
+        state
+            .config
+            .mode
+            .startup_dependency_health(database_configured, false, database_disabled);
     let mut checks = json!({
         "database": if state.config.allow_in_memory_fallback { "disabled" } else { "missing" },
         "redis": if redis_configured { "configured" } else { "disabled" },
-        "setup": setup_status_value(&state).await
+        "setup": setup_status_value(&state).await,
+        "mode_dependencies": mode_dependency_health_value(&mode_health)
     });
+
+    if mode_dependency_health_is_invalid(&mode_health) {
+        return readiness_unavailable(
+            checks,
+            "invalid_mode",
+            "runtime mode is invalid",
+            "Set KEYLO_MODE to standalone-admin, standalone-iam, or saas-platform, then restart.",
+            "KEYLO_MODE is invalid",
+        );
+    }
 
     if let Some(db) = &state.db {
         let probe_started = Instant::now();
@@ -139,35 +190,75 @@ pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
             matches!(&probe_result, Ok(Ok(_))),
         );
         match probe_result {
-            Ok(Ok(_)) => checks["database"] = json!("ok"),
+            Ok(Ok(_)) => {
+                checks["database"] = json!("ok");
+                mode_health =
+                    state
+                        .config
+                        .mode
+                        .startup_dependency_health(database_configured, true, false);
+                checks["mode_dependencies"] = mode_dependency_health_value(&mode_health);
+            }
             Ok(Err(err)) => {
+                mode_health =
+                    state
+                        .config
+                        .mode
+                        .startup_dependency_health(database_configured, false, false);
+                checks["mode_dependencies"] = mode_dependency_health_value(&mode_health);
                 return readiness_unavailable(
                     checks,
                     "database_not_ready",
                     "database not ready",
                     "Verify DATABASE_URL and database connectivity, then retry readiness.",
                     &err.to_string(),
-                )
+                );
             }
             Err(_) => {
+                mode_health =
+                    state
+                        .config
+                        .mode
+                        .startup_dependency_health(database_configured, false, false);
+                checks["mode_dependencies"] = mode_dependency_health_value(&mode_health);
                 return readiness_unavailable(
                     checks,
                     "database_not_ready",
                     "database not ready",
                     "Verify DATABASE_URL and database connectivity, then retry readiness.",
                     "database readiness probe timed out",
-                )
+                );
             }
         }
     }
 
     if state.db.is_none() && !state.config.allow_in_memory_fallback {
+        mode_health =
+            state
+                .config
+                .mode
+                .startup_dependency_health(database_configured, false, false);
+        checks["mode_dependencies"] = mode_dependency_health_value(&mode_health);
         return readiness_unavailable(
             checks,
             "database_not_configured",
             "database not configured",
             "Set DATABASE_URL, or explicitly enable ALLOW_IN_MEMORY_FALLBACK for local-only development.",
             "database is not configured",
+        );
+    }
+
+    if !mode_health.ready {
+        let diagnostic = mode_health
+            .blocking_dependency()
+            .map(|dependency| dependency.reason)
+            .unwrap_or("required mode dependency is not ready");
+        return readiness_unavailable(
+            checks,
+            "mode_dependency_unavailable",
+            "required mode dependency is unavailable",
+            "Select a supported Keylo mode or configure its required dependencies, then retry readiness.",
+            diagnostic,
         );
     }
 
@@ -289,5 +380,84 @@ mod tests {
             .unwrap()
             .contains("REDIS_URL"));
         assert_eq!(body.0["checks"]["redis"], "configured");
+    }
+
+    #[tokio::test]
+    async fn readiness_separates_manifest_metadata_from_mode_dependency_health() {
+        for (mode, expected_status, expected_error) in [
+            (
+                crate::config::KeyloMode::StandaloneAdmin,
+                StatusCode::OK,
+                None,
+            ),
+            (
+                crate::config::KeyloMode::StandaloneIam,
+                StatusCode::OK,
+                None,
+            ),
+            (
+                crate::config::KeyloMode::SaasPlatform,
+                StatusCode::SERVICE_UNAVAILABLE,
+                Some("mode_dependency_unavailable"),
+            ),
+            (
+                crate::config::KeyloMode::Invalid("unknown".to_string()),
+                StatusCode::SERVICE_UNAVAILABLE,
+                Some("invalid_mode"),
+            ),
+        ] {
+            let invalid_mode = matches!(&mode, crate::config::KeyloMode::Invalid(_));
+            let config = Config {
+                allow_in_memory_fallback: true,
+                database_url: String::new(),
+                enable_setup_wizard: false,
+                mode,
+                redis_url: None,
+                ..Config::default()
+            };
+            let state = AppState::new(config, None).expect("mode fixture should initialize");
+            let (status, body) = readyz(State(state)).await;
+
+            assert_eq!(status, expected_status);
+            if let Some(expected_error) = expected_error {
+                assert_eq!(body.0["error_code"], expected_error);
+            }
+
+            let dependencies = body.0["checks"]["mode_dependencies"]["dependencies"]
+                .as_array()
+                .expect("readiness must expose mode dependency states");
+            let scheduler = dependencies
+                .iter()
+                .find(|dependency| dependency["key"] == "scheduler-catalog")
+                .expect("scheduler dependency must be exposed");
+            assert_eq!(scheduler["available"], false);
+            assert_eq!(
+                scheduler["state"],
+                if invalid_mode {
+                    "invalid_mode"
+                } else {
+                    "unsupported"
+                }
+            );
+
+            let postgres = dependencies
+                .iter()
+                .find(|dependency| dependency["key"] == "postgresql")
+                .expect("PostgreSQL dependency must be exposed");
+            assert_eq!(
+                postgres["state"],
+                if invalid_mode {
+                    "invalid_mode"
+                } else {
+                    "disabled"
+                }
+            );
+
+            if invalid_mode {
+                assert!(dependencies
+                    .iter()
+                    .all(|dependency| dependency["state"] == "invalid_mode"));
+            }
+        }
     }
 }

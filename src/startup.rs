@@ -77,6 +77,31 @@ fn validate_database_startup_config(
         .map_err(anyhow::Error::msg)
 }
 
+/// Reject a mode whose required dependencies are not implemented before a
+/// runtime router is exposed. This check is intentionally separate from the
+/// static mode manifest and from database connectivity probing: valid mode
+/// declarations remain inspectable, while unsupported required capabilities
+/// fail closed at actual startup.
+pub fn validate_mode_startup_dependencies(config: &Config) -> Result<(), anyhow::Error> {
+    let database_configured = !config.database_url.trim().is_empty();
+    let database_disabled = config.allow_in_memory_fallback && !database_configured;
+    let health = config.mode.startup_dependency_health(
+        database_configured,
+        database_configured,
+        database_disabled,
+    );
+    let Some(blocking) = health.blocking_dependency() else {
+        return Ok(());
+    };
+
+    anyhow::bail!(
+        "Keylo mode '{}' cannot start: required dependency '{}' is {}",
+        health.mode,
+        blocking.key,
+        blocking.state.as_str()
+    )
+}
+
 fn warn_if_jwt_keys_were_generated(config: &Config) {
     if config.jwt_keys_generated {
         tracing::warn!(
@@ -562,6 +587,9 @@ pub async fn init_app_router_with_db(
 ) -> Result<Router, anyhow::Error> {
     let database_url = resolve_database_url(database_url)?;
     validate_database_startup_config(&config, &database_url)?;
+    let mut startup_config = config.clone();
+    startup_config.database_url = database_url.clone();
+    validate_mode_startup_dependencies(&startup_config)?;
     warn_if_jwt_keys_were_generated(&config);
     require_redis_ready_in_production(&config).await?;
 
@@ -790,6 +818,47 @@ wwIDAQAB
         config.admin_client_secret = Some("secret".to_string());
         let error = explicit_admin_credentials(&config).unwrap_err().to_string();
         assert!(error.contains("ADMIN_CLIENT_ID"));
+    }
+
+    #[test]
+    fn startup_dependency_validation_preserves_standalone_modes() {
+        for mode in [
+            crate::config::KeyloMode::StandaloneAdmin,
+            crate::config::KeyloMode::StandaloneIam,
+        ] {
+            let mut config = test_config();
+            config.database_url = "postgres://keylo@localhost/keylo".to_string();
+            config.mode = mode;
+
+            assert!(validate_mode_startup_dependencies(&config).is_ok());
+        }
+    }
+
+    #[test]
+    fn startup_dependency_validation_rejects_unsupported_saas_dependencies() {
+        let mut config = test_config();
+        config.database_url = "postgres://keylo@localhost/keylo".to_string();
+        config.mode = crate::config::KeyloMode::SaasPlatform;
+
+        let error = validate_mode_startup_dependencies(&config)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("saas-platform"));
+        assert!(error.contains("scheduler-catalog"));
+        assert!(error.contains("unsupported"));
+    }
+
+    #[test]
+    fn startup_dependency_validation_rejects_invalid_mode() {
+        let mut config = test_config();
+        config.database_url = "postgres://keylo@localhost/keylo".to_string();
+        config.mode = crate::config::KeyloMode::Invalid("unknown".to_string());
+
+        let error = validate_mode_startup_dependencies(&config)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("unknown"));
+        assert!(error.contains("invalid_mode"));
     }
 
     #[test]
