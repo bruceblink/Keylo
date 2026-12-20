@@ -1,6 +1,7 @@
 pub mod account;
 mod auth;
 mod common;
+pub mod config_entry;
 pub mod department;
 pub mod dictionary;
 pub mod email;
@@ -15,6 +16,7 @@ pub mod user;
 pub use account::*;
 pub use auth::*;
 pub use common::*;
+pub use config_entry::*;
 pub use email::*;
 pub use identity::*;
 pub use password_reset::*;

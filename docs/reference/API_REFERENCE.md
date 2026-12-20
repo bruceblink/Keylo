@@ -809,7 +809,51 @@ context 换取会实时确认授权未撤销、未过期，目标仍是 active c
 
 授权创建、撤销、context 换取、每次允许读取、拒绝和后端读取失败都会写入 `customer_support_audit_logs`。日志包含 grant、actor Principal、目标组织、operation、授权原因快照、target、allow/deny 结果和稳定 denial reason；审计写入失败时相关支持操作失败关闭。
 
-### 7.8 Refresh Session 与会话策略
+### 7.8 平台全局配置条目
+
+平台管理员使用以下接口管理不属于任何 Tenant 或 Organization 的配置条目。所有写操作选择显式 Global 数据库范围，并在同一事务中写入 `audit_logs`。接口需要 `platform.config.entries.read`、`platform.config.entries.write` 或 `platform.config.entries.cache.write` 权限；`admin.full` 可以作为现有 break-glass 权限使用。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/admin/config/entries?key=&name=&enabled=&sensitive=&include_deleted=&limit=&offset=` | 分页查询全局配置条目；默认 `limit=50`，最大 200 |
+| POST | `/v1/admin/config/entries` | 创建配置条目 |
+| GET | `/v1/admin/config/entries/{key}` | 查询一条未删除的配置条目 |
+| PUT | `/v1/admin/config/entries/{key}` | 按 `expected_version` 更新可变字段 |
+| POST | `/v1/admin/config/entries/{key}/deactivate` | 停用条目并递增版本 |
+| DELETE | `/v1/admin/config/entries/{key}` | 软删除条目并递增版本 |
+| POST | `/v1/admin/config/entries/cache/refresh` | 清空当前进程的配置缓存并写入审计 |
+
+创建请求示例：
+
+```json
+{
+  "key": "login.max_attempts",
+  "name": "Login maximum attempts",
+  "value": "5",
+  "description": "Maximum failed attempts before temporary lockout",
+  "enabled": true,
+  "mutable": true,
+  "sensitive": false,
+  "allowed_values": ["3", "5", "10"]
+}
+```
+
+敏感条目不得提交 `value`，必须提交外部密钥管理器中的引用：
+
+```json
+{
+  "key": "smtp.password",
+  "name": "SMTP password",
+  "sensitive": true,
+  "secret_ref": "secret/keylo/smtp/password"
+}
+```
+
+非敏感条目必须有非空 `value`，且不能有 `secret_ref`。当 `allowed_values` 非空时，`value` 必须精确匹配其中一个字符串；敏感条目不能配置 `allowed_values`。响应、列表、审计详情和进程缓存都不会包含敏感 `value`。敏感响应可以包含 `secret_ref`，但该引用不是密钥内容。
+
+更新请求可使用 `expected_version` 进行乐观并发控制。当前版本与该值不一致时返回 HTTP `409`，错误为 `conflict`，且不会写入数据或审计。`mutable=false` 的条目不能通过更新接口修改；停用和软删除仍使用独立生命周期接口。删除后默认列表和详情不返回该条目，使用 `include_deleted=true` 可以查询软删除记录。
+
+### 7.9 Refresh Session 与会话策略
 
 Keylo 2.0 使用 refresh session 作为稳定会话索引：
 

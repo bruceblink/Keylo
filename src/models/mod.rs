@@ -1,4 +1,5 @@
 mod auth;
+mod config_entry;
 mod customer_support;
 mod department;
 mod dictionary;
@@ -18,6 +19,7 @@ mod setup;
 mod user;
 
 pub use auth::*;
+pub use config_entry::*;
 pub use customer_support::*;
 pub use department::*;
 pub use dictionary::*;

@@ -1880,6 +1880,125 @@
       "source_path": "src/routes/dictionary.rs",
       "status": "active",
       "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.config.entries.list",
+      "method": "GET",
+      "path_template": "/v1/admin/config/entries",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.config.entries.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/config_entry.rs",
+      "mount_constructor": "config_entry_admin_routes",
+      "route_declaration": "get(list_config_entries_handler)",
+      "source_path": "src/routes/config_entry.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.config.entries.create",
+      "method": "POST",
+      "path_template": "/v1/admin/config/entries",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.config.entries.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/config_entry.rs",
+      "mount_constructor": "config_entry_admin_routes",
+      "route_declaration": "post(create_config_entry_handler)",
+      "source_path": "src/routes/config_entry.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.config.entries.get",
+      "method": "GET",
+      "path_template": "/v1/admin/config/entries/{key}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.config.entries.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/config_entry.rs",
+      "mount_constructor": "config_entry_admin_routes",
+      "route_declaration": "get(get_config_entry_handler)",
+      "source_path": "src/routes/config_entry.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.config.entries.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/config/entries/{key}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.config.entries.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/config_entry.rs",
+      "mount_constructor": "config_entry_admin_routes",
+      "route_declaration": "put(update_config_entry_handler)",
+      "source_path": "src/routes/config_entry.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.config.entries.delete",
+      "method": "DELETE",
+      "path_template": "/v1/admin/config/entries/{key}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.config.entries.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/config_entry.rs",
+      "mount_constructor": "config_entry_admin_routes",
+      "route_declaration": "delete(delete_config_entry_handler)",
+      "source_path": "src/routes/config_entry.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.config.entries.deactivate",
+      "method": "POST",
+      "path_template": "/v1/admin/config/entries/{key}/deactivate",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.config.entries.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/config_entry.rs",
+      "mount_constructor": "config_entry_admin_routes",
+      "route_declaration": "post(deactivate_config_entry_handler)",
+      "source_path": "src/routes/config_entry.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.config.entries.cache.refresh",
+      "method": "POST",
+      "path_template": "/v1/admin/config/entries/cache/refresh",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.config.entries.cache.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/config_entry.rs",
+      "mount_constructor": "config_entry_admin_routes",
+      "route_declaration": "post(refresh_config_cache_handler)",
+      "source_path": "src/routes/config_entry.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     }
   ]
 }

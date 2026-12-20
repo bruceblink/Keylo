@@ -24,6 +24,9 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     if segments.starts_with(&["v1", "admin", "dictionaries"]) {
         return dictionary_permission(method, &segments[3..]);
     }
+    if segments.starts_with(&["v1", "admin", "config", "entries"]) {
+        return config_entry_permission(method, &segments[4..]);
+    }
     if segments.starts_with(&["v1", "admin", "principals"]) {
         return principal_permission(method, &segments[3..]);
     }
@@ -203,6 +206,24 @@ fn dictionary_permission(method: &Method, segments: &[&str]) -> Option<&'static 
         }
         ["cache", "refresh"] if *method == Method::POST => {
             Some("platform.dictionaries.cache.write")
+        }
+        _ => None,
+    }
+}
+
+fn config_entry_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::GET => Some("platform.config.entries.read"),
+        [] if *method == Method::POST => Some("platform.config.entries.write"),
+        [key] if !key.is_empty() && *method == Method::GET => Some("platform.config.entries.read"),
+        [key] if !key.is_empty() && (*method == Method::PUT || *method == Method::DELETE) => {
+            Some("platform.config.entries.write")
+        }
+        [key, "deactivate"] if !key.is_empty() && *method == Method::POST => {
+            Some("platform.config.entries.write")
+        }
+        ["cache", "refresh"] if *method == Method::POST => {
+            Some("platform.config.entries.cache.write")
         }
         _ => None,
     }
@@ -415,6 +436,54 @@ mod operation_permission_tests {
         }
         assert_eq!(
             admin_permission_for_request(&Method::PATCH, "/v1/admin/dictionaries/types"),
+            None
+        );
+    }
+
+    #[test]
+    fn maps_global_config_entry_reads_writes_and_refresh() {
+        let cases = [
+            (
+                Method::GET,
+                "/v1/admin/config/entries",
+                "platform.config.entries.read",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/config/entries",
+                "platform.config.entries.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/config/entries/app.name",
+                "platform.config.entries.read",
+            ),
+            (
+                Method::PUT,
+                "/v1/admin/config/entries/app.name",
+                "platform.config.entries.write",
+            ),
+            (
+                Method::DELETE,
+                "/v1/admin/config/entries/app.name",
+                "platform.config.entries.write",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/config/entries/app.name/deactivate",
+                "platform.config.entries.write",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/config/entries/cache/refresh",
+                "platform.config.entries.cache.write",
+            ),
+        ];
+        for (method, path, expected) in cases {
+            assert_eq!(admin_permission_for_request(&method, path), Some(expected));
+        }
+        assert_eq!(
+            admin_permission_for_request(&Method::PATCH, "/v1/admin/config/entries"),
             None
         );
     }

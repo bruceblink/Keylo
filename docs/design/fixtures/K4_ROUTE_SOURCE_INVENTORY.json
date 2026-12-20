@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 220,
+  "route_declaration_count": 224,
   "entries": [
     {
       "source_path": "src/startup.rs",
@@ -259,6 +259,26 @@
       "declaration_text": ".route(\"/v1/principals/me/resource-tree\", get(my_resource_tree))"
     },
     {
+      "source_path": "src/routes/config_entry.rs",
+      "line_number": 18,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/config_entry.rs",
+      "line_number": 22,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/config_entry.rs",
+      "line_number": 28,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/config_entry.rs",
+      "line_number": 32,
+      "declaration_text": ".route("
+    },
+    {
       "source_path": "src/routes/customer_support.rs",
       "line_number": 42,
       "declaration_text": "Router::new().route("
@@ -331,6 +351,41 @@
     {
       "source_path": "src/routes/department.rs",
       "line_number": 44,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 21,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 25,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 31,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 35,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 39,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 45,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 49,
       "declaration_text": ".route("
     },
     {
@@ -1067,41 +1122,6 @@
       "source_path": "src/routes/user.rs",
       "line_number": 315,
       "declaration_text": ".route(\"/v1/user/change-password\", post(change_password_handler))"
-    },
-    {
-      "source_path": "src/routes/dictionary.rs",
-      "line_number": 21,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/dictionary.rs",
-      "line_number": 25,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/dictionary.rs",
-      "line_number": 31,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/dictionary.rs",
-      "line_number": 35,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/dictionary.rs",
-      "line_number": 39,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/dictionary.rs",
-      "line_number": 45,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/dictionary.rs",
-      "line_number": 49,
-      "declaration_text": ".route("
     }
   ]
 }

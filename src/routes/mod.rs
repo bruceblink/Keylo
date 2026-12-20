@@ -2,6 +2,7 @@ pub mod abac;
 pub mod account;
 pub mod auth;
 pub mod authorization;
+pub mod config_entry;
 pub mod customer_support;
 pub mod department;
 pub mod dictionary;

@@ -10,6 +10,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 pub mod abac_policy;
+pub mod config_entry;
 pub mod customer_support;
 pub mod department;
 pub mod dictionary;
@@ -36,6 +37,7 @@ pub mod tenant;
 pub mod user;
 
 pub use abac_policy::*;
+pub use config_entry::*;
 pub use customer_support::*;
 pub use department::*;
 pub use dictionary::*;
