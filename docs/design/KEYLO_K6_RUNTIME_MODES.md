@@ -5,7 +5,7 @@
 | 名称 | 英文标识 | 责任 | 当前切片的排除项 |
 | --- | --- | --- | --- |
 | 独立管理模式 | Standalone Admin / `standalone-admin` | 作为默认功能模式标识 | 不改变现有路由和后台任务 |
-| 独立 IAM 模式 | Standalone IAM / `standalone-iam` | 表示协议、IAM 管理和账户中心部署意图 | 不声明模块路由已禁用 |
+| 独立 IAM 模式 | Standalone IAM / `standalone-iam` | 提供协议、IAM 管理和账户中心 | 不包含 customer-support、组织和资源管理路径 |
 | SaaS 平台模式 | SaaS Platform / `saas-platform` | 表示租户、应用和平台治理部署意图 | 不声明权益、配额或租户自助已完成 |
 | 运行模式 | `KEYLO_MODE` | 由启动配置声明当前功能模式 | 不是发行版、凭据或授权结果 |
 
@@ -21,12 +21,22 @@
 
 `GET /setup/status` 返回 `mode` 字段。该字段只用于运维和前端识别当前配置，不包含凭据或策略数据。
 
+当前路由边界使用统一 middleware 执行。`standalone-iam` 在 handler 和认证 middleware 之前返回 404，禁用以下显式前缀：
+
+- `/v1/customer-support` 和 `/v1/admin/customer-support`
+- `/v1/admin/organizations` 和 `/v1/organizations`
+- `/v1/admin/resources`
+- `/v1/principals/me/resource-tree`
+
+`standalone-admin` 和 `saas-platform` 保持当前已注册路由。路径前缀按完整路径或带 `/` 的子路径匹配，不拦截相似名称的路径。无效模式默认拒绝所有路径。
+
 ## 验收证据
 
 - `config::tests::keylo_mode_parses_supported_values_and_preserves_invalid_values`：覆盖三个值、大小写规范化和未知值保留。
 - `config::tests::keylo_mode_validation_accepts_declared_modes_and_rejects_unknown`：覆盖配置校验失败行为。
 - `test_setup_wizard_status_and_initialize`：核对默认模式通过 `/setup/status` 返回 `standalone-admin`。
+- `middleware::mode::tests`：覆盖 Standalone IAM 的显式禁用前缀、保留的 IAM/协议路径、Standalone Admin/SaaS Platform 的当前路由面、无效模式 fail closed，以及禁用路径在 handler 前返回 404。
 
 ## 未完成边界
 
-本切片只建立模式声明和只读返回。三种模式的路由清单、模块依赖、后台任务禁用、启动依赖校验和前端入口仍需后续 K6 切片先冻结接口约定，再实现和验收。
+当前切片只完成模式声明、只读返回和 Standalone IAM 的显式路由边界。后台任务目录尚未存在，因此后台任务禁用和依赖启动校验仍未完成。SaaS Platform 的权益、配额、租户自助及其他模块化路由边界仍需后续 K6/K9 切片实现和验收。

@@ -1,7 +1,7 @@
 use crate::config::{build_database_url, database_password_from_env_result, Config};
 use crate::handlers::{favicon, healthz, index, metrics, protected, readyz};
 use crate::mail::{provider_from_config, MailProvider};
-use crate::middleware::{auth, http_log};
+use crate::middleware::{auth, http_log, mode};
 use crate::routes;
 use crate::state::AppState;
 use axum::http::HeaderValue;
@@ -502,6 +502,10 @@ fn database_router(app_state: AppState, cors_allowed_origins: Vec<String>) -> Ro
             app_state.clone(),
             http_log::request_response_logging_middleware,
         ))
+        .layer(middleware::from_fn_with_state(
+            app_state.clone(),
+            mode::mode_route_middleware,
+        ))
         .with_state(app_state)
 }
 
@@ -522,6 +526,10 @@ pub fn init_app_router() -> Router {
             app_state.clone(),
             http_log::request_response_logging_middleware,
         ))
+        .layer(middleware::from_fn_with_state(
+            app_state.clone(),
+            mode::mode_route_middleware,
+        ))
         .with_state(app_state)
 }
 
@@ -540,6 +548,10 @@ pub fn init_app_router_with_config(config: Config) -> Router {
         .layer(middleware::from_fn_with_state(
             app_state.clone(),
             http_log::request_response_logging_middleware,
+        ))
+        .layer(middleware::from_fn_with_state(
+            app_state.clone(),
+            mode::mode_route_middleware,
         ))
         .with_state(app_state)
 }
