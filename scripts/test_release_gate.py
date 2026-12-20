@@ -193,6 +193,28 @@ planned
         with self.assertRaisesRegex(ValueError, "Maintenance, Docs & Tests section"):
             release_gate.validate_changelog_structure(changelog, "3.0.0-rc.1")
 
+    def test_validate_release_documentation_requires_version_and_policy_links(self) -> None:
+        readme = "planned v3.0.0-rc.1 docs/operations/RELEASE_POLICY.md"
+        deployment = "planned v3.0.0-rc.1 RELEASE_POLICY.md"
+        release_gate.validate_release_documentation("3.0.0-rc.1", readme, deployment)
+
+        with self.assertRaisesRegex(ValueError, "README does not mention"):
+            release_gate.validate_release_documentation(
+                "3.0.0-rc.1", "docs/operations/RELEASE_POLICY.md", deployment
+            )
+        with self.assertRaisesRegex(ValueError, "DEPLOYMENT does not mention"):
+            release_gate.validate_release_documentation(
+                "3.0.0-rc.1", readme, "RELEASE_POLICY.md"
+            )
+        with self.assertRaisesRegex(ValueError, "README does not link"):
+            release_gate.validate_release_documentation(
+                "3.0.0-rc.1", "v3.0.0-rc.1", deployment
+            )
+        with self.assertRaisesRegex(ValueError, "DEPLOYMENT does not link"):
+            release_gate.validate_release_documentation(
+                "3.0.0-rc.1", readme, "v3.0.0-rc.1"
+            )
+
     def test_select_run_requires_latest_exact_main_push_success(self) -> None:
         selected = release_gate.select_run(
             [

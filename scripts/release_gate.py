@@ -72,6 +72,19 @@ def validate_version(tag, manifest, lock, changelog):
     validate_changelog_structure(changelog, version)
 
 
+def validate_release_documentation(version, readme, deployment):
+    """Require user-facing release documents to name and link the release policy."""
+    expected_version = "v" + version
+    if expected_version not in readme:
+        raise ValueError("README does not mention the release version")
+    if expected_version not in deployment:
+        raise ValueError("DEPLOYMENT does not mention the release version")
+    if "docs/operations/RELEASE_POLICY.md" not in readme:
+        raise ValueError("README does not link the release policy")
+    if "RELEASE_POLICY.md" not in deployment:
+        raise ValueError("DEPLOYMENT does not link the release policy")
+
+
 def select_run(runs, sha):
     matches = [r for r in runs if r["head_sha"] == sha and r["head_branch"] == "main" and r["event"] == "push"]
     if not matches:
@@ -142,6 +155,11 @@ def main():
     validate_version(tag, tomllib.loads(Path("Cargo.toml").read_text()),
                      tomllib.loads(Path("Cargo.lock").read_text()),
                      Path("CHANGELOG.md").read_text())
+    validate_release_documentation(
+        tag[1:],
+        Path("README.md").read_text(encoding="utf-8"),
+        Path("docs/operations/DEPLOYMENT.md").read_text(encoding="utf-8"),
+    )
     prefix = "repos/" + repo
     runs = api(prefix + "/actions/workflows/ci.yml/runs", "--method", "GET",
                "-f", "head_sha=" + sha, "-f", "branch=main", "-f", "event=push",
