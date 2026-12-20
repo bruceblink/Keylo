@@ -1,9 +1,10 @@
 use crate::config::{build_database_url, database_password_from_env_result};
 use crate::db;
 use crate::errors::AuthError;
+use crate::mode_manifest::KeyloModeManifest;
 use crate::models::{
     SetupCheck, SetupEndpoints, SetupInitializeRequest, SetupInitializeResponse,
-    SetupStatusResponse,
+    SetupModeDependency, SetupModeManifest, SetupModeModule, SetupStatusResponse,
 };
 use crate::state::AppState;
 use axum::extract::{Path as AxumPath, State};
@@ -33,6 +34,31 @@ fn require_setup_enabled(state: &AppState) -> Result<(), AuthError> {
     }
 
     Ok(())
+}
+
+fn setup_mode_manifest(manifest: KeyloModeManifest) -> SetupModeManifest {
+    SetupModeManifest {
+        mode: manifest.mode,
+        modules: manifest
+            .modules
+            .into_iter()
+            .map(|module| SetupModeModule {
+                key: module.key.to_owned(),
+                state: module.state.as_str().to_owned(),
+                enabled: module.state.as_str() == "enabled",
+                message: module.reason.to_owned(),
+            })
+            .collect(),
+        dependencies: manifest
+            .dependencies
+            .into_iter()
+            .map(|dependency| SetupModeDependency {
+                key: dependency.key.to_owned(),
+                available: dependency.available,
+                message: dependency.reason.to_owned(),
+            })
+            .collect(),
+    }
 }
 
 /// Build copy-paste-ready setup endpoints from the stable public OIDC issuer, not the bind address.
@@ -408,6 +434,7 @@ pub async fn setup_status(
         completed,
         environment: state.config.environment.clone(),
         mode: state.config.mode.as_str().to_string(),
+        mode_manifest: setup_mode_manifest(state.config.mode.mode_manifest()),
         admin_client_id_configured: admin_id_configured,
         admin_client_secret_configured: admin_secret_configured,
         checks,

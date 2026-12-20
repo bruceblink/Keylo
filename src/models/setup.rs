@@ -20,11 +20,34 @@ pub struct SetupEndpoints {
 }
 
 #[derive(Debug, Serialize)]
+pub struct SetupModeModule {
+    pub key: String,
+    pub state: String,
+    pub enabled: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetupModeDependency {
+    pub key: String,
+    pub available: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetupModeManifest {
+    pub mode: String,
+    pub modules: Vec<SetupModeModule>,
+    pub dependencies: Vec<SetupModeDependency>,
+}
+
+#[derive(Debug, Serialize)]
 pub struct SetupStatusResponse {
     pub enabled: bool,
     pub completed: bool,
     pub environment: String,
     pub mode: String,
+    pub mode_manifest: SetupModeManifest,
     pub admin_client_id_configured: bool,
     pub admin_client_secret_configured: bool,
     pub checks: Vec<SetupCheck>,

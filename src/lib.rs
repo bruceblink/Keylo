@@ -14,6 +14,7 @@ mod jwt_key_storage;
 pub mod k4_admin_guard;
 pub mod mail;
 pub mod middleware;
+pub mod mode_manifest;
 pub mod models;
 pub mod operation_pdp;
 pub mod provider_credentials;

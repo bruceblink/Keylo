@@ -6515,6 +6515,25 @@ mod tests {
         assert_eq!(status_body["enabled"], true);
         assert_eq!(status_body["environment"], "test");
         assert_eq!(status_body["mode"], "standalone-admin");
+        assert_eq!(status_body["mode_manifest"]["mode"], "standalone-admin");
+        assert_eq!(
+            status_body["mode_manifest"]["modules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|module| module["key"] == "authentication")
+                .unwrap()["enabled"],
+            true
+        );
+        assert_eq!(
+            status_body["mode_manifest"]["dependencies"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|dependency| dependency["key"] == "scheduler-catalog")
+                .unwrap()["available"],
+            false
+        );
         assert_eq!(status_body["admin_client_id_configured"], true);
         let database_connected = status_body["checks"]
             .as_array()

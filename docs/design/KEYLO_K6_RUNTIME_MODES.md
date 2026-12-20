@@ -21,6 +21,12 @@
 
 `GET /setup/status` 返回 `mode` 字段。该字段只用于运维和前端识别当前配置，不包含凭据或策略数据。
 
+`GET /setup/status` 同时返回 `mode_manifest`。清单包含当前模式的模块状态和依赖状态。`enabled` 只表示当前代码已经提供该模块的路由集合，不表示生产部署已完成；`unavailable` 明确表示该能力尚未实现或在当前模式中禁用。
+
+当前清单中的共享模块包括 `authentication`、`authorization`、`administration`、`account-center` 和 `applications`。Standalone IAM 将 `organization-management`、`resources` 和 `customer-support` 标记为 unavailable，并与路由 middleware 的 404 边界一致。Standalone Admin 和 SaaS Platform 保留这些当前路由集合。
+
+`tenant-self-service`、`scheduler`、`entitlements` 和 `quota` 目前标记为 unavailable。依赖清单将 PostgreSQL 标记为 available，并将 `scheduler-catalog`、`entitlement-engine` 和 `quota-store` 标记为 unavailable。该结果明确记录 K8/K9 依赖没有被当前 K6 实现替代。
+
 当前路由边界使用统一 middleware 执行。`standalone-iam` 在 handler 和认证 middleware 之前返回 404，禁用以下显式前缀：
 
 - `/v1/customer-support` 和 `/v1/admin/customer-support`
@@ -36,7 +42,9 @@
 - `config::tests::keylo_mode_validation_accepts_declared_modes_and_rejects_unknown`：覆盖配置校验失败行为。
 - `test_setup_wizard_status_and_initialize`：核对默认模式通过 `/setup/status` 返回 `standalone-admin`。
 - `middleware::mode::tests`：覆盖 Standalone IAM 的显式禁用前缀、保留的 IAM/协议路径、Standalone Admin/SaaS Platform 的当前路由面、无效模式 fail closed，以及禁用路径在 handler 前返回 404。
+- `mode_manifest::tests`：覆盖 Standalone IAM 模块边界、SaaS 模式的 K8/K9 unavailable 依赖和无效模式 fail closed。
+- `test_setup_wizard_status_and_initialize`：核对 `/setup/status.mode_manifest` 的默认模式、共享认证模块和 scheduler unavailable 依赖。
 
 ## 未完成边界
 
-当前切片只完成模式声明、只读返回和 Standalone IAM 的显式路由边界。后台任务目录尚未存在，因此后台任务禁用和依赖启动校验仍未完成。SaaS Platform 的权益、配额、租户自助及其他模块化路由边界仍需后续 K6/K9 切片实现和验收。
+当前切片完成模式声明、只读返回、typed module manifest 和 Standalone IAM 的显式路由边界。后台任务目录尚未存在，因此后台任务禁用和运行时依赖启动校验仍未完成。SaaS Platform 的权益、配额、租户自助及其他模块化路由边界仍需后续 K6/K9 切片实现和验收。
