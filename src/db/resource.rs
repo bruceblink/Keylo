@@ -1001,7 +1001,7 @@ pub async fn authorized_resources_for_principal_in_organization(
     } else {
         sqlx::query_as::<_, Resource>(
             r#"
-            WITH RECURSIVE effective_roles AS (
+            WITH RECURSIVE platform_roles(role_id) AS (
                 SELECT pr.role_id
                 FROM principal_roles pr
                 INNER JOIN roles role ON role.id = pr.role_id
@@ -1015,7 +1015,32 @@ pub async fn authorized_resources_for_principal_in_organization(
                        OR u.user_class = 'internal_employee'
                        OR role.name = 'ordinary_user')
 
-                UNION ALL
+                UNION
+
+                SELECT inheritance.parent_role_id
+                FROM role_inheritances inheritance
+                INNER JOIN platform_roles effective
+                    ON effective.role_id = inheritance.child_role_id
+                INNER JOIN roles inherited_role
+                    ON inherited_role.id = inheritance.parent_role_id
+                WHERE inheritance.scope = 'platform'
+                  AND EXISTS (
+                      SELECT 1
+                      FROM principals principal
+                      LEFT JOIN users u
+                          ON principal.principal_type = 'user' AND u.id = principal.ref_id
+                      WHERE principal.id = $1
+                        AND (
+                            principal.principal_type <> 'user'
+                            OR u.user_class = 'internal_employee'
+                            OR inherited_role.name = 'ordinary_user'
+                        )
+                  )
+            ),
+            effective_roles(role_id) AS (
+                SELECT role_id FROM platform_roles WHERE $4::text IS NULL
+
+                UNION
 
                 SELECT binding.role_id
                 FROM organization_role_bindings binding
@@ -1101,16 +1126,23 @@ async fn principal_has_wildcard_in_transaction(
     Ok(sqlx::query_scalar::<_, bool>(
         r#"
         SELECT EXISTS (
+            WITH RECURSIVE effective_roles(role_id) AS (
+                SELECT pr.role_id FROM principal_roles pr WHERE pr.principal_id = $1
+                UNION
+                SELECT inheritance.parent_role_id
+                FROM role_inheritances inheritance
+                INNER JOIN effective_roles effective ON effective.role_id = inheritance.child_role_id
+                WHERE inheritance.scope = 'platform'
+            )
             SELECT 1
-            FROM principal_roles pr
-            INNER JOIN roles role ON role.id = pr.role_id
-            INNER JOIN principals principal ON principal.id = pr.principal_id
+            FROM effective_roles effective
+            INNER JOIN roles role ON role.id = effective.role_id
+            INNER JOIN principals principal ON principal.id = $1
             LEFT JOIN users u
                 ON principal.principal_type = 'user' AND u.id = principal.ref_id
-            INNER JOIN role_permissions rp ON rp.role_id = pr.role_id
+            INNER JOIN role_permissions rp ON rp.role_id = effective.role_id
             INNER JOIN permissions permission ON permission.id = rp.permission_id
             WHERE $2::text IS NULL
-              AND pr.principal_id = $1
               AND role.scope = 'platform'
               AND (principal.principal_type <> 'user'
                    OR u.user_class = 'internal_employee'

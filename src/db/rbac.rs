@@ -1,5 +1,6 @@
 use anyhow::Result;
 use sqlx::{PgPool, Postgres, Row, Transaction};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::models::*;
@@ -83,6 +84,91 @@ pub fn ensure_user_can_receive_platform_role(
     }
 
     Ok(())
+}
+
+/// Adds a platform-only parent -> child inheritance edge. The database trigger
+/// remains the final cycle guard for concurrent writers.
+pub async fn add_platform_role_inheritance(
+    pool: &PgPool,
+    parent_role_id: &str,
+    child_role_id: &str,
+) -> Result<()> {
+    if parent_role_id == child_role_id {
+        anyhow::bail!("role_inheritance_cycle");
+    }
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
+    let rows =
+        sqlx::query("SELECT id, scope FROM roles WHERE id = $1 OR id = $2 ORDER BY id FOR UPDATE")
+            .bind(parent_role_id)
+            .bind(child_role_id)
+            .fetch_all(&mut *transaction)
+            .await?;
+    let scopes = rows
+        .into_iter()
+        .map(|row| (row.get::<String, _>("id"), row.get::<String, _>("scope")))
+        .collect::<HashMap<_, _>>();
+    if scopes.len() != 2 {
+        anyhow::bail!("role_not_found");
+    }
+    if scopes.get(parent_role_id).map(String::as_str) != Some(ROLE_SCOPE_PLATFORM)
+        || scopes.get(child_role_id).map(String::as_str) != Some(ROLE_SCOPE_PLATFORM)
+    {
+        anyhow::bail!("role_inheritance_scope_mismatch");
+    }
+    let duplicate: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM role_inheritances WHERE parent_role_id = $1 AND child_role_id = $2 AND scope = $3)",
+    )
+    .bind(parent_role_id)
+    .bind(child_role_id)
+    .bind(ROLE_SCOPE_PLATFORM)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if duplicate {
+        anyhow::bail!("role_inheritance_duplicate");
+    }
+    sqlx::query(
+        "INSERT INTO role_inheritances (parent_role_id, child_role_id, scope) VALUES ($1, $2, $3)",
+    )
+    .bind(parent_role_id)
+    .bind(child_role_id)
+    .bind(ROLE_SCOPE_PLATFORM)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| anyhow::anyhow!("role_inheritance_insert_failed: {error}"))?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+/// Removes one platform inheritance edge.
+pub async fn revoke_platform_role_inheritance(
+    pool: &PgPool,
+    parent_role_id: &str,
+    child_role_id: &str,
+) -> Result<bool> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
+    let result = sqlx::query(
+        "DELETE FROM role_inheritances WHERE parent_role_id = $1 AND child_role_id = $2 AND scope = $3",
+    )
+    .bind(parent_role_id)
+    .bind(child_role_id)
+    .bind(ROLE_SCOPE_PLATFORM)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Lists platform inheritance edges in deterministic order.
+pub async fn list_platform_role_inheritances(pool: &PgPool) -> Result<Vec<RoleInheritance>> {
+    let mut transaction = begin_platform_scope_transaction(pool).await?;
+    let edges = sqlx::query_as::<_, RoleInheritance>(
+        "SELECT parent_role_id, child_role_id, scope, created_at FROM role_inheritances WHERE scope = $1 ORDER BY parent_role_id, child_role_id",
+    )
+    .bind(ROLE_SCOPE_PLATFORM)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(edges)
 }
 
 /// Role writers take an exclusive row lock before checking existing bindings.
@@ -886,11 +972,19 @@ pub async fn get_user_roles(pool: &PgPool, user_id: &str) -> Result<Vec<Role>> {
     let mut transaction = begin_platform_scope_transaction(pool).await?;
     let roles = sqlx::query_as::<_, Role>(
         r#"
+        WITH RECURSIVE effective_roles(role_id) AS (
+            SELECT ur.role_id FROM user_roles ur WHERE ur.user_id = $1
+            UNION
+            SELECT inheritance.parent_role_id
+            FROM role_inheritances inheritance
+            INNER JOIN effective_roles effective ON effective.role_id = inheritance.child_role_id
+            WHERE inheritance.scope = 'platform'
+        )
         SELECT r.id, r.name, r.description, r.assignable_to, r.system, r.version, r.created_at, r.updated_at
         FROM roles r
-        INNER JOIN user_roles ur ON r.id = ur.role_id
-        INNER JOIN users u ON u.id = ur.user_id
-        WHERE ur.user_id = $1
+        INNER JOIN effective_roles effective ON effective.role_id = r.id
+        INNER JOIN users u ON u.id = $1
+        WHERE u.id = $1
           AND r.scope = 'platform'
           AND (u.user_class = 'internal_employee' OR r.name = 'ordinary_user')
         ORDER BY r.name
@@ -921,11 +1015,19 @@ pub async fn user_has_role(pool: &PgPool, user_id: &str, role_name: &str) -> Res
     let mut transaction = begin_platform_scope_transaction(pool).await?;
     let row = sqlx::query(
         r#"
+        WITH RECURSIVE effective_roles(role_id) AS (
+            SELECT ur.role_id FROM user_roles ur WHERE ur.user_id = $1
+            UNION
+            SELECT inheritance.parent_role_id
+            FROM role_inheritances inheritance
+            INNER JOIN effective_roles effective ON effective.role_id = inheritance.child_role_id
+            WHERE inheritance.scope = 'platform'
+        )
         SELECT COUNT(*) as count
-        FROM user_roles ur
-        INNER JOIN roles r ON ur.role_id = r.id
-        INNER JOIN users u ON u.id = ur.user_id
-        WHERE ur.user_id = $1
+        FROM effective_roles effective
+        INNER JOIN roles r ON effective.role_id = r.id
+        INNER JOIN users u ON u.id = $1
+        WHERE u.id = $1
           AND r.name = $2
           AND r.scope = 'platform'
           AND (u.user_class = 'internal_employee' OR r.name = 'ordinary_user')
@@ -948,10 +1050,18 @@ pub async fn user_is_platform_admin(pool: &PgPool, user_id: &str) -> Result<bool
     let mut transaction = begin_platform_scope_transaction(pool).await?;
     let row = sqlx::query(
         r#"
+        WITH RECURSIVE effective_roles(role_id) AS (
+            SELECT ur.role_id FROM user_roles ur WHERE ur.user_id = $1
+            UNION
+            SELECT inheritance.parent_role_id
+            FROM role_inheritances inheritance
+            INNER JOIN effective_roles effective ON effective.role_id = inheritance.child_role_id
+            WHERE inheritance.scope = 'platform'
+        )
         SELECT COUNT(*) AS count
         FROM users u
-        INNER JOIN user_roles ur ON ur.user_id = u.id
-        INNER JOIN roles r ON r.id = ur.role_id
+        INNER JOIN effective_roles effective ON TRUE
+        INNER JOIN roles r ON r.id = effective.role_id
         WHERE u.id = $1
           AND u.active = TRUE
           AND u.user_class = 'internal_employee'
@@ -1060,13 +1170,21 @@ pub async fn user_has_permission(
     let mut transaction = begin_platform_scope_transaction(pool).await?;
     let row = sqlx::query(
         r#"
+        WITH RECURSIVE effective_roles(role_id) AS (
+            SELECT ur.role_id FROM user_roles ur WHERE ur.user_id = $1
+            UNION
+            SELECT inheritance.parent_role_id
+            FROM role_inheritances inheritance
+            INNER JOIN effective_roles effective ON effective.role_id = inheritance.child_role_id
+            WHERE inheritance.scope = 'platform'
+        )
         SELECT COUNT(*) as count
-        FROM user_roles ur
-        INNER JOIN users u ON u.id = ur.user_id
-        INNER JOIN roles r ON r.id = ur.role_id
-        INNER JOIN role_permissions rp ON ur.role_id = rp.role_id
+        FROM effective_roles effective
+        INNER JOIN users u ON u.id = $1
+        INNER JOIN roles r ON r.id = effective.role_id
+        INNER JOIN role_permissions rp ON effective.role_id = rp.role_id
         INNER JOIN permissions p ON rp.permission_id = p.id
-        WHERE ur.user_id = $1
+        WHERE u.id = $1
           AND (u.user_class = 'internal_employee' OR r.name = 'ordinary_user')
           AND r.scope = 'platform'
           AND (p.name = $2 OR p.name = '*:*:*')
@@ -1087,13 +1205,21 @@ pub async fn get_user_permissions(pool: &PgPool, user_id: &str) -> Result<Vec<Pe
     let mut transaction = begin_platform_scope_transaction(pool).await?;
     let permissions = sqlx::query_as::<_, Permission>(
         r#"
+        WITH RECURSIVE effective_roles(role_id) AS (
+            SELECT ur.role_id FROM user_roles ur WHERE ur.user_id = $1
+            UNION
+            SELECT inheritance.parent_role_id
+            FROM role_inheritances inheritance
+            INNER JOIN effective_roles effective ON effective.role_id = inheritance.child_role_id
+            WHERE inheritance.scope = 'platform'
+        )
         SELECT DISTINCT p.id, p.name, p.description, p.version, p.created_at, p.updated_at
         FROM permissions p
         INNER JOIN role_permissions rp ON p.id = rp.permission_id
-        INNER JOIN user_roles ur ON rp.role_id = ur.role_id
-        INNER JOIN users u ON u.id = ur.user_id
-        INNER JOIN roles r ON r.id = ur.role_id
-        WHERE ur.user_id = $1
+        INNER JOIN effective_roles effective ON rp.role_id = effective.role_id
+        INNER JOIN users u ON u.id = $1
+        INNER JOIN roles r ON r.id = effective.role_id
+        WHERE u.id = $1
           AND (u.user_class = 'internal_employee' OR r.name = 'ordinary_user')
           AND r.scope = 'platform'
         ORDER BY p.name

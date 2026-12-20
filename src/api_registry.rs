@@ -139,6 +139,8 @@ pub struct RouteRegistryEntry {
     pub application_scope: String,
     pub handler_module: String,
     pub mount_constructor: String,
+    /// Source-level Axum declaration that must remain present for this entry.
+    pub route_declaration: String,
     pub source_path: String,
     pub status: RegistryStatus,
 }
@@ -186,6 +188,11 @@ pub enum RouteRegistryError {
     MissingMountConstructor {
         operation_id: String,
         constructor: String,
+        source_path: String,
+    },
+    MissingRouteDeclaration {
+        operation_id: String,
+        declaration: String,
         source_path: String,
     },
 }
@@ -245,6 +252,14 @@ impl fmt::Display for RouteRegistryError {
             } => write!(
                 formatter,
                 "{constructor} for {operation_id} is not present in {source_path}"
+            ),
+            Self::MissingRouteDeclaration {
+                operation_id,
+                declaration,
+                source_path,
+            } => write!(
+                formatter,
+                "route declaration {declaration} for {operation_id} is not present in {source_path}"
             ),
         }
     }
@@ -369,6 +384,13 @@ impl CandidateRouteRegistry {
                 "must not be empty",
             ));
         }
+        if entry.route_declaration.trim().is_empty() {
+            return Err(Self::invalid_entry(
+                entry,
+                "route_declaration",
+                "must not be empty",
+            ));
+        }
         if entry.source_path.trim().is_empty() {
             return Err(Self::invalid_entry(
                 entry,
@@ -426,6 +448,15 @@ impl CandidateRouteRegistry {
             return Err(RouteRegistryError::MissingMountConstructor {
                 operation_id: entry.operation_id.clone(),
                 constructor: entry.mount_constructor.clone(),
+                source_path: entry.source_path.clone(),
+            });
+        }
+        if !source_text.contains(&entry.path_template)
+            || !source_text.contains(&entry.route_declaration)
+        {
+            return Err(RouteRegistryError::MissingRouteDeclaration {
+                operation_id: entry.operation_id.clone(),
+                declaration: entry.route_declaration.clone(),
                 source_path: entry.source_path.clone(),
             });
         }

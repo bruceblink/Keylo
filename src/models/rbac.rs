@@ -117,6 +117,15 @@ pub struct RolePermission {
     pub assigned_at: chrono::NaiveDateTime,
 }
 
+/// Platform role inheritance edge. Organization roles do not use this table.
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct RoleInheritance {
+    pub parent_role_id: String,
+    pub child_role_id: String,
+    pub scope: String,
+    pub created_at: chrono::NaiveDateTime,
+}
+
 /// 分配角色的请求
 #[derive(Debug, Deserialize)]
 pub struct AssignRoleRequest {

@@ -13,6 +13,7 @@
       "application_scope": "none",
       "handler_module": "src/startup.rs",
       "mount_constructor": "base_public_routes",
+      "route_declaration": "get(healthz)",
       "source_path": "src/startup.rs",
       "status": "review_required"
     },
@@ -26,6 +27,7 @@
       "application_scope": "client",
       "handler_module": "src/routes/auth.rs",
       "mount_constructor": "public_router",
+      "route_declaration": "post(auth_token)",
       "source_path": "src/routes/auth.rs",
       "status": "review_required"
     },
@@ -39,6 +41,7 @@
       "application_scope": "client",
       "handler_module": "src/startup.rs",
       "mount_constructor": "protected_routes",
+      "route_declaration": "get(protected)",
       "source_path": "src/startup.rs",
       "status": "review_required"
     },
@@ -52,6 +55,7 @@
       "application_scope": "client",
       "handler_module": "src/routes/user.rs",
       "mount_constructor": "self_user_routes",
+      "route_declaration": "post(change_password_handler)",
       "source_path": "src/routes/user.rs",
       "status": "review_required"
     },
@@ -65,6 +69,7 @@
       "application_scope": "admin",
       "handler_module": "src/routes/user.rs",
       "mount_constructor": "admin_user_routes",
+      "route_declaration": "get(list_users_handler)",
       "source_path": "src/routes/user.rs",
       "status": "review_required"
     },
@@ -78,6 +83,7 @@
       "application_scope": "admin",
       "handler_module": "src/routes/auth.rs",
       "mount_constructor": "jwt_key_management_routes",
+      "route_declaration": "post(auth_rotate_jwt_key)",
       "source_path": "src/routes/auth.rs",
       "status": "review_required"
     },
@@ -91,6 +97,7 @@
       "application_scope": "service",
       "handler_module": "src/routes/service.rs",
       "mount_constructor": "service_introspect_routes",
+      "route_declaration": "post(service_introspect)",
       "source_path": "src/routes/service.rs",
       "status": "review_required"
     },
@@ -104,6 +111,7 @@
       "application_scope": "support",
       "handler_module": "src/routes/customer_support.rs",
       "mount_constructor": "customer_support_access_routes",
+      "route_declaration": "get(get_customer_support_organization)",
       "source_path": "src/routes/customer_support.rs",
       "status": "review_required"
     },
@@ -117,6 +125,7 @@
       "application_scope": "setup",
       "handler_module": "src/routes/setup.rs",
       "mount_constructor": "setup_routes",
+      "route_declaration": "get(setup_status)",
       "source_path": "src/routes/setup.rs",
       "status": "review_required"
     }

@@ -1245,4 +1245,128 @@ mod tests {
             .iter()
             .any(|node| node["resource"]["code"] == resource_code));
     }
+
+    #[tokio::test]
+    async fn test_k4_default_deny_and_revocation_are_live_for_user_role() {
+        let server = setup_test_server().await;
+        let admin_token = get_access_token(&server).await;
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis();
+        let role_name = format!("k4_bola_user_role_{ts}");
+        let permission_name = format!("k4:tenant:read:{ts}");
+        let username = format!("k4_bola_user_{ts}");
+        let password = "K4BolaUser123!";
+
+        let role_response = server
+            .post("/api/rbac/roles")
+            .add_header("Authorization", format!("Bearer {admin_token}"))
+            .json(&json!({
+                "name": role_name,
+                "description": "K4 default deny regression role",
+                "assignable_to": "user"
+            }))
+            .await;
+        role_response.assert_status_ok();
+        let role_id = role_response.json::<serde_json::Value>()["data"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let permission_response = server
+            .post("/api/rbac/permissions")
+            .add_header("Authorization", format!("Bearer {admin_token}"))
+            .json(&json!({
+                "name": permission_name,
+                "description": "K4 default deny regression permission"
+            }))
+            .await;
+        permission_response.assert_status_ok();
+        let permission_id = permission_response.json::<serde_json::Value>()["data"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let bind_response = server
+            .post(&format!("/api/rbac/roles/{role_id}/permissions"))
+            .add_header("Authorization", format!("Bearer {admin_token}"))
+            .json(&json!({ "permission_id": permission_id }))
+            .await;
+        bind_response.assert_status_ok();
+
+        let provision_response = server
+            .post("/v1/admin/users/provision")
+            .add_header("Authorization", format!("Bearer {admin_token}"))
+            .json(&json!({
+                "username": username,
+                "email": format!("{username}@example.test"),
+                "password": password,
+                "user_class": "internal_employee",
+                "role_ids": [role_id]
+            }))
+            .await;
+        provision_response.assert_status_ok();
+
+        let login_response = server
+            .post("/v1/auth/token")
+            .json(&json!({
+                "client_id": username,
+                "client_secret": password
+            }))
+            .await;
+        login_response.assert_status_ok();
+        let user_token = login_response.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let unknown_permission_response = server
+            .post("/v1/authorize/check")
+            .add_header("Authorization", format!("Bearer {user_token}"))
+            .json(&json!({ "permission": format!("k4:unknown:{ts}") }))
+            .await;
+        unknown_permission_response.assert_status_ok();
+        let unknown_permission_body: serde_json::Value = unknown_permission_response.json();
+        assert_eq!(unknown_permission_body["data"]["allowed"], false);
+        assert_eq!(
+            unknown_permission_body["data"]["reason"],
+            "permission_not_bound"
+        );
+
+        let granted_response = server
+            .post("/v1/authorize/check")
+            .add_header("Authorization", format!("Bearer {user_token}"))
+            .json(&json!({ "permission": permission_name }))
+            .await;
+        granted_response.assert_status_ok();
+        assert_eq!(
+            granted_response.json::<serde_json::Value>()["data"]["allowed"],
+            true
+        );
+
+        let revoke_response = server
+            .delete(&format!(
+                "/api/rbac/roles/{role_id}/permissions/{permission_id}"
+            ))
+            .add_header("Authorization", format!("Bearer {admin_token}"))
+            .await;
+        revoke_response.assert_status_ok();
+
+        let revoked_response = server
+            .post("/v1/authorize/check")
+            .add_header("Authorization", format!("Bearer {user_token}"))
+            .json(&json!({ "permission": permission_name }))
+            .await;
+        revoked_response.assert_status_ok();
+        let revoked_body: serde_json::Value = revoked_response.json();
+        assert_eq!(revoked_body["data"]["allowed"], false);
+        assert_eq!(revoked_body["data"]["reason"], "permission_not_bound");
+
+        let admin_route_response = server
+            .get("/api/rbac/roles")
+            .add_header("Authorization", format!("Bearer {user_token}"))
+            .await;
+        assert_eq!(admin_route_response.status_code().as_u16(), 403);
+    }
 }

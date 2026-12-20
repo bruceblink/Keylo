@@ -1,0 +1,104 @@
+//! K4 API registry coverage checks that stay independent from the candidate
+//! registry implementation tests.
+//!
+//! The candidate registry is an evidence table. These tests verify that each
+//! candidate still names a real source declaration and that public or protocol
+//! entries remain explicit review candidates with no implicit permission.
+
+use keylo::api_registry::{candidate_registry, RegistryStatus};
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
+
+#[test]
+fn every_candidate_names_a_live_route_declaration() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+
+    for entry in &registry.entries {
+        let source_path = root.join(&entry.source_path);
+        let source = fs::read_to_string(&source_path)
+            .unwrap_or_else(|error| panic!("read {}: {error}", entry.source_path));
+        assert!(
+            source.contains(&entry.path_template),
+            "{} must retain path template {} in {}",
+            entry.operation_id,
+            entry.path_template,
+            entry.source_path
+        );
+        assert!(
+            source.contains(&entry.route_declaration),
+            "{} must retain route declaration {} in {}",
+            entry.operation_id,
+            entry.route_declaration,
+            entry.source_path
+        );
+    }
+}
+
+#[test]
+fn missing_route_declaration_is_rejected_before_registry_use() {
+    let mut registry = candidate_registry().expect("candidate registry must validate");
+    registry.entries[0].route_declaration = "get(route_that_was_removed)".to_owned();
+
+    let error = registry
+        .validate()
+        .expect_err("a declaration absent from the source must fail validation");
+    assert!(error.to_string().contains("route declaration"));
+}
+
+#[test]
+fn duplicate_operation_and_method_path_entries_are_rejected() {
+    let mut duplicate_operation = candidate_registry().expect("candidate registry must validate");
+    duplicate_operation.entries[1].operation_id =
+        duplicate_operation.entries[0].operation_id.clone();
+    let error = duplicate_operation
+        .validate()
+        .expect_err("operation_id must be unique");
+    assert!(error.to_string().contains("duplicate operation_id"));
+
+    let mut duplicate_method_path = candidate_registry().expect("candidate registry must validate");
+    duplicate_method_path.entries[1].path_template =
+        duplicate_method_path.entries[0].path_template.clone();
+    duplicate_method_path.entries[1].method = duplicate_method_path.entries[0].method;
+    let error = duplicate_method_path
+        .validate()
+        .expect_err("method/path_template must be unique");
+    assert!(error.to_string().contains("duplicate method/path_template"));
+}
+
+#[test]
+fn public_and_protocol_candidates_are_default_deny_review_entries() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let public_entries = registry
+        .entries
+        .iter()
+        .filter(|entry| entry.access_type.as_str() == "public")
+        .collect::<Vec<_>>();
+
+    assert!(
+        !public_entries.is_empty(),
+        "public candidates must be explicit"
+    );
+    let operation_ids = public_entries
+        .iter()
+        .map(|entry| entry.operation_id.as_str())
+        .collect::<HashSet<_>>();
+    assert!(operation_ids.contains("public.health.read"));
+    assert!(operation_ids.contains("auth.token.issue"));
+
+    for entry in public_entries {
+        assert_eq!(entry.status, RegistryStatus::ReviewRequired);
+        assert!(
+            entry.required_permissions.is_empty(),
+            "public route {} must not receive an implicit permission",
+            entry.operation_id
+        );
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert!(
+            entry.application_scope == "none" || entry.application_scope == "client",
+            "unexpected public application scope for {}",
+            entry.operation_id
+        );
+    }
+}

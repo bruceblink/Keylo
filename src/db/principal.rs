@@ -515,13 +515,23 @@ pub async fn get_principal_roles(pool: &PgPool, principal_id: &str) -> Result<Ve
     let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
     let roles = sqlx::query_as::<_, Role>(
         r#"
+        WITH RECURSIVE effective_roles(role_id) AS (
+            SELECT pr.role_id
+            FROM principal_roles pr
+            WHERE pr.principal_id = $1
+            UNION
+            SELECT inheritance.parent_role_id
+            FROM role_inheritances inheritance
+            INNER JOIN effective_roles effective
+                ON effective.role_id = inheritance.child_role_id
+            WHERE inheritance.scope = 'platform'
+        )
         SELECT r.id, r.name, r.description, r.assignable_to, r.system, r.version, r.created_at, r.updated_at
         FROM roles r
-        INNER JOIN principal_roles pr ON pr.role_id = r.id
-        INNER JOIN principals principal ON principal.id = pr.principal_id
+        INNER JOIN effective_roles effective ON effective.role_id = r.id
+        INNER JOIN principals principal ON principal.id = $1
         LEFT JOIN users u ON principal.principal_type = 'user' AND u.id = principal.ref_id
-        WHERE pr.principal_id = $1
-          AND r.scope = 'platform'
+        WHERE r.scope = 'platform'
           AND (principal.principal_type <> 'user'
                OR u.user_class = 'internal_employee'
                OR r.name = 'ordinary_user')
@@ -590,15 +600,22 @@ pub async fn get_principal_permissions(
     let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
     let permissions = sqlx::query_as::<_, Permission>(
         r#"
+        WITH RECURSIVE effective_roles(role_id) AS (
+            SELECT pr.role_id FROM principal_roles pr WHERE pr.principal_id = $1
+            UNION
+            SELECT inheritance.parent_role_id
+            FROM role_inheritances inheritance
+            INNER JOIN effective_roles effective ON effective.role_id = inheritance.child_role_id
+            WHERE inheritance.scope = 'platform'
+        )
         SELECT DISTINCT p.id, p.name, p.description, p.version, p.created_at, p.updated_at
         FROM permissions p
         INNER JOIN role_permissions rp ON rp.permission_id = p.id
-        INNER JOIN principal_roles pr ON pr.role_id = rp.role_id
-        INNER JOIN roles r ON r.id = pr.role_id
-        INNER JOIN principals principal ON principal.id = pr.principal_id
+        INNER JOIN effective_roles effective ON effective.role_id = rp.role_id
+        INNER JOIN roles r ON r.id = effective.role_id
+        INNER JOIN principals principal ON principal.id = $1
         LEFT JOIN users u ON principal.principal_type = 'user' AND u.id = principal.ref_id
-        WHERE pr.principal_id = $1
-          AND r.scope = 'platform'
+        WHERE r.scope = 'platform'
           AND (principal.principal_type <> 'user'
                OR u.user_class = 'internal_employee'
                OR r.name = 'ordinary_user')
@@ -649,11 +666,19 @@ pub async fn get_principal_roles_in_verified_scope(
     } else {
         sqlx::query_as::<_, Role>(
             r#"
+            WITH RECURSIVE effective_roles(role_id) AS (
+                SELECT binding.role_id FROM principal_roles binding WHERE binding.principal_id = $1
+                UNION
+                SELECT inheritance.parent_role_id
+                FROM role_inheritances inheritance
+                INNER JOIN effective_roles effective ON effective.role_id = inheritance.child_role_id
+                WHERE inheritance.scope = 'platform'
+            )
             SELECT role.id, role.name, role.description, role.assignable_to,
                    role.system, role.version, role.created_at, role.updated_at
             FROM roles AS role
-            INNER JOIN principal_roles AS binding ON binding.role_id = role.id
-            WHERE binding.principal_id = $1
+            INNER JOIN effective_roles effective ON effective.role_id = role.id
+            WHERE role.id = effective.role_id
               AND role.scope = 'platform'
             ORDER BY role.name
             "#,
@@ -706,14 +731,22 @@ pub async fn get_principal_permissions_in_verified_scope(
     } else {
         sqlx::query_as::<_, Permission>(
             r#"
+            WITH RECURSIVE effective_roles(role_id) AS (
+                SELECT binding.role_id FROM principal_roles binding WHERE binding.principal_id = $1
+                UNION
+                SELECT inheritance.parent_role_id
+                FROM role_inheritances inheritance
+                INNER JOIN effective_roles effective ON effective.role_id = inheritance.child_role_id
+                WHERE inheritance.scope = 'platform'
+            )
             SELECT DISTINCT permission.id, permission.name, permission.description,
                             permission.version, permission.created_at, permission.updated_at
             FROM permissions AS permission
             INNER JOIN role_permissions AS role_permission
                 ON role_permission.permission_id = permission.id
             INNER JOIN roles AS role ON role.id = role_permission.role_id
-            INNER JOIN principal_roles AS binding ON binding.role_id = role.id
-            WHERE binding.principal_id = $1
+            INNER JOIN effective_roles effective ON effective.role_id = role.id
+            WHERE role.id = effective.role_id
               AND role.scope = 'platform'
             ORDER BY permission.name
             "#,
@@ -782,15 +815,22 @@ pub async fn principal_has_permission(
     let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
     let row = sqlx::query(
         r#"
+        WITH RECURSIVE effective_roles(role_id) AS (
+            SELECT pr.role_id FROM principal_roles pr WHERE pr.principal_id = $1
+            UNION
+            SELECT inheritance.parent_role_id
+            FROM role_inheritances inheritance
+            INNER JOIN effective_roles effective ON effective.role_id = inheritance.child_role_id
+            WHERE inheritance.scope = 'platform'
+        )
         SELECT 1
-        FROM principal_roles pr
-        INNER JOIN roles r ON r.id = pr.role_id
-        INNER JOIN principals principal ON principal.id = pr.principal_id
+        FROM effective_roles effective
+        INNER JOIN roles r ON r.id = effective.role_id
+        INNER JOIN principals principal ON principal.id = $1
         LEFT JOIN users u ON principal.principal_type = 'user' AND u.id = principal.ref_id
-        INNER JOIN role_permissions rp ON rp.role_id = pr.role_id
+        INNER JOIN role_permissions rp ON rp.role_id = effective.role_id
         INNER JOIN permissions p ON p.id = rp.permission_id
-        WHERE pr.principal_id = $1
-          AND r.scope = 'platform'
+        WHERE r.scope = 'platform'
           AND (principal.principal_type <> 'user'
                OR u.user_class = 'internal_employee'
                OR r.name = 'ordinary_user')
@@ -871,15 +911,22 @@ pub async fn principal_has_wildcard_permission(pool: &PgPool, principal_id: &str
     let mut transaction = begin_principal_public_scope_transaction(pool, None).await?;
     let row = sqlx::query(
         r#"
+        WITH RECURSIVE effective_roles(role_id) AS (
+            SELECT pr.role_id FROM principal_roles pr WHERE pr.principal_id = $1
+            UNION
+            SELECT inheritance.parent_role_id
+            FROM role_inheritances inheritance
+            INNER JOIN effective_roles effective ON effective.role_id = inheritance.child_role_id
+            WHERE inheritance.scope = 'platform'
+        )
         SELECT 1
-        FROM principal_roles pr
-        INNER JOIN roles r ON r.id = pr.role_id
-        INNER JOIN principals principal ON principal.id = pr.principal_id
+        FROM effective_roles effective
+        INNER JOIN roles r ON r.id = effective.role_id
+        INNER JOIN principals principal ON principal.id = $1
         LEFT JOIN users u ON principal.principal_type = 'user' AND u.id = principal.ref_id
-        INNER JOIN role_permissions rp ON rp.role_id = pr.role_id
+        INNER JOIN role_permissions rp ON rp.role_id = effective.role_id
         INNER JOIN permissions p ON p.id = rp.permission_id
-        WHERE pr.principal_id = $1
-          AND r.scope = 'platform'
+        WHERE r.scope = 'platform'
           AND (principal.principal_type <> 'user'
                OR u.user_class = 'internal_employee'
                OR r.name = 'ordinary_user')

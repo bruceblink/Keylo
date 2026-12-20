@@ -68,3 +68,19 @@ fn candidate_registry_rejects_unsafe_paths_missing_mounts_and_unreviewed_status(
     unreviewed_entry.entries[0].status = RegistryStatus::Active;
     invalid_entry_field(unreviewed_entry, "status");
 }
+
+#[test]
+fn candidate_registry_rejects_missing_runtime_route_declaration() {
+    let mut registry = candidate_registry().expect("candidate registry must load");
+    let entry = registry
+        .entries
+        .iter_mut()
+        .find(|entry| entry.operation_id == "admin.user.list")
+        .expect("admin user list entry must exist");
+    entry.route_declaration = "get(missing_handler)".to_string();
+
+    let error = registry
+        .validate()
+        .expect_err("missing source route declaration must be rejected");
+    assert!(error.to_string().contains("route declaration"));
+}

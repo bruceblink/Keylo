@@ -14,7 +14,7 @@
 2. Rust 测试、格式检查和 Clippy 只能证明它们覆盖的范围。它们不能替代生产或外部证据。
 3. 阶段存在未完成项时，继续修复当前阶段或等待证据，不用下一阶段的代码掩盖缺口。
 4. 计划需要修改时，先核实当前事实和退出条件，再更新计划。计划更新不能自动授予生产切换权限。
-5. 当前未验收的 K4 角色继承 runtime 修改保存在 Git stash `paused-k4-role-inheritance-before-linear-gates`，不参与当前阶段。
+5. K4 角色继承 runtime 切片已恢复到当前工作树，仍处于实施和审查状态。它未改变 K4 阶段退出条件。
 
 ## 当前线性位置
 
@@ -52,6 +52,8 @@
 **K3 user membership and machine principal scope follow-up**：已推送 `2ac3225` 和 `7528eaa`。user/principal active membership lookup、service/device Principal scope lookup 使用显式 Global/source Tenant transaction；unknown、disabled 和跨 Tenant Organization、Principal、service 或 Tenant 状态 fail closed。`k3_user_membership_scope_legacy_pool`、`k3_machine_principal_scope_legacy_pool` 各 1/1，既有 `k3_machine_legacy_pool_context` 1/1 保持通过。
 
 本批次只运行上述 K3 定向 Rust PostgreSQL 17 测试、两个 HTTP 集成测试、fmt、workspace check、严格 Clippy 和 `git diff --check`；没有重跑 `scripts/run_tests.sh` 全套测试，因此不把完整测试套件标记为通过。
+
+K4 平台角色继承 runtime 复核（2026-12-20 UTC）：新增 `20261222150000_add_platform_role_inheritance.sql`、平台角色继承数据库接口和递归权限读取。隔离 PostgreSQL 17 数据库中的 `k4_role_inheritance_runtime` 通过 1/1，覆盖 parent→child 权限传递、用户和 Principal 有效角色/权限读取、Global scope 查询、继承边枚举、重复边拒绝、周期拒绝、organization role 跨 scope 拒绝以及撤销后立即失效。`cargo check --workspace --all-targets`、`cargo test --test k4_registry_validation` 3/3、`cargo test --test k4_role_graph` 5/5 通过；K4 全量路由分类、权限映射、临时授权、职责分离、委派、BOLA/BFLA、撤权并发和生产消费者仍未完成。
 
 本记录不把真实生产运行角色授权、远程 CI、外部消费者兼容、历史性能诊断、生产数据迁移、镜像 digest、多节点或真实 Auth0/GitHub 网络写成 K0/K1/K2 核心阻塞。K0/K1 核心阶段和 K2 IAM 核心阶段已完成验收，生产数据迁移留在 K10，消费者迁移留在 K11；数据库 HA 和生产窗口按独立部署范围核对。
 
