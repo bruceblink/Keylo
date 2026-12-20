@@ -40,6 +40,22 @@ pub struct SchedulerTaskSummary {
     pub cancelled_at: Option<NaiveDateTime>,
 }
 
+/// Internal task data passed to one worker execution. The input is never
+/// included in public task summaries or audit details.
+#[derive(Debug, Clone, sqlx::FromRow, PartialEq)]
+pub struct SchedulerTaskExecution {
+    pub id: String,
+    pub task_type: String,
+    pub task_version: i32,
+    pub input: serde_json::Value,
+    pub status: String,
+    pub attempts: i32,
+    pub idempotency_key: Option<String>,
+    pub retry_limit: i32,
+    pub timeout_seconds: i32,
+    pub cancellation_policy: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct EnqueueSchedulerTaskRequest {
     pub task_type: String,

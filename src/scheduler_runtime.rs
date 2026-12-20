@@ -99,12 +99,21 @@ pub struct RecoveryReport {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkerFailure {
+    pub retryable: bool,
     pub message: String,
 }
 
 impl WorkerFailure {
     pub fn new(message: impl Into<String>) -> Self {
         Self {
+            retryable: true,
+            message: message.into(),
+        }
+    }
+
+    pub fn permanent(message: impl Into<String>) -> Self {
+        Self {
+            retryable: false,
             message: message.into(),
         }
     }

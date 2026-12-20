@@ -3,9 +3,32 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::models::{SchedulerClaim, SchedulerClaimCompletion, SchedulerTaskCompletionInput};
 
-const MAX_LEASE_SECONDS: i64 = 86_400;
+pub(crate) const MAX_LEASE_SECONDS: i64 = 86_400;
 
-async fn global_transaction(pool: &PgPool) -> Result<Transaction<'_, Postgres>> {
+pub(crate) async fn insert_worker_audit(
+    transaction: &mut Transaction<'_, Postgres>,
+    event_type: &str,
+    worker_id: &str,
+    task_id: &str,
+    task_type: &str,
+    status: &str,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO audit_logs (id, event_type, actor, detail)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(event_type)
+    .bind(worker_id)
+    .bind(format!(
+        "task_id={task_id};task_type={task_type};status={status}"
+    ))
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn global_transaction(pool: &PgPool) -> Result<Transaction<'_, Postgres>> {
     let mut transaction = pool.begin().await?;
     crate::db::set_global_scope(&mut transaction).await?;
     Ok(transaction)
@@ -19,7 +42,7 @@ fn validate_claim_input(task_id: &str, worker_id: &str, lease_seconds: i64) -> R
     Ok(())
 }
 
-fn validate_claim_identity(task_id: &str, worker_id: &str) -> Result<()> {
+pub(crate) fn validate_claim_identity(task_id: &str, worker_id: &str) -> Result<()> {
     if task_id.trim().is_empty() || task_id.len() > 255 || task_id.chars().any(char::is_control) {
         bail!("scheduler_task_id_invalid");
     }
@@ -32,7 +55,7 @@ fn validate_claim_identity(task_id: &str, worker_id: &str) -> Result<()> {
     Ok(())
 }
 
-async fn lock_active_claim(
+pub(crate) async fn lock_active_claim(
     transaction: &mut Transaction<'_, Postgres>,
     task_id: &str,
     worker_id: &str,
@@ -292,6 +315,20 @@ pub async fn complete_scheduler_task_with_result(
         transaction.rollback().await?;
         return Ok(false);
     }
+    let task_type: String =
+        sqlx::query_scalar("SELECT task_type FROM scheduler_tasks WHERE id = $1")
+            .bind(task_id)
+            .fetch_one(&mut *transaction)
+            .await?;
+    insert_worker_audit(
+        &mut transaction,
+        "scheduler.task.completed",
+        worker_id,
+        task_id,
+        &task_type,
+        input.completion.as_str(),
+    )
+    .await?;
     transaction.commit().await?;
     Ok(true)
 }
