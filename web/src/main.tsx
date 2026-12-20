@@ -522,7 +522,19 @@ function AdminPage() {
           onUpdateStatus={(client) => void updateClientStatus(client)}
         />
       ) : null}
-      {tab === 'applications' ? <AdminApplications applications={applications} loading={loading} /> : null}
+      {tab === 'applications' ? (
+        <AdminApplications
+          applications={applications}
+          loading={loading}
+          token={token}
+          onApplicationCreated={(application) =>
+            setApplications((current) => [
+              ...current.filter((item) => item.service_id !== application.service_id),
+              application
+            ])
+          }
+        />
+      ) : null}
       {tab === 'access' ? (
         <AdminAccess
           roles={roles}
@@ -589,10 +601,173 @@ function AdminUsers({
   );
 }
 
-function AdminApplications({ applications, loading }: { applications: AdminService[]; loading: boolean }) {
+function splitApplicationValues(value: string): string[] {
+  return value
+    .split(/[\s,]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function AdminApplications({
+  applications,
+  loading,
+  token,
+  onApplicationCreated
+}: {
+  applications: AdminService[];
+  loading: boolean;
+  token: string;
+  onApplicationCreated: (application: AdminService) => void;
+}) {
+  const [serviceId, setServiceId] = useState('');
+  const [serviceSecret, setServiceSecret] = useState('');
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [allowedScopes, setAllowedScopes] = useState('read');
+  const [allowedAudiences, setAllowedAudiences] = useState('admin-backend');
+  const [organizationId, setOrganizationId] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function createApplication(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const normalizedServiceId = serviceId.trim();
+    const normalizedName = name.trim();
+    const scopes = splitApplicationValues(allowedScopes);
+    const audiences = splitApplicationValues(allowedAudiences);
+    if (!normalizedServiceId || !serviceSecret || !normalizedName) {
+      setMessage('服务 ID、服务密钥和应用名称不能为空。');
+      return;
+    }
+    if (scopes.length === 0 || audiences.length === 0) {
+      setMessage('至少需要一个 scope 和一个 audience。');
+      return;
+    }
+
+    setCreating(true);
+    setMessage('正在创建应用...');
+    try {
+      const response = await fetch('/v1/admin/services', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          service_id: normalizedServiceId,
+          service_secret: serviceSecret,
+          name: normalizedName,
+          description: description.trim() || undefined,
+          organization_id: organizationId.trim() || undefined,
+          allowed_scopes: scopes,
+          allowed_audiences: audiences,
+          integration_type: 'internal',
+          introspection_allowed: true
+        })
+      });
+      if (response.status === 403) {
+        throw new Error('HTTP 403');
+      }
+      const body = await readJson<{
+        service_id?: string;
+        scope_kind?: string;
+        organization_id?: string | null;
+      }>(response);
+      onApplicationCreated({
+        service_id: body.service_id ?? normalizedServiceId,
+        name: normalizedName,
+        description: description.trim() || null,
+        scope_kind: body.scope_kind ?? (organizationId.trim() ? 'organization' : 'platform'),
+        organization_id: body.organization_id ?? (organizationId.trim() || null),
+        allowed_scopes: scopes,
+        allowed_audiences: audiences,
+        active: true,
+        integration_type: 'internal',
+        introspection_allowed: true
+      });
+      setServiceId('');
+      setServiceSecret('');
+      setName('');
+      setDescription('');
+      setOrganizationId('');
+      setMessage('应用已创建。');
+    } catch (error) {
+      const detail = apiErrorMessage(error, '创建应用失败。');
+      setMessage(detail.includes('403') ? '没有权限创建应用（403）。' : detail);
+    } finally {
+      setCreating(false);
+    }
+  }
+
   return (
     <section className="panel admin-panel">
       <div className="panel-title"><h2 id="admin-applications-heading">应用</h2><span>{applications.length} 条</span></div>
+      <form className="admin-create-form" onSubmit={(event) => void createApplication(event)}>
+        <label htmlFor="admin-application-service-id">服务 ID</label>
+        <input
+          id="admin-application-service-id"
+          name="service_id"
+          required
+          value={serviceId}
+          onChange={(event) => setServiceId(event.target.value)}
+        />
+        <label htmlFor="admin-application-service-secret">服务密钥</label>
+        <input
+          id="admin-application-service-secret"
+          name="service_secret"
+          type="password"
+          autoComplete="new-password"
+          required
+          value={serviceSecret}
+          onChange={(event) => setServiceSecret(event.target.value)}
+        />
+        <label htmlFor="admin-application-name">应用名称</label>
+        <input
+          id="admin-application-name"
+          name="name"
+          required
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <label htmlFor="admin-application-description">描述（可选）</label>
+        <input
+          id="admin-application-description"
+          name="description"
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+        />
+        <label htmlFor="admin-application-scopes">允许 scope（用空格或逗号分隔）</label>
+        <input
+          id="admin-application-scopes"
+          name="allowed_scopes"
+          required
+          value={allowedScopes}
+          onChange={(event) => setAllowedScopes(event.target.value)}
+        />
+        <label htmlFor="admin-application-audiences">允许 audience（用空格或逗号分隔）</label>
+        <input
+          id="admin-application-audiences"
+          name="allowed_audiences"
+          required
+          value={allowedAudiences}
+          onChange={(event) => setAllowedAudiences(event.target.value)}
+        />
+        <label htmlFor="admin-application-organization">组织 ID（可选）</label>
+        <input
+          id="admin-application-organization"
+          name="organization_id"
+          value={organizationId}
+          onChange={(event) => setOrganizationId(event.target.value)}
+        />
+        <div className="actions">
+          <button type="submit" disabled={creating}>
+            {creating ? '创建中...' : '创建应用'}
+          </button>
+        </div>
+        <p className="status" role="status" aria-live="polite" aria-label="应用管理状态">
+          {message}
+        </p>
+      </form>
       {loading ? <p className="empty-state">正在读取应用数据...</p> : applications.length === 0 ? <p className="empty-state">暂无应用数据。</p> : (
         <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="admin-applications-heading">
           <table><caption className="visually-hidden">服务应用列表</caption><thead><tr><th scope="col">服务 ID</th><th scope="col">名称</th><th scope="col">集成类型</th><th scope="col">范围</th><th scope="col">组织</th><th scope="col">状态</th></tr></thead>

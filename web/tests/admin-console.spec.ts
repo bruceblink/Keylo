@@ -512,3 +512,74 @@ test('admin console shows application loading and empty states', async ({ page }
   await loginPromise;
   await expect(page.getByText('暂无应用数据。')).toBeVisible();
 });
+
+test('admin console creates an application and clears the service secret', async ({ page }) => {
+  await mockAdminData(page);
+  let requestBody: unknown;
+  await page.route('**/v1/admin/services', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.fallback();
+      return;
+    }
+    requestBody = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        service_id: 'inventory-api',
+        scope_kind: 'platform',
+        organization_id: null,
+        message: 'Service registered successfully'
+      }
+    });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '应用' }).click();
+  await page.getByLabel('服务 ID').fill('inventory-api');
+  await page.getByLabel('服务密钥').fill('inventory-secret');
+  await page.getByLabel('应用名称').fill('Inventory API');
+  await page.getByLabel('描述（可选）').fill('Inventory integration');
+  await page.getByLabel('允许 scope（用空格或逗号分隔）').fill('read, write');
+  await page.getByLabel('允许 audience（用空格或逗号分隔）').fill('api admin-backend');
+  await page.getByRole('button', { name: '创建应用' }).click();
+
+  await expect(page.getByRole('status', { name: '应用管理状态' })).toHaveText('应用已创建。');
+  await expect(page.getByText('inventory-api', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('服务密钥')).toHaveValue('');
+  await expect(page.getByLabel('服务 ID')).toHaveValue('');
+  expect(requestBody).toEqual({
+    service_id: 'inventory-api',
+    service_secret: 'inventory-secret',
+    name: 'Inventory API',
+    description: 'Inventory integration',
+    allowed_scopes: ['read', 'write'],
+    allowed_audiences: ['api', 'admin-backend'],
+    integration_type: 'internal',
+    introspection_allowed: true
+  });
+});
+
+test('admin console keeps application form data after a forbidden write', async ({ page }) => {
+  await mockAdminData(page);
+  await page.route('**/v1/admin/services', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '应用' }).click();
+  await page.getByLabel('服务 ID').fill('restricted-api');
+  await page.getByLabel('服务密钥').fill('restricted-secret');
+  await page.getByLabel('应用名称').fill('Restricted API');
+  await page.getByRole('button', { name: '创建应用' }).click();
+
+  await expect(page.getByRole('status', { name: '应用管理状态' })).toHaveText('没有权限创建应用（403）。');
+  await expect(page.getByLabel('服务 ID')).toHaveValue('restricted-api');
+  await expect(page.getByLabel('服务密钥')).toHaveValue('restricted-secret');
+  await expect(page.getByText('restricted-api', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '创建应用' })).toBeEnabled();
+});
