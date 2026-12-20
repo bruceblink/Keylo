@@ -13,6 +13,8 @@
 
 `src/abac_policy.rs` 提供纯 Rust 策略评估器。调用方先构造 `Attributes`，再传入 `Policy` 和 `EvaluationBudget`。策略包含显式拒绝规则和允许规则。评估顺序固定为拒绝规则、允许规则、默认拒绝。
 
+`src/abac_runtime.rs` 提供首个运行时适配入口。客服授权操作在数据库边界完成 live grant、主体和组织状态检查后，将已验证的 grant operation 列表转换为 typed attributes，再通过 ABAC 策略复核请求 operation。缺失 operation、类型错误或策略评估错误都返回拒绝。
+
 当前表达式支持字符串、布尔值、整数和字符串集合。支持相等、不等、字符串集合成员、集合包含、集合交集、整数比较、`AND`、`OR` 和 `NOT`。表达式使用受控类型，属性类型不匹配时返回错误结果。
 
 ## 安全边界
@@ -36,12 +38,14 @@
 
 本切片的验证结果为 `cargo test --test k5_policy_engine -- --nocapture` 通过 6/6，`cargo fmt --all` 通过，`cargo clippy --locked --workspace --all-targets -- -D warnings` 通过。
 
+运行时入口测试位于 `tests/k5_runtime_entry.rs`，覆盖允许的 grant operation、缺失 operation 和缺少属性时的默认拒绝。
+
 ## 未完成范围
 
 以下工作仍属于 K5 或后续阶段：
 
 - 将策略版本、发布、回滚和模拟结果保存到 PostgreSQL。
-- 将策略评估接入实际授权路由和资源过滤。
+- 将更多策略评估接入实际授权路由和资源过滤。
 - 增加字段读写控制、脱敏、数据范围和分页/导出约束。
 - 建立策略管理 HTTP API 和管理界面。
 - 完成版本化 API 注册表评审、跨 Tenant 负例和生产消费者验收。

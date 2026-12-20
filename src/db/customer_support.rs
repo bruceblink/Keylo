@@ -866,10 +866,7 @@ pub async fn check_customer_support_access_operation(
     };
 
     if !is_valid_customer_support_operation(operation)
-        || !context
-            .operations
-            .iter()
-            .any(|granted| granted == operation)
+        || !crate::abac_runtime::allows_customer_support_operation(&context.operations, operation)
     {
         decision.allowed = false;
         decision.denial_reason = Some(CUSTOMER_SUPPORT_DENIAL_OPERATION_NOT_ALLOWED.to_string());
