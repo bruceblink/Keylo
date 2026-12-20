@@ -2609,6 +2609,30 @@ mod database_tests {
         assert!(db::user_is_platform_admin(&pool, &internal.id)
             .await
             .expect("Failed to resolve internal admin status"));
+
+        let second_internal = db::create_user(
+            &pool,
+            &format!("second-internal-platform-{suffix}"),
+            &format!("second-internal-platform-{suffix}@example.test"),
+            Some("SecondInternalPlatform#123"),
+        )
+        .await
+        .expect("Failed to create second internal administrator");
+        db::set_user_class(
+            &pool,
+            &second_internal.id,
+            keylo::models::USER_CLASS_INTERNAL_EMPLOYEE,
+            Some("test-admin"),
+        )
+        .await
+        .expect("Failed to promote second internal administrator");
+        db::assign_role_to_user(&pool, &second_internal.id, &platform_role.id)
+            .await
+            .expect("Second internal employee should receive platform role");
+        assert!(db::user_is_platform_admin(&pool, &second_internal.id)
+            .await
+            .expect("Failed to resolve second internal admin status"));
+
         assert!(db::set_user_class(
             &pool,
             &internal.id,
@@ -2660,6 +2684,22 @@ mod database_tests {
                 .await
                 .expect("Failed to resolve second revoked principal permission")
         );
+
+        // The second administrator is a fixture-only account. Remove it with
+        // an explicit Global cleanup transaction after the role-path checks.
+        let mut cleanup = pool.begin().await.expect("Failed to start fixture cleanup");
+        db::set_global_scope(&mut cleanup)
+            .await
+            .expect("Failed to set cleanup scope");
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(&second_internal.id)
+            .execute(&mut *cleanup)
+            .await
+            .expect("Failed to remove second internal administrator fixture");
+        cleanup
+            .commit()
+            .await
+            .expect("Failed to commit fixture cleanup");
     }
 
     #[tokio::test]
