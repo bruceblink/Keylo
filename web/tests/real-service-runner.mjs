@@ -357,6 +357,48 @@ async function prepareTemporaryWebAssets(tempRoot) {
   await fs.cp(source, path.join(tempRoot, 'web', 'dist'), { recursive: true });
 }
 
+function isRustKeyloBinary(binary) {
+  const normalized = path.normalize(binary);
+  const expectedName = process.platform === 'win32' ? 'keylo.exe' : 'keylo';
+  return path.basename(normalized) === expectedName
+    && normalized.split(path.sep).includes('target')
+    && normalized.split(path.sep).includes('debug');
+}
+
+async function verifyRustStaticHosting(state) {
+  if (!state.service || !state.serviceBinaryPath || !isRustKeyloBinary(state.serviceBinaryPath)) {
+    fail('rust_service_binary_verification_failed');
+  }
+  if (!isChildRunning(state.service)) fail('rust_service_not_running');
+
+  // The runner builds web/dist once, then starts only the Rust binary. At this
+  // boundary the active child set must contain the service and no Vite/Node
+  // frontend server. The runner's own Node process is intentionally excluded.
+  const unexpectedChildren = [...activeChildren].filter((child) => child !== state.service);
+  if (unexpectedChildren.length > 0) fail('independent_frontend_process_detected');
+
+  const shellResponse = await fetch(`${state.baseURL}/setup/admin/`, {
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (shellResponse.status !== 200) fail(`rust_frontend_shell_http_${shellResponse.status}`);
+  const shell = await shellResponse.text();
+  if (!shell.includes('<div id="root"></div>')) fail('rust_frontend_shell_invalid');
+
+  const assetPaths = [...shell.matchAll(/(?:src|href)="(\/setup\/assets\/[^"]+)"/g)]
+    .map((match) => match[1]);
+  if (assetPaths.length === 0) fail('rust_frontend_assets_missing');
+  for (const assetPath of assetPaths) {
+    const assetResponse = await fetch(`${state.baseURL}${assetPath}`, {
+      signal: AbortSignal.timeout(10_000)
+    });
+    if (assetResponse.status !== 200) fail('rust_frontend_asset_unavailable');
+    const asset = await assetResponse.arrayBuffer();
+    if (asset.byteLength === 0) fail('rust_frontend_asset_empty');
+  }
+
+  writeStatus(`Rust service hosting check: ${path.basename(state.serviceBinaryPath)} served shell and ${assetPaths.length} web assets; no independent Vite frontend process started.`);
+}
+
 async function cargoTargetDirectory() {
   const result = await runCommand('cargo', [
     'metadata', '--no-deps', '--format-version', '1', '--manifest-path', path.join(REPO_ROOT, 'Cargo.toml')
@@ -546,6 +588,7 @@ async function startKeylo(state) {
     fail('keylo_binary_missing');
   }
 
+  state.serviceBinaryPath = binary;
   const child = spawn(binary, [], {
     cwd: state.tempRoot,
     env: sanitizedEnvironment({ RUST_LOG: 'off' }),
@@ -819,6 +862,7 @@ async function main() {
     await prepareTemporaryWebAssets(state.tempRoot);
 
     await startKeylo(state);
+    await verifyRustStaticHosting(state);
     await initializeKeyloSetup(state);
 
     if (options.serve) {
