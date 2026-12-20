@@ -2443,6 +2443,74 @@
       "runtime_policy": "admin_platform_permission_middleware"
     },
     {
+      "operation_id": "platform.customer_support.grants.list",
+      "method": "GET",
+      "path_template": "/v1/admin/customer-support-grants",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.customer_support.grants.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/customer_support.rs",
+      "mount_constructor": "customer_support_admin_routes",
+      "route_declaration": "get(list_customer_support_grants)",
+      "source_path": "src/routes/customer_support.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.customer_support.grants.create",
+      "method": "POST",
+      "path_template": "/v1/admin/customer-support-grants",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.customer_support.grants.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/customer_support.rs",
+      "mount_constructor": "customer_support_admin_routes",
+      "route_declaration": "post(create_customer_support_grant)",
+      "source_path": "src/routes/customer_support.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.customer_support.grants.revoke",
+      "method": "DELETE",
+      "path_template": "/v1/admin/customer-support-grants/{grant_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.customer_support.grants.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/customer_support.rs",
+      "mount_constructor": "customer_support_admin_routes",
+      "route_declaration": "delete(revoke_customer_support_grant)",
+      "source_path": "src/routes/customer_support.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.customer_support.audit.list",
+      "method": "GET",
+      "path_template": "/v1/admin/customer-support-audit-logs",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.customer_support.audit.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/customer_support.rs",
+      "mount_constructor": "customer_support_admin_routes",
+      "route_declaration": "get(list_customer_support_audit_logs)",
+      "source_path": "src/routes/customer_support.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
       "operation_id": "platform.scheduler.catalog.list",
       "method": "GET",
       "path_template": "/v1/admin/scheduler/catalog",

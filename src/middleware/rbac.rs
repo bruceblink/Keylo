@@ -42,6 +42,15 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     if segments.starts_with(&["v1", "admin", "scheduler"]) {
         return scheduler_permission(method, &segments[3..]);
     }
+    if segments.starts_with(&["v1", "admin", "customer-support-grants"]) {
+        return customer_support_grant_permission(method, &segments[3..]);
+    }
+    if segments.starts_with(&["v1", "admin", "customer-support-audit-logs"]) {
+        return match segments[3..] {
+            [] if *method == Method::GET => Some("platform.customer_support.audit.read"),
+            _ => None,
+        };
+    }
     if segments.starts_with(&["v1", "admin", "monitoring"]) {
         return monitoring_permission(method, &segments[3..]);
     }
@@ -318,6 +327,15 @@ fn scheduler_permission(method: &Method, segments: &[&str]) -> Option<&'static s
         ["tasks", _, "cancel"] if *method == Method::POST => {
             Some("platform.scheduler.tasks.cancel")
         }
+        _ => None,
+    }
+}
+
+fn customer_support_grant_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::GET => Some("platform.customer_support.grants.read"),
+        [] if *method == Method::POST => Some("platform.customer_support.grants.write"),
+        [_] if *method == Method::DELETE => Some("platform.customer_support.grants.write"),
         _ => None,
     }
 }
@@ -688,5 +706,41 @@ mod operation_permission_tests {
         for (method, path, expected) in cases {
             assert_eq!(admin_permission_for_request(&method, path), Some(expected));
         }
+    }
+
+    #[test]
+    fn maps_customer_support_admin_routes() {
+        let cases = [
+            (
+                Method::GET,
+                "/v1/admin/customer-support-grants",
+                "platform.customer_support.grants.read",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/customer-support-grants",
+                "platform.customer_support.grants.write",
+            ),
+            (
+                Method::DELETE,
+                "/v1/admin/customer-support-grants/grant-id",
+                "platform.customer_support.grants.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/customer-support-audit-logs",
+                "platform.customer_support.audit.read",
+            ),
+        ];
+        for (method, path, expected) in cases {
+            assert_eq!(admin_permission_for_request(&method, path), Some(expected));
+        }
+        assert_eq!(
+            admin_permission_for_request(
+                &Method::PUT,
+                "/v1/admin/customer-support-grants/grant-id"
+            ),
+            None
+        );
     }
 }
