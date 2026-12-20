@@ -116,3 +116,81 @@ test('admin console reports forbidden management data and keeps the session view
   await expect(page.getByRole('status')).toHaveText('没有权限访问管理数据（403）。');
   await expect(page.getByRole('button', { name: '退出' })).toBeVisible();
 });
+
+test('admin console updates a user status and reflects the API response', async ({ page }) => {
+  await mockAdminData(page);
+  let requestBody: unknown;
+  await page.route('**/v1/admin/users/user-1', async (route) => {
+    requestBody = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        success: true,
+        data: {
+          id: 'user-1',
+          username: 'alice',
+          email: 'alice@example.test',
+          user_class: 'internal_employee',
+          active: false
+        }
+      }
+    });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '停用 alice' }).click();
+
+  await expect(page.getByRole('status')).toHaveText('用户已停用。');
+  expect(requestBody).toEqual({ active: false });
+  await expect(page.getByRole('button', { name: '启用 alice' })).toBeVisible();
+});
+
+test('admin console reports a forbidden user write without changing the row', async ({ page }) => {
+  await mockAdminData(page);
+  await page.route('**/v1/admin/users/user-1', async (route) => {
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '停用 alice' }).click();
+
+  await expect(page.getByRole('status')).toHaveText('没有权限更新用户（403）。');
+  await expect(page.getByText('启用', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '停用 alice' })).toBeVisible();
+});
+
+test('admin console exposes a retry action after a dashboard read error', async ({ page }) => {
+  await mockAdminData(page);
+  let userRequests = 0;
+  await page.route('**/v1/admin/users?limit=50', async (route) => {
+    userRequests += 1;
+    if (userRequests === 1) {
+      await route.fulfill({ status: 500, json: { message: 'Temporary user service failure' } });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        data: [
+          {
+            id: 'user-1',
+            username: 'alice',
+            email: 'alice@example.test',
+            user_class: 'internal_employee',
+            active: true
+          }
+        ]
+      }
+    });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await expect(page.getByRole('status')).toHaveText('Temporary user service failure');
+  await expect(page.getByRole('button', { name: '重试管理数据' })).toBeVisible();
+
+  await page.getByRole('button', { name: '重试管理数据' }).click();
+  await expect(page.getByRole('status')).toHaveText('数据已更新。');
+  await expect(page.getByText('alice', { exact: true })).toBeVisible();
+  expect(userRequests).toBe(2);
+});

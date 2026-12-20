@@ -167,10 +167,13 @@ function AdminPage() {
   const [permissions, setPermissions] = useState<AdminPermission[]>([]);
   const [tab, setTab] = useState<AdminTab>('users');
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
 
   async function loadDashboard(nextToken: string) {
     setLoading(true);
+    setLoadError(false);
     setMessage('正在读取管理数据...');
     try {
       const [meResponse, usersResponse, clientsResponse, rolesResponse, permissionsResponse] =
@@ -191,10 +194,39 @@ function AdminPage() {
       setPermissions(permissionsResponse.data ?? []);
       setMessage('数据已更新。');
     } catch (error) {
+      setLoadError(true);
       const detail = apiErrorMessage(error, '读取管理数据失败。');
       setMessage(detail.includes('403') ? '没有权限访问管理数据（403）。' : detail);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function updateUserStatus(user: AdminUser) {
+    const active = user.active === false;
+    setUpdatingUserId(user.id);
+    setMessage(active ? '正在启用用户...' : '正在停用用户...');
+    try {
+      const response = await fetch(`/v1/admin/users/${encodeURIComponent(user.id)}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ active })
+      });
+      if (response.status === 403) {
+        throw new Error('HTTP 403');
+      }
+      const body = await readJson<{ data?: AdminUser }>(response);
+      const updated = body.data ?? { ...user, active };
+      setUsers((current) => current.map((item) => (item.id === user.id ? updated : item)));
+      setMessage(active ? '用户已启用。' : '用户已停用。');
+    } catch (error) {
+      const detail = apiErrorMessage(error, '更新用户状态失败。');
+      setMessage(detail.includes('403') ? '没有权限更新用户（403）。' : detail);
+    } finally {
+      setUpdatingUserId(null);
     }
   }
 
@@ -225,6 +257,8 @@ function AdminPage() {
     setClients([]);
     setRoles([]);
     setPermissions([]);
+    setLoadError(false);
+    setUpdatingUserId(null);
     setClientSecret('');
     setMessage('已退出管理控制台。');
   }
@@ -317,22 +351,75 @@ function AdminPage() {
         </button>
       </nav>
 
-      <p className="status" role="status" aria-live="polite">{loading ? '正在读取管理数据...' : message}</p>
-      {tab === 'users' ? <AdminUsers users={users} /> : null}
+      <div className="admin-status-row">
+        <p className="status" role="status" aria-live="polite">
+          {loading ? '正在读取管理数据...' : message}
+        </p>
+        {loadError ? (
+          <button
+            type="button"
+            className="secondary"
+            aria-label="重试管理数据"
+            onClick={() => void loadDashboard(token)}
+            disabled={loading}
+          >
+            重试
+          </button>
+        ) : null}
+      </div>
+      {tab === 'users' ? (
+        <AdminUsers
+          users={users}
+          updatingUserId={updatingUserId}
+          onUpdateStatus={(user) => void updateUserStatus(user)}
+        />
+      ) : null}
       {tab === 'clients' ? <AdminClients clients={clients} /> : null}
       {tab === 'access' ? <AdminAccess roles={roles} permissions={permissions} /> : null}
     </main>
   );
 }
 
-function AdminUsers({ users }: { users: AdminUser[] }) {
+function AdminUsers({
+  users,
+  updatingUserId,
+  onUpdateStatus
+}: {
+  users: AdminUser[];
+  updatingUserId: string | null;
+  onUpdateStatus: (user: AdminUser) => void;
+}) {
   return (
     <section className="panel admin-panel">
       <div className="panel-title"><h2 id="admin-users-heading">用户</h2><span>{users.length} 条</span></div>
       {users.length === 0 ? <p className="empty-state">暂无用户数据。</p> : (
         <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="admin-users-heading">
           <table><caption className="visually-hidden">用户列表</caption><thead><tr><th scope="col">用户名</th><th scope="col">邮箱</th><th scope="col">类型</th><th scope="col">状态</th></tr></thead>
-            <tbody>{users.map((user) => <tr key={user.id}><td>{user.username ?? user.id}</td><td>{user.email ?? '—'}</td><td>{user.user_class ?? '—'}</td><td>{user.active === false ? '停用' : '启用'}</td></tr>)}</tbody>
+            <tbody>{users.map((user) => {
+              const label = user.username ?? user.id;
+              const updating = updatingUserId === user.id;
+              return (
+                <tr key={user.id}>
+                  <td>{label}</td>
+                  <td>{user.email ?? '—'}</td>
+                  <td>{user.user_class ?? '—'}</td>
+                  <td>
+                    <div className="admin-user-status">
+                      <span>{user.active === false ? '停用' : '启用'}</span>
+                      <button
+                        type="button"
+                        className="secondary compact-button"
+                        aria-label={`${user.active === false ? '启用' : '停用'} ${label}`}
+                        onClick={() => onUpdateStatus(user)}
+                        disabled={updating}
+                      >
+                        {updating ? '处理中...' : user.active === false ? '启用' : '停用'}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}</tbody>
           </table>
         </div>
       )}

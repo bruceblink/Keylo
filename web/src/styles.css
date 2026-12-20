@@ -68,6 +68,18 @@ body {
   gap: 8px;
 }
 
+.admin-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+}
+
+.admin-status-row .status {
+  margin-bottom: 0;
+}
+
 .admin-tabs {
   display: flex;
   gap: 4px;
@@ -107,6 +119,18 @@ body {
 .table-wrap:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
+}
+
+.admin-user-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.compact-button {
+  padding: 6px 10px;
+  font-size: 12px;
 }
 
 table {
