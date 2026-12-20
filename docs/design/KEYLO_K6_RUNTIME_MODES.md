@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 独立管理模式 | Standalone Admin / `standalone-admin` | 作为默认功能模式标识 | 不改变现有路由和后台任务 |
 | 独立 IAM 模式 | Standalone IAM / `standalone-iam` | 提供协议、IAM 管理和账户中心 | 不包含 customer-support、组织和资源管理路径 |
-| SaaS 平台模式 | SaaS Platform / `saas-platform` | 表示租户、应用和平台治理部署意图 | 不声明权益、配额或租户自助已完成 |
+| SaaS 平台模式 | SaaS Platform / `saas-platform` | 提供租户、应用、租户自助、权益、配额、调度和平台治理路由 | 不声明生产部署、数据库 HA 或外部消费者已完成 |
 | 运行模式 | `KEYLO_MODE` | 由启动配置声明当前功能模式 | 不是发行版、凭据或授权结果 |
 
 ## 当前实现
@@ -25,7 +25,7 @@
 
 当前清单中的共享模块包括 `authentication`、`authorization`、`administration`、`account-center` 和 `applications`。Standalone IAM 将 `organization-management`、`resources` 和 `customer-support` 标记为 unavailable，并与路由 middleware 的 404 边界一致。Standalone Admin 和 SaaS Platform 保留这些当前路由集合。
 
-`tenant-self-service`、`scheduler`、`entitlements` 和 `quota` 目前标记为 unavailable。依赖清单将 PostgreSQL 标记为 available，并将 `scheduler-catalog`、`entitlement-engine` 和 `quota-store` 标记为 unavailable。该结果明确记录 K8/K9 依赖没有被当前 K6 实现替代。
+在 `saas-platform` 下，`tenant-self-service`、`scheduler`、`entitlements` 和 `quota` 标记为 enabled；依赖清单将 PostgreSQL、`scheduler-catalog`、`entitlement-engine` 和 `quota-store` 标记为 available。Standalone Admin 和 Standalone IAM 仍将这些 SaaS 模块标记为 unavailable。`enabled` 和 `available` 只表示当前代码和迁移已经提供对应能力，不代表生产部署、数据库 HA 或外部消费者已经完成。
 
 当前路由边界使用统一 middleware 执行。`standalone-iam` 在 handler 和认证 middleware 之前返回 404，禁用以下显式前缀：
 
@@ -42,9 +42,11 @@
 - `config::tests::keylo_mode_validation_accepts_declared_modes_and_rejects_unknown`：覆盖配置校验失败行为。
 - `test_setup_wizard_status_and_initialize`：核对默认模式通过 `/setup/status` 返回 `standalone-admin`。
 - `middleware::mode::tests`：覆盖 Standalone IAM 的显式禁用前缀、保留的 IAM/协议路径、Standalone Admin/SaaS Platform 的当前路由面、无效模式 fail closed，以及禁用路径在 handler 前返回 404。
-- `mode_manifest::tests`：覆盖 Standalone IAM 模块边界、SaaS 模式的 K8/K9 unavailable 依赖和无效模式 fail closed。
-- `test_setup_wizard_status_and_initialize`：核对 `/setup/status.mode_manifest` 的默认模式、共享认证模块和 scheduler unavailable 依赖。
+- `mode_manifest::tests`：覆盖 SaaS 模式的 tenant self-service、scheduler、entitlements、quota enabled 状态和可用依赖、Standalone IAM 模块边界、可选依赖 readiness 以及无效模式 fail closed，8/8 通过。
+- `startup::tests`：核对 SaaS 依赖校验通过，startup 定向测试 17/17 通过。
+- `readiness_fault_matrix`：核对显式内存 fallback 下 SaaS readiness 200、scheduler 依赖 ready，以及 invalid mode fail closed；1 passed + 1 ignored（健康 PostgreSQL 需要独立 fixture）。
+- `test_platform_mode_manifest_endpoint_reports_mode_boundaries`：核对三模式 `/v1/platform/mode` 返回和 SaaS scheduler dependency availability，1/1 通过。
 
 ## 未完成边界
 
-当前切片完成模式声明、只读返回、typed module manifest、Standalone IAM 的显式路由边界和空任务目录边界。`ThirdPartyUserImport` 任务只在 Standalone Admin 与 SaaS Platform 中允许启动；Standalone IAM 和无效模式在真实导入与批次任务 handler 中返回稳定 404，且不会创建后台任务。K8 持久任务领取、恢复和幂等机制仍未实现，运行时依赖启动校验仍未完成。SaaS Platform 的权益、配额、租户自助及其他模块化路由边界仍需后续 K9 切片实现和验收。
+当前实现完成模式声明、只读返回、typed module manifest、Standalone IAM 的显式路由边界、SaaS Platform 模块声明和依赖 readiness。`ThirdPartyUserImport` 任务只在 Standalone Admin 与 SaaS Platform 中允许启动；Standalone IAM 和无效模式在真实导入与批次任务 handler 中返回稳定 404，且不会创建后台任务。SaaS Platform 的租户自助、权益、配额和调度能力已有 K9/K8 Rust 验收；生产部署、数据库 HA、多节点、真实消费者和外部运维仍需后续阶段或独立运行验收。
