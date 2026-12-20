@@ -102,6 +102,8 @@ K3 Fly.io/Neon 部署证据（2026-12-20 UTC）：`1246f19` 已推送，Fly 应�
 
 K3 真实 Neon/Fly 验收证据（2026-12-20 01:43 UTC）：对 Neon `development` 分支执行非敏感 SQL 核对。PostgreSQL 17，`_sqlx_migrations` 62/62 成功，最新 `20261222140000`。`keylo_runtime` 为 `NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOBYPASSRLS`，`keylo_migrator` 为 `NOSUPERUSER/CREATEDB/CREATEROLE/BYPASSRLS`；14 张 Tenant 表 ENABLE+FORCE RLS，14 个 `keylo_scope_isolation` policy，55 张 public 表 owner 为 `keylo_migrator`，runtime owner 为 0。runtime 连接无 scope、Global 和 `tenant-default` scope 读取 organizations 分别为 0、1、1 行。核对发现 `_sqlx_migrations` 曾向 runtime 授予 INSERT/UPDATE/DELETE/TRUNCATE，已由 migrator 执行 REVOKE，复核为 runtime 仅有 SELECT。外部矩阵结果为 `/healthz` 200、`/readyz` 200、无凭据管理服务/客户端/组织服务入口 401、错误管理员凭据 401。历史生产数据迁移、真实凭据下的跨 Tenant API 矩阵、Neon 运维审计日志和 Fly 镜像 digest 仍未验证，K3 阶段保持实施中。
 
+K3 真实凭据与平台运维补充核对（2026-12-20 01:51 UTC）：Fly machine `8655272f764548`、release `v2` 当前运行镜像 digest 为 `sha256:92107f80bb4a0aea3428257896196b628d452af6c42aca793df646c74469ca53`，应用状态为 started，service check 为 passing。Neon API `list_operations` 返回 development 分支创建、compute start/suspend 和配置保护操作，全部 `finished` 且 `failures_count=0`。Neon `query_logs` 对 development 分支执行 `source=pg_endpoint`、`since=24h` 查询，返回 46 条 `neon-postgres-compute` 的 `LOG stats` 记录，时间范围为 `01:06:08Z` 至 `01:51:08Z`；ERROR 过滤和 `permission` 过滤均返回 0 条。当前日志接口提供 compute 统计和平台操作元数据，没有返回 SQL 语句级审计记录。Fly secret 值不能通过当前 CLI 读取，未轮换管理员 secret，因此本轮没有执行真实管理员凭据下的跨 Tenant API 矩阵；该矩阵保持未验证。K3 阶段继续保持实施中。
+
 历史 Redis journal、dual-run、旧卷转换和 Redis→PostgreSQL 迁移 CLI 不属于 3.0 全新安装范围。新安装直接使用 PostgreSQL-only 初始化。
 
 K1.2 Rust 复核说明：首轮并发执行失败来自共享 fixture 残留和测试隔离问题，不作为实现失败；清理残留后，串行全矩阵最终通过。
