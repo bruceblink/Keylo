@@ -43,7 +43,7 @@ type ApiError = {
 
 type AccountMode = 'setup' | 'password-reset' | 'email-verification';
 
-type AdminTab = 'users' | 'clients' | 'access' | 'sessions' | 'identity-sources';
+type AdminTab = 'users' | 'clients' | 'applications' | 'access' | 'sessions' | 'identity-sources';
 
 type AdminMe = {
   sub: string;
@@ -70,6 +70,29 @@ type AdminClient = {
   name?: string;
   description?: string;
   active?: boolean;
+};
+
+type AdminService = {
+  service_id: string;
+  name: string;
+  description?: string | null;
+  scope_kind: string;
+  organization_id?: string | null;
+  allowed_scopes?: string[];
+  allowed_audiences?: string[];
+  active: boolean;
+  integration_type?: string;
+  introspection_allowed?: boolean;
+  token_ttl_seconds?: number | null;
+  owner?: string | null;
+  contact?: string | null;
+  created_at?: number;
+  updated_at?: number;
+};
+
+type AdminServiceListResponse = {
+  services?: AdminService[];
+  data?: AdminService[];
 };
 
 type AdminRole = {
@@ -195,6 +218,7 @@ function AdminPage() {
   const [me, setMe] = useState<AdminMe | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [clients, setClients] = useState<AdminClient[]>([]);
+  const [applications, setApplications] = useState<AdminService[]>([]);
   const [roles, setRoles] = useState<AdminRole[]>([]);
   const [permissions, setPermissions] = useState<AdminPermission[]>([]);
   const [sessions, setSessions] = useState<AdminRefreshSession[]>([]);
@@ -215,6 +239,7 @@ function AdminPage() {
         meResponse,
         usersResponse,
         clientsResponse,
+        applicationsResponse,
         rolesResponse,
         permissionsResponse,
         sessionsResponse,
@@ -224,6 +249,7 @@ function AdminPage() {
           adminGet<AdminMe>(nextToken, '/v1/auth/me'),
           adminGet<AdminListResponse<AdminUser>>(nextToken, '/v1/admin/users?limit=50'),
           adminGet<AdminListResponse<AdminClient>>(nextToken, '/v1/admin/clients?limit=50'),
+          adminGet<AdminServiceListResponse>(nextToken, '/v1/admin/services?limit=50'),
           adminGet<AdminListResponse<AdminRole>>(nextToken, '/api/rbac/roles?limit=50'),
           adminGet<AdminListResponse<AdminPermission>>(
             nextToken,
@@ -241,6 +267,7 @@ function AdminPage() {
       setMe(meResponse);
       setUsers(usersResponse.data ?? []);
       setClients(clientsResponse.data ?? []);
+      setApplications(applicationsResponse.services ?? applicationsResponse.data ?? []);
       setRoles(rolesResponse.data ?? []);
       setPermissions(permissionsResponse.data ?? []);
       setSessions(sessionsResponse.data ?? []);
@@ -336,6 +363,7 @@ function AdminPage() {
     setMe(null);
     setUsers([]);
     setClients([]);
+    setApplications([]);
     setRoles([]);
     setPermissions([]);
     setSessions([]);
@@ -430,6 +458,9 @@ function AdminPage() {
         <button type="button" className={tab === 'clients' ? 'tab active' : 'tab'} onClick={() => setTab('clients')}>
           客户端
         </button>
+        <button type="button" className={tab === 'applications' ? 'tab active' : 'tab'} onClick={() => setTab('applications')}>
+          应用
+        </button>
         <button type="button" className={tab === 'access' ? 'tab active' : 'tab'} onClick={() => setTab('access')}>
           角色与权限
         </button>
@@ -471,6 +502,7 @@ function AdminPage() {
           onUpdateStatus={(client) => void updateClientStatus(client)}
         />
       ) : null}
+      {tab === 'applications' ? <AdminApplications applications={applications} loading={loading} /> : null}
       {tab === 'access' ? (
         <AdminAccess
           roles={roles}
@@ -527,6 +559,30 @@ function AdminUsers({
                 </tr>
               );
             })}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AdminApplications({ applications, loading }: { applications: AdminService[]; loading: boolean }) {
+  return (
+    <section className="panel admin-panel">
+      <div className="panel-title"><h2 id="admin-applications-heading">应用</h2><span>{applications.length} 条</span></div>
+      {loading ? <p className="empty-state">正在读取应用数据...</p> : applications.length === 0 ? <p className="empty-state">暂无应用数据。</p> : (
+        <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="admin-applications-heading">
+          <table><caption className="visually-hidden">服务应用列表</caption><thead><tr><th scope="col">服务 ID</th><th scope="col">名称</th><th scope="col">集成类型</th><th scope="col">范围</th><th scope="col">组织</th><th scope="col">状态</th></tr></thead>
+            <tbody>{applications.map((application) => (
+              <tr key={application.service_id}>
+                <td>{application.service_id}</td>
+                <td><strong>{application.name}</strong>{application.description ? <><br /><span className="muted-detail">{application.description}</span></> : null}</td>
+                <td>{application.integration_type ?? '—'}</td>
+                <td>{application.scope_kind}</td>
+                <td>{application.organization_id ?? '平台'}</td>
+                <td>{application.active ? '启用' : '停用'}</td>
+              </tr>
+            ))}</tbody>
           </table>
         </div>
       )}

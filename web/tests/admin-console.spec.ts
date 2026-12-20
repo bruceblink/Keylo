@@ -36,6 +36,24 @@ async function mockAdminData(page: import('@playwright/test').Page) {
       json: { data: [{ id: 'client-1', name: 'Portal', description: 'Portal client', active: true }] }
     });
   });
+  await page.route('**/v1/admin/services?limit=50', async (route) => {
+    await route.fulfill({
+      json: {
+        services: [
+          {
+            service_id: 'billing-service',
+            name: 'Billing API',
+            description: 'Billing integration',
+            scope_kind: 'organization',
+            organization_id: 'org-1',
+            integration_type: 'internal',
+            active: true
+          }
+        ],
+        pagination: { limit: 50, offset: 0, has_more: false, next_offset: null }
+      }
+    });
+  });
   await page.route('**/api/rbac/roles?limit=50', async (route) => {
     await route.fulfill({ json: { data: [{ id: 'role-1', name: 'admin', scope: 'platform' }] } });
   });
@@ -117,7 +135,7 @@ test('admin console displays a stable error for rejected credentials', async ({ 
   await expect(page.getByLabel('Admin Client Secret')).toBeVisible();
 });
 
-test('admin console renders users, clients, roles and permissions and clears token on logout', async ({ page }) => {
+test('admin console renders users, clients, applications, roles and permissions and clears token on logout', async ({ page }) => {
   await mockAdminData(page);
   await page.goto(adminRoute);
   await login(page);
@@ -126,6 +144,10 @@ test('admin console renders users, clients, roles and permissions and clears tok
   await expect(page.getByText('alice@example.test', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '客户端' }).click();
   await expect(page.getByText('Portal', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '应用' }).click();
+  await expect(page.getByRole('heading', { name: '应用' })).toBeVisible();
+  await expect(page.getByText('billing-service', { exact: true })).toBeVisible();
+  await expect(page.getByText('Billing API', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '角色与权限' }).click();
   await expect(page.getByText('admin', { exact: true })).toBeVisible();
   await expect(page.getByText('users:read', { exact: true })).toBeVisible();
@@ -146,6 +168,9 @@ test('admin console reports forbidden management data and keeps the session view
     await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
   });
   await page.route('**/v1/admin/clients**', async (route) => {
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+  await page.route('**/v1/admin/services**', async (route) => {
     await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
   });
   await page.route('**/api/rbac/**', async (route) => {
@@ -408,4 +433,25 @@ test('admin console shows empty states for sessions and identity sources', async
   await expect(page.getByText('暂无会话数据。')).toBeVisible();
   await page.getByRole('button', { name: '身份源' }).click();
   await expect(page.getByText('暂无身份源数据。')).toBeVisible();
+});
+
+test('admin console shows application loading and empty states', async ({ page }) => {
+  await mockAdminData(page);
+  let releaseRequest!: () => void;
+  const requestRelease = new Promise<void>((resolve) => {
+    releaseRequest = resolve;
+  });
+  await page.route('**/v1/admin/services?limit=50', async (route) => {
+    await requestRelease;
+    await route.fulfill({ json: { services: [], pagination: { limit: 50, offset: 0, has_more: false } } });
+  });
+
+  await page.goto(adminRoute);
+  const loginPromise = login(page);
+  await expect(page.getByRole('button', { name: '应用' })).toBeVisible();
+  await page.getByRole('button', { name: '应用' }).click();
+  await expect(page.getByText('正在读取应用数据...')).toBeVisible();
+  releaseRequest();
+  await loginPromise;
+  await expect(page.getByText('暂无应用数据。')).toBeVisible();
 });
