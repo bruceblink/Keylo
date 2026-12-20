@@ -133,6 +133,8 @@ body {
   gap: 4px;
   margin-bottom: 12px;
   border-bottom: 1px solid var(--line);
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .tab {
