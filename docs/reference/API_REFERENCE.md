@@ -1004,7 +1004,36 @@ Passkey 注册、验证和撤销写入业务审计。匿名请求、其他用户
 迁移重放、SELF RLS、一次性消费、过期和撤销；真实浏览器、硬件认证器、生产 RP ID/origin
 和跨设备认证尚未完成验收。
 
-### 7.14 Refresh Session 与会话策略
+### 7.14 Excel 兼容的用户导入与导出
+
+平台管理员可以使用两个接口交换用户的非敏感表格字段。当前格式是 UTF-8 CSV，Excel
+可以直接打开此格式。接口不接受 XLSX 二进制文件，也不导出密码、角色或其他凭据字段。
+导入只更新已存在用户；用户创建仍使用现有用户管理接口。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/v1/admin/users/tabular/import` | 导入 Base64 编码的 CSV；支持 `dry_run`，失败时整批回滚 |
+| GET | `/v1/admin/users/tabular/export` | 导出 `id,username,email,active` 四列 CSV |
+
+导入请求示例：
+
+```json
+{
+  "content_base64": "aWQsdXNlcm5hbWUsZW1haWwsYWN0aXZlCg...",
+  "dry_run": true
+}
+```
+
+CSV 首行必须是 `id,username,email,active`。每批最多 10,000 行，内容最多 5 MiB。字段支持
+UTF-8 和标准 CSV 引号。公式前缀 `=`, `+`, `-`, `@`、控制字符、重复 ID、无效邮箱和无效
+`active` 值都会拒绝。服务端先解析和校验整批，再在一个 Global 数据库事务中更新用户。
+`dry_run=true` 会回滚事务并返回校验后的更新数量。唯一约束冲突或未知用户会返回冲突错误，
+不会保留同批次的前序更新。导入和导出都会写入不含用户字段值的审计事件。
+
+该接口是 API 级的 Excel 兼容交换能力。完整管理界面、XLSX 专用能力和大批量异步任务仍未
+验收。
+
+### 7.15 Refresh Session 与会话策略
 
 Keylo 2.0 使用 refresh session 作为稳定会话索引：
 
