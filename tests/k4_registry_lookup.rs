@@ -14,13 +14,13 @@ fn candidate_registry_lookup_matches_operation_and_method_path() {
         .expect("registered operation_id must be found");
     assert_eq!(operation_entry.method, HttpMethod::Get);
     assert_eq!(operation_entry.path_template, "/v1/admin/users");
-    assert_eq!(operation_entry.status, RegistryStatus::ReviewRequired);
+    assert_eq!(operation_entry.status, RegistryStatus::Active);
 
     let path_entry = registry
         .find_by_method_and_path(HttpMethod::Get, "/v1/admin/users")
         .expect("registered method/path template must be found");
     assert_eq!(path_entry.operation_id, "admin.user.list");
-    assert_eq!(path_entry.status, RegistryStatus::ReviewRequired);
+    assert_eq!(path_entry.status, RegistryStatus::Active);
 }
 
 #[test]
@@ -33,14 +33,20 @@ fn candidate_registry_lookup_rejects_unknown_or_method_mismatched_entries() {
     assert!(registry
         .find_by_method_and_path(HttpMethod::Get, "/v1/admin/missing")
         .is_none());
-    assert!(registry
+    let create_entry = registry
         .find_by_method_and_path(HttpMethod::Post, "/v1/admin/users")
+        .expect("registered POST method/path template must be found");
+    assert_eq!(create_entry.operation_id, "admin.user.create");
+    assert_eq!(create_entry.status, RegistryStatus::Active);
+
+    assert!(registry
+        .find_by_method_and_path(HttpMethod::Patch, "/v1/admin/users")
         .is_none());
 
     for entry in &registry.entries {
         let queried = registry
             .find_by_operation_id(&entry.operation_id)
             .expect("every candidate operation_id must be queryable");
-        assert_eq!(queried.status, RegistryStatus::ReviewRequired);
+        assert_eq!(queried.status, RegistryStatus::Active);
     }
 }
