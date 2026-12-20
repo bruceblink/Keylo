@@ -305,11 +305,12 @@ fn base_public_routes(include_oauth: bool) -> Router<AppState> {
         .route("/favicon.ico", get(favicon))
         .route("/", get(index));
 
-    if include_oauth {
+    let routes = if include_oauth {
         routes.nest("/v1/auth/oauth", routes::oauth::oauth_public_routes())
     } else {
         routes
-    }
+    };
+    routes.layer(middleware::from_fn(auth::public_operation_pdp_middleware))
 }
 
 fn in_memory_protected_routes() -> Router<AppState> {
@@ -483,7 +484,10 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
 fn database_router(app_state: AppState, cors_allowed_origins: Vec<String>) -> Router {
     Router::new()
         .merge(base_public_routes(true))
-        .merge(routes::setup::setup_routes())
+        .merge(
+            routes::setup::setup_routes()
+                .route_layer(middleware::from_fn(auth::setup_operation_pdp_middleware)),
+        )
         .merge(service_protected_routes(&app_state))
         .merge(customer_support_protected_routes(&app_state))
         .merge(protected_routes(&app_state))
@@ -503,7 +507,10 @@ pub fn init_app_router() -> Router {
     Router::new()
         .merge(base_public_routes(false))
         .merge(in_memory_protected_routes())
-        .merge(routes::setup::setup_routes())
+        .merge(
+            routes::setup::setup_routes()
+                .route_layer(middleware::from_fn(auth::setup_operation_pdp_middleware)),
+        )
         .layer(cors_layer(cors_allowed_origins))
         .layer(middleware::from_fn_with_state(
             app_state.clone(),
@@ -519,7 +526,10 @@ pub fn init_app_router_with_config(config: Config) -> Router {
     Router::new()
         .merge(base_public_routes(true))
         .merge(in_memory_protected_routes())
-        .merge(routes::setup::setup_routes())
+        .merge(
+            routes::setup::setup_routes()
+                .route_layer(middleware::from_fn(auth::setup_operation_pdp_middleware)),
+        )
         .layer(cors_layer(cors_allowed_origins))
         .layer(middleware::from_fn_with_state(
             app_state.clone(),

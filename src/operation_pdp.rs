@@ -64,6 +64,21 @@ impl fmt::Display for OperationPdpError {
 impl std::error::Error for OperationPdpError {}
 
 pub fn evaluate(request: OperationRequest<'_>) -> Result<OperationDecision, OperationPdpError> {
+    evaluate_internal(request, true)
+}
+
+/// Evaluate the registered route boundary while leaving operation-specific
+/// authorization to the route family's existing live check.
+pub fn evaluate_boundary(
+    request: OperationRequest<'_>,
+) -> Result<OperationDecision, OperationPdpError> {
+    evaluate_internal(request, false)
+}
+
+fn evaluate_internal(
+    request: OperationRequest<'_>,
+    enforce_permissions: bool,
+) -> Result<OperationDecision, OperationPdpError> {
     let registry = candidate_registry().map_err(|_| OperationPdpError::UnknownOperation)?;
     let path_matches = registry
         .entries
@@ -104,13 +119,15 @@ pub fn evaluate(request: OperationRequest<'_>) -> Result<OperationDecision, Oper
     if entry.organization_scope.as_str() != "none" && request.organization_id.is_none() {
         return Err(OperationPdpError::OrganizationScopeRequired);
     }
-    for permission in &entry.required_permissions {
-        if !request
-            .permissions
-            .iter()
-            .any(|candidate| candidate == permission || *candidate == "admin.full")
-        {
-            return Err(OperationPdpError::PermissionRequired(permission.clone()));
+    if enforce_permissions {
+        for permission in &entry.required_permissions {
+            if !request
+                .permissions
+                .iter()
+                .any(|candidate| candidate == permission || *candidate == "admin.full")
+            {
+                return Err(OperationPdpError::PermissionRequired(permission.clone()));
+            }
         }
     }
 
@@ -118,6 +135,31 @@ pub fn evaluate(request: OperationRequest<'_>) -> Result<OperationDecision, Oper
         operation_id: entry.operation_id.clone(),
         required_permissions: entry.required_permissions.clone(),
     })
+}
+
+/// Evaluate a route that has a dedicated live authorization mechanism.
+/// Unknown legacy routes continue through that mechanism until registered.
+/// A known path with an unsupported method is rejected.
+pub fn evaluate_registered_boundary(
+    request: OperationRequest<'_>,
+) -> Result<Option<OperationDecision>, OperationPdpError> {
+    let method = match request.method {
+        HttpMethod::Get => Method::GET,
+        HttpMethod::Post => Method::POST,
+        HttpMethod::Put => Method::PUT,
+        HttpMethod::Patch => Method::PATCH,
+        HttpMethod::Delete => Method::DELETE,
+    };
+    match access_type_for_request(&method, request.path) {
+        Ok(expected) => {
+            if expected != AccessType::Public && request.access_type != Some(expected) {
+                return Err(OperationPdpError::AccessTypeMismatch);
+            }
+            evaluate_boundary(request).map(Some)
+        }
+        Err(OperationPdpError::UnknownOperation) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Convert an Axum method to the closed registry method set.
@@ -250,5 +292,46 @@ mod tests {
                 "admin.rbac.roles.read".into()
             ))
         );
+    }
+
+    #[test]
+    fn registered_boundary_accepts_public_and_rejects_known_method_mismatch() {
+        let health = evaluate_registered_boundary(OperationRequest {
+            method: HttpMethod::Get,
+            path: "/healthz",
+            access_type: None,
+            application_scope: Some("client"),
+            organization_id: None,
+            permissions: &[],
+        })
+        .expect("public operation should resolve")
+        .expect("health should be registered");
+        assert_eq!(health.operation_id, "public.health.read");
+
+        assert_eq!(
+            evaluate_registered_boundary(OperationRequest {
+                method: HttpMethod::Post,
+                path: "/healthz",
+                access_type: None,
+                application_scope: Some("client"),
+                organization_id: None,
+                permissions: &[],
+            }),
+            Err(OperationPdpError::MethodMismatch)
+        );
+    }
+
+    #[test]
+    fn registered_boundary_leaves_unregistered_legacy_route_to_family_middleware() {
+        let result = evaluate_registered_boundary(OperationRequest {
+            method: HttpMethod::Get,
+            path: "/v1/user/mfa/status",
+            access_type: Some(AccessType::User),
+            application_scope: Some("client"),
+            organization_id: Some("global"),
+            permissions: &[],
+        })
+        .expect("legacy route boundary lookup should be safe");
+        assert!(result.is_none());
     }
 }

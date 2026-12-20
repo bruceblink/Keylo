@@ -1,6 +1,8 @@
+use crate::api_registry::AccessType;
 use crate::errors::AuthError;
 use crate::models::service::ServiceClaims;
 use crate::models::{Claims, USER_CLASS_INTERNAL_EMPLOYEE};
+use crate::operation_pdp::{self, OperationRequest};
 use crate::state::AppState;
 use axum::body::Body;
 use axum::extract::State;
@@ -37,6 +39,68 @@ pub(crate) fn ensure_password_change_complete(claims: &Claims) -> Result<(), Aut
 
 fn service_id_from_subject(subject: &str) -> Option<&str> {
     subject.strip_prefix("service:")
+}
+
+fn enforce_registered_operation_boundary(
+    request: &Request<Body>,
+    access_type: Option<AccessType>,
+    application_scope: Option<&str>,
+    organization_id: Option<&str>,
+) -> Option<Response> {
+    let Some(method) = operation_pdp::http_method(request.method()) else {
+        return Some(
+            (
+                StatusCode::FORBIDDEN,
+                axum::Json(json!({"success": false, "error": "operation_method_mismatch"})),
+            )
+                .into_response(),
+        );
+    };
+    let result = operation_pdp::evaluate_registered_boundary(OperationRequest {
+        method,
+        path: request.uri().path(),
+        access_type,
+        application_scope,
+        organization_id,
+        permissions: &[],
+    });
+    match result {
+        Ok(_) => None,
+        Err(error) => Some(
+            (
+                StatusCode::FORBIDDEN,
+                axum::Json(json!({"success": false, "error": error.to_string()})),
+            )
+                .into_response(),
+        ),
+    }
+}
+
+pub async fn public_operation_pdp_middleware(
+    request: Request<Body>,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    if let Some(response) =
+        enforce_registered_operation_boundary(&request, None, Some("client"), None)
+    {
+        return Ok(response);
+    }
+    Ok(next.run(request).await)
+}
+
+pub async fn setup_operation_pdp_middleware(
+    request: Request<Body>,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    if let Some(response) = enforce_registered_operation_boundary(
+        &request,
+        Some(AccessType::Setup),
+        Some("setup"),
+        None,
+    ) {
+        return Ok(response);
+    }
+    Ok(next.run(request).await)
 }
 
 fn ensure_access_claims(
@@ -235,6 +299,15 @@ pub async fn auth_middleware(
         }
     }
 
+    if let Some(response) = enforce_registered_operation_boundary(
+        &request,
+        Some(AccessType::Authenticated),
+        Some("client"),
+        claims.organization_id.as_deref().or(Some("global")),
+    ) {
+        return Ok(response);
+    }
+
     // 将 claims 放入扩展，后续中间件或处理器可复用
     request.extensions_mut().insert(claims);
 
@@ -285,6 +358,15 @@ pub async fn customer_support_auth_middleware(
     }
     if let Err(err) = ensure_claim_principal_active(db, &claims).await {
         return Ok(err.into_response());
+    }
+
+    if let Some(response) = enforce_registered_operation_boundary(
+        &request,
+        Some(AccessType::CustomerSupport),
+        Some("support"),
+        claims.organization_id.as_deref().or(Some("global")),
+    ) {
+        return Ok(response);
     }
 
     request.extensions_mut().insert(claims);
@@ -578,6 +660,15 @@ pub async fn user_authorization_middleware(
         return Ok(err.into_response());
     }
 
+    if let Some(response) = enforce_registered_operation_boundary(
+        &request,
+        Some(AccessType::User),
+        Some("client"),
+        claims.organization_id.as_deref().or(Some("global")),
+    ) {
+        return Ok(response);
+    }
+
     Ok(next.run(request).await)
 }
 
@@ -615,6 +706,15 @@ pub async fn service_auth_middleware(
 
     if let Err(err) = ensure_service_claims_live(&state, &claims).await {
         return Ok(err.into_response());
+    }
+
+    if let Some(response) = enforce_registered_operation_boundary(
+        &request,
+        Some(AccessType::Service),
+        Some("service"),
+        claims.organization_id.as_deref().or(Some("global")),
+    ) {
+        return Ok(response);
     }
 
     request.extensions_mut().insert(claims);
