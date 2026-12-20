@@ -160,6 +160,40 @@ test('admin console reports a forbidden user write without changing the row', as
   await expect(page.getByRole('button', { name: '停用 alice' })).toBeVisible();
 });
 
+test('admin console updates a client status and reflects the API response', async ({ page }) => {
+  await mockAdminData(page);
+  let requestBody: unknown;
+  await page.route('**/v1/admin/clients/client-1', async (route) => {
+    requestBody = route.request().postDataJSON();
+    await route.fulfill({ json: { success: true, client_id: 'client-1' } });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '客户端' }).click();
+  await page.getByRole('button', { name: '停用 Portal' }).click();
+
+  await expect(page.getByRole('status')).toHaveText('客户端已停用。');
+  expect(requestBody).toEqual({ active: false });
+  await expect(page.getByRole('button', { name: '启用 Portal' })).toBeVisible();
+});
+
+test('admin console reports a forbidden client write without changing the row', async ({ page }) => {
+  await mockAdminData(page);
+  await page.route('**/v1/admin/clients/client-1', async (route) => {
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '客户端' }).click();
+  await page.getByRole('button', { name: '停用 Portal' }).click();
+
+  await expect(page.getByRole('status')).toHaveText('没有权限更新客户端（403）。');
+  await expect(page.getByText('启用', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '停用 Portal' })).toBeVisible();
+});
+
 test('admin console creates a role and appends the API response', async ({ page }) => {
   await mockAdminData(page);
   let requestBody: unknown;

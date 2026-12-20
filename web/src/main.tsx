@@ -169,6 +169,7 @@ function AdminPage() {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
+  const [updatingClientId, setUpdatingClientId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
 
   async function loadDashboard(nextToken: string) {
@@ -230,6 +231,34 @@ function AdminPage() {
     }
   }
 
+  async function updateClientStatus(client: AdminClient) {
+    const active = client.active === false;
+    setUpdatingClientId(client.id);
+    setMessage(active ? '正在启用客户端...' : '正在停用客户端...');
+    try {
+      const response = await fetch(`/v1/admin/clients/${encodeURIComponent(client.id)}`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ active })
+      });
+      if (response.status === 403) {
+        throw new Error('HTTP 403');
+      }
+      const body = await readJson<{ data?: AdminClient }>(response);
+      const updated = body.data ?? { ...client, active };
+      setClients((current) => current.map((item) => (item.id === client.id ? updated : item)));
+      setMessage(active ? '客户端已启用。' : '客户端已停用。');
+    } catch (error) {
+      const detail = apiErrorMessage(error, '更新客户端状态失败。');
+      setMessage(detail.includes('403') ? '没有权限更新客户端（403）。' : detail);
+    } finally {
+      setUpdatingClientId(null);
+    }
+  }
+
   async function login(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
@@ -259,6 +288,7 @@ function AdminPage() {
     setPermissions([]);
     setLoadError(false);
     setUpdatingUserId(null);
+    setUpdatingClientId(null);
     setClientSecret('');
     setMessage('已退出管理控制台。');
   }
@@ -374,7 +404,13 @@ function AdminPage() {
           onUpdateStatus={(user) => void updateUserStatus(user)}
         />
       ) : null}
-      {tab === 'clients' ? <AdminClients clients={clients} /> : null}
+      {tab === 'clients' ? (
+        <AdminClients
+          clients={clients}
+          updatingClientId={updatingClientId}
+          onUpdateStatus={(client) => void updateClientStatus(client)}
+        />
+      ) : null}
       {tab === 'access' ? (
         <AdminAccess
           roles={roles}
@@ -434,14 +470,46 @@ function AdminUsers({
   );
 }
 
-function AdminClients({ clients }: { clients: AdminClient[] }) {
+function AdminClients({
+  clients,
+  updatingClientId,
+  onUpdateStatus
+}: {
+  clients: AdminClient[];
+  updatingClientId: string | null;
+  onUpdateStatus: (client: AdminClient) => void;
+}) {
   return (
     <section className="panel admin-panel">
       <div className="panel-title"><h2 id="admin-clients-heading">客户端</h2><span>{clients.length} 条</span></div>
       {clients.length === 0 ? <p className="empty-state">暂无客户端数据。</p> : (
         <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="admin-clients-heading">
           <table><caption className="visually-hidden">客户端列表</caption><thead><tr><th scope="col">ID</th><th scope="col">名称</th><th scope="col">描述</th><th scope="col">状态</th></tr></thead>
-            <tbody>{clients.map((client) => <tr key={client.id}><td>{client.id}</td><td>{client.name ?? '—'}</td><td>{client.description ?? '—'}</td><td>{client.active === false ? '停用' : '启用'}</td></tr>)}</tbody>
+            <tbody>{clients.map((client) => {
+              const label = client.name ?? client.id;
+              const updating = updatingClientId === client.id;
+              return (
+                <tr key={client.id}>
+                  <td>{client.id}</td>
+                  <td>{label}</td>
+                  <td>{client.description ?? '—'}</td>
+                  <td>
+                    <div className="admin-user-status">
+                      <span>{client.active === false ? '停用' : '启用'}</span>
+                      <button
+                        type="button"
+                        className="secondary compact-button"
+                        aria-label={`${client.active === false ? '启用' : '停用'} ${label}`}
+                        onClick={() => onUpdateStatus(client)}
+                        disabled={updating}
+                      >
+                        {updating ? '处理中...' : client.active === false ? '启用' : '停用'}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}</tbody>
           </table>
         </div>
       )}
