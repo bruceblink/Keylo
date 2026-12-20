@@ -7646,7 +7646,7 @@ mod tests {
                         .iter()
                         .find(|dependency| dependency["key"] == "scheduler-catalog")
                         .unwrap()["available"],
-                    false
+                    expected_mode == "saas-platform"
                 );
             }
         }

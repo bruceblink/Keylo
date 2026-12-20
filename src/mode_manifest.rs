@@ -119,7 +119,7 @@ impl KeyloMode {
     /// Build the mode manifest without consulting external state.
     ///
     /// The manifest describes compiled and routed capability. It does not claim
-    /// production readiness, database health, or a completed SaaS foundation.
+    /// production readiness or database health.
     pub fn mode_manifest(&self) -> KeyloModeManifest {
         let invalid_reason = match self {
             Self::Invalid(_) => Some("KEYLO_MODE is invalid; all modules fail closed"),
@@ -193,25 +193,30 @@ impl KeyloMode {
         modules.push(if invalid {
             unavailable("tenant-self-service", invalid_reason.unwrap())
         } else if saas {
-            unavailable(
+            module(
                 "tenant-self-service",
-                "SaaS tenant self-service is not implemented",
+                true,
+                "SaaS tenant self-service routes are available",
             )
         } else {
             unavailable("tenant-self-service", "Not part of this standalone mode")
         });
-        modules.push(unavailable(
-            "scheduler",
-            invalid_reason.unwrap_or("distributed scheduler catalog is not implemented"),
-        ));
-        modules.push(unavailable(
-            "entitlements",
-            invalid_reason.unwrap_or("entitlement engine is not implemented"),
-        ));
-        modules.push(unavailable(
-            "quota",
-            invalid_reason.unwrap_or("quota store is not implemented"),
-        ));
+        for (key, reason) in [
+            (
+                "scheduler",
+                "Persistent scheduler routes and runtime are available",
+            ),
+            ("entitlements", "Tenant entitlement routes are available"),
+            ("quota", "Tenant quota routes and store are available"),
+        ] {
+            modules.push(if invalid {
+                unavailable(key, invalid_reason.unwrap())
+            } else if saas {
+                module(key, true, reason)
+            } else {
+                unavailable(key, "Not part of this standalone mode")
+            });
+        }
 
         let dependencies = if invalid {
             vec![
@@ -219,6 +224,29 @@ impl KeyloMode {
                 dependency("scheduler-catalog", false, invalid_reason.unwrap()),
                 dependency("entitlement-engine", false, invalid_reason.unwrap()),
                 dependency("quota-store", false, invalid_reason.unwrap()),
+            ]
+        } else if saas {
+            vec![
+                dependency(
+                    "postgresql",
+                    true,
+                    "PostgreSQL-backed runtime is implemented",
+                ),
+                dependency(
+                    "scheduler-catalog",
+                    true,
+                    "PostgreSQL-backed scheduler catalog is implemented",
+                ),
+                dependency(
+                    "entitlement-engine",
+                    true,
+                    "PostgreSQL-backed entitlement records are implemented",
+                ),
+                dependency(
+                    "quota-store",
+                    true,
+                    "PostgreSQL-backed quota store is implemented",
+                ),
             ]
         } else {
             vec![
@@ -230,14 +258,14 @@ impl KeyloMode {
                 dependency(
                     "scheduler-catalog",
                     false,
-                    "distributed scheduler catalog is not implemented",
+                    "Not part of this standalone mode",
                 ),
                 dependency(
                     "entitlement-engine",
                     false,
-                    "entitlement engine is not implemented",
+                    "Not part of this standalone mode",
                 ),
-                dependency("quota-store", false, "quota store is not implemented"),
+                dependency("quota-store", false, "Not part of this standalone mode"),
             ]
         };
 
@@ -350,7 +378,7 @@ impl KeyloMode {
     fn dependency_required(&self, key: &str) -> bool {
         match self {
             Self::StandaloneAdmin | Self::StandaloneIam => key == "postgresql",
-            Self::SaasPlatform => true,
+            Self::SaasPlatform => key == "postgresql",
             Self::Invalid(_) => true,
         }
     }
@@ -389,7 +417,7 @@ mod tests {
     use super::{KeyloMode, ModeDependencyHealthState, ModeModuleState};
 
     #[test]
-    fn manifests_keep_shared_modules_and_report_missing_scheduler_dependencies() {
+    fn saas_manifest_reports_application_modules_and_dependencies() {
         let manifest = KeyloMode::SaasPlatform.mode_manifest();
 
         assert_eq!(manifest.mode, "saas-platform");
@@ -399,11 +427,17 @@ mod tests {
         );
         assert_eq!(
             manifest.module("tenant-self-service").unwrap().state,
-            ModeModuleState::Unavailable
+            ModeModuleState::Enabled
         );
-        assert!(!manifest.dependency("scheduler-catalog").unwrap().available);
-        assert!(!manifest.dependency("entitlement-engine").unwrap().available);
-        assert!(!manifest.dependency("quota-store").unwrap().available);
+        for key in ["scheduler", "entitlements", "quota"] {
+            assert_eq!(
+                manifest.module(key).unwrap().state,
+                ModeModuleState::Enabled
+            );
+        }
+        for key in ["scheduler-catalog", "entitlement-engine", "quota-store"] {
+            assert!(manifest.dependency(key).unwrap().available);
+        }
     }
 
     #[test]
@@ -462,10 +496,14 @@ mod tests {
                 health.dependency("postgresql").unwrap().available,
                 manifest.dependency("postgresql").unwrap().available
             );
-            assert_eq!(
-                health.dependency("scheduler-catalog").unwrap().state,
-                ModeDependencyHealthState::Unsupported
-            );
+            let scheduler = health.dependency("scheduler-catalog").unwrap();
+            if mode == KeyloMode::SaasPlatform {
+                assert_eq!(scheduler.state, ModeDependencyHealthState::Ready);
+                assert!(scheduler.ready);
+            } else {
+                assert_eq!(scheduler.state, ModeDependencyHealthState::Unsupported);
+                assert!(!scheduler.ready);
+            }
         }
     }
 
@@ -485,19 +523,17 @@ mod tests {
     }
 
     #[test]
-    fn saas_mode_blocks_startup_when_scheduler_dependencies_are_unsupported() {
+    fn saas_mode_requires_only_postgresql_for_startup() {
         let health = KeyloMode::SaasPlatform.startup_dependency_health(true, true, false);
 
-        assert!(!health.ready);
-        assert_eq!(
-            health.blocking_dependency().unwrap().key,
-            "scheduler-catalog"
-        );
+        assert!(health.ready);
+        assert!(health.blocking_dependency().is_none());
+        assert!(health.dependency("postgresql").unwrap().required);
         for key in ["scheduler-catalog", "entitlement-engine", "quota-store"] {
             let dependency = health.dependency(key).unwrap();
-            assert!(dependency.required);
-            assert!(!dependency.ready);
-            assert_eq!(dependency.state, ModeDependencyHealthState::Unsupported);
+            assert!(!dependency.required);
+            assert!(dependency.ready);
+            assert_eq!(dependency.state, ModeDependencyHealthState::Ready);
         }
     }
 

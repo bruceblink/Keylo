@@ -400,11 +400,7 @@ mod tests {
                 StatusCode::OK,
                 None,
             ),
-            (
-                crate::config::KeyloMode::SaasPlatform,
-                StatusCode::SERVICE_UNAVAILABLE,
-                Some("mode_dependency_unavailable"),
-            ),
+            (crate::config::KeyloMode::SaasPlatform, StatusCode::OK, None),
             (
                 crate::config::KeyloMode::Invalid("unknown".to_string()),
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -412,6 +408,7 @@ mod tests {
             ),
         ] {
             let invalid_mode = matches!(&mode, crate::config::KeyloMode::Invalid(_));
+            let saas_mode = matches!(&mode, crate::config::KeyloMode::SaasPlatform);
             let config = Config {
                 allow_in_memory_fallback: true,
                 database_url: String::new(),
@@ -435,15 +432,18 @@ mod tests {
                 .iter()
                 .find(|dependency| dependency["key"] == "scheduler-catalog")
                 .expect("scheduler dependency must be exposed");
-            assert_eq!(scheduler["available"], false);
+            assert_eq!(scheduler["available"], saas_mode);
             assert_eq!(
                 scheduler["state"],
                 if invalid_mode {
                     "invalid_mode"
+                } else if saas_mode {
+                    "ready"
                 } else {
                     "unsupported"
                 }
             );
+            assert_eq!(scheduler["ready"], saas_mode);
 
             let postgres = dependencies
                 .iter()

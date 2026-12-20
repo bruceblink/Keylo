@@ -984,17 +984,12 @@ wwIDAQAB
     }
 
     #[test]
-    fn startup_dependency_validation_rejects_unsupported_saas_dependencies() {
+    fn startup_dependency_validation_accepts_saas_dependencies() {
         let mut config = test_config();
         config.database_url = "postgres://keylo@localhost/keylo".to_string();
         config.mode = crate::config::KeyloMode::SaasPlatform;
 
-        let error = validate_mode_startup_dependencies(&config)
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("saas-platform"));
-        assert!(error.contains("scheduler-catalog"));
-        assert!(error.contains("unsupported"));
+        assert!(validate_mode_startup_dependencies(&config).is_ok());
     }
 
     #[test]

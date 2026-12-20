@@ -1,8 +1,8 @@
 //! Readiness fault matrix for the Rust handler and an isolated PostgreSQL 17.
 //!
 //! The non-ignored test cases exercise the deterministic handler branches for
-//! a missing database, an unavailable connection, an unimplemented SaaS
-//! dependency, and an invalid mode. The ignored case uses `TEST_DATABASE_URL`
+//! a missing database, an unavailable connection, a disabled SaaS fallback,
+//! and an invalid mode. The ignored case uses `TEST_DATABASE_URL`
 //! for the healthy PostgreSQL 17 result. The real service runner separately
 //! stops and restarts its PostgreSQL 17 container to provide actual outage and
 //! recovery evidence.
@@ -51,7 +51,7 @@ fn dependency<'a>(body: &'a Value, key: &str) -> &'a Value {
 }
 
 #[tokio::test]
-async fn readiness_fault_matrix_reports_missing_unavailable_saas_and_invalid_mode() {
+async fn readiness_fault_matrix_reports_missing_unavailable_saas_fallback_and_invalid_mode() {
     let (status, body) = probe(
         readiness_config(KeyloMode::StandaloneAdmin, "", false),
         None,
@@ -83,14 +83,12 @@ async fn readiness_fault_matrix_reports_missing_unavailable_saas_and_invalid_mod
     assert!(!body.to_string().contains("keylo:keylo@127.0.0.1:1"));
 
     let (status, body) = probe(readiness_config(KeyloMode::SaasPlatform, "", true), None).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(body["error_code"], "mode_dependency_unavailable");
+    assert_eq!(status, StatusCode::OK);
     assert_eq!(body["checks"]["database"], "disabled");
-    assert_eq!(
-        dependency(&body, "scheduler-catalog")["state"],
-        "unsupported"
-    );
-    assert_eq!(dependency(&body, "scheduler-catalog")["ready"], false);
+    assert_eq!(dependency(&body, "scheduler-catalog")["state"], "ready");
+    assert_eq!(dependency(&body, "scheduler-catalog")["available"], true);
+    assert_eq!(dependency(&body, "scheduler-catalog")["ready"], true);
+    assert_eq!(body["checks"]["mode_dependencies"]["ready"], true);
 
     let (status, body) = probe(
         readiness_config(KeyloMode::Invalid("unknown".to_owned()), "", true),
