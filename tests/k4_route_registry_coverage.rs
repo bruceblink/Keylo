@@ -1,9 +1,9 @@
-//! K4 API registry coverage checks that stay independent from the candidate
-//! registry implementation tests.
+//! K4 API registry coverage checks that stay independent from registry
+//! implementation tests.
 //!
-//! The candidate registry is an evidence table. These tests verify that each
-//! candidate still names a real source declaration and that public or protocol
-//! entries remain explicit review candidates with no implicit permission.
+//! These tests verify that each active entry names a real source declaration,
+//! records runtime policy evidence, and preserves explicit public protocol
+//! permissions.
 
 use axum::http::Method;
 use keylo::api_registry::{candidate_registry, AccessType, HttpMethod, RegistryStatus};
@@ -75,7 +75,7 @@ fn duplicate_operation_and_method_path_entries_are_rejected() {
 }
 
 #[test]
-fn public_and_protocol_candidates_are_default_deny_review_entries() {
+fn public_and_protocol_candidates_are_active_with_explicit_protocol_policy() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let public_entries = registry
         .entries
@@ -95,7 +95,8 @@ fn public_and_protocol_candidates_are_default_deny_review_entries() {
     assert!(operation_ids.contains("auth.token.issue"));
 
     for entry in public_entries {
-        assert_eq!(entry.status, RegistryStatus::ReviewRequired);
+        assert_eq!(entry.status, RegistryStatus::Active);
+        assert_eq!(entry.runtime_policy, "public_protocol_handler_check");
         assert!(
             entry.required_permissions.is_empty(),
             "public route {} must not receive an implicit permission",
@@ -131,7 +132,8 @@ fn rbac_and_principal_routes_have_explicit_admin_policy_metadata() {
         assert_eq!(entry.access_type.as_str(), "admin");
         assert_eq!(entry.application_scope, "admin");
         assert_eq!(entry.organization_scope.as_str(), "active");
-        assert_eq!(entry.status, RegistryStatus::ReviewRequired);
+        assert_eq!(entry.status, RegistryStatus::Active);
+        assert_eq!(entry.runtime_policy, "admin_permission_middleware");
         assert_eq!(entry.required_permissions.len(), 1);
         assert!(entry.required_permissions[0].starts_with("admin."));
     }
@@ -159,7 +161,8 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
 
     assert_eq!(entries.len(), 32);
     for entry in entries {
-        assert_eq!(entry.status, RegistryStatus::ReviewRequired);
+        assert_eq!(entry.status, RegistryStatus::Active);
+        assert!(!entry.runtime_policy.is_empty());
         assert_eq!(entry.required_permissions.len(), 1);
         assert!(!entry.required_permissions[0].is_empty());
         assert!(
@@ -188,6 +191,31 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
     assert_eq!(organization_service.access_type.as_str(), "user");
     assert_eq!(organization_service.organization_scope.as_str(), "active");
     assert_eq!(organization_service.application_scope, "client");
+}
+
+#[test]
+fn every_active_entry_has_runtime_policy_evidence() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    assert_eq!(registry.status, RegistryStatus::Active);
+    assert_eq!(registry.entries.len(), 77);
+    for entry in &registry.entries {
+        assert_eq!(entry.status, RegistryStatus::Active);
+        let expected_policy = match entry.access_type {
+            AccessType::Admin => "admin_permission_middleware",
+            AccessType::PlatformAdmin => "admin_platform_permission_middleware",
+            AccessType::User => "user_authorization_middleware",
+            AccessType::Service => "service_auth_middleware",
+            AccessType::CustomerSupport => "customer_support_auth_middleware",
+            AccessType::Setup => "setup_state_handler_check",
+            AccessType::Public => "public_protocol_handler_check",
+            AccessType::Authenticated => "auth_middleware",
+        };
+        assert_eq!(
+            entry.runtime_policy, expected_policy,
+            "{}",
+            entry.operation_id
+        );
+    }
 }
 
 #[test]

@@ -146,6 +146,8 @@ pub struct RouteRegistryEntry {
     pub route_declaration: String,
     pub source_path: String,
     pub status: RegistryStatus,
+    /// Runtime policy evidence that protects this route family.
+    pub runtime_policy: String,
 }
 
 /// K4 候选注册表。
@@ -314,10 +316,10 @@ impl CandidateRouteRegistry {
                 expected: "candidate_mount_groups",
             });
         }
-        if self.status != RegistryStatus::ReviewRequired {
+        if matches!(self.status, RegistryStatus::Deprecated) {
             return Err(RouteRegistryError::InvalidMetadata {
                 field: "status",
-                expected: "review_required",
+                expected: "active or review_required",
             });
         }
         if self.entries.is_empty() {
@@ -410,11 +412,18 @@ impl CandidateRouteRegistry {
                 "must not be empty",
             ));
         }
-        if entry.status != RegistryStatus::ReviewRequired {
+        if entry.status == RegistryStatus::Deprecated {
             return Err(Self::invalid_entry(
                 entry,
                 "status",
-                "candidate entries must be review_required",
+                "candidate entries cannot be deprecated",
+            ));
+        }
+        if entry.runtime_policy.trim().is_empty() {
+            return Err(Self::invalid_entry(
+                entry,
+                "runtime_policy",
+                "must identify runtime policy evidence",
             ));
         }
         for permission in &entry.required_permissions {

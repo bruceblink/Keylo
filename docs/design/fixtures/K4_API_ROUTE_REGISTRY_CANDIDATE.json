@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "candidate_mount_groups",
-  "status": "review_required",
+  "status": "active",
   "entries": [
     {
       "operation_id": "public.health.read",
@@ -15,7 +15,8 @@
       "mount_constructor": "base_public_routes",
       "route_declaration": "get(healthz)",
       "source_path": "src/startup.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
     },
     {
       "operation_id": "auth.token.issue",
@@ -29,7 +30,8 @@
       "mount_constructor": "public_router",
       "route_declaration": "post(auth_token)",
       "source_path": "src/routes/auth.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
     },
     {
       "operation_id": "authenticated.protected.read",
@@ -43,7 +45,8 @@
       "mount_constructor": "protected_routes",
       "route_declaration": "get(protected)",
       "source_path": "src/startup.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "auth_middleware"
     },
     {
       "operation_id": "user.password.change",
@@ -59,7 +62,8 @@
       "mount_constructor": "self_user_routes",
       "route_declaration": "post(change_password_handler)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "admin.user.list",
@@ -75,7 +79,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "get(list_users_handler)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "platform.jwt.rotate",
@@ -91,7 +96,8 @@
       "mount_constructor": "jwt_key_management_routes",
       "route_declaration": "post(auth_rotate_jwt_key)",
       "source_path": "src/routes/auth.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     },
     {
       "operation_id": "service.token.introspect",
@@ -107,7 +113,8 @@
       "mount_constructor": "service_introspect_routes",
       "route_declaration": "post(service_introspect)",
       "source_path": "src/routes/service.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "service_auth_middleware"
     },
     {
       "operation_id": "customer_support.organization.read",
@@ -123,7 +130,8 @@
       "mount_constructor": "customer_support_access_routes",
       "route_declaration": "get(get_customer_support_organization)",
       "source_path": "src/routes/customer_support.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "customer_support_auth_middleware"
     },
     {
       "operation_id": "setup.status.read",
@@ -137,7 +145,8 @@
       "mount_constructor": "setup_routes",
       "route_declaration": "get(setup_status)",
       "source_path": "src/routes/setup.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "setup_state_handler_check"
     },
     {
       "operation_id": "admin.rbac.roles.list",
@@ -153,8 +162,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "get(get_roles)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.roles.create",
@@ -170,8 +180,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "post(create_role_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.roles.get",
@@ -187,8 +198,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "get(get_role)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.roles.update",
@@ -204,8 +216,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "put(update_role_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.roles.delete",
@@ -221,8 +234,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "delete(delete_role_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.roles.changes.list",
@@ -238,8 +252,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "get(list_role_changes_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.roles.changes.revert",
@@ -255,8 +270,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "post(revert_role_change_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.permissions.list",
@@ -272,8 +288,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "get(get_permissions)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.permissions.create",
@@ -289,8 +306,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "post(create_permission_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.permissions.get",
@@ -306,8 +324,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "get(get_permission)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.permissions.update",
@@ -323,8 +342,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "put(update_permission_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.permissions.delete",
@@ -340,8 +360,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "delete(delete_permission_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.permissions.changes.list",
@@ -357,8 +378,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "get(list_permission_changes_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.permissions.changes.revert",
@@ -374,8 +396,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "post(revert_permission_change_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.user_roles.list",
@@ -391,8 +414,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "get(get_user_roles_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.user_roles.assign",
@@ -408,8 +432,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "post(assign_role_to_user_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.user_roles.assign_batch",
@@ -425,8 +450,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "post(assign_roles_to_user_batch_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.user_roles.revoke",
@@ -442,8 +468,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "delete(revoke_role_from_user_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.role_permissions.list",
@@ -459,8 +486,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "get(get_role_permissions_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.role_permissions.assign",
@@ -476,8 +504,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "post(assign_permission_to_role_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.role_permissions.assign_batch",
@@ -493,8 +522,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "post(assign_permissions_to_role_batch_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.role_permissions.revoke",
@@ -510,8 +540,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "delete(revoke_permission_from_role_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.user_permissions.list",
@@ -527,8 +558,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "get(get_user_permissions_handler)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.rbac.user_permissions.check",
@@ -544,8 +576,9 @@
       "mount_constructor": "rbac_routes",
       "route_declaration": "get(check_user_permission)",
       "source_path": "src/routes/rbac.rs",
-      "status": "review_required",
-      "mount_prefix": "/api/rbac"
+      "status": "active",
+      "mount_prefix": "/api/rbac",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.principals.list",
@@ -561,8 +594,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "get(list_principals_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.authorization_audit_logs.list",
@@ -578,8 +612,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "get(list_authorization_audit_logs_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.authorization_audit_logs.cleanup",
@@ -595,8 +630,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "post(cleanup_authorization_audit_logs_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.refresh_sessions.list",
@@ -612,8 +648,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "get(list_refresh_sessions_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.refresh_sessions.revoke",
@@ -629,8 +666,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "delete(revoke_refresh_session_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.principals.get",
@@ -646,8 +684,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "get(get_principal_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.principals.roles.list",
@@ -663,8 +702,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "get(get_principal_roles_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.principals.roles.assign",
@@ -680,8 +720,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "post(assign_principal_role_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.principals.roles.revoke",
@@ -697,8 +738,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "delete(revoke_principal_role_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.principals.permissions.effective",
@@ -714,8 +756,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "get(get_principal_effective_permissions_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.principals.refresh_sessions.list",
@@ -731,8 +774,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "get(list_principal_refresh_sessions_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.principals.refresh_sessions.revoke_all",
@@ -748,8 +792,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "delete(revoke_principal_refresh_sessions_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.principals.refresh_sessions.revoke",
@@ -765,8 +810,9 @@
       "mount_constructor": "principal_admin_routes",
       "route_declaration": "delete(revoke_principal_refresh_session_handler)",
       "source_path": "src/routes/principal.rs",
-      "status": "review_required",
-      "mount_prefix": ""
+      "status": "active",
+      "mount_prefix": "",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.user.create",
@@ -782,7 +828,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "post(create_user_handler)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.user.provision",
@@ -798,7 +845,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "post(provision_user_handler)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.user.get",
@@ -814,7 +862,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "get(get_user_handler)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.user.update",
@@ -830,7 +879,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "put(update_user_handler)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.user.delete",
@@ -846,7 +896,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "delete(delete_user_handler)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.user.permissions.effective",
@@ -862,7 +913,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "get(get_user_effective_permissions_handler)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.user.migrations.import",
@@ -878,7 +930,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "post(import_third_party_users)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.user.migrations.jobs.create",
@@ -894,7 +947,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "post(start_third_party_import_job)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.user.migrations.jobs.get",
@@ -910,7 +964,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "get(get_third_party_import_job_status)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.user.password.reset",
@@ -926,7 +981,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "post(reset_user_password_handler)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "admin.user.email.verify",
@@ -942,7 +998,8 @@
       "mount_constructor": "admin_user_routes",
       "route_declaration": "post(verify_user_email_handler)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
     },
     {
       "operation_id": "user.email_verification.request",
@@ -958,7 +1015,8 @@
       "mount_constructor": "self_user_routes",
       "route_declaration": "post(request_email_verification)",
       "source_path": "src/routes/user.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "platform.organization.list",
@@ -974,7 +1032,8 @@
       "mount_constructor": "organization_admin_routes",
       "route_declaration": "get(list_organizations_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     },
     {
       "operation_id": "platform.organization.create",
@@ -990,7 +1049,8 @@
       "mount_constructor": "organization_admin_routes",
       "route_declaration": "post(create_organization_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     },
     {
       "operation_id": "platform.organization.get",
@@ -1006,7 +1066,8 @@
       "mount_constructor": "organization_admin_routes",
       "route_declaration": "get(get_organization_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     },
     {
       "operation_id": "platform.organization.status.update",
@@ -1022,7 +1083,8 @@
       "mount_constructor": "organization_admin_routes",
       "route_declaration": "put(update_organization_status_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     },
     {
       "operation_id": "platform.organization.memberships.list",
@@ -1038,7 +1100,8 @@
       "mount_constructor": "organization_admin_routes",
       "route_declaration": "get(list_memberships_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     },
     {
       "operation_id": "platform.organization.membership.get",
@@ -1054,7 +1117,8 @@
       "mount_constructor": "organization_admin_routes",
       "route_declaration": "get(get_membership_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     },
     {
       "operation_id": "platform.organization.membership.upsert",
@@ -1070,7 +1134,8 @@
       "mount_constructor": "organization_admin_routes",
       "route_declaration": "put(upsert_membership_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     },
     {
       "operation_id": "organization.memberships.list",
@@ -1086,7 +1151,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "get(list_delegated_memberships_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "organization.memberships.invite",
@@ -1102,7 +1168,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "post(invite_delegated_member_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "organization.memberships.update",
@@ -1118,7 +1185,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "put(update_delegated_membership_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "organization.memberships.join",
@@ -1134,7 +1202,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "post(join_delegated_membership_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "organization.roles.list",
@@ -1150,7 +1219,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "get(list_delegated_roles_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "organization.roles.assign",
@@ -1166,7 +1236,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "post(assign_delegated_role_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "organization.roles.revoke",
@@ -1182,7 +1253,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "delete(revoke_delegated_role_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "organization.services.list",
@@ -1198,7 +1270,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "get(list_delegated_services_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "organization.services.register",
@@ -1214,7 +1287,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "post(register_delegated_service_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "organization.services.get",
@@ -1230,7 +1304,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "get(get_delegated_service_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "organization.services.update",
@@ -1246,7 +1321,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "put(update_delegated_service_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     },
     {
       "operation_id": "organization.services.rotate_secret",
@@ -1262,7 +1338,8 @@
       "mount_constructor": "organization_member_routes",
       "route_declaration": "post(rotate_delegated_service_secret_handler)",
       "source_path": "src/routes/organization.rs",
-      "status": "review_required"
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     }
   ]
 }

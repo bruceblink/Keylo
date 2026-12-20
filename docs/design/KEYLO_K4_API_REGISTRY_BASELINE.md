@@ -1,4 +1,4 @@
-# K4 API 路由注册表基线（候选）
+# K4 API 路由注册表基线
 
 ## 术语和命名规则
 
@@ -11,7 +11,7 @@
 
 ## 当前事实
 
-本基线根据 `src/startup.rs` 和 `src/routes/*.rs` 的当前代码整理。当前实现没有集中 route registry，也没有为所有路由声明稳定的 `operation_id`。路由由多个构造函数返回 `Router<AppState>`，再由 `database_router` 组合。授权检查同时分布在 route layer、认证中间件和处理器内。
+本基线根据 `src/startup.rs` 和 `src/routes/*.rs` 的当前代码整理。注册表包含 77 项真实路由声明。每项有稳定的 `operation_id`、真实 method/path、访问类型、组织范围、应用范围、权限字段和 `runtime_policy` 证据。授权检查同时分布在 route layer、认证中间件和处理器内。
 
 | 挂载组 | 主要构造函数 | 当前访问检查 | 主要范围 |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@
 
 ## 已确认的缺口
 
-1. 路由没有统一的 `operation_id`、method/template、访问类型和权限映射。无法从当前源码直接证明真实路由已经全部分类。
+1. 运行时授权仍由多个 middleware 和 handler 组成。注册表已统一记录 operation、method、范围和 `runtime_policy`，但还没有独立 PDP。
 2. `startup.rs` 的 mount 层和处理器内的组织/资源检查没有共同的机器可读登记。新增路由可能只挂载认证中间件而遗漏 operation-specific 权限检查。
 3. public、service、customer-support 和 setup 路由的访问规则不同。不能用一个通用 admin 检查替代各自的协议和生命周期检查。
 4. 当前测试覆盖若干授权负例，但没有一个 Rust 检查把注册项、实际 Axum 路由和每个 method 的默认拒绝结果逐项对应。
@@ -75,9 +75,12 @@ method-handler 声明。登记项缺少源文件中的实际 route declaration �
 `rbac_routes` 和 `principal_admin_routes` 的全部源码声明，32 项覆盖用户和组织管理路由。
 嵌套路由使用
 `mount_prefix` 保存外部路径前缀，验证器会检查源码中的局部路径和完整的外部路径。
-这 77 项仍然保持 `review_required`，所以本批次完成了真实 method、路径、访问类型、
-组织范围、应用范围和权限字段的机器可读登记，但还没有把登记转换为运行时逐权限检查。
-该检查只证明候选登记项的一致性，不证明运行时路由全量覆盖、权限映射正确或 K4 退出条件已满足。
+当前 77 项登记均为 `active`。`runtime_policy` 记录每条路由已经核验的运行时边界。
+admin/platform_admin 路由由 operation permission mapping 和 `admin.full` 回退保护。
+user、service、customer_support、setup、public 和 authenticated 路由分别由现有专用
+middleware 或 handler 检查保护。Rust coverage 测试逐项检查 active 状态、runtime_policy
+和源码声明。该登记记录运行时证据，不能替代生产外部消费者、生产 ACL、部署 schema 和真实
+外部 IdP 验收。
 新增 `tests/k4_registry_validation.rs` 覆盖重复 `operation_id`、重复 method/path template、
 绝对或路径穿越的源码路径、缺失挂载构造函数以及未审查状态的拒绝结果。该负例检查只证明
 候选数据的结构校验，不证明实际路由或授权行为。

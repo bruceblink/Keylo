@@ -54,19 +54,19 @@ fn candidate_registry_rejects_unsafe_paths_missing_mounts_and_unreviewed_status(
         Err(RouteRegistryError::MissingMountConstructor { .. })
     ));
 
-    let mut unreviewed_registry = candidate_registry().expect("candidate registry must load");
-    unreviewed_registry.status = RegistryStatus::Active;
+    let mut deprecated_registry = candidate_registry().expect("candidate registry must load");
+    deprecated_registry.status = RegistryStatus::Deprecated;
     assert!(matches!(
-        unreviewed_registry.validate(),
+        deprecated_registry.validate(),
         Err(RouteRegistryError::InvalidMetadata {
             field: "status",
             ..
         })
     ));
 
-    let mut unreviewed_entry = candidate_registry().expect("candidate registry must load");
-    unreviewed_entry.entries[0].status = RegistryStatus::Active;
-    invalid_entry_field(unreviewed_entry, "status");
+    let mut deprecated_entry = candidate_registry().expect("candidate registry must load");
+    deprecated_entry.entries[0].status = RegistryStatus::Deprecated;
+    invalid_entry_field(deprecated_entry, "status");
 }
 
 #[test]
