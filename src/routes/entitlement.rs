@@ -1,7 +1,7 @@
 use axum::{
     extract::{Path, Query, State},
     response::Json,
-    routing::get,
+    routing::{get, put},
     Router,
 };
 use serde_json::json;
@@ -9,8 +9,8 @@ use serde_json::json;
 use crate::{
     errors::{is_unique_violation, AuthError},
     models::{
-        Claims, CreateTenantEntitlementRequest, TenantEntitlementListQuery,
-        UpdateTenantEntitlementRequest,
+        Claims, CreateTenantEntitlementForOrganizationRequest, CreateTenantEntitlementRequest,
+        TenantEntitlementListQuery, UpdateTenantEntitlementRequest,
     },
     state::AppState,
 };
@@ -28,10 +28,15 @@ pub fn entitlement_admin_routes() -> Router<AppState> {
 }
 
 pub fn entitlement_tenant_routes() -> Router<AppState> {
-    Router::new().route(
-        "/v1/tenant/entitlements",
-        get(list_current_tenant_entitlements),
-    )
+    Router::new()
+        .route(
+            "/v1/tenant/entitlements",
+            get(list_current_tenant_entitlements).post(create_current_tenant_entitlement),
+        )
+        .route(
+            "/v1/tenant/entitlements/{entitlement_id}",
+            put(update_current_tenant_entitlement),
+        )
 }
 
 fn require_db(state: &AppState) -> Result<&sqlx::PgPool, AuthError> {
@@ -135,4 +140,57 @@ async fn list_current_tenant_entitlements(
     .await
     .map_err(map_entitlement_error)?;
     Ok(Json(json!({"success": true, "data": rows})))
+}
+
+async fn create_current_tenant_entitlement(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(request): Json<CreateTenantEntitlementForOrganizationRequest>,
+) -> Result<Json<serde_json::Value>, AuthError> {
+    let organization_id = claims
+        .organization_id
+        .as_deref()
+        .ok_or(AuthError::Forbidden)?;
+    let actor =
+        crate::routes::organization::require_delegated_manager(&state, &claims, organization_id)
+            .await?;
+    crate::routes::organization::require_delegated_mfa(&state, &claims).await?;
+    let row = crate::db::create_tenant_entitlement_as_organization_manager(
+        require_db(&state)?,
+        organization_id,
+        &actor.id,
+        &request,
+        &actor.id,
+    )
+    .await
+    .map_err(map_entitlement_error)?;
+    Ok(Json(json!({"success": true, "data": row})))
+}
+
+async fn update_current_tenant_entitlement(
+    claims: Claims,
+    State(state): State<AppState>,
+    Path(entitlement_id): Path<String>,
+    Json(request): Json<UpdateTenantEntitlementRequest>,
+) -> Result<Json<serde_json::Value>, AuthError> {
+    let organization_id = claims
+        .organization_id
+        .as_deref()
+        .ok_or(AuthError::Forbidden)?;
+    let actor =
+        crate::routes::organization::require_delegated_manager(&state, &claims, organization_id)
+            .await?;
+    crate::routes::organization::require_delegated_mfa(&state, &claims).await?;
+    let row = crate::db::update_tenant_entitlement_as_organization_manager(
+        require_db(&state)?,
+        organization_id,
+        &actor.id,
+        &entitlement_id,
+        &request,
+        &actor.id,
+    )
+    .await
+    .map_err(map_entitlement_error)?
+    .ok_or(AuthError::NotFound)?;
+    Ok(Json(json!({"success": true, "data": row})))
 }

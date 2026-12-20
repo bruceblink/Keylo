@@ -2764,6 +2764,40 @@
       "source_path": "src/routes/entitlement.rs",
       "status": "active",
       "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "tenant.entitlements.create",
+      "method": "POST",
+      "path_template": "/v1/tenant/entitlements",
+      "access_type": "user",
+      "required_permissions": [
+        "tenant.entitlements.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/entitlement.rs",
+      "mount_constructor": "entitlement_tenant_routes",
+      "route_declaration": "post(create_current_tenant_entitlement)",
+      "source_path": "src/routes/entitlement.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "tenant.entitlements.update",
+      "method": "PUT",
+      "path_template": "/v1/tenant/entitlements/{entitlement_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "tenant.entitlements.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/entitlement.rs",
+      "mount_constructor": "entitlement_tenant_routes",
+      "route_declaration": "put(update_current_tenant_entitlement)",
+      "source_path": "src/routes/entitlement.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     }
   ]
 }

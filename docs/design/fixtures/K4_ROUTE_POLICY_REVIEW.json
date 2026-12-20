@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 255,
+  "entry_count": 256,
   "entries": [
     {
       "operation_id": "route.src.routes.application.rs.17.get",
@@ -3052,16 +3052,28 @@
       "line": 24
     },
     {
-      "operation_id": "route.src.routes.entitlement.rs.31.get",
+      "operation_id": "route.src.routes.entitlement.rs.32.get",
       "method": "GET",
-      "path_template": "/review-required/31",
+      "path_template": "/review-required/32",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/entitlement.rs",
-      "line": 31
+      "line": 32
+    },
+    {
+      "operation_id": "route.src.routes.entitlement.rs.36.get",
+      "method": "GET",
+      "path_template": "/review-required/36",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/entitlement.rs",
+      "line": 36
     }
   ]
 }

@@ -35,6 +35,13 @@ pub struct CreateTenantEntitlementRequest {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct CreateTenantEntitlementForOrganizationRequest {
+    pub entitlement_key: String,
+    pub expires_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UpdateTenantEntitlementRequest {
     pub status: Option<String>,
     pub expires_at: Option<String>,

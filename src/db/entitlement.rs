@@ -4,9 +4,9 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::models::{
-    is_valid_entitlement_status, CreateTenantEntitlementRequest, TenantEntitlement,
-    TenantEntitlementListQuery, UpdateTenantEntitlementRequest, ENTITLEMENT_STATUS_ACTIVE,
-    ENTITLEMENT_STATUS_EXPIRED,
+    is_valid_entitlement_status, CreateTenantEntitlementForOrganizationRequest,
+    CreateTenantEntitlementRequest, TenantEntitlement, TenantEntitlementListQuery,
+    UpdateTenantEntitlementRequest, ENTITLEMENT_STATUS_ACTIVE, ENTITLEMENT_STATUS_EXPIRED,
 };
 
 const SELECT_ENTITLEMENT: &str = "SELECT id, tenant_id, entitlement_key,
@@ -121,8 +121,6 @@ pub async fn create_tenant_entitlement(
     request: &CreateTenantEntitlementRequest,
     actor: &str,
 ) -> Result<TenantEntitlement> {
-    let key = normalize_entitlement_key(&request.entitlement_key)?;
-    let expires_at = parse_expiry(request.expires_at.as_deref())?;
     let mut transaction = global_transaction(pool).await?;
     let tenant_status: Option<String> =
         sqlx::query_scalar("SELECT status FROM tenants WHERE id = $1 FOR SHARE")
@@ -132,6 +130,26 @@ pub async fn create_tenant_entitlement(
     if tenant_status.as_deref() != Some("active") {
         bail!("entitlement_tenant_not_active");
     }
+    let entitlement = create_entitlement_in_transaction(
+        &mut transaction,
+        request.tenant_id.trim(),
+        request,
+        actor,
+    )
+    .await?;
+    insert_entitlement_audit(&mut transaction, "entitlement.created", actor, &entitlement).await?;
+    transaction.commit().await?;
+    Ok(entitlement)
+}
+
+async fn create_entitlement_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    tenant_id: &str,
+    request: &CreateTenantEntitlementRequest,
+    actor: &str,
+) -> Result<TenantEntitlement> {
+    let key = normalize_entitlement_key(&request.entitlement_key)?;
+    let expires_at = parse_expiry(request.expires_at.as_deref())?;
     let stored_status = if expires_at.is_some_and(|expiry| expiry <= Utc::now().naive_utc()) {
         ENTITLEMENT_STATUS_EXPIRED
     } else {
@@ -145,13 +163,55 @@ pub async fn create_tenant_entitlement(
                    created_by, created_at, updated_at",
     )
     .bind(Uuid::new_v4().to_string())
-    .bind(request.tenant_id.trim())
+    .bind(tenant_id)
     .bind(&key)
     .bind(stored_status)
     .bind(expires_at)
     .bind(actor)
-    .fetch_one(&mut *transaction)
+    .fetch_one(&mut **transaction)
     .await?;
+    Ok(entitlement)
+}
+
+/// Create an entitlement after locking the caller's active organization manager
+/// membership. The Tenant ID is read from the organization row and never from
+/// the request body.
+pub async fn create_tenant_entitlement_as_organization_manager(
+    pool: &PgPool,
+    organization_id: &str,
+    principal_id: &str,
+    request: &CreateTenantEntitlementForOrganizationRequest,
+    actor: &str,
+) -> Result<TenantEntitlement> {
+    let mut transaction = pool.begin().await?;
+    crate::db::organization::lock_active_organization_manager(
+        &mut transaction,
+        organization_id,
+        principal_id,
+    )
+    .await?;
+    let (tenant_id, tenant_status): (String, String) = sqlx::query_as(
+        "SELECT tenant.id, tenant.status
+         FROM tenants AS tenant
+         INNER JOIN organizations AS organization ON organization.tenant_id = tenant.id
+         WHERE organization.id = $1
+         FOR SHARE",
+    )
+    .bind(organization_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or_else(|| anyhow::anyhow!("organization_not_found"))?;
+    if tenant_status != "active" {
+        bail!("entitlement_tenant_not_active");
+    }
+    let input = CreateTenantEntitlementRequest {
+        tenant_id,
+        entitlement_key: request.entitlement_key.clone(),
+        expires_at: request.expires_at.clone(),
+    };
+    let entitlement =
+        create_entitlement_in_transaction(&mut transaction, &input.tenant_id, &input, actor)
+            .await?;
     insert_entitlement_audit(&mut transaction, "entitlement.created", actor, &entitlement).await?;
     transaction.commit().await?;
     Ok(entitlement)
@@ -163,21 +223,37 @@ pub async fn update_tenant_entitlement(
     request: &UpdateTenantEntitlementRequest,
     actor: &str,
 ) -> Result<Option<TenantEntitlement>> {
+    let mut transaction = global_transaction(pool).await?;
+    let entitlement =
+        update_entitlement_in_transaction(&mut transaction, entitlement_id, None, request, actor)
+            .await?;
+    transaction.commit().await?;
+    Ok(entitlement)
+}
+
+async fn update_entitlement_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    entitlement_id: &str,
+    tenant_id: Option<&str>,
+    request: &UpdateTenantEntitlementRequest,
+    actor: &str,
+) -> Result<Option<TenantEntitlement>> {
     if let Some(status) = request.status.as_deref() {
         if !is_valid_entitlement_status(status) {
             bail!("entitlement_status_invalid");
         }
     }
     let expires_at = parse_expiry(request.expires_at.as_deref())?;
-    let mut transaction = global_transaction(pool).await?;
     let current = sqlx::query_as::<_, TenantEntitlement>(sqlx::AssertSqlSafe(format!(
-        "{SELECT_ENTITLEMENT} WHERE id = $1 FOR UPDATE"
+        "{SELECT_ENTITLEMENT}
+         WHERE id = $1 AND ($2::TEXT IS NULL OR tenant_id = $2)
+         FOR UPDATE"
     )))
     .bind(entitlement_id)
-    .fetch_optional(&mut *transaction)
+    .bind(tenant_id)
+    .fetch_optional(&mut **transaction)
     .await?;
     let Some(current) = current else {
-        transaction.commit().await?;
         return Ok(None);
     };
     let next_status = request.status.as_deref().unwrap_or(current.status.as_str());
@@ -194,7 +270,7 @@ pub async fn update_tenant_entitlement(
          SET status = $2,
              expires_at = CASE WHEN $3::BOOLEAN THEN $4 ELSE expires_at END,
              updated_at = NOW()
-         WHERE id = $1
+         WHERE id = $1 AND ($5::TEXT IS NULL OR tenant_id = $5)
          RETURNING id, tenant_id, entitlement_key, status, expires_at,
                    created_by, created_at, updated_at",
     )
@@ -202,7 +278,8 @@ pub async fn update_tenant_entitlement(
     .bind(next_status)
     .bind(request.expires_at.is_some())
     .bind(expires_at)
-    .fetch_one(&mut *transaction)
+    .bind(tenant_id)
+    .fetch_one(&mut **transaction)
     .await?;
     let event = if effective_status(&current.status, current.expires_at)
         != effective_status(&entitlement.status, entitlement.expires_at)
@@ -211,9 +288,46 @@ pub async fn update_tenant_entitlement(
     } else {
         "entitlement.updated"
     };
-    insert_entitlement_audit(&mut transaction, event, actor, &entitlement).await?;
-    transaction.commit().await?;
+    insert_entitlement_audit(&mut *transaction, event, actor, &entitlement).await?;
     Ok(Some(entitlement))
+}
+
+/// Update an entitlement after locking the caller's active organization
+/// manager membership. The row must belong to that manager's Tenant.
+pub async fn update_tenant_entitlement_as_organization_manager(
+    pool: &PgPool,
+    organization_id: &str,
+    principal_id: &str,
+    entitlement_id: &str,
+    request: &UpdateTenantEntitlementRequest,
+    actor: &str,
+) -> Result<Option<TenantEntitlement>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::organization::lock_active_organization_manager(
+        &mut transaction,
+        organization_id,
+        principal_id,
+    )
+    .await?;
+    let tenant_id: Option<String> =
+        sqlx::query_scalar("SELECT tenant_id FROM organizations WHERE id = $1")
+            .bind(organization_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+    let Some(tenant_id) = tenant_id else {
+        transaction.commit().await?;
+        return Ok(None);
+    };
+    let entitlement = update_entitlement_in_transaction(
+        &mut transaction,
+        entitlement_id,
+        Some(&tenant_id),
+        request,
+        actor,
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(entitlement)
 }
 
 pub async fn list_tenant_entitlements_for_organization(

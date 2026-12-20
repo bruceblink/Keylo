@@ -259,6 +259,65 @@ async fn entitlements_enforce_lifecycle_tenant_boundaries_and_rls() -> Result<()
             .await;
         assert_eq!(invalid_secret_field.status_code(), 422);
 
+        let manager_created = server
+            .post("/v1/tenant/entitlements")
+            .add_header("Authorization", format!("Bearer {owner_a_token}"))
+            .json(&json!({
+                "entitlement_key": "feature.manager",
+                "expires_at": future_expiry()
+            }))
+            .await;
+        assert_eq!(manager_created.status_code(), 200);
+        let manager_body: Value = manager_created.json();
+        assert_eq!(
+            manager_body["data"]["tenant_id"].as_str(),
+            Some(tenant_a.as_str())
+        );
+        let manager_id = manager_body["data"]["id"]
+            .as_str()
+            .context("manager entitlement id")?
+            .to_owned();
+
+        let manager_duplicate = server
+            .post("/v1/tenant/entitlements")
+            .add_header("Authorization", format!("Bearer {owner_a_token}"))
+            .json(&json!({"entitlement_key": "feature.manager"}))
+            .await;
+        assert_eq!(manager_duplicate.status_code(), 409);
+
+        let member_write = server
+            .post("/v1/tenant/entitlements")
+            .add_header("Authorization", format!("Bearer {member_a_token}"))
+            .json(&json!({"entitlement_key": "feature.member-denied"}))
+            .await;
+        assert_eq!(member_write.status_code(), 403);
+
+        let cross_tenant_update = server
+            .put(&format!("/v1/tenant/entitlements/{manager_id}"))
+            .add_header("Authorization", format!("Bearer {owner_b_token}"))
+            .json(&json!({"status": "disabled"}))
+            .await;
+        assert_eq!(cross_tenant_update.status_code(), 404);
+
+        let manager_disabled = server
+            .put(&format!("/v1/tenant/entitlements/{manager_id}"))
+            .add_header("Authorization", format!("Bearer {owner_a_token}"))
+            .json(&json!({"status": "disabled"}))
+            .await;
+        assert_eq!(manager_disabled.status_code(), 200);
+        assert_eq!(
+            manager_disabled.json::<Value>()["data"]["status"],
+            "disabled"
+        );
+
+        let manager_restored = server
+            .put(&format!("/v1/tenant/entitlements/{manager_id}"))
+            .add_header("Authorization", format!("Bearer {owner_a_token}"))
+            .json(&json!({"status": "active"}))
+            .await;
+        assert_eq!(manager_restored.status_code(), 200);
+        assert_eq!(manager_restored.json::<Value>()["data"]["status"], "active");
+
         let disabled = server
             .put(&format!("/v1/admin/entitlements/{http_id}"))
             .add_header("Authorization", format!("Bearer {platform_token}"))

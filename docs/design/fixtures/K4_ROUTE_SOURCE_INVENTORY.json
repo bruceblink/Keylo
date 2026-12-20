@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 255,
+  "route_declaration_count": 256,
   "entries": [
     {
       "source_path": "src/routes/application.rs",
@@ -1275,8 +1275,13 @@
     },
     {
       "source_path": "src/routes/entitlement.rs",
-      "line_number": 31,
-      "declaration_text": "Router::new().route("
+      "line_number": 32,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/entitlement.rs",
+      "line_number": 36,
+      "declaration_text": ".route("
     }
   ]
 }
