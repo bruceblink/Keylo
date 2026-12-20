@@ -40,6 +40,10 @@ docs/design/*
 !docs/design/fixtures/
 docs/design/fixtures/*
 !docs/design/fixtures/K4_API_ROUTE_REGISTRY_CANDIDATE.json
+!docs/design/fixtures/KEYLO_CONSUMER_COMPATIBILITY_MATRIX.json
+!docs/design/fixtures/KEYLO_EXTERNAL_CONSUMER_MANIFEST.json
+!docs/design/fixtures/KEYLO_KEYSTONE_MAPPING_MANIFEST.json
+!docs/design/fixtures/K0_KEYSTONE_SCHEMA_CATALOG.json
 *.md
 *.tar
 secrets
