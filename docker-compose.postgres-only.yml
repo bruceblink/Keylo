@@ -15,11 +15,23 @@ services:
         target: .database_runtime_password
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+      - ./docker/postgres-init/01-create-runtime-role.sh:/docker-entrypoint-initdb.d/01-create-runtime-role.sh:ro
+      - ./docker/postgres-init/keylo-postgres-entrypoint.sh:/usr/local/bin/keylo-postgres-entrypoint.sh:ro
+    entrypoint: ["/usr/local/bin/keylo-postgres-entrypoint.sh"]
+    command: ["postgres"]
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U keylo_migrator -d keylo"]
+      test:
+        - CMD-SHELL
+        - >-
+          migrator_password=$$(cat /run/postgresql/.keylo-migrator-password) &&
+          role_literal=$$(printf '%s' "$$POSTGRES_RUNTIME_USER" | sed "s/'/''/g") &&
+          PGPASSWORD="$$migrator_password" pg_isready -h 127.0.0.1
+          -U keylo_migrator -d "$$POSTGRES_DB" &&
+          PGPASSWORD="$$migrator_password" psql -h 127.0.0.1
+          -U keylo_migrator -d "$$POSTGRES_DB" -Atqc
+          "SELECT 1 FROM pg_roles WHERE rolname = '$$role_literal'" | grep -qx 1
       interval: 10s
       timeout: 5s
       retries: 5

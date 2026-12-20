@@ -1063,11 +1063,24 @@ def verify(image):
         migration_service = services["keylo-migrate"]
         postgres_healthcheck = services["postgres"]["healthcheck"]["test"]
         postgres_healthcheck_command = " ".join(postgres_healthcheck)
+        postgres_entrypoint = services["postgres"].get("entrypoint")
+        postgres_volume_targets = {
+            volume["target"] for volume in services["postgres"].get("volumes", [])
+        }
         check(services["postgres"]["environment"]["POSTGRES_USER"] == "keylo_migrator",
               "PostgreSQL migration role mapping")
-        check("pg_roles" in postgres_healthcheck_command
+        check(postgres_entrypoint == ["/usr/local/bin/keylo-postgres-entrypoint.sh"],
+              "PostgreSQL secret entrypoint mapping")
+        check("/docker-entrypoint-initdb.d/01-create-runtime-role.sh" in postgres_volume_targets
+              and "/usr/local/bin/keylo-postgres-entrypoint.sh" in postgres_volume_targets,
+              "PostgreSQL initialization wrapper mounts")
+        check("PGPASSWORD=" in postgres_healthcheck_command
+              and "/run/postgresql/.keylo-migrator-password" in postgres_healthcheck_command
+              and "pg_isready -h 127.0.0.1" in postgres_healthcheck_command
+              and "psql -h 127.0.0.1" in postgres_healthcheck_command
+              and "pg_roles" in postgres_healthcheck_command
               and "POSTGRES_RUNTIME_USER" in postgres_healthcheck_command,
-              "PostgreSQL healthcheck must wait for the runtime role")
+              "PostgreSQL healthcheck must verify the runtime role over TCP")
         check(service["environment"]["DATABASE_URL"].startswith("postgres://keylo_runtime@"),
               "Runtime database role mapping")
         check(service["environment"]["RUN_DATABASE_MIGRATIONS"] == "false",

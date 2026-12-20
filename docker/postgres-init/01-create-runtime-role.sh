@@ -2,7 +2,7 @@
 set -eu
 
 runtime_role="${POSTGRES_RUNTIME_USER:-keylo_runtime}"
-runtime_password_file="/run/secrets/.database_runtime_password"
+runtime_password_file="${KEYLO_RUNTIME_PASSWORD_FILE:-/run/secrets/.database_runtime_password}"
 runtime_password="$(cat "$runtime_password_file")"
 
 # Create the non-owner role before migrations. Migration SQL grants its current
