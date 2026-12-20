@@ -9,7 +9,8 @@ use keylo::db::{
     assign_organization_role, assign_permission_to_role, assign_role_to_user,
     authorized_resources_for_principal_in_organization, create_organization,
     create_organization_role, create_permission, create_resource_in_organization_global,
-    create_role, create_user_with_email_verified_as_class, get_principal_by_ref, init_db_pool,
+    create_role, create_user_with_email_verified_as_class, current_tenant_scope,
+    get_principal_by_ref, init_db_pool, list_organization_memberships_page_as_manager,
     principal_has_organization_permission, principal_has_permission, revoke_permission_from_role,
     revoke_role_from_user, run_migrations, set_global_scope, upsert_organization_membership,
     user_has_permission, CreateResourceParams,
@@ -343,7 +344,15 @@ async fn concurrent_permission_revocation_has_one_winner_and_live_checks_deny() 
 
     assign_permission_to_role(&pool, &role.id, &permission.id).await?;
     assert!(user_has_permission(&pool, &user.id, &permission.name).await?);
-    assert!(revoke_role_from_user(&pool, &user.id, &role.id).await?);
+    let (first_role_revoke, second_role_revoke) = tokio::join!(
+        revoke_role_from_user(&pool, &user.id, &role.id),
+        revoke_role_from_user(&pool, &user.id, &role.id),
+    );
+    let role_revoke_count = [first_role_revoke?, second_role_revoke?]
+        .into_iter()
+        .filter(|revoked| *revoked)
+        .count();
+    assert_eq!(role_revoke_count, 1);
     assert!(!user_has_permission(&pool, &user.id, &permission.name).await?);
 
     cleanup_fixture(
@@ -354,6 +363,129 @@ async fn concurrent_permission_revocation_has_one_winner_and_live_checks_deny() 
         &[],
         &[&role.id],
         &[&permission.id],
+    )
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the K4 Rust acceptance step"]
+async fn delegated_manager_revocation_is_immediate_and_scope_isolated() -> Result<()> {
+    let pool = test_pool().await;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let manager = create_user_with_email_verified_as_class(
+        &pool,
+        &format!("k4-delegated-manager-{suffix}"),
+        &format!("k4-delegated-manager-{suffix}@example.test"),
+        Some("K4-delegated-manager-password-123"),
+        true,
+        USER_CLASS_EXTERNAL_CUSTOMER,
+    )
+    .await?;
+    let target = create_user_with_email_verified_as_class(
+        &pool,
+        &format!("k4-delegated-target-{suffix}"),
+        &format!("k4-delegated-target-{suffix}@example.test"),
+        Some("K4-delegated-target-password-123"),
+        true,
+        USER_CLASS_EXTERNAL_CUSTOMER,
+    )
+    .await?;
+    let manager_principal = get_principal_by_ref(&pool, "user", &manager.id)
+        .await?
+        .expect("delegated manager principal must exist");
+    let target_principal = get_principal_by_ref(&pool, "user", &target.id)
+        .await?
+        .expect("delegated target principal must exist");
+    let organization_a = create_organization(
+        &pool,
+        &format!("k4-delegated-a-{suffix}"),
+        "K4 delegated organization A",
+        "customer",
+    )
+    .await?;
+    let organization_b = create_organization(
+        &pool,
+        &format!("k4-delegated-b-{suffix}"),
+        "K4 delegated organization B",
+        "customer",
+    )
+    .await?;
+    upsert_organization_membership(
+        &pool,
+        &organization_a.id,
+        &manager_principal.id,
+        "active",
+        None,
+        Some("owner"),
+    )
+    .await?;
+    upsert_organization_membership(
+        &pool,
+        &organization_a.id,
+        &target_principal.id,
+        "active",
+        None,
+        Some("member"),
+    )
+    .await?;
+
+    let (memberships, _) = list_organization_memberships_page_as_manager(
+        &pool,
+        &organization_a.id,
+        &manager_principal.id,
+        None,
+        20,
+        0,
+    )
+    .await?;
+    assert_eq!(memberships.len(), 2);
+    assert!(list_organization_memberships_page_as_manager(
+        &pool,
+        &organization_b.id,
+        &manager_principal.id,
+        None,
+        20,
+        0,
+    )
+    .await
+    .is_err());
+
+    upsert_organization_membership(
+        &pool,
+        &organization_a.id,
+        &manager_principal.id,
+        "suspended",
+        None,
+        Some("owner"),
+    )
+    .await?;
+    let revoked_error = list_organization_memberships_page_as_manager(
+        &pool,
+        &organization_a.id,
+        &manager_principal.id,
+        None,
+        20,
+        0,
+    )
+    .await
+    .expect_err("suspended delegated manager must lose access immediately");
+    assert_eq!(
+        revoked_error.to_string(),
+        "organization_manager_membership_not_active"
+    );
+
+    let mut transaction = pool.begin().await?;
+    assert!(current_tenant_scope(&mut transaction).await?.is_none());
+    transaction.rollback().await?;
+
+    cleanup_fixture(
+        &pool,
+        &[&manager.id, &target.id],
+        &[&manager_principal.id, &target_principal.id],
+        &[&organization_a.id, &organization_b.id],
+        &[],
+        &[],
+        &[],
     )
     .await
 }

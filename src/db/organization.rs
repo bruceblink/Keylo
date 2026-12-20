@@ -760,12 +760,7 @@ pub async fn list_organization_memberships_page_as_manager(
     }
     let limit = limit.clamp(1, 200);
     let mut transaction = pool.begin().await?;
-    crate::db::set_tenant_context_for_organization(
-        &mut transaction,
-        actor_principal_id,
-        organization_id,
-    )
-    .await?;
+    lock_active_organization_manager(&mut transaction, organization_id, actor_principal_id).await?;
     let mut memberships = sqlx::query_as::<_, OrganizationMembership>(
         r#"
         SELECT organization_id, principal_id, status, joined_at, invited_by,
@@ -1362,12 +1357,7 @@ pub async fn get_organization_role_bindings_as_manager(
     principal_id: &str,
 ) -> Result<Vec<OrganizationRoleBinding>> {
     let mut transaction = pool.begin().await?;
-    crate::db::set_tenant_context_for_organization(
-        &mut transaction,
-        actor_principal_id,
-        organization_id,
-    )
-    .await?;
+    lock_active_organization_manager(&mut transaction, organization_id, actor_principal_id).await?;
     let bindings = sqlx::query_as::<_, OrganizationRoleBinding>(
         r#"
         SELECT organization_id, principal_id, role_id, scope, assigned_at, assigned_by
