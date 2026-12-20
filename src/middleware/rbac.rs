@@ -49,7 +49,6 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
         if segments.starts_with(&["v1", "admin", "users", "tabular"]) {
             return tabular_user_permission(method, &segments[4..]);
         }
-
         return user_admin_permission(method, &segments[3..]);
     }
     if segments == ["v1", "admin", "security", "jwt-keys", "rotate"] && *method == Method::POST {
@@ -579,6 +578,22 @@ mod operation_permission_tests {
         }
         assert_eq!(
             admin_permission_for_request(&Method::PUT, "/v1/admin/files/file-id"),
+            None
+        );
+    }
+
+    #[test]
+    fn maps_excel_compatible_tabular_user_import_and_export() {
+        assert_eq!(
+            admin_permission_for_request(&Method::POST, "/v1/admin/users/tabular/import"),
+            Some("platform.users.import")
+        );
+        assert_eq!(
+            admin_permission_for_request(&Method::GET, "/v1/admin/users/tabular/export"),
+            Some("platform.users.export")
+        );
+        assert_eq!(
+            admin_permission_for_request(&Method::PUT, "/v1/admin/users/tabular/import"),
             None
         );
     }
