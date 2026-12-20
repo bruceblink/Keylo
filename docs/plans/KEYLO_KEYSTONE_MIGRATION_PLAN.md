@@ -83,6 +83,8 @@ K8 退出条件已覆盖双实例争抢、执行崩溃和租约恢复、续租�
 退出条件已满足：合成 SaaS 应用验证了多租户授权、权益变更、资源约束和隔离；不依赖 ForgeLab 接入，不新增未授权计费。生产多节点、数据库 HA、真实消费者、真实硬件 Passkey、生产备份调度和生产运维保持独立边界。下一阶段进入 K10 Migration and Release Acceptance。
 
 ### K10 — Migration and Release Acceptance
+当前状态：实施中。`1386443` 完成合成 Keylo 升级迁移与数据库恢复演练：在 pre-application migration cutoff 上创建合成旧 User、Principal、Membership 和 MFA 数据，执行当前 SQLx migrations 两次，重放应用、权益和配额 migration，核对 ledger/checksum、外键、RLS policy、非 bypass runtime role ACL 和 `_sqlx_migrations` 写权限；通过 PostgreSQL `TEMPLATE` 创建恢复库，核对核心行和 schema fingerprint，故意恢复到已存在目标时保持 sentinel 不变，并清理测试数据库和角色。fresh PostgreSQL 17 `release_migration_rehearsal` 1/1，`cargo fmt`、workspace check 和严格 Clippy 通过。该证据只覆盖合成 Keylo schema 升级与同集群恢复，不代表 Keystone Phoenix 数据转换、生产数据、真实跨集群 WAL/PITR、真实镜像、Release 资产或生产回滚。
+剩余范围：Keystone Phoenix 数据映射 dry-run、消费者兼容矩阵、真实镜像和 Release 资产、升级/回滚证据。生产迁移仍需独立受控窗口。
 完成隔离环境 Keystone 数据迁移演练、功能兼容、备份/还原、生产候选性能与安全、发布准备。核心 3.0 可在 ForgeLab 未切换时发行，前提是核心范围验收通过且明确兼容与未完成集成边界。发布遵守现行规范，不复用原 RC 授权。
 退出：所有核心门禁、Release 资产、真实镜像、升级/回滚证据通过；生产迁移仍需独立受控窗口。
 
