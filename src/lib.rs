@@ -12,6 +12,7 @@ pub mod db;
 pub mod errors;
 pub mod handlers;
 mod jwt_key_storage;
+pub mod keystone_mapping;
 pub mod mail;
 pub mod middleware;
 pub mod mode_manifest;

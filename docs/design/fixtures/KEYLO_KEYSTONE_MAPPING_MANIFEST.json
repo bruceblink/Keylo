@@ -1,0 +1,2848 @@
+{
+  "schema_version": 1,
+  "kind": "keystone_to_keylo_mapping_dry_run",
+  "source": {
+    "repository": "bruceblink/keystone-phoenix",
+    "frozen_commit": "284fed58a37ebfcc8a01feeedb83b5e56bf11945",
+    "frozen_tree": "0b939df574a2c9de95b763f80060e65dfc203d34",
+    "catalog_fixture": "docs/design/fixtures/K0_KEYSTONE_SCHEMA_CATALOG.json",
+    "catalog_sha256": "343f3d9901622eb980c0c488907bde381884fdfc4e6897006f2c07db2ab86236",
+    "public_table_count": 39,
+    "catalog_public_tables": [
+      "auth_jwt_keys",
+      "auth_oidc_authorization_codes",
+      "auth_passkey_accounts",
+      "auth_passkey_bootstrap",
+      "auth_passkey_challenges",
+      "auth_passkey_keys",
+      "auth_passkey_recovery_codes",
+      "auth_passkey_sessions",
+      "auth_passkey_setup_codes",
+      "auth_refresh_token_events",
+      "auth_refresh_tokens",
+      "auth_sessions",
+      "schema_migrations",
+      "sys_api_key",
+      "sys_api_key_rate_limit",
+      "sys_auth_challenge",
+      "sys_config",
+      "sys_dept",
+      "sys_dict_data",
+      "sys_dict_type",
+      "sys_job",
+      "sys_job_log",
+      "sys_login_info",
+      "sys_menu",
+      "sys_menu_permission",
+      "sys_mfa_rate_limit",
+      "sys_mfa_recovery_code",
+      "sys_notice",
+      "sys_operation_log",
+      "sys_permission",
+      "sys_post",
+      "sys_role",
+      "sys_role_menu",
+      "sys_role_permission",
+      "sys_service_subject",
+      "sys_user",
+      "sys_user_mfa",
+      "sys_user_notification",
+      "sys_user_role"
+    ]
+  },
+  "mode": {
+    "write_enabled": false,
+    "database_required": false,
+    "sensitive_values_included": false
+  },
+  "dispositions": [
+    "migrate",
+    "derive",
+    "archive",
+    "reject",
+    "manual-review"
+  ],
+  "tables": [
+    {
+      "source_table": "auth_jwt_keys",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "key_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "public_jwk",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "status",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "activated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "retire_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "expires_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "auth_oidc_authorization_codes",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "code_hash",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "provider",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "client_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "redirect_uri",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "state_hash",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "created_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "expires_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "consumed_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "auth_passkey_accounts",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "username",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "auth_passkey_bootstrap",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "claimed",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "auth_passkey_challenges",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "token_hash",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "expires_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "auth_passkey_keys",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "key_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "public_key",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "label",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "last_used_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "auth_passkey_recovery_codes",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "code_hash",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "used_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "auth_passkey_sessions",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "token_hash",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "auth_passkey_setup_codes",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "digest",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "auth_refresh_token_events",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "token_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "refresh_family_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "event_type",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "client_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "detail",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "auth_refresh_tokens",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "session_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "refresh_family_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "token_hash",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "expires_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "idle_expires_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "revoked_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "reused_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "auth_sessions",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "client_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "approved_scope",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "jti",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "refresh_family_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "refresh_expires_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "idle_expires_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "last_seen_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "expires_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "active",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "revoked_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "access_token_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "mfa_verified_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "mfa_assurance",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "mfa_amr",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "schema_migrations",
+      "domain": "security",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "version",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_api_key",
+      "domain": "applications",
+      "disposition": "manual-review",
+      "target": null,
+      "reason": "No automatic conversion is authorized until source semantics and tenant ownership are approved.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "subject_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "created_by",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "name",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "key_prefix",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "key_hash",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        },
+        {
+          "source_field": "scopes",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "expires_at",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "revoked_at",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "last_used_at",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "last_used_ip",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "rotated_to",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "revoked_reason",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_api_key_rate_limit",
+      "domain": "security",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "scope_key",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "window_started_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "attempt_count",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "blocked_until",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_auth_challenge",
+      "domain": "identity",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "purpose",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "client_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "session_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "context_hash",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "expires_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "attempt_count",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "consumed_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_config",
+      "domain": "administration",
+      "disposition": "migrate",
+      "target": "config_entries",
+      "reason": "Candidate for a typed, tenant-scoped row conversion after conflict checks.",
+      "fields": [
+        {
+          "source_field": "config_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "config_name",
+          "disposition": "migrate",
+          "target_field": "config_name",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "config_key",
+          "disposition": "migrate",
+          "target_field": "config_key",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "config_options",
+          "disposition": "migrate",
+          "target_field": "config_options",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "config_value",
+          "disposition": "migrate",
+          "target_field": "config_value",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "is_allow_change",
+          "disposition": "migrate",
+          "target_field": "is_allow_change",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "creator_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "updater_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "remark",
+          "disposition": "migrate",
+          "target_field": "remark",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "deleted",
+          "disposition": "migrate",
+          "target_field": "deleted",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "migrate",
+          "target_field": "create_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "update_time",
+          "disposition": "migrate",
+          "target_field": "update_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "enabled",
+          "disposition": "migrate",
+          "target_field": "enabled",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_dept",
+      "domain": "tenancy",
+      "disposition": "manual-review",
+      "target": "departments",
+      "reason": "No automatic conversion is authorized until source semantics and tenant ownership are approved.",
+      "fields": [
+        {
+          "source_field": "dept_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "parent_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "ancestors",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "dept_name",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "order_num",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "leader_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "leader_name",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "phone",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "email",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "status",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "creator_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "updater_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "deleted",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "update_time",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "dept_code",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_dict_data",
+      "domain": "administration",
+      "disposition": "migrate",
+      "target": "dictionary_data",
+      "reason": "Candidate for a typed, tenant-scoped row conversion after conflict checks.",
+      "fields": [
+        {
+          "source_field": "dict_code",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        },
+        {
+          "source_field": "dict_type",
+          "disposition": "migrate",
+          "target_field": "dict_type",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "dict_label",
+          "disposition": "migrate",
+          "target_field": "dict_label",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "dict_value",
+          "disposition": "migrate",
+          "target_field": "dict_value",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "dict_sort",
+          "disposition": "migrate",
+          "target_field": "dict_sort",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "is_default",
+          "disposition": "migrate",
+          "target_field": "is_default",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "css_class",
+          "disposition": "migrate",
+          "target_field": "css_class",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "list_class",
+          "disposition": "migrate",
+          "target_field": "list_class",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "status",
+          "disposition": "migrate",
+          "target_field": "status",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "remark",
+          "disposition": "migrate",
+          "target_field": "remark",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "creator_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "updater_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "deleted",
+          "disposition": "migrate",
+          "target_field": "deleted",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "migrate",
+          "target_field": "create_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "update_time",
+          "disposition": "migrate",
+          "target_field": "update_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_dict_type",
+      "domain": "administration",
+      "disposition": "migrate",
+      "target": "dictionary_types",
+      "reason": "Candidate for a typed, tenant-scoped row conversion after conflict checks.",
+      "fields": [
+        {
+          "source_field": "dict_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "dict_name",
+          "disposition": "migrate",
+          "target_field": "dict_name",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "dict_type",
+          "disposition": "migrate",
+          "target_field": "dict_type",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "status",
+          "disposition": "migrate",
+          "target_field": "status",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "remark",
+          "disposition": "migrate",
+          "target_field": "remark",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "creator_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "updater_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "deleted",
+          "disposition": "migrate",
+          "target_field": "deleted",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "migrate",
+          "target_field": "create_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "update_time",
+          "disposition": "migrate",
+          "target_field": "update_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_job",
+      "domain": "scheduler",
+      "disposition": "reject",
+      "target": null,
+      "reason": "Reject automatic import because the source carries executable or unsafe runtime behavior.",
+      "fields": [
+        {
+          "source_field": "job_id",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "job_name",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "job_group",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "invoke_target",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "job_params",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "cron_expression",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "concurrent",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "status",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "remark",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "creator_id",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "updater_id",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "update_time",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "created_by",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "job_code",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "last_status",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        },
+        {
+          "source_field": "last_run_at",
+          "disposition": "reject",
+          "target_field": null,
+          "reason": "Executable scheduler state is not imported automatically."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_job_log",
+      "domain": "audit",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "job_log_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "job_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "job_name",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "job_group",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "invoke_target",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "job_params",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "cron_expression",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "trigger_type",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "status",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "job_message",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "exception_info",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "start_time",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "end_time",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "duration_ms",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "job_code",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_login_info",
+      "domain": "audit",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "info_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "username",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "ip_address",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "login_location",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "browser",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "operation_system",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "status",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "msg",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "login_time",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "deleted",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_menu",
+      "domain": "rbac",
+      "disposition": "manual-review",
+      "target": null,
+      "reason": "No automatic conversion is authorized until source semantics and tenant ownership are approved.",
+      "fields": [
+        {
+          "source_field": "menu_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "menu_name",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "menu_type",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "router_name",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "parent_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "path",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "is_button",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "meta_info",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "status",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "remark",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "creator_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "updater_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "deleted",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "update_time",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "menu_code",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        },
+        {
+          "source_field": "menu_sort",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_menu_permission",
+      "domain": "rbac",
+      "disposition": "derive",
+      "target": "derived role/menu permissions",
+      "reason": "Derive through explicit Keylo identity and relationship mapping.",
+      "fields": [
+        {
+          "source_field": "menu_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "permission_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_mfa_rate_limit",
+      "domain": "sessions",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "scope_key",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "window_started_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "attempt_count",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "blocked_until",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_mfa_recovery_code",
+      "domain": "identity",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "batch_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "code_hash",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "used_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_notice",
+      "domain": "administration",
+      "disposition": "migrate",
+      "target": "notices",
+      "reason": "Candidate for a typed, tenant-scoped row conversion after conflict checks.",
+      "fields": [
+        {
+          "source_field": "notice_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "notice_title",
+          "disposition": "migrate",
+          "target_field": "notice_title",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "notice_type",
+          "disposition": "migrate",
+          "target_field": "notice_type",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "notice_content",
+          "disposition": "migrate",
+          "target_field": "notice_content",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "status",
+          "disposition": "migrate",
+          "target_field": "status",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "creator_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "updater_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "remark",
+          "disposition": "migrate",
+          "target_field": "remark",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "deleted",
+          "disposition": "migrate",
+          "target_field": "deleted",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "migrate",
+          "target_field": "create_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "update_time",
+          "disposition": "migrate",
+          "target_field": "update_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "owner_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "published",
+          "disposition": "migrate",
+          "target_field": "published",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "publish_at",
+          "disposition": "migrate",
+          "target_field": "publish_at",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_operation_log",
+      "domain": "audit",
+      "disposition": "archive",
+      "target": null,
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "operation_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "business_type",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "request_method",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "request_module",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "request_url",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "called_method",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "operator_type",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "username",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "operator_ip",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "operator_location",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "dept_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "dept_name",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "operation_param",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "operation_result",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "status",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "error_stack",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "operation_time",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "deleted",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_permission",
+      "domain": "rbac",
+      "disposition": "migrate",
+      "target": "permissions",
+      "reason": "Candidate for a typed, tenant-scoped row conversion after conflict checks.",
+      "fields": [
+        {
+          "source_field": "permission_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "permission",
+          "disposition": "migrate",
+          "target_field": "permission",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "resource",
+          "disposition": "migrate",
+          "target_field": "resource",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "domain",
+          "disposition": "migrate",
+          "target_field": "domain",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "action",
+          "disposition": "migrate",
+          "target_field": "action",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "description",
+          "disposition": "migrate",
+          "target_field": "description",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "risk",
+          "disposition": "migrate",
+          "target_field": "risk",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "deprecated",
+          "disposition": "migrate",
+          "target_field": "deprecated",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "status",
+          "disposition": "migrate",
+          "target_field": "status",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "version",
+          "disposition": "migrate",
+          "target_field": "version",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "migrate",
+          "target_field": "create_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "update_time",
+          "disposition": "migrate",
+          "target_field": "update_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_post",
+      "domain": "rbac",
+      "disposition": "migrate",
+      "target": "posts",
+      "reason": "Candidate for a typed, tenant-scoped row conversion after conflict checks.",
+      "fields": [
+        {
+          "source_field": "post_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "post_code",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        },
+        {
+          "source_field": "post_name",
+          "disposition": "migrate",
+          "target_field": "post_name",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "post_sort",
+          "disposition": "migrate",
+          "target_field": "post_sort",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "status",
+          "disposition": "migrate",
+          "target_field": "status",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "remark",
+          "disposition": "migrate",
+          "target_field": "remark",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "creator_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "updater_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "deleted",
+          "disposition": "migrate",
+          "target_field": "deleted",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "migrate",
+          "target_field": "create_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "update_time",
+          "disposition": "migrate",
+          "target_field": "update_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_role",
+      "domain": "rbac",
+      "disposition": "migrate",
+      "target": "roles",
+      "reason": "Candidate for a typed, tenant-scoped row conversion after conflict checks.",
+      "fields": [
+        {
+          "source_field": "role_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "role_name",
+          "disposition": "migrate",
+          "target_field": "role_name",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "role_key",
+          "disposition": "migrate",
+          "target_field": "role_key",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "role_sort",
+          "disposition": "migrate",
+          "target_field": "role_sort",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "data_scope",
+          "disposition": "migrate",
+          "target_field": "data_scope",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "dept_id_set",
+          "disposition": "migrate",
+          "target_field": "dept_id_set",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "status",
+          "disposition": "migrate",
+          "target_field": "status",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "creator_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "updater_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "remark",
+          "disposition": "migrate",
+          "target_field": "remark",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "deleted",
+          "disposition": "migrate",
+          "target_field": "deleted",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "migrate",
+          "target_field": "create_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        },
+        {
+          "source_field": "update_time",
+          "disposition": "migrate",
+          "target_field": "update_time",
+          "reason": "Copy only after type, uniqueness and tenant scope checks."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_role_menu",
+      "domain": "rbac",
+      "disposition": "derive",
+      "target": "derived role/menu bindings",
+      "reason": "Derive through explicit Keylo identity and relationship mapping.",
+      "fields": [
+        {
+          "source_field": "role_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "menu_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_role_permission",
+      "domain": "rbac",
+      "disposition": "derive",
+      "target": "derived role/permission bindings",
+      "reason": "Derive through explicit Keylo identity and relationship mapping.",
+      "fields": [
+        {
+          "source_field": "role_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "permission_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_service_subject",
+      "domain": "applications",
+      "disposition": "manual-review",
+      "target": null,
+      "reason": "No automatic conversion is authorized until source semantics and tenant ownership are approved.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "code",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        },
+        {
+          "source_field": "name",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "owner_user_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "enabled",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_user",
+      "domain": "identity",
+      "disposition": "manual-review",
+      "target": "users",
+      "reason": "No automatic conversion is authorized until source semantics and tenant ownership are approved.",
+      "fields": [
+        {
+          "source_field": "user_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "post_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "role_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "dept_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "username",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "nickname",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "user_type",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "email",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "phone_number",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "sex",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "avatar",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "password",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        },
+        {
+          "source_field": "status",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "login_ip",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "login_date",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "external_subject",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "external_user_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "creator_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "updater_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "remark",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "deleted",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "create_time",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "update_time",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "permission_version",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "mfa_required",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        },
+        {
+          "source_field": "mfa_grace_until",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        },
+        {
+          "source_field": "must_change_password",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_user_mfa",
+      "domain": "identity",
+      "disposition": "manual-review",
+      "target": null,
+      "reason": "No automatic conversion is authorized until source semantics and tenant ownership are approved.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "mfa_type",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        },
+        {
+          "source_field": "secret_ciphertext",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        },
+        {
+          "source_field": "secret_nonce",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Sensitive credential or proof material requires explicit compatibility review."
+        },
+        {
+          "source_field": "key_version",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "enabled",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "enrolled_at",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "last_used_at",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "failed_attempt_count",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "locked_until",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "last_accepted_step",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "inserted_at",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        },
+        {
+          "source_field": "updated_at",
+          "disposition": "manual-review",
+          "target_field": null,
+          "reason": "Source meaning and tenant scope require an approved mapping."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_user_notification",
+      "domain": "administration",
+      "disposition": "archive",
+      "target": "user_notifications",
+      "reason": "Retain outside active Keylo state until a retention decision approves an import.",
+      "fields": [
+        {
+          "source_field": "id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "user_id",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "type",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "title",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "content",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "created_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        },
+        {
+          "source_field": "read_at",
+          "disposition": "archive",
+          "target_field": null,
+          "reason": "Retain only in an approved archive; do not import active state."
+        }
+      ]
+    },
+    {
+      "source_table": "sys_user_role",
+      "domain": "rbac",
+      "disposition": "derive",
+      "target": "derived user/role bindings",
+      "reason": "Derive through explicit Keylo identity and relationship mapping.",
+      "fields": [
+        {
+          "source_field": "user_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        },
+        {
+          "source_field": "role_id",
+          "disposition": "derive",
+          "target_field": null,
+          "reason": "Build an explicit stable ID mapping; never match by email alone."
+        }
+      ]
+    }
+  ],
+  "domain_coverage": [
+    {
+      "domain": "identity",
+      "source_tables": [
+        "sys_user",
+        "sys_user_mfa",
+        "sys_mfa_recovery_code",
+        "sys_auth_challenge"
+      ],
+      "status": "manual-review",
+      "required_fields": [
+        "id",
+        "user_id",
+        "username"
+      ],
+      "reason": "User identity and MFA material require hash, ownership and tenant review."
+    },
+    {
+      "domain": "tenancy",
+      "source_tables": [
+        "sys_dept"
+      ],
+      "status": "manual-review",
+      "required_fields": [
+        "dept_id",
+        "parent_id"
+      ],
+      "reason": "The catalog has no explicit Tenant column; organization and parent mappings must be approved."
+    },
+    {
+      "domain": "rbac",
+      "source_tables": [
+        "sys_permission",
+        "sys_role",
+        "sys_menu",
+        "sys_menu_permission",
+        "sys_role_menu",
+        "sys_role_permission",
+        "sys_user_role"
+      ],
+      "status": "manual-review",
+      "required_fields": [
+        "role_id",
+        "permission_id"
+      ],
+      "reason": "Role and menu relationships must be rebuilt through Keylo RBAC IDs."
+    },
+    {
+      "domain": "applications",
+      "source_tables": [
+        "sys_api_key",
+        "sys_service_subject"
+      ],
+      "status": "manual-review",
+      "required_fields": [
+        "id",
+        "key_hash"
+      ],
+      "reason": "API keys and service subjects require controlled rotation and owner mapping."
+    },
+    {
+      "domain": "sessions",
+      "source_tables": [
+        "auth_sessions",
+        "auth_refresh_tokens",
+        "auth_refresh_token_events"
+      ],
+      "status": "archive",
+      "required_fields": [
+        "id",
+        "token_hash"
+      ],
+      "reason": "Existing sessions and tokens are not active credentials after migration."
+    },
+    {
+      "domain": "files",
+      "source_tables": [],
+      "status": "manual-review",
+      "required_fields": [],
+      "reason": "The frozen public catalog has no file table; file migration needs a separate inventory."
+    },
+    {
+      "domain": "audit",
+      "source_tables": [
+        "sys_operation_log",
+        "sys_login_info",
+        "sys_job_log"
+      ],
+      "status": "archive",
+      "required_fields": [
+        "operation_id"
+      ],
+      "reason": "Audit records are retained as archive material until retention and tenant attribution are approved."
+    },
+    {
+      "domain": "conflicts",
+      "source_tables": [],
+      "status": "manual-review",
+      "required_fields": [
+        "id",
+        "username",
+        "email"
+      ],
+      "reason": "ID, username, email, tenant and role collisions must fail closed and produce a review item."
+    }
+  ],
+  "conflict_policy": {
+    "unknown_source_table": "reject",
+    "unknown_required_field": "reject",
+    "duplicate_stable_id": "manual-review",
+    "username_or_email_collision": "manual-review",
+    "missing_tenant_mapping": "reject",
+    "credential_or_token_material": "manual-review",
+    "write_action": "reject"
+  },
+  "limitations": [
+    "Catalog describes an isolated disposable schema only.",
+    "No production rows, grants, non-public schemas, triggers, sequences, alternate-role permissions or seeds are included.",
+    "This manifest is a dry-run plan and does not convert data."
+  ]
+}
