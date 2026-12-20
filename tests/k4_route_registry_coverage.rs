@@ -140,3 +140,50 @@ fn rbac_and_principal_routes_have_explicit_admin_policy_metadata() {
     assert_eq!(nested_rbac.mount_prefix, "/api/rbac");
     assert_eq!(nested_rbac.path_template, "/api/rbac/roles");
 }
+
+#[test]
+fn user_and_organization_routes_have_explicit_policy_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| {
+            entry.operation_id.starts_with("admin.user.")
+                || entry.operation_id.starts_with("user.email_verification.")
+                || entry.operation_id.starts_with("platform.organization.")
+                || entry.operation_id.starts_with("organization.")
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(entries.len(), 32);
+    for entry in entries {
+        assert_eq!(entry.status, RegistryStatus::ReviewRequired);
+        assert_eq!(entry.required_permissions.len(), 1);
+        assert!(!entry.required_permissions[0].is_empty());
+        assert!(
+            entry.handler_module == "src/routes/user.rs"
+                || entry.handler_module == "src/routes/organization.rs"
+        );
+    }
+
+    let user_email = registry
+        .find_by_operation_id("user.email_verification.request")
+        .expect("self user route must be registered");
+    assert_eq!(user_email.access_type.as_str(), "user");
+    assert_eq!(user_email.organization_scope.as_str(), "active");
+    assert_eq!(user_email.application_scope, "client");
+
+    let platform_organization = registry
+        .find_by_operation_id("platform.organization.list")
+        .expect("platform organization route must be registered");
+    assert_eq!(platform_organization.access_type.as_str(), "platform_admin");
+    assert_eq!(platform_organization.organization_scope.as_str(), "none");
+    assert_eq!(platform_organization.application_scope, "admin");
+
+    let organization_service = registry
+        .find_by_operation_id("organization.services.rotate_secret")
+        .expect("organization service route must be registered");
+    assert_eq!(organization_service.access_type.as_str(), "user");
+    assert_eq!(organization_service.organization_scope.as_str(), "active");
+    assert_eq!(organization_service.application_scope, "client");
+}

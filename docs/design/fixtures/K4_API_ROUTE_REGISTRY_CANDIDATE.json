@@ -767,6 +767,502 @@
       "source_path": "src/routes/principal.rs",
       "status": "review_required",
       "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.user.create",
+      "method": "POST",
+      "path_template": "/v1/admin/users",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.users.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "admin_user_routes",
+      "route_declaration": "post(create_user_handler)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "admin.user.provision",
+      "method": "POST",
+      "path_template": "/v1/admin/users/provision",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.users.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "admin_user_routes",
+      "route_declaration": "post(provision_user_handler)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "admin.user.get",
+      "method": "GET",
+      "path_template": "/v1/admin/users/{user_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.users.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "admin_user_routes",
+      "route_declaration": "get(get_user_handler)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "admin.user.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/users/{user_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.users.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "admin_user_routes",
+      "route_declaration": "put(update_user_handler)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "admin.user.delete",
+      "method": "DELETE",
+      "path_template": "/v1/admin/users/{user_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.users.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "admin_user_routes",
+      "route_declaration": "delete(delete_user_handler)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "admin.user.permissions.effective",
+      "method": "GET",
+      "path_template": "/v1/admin/users/{user_id}/effective-permissions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.users.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "admin_user_routes",
+      "route_declaration": "get(get_user_effective_permissions_handler)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "admin.user.migrations.import",
+      "method": "POST",
+      "path_template": "/v1/admin/users/migrations/import",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.users.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "admin_user_routes",
+      "route_declaration": "post(import_third_party_users)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "admin.user.migrations.jobs.create",
+      "method": "POST",
+      "path_template": "/v1/admin/users/migrations/jobs",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.users.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "admin_user_routes",
+      "route_declaration": "post(start_third_party_import_job)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "admin.user.migrations.jobs.get",
+      "method": "GET",
+      "path_template": "/v1/admin/users/migrations/jobs/{job_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.users.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "admin_user_routes",
+      "route_declaration": "get(get_third_party_import_job_status)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "admin.user.password.reset",
+      "method": "POST",
+      "path_template": "/v1/admin/users/{user_id}/reset-password",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.users.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "admin_user_routes",
+      "route_declaration": "post(reset_user_password_handler)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "admin.user.email.verify",
+      "method": "POST",
+      "path_template": "/v1/admin/users/{user_id}/verify-email",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.users.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "admin_user_routes",
+      "route_declaration": "post(verify_user_email_handler)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "user.email_verification.request",
+      "method": "POST",
+      "path_template": "/v1/user/email-verification/request",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/user.rs",
+      "mount_constructor": "self_user_routes",
+      "route_declaration": "post(request_email_verification)",
+      "source_path": "src/routes/user.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "platform.organization.list",
+      "method": "GET",
+      "path_template": "/v1/admin/organizations",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_admin_routes",
+      "route_declaration": "get(list_organizations_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "platform.organization.create",
+      "method": "POST",
+      "path_template": "/v1/admin/organizations",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_admin_routes",
+      "route_declaration": "post(create_organization_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "platform.organization.get",
+      "method": "GET",
+      "path_template": "/v1/admin/organizations/{organization_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_admin_routes",
+      "route_declaration": "get(get_organization_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "platform.organization.status.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/organizations/{organization_id}/status",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_admin_routes",
+      "route_declaration": "put(update_organization_status_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "platform.organization.memberships.list",
+      "method": "GET",
+      "path_template": "/v1/admin/organizations/{organization_id}/memberships",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.memberships.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_admin_routes",
+      "route_declaration": "get(list_memberships_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "platform.organization.membership.get",
+      "method": "GET",
+      "path_template": "/v1/admin/organizations/{organization_id}/memberships/{principal_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.memberships.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_admin_routes",
+      "route_declaration": "get(get_membership_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "platform.organization.membership.upsert",
+      "method": "PUT",
+      "path_template": "/v1/admin/organizations/{organization_id}/memberships/{principal_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.organizations.memberships.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_admin_routes",
+      "route_declaration": "put(upsert_membership_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.memberships.list",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/memberships",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.memberships.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "get(list_delegated_memberships_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.memberships.invite",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/memberships/invitations",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.memberships.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "post(invite_delegated_member_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.memberships.update",
+      "method": "PUT",
+      "path_template": "/v1/organizations/{organization_id}/memberships/{principal_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.memberships.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "put(update_delegated_membership_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.memberships.join",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/memberships/{principal_id}/join",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.memberships.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "post(join_delegated_membership_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.roles.list",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/memberships/{principal_id}/roles",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.roles.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "get(list_delegated_roles_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.roles.assign",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/memberships/{principal_id}/roles",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.roles.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "post(assign_delegated_role_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.roles.revoke",
+      "method": "DELETE",
+      "path_template": "/v1/organizations/{organization_id}/memberships/{principal_id}/roles/{role_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.roles.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "delete(revoke_delegated_role_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.services.list",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/services",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.services.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "get(list_delegated_services_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.services.register",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/services",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.services.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "post(register_delegated_service_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.services.get",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/services/{service_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.services.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "get(get_delegated_service_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.services.update",
+      "method": "PUT",
+      "path_template": "/v1/organizations/{organization_id}/services/{service_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.services.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "put(update_delegated_service_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
+    },
+    {
+      "operation_id": "organization.services.rotate_secret",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/services/{service_id}/rotate-secret",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.services.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/organization.rs",
+      "mount_constructor": "organization_member_routes",
+      "route_declaration": "post(rotate_delegated_service_secret_handler)",
+      "source_path": "src/routes/organization.rs",
+      "status": "review_required"
     }
   ]
 }
