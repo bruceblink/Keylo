@@ -57,7 +57,7 @@ fn route_policy_review_has_expected_metadata_and_count() {
 
     assert_eq!(policy.schema_version, 1);
     assert_eq!(policy.status, "review_required");
-    assert_eq!(policy.entry_count, 251);
+    assert_eq!(policy.entry_count, 252);
     assert_eq!(policy.entries.len(), policy.entry_count);
 }
 
@@ -65,7 +65,7 @@ fn route_policy_review_has_expected_metadata_and_count() {
 fn route_policy_review_covers_every_source_identity_once() {
     let inventory = inventory();
     let policy = policy_review();
-    assert_eq!(inventory.entries.len(), 251);
+    assert_eq!(inventory.entries.len(), 252);
 
     let expected = inventory
         .entries

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 251,
+  "entry_count": 252,
   "entries": [
     {
       "operation_id": "route.src.routes.application.rs.17.get",
@@ -26,6 +26,18 @@
       "status": "review_required",
       "source_path": "src/routes/application.rs",
       "line": 21
+    },
+    {
+      "operation_id": "route.src.routes.tenant_self_service.rs.11.get",
+      "method": "GET",
+      "path_template": "/review-required/11",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/tenant_self_service.rs",
+      "line": 11
     },
     {
       "operation_id": "route.src.startup.rs.327.get",

@@ -26,4 +26,5 @@ pub mod scheduler;
 pub mod service;
 pub mod setup;
 pub mod tabular;
+pub mod tenant_self_service;
 pub mod user;

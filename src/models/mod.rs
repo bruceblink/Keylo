@@ -23,6 +23,7 @@ mod scheduler_claim;
 pub mod service;
 mod setup;
 mod tabular;
+mod tenant_self_service;
 mod user;
 
 pub use application::*;
@@ -50,4 +51,5 @@ pub use scheduler_claim::*;
 pub use service::*;
 pub use setup::*;
 pub use tabular::*;
+pub use tenant_self_service::*;
 pub use user::*;

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 251,
+  "route_declaration_count": 252,
   "entries": [
     {
       "source_path": "src/routes/application.rs",
@@ -12,6 +12,11 @@
       "source_path": "src/routes/application.rs",
       "line_number": 21,
       "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/tenant_self_service.rs",
+      "line_number": 11,
+      "declaration_text": "Router::new().route("
     },
     {
       "source_path": "src/startup.rs",

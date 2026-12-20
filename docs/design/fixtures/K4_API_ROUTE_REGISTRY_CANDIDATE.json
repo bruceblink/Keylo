@@ -2579,6 +2579,40 @@
       "runtime_policy": "user_authorization_middleware"
     },
     {
+      "operation_id": "tenant.self.read",
+      "method": "GET",
+      "path_template": "/v1/tenant/self",
+      "access_type": "user",
+      "required_permissions": [
+        "tenant.self.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/tenant_self_service.rs",
+      "mount_constructor": "tenant_self_service_routes",
+      "route_declaration": "get(get_tenant_self_service)",
+      "source_path": "src/routes/tenant_self_service.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "tenant.self.update",
+      "method": "PATCH",
+      "path_template": "/v1/tenant/self",
+      "access_type": "user",
+      "required_permissions": [
+        "tenant.self.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/tenant_self_service.rs",
+      "mount_constructor": "tenant_self_service_routes",
+      "route_declaration": "patch(update_tenant_self_service)",
+      "source_path": "src/routes/tenant_self_service.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
       "operation_id": "platform.scheduler.catalog.list",
       "method": "GET",
       "path_template": "/v1/admin/scheduler/catalog",
