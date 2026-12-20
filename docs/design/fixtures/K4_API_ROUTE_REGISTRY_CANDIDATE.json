@@ -2169,6 +2169,91 @@
         "user.self"
       ],
       "route_declaration": "post(mark_user_notification_read_handler)"
+    },
+    {
+      "operation_id": "platform.files.list",
+      "method": "GET",
+      "path_template": "/v1/admin/files",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.files.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/file.rs",
+      "mount_constructor": "file_admin_routes",
+      "route_declaration": "get(list_platform_files_handler)",
+      "source_path": "src/routes/file.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.files.create",
+      "method": "POST",
+      "path_template": "/v1/admin/files",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.files.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/file.rs",
+      "mount_constructor": "file_admin_routes",
+      "route_declaration": "post(create_platform_file_handler)",
+      "source_path": "src/routes/file.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.files.get",
+      "method": "GET",
+      "path_template": "/v1/admin/files/{file_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.files.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/file.rs",
+      "mount_constructor": "file_admin_routes",
+      "route_declaration": "get(get_platform_file_handler)",
+      "source_path": "src/routes/file.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.files.delete",
+      "method": "DELETE",
+      "path_template": "/v1/admin/files/{file_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.files.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/file.rs",
+      "mount_constructor": "file_admin_routes",
+      "route_declaration": "delete(delete_platform_file_handler)",
+      "source_path": "src/routes/file.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.files.download",
+      "method": "GET",
+      "path_template": "/v1/admin/files/{file_id}/content",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.files.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/file.rs",
+      "mount_constructor": "file_admin_routes",
+      "route_declaration": "get(download_platform_file_handler)",
+      "source_path": "src/routes/file.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
     }
   ]
 }

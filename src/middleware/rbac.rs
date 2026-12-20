@@ -30,6 +30,9 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     if segments.starts_with(&["v1", "admin", "notices"]) {
         return notice_permission(method, &segments[3..]);
     }
+    if segments.starts_with(&["v1", "admin", "files"]) {
+        return file_permission(method, &segments[3..]);
+    }
     if segments.starts_with(&["v1", "admin", "principals"]) {
         return principal_permission(method, &segments[3..]);
     }
@@ -227,6 +230,21 @@ fn config_entry_permission(method: &Method, segments: &[&str]) -> Option<&'stati
         }
         ["cache", "refresh"] if *method == Method::POST => {
             Some("platform.config.entries.cache.write")
+        }
+        _ => None,
+    }
+}
+
+fn file_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::GET => Some("platform.files.read"),
+        [] if *method == Method::POST => Some("platform.files.write"),
+        [file_id] if !file_id.is_empty() && *method == Method::GET => Some("platform.files.read"),
+        [file_id] if !file_id.is_empty() && *method == Method::DELETE => {
+            Some("platform.files.write")
+        }
+        [file_id, "content"] if !file_id.is_empty() && *method == Method::GET => {
+            Some("platform.files.read")
         }
         _ => None,
     }
@@ -509,6 +527,36 @@ mod operation_permission_tests {
         }
         assert_eq!(
             admin_permission_for_request(&Method::PATCH, "/v1/admin/config/entries"),
+            None
+        );
+    }
+
+    #[test]
+    fn maps_platform_file_import_export_and_delete() {
+        let cases = [
+            (Method::GET, "/v1/admin/files", "platform.files.read"),
+            (Method::POST, "/v1/admin/files", "platform.files.write"),
+            (
+                Method::GET,
+                "/v1/admin/files/file-id",
+                "platform.files.read",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/files/file-id/content",
+                "platform.files.read",
+            ),
+            (
+                Method::DELETE,
+                "/v1/admin/files/file-id",
+                "platform.files.write",
+            ),
+        ];
+        for (method, path, expected) in cases {
+            assert_eq!(admin_permission_for_request(&method, path), Some(expected));
+        }
+        assert_eq!(
+            admin_permission_for_request(&Method::PUT, "/v1/admin/files/file-id"),
             None
         );
     }

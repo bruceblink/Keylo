@@ -6,6 +6,7 @@ pub mod config_entry;
 pub mod customer_support;
 pub mod department;
 pub mod dictionary;
+pub mod file;
 pub mod identity;
 pub mod machine;
 pub mod mfa;
