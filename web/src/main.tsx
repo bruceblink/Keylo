@@ -25,11 +25,25 @@ type SetupStatus = {
   enabled: boolean;
   completed: boolean;
   environment: string;
+  mode?: string;
   admin_client_id_configured: boolean;
   admin_client_secret_configured: boolean;
   checks: SetupCheck[];
   endpoints: SetupEndpoints;
 };
+
+function setupModeLabel(mode?: string): string {
+  switch (mode) {
+    case 'standalone-admin':
+      return 'Standalone Admin';
+    case 'standalone-iam':
+      return 'Standalone IAM';
+    case 'saas-platform':
+      return 'SaaS Platform';
+    default:
+      return '模式未声明';
+  }
+}
 
 type SetupInitializeResponse = {
   completed: boolean;
@@ -983,7 +997,14 @@ function SetupPage() {
         <section className="panel">
           <div className="panel-title">
             <h2>环境检查</h2>
-            {status ? <span>{status.environment}</span> : null}
+            {status ? (
+              <div className="setup-status-badges" aria-label="运行环境和模式">
+                <span>{status.environment}</span>
+                <span className="badge" aria-label="运行模式">
+                  {setupModeLabel(status.mode)}
+                </span>
+              </div>
+            ) : null}
           </div>
           <div className="checks">
             {(status?.checks ?? []).map((item) => (

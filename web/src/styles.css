@@ -355,6 +355,16 @@ p {
   font-size: 13px;
 }
 
+.setup-status-badges {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .checks {
   display: grid;
   gap: 10px;

@@ -143,6 +143,7 @@ test('shared frontend shell continues to render the setup status page', async ({
         enabled: true,
         completed: true,
         environment: 'test',
+        mode: 'standalone-admin',
         admin_client_id_configured: true,
         admin_client_secret_configured: true,
         checks: [],
@@ -154,4 +155,25 @@ test('shared frontend shell continues to render the setup status page', async ({
 
   await expect(page.getByRole('heading', { name: 'Keylo Setup' })).toBeVisible();
   await expect(page.getByText('已完成', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('运行模式')).toHaveText('Standalone Admin');
+});
+
+test('setup page remains compatible with status responses without a mode field', async ({ page }) => {
+  await page.route('**/setup/status', async (route) => {
+    await route.fulfill({
+      json: {
+        enabled: true,
+        completed: true,
+        environment: 'legacy-test',
+        admin_client_id_configured: true,
+        admin_client_secret_configured: true,
+        checks: [],
+        endpoints
+      }
+    });
+  });
+  await page.goto('/setup/');
+
+  await expect(page.getByRole('heading', { name: 'Keylo Setup' })).toBeVisible();
+  await expect(page.getByLabel('运行模式')).toHaveText('模式未声明');
 });
