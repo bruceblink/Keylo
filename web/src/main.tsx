@@ -515,6 +515,9 @@ function AdminPage() {
           permissions={permissions}
           token={token}
           onRoleCreated={(role) => setRoles((current) => [...current, role])}
+          onPermissionCreated={(permission) =>
+            setPermissions((current) => [...current, permission])
+          }
         />
       ) : null}
       {tab === 'sessions' ? <AdminSessions sessions={sessions} loading={loading} /> : null}
@@ -706,18 +709,24 @@ function AdminAccess({
   roles,
   permissions,
   token,
-  onRoleCreated
+  onRoleCreated,
+  onPermissionCreated
 }: {
   roles: AdminRole[];
   permissions: AdminPermission[];
   token: string;
   onRoleCreated: (role: AdminRole) => void;
+  onPermissionCreated: (permission: AdminPermission) => void;
 }) {
   const [roleName, setRoleName] = useState('');
   const [roleDescription, setRoleDescription] = useState('');
   const [roleAssignableTo, setRoleAssignableTo] = useState('all');
   const [creatingRole, setCreatingRole] = useState(false);
   const [roleMessage, setRoleMessage] = useState('');
+  const [permissionName, setPermissionName] = useState('');
+  const [permissionDescription, setPermissionDescription] = useState('');
+  const [creatingPermission, setCreatingPermission] = useState(false);
+  const [permissionMessage, setPermissionMessage] = useState('');
 
   async function createRole(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -759,6 +768,47 @@ function AdminAccess({
       setRoleMessage(detail.includes('403') ? '没有权限创建角色（403）。' : detail);
     } finally {
       setCreatingRole(false);
+    }
+  }
+
+  async function createPermission(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = permissionName.trim();
+    if (!name) {
+      setPermissionMessage('权限名称不能为空。');
+      return;
+    }
+
+    setCreatingPermission(true);
+    setPermissionMessage('正在创建权限...');
+    try {
+      const response = await fetch('/api/rbac/permissions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          name,
+          description: permissionDescription.trim() || undefined
+        })
+      });
+      if (response.status === 403) {
+        throw new Error('HTTP 403');
+      }
+      const body = await readJson<{ data?: AdminPermission }>(response);
+      if (!body.data) {
+        throw new Error('创建权限响应缺少权限数据。');
+      }
+      onPermissionCreated(body.data);
+      setPermissionName('');
+      setPermissionDescription('');
+      setPermissionMessage('权限已创建。');
+    } catch (error) {
+      const detail = apiErrorMessage(error, '创建权限失败。');
+      setPermissionMessage(detail.includes('403') ? '没有权限创建权限（403）。' : detail);
+    } finally {
+      setCreatingPermission(false);
     }
   }
 
@@ -806,6 +856,31 @@ function AdminAccess({
         {roles.length === 0 ? <p className="empty-state">暂无角色数据。</p> : <ul className="compact-list">{roles.map((role) => <li key={role.id}><strong>{role.name}</strong><span>{role.scope ?? 'platform'}</span></li>)}</ul>}
       </section>
       <section className="panel admin-panel"><div className="panel-title"><h2>权限</h2><span>{permissions.length} 条</span></div>
+        <form className="admin-create-form" onSubmit={(event) => void createPermission(event)}>
+          <label htmlFor="admin-permission-name">权限名称</label>
+          <input
+            id="admin-permission-name"
+            name="permission_name"
+            required
+            value={permissionName}
+            onChange={(event) => setPermissionName(event.target.value)}
+          />
+          <label htmlFor="admin-permission-description">描述（可选）</label>
+          <input
+            id="admin-permission-description"
+            name="permission_description"
+            value={permissionDescription}
+            onChange={(event) => setPermissionDescription(event.target.value)}
+          />
+          <div className="actions">
+            <button type="submit" disabled={creatingPermission}>
+              {creatingPermission ? '创建中...' : '创建权限'}
+            </button>
+          </div>
+          <p className="status" role="status" aria-live="polite" aria-label="权限管理状态">
+            {permissionMessage}
+          </p>
+        </form>
         {permissions.length === 0 ? <p className="empty-state">暂无权限数据。</p> : <ul className="compact-list">{permissions.map((permission) => <li key={permission.id}><strong>{permission.name}</strong><span>{permission.description ?? '—'}</span></li>)}</ul>}
       </section>
     </div>
