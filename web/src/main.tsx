@@ -21,11 +21,31 @@ type SetupEndpoints = {
   service_token_endpoint: string;
 };
 
+type SetupModeModule = {
+  key: string;
+  state: string;
+  enabled: boolean;
+  message: string;
+};
+
+type SetupModeDependency = {
+  key: string;
+  available: boolean;
+  message: string;
+};
+
+type SetupModeManifest = {
+  mode: string;
+  modules: SetupModeModule[];
+  dependencies: SetupModeDependency[];
+};
+
 type SetupStatus = {
   enabled: boolean;
   completed: boolean;
   environment: string;
   mode?: string;
+  mode_manifest?: SetupModeManifest;
   admin_client_id_configured: boolean;
   admin_client_secret_configured: boolean;
   checks: SetupCheck[];
@@ -43,6 +63,34 @@ function setupModeLabel(mode?: string): string {
     default:
       return '模式未声明';
   }
+}
+
+function setupModeModuleLabel(key: string): string {
+  const labels: Record<string, string> = {
+    authentication: '认证与登录',
+    authorization: '授权与权限',
+    administration: '管理控制台',
+    'account-center': '账户中心',
+    applications: '应用与客户端',
+    'organization-management': '组织管理',
+    resources: '资源管理',
+    'customer-support': '客户支持',
+    'tenant-self-service': '租户自助',
+    scheduler: '持久任务',
+    entitlements: '产品权益',
+    quota: '用量配额'
+  };
+  return labels[key] ?? key;
+}
+
+function setupModeDependencyLabel(key: string): string {
+  const labels: Record<string, string> = {
+    postgresql: 'PostgreSQL',
+    'scheduler-catalog': '任务目录',
+    'entitlement-engine': '权益引擎',
+    'quota-store': '配额存储'
+  };
+  return labels[key] ?? key;
 }
 
 type SetupInitializeResponse = {
@@ -1331,6 +1379,52 @@ function SetupPage() {
               </div>
             ))}
           </div>
+          {status?.mode_manifest ? (
+            <div className="setup-mode-manifest" aria-labelledby="setup-mode-heading">
+              <div className="setup-mode-manifest-header">
+                <h3 id="setup-mode-heading">模式能力</h3>
+                <span className="muted-detail">{setupModeLabel(status.mode_manifest.mode)}</span>
+              </div>
+              <div className="setup-mode-group">
+                <h4>模块</h4>
+                <ul className="setup-mode-list">
+                  {status.mode_manifest.modules.map((module) => (
+                    <li key={module.key}>
+                      <div>
+                        <strong>{setupModeModuleLabel(module.key)}</strong>
+                        <span>{module.message}</span>
+                      </div>
+                      <span
+                        className={`badge ${module.enabled ? 'setup-mode-enabled' : 'setup-mode-unavailable'}`}
+                        aria-label={`${setupModeModuleLabel(module.key)}状态`}
+                      >
+                        {module.enabled ? '已启用' : '不可用'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="setup-mode-group">
+                <h4>依赖</h4>
+                <ul className="setup-mode-list">
+                  {status.mode_manifest.dependencies.map((dependency) => (
+                    <li key={dependency.key}>
+                      <div>
+                        <strong>{setupModeDependencyLabel(dependency.key)}</strong>
+                        <span>{dependency.message}</span>
+                      </div>
+                      <span
+                        className={`badge ${dependency.available ? 'setup-mode-enabled' : 'setup-mode-unavailable'}`}
+                        aria-label={`${setupModeDependencyLabel(dependency.key)}状态`}
+                      >
+                        {dependency.available ? '可用' : '不可用'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          ) : null}
         </section>
 
         {setupCompleted ? (

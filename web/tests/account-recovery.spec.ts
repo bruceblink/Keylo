@@ -144,6 +144,35 @@ test('shared frontend shell continues to render the setup status page', async ({
         completed: true,
         environment: 'test',
         mode: 'standalone-admin',
+        mode_manifest: {
+          mode: 'standalone-admin',
+          modules: [
+            {
+              key: 'authentication',
+              state: 'enabled',
+              enabled: true,
+              message: 'Authentication routes are available'
+            },
+            {
+              key: 'scheduler',
+              state: 'unavailable',
+              enabled: false,
+              message: 'K8 scheduler catalog is not implemented'
+            }
+          ],
+          dependencies: [
+            {
+              key: 'postgresql',
+              available: true,
+              message: 'PostgreSQL-backed runtime is implemented'
+            },
+            {
+              key: 'scheduler-catalog',
+              available: false,
+              message: 'K8 scheduler catalog is not implemented'
+            }
+          ]
+        },
         admin_client_id_configured: true,
         admin_client_secret_configured: true,
         checks: [],
@@ -156,6 +185,13 @@ test('shared frontend shell continues to render the setup status page', async ({
   await expect(page.getByRole('heading', { name: 'Keylo Setup' })).toBeVisible();
   await expect(page.getByText('已完成', { exact: true })).toBeVisible();
   await expect(page.getByLabel('运行模式')).toHaveText('Standalone Admin');
+  await expect(page.getByRole('heading', { name: '模式能力' })).toBeVisible();
+  await expect(page.getByText('认证与登录', { exact: true })).toBeVisible();
+  await expect(page.getByText('持久任务', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('认证与登录状态')).toHaveText('已启用');
+  await expect(page.getByLabel('持久任务状态')).toHaveText('不可用');
+  await expect(page.getByLabel('PostgreSQL状态')).toHaveText('可用');
+  await expect(page.getByLabel('任务目录状态')).toHaveText('不可用');
 });
 
 test('setup page remains compatible with status responses without a mode field', async ({ page }) => {
@@ -176,4 +212,5 @@ test('setup page remains compatible with status responses without a mode field',
 
   await expect(page.getByRole('heading', { name: 'Keylo Setup' })).toBeVisible();
   await expect(page.getByLabel('运行模式')).toHaveText('模式未声明');
+  await expect(page.getByRole('heading', { name: '模式能力' })).toHaveCount(0);
 });
