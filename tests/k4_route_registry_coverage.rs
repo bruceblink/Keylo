@@ -8,6 +8,7 @@
 use axum::http::Method;
 use keylo::api_registry::{candidate_registry, AccessType, HttpMethod, RegistryStatus};
 use keylo::middleware::rbac::admin_permission_for_request;
+use keylo::operation_pdp::{evaluate, OperationRequest};
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -241,4 +242,50 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
         checked += 1;
     }
     assert_eq!(checked, 57);
+}
+
+#[test]
+fn every_active_registry_entry_resolves_through_operation_pdp() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    assert_eq!(registry.entries.len(), 77);
+
+    for entry in &registry.entries {
+        let path = entry
+            .path_template
+            .split('/')
+            .map(|segment| {
+                if segment.starts_with("{*") {
+                    "asset"
+                } else if segment.starts_with('{') {
+                    "value"
+                } else {
+                    segment
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        let permissions = entry
+            .required_permissions
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        let method = match entry.method {
+            HttpMethod::Get => keylo::api_registry::HttpMethod::Get,
+            HttpMethod::Post => keylo::api_registry::HttpMethod::Post,
+            HttpMethod::Put => keylo::api_registry::HttpMethod::Put,
+            HttpMethod::Patch => keylo::api_registry::HttpMethod::Patch,
+            HttpMethod::Delete => keylo::api_registry::HttpMethod::Delete,
+        };
+        let decision = evaluate(OperationRequest {
+            method,
+            path: &path,
+            access_type: Some(entry.access_type),
+            application_scope: (entry.application_scope != "none")
+                .then_some(entry.application_scope.as_str()),
+            organization_id: (entry.organization_scope.as_str() != "none").then_some("org-test"),
+            permissions: &permissions,
+        })
+        .unwrap_or_else(|error| panic!("{} did not resolve: {error}", entry.operation_id));
+        assert_eq!(decision.operation_id, entry.operation_id);
+    }
 }
