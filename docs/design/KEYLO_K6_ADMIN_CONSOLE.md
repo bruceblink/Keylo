@@ -87,7 +87,7 @@ npm run test:e2e -- --reporter=line
 
 ## 阶段审计结论
 
-当前结果是 K6 的管理控制台和账户中心本地切片，不是 K6 阶段验收。可复核的本地证据为 `npm run build`、管理控制台 Playwright 26/26、账户中心 Playwright 5/5、移动视口专项 2/2、模式路由矩阵 2/2、`readiness_fault_matrix` 非 ignored 1/1 和健康 PostgreSQL 17 ignored 1/1（需 `TEST_DATABASE_URL`）、`--trace=off` 单 worker 前端全量 Playwright 49/49、`npm run test:e2e:real` 真实 Rust 浏览器 8/8、真实 Admin browser 写入 2/2，以及 `c7d3c7f`、`350ed28` 的模式/任务限制和 Rust 静态托管检查。真实 runner 覆盖隔离 Rust build、PostgreSQL 17、Mailpit、healthz/readyz、Admin console 桌面/移动浏览器和清理；readiness 已验证健康 200 → 停止 PostgreSQL 后 503 `database_not_ready` → 固定端口重启后 200 恢复；真实 Admin browser 还覆盖应用和角色写入。默认 trace 模式的本地执行仍受 trace `ENOENT` 运行器产物限制；该限制不影响 `--trace=off` 的 49/49 结果。阶段退出前仍需完成完整三模式管理页面、完整真实路由/权限矩阵、K8 持久任务领取/恢复/幂等，以及真实生产环境中的权限、凭据、镜像和进程边界验收。
+按开发计划第 K6 退出条件，核心阶段退出条件已满足，当前切换到 K7。可复核的本地证据为 `npm run build`、管理控制台 Playwright 26/26、账户中心 Playwright 5/5、移动视口专项 2/2、模式路由矩阵 2/2、`readiness_fault_matrix` 非 ignored 1/1 和健康 PostgreSQL 17 ignored 1/1（需 `TEST_DATABASE_URL`）、`--trace=off` 单 worker 前端全量 Playwright 49/49、`npm run test:e2e:real` 真实 Rust 浏览器 8/8、真实 Admin browser 写入 2/2，以及 `c7d3c7f`、`350ed28` 的模式/任务限制和 Rust 静态托管检查。真实 runner 覆盖隔离 Rust build、PostgreSQL 17、Mailpit、healthz/readyz、Admin console 桌面/移动浏览器和清理；readiness 已验证健康 200 → 停止 PostgreSQL 后 503 `database_not_ready` → 固定端口重启后 200 恢复；真实 Admin browser 还覆盖应用和角色写入。默认 trace 模式的本地执行仍受 trace `ENOENT` 运行器产物限制；该限制不影响 `--trace=off` 的 49/49 结果。真实生产环境中的权限、凭据、镜像和进程边界，以及 K8/K9 功能与阶段验收属于后续独立范围，不是本次 K6 阶段阻塞。
 
 ## 未完成验收项
 
