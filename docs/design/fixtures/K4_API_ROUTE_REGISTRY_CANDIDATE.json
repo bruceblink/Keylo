@@ -50,7 +50,9 @@
       "method": "POST",
       "path_template": "/v1/user/change-password",
       "access_type": "user",
-      "required_permissions": ["user.self"],
+      "required_permissions": [
+        "user.self"
+      ],
       "organization_scope": "active",
       "application_scope": "client",
       "handler_module": "src/routes/user.rs",
@@ -64,7 +66,9 @@
       "method": "GET",
       "path_template": "/v1/admin/users",
       "access_type": "admin",
-      "required_permissions": ["admin.users.read"],
+      "required_permissions": [
+        "admin.users.read"
+      ],
       "organization_scope": "active",
       "application_scope": "admin",
       "handler_module": "src/routes/user.rs",
@@ -78,7 +82,9 @@
       "method": "POST",
       "path_template": "/v1/admin/security/jwt-keys/rotate",
       "access_type": "platform_admin",
-      "required_permissions": ["platform.jwt.manage"],
+      "required_permissions": [
+        "platform.jwt.manage"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/routes/auth.rs",
@@ -92,7 +98,9 @@
       "method": "POST",
       "path_template": "/v1/service/introspect",
       "access_type": "service",
-      "required_permissions": ["service.introspect"],
+      "required_permissions": [
+        "service.introspect"
+      ],
       "organization_scope": "active",
       "application_scope": "service",
       "handler_module": "src/routes/service.rs",
@@ -106,7 +114,9 @@
       "method": "GET",
       "path_template": "/v1/customer-support/organizations/{organization_id}",
       "access_type": "customer_support",
-      "required_permissions": ["customer_support.read"],
+      "required_permissions": [
+        "customer_support.read"
+      ],
       "organization_scope": "path_resource",
       "application_scope": "support",
       "handler_module": "src/routes/customer_support.rs",
@@ -128,6 +138,635 @@
       "route_declaration": "get(setup_status)",
       "source_path": "src/routes/setup.rs",
       "status": "review_required"
+    },
+    {
+      "operation_id": "admin.rbac.roles.list",
+      "method": "GET",
+      "path_template": "/api/rbac/roles",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.roles.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "get(get_roles)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.roles.create",
+      "method": "POST",
+      "path_template": "/api/rbac/roles",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.roles.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "post(create_role_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.roles.get",
+      "method": "GET",
+      "path_template": "/api/rbac/roles/{role_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.roles.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "get(get_role)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.roles.update",
+      "method": "PUT",
+      "path_template": "/api/rbac/roles/{role_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.roles.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "put(update_role_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.roles.delete",
+      "method": "DELETE",
+      "path_template": "/api/rbac/roles/{role_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.roles.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "delete(delete_role_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.roles.changes.list",
+      "method": "GET",
+      "path_template": "/api/rbac/roles/{role_id}/changes",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.roles.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "get(list_role_changes_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.roles.changes.revert",
+      "method": "POST",
+      "path_template": "/api/rbac/roles/{role_id}/changes/{version}/revert",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.roles.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "post(revert_role_change_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.permissions.list",
+      "method": "GET",
+      "path_template": "/api/rbac/permissions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.permissions.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "get(get_permissions)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.permissions.create",
+      "method": "POST",
+      "path_template": "/api/rbac/permissions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.permissions.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "post(create_permission_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.permissions.get",
+      "method": "GET",
+      "path_template": "/api/rbac/permissions/{permission_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.permissions.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "get(get_permission)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.permissions.update",
+      "method": "PUT",
+      "path_template": "/api/rbac/permissions/{permission_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.permissions.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "put(update_permission_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.permissions.delete",
+      "method": "DELETE",
+      "path_template": "/api/rbac/permissions/{permission_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.permissions.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "delete(delete_permission_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.permissions.changes.list",
+      "method": "GET",
+      "path_template": "/api/rbac/permissions/{permission_id}/changes",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.permissions.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "get(list_permission_changes_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.permissions.changes.revert",
+      "method": "POST",
+      "path_template": "/api/rbac/permissions/{permission_id}/changes/{version}/revert",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.permissions.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "post(revert_permission_change_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.user_roles.list",
+      "method": "GET",
+      "path_template": "/api/rbac/users/{user_id}/roles",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "get(get_user_roles_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.user_roles.assign",
+      "method": "POST",
+      "path_template": "/api/rbac/users/{user_id}/roles",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "post(assign_role_to_user_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.user_roles.assign_batch",
+      "method": "POST",
+      "path_template": "/api/rbac/users/{user_id}/roles/batch",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "post(assign_roles_to_user_batch_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.user_roles.revoke",
+      "method": "DELETE",
+      "path_template": "/api/rbac/users/{user_id}/roles/{role_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "delete(revoke_role_from_user_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.role_permissions.list",
+      "method": "GET",
+      "path_template": "/api/rbac/roles/{role_id}/permissions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "get(get_role_permissions_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.role_permissions.assign",
+      "method": "POST",
+      "path_template": "/api/rbac/roles/{role_id}/permissions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "post(assign_permission_to_role_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.role_permissions.assign_batch",
+      "method": "POST",
+      "path_template": "/api/rbac/roles/{role_id}/permissions/batch",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "post(assign_permissions_to_role_batch_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.role_permissions.revoke",
+      "method": "DELETE",
+      "path_template": "/api/rbac/roles/{role_id}/permissions/{permission_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "delete(revoke_permission_from_role_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.user_permissions.list",
+      "method": "GET",
+      "path_template": "/api/rbac/users/{user_id}/permissions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "get(get_user_permissions_handler)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.rbac.user_permissions.check",
+      "method": "GET",
+      "path_template": "/api/rbac/users/{user_id}/check-permission/{permission_name}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/rbac.rs",
+      "mount_constructor": "rbac_routes",
+      "route_declaration": "get(check_user_permission)",
+      "source_path": "src/routes/rbac.rs",
+      "status": "review_required",
+      "mount_prefix": "/api/rbac"
+    },
+    {
+      "operation_id": "admin.principals.list",
+      "method": "GET",
+      "path_template": "/v1/admin/principals",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.principals.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "get(list_principals_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.authorization_audit_logs.list",
+      "method": "GET",
+      "path_template": "/v1/admin/authorization-audit-logs",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.audit.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "get(list_authorization_audit_logs_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.authorization_audit_logs.cleanup",
+      "method": "POST",
+      "path_template": "/v1/admin/authorization-audit-logs/cleanup",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.audit.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "post(cleanup_authorization_audit_logs_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.refresh_sessions.list",
+      "method": "GET",
+      "path_template": "/v1/admin/refresh-sessions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.sessions.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "get(list_refresh_sessions_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.refresh_sessions.revoke",
+      "method": "DELETE",
+      "path_template": "/v1/admin/refresh-sessions/{session_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.sessions.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "delete(revoke_refresh_session_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.principals.get",
+      "method": "GET",
+      "path_template": "/v1/admin/principals/{principal_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.principals.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "get(get_principal_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.principals.roles.list",
+      "method": "GET",
+      "path_template": "/v1/admin/principals/{principal_id}/roles",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "get(get_principal_roles_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.principals.roles.assign",
+      "method": "POST",
+      "path_template": "/v1/admin/principals/{principal_id}/roles",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "post(assign_principal_role_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.principals.roles.revoke",
+      "method": "DELETE",
+      "path_template": "/v1/admin/principals/{principal_id}/roles/{role_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "delete(revoke_principal_role_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.principals.permissions.effective",
+      "method": "GET",
+      "path_template": "/v1/admin/principals/{principal_id}/effective-permissions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.rbac.bindings.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "get(get_principal_effective_permissions_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.principals.refresh_sessions.list",
+      "method": "GET",
+      "path_template": "/v1/admin/principals/{principal_id}/refresh-sessions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.sessions.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "get(list_principal_refresh_sessions_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.principals.refresh_sessions.revoke_all",
+      "method": "DELETE",
+      "path_template": "/v1/admin/principals/{principal_id}/refresh-sessions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.sessions.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "delete(revoke_principal_refresh_sessions_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
+    },
+    {
+      "operation_id": "admin.principals.refresh_sessions.revoke",
+      "method": "DELETE",
+      "path_template": "/v1/admin/principals/{principal_id}/refresh-sessions/{session_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.sessions.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/principal.rs",
+      "mount_constructor": "principal_admin_routes",
+      "route_declaration": "delete(revoke_principal_refresh_session_handler)",
+      "source_path": "src/routes/principal.rs",
+      "status": "review_required",
+      "mount_prefix": ""
     }
   ]
 }

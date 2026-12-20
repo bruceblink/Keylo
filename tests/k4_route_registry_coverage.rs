@@ -19,11 +19,16 @@ fn every_candidate_names_a_live_route_declaration() {
         let source_path = root.join(&entry.source_path);
         let source = fs::read_to_string(&source_path)
             .unwrap_or_else(|error| panic!("read {}: {error}", entry.source_path));
+        let source_path_template = entry
+            .path_template
+            .strip_prefix(&entry.mount_prefix)
+            .filter(|path| path.starts_with('/'))
+            .unwrap_or(&entry.path_template);
         assert!(
-            source.contains(&entry.path_template),
+            source.contains(source_path_template),
             "{} must retain path template {} in {}",
             entry.operation_id,
-            entry.path_template,
+            source_path_template,
             entry.source_path
         );
         assert!(
@@ -101,4 +106,37 @@ fn public_and_protocol_candidates_are_default_deny_review_entries() {
             entry.operation_id
         );
     }
+}
+
+#[test]
+fn rbac_and_principal_routes_have_explicit_admin_policy_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| {
+            entry.operation_id.starts_with("admin.rbac.")
+                || entry.operation_id.starts_with("admin.principals.")
+                || entry
+                    .operation_id
+                    .starts_with("admin.authorization_audit_logs.")
+                || entry.operation_id.starts_with("admin.refresh_sessions.")
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(entries.len(), 37);
+    for entry in entries {
+        assert_eq!(entry.access_type.as_str(), "admin");
+        assert_eq!(entry.application_scope, "admin");
+        assert_eq!(entry.organization_scope.as_str(), "active");
+        assert_eq!(entry.status, RegistryStatus::ReviewRequired);
+        assert_eq!(entry.required_permissions.len(), 1);
+        assert!(entry.required_permissions[0].starts_with("admin."));
+    }
+
+    let nested_rbac = registry
+        .find_by_operation_id("admin.rbac.roles.list")
+        .expect("nested RBAC route must be registered");
+    assert_eq!(nested_rbac.mount_prefix, "/api/rbac");
+    assert_eq!(nested_rbac.path_template, "/api/rbac/roles");
 }

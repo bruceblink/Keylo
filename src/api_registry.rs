@@ -139,6 +139,9 @@ pub struct RouteRegistryEntry {
     pub application_scope: String,
     pub handler_module: String,
     pub mount_constructor: String,
+    /// Prefix added by the router mount when the source module is nested.
+    #[serde(default)]
+    pub mount_prefix: String,
     /// Source-level Axum declaration that must remain present for this entry.
     pub route_declaration: String,
     pub source_path: String,
@@ -363,6 +366,15 @@ impl CandidateRouteRegistry {
                 "must start with '/'",
             ));
         }
+        if !entry.mount_prefix.is_empty()
+            && (!entry.mount_prefix.starts_with('/') || entry.mount_prefix.ends_with('/'))
+        {
+            return Err(Self::invalid_entry(
+                entry,
+                "mount_prefix",
+                "must be empty or a slash-prefixed path without a trailing slash",
+            ));
+        }
         if entry.application_scope.trim().is_empty() {
             return Err(Self::invalid_entry(
                 entry,
@@ -451,7 +463,12 @@ impl CandidateRouteRegistry {
                 source_path: entry.source_path.clone(),
             });
         }
-        if !source_text.contains(&entry.path_template)
+        let source_path_template = entry
+            .path_template
+            .strip_prefix(&entry.mount_prefix)
+            .filter(|path| path.starts_with('/'))
+            .unwrap_or(&entry.path_template);
+        if !source_text.contains(source_path_template)
             || !source_text.contains(&entry.route_declaration)
         {
             return Err(RouteRegistryError::MissingRouteDeclaration {

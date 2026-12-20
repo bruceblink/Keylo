@@ -71,11 +71,19 @@
 method/path template 唯一、字段白名单、处理器模块文件、挂载构造函数、路径和 Axum
 method-handler 声明。登记项缺少源文件中的实际 route declaration 时，Rust 校验会拒绝。
 该模块提供按 `operation_id` 或 method/path template 查询登记项的只读 API，但不执行认证、
-授权或路由分派。Rust 检查覆盖 9 个代表性挂载项，
-只证明候选登记项的一致性，不证明运行时路由全量覆盖、权限映射正确或 K4 退出条件已满足。
+授权或路由分派。当前候选登记表包含 46 项，其中 37 项覆盖
+`rbac_routes` 和 `principal_admin_routes` 的全部源码声明。嵌套路由使用
+`mount_prefix` 保存外部路径前缀，验证器会检查源码中的局部路径和完整的外部路径。
+这 37 项仍然保持 `review_required`，所以本批次完成了真实 method、路径、访问类型、
+组织范围、应用范围和权限字段的机器可读登记，但还没有把登记转换为运行时逐权限检查。
+该检查只证明候选登记项的一致性，不证明运行时路由全量覆盖、权限映射正确或 K4 退出条件已满足。
 新增 `tests/k4_registry_validation.rs` 覆盖重复 `operation_id`、重复 method/path template、
 绝对或路径穿越的源码路径、缺失挂载构造函数以及未审查状态的拒绝结果。该负例检查只证明
 候选数据的结构校验，不证明实际路由或授权行为。
+
+`tests/k4_route_registry_coverage.rs` 还检查了 37 项 RBAC 和 Principal 登记都具有
+`admin` 访问类型、`admin` 应用范围、`active` 组织范围和单个显式权限名称，并验证
+`/api/rbac` 嵌套挂载的路径前缀记录。
 
 新增只读候选角色图模块 `src/rbac_role_graph.rs` 和 `tests/k4_role_graph.rs`。该模块使用强类型
 角色/权限标识，拒绝重复或成环的 `parent -> child` 继承边，并按稳定顺序计算权限闭包；未知角色、
