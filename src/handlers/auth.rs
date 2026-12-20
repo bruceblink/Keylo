@@ -1,3 +1,5 @@
+use crate::abac_data_filter::{filter_rows, DataRow, FilterLimits};
+use crate::abac_policy::{AttributeValue, Attributes, EvaluationBudget, Expr, Policy};
 use crate::db::refresh_session::ConsumeRefreshSessionResult;
 use crate::db::user::get_user_by_username;
 use crate::errors::{is_unique_violation, AuthError};
@@ -20,7 +22,7 @@ use bcrypt::verify;
 use chrono::Utc;
 use http::request::Parts;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use uuid::Uuid;
@@ -1139,9 +1141,39 @@ pub async fn auth_export_audit_logs(
     .await
     .map_err(|_| AuthError::DatabaseError("Failed to export audit logs".to_string()))?;
 
+    let export_policy = Policy::new(
+        "k5.audit.export.rows",
+        vec![],
+        vec![Expr::Eq {
+            attribute: "audit.export.allowed".to_owned(),
+            value: AttributeValue::Bool(true),
+        }],
+    )
+    .map_err(|_| AuthError::DatabaseError("Failed to build audit export policy".to_string()))?;
+    let filter_limits = FilterLimits::new(limit as usize, EvaluationBudget::default())
+        .map_err(|_| AuthError::InvalidRequest("Invalid audit export limit".to_string()))?;
+    let rows = page
+        .entries
+        .iter()
+        .map(|entry| {
+            DataRow::new(
+                entry.id.clone(),
+                Attributes::new().with(
+                    "audit.export.allowed",
+                    AttributeValue::Bool(claims.has_scope("admin")),
+                ),
+            )
+            .map_err(|_| AuthError::DatabaseError("Invalid audit export row".to_string()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let filtered = filter_rows(&export_policy, &rows, filter_limits)
+        .map_err(|_| AuthError::DatabaseError("Failed to filter audit export rows".to_string()))?;
+    let included_ids = filtered.included_ids.into_iter().collect::<BTreeSet<_>>();
+
     let data = page
         .entries
         .into_iter()
+        .filter(|entry| included_ids.contains(&entry.id))
         .map(|entry| {
             json!({
                 "id": entry.id,

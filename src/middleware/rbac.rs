@@ -12,6 +12,9 @@ use crate::{db::user_has_permission, models::Claims, state::AppState};
 /// Resolve operation permissions for registered administrative write routes.
 pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'static str> {
     let segments = path.trim_matches('/').split('/').collect::<Vec<_>>();
+    if segments.starts_with(&["v1", "admin", "abac", "policies"]) {
+        return abac_policy_permission(method, &segments[4..]);
+    }
     if segments.starts_with(&["api", "rbac"]) {
         return rbac_permission(method, &segments[2..]);
     }
@@ -34,6 +37,18 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
         return Some("platform.jwt.manage");
     }
     None
+}
+
+fn abac_policy_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        ["validate"] if *method == Method::POST => Some("abac.policy.validate"),
+        [_, "drafts"] if *method == Method::POST => Some("abac.policy.write"),
+        [_, "versions", _, "publish"] if *method == Method::POST => Some("abac.policy.publish"),
+        [_, "versions", _, "rollback"] if *method == Method::POST => Some("abac.policy.rollback"),
+        [_, "versions", _, "simulate"] if *method == Method::POST => Some("abac.policy.simulate"),
+        [_] if *method == Method::POST => Some("abac.policy.evaluate"),
+        _ => None,
+    }
 }
 
 fn rbac_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {

@@ -445,31 +445,41 @@ pub async fn admin_authorization_middleware(
         let Some(user_id) = claims.uid.as_deref() else {
             return Ok(AuthError::InvalidToken.into_response());
         };
+        let is_abac_policy_route = request.uri().path().starts_with("/v1/admin/abac/policies/");
         let required_permission = crate::middleware::rbac::admin_permission_for_request(
             request.method(),
             request.uri().path(),
         )
         .unwrap_or("admin.full");
-        let registered_access_type = match crate::operation_pdp::access_type_for_request(
-            request.method(),
-            request.uri().path(),
-        ) {
-            Ok(access_type) => access_type,
-            Err(_) => {
-                return Ok((
-                    StatusCode::FORBIDDEN,
-                    axum::Json(json!({
-                        "success": false,
-                        "error": "operation_not_registered",
-                    })),
-                )
-                    .into_response())
+        let registered_access_type = if is_abac_policy_route {
+            Some(crate::api_registry::AccessType::Admin)
+        } else {
+            match crate::operation_pdp::access_type_for_request(
+                request.method(),
+                request.uri().path(),
+            ) {
+                Ok(access_type) => Some(access_type),
+                Err(_) => {
+                    return Ok((
+                        StatusCode::FORBIDDEN,
+                        axum::Json(json!({
+                            "success": false,
+                            "error": "operation_not_registered",
+                        })),
+                    )
+                        .into_response())
+                }
             }
         };
-        if matches!(
-            registered_access_type,
-            crate::api_registry::AccessType::Admin | crate::api_registry::AccessType::PlatformAdmin
-        ) {
+        if !is_abac_policy_route
+            && matches!(
+                registered_access_type,
+                Some(
+                    crate::api_registry::AccessType::Admin
+                        | crate::api_registry::AccessType::PlatformAdmin
+                )
+            )
+        {
             let method = crate::operation_pdp::http_method(request.method())
                 .expect("registry access lookup already validated the method");
             let operation_permissions = [required_permission, "admin.full"];
@@ -477,7 +487,7 @@ pub async fn admin_authorization_middleware(
                 crate::operation_pdp::evaluate(crate::operation_pdp::OperationRequest {
                     method,
                     path: request.uri().path(),
-                    access_type: Some(registered_access_type),
+                    access_type: registered_access_type,
                     application_scope: Some("admin"),
                     organization_id: claims.organization_id.as_deref().or(Some("global")),
                     permissions: &operation_permissions,
@@ -515,6 +525,22 @@ pub async fn admin_authorization_middleware(
             }
         };
         if !allowed {
+            if is_abac_policy_route {
+                let detail = format!(
+                    "permission={required_permission};path={}",
+                    request.uri().path()
+                );
+                if let Err(error) = crate::db::create_audit_log(
+                    db,
+                    "abac.policy.permission_denied",
+                    Some(&claims.sub),
+                    Some(&detail),
+                )
+                .await
+                {
+                    tracing::warn!("Failed to write ABAC policy denial audit log: {error}");
+                }
+            }
             return Ok((
                 StatusCode::FORBIDDEN,
                 axum::Json(json!({
