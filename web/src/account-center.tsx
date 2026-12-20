@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { RuntimeModePanel, useRuntimeModeManifest } from './mode-manifest';
+import { K7UserPanel } from './k7-panels';
 
 type ApiError = {
   message?: string;
@@ -483,6 +484,8 @@ export function AccountCenterPage() {
           </div>
         </form>
       </section>
+
+      <K7UserPanel token={token} />
     </main>
   );
 }

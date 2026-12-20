@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AccountCenterPage } from './account-center';
+import { K7AdminPanel } from './k7-panels';
 import {
   RuntimeModePanel,
   SetupModeManifest,
@@ -54,7 +55,7 @@ type ApiError = {
 
 type AccountMode = 'setup' | 'account-center' | 'password-reset' | 'email-verification';
 
-type AdminTab = 'users' | 'clients' | 'applications' | 'access' | 'sessions' | 'identity-sources';
+type AdminTab = 'users' | 'clients' | 'applications' | 'access' | 'sessions' | 'identity-sources' | 'enterprise';
 
 type AdminMe = {
   sub: string;
@@ -560,6 +561,9 @@ function AdminPage() {
         <button type="button" className={tab === 'identity-sources' ? 'tab active' : 'tab'} onClick={() => setTab('identity-sources')}>
           身份源
         </button>
+        <button type="button" className={tab === 'enterprise' ? 'tab active' : 'tab'} onClick={() => setTab('enterprise')}>
+          企业管理
+        </button>
       </nav>
 
       <div className="admin-status-row">
@@ -632,6 +636,7 @@ function AdminPage() {
           onUpdateStatus={(source) => void updateIdentitySourceStatus(source)}
         />
       ) : null}
+      {tab === 'enterprise' ? <K7AdminPanel token={token} /> : null}
     </main>
   );
 }

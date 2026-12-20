@@ -153,6 +153,44 @@ body {
   margin-top: 12px;
 }
 
+.k7-enterprise-panel,
+.k7-user-panel {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.k7-enterprise-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.k7-enterprise-toolbar h2 {
+  margin: 0;
+}
+
+.k7-enterprise-toolbar p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.k7-summary-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.k7-data-panel {
+  margin-top: 0;
+}
+
+.hash-cell {
+  max-width: 240px;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
 .admin-access-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -689,6 +727,15 @@ pre {
 
   .admin-header {
     align-items: flex-start;
+  }
+
+  .k7-enterprise-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .k7-summary-grid {
+    grid-template-columns: 1fr;
   }
 
   .admin-actions {
