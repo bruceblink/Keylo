@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 237,
+  "route_declaration_count": 243,
   "entries": [
     {
       "source_path": "src/startup.rs",
@@ -1187,6 +1187,36 @@
       "source_path": "src/routes/menu.rs",
       "line_number": 8,
       "declaration_text": "Router::new().route(\"/v1/user/menus\", get(list_my_menus))"
+    },
+    {
+      "source_path": "src/routes/passkey.rs",
+      "line_number": 17,
+      "declaration_text": ".route(\"/v1/user/passkeys\", get(list_passkeys))"
+    },
+    {
+      "source_path": "src/routes/passkey.rs",
+      "line_number": 18,
+      "declaration_text": ".route(\"/v1/user/passkeys/{passkey_id}\", delete(revoke_passkey))"
+    },
+    {
+      "source_path": "src/routes/passkey.rs",
+      "line_number": 19,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/passkey.rs",
+      "line_number": 23,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/passkey.rs",
+      "line_number": 27,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/passkey.rs",
+      "line_number": 31,
+      "declaration_text": ".route("
     }
   ]
 }

@@ -2305,6 +2305,108 @@
       "source_path": "src/routes/menu.rs",
       "status": "active",
       "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "user.passkeys.list",
+      "method": "GET",
+      "path_template": "/v1/user/passkeys",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/passkey.rs",
+      "mount_constructor": "passkey_user_routes",
+      "route_declaration": "get(list_passkeys)",
+      "source_path": "src/routes/passkey.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "user.passkeys.revoke",
+      "method": "DELETE",
+      "path_template": "/v1/user/passkeys/{passkey_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/passkey.rs",
+      "mount_constructor": "passkey_user_routes",
+      "route_declaration": "delete(revoke_passkey)",
+      "source_path": "src/routes/passkey.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "user.passkeys.registration.options",
+      "method": "POST",
+      "path_template": "/v1/user/passkeys/registration/options",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/passkey.rs",
+      "mount_constructor": "passkey_user_routes",
+      "route_declaration": "post(start_passkey_registration)",
+      "source_path": "src/routes/passkey.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "user.passkeys.registration.complete",
+      "method": "POST",
+      "path_template": "/v1/user/passkeys/registration/complete",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/passkey.rs",
+      "mount_constructor": "passkey_user_routes",
+      "route_declaration": "post(complete_passkey_registration)",
+      "source_path": "src/routes/passkey.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "user.passkeys.authentication.options",
+      "method": "POST",
+      "path_template": "/v1/user/passkeys/authentication/options",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/passkey.rs",
+      "mount_constructor": "passkey_user_routes",
+      "route_declaration": "post(start_passkey_authentication)",
+      "source_path": "src/routes/passkey.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "user.passkeys.authentication.complete",
+      "method": "POST",
+      "path_template": "/v1/user/passkeys/authentication/complete",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/passkey.rs",
+      "mount_constructor": "passkey_user_routes",
+      "route_declaration": "post(complete_passkey_authentication)",
+      "source_path": "src/routes/passkey.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
     }
   ]
 }

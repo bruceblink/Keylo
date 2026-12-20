@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 237,
+  "entry_count": 243,
   "entries": [
     {
       "operation_id": "route.src.startup.rs.327.get",
@@ -2846,6 +2846,78 @@
       "status": "review_required",
       "source_path": "src/routes/menu.rs",
       "line": 8
+    },
+    {
+      "operation_id": "route.src.routes.passkey.rs.17.get",
+      "method": "GET",
+      "path_template": "/review-required/17",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/passkey.rs",
+      "line": 17
+    },
+    {
+      "operation_id": "route.src.routes.passkey.rs.18.get",
+      "method": "GET",
+      "path_template": "/review-required/18",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/passkey.rs",
+      "line": 18
+    },
+    {
+      "operation_id": "route.src.routes.passkey.rs.19.get",
+      "method": "GET",
+      "path_template": "/review-required/19",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/passkey.rs",
+      "line": 19
+    },
+    {
+      "operation_id": "route.src.routes.passkey.rs.23.get",
+      "method": "GET",
+      "path_template": "/review-required/23",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/passkey.rs",
+      "line": 23
+    },
+    {
+      "operation_id": "route.src.routes.passkey.rs.27.get",
+      "method": "GET",
+      "path_template": "/review-required/27",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/passkey.rs",
+      "line": 27
+    },
+    {
+      "operation_id": "route.src.routes.passkey.rs.31.get",
+      "method": "GET",
+      "path_template": "/review-required/31",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/passkey.rs",
+      "line": 31
     }
   ]
 }

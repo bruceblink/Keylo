@@ -16,6 +16,7 @@ pub mod notice;
 pub mod oauth;
 pub mod oidc;
 pub mod organization;
+pub mod passkey;
 pub mod post;
 pub mod principal;
 pub mod rbac;

@@ -83,7 +83,16 @@ pub async fn require_recent_mfa_for_enabled_user(
         Ok(credential) => credential,
         Err(error) => return Err(internal_error_response("Failed to load MFA state", &error)),
     };
-    if credential.is_none_or(|credential| credential.enabled_at.is_none()) {
+    let passkey_enabled = match crate::db::has_enabled_passkey(db, user_id).await {
+        Ok(enabled) => enabled,
+        Err(error) => {
+            return Err(internal_error_response(
+                "Failed to load Passkey state",
+                &error,
+            ))
+        }
+    };
+    if credential.is_none_or(|credential| credential.enabled_at.is_none()) && !passkey_enabled {
         return Ok(());
     }
     match has_recent_mfa_verification(db, user_id, token_jti).await {
