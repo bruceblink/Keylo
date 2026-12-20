@@ -1,3 +1,4 @@
+pub mod abac_policy;
 pub mod api_registry;
 pub mod config;
 pub mod db;
