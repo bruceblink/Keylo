@@ -853,7 +853,116 @@ context 换取会实时确认授权未撤销、未过期，目标仍是 active c
 
 更新请求可使用 `expected_version` 进行乐观并发控制。当前版本与该值不一致时返回 HTTP `409`，错误为 `conflict`，且不会写入数据或审计。`mutable=false` 的条目不能通过更新接口修改；停用和软删除仍使用独立生命周期接口。删除后默认列表和详情不返回该条目，使用 `include_deleted=true` 可以查询软删除记录。
 
-### 7.9 Refresh Session 与会话策略
+### 7.9 公告与用户通知
+
+公告属于 platform-global 数据。平台管理员接口要求 `platform.notices.read`、
+`platform.notices.write` 或 `platform.notices.publish` 权限；`admin.full` 可以作为
+break-glass 权限使用。公告写入和公告生命周期审计在同一 Global 数据库事务中完成。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/admin/notices?title=&status=&include_deleted=&limit=&offset=` | 分页查询公告；默认 `limit=50`，最大 200 |
+| POST | `/v1/admin/notices` | 创建 `draft` 公告 |
+| GET | `/v1/admin/notices/{notice_id}` | 查询一条未软删除公告 |
+| PUT | `/v1/admin/notices/{notice_id}` | 更新标题、正文或发布时间；支持 `expected_version` |
+| POST | `/v1/admin/notices/{notice_id}/publish` | 发布公告并为当前 active 用户建立通知行 |
+| POST | `/v1/admin/notices/{notice_id}/archive` | 归档公告 |
+| DELETE | `/v1/admin/notices/{notice_id}` | 软删除公告 |
+| GET | `/v1/user/notifications?unread_only=&limit=&offset=` | 读取当前用户自己的已发布公告通知 |
+| GET | `/v1/user/notifications/{notice_id}` | 读取当前用户自己的单条通知 |
+| POST | `/v1/user/notifications/{notice_id}/read` | 将当前用户自己的通知标记为已读 |
+
+公告创建请求示例：
+
+```json
+{
+  "title": "Scheduled maintenance",
+  "content": "The service will restart during the maintenance window.",
+  "publish_at": "2026-12-23T15:00:00Z"
+}
+```
+
+公告状态只能是 `draft`、`published` 或 `archived`。发布请求可以提交可选的
+`publish_at`；省略时使用当前 UTC 时间。版本从 1 开始递增，`expected_version` 不匹配时
+返回 HTTP `409`。归档和软删除后的公告不会进入用户通知列表；软删除记录只有在管理员
+列表使用 `include_deleted=true` 时可见。列表响应包含 `pagination.limit`、`offset`、
+`has_more` 和可选的 `next_offset`；没有记录时返回空的 `data` 数组。
+
+`user_notifications` 以 `(notice_id, user_id)` 为唯一键。发布时使用同一 Global 事务
+按 active 用户写入通知行，重复发布不会重复创建行。用户接口从签名 access token 的
+`uid` 得到用户 ID，并在 PostgreSQL `SELF` 事务范围内读取或更新该用户的行。跨用户的
+通知 ID 返回 `404`；匿名请求和不匹配的 user token 由认证/用户授权中间件拒绝。响应只
+包含公告标题、正文、状态、发布时间、读取时间和创建时间，不包含配置值、密钥或其他
+敏感数据。
+
+### 7.10 文件导入与导出
+
+文件接口用于平台管理员导入文件和导出已保存文件。文件内容保存到
+PostgreSQL `platform_files` 表的 `BYTEA` 字段。这样，现有 PostgreSQL 备份与还原流程会
+同时保存文件元数据和文件内容。当前实现是单一数据库存储。多节点部署必须让节点使用同一
+PostgreSQL 数据库，不能把本地节点目录当作独立文件存储。
+
+接口需要 `platform.files.read` 或 `platform.files.write` 权限；`admin.full` 可以作为
+break-glass 权限使用。所有数据库操作选择显式 Global 范围，`platform_files` 表启用
+`ENABLE ROW LEVEL SECURITY` 和 `FORCE ROW LEVEL SECURITY`。缺少
+`keylo.scope=global` 的数据库事务不能读取或写入文件。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/admin/files?file_name=&content_type=&limit=&offset=` | 分页查询 active 文件元数据；不返回文件内容 |
+| POST | `/v1/admin/files` | 导入一个文件；请求使用标准 Base64 内容 |
+| GET | `/v1/admin/files/{file_id}` | 查询一条 active 文件元数据 |
+| GET | `/v1/admin/files/{file_id}/content` | 导出文件原始字节；响应使用保存的 `Content-Type` 和附件文件名 |
+| DELETE | `/v1/admin/files/{file_id}` | 软删除文件；删除后不能继续列表、读取或导出 |
+
+导入请求示例：
+
+```json
+{
+  "file_name": "tenant-export.json",
+  "content_type": "application/json",
+  "content_base64": "eyJ0ZW5hbnRzIjpbXX0="
+}
+```
+
+`file_name` 必须是 1 至 255 个字符，不能包含路径分隔符、控制字符或引号。
+`content_type` 必须是有效 MIME 类型。`content_base64` 不能带 `data:` URL 前缀，解码后必须
+非空且不超过 50 MiB。服务端计算 SHA-256，并在元数据中返回 `id`、`file_name`、
+`content_type`、`size_bytes` 和 `sha256`。列表、详情和删除响应不会返回文件字节。
+
+文件创建和软删除会在同一 Global 事务写入 `audit_logs`。审计详情只包含文件 ID、文件名、
+大小和 SHA-256，不包含文件内容。导出前服务端会重新检查字节长度和 SHA-256；完整性检查失败
+时返回服务器错误，不返回损坏内容。文件内容没有单独的回收站接口；如需恢复，应从已验收的
+PostgreSQL 备份或还原点恢复，并按受控运维流程检查删除状态和审计记录。
+
+### 7.11 监控与业务审计
+
+监控和业务审计接口只读。接口要求管理员 access token 和 `admin.audit.read` 权限；
+`admin.full` 可以作为 break-glass 权限使用。组织范围 token 只能读取其签名的 active
+组织对应 Tenant。平台管理员在 Global 事务中读取所有 Tenant 的审计记录，也可以使用
+`organization_id` 作为明确的组织过滤条件。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/admin/monitoring/audit-logs?event_type=&actor=&organization_id=&from=&until=&limit=&offset=` | 分页查询业务审计事件；`limit` 默认 50，最大 200 |
+| GET | `/v1/admin/monitoring/summary` | 返回当前范围最近 24 小时的审计计数和固定基数运行指标 |
+
+`from` 和 `until` 必须是 RFC3339 时间。`from` 不能晚于 `until`。分页响应包含
+`pagination.limit`、`offset`、`has_more` 和可选的 `next_offset`。未知组织过滤返回空
+结果。组织范围 token 提供不一致的 `organization_id` 时返回 `403`，不会把请求参数
+转换成新的 Tenant 权限。
+
+审计详情在响应前脱敏。JSON 对象中的 `access_token`、`refresh_token`、`client_secret`、
+`api_key`、`password`、`recovery_code`、`totp_code` 和 `verifier` 字段返回
+`[REDACTED]`。文本形式的同名键值也被替换，符合 JWT 形状的长 token 返回
+`[REDACTED_TOKEN]`。接口不会返回密钥内容、密码、访问令牌或通知正文的内部副本。
+
+`summary` 的 `runtime_metrics` 只包含无请求标签的固定基数计数；请求路径、用户标识和
+审计详情不会进入该对象。公开 `/metrics` 的 Prometheus 文本契约保持不变。审计查询和
+监控摘要都在 PostgreSQL 明确选择 Global 或已核验 Tenant 的事务中读取，缺少有效范围时
+由 RLS 拒绝读取。
+
+### 7.12 Refresh Session 与会话策略
 
 Keylo 2.0 使用 refresh session 作为稳定会话索引：
 
