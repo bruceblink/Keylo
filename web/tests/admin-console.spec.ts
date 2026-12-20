@@ -436,6 +436,120 @@ test('admin console exposes a retry action after a dashboard read error', async 
   expect(userRequests).toBe(2);
 });
 
+test('admin console retries an application read after a failure', async ({ page }) => {
+  await mockAdminData(page);
+  let applicationRequests = 0;
+  await page.route('**/v1/admin/services?limit=50', async (route) => {
+    applicationRequests += 1;
+    if (applicationRequests === 1) {
+      await route.fulfill({ status: 500, json: { message: 'Temporary application service failure' } });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        services: [
+          {
+            service_id: 'inventory-service',
+            name: 'Inventory API',
+            description: 'Inventory integration',
+            scope_kind: 'platform',
+            organization_id: null,
+            integration_type: 'internal',
+            active: true
+          }
+        ],
+        pagination: { limit: 50, offset: 0, has_more: false, next_offset: null }
+      }
+    });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '应用' }).click();
+  await expect(page.getByRole('heading', { name: '应用' })).toBeVisible();
+  await expect(page.locator('.admin-status-row').getByRole('status')).toHaveText(
+    'Temporary application service failure'
+  );
+  await expect(page.getByRole('button', { name: '重试管理数据' })).toBeVisible();
+
+  await page.getByRole('button', { name: '重试管理数据' }).click();
+  await expect(page.locator('.admin-status-row').getByRole('status')).toHaveText('数据已更新。');
+  await expect(page.getByText('inventory-service', { exact: true })).toBeVisible();
+  await expect(page.getByText('Inventory API', { exact: true })).toBeVisible();
+  expect(applicationRequests).toBe(2);
+});
+
+test('admin console retries a refresh session read and renders an empty state', async ({ page }) => {
+  await mockAdminData(page);
+  let sessionRequests = 0;
+  await page.route('**/v1/admin/refresh-sessions?limit=50', async (route) => {
+    sessionRequests += 1;
+    if (sessionRequests === 1) {
+      await route.fulfill({ status: 500, json: { message: 'Temporary refresh session service failure' } });
+      return;
+    }
+    await route.fulfill({
+      json: { success: true, data: [], pagination: { limit: 50, offset: 0, has_more: false, next_offset: null } }
+    });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '会话' }).click();
+  await expect(page.getByRole('heading', { name: '会话' })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('Temporary refresh session service failure');
+  await expect(page.getByRole('button', { name: '重试管理数据' })).toBeVisible();
+
+  await page.getByRole('button', { name: '重试管理数据' }).click();
+  await expect(page.getByRole('status')).toHaveText('数据已更新。');
+  await expect(page.getByText('暂无会话数据。')).toBeVisible();
+  expect(sessionRequests).toBe(2);
+});
+
+test('admin console retries an identity source read after a failure', async ({ page }) => {
+  await mockAdminData(page);
+  let identitySourceRequests = 0;
+  await page.route('**/v1/admin/identity-sources?limit=50', async (route) => {
+    identitySourceRequests += 1;
+    if (identitySourceRequests === 1) {
+      await route.fulfill({ status: 500, json: { message: 'Temporary identity source service failure' } });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        identity_sources: [
+          {
+            id: 'source-2',
+            name: 'partner-saml',
+            source_type: 'saml_upstream',
+            display_name: '合作方 SAML',
+            active: true,
+            jit_enabled: false,
+            auto_link_enabled: false,
+            allowed_user_class: 'external_user',
+            organization_strategy: 'fixed',
+            organization_id: 'org-2'
+          }
+        ],
+        pagination: { limit: 50, offset: 0, has_more: false, next_offset: null }
+      }
+    });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await page.getByRole('button', { name: '身份源' }).click();
+  await expect(page.getByRole('heading', { name: '身份源' })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText('Temporary identity source service failure');
+  await expect(page.getByRole('button', { name: '重试管理数据' })).toBeVisible();
+
+  await page.getByRole('button', { name: '重试管理数据' }).click();
+  await expect(page.getByRole('status')).toHaveText('数据已更新。');
+  await expect(page.getByText('合作方 SAML', { exact: true })).toBeVisible();
+  await expect(page.getByText('partner-saml', { exact: true })).toBeVisible();
+  expect(identitySourceRequests).toBe(2);
+});
+
 test('admin console renders read-only refresh sessions and identity sources', async ({ page }) => {
   await mockAdminData(page);
   await page.goto(adminRoute);
