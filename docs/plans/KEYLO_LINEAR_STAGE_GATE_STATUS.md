@@ -100,6 +100,8 @@ K3 RLS 首次查询补齐已继续推送八个独立切片：`85ae563` 补齐设
 
 K3 Fly.io/Neon 部署证据（2026-12-20 UTC）：`1246f19` 已推送，Fly 应用 `keylo-platform-3` 使用 `fly.toml` 的远程 amd64 构建与部署配置，访问地址为 `https://keylo-platform-3.fly.dev`，machine 位于 `sin`。Neon 使用独立项目 `keylo-platform-3` 的 `development` 分支。运行日志显示 runtime 完成数据库初始化检查，migration ledger 为 62 项，最新版本为 `20261222140000`。外部 `GET /healthz` 和 `GET /readyz` 均返回 200，`readyz` 报告 `database=ok`、`redis=disabled`、`setup=disabled`，Fly service check 为 passing。该证据确认 Fly 部署可以连接 Neon development 分支并启动，不等同于完整 K3 阶段验收；真实 runtime ACL catalog、RLS 运维日志、历史数据迁移、镜像 digest、多节点和外部消费者证据仍需独立核验。
 
+K3 真实 Neon/Fly 验收证据（2026-12-20 01:43 UTC）：对 Neon `development` 分支执行非敏感 SQL 核对。PostgreSQL 17，`_sqlx_migrations` 62/62 成功，最新 `20261222140000`。`keylo_runtime` 为 `NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOBYPASSRLS`，`keylo_migrator` 为 `NOSUPERUSER/CREATEDB/CREATEROLE/BYPASSRLS`；14 张 Tenant 表 ENABLE+FORCE RLS，14 个 `keylo_scope_isolation` policy，55 张 public 表 owner 为 `keylo_migrator`，runtime owner 为 0。runtime 连接无 scope、Global 和 `tenant-default` scope 读取 organizations 分别为 0、1、1 行。核对发现 `_sqlx_migrations` 曾向 runtime 授予 INSERT/UPDATE/DELETE/TRUNCATE，已由 migrator 执行 REVOKE，复核为 runtime 仅有 SELECT。外部矩阵结果为 `/healthz` 200、`/readyz` 200、无凭据管理服务/客户端/组织服务入口 401、错误管理员凭据 401。历史生产数据迁移、真实凭据下的跨 Tenant API 矩阵、Neon 运维审计日志和 Fly 镜像 digest 仍未验证，K3 阶段保持实施中。
+
 历史 Redis journal、dual-run、旧卷转换和 Redis→PostgreSQL 迁移 CLI 不属于 3.0 全新安装范围。新安装直接使用 PostgreSQL-only 初始化。
 
 K1.2 Rust 复核说明：首轮并发执行失败来自共享 fixture 残留和测试隔离问题，不作为实现失败；清理残留后，串行全矩阵最终通过。
