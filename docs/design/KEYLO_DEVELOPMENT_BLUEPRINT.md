@@ -1,6 +1,6 @@
 # Keylo 主线设计与能力边界
 
-> 2026-12-21：新增功能方向以 [总体架构设计规范](KEYLO_PLATFORM_3_ARCHITECTURE.md)、[身份与信任架构](KEYLO_IDENTITY_TRUST_ARCHITECTURE.md) 和 [T0–T7 开发计划](../plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md) 为准。本文保留现有实现、历史验收及仍有效的安全契约；旧清单不阻止新规范目标。尚未完成的功能不得宣称已交付；[历史合并迁移计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md) 不再调度新增功能。
+> 2026-12-21：后续新增功能设计以 [总体架构设计规范](KEYLO_PLATFORM_3_ARCHITECTURE.md)、[身份与信任架构](KEYLO_IDENTITY_TRUST_ARCHITECTURE.md) 和 [T0–T7 开发计划](../plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md) 为准。T0–T7 仍待开始，K10 生产退出审计完成前不启动实现。本文保留现有实现、历史验收及仍有效的安全接口约定；旧清单不阻止后续设计目标。尚未完成的功能不得宣称已交付；[历史合并迁移计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)继续负责 K10/K11 历史验收与独立迁移边界。
 
 > 当前基线：2026-09-19
 >
