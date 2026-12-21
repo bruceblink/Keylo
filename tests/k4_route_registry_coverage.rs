@@ -367,6 +367,38 @@ fn customer_support_grant_mutations_have_human_admin_metadata() {
 }
 
 #[test]
+fn scheduler_mutations_have_human_admin_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| entry.operation_id.starts_with("platform.scheduler."))
+        .collect::<Vec<_>>();
+
+    assert_eq!(entries.len(), 4);
+    for entry in entries {
+        assert_eq!(entry.access_type, AccessType::PlatformAdmin);
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert_eq!(entry.application_scope, "admin");
+        assert_eq!(entry.status, RegistryStatus::Active);
+        assert_eq!(entry.runtime_policy, "admin_platform_permission_middleware");
+        assert_eq!(entry.required_permissions.len(), 1);
+        assert!(entry.required_permissions[0].starts_with("platform.scheduler."));
+        assert_eq!(entry.handler_module, "src/routes/scheduler.rs");
+        let expected_mount = match entry.operation_id.as_str() {
+            "platform.scheduler.catalog.list" | "platform.scheduler.tasks.get" => {
+                "scheduler_admin_routes"
+            }
+            "platform.scheduler.tasks.enqueue" | "platform.scheduler.tasks.cancel" => {
+                "human_admin_scheduler_routes"
+            }
+            other => panic!("unexpected scheduler operation: {other}"),
+        };
+        assert_eq!(entry.mount_constructor, expected_mount);
+    }
+}
+
+#[test]
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);

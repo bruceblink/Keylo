@@ -19,12 +19,17 @@ pub fn scheduler_admin_routes() -> Router<AppState> {
             get(list_scheduler_catalog_handler),
         )
         .route(
-            "/v1/admin/scheduler/tasks",
-            post(enqueue_scheduler_task_handler),
-        )
-        .route(
             "/v1/admin/scheduler/tasks/{task_id}",
             get(get_scheduler_task_handler),
+        )
+}
+
+/// Mount scheduler mutations for named human platform administrators.
+pub fn human_admin_scheduler_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/v1/admin/scheduler/tasks",
+            post(enqueue_scheduler_task_handler),
         )
         .route(
             "/v1/admin/scheduler/tasks/{task_id}/cancel",

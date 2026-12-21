@@ -1290,12 +1290,12 @@
     },
     {
       "source_path": "src/routes/scheduler.rs",
-      "line_number": 25,
+      "line_number": 30,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/scheduler.rs",
-      "line_number": 29,
+      "line_number": 34,
       "declaration_text": ".route("
     },
     {
