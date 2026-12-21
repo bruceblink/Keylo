@@ -37,7 +37,7 @@ git push origin "refs/tags/v$VERSION"
 
 [独立 Release 工作流](../../.github/workflows/release.yml)：
 
-1. 校验附注 Tag、Cargo.toml/Cargo.lock/CHANGELOG 版本一致、Tag 提交可达 main、精确 SHA 的最新 main push CI 及四项 job 成功；拒绝已存在的 Release 和不递增的稳定版本。手动运行只允许选中目标 Tag 本身，避免以其他 ref 的工作流签名。
+1. 校验附注 Tag、Cargo.toml/Cargo.lock/CHANGELOG 版本一致、Tag 提交可达 main、精确 SHA 的最新 main push CI 及四项 job 成功；拒绝已存在的 Release 和不递增的稳定版本。正常发布只允许在目标 Tag 上运行工作流，避免以其他 ref 生成签名。若 Tag 发布已完成签名和候选镜像、但后续资产步骤失败，只能从 `main` 载入恢复工作流、检出同一不可变 Tag，并显式提供与源码 SHA 匹配的既有 candidate 标签；恢复路径不得重新构建或重新签发分支身份。
 2. 构建 linux/amd64 scratch 运行镜像，先推唯一 candidate 标签；开启 BuildKit SBOM 和 provenance。不得在此阶段推正式版本或 latest。
 3. 从 GHCR 以 digest 拉取候选镜像，检查可执行文件报告的版本与 Tag 一致，并使用现有隔离生产 Compose 验收脚本验证真实 PostgreSQL、Redis、启动、readiness、重启、OAuth/MFA/JWT 等既有用例。失败即停止。
 4. 对镜像 index digest 执行 Cosign keyless 签名与验签。限制 GitHub OIDC issuer 为 `https://token.actions.githubusercontent.com`，证书身份为 `https://github.com/bruceblink/Keylo/.github/workflows/release.yml@refs/tags/<tag>`。不得使用宽泛正则替代身份约束。

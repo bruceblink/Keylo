@@ -1,14 +1,14 @@
 # Keylo 生产部署手册
 
-适用范围：单实例 Keylo、PostgreSQL、Redis，linux/amd64 scratch 镜像。当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。当前计划版本为 `v3.0.0-rc.2`（版本准备日期 2026-12-21）；代码基线 `f56d91b` 的精确 main CI run `50674797146` 四项 job 已成功，但尚未创建 Tag、GitHub Release、GHCR candidate 或已验收候选镜像。原 `v3.0.0-rc.1` 发布准备已解除冻结、未发布；不得按原准备说明直接部署或创建 Tag。参见 [原候选版升级说明](UPGRADE_3_0_0_RC_1.md)，仅保留历史范围，新的版本须重新准备及验收。历史版本没有新规范的 Cosign 签名证据，使用前需记录遗留风险；新版本必须满足 [Release 规范](RELEASE_POLICY.md)。不承诺多实例滚动升级、arm64 或跨区域高可用。
+适用范围：单实例 Keylo、PostgreSQL、Redis，linux/amd64 scratch 镜像。当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)，已验收预发布版本为 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2)。rc.2 的已验收镜像 digest 为 `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`，Tag、GHCR、SBOM、provenance、Cosign 和 GitHub Release 已有远端证据。生产部署未执行；本手册不把 Release 验收当作生产切换。原 `v3.0.0-rc.1` 发布准备已解除冻结、未发布；不得按原准备说明直接部署或创建 Tag。参见 [原候选版升级说明](UPGRADE_3_0_0_RC_1.md)，仅保留历史范围，新的版本须重新准备及验收。历史版本没有新规范的 Cosign 签名证据，使用前需记录遗留风险；新版本必须满足 [Release 规范](RELEASE_POLICY.md)。不承诺多实例滚动升级、arm64 或跨区域高可用。部署前先运行[生产部署前检查](DEPLOYMENT_PREFLIGHT.md)。
 
 ## 1. 选择发布产物
 
-从 GitHub Release 的验收记录获取完整镜像 digest，不将 `latest`、候选标签或仓库 main 当成已发布版本。以下示例必须将 TAG、DIGEST 替换为实际已验收值；不要把占位符当成镜像。
+从 GitHub Release 的验收记录获取完整镜像 digest，不将 `latest`、候选标签或仓库 main 当成已发布版本。示例使用已验收的 rc.2；更换版本时必须同时更换 Tag 和 digest，并重新完成全部验收。
 
 ```bash
-TAG=填写正式Tag
-DIGEST=sha256:填写已核验的摘要
+TAG=v3.0.0-rc.2
+DIGEST=sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb
 export KEYLO_IMAGE="ghcr.io/bruceblink/keylo@$DIGEST"
 docker buildx imagetools inspect "ghcr.io/bruceblink/keylo:$TAG"
 docker pull --platform linux/amd64 "$KEYLO_IMAGE"
@@ -105,7 +105,7 @@ Redis 状态迁移、回滚或多实例高可用保证。
 ## 5. 升级与回退
 
 1. 暂停写入，备份 PostgreSQL（含 SQLx 账本）、Redis、JWT/MFA 密钥、凭据与实际配置，在隔离环境完成恢复演练。
-2. 阅读目标版本 CHANGELOG、Release 及特定升级说明。v2.1.2 到 v2.2.0 见 [专用升级说明](UPGRADE_2_2_0.md)；原 v2.2.0 到 v3.0.0-rc.1 的 [候选版专用升级说明](UPGRADE_3_0_0_RC_1.md) 仅为未发布的历史准备范围；当前计划的 v3.0.0-rc.2 仍未发布，必须在版本准备完成并取得独立证据后重新评估全部迁移和兼容性。先排空旧版 OAuth 流程，不允许混合版本处理授权事务。
+2. 阅读目标版本 CHANGELOG、Release 及特定升级说明。v2.1.2 到 v2.2.0 见 [专用升级说明](UPGRADE_2_2_0.md)；原 v2.2.0 到 v3.0.0-rc.1 的 [候选版专用升级说明](UPGRADE_3_0_0_RC_1.md) 仅为未发布的历史准备范围；v3.0.0-rc.2 已有 Release 和 digest 证据，但生产部署与历史数据迁移仍未执行，必须在独立授权和受控窗口内重新评估迁移与兼容性。先排空旧版 OAuth 流程，不允许混合版本处理授权事务。
 3. 停止旧实例，保持项目名、数据卷、密钥及 issuer，使用新 digest 重建 keylo 服务，执行迁移与运行验收。避免混合版本写入。
 4. 若失败，停止新版本，保留脱敏诊断，按经过演练的恢复点恢复旧数据库、Redis、密钥和配置，再启动旧 digest。不要直接让旧二进制连接已迁移数据库；评估恢复点后的写入损失。
 
