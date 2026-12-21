@@ -6083,8 +6083,16 @@ mod tests {
     #[tokio::test]
     async fn test_machine_api_key_is_explicit_scoped_rotatable_and_live() {
         let pool = setup_organization_test_pool().await;
-        let server = setup_database_test_server().await;
         let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let human_username = format!("machine-key-human-{suffix}");
+        let human_password = "MachineKeyHuman#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
         let organization_a = db::create_organization(
             &pool,
             &format!("machine-http-a-{suffix}"),
@@ -6259,12 +6267,38 @@ mod tests {
             .await;
         assert_eq!(query_key.status_code(), StatusCode::UNAUTHORIZED);
 
-        let rotated = server
+        let machine_rotate = server
             .post(&format!(
                 "{key_path}/{key_id}/rotate?organization_id={}",
                 organization_a.id
             ))
             .add_header("Authorization", format!("Bearer {admin_token}"))
+            .json(&json!({}))
+            .await;
+        assert_eq!(machine_rotate.status_code(), StatusCode::FORBIDDEN);
+
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let human_without_factor = server
+            .post(&format!(
+                "{key_path}/{key_id}/rotate?organization_id={}",
+                organization_a.id
+            ))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({}))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let rotated = server
+            .post(&format!(
+                "{key_path}/{key_id}/rotate?organization_id={}",
+                organization_a.id
+            ))
+            .add_header("Authorization", format!("Bearer {human_token}"))
             .json(&json!({}))
             .await;
         rotated.assert_status_ok();
@@ -6291,7 +6325,7 @@ mod tests {
                 "{key_path}/{key_id}?organization_id={}",
                 organization_a.id
             ))
-            .add_header("Authorization", format!("Bearer {admin_token}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
             .json(&json!({ "reason": "Retired after rotation" }))
             .await;
         revoked.assert_status_ok();
@@ -6335,6 +6369,23 @@ mod tests {
         .await
         .expect("Failed to inspect machine audit logs");
         assert!(audited >= 5, "Machine lifecycle and use must be audited");
+
+        let expected_actor = format!("user:{human_username}");
+        let human_rotation_audits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM audit_logs
+             WHERE event_type IN ('machine.api_key.rotated', 'machine.api_key.revoked')
+               AND actor = $1
+               AND detail LIKE $2",
+        )
+        .bind(&expected_actor)
+        .bind(format!("%principal_id={device_principal_id}%"))
+        .fetch_one(&pool)
+        .await
+        .expect("Human machine-key audit lookup should succeed");
+        assert_eq!(
+            human_rotation_audits, 2,
+            "Rotation and revocation must record the named human actor"
+        );
     }
 
     /// Unknown API keys must hit the global limiter before expensive verification.

@@ -315,6 +315,8 @@ fn notice_permission(method: &Method, segments: &[&str]) -> Option<&'static str>
 fn principal_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
     match segments {
         [] | [_] if *method == Method::GET => Some("admin.principals.read"),
+        [_, "api-keys", _, "rotate"] if *method == Method::POST => Some("admin.principals.write"),
+        [_, "api-keys", _] if *method == Method::DELETE => Some("admin.principals.write"),
         [_, "roles"] if *method == Method::GET => Some("admin.rbac.bindings.read"),
         [_, "roles"] if *method == Method::POST => Some("admin.rbac.bindings.write"),
         [_, "roles", _] if *method == Method::DELETE => Some("admin.rbac.bindings.write"),
@@ -743,6 +745,16 @@ mod operation_permission_tests {
                 Method::POST,
                 "/v1/admin/security/jwt-keys/rotate",
                 "platform.jwt.manage",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/principals/principal-id/api-keys/key-id/rotate",
+                "admin.principals.write",
+            ),
+            (
+                Method::DELETE,
+                "/v1/admin/principals/principal-id/api-keys/key-id",
+                "admin.principals.write",
             ),
         ];
         for (method, path, expected) in cases {

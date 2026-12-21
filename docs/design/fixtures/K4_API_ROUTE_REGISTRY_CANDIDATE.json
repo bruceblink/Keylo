@@ -151,6 +151,40 @@
       "runtime_policy": "admin_platform_permission_middleware"
     },
     {
+      "operation_id": "platform.machine.api_keys.rotate",
+      "method": "POST",
+      "path_template": "/v1/admin/principals/{principal_id}/api-keys/{key_id}/rotate",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "admin.principals.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "human_admin_routes",
+      "route_declaration": "post(rotate_platform_api_key_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.machine.api_keys.revoke",
+      "method": "DELETE",
+      "path_template": "/v1/admin/principals/{principal_id}/api-keys/{key_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "admin.principals.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "human_admin_routes",
+      "route_declaration": "delete(revoke_platform_api_key_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
       "operation_id": "platform.jwt.rotate",
       "method": "POST",
       "path_template": "/v1/admin/security/jwt-keys/rotate",

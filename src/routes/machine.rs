@@ -35,7 +35,7 @@ struct MachinePaginationQuery {
     offset: Option<i64>,
 }
 
-/// Mounts platform-admin machine identity and API-key lifecycle endpoints.
+/// Mounts platform-admin machine identity and API-key creation/list endpoints.
 pub fn machine_admin_routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -50,6 +50,12 @@ pub fn machine_admin_routes() -> Router<AppState> {
             "/v1/admin/principals/{principal_id}/api-keys",
             get(list_platform_api_keys_handler).post(create_platform_api_key_handler),
         )
+}
+
+/// Mounts platform API-key rotation and revocation for named human administrators.
+/// Creation and listing remain available through the machine-admin route group.
+pub fn human_admin_routes() -> Router<AppState> {
+    Router::new()
         .route(
             "/v1/admin/principals/{principal_id}/api-keys/{key_id}/rotate",
             post(rotate_platform_api_key_handler),
