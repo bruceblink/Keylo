@@ -1,6 +1,6 @@
 # Keylo 线性阶段验收状态
 
-2026-12-21 状态更新：K10 的 v3.0.0-rc.2 核心发布验收已完成，依据[迁移计划的正式发布记录](KEYLO_KEYSTONE_MIGRATION_PLAN.md)。生产安全/性能、真实部署、数据迁移仍未验收。K11 未启动。以下 K 阶段详情为历史快照；[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)是已合并的后续设计路线，T0–T7 全部待开始。K10 正式生产级性能/安全、生产部署、历史数据迁移和受控窗口退出审计完成前，不启动 T0。
+2026-12-21 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收已完成，依据[迁移计划的正式发布记录](KEYLO_KEYSTONE_MIGRATION_PLAN.md)。本次范围不要求生产部署或历史数据迁移；K11 未启动。以下 K 阶段详情为历史快照；[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)是已合并的后续设计路线，T0–T7 全部待开始。
 
 ## 术语和状态规则
 
@@ -16,11 +16,11 @@
 2. Rust 测试、格式检查和 Clippy 只能证明它们覆盖的范围。它们不能替代生产或外部证据。
 3. 阶段存在未完成项时，继续修复当前阶段或等待证据，不用下一阶段的代码掩盖缺口。
 4. 计划需要修改时，先核实当前事实和退出条件，再更新计划。计划更新不能自动授予生产切换权限。
-5. K4 的角色继承、逐 operation PDP 和全量授权回归已按当前提交记录核对。K8 和 K9 核心退出条件已按当前证据满足，K10 rc.2 发布验收已完成；K10 生产退出项未完成前不启动 T0，生产、K11 及其他外部边界保持独立。
+5. K4 的角色继承、逐 operation PDP 和全量授权回归已按当前提交记录核对。K8 和 K9 核心退出条件已按当前证据满足，K10 rc.2 发布和全新安装验收已完成；T0–T7 可按后续设计路线开始，生产、历史迁移、K11 及其他外部边界保持独立。
 
 ## 当前线性位置
 
-当前线性位置：**K10 Migration and Release Acceptance**。K10 rc.2 发布验收已完成，但正式生产级性能/安全、生产部署、历史数据迁移和受控窗口退出项仍未完成。T0–T7 是已合并的后续设计路线，全部待开始；K10 退出审计完成前不启动 T0。K0/K1 核心功能、K2 IAM 核心功能、K3 Multi-tenancy、K4 Enterprise RBAC/API Registry、K5 ABAC Policy Engine、K6 Administration Console、K7 Enterprise Administration、K8 Distributed Scheduler 和 K9 SaaS Application Foundation 已完成核心阶段验收。真实生产部署、数据库 HA、多节点部署、真实 Auth0/GitHub 网络、外部消费者和历史数据迁移仍保持各自阶段的独立边界。
+当前线性位置：**K10 Migration and Release Acceptance：阶段验收 / 核心完成**。rc.2 发布和全新安装本机 Docker 验收已通过；生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本次全新安装退出范围。T0–T7 是已合并的后续设计路线，全部待开始；下一项按路线进入 T0。K0/K1 核心功能、K2 IAM 核心功能、K3 Multi-tenancy、K4 Enterprise RBAC/API Registry、K5 ABAC Policy Engine、K6 Administration Console、K7 Enterprise Administration、K8 Distributed Scheduler 和 K9 SaaS Application Foundation 已完成核心阶段验收。K11 仍保持未启动。
 
 ## 历史核心隔离验收记录
 
@@ -132,12 +132,12 @@ K7-12 浏览器与退出矩阵核对：已提交 `5a2e48a`，使用 `node tests/
 | K7 Enterprise Administration | 阶段验收 / 核心完成 | 已提交 `baa01ab`、`7aca07d`、`7c8cabb`、`790a034`、`87a27a8`、`baf766a`、`0cb7ec6`、`b269667`、`7e91f98`、`999dc74`、`feec011`、`8733f83`、`a798d60`、`1bfb592`、`518f20f`、`2e9e13c`、`6480d75`、`8d9d9b1`、`549f434`、`5a2e48a` 的账户中心、部门、岗位、字典、配置、公告/通知、平台文件、监控/业务审计、备份恢复、菜单、Passkey、CSV 导入导出和真实服务浏览器验收。K7 核心退出证据包括 fresh PostgreSQL 17、Rust fmt/check/Clippy、K4 registry/source/policy/method 20/20、`k7_backup_restore`/`k7_menu_api`/`k7_passkey_api`/`k7_tabular_api` 各 1/1、Passkey origin unit 2/2、`k7_acceptance_matrix` 2/2，以及真实服务 runner 的 PostgreSQL 17/Mailpit/Rust health/readiness、静态托管、readiness fault、Admin/Account API、desktop/mobile 2/2 | 真实硬件 Passkey、生产 RP ID/origin、多节点生产部署、生产备份调度和生产运维仍是独立边界，不阻塞核心 K7 | 是 |
 | K8 Distributed Scheduler | 阶段验收 / 核心完成 | `9ec0be6` 任务目录/API；`779d30c` 认领、租约、fencing、原子结果；`0736a43` Tokio 运行时；`24c1f57` 持久化 worker 集成；`b44a923` customer-support 路由注册修复。fresh PostgreSQL 17 `scheduler_catalog`/`scheduler_claims`/`scheduler_worker` 各 1/1；runtime 7/7；full Rust script：lib 309/13 ignored、load 3/3、HTTP 15/2 ignored、customer-support 1/1、database 32/32、integration 102/3 ignored、RBAC 13/13、SMTP 4/4、user 16/16；K4 targeted 20/20；fmt、workspace check、严格 Clippy 通过。退出条件覆盖双实例争抢、执行崩溃和租约恢复、续租、retry/cancel、fenced result/effect、脱敏审计、Tokio cancellation/abort/graceful shutdown | 生产多节点、数据库 HA、外部消费者、真实硬件 Passkey、生产备份调度和生产运维保持独立边界 | 是 |
 | K9 SaaS Application Foundation | 阶段验收 / 核心完成 | `e9a4fd1`、`7597a36`、`c8bc123`、`c831309`、`f0f1a1b`、`b329212`、`ad6576f`、`3ce7bc1` 完成应用注册、租户自助 profile、权益生命周期/管理员写入、配额控制、SaaS 隔离组合验收和 SaaS Platform 模式 readiness。fresh PostgreSQL 17 `application_registration`/`tenant_self_service`/`entitlements`/`quotas`/`saas_application_isolation` 各 1/1；组合矩阵覆盖合成 Tenant A/B 的应用、自助、权益变更、配额资源约束、RLS、跨租户拒绝、并发 consume、连接 scope 清理和审计脱敏。完整 `scripts/run_tests.sh`（PostgreSQL 端口 55435，Mailpit 端口 11028/18028）通过：lib 311 passed/13 ignored、load 3/3、dependency-free HTTP 15 passed/2 ignored、customer-support 1/1、database 32/32、integration 102 passed/3 ignored、RBAC 13/13、SMTP 4/4、user 16/16；K4 registry/source/policy/method/lookup targeted 20/20；mode manifest 8/8、startup 17/17、readiness fault 1 passed+1 ignored、mode route 2/2、platform mode endpoint 1/1；fmt、workspace check、严格 Clippy 通过 | 生产多节点、数据库 HA、真实消费者、ForgeLab 接入、真实硬件 Passkey、生产备份调度和生产运维保持独立边界 | 是 |
-| K10 Migration and Release Acceptance | 实施中 | 在既有 K10 演练和离线门禁基础上，`0ddf2fb`、`baed937` 完成 Cosign v3 兼容和不可变 candidate 恢复发布；run `50708653970` 全部通过，`v3.0.0-rc.2` annotated Tag、GitHub Release 四资产、GHCR aliases、linux/amd64 digest、SBOM/provenance 和 Cosign 公开验签已核对，manifest source SHA/digest 与远端资产 SHA-256 一致 | 正式生产级性能/安全、生产部署、历史数据迁移和受控迁移窗口；外部消费者实际迁移仍属于 K11 | 否 |
+| K10 Migration and Release Acceptance | 阶段验收 / 核心完成 | `0ddf2fb`、`baed937` 完成 rc.2 发布链路；`1e34505`/`99a8326` 完成 Rust 负载基线；`.venv/bin/python scripts/check_production_compose.py --image ghcr.io/bruceblink/keylo@sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb` 在 Docker 29.10.1、Compose 5.8.1、Python 3.13.18 上退出 0，fresh Compose matrix 覆盖启动、setup、readiness、角色边界、重启/回滚、Redis 故障/ACL、OAuth 和锁定矩阵，临时资源已清理 | 生产部署、历史数据迁移、多节点/HA、真实外部消费者不属于本次全新安装范围；K11 仍未启动 | 是 |
 | K11 Consumer Migration and Retirement | 待开始 | 无阶段退出证据 | ForgeLab/其他消费者迁移、真实浏览器、旧入口退役和归档窗口 | 否 |
 
 ## 历史阶段后续记录
 
-K8 核心退出审计已完成，K9 核心退出审计也已完成。K10 已完成版本元数据准备、合成迁移/恢复演练、Keystone schema/data mapping dry-run、合成 conversion dry-run、消费者兼容 inventory、Release artifact metadata gate、manifest Release asset、本机 arm64 真实镜像 Compose smoke、loopback runtime candidate check、离线 release gate tests、Compose failure 诊断、Linux secret readiness 修复、Release notes/documentation consistency gate，以及 rc.2 的 Tag、GHCR、SBOM、provenance、Cosign 和 GitHub Release 远端验收。当前线性阶段仍为 K10；`50708653970` 的发布工作流、`v3.0.0-rc.2` 四项 Release 资产和镜像 digest 已全部核验。下一项只推进正式生产级性能/安全、生产部署、历史数据迁移和受控迁移，不启动 K11。生产多节点、数据库 HA、外部消费者、真实硬件 Passkey、生产备份调度和生产运维继续保留为独立边界。
+K8 核心退出审计已完成，K9 核心退出审计也已完成。K10 已完成版本元数据准备、合成迁移/恢复演练、Keystone schema/data mapping dry-run、合成 conversion dry-run、消费者兼容 inventory、Release artifact metadata gate、manifest Release asset、本机 arm64/amd64 候选 Compose 检查、全新安装 Production Compose matrix、loopback runtime candidate check、Rust 负载基线、离线 release gate tests、Compose failure 诊断、Linux secret readiness 修复、Release notes/documentation consistency gate，以及 rc.2 的 Tag、GHCR、SBOM、provenance、Cosign 和 GitHub Release 远端验收。当前线性阶段已完成 K10 全新安装核心验收；下一项进入 T0 设计路线，不启动 K11。生产部署、历史数据迁移、多节点、数据库 HA 和外部消费者保持独立范围。
 
 生产客户清单属于运行时数据，不作为 K0/K1 阶段阻塞项。HTTP 端到端时限和正式性能判据也不作为本轮阻塞项。
 

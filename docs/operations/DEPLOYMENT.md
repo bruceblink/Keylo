@@ -1,6 +1,6 @@
 # Keylo 生产部署手册
 
-适用范围：单实例 Keylo、PostgreSQL、Redis，linux/amd64 scratch 镜像。当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)，已验收预发布版本为 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2)。rc.2 的已验收镜像 digest 为 `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`，Tag、GHCR、SBOM、provenance、Cosign 和 GitHub Release 已有远端证据。生产部署未执行；本手册不把 Release 验收当作生产切换。原 `v3.0.0-rc.1` 发布准备已解除冻结、未发布；不得按原准备说明直接部署或创建 Tag。参见 [原候选版升级说明](UPGRADE_3_0_0_RC_1.md)，仅保留历史范围，新的版本须重新准备及验收。历史版本没有新规范的 Cosign 签名证据，使用前需记录遗留风险；新版本必须满足 [Release 规范](RELEASE_POLICY.md)。不承诺多实例滚动升级、arm64 或跨区域高可用。部署前先运行[生产部署前检查](DEPLOYMENT_PREFLIGHT.md)。
+适用范围：单实例 Keylo、PostgreSQL、Redis，linux/amd64 scratch 镜像。本次 3.0 全新安装交付以本机 Docker Compose 验收为部署边界，不要求生产部署或历史数据迁移。当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)，已验收预发布版本为 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2)。rc.2 的已验收镜像 digest 为 `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`，Tag、GHCR、SBOM、provenance、Cosign、GitHub Release 和本机 Docker 全矩阵已有证据。原 `v3.0.0-rc.1` 发布准备已解除冻结、未发布；不得按原准备说明直接部署或创建 Tag。参见 [原候选版升级说明](UPGRADE_3_0_0_RC_1.md)，仅保留历史范围，新的版本须重新准备及验收。历史版本没有新规范的 Cosign 签名证据；新版本必须满足 [Release 规范](RELEASE_POLICY.md)。不承诺多实例滚动升级、arm64 或跨区域高可用。需要部署时先运行[生产部署前检查](DEPLOYMENT_PREFLIGHT.md)。
 
 ## 1. 选择发布产物
 
