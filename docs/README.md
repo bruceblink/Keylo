@@ -6,6 +6,7 @@
 
 - [Keylo Platform 3.0 总体架构设计规范](design/KEYLO_PLATFORM_3_ARCHITECTURE.md)
 - [Keylo 统一身份、访问与信任架构规范](design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)
+- [Keylo T0 安全架构与可复现基线](design/KEYLO_T0_BASELINE.md)：源码盘点、威胁模型和 T0 退出条件；不代表新功能已实现。
 - [Keylo 统一身份、访问与信任开发计划](plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)：T0–T7 后续设计路线，当前全部待开始。
 - [Keylo 与 Keystone Phoenix 合并迁移开发计划](plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)：历史 K0–K11 验收与独立迁移边界。
 

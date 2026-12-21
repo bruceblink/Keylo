@@ -1,0 +1,146 @@
+# Keylo T0 安全架构与可复现基线
+
+## 术语和命名规则
+
+| Term | 中文 | 职责 | 排除项 |
+| --- | --- | --- | --- |
+| IAM | 身份与访问管理 | 管理主体、认证、会话和访问策略 | 不负责 CA 私钥管理或业务服务内部授权实现 |
+| Principal | 主体 | 表示人类、服务、设备或客户端的稳定身份 | 不等同于一次性证书、令牌或浏览器会话 |
+| PEP | 策略执行点 | 在请求入口执行认证后的访问检查 | 不以页面隐藏代替入口检查 |
+| PDP | 策略决策点 | 根据主体、资源、操作和范围计算访问结果 | 不接受调用方自报的可信属性 |
+| Trust boundary | 信任边界 | 定义网络、凭据、数据库和任务之间的信任转换位置 | 不表示边界内的所有输入都已验证 |
+| Proxy headers | 代理转发头 | 由受控代理传递客户端网络信息的 HTTP 头 | 普通客户端提供的头不能改变身份或安全决策 |
+| Secret / key | 密文凭据 / 密钥材料 | 用于认证、加密或签名的敏感输入 | 不进入日志、响应、指标或普通审计明细 |
+
+命名规则：固定协议名使用 HTTP、TLS、mTLS、OAuth、OIDC、JWT、PKI、CA、PEP 和 PDP。使用 `Principal` 表示稳定主体，使用 `tenant_id` 表示数据库映射得到的租户标识，使用 `operation_id` 表示接口登记标识。源码标识符保持原样。
+
+日期：2026-12-21。基线提交：`ebbd2d60b7c422ab556530804ee0e9b301a33758`。状态：T0 设计与证据切片，未实现新的 TLS、mTLS 或 PKI 功能。
+
+## 1. 范围和证据边界
+
+本文只整理当前源码中的安全入口、数据流和已存在的保护措施。本文不授予生产访问权限，不声明新协议已经支持，也不替代实际互操作验收。证据来自源码、现有 Rust 测试、隔离 Docker Compose 验收和当前部署文档。未执行生产网络、生产凭据、外部 CA、真实代理或真实工作负载身份测试。
+
+T0 的当前目标是冻结威胁模型、依赖审查范围、可复现测量环境和最小安全不变量。T1 以前不得把设计目标写入 Discovery、API 参考、部署能力清单或 Release 说明。
+
+## 2. 当前系统入口盘点
+
+| 领域 | 当前源码事实 | 已有保护 | 仍需在 T0/T1 明确的边界 |
+| --- | --- | --- | --- |
+| Listener | `src/main.rs` 使用 `tokio::net::TcpListener` 绑定 `SERVER_ADDR`/`SERVER_PORT`，再交给 `axum::serve`。 | 启动时先解析配置并检查数据库、Redis 和模式依赖；生产配置失败时退出。 | 当前 listener 不是 TLS listener。需要冻结 TLS 终止位置、协议版本、证书加载和明文拒绝规则。 |
+| HTTP proxy headers | `src/handlers/auth.rs` 的 `extract_client_ip` 只有在 `TRUST_PROXY_HEADERS=true` 时读取 `x-forwarded-for` 和 `x-real-ip`，否则使用 `ConnectInfo<SocketAddr>`。 | 代理头值必须能解析为 IP；无效值回退到对端地址；默认不信任代理头。 | 需要登记受控代理网络、直连绕过、代理链和 header 注入负例。代理头不得构造 Principal、租户或证书身份。 |
+| Bearer authentication | 认证入口使用 `Authorization: Bearer`，并在路由或 middleware 中执行 JWT、主体、租户和权限检查。 | `operation_id` 登记、路由 PDP、中间件和数据库租户范围共同限制访问；匿名和错误凭据有回归测试。 | 需要明确证书身份与 Bearer Token 的组合规则。未来 mTLS 不得自动提升业务权限。 |
+| Client credentials | `/v1/auth/token`、`/v1/admin/token`、服务令牌和 OIDC token 路径当前使用 client secret 认证。 | secret 使用哈希或密文存储边界，轮换会撤销相关会话；敏感字段有脱敏测试。 | 人类管理员、工作负载和客户端凭据需要分开建模。RFC 8705 及证书绑定 Token 尚未实现。 |
+| JWT keys | `src/config.rs` 从显式环境变量或指定文件读取 JWT 密钥；缺少配置时可按配置生成文件。 | 显式路径不会静默回退；空或不可读文件失败；调试格式会隐藏密钥；生产 Compose 使用受保护的 key 目录。 | 需要冻结密钥来源、轮换、恢复和文件权限矩阵。新 CA 私钥不能复用 JWT key 目录或普通 HTTP handler。 |
+| OAuth/OIDC | OAuth state、browser proof、provider secret 和 callback 由 `src/routes/oauth.rs`、`src/routes/oidc.rs`、`src/handlers/identity.rs` 处理。 | state 绑定用途、provider、版本和 browser proof；重放、过期、错误 provider 和 Redis 故障有测试。 | 上游 TLS、代理、外呼证书验证和外部身份映射仍需 T0 记录；不能把 client secret 认证写成证书认证。 |
+| Tenant context | 组织 membership 经过数据库查询后映射到 `tenant_id`；RLS 和显式 Tenant/Global scope 已接入多个路径。 | 跨租户请求、缺少 scope、disabled membership 和未知组织默认拒绝；数据库触发器和 Rust 测试覆盖主要路径。 | 需要列出所有外呼、后台任务和新 TLS 身份路径的租户来源，禁止从证书 SAN 或 HTTP 头直接接受租户。 |
+| Route authorization | `src/api_registry.rs` 登记 `operation_id`、方法、路径、来源和策略；`src/routes/authorization.rs` 提供授权检查入口。 | 运行时 PDP、RBAC、ABAC、BOLA/BFLA 和方法/路径矩阵已完成核心验收。 | 新的 Trust/PKI 路由必须先登记 operation、认证强度、租户要求、审计和失败行为。 |
+| Background tasks | `src/scheduler_runtime.rs` 使用 Tokio task、取消令牌、持久认领和 fencing；部分 handler 使用 `tokio::spawn` 写审计或发送异步任务。 | 持久任务有取消、恢复、fencing 和幂等测试；审计异步失败会记录固定警告。 | 需要为签发、证书续期、撤销分发和 trust bundle 更新定义任务领取、处理期限、重试和未知结果处理。 |
+| Outbound dependencies | PostgreSQL、Redis、SMTP 和 OIDC 上游通过配置连接；启动检查会验证数据库和必要的 Redis readiness。 | DSN 日志脱敏，生产数据库使用 migrator/runtime 分离；OAuth state 和安全状态可选择 PostgreSQL backend。 | 外呼 TLS、CA bundle、服务器名称验证、代理配置和失败时的拒绝策略未形成统一矩阵。 |
+
+## 3. 资产和信任边界
+
+### 3.1 资产
+
+- JWT active/passive key、MFA seed、数据库加密密钥、Redis 凭据、SMTP/OIDC provider secret。
+- User、Principal、Organization、Tenant、Membership、client、service 和 device 身份记录。
+- OAuth state、browser proof、refresh session、撤销记录、授权审计和任务状态。
+- API route registry、operation policy、ABAC policy、RLS scope 和配置模式。
+- 未来的 trust domain、certificate profile、issuer、CSR、证书、CRL 和 trust bundle。
+
+### 3.2 边界
+
+1. **网络入口边界**：客户端到 Axum listener；当前由 TCP 监听承载，尚未由 TLS/mTLS 保护。
+2. **代理边界**：受控代理到 Keylo 的 HTTP hop；只有显式配置时才接受代理转发头，必须阻止直连绕过。
+3. **身份边界**：请求中的 client secret、Bearer Token、Principal 和租户映射；调用方输入不能直接成为授权属性。
+4. **数据边界**：Keylo runtime、migrator、PostgreSQL、Redis 和密钥文件之间的权限分离；runtime 不应获得迁移写入能力。
+5. **任务边界**：HTTP 请求、持久任务、signer 或外部 CA provider 之间的任务输入和结果确认；未知签名结果必须隔离并查证。
+6. **审计边界**：安全事件、业务审计和运行日志；敏感值只保留固定脱敏结果和必要的关联标识。
+
+## 4. 威胁场景和当前处置
+
+| 编号 | 场景 | 当前处置 | T0 未决项 |
+| --- | --- | --- | --- |
+| T0-01 | 客户端伪造 `X-Forwarded-For`，影响限流、锁定或审计来源。 | 默认不信任代理头；仅在显式配置下解析合法 IP。 | 定义受控代理地址、可信 hop 数和直连拒绝矩阵。 |
+| T0-02 | client secret、admin secret 或 service secret 泄露后获取过高权限。 | secret 通过哈希/密文边界保存，轮换撤销会话；admin 路由有 operation PDP。 | 人类管理员与工作负载身份分离；高风险操作需要近期认证和独立审计。 |
+| T0-03 | JWT 私钥路径错误、空文件或启动时静默生成新密钥。 | 显式路径错误失败；生成行为受配置控制；日志隐藏密钥材料。 | 冻结生产密钥来源、轮换和恢复策略；设计 CA 私钥隔离。 |
+| T0-04 | OAuth state、browser proof 或 callback 被重放、替换或跨 provider 使用。 | state 绑定用途、provider、版本和 browser proof；过期、重放、错误版本拒绝。 | 统一记录外呼 TLS、代理和身份映射条件；未来机器证书不能绕过 state 规则。 |
+| T0-05 | 请求携带任意 `tenant_id`，读取或修改其他租户数据。 | Tenant 从 active membership 和数据库组织映射派生；RLS、scope helper 和跨租户负例已覆盖主要路径。 | 新 workload identity 必须从注册记录映射租户，不接受 SAN 或请求体自报。 |
+| T0-06 | 路由存在但缺少 operation policy，或方法变体绕过 PDP。 | API registry 检查 operation、方法、路径和 policy；HTTP/Rust 矩阵已覆盖核心路由。 | 新 Trust/PKI 模块必须在启动和发布前完成 registry、policy、audit 和方法矩阵。 |
+| T0-07 | 后台任务重复执行、取消后写入或 signer 结果未知。 | scheduler 使用持久认领、fencing、取消和幂等；现有任务有恢复测试。 | 证书签发任务必须区分安全重试、未知签名结果和撤销补偿。 |
+| T0-08 | 外呼连接不验证服务身份，或错误代理改变远端身份。 | 当前配置记录外呼 URL 和 provider；已有部分 TLS fixture。 | 冻结 PostgreSQL、Redis、SMTP、OIDC 和未来 signer 的 TLS/代理配置矩阵。 |
+| T0-09 | 日志、错误、指标或审计泄露 secret、Token、私钥或个人信息。 | 敏感字段脱敏、错误边界和 Release 日志诊断已有测试。 | 统一字段分类、保留期限、关联标识和 CA/CSR/证书私钥禁止清单。 |
+
+## 5. 最小安全不变量
+
+1. 未验证的客户端输入不能直接决定 Principal、Tenant、角色、证书身份或签发 profile。
+2. 证书或 TLS 握手成功不能直接授予业务权限；业务操作仍必须经过 PEP/PDP、租户范围和审计规则。
+3. 生产运行角色不能执行 SQLx 迁移或创建/删除业务表；迁移由独立的一次性角色执行。
+4. 私钥、client secret、browser proof、Token 和备份密钥不写入日志、响应、指标或普通审计明细。
+5. 认证状态存储、撤销状态、Tenant scope 和授权策略出现未知结果时默认拒绝或保留未知状态，禁止解释为成功。
+6. 代理转发头只有在受控代理边界成立时才可用于来源诊断或限流，不能用于身份升级。
+7. 新 API、后台任务和外呼必须有稳定 operation_id、认证类型、权限策略、租户范围、审计动作和失败行为。
+8. 密钥、信任包、证书和策略版本替换必须先验证新内容，失败不能覆盖有效旧内容。
+
+## 6. 依赖候选审查范围
+
+以下是候选审查范围，不是已选库或已实现功能：
+
+- Rustls/Tokio-Rustls：TLS 1.3、受限 TLS 1.2 互操作、证书链、主机名、客户端证书和热加载边界。
+- X.509/CSR 库：SAN、EKU、Basic Constraints、pathLen、名称限制、序列号和时间偏差验证。
+- KMS/HSM provider：不可导出私钥、签名请求最小权限、超时、未知结果、审计和恢复。
+- SPIFFE/SPIRE：X.509-SVID、Workload API、trust bundle 和 federation 的实际互操作范围。
+- ACME 库或服务：私有 server profile、challenge、账户隔离、nonce 重放和外部 client 的范围。
+
+每个候选都必须检查维护状态、安全历史、许可证、平台支持、默认验证行为、异步取消和错误分类。T0 不引入依赖，不自写密码学，不声明任何候选已支持生产场景。
+
+## 7. 可复现基线
+
+### 7.1 工具和环境
+
+- 主机目标：`aarch64-apple-darwin`。
+- Rust：`rustup run stable rustc -Vv`；当前记录为 Rust `1.100.1`。
+- 数据库：隔离 PostgreSQL 17；Redis 仅在选定 backend 或 Compose matrix 需要时启用。
+- Docker：29.10.1；Docker Compose：5.8.1；本机 Compose 验收使用仓库 `.venv` Python 3.13.18。
+- 固定候选：`ghcr.io/bruceblink/keylo@sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`。
+
+### 7.2 复跑命令
+
+```bash
+rustup run stable rustc -Vv
+cargo fmt --all -- --check
+cargo check --locked --workspace --all-targets
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --test load_test -- --nocapture
+.venv/bin/python scripts/check_production_compose.py \
+  --image ghcr.io/bruceblink/keylo@sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb
+```
+
+当前命令证明代码格式、workspace 编译、严格 Clippy、进程内负载诊断和隔离 Docker Compose matrix 的范围。它不证明生产部署、历史数据迁移、外部 CA、真实代理或真实消费者互操作。
+
+### 7.3 已有基线结果
+
+- Rust `load_test`：3/3；health/error/mixed 的 p50/p95/max 见 K10 计划；预算是隔离诊断预算，不是生产 SLA。
+- 本机 Docker Compose matrix：exit 0；启动、setup、readiness、角色边界、重启/回滚、Redis 故障/ACL、OAuth state、锁定和授权接口约定均通过；临时资源已清理。
+- Release 证据：rc.2 Tag、GHCR digest、SBOM/provenance、Cosign 和四个 Release 资产已独立验收。
+
+## 8. T0 退出条件和下一步
+
+T0 仍未完成。进入 T1 前必须完成并审查：
+
+1. 维护者确认本文件的资产、边界、攻击面和最小安全不变量。
+2. 冻结 listener、代理、外呼、密钥读取、OAuth/机器路径、管理员认证和任务调用图。
+3. 形成依赖候选矩阵，记录安全历史、许可证、平台、默认验证行为和未知结果处理。
+4. 固定合成 CA/CSR/证书负例 fixture 设计，但不生成生产密钥或修改生产 trust bundle。
+5. 固定测量环境、负载命令、p50/p95/p99、CPU/内存、连接池/锁等待和故障预算记录格式。
+6. 为 T1 TLS listener 和人类管理身份切片定义最小差异、回滚和真实进程验收命令。
+
+缺少以上任一项时，不进入 T1，不更新 API/Discovery/部署能力声明，也不生成新版本发布证据。
+
+## 9. 未验证项
+
+- 入站 TLS/mTLS、可信代理链和 RFC 8705 尚未实现或验收。
+- 外部 CA、私有 CA、signer、KMS/HSM、SPIFFE、ACME 和证书撤销传播尚未实现或验收。
+- 真实第三方 IdP、真实浏览器硬件、跨进程 workload 身份和多节点 HA 不属于本切片。
+- 生产凭据、生产数据、生产网络和生产运维日志未访问。
+
+本文是 T0 设计与源码基线证据，不是功能交付或生产验收。
