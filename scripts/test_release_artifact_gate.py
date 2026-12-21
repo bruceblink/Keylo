@@ -82,6 +82,30 @@ class ReleaseArtifactGateTests(unittest.TestCase):
 
     def test_release_workflow_publishes_and_verifies_manifest_asset(self) -> None:
         workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn(
+            "ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}",
+            workflow,
+        )
+        self.assertIn(
+            'GITHUB_REF="refs/tags/$RELEASE_TAG" python3 scripts/release_gate.py "$RELEASE_TAG"',
+            workflow,
+        )
+        self.assertIn('source_sha="${{ steps.version.outputs.sha }}"', workflow)
+        self.assertIn(
+            'candidate=$image:$candidate_tag',
+            workflow,
+        )
+        self.assertIn('existing_candidate_tag:', workflow)
+        self.assertIn(
+            "if: ${{ github.event_name != 'workflow_dispatch' || inputs.existing_candidate_tag == '' }}",
+            workflow,
+        )
+        self.assertIn('Resolve candidate digest', workflow)
+        self.assertIn('docker buildx imagetools inspect --format', workflow)
+        self.assertIn('Existing candidate tag must begin with candidate-$SOURCE_SHA-', workflow)
+        self.assertIn('if [[ -z "$EXISTING_CANDIDATE_TAG" ]]; then', workflow)
+        self.assertIn('git show "$GITHUB_SHA:scripts/release_artifact_gate.py"', workflow)
+        self.assertIn('python3 "$RUNNER_TEMP/release_artifact_gate.py" build', workflow)
         self.assertIn('"$RUNNER_TEMP/keylo-artifact-manifest.json"', workflow)
         self.assertIn(
             '["keylo-artifact-manifest.json","keylo-provenance.json",'

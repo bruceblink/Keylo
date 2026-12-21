@@ -10,6 +10,10 @@ on:
         description: Existing annotated tag; select this exact tag as the workflow ref
         required: true
         type: string
+      existing_candidate_tag:
+        description: Existing candidate image tag to verify and recover without rebuilding
+        required: false
+        type: string
 
 concurrency:
   group: keylo-release
@@ -34,6 +38,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
@@ -42,15 +47,25 @@ jobs:
         id: version
         env:
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
-        run: python3 scripts/release_gate.py "$RELEASE_TAG"
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            GITHUB_REF="refs/tags/$RELEASE_TAG" python3 scripts/release_gate.py "$RELEASE_TAG"
+          else
+            python3 scripts/release_gate.py "$RELEASE_TAG"
+          fi
 
       - name: Derive image coordinates
         id: image
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          source_sha="${{ steps.version.outputs.sha }}"
+          candidate_tag="candidate-$source_sha-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "image=$image" >> "$GITHUB_OUTPUT"
-          echo "candidate=$image:candidate-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "candidate=$image:$candidate_tag" >> "$GITHUB_OUTPUT"
+          echo "candidate_tag=$candidate_tag" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -82,6 +97,7 @@ jobs:
 
       - name: Build and push candidate with SBOM and provenance
         id: build
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.existing_candidate_tag == '' }}
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -102,11 +118,32 @@ jobs:
           cache-from: type=gha,scope=keylo-runtime-amd64
           cache-to: type=gha,scope=keylo-runtime-amd64,mode=max,ignore-error=true
 
+      - name: Resolve candidate digest
+        id: candidate
+        env:
+          IMAGE: ${{ steps.image.outputs.image }}
+          BUILT_DIGEST: ${{ steps.build.outputs.digest }}
+          EXISTING_CANDIDATE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.existing_candidate_tag || '' }}
+          SOURCE_SHA: ${{ steps.version.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$EXISTING_CANDIDATE_TAG" ]]; then
+            if [[ ! "$EXISTING_CANDIDATE_TAG" =~ ^candidate-${SOURCE_SHA}-[0-9]+-[0-9]+$ ]]; then
+              echo "::error::Existing candidate tag must begin with candidate-$SOURCE_SHA- and use the generated candidate format"
+              exit 1
+            fi
+            digest=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$EXISTING_CANDIDATE_TAG" | jq -er '.digest')
+          else
+            digest="$BUILT_DIGEST"
+          fi
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
       - name: Verify exact candidate digest and production Compose
         timeout-minutes: 20
         env:
           IMAGE: ${{ steps.image.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.candidate.outputs.digest }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
@@ -129,26 +166,40 @@ jobs:
       - name: Sign and verify candidate digest
         env:
           IMAGE: ${{ steps.image.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.candidate.outputs.digest }}
           TAG: ${{ steps.version.outputs.tag }}
+          EXISTING_CANDIDATE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.existing_candidate_tag || '' }}
         run: |
           set -euo pipefail
           ref="$IMAGE@$DIGEST"
           identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG"
-          cosign sign --yes "$ref"
+          if [[ -z "$EXISTING_CANDIDATE_TAG" ]]; then
+            cosign sign --yes "$ref"
+          fi
           cosign verify --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" > "$RUNNER_TEMP/keylo-signature.json"
           jq -e 'type == "array" and length > 0' "$RUNNER_TEMP/keylo-signature.json"
+
+      - name: Select release artifact gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            git show "$GITHUB_SHA:scripts/release_artifact_gate.py" > "$RUNNER_TEMP/release_artifact_gate.py"
+          else
+            cp scripts/release_artifact_gate.py "$RUNNER_TEMP/release_artifact_gate.py"
+          fi
 
       - name: Validate release artifact manifest
         env:
           IMAGE: ${{ steps.image.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.candidate.outputs.digest }}
           TAG: ${{ steps.version.outputs.tag }}
           SHA: ${{ steps.version.outputs.sha }}
         run: |
           set -euo pipefail
           identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG"
-          python3 scripts/release_artifact_gate.py build \
+          python3 "$RUNNER_TEMP/release_artifact_gate.py" build \
             --tag "$TAG" \
             --source-sha "$SHA" \
             --image "$IMAGE" \
@@ -160,14 +211,14 @@ jobs:
             --provenance "$RUNNER_TEMP/keylo-provenance.json" \
             --signature "$RUNNER_TEMP/keylo-signature.json" \
             --output "$RUNNER_TEMP/keylo-artifact-manifest.json"
-          python3 scripts/release_artifact_gate.py verify \
+          python3 "$RUNNER_TEMP/release_artifact_gate.py" verify \
             --manifest "$RUNNER_TEMP/keylo-artifact-manifest.json" \
             --artifact-directory "$RUNNER_TEMP"
 
       - name: Promote verified digest and check every alias
         env:
           IMAGE: ${{ steps.image.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.candidate.outputs.digest }}
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
           SHA: ${{ steps.version.outputs.sha }}
@@ -201,7 +252,7 @@ jobs:
           SHA: ${{ steps.version.outputs.sha }}
           CI_RUN: ${{ steps.version.outputs.ci_run }}
           IMAGE: ${{ steps.image.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.candidate.outputs.digest }}
         run: |
           set -euo pipefail
           python3 .github/scripts/generate_release_notes.py --tag "$TAG" --output release-notes.md
@@ -236,7 +287,7 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           SHA: ${{ steps.version.outputs.sha }}
           IMAGE: ${{ steps.image.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.candidate.outputs.digest }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
           set -euo pipefail
