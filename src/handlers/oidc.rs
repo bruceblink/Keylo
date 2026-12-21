@@ -249,6 +249,7 @@ pub async fn update_client(
 
 /// Rotate a confidential OIDC client secret without exposing any stored credential material.
 pub async fn rotate_client_secret(
+    claims: Claims,
     State(state): State<AppState>,
     Path(client_id): Path<String>,
     Json(request): Json<RotateClientSecretRequest>,
@@ -265,6 +266,16 @@ pub async fn rotate_client_secret(
         .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
     if !rotated {
         return Err(AuthError::NotFound);
+    }
+    if let Err(error) = crate::db::create_audit_log(
+        database(&state)?,
+        "admin.oidc.client.secret_rotated",
+        Some(&claims.sub),
+        Some(&format!("client_id={client_id}")),
+    )
+    .await
+    {
+        tracing::warn!(%error, "Failed to audit platform OIDC client secret rotation");
     }
     Ok(Json(
         json!({"success": true, "message": "OIDC client secret rotated"}),

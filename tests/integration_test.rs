@@ -2949,6 +2949,93 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_admin_oidc_rotate_secret_requires_human_recent_factor() {
+        let suffix = TEST_PREFIX_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let human_username = format!("oidc-rotate-human-{suffix}");
+        let human_password = "OidcRotateHuman#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
+
+        let machine_login = self::admin_login(&server).await;
+        machine_login.assert_status_ok();
+        let machine_token = machine_login.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .expect("machine admin token must exist")
+            .to_owned();
+        let client_id = format!("oidc-rotate-{suffix}");
+        let create = server
+            .post("/v1/admin/oidc/clients")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&json!({
+                "client_id": client_id,
+                "client_secret": "OriginalOidcSecret#123",
+                "name": "OIDC human rotation test",
+                "client_type": "confidential",
+                "redirect_uris": ["https://client.example.test/callback"]
+            }))
+            .await;
+        create.assert_status_ok();
+
+        let machine_list = server
+            .get("/v1/admin/oidc/clients")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        machine_list.assert_status_ok();
+
+        let machine_rotate = server
+            .post(&format!("/v1/admin/oidc/clients/{client_id}/rotate-secret"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&json!({"new_secret": "MachineAttemptSecret#123"}))
+            .await;
+        assert_eq!(machine_rotate.status_code(), StatusCode::FORBIDDEN);
+
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let human_without_factor = server
+            .post(&format!("/v1/admin/oidc/clients/{client_id}/rotate-secret"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({"new_secret": "HumanAttemptSecret#123"}))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let rotated = server
+            .post(&format!("/v1/admin/oidc/clients/{client_id}/rotate-secret"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({"new_secret": "HumanRotatedSecret#123"}))
+            .await;
+        rotated.assert_status_ok();
+        assert_eq!(
+            rotated.json::<serde_json::Value>()["message"],
+            "OIDC client secret rotated"
+        );
+
+        let pool = db::init_db_pool(&required_test_database_url())
+            .await
+            .expect("OIDC audit lookup pool should connect");
+        let expected_actor = format!("user:{human_username}");
+        let audit_actor: String = sqlx::query_scalar(
+            "SELECT actor FROM audit_logs
+             WHERE event_type = 'admin.oidc.client.secret_rotated'
+               AND actor = $1
+             ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(&expected_actor)
+        .fetch_one(&pool)
+        .await
+        .expect("OIDC rotation audit should identify the human actor");
+        assert_eq!(audit_actor, expected_actor);
+    }
+
+    #[tokio::test]
     async fn test_admin_client_management_api() {
         let server = setup_database_test_server().await;
         let login_resp = self::admin_login(&server).await;

@@ -134,6 +134,23 @@
       "runtime_policy": "admin_permission_middleware"
     },
     {
+      "operation_id": "platform.oidc.clients.secret.rotate",
+      "method": "POST",
+      "path_template": "/v1/admin/oidc/clients/{client_id}/rotate-secret",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.oidc.clients.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/oidc.rs",
+      "mount_constructor": "human_admin_routes",
+      "route_declaration": "post(oidc::rotate_client_secret)",
+      "source_path": "src/routes/oidc.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
       "operation_id": "platform.jwt.rotate",
       "method": "POST",
       "path_template": "/v1/admin/security/jwt-keys/rotate",

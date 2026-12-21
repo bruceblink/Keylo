@@ -59,6 +59,14 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
             _ => None,
         };
     }
+    if segments.starts_with(&["v1", "admin", "oidc", "clients"]) {
+        return match segments[4..] {
+            [client_id, "rotate-secret"] if !client_id.is_empty() && *method == Method::POST => {
+                Some("platform.oidc.clients.write")
+            }
+            _ => None,
+        };
+    }
     if segments.starts_with(&["v1", "admin", "entitlements"]) {
         return entitlement_permission(method, &segments[3..]);
     }

@@ -14,10 +14,15 @@ pub fn admin_routes() -> Router<AppState> {
             "/v1/admin/oidc/clients/{client_id}",
             get(oidc::get_client).put(oidc::update_client),
         )
-        .route(
-            "/v1/admin/oidc/clients/{client_id}/rotate-secret",
-            post(oidc::rotate_client_secret),
-        )
+}
+
+/// High-risk platform OIDC secret rotation requires a named human administrator.
+/// Other platform OIDC management routes remain available to machine administrators.
+pub fn human_admin_routes() -> Router<AppState> {
+    Router::new().route(
+        "/v1/admin/oidc/clients/{client_id}/rotate-secret",
+        post(oidc::rotate_client_secret),
+    )
 }
 
 /// Tenant owners and administrators manage only clients persisted in their active organization.
