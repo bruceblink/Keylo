@@ -324,6 +324,41 @@ fn tabular_user_routes_have_human_admin_metadata() {
 }
 
 #[test]
+fn customer_support_grant_mutations_have_human_admin_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| {
+            entry
+                .operation_id
+                .starts_with("platform.customer_support.grants.")
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(entries.len(), 3);
+    for entry in entries {
+        assert_eq!(entry.access_type, AccessType::PlatformAdmin);
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert_eq!(entry.application_scope, "admin");
+        assert_eq!(entry.status, RegistryStatus::Active);
+        assert_eq!(entry.runtime_policy, "admin_platform_permission_middleware");
+        assert_eq!(entry.required_permissions.len(), 1);
+        assert!(entry.required_permissions[0].starts_with("platform.customer_support.grants."));
+        assert_eq!(entry.handler_module, "src/routes/customer_support.rs");
+        let expected_mount = match entry.operation_id.as_str() {
+            "platform.customer_support.grants.list" => "customer_support_admin_routes",
+            "platform.customer_support.grants.create"
+            | "platform.customer_support.grants.revoke" => {
+                "human_admin_customer_support_grant_routes"
+            }
+            other => panic!("unexpected customer-support operation: {other}"),
+        };
+        assert_eq!(entry.mount_constructor, expected_mount);
+    }
+}
+
+#[test]
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);

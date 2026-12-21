@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 270,
+  "route_declaration_count": 271,
   "entries": [
     {
       "source_path": "src/routes/application.rs",
@@ -345,7 +345,12 @@
     },
     {
       "source_path": "src/routes/customer_support.rs",
-      "line_number": 85,
+      "line_number": 90,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/customer_support.rs",
+      "line_number": 94,
       "declaration_text": ".route("
     },
     {

@@ -70,17 +70,26 @@ pub fn customer_support_access_routes() -> Router<AppState> {
         )
 }
 
-/// Platform-admin grant lifecycle endpoints. Startup layers ordinary auth,
-/// live admin, and platform-operator checks around this router.
+/// Platform-admin read endpoints. Grant mutations are mounted separately with
+/// the stricter human administrator middleware.
 pub fn customer_support_admin_routes() -> Router<AppState> {
     Router::new()
         .route(
             "/v1/admin/customer-support-grants",
-            get(list_customer_support_grants).post(create_customer_support_grant),
+            get(list_customer_support_grants),
         )
         .route(
             "/v1/admin/customer-support-audit-logs",
             get(list_customer_support_audit_logs),
+        )
+}
+
+/// Mounts customer-support grant mutations for named human platform administrators.
+pub fn human_admin_customer_support_grant_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/v1/admin/customer-support-grants",
+            post(create_customer_support_grant),
         )
         .route(
             "/v1/admin/customer-support-grants/{grant_id}",

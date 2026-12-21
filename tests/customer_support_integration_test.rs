@@ -76,6 +76,345 @@ mod tests {
         .expect("Test administrator MFA proof should be recorded");
     }
 
+    struct SupportGrantBoundaryFixture {
+        server: TestServer,
+        pool: PgPool,
+        admin_username: String,
+        admin_password: String,
+        human_token: String,
+        machine_token: String,
+        support_username: String,
+        support_password: String,
+        support_principal_id: String,
+        organization_id: String,
+        other_organization_id: String,
+        admin_principal_id: String,
+    }
+
+    struct SupportGrantBoundaryActors {
+        support_username: String,
+        support_password: String,
+        support_principal_id: String,
+        organization_id: String,
+        other_organization_id: String,
+    }
+
+    async fn create_support_grant_boundary_actors(
+        pool: &PgPool,
+        suffix: &str,
+    ) -> SupportGrantBoundaryActors {
+        let support_username = format!("customer-support-boundary-user-{suffix}");
+        let support_password = "CustomerSupportBoundaryUser#123".to_string();
+        let support_user = db::create_user(
+            pool,
+            &support_username,
+            &format!("{support_username}@example.test"),
+            Some(&support_password),
+        )
+        .await
+        .expect("support user should be created");
+        let support_user = db::set_user_class(
+            pool,
+            &support_user.id,
+            keylo::models::USER_CLASS_INTERNAL_EMPLOYEE,
+            Some("customer-support-boundary-test"),
+        )
+        .await
+        .expect("support user class should be set")
+        .expect("support user should still exist");
+        let support_principal = db::get_principal_by_ref(pool, "user", &support_user.id)
+            .await
+            .expect("support principal lookup should succeed")
+            .expect("support principal should exist");
+        let support_role = db::get_role_by_name(pool, "customer_support")
+            .await
+            .expect("customer support role lookup should succeed")
+            .expect("customer support role should exist");
+        db::assign_role_to_user(pool, &support_user.id, &support_role.id)
+            .await
+            .expect("support role should be assigned");
+        let organization = db::create_organization(
+            pool,
+            &format!("customer-support-boundary-a-{suffix}"),
+            "Customer support boundary organization A",
+            keylo::models::ORGANIZATION_KIND_CUSTOMER,
+        )
+        .await
+        .expect("boundary organization A should be created");
+        let other_organization = db::create_organization(
+            pool,
+            &format!("customer-support-boundary-b-{suffix}"),
+            "Customer support boundary organization B",
+            keylo::models::ORGANIZATION_KIND_CUSTOMER,
+        )
+        .await
+        .expect("boundary organization B should be created");
+        SupportGrantBoundaryActors {
+            support_username,
+            support_password,
+            support_principal_id: support_principal.id,
+            organization_id: organization.id,
+            other_organization_id: other_organization.id,
+        }
+    }
+
+    async fn setup_support_grant_boundary_fixture() -> SupportGrantBoundaryFixture {
+        let pool = setup_support_test_pool().await;
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let admin_username = format!("customer-support-boundary-admin-{suffix}");
+        let admin_password = "CustomerSupportBoundaryAdmin#123".to_string();
+        let mut config = support_test_config(
+            admin_username.clone(),
+            format!("{admin_username}@example.test"),
+        );
+        config.super_admin_password = Some(admin_password.clone());
+        config.mfa_require_for_admins = true;
+        let database_url = std::env::var("TEST_DATABASE_URL").expect("test database URL exists");
+        let server = TestServer::new(
+            startup::init_app_router_with_db_and_admin(
+                config,
+                &database_url,
+                SUPPORT_TEST_ADMIN_CLIENT_ID,
+                SUPPORT_TEST_ADMIN_CLIENT_SECRET,
+            )
+            .await
+            .expect("customer-support boundary application should initialize"),
+        );
+        let human_login = server
+            .post("/v1/auth/token")
+            .json(&json!({
+                "client_id": admin_username,
+                "client_secret": admin_password
+            }))
+            .await;
+        human_login.assert_status_ok();
+        let human_token = human_login.json::<Value>()["access_token"]
+            .as_str()
+            .expect("human administrator login should return an access token")
+            .to_string();
+        let admin_user = db::get_user_by_username(&pool, &admin_username)
+            .await
+            .expect("boundary administrator lookup should succeed")
+            .expect("boundary administrator should exist");
+        let admin_principal = db::get_principal_by_ref(&pool, "user", &admin_user.id)
+            .await
+            .expect("boundary administrator principal lookup should succeed")
+            .expect("boundary administrator principal should exist");
+
+        let machine_login = server
+            .post("/v1/admin/token")
+            .json(&json!({
+                "client_id": SUPPORT_TEST_ADMIN_CLIENT_ID,
+                "client_secret": SUPPORT_TEST_ADMIN_CLIENT_SECRET
+            }))
+            .await;
+        machine_login.assert_status_ok();
+        let machine_token = machine_login.json::<Value>()["access_token"]
+            .as_str()
+            .expect("machine administrator login should return an access token")
+            .to_string();
+        let actors = create_support_grant_boundary_actors(&pool, &suffix).await;
+
+        SupportGrantBoundaryFixture {
+            server,
+            pool,
+            admin_username,
+            admin_password,
+            human_token,
+            machine_token,
+            support_username: actors.support_username,
+            support_password: actors.support_password,
+            support_principal_id: actors.support_principal_id,
+            organization_id: actors.organization_id,
+            other_organization_id: actors.other_organization_id,
+            admin_principal_id: admin_principal.id,
+        }
+    }
+
+    fn support_grant_payload(fixture: &SupportGrantBoundaryFixture) -> Value {
+        json!({
+            "support_principal_id": fixture.support_principal_id,
+            "organization_id": fixture.organization_id,
+            "reason": "Investigate a customer-reported sign-in failure",
+            "operations": ["organization.read"],
+            "expires_at": (Utc::now() + Duration::minutes(10)).to_rfc3339()
+        })
+    }
+
+    #[tokio::test]
+    async fn customer_support_grant_mutations_require_human_recent_factor() {
+        let fixture = setup_support_grant_boundary_fixture().await;
+        let payload = support_grant_payload(&fixture);
+        let machine_create = fixture
+            .server
+            .post("/v1/admin/customer-support-grants")
+            .add_header("Authorization", format!("Bearer {}", fixture.machine_token))
+            .json(&payload)
+            .await;
+        assert_eq!(machine_create.status_code(), StatusCode::FORBIDDEN);
+
+        let human_without_factor = fixture
+            .server
+            .post("/v1/admin/customer-support-grants")
+            .add_header("Authorization", format!("Bearer {}", fixture.human_token))
+            .json(&payload)
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        let human_claims = jwt_payload(&fixture.human_token);
+        let human_jti = human_claims["jti"]
+            .as_str()
+            .expect("human token should contain jti");
+        let admin_user = db::get_user_by_username(&fixture.pool, &fixture.admin_username)
+            .await
+            .expect("boundary administrator lookup should succeed")
+            .expect("boundary administrator should exist");
+        enable_recent_mfa_for_token(&fixture.pool, &admin_user.id, human_jti).await;
+        let created = fixture
+            .server
+            .post("/v1/admin/customer-support-grants")
+            .add_header("Authorization", format!("Bearer {}", fixture.human_token))
+            .json(&payload)
+            .await;
+        created.assert_status_ok();
+        let grant_id = created.json::<Value>()["data"]["id"]
+            .as_str()
+            .expect("grant creation should return id")
+            .to_string();
+
+        let no_factor_login = fixture
+            .server
+            .post("/v1/auth/token")
+            .json(&json!({
+                "client_id": fixture.admin_username,
+                "client_secret": fixture.admin_password
+            }))
+            .await;
+        no_factor_login.assert_status_ok();
+        let no_factor_token = no_factor_login.json::<Value>()["access_token"]
+            .as_str()
+            .expect("new human token should be returned")
+            .to_string();
+        let machine_revoke = fixture
+            .server
+            .delete(&format!("/v1/admin/customer-support-grants/{grant_id}"))
+            .add_header("Authorization", format!("Bearer {}", fixture.machine_token))
+            .json(&json!({"reason": "machine must not revoke"}))
+            .await;
+        assert_eq!(machine_revoke.status_code(), StatusCode::FORBIDDEN);
+        let human_without_recent_factor = fixture
+            .server
+            .delete(&format!("/v1/admin/customer-support-grants/{grant_id}"))
+            .add_header("Authorization", format!("Bearer {no_factor_token}"))
+            .json(&json!({"reason": "recent factor required"}))
+            .await;
+        assert_eq!(
+            human_without_recent_factor.status_code(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            human_without_recent_factor.json::<Value>()["error"],
+            "mfa_required"
+        );
+
+        let revoked = fixture
+            .server
+            .delete(&format!("/v1/admin/customer-support-grants/{grant_id}"))
+            .add_header("Authorization", format!("Bearer {}", fixture.human_token))
+            .json(&json!({"reason": "Investigation is complete"}))
+            .await;
+        revoked.assert_status_ok();
+        let logs = db::list_customer_support_audit_logs(
+            &fixture.pool,
+            None,
+            Some(&fixture.admin_principal_id),
+            Some(&grant_id),
+            None,
+            None,
+            20,
+            0,
+        )
+        .await
+        .expect("grant audit logs should be queryable");
+        assert!(logs.iter().any(|log| log.operation == "grant.created"));
+        assert!(logs.iter().any(|log| log.operation == "grant.revoked"));
+    }
+
+    #[tokio::test]
+    async fn customer_support_grant_context_rejects_other_organization() {
+        let fixture = setup_support_grant_boundary_fixture().await;
+        let human_claims = jwt_payload(&fixture.human_token);
+        let human_jti = human_claims["jti"]
+            .as_str()
+            .expect("human token should contain jti");
+        let admin_user = db::get_user_by_username(&fixture.pool, &fixture.admin_username)
+            .await
+            .expect("boundary administrator lookup should succeed")
+            .expect("boundary administrator should exist");
+        enable_recent_mfa_for_token(&fixture.pool, &admin_user.id, human_jti).await;
+        let created = fixture
+            .server
+            .post("/v1/admin/customer-support-grants")
+            .add_header("Authorization", format!("Bearer {}", fixture.human_token))
+            .json(&support_grant_payload(&fixture))
+            .await;
+        created.assert_status_ok();
+        let grant_id = created.json::<Value>()["data"]["id"]
+            .as_str()
+            .expect("grant creation should return id")
+            .to_string();
+        let support_login = fixture
+            .server
+            .post("/v1/auth/token")
+            .json(&json!({
+                "client_id": fixture.support_username,
+                "client_secret": fixture.support_password
+            }))
+            .await;
+        support_login.assert_status_ok();
+        let support_token = support_login.json::<Value>()["access_token"]
+            .as_str()
+            .expect("support token should be returned")
+            .to_string();
+        let context = fixture
+            .server
+            .post("/v1/customer-support/context")
+            .add_header("Authorization", format!("Bearer {support_token}"))
+            .json(&json!({"grant_id": grant_id}))
+            .await;
+        context.assert_status_ok();
+        let context_token = context.json::<Value>()["access_token"]
+            .as_str()
+            .expect("support context token should be returned")
+            .to_string();
+        let cross_organization = fixture
+            .server
+            .get(&format!(
+                "/v1/customer-support/organizations/{}",
+                fixture.other_organization_id
+            ))
+            .add_header("Authorization", format!("Bearer {context_token}"))
+            .await;
+        assert_eq!(cross_organization.status_code(), StatusCode::FORBIDDEN);
+        let audit_logs = db::list_customer_support_audit_logs(
+            &fixture.pool,
+            Some(&fixture.other_organization_id),
+            None,
+            Some(&grant_id),
+            Some("organization.read"),
+            Some("deny"),
+            20,
+            0,
+        )
+        .await
+        .expect("cross-organization audit logs should be queryable");
+        assert!(!audit_logs.is_empty());
+    }
+
     #[tokio::test]
     async fn customer_support_grant_is_live_tenant_bound_and_audited() {
         let pool = setup_support_test_pool().await;
