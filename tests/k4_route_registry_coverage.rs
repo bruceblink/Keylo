@@ -144,6 +144,24 @@ fn rbac_and_principal_routes_have_explicit_admin_policy_metadata() {
                 "human_admin_rbac_routes"
             };
             assert_eq!(entry.mount_constructor, expected_mount);
+        } else if entry.operation_id.starts_with("admin.principals.")
+            || entry
+                .operation_id
+                .starts_with("admin.authorization_audit_logs.")
+            || entry.operation_id.starts_with("admin.refresh_sessions.")
+        {
+            let expected_mount = match entry.operation_id.as_str() {
+                "admin.principals.roles.assign"
+                | "admin.principals.roles.revoke"
+                | "admin.principals.refresh_sessions.revoke_all"
+                | "admin.principals.refresh_sessions.revoke"
+                | "admin.refresh_sessions.revoke"
+                | "admin.authorization_audit_logs.cleanup" => {
+                    "human_admin_principal_mutation_routes"
+                }
+                _ => "principal_admin_routes",
+            };
+            assert_eq!(entry.mount_constructor, expected_mount);
         }
     }
 

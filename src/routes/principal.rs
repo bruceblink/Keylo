@@ -27,16 +27,8 @@ pub fn principal_admin_routes() -> Router<AppState> {
             get(list_authorization_audit_logs_handler),
         )
         .route(
-            "/v1/admin/authorization-audit-logs/cleanup",
-            post(cleanup_authorization_audit_logs_handler),
-        )
-        .route(
             "/v1/admin/refresh-sessions",
             get(list_refresh_sessions_handler),
-        )
-        .route(
-            "/v1/admin/refresh-sessions/{session_id}",
-            delete(revoke_refresh_session_handler),
         )
         .route(
             "/v1/admin/principals/{principal_id}",
@@ -47,20 +39,33 @@ pub fn principal_admin_routes() -> Router<AppState> {
             get(get_principal_roles_handler),
         )
         .route(
-            "/v1/admin/principals/{principal_id}/roles",
-            post(assign_principal_role_handler),
-        )
-        .route(
-            "/v1/admin/principals/{principal_id}/roles/{role_id}",
-            delete(revoke_principal_role_handler),
-        )
-        .route(
             "/v1/admin/principals/{principal_id}/effective-permissions",
             get(get_principal_effective_permissions_handler),
         )
         .route(
             "/v1/admin/principals/{principal_id}/refresh-sessions",
             get(list_principal_refresh_sessions_handler),
+        )
+}
+
+/// Mounts principal role and session mutations for named human administrators.
+pub fn human_admin_principal_mutation_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/v1/admin/authorization-audit-logs/cleanup",
+            post(cleanup_authorization_audit_logs_handler),
+        )
+        .route(
+            "/v1/admin/refresh-sessions/{session_id}",
+            delete(revoke_refresh_session_handler),
+        )
+        .route(
+            "/v1/admin/principals/{principal_id}/roles",
+            post(assign_principal_role_handler),
+        )
+        .route(
+            "/v1/admin/principals/{principal_id}/roles/{role_id}",
+            delete(revoke_principal_role_handler),
         )
         .route(
             "/v1/admin/principals/{principal_id}/refresh-sessions",

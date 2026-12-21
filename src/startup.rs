@@ -508,6 +508,17 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
             middleware::from_fn_with_state(app_state.clone(), auth::admin_authorization_middleware),
         ))
         .merge(
+            routes::principal::human_admin_principal_mutation_routes()
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::admin_authorization_middleware,
+                ))
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::human_platform_admin_authorization_middleware,
+                )),
+        )
+        .merge(
             routes::machine::machine_admin_routes()
                 .route_layer(middleware::from_fn_with_state(
                     app_state.clone(),
