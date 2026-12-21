@@ -3954,15 +3954,9 @@ mod tests {
 
         let client_id = format!("managed-rotate-{}", ts);
         let supplied_secret = format!("ManagedRotate#{}!", ts);
-        let machine_login = self::admin_login(&server).await;
-        let machine_access_token = machine_login.json::<serde_json::Value>()["access_token"]
-            .as_str()
-            .expect("machine admin token must exist")
-            .to_owned();
-
         let create_resp = server
             .post("/v1/admin/clients")
-            .add_header("Authorization", format!("Bearer {}", machine_access_token))
+            .add_header("Authorization", format!("Bearer {}", access_token))
             .json(&json!({
                 "client_id": client_id,
                 "client_secret": "ManagedRotate#Old1",
@@ -4072,11 +4066,14 @@ mod tests {
 
     #[tokio::test]
     async fn test_admin_client_management_api() {
-        let server = setup_database_test_server().await;
-        let login_resp = self::admin_login(&server).await;
-        login_resp.assert_status_ok();
-        let login_body: serde_json::Value = login_resp.json();
-        let access_token = login_body["access_token"].as_str().unwrap();
+        let (server, access_token) =
+            setup_human_admin_database_server("client-management-human").await;
+        let machine_login = self::admin_login(&server).await;
+        machine_login.assert_status_ok();
+        let machine_access_token = machine_login.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .expect("machine admin token must exist")
+            .to_owned();
 
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -4098,7 +4095,7 @@ mod tests {
 
         let list_resp = server
             .get("/v1/admin/clients")
-            .add_header("Authorization", format!("Bearer {}", access_token))
+            .add_header("Authorization", format!("Bearer {}", machine_access_token))
             .await;
         list_resp.assert_status_ok();
         let list_body: serde_json::Value = list_resp.json();
@@ -4111,7 +4108,7 @@ mod tests {
 
         let page_resp = server
             .get("/v1/admin/clients?limit=1&offset=0")
-            .add_header("Authorization", format!("Bearer {}", access_token))
+            .add_header("Authorization", format!("Bearer {}", machine_access_token))
             .await;
         page_resp.assert_status_ok();
         let page_body: serde_json::Value = page_resp.json();

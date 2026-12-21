@@ -228,8 +228,12 @@ read 边界，client secret rotation 保持既有独立 human route。
 
 | operation | machine token | human 无近期因子 | human 近期 TOTP | 语义和审计检查 |
 | --- | --- | --- | --- | --- |
+| `admin.clients.list` | 按既有 admin read 策略 | 按既有 admin read 策略 | 按既有 admin read 策略 | 读取管理客户端列表，不改变写操作边界 |
+| `admin.blacklist.list` | 按既有 admin read 策略 | 按既有 admin read 策略 | 按既有 admin read 策略 | 读取黑名单摘要，不改变写操作边界 |
+| `admin.audit_logs.list` | 按既有 admin read 策略 | 按既有 admin read 策略 | 按既有 admin read 策略 | 分页读取审计日志，不改变写操作边界 |
+| `admin.audit_logs.export` | 按既有 admin read 策略 | 按既有 admin read 策略 | 按既有 admin read 策略 | 导出脱敏审计日志，不改变写操作边界 |
 | `admin.blacklist.write` | 403 | 403 | 200 | 写入黑名单，响应不回显 token，记录具名用户 actor |
-| `admin.audit_logs.cleanup` | 403 | 由同组写入口保护 | 200 | 保留期清理并记录删除数量和具名用户 actor |
+| `admin.audit_logs.cleanup` | 403 | 403 | 200 | 保留期清理并记录删除数量和具名用户 actor |
 | `admin.clients.create` | 403 | 403 | 200 | 管理客户端创建，secret 不出现在响应，记录具名用户 actor |
 | `admin.clients.update` | 403 | 403 | 200 | 客户端更新、停用和 secret 脱敏，记录具名用户 actor |
 

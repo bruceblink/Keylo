@@ -134,6 +134,74 @@
       "runtime_policy": "admin_permission_middleware"
     },
     {
+      "operation_id": "admin.clients.list",
+      "method": "GET",
+      "path_template": "/v1/admin/clients",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.clients.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "admin_router",
+      "route_declaration": "get(auth_list_clients)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.blacklist.list",
+      "method": "GET",
+      "path_template": "/v1/admin/blacklisted-tokens",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.blacklist.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "admin_router",
+      "route_declaration": "get(auth_get_blacklisted_tokens)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.audit_logs.list",
+      "method": "GET",
+      "path_template": "/v1/admin/audit-logs",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.audit.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "admin_router",
+      "route_declaration": "get(auth_get_audit_logs)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.audit_logs.export",
+      "method": "GET",
+      "path_template": "/v1/admin/audit-logs/export",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.audit.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "admin_router",
+      "route_declaration": "get(auth_export_audit_logs)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "admin.blacklist.write",
       "method": "POST",
       "path_template": "/v1/admin/blacklist",

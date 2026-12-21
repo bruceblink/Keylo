@@ -407,7 +407,7 @@ fn service_admin_routes_have_platform_policy_metadata() {
 }
 
 #[test]
-fn auth_admin_mutation_routes_have_human_admin_metadata() {
+fn auth_admin_routes_have_explicit_policy_metadata() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let entries = registry
         .entries
@@ -415,7 +415,11 @@ fn auth_admin_mutation_routes_have_human_admin_metadata() {
         .filter(|entry| {
             matches!(
                 entry.operation_id.as_str(),
-                "admin.blacklist.write"
+                "admin.clients.list"
+                    | "admin.blacklist.list"
+                    | "admin.audit_logs.list"
+                    | "admin.audit_logs.export"
+                    | "admin.blacklist.write"
                     | "admin.audit_logs.cleanup"
                     | "admin.clients.create"
                     | "admin.clients.update"
@@ -423,14 +427,25 @@ fn auth_admin_mutation_routes_have_human_admin_metadata() {
         })
         .collect::<Vec<_>>();
 
-    assert_eq!(entries.len(), 4);
+    assert_eq!(entries.len(), 8);
     for entry in entries {
         assert_eq!(entry.access_type, AccessType::Admin);
         assert_eq!(entry.organization_scope.as_str(), "none");
         assert_eq!(entry.application_scope, "admin");
         assert_eq!(entry.status, RegistryStatus::Active);
         assert_eq!(entry.runtime_policy, "admin_permission_middleware");
-        assert_eq!(entry.mount_constructor, "human_admin_auth_mutation_routes");
+        let expected_mount = match entry.operation_id.as_str() {
+            "admin.clients.list"
+            | "admin.blacklist.list"
+            | "admin.audit_logs.list"
+            | "admin.audit_logs.export" => "admin_router",
+            "admin.blacklist.write"
+            | "admin.audit_logs.cleanup"
+            | "admin.clients.create"
+            | "admin.clients.update" => "human_admin_auth_mutation_routes",
+            other => panic!("unexpected auth admin operation: {other}"),
+        };
+        assert_eq!(entry.mount_constructor, expected_mount);
         assert_eq!(entry.handler_module, "src/routes/auth.rs");
     }
 }
@@ -591,7 +606,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 192);
+    assert_eq!(registry.entries.len(), 196);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.access_type {
@@ -634,13 +649,13 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
         assert_eq!(permission, entry.required_permissions[0]);
         checked += 1;
     }
-    assert_eq!(checked, 138);
+    assert_eq!(checked, 142);
 }
 
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 192);
+    assert_eq!(registry.entries.len(), 196);
 
     for entry in &registry.entries {
         let path = entry

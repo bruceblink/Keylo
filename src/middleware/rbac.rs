@@ -57,6 +57,15 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     if segments == ["v1", "admin", "blacklist"] && *method == Method::POST {
         return Some("admin.blacklist.write");
     }
+    if segments == ["v1", "admin", "blacklisted-tokens"] && *method == Method::GET {
+        return Some("admin.blacklist.read");
+    }
+    if segments == ["v1", "admin", "audit-logs"] && *method == Method::GET {
+        return Some("admin.audit.read");
+    }
+    if segments == ["v1", "admin", "audit-logs", "export"] && *method == Method::GET {
+        return Some("admin.audit.read");
+    }
     if segments == ["v1", "admin", "audit-logs", "cleanup"] && *method == Method::POST {
         return Some("admin.audit.write");
     }
