@@ -171,6 +171,8 @@ platform service client register/update 写操作已接入 `human_admin_service_
 
 auth admin blacklist、audit-log cleanup、management client create/update 写操作已接入 `human_admin_auth_mutation_routes`；`auth_admin_mutations_require_human_recent_factor_and_audit_actor` 已新增独立 HTTP 回归，覆盖 machine 403、human no-factor/recent TOTP、客户端创建/更新、黑名单写入、审计日志清理、secret/token 脱敏和具名用户审计 actor。本地 Docker PostgreSQL 17 + Mailpit 专项待主会话验收；管理读取和 client secret rotation 保持原边界。
 
+authorization routes 的四个入口已完成 operation registry/PDP 分类：权限检查、批量检查、当前主体 effective permissions 和 resource tree。入口继续使用 `public_operation_pdp_middleware`，registry 的 public/client 组合只表示入口层，handler 仍强制核验 Bearer、service token 或受限 machine API key，以及主体和组织上下文；不表示匿名可用。
+
 resource admin 的 8 个实际 HTTP 路由已完成 operation registry 与 PDP 权限映射；`resource_admin_routes` 保持现有 generic middleware 及 machine/global/组织 scope 语义。`resource_admin_routes_have_explicit_policy_metadata` 和 RBAC unit mapping 覆盖资源列表、创建、更新、变更列表、回退、权限列表、分配和撤销；既有 resource integration 继续覆盖跨组织拒绝。本切片不声明完整 resource BOLA/BFLA 验收。
 
 ABAC policy 管理的 6 个实际 POST 路由已完成 operation registry 与 PDP 权限映射；保持 `policy_admin_routes` 的 generic admin middleware 和 handler 内 `require_policy_permission` 检查。registry/RBAC Rust 回归覆盖 validate、draft、publish、rollback、simulate 和 evaluate，既有 ABAC HTTP/持久化回归保持不变。

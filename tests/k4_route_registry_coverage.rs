@@ -113,6 +113,28 @@ fn public_and_protocol_candidates_are_active_with_explicit_protocol_policy() {
 }
 
 #[test]
+fn authorization_routes_have_explicit_handler_auth_boundary() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| entry.operation_id.starts_with("authorization."))
+        .collect::<Vec<_>>();
+
+    assert_eq!(entries.len(), 4);
+    for entry in entries {
+        assert_eq!(entry.access_type, AccessType::Public);
+        assert!(entry.required_permissions.is_empty());
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert_eq!(entry.application_scope, "client");
+        assert_eq!(entry.status, RegistryStatus::Active);
+        assert_eq!(entry.runtime_policy, "public_protocol_handler_check");
+        assert_eq!(entry.handler_module, "src/routes/authorization.rs");
+        assert_eq!(entry.mount_constructor, "authorization_routes");
+    }
+}
+
+#[test]
 fn rbac_and_principal_routes_have_explicit_admin_policy_metadata() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let entries = registry
@@ -807,7 +829,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 230);
+    assert_eq!(registry.entries.len(), 234);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.access_type {
@@ -856,7 +878,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 230);
+    assert_eq!(registry.entries.len(), 234);
 
     for entry in &registry.entries {
         let path = entry

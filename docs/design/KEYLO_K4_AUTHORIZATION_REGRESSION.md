@@ -241,6 +241,17 @@ read 边界，client secret rotation 保持既有独立 human route。
 待主会话在 Docker PostgreSQL 17 + Mailpit 中验收。该回归只证明本地隔离环境，不表示生产
 部署或外部消费者验收。
 
+## Authorization surface operation registry
+
+`authorization_routes` 的四个授权入口已登记稳定 `operation_id`：权限检查、批量检查、
+当前主体 effective permissions 和 resource tree。它们保留 `public_operation_pdp_middleware`
+作为入口边界，因此 registry 使用 `public`/`client` 组合；handler 随后必须核验 Bearer、
+service token 或受限 machine API key，并按当前主体和组织上下文执行授权。该 public registry
+标识不表示匿名调用可用，也不替代 handler 的身份核验。
+
+`authorization_routes_have_explicit_handler_auth_boundary` 覆盖四个方法/路径组合，既有
+authorization/RBAC HTTP 回归继续提供 BOLA、组织边界和主体权限结果证据。
+
 ## ABAC policy operation registry
 
 `policy_admin_routes` 的六个 ABAC policy 管理 POST 路由已登记稳定 `operation_id`，并使用
