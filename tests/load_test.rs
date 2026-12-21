@@ -49,6 +49,7 @@ mod load_tests {
     use super::*;
 
     const P95_LATENCY_BUDGET: Duration = Duration::from_millis(1_000);
+    const P99_LATENCY_BUDGET: Duration = Duration::from_millis(1_000);
     const MAX_LATENCY_BUDGET: Duration = Duration::from_millis(2_000);
 
     fn test_config() -> Config {
@@ -78,13 +79,15 @@ mod load_tests {
         ordered.sort_unstable();
         let p50 = percentile(&ordered, 50, 100);
         let p95 = percentile(&ordered, 95, 100);
+        let p99 = percentile(&ordered, 99, 100);
         let max = *ordered.last().expect("samples are non-empty");
         println!(
-            "{} latency: requests={} p50_ms={:.3} p95_ms={:.3} max_ms={:.3}",
+            "{} latency: requests={} p50_ms={:.3} p95_ms={:.3} p99_ms={:.3} max_ms={:.3}",
             label,
             samples.len(),
             p50.as_secs_f64() * 1_000.0,
             p95.as_secs_f64() * 1_000.0,
+            p99.as_secs_f64() * 1_000.0,
             max.as_secs_f64() * 1_000.0,
         );
         assert!(
@@ -93,6 +96,13 @@ mod load_tests {
             label,
             P95_LATENCY_BUDGET,
             p95
+        );
+        assert!(
+            p99 <= P99_LATENCY_BUDGET,
+            "{} p99 latency exceeded {:?}: {:?}",
+            label,
+            P99_LATENCY_BUDGET,
+            p99
         );
         assert!(
             max <= MAX_LATENCY_BUDGET,

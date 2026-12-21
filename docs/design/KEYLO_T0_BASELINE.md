@@ -119,7 +119,7 @@ cargo test --locked --test load_test -- --nocapture
 
 ### 7.3 已有基线结果
 
-- Rust `load_test`：3/3；health/error/mixed 的 p50/p95/max 见 K10 计划；预算是隔离诊断预算，不是生产 SLA。
+- Rust `load_test`：3/3；health/error/mixed 的 p50/p95/p99/max 见 K10 计划；当前测试固定 p95/p99 1000 ms、max 2000 ms 的隔离诊断预算，不是生产 SLA。
 - 本机 Docker Compose matrix：exit 0；启动、setup、readiness、角色边界、重启/回滚、Redis 故障/ACL、OAuth state、锁定和授权接口约定均通过；临时资源已清理。
 - Release 证据：rc.2 Tag、GHCR digest、SBOM/provenance、Cosign 和四个 Release 资产已独立验收。
 
