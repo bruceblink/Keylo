@@ -241,7 +241,7 @@ planned
             )
         with self.assertRaisesRegex(ValueError, "next stage inactive"):
             release_gate.validate_stage_status(
-                "3.0.0-rc.1", valid.replace("不启动", "待定")
+                "3.0.0-rc.1", valid.replace("的实际消费者迁移不启动", "的实际消费者迁移待定")
             )
 
     def test_select_run_requires_latest_exact_main_push_success(self) -> None:
