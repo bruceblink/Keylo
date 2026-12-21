@@ -525,6 +525,108 @@
       "runtime_policy": "admin_platform_permission_middleware"
     },
     {
+      "operation_id": "platform.machine.devices.list",
+      "method": "GET",
+      "path_template": "/v1/admin/devices",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "admin.devices.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "machine_admin_routes",
+      "route_declaration": "get(list_platform_devices_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.machine.devices.create",
+      "method": "POST",
+      "path_template": "/v1/admin/devices",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "admin.devices.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "machine_admin_routes",
+      "route_declaration": "post(create_platform_device_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.machine.devices.get",
+      "method": "GET",
+      "path_template": "/v1/admin/devices/{device_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "admin.devices.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "machine_admin_routes",
+      "route_declaration": "get(get_platform_device_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.machine.devices.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/devices/{device_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "admin.devices.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "machine_admin_routes",
+      "route_declaration": "put(update_platform_device_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.machine.api_keys.list",
+      "method": "GET",
+      "path_template": "/v1/admin/principals/{principal_id}/api-keys",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "admin.principals.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "machine_admin_routes",
+      "route_declaration": "get(list_platform_api_keys_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.machine.api_keys.create",
+      "method": "POST",
+      "path_template": "/v1/admin/principals/{principal_id}/api-keys",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "admin.principals.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "machine_admin_routes",
+      "route_declaration": "post(create_platform_api_key_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
       "operation_id": "platform.machine.api_keys.rotate",
       "method": "POST",
       "path_template": "/v1/admin/principals/{principal_id}/api-keys/{key_id}/rotate",

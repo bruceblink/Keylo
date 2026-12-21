@@ -85,6 +85,9 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     if segments.starts_with(&["v1", "admin", "resources"]) {
         return resource_permission(method, &segments[3..]);
     }
+    if segments.starts_with(&["v1", "admin", "devices"]) {
+        return device_permission(method, &segments[3..]);
+    }
     if segments.starts_with(&["v1", "admin", "oidc", "clients"]) {
         return match segments[4..] {
             [client_id, "rotate-secret"] if !client_id.is_empty() && *method == Method::POST => {
@@ -188,6 +191,20 @@ fn resource_permission(method: &Method, segments: &[&str]) -> Option<&'static st
                 && *method == Method::DELETE =>
         {
             Some("admin.resources.write")
+        }
+        _ => None,
+    }
+}
+
+fn device_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::GET => Some("admin.devices.read"),
+        [] if *method == Method::POST => Some("admin.devices.write"),
+        [device_id] if !device_id.is_empty() && *method == Method::GET => {
+            Some("admin.devices.read")
+        }
+        [device_id] if !device_id.is_empty() && *method == Method::PUT => {
+            Some("admin.devices.write")
         }
         _ => None,
     }
@@ -432,6 +449,8 @@ fn notice_permission(method: &Method, segments: &[&str]) -> Option<&'static str>
 fn principal_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
     match segments {
         [] | [_] if *method == Method::GET => Some("admin.principals.read"),
+        [_, "api-keys"] if *method == Method::GET => Some("admin.principals.read"),
+        [_, "api-keys"] if *method == Method::POST => Some("admin.principals.write"),
         [_, "api-keys", _, "rotate"] if *method == Method::POST => Some("admin.principals.write"),
         [_, "api-keys", _] if *method == Method::DELETE => Some("admin.principals.write"),
         [_, "roles"] if *method == Method::GET => Some("admin.rbac.bindings.read"),
@@ -1009,6 +1028,18 @@ mod operation_permission_tests {
                 "/api/oauth/providers/provider-id",
                 "platform.oauth.providers.write",
             ),
+            (Method::GET, "/v1/admin/devices", "admin.devices.read"),
+            (Method::POST, "/v1/admin/devices", "admin.devices.write"),
+            (
+                Method::GET,
+                "/v1/admin/devices/device-id",
+                "admin.devices.read",
+            ),
+            (
+                Method::PUT,
+                "/v1/admin/devices/device-id",
+                "admin.devices.write",
+            ),
             (
                 Method::GET,
                 "/v1/admin/identity-sources",
@@ -1043,6 +1074,16 @@ mod operation_permission_tests {
                 Method::DELETE,
                 "/v1/admin/identity-sources/source-id/links/user-id",
                 "platform.identity_sources.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/principals/principal-id/api-keys",
+                "admin.principals.read",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/principals/principal-id/api-keys",
+                "admin.principals.write",
             ),
             (
                 Method::POST,

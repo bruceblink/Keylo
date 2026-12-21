@@ -275,6 +275,18 @@ update 和 human unlink operation 保持原有 route group 与 middleware。
 该切片只补齐 operation registry 和逐方法 PDP 映射，不改变 identity source 的组织范围、
 generic admin 读取、human update/unlink 或外部 OIDC 运行语义。
 
+## Machine admin operation registry
+
+`machine_admin_routes` 的六个 platform machine 管理路由已登记稳定
+`operation_id`，并接入 `admin_permission_for_request` 的 device 和 API key 权限映射：
+device 列表/创建/读取/更新以及 API key 列表/创建均保持现有 platform admin generic
+middleware。已有 API key rotate/revoke 的 human route operation 继续使用独立的人类管理员
+边界；organization machine routes 不属于本切片。
+
+`machine_admin_routes_have_explicit_platform_policy_metadata` 和 RBAC unit mapping 覆盖
+六个 generic machine operation 及两个既有 human API key operation。本切片只补齐 registry
+和逐方法 PDP 映射，不改变 machine/global 或组织 scope 行为。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：
