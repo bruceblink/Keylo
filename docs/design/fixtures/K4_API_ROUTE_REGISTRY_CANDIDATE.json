@@ -1218,7 +1218,7 @@
       "organization_scope": "active",
       "application_scope": "admin",
       "handler_module": "src/routes/user.rs",
-      "mount_constructor": "admin_user_routes",
+      "mount_constructor": "human_admin_verify_email_routes",
       "route_declaration": "post(verify_user_email_handler)",
       "source_path": "src/routes/user.rs",
       "status": "active",

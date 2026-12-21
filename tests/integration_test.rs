@@ -2650,6 +2650,79 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_admin_verify_email_requires_human_recent_factor() {
+        let human_username = format!("verify-email-admin-{}", uuid::Uuid::new_v4());
+        let human_password = "VerifyEmailAdmin#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
+        let pool = setup_organization_test_pool().await;
+        let target_username = format!("verify-email-user-{}", uuid::Uuid::new_v4());
+        let target = db::create_user(
+            &pool,
+            &target_username,
+            &format!("{target_username}@example.test"),
+            Some("VerifyEmailUser#123"),
+        )
+        .await
+        .unwrap();
+        assert!(!target.email_verified);
+
+        let admin = self::admin_login(&server).await;
+        admin.assert_status_ok();
+        let machine_token = admin.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let machine_verify = server
+            .post(&format!("/v1/admin/users/{}/verify-email", target.id))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_verify.status_code(), StatusCode::FORBIDDEN);
+
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let human_without_factor = server
+            .post(&format!("/v1/admin/users/{}/verify-email", target.id))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let verified = server
+            .post(&format!("/v1/admin/users/{}/verify-email", target.id))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        verified.assert_status_ok();
+        assert_eq!(
+            verified.json::<serde_json::Value>()["data"]["email_verified"],
+            true
+        );
+        let stored = db::get_user_by_id(&pool, &target.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(stored.email_verified);
+
+        let expected_actor = format!("user:{human_username}");
+        let logs = db::get_recent_audit_logs(&pool, 20).await.unwrap();
+        assert!(logs.iter().any(|(event_type, actor, detail, _)| {
+            event_type == "user.email_verified"
+                && actor.as_deref() == Some(expected_actor.as_str())
+                && detail
+                    .as_deref()
+                    .is_some_and(|value| value.contains(&target.id))
+        }));
+    }
+
+    #[tokio::test]
     async fn test_admin_user_update_password_revokes_refresh_and_oidc_browser_sessions() {
         let server = setup_database_test_server().await;
         let database_url = required_test_database_url();
