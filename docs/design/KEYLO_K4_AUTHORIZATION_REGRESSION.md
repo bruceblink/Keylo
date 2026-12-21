@@ -241,6 +241,19 @@ read 边界，client secret rotation 保持既有独立 human route。
 待主会话在 Docker PostgreSQL 17 + Mailpit 中验收。该回归只证明本地隔离环境，不表示生产
 部署或外部消费者验收。
 
+## Resource admin operation registry
+
+`resource_admin_routes` 的八个实际 HTTP 路由已登记稳定 `operation_id`，并接入
+`admin_permission_for_request` 的 `admin.resources.read`/`admin.resources.write` 映射：资源
+列表、创建、更新、变更列表、版本回退、权限列表、权限分配和权限撤销均有独立登记。
+该切片只补齐 operation registry 和逐方法 PDP 映射，保留现有 generic admin middleware、
+machine/global scope、组织 scope 和跨组织拒绝语义，不把共用路径强行拆成人类管理员路由。
+
+`resource_admin_routes_have_explicit_policy_metadata` 与 RBAC unit mapping 覆盖全部八个
+方法/路径组合；现有 `rbac_integration_test` 继续覆盖 create/update/revert/permission 行为
+和跨组织拒绝。该结果是路由分类和本地 Rust 回归证据，不表示完整 resource BOLA/BFLA 矩阵或
+生产运行角色验收。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：

@@ -82,6 +82,9 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
             _ => None,
         };
     }
+    if segments.starts_with(&["v1", "admin", "resources"]) {
+        return resource_permission(method, &segments[3..]);
+    }
     if segments.starts_with(&["v1", "admin", "oidc", "clients"]) {
         return match segments[4..] {
             [client_id, "rotate-secret"] if !client_id.is_empty() && *method == Method::POST => {
@@ -148,6 +151,38 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
         return Some("platform.jwt.manage");
     }
     None
+}
+
+fn resource_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        [] if *method == Method::GET => Some("admin.resources.read"),
+        [] if *method == Method::POST => Some("admin.resources.write"),
+        [resource_id] if !resource_id.is_empty() && *method == Method::PUT => {
+            Some("admin.resources.write")
+        }
+        [resource_id, "changes"] if !resource_id.is_empty() && *method == Method::GET => {
+            Some("admin.resources.read")
+        }
+        [resource_id, "changes", version, "revert"]
+            if !resource_id.is_empty() && !version.is_empty() && *method == Method::POST =>
+        {
+            Some("admin.resources.write")
+        }
+        [resource_id, "permissions"] if !resource_id.is_empty() && *method == Method::GET => {
+            Some("admin.resources.read")
+        }
+        [resource_id, "permissions"] if !resource_id.is_empty() && *method == Method::POST => {
+            Some("admin.resources.write")
+        }
+        [resource_id, "permissions", permission_id]
+            if !resource_id.is_empty()
+                && !permission_id.is_empty()
+                && *method == Method::DELETE =>
+        {
+            Some("admin.resources.write")
+        }
+        _ => None,
+    }
 }
 
 fn abac_policy_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
@@ -827,6 +862,38 @@ mod operation_permission_tests {
                 Method::PUT,
                 "/v1/admin/clients/client-id",
                 "admin.clients.write",
+            ),
+            (Method::GET, "/v1/admin/resources", "admin.resources.read"),
+            (Method::POST, "/v1/admin/resources", "admin.resources.write"),
+            (
+                Method::PUT,
+                "/v1/admin/resources/resource-id",
+                "admin.resources.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/resources/resource-id/changes",
+                "admin.resources.read",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/resources/resource-id/changes/3/revert",
+                "admin.resources.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/resources/resource-id/permissions",
+                "admin.resources.read",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/resources/resource-id/permissions",
+                "admin.resources.write",
+            ),
+            (
+                Method::DELETE,
+                "/v1/admin/resources/resource-id/permissions/permission-id",
+                "admin.resources.write",
             ),
             (
                 Method::DELETE,

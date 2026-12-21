@@ -270,6 +270,142 @@
       "runtime_policy": "admin_permission_middleware"
     },
     {
+      "operation_id": "admin.resources.list",
+      "method": "GET",
+      "path_template": "/v1/admin/resources",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.resources.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/resource.rs",
+      "mount_constructor": "resource_admin_routes",
+      "route_declaration": "get(list_resources_handler)",
+      "source_path": "src/routes/resource.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.resources.create",
+      "method": "POST",
+      "path_template": "/v1/admin/resources",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.resources.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/resource.rs",
+      "mount_constructor": "resource_admin_routes",
+      "route_declaration": "post(create_resource_handler)",
+      "source_path": "src/routes/resource.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.resources.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/resources/{resource_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.resources.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/resource.rs",
+      "mount_constructor": "resource_admin_routes",
+      "route_declaration": "put(update_resource_handler)",
+      "source_path": "src/routes/resource.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.resources.changes.list",
+      "method": "GET",
+      "path_template": "/v1/admin/resources/{resource_id}/changes",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.resources.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/resource.rs",
+      "mount_constructor": "resource_admin_routes",
+      "route_declaration": "get(list_resource_changes_handler)",
+      "source_path": "src/routes/resource.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.resources.changes.revert",
+      "method": "POST",
+      "path_template": "/v1/admin/resources/{resource_id}/changes/{version}/revert",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.resources.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/resource.rs",
+      "mount_constructor": "resource_admin_routes",
+      "route_declaration": "post(revert_resource_change_handler)",
+      "source_path": "src/routes/resource.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.resources.permissions.list",
+      "method": "GET",
+      "path_template": "/v1/admin/resources/{resource_id}/permissions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.resources.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/resource.rs",
+      "mount_constructor": "resource_admin_routes",
+      "route_declaration": "get(get_resource_permissions_handler)",
+      "source_path": "src/routes/resource.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.resources.permissions.assign",
+      "method": "POST",
+      "path_template": "/v1/admin/resources/{resource_id}/permissions",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.resources.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/resource.rs",
+      "mount_constructor": "resource_admin_routes",
+      "route_declaration": "post(assign_resource_permission_handler)",
+      "source_path": "src/routes/resource.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.resources.permissions.revoke",
+      "method": "DELETE",
+      "path_template": "/v1/admin/resources/{resource_id}/permissions/{permission_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.resources.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/resource.rs",
+      "mount_constructor": "resource_admin_routes",
+      "route_declaration": "delete(revoke_resource_permission_handler)",
+      "source_path": "src/routes/resource.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "platform.oidc.clients.secret.rotate",
       "method": "POST",
       "path_template": "/v1/admin/oidc/clients/{client_id}/rotate-secret",
