@@ -90,6 +90,14 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     }
     if segments.starts_with(&["v1", "admin", "oidc", "clients"]) {
         return match segments[4..] {
+            [] if *method == Method::GET => Some("platform.oidc.clients.read"),
+            [] if *method == Method::POST => Some("platform.oidc.clients.write"),
+            [client_id] if !client_id.is_empty() && *method == Method::GET => {
+                Some("platform.oidc.clients.read")
+            }
+            [client_id] if !client_id.is_empty() && *method == Method::PUT => {
+                Some("platform.oidc.clients.write")
+            }
             [client_id, "rotate-secret"] if !client_id.is_empty() && *method == Method::POST => {
                 Some("platform.oidc.clients.write")
             }
@@ -1012,6 +1020,26 @@ mod operation_permission_tests {
                 Method::PUT,
                 "/v1/admin/services/service-id",
                 "platform.services.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/oidc/clients",
+                "platform.oidc.clients.read",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/oidc/clients",
+                "platform.oidc.clients.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/oidc/clients/client-id",
+                "platform.oidc.clients.read",
+            ),
+            (
+                Method::PUT,
+                "/v1/admin/oidc/clients/client-id",
+                "platform.oidc.clients.write",
             ),
             (
                 Method::GET,

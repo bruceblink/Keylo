@@ -525,6 +525,74 @@
       "runtime_policy": "admin_platform_permission_middleware"
     },
     {
+      "operation_id": "platform.oidc.clients.list",
+      "method": "GET",
+      "path_template": "/v1/admin/oidc/clients",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.oidc.clients.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/oidc.rs",
+      "mount_constructor": "admin_routes",
+      "route_declaration": "get(oidc::list_clients)",
+      "source_path": "src/routes/oidc.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.oidc.clients.create",
+      "method": "POST",
+      "path_template": "/v1/admin/oidc/clients",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.oidc.clients.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/oidc.rs",
+      "mount_constructor": "admin_routes",
+      "route_declaration": "post(oidc::create_client)",
+      "source_path": "src/routes/oidc.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.oidc.clients.get",
+      "method": "GET",
+      "path_template": "/v1/admin/oidc/clients/{client_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.oidc.clients.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/oidc.rs",
+      "mount_constructor": "admin_routes",
+      "route_declaration": "get(oidc::get_client)",
+      "source_path": "src/routes/oidc.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.oidc.clients.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/oidc/clients/{client_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.oidc.clients.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/oidc.rs",
+      "mount_constructor": "admin_routes",
+      "route_declaration": "put(oidc::update_client)",
+      "source_path": "src/routes/oidc.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
       "operation_id": "platform.machine.devices.list",
       "method": "GET",
       "path_template": "/v1/admin/devices",

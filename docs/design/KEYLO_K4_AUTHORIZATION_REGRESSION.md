@@ -287,6 +287,17 @@ middleware。已有 API key rotate/revoke 的 human route operation 继续使用
 六个 generic machine operation 及两个既有 human API key operation。本切片只补齐 registry
 和逐方法 PDP 映射，不改变 machine/global 或组织 scope 行为。
 
+## OIDC admin operation registry
+
+`admin_routes` 的四个 generic platform OIDC 管理路由已分别登记 list/create/get/update
+operation，并使用 `platform.oidc.clients.read` 或 `platform.oidc.clients.write` 完成
+`admin_permission_for_request` 与 operation PDP 映射。已有 human secret rotation operation
+继续使用 `human_admin_routes`；generic platform middleware 和 organization OIDC routes
+保持不变。
+
+`oidc_admin_routes_have_explicit_platform_policy_metadata` 和 RBAC unit mapping 覆盖四个
+CRUD 方法/路径组合。既有 OIDC HTTP 回归继续提供运行行为证据。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：
