@@ -202,6 +202,40 @@
       "runtime_policy": "admin_platform_permission_middleware"
     },
     {
+      "operation_id": "platform.jwt.retire",
+      "method": "POST",
+      "path_template": "/v1/admin/security/jwt-keys/retire",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.jwt.manage"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "human_admin_jwt_lifecycle_routes",
+      "route_declaration": "post(auth_retire_jwt_key)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.jwt.rollback",
+      "method": "POST",
+      "path_template": "/v1/admin/security/jwt-keys/rollback",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.jwt.manage"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "human_admin_jwt_lifecycle_routes",
+      "route_declaration": "post(auth_rollback_jwt_key)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
       "operation_id": "service.token.introspect",
       "method": "POST",
       "path_template": "/v1/service/introspect",

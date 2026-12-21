@@ -85,7 +85,11 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
         }
         return user_admin_permission(method, &segments[3..]);
     }
-    if segments == ["v1", "admin", "security", "jwt-keys", "rotate"] && *method == Method::POST {
+    if (segments == ["v1", "admin", "security", "jwt-keys", "rotate"]
+        || segments == ["v1", "admin", "security", "jwt-keys", "retire"]
+        || segments == ["v1", "admin", "security", "jwt-keys", "rollback"])
+        && *method == Method::POST
+    {
         return Some("platform.jwt.manage");
     }
     None
@@ -744,6 +748,16 @@ mod operation_permission_tests {
             (
                 Method::POST,
                 "/v1/admin/security/jwt-keys/rotate",
+                "platform.jwt.manage",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/security/jwt-keys/retire",
+                "platform.jwt.manage",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/security/jwt-keys/rollback",
                 "platform.jwt.manage",
             ),
             (

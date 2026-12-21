@@ -1177,14 +1177,9 @@ mod tests {
             ("rollback", json!({"key_id": "fixture-fixed-passive"})),
             ("retire", json!({"key_id": "fixture-fixed-passive"})),
         ] {
-            let authorization_token = if operation == "rotate" {
-                &human_token
-            } else {
-                &token
-            };
             let result = server
                 .post(&format!("/v1/admin/security/jwt-keys/{operation}"))
-                .add_header("Authorization", format!("Bearer {authorization_token}"))
+                .add_header("Authorization", format!("Bearer {human_token}"))
                 .json(&payload)
                 .await;
             assert_eq!(result.status_code(), StatusCode::CONFLICT);
@@ -1265,6 +1260,31 @@ mod tests {
             }))
             .await;
         assert_eq!(machine_rotate.status_code(), StatusCode::FORBIDDEN);
+        for endpoint in ["rollback", "retire"] {
+            let machine_lifecycle = server
+                .post(&format!("/v1/admin/security/jwt-keys/{endpoint}"))
+                .add_header("Authorization", format!("Bearer {old_token}"))
+                .json(&json!({"key_id": old_key_id}))
+                .await;
+            assert_eq!(machine_lifecycle.status_code(), StatusCode::FORBIDDEN);
+        }
+        let human_without_factor_lifecycle =
+            human_admin_login(&server, &human_username, human_password).await;
+        for endpoint in ["rollback", "retire"] {
+            let human_lifecycle = server
+                .post(&format!("/v1/admin/security/jwt-keys/{endpoint}"))
+                .add_header(
+                    "Authorization",
+                    format!("Bearer {human_without_factor_lifecycle}"),
+                )
+                .json(&json!({"key_id": old_key_id}))
+                .await;
+            assert_eq!(human_lifecycle.status_code(), StatusCode::FORBIDDEN);
+            assert_eq!(
+                human_lifecycle.json::<serde_json::Value>()["error"],
+                "mfa_required"
+            );
+        }
         let rotated = server
             .post("/v1/admin/security/jwt-keys/rotate")
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -1368,14 +1388,9 @@ mod tests {
             ("rollback", json!({"key_id": old_key_id})),
             ("retire", json!({"key_id": old_key_id})),
         ] {
-            let authorization_token = if endpoint == "rotate" {
-                &human_token
-            } else {
-                &new_token
-            };
             let response = server
                 .post(&format!("/v1/admin/security/jwt-keys/{endpoint}"))
-                .add_header("Authorization", format!("Bearer {authorization_token}"))
+                .add_header("Authorization", format!("Bearer {human_token}"))
                 .json(&request)
                 .await;
             assert_eq!(response.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
@@ -1498,9 +1513,12 @@ mod tests {
         );
         assert!(persisted_keys.decode_token(&new_token).is_ok());
 
+        let lifecycle_human_token =
+            human_admin_login(&server, &human_username, human_password).await;
+        enable_recent_mfa_for_human_token(&human_username, &lifecycle_human_token).await;
         let rollback = server
             .post("/v1/admin/security/jwt-keys/rollback")
-            .add_header("Authorization", format!("Bearer {new_token}"))
+            .add_header("Authorization", format!("Bearer {lifecycle_human_token}"))
             .json(&json!({"key_id": first_key_id.clone()}))
             .await;
         rollback.assert_status_ok();
@@ -1519,7 +1537,7 @@ mod tests {
 
         let retired = server
             .post("/v1/admin/security/jwt-keys/retire")
-            .add_header("Authorization", format!("Bearer {rollback_token}"))
+            .add_header("Authorization", format!("Bearer {lifecycle_human_token}"))
             .json(&json!({"key_id": rollback_body["data"]["passive_key_ids"][0]}))
             .await;
         retired.assert_status_ok();
@@ -1566,6 +1584,19 @@ mod tests {
             human_audit_count >= 1,
             "JWT rotation must record human actor"
         );
+        let human_lifecycle_audits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM audit_logs
+             WHERE event_type IN ('jwt_signing_key.rollback', 'jwt_signing_key.retired')
+               AND actor = $1",
+        )
+        .bind(&human_actor)
+        .fetch_one(&pool)
+        .await
+        .expect("human JWT lifecycle audit query should succeed");
+        assert!(
+            human_lifecycle_audits >= 2,
+            "JWT rollback and retirement must record the human actor"
+        );
 
         // Competing rollback and retirement target the same live passive
         // key. The shared management lock must permit exactly one transition.
@@ -1578,11 +1609,8 @@ mod tests {
             .json(&json!({"key_id": race_id, "overlap_seconds": 300}))
             .await
             .assert_status_ok();
-        let race_login = self::admin_login(&server).await;
-        let race_token = race_login.json::<serde_json::Value>()["access_token"]
-            .as_str()
-            .unwrap()
-            .to_owned();
+        let race_token = human_admin_login(&server, &human_username, human_password).await;
+        enable_recent_mfa_for_human_token(&human_username, &race_token).await;
         let (rolled, retired) = tokio::join!(
             async {
                 server
@@ -1708,17 +1736,7 @@ mod tests {
             .unwrap();
             let response = server
                 .post(&format!("/v1/admin/security/jwt-keys/{operation}"))
-                .add_header(
-                    "Authorization",
-                    format!(
-                        "Bearer {}",
-                        if operation == "rotate" {
-                            &human_token
-                        } else {
-                            &token
-                        }
-                    ),
-                )
+                .add_header("Authorization", format!("Bearer {human_token}"))
                 .json(&payload)
                 .await;
             sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
@@ -3098,7 +3116,6 @@ mod tests {
             human_without_factor.json::<serde_json::Value>()["error"],
             "mfa_enrollment_required"
         );
-
         enable_recent_mfa_for_human_token(&human_username, &human_token).await;
         let rotated = server
             .post(&format!("/v1/admin/oidc/clients/{client_id}/rotate-secret"))
