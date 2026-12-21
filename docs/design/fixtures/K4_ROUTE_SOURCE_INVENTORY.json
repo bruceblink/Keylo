@@ -1120,13 +1120,8 @@
     },
     {
       "source_path": "src/routes/user.rs",
-      "line_number": 299,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/user.rs",
-      "line_number": 307,
-      "declaration_text": ".route("
+      "line_number": 303,
+      "declaration_text": "Router::new().route("
     },
     {
       "source_path": "src/routes/user.rs",
@@ -1136,6 +1131,11 @@
     {
       "source_path": "src/routes/user.rs",
       "line_number": 315,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 319,
       "declaration_text": ".route(\"/v1/user/change-password\", post(change_password_handler))"
     },
     {

@@ -2484,7 +2484,15 @@ mod tests {
 
     #[tokio::test]
     async fn test_admin_password_reset_revokes_refresh_and_oidc_browser_sessions() {
-        let server = setup_database_test_server().await;
+        let human_username = format!("password-reset-admin-{}", uuid::Uuid::new_v4());
+        let human_password = "PasswordResetAdmin#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
         let database_url = required_test_database_url();
         let pool = db::init_db_pool(&database_url)
             .await
@@ -2525,9 +2533,29 @@ mod tests {
             .unwrap()
             .to_string();
 
-        let reset = server
+        let machine_reset = server
             .post(&format!("/v1/admin/users/{}/reset-password", user.id))
             .add_header("Authorization", format!("Bearer {admin_token}"))
+            .json(&json!({"password": "NewPassword#123"}))
+            .await;
+        assert_eq!(machine_reset.status_code(), StatusCode::FORBIDDEN);
+
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let human_without_factor = server
+            .post(&format!("/v1/admin/users/{}/reset-password", user.id))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({"password": "NewPassword#123"}))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let reset = server
+            .post(&format!("/v1/admin/users/{}/reset-password", user.id))
+            .add_header("Authorization", format!("Bearer {human_token}"))
             .json(&json!({"password": "NewPassword#123"}))
             .await;
         reset.assert_status_ok();
@@ -2611,6 +2639,14 @@ mod tests {
                         && value.contains("revoked_refresh_sessions=1")
                         && value.contains("revoked_oidc_browser_sessions=1"))
         ));
+        let expected_actor = format!("user:{human_username}");
+        assert!(
+            logs.iter().any(|(event_type, actor, _, _)| {
+                event_type == "user.password_reset"
+                    && actor.as_deref() == Some(expected_actor.as_str())
+            }),
+            "password reset audit must identify the human actor"
+        );
     }
 
     #[tokio::test]

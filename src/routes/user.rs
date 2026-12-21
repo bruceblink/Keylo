@@ -293,13 +293,17 @@ pub fn admin_user_routes() -> Router<AppState> {
             get(get_third_party_import_job_status),
         )
         .route(
-            "/v1/admin/users/{user_id}/reset-password",
-            post(reset_user_password_handler),
-        )
-        .route(
             "/v1/admin/users/{user_id}/verify-email",
             post(verify_user_email_handler),
         )
+}
+
+/// Mounts administrator password reset for named human administrators.
+pub fn human_admin_password_reset_routes() -> Router<AppState> {
+    Router::new().route(
+        "/v1/admin/users/{user_id}/reset-password",
+        post(reset_user_password_handler),
+    )
 }
 
 pub fn self_user_routes() -> Router<AppState> {

@@ -730,6 +730,17 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                 auth::admin_authorization_middleware,
             )),
         )
+        .merge(
+            routes::user::human_admin_password_reset_routes()
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::admin_authorization_middleware,
+                ))
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::human_platform_admin_authorization_middleware,
+                )),
+        )
         .layer(middleware::from_fn_with_state(
             app_state.clone(),
             auth::auth_middleware,
