@@ -236,6 +236,74 @@
       "runtime_policy": "admin_platform_permission_middleware"
     },
     {
+      "operation_id": "platform.services.list",
+      "method": "GET",
+      "path_template": "/v1/admin/services",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.services.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/service.rs",
+      "mount_constructor": "service_admin_routes",
+      "route_declaration": "get(list_services)",
+      "source_path": "src/routes/service.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.services.create",
+      "method": "POST",
+      "path_template": "/v1/admin/services",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.services.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/service.rs",
+      "mount_constructor": "human_admin_service_mutation_routes",
+      "route_declaration": "post(register_service)",
+      "source_path": "src/routes/service.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.services.get",
+      "method": "GET",
+      "path_template": "/v1/admin/services/{service_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.services.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/service.rs",
+      "mount_constructor": "service_admin_routes",
+      "route_declaration": "get(get_service)",
+      "source_path": "src/routes/service.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
+      "operation_id": "platform.services.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/services/{service_id}",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.services.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/service.rs",
+      "mount_constructor": "human_admin_service_mutation_routes",
+      "route_declaration": "put(update_service)",
+      "source_path": "src/routes/service.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
       "operation_id": "platform.services.secret.rotate",
       "method": "POST",
       "path_template": "/v1/admin/services/{service_id}/rotate-secret",

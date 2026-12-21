@@ -201,6 +201,23 @@ audit actor。该结果只证明本地隔离环境，不表示生产部署或外
 `quota_mutations_require_human_recent_factor_and_audit_actor` 已新增，待主会话在 Docker
 PostgreSQL 17 + Mailpit 中验收。该回归只证明本地隔离环境，不表示生产部署或外部消费者验收。
 
+## Platform service client 写操作矩阵
+
+`POST /v1/admin/services` 和 `PUT /v1/admin/services/{service_id}` 已从
+`service_admin_routes` 拆到 `human_admin_service_mutation_routes`。服务列表和详情读取保持
+原有 admin middleware，service secret rotation 保持 `human_admin_service_routes`。两个 CRUD
+写入口同时经过 `admin_authorization` 和 `human_platform_admin_authorization`，注册和更新审计
+使用具名 human user actor。
+
+| operation group | machine token | human 无近期因子 | human 近期 TOTP | 语义和审计检查 |
+| --- | --- | --- | --- | --- |
+| `platform.services.{create,update}` | 403 | 403 | 200 | secret 不出现在响应或读取结果；非法 scope 拒绝；记录具名用户 actor |
+| `platform.services.{list,get}` | 按既有 admin read 策略 | 按既有 admin read 策略 | 按既有 admin read 策略 | 读取保持原边界 |
+
+独立 HTTP 回归 `service_client_mutations_require_human_recent_factor_and_audit_actor` 已新增，
+待主会话在 Docker PostgreSQL 17 + Mailpit 中验收。该回归只证明本地隔离环境，不表示生产
+部署或外部消费者验收。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：

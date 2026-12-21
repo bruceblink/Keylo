@@ -331,6 +331,7 @@ pub struct ServiceListQuery {
 
 /// POST /v1/admin/services
 pub async fn register_service(
+    claims: Claims,
     State(state): State<AppState>,
     Json(payload): Json<RegisterServiceRequest>,
 ) -> Result<Json<Value>, AuthError> {
@@ -402,7 +403,7 @@ pub async fn register_service(
     audit_service_event(
         &state,
         "service.registered",
-        Some(&payload.service_id),
+        Some(&claims.sub),
         Some(&format!(
             "name={}, scope_kind={}, organization_id={}",
             payload.name,
@@ -430,6 +431,7 @@ pub async fn register_service(
 
 /// PUT /v1/admin/services/{service_id}
 pub async fn update_service(
+    claims: Claims,
     State(state): State<AppState>,
     Path(service_id): Path<String>,
     Json(payload): Json<UpdateServiceRequest>,
@@ -482,7 +484,7 @@ pub async fn update_service(
         return Err(AuthError::NotFound);
     }
 
-    audit_service_event(&state, "service.updated", Some(&service_id), None).await;
+    audit_service_event(&state, "service.updated", Some(&claims.sub), None).await;
 
     Ok(Json(json!({ "message": "Service updated successfully" })))
 }

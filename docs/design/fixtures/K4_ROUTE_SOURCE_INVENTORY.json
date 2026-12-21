@@ -1231,21 +1231,21 @@
     {
       "source_path": "src/routes/service.rs",
       "line_number": 26,
-      "declaration_text": ".route(\"/v1/admin/services\", post(register_service))"
-    },
-    {
-      "source_path": "src/routes/service.rs",
-      "line_number": 27,
       "declaration_text": ".route(\"/v1/admin/services/{service_id}\", get(get_service))"
     },
     {
       "source_path": "src/routes/service.rs",
-      "line_number": 28,
-      "declaration_text": ".route(\"/v1/admin/services/{service_id}\", put(update_service))"
+      "line_number": 32,
+      "declaration_text": ".route(\"/v1/admin/services\", post(register_service))"
     },
     {
       "source_path": "src/routes/service.rs",
       "line_number": 33,
+      "declaration_text": ".route(\"/v1/admin/services/{service_id}\", put(update_service))"
+    },
+    {
+      "source_path": "src/routes/service.rs",
+      "line_number": 38,
       "declaration_text": "Router::new().route("
     },
     {

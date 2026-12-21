@@ -23,8 +23,13 @@ pub fn service_introspect_routes() -> Router<AppState> {
 pub fn service_admin_routes() -> Router<AppState> {
     Router::new()
         .route("/v1/admin/services", get(list_services))
-        .route("/v1/admin/services", post(register_service))
         .route("/v1/admin/services/{service_id}", get(get_service))
+}
+
+/// Mounts service client lifecycle writes for named human platform administrators.
+pub fn human_admin_service_mutation_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/admin/services", post(register_service))
         .route("/v1/admin/services/{service_id}", put(update_service))
 }
 

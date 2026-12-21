@@ -72,6 +72,14 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     }
     if segments.starts_with(&["v1", "admin", "services"]) {
         return match segments[3..] {
+            [] if *method == Method::GET => Some("platform.services.read"),
+            [] if *method == Method::POST => Some("platform.services.write"),
+            [service_id] if !service_id.is_empty() && *method == Method::GET => {
+                Some("platform.services.read")
+            }
+            [service_id] if !service_id.is_empty() && *method == Method::PUT => {
+                Some("platform.services.write")
+            }
             [service_id, "rotate-secret"] if !service_id.is_empty() && *method == Method::POST => {
                 Some("platform.services.write")
             }
@@ -830,6 +838,22 @@ mod operation_permission_tests {
             (
                 Method::POST,
                 "/v1/admin/services/service-id/rotate-secret",
+                "platform.services.write",
+            ),
+            (Method::GET, "/v1/admin/services", "platform.services.read"),
+            (
+                Method::POST,
+                "/v1/admin/services",
+                "platform.services.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/services/service-id",
+                "platform.services.read",
+            ),
+            (
+                Method::PUT,
+                "/v1/admin/services/service-id",
                 "platform.services.write",
             ),
             (
