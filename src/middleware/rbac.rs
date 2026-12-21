@@ -75,6 +75,17 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
             _ => None,
         };
     }
+    if segments.starts_with(&["v1", "admin", "identity-sources"]) {
+        return match segments[3..] {
+            [source_id] if !source_id.is_empty() && *method == Method::GET => {
+                Some("platform.identity_sources.read")
+            }
+            [source_id] if !source_id.is_empty() && *method == Method::PUT => {
+                Some("platform.identity_sources.write")
+            }
+            _ => None,
+        };
+    }
     if segments.starts_with(&["v1", "admin", "entitlements"]) {
         return entitlement_permission(method, &segments[3..]);
     }
@@ -772,6 +783,16 @@ mod operation_permission_tests {
                 Method::POST,
                 "/v1/admin/services/service-id/rotate-secret",
                 "platform.services.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/identity-sources/source-id",
+                "platform.identity_sources.read",
+            ),
+            (
+                Method::PUT,
+                "/v1/admin/identity-sources/source-id",
+                "platform.identity_sources.write",
             ),
             (
                 Method::POST,

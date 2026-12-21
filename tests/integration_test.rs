@@ -3922,7 +3922,15 @@ mod tests {
 
     #[tokio::test]
     async fn test_identity_source_admin_api_crud() {
-        let server = setup_database_test_server().await;
+        let human_username = format!("identity-source-human-{}", uuid::Uuid::new_v4());
+        let human_password = "IdentitySourceHuman#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
 
         let admin_login_resp = self::admin_login(&server).await;
         admin_login_resp.assert_status_ok();
@@ -3977,9 +3985,43 @@ mod tests {
         let get_body: serde_json::Value = get_resp.json();
         assert_eq!(get_body["config"]["provider"], "github");
 
-        let update_resp = server
+        let machine_update = server
             .put(&format!("/v1/admin/identity-sources/{}", source_id))
             .add_header("Authorization", format!("Bearer {}", admin_access_token))
+            .json(&json!({
+                "display_name": "GitHub Enterprise",
+                "active": false,
+                "claim_mapping": {
+                    "external_id": "sub",
+                    "email": "email"
+                }
+            }))
+            .await;
+        assert_eq!(machine_update.status_code(), StatusCode::FORBIDDEN);
+
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let human_without_factor = server
+            .put(&format!("/v1/admin/identity-sources/{source_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({
+                "display_name": "GitHub Enterprise",
+                "active": false,
+                "claim_mapping": {
+                    "external_id": "sub",
+                    "email": "email"
+                }
+            }))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let update_resp = server
+            .put(&format!("/v1/admin/identity-sources/{source_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
             .json(&json!({
                 "display_name": "GitHub Enterprise",
                 "active": false,
@@ -4450,7 +4492,15 @@ mod tests {
     #[tokio::test]
     async fn test_oidc_upstream_discovery_cache_invalidates_on_source_update() {
         let (issuer, discovery_hits, upstream_handle) = spawn_fake_upstream_metadata_server().await;
-        let server = setup_database_test_server().await;
+        let human_username = format!("upstream-cache-human-{}", uuid::Uuid::new_v4());
+        let human_password = "UpstreamCacheHuman#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
         let admin_login = self::admin_login(&server).await;
         admin_login.assert_status_ok();
         let admin_token = admin_login.json::<serde_json::Value>()["access_token"]
@@ -4494,7 +4544,7 @@ mod tests {
         }
         assert_eq!(discovery_hits.load(Ordering::Relaxed), 1);
 
-        let update = server
+        let machine_update = server
             .put(&format!("/v1/admin/identity-sources/{source_id}"))
             .add_header("Authorization", format!("Bearer {admin_token}"))
             .json(&json!({
@@ -4507,7 +4557,54 @@ mod tests {
                 }
             }))
             .await;
+        assert_eq!(machine_update.status_code(), StatusCode::FORBIDDEN);
+
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let human_without_factor = server
+            .put(&format!("/v1/admin/identity-sources/{source_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({
+                "config": {
+                    "issuer": issuer,
+                    "client_id": "cache-client-v2",
+                    "client_secret": "cache-secret-v2",
+                    "redirect_uri": "http://127.0.0.1/callback",
+                    "allow_insecure_internal_http": true
+                }
+            }))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let update = server
+            .put(&format!("/v1/admin/identity-sources/{source_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({
+                "config": {
+                    "issuer": issuer,
+                    "client_id": "cache-client-v2",
+                    "client_secret": "cache-secret-v2",
+                    "redirect_uri": "http://127.0.0.1/callback",
+                    "allow_insecure_internal_http": true
+                }
+            }))
+            .await;
         update.assert_status_ok();
+
+        let pool = setup_organization_test_pool().await;
+        let expected_actor = format!("user:{human_username}");
+        let audit_logs = db::get_recent_audit_logs(&pool, 20).await.unwrap();
+        assert!(audit_logs.iter().any(|(event_type, actor, detail, _)| {
+            event_type == "identity_source.reconfigured"
+                && actor.as_deref() == Some(expected_actor.as_str())
+                && detail
+                    .as_deref()
+                    .is_some_and(|value| value.contains(&source_id))
+        }));
 
         let discover_after_update = server
             .post(&format!(
@@ -4522,7 +4619,15 @@ mod tests {
 
     #[tokio::test]
     async fn test_reconfiguring_oidc_identity_source_revokes_upstream_refresh_sessions() {
-        let server = setup_database_test_server().await;
+        let human_username = format!("upstream-reconfigure-admin-{}", uuid::Uuid::new_v4());
+        let human_password = "UpstreamReconfigureAdmin#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
         let admin_login = self::admin_login(&server).await;
         admin_login.assert_status_ok();
         let admin_token = admin_login.json::<serde_json::Value>()["access_token"]
@@ -4599,9 +4704,43 @@ mod tests {
         .await
         .unwrap();
 
-        let reconfigure = server
+        let machine_reconfigure = server
             .put(&format!("/v1/admin/identity-sources/{source_id}"))
             .add_header("Authorization", format!("Bearer {admin_token}"))
+            .json(&json!({
+                "config": {
+                    "issuer": "https://idp.example.test",
+                    "client_id": "keylo-new-client",
+                    "client_secret": "new-upstream-secret",
+                    "redirect_uri": "https://keylo.example.test/v1/upstream/oidc/callback"
+                }
+            }))
+            .await;
+        assert_eq!(machine_reconfigure.status_code(), StatusCode::FORBIDDEN);
+
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let human_without_factor = server
+            .put(&format!("/v1/admin/identity-sources/{source_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({
+                "config": {
+                    "issuer": "https://idp.example.test",
+                    "client_id": "keylo-new-client",
+                    "client_secret": "new-upstream-secret",
+                    "redirect_uri": "https://keylo.example.test/v1/upstream/oidc/callback"
+                }
+            }))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let reconfigure = server
+            .put(&format!("/v1/admin/identity-sources/{source_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
             .json(&json!({
                 "config": {
                     "issuer": "https://idp.example.test",
@@ -4635,6 +4774,11 @@ mod tests {
                 && detail.as_deref().is_some_and(|value| {
                     value.contains(source_id) && value.contains("invalidated_authorizations=1")
                 })
+        }));
+        let expected_actor = format!("user:{human_username}");
+        assert!(audit_logs.iter().any(|(event_type, actor, _, _)| {
+            event_type == "identity_source.reconfigured"
+                && actor.as_deref() == Some(expected_actor.as_str())
         }));
     }
 

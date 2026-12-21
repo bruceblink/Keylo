@@ -18,10 +18,6 @@ pub fn identity_admin_routes() -> Router<AppState> {
             get(get_identity_source),
         )
         .route(
-            "/v1/admin/identity-sources/{source_id}",
-            put(update_identity_source),
-        )
-        .route(
             "/v1/admin/identity-sources/{source_id}/oidc/discover",
             post(discover_oidc_upstream),
         )
@@ -33,6 +29,14 @@ pub fn identity_admin_routes() -> Router<AppState> {
             "/v1/admin/identity-sources/{source_id}/links/{user_id}",
             delete(unlink_oidc_identity_source_link),
         )
+}
+
+/// Mounts identity-source reconfiguration for named human administrators.
+pub fn human_admin_identity_source_routes() -> Router<AppState> {
+    Router::new().route(
+        "/v1/admin/identity-sources/{source_id}",
+        put(update_identity_source),
+    )
 }
 
 /// Public browser entry point for a registered upstream OIDC identity source.
