@@ -756,6 +756,17 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                 )),
         )
         .merge(
+            routes::entitlement::human_admin_entitlement_mutation_routes()
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::admin_authorization_middleware,
+                ))
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::human_platform_admin_authorization_middleware,
+                )),
+        )
+        .merge(
             routes::quota::quota_admin_routes()
                 .route_layer(middleware::from_fn_with_state(
                     app_state.clone(),
@@ -764,6 +775,17 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                 .route_layer(middleware::from_fn_with_state(
                     app_state.clone(),
                     auth::platform_admin_authorization_middleware,
+                )),
+        )
+        .merge(
+            routes::quota::human_admin_quota_mutation_routes()
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::admin_authorization_middleware,
+                ))
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::human_platform_admin_authorization_middleware,
                 )),
         )
         .merge(

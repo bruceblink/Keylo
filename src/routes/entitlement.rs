@@ -1,7 +1,7 @@
 use axum::{
     extract::{Path, Query, State},
     response::Json,
-    routing::{get, put},
+    routing::{get, post, put},
     Router,
 };
 use serde_json::json;
@@ -17,13 +17,20 @@ use crate::{
 
 pub fn entitlement_admin_routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/v1/admin/entitlements",
-            get(list_entitlements).post(create_entitlement),
-        )
+        .route("/v1/admin/entitlements", get(list_entitlements))
         .route(
             "/v1/admin/entitlements/{entitlement_id}",
-            get(get_entitlement).put(update_entitlement),
+            get(get_entitlement),
+        )
+}
+
+/// Mounts platform entitlement writes for named human administrators.
+pub fn human_admin_entitlement_mutation_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/admin/entitlements", post(create_entitlement))
+        .route(
+            "/v1/admin/entitlements/{entitlement_id}",
+            put(update_entitlement),
         )
 }
 

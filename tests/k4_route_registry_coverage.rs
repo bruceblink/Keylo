@@ -335,6 +335,48 @@ fn global_config_entry_routes_have_platform_policy_metadata() {
 }
 
 #[test]
+fn global_entitlement_and_quota_routes_have_platform_policy_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| {
+            entry.operation_id.starts_with("platform.entitlements.")
+                || entry.operation_id.starts_with("platform.quotas.")
+        })
+        .collect::<Vec<_>>();
+
+    assert_eq!(entries.len(), 8);
+    for entry in entries {
+        assert_eq!(entry.access_type, AccessType::PlatformAdmin);
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert_eq!(entry.application_scope, "admin");
+        assert_eq!(entry.status, RegistryStatus::Active);
+        assert_eq!(entry.runtime_policy, "admin_platform_permission_middleware");
+        assert_eq!(entry.required_permissions.len(), 1);
+        assert!(
+            entry.required_permissions[0].ends_with(".read")
+                || entry.required_permissions[0].ends_with(".write")
+        );
+
+        let expected_mount = match entry.operation_id.as_str() {
+            "platform.entitlements.list" | "platform.entitlements.get" => {
+                "entitlement_admin_routes"
+            }
+            "platform.entitlements.create" | "platform.entitlements.update" => {
+                "human_admin_entitlement_mutation_routes"
+            }
+            "platform.quotas.list" | "platform.quotas.get" => "quota_admin_routes",
+            "platform.quotas.create" | "platform.quotas.update" => {
+                "human_admin_quota_mutation_routes"
+            }
+            other => panic!("unexpected entitlement/quota operation: {other}"),
+        };
+        assert_eq!(entry.mount_constructor, expected_mount);
+    }
+}
+
+#[test]
 fn notice_routes_have_human_mutation_metadata() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let entries = registry

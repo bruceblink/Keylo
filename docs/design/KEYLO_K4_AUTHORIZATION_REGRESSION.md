@@ -183,6 +183,24 @@ Docker PostgreSQL 17 + Mailpit 中通过 1/1，覆盖机器拒绝、无近期因
 Mailpit 中通过 1/1，覆盖上述写操作负例、近期因子成功路径、停用语义、跨组织拒绝和
 audit actor。该结果只证明本地隔离环境，不表示生产部署或外部消费者验收。
 
+## Platform entitlement/quota 写操作矩阵
+
+`POST/PUT /v1/admin/entitlements`、`POST/PUT /v1/admin/quotas` 已从
+`entitlement_admin_routes`、`quota_admin_routes` 拆到
+`human_admin_entitlement_mutation_routes`、`human_admin_quota_mutation_routes`。
+平台列表和详情读取保持原有 admin middleware；四个写入口同时经过 `admin_authorization`
+和 `human_platform_admin_authorization`。`/v1/tenant/entitlements` 与 `/v1/tenant/quotas`
+的租户自助服务路由保持原边界。
+
+| operation group | machine token | human 无近期因子 | human 近期 TOTP | 语义和审计检查 |
+| --- | --- | --- | --- | --- |
+| `platform.entitlements.{create,update}` | 403 | 403 | 200 | 创建、状态更新、无效 Tenant 拒绝和具名用户 actor |
+| `platform.quotas.{create,update}` | 403 | 403 | 200 | 创建、限制值/状态更新、无效 Tenant 拒绝和具名用户 actor |
+
+独立 HTTP 回归 `entitlement_mutations_require_human_recent_factor_and_audit_actor` 和
+`quota_mutations_require_human_recent_factor_and_audit_actor` 已新增，待主会话在 Docker
+PostgreSQL 17 + Mailpit 中验收。该回归只证明本地隔离环境，不表示生产部署或外部消费者验收。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：

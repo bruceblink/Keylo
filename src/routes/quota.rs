@@ -17,11 +17,15 @@ use crate::{
 
 pub fn quota_admin_routes() -> Router<AppState> {
     Router::new()
-        .route("/v1/admin/quotas", get(list_quotas).post(create_quota))
-        .route(
-            "/v1/admin/quotas/{quota_id}",
-            get(get_quota).put(update_quota),
-        )
+        .route("/v1/admin/quotas", get(list_quotas))
+        .route("/v1/admin/quotas/{quota_id}", get(get_quota))
+}
+
+/// Mounts platform quota writes for named human administrators.
+pub fn human_admin_quota_mutation_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/admin/quotas", post(create_quota))
+        .route("/v1/admin/quotas/{quota_id}", put(update_quota))
 }
 
 pub fn quota_tenant_routes() -> Router<AppState> {
