@@ -48,6 +48,9 @@ wwIDAQAB
 mod load_tests {
     use super::*;
 
+    const P95_LATENCY_BUDGET: Duration = Duration::from_millis(1_000);
+    const MAX_LATENCY_BUDGET: Duration = Duration::from_millis(2_000);
+
     fn test_config() -> Config {
         Config {
             jwt_private_key_pem: TEST_JWT_PRIVATE_KEY_PEM.to_string(),
@@ -64,12 +67,50 @@ mod load_tests {
         TestServer::new(app)
     }
 
+    fn percentile(samples: &[Duration], numerator: usize, denominator: usize) -> Duration {
+        let rank = (samples.len() * numerator).div_ceil(denominator).max(1);
+        samples[rank.min(samples.len()) - 1]
+    }
+
+    fn assert_latency_budget(label: &str, samples: &[Duration]) {
+        assert!(!samples.is_empty(), "{} must contain samples", label);
+        let mut ordered = samples.to_vec();
+        ordered.sort_unstable();
+        let p50 = percentile(&ordered, 50, 100);
+        let p95 = percentile(&ordered, 95, 100);
+        let max = *ordered.last().expect("samples are non-empty");
+        println!(
+            "{} latency: requests={} p50_ms={:.3} p95_ms={:.3} max_ms={:.3}",
+            label,
+            samples.len(),
+            p50.as_secs_f64() * 1_000.0,
+            p95.as_secs_f64() * 1_000.0,
+            max.as_secs_f64() * 1_000.0,
+        );
+        assert!(
+            p95 <= P95_LATENCY_BUDGET,
+            "{} p95 latency exceeded {:?}: {:?}",
+            label,
+            P95_LATENCY_BUDGET,
+            p95
+        );
+        assert!(
+            max <= MAX_LATENCY_BUDGET,
+            "{} max latency exceeded {:?}: {:?}",
+            label,
+            MAX_LATENCY_BUDGET,
+            max
+        );
+    }
+
     #[tokio::test]
     async fn test_basic_load_health_checks() {
         let server = setup_test_server().await;
         let start = Instant::now();
+        let mut latencies = Vec::with_capacity(50);
 
         for i in 0..50 {
+            let request_start = Instant::now();
             let response = timeout(Duration::from_secs(5), server.get("/")).await;
 
             match response {
@@ -78,12 +119,14 @@ mod load_tests {
                     let body: serde_json::Value = resp.json();
                     assert_eq!(body["status"], "ok");
                     assert_eq!(body["service"], "keylo");
+                    latencies.push(request_start.elapsed());
                 }
                 Err(_) => panic!("Request {} timeout", i),
             }
         }
 
         let elapsed = start.elapsed();
+        assert_latency_budget("health", &latencies);
         println!(
             "50 health checks completed in {:.2}s",
             elapsed.as_secs_f64()
@@ -98,8 +141,10 @@ mod load_tests {
     async fn test_error_handling_load() {
         let server = setup_test_server().await;
         let start = Instant::now();
+        let mut latencies = Vec::with_capacity(20);
 
         for i in 0..20 {
+            let request_start = Instant::now();
             let response = timeout(
                 Duration::from_secs(5),
                 server
@@ -113,12 +158,14 @@ mod load_tests {
                     let status = resp.status_code();
                     println!("Request {} returned status: {}", i, status);
                     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+                    latencies.push(request_start.elapsed());
                 }
                 Err(_) => panic!("Request {} timeout", i),
             }
         }
 
         let elapsed = start.elapsed();
+        assert_latency_budget("error", &latencies);
         println!(
             "20 error requests completed in {:.2}s",
             elapsed.as_secs_f64()
@@ -133,14 +180,17 @@ mod load_tests {
     async fn test_mixed_load() {
         let server = setup_test_server().await;
         let start = Instant::now();
+        let mut latencies = Vec::with_capacity(30);
 
         for i in 0..30 {
+            let request_start = Instant::now();
             if i % 2 == 0 {
                 let response = timeout(Duration::from_secs(2), server.get("/")).await;
 
                 match response {
                     Ok(resp) => {
                         assert_eq!(resp.status_code(), StatusCode::OK);
+                        latencies.push(request_start.elapsed());
                     }
                     Err(_) => panic!("Health check {} timeout", i),
                 }
@@ -157,6 +207,7 @@ mod load_tests {
                     Ok(resp) => {
                         let status = resp.status_code();
                         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+                        latencies.push(request_start.elapsed());
                     }
                     Err(_) => panic!("Error request {} timeout", i),
                 }
@@ -164,6 +215,7 @@ mod load_tests {
         }
 
         let elapsed = start.elapsed();
+        assert_latency_budget("mixed", &latencies);
         println!(
             "30 mixed requests completed in {:.2}s",
             elapsed.as_secs_f64()
