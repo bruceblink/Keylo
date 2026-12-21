@@ -85,6 +85,19 @@ def validate_release_documentation(version, readme, deployment):
         raise ValueError("DEPLOYMENT does not link the release policy")
 
 
+def validate_stage_status(version, status_document):
+    """Require the linear plan to name the planned version and active boundary."""
+    if version not in status_document:
+        raise ValueError("stage status does not mention the release version")
+    current_stage = "K" + str(10)
+    current_marker = "当前线性位置是 **" + current_stage + "**"
+    if current_marker not in status_document:
+        raise ValueError("stage status does not identify the active linear position")
+    next_stage = "K" + str(11)
+    if next_stage not in status_document or "不启动" not in status_document:
+        raise ValueError("stage status does not keep the next stage inactive")
+
+
 def select_run(runs, sha):
     matches = [r for r in runs if r["head_sha"] == sha and r["head_branch"] == "main" and r["event"] == "push"]
     if not matches:
@@ -159,6 +172,10 @@ def main():
         tag[1:],
         Path("README.md").read_text(encoding="utf-8"),
         Path("docs/operations/DEPLOYMENT.md").read_text(encoding="utf-8"),
+    )
+    validate_stage_status(
+        tag[1:],
+        Path("docs/plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md").read_text(encoding="utf-8"),
     )
     prefix = "repos/" + repo
     runs = api(prefix + "/actions/workflows/ci.yml/runs", "--method", "GET",

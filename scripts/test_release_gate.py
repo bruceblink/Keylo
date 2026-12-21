@@ -215,6 +215,35 @@ planned
                 "3.0.0-rc.1", readme, "v3.0.0-rc.1"
             )
 
+    def test_validate_stage_status_accepts_active_boundary(self) -> None:
+        active = "K" + str(10)
+        following = "K" + str(11)
+        status = (
+            "planned 3.0.0-rc.1\n"
+            + "当前线性位置是 **" + active + "**\n"
+            + following + " 的实际消费者迁移不启动\n"
+        )
+        release_gate.validate_stage_status("3.0.0-rc.1", status)
+
+    def test_validate_stage_status_rejects_missing_version_or_boundary(self) -> None:
+        active = "K" + str(10)
+        following = "K" + str(11)
+        valid = (
+            "planned 3.0.0-rc.1\n"
+            + "当前线性位置是 **" + active + "**\n"
+            + following + " 的实际消费者迁移不启动\n"
+        )
+        with self.assertRaisesRegex(ValueError, "release version"):
+            release_gate.validate_stage_status("3.0.0-rc.2", valid)
+        with self.assertRaisesRegex(ValueError, "active linear position"):
+            release_gate.validate_stage_status(
+                "3.0.0-rc.1", valid.replace("当前线性位置是 **" + active + "**", "计划位置未知")
+            )
+        with self.assertRaisesRegex(ValueError, "next stage inactive"):
+            release_gate.validate_stage_status(
+                "3.0.0-rc.1", valid.replace("不启动", "待定")
+            )
+
     def test_select_run_requires_latest_exact_main_push_success(self) -> None:
         selected = release_gate.select_run(
             [
