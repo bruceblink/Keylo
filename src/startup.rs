@@ -759,12 +759,22 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                     auth::human_platform_admin_authorization_middleware,
                 )),
         )
-        .nest(
-            "/api/rbac",
+        .merge(
             routes::rbac::rbac_routes().route_layer(middleware::from_fn_with_state(
                 app_state.clone(),
                 auth::admin_authorization_middleware,
             )),
+        )
+        .merge(
+            routes::rbac::human_admin_rbac_routes()
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::admin_authorization_middleware,
+                ))
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::human_platform_admin_authorization_middleware,
+                )),
         )
         .merge(
             routes::service::service_admin_routes().route_layer(middleware::from_fn_with_state(

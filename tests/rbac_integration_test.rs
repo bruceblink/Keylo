@@ -1,16 +1,26 @@
 #[cfg(test)]
 mod tests {
+    use axum::http::StatusCode;
     use axum_test::TestServer;
-    use keylo::config::Config;
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
     use keylo::startup::init_app_router_with_db_and_admin;
+    use keylo::{config::Config, db};
     use serde_json::json;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     const RBAC_ADMIN_CLIENT_ID: &str = "cli-rbac-test";
     const RBAC_ADMIN_CLIENT_SECRET: &str = "CliRbacTest#123";
+    const RBAC_HUMAN_USERNAME: &str = "rbac-human-admin";
+    const RBAC_HUMAN_PASSWORD: &str = "RbacHumanAdmin#123";
 
     async fn setup_test_server() -> TestServer {
-        let config = Config::default();
+        let config = Config {
+            enable_super_admin_bootstrap: true,
+            super_admin_username: Some(RBAC_HUMAN_USERNAME.to_owned()),
+            super_admin_email: Some("rbac-human-admin@example.test".to_owned()),
+            super_admin_password: Some(RBAC_HUMAN_PASSWORD.to_owned()),
+            ..Config::default()
+        };
         let db_url = std::env::var("TEST_DATABASE_URL")
             .expect("RBAC PostgreSQL integration tests require TEST_DATABASE_URL");
         let router = init_app_router_with_db_and_admin(
@@ -31,6 +41,20 @@ mod tests {
 
     async fn get_access_token(server: &TestServer) -> String {
         let login_response = server
+            .post("/v1/auth/token")
+            .json(&json!({
+                "client_id": RBAC_HUMAN_USERNAME,
+                "client_secret": RBAC_HUMAN_PASSWORD
+            }))
+            .await;
+
+        login_response.assert_status_ok();
+        let body: serde_json::Value = login_response.json();
+        body["access_token"].as_str().unwrap().to_string()
+    }
+
+    async fn get_machine_access_token(server: &TestServer) -> String {
+        let login_response = server
             .post("/v1/admin/token")
             .json(&json!({
                 "client_id": RBAC_ADMIN_CLIENT_ID,
@@ -41,6 +65,275 @@ mod tests {
         login_response.assert_status_ok();
         let body: serde_json::Value = login_response.json();
         body["access_token"].as_str().unwrap().to_string()
+    }
+
+    fn token_jti(token: &str) -> String {
+        let payload = token
+            .split('.')
+            .nth(1)
+            .expect("JWT must contain a payload segment");
+        let payload = URL_SAFE_NO_PAD
+            .decode(payload)
+            .expect("JWT payload must be URL-safe base64");
+        let claims: serde_json::Value =
+            serde_json::from_slice(&payload).expect("JWT payload must be JSON");
+        claims["jti"]
+            .as_str()
+            .expect("JWT must contain jti")
+            .to_owned()
+    }
+
+    async fn setup_human_boundary_server() -> (TestServer, sqlx::PgPool, String, String) {
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock must be valid")
+            .as_nanos();
+        let username = format!("rbac-boundary-{suffix}");
+        let password = "RbacBoundaryAdmin#123".to_owned();
+        let config = Config {
+            enable_super_admin_bootstrap: true,
+            super_admin_username: Some(username.clone()),
+            super_admin_email: Some(format!("{username}@example.test")),
+            super_admin_password: Some(password.clone()),
+            mfa_require_for_admins: true,
+            ..Config::default()
+        };
+        let db_url = std::env::var("TEST_DATABASE_URL")
+            .expect("RBAC PostgreSQL integration tests require TEST_DATABASE_URL");
+        let router = init_app_router_with_db_and_admin(
+            config,
+            &db_url,
+            RBAC_ADMIN_CLIENT_ID,
+            RBAC_ADMIN_CLIENT_SECRET,
+        )
+        .await
+        .expect("RBAC boundary router should initialize");
+        let pool = db::init_db_pool(&db_url)
+            .await
+            .expect("RBAC boundary pool should initialize");
+        (TestServer::new(router), pool, username, password)
+    }
+
+    async fn human_login(server: &TestServer, username: &str, password: &str) -> String {
+        let response = server
+            .post("/v1/auth/token")
+            .json(&json!({"client_id": username, "client_secret": password}))
+            .await;
+        response.assert_status_ok();
+        response.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .expect("human access token should be returned")
+            .to_owned()
+    }
+
+    async fn enable_recent_mfa(pool: &sqlx::PgPool, username: &str, token: &str) {
+        let user = db::get_user_by_username(pool, username)
+            .await
+            .expect("RBAC boundary user lookup should succeed")
+            .expect("RBAC boundary user should exist");
+        db::save_pending_totp_credential(pool, &user.id, "rbac-boundary-test-seed")
+            .await
+            .expect("RBAC boundary TOTP enrollment should save");
+        assert!(db::enable_totp_credential(pool, &user.id, 0)
+            .await
+            .expect("RBAC boundary TOTP enrollment should enable"));
+        sqlx::query(
+            "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
+             VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
+             ON CONFLICT (user_id, token_jti) DO UPDATE
+             SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
+        )
+        .bind(&user.id)
+        .bind(token_jti(token))
+        .execute(pool)
+        .await
+        .expect("RBAC boundary recent MFA should save");
+    }
+
+    #[tokio::test]
+    async fn test_rbac_role_mutations_require_human_recent_factor_and_audit_actor() {
+        let (server, pool, username, password) = setup_human_boundary_server().await;
+        let machine_token = get_machine_access_token(&server).await;
+        let human_token = human_login(&server, &username, &password).await;
+        let role_name = format!(
+            "boundary-role-{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system clock must be valid")
+                .as_nanos()
+        );
+        let create_payload = json!({
+            "name": role_name,
+            "description": "Human boundary role"
+        });
+
+        let machine_create = server
+            .post("/api/rbac/roles")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&create_payload)
+            .await;
+        assert_eq!(machine_create.status_code(), StatusCode::FORBIDDEN);
+
+        let human_without_factor = server
+            .post("/api/rbac/roles")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&create_payload)
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa(&pool, &username, &human_token).await;
+        let created = server
+            .post("/api/rbac/roles")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&create_payload)
+            .await;
+        created.assert_status_ok();
+        let created_body = created.json::<serde_json::Value>();
+        let role_id = created_body["data"]["id"]
+            .as_str()
+            .expect("role create should return id")
+            .to_owned();
+        let version = created_body["data"]["version"]
+            .as_i64()
+            .expect("role create should return version");
+
+        let updated = server
+            .put(&format!("/api/rbac/roles/{role_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({
+                "description": "Updated boundary role",
+                "expected_version": version,
+                "change_reason": "human boundary regression"
+            }))
+            .await;
+        updated.assert_status_ok();
+        let updated_version = updated.json::<serde_json::Value>()["data"]["version"]
+            .as_i64()
+            .expect("role update should return version");
+
+        let reverted = server
+            .post(&format!(
+                "/api/rbac/roles/{role_id}/changes/{updated_version}/revert"
+            ))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({
+                "expected_version": updated_version,
+                "change_reason": "restore boundary role"
+            }))
+            .await;
+        reverted.assert_status_ok();
+
+        let deleted = server
+            .delete(&format!("/api/rbac/roles/{role_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        deleted.assert_status_ok();
+
+        let expected_actor = format!("user:{username}");
+        let logs = db::get_recent_audit_logs(&pool, 100).await.unwrap();
+        for event_type in [
+            "rbac.role.created",
+            "rbac.role.updated",
+            "rbac.role.reverted",
+            "rbac.role.deleted",
+        ] {
+            assert!(
+                logs.iter().any(|(event, actor, detail, _)| {
+                    event == event_type
+                        && actor.as_deref() == Some(expected_actor.as_str())
+                        && detail
+                            .as_deref()
+                            .is_some_and(|value| value.contains(&role_id))
+                }),
+                "missing RBAC audit actor for {event_type}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_rbac_role_permission_binding_requires_human_recent_factor() {
+        let (server, pool, username, password) = setup_human_boundary_server().await;
+        let machine_token = get_machine_access_token(&server).await;
+        let human_token = human_login(&server, &username, &password).await;
+        enable_recent_mfa(&pool, &username, &human_token).await;
+        let suffix = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock must be valid")
+            .as_nanos();
+
+        let role = server
+            .post("/api/rbac/roles")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({"name": format!("binding-role-{suffix}")}))
+            .await;
+        role.assert_status_ok();
+        let role_id = role.json::<serde_json::Value>()["data"]["id"]
+            .as_str()
+            .expect("binding role should return id")
+            .to_owned();
+        let permission = server
+            .post("/api/rbac/permissions")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({
+                "name": format!("binding.permission.{suffix}"),
+                "description": "Human binding boundary permission"
+            }))
+            .await;
+        permission.assert_status_ok();
+        let permission_id = permission.json::<serde_json::Value>()["data"]["id"]
+            .as_str()
+            .expect("binding permission should return id")
+            .to_owned();
+
+        let machine_assign = server
+            .post(&format!("/api/rbac/roles/{role_id}/permissions"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&json!({"permission_id": permission_id}))
+            .await;
+        assert_eq!(machine_assign.status_code(), StatusCode::FORBIDDEN);
+        let assigned = server
+            .post(&format!("/api/rbac/roles/{role_id}/permissions"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({"permission_id": permission_id}))
+            .await;
+        assigned.assert_status_ok();
+
+        let machine_revoke = server
+            .delete(&format!(
+                "/api/rbac/roles/{role_id}/permissions/{permission_id}"
+            ))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_revoke.status_code(), StatusCode::FORBIDDEN);
+        let revoked = server
+            .delete(&format!(
+                "/api/rbac/roles/{role_id}/permissions/{permission_id}"
+            ))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        revoked.assert_status_ok();
+
+        let expected_actor = format!("user:{username}");
+        let logs = db::get_recent_audit_logs(&pool, 100).await.unwrap();
+        for event_type in [
+            "rbac.role.permission_assigned",
+            "rbac.role.permission_revoked",
+        ] {
+            assert!(
+                logs.iter().any(|(event, actor, detail, _)| {
+                    event == event_type
+                        && actor.as_deref() == Some(expected_actor.as_str())
+                        && detail
+                            .as_deref()
+                            .is_some_and(|value| value.contains(&role_id))
+                }),
+                "missing RBAC binding audit actor for {event_type}"
+            );
+        }
     }
 
     async fn get_or_create_permission_id(
@@ -674,6 +967,7 @@ mod tests {
     async fn test_keylo_2_0_service_principal_authorization_flow() {
         let server = setup_test_server().await;
         let token = get_access_token(&server).await;
+        let machine_token = get_machine_access_token(&server).await;
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -722,7 +1016,7 @@ mod tests {
         for id in [&service_id, &denied_service_id] {
             let service_resp = server
                 .post("/v1/admin/services")
-                .add_header("Authorization", format!("Bearer {}", token))
+                .add_header("Authorization", format!("Bearer {}", machine_token))
                 .json(&json!({
                     "service_id": id,
                     "service_secret": service_secret,
@@ -736,7 +1030,7 @@ mod tests {
 
         let wrong_audience_service_resp = server
             .post("/v1/admin/services")
-            .add_header("Authorization", format!("Bearer {}", token))
+            .add_header("Authorization", format!("Bearer {}", machine_token))
             .json(&json!({
                 "service_id": wrong_audience_service_id,
                 "service_secret": service_secret,
@@ -749,7 +1043,7 @@ mod tests {
 
         let principals_resp = server
             .get("/v1/admin/principals?principal_type=service")
-            .add_header("Authorization", format!("Bearer {}", token))
+            .add_header("Authorization", format!("Bearer {}", machine_token))
             .await;
         principals_resp.assert_status_ok();
         let principals_body: serde_json::Value = principals_resp.json();
@@ -777,7 +1071,7 @@ mod tests {
                 "/v1/admin/principals/{}/effective-permissions",
                 service_principal_id
             ))
-            .add_header("Authorization", format!("Bearer {}", token))
+            .add_header("Authorization", format!("Bearer {}", machine_token))
             .await;
         effective_resp.assert_status_ok();
         let effective_body: serde_json::Value = effective_resp.json();
@@ -789,7 +1083,7 @@ mod tests {
 
         let resource_resp = server
             .post("/v1/admin/resources")
-            .add_header("Authorization", format!("Bearer {}", token))
+            .add_header("Authorization", format!("Bearer {}", machine_token))
             .json(&json!({
                 "app": "crawler",
                 "resource_type": "service",
@@ -805,7 +1099,7 @@ mod tests {
 
         let resource_update_resp = server
             .put(&format!("/v1/admin/resources/{}", resource_id))
-            .add_header("Authorization", format!("Bearer {}", token))
+            .add_header("Authorization", format!("Bearer {}", machine_token))
             .json(&json!({
                 "name": "Crawler invoke v2",
                 "expected_version": resource_version,
@@ -818,7 +1112,7 @@ mod tests {
 
         let resource_changes_resp = server
             .get(&format!("/v1/admin/resources/{}/changes", resource_id))
-            .add_header("Authorization", format!("Bearer {}", token))
+            .add_header("Authorization", format!("Bearer {}", machine_token))
             .await;
         resource_changes_resp.assert_status_ok();
         let resource_changes: serde_json::Value = resource_changes_resp.json();

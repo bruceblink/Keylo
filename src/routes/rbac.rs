@@ -20,72 +20,84 @@ use crate::{
 pub fn rbac_routes() -> Router<AppState> {
     Router::new()
         // 角色管理路由
-        .route("/roles", get(get_roles))
-        .route("/roles", post(create_role_handler))
-        .route("/roles/{role_id}", get(get_role))
-        .route("/roles/{role_id}", put(update_role_handler))
-        .route("/roles/{role_id}", delete(delete_role_handler))
-        .route("/roles/{role_id}/changes", get(list_role_changes_handler))
+        .route("/api/rbac/roles", get(get_roles))
+        .route("/api/rbac/roles/{role_id}", get(get_role))
         .route(
-            "/roles/{role_id}/changes/{version}/revert",
-            post(revert_role_change_handler),
+            "/api/rbac/roles/{role_id}/changes",
+            get(list_role_changes_handler),
         )
         // 权限管理路由
-        .route("/permissions", get(get_permissions))
-        .route("/permissions", post(create_permission_handler))
-        .route("/permissions/{permission_id}", get(get_permission))
+        .route("/api/rbac/permissions", get(get_permissions))
+        .route("/api/rbac/permissions/{permission_id}", get(get_permission))
         .route(
-            "/permissions/{permission_id}",
-            put(update_permission_handler),
-        )
-        .route(
-            "/permissions/{permission_id}",
-            delete(delete_permission_handler),
-        )
-        .route(
-            "/permissions/{permission_id}/changes",
+            "/api/rbac/permissions/{permission_id}/changes",
             get(list_permission_changes_handler),
         )
-        .route(
-            "/permissions/{permission_id}/changes/{version}/revert",
-            post(revert_permission_change_handler),
-        )
         // 用户角色管理路由
-        .route("/users/{user_id}/roles", get(get_user_roles_handler))
-        .route("/users/{user_id}/roles", post(assign_role_to_user_handler))
         .route(
-            "/users/{user_id}/roles/batch",
-            post(assign_roles_to_user_batch_handler),
-        )
-        .route(
-            "/users/{user_id}/roles/{role_id}",
-            delete(revoke_role_from_user_handler),
+            "/api/rbac/users/{user_id}/roles",
+            get(get_user_roles_handler),
         )
         // 角色权限管理路由
         .route(
-            "/roles/{role_id}/permissions",
+            "/api/rbac/roles/{role_id}/permissions",
             get(get_role_permissions_handler),
-        )
-        .route(
-            "/roles/{role_id}/permissions",
-            post(assign_permission_to_role_handler),
-        )
-        .route(
-            "/roles/{role_id}/permissions/batch",
-            post(assign_permissions_to_role_batch_handler),
-        )
-        .route(
-            "/roles/{role_id}/permissions/{permission_id}",
-            delete(revoke_permission_from_role_handler),
         )
         // 用户权限查询路由
         .route(
-            "/users/{user_id}/permissions",
+            "/api/rbac/users/{user_id}/permissions",
             get(get_user_permissions_handler),
         )
         .route(
-            "/users/{user_id}/check-permission/{permission_name}",
+            "/api/rbac/users/{user_id}/check-permission/{permission_name}",
             get(check_user_permission),
+        )
+}
+
+/// Mount RBAC mutations for named human platform administrators.
+pub fn human_admin_rbac_routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/rbac/roles", post(create_role_handler))
+        .route(
+            "/api/rbac/roles/{role_id}",
+            put(update_role_handler).delete(delete_role_handler),
+        )
+        .route(
+            "/api/rbac/roles/{role_id}/changes/{version}/revert",
+            post(revert_role_change_handler),
+        )
+        .route("/api/rbac/permissions", post(create_permission_handler))
+        .route(
+            "/api/rbac/permissions/{permission_id}",
+            put(update_permission_handler).delete(delete_permission_handler),
+        )
+        .route(
+            "/api/rbac/permissions/{permission_id}/changes/{version}/revert",
+            post(revert_permission_change_handler),
+        )
+        .route(
+            "/api/rbac/users/{user_id}/roles",
+            post(assign_role_to_user_handler),
+        )
+        .route(
+            "/api/rbac/users/{user_id}/roles/batch",
+            post(assign_roles_to_user_batch_handler),
+        )
+        .route(
+            "/api/rbac/users/{user_id}/roles/{role_id}",
+            delete(revoke_role_from_user_handler),
+        )
+        .route(
+            "/api/rbac/roles/{role_id}/permissions",
+            post(assign_permission_to_role_handler),
+        )
+        .route(
+            "/api/rbac/roles/{role_id}/permissions/batch",
+            post(assign_permissions_to_role_batch_handler),
+        )
+        .route(
+            "/api/rbac/roles/{role_id}/permissions/{permission_id}",
+            delete(revoke_permission_from_role_handler),
         )
 }
 

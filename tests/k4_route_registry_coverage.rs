@@ -137,6 +137,14 @@ fn rbac_and_principal_routes_have_explicit_admin_policy_metadata() {
         assert_eq!(entry.runtime_policy, "admin_permission_middleware");
         assert_eq!(entry.required_permissions.len(), 1);
         assert!(entry.required_permissions[0].starts_with("admin."));
+        if entry.operation_id.starts_with("admin.rbac.") {
+            let expected_mount = if entry.method == HttpMethod::Get {
+                "rbac_routes"
+            } else {
+                "human_admin_rbac_routes"
+            };
+            assert_eq!(entry.mount_constructor, expected_mount);
+        }
     }
 
     let nested_rbac = registry
