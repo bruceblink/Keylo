@@ -166,6 +166,63 @@ class ReleaseArtifactGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "lacks a docker-manifest-digest"):
             gate.validate_artifact_files(candidate, self.directory)
 
+    def test_signature_accepts_missing_optional_identity_with_mixed_case_digest_fields(self) -> None:
+        self._write(
+            "keylo-signature.json",
+            [
+                {
+                    "Critical": {
+                        "Identity": {"Docker-manifest-digest": DIGEST},
+                        "Image": {"Docker-manifest-digest": DIGEST},
+                    }
+                }
+            ],
+        )
+        rebuilt = gate.build_manifest(
+            tag=TAG,
+            source_sha=SOURCE_SHA,
+            image_reference=IMAGE,
+            image_digest=DIGEST,
+            platform="linux/amd64",
+            signature_issuer=ISSUER,
+            signature_identity=IDENTITY,
+            sbom_path=self.directory / "keylo-sbom.json",
+            provenance_path=self.directory / "keylo-provenance.json",
+            signature_path=self.directory / "keylo-signature.json",
+        )
+        self.assertEqual(rebuilt["signature"]["subject_digest"], DIGEST)
+
+    def test_signature_rejects_present_but_incorrect_optional_identity_fields(self) -> None:
+        for field, value, message in (
+            ("ISSUER", "https://example.invalid", "issuer"),
+            ("sUbJeCt", IDENTITY.replace(TAG, "v3.0.0"), "workflow identity"),
+        ):
+            with self.subTest(field=field):
+                self._write(
+                    "keylo-signature.json",
+                    [
+                        {
+                            "CrItIcAl": {
+                                "ImAgE": {"DoCkEr-MaNiFeSt-DiGeSt": DIGEST}
+                            },
+                            "OpTiOnAl": {field: value},
+                        }
+                    ],
+                )
+                with self.assertRaisesRegex(ValueError, message):
+                    gate.build_manifest(
+                        tag=TAG,
+                        source_sha=SOURCE_SHA,
+                        image_reference=IMAGE,
+                        image_digest=DIGEST,
+                        platform="linux/amd64",
+                        signature_issuer=ISSUER,
+                        signature_identity=IDENTITY,
+                        sbom_path=self.directory / "keylo-sbom.json",
+                        provenance_path=self.directory / "keylo-provenance.json",
+                        signature_path=self.directory / "keylo-signature.json",
+                    )
+
     def test_build_rejects_missing_or_empty_metadata_documents(self) -> None:
         (self.directory / "keylo-provenance.json").unlink()
         with self.assertRaisesRegex(ValueError, "does not exist"):

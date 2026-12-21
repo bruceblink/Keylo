@@ -92,27 +92,39 @@ def _read_json(path: Path, label: str) -> Any:
         raise ValueError(f"{label} file is not valid UTF-8 JSON: {path}") from exc
 
 
-def _signature_value(optional: dict[str, Any], *names: str) -> str | None:
-    for name in names:
-        value = optional.get(name)
-        if isinstance(value, str):
-            return value
-    return None
+def _signature_values(mapping: dict[str, Any], *names: str) -> list[Any]:
+    """Return values for the named fields, ignoring JSON key capitalization."""
+    normalized_names = {name.casefold() for name in names}
+    return [
+        value
+        for key, value in mapping.items()
+        if isinstance(key, str) and key.casefold() in normalized_names
+    ]
+
+
+def _signature_mapping(value: Any, name: str) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    values = _signature_values(value, name)
+    if not values:
+        return None
+    mapping = values[0]
+    return mapping if isinstance(mapping, dict) else None
 
 
 def _signature_digests(value: Any) -> list[str]:
     if not isinstance(value, dict):
         return []
-    critical = value.get("critical")
+    critical = _signature_mapping(value, "critical")
     if not isinstance(critical, dict):
         return []
     found: list[str] = []
     for section_name in ("identity", "image"):
-        section = critical.get(section_name)
+        section = _signature_mapping(critical, section_name)
         if isinstance(section, dict):
-            digest = section.get("docker-manifest-digest")
-            if isinstance(digest, str):
-                found.append(digest)
+            for digest in _signature_values(section, "docker-manifest-digest"):
+                if isinstance(digest, str):
+                    found.append(digest)
     return found
 
 
@@ -125,27 +137,33 @@ def _validate_signature_document(
 ) -> None:
     if not isinstance(document, list) or not document:
         _fail("signature artifact must be a non-empty JSON array")
-    matching_record = False
     digest_found = False
+    digest_match = False
     for index, record in enumerate(document):
         record_mapping = _require_mapping(record, f"signature[{index}]")
-        optional = record_mapping.get("optional")
-        if not isinstance(optional, dict):
-            continue
-        record_issuer = _signature_value(optional, "Issuer", "issuer")
-        record_identity = _signature_value(optional, "Subject", "subject", "identity")
-        if record_issuer == issuer and record_identity == identity:
-            matching_record = True
         digests = _signature_digests(record_mapping)
         if digests:
             digest_found = True
         for digest in digests:
             if digest != image_digest:
                 _fail("signature artifact references a different image digest")
+            digest_match = True
+
+        optional = _signature_mapping(record_mapping, "optional")
+        if not optional:
+            continue
+        issuer_values = _signature_values(optional, "issuer")
+        identity_values = _signature_values(optional, "subject", "identity")
+        for value in issuer_values:
+            if value != issuer:
+                _fail("signature artifact contains an unexpected issuer")
+        for value in identity_values:
+            if value != identity:
+                _fail("signature artifact contains an unexpected workflow identity")
     if not digest_found:
         _fail("signature artifact lacks a docker-manifest-digest")
-    if not matching_record:
-        _fail("signature artifact lacks the expected issuer and workflow identity")
+    if not digest_match:
+        _fail("signature artifact does not reference the image digest")
 
 
 def validate_manifest(manifest: Any) -> dict[str, Any]:
