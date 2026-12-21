@@ -26,7 +26,8 @@ ENV CC_x86_64_unknown_linux_musl=musl-gcc \
 # ---------- Dependency cache ----------
 FROM chef AS planner
 COPY . .
-RUN cargo chef prepare --recipe-path recipe.json
+RUN cargo chef prepare --recipe-path recipe.json \
+    && python3 scripts/normalize_cargo_chef_recipe.py recipe.json
 
 FROM chef AS builder
 COPY --from=planner /app/recipe.json recipe.json

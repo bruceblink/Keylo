@@ -1,0 +1,11 @@
+{
+  "skeleton": {
+    "manifests": [
+      {
+        "relative_path": "Cargo.toml",
+        "contents": "[package]\nname = \"demo\"\nedition = \"2021\"\n\n[dependencies]\nexample = \"1\"\n\n[[bin]]\nname = \"demo\"\npath = \"src/main.rs\"\nedition = \"2021\"\n\n[[test]]\nname = \"smoke\"\npath = \"tests/smoke.rs\"\nedition = \"2021\"\n"
+      }
+    ]
+  },
+  "lock_file": "unchanged"
+}
