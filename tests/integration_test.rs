@@ -5116,7 +5116,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_admin_can_list_oidc_identity_source_links_without_external_subjects() {
-        let server = setup_database_test_server().await;
+        let (server, human_access_token) =
+            setup_human_admin_database_server("identity-links-human").await;
 
         let admin_login_resp = self::admin_login(&server).await;
         admin_login_resp.assert_status_ok();
@@ -5165,7 +5166,7 @@ mod tests {
                 "/v1/admin/identity-sources/{}/links/00000000-0000-0000-0000-000000000000",
                 source_id
             ))
-            .add_header("Authorization", format!("Bearer {}", admin_access_token))
+            .add_header("Authorization", format!("Bearer {}", human_access_token))
             .await;
         assert_eq!(unlink_resp.status_code(), StatusCode::NOT_FOUND);
     }
