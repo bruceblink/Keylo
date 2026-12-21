@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "kind": "keylo_t0_certificate_negative_cases",
+  "status": "design-only",
+  "contains_sensitive_data": false,
+  "evidence_boundary": "固定的合成输入摘要和预期拒绝结果；不生成证书、CSR、私钥或 trust bundle",
+  "cases": [
+    {
+      "id": "cert-negative-chain-signature",
+      "category": "chain",
+      "input_summary": "leaf 的签名不能由配置的 issuer 公钥验证",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "tls-validation",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-clock-expired",
+      "category": "validity",
+      "input_summary": "not_after 早于受控验证时间",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "certificate-validation",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-clock-not-yet-valid",
+      "category": "validity",
+      "input_summary": "not_before 晚于受控验证时间",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "certificate-validation",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-clock-skew",
+      "category": "validity",
+      "input_summary": "验证时钟偏差超过固定允许上界",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "certificate-validation",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-cross-tenant-domain",
+      "category": "identity-mapping",
+      "input_summary": "证书 URI SAN 映射到另一个 tenant 或 TrustDomain",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "workload-identity",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-duplicate-serial",
+      "category": "serial",
+      "input_summary": "同一 issuer 中出现已存在的 serial",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "certificate-store",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-eku",
+      "category": "extensions",
+      "input_summary": "Extended Key Usage 不包含当前 profile 要求的用途",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "profile-validation",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-illegal-csr-extension",
+      "category": "csr",
+      "input_summary": "CSR 请求未允许的 SAN、EKU 或 CA 扩展",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "csr-policy",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-key-mismatch",
+      "category": "proof-of-possession",
+      "input_summary": "CSR 公钥与签名证明使用的私钥摘要不匹配",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "csr-validation",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-path-length",
+      "category": "basic-constraints",
+      "input_summary": "CA=true 或 pathLen 超出 issuer 允许范围的 leaf/profile",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "chain-validation",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-trust-bundle-rollback",
+      "category": "trust-bundle",
+      "input_summary": "旧版本 bundle 试图覆盖已确认的新版本",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "trust-distribution",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-trust-bundle-signature",
+      "category": "trust-bundle",
+      "input_summary": "bundle 签名无效或签名身份不匹配",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "trust-distribution",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-unknown-issuer",
+      "category": "chain",
+      "input_summary": "issuer 不在当前受信任 bundle 或注册 provider 中",
+      "expected_outcome": "reject",
+      "expected_status": "rejected",
+      "owner": "trust-validation",
+      "failure_mode": "fail-closed",
+      "status": "design-only"
+    },
+    {
+      "id": "cert-negative-unknown-signer-result",
+      "category": "signing-result",
+      "input_summary": "signer 连接在结果确认前中断，签名状态未知",
+      "expected_outcome": "quarantine",
+      "expected_status": "unknown-isolated",
+      "owner": "signing-boundary",
+      "failure_mode": "manual-confirmation",
+      "status": "design-only"
+    }
+  ]
+}

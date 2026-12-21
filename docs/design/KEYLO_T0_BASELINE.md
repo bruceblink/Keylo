@@ -130,7 +130,7 @@ T0 仍未完成。进入 T1 前必须完成并审查：
 1. 维护者确认本文件和[机器可读威胁模型 fixture](fixtures/KEYLO_T0_THREAT_MODEL.json)中的资产、边界、攻击面和最小安全不变量；Rust [`t0_threat_model`](../../tests/t0_threat_model.rs) 测试验证 fixture 的结构、唯一标识和确定性排序。
 2. 冻结 listener、代理、外呼、密钥读取、OAuth/机器路径、管理员认证和任务调用图。
 3. 形成依赖候选矩阵，记录安全历史、许可证、平台、默认验证行为和未知结果处理。
-4. 固定合成 CA/CSR/证书负例 fixture 设计，但不生成生产密钥或修改生产 trust bundle。
+4. 固定[合成 CA/CSR/证书负例 fixture](fixtures/KEYLO_T0_CERTIFICATE_NEGATIVE_CASES.json)设计；Rust [`t0_certificate_negative_cases`](../../tests/t0_certificate_negative_cases.rs) 验证 14 个稳定 case 的结构和预期拒绝/隔离状态，但不生成生产密钥或修改生产 trust bundle。
 5. 固定测量环境、负载命令、p50/p95/p99、CPU/内存、连接池/锁等待和故障预算记录格式。
 6. 为 T1 TLS listener 和人类管理身份切片定义最小差异、回滚和真实进程验收命令。
 
