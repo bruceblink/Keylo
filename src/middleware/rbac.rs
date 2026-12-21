@@ -232,6 +232,8 @@ fn abac_policy_permission(method: &Method, segments: &[&str]) -> Option<&'static
 
 fn oauth_provider_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
     match segments {
+        ["providers"] if *method == Method::GET => Some("platform.oauth.providers.read"),
+        ["providers"] if *method == Method::POST => Some("platform.oauth.providers.write"),
         ["providers", provider_id] if !provider_id.is_empty() && *method == Method::GET => {
             Some("platform.oauth.providers.read")
         }
@@ -240,6 +242,14 @@ fn oauth_provider_permission(method: &Method, segments: &[&str]) -> Option<&'sta
         }
         ["providers", provider_id] if !provider_id.is_empty() && *method == Method::DELETE => {
             Some("platform.oauth.providers.write")
+        }
+        ["accounts"] if *method == Method::GET => Some("platform.oauth.accounts.read"),
+        ["link", "start", provider] if !provider.is_empty() && *method == Method::POST => {
+            Some("platform.oauth.accounts.write")
+        }
+        ["link"] if *method == Method::POST => Some("platform.oauth.accounts.write"),
+        ["unlink", provider] if !provider.is_empty() && *method == Method::DELETE => {
+            Some("platform.oauth.accounts.write")
         }
         _ => None,
     }
@@ -1055,6 +1065,36 @@ mod operation_permission_tests {
                 Method::DELETE,
                 "/api/oauth/providers/provider-id",
                 "platform.oauth.providers.write",
+            ),
+            (
+                Method::GET,
+                "/api/oauth/providers",
+                "platform.oauth.providers.read",
+            ),
+            (
+                Method::POST,
+                "/api/oauth/providers",
+                "platform.oauth.providers.write",
+            ),
+            (
+                Method::GET,
+                "/api/oauth/accounts",
+                "platform.oauth.accounts.read",
+            ),
+            (
+                Method::POST,
+                "/api/oauth/link/start/provider",
+                "platform.oauth.accounts.write",
+            ),
+            (
+                Method::POST,
+                "/api/oauth/link",
+                "platform.oauth.accounts.write",
+            ),
+            (
+                Method::DELETE,
+                "/api/oauth/unlink/provider",
+                "platform.oauth.accounts.write",
             ),
             (Method::GET, "/v1/admin/devices", "admin.devices.read"),
             (Method::POST, "/v1/admin/devices", "admin.devices.write"),

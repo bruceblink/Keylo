@@ -298,6 +298,18 @@ operation，并使用 `platform.oidc.clients.read` 或 `platform.oidc.clients.wr
 `oidc_admin_routes_have_explicit_platform_policy_metadata` 和 RBAC unit mapping 覆盖四个
 CRUD 方法/路径组合。既有 OIDC HTTP 回归继续提供运行行为证据。
 
+## OAuth provider and account operation registry
+
+generic `oauth_admin_routes` 已补齐六个未登记 operation：provider list/create、OAuth account list、
+link start、link completion 和 unlink。它们使用 `platform.oauth.providers.read/write` 与
+`platform.oauth.accounts.read/write`，并通过 `admin_permission_for_request` 进入 operation
+PDP。既有 provider get/update/delete operation 继续使用各自的 generic 或 human admin route
+group。
+
+`oauth_admin_routes_have_explicit_policy_metadata` 和 RBAC unit mapping 覆盖 provider 与
+account 的方法/路径组合。现有 OAuth integration tests 继续覆盖 provider create/list、账户
+关联拒绝、state 单次消费、update 和 delete。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：
