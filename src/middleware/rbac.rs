@@ -86,6 +86,11 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
             [source_id] if !source_id.is_empty() && *method == Method::PUT => {
                 Some("platform.identity_sources.write")
             }
+            [source_id, "links", user_id]
+                if !source_id.is_empty() && !user_id.is_empty() && *method == Method::DELETE =>
+            {
+                Some("platform.identity_sources.write")
+            }
             _ => None,
         };
     }
@@ -817,6 +822,11 @@ mod operation_permission_tests {
             (
                 Method::PUT,
                 "/v1/admin/identity-sources/source-id",
+                "platform.identity_sources.write",
+            ),
+            (
+                Method::DELETE,
+                "/v1/admin/identity-sources/source-id/links/user-id",
                 "platform.identity_sources.write",
             ),
             (

@@ -287,6 +287,23 @@
       "runtime_policy": "admin_permission_middleware"
     },
     {
+      "operation_id": "platform.identity_sources.unlink",
+      "method": "DELETE",
+      "path_template": "/v1/admin/identity-sources/{source_id}/links/{user_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "platform.identity_sources.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/identity.rs",
+      "mount_constructor": "human_admin_identity_unlink_routes",
+      "route_declaration": "delete(unlink_oidc_identity_source_link)",
+      "source_path": "src/routes/identity.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "service.token.introspect",
       "method": "POST",
       "path_template": "/v1/service/introspect",

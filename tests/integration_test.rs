@@ -4380,6 +4380,190 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_admin_identity_unlink_requires_human_recent_factor_and_preserves_last_login() {
+        let human_username = format!("identity-unlink-admin-{}", uuid::Uuid::new_v4());
+        let human_password = "IdentityUnlinkAdmin#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
+        let pool = setup_organization_test_pool().await;
+        let admin = self::admin_login(&server).await;
+        admin.assert_status_ok();
+        let machine_token = admin.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let source = server
+            .post("/v1/admin/identity-sources")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&json!({
+                "name": format!("identity-unlink-source-{}", uuid::Uuid::new_v4()),
+                "source_type": "oidc_upstream",
+                "display_name": "Identity unlink test source",
+                "config": {
+                    "issuer": "https://idp.example.test",
+                    "client_id": "identity-unlink-client",
+                    "client_secret": "identity-unlink-secret",
+                    "redirect_uri": "https://keylo.example.test/v1/upstream/oidc/callback"
+                }
+            }))
+            .await;
+        source.assert_status_ok();
+        let source_id = source.json::<serde_json::Value>()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let provider = format!("oidc_upstream:{source_id}");
+
+        let linked_username = format!("identity-unlink-user-{}", uuid::Uuid::new_v4());
+        let linked_user = db::create_user(
+            &pool,
+            &linked_username,
+            &format!("{linked_username}@example.test"),
+            Some("IdentityUnlinkUser#123"),
+        )
+        .await
+        .unwrap();
+        let linked_external_subject = format!("identity-unlink-subject-{}", uuid::Uuid::new_v4());
+        db::create_external_user_mapping(
+            &pool,
+            &provider,
+            &linked_external_subject,
+            &linked_user.id,
+            Some(&json!({"source": "identity-unlink-test"})),
+        )
+        .await
+        .unwrap();
+        let linked_principal = db::ensure_user_principal(&pool, &linked_user.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let session_id = format!("identity-unlink-session-{}", uuid::Uuid::new_v4());
+        let refresh_token_id = format!("identity-unlink-refresh-id-{}", uuid::Uuid::new_v4());
+        let refresh_token = format!("identity-unlink-refresh-{}", uuid::Uuid::new_v4());
+        db::create_refresh_session(
+            &pool,
+            db::CreateRefreshSessionParams {
+                session_id: &session_id,
+                principal_id: &linked_principal.id,
+                client_id: &provider,
+                organization_id: None,
+                refresh_token_id: &refresh_token_id,
+                refresh_token: &refresh_token,
+                access_jti: "identity-unlink-access-jti",
+                login_ip: None,
+                user_agent: None,
+                expires_at: chrono::Utc::now().timestamp() + 3600,
+            },
+        )
+        .await
+        .unwrap();
+
+        let machine_unlink = server
+            .delete(&format!(
+                "/v1/admin/identity-sources/{source_id}/links/{}",
+                linked_user.id
+            ))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_unlink.status_code(), StatusCode::FORBIDDEN);
+
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let human_without_factor = server
+            .delete(&format!(
+                "/v1/admin/identity-sources/{source_id}/links/{}",
+                linked_user.id
+            ))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let unlinked = server
+            .delete(&format!(
+                "/v1/admin/identity-sources/{source_id}/links/{}",
+                linked_user.id
+            ))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        unlinked.assert_status_ok();
+        assert_eq!(unlinked.json::<serde_json::Value>()["success"], true);
+        assert!(
+            db::get_external_user_mapping(&pool, &provider, &linked_external_subject)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let sessions = db::list_refresh_sessions_for_principal(&pool, &linked_principal.id, true)
+            .await
+            .unwrap();
+        assert!(sessions.iter().any(|session| {
+            session.client_id == provider
+                && session.revoked_at.is_some()
+                && session.revoke_reason.as_deref() == Some("admin_upstream_identity_unlinked")
+        }));
+        let expected_actor = format!("user:{human_username}");
+        let logs = db::get_recent_audit_logs(&pool, 50).await.unwrap();
+        assert!(logs.iter().any(|(event_type, actor, detail, _)| {
+            event_type == "identity_source.account.admin_unlinked"
+                && actor.as_deref() == Some(expected_actor.as_str())
+                && detail.as_deref().is_some_and(|value| {
+                    value.contains(&linked_user.id)
+                        && value.contains(&source_id)
+                        && value.contains("revoked_refresh_sessions=1")
+                })
+        }));
+
+        let last_login_username = format!("identity-unlink-last-login-{}", uuid::Uuid::new_v4());
+        let last_login_user = db::create_user(
+            &pool,
+            &last_login_username,
+            &format!("{last_login_username}@example.test"),
+            None,
+        )
+        .await
+        .unwrap();
+        let last_login_subject = format!("identity-unlink-last-login-{}", uuid::Uuid::new_v4());
+        db::create_external_user_mapping(
+            &pool,
+            &provider,
+            &last_login_subject,
+            &last_login_user.id,
+            Some(&json!({"source": "identity-unlink-last-login"})),
+        )
+        .await
+        .unwrap();
+        let last_login_unlink = server
+            .delete(&format!(
+                "/v1/admin/identity-sources/{source_id}/links/{}",
+                last_login_user.id
+            ))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        assert_eq!(last_login_unlink.status_code(), StatusCode::CONFLICT);
+        let last_login_body: serde_json::Value = last_login_unlink.json();
+        assert_eq!(last_login_body["error"], "conflict");
+        assert_eq!(
+            last_login_body["message"],
+            "Cannot unlink the last available login method"
+        );
+        assert!(
+            db::get_external_user_mapping(&pool, &provider, &last_login_subject)
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[tokio::test]
     async fn test_admin_can_create_auth0_identity_source_preset() {
         let server = setup_database_test_server().await;
         let admin_login_resp = self::admin_login(&server).await;

@@ -430,18 +430,13 @@
     },
     {
       "source_path": "src/routes/identity.rs",
-      "line_number": 28,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/identity.rs",
-      "line_number": 36,
+      "line_number": 32,
       "declaration_text": "Router::new().route("
     },
     {
       "source_path": "src/routes/identity.rs",
-      "line_number": 45,
-      "declaration_text": ".route("
+      "line_number": 40,
+      "declaration_text": "Router::new().route("
     },
     {
       "source_path": "src/routes/identity.rs",
@@ -450,12 +445,17 @@
     },
     {
       "source_path": "src/routes/identity.rs",
-      "line_number": 58,
+      "line_number": 53,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/identity.rs",
       "line_number": 62,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/identity.rs",
+      "line_number": 66,
       "declaration_text": ".route("
     },
     {

@@ -25,10 +25,6 @@ pub fn identity_admin_routes() -> Router<AppState> {
             "/v1/admin/identity-sources/{source_id}/links",
             get(list_oidc_identity_source_links),
         )
-        .route(
-            "/v1/admin/identity-sources/{source_id}/links/{user_id}",
-            delete(unlink_oidc_identity_source_link),
-        )
 }
 
 /// Mounts identity-source reconfiguration for named human administrators.
@@ -36,6 +32,14 @@ pub fn human_admin_identity_source_routes() -> Router<AppState> {
     Router::new().route(
         "/v1/admin/identity-sources/{source_id}",
         put(update_identity_source),
+    )
+}
+
+/// Mounts administrator identity unlink for named human administrators.
+pub fn human_admin_identity_unlink_routes() -> Router<AppState> {
+    Router::new().route(
+        "/v1/admin/identity-sources/{source_id}/links/{user_id}",
+        delete(unlink_oidc_identity_source_link),
     )
 }
 
