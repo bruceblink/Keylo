@@ -3224,6 +3224,161 @@ mod tests {
         }
     }
 
+    async fn setup_platform_file_admin_test() -> (TestServer, sqlx::PgPool, String, String, String)
+    {
+        let human_username = format!("platform-file-admin-{}", uuid::Uuid::new_v4());
+        let human_password = "PlatformFileAdmin#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
+        let pool = setup_organization_test_pool().await;
+        let admin = self::admin_login(&server).await;
+        admin.assert_status_ok();
+        let machine_token = admin.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        (server, pool, human_username, machine_token, human_token)
+    }
+
+    fn platform_file_payload(file_name: &str, content: &[u8]) -> serde_json::Value {
+        json!({
+            "file_name": file_name,
+            "content_type": "text/plain",
+            "content_base64": base64::engine::general_purpose::STANDARD.encode(content),
+        })
+    }
+
+    #[tokio::test]
+    async fn test_admin_platform_file_import_requires_human_recent_factor() {
+        let (server, pool, human_username, machine_token, human_token) =
+            setup_platform_file_admin_test().await;
+        let content = b"platform file import content";
+        let payload = platform_file_payload("human-import.txt", content);
+        let machine_create = server
+            .post("/v1/admin/files")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&payload)
+            .await;
+        assert_eq!(machine_create.status_code(), StatusCode::FORBIDDEN);
+
+        let human_without_factor = server
+            .post("/v1/admin/files")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&payload)
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let created = server
+            .post("/v1/admin/files")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&payload)
+            .await;
+        created.assert_status_ok();
+        let body = created.json::<serde_json::Value>();
+        let file_id = body["data"]["id"]
+            .as_str()
+            .expect("file import should return an id")
+            .to_owned();
+        assert_eq!(body["data"]["file_name"], "human-import.txt");
+        assert_eq!(body["data"]["size_bytes"], content.len() as i64);
+        assert_eq!(body["data"]["status"], "active");
+        assert!(body["data"].get("content").is_none());
+
+        let generic_get = server
+            .get(&format!("/v1/admin/files/{file_id}"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        generic_get.assert_status_ok();
+        assert_eq!(
+            generic_get.json::<serde_json::Value>()["data"]["id"],
+            file_id
+        );
+
+        let expected_actor = format!("user:{human_username}");
+        let logs = db::get_recent_audit_logs(&pool, 100).await.unwrap();
+        assert!(logs.iter().any(|(event, actor, detail, _)| {
+            event == "platform.file.created"
+                && actor.as_deref() == Some(expected_actor.as_str())
+                && detail
+                    .as_deref()
+                    .is_some_and(|value| value.contains(&file_id))
+        }));
+    }
+
+    #[tokio::test]
+    async fn test_admin_platform_file_delete_requires_human_recent_factor_and_soft_deletes() {
+        let (server, pool, human_username, machine_token, human_token) =
+            setup_platform_file_admin_test().await;
+        let content = b"platform file delete content";
+        let payload = platform_file_payload("human-delete.txt", content);
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let created = server
+            .post("/v1/admin/files")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&payload)
+            .await;
+        created.assert_status_ok();
+        let file_id = created.json::<serde_json::Value>()["data"]["id"]
+            .as_str()
+            .expect("file import should return an id")
+            .to_owned();
+
+        let machine_delete = server
+            .delete(&format!("/v1/admin/files/{file_id}"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_delete.status_code(), StatusCode::FORBIDDEN);
+
+        let no_factor_token =
+            human_admin_login(&server, &human_username, "PlatformFileAdmin#123").await;
+        let human_without_factor = server
+            .delete(&format!("/v1/admin/files/{file_id}"))
+            .add_header("Authorization", format!("Bearer {no_factor_token}"))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &no_factor_token).await;
+        let deleted = server
+            .delete(&format!("/v1/admin/files/{file_id}"))
+            .add_header("Authorization", format!("Bearer {no_factor_token}"))
+            .await;
+        deleted.assert_status_ok();
+        let deleted_body = deleted.json::<serde_json::Value>();
+        assert_eq!(deleted_body["data"]["status"], "deleted");
+        assert!(deleted_body["data"]["deleted_at"].is_string());
+
+        let generic_get = server
+            .get(&format!("/v1/admin/files/{file_id}"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(generic_get.status_code(), StatusCode::NOT_FOUND);
+
+        let expected_actor = format!("user:{human_username}");
+        let logs = db::get_recent_audit_logs(&pool, 100).await.unwrap();
+        assert!(logs.iter().any(|(event, actor, detail, _)| {
+            event == "platform.file.deleted"
+                && actor.as_deref() == Some(expected_actor.as_str())
+                && detail
+                    .as_deref()
+                    .is_some_and(|value| value.contains(&file_id))
+        }));
+    }
+
     #[tokio::test]
     async fn test_admin_user_update_password_revokes_refresh_and_oidc_browser_sessions() {
         let server = setup_database_test_server().await;

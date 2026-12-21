@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 268,
+  "route_declaration_count": 270,
   "entries": [
     {
       "source_path": "src/routes/application.rs",
@@ -1205,17 +1205,27 @@
     },
     {
       "source_path": "src/routes/file.rs",
-      "line_number": 18,
-      "declaration_text": ".route("
+      "line_number": 21,
+      "declaration_text": ".route(\"/v1/admin/files\", get(list_platform_files_handler))"
     },
     {
       "source_path": "src/routes/file.rs",
       "line_number": 22,
+      "declaration_text": ".route(\"/v1/admin/files/{file_id}\", get(get_platform_file_handler))"
+    },
+    {
+      "source_path": "src/routes/file.rs",
+      "line_number": 23,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/file.rs",
-      "line_number": 26,
+      "line_number": 32,
+      "declaration_text": ".route(\"/v1/admin/files\", post(create_platform_file_handler))"
+    },
+    {
+      "source_path": "src/routes/file.rs",
+      "line_number": 33,
       "declaration_text": ".route("
     },
     {
