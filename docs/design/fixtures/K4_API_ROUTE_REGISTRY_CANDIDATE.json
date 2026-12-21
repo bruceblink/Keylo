@@ -195,7 +195,7 @@
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/routes/auth.rs",
-      "mount_constructor": "jwt_key_management_routes",
+      "mount_constructor": "human_admin_jwt_routes",
       "route_declaration": "post(auth_rotate_jwt_key)",
       "source_path": "src/routes/auth.rs",
       "status": "active",

@@ -51,10 +51,6 @@ pub fn human_admin_routes() -> Router<AppState> {
 pub fn jwt_key_management_routes() -> Router<AppState> {
     Router::new()
         .route(
-            "/v1/admin/security/jwt-keys/rotate",
-            post(auth_rotate_jwt_key),
-        )
-        .route(
             "/v1/admin/security/jwt-keys/retire",
             post(auth_retire_jwt_key),
         )
@@ -62,6 +58,15 @@ pub fn jwt_key_management_routes() -> Router<AppState> {
             "/v1/admin/security/jwt-keys/rollback",
             post(auth_rollback_jwt_key),
         )
+}
+
+/// Mounts JWT signing-key rotation for named human platform administrators.
+/// Retire and rollback remain available through the generic platform-admin group.
+pub fn human_admin_jwt_routes() -> Router<AppState> {
+    Router::new().route(
+        "/v1/admin/security/jwt-keys/rotate",
+        post(auth_rotate_jwt_key),
+    )
 }
 
 pub fn service_integration_routes() -> Router<AppState> {

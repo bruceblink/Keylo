@@ -251,12 +251,18 @@ mod tests {
             .await
             .expect("human admin user lookup should succeed")
             .expect("human admin user should exist");
-        db::save_pending_totp_credential(&pool, &user.id, "human-admin-test-seed")
+        let totp = db::get_totp_credential(&pool, &user.id)
             .await
-            .expect("human admin TOTP enrollment should be saved");
-        assert!(db::enable_totp_credential(&pool, &user.id, 0)
-            .await
-            .expect("human admin TOTP enrollment should be enabled"));
+            .expect("human admin TOTP lookup should succeed");
+        let totp_enabled = totp.is_some_and(|credential| credential.enabled_at.is_some());
+        if !totp_enabled {
+            db::save_pending_totp_credential(&pool, &user.id, "human-admin-test-seed")
+                .await
+                .expect("human admin TOTP enrollment should be saved");
+            assert!(db::enable_totp_credential(&pool, &user.id, 0)
+                .await
+                .expect("human admin TOTP enrollment should be enabled"));
+        }
         sqlx::query(
             "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
              VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
@@ -1127,10 +1133,17 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         let _cleanup = Cleanup(root.clone());
         let path = |name: &str| root.join(name).display().to_string();
+        let human_username = format!("jwt-inline-human-{}", uuid::Uuid::new_v4().simple());
+        let human_password = "JwtInlineHuman#123";
         let (passive_private, passive_public) = keylo::config::generate_rsa_key_pair().unwrap();
         let config = Config {
             jwt_key_id: "fixture-fixed-active".to_string(),
             jwt_inline_key_overrides: true,
+            enable_super_admin_bootstrap: true,
+            super_admin_username: Some(human_username.clone()),
+            super_admin_email: Some(format!("{human_username}@example.test")),
+            super_admin_password: Some(human_password.to_string()),
+            mfa_require_for_admins: true,
             jwt_private_key_path: path("private.pem"),
             jwt_public_key_path: path("public.pem"),
             jwt_key_id_path: path("key-id"),
@@ -1150,6 +1163,8 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned();
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
         let jwks_before: serde_json::Value = server.get("/.well-known/jwks.json").await.json();
         assert_eq!(jwks_before["keys"].as_array().unwrap().len(), 2);
         assert_eq!(jwks_before["keys"][0]["kid"], "fixture-fixed-active");
@@ -1162,9 +1177,14 @@ mod tests {
             ("rollback", json!({"key_id": "fixture-fixed-passive"})),
             ("retire", json!({"key_id": "fixture-fixed-passive"})),
         ] {
+            let authorization_token = if operation == "rotate" {
+                &human_token
+            } else {
+                &token
+            };
             let result = server
                 .post(&format!("/v1/admin/security/jwt-keys/{operation}"))
-                .add_header("Authorization", format!("Bearer {token}"))
+                .add_header("Authorization", format!("Bearer {authorization_token}"))
                 .json(&payload)
                 .await;
             assert_eq!(result.status_code(), StatusCode::CONFLICT);
@@ -1192,8 +1212,15 @@ mod tests {
     async fn test_platform_admin_can_rotate_retain_and_retire_jwt_keys() {
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let key_dir = std::env::temp_dir().join(format!("keylo-jwt-rotation-{suffix}"));
+        let human_username = format!("jwt-key-human-{suffix}");
+        let human_password = "JwtKeyHuman#123";
         let mut config = test_config();
         config.jwt_inline_key_overrides = false;
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
         let old_key_id = config.jwt_key_id.clone();
         config.jwt_private_key_path = key_dir.join("private.pem").display().to_string();
         config.jwt_public_key_path = key_dir.join("public.pem").display().to_string();
@@ -1214,9 +1241,33 @@ mod tests {
             .as_str()
             .expect("old admin token should exist")
             .to_string();
-        let rotated = server
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let human_without_factor = server
+            .post("/v1/admin/security/jwt-keys/rotate")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({
+                "key_id": format!("missing-factor-{suffix}"),
+                "overlap_seconds": 300
+            }))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let machine_rotate = server
             .post("/v1/admin/security/jwt-keys/rotate")
             .add_header("Authorization", format!("Bearer {old_token}"))
+            .json(&json!({
+                "key_id": format!("machine-attempt-{suffix}"),
+                "overlap_seconds": 300
+            }))
+            .await;
+        assert_eq!(machine_rotate.status_code(), StatusCode::FORBIDDEN);
+        let rotated = server
+            .post("/v1/admin/security/jwt-keys/rotate")
+            .add_header("Authorization", format!("Bearer {human_token}"))
             .json(&json!({"key_id": format!("rotation-http-{suffix}"), "overlap_seconds": 300}))
             .await;
         rotated.assert_status_ok();
@@ -1273,7 +1324,7 @@ mod tests {
         let jwks_before: serde_json::Value = server.get("/.well-known/jwks.json").await.json();
         let duplicate = server
             .post("/v1/admin/security/jwt-keys/rotate")
-            .add_header("Authorization", format!("Bearer {new_token}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
             .json(&json!({"key_id": first_key_id, "overlap_seconds": 300}))
             .await;
         assert_eq!(duplicate.status_code(), StatusCode::BAD_REQUEST);
@@ -1298,7 +1349,7 @@ mod tests {
         // The live passive kid must not be reused as the identity of a new pair.
         let duplicate_passive = server
             .post("/v1/admin/security/jwt-keys/rotate")
-            .add_header("Authorization", format!("Bearer {new_token}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
             .json(&json!({"key_id": old_key_id, "overlap_seconds": 300}))
             .await;
         assert_eq!(duplicate_passive.status_code(), StatusCode::BAD_REQUEST);
@@ -1317,9 +1368,14 @@ mod tests {
             ("rollback", json!({"key_id": old_key_id})),
             ("retire", json!({"key_id": old_key_id})),
         ] {
+            let authorization_token = if endpoint == "rotate" {
+                &human_token
+            } else {
+                &new_token
+            };
             let response = server
                 .post(&format!("/v1/admin/security/jwt-keys/{endpoint}"))
-                .add_header("Authorization", format!("Bearer {new_token}"))
+                .add_header("Authorization", format!("Bearer {authorization_token}"))
                 .json(&request)
                 .await;
             assert_eq!(response.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
@@ -1381,14 +1437,14 @@ mod tests {
             async {
                 server
                     .post("/v1/admin/security/jwt-keys/rotate")
-                    .add_header("Authorization", format!("Bearer {new_token}"))
+                    .add_header("Authorization", format!("Bearer {human_token}"))
                     .json(&json!({"key_id": second_key_id, "overlap_seconds": 300}))
                     .await
             },
             async {
                 server
                     .post("/v1/admin/security/jwt-keys/rotate")
-                    .add_header("Authorization", format!("Bearer {new_token}"))
+                    .add_header("Authorization", format!("Bearer {human_token}"))
                     .json(&json!({"key_id": second_key_id, "overlap_seconds": 300}))
                     .await
             }
@@ -1494,13 +1550,31 @@ mod tests {
         .await
         .expect("rotation audit query should succeed");
         assert!(audit_count >= 1);
+        let human_actor = format!("user:{human_username}");
+        let human_audit_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM audit_logs
+             WHERE event_type = 'jwt_signing_key.rotated'
+               AND actor = $1
+               AND detail LIKE $2",
+        )
+        .bind(&human_actor)
+        .bind(format!("%rotation-http-{suffix}%"))
+        .fetch_one(&pool)
+        .await
+        .expect("human JWT rotation audit query should succeed");
+        assert!(
+            human_audit_count >= 1,
+            "JWT rotation must record human actor"
+        );
 
         // Competing rollback and retirement target the same live passive
         // key. The shared management lock must permit exactly one transition.
         let race_id = format!("cross-operation-{suffix}");
+        let race_human_token = human_admin_login(&server, &human_username, human_password).await;
+        enable_recent_mfa_for_human_token(&human_username, &race_human_token).await;
         server
             .post("/v1/admin/security/jwt-keys/rotate")
-            .add_header("Authorization", format!("Bearer {rollback_token}"))
+            .add_header("Authorization", format!("Bearer {race_human_token}"))
             .json(&json!({"key_id": race_id, "overlap_seconds": 300}))
             .await
             .assert_status_ok();
@@ -1577,9 +1651,16 @@ mod tests {
         let path = |name: &str| key_dir.join(name).display().to_string();
         let initial_id = format!("audit-initial-{suffix}");
         let next_id = format!("audit-next-{suffix}");
+        let human_username = format!("jwt-audit-human-{suffix}");
+        let human_password = "JwtAuditHuman#123";
         let config = Config {
             jwt_key_id: initial_id.clone(),
             jwt_inline_key_overrides: false,
+            enable_super_admin_bootstrap: true,
+            super_admin_username: Some(human_username.clone()),
+            super_admin_email: Some(format!("{human_username}@example.test")),
+            super_admin_password: Some(human_password.to_string()),
+            mfa_require_for_admins: true,
             jwt_private_key_path: path("private.pem"),
             jwt_public_key_path: path("public.pem"),
             jwt_key_id_path: path("key-id"),
@@ -1597,6 +1678,8 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned();
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
 
         // Restrict the real database fault to audit rows belonging to this
         // generated fixture; remove the constraint before asserting outcomes.
@@ -1625,7 +1708,17 @@ mod tests {
             .unwrap();
             let response = server
                 .post(&format!("/v1/admin/security/jwt-keys/{operation}"))
-                .add_header("Authorization", format!("Bearer {token}"))
+                .add_header(
+                    "Authorization",
+                    format!(
+                        "Bearer {}",
+                        if operation == "rotate" {
+                            &human_token
+                        } else {
+                            &token
+                        }
+                    ),
+                )
                 .json(&payload)
                 .await;
             sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
