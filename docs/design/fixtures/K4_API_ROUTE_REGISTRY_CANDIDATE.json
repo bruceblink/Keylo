@@ -695,6 +695,74 @@
       "runtime_policy": "admin_platform_permission_middleware"
     },
     {
+      "operation_id": "platform.identity_sources.list",
+      "method": "GET",
+      "path_template": "/v1/admin/identity-sources",
+      "access_type": "admin",
+      "required_permissions": [
+        "platform.identity_sources.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/identity.rs",
+      "mount_constructor": "identity_admin_routes",
+      "route_declaration": "get(list_identity_sources)",
+      "source_path": "src/routes/identity.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "platform.identity_sources.create",
+      "method": "POST",
+      "path_template": "/v1/admin/identity-sources",
+      "access_type": "admin",
+      "required_permissions": [
+        "platform.identity_sources.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/identity.rs",
+      "mount_constructor": "identity_admin_routes",
+      "route_declaration": "post(create_identity_source)",
+      "source_path": "src/routes/identity.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "platform.identity_sources.discover",
+      "method": "POST",
+      "path_template": "/v1/admin/identity-sources/{source_id}/oidc/discover",
+      "access_type": "admin",
+      "required_permissions": [
+        "platform.identity_sources.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/identity.rs",
+      "mount_constructor": "identity_admin_routes",
+      "route_declaration": "post(discover_oidc_upstream)",
+      "source_path": "src/routes/identity.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "platform.identity_sources.links.list",
+      "method": "GET",
+      "path_template": "/v1/admin/identity-sources/{source_id}/links",
+      "access_type": "admin",
+      "required_permissions": [
+        "platform.identity_sources.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/identity.rs",
+      "mount_constructor": "identity_admin_routes",
+      "route_declaration": "get(list_oidc_identity_source_links)",
+      "source_path": "src/routes/identity.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "platform.identity_sources.get",
       "method": "GET",
       "path_template": "/v1/admin/identity-sources/{source_id}",

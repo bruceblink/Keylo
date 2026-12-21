@@ -111,11 +111,19 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     }
     if segments.starts_with(&["v1", "admin", "identity-sources"]) {
         return match segments[3..] {
+            [] if *method == Method::GET => Some("platform.identity_sources.read"),
+            [] if *method == Method::POST => Some("platform.identity_sources.write"),
             [source_id] if !source_id.is_empty() && *method == Method::GET => {
                 Some("platform.identity_sources.read")
             }
             [source_id] if !source_id.is_empty() && *method == Method::PUT => {
                 Some("platform.identity_sources.write")
+            }
+            [source_id, "oidc", "discover"] if !source_id.is_empty() && *method == Method::POST => {
+                Some("platform.identity_sources.read")
+            }
+            [source_id, "links"] if !source_id.is_empty() && *method == Method::GET => {
+                Some("platform.identity_sources.read")
             }
             [source_id, "links", user_id]
                 if !source_id.is_empty() && !user_id.is_empty() && *method == Method::DELETE =>
@@ -1000,6 +1008,26 @@ mod operation_permission_tests {
                 Method::DELETE,
                 "/api/oauth/providers/provider-id",
                 "platform.oauth.providers.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/identity-sources",
+                "platform.identity_sources.read",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/identity-sources",
+                "platform.identity_sources.write",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/identity-sources/source-id/oidc/discover",
+                "platform.identity_sources.read",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/identity-sources/source-id/links",
+                "platform.identity_sources.read",
             ),
             (
                 Method::GET,

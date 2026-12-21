@@ -265,6 +265,16 @@ machine/global scope、组织 scope 和跨组织拒绝语义，不把共用路�
 和跨组织拒绝。该结果是路由分类和本地 Rust 回归证据，不表示完整 resource BOLA/BFLA 矩阵或
 生产运行角色验收。
 
+## Identity source operation registry
+
+`identity_admin_routes` 的四个既有管理路由已登记稳定 `operation_id`，并接入
+`admin_permission_for_request` 的 identity source read/write 映射：identity source
+列表、创建、OIDC discovery 和 links 列表均有独立登记。已有 source get、human source
+update 和 human unlink operation 保持原有 route group 与 middleware。
+
+该切片只补齐 operation registry 和逐方法 PDP 映射，不改变 identity source 的组织范围、
+generic admin 读取、human update/unlink 或外部 OIDC 运行语义。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：
