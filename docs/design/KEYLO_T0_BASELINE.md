@@ -127,7 +127,7 @@ cargo test --locked --test load_test -- --nocapture
 
 T0 仍未完成。进入 T1 前必须完成并审查：
 
-1. 维护者确认本文件的资产、边界、攻击面和最小安全不变量。
+1. 维护者确认本文件和[机器可读威胁模型 fixture](fixtures/KEYLO_T0_THREAT_MODEL.json)中的资产、边界、攻击面和最小安全不变量；Rust [`t0_threat_model`](../../tests/t0_threat_model.rs) 测试验证 fixture 的结构、唯一标识和确定性排序。
 2. 冻结 listener、代理、外呼、密钥读取、OAuth/机器路径、管理员认证和任务调用图。
 3. 形成依赖候选矩阵，记录安全历史、许可证、平台、默认验证行为和未知结果处理。
 4. 固定合成 CA/CSR/证书负例 fixture 设计，但不生成生产密钥或修改生产 trust bundle。

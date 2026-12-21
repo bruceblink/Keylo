@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "kind": "keylo_t0_threat_model",
+  "status": "design-baseline",
+  "evidence_boundary": "源码与隔离测试证据；不代表新协议实现或生产验收",
+  "contains_sensitive_data": false,
+  "assets": [
+    {
+      "id": "asset-identity",
+      "name": "身份记录",
+      "status": "implemented",
+      "description": "Principal、用户、服务、设备、客户端和租户映射"
+    },
+    {
+      "id": "asset-network-entry",
+      "name": "网络入口",
+      "status": "needs-review",
+      "description": "TCP listener、HTTP 路由和未来 TLS/mTLS listener"
+    },
+    {
+      "id": "asset-policy-state",
+      "name": "访问策略状态",
+      "status": "implemented",
+      "description": "operation registry、RBAC、ABAC、RLS scope 和审计"
+    },
+    {
+      "id": "asset-proxy-boundary",
+      "name": "代理边界",
+      "status": "needs-review",
+      "description": "受控代理到 Keylo 的 HTTP hop 和转发头"
+    },
+    {
+      "id": "asset-security-state",
+      "name": "安全状态",
+      "status": "implemented",
+      "description": "JWT key、MFA、OAuth state、browser proof、会话和撤销状态"
+    },
+    {
+      "id": "asset-signing-boundary",
+      "name": "签发边界",
+      "status": "not-implemented",
+      "description": "未来的 signer、外部 CA provider、证书和 trust bundle"
+    }
+  ],
+  "trust_boundaries": [
+    {
+      "id": "boundary-audit",
+      "name": "审计边界",
+      "description": "安全事件、业务审计和运行日志的敏感数据边界"
+    },
+    {
+      "id": "boundary-data",
+      "name": "数据边界",
+      "description": "runtime、migrator、PostgreSQL、Redis 和密钥文件之间的权限分离"
+    },
+    {
+      "id": "boundary-identity",
+      "name": "身份边界",
+      "description": "凭据、Bearer token、Principal 和租户映射之间的转换"
+    },
+    {
+      "id": "boundary-network",
+      "name": "网络入口边界",
+      "description": "客户端到 Axum listener 的连接边界"
+    },
+    {
+      "id": "boundary-proxy",
+      "name": "代理边界",
+      "description": "受控代理到 Keylo 的 HTTP hop"
+    },
+    {
+      "id": "boundary-task",
+      "name": "任务边界",
+      "description": "HTTP 请求、持久任务和未来 signer/provider 之间的输入与结果"
+    }
+  ],
+  "threats": [
+    {
+      "id": "T0-01",
+      "status": "needs-review",
+      "scenario": "客户端伪造代理转发头，影响限流、锁定或审计来源",
+      "current_control": "默认不信任代理头；显式配置时只解析合法 IP",
+      "unresolved_boundary": "受控代理地址、可信 hop 数和直连拒绝矩阵"
+    },
+    {
+      "id": "T0-02",
+      "status": "needs-review",
+      "scenario": "client、admin 或 service secret 泄露后取得过高权限",
+      "current_control": "凭据使用哈希或密文边界保存，轮换撤销相关会话，管理路由使用 operation PDP",
+      "unresolved_boundary": "人类管理员与工作负载身份分离，以及高风险操作的近期认证和独立审计"
+    },
+    {
+      "id": "T0-03",
+      "status": "needs-review",
+      "scenario": "JWT 私钥路径错误、空文件或启动时静默生成新密钥",
+      "current_control": "显式路径错误失败，生成行为受配置控制，日志隐藏密钥材料",
+      "unresolved_boundary": "生产密钥来源、轮换、恢复和未来 CA 私钥隔离"
+    },
+    {
+      "id": "T0-04",
+      "status": "implemented",
+      "scenario": "OAuth state、browser proof 或 callback 被重放、替换或跨 provider 使用",
+      "current_control": "state 绑定用途、provider、版本和 browser proof；过期、重放和错误版本拒绝",
+      "unresolved_boundary": "外呼 TLS、代理和未来机器证书身份不能绕过 state 规则"
+    },
+    {
+      "id": "T0-05",
+      "status": "implemented",
+      "scenario": "请求携带任意 tenant_id，读取或修改其他租户数据",
+      "current_control": "Tenant 从 active membership 和数据库组织映射派生，RLS 和 scope helper 拒绝跨租户访问",
+      "unresolved_boundary": "未来 workload identity 必须从注册记录映射租户，不接受 SAN 或请求体自报"
+    },
+    {
+      "id": "T0-06",
+      "status": "implemented",
+      "scenario": "路由缺少 operation policy，或方法变体绕过 PDP",
+      "current_control": "API registry 检查 operation、方法、路径和 policy，HTTP/Rust 矩阵覆盖核心路由",
+      "unresolved_boundary": "未来 Trust/PKI 路由的 registry、policy、audit 和方法矩阵"
+    },
+    {
+      "id": "T0-07",
+      "status": "needs-review",
+      "scenario": "后台任务重复执行、取消后写入或签发结果未知",
+      "current_control": "scheduler 使用持久认领、fencing、取消和幂等，现有任务有恢复测试",
+      "unresolved_boundary": "未来证书签发任务的安全重试、未知结果和撤销补偿"
+    },
+    {
+      "id": "T0-08",
+      "status": "needs-review",
+      "scenario": "外呼连接不验证服务身份，或错误代理改变远端身份",
+      "current_control": "当前配置记录外呼 URL 和 provider，已有部分 TLS fixture",
+      "unresolved_boundary": "PostgreSQL、Redis、SMTP、OIDC 和未来 signer 的 TLS 与代理矩阵"
+    },
+    {
+      "id": "T0-09",
+      "status": "implemented",
+      "scenario": "日志、错误、指标或审计泄露敏感凭据或个人信息",
+      "current_control": "敏感字段脱敏、错误边界和 Release 日志诊断已有测试",
+      "unresolved_boundary": "统一字段分类、保留期限、关联标识以及证书私钥禁止清单"
+    }
+  ],
+  "invariants": [
+    {
+      "id": "INV-01",
+      "status": "needs-review",
+      "statement": "未经验证的输入不能直接决定 Principal、Tenant、角色、证书身份或签发 profile",
+      "fail_closed": true,
+      "owner": "authentication-and-authorization"
+    },
+    {
+      "id": "INV-02",
+      "status": "needs-review",
+      "statement": "证书或 TLS 握手成功不能直接授予业务权限，业务操作仍经过 PEP/PDP、租户范围和审计",
+      "fail_closed": true,
+      "owner": "authorization"
+    },
+    {
+      "id": "INV-03",
+      "status": "implemented",
+      "statement": "runtime 不能执行 SQLx migration 或创建删除业务表，迁移使用独立一次性角色",
+      "fail_closed": true,
+      "owner": "database-and-deployment"
+    },
+    {
+      "id": "INV-04",
+      "status": "implemented",
+      "statement": "私钥、client secret、browser proof、token 和备份密钥不写入日志、响应、指标或普通审计明细",
+      "fail_closed": true,
+      "owner": "secret-handling-and-observability"
+    },
+    {
+      "id": "INV-05",
+      "status": "implemented",
+      "statement": "认证状态、撤销状态、Tenant scope 或授权策略出现未知结果时拒绝或保留未知状态",
+      "fail_closed": true,
+      "owner": "security-state-and-policy"
+    },
+    {
+      "id": "INV-06",
+      "status": "implemented",
+      "statement": "代理转发头只能在受控代理边界内用于来源诊断或限流，不能用于身份升级",
+      "fail_closed": true,
+      "owner": "network-boundary"
+    },
+    {
+      "id": "INV-07",
+      "status": "implemented",
+      "statement": "新 API、后台任务和外呼必须有稳定 operation_id、认证类型、权限策略、租户范围、审计动作和失败行为",
+      "fail_closed": true,
+      "owner": "route-registry-and-platform"
+    },
+    {
+      "id": "INV-08",
+      "status": "needs-review",
+      "statement": "密钥、信任包、证书和策略版本替换必须先验证新内容，失败不能覆盖有效旧内容",
+      "fail_closed": true,
+      "owner": "key-lifecycle-and-trust-distribution"
+    }
+  ]
+}
