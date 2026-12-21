@@ -2125,6 +2125,74 @@
       "runtime_policy": "user_authorization_middleware"
     },
     {
+      "operation_id": "user.mfa.totp.enroll",
+      "method": "POST",
+      "path_template": "/v1/user/mfa/totp/enroll",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/mfa.rs",
+      "mount_constructor": "mfa_routes",
+      "route_declaration": "post(start_totp_enrollment)",
+      "source_path": "src/routes/mfa.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "user.mfa.totp.verify",
+      "method": "POST",
+      "path_template": "/v1/user/mfa/totp/verify",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/mfa.rs",
+      "mount_constructor": "mfa_routes",
+      "route_declaration": "post(verify_totp_enrollment)",
+      "source_path": "src/routes/mfa.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "user.mfa.totp.reset",
+      "method": "POST",
+      "path_template": "/v1/user/mfa/totp/reset",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/mfa.rs",
+      "mount_constructor": "mfa_routes",
+      "route_declaration": "post(reset_totp_enrollment)",
+      "source_path": "src/routes/mfa.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "user.mfa.verify",
+      "method": "POST",
+      "path_template": "/v1/user/mfa/verify",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/mfa.rs",
+      "mount_constructor": "mfa_routes",
+      "route_declaration": "post(verify_recent_mfa)",
+      "source_path": "src/routes/mfa.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
       "operation_id": "platform.organization.list",
       "method": "GET",
       "path_template": "/v1/admin/organizations",

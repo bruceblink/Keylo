@@ -252,6 +252,13 @@ service token 或受限 machine API key，并按当前主体和组织上下文�
 `authorization_routes_have_explicit_handler_auth_boundary` 覆盖四个方法/路径组合，既有
 authorization/RBAC HTTP 回归继续提供 BOLA、组织边界和主体权限结果证据。
 
+## MFA protected user operation registry
+
+`self_user_routes` 的四个 MFA POST 路由已登记稳定 `operation_id`，使用 `user.self` 权限和
+`user_authorization_middleware`：TOTP enrollment、TOTP verification、TOTP reset 和 recent
+MFA verification。MFA handler 继续执行 token-bound proof、速率限制、恢复码消费和失败关闭；
+registry 分类不改变这些安全检查。
+
 ## ABAC policy operation registry
 
 `policy_admin_routes` 的六个 ABAC policy 管理 POST 路由已登记稳定 `operation_id`，并使用

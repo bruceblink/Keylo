@@ -284,6 +284,28 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
 }
 
 #[test]
+fn mfa_routes_have_explicit_user_policy_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| entry.operation_id.starts_with("user.mfa."))
+        .collect::<Vec<_>>();
+
+    assert_eq!(entries.len(), 4);
+    for entry in entries {
+        assert_eq!(entry.access_type, AccessType::User);
+        assert_eq!(entry.required_permissions, ["user.self"]);
+        assert_eq!(entry.organization_scope.as_str(), "active");
+        assert_eq!(entry.application_scope, "client");
+        assert_eq!(entry.handler_module, "src/routes/mfa.rs");
+        assert_eq!(entry.mount_constructor, "mfa_routes");
+        assert_eq!(entry.runtime_policy, "user_authorization_middleware");
+        assert_eq!(entry.status, RegistryStatus::Active);
+    }
+}
+
+#[test]
 fn global_dictionary_routes_have_platform_policy_metadata() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let entries = registry
@@ -829,7 +851,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 234);
+    assert_eq!(registry.entries.len(), 238);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.access_type {
@@ -878,7 +900,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 234);
+    assert_eq!(registry.entries.len(), 238);
 
     for entry in &registry.entries {
         let path = entry
