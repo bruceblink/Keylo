@@ -26,8 +26,12 @@ pub fn service_admin_routes() -> Router<AppState> {
         .route("/v1/admin/services", post(register_service))
         .route("/v1/admin/services/{service_id}", get(get_service))
         .route("/v1/admin/services/{service_id}", put(update_service))
-        .route(
-            "/v1/admin/services/{service_id}/rotate-secret",
-            post(rotate_service_secret),
-        )
+}
+
+/// Mounts service-secret rotation for named human platform administrators.
+pub fn human_admin_service_routes() -> Router<AppState> {
+    Router::new().route(
+        "/v1/admin/services/{service_id}/rotate-secret",
+        post(rotate_service_secret),
+    )
 }

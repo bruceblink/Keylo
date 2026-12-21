@@ -3801,17 +3801,25 @@ mod tests {
 
     #[tokio::test]
     async fn test_service_rotate_secret_with_supplied_secret_does_not_echo_secret() {
-        let server = setup_database_test_server().await;
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis();
+        let human_username = format!("service-rotate-human-{ts}");
+        let human_password = "ServiceRotateHuman#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
 
         let admin_login_resp = self::admin_login(&server).await;
         admin_login_resp.assert_status_ok();
         let admin_body: serde_json::Value = admin_login_resp.json();
         let admin_access_token = admin_body["access_token"].as_str().unwrap();
 
-        let ts = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis();
         let service_id = format!("rotate-service-{}", ts);
         let supplied_secret = format!("RotateSvc#{}!", ts);
 
@@ -3828,17 +3836,52 @@ mod tests {
             .await;
         create_service_resp.assert_status_ok();
 
-        let rotate_resp = server
+        let machine_rotate = server
             .post(&format!("/v1/admin/services/{}/rotate-secret", service_id))
             .add_header("Authorization", format!("Bearer {}", admin_access_token))
             .json(&json!({
-                "new_secret": supplied_secret
+                "new_secret": supplied_secret.clone()
             }))
+            .await;
+        assert_eq!(machine_rotate.status_code(), StatusCode::FORBIDDEN);
+
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let human_without_factor = server
+            .post(&format!("/v1/admin/services/{}/rotate-secret", service_id))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({"new_secret": supplied_secret.clone()}))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let rotate_resp = server
+            .post(&format!("/v1/admin/services/{}/rotate-secret", service_id))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({"new_secret": supplied_secret.clone()}))
             .await;
         rotate_resp.assert_status_ok();
         let rotate_body: serde_json::Value = rotate_resp.json();
         assert_eq!(rotate_body["secret_generated"], false);
         assert!(rotate_body.get("new_secret").is_none());
+
+        let pool = setup_organization_test_pool().await;
+        let expected_actor = format!("user:{human_username}");
+        let human_audit_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM audit_logs
+             WHERE event_type = 'service.secret.rotated' AND actor = $1",
+        )
+        .bind(&expected_actor)
+        .fetch_one(&pool)
+        .await
+        .expect("service rotation audit lookup should succeed");
+        assert!(
+            human_audit_count >= 1,
+            "service rotation must record human actor"
+        );
     }
 
     #[tokio::test]

@@ -236,6 +236,23 @@
       "runtime_policy": "admin_platform_permission_middleware"
     },
     {
+      "operation_id": "platform.services.secret.rotate",
+      "method": "POST",
+      "path_template": "/v1/admin/services/{service_id}/rotate-secret",
+      "access_type": "platform_admin",
+      "required_permissions": [
+        "platform.services.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/service.rs",
+      "mount_constructor": "human_admin_service_routes",
+      "route_declaration": "post(rotate_service_secret)",
+      "source_path": "src/routes/service.rs",
+      "status": "active",
+      "runtime_policy": "admin_platform_permission_middleware"
+    },
+    {
       "operation_id": "service.token.introspect",
       "method": "POST",
       "path_template": "/v1/service/introspect",

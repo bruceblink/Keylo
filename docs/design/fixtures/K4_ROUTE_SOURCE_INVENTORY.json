@@ -1035,8 +1035,8 @@
     },
     {
       "source_path": "src/routes/service.rs",
-      "line_number": 29,
-      "declaration_text": ".route("
+      "line_number": 33,
+      "declaration_text": "Router::new().route("
     },
     {
       "source_path": "src/routes/setup.rs",

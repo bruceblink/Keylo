@@ -5,6 +5,7 @@ use crate::models::service::{
     IntrospectRequest, IntrospectResponse, RegisterServiceRequest, RotateServiceSecretRequest,
     ServiceClaims, ServiceInfo, ServiceTokenRequest, ServiceTokenResponse, UpdateServiceRequest,
 };
+use crate::models::Claims;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -488,6 +489,7 @@ pub async fn update_service(
 
 /// POST /v1/admin/services/{service_id}/rotate-secret
 pub async fn rotate_service_secret(
+    claims: Claims,
     State(state): State<AppState>,
     Path(service_id): Path<String>,
     Json(payload): Json<RotateServiceSecretRequest>,
@@ -511,7 +513,7 @@ pub async fn rotate_service_secret(
         return Err(AuthError::NotFound);
     }
 
-    audit_service_event(&state, "service.secret.rotated", Some(&service_id), None).await;
+    audit_service_event(&state, "service.secret.rotated", Some(&claims.sub), None).await;
 
     let mut response = json!({
         "service_id": service_id,

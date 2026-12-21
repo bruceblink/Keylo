@@ -67,6 +67,14 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
             _ => None,
         };
     }
+    if segments.starts_with(&["v1", "admin", "services"]) {
+        return match segments[3..] {
+            [service_id, "rotate-secret"] if !service_id.is_empty() && *method == Method::POST => {
+                Some("platform.services.write")
+            }
+            _ => None,
+        };
+    }
     if segments.starts_with(&["v1", "admin", "entitlements"]) {
         return entitlement_permission(method, &segments[3..]);
     }
@@ -759,6 +767,11 @@ mod operation_permission_tests {
                 Method::POST,
                 "/v1/admin/security/jwt-keys/rollback",
                 "platform.jwt.manage",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/services/service-id/rotate-secret",
+                "platform.services.write",
             ),
             (
                 Method::POST,
