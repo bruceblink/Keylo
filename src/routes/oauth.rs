@@ -29,10 +29,6 @@ pub fn oauth_admin_routes() -> Router<AppState> {
         .route("/providers/{provider_id}", get(get_oauth_provider))
         .route(
             "/providers/{provider_id}",
-            put(update_oauth_provider_handler),
-        )
-        .route(
-            "/providers/{provider_id}",
             delete(delete_oauth_provider_handler),
         )
         // 用户OAuth账户管理路由
@@ -40,6 +36,14 @@ pub fn oauth_admin_routes() -> Router<AppState> {
         .route("/link/start/{provider}", post(begin_oauth_account_link))
         .route("/link", post(link_oauth_account_handler))
         .route("/unlink/{provider}", delete(unlink_oauth_account_handler))
+}
+
+/// Mounts OAuth provider reconfiguration for named human administrators.
+pub fn human_admin_oauth_routes() -> Router<AppState> {
+    Router::new().route(
+        "/api/oauth/providers/{provider_id}",
+        put(update_oauth_provider_handler),
+    )
 }
 
 /// OAuth公开路由（无需鉴权）
@@ -299,6 +303,7 @@ async fn get_oauth_provider(
 
 /// 更新OAuth提供商
 async fn update_oauth_provider_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Path(provider_id): Path<String>,
     Json(req): Json<UpdateOAuthProviderRequest>,
@@ -321,10 +326,19 @@ async fn update_oauth_provider_handler(
     )
     .await
     {
-        Ok(Some(provider)) => Ok(Json(json!({
-            "success": true,
-            "data": provider
-        }))),
+        Ok(Some(provider)) => {
+            audit_event(
+                &state,
+                "oauth.provider.updated",
+                Some(&claims.sub),
+                format!("provider_id={provider_id}"),
+            )
+            .await;
+            Ok(Json(json!({
+                "success": true,
+                "data": provider
+            })))
+        }
         Ok(None) => Err((
             StatusCode::NOT_FOUND,
             Json(json!({

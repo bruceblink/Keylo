@@ -1,7 +1,9 @@
 #[cfg(test)]
 mod tests {
     use axum_test::TestServer;
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
     use keylo::config::Config;
+    use keylo::db;
     use keylo::startup::init_app_router_with_db_and_admin;
     use serde_json::json;
     use sqlx::PgPool;
@@ -46,15 +48,22 @@ hTqy0z7yJ7nMrODYl2Nt3t1PjomeoUqVsDEsveR0DpFaN+ChhVldGYGgbyu/QIMr
 wwIDAQAB
 -----END PUBLIC KEY-----"#;
 
-    async fn setup_test_server() -> TestServer {
-        let config = Config {
+    fn test_config() -> Config {
+        Config {
             jwt_private_key_pem: TEST_JWT_PRIVATE_KEY_PEM.to_string(),
             jwt_public_key_pem: TEST_JWT_PUBLIC_KEY_PEM.to_string(),
             jwt_keys_generated: false,
             environment: "test".to_string(),
             oauth_state_backend: "postgres".to_string(),
             ..Default::default()
-        };
+        }
+    }
+
+    async fn setup_test_server() -> TestServer {
+        setup_test_server_with_config(test_config()).await
+    }
+
+    async fn setup_test_server_with_config(config: Config) -> TestServer {
         let db_url = std::env::var("TEST_DATABASE_URL")
             .expect("OAuth PostgreSQL integration tests require TEST_DATABASE_URL");
         let router = init_app_router_with_db_and_admin(config, &db_url, "cli", "cli-secret")
@@ -66,6 +75,22 @@ wwIDAQAB
             });
 
         TestServer::new(router)
+    }
+
+    async fn setup_human_admin_test_server() -> (TestServer, String, String) {
+        let username = format!("oauth-human-{}", Uuid::new_v4().simple());
+        let password = "OAuthHumanAdmin#123".to_string();
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(username.clone());
+        config.super_admin_email = Some(format!("{username}@example.test"));
+        config.super_admin_password = Some(password.clone());
+        config.mfa_require_for_admins = true;
+        (
+            setup_test_server_with_config(config).await,
+            username,
+            password,
+        )
     }
 
     async fn get_access_token(server: &TestServer) -> String {
@@ -80,6 +105,67 @@ wwIDAQAB
         login_response.assert_status_ok();
         let body: serde_json::Value = login_response.json();
         body["access_token"].as_str().unwrap().to_string()
+    }
+
+    async fn get_human_access_token(server: &TestServer, username: &str, password: &str) -> String {
+        let response = server
+            .post("/v1/auth/token")
+            .json(&json!({
+                "client_id": username,
+                "client_secret": password
+            }))
+            .await;
+        response.assert_status_ok();
+        response.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .expect("human admin login should return an access token")
+            .to_string()
+    }
+
+    fn token_jti(token: &str) -> String {
+        let payload = token.split('.').nth(1).expect("JWT payload segment");
+        let payload = URL_SAFE_NO_PAD
+            .decode(payload)
+            .expect("JWT payload must decode");
+        let claims: serde_json::Value =
+            serde_json::from_slice(&payload).expect("JWT payload must be JSON");
+        claims["jti"]
+            .as_str()
+            .expect("JWT must contain jti")
+            .to_string()
+    }
+
+    async fn enable_recent_mfa_for_human_token(username: &str, token: &str) {
+        let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+        let pool = db::init_db_pool(&database_url)
+            .await
+            .expect("OAuth MFA test pool should connect");
+        let user = db::get_user_by_username(&pool, username)
+            .await
+            .expect("human admin lookup should succeed")
+            .expect("human admin should exist");
+        let totp = db::get_totp_credential(&pool, &user.id)
+            .await
+            .expect("human admin TOTP lookup should succeed");
+        if !totp.is_some_and(|credential| credential.enabled_at.is_some()) {
+            db::save_pending_totp_credential(&pool, &user.id, "oauth-human-test-seed")
+                .await
+                .expect("human admin TOTP enrollment should be saved");
+            assert!(db::enable_totp_credential(&pool, &user.id, 0)
+                .await
+                .expect("human admin TOTP enrollment should be enabled"));
+        }
+        sqlx::query(
+            "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
+             VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
+             ON CONFLICT (user_id, token_jti) DO UPDATE
+             SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
+        )
+        .bind(&user.id)
+        .bind(token_jti(token))
+        .execute(&pool)
+        .await
+        .expect("human admin recent MFA proof should be recorded");
     }
 
     #[tokio::test]
@@ -178,13 +264,13 @@ wwIDAQAB
 
     #[tokio::test]
     async fn test_create_oauth_provider() {
-        let server = setup_test_server().await;
-        let token = get_access_token(&server).await;
+        let (server, human_username, human_password) = setup_human_admin_test_server().await;
+        let machine_token = get_access_token(&server).await;
         let provider_name = format!("github-{}", Uuid::new_v4().simple());
 
         let response = server
             .post("/api/oauth/providers")
-            .add_header("Authorization", format!("Bearer {}", token))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
             .json(&json!({
                 "name": provider_name,
                 "client_id": "test_client_id",
@@ -209,15 +295,42 @@ wwIDAQAB
         let provider_id = data["id"].as_str().unwrap();
         let detail = server
             .get(&format!("/api/oauth/providers/{provider_id}"))
-            .add_header("Authorization", format!("Bearer {}", token))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
             .await;
         detail.assert_status_ok();
         let detail_body: serde_json::Value = detail.json();
         assert_eq!(detail_body["data"], body["data"]);
+
+        let machine_update = server
+            .put(&format!("/api/oauth/providers/{provider_id}"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&json!({"scope": "read:user user:email", "client_secret": "synthetic-new-provider-secret"}))
+            .await;
+        assert_eq!(machine_update.status_code(), 403);
+
+        let human_token = get_human_access_token(&server, &human_username, &human_password).await;
+        let human_without_factor = server
+            .put(&format!("/api/oauth/providers/{provider_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({
+                "scope": "read:user user:email",
+                "client_secret": "synthetic-new-provider-secret"
+            }))
+            .await;
+        assert_eq!(human_without_factor.status_code(), 403);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
         let changed = server
             .put(&format!("/api/oauth/providers/{provider_id}"))
-            .add_header("Authorization", format!("Bearer {}", token))
-            .json(&json!({"scope": "read:user user:email", "client_secret": "synthetic-new-provider-secret"}))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({
+                "scope": "read:user user:email",
+                "client_secret": "synthetic-new-provider-secret"
+            }))
             .await;
         changed.assert_status_ok();
         let updated: serde_json::Value = changed.json();
@@ -227,9 +340,29 @@ wwIDAQAB
         assert!(!updated
             .to_string()
             .contains("synthetic-new-provider-secret"));
+        let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+        let pool = PgPool::connect(&database_url)
+            .await
+            .expect("connect test database for OAuth audit");
+        let expected_actor = format!("user:{human_username}");
+        let audit_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM audit_logs
+             WHERE event_type = 'oauth.provider.updated' AND actor = $1
+               AND detail LIKE $2",
+        )
+        .bind(&expected_actor)
+        .bind(format!("%provider_id={provider_id}%"))
+        .fetch_one(&pool)
+        .await
+        .expect("OAuth provider audit lookup should succeed");
+        assert!(
+            audit_count >= 1,
+            "OAuth provider update must record human actor"
+        );
+
         let invalid = server
             .put(&format!("/api/oauth/providers/{provider_id}"))
-            .add_header("Authorization", format!("Bearer {}", token))
+            .add_header("Authorization", format!("Bearer {human_token}"))
             .json(&json!({"token_url": "http://idp.example.test/synthetic-invalid-url-secret"}))
             .await;
         assert_eq!(invalid.status_code(), 500);

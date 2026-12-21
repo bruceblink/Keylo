@@ -550,67 +550,67 @@
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 34,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/oauth.rs",
-      "line_number": 39,
+      "line_number": 35,
       "declaration_text": ".route(\"/accounts\", get(get_user_oauth_accounts_handler))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 40,
+      "line_number": 36,
       "declaration_text": ".route(\"/link/start/{provider}\", post(begin_oauth_account_link))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 41,
+      "line_number": 37,
       "declaration_text": ".route(\"/link\", post(link_oauth_account_handler))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 42,
+      "line_number": 38,
       "declaration_text": ".route(\"/unlink/{provider}\", delete(unlink_oauth_account_handler))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 48,
+      "line_number": 43,
+      "declaration_text": "Router::new().route("
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 52,
       "declaration_text": ".route(\"/login/{provider}\", get(oauth_login))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 49,
+      "line_number": 53,
       "declaration_text": ".route(\"/callback/{provider}\", get(oauth_callback))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2021,
+      "line_number": 2035,
       "declaration_text": ".route(\"/v1/auth/oauth/login/{provider}\", get(oauth_login))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2022,
+      "line_number": 2036,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2331,
+      "line_number": 2345,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2335,
+      "line_number": 2349,
       "declaration_text": ".route(\"/api/oauth/accounts\", get(get_user_oauth_accounts_handler))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2336,
+      "line_number": 2350,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2366,
+      "line_number": 2380,
       "declaration_text": ".route(\"/v1/auth/token\", post(crate::handlers::auth_token))"
     },
     {

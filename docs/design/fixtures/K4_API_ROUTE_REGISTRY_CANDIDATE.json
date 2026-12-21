@@ -336,6 +336,42 @@
       "runtime_policy": "setup_state_handler_check"
     },
     {
+      "operation_id": "platform.oauth.providers.get",
+      "method": "GET",
+      "path_template": "/api/oauth/providers/{provider_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "platform.oauth.providers.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/oauth.rs",
+      "mount_constructor": "oauth_admin_routes",
+      "route_declaration": "get(get_oauth_provider)",
+      "source_path": "src/routes/oauth.rs",
+      "status": "active",
+      "mount_prefix": "/api/oauth",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "platform.oauth.providers.update",
+      "method": "PUT",
+      "path_template": "/api/oauth/providers/{provider_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "platform.oauth.providers.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/oauth.rs",
+      "mount_constructor": "human_admin_oauth_routes",
+      "route_declaration": "put(update_oauth_provider_handler)",
+      "source_path": "src/routes/oauth.rs",
+      "status": "active",
+      "mount_prefix": "/api/oauth",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "admin.rbac.roles.list",
       "method": "GET",
       "path_template": "/api/rbac/roles",

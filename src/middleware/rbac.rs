@@ -15,6 +15,9 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
     if segments.starts_with(&["v1", "admin", "abac", "policies"]) {
         return abac_policy_permission(method, &segments[4..]);
     }
+    if segments.starts_with(&["api", "oauth"]) {
+        return oauth_provider_permission(method, &segments[2..]);
+    }
     if segments.starts_with(&["api", "rbac"]) {
         return rbac_permission(method, &segments[2..]);
     }
@@ -122,6 +125,18 @@ fn abac_policy_permission(method: &Method, segments: &[&str]) -> Option<&'static
         [_, "versions", _, "rollback"] if *method == Method::POST => Some("abac.policy.rollback"),
         [_, "versions", _, "simulate"] if *method == Method::POST => Some("abac.policy.simulate"),
         [_] if *method == Method::POST => Some("abac.policy.evaluate"),
+        _ => None,
+    }
+}
+
+fn oauth_provider_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    match segments {
+        ["providers", provider_id] if !provider_id.is_empty() && *method == Method::GET => {
+            Some("platform.oauth.providers.read")
+        }
+        ["providers", provider_id] if !provider_id.is_empty() && *method == Method::PUT => {
+            Some("platform.oauth.providers.write")
+        }
         _ => None,
     }
 }
@@ -783,6 +798,16 @@ mod operation_permission_tests {
                 Method::POST,
                 "/v1/admin/services/service-id/rotate-secret",
                 "platform.services.write",
+            ),
+            (
+                Method::GET,
+                "/api/oauth/providers/provider-id",
+                "platform.oauth.providers.read",
+            ),
+            (
+                Method::PUT,
+                "/api/oauth/providers/provider-id",
+                "platform.oauth.providers.write",
             ),
             (
                 Method::GET,
