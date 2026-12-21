@@ -372,6 +372,119 @@ wwIDAQAB
     }
 
     #[tokio::test]
+    async fn test_delete_oauth_provider_requires_human_recent_factor_and_cascades_linked_accounts()
+    {
+        let (server, human_username, human_password) = setup_human_admin_test_server().await;
+        let machine_token = get_access_token(&server).await;
+        let provider_name = format!("delete-{}", Uuid::new_v4().simple());
+        let created = server
+            .post("/api/oauth/providers")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&json!({
+                "name": provider_name,
+                "client_id": "delete-client-id",
+                "client_secret": "delete-client-secret",
+                "authorization_url": "https://idp.example.test/authorize",
+                "token_url": "https://idp.example.test/token",
+                "user_info_url": "https://idp.example.test/userinfo",
+                "scope": "openid profile",
+                "redirect_url": "https://keylo.example.test/callback"
+            }))
+            .await;
+        created.assert_status_ok();
+        let provider_id = created.json::<serde_json::Value>()["data"]["id"]
+            .as_str()
+            .expect("created OAuth provider id")
+            .to_owned();
+
+        let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+        let pool = PgPool::connect(&database_url)
+            .await
+            .expect("connect test database for OAuth delete");
+        let human = db::get_user_by_username(&pool, &human_username)
+            .await
+            .expect("human admin lookup should succeed")
+            .expect("human admin should exist");
+        let account_id = format!("oauth-delete-account-{}", Uuid::new_v4().simple());
+        sqlx::query(
+            "INSERT INTO user_oauth_accounts (id, user_id, provider_id, provider_user_id)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(&account_id)
+        .bind(&human.id)
+        .bind(&provider_id)
+        .bind("delete-linked-user")
+        .execute(&pool)
+        .await
+        .expect("linked OAuth account should be inserted");
+        pool.close().await;
+
+        let machine_delete = server
+            .delete(&format!("/api/oauth/providers/{provider_id}"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_delete.status_code(), 403);
+
+        let human_token = get_human_access_token(&server, &human_username, &human_password).await;
+        let human_without_factor = server
+            .delete(&format!("/api/oauth/providers/{provider_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        assert_eq!(human_without_factor.status_code(), 403);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let deleted = server
+            .delete(&format!("/api/oauth/providers/{provider_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        deleted.assert_status_ok();
+        let body: serde_json::Value = deleted.json();
+        assert_eq!(body["success"], true);
+        assert_eq!(body["message"], "OAuth provider deleted successfully");
+
+        let pool = PgPool::connect(&database_url)
+            .await
+            .expect("reconnect test database for OAuth delete assertions");
+        let provider_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM oauth_providers WHERE id = $1")
+                .bind(&provider_id)
+                .fetch_one(&pool)
+                .await
+                .expect("OAuth provider lookup should succeed");
+        assert_eq!(provider_count, 0);
+        let linked_account_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM user_oauth_accounts WHERE id = $1")
+                .bind(&account_id)
+                .fetch_one(&pool)
+                .await
+                .expect("linked OAuth account lookup should succeed");
+        assert_eq!(
+            linked_account_count, 0,
+            "provider deletion must cascade linked accounts"
+        );
+        let expected_actor = format!("user:{human_username}");
+        let audit_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM audit_logs
+             WHERE event_type = 'oauth.provider.deleted' AND actor = $1
+               AND detail LIKE $2",
+        )
+        .bind(&expected_actor)
+        .bind(format!("%provider_id={provider_id}%"))
+        .fetch_one(&pool)
+        .await
+        .expect("OAuth provider delete audit lookup should succeed");
+        assert!(
+            audit_count >= 1,
+            "OAuth provider deletion must record human actor"
+        );
+        pool.close().await;
+    }
+
+    #[tokio::test]
     async fn test_get_oauth_providers() {
         let server = setup_test_server().await;
         let token = get_access_token(&server).await;

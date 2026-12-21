@@ -27,10 +27,6 @@ pub fn oauth_admin_routes() -> Router<AppState> {
         .route("/providers", get(get_oauth_providers))
         .route("/providers", post(create_oauth_provider_handler))
         .route("/providers/{provider_id}", get(get_oauth_provider))
-        .route(
-            "/providers/{provider_id}",
-            delete(delete_oauth_provider_handler),
-        )
         // 用户OAuth账户管理路由
         .route("/accounts", get(get_user_oauth_accounts_handler))
         .route("/link/start/{provider}", post(begin_oauth_account_link))
@@ -43,6 +39,14 @@ pub fn human_admin_oauth_routes() -> Router<AppState> {
     Router::new().route(
         "/api/oauth/providers/{provider_id}",
         put(update_oauth_provider_handler),
+    )
+}
+
+/// Mounts OAuth provider deletion for named human administrators.
+pub fn human_admin_oauth_delete_routes() -> Router<AppState> {
+    Router::new().route(
+        "/api/oauth/providers/{provider_id}",
+        delete(delete_oauth_provider_handler),
     )
 }
 
@@ -370,16 +374,26 @@ async fn update_oauth_provider_handler(
 
 /// 删除OAuth提供商
 async fn delete_oauth_provider_handler(
+    claims: Claims,
     State(state): State<AppState>,
     Path(provider_id): Path<String>,
 ) -> ApiResponse {
     let db = require_db(&state)?;
 
     match delete_oauth_provider(db, &provider_id).await {
-        Ok(true) => Ok(Json(json!({
-            "success": true,
-            "message": "OAuth provider deleted successfully"
-        }))),
+        Ok(true) => {
+            audit_event(
+                &state,
+                "oauth.provider.deleted",
+                Some(&claims.sub),
+                format!("provider_id={provider_id}"),
+            )
+            .await;
+            Ok(Json(json!({
+                "success": true,
+                "message": "OAuth provider deleted successfully"
+            })))
+        }
         Ok(false) => Err((
             StatusCode::NOT_FOUND,
             Json(json!({

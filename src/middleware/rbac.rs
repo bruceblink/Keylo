@@ -142,6 +142,9 @@ fn oauth_provider_permission(method: &Method, segments: &[&str]) -> Option<&'sta
         ["providers", provider_id] if !provider_id.is_empty() && *method == Method::PUT => {
             Some("platform.oauth.providers.write")
         }
+        ["providers", provider_id] if !provider_id.is_empty() && *method == Method::DELETE => {
+            Some("platform.oauth.providers.write")
+        }
         _ => None,
     }
 }
@@ -811,6 +814,11 @@ mod operation_permission_tests {
             ),
             (
                 Method::PUT,
+                "/api/oauth/providers/provider-id",
+                "platform.oauth.providers.write",
+            ),
+            (
+                Method::DELETE,
                 "/api/oauth/providers/provider-id",
                 "platform.oauth.providers.write",
             ),
