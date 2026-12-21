@@ -192,7 +192,7 @@ fn abac_policy_permission(method: &Method, segments: &[&str]) -> Option<&'static
         [_, "versions", _, "publish"] if *method == Method::POST => Some("abac.policy.publish"),
         [_, "versions", _, "rollback"] if *method == Method::POST => Some("abac.policy.rollback"),
         [_, "versions", _, "simulate"] if *method == Method::POST => Some("abac.policy.simulate"),
-        [_] if *method == Method::POST => Some("abac.policy.evaluate"),
+        [_, "evaluate"] if *method == Method::POST => Some("abac.policy.evaluate"),
         _ => None,
     }
 }
@@ -850,6 +850,36 @@ mod operation_permission_tests {
         let cases = [
             (Method::GET, "/v1/admin/users", "admin.users.read"),
             (Method::POST, "/v1/admin/users", "admin.users.write"),
+            (
+                Method::POST,
+                "/v1/admin/abac/policies/validate",
+                "abac.policy.validate",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/abac/policies/policy-id/drafts",
+                "abac.policy.write",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/abac/policies/policy-id/versions/3/publish",
+                "abac.policy.publish",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/abac/policies/policy-id/versions/3/rollback",
+                "abac.policy.rollback",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/abac/policies/policy-id/versions/3/simulate",
+                "abac.policy.simulate",
+            ),
+            (
+                Method::POST,
+                "/v1/admin/abac/policies/policy-id/evaluate",
+                "abac.policy.evaluate",
+            ),
             (Method::POST, "/v1/admin/blacklist", "admin.blacklist.write"),
             (
                 Method::POST,

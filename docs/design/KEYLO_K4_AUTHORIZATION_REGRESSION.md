@@ -241,6 +241,17 @@ read 边界，client secret rotation 保持既有独立 human route。
 待主会话在 Docker PostgreSQL 17 + Mailpit 中验收。该回归只证明本地隔离环境，不表示生产
 部署或外部消费者验收。
 
+## ABAC policy operation registry
+
+`policy_admin_routes` 的六个 ABAC policy 管理 POST 路由已登记稳定 `operation_id`，并使用
+现有 `abac.policy.*` 权限完成 `admin_permission_for_request` 与 operation PDP 映射：策略
+校验、draft 创建、publish、rollback、simulate 和 evaluate 均有独立登记。该切片保持现有
+generic admin middleware 以及 handler 内的 `require_policy_permission` 检查；不改变策略
+数据、审计或 ABAC 运行语义。
+
+`abac_policy_routes_have_explicit_policy_metadata` 和 RBAC unit mapping 覆盖六个方法/路径
+组合。现有 ABAC HTTP 与持久化回归继续提供策略校验、版本生命周期和属性评估证据。
+
 ## Resource admin operation registry
 
 `resource_admin_routes` 的八个实际 HTTP 路由已登记稳定 `operation_id`，并接入

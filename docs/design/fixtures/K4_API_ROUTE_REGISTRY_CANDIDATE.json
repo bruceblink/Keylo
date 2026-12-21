@@ -270,6 +270,108 @@
       "runtime_policy": "admin_permission_middleware"
     },
     {
+      "operation_id": "admin.abac.policies.validate",
+      "method": "POST",
+      "path_template": "/v1/admin/abac/policies/validate",
+      "access_type": "admin",
+      "required_permissions": [
+        "abac.policy.validate"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/abac.rs",
+      "mount_constructor": "policy_admin_routes",
+      "route_declaration": "post(validate_policy_handler)",
+      "source_path": "src/routes/abac.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.abac.policies.drafts.create",
+      "method": "POST",
+      "path_template": "/v1/admin/abac/policies/{policy_id}/drafts",
+      "access_type": "admin",
+      "required_permissions": [
+        "abac.policy.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/abac.rs",
+      "mount_constructor": "policy_admin_routes",
+      "route_declaration": "post(create_policy_draft_handler)",
+      "source_path": "src/routes/abac.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.abac.policies.publish",
+      "method": "POST",
+      "path_template": "/v1/admin/abac/policies/{policy_id}/versions/{version}/publish",
+      "access_type": "admin",
+      "required_permissions": [
+        "abac.policy.publish"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/abac.rs",
+      "mount_constructor": "policy_admin_routes",
+      "route_declaration": "post(publish_policy_version_handler)",
+      "source_path": "src/routes/abac.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.abac.policies.rollback",
+      "method": "POST",
+      "path_template": "/v1/admin/abac/policies/{policy_id}/versions/{version}/rollback",
+      "access_type": "admin",
+      "required_permissions": [
+        "abac.policy.rollback"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/abac.rs",
+      "mount_constructor": "policy_admin_routes",
+      "route_declaration": "post(rollback_policy_version_handler)",
+      "source_path": "src/routes/abac.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.abac.policies.simulate",
+      "method": "POST",
+      "path_template": "/v1/admin/abac/policies/{policy_id}/versions/{version}/simulate",
+      "access_type": "admin",
+      "required_permissions": [
+        "abac.policy.simulate"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/abac.rs",
+      "mount_constructor": "policy_admin_routes",
+      "route_declaration": "post(simulate_policy_handler)",
+      "source_path": "src/routes/abac.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.abac.policies.evaluate",
+      "method": "POST",
+      "path_template": "/v1/admin/abac/policies/{policy_id}/evaluate",
+      "access_type": "admin",
+      "required_permissions": [
+        "abac.policy.evaluate"
+      ],
+      "organization_scope": "active",
+      "application_scope": "admin",
+      "handler_module": "src/routes/abac.rs",
+      "mount_constructor": "policy_admin_routes",
+      "route_declaration": "post(evaluate_published_policy_handler)",
+      "source_path": "src/routes/abac.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "admin.resources.list",
       "method": "GET",
       "path_template": "/v1/admin/resources",
