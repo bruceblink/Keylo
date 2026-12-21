@@ -279,6 +279,38 @@ fn global_config_entry_routes_have_platform_policy_metadata() {
 }
 
 #[test]
+fn notice_routes_have_human_mutation_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| entry.operation_id.starts_with("platform.notices."))
+        .collect::<Vec<_>>();
+
+    assert_eq!(entries.len(), 7);
+    for entry in entries {
+        assert_eq!(entry.access_type, AccessType::PlatformAdmin);
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert_eq!(entry.application_scope, "admin");
+        assert_eq!(entry.status, RegistryStatus::Active);
+        assert_eq!(entry.runtime_policy, "admin_platform_permission_middleware");
+        assert_eq!(entry.required_permissions.len(), 1);
+        assert!(entry.required_permissions[0].starts_with("platform.notices."));
+        assert_eq!(entry.handler_module, "src/routes/notice.rs");
+        let expected_mount = match entry.operation_id.as_str() {
+            "platform.notices.list" | "platform.notices.get" => "notice_admin_routes",
+            "platform.notices.create"
+            | "platform.notices.update"
+            | "platform.notices.delete"
+            | "platform.notices.publish"
+            | "platform.notices.archive" => "human_admin_notice_routes",
+            other => panic!("unexpected notice operation: {other}"),
+        };
+        assert_eq!(entry.mount_constructor, expected_mount);
+    }
+}
+
+#[test]
 fn platform_file_routes_have_human_mutation_metadata() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let entries = registry

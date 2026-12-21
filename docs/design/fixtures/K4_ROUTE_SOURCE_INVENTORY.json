@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 269,
+  "route_declaration_count": 271,
   "entries": [
     {
       "source_path": "src/routes/application.rs",
@@ -1166,36 +1166,46 @@
     {
       "source_path": "src/routes/notice.rs",
       "line_number": 18,
+      "declaration_text": ".route(\"/v1/admin/notices\", get(list_notices_handler))"
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 19,
+      "declaration_text": ".route(\"/v1/admin/notices/{notice_id}\", get(get_notice_handler))"
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 25,
+      "declaration_text": ".route(\"/v1/admin/notices\", post(create_notice_handler))"
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 26,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/notice.rs",
-      "line_number": 22,
+      "line_number": 30,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/notice.rs",
-      "line_number": 28,
+      "line_number": 34,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/notice.rs",
-      "line_number": 32,
+      "line_number": 43,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/notice.rs",
-      "line_number": 41,
+      "line_number": 47,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/notice.rs",
-      "line_number": 45,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/notice.rs",
-      "line_number": 49,
+      "line_number": 51,
       "declaration_text": ".route("
     },
     {

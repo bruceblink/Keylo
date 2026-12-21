@@ -1,5 +1,5 @@
 use axum::{
-    routing::{get, post},
+    routing::{get, post, put},
     Router,
 };
 
@@ -15,15 +15,17 @@ use crate::{
 /// Mount platform-admin announcement lifecycle endpoints.
 pub fn notice_admin_routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/v1/admin/notices",
-            get(list_notices_handler).post(create_notice_handler),
-        )
+        .route("/v1/admin/notices", get(list_notices_handler))
+        .route("/v1/admin/notices/{notice_id}", get(get_notice_handler))
+}
+
+/// Mount announcement mutations for named human platform administrators.
+pub fn human_admin_notice_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/admin/notices", post(create_notice_handler))
         .route(
             "/v1/admin/notices/{notice_id}",
-            get(get_notice_handler)
-                .put(update_notice_handler)
-                .delete(delete_notice_handler),
+            put(update_notice_handler).delete(delete_notice_handler),
         )
         .route(
             "/v1/admin/notices/{notice_id}/publish",
