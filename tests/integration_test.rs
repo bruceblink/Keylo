@@ -3379,6 +3379,149 @@ mod tests {
         }));
     }
 
+    async fn setup_tabular_admin_test() -> (TestServer, sqlx::PgPool, String, String, String) {
+        let human_username = format!("tabular-admin-{}", uuid::Uuid::new_v4());
+        let human_password = "TabularAdmin#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
+        let pool = setup_organization_test_pool().await;
+        let admin = self::admin_login(&server).await;
+        admin.assert_status_ok();
+        let machine_token = admin.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        (server, pool, human_username, machine_token, human_token)
+    }
+
+    #[tokio::test]
+    async fn test_admin_tabular_import_requires_human_recent_factor_and_audits() {
+        let (server, pool, human_username, machine_token, human_token) =
+            setup_tabular_admin_test().await;
+        let target_username = format!("tabular-target-{}", uuid::Uuid::new_v4());
+        let target = db::create_user(
+            &pool,
+            &target_username,
+            &format!("{target_username}@example.test"),
+            Some("TabularTarget#123"),
+        )
+        .await
+        .unwrap();
+        let csv = format!(
+            "id,username,email,active\n{},tabular-updated,tabular-updated@example.test,false\n",
+            target.id
+        );
+        let payload = json!({
+            "content_base64": base64::engine::general_purpose::STANDARD.encode(csv.as_bytes())
+        });
+
+        let machine_import = server
+            .post("/v1/admin/users/tabular/import")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&payload)
+            .await;
+        assert_eq!(machine_import.status_code(), StatusCode::FORBIDDEN);
+
+        let human_without_factor = server
+            .post("/v1/admin/users/tabular/import")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&payload)
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let imported = server
+            .post("/v1/admin/users/tabular/import")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&payload)
+            .await;
+        imported.assert_status_ok();
+        let summary = imported.json::<serde_json::Value>();
+        assert_eq!(summary["data"]["total"], 1);
+        assert_eq!(summary["data"]["updated"], 1);
+        let stored = db::get_user_by_id(&pool, &target.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.username, "tabular-updated");
+        assert!(!stored.active);
+
+        let expected_actor = format!("user:{human_username}");
+        let logs = db::get_recent_audit_logs(&pool, 100).await.unwrap();
+        assert!(logs.iter().any(|(event, actor, detail, _)| {
+            event == "user.tabular_import"
+                && actor.as_deref() == Some(expected_actor.as_str())
+                && detail
+                    .as_deref()
+                    .is_some_and(|value| value.contains("rows=1"))
+        }));
+    }
+
+    #[tokio::test]
+    async fn test_admin_tabular_export_requires_human_recent_factor_and_redacts_secrets() {
+        let (server, pool, human_username, machine_token, human_token) =
+            setup_tabular_admin_test().await;
+        let target_username = format!("tabular-export-{}", uuid::Uuid::new_v4());
+        let target_password = "TabularExportSecret#123";
+        let target = db::create_user(
+            &pool,
+            &target_username,
+            &format!("{target_username}@example.test"),
+            Some(target_password),
+        )
+        .await
+        .unwrap();
+
+        let machine_export = server
+            .get("/v1/admin/users/tabular/export")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_export.status_code(), StatusCode::FORBIDDEN);
+
+        let human_without_factor = server
+            .get("/v1/admin/users/tabular/export")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let exported = server
+            .get("/v1/admin/users/tabular/export")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        exported.assert_status_ok();
+        let csv = exported.text();
+        assert!(csv.starts_with("id,username,email,active\n"));
+        assert!(csv.contains(&target.id));
+        assert!(csv.contains(&target_username));
+        assert!(csv.contains(&format!("{target_username}@example.test")));
+        assert!(!csv.contains(target_password));
+
+        let expected_actor = format!("user:{human_username}");
+        let logs = db::get_recent_audit_logs(&pool, 100).await.unwrap();
+        assert!(logs.iter().any(|(event, actor, detail, _)| {
+            event == "user.tabular_export"
+                && actor.as_deref() == Some(expected_actor.as_str())
+                && detail
+                    .as_deref()
+                    .is_some_and(|value| value.contains("format="))
+        }));
+    }
+
     #[tokio::test]
     async fn test_admin_user_update_password_revokes_refresh_and_oidc_browser_sessions() {
         let server = setup_database_test_server().await;

@@ -8,8 +8,9 @@ use crate::{
     state::AppState,
 };
 
-/// Mount bounded Excel-compatible CSV user import/export operations.
-pub fn tabular_user_routes() -> Router<AppState> {
+/// Mount bounded Excel-compatible CSV user import/export operations for named
+/// human platform administrators.
+pub fn human_admin_tabular_user_routes() -> Router<AppState> {
     Router::new()
         .route(
             "/v1/admin/users/tabular/import",

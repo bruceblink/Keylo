@@ -1275,12 +1275,12 @@
     },
     {
       "source_path": "src/routes/tabular.rs",
-      "line_number": 14,
+      "line_number": 15,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/tabular.rs",
-      "line_number": 18,
+      "line_number": 19,
       "declaration_text": ".route("
     },
     {

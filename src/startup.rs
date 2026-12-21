@@ -599,14 +599,14 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                 )),
         )
         .merge(
-            routes::tabular::tabular_user_routes()
+            routes::tabular::human_admin_tabular_user_routes()
                 .route_layer(middleware::from_fn_with_state(
                     app_state.clone(),
                     auth::admin_authorization_middleware,
                 ))
                 .route_layer(middleware::from_fn_with_state(
                     app_state.clone(),
-                    auth::platform_admin_authorization_middleware,
+                    auth::human_platform_admin_authorization_middleware,
                 )),
         )
         .merge(
