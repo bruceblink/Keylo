@@ -14,7 +14,7 @@
 * 多客户端权限建模见 [docs/integrations/MULTI_CLIENT_RBAC_INTEGRATION.md](docs/integrations/MULTI_CLIENT_RBAC_INTEGRATION.md)
 * 统一密文配置格式见 [docs/operations/SECRET_ENCRYPTION.md](docs/operations/SECRET_ENCRYPTION.md)
 * 版本变更见 [CHANGELOG.md](CHANGELOG.md)，发布门禁见 [Release 规范](docs/operations/RELEASE_POLICY.md)。
-* 当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)（2026-12-11）。已验收预发布版本为 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2)；annotated Tag、GHCR digest `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`、Cosign、SBOM/provenance 和四个 Release 资产均已核验。生产部署、历史数据迁移和受控切换尚未执行；预发布不覆盖稳定版本。历史候选说明见 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)，生产部署见 [生产部署手册](docs/operations/DEPLOYMENT.md)。实际发布以 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 及镜像验收证据为准。
+* 当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)（2026-12-11）。已验收预发布版本为 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2)；annotated Tag、GHCR digest `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`、Cosign、SBOM/provenance 和四个 Release 资产均已核验。本次全新安装范围不要求生产部署、历史数据迁移或受控切换；预发布不覆盖稳定版本。历史候选说明见 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)，未来生产部署见 [生产部署手册](docs/operations/DEPLOYMENT.md)。实际发布以 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 及镜像验收证据为准。
 
 ---
 
@@ -398,6 +398,12 @@ Cargo.toml           # 项目依赖配置
 | `DATABASE_URL` | `` | 数据库连接字符串（数据库模式必填） |
 | `SERVER_ADDR` | `127.0.0.1`（容器镜像为 `0.0.0.0`） | 服务器监听地址 |
 | `SERVER_PORT` | `2345` | 服务器监听端口 |
+| `TLS_ENABLED` | `false` | 是否启用入站 TLS listener；启用时只接受 TLS 1.3 |
+| `TLS_CERT_PATH` | `` | TLS 服务器证书 PEM 路径；启用 TLS 时必填 |
+| `TLS_KEY_PATH` | `` | TLS 服务器私钥 PEM 路径；启用 TLS 时必填 |
+| `TLS_PROTOCOL` | `tls1.3` | 入站 TLS 协议；当前只允许 TLS 1.3 |
+| `TLS_ADDR` | `SERVER_ADDR` | TLS listener 地址覆盖；未设置时使用 `SERVER_ADDR` |
+| `TLS_PORT` | `SERVER_PORT` | TLS listener 端口覆盖；未设置时使用 `SERVER_PORT` |
 | `ENVIRONMENT` | `development` | 运行环境 |
 | `TOKEN_EXPIRY_SECONDS` | `900` | Token 过期时间（秒） |
 | `REFRESH_TOKEN_EXPIRY_SECONDS` | `2592000` | 刷新 Token 过期时间（秒） |
@@ -524,7 +530,7 @@ curl http://127.0.0.1:2345/metrics
 docker pull ghcr.io/bruceblink/keylo:v2.2.0
 ```
 
-`v3.0.0-rc.2` 已完成版本元数据、离线产物门禁、annotated Tag、GHCR candidate、SBOM/provenance、Cosign 和 GitHub Release 验收。预发布 Release 不覆盖稳定 `latest` 或 `2.2` 标签；生产部署仍须按 [生产部署手册](docs/operations/DEPLOYMENT.md) 使用已验收 digest，并单独完成备份、迁移和回滚检查。
+`v3.0.0-rc.2` 已完成版本元数据、离线产物门禁、annotated Tag、GHCR candidate、SBOM/provenance、Cosign 和 GitHub Release 验收。本次全新安装以本机 Docker Compose 验收为交付边界，不要求生产部署、历史数据迁移或受控回滚窗口。预发布 Release 不覆盖稳定 `latest` 或 `2.2` 标签；未来需要生产部署时，参见 [生产部署手册](docs/operations/DEPLOYMENT.md)。
 
 ### 运行容器
 

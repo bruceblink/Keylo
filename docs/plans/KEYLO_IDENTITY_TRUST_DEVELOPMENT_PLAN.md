@@ -1,12 +1,12 @@
 # Keylo 统一身份、访问与信任开发计划
 
-日期：2026-12-21。状态：T0 基线已记录，T1.1 已完成 TLS 配置边界切片；原生 listener 及其运行验收仍未完成。设计依据：[总体架构](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)、[身份与信任规范](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)。
+日期：2026-12-21。状态：T0 基线已记录，T1.1 已接入 TLS listener 并完成核心运行验收；完整负例矩阵和后续控制平面仍未完成。设计依据：[总体架构](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)、[身份与信任规范](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)。
 
 ## 1. 基线与调度
 
 - K0–K10 的已完成核心验收与 v3.0.0-rc.2 发布证据保持不变。生产性能/安全、HA、历史数据迁移及实际部署并未由 rc.2 自动验收。
 - K11 为独立、需要授权的消费者迁移与退役工作，保持未启动。ForgeLab、Admin Web 的 defer 及未知生产消费者的 manual-review 不变。参见[历史迁移计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)和[既有消费者矩阵](../design/KEYLO_CONSUMER_COMPATIBILITY_MATRIX.md)。不要求兼容 Keystone API，不为历史消费者阻塞新产品核心研发；未来消费者按 Keylo 标准接口约定重新接入或退役。
-- 本计划 T0–T7 是 K10 全新安装退出后的后续新增功能研发序列，不重新开启已经验收的 K 阶段，不并行跳过验收条件。T0 的威胁模型、依赖审查、证书负例和 Rust 基线已记录；T1.1 当前完成 TLS 配置边界，原生 listener 仍需独立实现和验收。生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本次全新安装范围。维护者明确授权的紧急安全修复独立记录，不能借此跳过验收条件。
+- 本计划 T0–T7 是 K10 全新安装退出后的后续新增功能研发序列，不重新开启已经验收的 K 阶段，不并行跳过验收条件。T0 的威胁模型、依赖审查、证书负例和 Rust 基线已记录；T1.1 已完成 TLS 配置边界、原生 listener 接入及核心握手验收。生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本次全新安装范围。维护者明确授权的紧急安全修复独立记录，不能借此跳过验收条件。
 - 不指定发版号或交付日期，不把计划当作已交付功能。分阶段小 PR，评审、真实 CI、合并后 main 核验；严格区分设计、实现、隔离验收、发布、生产验收。
 
 ## 2. T0 — 安全架构、接口与可复现基线
@@ -19,13 +19,15 @@
 
 ## 3. T1 — TLS 安全运行时与人类控制平面
 
-切片 T1.1 当前已完成 TLS 配置边界：`src/tls.rs` 读取 `TLS_ENABLED`、`TLS_CERT_PATH`、`TLS_KEY_PATH` 和 `TLS_PROTOCOL`，缺省关闭 TLS；启用时只接受 TLS 1.3，证书和私钥必须可读、非空、可解析且匹配，并构建 Rustls `ServerConfig`。`tests/tls_config.rs` 的 8 个测试覆盖关闭路径、缺少配置、读取失败、空文件、无效证书、错配、非法协议和合法合成证书。该切片复用现有 `rustls 0.23.46`，没有新增直接依赖。
+切片 T1.1 已完成 TLS 配置边界和原生 listener 接入：`src/tls.rs` 读取 `TLS_ENABLED`、`TLS_CERT_PATH`、`TLS_KEY_PATH` 和 `TLS_PROTOCOL`，缺省关闭 TLS；启用时只接受 TLS 1.3，证书和私钥必须可读、非空、可解析且匹配，并构建 Rustls `ServerConfig`。`TlsListener` 在 Axum 前完成 Tokio-Rustls 握手，明文和握手错误连接被拒绝，失败后继续接受后续连接；`TLS_ADDR`、`TLS_PORT` 可独立覆盖监听地址和端口，未设置时沿用 `SERVER_ADDR`、`SERVER_PORT`。`TLS_ENABLED=false` 继续使用原有 HTTP listener 和默认端口。`tests/tls_config.rs` 的 8 个测试覆盖配置边界，`tests/tls_listener.rs` 覆盖 TLS 1.3 业务请求、明文拒绝后的继续接入、默认 HTTP 回归和错配/非法协议启动失败。该切片复用现有 `rustls 0.23.46`，没有新增直接依赖。
 
-当前未接入公开 listener，也未实现明文拒绝、原子加载轮换、可信反向代理、网络隔离、mTLS、CA、证书签发、PostgreSQL TLS 或外呼 TLS。上述项目必须在后续切片中单独实现和验收。公开服务与机器 mTLS listener 仍需保持分离；T1 不发布未经过身份验证的机器路由。
+当前仍未实现原子加载轮换、可信反向代理、网络隔离、mTLS、CA、证书签发、PostgreSQL TLS 或外呼 TLS。上述项目必须在后续切片中单独实现和验收。公开服务与机器 mTLS listener 仍需保持分离；T1 不发布未经过身份验证的机器路由。
+
+`keylo healthcheck` 当前仍向 `SERVER_PORT` 发送 HTTP 请求。TLS listener 启用时该探针不能作为有效的 TLS readiness 检查，后续切片必须提供使用证书验证的 TLS 探针或明确的独立健康端点；默认 `TLS_ENABLED=false` 的 Docker 和本地 HTTP 路径不受影响。
 
 切片 T1.2：重构内置管理控制台人类认证边界，具名用户、合适的账号会话、MFA/Passkey 与近期认证、职责分离、操作授权、恢复审计。不把 client principal 或 browser-held client secret 当成人类管理员。CA 高权限路径只有在本阶段实际通过才可开放。
 
-退出：真实 TCP/TLS 握手测试（正确/错误主机名、过期、未知链、缺私钥/错配、非法设置/协议、并发、热加载失败、无降级）；代理头注入/直连绕行负例及实际边界；远程数据库 TLS 失败拒绝；真实浏览器测试登录、MFA、权限撤销、高风险操作和审计主体区分；部署/配置样例仅限隔离环境。现有 OIDC/多租户/授权回归通过。当前配置边界切片不满足以上完整退出条件，listener 和运行时边界需要后续证据。
+退出：真实 TCP/TLS 握手测试（正确/错误主机名、过期、未知链、缺私钥/错配、非法设置/协议、并发、热加载失败、无降级）；代理头注入/直连绕行负例及实际边界；远程数据库 TLS 失败拒绝；真实浏览器测试登录、MFA、权限撤销、高风险操作和审计主体区分；部署/配置样例仅限隔离环境。现有 OIDC/多租户/授权回归通过。当前核心 listener 切片仍不满足以上完整退出条件，剩余运行时边界需要后续证据。
 
 ## 4. T2 — 外部 CA 与工作负载 mTLS
 
@@ -77,4 +79,4 @@
 
 ## 11. 当前下一步
 
-设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1 的配置边界切片已完成，下一项是接入独立 listener 并补齐真实握手验收。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。
+设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1 已接入独立 TLS listener 并完成核心真实握手验收，下一项是补齐完整负例矩阵后进入人类管理控制平面。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。

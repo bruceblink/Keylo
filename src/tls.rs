@@ -1,18 +1,27 @@
-//! Explicit inbound TLS configuration.
+//! Explicit inbound TLS configuration and listener integration.
 //!
-//! This module only parses certificate material and builds a Rustls server
-//! configuration.  The current HTTP listener remains unchanged until the
-//! listener integration has its own handshake and downgrade tests.
+//! The TLS listener wraps the existing Tokio TCP listener. TLS is enabled
+//! only after certificate material has been validated and a TLS 1.3 Rustls
+//! server configuration has been built. A failed handshake closes that
+//! connection and the listener continues accepting later connections.
 
 use rustls::{
     pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer},
     server::ServerConfig,
 };
 use std::{
-    env, fmt, fs,
+    env, fmt, fs, io,
+    net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
 };
+
+use axum::{
+    extract::connect_info::Connected,
+    serve::{IncomingStream, Listener},
+};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_rustls::{server::TlsStream, TlsAcceptor};
 
 const TLS_ENABLED_ENV: &str = "TLS_ENABLED";
 const TLS_CERT_PATH_ENV: &str = "TLS_CERT_PATH";
@@ -180,6 +189,87 @@ impl TlsConfig {
     /// Return the validated input settings without exposing certificate data.
     pub fn settings(&self) -> &TlsSettings {
         &self.settings
+    }
+}
+
+/// A Tokio TCP listener that accepts only TLS connections.
+///
+/// The listener performs the Rustls handshake before handing a stream to
+/// Axum. Plain HTTP bytes, protocol mismatches and other handshake failures
+/// are rejected by closing that connection; they never reach the HTTP router.
+pub struct TlsListener {
+    listener: TcpListener,
+    acceptor: TlsAcceptor,
+}
+
+/// Connection metadata produced by [`TlsListener`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TlsRemoteAddr(SocketAddr);
+
+impl TlsRemoteAddr {
+    /// Return the peer address used by the existing HTTP connection metadata.
+    pub fn socket_addr(self) -> SocketAddr {
+        self.0
+    }
+}
+
+impl TlsListener {
+    /// Wrap a bound TCP listener with the validated Rustls server config.
+    pub fn new(listener: TcpListener, server_config: Arc<ServerConfig>) -> Self {
+        Self {
+            listener,
+            acceptor: TlsAcceptor::from(server_config),
+        }
+    }
+
+    /// Bind a TLS listener to an address.
+    pub async fn bind(addr: SocketAddr, server_config: Arc<ServerConfig>) -> io::Result<Self> {
+        let listener = TcpListener::bind(addr).await?;
+        Ok(Self::new(listener, server_config))
+    }
+
+    /// Return the address of the underlying TCP listener.
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.listener.local_addr()
+    }
+}
+
+impl Listener for TlsListener {
+    type Io = TlsStream<TcpStream>;
+    type Addr = TlsRemoteAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        loop {
+            let (stream, remote_addr) = match self.listener.accept().await {
+                Ok(connection) => connection,
+                Err(error) => {
+                    tracing::error!(%error, "TLS listener failed to accept a TCP connection");
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                    continue;
+                }
+            };
+
+            match self.acceptor.accept(stream).await {
+                Ok(stream) => return (stream, TlsRemoteAddr(remote_addr)),
+                Err(error) => {
+                    tracing::warn!(
+                        peer = %remote_addr,
+                        %error,
+                        "TLS handshake rejected"
+                    );
+                }
+            }
+        }
+    }
+
+    fn local_addr(&self) -> io::Result<Self::Addr> {
+        self.listener.local_addr().map(TlsRemoteAddr)
+    }
+}
+
+impl Connected<IncomingStream<'_, TlsListener>> for TlsRemoteAddr {
+    fn connect_info(stream: IncomingStream<'_, TlsListener>) -> Self {
+        *stream.remote_addr()
     }
 }
 

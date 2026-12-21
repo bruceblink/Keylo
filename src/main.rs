@@ -68,8 +68,15 @@
 //!   http://localhost:2345/v1/service/introspect
 //! ```
 
+use axum::{
+    extract::{ConnectInfo, Request},
+    middleware::Next,
+    response::Response,
+    Router,
+};
 use keylo::config::Config;
 use keylo::startup;
+use keylo::tls::{TlsConfig, TlsListener, TlsRemoteAddr};
 use std::net::SocketAddr;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -97,6 +104,79 @@ async fn healthcheck() -> Result<(), anyhow::Error> {
     Ok(())
 }
 
+fn configured_http_addr(config: &Config) -> SocketAddr {
+    SocketAddr::from((
+        config
+            .server_addr
+            .parse::<std::net::IpAddr>()
+            .unwrap_or_else(|_| "127.0.0.1".parse().unwrap()),
+        config.server_port,
+    ))
+}
+
+fn configured_tls_addr(config: &Config) -> Result<SocketAddr, anyhow::Error> {
+    let address = std::env::var("TLS_ADDR").unwrap_or_else(|_| config.server_addr.clone());
+    let ip = address
+        .parse::<std::net::IpAddr>()
+        .map_err(|error| anyhow::anyhow!("TLS_ADDR '{}' is invalid: {}", address, error))?;
+    let port = match std::env::var("TLS_PORT") {
+        Ok(value) => value
+            .parse::<u16>()
+            .map_err(|error| anyhow::anyhow!("TLS_PORT '{}' is invalid: {}", value, error))?,
+        Err(std::env::VarError::NotPresent) => config.server_port,
+        Err(error) => return Err(anyhow::anyhow!("TLS_PORT could not be read: {}", error)),
+    };
+    anyhow::ensure!(port > 0, "TLS_PORT must be greater than zero");
+    Ok(SocketAddr::from((ip, port)))
+}
+
+async fn restore_socket_addr_connect_info(request: Request, next: Next) -> Response {
+    let mut request = request;
+    let socket_addr = request
+        .extensions()
+        .get::<ConnectInfo<TlsRemoteAddr>>()
+        .map(|connect_info| connect_info.0.socket_addr());
+    if let Some(socket_addr) = socket_addr {
+        request.extensions_mut().insert(ConnectInfo(socket_addr));
+    }
+    next.run(request).await
+}
+
+async fn serve_app(
+    config: &Config,
+    tls_config: TlsConfig,
+    app: Router,
+) -> Result<(), anyhow::Error> {
+    if let Some(server_config) = tls_config.server_config() {
+        let addr = configured_tls_addr(config)?;
+        let listener = TlsListener::bind(addr, server_config)
+            .await
+            .map_err(|error| {
+                anyhow::anyhow!("Failed to bind TLS listener to {}: {}", addr, error)
+            })?;
+        tracing::info!("🚀 TLS server listening on {}", addr);
+        let app = app.layer(axum::middleware::from_fn(restore_socket_addr_connect_info));
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<TlsRemoteAddr>(),
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("TLS server error: {}", error))
+    } else {
+        let addr = configured_http_addr(config);
+        let listener = tokio::net::TcpListener::bind(&addr)
+            .await
+            .map_err(|error| anyhow::anyhow!("Failed to bind to {}: {}", addr, error))?;
+        tracing::info!("🚀 Server listening on {}", addr);
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("Server error: {}", error))
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     match std::env::args_os().nth(1).as_deref() {
@@ -120,6 +200,7 @@ async fn main() -> Result<(), anyhow::Error> {
 
     // Load configuration
     let config = Config::from_env_checked()?;
+    let tls_config = TlsConfig::from_env()?;
 
     // Initialize logging
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
@@ -201,25 +282,5 @@ async fn main() -> Result<(), anyhow::Error> {
         }
     };
 
-    // Bind to the configured address
-    let addr = SocketAddr::from((
-        config
-            .server_addr
-            .parse::<std::net::IpAddr>()
-            .unwrap_or_else(|_| "127.0.0.1".parse().unwrap()),
-        config.server_port,
-    ));
-
-    let listener = tokio::net::TcpListener::bind(&addr)
-        .await
-        .map_err(|e| anyhow::anyhow!("Failed to bind to {}: {}", addr, e))?;
-
-    tracing::info!("🚀 Server listening on {}", addr);
-
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .await
-    .map_err(|e| anyhow::anyhow!("Server error: {}", e))
+    serve_app(&config, tls_config, app).await
 }

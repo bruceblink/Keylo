@@ -14,19 +14,19 @@
 
 命名规则：固定协议名使用 HTTP、TLS、mTLS、OAuth、OIDC、JWT、PKI、CA、PEP 和 PDP。使用 `Principal` 表示稳定主体，使用 `tenant_id` 表示数据库映射得到的租户标识，使用 `operation_id` 表示接口登记标识。源码标识符保持原样。
 
-日期：2026-12-21。基线提交：`ebbd2d60b7c422ab556530804ee0e9b301a33758`。状态：T0 设计与证据切片已记录；T1.1 已实现独立 TLS 配置边界，但尚未接入 listener、mTLS 或 PKI。
+日期：2026-12-21。源码基线提交：`ebbd2d60b7c422ab556530804ee0e9b301a33758`。该 SHA 用于说明 T0 源码起点，不包含本次 listener 改动；当前 T1.1 验收以主线后续提交及本文列出的实际测试结果为准。状态：T0 设计与证据切片已记录；T1.1 已接入 TLS listener 并完成核心握手验收，mTLS、CA 和 PKI 仍未实现。
 
 ## 1. 范围和证据边界
 
 本文只整理当前源码中的安全入口、数据流和已存在的保护措施。本文不授予生产访问权限，不声明新协议已经支持，也不替代实际互操作验收。证据来自源码、现有 Rust 测试、隔离 Docker Compose 验收和当前部署文档。未执行生产网络、生产凭据、外部 CA、真实代理或真实工作负载身份测试。
 
-T0 的当前目标是冻结威胁模型、依赖审查范围、可复现测量环境和最小安全不变量。T1.1 的配置边界只提供可复用的 Rustls `ServerConfig`，不改变公开 listener 或协议声明。不得把未完成的 listener、mTLS 或 PKI 设计写入 Discovery、API 参考、部署能力清单或 Release 说明。
+T0 的当前目标是冻结威胁模型、依赖审查范围、可复现测量环境和最小安全不变量。T1.1 在验证配置后将 Rustls `ServerConfig` 接入公开 TLS listener；`TLS_ENABLED=false` 保留原有 HTTP listener 和默认端口。不得把未完成的 mTLS 或 PKI 设计写入 Discovery、API 参考、部署能力清单或 Release 说明。
 
 ## 2. 当前系统入口盘点
 
 | 领域 | 当前源码事实 | 已有保护 | 仍需在 T0/T1 明确的边界 |
 | --- | --- | --- | --- |
-| Listener | `src/main.rs` 使用 `tokio::net::TcpListener` 绑定 `SERVER_ADDR`/`SERVER_PORT`，再交给 `axum::serve`。`src/tls.rs` 已提供独立的证书/私钥解析和 Rustls `ServerConfig` 构建。 | 启动时先解析配置并检查数据库、Redis 和模式依赖；生产配置失败时退出。TLS 配置模块在关闭时不读取证书路径。 | 当前 listener 仍不是 TLS listener。需要接入 TLS 终止位置、协议版本、证书轮换和明文拒绝规则，并完成真实握手测试。 |
+| Listener | `src/main.rs` 在关闭 TLS 时使用 `tokio::net::TcpListener` 绑定 `SERVER_ADDR`/`SERVER_PORT`；启用 TLS 时使用 `TlsListener`，可由 `TLS_ADDR`/`TLS_PORT` 独立覆盖地址和端口，并交给 `axum::serve`。 | 启动时先解析配置并检查数据库、Redis 和模式依赖；生产配置失败时退出。TLS 配置模块在关闭时不读取证书路径。启用 TLS 后先完成 TLS 1.3 握手，明文和错误握手连接被拒绝，失败后继续接受连接；默认 HTTP 路径保持不变。 | 证书轮换、可信代理、mTLS 和 CA 仍未实现；完整错误主机名、过期、未知链、并发和热加载负例仍需独立验收。 |
 | HTTP proxy headers | `src/handlers/auth.rs` 的 `extract_client_ip` 只有在 `TRUST_PROXY_HEADERS=true` 时读取 `x-forwarded-for` 和 `x-real-ip`，否则使用 `ConnectInfo<SocketAddr>`。 | 代理头值必须能解析为 IP；无效值回退到对端地址；默认不信任代理头。 | 需要登记受控代理网络、直连绕过、代理链和 header 注入负例。代理头不得构造 Principal、租户或证书身份。 |
 | Bearer authentication | 认证入口使用 `Authorization: Bearer`，并在路由或 middleware 中执行 JWT、主体、租户和权限检查。 | `operation_id` 登记、路由 PDP、中间件和数据库租户范围共同限制访问；匿名和错误凭据有回归测试。 | 需要明确证书身份与 Bearer Token 的组合规则。未来 mTLS 不得自动提升业务权限。 |
 | Client credentials | `/v1/auth/token`、`/v1/admin/token`、服务令牌和 OIDC token 路径当前使用 client secret 认证。 | secret 使用哈希或密文存储边界，轮换会撤销相关会话；敏感字段有脱敏测试。 | 人类管理员、工作负载和客户端凭据需要分开建模。RFC 8705 及证书绑定 Token 尚未实现。 |
@@ -49,12 +49,14 @@ T0 的当前目标是冻结威胁模型、依赖审查范围、可复现测量�
 
 ### 3.2 边界
 
-1. **网络入口边界**：客户端到 Axum listener；当前由 TCP 监听承载，尚未由 TLS/mTLS 保护。
+1. **网络入口边界**：客户端到 Axum listener；`TLS_ENABLED=true` 时由 TLS 1.3 listener 保护，`TLS_ENABLED=false` 时保留原有 TCP/HTTP 路径；mTLS 尚未启用。
 2. **代理边界**：受控代理到 Keylo 的 HTTP hop；只有显式配置时才接受代理转发头，必须阻止直连绕过。
 3. **身份边界**：请求中的 client secret、Bearer Token、Principal 和租户映射；调用方输入不能直接成为授权属性。
 4. **数据边界**：Keylo runtime、migrator、PostgreSQL、Redis 和密钥文件之间的权限分离；runtime 不应获得迁移写入能力。
 5. **任务边界**：HTTP 请求、持久任务、signer 或外部 CA provider 之间的任务输入和结果确认；未知签名结果必须隔离并查证。
 6. **审计边界**：安全事件、业务审计和运行日志；敏感值只保留固定脱敏结果和必要的关联标识。
+
+`keylo healthcheck` 仍使用 HTTP 请求检查 `SERVER_PORT`。TLS listener 启用时该命令不能证明 TLS readiness；TLS 探针属于后续切片。默认 TLS 关闭时现有探针行为保持不变。
 
 ## 4. 威胁场景和当前处置
 
@@ -125,7 +127,7 @@ cargo test --locked --test load_test -- --nocapture
 
 ## 8. T0 退出条件和下一步
 
-T0 的文档、依赖审查、威胁模型、证书负例和 Rust 基线证据已形成。T1.1 的配置边界已经实现，但它不等同于 listener 交付。以下证据仍需在主线验收记录中保持可复核：
+T0 的文档、依赖审查、威胁模型、证书负例和 Rust 基线证据已形成。T1.1 已接入 listener 并完成核心握手验收，以下完整退出证据仍需在主线验收记录中保持可复核：
 
 1. 维护者确认本文件和[机器可读威胁模型 fixture](fixtures/KEYLO_T0_THREAT_MODEL.json)中的资产、边界、攻击面和最小安全不变量；Rust [`t0_threat_model`](../../tests/t0_threat_model.rs) 测试验证 fixture 的结构、唯一标识和确定性排序。
 2. 冻结 listener、代理、外呼、密钥读取、OAuth/机器路径、管理员认证和任务调用图。
@@ -134,15 +136,15 @@ T0 的文档、依赖审查、威胁模型、证书负例和 Rust 基线证据�
 5. 固定测量环境、负载命令、p50/p95/p99、CPU/内存、连接池/锁等待和故障预算记录格式。
 6. 为 T1 TLS listener 和人类管理身份切片定义最小差异、回滚和真实进程验收命令。
 
-配置边界的局部验收证据：`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 均通过；`cargo test --locked --test tls_config -- --nocapture` 通过 8/8。证据仅覆盖配置解析、PEM 读取和 `ServerConfig` 构建，不覆盖 TCP/TLS listener、并发握手、热加载、代理、数据库或外呼 TLS。
+配置和 listener 的局部验收证据：`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 均通过；`cargo test --locked --test tls_config -- --nocapture` 通过 8/8，`cargo test --locked --test tls_listener -- --nocapture` 通过 4/4。证据覆盖 TLS 1.3 真实 TCP 握手、明文拒绝后的继续接入、默认 HTTP 回归、配置错配和非法协议失败；不覆盖完整错误主机名/过期/未知链矩阵、并发、热加载、代理、数据库或外呼 TLS。
 
-以上条件的主线审查记录仍需完整保留。缺少任一项时，不将 T0 标记为完整退出，也不将 T1.1 listener 标记为完整交付，不更新 API/Discovery/部署能力声明，也不生成新版本发布证据。
+以上条件的主线审查记录仍需完整保留。缺少任一项时，不将 T0 标记为完整退出，也不将 T1.1 标记为完整安全运行时交付，不更新 API/Discovery/部署能力声明，也不生成新版本发布证据。
 
 ## 9. 未验证项
 
-- 入站 TLS listener、明文拒绝、真实 TCP/TLS 握手、并发、热加载、可信代理链和 RFC 8705 尚未实现或验收；当前只完成独立 TLS 配置边界。
+- 入站 TLS listener、明文拒绝和 TLS 1.3 真实 TCP 握手已经完成核心验收；完整错误主机名/过期/未知链矩阵、并发、热加载、可信代理链和 RFC 8705 尚未实现或验收。
 - 外部 CA、私有 CA、signer、KMS/HSM、SPIFFE、ACME 和证书撤销传播尚未实现或验收。
 - 真实第三方 IdP、真实浏览器硬件、跨进程 workload 身份和多节点 HA 不属于本切片。
 - 生产凭据、生产数据、生产网络和生产运维日志未访问。
 
-本文是 T0 设计与源码基线以及 T1.1 配置边界的证据，不是完整 TLS listener 交付或生产验收。
+本文是 T0 设计与源码基线以及 T1.1 TLS listener 核心接入的证据，不是完整 TLS 安全运行时交付或生产验收。
