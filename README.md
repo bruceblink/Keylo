@@ -14,7 +14,7 @@
 * 多客户端权限建模见 [docs/integrations/MULTI_CLIENT_RBAC_INTEGRATION.md](docs/integrations/MULTI_CLIENT_RBAC_INTEGRATION.md)
 * 统一密文配置格式见 [docs/operations/SECRET_ENCRYPTION.md](docs/operations/SECRET_ENCRYPTION.md)
 * 版本变更见 [CHANGELOG.md](CHANGELOG.md)，发布门禁见 [Release 规范](docs/operations/RELEASE_POLICY.md)。
-* 当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)（2026-12-11）。当前计划版本为 `v3.0.0-rc.2`，版本准备日期为 2026-12-21；代码基线 `f56d91b` 的精确 main CI run `50674797146` 四项 job 已成功，但尚未创建 Tag 或 GitHub Release。版本准备不构成发布授权，必须按 [Release 规范](docs/operations/RELEASE_POLICY.md)完成镜像、签名、SBOM/provenance、Release 资产和发布验收后才能创建 Tag；历史候选说明见 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)，生产部署见 [生产部署手册](docs/operations/DEPLOYMENT.md)。实际发布以 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 及镜像验收证据为准。
+* 当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)（2026-12-11）。已验收预发布版本为 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2)；annotated Tag、GHCR digest `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`、Cosign、SBOM/provenance 和四个 Release 资产均已核验。生产部署、历史数据迁移和受控切换尚未执行；预发布不覆盖稳定版本。历史候选说明见 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)，生产部署见 [生产部署手册](docs/operations/DEPLOYMENT.md)。实际发布以 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 及镜像验收证据为准。
 
 ---
 
@@ -524,7 +524,7 @@ curl http://127.0.0.1:2345/metrics
 docker pull ghcr.io/bruceblink/keylo:v2.2.0
 ```
 
-当前计划版本为 `v3.0.0-rc.2`，已完成版本元数据、离线产物门禁和代码基线 CI 准备，但尚未创建 Tag、GitHub Release、GHCR candidate 或已验收候选镜像。不要使用原候选版发布命令创建 Tag；必须完成 Release 规范要求的版本准备和验收。预发布不得覆盖稳定 `latest` 或 `2.2` 标签，不得将未验收的候选镜像用于生产。
+`v3.0.0-rc.2` 已完成版本元数据、离线产物门禁、annotated Tag、GHCR candidate、SBOM/provenance、Cosign 和 GitHub Release 验收。预发布 Release 不覆盖稳定 `latest` 或 `2.2` 标签；生产部署仍须按 [生产部署手册](docs/operations/DEPLOYMENT.md) 使用已验收 digest，并单独完成备份、迁移和回滚检查。
 
 ### 运行容器
 

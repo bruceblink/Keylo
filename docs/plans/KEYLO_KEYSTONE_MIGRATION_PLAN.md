@@ -3,7 +3,7 @@
 日期：2026-12-14。状态：总体方向已获维护者确认；待 PR 合并成为研发基线。
 唯一长期产品仓库：bruceblink/Keylo。Keystone Phoenix 即日起冻结新增功能，进入受限迁移维护；迁移完成后归档，不再作为独立产品维护。本文与[总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)共同构成目标研发基线，不构成生产切换或发布授权。
 
-当前版本准备目标为 `v3.0.0-rc.2`（拟定日期 2026-12-21）。本次仅同步版本元数据和当前计划文档，尚未创建 Tag 或 GitHub Release；精确 main CI、镜像、签名、SBOM/provenance、升级/回滚和生产迁移仍需按 [Release 规范](../operations/RELEASE_POLICY.md)独立验收。
+当前发布版本为 `v3.0.0-rc.2`（拟定日期 2026-12-21）。annotated Tag object 为 `87179783092e67024d4c37a3abd6c8ef3a2e92f0`，指向提交 `11f99294d7359d5b7846142f6fa35acd5a95db4f`；GitHub Release 已发布为 prerelease，GHCR 已验收 digest `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`。Tag、Release、SBOM/provenance、Cosign 和候选镜像前置检查均有独立证据；生产部署、历史数据迁移和受控迁移窗口仍需按 [Release 规范](../operations/RELEASE_POLICY.md)独立验收。
 
 `8529b24` 已同步 Cargo、README、CHANGELOG、开发计划和部署手册的 `v3.0.0-rc.2` 计划版本元数据。该提交未创建 Tag 或 GitHub Release，也不代表远程 CI、GHCR 资产或生产候选已验收。
 
