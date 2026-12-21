@@ -271,8 +271,6 @@ pub fn user_routes() -> Router<AppState> {
 pub fn admin_user_routes() -> Router<AppState> {
     Router::new()
         .route("/v1/admin/users", get(list_users_handler))
-        .route("/v1/admin/users", post(create_user_handler))
-        .route("/v1/admin/users/provision", post(provision_user_handler))
         .route("/v1/admin/users/{user_id}", get(get_user_handler))
         .route(
             "/v1/admin/users/{user_id}/effective-permissions",
@@ -290,6 +288,13 @@ pub fn admin_user_routes() -> Router<AppState> {
             "/v1/admin/users/migrations/jobs/{job_id}",
             get(get_third_party_import_job_status),
         )
+}
+
+/// Mounts platform user creation and provisioning for named human administrators.
+pub fn human_admin_user_create_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/admin/users", post(create_user_handler))
+        .route("/v1/admin/users/provision", post(provision_user_handler))
 }
 
 /// Mounts administrator user updates and deletes for named human administrators.
@@ -468,10 +473,20 @@ async fn create_user_handler(
     }
 
     match create_user(db, &req.username, &req.email, req.password.as_deref()).await {
-        Ok(user) => Ok(Json(json!({
-            "success": true,
-            "data": user,
-        }))),
+        Ok(user) => {
+            create_audit_log(
+                db,
+                "user.created",
+                Some(&claims.sub),
+                Some(&format!("user_id={}", user.id)),
+            )
+            .await
+            .ok();
+            Ok(Json(json!({
+                "success": true,
+                "data": user,
+            })))
+        }
         Err(e) => {
             if is_unique_violation(e.as_ref()) {
                 Err((

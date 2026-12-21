@@ -1096,71 +1096,71 @@
     {
       "source_path": "src/routes/user.rs",
       "line_number": 274,
-      "declaration_text": ".route(\"/v1/admin/users\", post(create_user_handler))"
-    },
-    {
-      "source_path": "src/routes/user.rs",
-      "line_number": 275,
-      "declaration_text": ".route(\"/v1/admin/users/provision\", post(provision_user_handler))"
-    },
-    {
-      "source_path": "src/routes/user.rs",
-      "line_number": 276,
       "declaration_text": ".route(\"/v1/admin/users/{user_id}\", get(get_user_handler))"
     },
     {
       "source_path": "src/routes/user.rs",
-      "line_number": 298,
+      "line_number": 275,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 279,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 283,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 287,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 296,
+      "declaration_text": ".route(\"/v1/admin/users\", post(create_user_handler))"
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 297,
+      "declaration_text": ".route(\"/v1/admin/users/provision\", post(provision_user_handler))"
+    },
+    {
+      "source_path": "src/routes/user.rs",
+      "line_number": 303,
       "declaration_text": ".route(\"/v1/admin/users/{user_id}\", put(update_user_handler))"
     },
     {
       "source_path": "src/routes/user.rs",
-      "line_number": 299,
+      "line_number": 304,
       "declaration_text": ".route(\"/v1/admin/users/{user_id}\", delete(delete_user_handler))"
     },
     {
       "source_path": "src/routes/user.rs",
-      "line_number": 277,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/user.rs",
-      "line_number": 281,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/user.rs",
-      "line_number": 285,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/user.rs",
-      "line_number": 289,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/user.rs",
-      "line_number": 304,
+      "line_number": 309,
       "declaration_text": "Router::new().route("
     },
     {
       "source_path": "src/routes/user.rs",
-      "line_number": 312,
+      "line_number": 317,
       "declaration_text": "Router::new().route("
     },
     {
       "source_path": "src/routes/user.rs",
-      "line_number": 320,
+      "line_number": 325,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/user.rs",
-      "line_number": 324,
+      "line_number": 329,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/user.rs",
-      "line_number": 328,
+      "line_number": 333,
       "declaration_text": ".route(\"/v1/user/change-password\", post(change_password_handler))"
     },
     {

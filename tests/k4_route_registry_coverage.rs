@@ -208,6 +208,13 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
         assert_eq!(entry.mount_constructor, "human_admin_user_mutation_routes");
     }
 
+    for operation_id in ["admin.user.create", "admin.user.provision"] {
+        let entry = registry
+            .find_by_operation_id(operation_id)
+            .expect("admin user creation route must be registered");
+        assert_eq!(entry.mount_constructor, "human_admin_user_create_routes");
+    }
+
     let user_email = registry
         .find_by_operation_id("user.email_verification.request")
         .expect("self user route must be registered");
