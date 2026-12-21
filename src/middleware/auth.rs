@@ -625,6 +625,121 @@ pub async fn admin_authorization_middleware(
     Ok(next.run(request).await)
 }
 
+/// Restrict a high-risk management operation to a named human administrator.
+///
+/// The regular admin middleware intentionally permits registered machine
+/// administrators for automation. This boundary is applied only to routes that
+/// change credentials or other human-controlled security state. It rechecks
+/// the live employee/platform-admin record and requires a token-bound recent
+/// TOTP or Passkey proof whenever the account has an enrolled factor.
+pub async fn human_platform_admin_authorization_middleware(
+    State(state): State<AppState>,
+    request: Request<Body>,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    let claims = match request.extensions().get::<Claims>() {
+        Some(claims) => claims,
+        None => return Ok(AuthError::Unauthorized.into_response()),
+    };
+    if claims.principal_type.as_deref() != Some("user") {
+        return Ok(AuthError::InsufficientRole.into_response());
+    }
+    let user_id = match claims.uid.as_deref().filter(|value| !value.is_empty()) {
+        Some(user_id) => user_id,
+        None => return Ok(AuthError::InvalidToken.into_response()),
+    };
+    let db = match state.db.as_deref() {
+        Some(db) => db,
+        None => {
+            return Ok(AuthError::DatabaseError(
+                "Database unavailable for human administrator check".to_string(),
+            )
+            .into_response())
+        }
+    };
+    let user = match crate::db::get_user_by_id(db, user_id).await {
+        Ok(Some(user)) => user,
+        Ok(None) => return Ok(AuthError::InvalidToken.into_response()),
+        Err(_) => {
+            return Ok(AuthError::DatabaseError(
+                "Database error during human administrator check".to_string(),
+            )
+            .into_response())
+        }
+    };
+    if !user.active || user.user_class != USER_CLASS_INTERNAL_EMPLOYEE {
+        return Ok(AuthError::InsufficientRole.into_response());
+    }
+    match crate::db::user_is_platform_admin(db, user_id).await {
+        Ok(true) => {}
+        Ok(false) => return Ok(AuthError::InsufficientRole.into_response()),
+        Err(_) => {
+            return Ok(AuthError::DatabaseError(
+                "Database error during human administrator check".to_string(),
+            )
+            .into_response())
+        }
+    }
+
+    let totp_enabled = match crate::db::get_totp_credential(db, user_id).await {
+        Ok(credential) => credential.is_some_and(|credential| credential.enabled_at.is_some()),
+        Err(_) => {
+            return Ok(AuthError::DatabaseError(
+                "Database error during human administrator MFA check".to_string(),
+            )
+            .into_response())
+        }
+    };
+    let passkey_enabled = match crate::db::has_enabled_passkey(db, user_id).await {
+        Ok(enabled) => enabled,
+        Err(_) => {
+            return Ok(AuthError::DatabaseError(
+                "Database error during human administrator Passkey check".to_string(),
+            )
+            .into_response())
+        }
+    };
+    if state.config.mfa_require_for_admins && !totp_enabled && !passkey_enabled {
+        return Ok(unauthorized_human_factor_response(
+            "MFA enrollment is required for human administrators",
+            "mfa_enrollment_required",
+        ));
+    }
+    let recent_factor = if totp_enabled || passkey_enabled {
+        match crate::db::has_recent_mfa_verification(db, user_id, &claims.jti).await {
+            Ok(recent) => recent,
+            Err(_) => {
+                return Ok(AuthError::DatabaseError(
+                    "Database error during human administrator MFA verification check".to_string(),
+                )
+                .into_response())
+            }
+        }
+    } else {
+        true
+    };
+    if !recent_factor {
+        return Ok(unauthorized_human_factor_response(
+            "Recent MFA or Passkey verification is required",
+            "mfa_required",
+        ));
+    }
+
+    Ok(next.run(request).await)
+}
+
+fn unauthorized_human_factor_response(message: &str, error: &str) -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        axum::Json(json!({
+            "success": false,
+            "error": error,
+            "message": message,
+        })),
+    )
+        .into_response()
+}
+
 /// Restricts platform-wide organization management to platform operators.
 ///
 /// Human account class is loaded from the database on every request so moving

@@ -37,10 +37,15 @@ pub fn admin_router() -> Router<AppState> {
         .route("/v1/admin/clients", get(auth_list_clients))
         .route("/v1/admin/clients", post(auth_create_client))
         .route("/v1/admin/clients/{client_id}", put(auth_update_client))
-        .route(
-            "/v1/admin/clients/{client_id}/rotate-secret",
-            post(auth_rotate_client_secret),
-        )
+}
+
+/// High-risk client-secret rotation is limited to a named human administrator.
+/// Machine administrators keep the rest of the management API for automation.
+pub fn human_admin_routes() -> Router<AppState> {
+    Router::new().route(
+        "/v1/admin/clients/{client_id}/rotate-secret",
+        post(auth_rotate_client_secret),
+    )
 }
 
 pub fn jwt_key_management_routes() -> Router<AppState> {

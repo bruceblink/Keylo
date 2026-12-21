@@ -10,6 +10,7 @@ mod authentication_log_redaction;
 use axum::body::Bytes;
 use axum::http::StatusCode;
 use axum_test::TestServer;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use keylo::config::{build_database_url, database_password_from_env_result, Config};
 use keylo::db;
 use keylo::startup;
@@ -224,6 +225,64 @@ mod tests {
             response.status_code()
         );
         response
+    }
+
+    fn token_jti(token: &str) -> String {
+        let payload = token
+            .split('.')
+            .nth(1)
+            .expect("JWT must contain a payload segment");
+        let payload = URL_SAFE_NO_PAD
+            .decode(payload)
+            .expect("JWT payload must use URL-safe base64 without padding");
+        let claims: serde_json::Value =
+            serde_json::from_slice(&payload).expect("JWT payload must be valid JSON");
+        claims["jti"]
+            .as_str()
+            .expect("JWT must contain a jti")
+            .to_string()
+    }
+
+    async fn enable_recent_mfa_for_human_token(username: &str, token: &str) {
+        let pool = db::init_db_pool(&required_test_database_url())
+            .await
+            .expect("human admin MFA test pool should connect");
+        let user = db::get_user_by_username(&pool, username)
+            .await
+            .expect("human admin user lookup should succeed")
+            .expect("human admin user should exist");
+        db::save_pending_totp_credential(&pool, &user.id, "human-admin-test-seed")
+            .await
+            .expect("human admin TOTP enrollment should be saved");
+        assert!(db::enable_totp_credential(&pool, &user.id, 0)
+            .await
+            .expect("human admin TOTP enrollment should be enabled"));
+        sqlx::query(
+            "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
+             VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
+             ON CONFLICT (user_id, token_jti) DO UPDATE
+             SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
+        )
+        .bind(&user.id)
+        .bind(token_jti(token))
+        .execute(&pool)
+        .await
+        .expect("human admin recent MFA proof should be recorded");
+    }
+
+    async fn human_admin_login(server: &TestServer, username: &str, password: &str) -> String {
+        let response = server
+            .post("/v1/auth/token")
+            .json(&json!({
+                "client_id": username,
+                "client_secret": password
+            }))
+            .await;
+        response.assert_status_ok();
+        response.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .expect("human admin login should return an access token")
+            .to_string()
     }
 
     #[tokio::test]
@@ -2710,9 +2769,16 @@ mod tests {
             .as_millis();
         let rotate_client_id = format!("cli-rotate-test-{}", ts);
         let rotate_client_secret = "RotateTest123!";
+        let human_username = format!("rotate-human-{}", ts);
+        let human_password = "RotateHuman#123";
 
         let database_url = required_test_database_url();
         let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
         config.redis_key_prefix = format!(
             "keylo-test-{}-rotate-{}",
             std::process::id(),
@@ -2742,7 +2808,7 @@ mod tests {
         let admin_access_token = admin_login_body["access_token"].as_str().unwrap();
         let admin_refresh_token = admin_login_body["refresh_token"].as_str().unwrap();
 
-        let rotate_resp = server
+        let machine_rotate_resp = server
             .post(&format!(
                 "/v1/admin/clients/{}/rotate-secret",
                 rotate_client_id
@@ -2750,11 +2816,60 @@ mod tests {
             .add_header("Authorization", format!("Bearer {}", admin_access_token))
             .json(&json!({}))
             .await;
+        assert_eq!(machine_rotate_resp.status_code(), StatusCode::FORBIDDEN);
+
+        let human_access_token = human_admin_login(&server, &human_username, human_password).await;
+        let human_without_factor = server
+            .post(&format!(
+                "/v1/admin/clients/{}/rotate-secret",
+                rotate_client_id
+            ))
+            .add_header("Authorization", format!("Bearer {}", human_access_token))
+            .json(&json!({}))
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        let human_error: serde_json::Value = human_without_factor.json();
+        assert_eq!(human_error["error"], "mfa_enrollment_required");
+
+        enable_recent_mfa_for_human_token(&human_username, &human_access_token).await;
+        let rotate_resp = server
+            .post(&format!(
+                "/v1/admin/clients/{}/rotate-secret",
+                rotate_client_id
+            ))
+            .add_header("Authorization", format!("Bearer {}", human_access_token))
+            .json(&json!({}))
+            .await;
         rotate_resp.assert_status_ok();
         let rotate_body: serde_json::Value = rotate_resp.json();
         assert_eq!(rotate_body["secret_generated"], true);
         let new_secret = rotate_body["new_secret"].as_str().unwrap();
         assert_ne!(new_secret, rotate_client_secret);
+
+        let audit_pool = db::init_db_pool(&database_url)
+            .await
+            .expect("audit lookup pool should connect");
+        let expected_actor = format!("user:{human_username}");
+        let audit_actor: String = 'audit: {
+            for _ in 0..40 {
+                if let Some(actor) = sqlx::query_scalar(
+                    "SELECT actor FROM audit_logs
+                 WHERE event_type = 'admin.client.secret_rotated'
+                   AND actor = $1
+                 ORDER BY created_at DESC LIMIT 1",
+                )
+                .bind(&expected_actor)
+                .fetch_optional(&audit_pool)
+                .await
+                .expect("human secret rotation audit lookup should succeed")
+                {
+                    break 'audit actor;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            panic!("human secret rotation audit was not written before timeout");
+        };
+        assert_eq!(audit_actor, format!("user:{human_username}"));
 
         let old_login = server
             .post("/v1/admin/token")
@@ -2785,22 +2900,33 @@ mod tests {
 
     #[tokio::test]
     async fn test_admin_rotate_client_secret_with_supplied_secret_does_not_echo_secret() {
-        let server = setup_database_test_server().await;
-        let login_resp = self::admin_login(&server).await;
-        login_resp.assert_status_ok();
-        let login_body: serde_json::Value = login_resp.json();
-        let access_token = login_body["access_token"].as_str().unwrap();
-
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_millis();
+        let human_username = format!("rotate-supplied-human-{}", ts);
+        let human_password = "RotateSuppliedHuman#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
+        let access_token = human_admin_login(&server, &human_username, human_password).await;
+        enable_recent_mfa_for_human_token(&human_username, &access_token).await;
+
         let client_id = format!("managed-rotate-{}", ts);
         let supplied_secret = format!("ManagedRotate#{}!", ts);
+        let machine_login = self::admin_login(&server).await;
+        let machine_access_token = machine_login.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .expect("machine admin token must exist")
+            .to_owned();
 
         let create_resp = server
             .post("/v1/admin/clients")
-            .add_header("Authorization", format!("Bearer {}", access_token))
+            .add_header("Authorization", format!("Bearer {}", machine_access_token))
             .json(&json!({
                 "client_id": client_id,
                 "client_secret": "ManagedRotate#Old1",

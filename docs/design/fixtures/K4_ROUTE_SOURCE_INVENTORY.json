@@ -175,82 +175,82 @@
     },
     {
       "source_path": "src/routes/auth.rs",
-      "line_number": 40,
+      "line_number": 45,
+      "declaration_text": "Router::new().route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 53,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/auth.rs",
-      "line_number": 48,
+      "line_number": 57,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/auth.rs",
-      "line_number": 52,
+      "line_number": 61,
       "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/auth.rs",
-      "line_number": 56,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/auth.rs",
-      "line_number": 63,
-      "declaration_text": "Router::new().route(\"/v1/auth/introspect\", post(auth_introspect))"
     },
     {
       "source_path": "src/routes/auth.rs",
       "line_number": 68,
+      "declaration_text": "Router::new().route(\"/v1/auth/introspect\", post(auth_introspect))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 73,
       "declaration_text": ".route(\"/.well-known/keylo-configuration\", get(keylo_configuration))"
     },
     {
       "source_path": "src/routes/auth.rs",
-      "line_number": 69,
+      "line_number": 74,
       "declaration_text": ".route(\"/.well-known/jwks.json\", get(auth_jwks))"
     },
     {
       "source_path": "src/routes/auth.rs",
-      "line_number": 70,
+      "line_number": 75,
       "declaration_text": ".route(\"/v1/auth/register\", post(register_user))"
     },
     {
       "source_path": "src/routes/auth.rs",
-      "line_number": 71,
+      "line_number": 76,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/auth.rs",
-      "line_number": 75,
+      "line_number": 80,
       "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/auth.rs",
-      "line_number": 79,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/auth.rs",
-      "line_number": 83,
-      "declaration_text": ".route(\"/v1/auth/migrations/jit-register\", post(jit_register_user))"
     },
     {
       "source_path": "src/routes/auth.rs",
       "line_number": 84,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 88,
+      "declaration_text": ".route(\"/v1/auth/migrations/jit-register\", post(jit_register_user))"
+    },
+    {
+      "source_path": "src/routes/auth.rs",
+      "line_number": 89,
       "declaration_text": ".route(\"/v1/auth/token\", post(auth_token))"
     },
     {
       "source_path": "src/routes/auth.rs",
-      "line_number": 85,
+      "line_number": 90,
       "declaration_text": ".route(\"/v1/admin/token\", post(admin_token))"
     },
     {
       "source_path": "src/routes/auth.rs",
-      "line_number": 86,
+      "line_number": 91,
       "declaration_text": ".route(\"/v1/auth/refresh\", post(auth_refresh))"
     },
     {
       "source_path": "src/routes/auth.rs",
-      "line_number": 87,
+      "line_number": 92,
       "declaration_text": ".route("
     },
     {

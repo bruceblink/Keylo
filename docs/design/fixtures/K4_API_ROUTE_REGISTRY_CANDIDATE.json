@@ -117,6 +117,23 @@
       "runtime_policy": "admin_permission_middleware"
     },
     {
+      "operation_id": "admin.clients.secret.rotate",
+      "method": "POST",
+      "path_template": "/v1/admin/clients/{client_id}/rotate-secret",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.clients.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "human_admin_routes",
+      "route_declaration": "post(auth_rotate_client_secret)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "platform.jwt.rotate",
       "method": "POST",
       "path_template": "/v1/admin/security/jwt-keys/rotate",

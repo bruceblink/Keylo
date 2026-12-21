@@ -1,6 +1,6 @@
 # Keylo 统一身份、访问与信任开发计划
 
-日期：2026-12-21。状态：T0 基线已记录，T1.1 已接入 TLS listener 并完成核心运行验收；完整负例矩阵和后续控制平面仍未完成。设计依据：[总体架构](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)、[身份与信任规范](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)。
+日期：2026-12-21。状态：T0 基线已记录，T1.1 已接入 TLS listener 并完成核心运行验收；T1.2 已完成 client-secret rotation 的最小人类管理员边界，完整控制平面和隔离数据库验收仍未完成。设计依据：[总体架构](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)、[身份与信任规范](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)。
 
 ## 1. 基线与调度
 
@@ -26,6 +26,8 @@
 `keylo healthcheck` 当前仍向 `SERVER_PORT` 发送 HTTP 请求。TLS listener 启用时该探针不能作为有效的 TLS readiness 检查，后续切片必须提供使用证书验证的 TLS 探针或明确的独立健康端点；默认 `TLS_ENABLED=false` 的 Docker 和本地 HTTP 路径不受影响。
 
 切片 T1.2：重构内置管理控制台人类认证边界，具名用户、合适的账号会话、MFA/Passkey 与近期认证、职责分离、操作授权、恢复审计。不把 client principal 或 browser-held client secret 当成人类管理员。CA 高权限路径只有在本阶段实际通过才可开放。
+
+当前完成 T1.2 的最小运行边界：仅对 `/v1/admin/clients/{client_id}/rotate-secret` 使用 `human_platform_admin_authorization_middleware`。具名用户必须是当前有效的 `internal_employee`，并且是 platform admin；启用 TOTP 或 Passkey 时，还必须提供绑定当前 access token 的近期验证。`/v1/admin/token` 生成的 machine client principal 对该操作返回拒绝，但仍可按现有 generic admin middleware 使用其它管理 API。已新增 Rust HTTP 专项测试，待隔离 PostgreSQL 17 执行；测试预期覆盖机器主体拒绝、未完成近期验证拒绝、具名用户通过后的审计主体。其它高风险管理操作、恢复流程、真实浏览器/Passkey 验收和 CA 路径未完成。
 
 退出：真实 TCP/TLS 握手测试（正确/错误主机名、过期、未知链、缺私钥/错配、非法设置/协议、并发、热加载失败、无降级）；代理头注入/直连绕行负例及实际边界；远程数据库 TLS 失败拒绝；真实浏览器测试登录、MFA、权限撤销、高风险操作和审计主体区分；部署/配置样例仅限隔离环境。现有 OIDC/多租户/授权回归通过。当前核心 listener 切片仍不满足以上完整退出条件，剩余运行时边界需要后续证据。
 
