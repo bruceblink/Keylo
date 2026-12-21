@@ -94,7 +94,7 @@ def validate_stage_status(version, status_document):
     if current_marker not in status_document:
         raise ValueError("stage status does not identify the active linear position")
     next_stage = "K" + str(11)
-    inactive_marker = next_stage + " 的实际消费者迁移不启动"
+    inactive_marker = "不启动 " + next_stage
     if inactive_marker not in status_document:
         raise ValueError("stage status does not keep the next stage inactive")
 

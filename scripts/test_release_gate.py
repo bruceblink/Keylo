@@ -221,7 +221,7 @@ planned
         status = (
             "planned 3.0.0-rc.1\n"
             + "当前线性位置是 **" + active + "**\n"
-            + following + " 的实际消费者迁移不启动\n"
+            + "不启动 " + following + "\n"
         )
         release_gate.validate_stage_status("3.0.0-rc.1", status)
 
@@ -231,7 +231,7 @@ planned
         valid = (
             "planned 3.0.0-rc.1\n"
             + "当前线性位置是 **" + active + "**\n"
-            + following + " 的实际消费者迁移不启动\n"
+            + "不启动 " + following + "\n"
         )
         with self.assertRaisesRegex(ValueError, "release version"):
             release_gate.validate_stage_status("3.0.0-rc.2", valid)
@@ -241,7 +241,7 @@ planned
             )
         with self.assertRaisesRegex(ValueError, "next stage inactive"):
             release_gate.validate_stage_status(
-                "3.0.0-rc.1", valid.replace("的实际消费者迁移不启动", "的实际消费者迁移待定")
+                "3.0.0-rc.1", valid.replace("不启动 " + following, "待定 " + following)
             )
 
     def test_select_run_requires_latest_exact_main_push_success(self) -> None:
