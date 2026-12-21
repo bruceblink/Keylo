@@ -1,23 +1,8 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 273,
+  "route_declaration_count": 275,
   "entries": [
-    {
-      "source_path": "src/routes/application.rs",
-      "line_number": 17,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/application.rs",
-      "line_number": 21,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/tenant_self_service.rs",
-      "line_number": 11,
-      "declaration_text": "Router::new().route("
-    },
     {
       "source_path": "src/startup.rs",
       "line_number": 327,
@@ -117,6 +102,16 @@
       "source_path": "src/routes/account.rs",
       "line_number": 19,
       "declaration_text": ".route(\"/v1/platform/mode\", get(platform_mode))"
+    },
+    {
+      "source_path": "src/routes/application.rs",
+      "line_number": 17,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/application.rs",
+      "line_number": 21,
+      "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/auth.rs",
@@ -355,13 +350,8 @@
     },
     {
       "source_path": "src/routes/department.rs",
-      "line_number": 19,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/department.rs",
-      "line_number": 23,
-      "declaration_text": ".route("
+      "line_number": 18,
+      "declaration_text": "Router::new().route("
     },
     {
       "source_path": "src/routes/department.rs",
@@ -370,17 +360,27 @@
     },
     {
       "source_path": "src/routes/department.rs",
-      "line_number": 36,
+      "line_number": 31,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/department.rs",
-      "line_number": 40,
+      "line_number": 35,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/department.rs",
       "line_number": 44,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/department.rs",
+      "line_number": 48,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/department.rs",
+      "line_number": 52,
       "declaration_text": ".route("
     },
     {
@@ -436,6 +436,51 @@
     {
       "source_path": "src/routes/dictionary.rs",
       "line_number": 66,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/entitlement.rs",
+      "line_number": 20,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/entitlement.rs",
+      "line_number": 24,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/entitlement.rs",
+      "line_number": 32,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/entitlement.rs",
+      "line_number": 36,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/file.rs",
+      "line_number": 21,
+      "declaration_text": ".route(\"/v1/admin/files\", get(list_platform_files_handler))"
+    },
+    {
+      "source_path": "src/routes/file.rs",
+      "line_number": 22,
+      "declaration_text": ".route(\"/v1/admin/files/{file_id}\", get(get_platform_file_handler))"
+    },
+    {
+      "source_path": "src/routes/file.rs",
+      "line_number": 23,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/file.rs",
+      "line_number": 32,
+      "declaration_text": ".route(\"/v1/admin/files\", post(create_platform_file_handler))"
+    },
+    {
+      "source_path": "src/routes/file.rs",
+      "line_number": 33,
       "declaration_text": ".route("
     },
     {
@@ -544,6 +589,11 @@
       "declaration_text": ".route("
     },
     {
+      "source_path": "src/routes/menu.rs",
+      "line_number": 8,
+      "declaration_text": "Router::new().route(\"/v1/user/menus\", get(list_my_menus))"
+    },
+    {
       "source_path": "src/routes/mfa.rs",
       "line_number": 33,
       "declaration_text": ".route(\"/v1/user/mfa/totp/enroll\", post(start_totp_enrollment))"
@@ -564,6 +614,61 @@
       "declaration_text": ".route(\"/v1/user/mfa/verify\", post(verify_recent_mfa))"
     },
     {
+      "source_path": "src/routes/monitoring.rs",
+      "line_number": 9,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/monitoring.rs",
+      "line_number": 13,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 18,
+      "declaration_text": ".route(\"/v1/admin/notices\", get(list_notices_handler))"
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 19,
+      "declaration_text": ".route(\"/v1/admin/notices/{notice_id}\", get(get_notice_handler))"
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 25,
+      "declaration_text": ".route(\"/v1/admin/notices\", post(create_notice_handler))"
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 26,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 30,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 34,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 43,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 47,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/notice.rs",
+      "line_number": 51,
+      "declaration_text": ".route("
+    },
+    {
       "source_path": "src/routes/oauth.rs",
       "line_number": 27,
       "declaration_text": ".route(\"/providers\", get(get_oauth_providers))"
@@ -577,11 +682,6 @@
       "source_path": "src/routes/oauth.rs",
       "line_number": 29,
       "declaration_text": ".route(\"/providers/{provider_id}\", get(get_oauth_provider))"
-    },
-    {
-      "source_path": "src/routes/oauth.rs",
-      "line_number": 47,
-      "declaration_text": "Router::new().route("
     },
     {
       "source_path": "src/routes/oauth.rs",
@@ -606,6 +706,11 @@
     {
       "source_path": "src/routes/oauth.rs",
       "line_number": 39,
+      "declaration_text": "Router::new().route("
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 47,
       "declaration_text": "Router::new().route("
     },
     {
@@ -794,14 +899,39 @@
       "declaration_text": ".route("
     },
     {
-      "source_path": "src/routes/post.rs",
+      "source_path": "src/routes/passkey.rs",
+      "line_number": 17,
+      "declaration_text": ".route(\"/v1/user/passkeys\", get(list_passkeys))"
+    },
+    {
+      "source_path": "src/routes/passkey.rs",
+      "line_number": 18,
+      "declaration_text": ".route(\"/v1/user/passkeys/{passkey_id}\", delete(revoke_passkey))"
+    },
+    {
+      "source_path": "src/routes/passkey.rs",
       "line_number": 19,
       "declaration_text": ".route("
     },
     {
-      "source_path": "src/routes/post.rs",
+      "source_path": "src/routes/passkey.rs",
       "line_number": 23,
       "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/passkey.rs",
+      "line_number": 27,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/passkey.rs",
+      "line_number": 31,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/post.rs",
+      "line_number": 18,
+      "declaration_text": "Router::new().route("
     },
     {
       "source_path": "src/routes/post.rs",
@@ -810,17 +940,27 @@
     },
     {
       "source_path": "src/routes/post.rs",
-      "line_number": 36,
+      "line_number": 31,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/post.rs",
-      "line_number": 40,
+      "line_number": 35,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/post.rs",
       "line_number": 44,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/post.rs",
+      "line_number": 48,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/post.rs",
+      "line_number": 52,
       "declaration_text": ".route("
     },
     {
@@ -886,6 +1026,36 @@
     {
       "source_path": "src/routes/principal.rs",
       "line_number": 74,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 20,
+      "declaration_text": ".route(\"/v1/admin/quotas\", get(list_quotas).post(create_quota))"
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 21,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 29,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 33,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 37,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/quota.rs",
+      "line_number": 41,
       "declaration_text": ".route("
     },
     {
@@ -1039,6 +1209,26 @@
       "declaration_text": ".route("
     },
     {
+      "source_path": "src/routes/scheduler.rs",
+      "line_number": 17,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/scheduler.rs",
+      "line_number": 21,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/scheduler.rs",
+      "line_number": 30,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/scheduler.rs",
+      "line_number": 34,
+      "declaration_text": ".route("
+    },
+    {
       "source_path": "src/routes/service.rs",
       "line_number": 13,
       "declaration_text": "Router::new().route(\"/v1/service/token\", post(service_token))"
@@ -1097,6 +1287,21 @@
       "source_path": "src/routes/setup.rs",
       "line_number": 14,
       "declaration_text": ".route(\"/setup/initialize\", post(setup_initialize))"
+    },
+    {
+      "source_path": "src/routes/tabular.rs",
+      "line_number": 15,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/tabular.rs",
+      "line_number": 19,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/tenant_self_service.rs",
+      "line_number": 11,
+      "declaration_text": "Router::new().route("
     },
     {
       "source_path": "src/routes/user.rs",
@@ -1172,201 +1377,6 @@
       "source_path": "src/routes/user.rs",
       "line_number": 338,
       "declaration_text": ".route(\"/v1/user/change-password\", post(change_password_handler))"
-    },
-    {
-      "source_path": "src/routes/notice.rs",
-      "line_number": 18,
-      "declaration_text": ".route(\"/v1/admin/notices\", get(list_notices_handler))"
-    },
-    {
-      "source_path": "src/routes/notice.rs",
-      "line_number": 19,
-      "declaration_text": ".route(\"/v1/admin/notices/{notice_id}\", get(get_notice_handler))"
-    },
-    {
-      "source_path": "src/routes/notice.rs",
-      "line_number": 25,
-      "declaration_text": ".route(\"/v1/admin/notices\", post(create_notice_handler))"
-    },
-    {
-      "source_path": "src/routes/notice.rs",
-      "line_number": 26,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/notice.rs",
-      "line_number": 30,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/notice.rs",
-      "line_number": 34,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/notice.rs",
-      "line_number": 43,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/notice.rs",
-      "line_number": 47,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/notice.rs",
-      "line_number": 51,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/file.rs",
-      "line_number": 21,
-      "declaration_text": ".route(\"/v1/admin/files\", get(list_platform_files_handler))"
-    },
-    {
-      "source_path": "src/routes/file.rs",
-      "line_number": 22,
-      "declaration_text": ".route(\"/v1/admin/files/{file_id}\", get(get_platform_file_handler))"
-    },
-    {
-      "source_path": "src/routes/file.rs",
-      "line_number": 23,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/file.rs",
-      "line_number": 32,
-      "declaration_text": ".route(\"/v1/admin/files\", post(create_platform_file_handler))"
-    },
-    {
-      "source_path": "src/routes/file.rs",
-      "line_number": 33,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/monitoring.rs",
-      "line_number": 9,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/monitoring.rs",
-      "line_number": 13,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/menu.rs",
-      "line_number": 8,
-      "declaration_text": "Router::new().route(\"/v1/user/menus\", get(list_my_menus))"
-    },
-    {
-      "source_path": "src/routes/passkey.rs",
-      "line_number": 17,
-      "declaration_text": ".route(\"/v1/user/passkeys\", get(list_passkeys))"
-    },
-    {
-      "source_path": "src/routes/passkey.rs",
-      "line_number": 18,
-      "declaration_text": ".route(\"/v1/user/passkeys/{passkey_id}\", delete(revoke_passkey))"
-    },
-    {
-      "source_path": "src/routes/passkey.rs",
-      "line_number": 19,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/passkey.rs",
-      "line_number": 23,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/passkey.rs",
-      "line_number": 27,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/passkey.rs",
-      "line_number": 31,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/tabular.rs",
-      "line_number": 15,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/tabular.rs",
-      "line_number": 19,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/scheduler.rs",
-      "line_number": 17,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/scheduler.rs",
-      "line_number": 21,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/scheduler.rs",
-      "line_number": 30,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/scheduler.rs",
-      "line_number": 34,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/entitlement.rs",
-      "line_number": 20,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/entitlement.rs",
-      "line_number": 24,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/entitlement.rs",
-      "line_number": 32,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/entitlement.rs",
-      "line_number": 36,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/quota.rs",
-      "line_number": 20,
-      "declaration_text": ".route(\"/v1/admin/quotas\", get(list_quotas).post(create_quota))"
-    },
-    {
-      "source_path": "src/routes/quota.rs",
-      "line_number": 21,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/quota.rs",
-      "line_number": 29,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/quota.rs",
-      "line_number": 33,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/quota.rs",
-      "line_number": 37,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/quota.rs",
-      "line_number": 41,
-      "declaration_text": ".route("
     }
   ]
 }

@@ -15,10 +15,18 @@ use crate::{
 
 /// Mounts platform-admin post lifecycle endpoints.
 pub fn post_admin_routes() -> Router<AppState> {
+    Router::new().route(
+        "/v1/admin/organizations/{organization_id}/posts",
+        get(list_platform_posts_handler),
+    )
+}
+
+/// Mounts post lifecycle writes for named human platform administrators.
+pub fn human_admin_post_mutation_routes() -> Router<AppState> {
     Router::new()
         .route(
             "/v1/admin/organizations/{organization_id}/posts",
-            get(list_platform_posts_handler).post(create_platform_post_handler),
+            post(create_platform_post_handler),
         )
         .route(
             "/v1/admin/organizations/{organization_id}/posts/{post_id}",

@@ -164,6 +164,25 @@ Docker PostgreSQL 17 + Mailpit 中通过 1/1，覆盖机器拒绝、无近期因
 组织状态和成员写入、组织类型边界及 audit actor。该结果只证明本地隔离环境，不表示
 生产部署或外部消费者验收。
 
+## Platform department/post 写操作矩阵
+
+`POST/PUT/deactivate /v1/admin/organizations/{organization_id}/departments...` 和
+`POST/PUT/deactivate /v1/admin/organizations/{organization_id}/posts...` 已从
+`department_admin_routes`、`post_admin_routes` 拆到
+`human_admin_department_mutation_routes`、`human_admin_post_mutation_routes`。
+平台列表读取保持原有 admin middleware；六个写入口同时经过 `admin_authorization` 和
+`human_platform_admin_authorization`。组织 delegated department/post 路由保持原边界。
+
+| operation group | machine token | human 无近期因子 | human 近期 TOTP | 语义和审计检查 |
+| --- | --- | --- | --- | --- |
+| `platform.organization.departments.{create,update,deactivate}` | 403 | 403 | 200 | 生命周期写入、跨组织目标拒绝和具名用户 actor |
+| `platform.organization.posts.{create,update,deactivate}` | 403 | 403 | 200 | 生命周期写入、跨组织目标拒绝和具名用户 actor |
+
+独立 HTTP 回归 `department_mutations_require_human_recent_factor_and_audit_actor` 和
+`post_mutations_require_human_recent_factor_and_audit_actor` 已在 Docker PostgreSQL 17 +
+Mailpit 中通过 1/1，覆盖上述写操作负例、近期因子成功路径、停用语义、跨组织拒绝和
+audit actor。该结果只证明本地隔离环境，不表示生产部署或外部消费者验收。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：

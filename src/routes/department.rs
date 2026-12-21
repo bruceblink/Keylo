@@ -15,10 +15,18 @@ use crate::{
 
 /// Mounts platform-admin department lifecycle endpoints.
 pub fn department_admin_routes() -> Router<AppState> {
+    Router::new().route(
+        "/v1/admin/organizations/{organization_id}/departments",
+        get(list_platform_departments_handler),
+    )
+}
+
+/// Mounts department lifecycle writes for named human platform administrators.
+pub fn human_admin_department_mutation_routes() -> Router<AppState> {
     Router::new()
         .route(
             "/v1/admin/organizations/{organization_id}/departments",
-            get(list_platform_departments_handler).post(create_platform_department_handler),
+            post(create_platform_department_handler),
         )
         .route(
             "/v1/admin/organizations/{organization_id}/departments/{department_id}",
