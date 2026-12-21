@@ -1002,27 +1002,34 @@ pub async fn auth_blacklist_token(
     Json(payload): Json<BlacklistTokenRequest>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
     require_admin_scope(&claims)?;
+    let expires_at = payload
+        .expires_at
+        .unwrap_or_else(|| Utc::now().timestamp() + 3600);
 
     if let Some(db) = &state.db {
-        crate::db::blacklist_token(
-            db,
-            &payload.token,
-            payload.reason.as_deref(),
-            payload
-                .expires_at
-                .unwrap_or_else(|| Utc::now().timestamp() + 3600), // 默认1小时
-        )
-        .await
-        .map_err(|_| AuthError::DatabaseError("Failed to blacklist token".to_string()))?;
+        crate::db::blacklist_token(db, &payload.token, payload.reason.as_deref(), expires_at)
+            .await
+            .map_err(|_| AuthError::DatabaseError("Failed to blacklist token".to_string()))?;
     } else {
         return Err(AuthError::DatabaseError(
             "Database not available".to_string(),
         ));
     }
 
+    audit_event(
+        &state,
+        "admin.token.blacklisted",
+        Some(&claims.sub),
+        Some(&format!(
+            "expires_at={}, reason_present={}",
+            expires_at,
+            payload.reason.is_some()
+        )),
+    )
+    .await;
+
     Ok(Json(json!({
         "message": "Token blacklisted successfully",
-        "token": payload.token,
     })))
 }
 
@@ -1211,6 +1218,17 @@ pub async fn auth_cleanup_audit_logs(
         let deleted = crate::db::cleanup_old_audit_logs(db, retention_days)
             .await
             .map_err(|_| AuthError::DatabaseError("Failed to cleanup audit logs".to_string()))?;
+
+        audit_event(
+            &state,
+            "admin.audit_logs.cleaned",
+            Some(&claims.sub),
+            Some(&format!(
+                "retention_days={}, deleted={}",
+                retention_days, deleted
+            )),
+        )
+        .await;
 
         Ok(Json(json!({
             "success": true,

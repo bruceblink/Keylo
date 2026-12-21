@@ -23,18 +23,23 @@ pub fn protected_router() -> Router<AppState> {
 
 pub fn admin_router() -> Router<AppState> {
     Router::new()
-        .route("/v1/admin/blacklist", post(auth_blacklist_token))
         .route(
             "/v1/admin/blacklisted-tokens",
             get(auth_get_blacklisted_tokens),
         )
         .route("/v1/admin/audit-logs", get(auth_get_audit_logs))
         .route("/v1/admin/audit-logs/export", get(auth_export_audit_logs))
+        .route("/v1/admin/clients", get(auth_list_clients))
+}
+
+/// Mounts administrative writes that require a named human platform administrator.
+pub fn human_admin_auth_mutation_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/admin/blacklist", post(auth_blacklist_token))
         .route(
             "/v1/admin/audit-logs/cleanup",
             post(auth_cleanup_audit_logs),
         )
-        .route("/v1/admin/clients", get(auth_list_clients))
         .route("/v1/admin/clients", post(auth_create_client))
         .route("/v1/admin/clients/{client_id}", put(auth_update_client))
 }

@@ -218,6 +218,25 @@ PostgreSQL 17 + Mailpit 中验收。该回归只证明本地隔离环境，不�
 待主会话在 Docker PostgreSQL 17 + Mailpit 中验收。该回归只证明本地隔离环境，不表示生产
 部署或外部消费者验收。
 
+## Auth admin 高风险写操作矩阵
+
+`POST /v1/admin/blacklist`、`POST /v1/admin/audit-logs/cleanup`、`POST /v1/admin/clients`
+和 `PUT /v1/admin/clients/{client_id}` 已从 `admin_router` 拆到
+`human_admin_auth_mutation_routes`。四个写入口同时经过 `admin_authorization` 和
+`human_platform_admin_authorization`；黑名单、审计日志和管理客户端读取保持原有 admin
+read 边界，client secret rotation 保持既有独立 human route。
+
+| operation | machine token | human 无近期因子 | human 近期 TOTP | 语义和审计检查 |
+| --- | --- | --- | --- | --- |
+| `admin.blacklist.write` | 403 | 403 | 200 | 写入黑名单，响应不回显 token，记录具名用户 actor |
+| `admin.audit_logs.cleanup` | 403 | 由同组写入口保护 | 200 | 保留期清理并记录删除数量和具名用户 actor |
+| `admin.clients.create` | 403 | 403 | 200 | 管理客户端创建，secret 不出现在响应，记录具名用户 actor |
+| `admin.clients.update` | 403 | 403 | 200 | 客户端更新、停用和 secret 脱敏，记录具名用户 actor |
+
+独立 HTTP 回归 `auth_admin_mutations_require_human_recent_factor_and_audit_actor` 已新增，
+待主会话在 Docker PostgreSQL 17 + Mailpit 中验收。该回归只证明本地隔离环境，不表示生产
+部署或外部消费者验收。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：

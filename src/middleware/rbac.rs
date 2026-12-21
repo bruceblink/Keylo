@@ -54,8 +54,19 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
             _ => None,
         };
     }
+    if segments == ["v1", "admin", "blacklist"] && *method == Method::POST {
+        return Some("admin.blacklist.write");
+    }
+    if segments == ["v1", "admin", "audit-logs", "cleanup"] && *method == Method::POST {
+        return Some("admin.audit.write");
+    }
     if segments.starts_with(&["v1", "admin", "clients"]) {
         return match segments[3..] {
+            [] if *method == Method::GET => Some("admin.clients.read"),
+            [] if *method == Method::POST => Some("admin.clients.write"),
+            [client_id] if !client_id.is_empty() && *method == Method::PUT => {
+                Some("admin.clients.write")
+            }
             [client_id, "rotate-secret"] if !client_id.is_empty() && *method == Method::POST => {
                 Some("admin.clients.write")
             }
@@ -795,6 +806,19 @@ mod operation_permission_tests {
         let cases = [
             (Method::GET, "/v1/admin/users", "admin.users.read"),
             (Method::POST, "/v1/admin/users", "admin.users.write"),
+            (Method::POST, "/v1/admin/blacklist", "admin.blacklist.write"),
+            (
+                Method::POST,
+                "/v1/admin/audit-logs/cleanup",
+                "admin.audit.write",
+            ),
+            (Method::GET, "/v1/admin/clients", "admin.clients.read"),
+            (Method::POST, "/v1/admin/clients", "admin.clients.write"),
+            (
+                Method::PUT,
+                "/v1/admin/clients/client-id",
+                "admin.clients.write",
+            ),
             (
                 Method::DELETE,
                 "/v1/admin/users/user-id",

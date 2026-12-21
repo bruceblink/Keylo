@@ -134,6 +134,74 @@
       "runtime_policy": "admin_permission_middleware"
     },
     {
+      "operation_id": "admin.blacklist.write",
+      "method": "POST",
+      "path_template": "/v1/admin/blacklist",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.blacklist.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "human_admin_auth_mutation_routes",
+      "route_declaration": "post(auth_blacklist_token)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.audit_logs.cleanup",
+      "method": "POST",
+      "path_template": "/v1/admin/audit-logs/cleanup",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.audit.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "human_admin_auth_mutation_routes",
+      "route_declaration": "post(auth_cleanup_audit_logs)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.clients.create",
+      "method": "POST",
+      "path_template": "/v1/admin/clients",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.clients.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "human_admin_auth_mutation_routes",
+      "route_declaration": "post(auth_create_client)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "admin.clients.update",
+      "method": "PUT",
+      "path_template": "/v1/admin/clients/{client_id}",
+      "access_type": "admin",
+      "required_permissions": [
+        "admin.clients.write"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "human_admin_auth_mutation_routes",
+      "route_declaration": "put(auth_update_client)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "platform.oidc.clients.secret.rotate",
       "method": "POST",
       "path_template": "/v1/admin/oidc/clients/{client_id}/rotate-secret",
