@@ -8872,17 +8872,24 @@ mod tests {
 
     #[tokio::test]
     async fn test_third_party_user_migration_import_is_idempotent() {
-        let server = setup_database_test_server().await;
-        let admin_login_resp = self::admin_login(&server).await;
-
-        admin_login_resp.assert_status_ok();
-        let admin_body: serde_json::Value = admin_login_resp.json();
-        let admin_access_token = admin_body["access_token"].as_str().unwrap();
-
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_millis();
+        let human_username = format!("migration-human-{}", ts);
+        let human_password = "MigrationHuman#123";
+        let server = setup_database_test_server_with_config(Config {
+            enable_super_admin_bootstrap: true,
+            super_admin_username: Some(human_username.clone()),
+            super_admin_email: Some(format!("{}@example.com", human_username)),
+            super_admin_password: Some(human_password.to_string()),
+            mfa_require_for_admins: true,
+            ..test_config()
+        })
+        .await;
+        let admin_access_token = human_admin_login(&server, &human_username, human_password).await;
+        enable_recent_mfa_for_human_token(&human_username, &admin_access_token).await;
+
         let username = format!("agileboot-migrated-{}", ts);
         let updated_username = format!("agileboot-migrated-updated-{}", ts);
         let email = format!("{}@example.com", username);
@@ -8975,17 +8982,23 @@ mod tests {
 
     #[tokio::test]
     async fn test_async_migration_job_submit_and_query_status() {
-        let server = setup_database_test_server().await;
-        let admin_login_resp = self::admin_login(&server).await;
-
-        admin_login_resp.assert_status_ok();
-        let admin_body: serde_json::Value = admin_login_resp.json();
-        let admin_access_token = admin_body["access_token"].as_str().unwrap();
-
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_millis();
+        let human_username = format!("migration-job-human-{}", ts);
+        let human_password = "MigrationJobHuman#123";
+        let server = setup_database_test_server_with_config(Config {
+            enable_super_admin_bootstrap: true,
+            super_admin_username: Some(human_username.clone()),
+            super_admin_email: Some(format!("{}@example.com", human_username)),
+            super_admin_password: Some(human_password.to_string()),
+            mfa_require_for_admins: true,
+            ..test_config()
+        })
+        .await;
+        let admin_access_token = human_admin_login(&server, &human_username, human_password).await;
+        enable_recent_mfa_for_human_token(&human_username, &admin_access_token).await;
 
         let create_job_resp = server
             .post("/v1/admin/users/migrations/jobs")

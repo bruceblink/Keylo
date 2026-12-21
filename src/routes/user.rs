@@ -277,16 +277,21 @@ pub fn admin_user_routes() -> Router<AppState> {
             get(get_user_effective_permissions_handler),
         )
         .route(
+            "/v1/admin/users/migrations/jobs/{job_id}",
+            get(get_third_party_import_job_status),
+        )
+}
+
+/// Mounts third-party user migration writes for named human administrators.
+pub fn human_admin_user_migration_routes() -> Router<AppState> {
+    Router::new()
+        .route(
             "/v1/admin/users/migrations/import",
             post(import_third_party_users),
         )
         .route(
             "/v1/admin/users/migrations/jobs",
             post(start_third_party_import_job),
-        )
-        .route(
-            "/v1/admin/users/migrations/jobs/{job_id}",
-            get(get_third_party_import_job_status),
         )
 }
 

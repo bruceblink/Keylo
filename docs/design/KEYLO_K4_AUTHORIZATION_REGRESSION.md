@@ -126,6 +126,25 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 
 因此，本记录的状态是“局部回归通过，K4 实施中”。不得将本记录写成 K4 阶段完成或生产发布证据。
 
+## Admin user migration 写操作矩阵
+
+`POST /v1/admin/users/migrations/import` 和 `POST /v1/admin/users/migrations/jobs` 已从
+`admin_user_routes` 拆到 `human_admin_user_migration_routes`。两个写入口同时经过
+`admin_authorization` 和 `human_platform_admin_authorization`；用户读取、既有用户
+create/provision/update/delete 以及 `GET /v1/admin/users/migrations/jobs/{job_id}`
+继续使用各自原有路由组。
+
+| operation | machine token | human 无近期因子 | human 近期 TOTP | 语义和审计检查 |
+| --- | --- | --- | --- | --- |
+| `admin.user.migrations.import` | 403 | 403 | 200 | 同一 `external_user_id` 的重复导入更新原用户；记录具名用户 actor |
+| `admin.user.migrations.jobs.create` | 403 | 403 | 200 | 创建后台任务并查询完成状态；任务导入保留具名用户 actor |
+| `admin.user.migrations.jobs.get` | 按既有 admin read 策略 | 按既有 admin read 策略 | 按既有 admin read 策略 | 读取任务状态，不改变写操作边界 |
+
+独立 HTTP 回归 `user_migrations_require_human_recent_factor_and_audit_actor` 已在
+Docker PostgreSQL 17 + Mailpit 中通过 1/1，覆盖上述写操作负例、近期因子成功路径、
+更新幂等、后台任务状态和 audit actor。该结果只证明本地隔离环境，不表示生产部署或
+外部消费者验收。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：

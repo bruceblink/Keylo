@@ -873,6 +873,17 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                 )),
         )
         .merge(
+            routes::user::human_admin_user_migration_routes()
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::admin_authorization_middleware,
+                ))
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::human_platform_admin_authorization_middleware,
+                )),
+        )
+        .merge(
             routes::user::human_admin_user_mutation_routes()
                 .route_layer(middleware::from_fn_with_state(
                     app_state.clone(),
