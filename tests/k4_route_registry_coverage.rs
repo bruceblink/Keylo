@@ -239,7 +239,18 @@ fn global_config_entry_routes_have_platform_policy_metadata() {
         assert_eq!(entry.required_permissions.len(), 1);
         assert!(entry.required_permissions[0].starts_with("platform.config.entries."));
         assert_eq!(entry.handler_module, "src/routes/config_entry.rs");
-        assert_eq!(entry.mount_constructor, "config_entry_admin_routes");
+        let expected_mount = match entry.operation_id.as_str() {
+            "platform.config.entries.list" | "platform.config.entries.get" => {
+                "config_entry_admin_routes"
+            }
+            "platform.config.entries.create"
+            | "platform.config.entries.update"
+            | "platform.config.entries.delete"
+            | "platform.config.entries.deactivate"
+            | "platform.config.entries.cache.refresh" => "human_admin_config_entry_routes",
+            other => panic!("unexpected config entry operation: {other}"),
+        };
+        assert_eq!(entry.mount_constructor, expected_mount);
     }
 }
 

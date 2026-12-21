@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 262,
+  "route_declaration_count": 264,
   "entries": [
     {
       "source_path": "src/routes/application.rs",
@@ -276,11 +276,11 @@
     {
       "source_path": "src/routes/config_entry.rs",
       "line_number": 18,
-      "declaration_text": ".route("
+      "declaration_text": ".route(\"/v1/admin/config/entries\", get(list_config_entries_handler))"
     },
     {
       "source_path": "src/routes/config_entry.rs",
-      "line_number": 22,
+      "line_number": 19,
       "declaration_text": ".route("
     },
     {
@@ -291,6 +291,16 @@
     {
       "source_path": "src/routes/config_entry.rs",
       "line_number": 32,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/config_entry.rs",
+      "line_number": 36,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/config_entry.rs",
+      "line_number": 40,
       "declaration_text": ".route("
     },
     {

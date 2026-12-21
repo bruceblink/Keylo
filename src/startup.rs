@@ -577,6 +577,17 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                 )),
         )
         .merge(
+            routes::config_entry::human_admin_config_entry_routes()
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::admin_authorization_middleware,
+                ))
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::human_platform_admin_authorization_middleware,
+                )),
+        )
+        .merge(
             routes::tabular::tabular_user_routes()
                 .route_layer(middleware::from_fn_with_state(
                     app_state.clone(),

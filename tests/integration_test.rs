@@ -2722,6 +2722,216 @@ mod tests {
         }));
     }
 
+    async fn setup_config_entry_admin_test() -> (
+        TestServer,
+        sqlx::PgPool,
+        String,
+        String,
+        String,
+        String,
+        serde_json::Value,
+    ) {
+        let human_username = format!("config-entry-admin-{}", uuid::Uuid::new_v4());
+        let human_password = "ConfigEntryAdmin#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
+        let pool = setup_organization_test_pool().await;
+        let admin = self::admin_login(&server).await;
+        admin.assert_status_ok();
+        let machine_token = admin.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let key = format!("test.config.entry.{}", uuid::Uuid::new_v4().simple());
+        let create_payload = json!({
+            "key": key,
+            "name": "Human controlled entry",
+            "value": "safe",
+            "enabled": true,
+            "mutable": true,
+            "sensitive": false,
+            "allowed_values": ["safe", "strict"]
+        });
+        (
+            server,
+            pool,
+            human_username,
+            machine_token,
+            human_token,
+            key,
+            create_payload,
+        )
+    }
+
+    #[tokio::test]
+    async fn test_admin_config_entry_create_update_requires_human_recent_factor() {
+        let (server, pool, human_username, machine_token, human_token, key, create_payload) =
+            setup_config_entry_admin_test().await;
+        let machine_create = server
+            .post("/v1/admin/config/entries")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&create_payload)
+            .await;
+        assert_eq!(machine_create.status_code(), StatusCode::FORBIDDEN);
+
+        let human_without_factor = server
+            .post("/v1/admin/config/entries")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&create_payload)
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let created = server
+            .post("/v1/admin/config/entries")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&create_payload)
+            .await;
+        created.assert_status_ok();
+        assert_eq!(created.json::<serde_json::Value>()["data"]["version"], 1);
+
+        let machine_update = server
+            .put(&format!("/v1/admin/config/entries/{key}"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&json!({"value": "strict", "expected_version": 1}))
+            .await;
+        assert_eq!(machine_update.status_code(), StatusCode::FORBIDDEN);
+
+        let stale = server
+            .put(&format!("/v1/admin/config/entries/{key}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({"value": "strict", "expected_version": 0}))
+            .await;
+        assert_eq!(stale.status_code(), StatusCode::CONFLICT);
+        assert_eq!(stale.json::<serde_json::Value>()["error"], "conflict");
+
+        let updated = server
+            .put(&format!("/v1/admin/config/entries/{key}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({"value": "strict", "expected_version": 1}))
+            .await;
+        updated.assert_status_ok();
+        assert_eq!(updated.json::<serde_json::Value>()["data"]["version"], 2);
+
+        let expected_actor = format!("user:{human_username}");
+        let logs = db::get_recent_audit_logs(&pool, 100).await.unwrap();
+        for event_type in ["config.entry.created", "config.entry.updated"] {
+            assert!(
+                logs.iter().any(|(event, actor, detail, _)| {
+                    event == event_type
+                        && actor.as_deref() == Some(expected_actor.as_str())
+                        && detail.as_deref().is_some_and(|value| value.contains(&key))
+                }),
+                "missing human audit actor for {event_type}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_admin_config_entry_cache_deactivate_delete_require_human_recent_factor() {
+        let (server, pool, human_username, machine_token, human_token, key, create_payload) =
+            setup_config_entry_admin_test().await;
+        let machine_create = server
+            .post("/v1/admin/config/entries")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&create_payload)
+            .await;
+        assert_eq!(machine_create.status_code(), StatusCode::FORBIDDEN);
+        let human_without_factor = server
+            .post("/v1/admin/config/entries")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&create_payload)
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let created = server
+            .post("/v1/admin/config/entries")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&create_payload)
+            .await;
+        created.assert_status_ok();
+
+        let machine_refresh = server
+            .post("/v1/admin/config/entries/cache/refresh")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_refresh.status_code(), StatusCode::FORBIDDEN);
+        let refreshed = server
+            .post("/v1/admin/config/entries/cache/refresh")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        refreshed.assert_status_ok();
+        assert_eq!(
+            refreshed.json::<serde_json::Value>()["data"]["refreshed"],
+            true
+        );
+
+        let machine_deactivate = server
+            .post(&format!("/v1/admin/config/entries/{key}/deactivate"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_deactivate.status_code(), StatusCode::FORBIDDEN);
+        let deactivated = server
+            .post(&format!("/v1/admin/config/entries/{key}/deactivate"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        deactivated.assert_status_ok();
+        assert_eq!(
+            deactivated.json::<serde_json::Value>()["data"]["enabled"],
+            false
+        );
+
+        let machine_delete = server
+            .delete(&format!("/v1/admin/config/entries/{key}"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_delete.status_code(), StatusCode::FORBIDDEN);
+        let deleted = server
+            .delete(&format!("/v1/admin/config/entries/{key}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        deleted.assert_status_ok();
+        assert!(deleted.json::<serde_json::Value>()["data"]["deleted_at"].is_string());
+
+        let expected_actor = format!("user:{human_username}");
+        let logs = db::get_recent_audit_logs(&pool, 100).await.unwrap();
+        for event_type in ["config.entry.created", "config.cache.refreshed"] {
+            assert!(
+                logs.iter().any(|(event, actor, detail, _)| {
+                    event == event_type
+                        && actor.as_deref() == Some(expected_actor.as_str())
+                        && (event == "config.cache.refreshed"
+                            || detail.as_deref().is_some_and(|value| value.contains(&key)))
+                }),
+                "missing human audit actor for {event_type}"
+            );
+        }
+        for event_type in ["config.entry.deactivated", "config.entry.deleted"] {
+            assert!(
+                logs.iter().any(|(event, actor, detail, _)| {
+                    event == event_type
+                        && actor.as_deref() == Some(expected_actor.as_str())
+                        && detail.as_deref().is_some_and(|value| value.contains(&key))
+                }),
+                "missing human audit actor for {event_type}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn test_admin_user_update_password_revokes_refresh_and_oidc_browser_sessions() {
         let server = setup_database_test_server().await;
