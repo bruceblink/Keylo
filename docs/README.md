@@ -5,9 +5,11 @@
 ## 当前主线
 
 - [Keylo Platform 3.0 总体架构设计规范](design/KEYLO_PLATFORM_3_ARCHITECTURE.md)
-- [Keylo 与 Keystone Phoenix 合并迁移开发计划](plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)
+- [Keylo 统一身份、访问与信任架构规范](design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)
+- [Keylo 统一身份、访问与信任开发计划](plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)：T0–T7 唯一新增研发序列。
+- [Keylo 与 Keystone Phoenix 合并迁移开发计划](plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)：历史 K0–K11 验收与独立迁移边界。
 
-新研发优先级以这两份规范为准；既有主线文件保留已实现能力和验收记录，现行部署文档继续适用。
+新增研发优先级以总体架构、身份与信任架构及 T0–T7 为准；既有主线文件保留已实现能力和验收记录，现行部署文档继续适用。
 
 ### 设计与开发计划
 

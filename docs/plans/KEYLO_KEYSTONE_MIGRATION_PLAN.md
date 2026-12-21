@@ -3,7 +3,9 @@
 日期：2026-12-14。状态：总体方向已获维护者确认；待 PR 合并成为研发基线。
 唯一长期产品仓库：bruceblink/Keylo。Keystone Phoenix 即日起冻结新增功能，进入受限迁移维护；迁移完成后归档，不再作为独立产品维护。本文与[总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)共同构成目标研发基线，不构成生产切换或发布授权。
 
-当前发布版本为 `v3.0.0-rc.2`（拟定日期 2026-12-21）。annotated Tag object 为 `87179783092e67024d4c37a3abd6c8ef3a2e92f0`，指向提交 `11f99294d7359d5b7846142f6fa35acd5a95db4f`；GitHub Release 已发布为 prerelease，GHCR 已验收 digest `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`。Tag、Release、SBOM/provenance、Cosign 和候选镜像前置检查均有独立证据；生产部署、历史数据迁移和受控迁移窗口仍需按 [Release 规范](../operations/RELEASE_POLICY.md)独立验收。
+2026-12-21 修订：本文件保留 K0–K11 的历史、迁移与发布边界。新增研发由[身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)及[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md) T0–T7 调度，K11 实际消费者迁移不启动。Keylo 是全新设计，不实现 Keystone 历史接口兼容层；历史记录与 fixture 中的兼容、适配词汇仅记录原有证据或接入差异，不构成新产品实现要求。保留安全语义、可恢复性和标准协议；未来对消费者采用标准 Keylo 契约重新接入、明确退役或继续 defer/manual-review。生产变更须独立批准。
+
+当前预发布版本为 `v3.0.0-rc.2`（已于 2026-12-21 通过发布验收）。annotated Tag object 为 `87179783092e67024d4c37a3abd6c8ef3a2e92f0`，指向提交 `11f99294d7359d5b7846142f6fa35acd5a95db4f`；GitHub Release 已发布为 prerelease，GHCR 已验收 digest `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`。Tag、Release、SBOM/provenance、Cosign 和候选镜像前置检查均有独立证据；生产部署、历史数据迁移和受控迁移窗口仍需按 [Release 规范](../operations/RELEASE_POLICY.md)独立验收。
 
 `8529b24` 已同步 Cargo、README、CHANGELOG、开发计划和部署手册的 `v3.0.0-rc.2` 计划版本元数据。该提交未创建 Tag 或 GitHub Release，也不代表远程 CI、GHCR 资产或生产候选已验收。
 
@@ -21,12 +23,12 @@
 
 - 身份、密码、MFA、会话、JWT、OIDC、API Key：以 Keylo 现有能力为核心，补齐安全与行为差异；迁移 Keystone 的 Passkey、近期认证和管理员保护；不重复实现。验收：协议、撤销、密码哈希兼容、机器/人类凭据隔离、双实例。
 - 角色与权限、组织、部门、岗位、数据范围：统一 Tenant/Organization/Membership、RBAC + ABAC；保留数据范围语义，禁止扩大权限。验收：固定策略向量、真实数据库 RLS 与跨租户负例。
-- API、菜单和管理界面：迁移管理操作和必要交互，不照搬 LiveView 代码；全路由分类覆盖、字段和资源授权；菜单不是 PEP。保留必要客户端契约，适配层逐步淘汰。
+- API、菜单和管理界面：迁移管理操作和必要交互，不照搬 LiveView 代码；全路由分类覆盖、字段和资源授权；菜单不是 PEP。以 Keylo 自身 API、标准协议与内置界面设计为准；不建设 Keystone 接口兼容层。
 - 字典、配置、公告、通知、文件、个人资料、Excel 导入导出、运行监控：迁移至对应领域；要求事务、权限、数据范围、移动端界面及错误状态闭环。
 - 登录/操作日志：迁移历史或提供只读归档；保留时间、关联主体、租户和来源，安全脱敏及权限访问。
 - 定时任务：受控调用目录、持久化执行、租约、幂等、恢复；不承诺恰好一次。
 - ForgeLab：独立 SaaS 应用与后期参考集成；保留当前 Keystone 接入，未来验证 OIDC、租户、接口授权、权益和真实浏览器。非首次 3.0 发行或核心阶段强制退出条件；不要求 ForgeLab 现在实现多租户或修改本地实验运行边界。
-- 其他 Keystone 客户端：建立消费者清单和契约矩阵，明确继续兼容、适配或退役决定，未经授权不冻结其他仓库。
+- 其他 Keystone 客户端：建立消费者清单和契约矩阵，明确按 Keylo 新契约重新接入、退役、defer 或 manual-review 的决定，未经授权不冻结其他仓库。
 
 ## 3. 线性实施路线
 
@@ -115,14 +117,14 @@ K8 退出条件已覆盖双实例争抢、执行崩溃和租约恢复、续租�
 退出：核心门禁、Release 资产、真实 amd64 镜像、升级/回滚证据和 rc.2 发布链路通过；生产迁移仍需独立受控窗口。
 
 ### K11 — Deferred Consumer Migration and Retirement
-ForgeLab 作为独立 SaaS 后期接入：OIDC、租户成员、API 注册/授权、产品权益，真实跨站登录/刷新/退出/撤权；保留匿名本地实验，不将浏览器声明当权限依据。按实际产品需求选择接入范围，无固定提前日期。其他存量消费者逐个迁移或明确退役。
+ForgeLab 作为独立 SaaS 后期接入：OIDC、租户成员、API 注册/授权、产品权益，真实跨站登录/刷新/退出/撤权；保留匿名本地实验，不将浏览器声明当权限依据。按实际产品需求选择接入范围，无固定提前日期。其他存量消费者按新 Keylo 契约逐个重新接入或明确退役；未知生产消费者保持 manual-review。原矩阵及其 fixture 保留历史证据，不作为兼容开发待办。
 Keystone 最终归档条件：所有仍在使用的消费者迁移或有批准的替代方案；数据和文件完成验收与备份；旧生产入口退役与回滚窗口结束；Tag/Release/证据保留；获得实际生产切换和归档所需权限。不得因为 3.0 发布就自动关闭 Keystone。
 
 ## 4. 迁移与回滚规则
 
 1. 只读盘点实际 schema、用户 ID、用户名/邮箱冲突、bcrypt 格式与成本、角色绑定、管理员、租户归属、MFA/Passkey、API Key、会话、签名密钥、文件及历史审计。未经授权不导出生产凭据。建立稳定 ID 映射及冲突处置清单，不按邮箱自动合并身份。
 2. 采用版本化、可重复执行、可审计迁移程序；隔离环境 dry-run、备份还原、行数/外键/摘要/权限决策对照；禁止跳过失败记录。密码可兼容安全迁移则保留哈希，否则强制重置；MFA/Passkey 仅在加密、RP ID/origin 和所有权兼容时迁移，否则安全重登记。旧 API Key 与 refresh token 默认不直接复用，必要时设计受控轮换及重新认证。
-3. 明确 issuer/audience/JWKS 变化和旧消费者兼容窗口；禁止双写作为默认，切换时控制写入、确认最终增量、验证数据和客户端，避免双权威。生产变更须受控授权，备份保护、回滚点及数据损失边界先明确。
+3. 明确 issuer/audience/JWKS 变化、消费者独立重新接入的验证窗口与回滚边界；禁止双写作为默认，切换时控制写入、确认最终增量、验证数据和客户端，避免双权威。生产变更须受控授权，备份保护、回滚点及数据损失边界先明确。
 4. 回滚不直接让旧二进制连接不兼容 schema；使用验证过的备份/恢复点，评估写入损失和撤销状态，避免恢复失效凭据。保留旧镜像、配置、密钥和迁移证据。
 
 ## 5. Keystone 冻结治理
@@ -158,4 +160,4 @@ K3 后续定向验收已补充：`5692074` 完成 resource update/get/history/re
 每个可独立验收的功能必须完成实现及相应测试后单独 Commit 并立即 Push，禁止将多个功能积累到阶段末一次提交；每个切片独立 PR，先证据/测试再修复，验收并合并后再进入下一功能切片。前置门禁未通过时只提交该切片的修复或证据，不提前启动并行功能。CI 按相关路径触发，纯文档不触发昂贵构建但保留文档检查。Rebase 合并、合并后删除源分支；禁止绕过门禁。保留现有 Rust 锁定工具链与依赖审计，按需增量重构；不为迁移而无条件升级。
 阶段报告包含 SHA、PR、CI、测试数、明确未验证项、基线对照、下一步与阻塞。性能记录按需保留，不把未要求的正式性能判据作为 K0/K1 阶段阻塞。发布准备提交 CI 通过才创建正式 Tag；核验 digest、镜像烟测、签名、SBOM、provenance、GitHub Release；不得擅自发布。
 当前实际工作：K10 已完成 `v3.0.0-rc.2` 的发布验收。`8529b24` 已同步版本元数据；`b0c96de`/`fedb8dd` 完成 loopback runtime candidate check 和路径脱敏；`b8e938c` 接入 Release artifact metadata gate；`6e58034` 将 manifest 作为 Release 证据资产并要求最终四资产集合；`c82fba2`/`7f1c36f` 完成安全 Compose failure 分类；`f12f2b7` 的初版 readiness 被 `f56d91b` 的 Linux secret wrapper + TCP role readiness 替代；`6c478bc` 加强 Release notes 双语结构 gate 并同步 rc.2 文档；`65a0573` 加强 README/部署手册与 Release 规范的 consistency gate；`0ddf2fb` 兼容 Cosign v3 签名输出，`baed937` 增加不可变 candidate 恢复发布路径。远端 run `50708653970`、job `156473901555` 全部通过，`v3.0.0-rc.2` annotated Tag、GitHub Release、GHCR aliases、SBOM、provenance 和 Cosign 公开验签均已核验；manifest source SHA 为 `11f99294d7359d5b7846142f6fa35acd5a95db4f`，镜像 digest 为 `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`，四个 Release 资产的 SHA-256 与 manifest 一致。checkout `9cdf39b` 的本机 arm64 smoke 已通过（Docker 29.10.1/Compose 5.8.1、digest `sha256:db104f391236b746610ec9d4d3e015c6dd64d526793f6e1effc94638666cb994`、Compose matrix 退出 0）；离线 `validate_version`、runtime candidate 5/5、artifact gate 9/9、release gate 11/11、readiness 5/5 和 CLI smoke 已通过。正式生产级性能与安全、生产部署、历史数据迁移和受控迁移仍未完成；K11 实际消费者迁移不启动。K8、K9 已达到阶段验收 / 核心完成，不再扩展已完成阶段。K3 的 Tenant/RLS 核心和外部部署证据保持历史记录，不重新打开已完成阶段。数据库 HA、多节点发布、真实 Auth0/GitHub 网络、历史数据迁移和消费者迁移按各自阶段保持独立边界。
-K9 的核心范围已完成，后续只在 K10/K11 或独立运行范围处理生产多节点、数据库 HA、真实消费者、ForgeLab 接入、真实硬件 Passkey、生产备份调度、历史数据迁移和消费者兼容；不得因为 K9 完成而提前声明 K10/K11 已完成。
+K9 的核心范围已完成，历史迁移与生产剩余工作只在 K10/K11 或独立授权运行范围处理生产多节点、数据库 HA、真实消费者、ForgeLab 接入、真实硬件 Passkey、生产备份调度、历史数据迁移和消费者兼容；不得因为 K9 完成而提前声明 K10/K11 已完成。

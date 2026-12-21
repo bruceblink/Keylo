@@ -1,5 +1,7 @@
 # Keylo 线性阶段验收状态
 
+2026-12-21 状态更新：K10 的 v3.0.0-rc.2 核心发布验收已完成，依据[迁移计划的正式发布记录](KEYLO_KEYSTONE_MIGRATION_PLAN.md)。生产安全/性能、真实部署、数据迁移仍未验收。K11 未启动。以下 K 阶段详情为历史快照；最新新增研发位置以[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)为准，T0–T7 全部待开始，设计 PR 合并后只允许进入 T0，不表示 T0 验收完成。
+
 ## 术语和状态规则
 
 - **阶段退出条件（stage exit criteria）**：某阶段在开发计划中列出的实现、测试、外部证据和回滚要求。局部测试通过不等于阶段退出条件满足。
@@ -14,13 +16,13 @@
 2. Rust 测试、格式检查和 Clippy 只能证明它们覆盖的范围。它们不能替代生产或外部证据。
 3. 阶段存在未完成项时，继续修复当前阶段或等待证据，不用下一阶段的代码掩盖缺口。
 4. 计划需要修改时，先核实当前事实和退出条件，再更新计划。计划更新不能自动授予生产切换权限。
-5. K4 的角色继承、逐 operation PDP 和全量授权回归已按当前提交记录核对。K8 和 K9 核心退出条件已按当前证据满足，当前只推进 K10；生产、K11 及其他外部边界保持独立。
+5. K4 的角色继承、逐 operation PDP 和全量授权回归已按当前提交记录核对。K8 和 K9 核心退出条件已按当前证据满足，K10 rc.2 发布验收已完成；生产、K11 及其他外部边界保持独立。
 
 ## 当前线性位置
 
-当前线性位置是 **K10**。K0/K1 核心功能、K2 IAM 核心功能、K3 Multi-tenancy、K4 Enterprise RBAC/API Registry、K5 ABAC Policy Engine、K6 Administration Console、K7 Enterprise Administration、K8 Distributed Scheduler 和 K9 SaaS Application Foundation 已完成核心阶段验收。真实生产部署、数据库 HA、多节点部署、真实 Auth0/GitHub 网络、外部消费者和历史数据迁移仍保持各自阶段的独立边界。
+历史核心位置：K10 rc.2 发布验收完成。新增研发位置：**T0 待开始（设计 PR 合并后）**。K0/K1 核心功能、K2 IAM 核心功能、K3 Multi-tenancy、K4 Enterprise RBAC/API Registry、K5 ABAC Policy Engine、K6 Administration Console、K7 Enterprise Administration、K8 Distributed Scheduler 和 K9 SaaS Application Foundation 已完成核心阶段验收。真实生产部署、数据库 HA、多节点部署、真实 Auth0/GitHub 网络、外部消费者和历史数据迁移仍保持各自阶段的独立边界。
 
-## 当前 HEAD 核心隔离验收记录
+## 历史核心隔离验收记录
 
 历史 release documentation consistency gate 基线为 `65a0573`；当前代码和计划基线已推进至 `9c756a3`（K10 合成迁移/恢复演练已推送 `1386443`，Keystone Phoenix schema/data mapping dry-run 已推送 `86b635f`，合成 Keystone conversion dry-run 已推送 `ee6a832`，消费者兼容矩阵已推送 `748fceb`，本地镜像上下文修复已推送 `a42a4e9`，离线 release gate 测试已推送 `27d9d18`，升级/回滚演练已推送 `e59328d`；版本元数据已推送 `8529b24`，loopback runtime candidate check 已推送 `b0c96de`、路径脱敏修复已推送 `fedb8dd`，Release artifact metadata gate 已推送 `b8e938c`，manifest Release asset 已推送 `6e58034`，Compose failure 分类已推送 `c82fba2`、`7f1c36f`，最终 Linux secret wrapper/TCP PostgreSQL role readiness 已推送 `f56d91b`，Release notes 双语结构 gate 和 rc.2 文档同步已推送 `6c478bc`，release documentation consistency gate 已推送 `65a0573`；K9 应用注册切片已推送 `e9a4fd1`，租户自助 profile 切片已推送 `7597a36`，权益生命周期切片已推送 `c8bc123`，租户管理员权益写入切片已推送 `c831309`，配额控制切片已推送 `f0f1a1b`，配额进度文档已推送 `b329212`，SaaS 隔离组合验收已推送 `ad6576f`，SaaS Platform 模式声明与 readiness 已推送 `3ce7bc1`；K8 核心切片已推送 `9ec0be6`、`779d30c`、`0736a43`、`24c1f57`；customer-support registry 修复为 `b44a923`；此前 K7-4 D2 配置 API 切片提交为 `baf766a`、`0cb7ec6`、`b269667`，覆盖配置 API、`secret_ref` 边界和 migration replay；K7-4 D1 字典 API 切片已推送 `790a034`、`87a27a8`，包含 platform-global dictionary types/data API；K7-3 岗位 API 切片为 `7c8cabb`，K7-2 部门 API 切片为 `7aca07d`，账户中心 profile 切片为 `baa01ab`，模式感知页面为 `722d140`，模式依赖 readiness/startup 为 `a8788b2`，独立读取失败重试为 `aeb4a31`，三模式真实路由矩阵为 `fadfe4b`，固定端口 readiness 恢复为 `ccdd6cb`）。`a5e8457` 修复 K4 registry lookup，`k4_registry_lookup` 2/2 通过。K1.2 核心代码证据来自 `b021c41`，后续代码基线增加了 Auth0 preset、PostgreSQL-only Compose 配置修复、K2.2 HTTP 测试 fixture 修复、真实 OS 进程 refresh-session 验收、K3 基础切片、K4/K5 授权实现和 K6 管理控制台、账户中心、移动视口、权限创建、应用创建、会话撤销、身份源启停、`KEYLO_MODE` 路由声明、typed mode module manifest、模式清单 UI、浏览器 shell、真实隔离浏览器验收、Rust 静态前端托管检查、真实管理员应用/角色写入、平台模式 endpoint、任务模式限制、独立读取重试、三模式真实路由矩阵和 readiness 故障恢复验收切片。`0ddf2fb`、`baed937`、`e1191cd`、`bd9a8aa` 和 `9c756a3` 分别记录 Cosign v3 兼容、不可变 candidate 恢复发布、rc.2 发布验收文档、候选镜像隔离前置检查和生产部署配置前置检查。以下结果记录仓库内可复核的核心验收；数据库 HA、真实生产切换和其他外部边界保持独立。
 
@@ -110,7 +112,7 @@ K7-12 浏览器与退出矩阵核对：已提交 `5a2e48a`，使用 `node tests/
 
 本记录不把真实生产运行角色授权、远程 CI、外部消费者兼容、历史性能诊断、生产数据迁移、镜像 digest、多节点或真实 Auth0/GitHub 网络写成 K0/K1/K2 核心阻塞。K0/K1 核心阶段和 K2 IAM 核心阶段已完成验收，生产数据迁移留在 K10，消费者迁移留在 K11；数据库 HA 和生产窗口按独立部署范围核对。
 
-## 阶段状态表
+## 历史阶段状态表（rc.2 发布前快照）
 
 | 阶段 | 当前状态 | 已有证据 | 未完成项 | 是否允许进入下一阶段 |
 | --- | --- | --- | --- | --- |
@@ -131,7 +133,7 @@ K7-12 浏览器与退出矩阵核对：已提交 `5a2e48a`，使用 `node tests/
 | K10 Migration and Release Acceptance | 实施中 | 在既有 K10 演练和离线门禁基础上，`0ddf2fb`、`baed937` 完成 Cosign v3 兼容和不可变 candidate 恢复发布；run `50708653970` 全部通过，`v3.0.0-rc.2` annotated Tag、GitHub Release 四资产、GHCR aliases、linux/amd64 digest、SBOM/provenance 和 Cosign 公开验签已核对，manifest source SHA/digest 与远端资产 SHA-256 一致 | 正式生产级性能/安全、生产部署、历史数据迁移和受控迁移窗口；外部消费者实际迁移仍属于 K11 | 否 |
 | K11 Consumer Migration and Retirement | 待开始 | 无阶段退出证据 | ForgeLab/其他消费者迁移、真实浏览器、旧入口退役和归档窗口 | 否 |
 
-## 当前下一步
+## 历史阶段后续记录
 
 K8 核心退出审计已完成，K9 核心退出审计也已完成。K10 已完成版本元数据准备、合成迁移/恢复演练、Keystone schema/data mapping dry-run、合成 conversion dry-run、消费者兼容 inventory、Release artifact metadata gate、manifest Release asset、本机 arm64 真实镜像 Compose smoke、loopback runtime candidate check、离线 release gate tests、Compose failure 诊断、Linux secret readiness 修复、Release notes/documentation consistency gate，以及 rc.2 的 Tag、GHCR、SBOM、provenance、Cosign 和 GitHub Release 远端验收。当前线性阶段仍为 K10；`50708653970` 的发布工作流、`v3.0.0-rc.2` 四项 Release 资产和镜像 digest 已全部核验。下一项只推进正式生产级性能/安全、生产部署、历史数据迁移和受控迁移，不启动 K11。生产多节点、数据库 HA、外部消费者、真实硬件 Passkey、生产备份调度和生产运维继续保留为独立边界。
 

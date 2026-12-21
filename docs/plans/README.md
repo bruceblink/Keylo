@@ -1,6 +1,9 @@
 # 开发计划入口
 
-2026-12-14：Keylo Platform 3.0 使用唯一新增研发调度路线，不并行推进历史路线。
+2026-12-21：rc.2 发布验收已完成。新增研发使用唯一 T0–T7 线性路线，合并后先执行 T0；历史 K0–K10 证据保留，K11 真实消费者迁移保持 defer/未启动，不阻塞新产品。以下 K 阶段条目是历史验收记录。
+
+- [Keylo 统一身份、访问与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)：当前新增研发、阶段门禁与证据清单。
+- [Keylo 统一身份、访问与信任架构规范](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)：TLS/mTLS、工作负载身份、私有 PKI 目标设计。
 
 - [Keylo 与 Keystone Phoenix 合并迁移开发计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)：K0–K11 的线性实施与验收。
 - [Keylo Platform 3.0 总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)：目标架构与安全边界。
