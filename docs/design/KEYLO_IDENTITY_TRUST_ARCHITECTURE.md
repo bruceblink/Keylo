@@ -1,10 +1,25 @@
 # Keylo 统一身份、访问与信任架构规范
 
-日期：2026-12-21。状态：目标设计，待评审合并。配套：[总体架构](KEYLO_PLATFORM_3_ARCHITECTURE.md)、[线性开发计划](../plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)。
+## 术语和命名规则
+
+| Term | 中文 | 职责 | 排除项 |
+| --- | --- | --- | --- |
+| IAM | 统一身份与访问管理 | 管理人类和机器主体、认证、会话与访问策略 | 不持有 CA 根私钥，不替代业务服务的本地 PEP |
+| Trust | 信任管理 | 管理信任域、信任包、证书状态和分发版本 | 证书信任不直接授予业务权限 |
+| PKI | 公钥基础设施 | 管理 CA、证书配置、签发、续期和撤销流程 | 不成为公有 CA，不自行实现密码算法 |
+| CA | 证书颁发机构 | 根据受限配置签发和撤销证书 | 不提供任意字节签名接口 |
+| Signer | 隔离签发器 | 在独立身份和最小权限下执行已批准的签发任务 | 不直接暴露公网，不由普通 HTTP handler 持有根私钥 |
+| Workload Identity | 工作负载身份 | 将服务或工作负载映射到已验证的 Principal | 不把证书本身当作业务角色或租户声明 |
+| Principal | 主体 | 表示稳定的人类、服务、设备或客户端身份 | 不等同于一次性证书或 access token |
+| PEP / PDP | 策略执行点 / 策略决策点 | PEP 执行访问检查，PDP 计算策略结果 | 不以 UI 隐藏替代权限检查，不绕过租户边界 |
+
+命名规则：使用 IAM、PKI、CA、PEP、PDP、TLS、mTLS、SPIFFE、ACME 的标准缩写；使用 `Principal` 表示稳定主体，使用 `certificate` 表示可轮换凭据，使用 `TrustDomain` 表示信任范围。文中“控制平面”只表示注册、策略和审计职责，“数据平面”只表示连接和业务请求处理职责。
+
+日期：2026-12-21。状态：已合并的目标设计；T0–T7 实施未开始。配套：[总体架构](KEYLO_PLATFORM_3_ARCHITECTURE.md)、[线性开发计划](../plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)。
 
 ## 1. 产品定位和非目标
 
-Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与信任平台）。从产品能力出发重新设计，不以 Keystone 的路由、请求格式、数据库结构或管理界面作为兼容目标。继承有价值的管理能力和安全不变量，而不是旧接口。现有 Keylo 标准协议、已发布版本的安全契约和可恢复性仍须受版本治理保护；必要的破坏性演进通过独立版本合同和验收完成。
+Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与信任平台）。从产品能力出发重新设计，不以 Keystone 的路由、请求格式、数据库结构或管理界面作为兼容目标。继承有价值的管理能力和安全不变量，而不是旧接口。现有 Keylo 标准协议、已发布版本的安全接口约定和可恢复性仍须受版本治理保护；必要的破坏性演进通过独立版本约定和验收完成。
 
 产品由三个协作能力组成：人类与机器 IAM、统一访问策略、私有 PKI（Public Key Infrastructure，公钥基础设施）与证书生命周期管理。IAM 和 PKI 可以分别启用，也可以共享身份目录、授权、审计和租户基础。Keylo 可以成为内部 CA（Certificate Authority，证书颁发机构）及证书管理控制中心，不要求用户采用 Keylo CA 才能使用 mTLS。
 
@@ -12,14 +27,14 @@ Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与
 
 ## 2. 当前事实与设计边界
 
-基线 main：`de923c2e8f467af4d208d70324c12cff1e083274`。v3.0.0-rc.2 已通过预发布验收，不等同生产部署。源码观察：
+基线 main：`598be71c77b44633d8e3abecc05cf3149fd5e2a4`。v3.0.0-rc.2 已通过预发布验收，不等同生产部署。源码观察：
 
 - [服务启动](../../src/main.rs#L204-L224) 使用 TCP listener 和 axum::serve；[Cargo.toml](../../Cargo.toml) 存在 Rustls 相关依赖，但依赖存在不能证明入站 TLS 或 mTLS。
 - [机器主体模型](../../src/models/machine.rs)、[机器路由](../../src/routes/machine.rs) 与 [API 参考](../reference/API_REFERENCE.md) 覆盖机器凭据和服务 Token；不能据此声明证书身份或 RFC 8705 已实现。
 - [Discovery 注册](../../src/startup.rs#L1162-L1163) 当前声明 client secret 方法；尚无已验收的证书客户端认证和证书绑定 Token。
 - [管理控制台](../../web/src/main.tsx#L432-L439) 当前通过管理客户端凭据获取 Token；[认证 handler](../../src/handlers/auth.rs#L912-L929) 创建 client principal。后续改为具名操作者、人类身份与 step-up，不将该凭据模式扩大至 CA 管理。
 
-上述为源码盘点，不是运行/生产测试。以下均为目标契约；不得提前写入已支持功能清单、Discovery 或 Release 能力声明。启动、配置、API 路径、库选择和部署细节须在相应阶段通过最小实现与互操作评审冻结。
+上述为源码盘点，不是运行/生产测试。以下均为目标设计约定；不得提前写入已支持功能清单、Discovery 或 Release 能力声明。启动、配置、API 路径、库选择和部署细节须在相应阶段通过最小实现与互操作评审冻结。
 
 ## 3. 体系结构与信任边界
 
@@ -33,7 +48,7 @@ flowchart TD
   IAM --> PDP[Authorization / PDP]
   WI --> PDP
   PDP --> Admin[API / Admin / PKI Control Plane]
-  Admin --> DB[(PostgreSQL 权威状态)]
+  Admin --> DB[(PostgreSQL 唯一可信状态)]
   Admin -->|受限签发请求| Signer[隔离 CA Signer]
   Root[离线根 CA / 外部上级 CA] -. 中间 CA 授权 .-> Signer
   Signer -->|签发结果| Admin
@@ -46,7 +61,7 @@ flowchart TD
 
 控制平面负责注册、审核、证书策略、签发状态、撤销、信任分发与审计。数据平面负责 TLS 握手及每次业务操作的认证与授权。业务服务间的 TLS 握手不要求经过 Keylo；由服务 SDK 或网格本地进行验证，并按 API 策略使用本地 PEP（Policy Enforcement Point，策略执行点）或 Keylo PDP（Policy Decision Point，策略决策点）。Keylo 不作为所有 RPC 的转发瓶颈。
 
-沿用模块化 Rust 单体、单发行物、PostgreSQL-only 权威存储、内置控制台原则。逻辑模块：
+沿用模块化 Rust 单体、单发行物、PostgreSQL-only 可信记录、内置控制台原则。逻辑模块：
 
 - Transport Security：listener、TLS 配置、可信代理、PeerContext、证书热加载。
 - Workload Identity：机器主体、注册/证明、身份映射、证书凭据状态。与人类 identity 共享 Principal 标识但不共享认证凭据。
@@ -98,9 +113,9 @@ TLS 是加密与服务端身份验证；mTLS 在此基础上验证客户端持�
 
 ### 7.2 管理模型及签发一致性
 
-权威 PostgreSQL 数据模型（概念名称而非已实现表）：trust_domains、trust_bundles/version、issuer_providers、certificate_profiles/version、workload_registrations、enrollments、certificate_orders、certificates、revocations、signing_jobs、audit events。租户所有记录携带 tenant_id 并有复合外键/约束/RLS；系统信任根与平台运维操作单独授权。证书按 issuer 实例及唯一正 serial 标识，保存 DER/SPKI 摘要、有效期、规范 identity、profile/bundle 版本、状态、签名结果引用及审计关联。不得跨租户查询、签发、续期或撤销。
+PostgreSQL 数据模型（概念名称而非已实现表）是唯一可信记录来源：trust_domains、trust_bundles/version、issuer_providers、certificate_profiles/version、workload_registrations、enrollments、certificate_orders、certificates、revocations、signing_jobs、audit events。租户所有记录携带 tenant_id 并有复合外键/约束/RLS；系统信任根与平台运维操作单独授权。证书按 issuer 实例及唯一正 serial 标识，保存 DER/SPKI 摘要、有效期、规范 identity、profile/bundle 版本、状态、签名结果引用及审计关联。不得跨租户查询、签发、续期或撤销。
 
-签发流程：验证调用者/证明和 CSR → 权威事务创建幂等 order、预留 serial、冻结 profile 与批准状态 → 持久签发任务 → 隔离 signer 复核受限订单并签名（不提供任意字节签名接口）→ 验证结果与 order 一致 → 提交 certificate/审计记录后才返回证书。网络/KMS/数据库故障要区分可安全重试与未知签名结果。未知结果必须查证并隔离，不能盲目再次签发或复用 serial；可能泄露的证书按 issuer 能力撤销。采用至少一次任务与持久化幂等性，不假设外部签名恰好一次。
+签发流程：验证调用者/证明和 CSR → 数据库事务创建幂等 order、预留 serial、冻结 profile 与批准状态 → 持久签发任务 → 隔离 signer 复核受限订单并签名（不提供任意字节签名接口）→ 验证结果与 order 一致 → 提交 certificate/审计记录后才返回证书。网络/KMS/数据库故障要区分可安全重试与未知签名结果。未知结果必须查证并隔离，不能盲目再次签发或复用 serial；可能泄露的证书按 issuer 能力撤销。采用至少一次任务与持久化幂等性，不假设外部签名恰好一次。
 
 Signer 具独立进程身份、私有访问通道、最小限度 profile、签发速率限制和监控。软件密钥只在经过授权的 signer 中以受保护存储加载；优先支持不可导出的 HSM/KMS（硬件安全模块/密钥管理服务）。根私钥离线、独立备份、分权操作；中间 CA key 与 Token/JWT、OAuth 加密、应用 TLS、数据库密钥用途严格分离。私钥不进普通表、日志、响应、审计、指标或测试 fixture。所有恢复操作验证密钥对应的公钥与证书链；不得在重启时静默替换 CA。
 
