@@ -291,6 +291,22 @@ mod tests {
             .to_string()
     }
 
+    async fn setup_human_admin_database_server(label: &str) -> (TestServer, String) {
+        let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let username = format!("{label}-{suffix}");
+        let password = format!("HumanAdmin{suffix}#123");
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(username.clone());
+        config.super_admin_email = Some(format!("{username}@example.test"));
+        config.super_admin_password = Some(password.clone());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
+        let token = human_admin_login(&server, &username, &password).await;
+        enable_recent_mfa_for_human_token(&username, &token).await;
+        (server, token)
+    }
+
     #[tokio::test]
     #[ignore = "failure probe; run only against a disposable PostgreSQL database named keylo_fault_*"]
     async fn probe_admin_authentication_500_fails() {
@@ -1248,7 +1264,7 @@ mod tests {
         assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
         assert_eq!(
             human_without_factor.json::<serde_json::Value>()["error"],
-            "mfa_enrollment_required"
+            "mfa_required"
         );
         enable_recent_mfa_for_human_token(&human_username, &human_token).await;
         let machine_rotate = server
@@ -4333,7 +4349,6 @@ mod tests {
         admin_login_resp.assert_status_ok();
         let admin_body: serde_json::Value = admin_login_resp.json();
         let admin_access_token = admin_body["access_token"].as_str().unwrap();
-
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -4374,12 +4389,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_service_can_introspect_user_access_token() {
-        let server = setup_database_test_server().await;
-
-        let admin_login_resp = self::admin_login(&server).await;
-        admin_login_resp.assert_status_ok();
-        let admin_body: serde_json::Value = admin_login_resp.json();
-        let admin_access_token = admin_body["access_token"].as_str().unwrap();
+        let (server, admin_access_token) =
+            setup_human_admin_database_server("service-introspect-human").await;
 
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -4391,7 +4402,7 @@ mod tests {
 
         let create_service_resp = server
             .post("/v1/admin/services")
-            .add_header("Authorization", format!("Bearer {}", admin_access_token))
+            .add_header("Authorization", format!("Bearer {admin_access_token}"))
             .json(&json!({
                 "service_id": service_id,
                 "service_secret": "service-secret",
@@ -4504,12 +4515,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_service_registration_metadata_and_custom_token_ttl() {
-        let server = setup_database_test_server().await;
-
-        let admin_login_resp = self::admin_login(&server).await;
-        admin_login_resp.assert_status_ok();
-        let admin_body: serde_json::Value = admin_login_resp.json();
-        let admin_access_token = admin_body["access_token"].as_str().unwrap();
+        let (server, admin_access_token) =
+            setup_human_admin_database_server("service-metadata-human").await;
 
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -4587,12 +4594,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_service_registration_normalizes_scope_and_audience_lists() {
-        let server = setup_database_test_server().await;
-
-        let admin_login_resp = self::admin_login(&server).await;
-        admin_login_resp.assert_status_ok();
-        let admin_body: serde_json::Value = admin_login_resp.json();
-        let admin_access_token = admin_body["access_token"].as_str().unwrap();
+        let (server, admin_access_token) =
+            setup_human_admin_database_server("service-normalize-human").await;
 
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -4625,12 +4628,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_service_registration_rejects_invalid_scope_list() {
-        let server = setup_database_test_server().await;
-
-        let admin_login_resp = self::admin_login(&server).await;
-        admin_login_resp.assert_status_ok();
-        let admin_body: serde_json::Value = admin_login_resp.json();
-        let admin_access_token = admin_body["access_token"].as_str().unwrap();
+        let (server, admin_access_token) =
+            setup_human_admin_database_server("service-invalid-scope-human").await;
 
         let service_id = format!(
             "invalid-scope-service-{}",
@@ -4658,12 +4657,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_service_introspection_can_be_disabled_per_service() {
-        let server = setup_database_test_server().await;
-
-        let admin_login_resp = self::admin_login(&server).await;
-        admin_login_resp.assert_status_ok();
-        let admin_body: serde_json::Value = admin_login_resp.json();
-        let admin_access_token = admin_body["access_token"].as_str().unwrap();
+        let (server, admin_access_token) =
+            setup_human_admin_database_server("service-no-introspect-human").await;
 
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -4728,13 +4723,15 @@ mod tests {
         admin_login_resp.assert_status_ok();
         let admin_body: serde_json::Value = admin_login_resp.json();
         let admin_access_token = admin_body["access_token"].as_str().unwrap();
+        let create_human_token = human_admin_login(&server, &human_username, human_password).await;
+        enable_recent_mfa_for_human_token(&human_username, &create_human_token).await;
 
         let service_id = format!("rotate-service-{}", ts);
         let supplied_secret = format!("RotateSvc#{}!", ts);
 
         let create_service_resp = server
             .post("/v1/admin/services")
-            .add_header("Authorization", format!("Bearer {}", admin_access_token))
+            .add_header("Authorization", format!("Bearer {create_human_token}"))
             .json(&json!({
                 "service_id": service_id,
                 "service_secret": "RotateSvc#Old1",
@@ -4763,7 +4760,7 @@ mod tests {
         assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
         assert_eq!(
             human_without_factor.json::<serde_json::Value>()["error"],
-            "mfa_enrollment_required"
+            "mfa_required"
         );
 
         enable_recent_mfa_for_human_token(&human_username, &human_token).await;
@@ -5050,11 +5047,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_disabled_service_token_is_inactive_when_introspected() {
-        let server = setup_database_test_server().await;
-        let admin_login = self::admin_login(&server).await;
-        admin_login.assert_status_ok();
-        let admin_body: serde_json::Value = admin_login.json();
-        let admin_token = admin_body["access_token"].as_str().unwrap();
+        let (server, admin_token) =
+            setup_human_admin_database_server("service-disabled-human").await;
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -7199,7 +7193,8 @@ mod tests {
     #[tokio::test]
     async fn test_organization_service_token_is_live_and_cross_tenant_safe() {
         let pool = setup_organization_test_pool().await;
-        let server = setup_database_test_server().await;
+        let (server, admin_token) =
+            setup_human_admin_database_server("organization-service-human").await;
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let app = format!("tenant-service-{suffix}");
         let organization_a = db::create_organization(
@@ -7218,12 +7213,6 @@ mod tests {
         )
         .await
         .expect("Failed to create service organization B");
-        let admin_login = self::admin_login(&server).await;
-        admin_login.assert_status_ok();
-        let admin_token = admin_login.json::<serde_json::Value>()["access_token"]
-            .as_str()
-            .expect("Admin token should be present")
-            .to_string();
         let service_id = format!("tenant-service-{suffix}");
         let service_secret = "TenantService#123";
 
