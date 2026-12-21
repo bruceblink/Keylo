@@ -1,6 +1,6 @@
 # Keylo 线性开发主线与功能清单
 
-> 2026-12-14：新增研发调度切换至 [Keylo 与 Keystone Phoenix 合并迁移开发计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)（K0–K11）及 [总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)。本文件保留历史验收、现有能力及未决安全证据，不再作为并行功能路线。未关闭安全项须在 K0/K1 盘点并纳入相应门禁；旧发布候选不自动恢复授权。
+> 2026-12-21：新增研发调度以 [身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)（T0–T7）、[总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md) 和 [身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md) 为准。[K0–K11 合并迁移计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md) 保留历史验收/独立迁移边界；本文件保留历史验收、现有能力及未决安全证据，不作为并行功能路线。旧发布候选不自动恢复授权。
 
 > 更新时间：2026-12-13
 >

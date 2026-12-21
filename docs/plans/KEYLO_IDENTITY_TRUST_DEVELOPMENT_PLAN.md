@@ -1,0 +1,78 @@
+# Keylo 统一身份、访问与信任开发计划
+
+日期：2026-12-21。状态：设计评审中；PR 合并后才成为新增研发调度基线。设计依据：[总体架构](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)、[身份与信任规范](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)。
+
+## 1. 基线与调度
+
+- K0–K10 的已完成核心验收与 v3.0.0-rc.2 发布证据保持不变。生产性能/安全、HA、历史数据迁移及实际部署并未由 rc.2 自动验收。
+- K11 为独立、需要授权的消费者迁移与退役工作，保持未启动。ForgeLab、Admin Web 的 defer 及未知生产消费者的 manual-review 不变。参见[历史迁移计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)和[既有消费者矩阵](../design/KEYLO_CONSUMER_COMPATIBILITY_MATRIX.md)。不要求兼容 Keystone API，不为历史消费者阻塞新产品核心研发；未来消费者按 Keylo 标准契约重新接入或退役。
+- 本计划 T0–T7 是唯一新增功能研发序列，不重新开启已经验收的 K 阶段，不并行跳过门禁。当前全部阶段为待开始；设计 PR 不是 T0 的退出证据。合并后先执行 T0。维护者明确授权的紧急安全修复独立记录，不能借此跳过门禁。
+- 不指定发版号或交付日期，不把计划当作已交付功能。分阶段小 PR，评审、真实 CI、合并后 main 核验；严格区分设计、实现、隔离验收、发布、生产验收。
+
+## 2. T0 — 安全架构、接口与可复现基线
+
+交付：基于实际源码的 listener、代理、OAuth/机器路径、管理员认证、密钥读写、路由分类、租户上下文、外呼及任务调用图；威胁模型、受信任组件与攻击面、模式依赖图、证书和错误契约、生命周期状态机。明确 bootstrap、证书持钥证明、身份映射、密钥隔离、审计脱敏、撤销时限、回滚、时钟及最小权限设计。对 rustls/Tokio-Rustls、X.509/CSR 实现、KMS/HSM provider 和 SPIFFE/ACME 候选，审查安全历史、维护状态、许可证和平台兼容。验证库必须满足 profile 与 revocation 要求，不用自行编写密码学来补齐库缺口。
+
+基准：冻结测试环境（CPU/内存、OS、Rust、PostgreSQL、网络、连接模型、数据量、固定随机种子、负载和测量命令）、现有 rc.2 吞吐/p50/p95/p99、连接池等待、锁、CPU/内存，及新的握手/续期/签发/撤销指标。依据真实测量和产品 SLA 冻结目标/通过阈值和故障预算，包括最大容许 bundle/CRL 陈旧度、证书有效期、证书轮换 overlap、连接排空上界、RPO/RTO。数值必须可检查，不能等实现结果再调整。规范建议值不是验收结果。
+
+退出：维护者确认威胁模型、契约、依赖/密钥边界、合成 CA 与负例 fixture、基准和数值门禁；PR/CI 与主线证据。缺项不进入 T1。
+
+## 3. T1 — TLS 安全运行时与人类控制平面
+
+切片 T1.1：实现原生 Rust TLS listener、配置/启动验证、严格 TLS 使用场景、原子加载轮换、可信反向代理和网络隔离。公开服务与机器 mTLS listener 分开；T1 不发布未经过身份验证的机器路由。研究并落实 PostgreSQL 以及外呼的服务端身份验证。
+
+切片 T1.2：重构内置管理控制台人类认证边界，具名用户、合适的账号会话、MFA/Passkey 与近期认证、职责分离、操作授权、恢复审计。不把 client principal 或 browser-held client secret 当成人类管理员。CA 高权限路径只有在本阶段实际通过才可开放。
+
+退出：真实 TCP/TLS 握手测试（正确/错误主机名、过期、未知链、缺私钥/错配、非法设置/协议、并发、热加载失败、无降级）；代理头注入/直连绕行负例及实际边界；远程数据库 TLS 失败拒绝；真实浏览器测试登录、MFA、权限撤销、高风险操作和审计主体区分；部署/配置样例仅限隔离环境。现有 OIDC/多租户/授权回归通过。
+
+## 4. T2 — 外部 CA 与工作负载 mTLS
+
+切片 T2.1：定义 verified PeerContext，严格客户端证书验证、可信 bundle、显式注册的 URI SAN—信任域—Principal 映射、租户/应用约束和 machine identity 状态。支持外部 CA 信任，先用合成 fixture 和真实跨进程服务；不依赖本地 CA 签发。初始化信任、缺失状态 fail closed，按 T0 上界管理过期/状态、连接隔离与排空。
+
+切片 T2.2：通过 PEP/PDP 将证书认证结果与逐 API 的 RBAC+ABAC 链连接；完成机器证书注册/禁用/轮换数据及管理界面。只有独立验证代理链后才启用 RFC 9440 转发模式，否则继续仅原生 mTLS。
+
+退出：两个 OS 进程实际双向握手及业务访问。证书正确但无权限、无 cert、坏签名、过期/未生效、错误锚、错误 EKU、错误 SAN、跨 tenant/domain/environment、冒充 Principal、伪造 header、未注册 workload、撤销/禁用、连接复用、数据库/信任源中断均有负例；恶意情况下受保护操作为零。对外证书状态语义和撤销延迟明确且实际测量。合成 Go/Rust 参考服务验证，不使用 ForgeLab。
+
+## 5. T3 — OAuth 2.0 mTLS 与证书绑定 Token
+
+实现 RFC 8705 tls_client_auth、client_credentials 及 certificate-bound access token；注册/验证 client_id 及证书身份，检查 cnf.x5t#S256、Token audience/expiry/scope 及真实对端证明。对已启用 certificate-required 客户端禁用其他认证方法回退。只更新实际实现且验收的 Discovery 元数据与 endpoint aliases。
+
+退出：真实授权服务器与资源服务器进程；合法证书/Token、盗取 Token 无证书、同 CA 另一证书、轮换前后 Token、错误 cnf 编码/摘要、普通 bearer 入口、错误 client/aud/scope、缺失或多余 alias、内省和撤销故障均有确定性及集成证据；证明 Token 不能跨证书、租户、资源服务器复用。现有浏览器 OAuth/OIDC 流程不退化，服务自身 mTLS 与用户委派上下文独立。
+
+## 6. T4 — 私有 CA 核心与管理控制平面
+
+切片 T4.1：TrustDomain、CertificateProfile、IssuerProvider、Enrollment、CertificateOrder、Certificate/Revocation 持久模型；租户复合约束/RLS、profile 版本、职责分离、幂等事务、审计；受限 signer 接口和外部 issuer provider。模型/控制台先用合成数据，不接触真实根或生产 KMS。
+
+切片 T4.2：离线生成测试根，授权 online intermediate；隔离 signer 进程、私钥独立保管，CSR 持钥证明及服务端名称/扩展授权，受限签发，一次性 bootstrap，证书链验证和提交后交付。支持内部服务器与机器 leaf profile。仅在独立 provider 互操作与安全测试通过时声明相应 HSM/KMS 支持，不把软件密钥作为所有生产场景的强制方案。
+
+退出：合成 CA 与实际 PostgreSQL 17 双进程签发，隔离权限、重复/竞争、重复 serial、未知签名结果、事务失败、崩溃恢复、越权/危险 CSR 扩展、任意签名请求、私钥泄露路径、跨租户/环境、审批伪造、signer 不可用、签发响应前崩溃、审计原子性均通过。备份还原验证不会隐式重置根/签发状态。无法证明密钥隔离或未知结果安全处理则阻塞。
+
+## 7. T5 — 自动轮换、撤销与信任恢复
+
+交付：持久续期任务、抖动/退避、证书到期告警、CRL、版本化 bundle 发布与重叠轮换、issuer 禁用及撤销、短期证书与在线版本检查、多实例状态协调、信任缓存收敛；同一 profile 可适配外部 CA 的已证实能力。私有 PKI 管理式 UI/API 展示对象、责任人、审批、审计、有效期、链与故障；对未知外部 issuer 不宣称撤销成功。生产部署需要独立验证恢复和 Keylo 自身证书 bootstrap。
+
+退出：提前续期、轮换、两实例竞争、中断恢复、时钟偏差、过期 CRL、撤销/禁用及已有连接/Token、失联恢复、旧锚移除、恶意 bundle 回滚、issuer 泄露合成演练、备份还原及 signer 不可用；按 T0 撤销传播上界、可用性及 RPO/RTO 实测，给出未收敛 verifier 和剩余风险证据。不得以客户端短期证书替代撤销演练。
+
+## 8. T6 — 标准接入与自动化
+
+切片 T6.1：验证外部 SPIRE 与 Keylo 之间的身份注册、X.509-SVID、bundle 和 mTLS；选择经安全评审的原生 Workload API 或外部 attestation provider 路径，明确能力等级（消费 SPIFFE 身份不等于提供 SPIFFE Workload API）。若原生，则测试本地 peer 证明、多个 workload 隔离、流更新、轮换与 federation 显式授权。未交付原生不宣称实现该接口；若选择延期须先修订本阶段范围并评审，不隐式豁免退出条件。
+
+切片 T6.2：私有 ACME server（server certificate profile、授权名称、挑战、一次性 nonce、账户、续期和吊销）与外部 ACME client（公开 CA/测试目录）分开实现和验证。先以隔离 ACME fixture 或明确的测试 CA 服务验证；无需接触公有生产 CA、域名操作或凭据。
+
+退出：对真实工具/协议客户端互操作，域名/SAN 越权拒绝、challenge 重放/错误主体、账户隔离、TLS 信任拒绝、任务重试/中断，协议版本与实际 Discovery/endpoint 一致；没有错误域间授权。独立正式配置及运营说明，外部网络证据缺失时标注未验证。
+
+## 9. T7 — 产品整体验收与运维
+
+以 Standalone Admin、Standalone IAM、SaaS Platform、Standalone PKI 四种目标能力配置分别验证启动、模块依赖、禁用路由/后台任务、单实例、双实例、PostgreSQL 权威状态、原生/代理 TLS、外部和本地 issuer 的适用组合。范围矩阵在实现前冻结；不强制每个部署开启本地 signer 或所有协议。Go/Rust/Java 客户端对真实进程互操作；UI 验证具名管理员、证书生命周期、跨租户负例；不少于两套可复现独立运行环境（具体 OS/版本 T0 定义）。
+
+完成安全评审、负载/持续运行、故障注入、先前安全回归、构建依赖/许可证审核、密钥脱敏、备份/恢复/升级/回滚、RPO/RTO 及全部冻结阈值测试，提供发布产物、镜像 digest、签名、SBOM/provenance 的独立证据；不自动创建 Tag 或 Release。通过 [Release 规范](../operations/RELEASE_POLICY.md) 而且获得明确授权后才准备下一版本。真实生产凭据、生产信任锚分发、经济性评估与生产切换留给独立授权运行窗口。
+
+## 10. 每阶段证据清单
+
+在 PR 记录目标、基线 SHA、最小差异、威胁项/需求 ID、风险与回滚、精确复跑命令、依赖版本、真实日志/退出码、可核验 CI 链接及 main 独立证据。为 TLS、证书、身份、Token、授权、信任分发和 signer 各维度登记输入、预期、实际、通过/失败/未执行（及原因）；固定合成证书、受控时间、固定序列种子且标明仅测试使用。证书私钥、生产配置/日志敏感值不上传。记录测量环境、原始脱敏指标和阈值对照；差异须可复现。阶段退出记录包括未解决问题、范围及责任人；不得把跳过、仅编译通过、模拟或静态扫描描述为运行验收。
+
+消费者未来另行登记：仓库和精确 SHA、真实调用位置及链、运行责任方、协议/业务语义、目标 Keylo 契约与重新接入/退役决定、合成/真实非生产验证、待授权生产证据、回滚条件和撤销验证；未知生产消费者 manual-review，ForgeLab defer。没有历史接口兼容实施任务。任何实际跨仓库修改及生产迁移必须另行授权。
+
+## 11. 当前下一步
+
+设计 PR 合并后只推进 T0。所有 T0–T7 实施状态均为待开始；本计划没有执行证书签发、部署、生产凭据访问、消费者迁移或新版本发布。历史 K 阶段的证据由原计划保管。

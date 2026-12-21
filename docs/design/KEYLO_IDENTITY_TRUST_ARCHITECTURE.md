@@ -1,0 +1,132 @@
+# Keylo 统一身份、访问与信任架构规范
+
+日期：2026-12-21。状态：目标设计，待评审合并。配套：[总体架构](KEYLO_PLATFORM_3_ARCHITECTURE.md)、[线性开发计划](../plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)。
+
+## 1. 产品定位和非目标
+
+Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与信任平台）。从产品能力出发重新设计，不以 Keystone 的路由、请求格式、数据库结构或管理界面作为兼容目标。继承有价值的管理能力和安全不变量，而不是旧接口。现有 Keylo 标准协议、已发布版本的安全契约和可恢复性仍须受版本治理保护；必要的破坏性演进通过独立版本合同和验收完成。
+
+产品由三个协作能力组成：人类与机器 IAM、统一访问策略、私有 PKI（Public Key Infrastructure，公钥基础设施）与证书生命周期管理。IAM 和 PKI 可以分别启用，也可以共享身份目录、授权、审计和租户基础。Keylo 可以成为内部 CA（Certificate Authority，证书颁发机构）及证书管理控制中心，不要求用户采用 Keylo CA 才能使用 mTLS。
+
+非目标：成为浏览器默认信任的公有 CA；默认在线保存根 CA 私钥；通用密钥/秘密保险库；自研密码算法或 TLS 协议；强制接管业务流量、替代服务网格或 API 网关；承诺所有企业 PKI 协议；为旧 Keystone 接口构建服务端兼容层。公网 HTTPS 证书由受信任外部 CA 签发，Keylo 将来可通过 ACME 客户端管理其生命周期，不能自行授予公有信任。
+
+## 2. 当前事实与设计边界
+
+基线 main：`de923c2e8f467af4d208d70324c12cff1e083274`。v3.0.0-rc.2 已通过预发布验收，不等同生产部署。源码观察：
+
+- [服务启动](../../src/main.rs#L204-L224) 使用 TCP listener 和 axum::serve；[Cargo.toml](../../Cargo.toml) 存在 Rustls 相关依赖，但依赖存在不能证明入站 TLS 或 mTLS。
+- [机器主体模型](../../src/models/machine.rs)、[机器路由](../../src/routes/machine.rs) 与 [API 参考](../reference/API_REFERENCE.md) 覆盖机器凭据和服务 Token；不能据此声明证书身份或 RFC 8705 已实现。
+- [Discovery 注册](../../src/startup.rs#L1162-L1163) 当前声明 client secret 方法；尚无已验收的证书客户端认证和证书绑定 Token。
+- [管理控制台](../../web/src/main.tsx#L432-L439) 当前通过管理客户端凭据获取 Token；[认证 handler](../../src/handlers/auth.rs#L912-L929) 创建 client principal。后续改为具名操作者、人类身份与 step-up，不将该凭据模式扩大至 CA 管理。
+
+上述为源码盘点，不是运行/生产测试。以下均为目标契约；不得提前写入已支持功能清单、Discovery 或 Release 能力声明。启动、配置、API 路径、库选择和部署细节须在相应阶段通过最小实现与互操作评审冻结。
+
+## 3. 体系结构与信任边界
+
+```mermaid
+flowchart TD
+  Human[具名人类管理员 / 用户] -->|TLS + OIDC / Passkey| Edge[公开 TLS 入口]
+  Machine[服务 / 工作负载] -->|mTLS| MTLS[严格机器 TLS 入口]
+  Edge --> IAM[Identity / AuthN / Session]
+  MTLS --> Verify[Transport / Peer Verification]
+  Verify --> WI[Workload Identity]
+  IAM --> PDP[Authorization / PDP]
+  WI --> PDP
+  PDP --> Admin[API / Admin / PKI Control Plane]
+  Admin --> DB[(PostgreSQL 权威状态)]
+  Admin -->|受限签发请求| Signer[隔离 CA Signer]
+  Root[离线根 CA / 外部上级 CA] -. 中间 CA 授权 .-> Signer
+  Signer -->|签发结果| Admin
+  Ext[外部 CA / SPIRE] <-->|受限 Provider| Admin
+  Admin --> Trust[证书链 / Trust Bundle / CRL]
+  Trust --> Machine
+  Machine -->|点对点 mTLS| Service[目标业务服务 / PEP]
+  Service -->|可选在线授权 / 内省| PDP
+```
+
+控制平面负责注册、审核、证书策略、签发状态、撤销、信任分发与审计。数据平面负责 TLS 握手及每次业务操作的认证与授权。业务服务间的 TLS 握手不要求经过 Keylo；由服务 SDK 或网格本地进行验证，并按 API 策略使用本地 PEP（Policy Enforcement Point，策略执行点）或 Keylo PDP（Policy Decision Point，策略决策点）。Keylo 不作为所有 RPC 的转发瓶颈。
+
+沿用模块化 Rust 单体、单发行物、PostgreSQL-only 权威存储、内置控制台原则。逻辑模块：
+
+- Transport Security：listener、TLS 配置、可信代理、PeerContext、证书热加载。
+- Workload Identity：机器主体、注册/证明、身份映射、证书凭据状态。与人类 identity 共享 Principal 标识但不共享认证凭据。
+- Trust & PKI：TrustDomain、TrustBundle、CertificateProfile、IssuerProvider、Enrollment、Certificate、Revocation。
+- Signing Boundary：受限签发器接口与隔离进程/外部 CA、KMS/HSM provider。IAM 不拥有 CA 私钥或任意签名能力。
+- Authorization、Tenancy、Audit、Scheduler：复用既有领域，通过类型化接口提供权限、租户隔离、证据及持久化任务；禁止跨域任意写表。
+
+单镜像可启动多个受限角色，不能为追求单进程而把 CA 私钥暴露给公开 HTTP handler。生产自管 CA 的在线签名角色必须与 IAM/Web 进程隔离，使用独立身份与最小权限，禁止直接网络公开；离线根 CA 不属于在线角色。外部 CA 模式无需部署本地 signer。默认单实例、可多实例；HA 与可选能力分别配置。PKI-only 不要求打开终端用户 OIDC 服务或 SaaS 业务管理，其管理员仍须独立强身份认证。任何模式不得禁用审计、租户边界、权限检查或密钥保护。
+
+## 4. TLS 传输与代理
+
+TLS 是加密与服务端身份验证；mTLS 在此基础上验证客户端持钥身份，不等同业务授权。
+
+- 新建受控机器接口使用 TLS 1.3；公众浏览器/API 的 TLS 1.3 为优先配置，确有互操作需求才显式支持安全 TLS 1.2 配置，独立验收；拒绝更早版本。使用 Rustls 等经审查的库，不自行实现握手或验证。禁止关闭主机名、有效期、签名、链路验证；服务器 DNS/IP SAN 与预期服务名匹配，禁止 CN fallback。
+- 公开 TLS 与严格 mTLS 使用独立 listener/authority，机器入口在握手阶段要求经过指定信任域验证的客户端证书；不使用 optional client-auth 后根据 header 猜测身份。限制握手/连接/读写超时、并发、证书链长度和输入大小。初期关闭 0-RTT 和严格 mTLS 会话恢复，后续只有证明身份、证书状态、重放边界正确才启用。
+- 允许可信 Nginx/Envoy 等代理终止外部 TLS。生产网络 hop 必须 TLS；内部服务间默认 mTLS。若代理终止客户端 mTLS，只能在受隔离且双向认证的后端链路上采用 RFC 9440 语义，代理删除客户端自带的 Client-Cert/Client-Cert-Chain 后生成，应用确认代理身份、证书来源以及验证策略。禁止普通公网 header、X-Forwarded-* 或未认证代理构造 PeerContext；后端直接访问受限。代理 hop 不等于客户端到最终服务的端到端 mTLS；无法证明代理链时拒绝机器认证。首期原生 mTLS 优先，代理桥接单独验收。
+- TLS 证书、私钥和 bundle 原子验证后替换，非法新配置不能覆盖有效旧配置；过期或无有效证书时不可启动受保护监听器。退出旧配置前考虑存量连接及撤销边界。冷启动通过部署者提供可信根/固定外部来源，不从尚未认证的 Keylo 下载根并自动信任。
+- PostgreSQL 和其他远程基础设施连接启用 TLS 并验证服务器名称/链，支持客户端证书时可独立启用 mTLS。开发 HTTP 只允许显式隔离 loopback/测试模式；生产不提供网络明文降级。同主机受权限约束的 Unix socket 可作为单独评审的本地信任边界。
+
+## 5. 统一机器身份与访问链
+
+机器主体使用稳定内部 Principal ID，由租户、信任域和注册的 workload 标识共同映射。证书只是可轮换的凭据，不是主体本身。外部 CA 或本地 CA 签发的证书均要求受信任链、有效期、签名、Basic Constraints、Key Usage/Extended Key Usage、适用的名称及证书配置约束。机器身份采用规范化 URI SAN；SPIFFE profile 必须满足 X.509-SVID 的标识与约束。非 SPIFFE 外部 profile 使用显式注册的 SAN 映射。不得通过 CN、任意 SAN、issuer 显示名称或 CSR 自报租户获得权限。公有 Web CA 不自动成为机器身份信任锚。
+
+注册由已授权的管理者、外部工作负载证明（attestation）或一次性有范围的 bootstrap 凭据触发；预登记 identity、环境、租户、应用、目标 profile、证明策略及过期时间。持钥证明与身份授权分别验证。证明来源及强度不可由调用方自报。普通操作不能自行扩展信任域、签发权限或身份。本地生成 leaf 私钥，提交 CSR，私钥默认不上传 Keylo、不出现在 API/日志中。初次注册不依赖尚未签发的客户端证书；bootstrap 凭据一次性消费，泄露时可撤销，不能用于业务访问。
+
+服务 A 到服务 B：
+
+1. A 验证 B 的服务名或指定 SPIFFE ID 及其信任域、证书链、状态。B 从已认证 TLS 会话获取 A 的证书与验证上下文。
+2. B 将 A 映射至受信任的机器 Principal，结合目标 API 的 tenant/application、操作、资源及 Principal 状态执行 PEP。证书有效不意味着具备任何角色。
+3. 仅依赖身份的直接 RPC 不强制 JWT。需要 OAuth scope、受众、委派上下文或跨服务 API 授权时，另行取得短期 access token，并绑定证书。用户授权上下文与调用服务的机器身份分别验证；机器身份不得自动代替用户或提升权限。
+4. 长连接和连接池按对端身份、信任域及凭据代次隔离；信任/身份撤销或证书失效后按明确的时限拒绝新请求并排空旧连接。对严格操作每次在线复核安全版本；不可用时拒绝。不以成功握手永久授权。
+
+## 6. OAuth 2.0 mTLS（RFC 8705）
+
+对启用证书模式的 confidential client 支持标准 PKI 方法 tls_client_auth。首期仅该方法与 client_credentials；self_signed_tls_client_auth、其他 grant 和委派协议需后续独立设计，不默认宣称支持。client_id 是注册索引，不是机密；服务端比较已验证证书的身份与注册客户端、租户、授权 grant。mTLS-required client 不得回退到 client secret 或 API key。
+
+- 证书绑定 access token（sender-constrained）必须使用实际握手的 leaf DER SHA-256，经 base64url 无填充编码，置于 cnf.x5t#S256；内省结果在适用时同样提供 cnf。不能以 SPKI、设备 ID 或客户端传入的指纹替代。只在真正支持且验收后声明 tls_client_certificate_bound_access_tokens、token_endpoint_auth_methods_supported 和适用的 mtls_endpoint_aliases。
+- 资源服务器同时验证 TLS 持钥证明、证书匹配、Token 签名或内省、iss/aud/exp、客户端及权限。证书绑定 Token 不能在普通 bearer 入口继续使用；缺失/错误 cnf 拒绝。Token 有效期不得超过用于绑定的 leaf 的剩余有效期和策略上限。证书轮换后取新 Token，不能直接重绑定旧 Token。
+- 证书绑定降低 Token 被单独窃取后的利用风险，不消除私钥泄露、授权错误或代理误配置。刷新/内省/撤销等 mTLS endpoint 按实际能力分别验收；不得发布未实现的 alias。
+- 管理员走具名人类登录、MFA/Passkey、近期认证、细粒度授权与审计。高风险 CA 指令要求职责分离/双人批准；恢复账户有受控流程。自动化管理独立机器主体及权限，不复用平台管理员 browser secret。
+
+## 7. 私有 PKI 生命周期与数据边界
+
+### 7.1 Authority、信任域与证书配置
+
+默认选择分层 CA：离线根 CA 或外部根 CA 授权一个或多个在线 issuing intermediate CA。不同环境（生产、测试）必须有独立根信任配置、签名身份与权限；租户信任域逻辑隔离，需独立密码学隔离时使用专属 issuer/根。共享根下的租户不能仅靠 CA 显示名称区分，必须绑定已验证的 trust domain 和 profile；跨域 federation 显式批准，不隐式信任同一数据库中的所有根。
+
+建议首期提供三类最小 profile：内部 TLS server（DNS/IP SAN）、内部 TLS client（URI SAN）、工作负载 mTLS（适用的双用途 EKU / SPIFFE 约束）。根/中间 CA 不使用 leaf profile；按 RFC 5280 校验 pathLen、名称约束与关键扩展；leaf 禁止 CA=true/keyCertSign。签名算法使用经过验证的标准实现（首期 ECDSA P-256、RSA 2048/3072 互操作集合，SHA-256 或更强；实际算法矩阵由 T0 评审冻结），禁用弱算法。证书有效期从短期策略出发：建议工作负载 1 小时、基础设施证书 24 小时至 30 天，最终按自动续期、吊销能力及离线需求确定，不用统一长有效期替代运营能力。签发时不得超出 issuer 有效期、租户授权或 profile 上限，时钟偏差上限显式测试。CSR 只能提供被允许的参数，证书主体与扩展由服务端策略确定。
+
+### 7.2 管理模型及签发一致性
+
+权威 PostgreSQL 数据模型（概念名称而非已实现表）：trust_domains、trust_bundles/version、issuer_providers、certificate_profiles/version、workload_registrations、enrollments、certificate_orders、certificates、revocations、signing_jobs、audit events。租户所有记录携带 tenant_id 并有复合外键/约束/RLS；系统信任根与平台运维操作单独授权。证书按 issuer 实例及唯一正 serial 标识，保存 DER/SPKI 摘要、有效期、规范 identity、profile/bundle 版本、状态、签名结果引用及审计关联。不得跨租户查询、签发、续期或撤销。
+
+签发流程：验证调用者/证明和 CSR → 权威事务创建幂等 order、预留 serial、冻结 profile 与批准状态 → 持久签发任务 → 隔离 signer 复核受限订单并签名（不提供任意字节签名接口）→ 验证结果与 order 一致 → 提交 certificate/审计记录后才返回证书。网络/KMS/数据库故障要区分可安全重试与未知签名结果。未知结果必须查证并隔离，不能盲目再次签发或复用 serial；可能泄露的证书按 issuer 能力撤销。采用至少一次任务与持久化幂等性，不假设外部签名恰好一次。
+
+Signer 具独立进程身份、私有访问通道、最小限度 profile、签发速率限制和监控。软件密钥只在经过授权的 signer 中以受保护存储加载；优先支持不可导出的 HSM/KMS（硬件安全模块/密钥管理服务）。根私钥离线、独立备份、分权操作；中间 CA key 与 Token/JWT、OAuth 加密、应用 TLS、数据库密钥用途严格分离。私钥不进普通表、日志、响应、审计、指标或测试 fixture。所有恢复操作验证密钥对应的公钥与证书链；不得在重启时静默替换 CA。
+
+### 7.3 续期、撤销、证书与信任分发
+
+续期重新证明主体、验证授权和 profile，可提前在带随机抖动的窗口执行并优先轮换 leaf key；失败有退避和到期告警。支持 CA 控制权限范围内撤销；外部 CA 仅在 provider 提供权限和证据时声称撤销成功，否则记录 pending/external review。撤销凭据与禁用 Principal 是不同动作，可组合。CA 私钥泄露需禁用 issuer、撤销/移除信任、重新签发并演练恢复，不能只撤销单张 leaf。
+
+提供签名、版本化、可验证的 trust bundle 与 CRL（证书撤销列表）；可选 OCSP 需独立可靠性评审。强制验证撤销信息签名、issuer、时间及最大允许陈旧度。对严格操作，状态或可信时间不可用时 fail closed。短期证书及 CRL 不能保证离线 verifier 实时撤销；定义证书到期、最大 CRL/bundle 陈旧度、在线查询时限、连接排空和 Token/Principal 安全版本共同决定的撤销传播上界，并记录可用性取舍。不得宣传无限期缓存、立即全网撤销或无故障切换。
+
+轮换：先发布并验证新 bundle，等待指定验证者覆盖 → 启用新 issuer 签发 → 保持新旧信任重叠至旧凭据过期或撤销且收敛 → 移除旧信任。信任版本回退不得复活撤销状态。启动依赖初始可信 bundle、时钟和证书；提供有权限的离线恢复流程，避免 Keylo 自身证书过期产生无法解锁的循环依赖。实际额外的 RPO/RTO 和可观测门禁见开发计划。
+
+## 8. 互操作与用户体验
+
+- 标准私有 PKI 支持 Keylo 管理的 issuer、已授权的外部中间 CA、外部 CA provider 管理模式。SPIFFE/SPIRE 首期可作为外部工作负载 attestation/issuer 来源，验证真实互操作后再提供 Keylo 原生 SPIFFE Workload API；本地 Workload API 通过受保护的 Unix socket 或经证明的等价边界授权工作负载，不将其暴露为普通公开网关。Trust domain federation 需显式对端锚与范围审批。
+- ACME（Automatic Certificate Management Environment）：先实现受控私有 TLS server profile 的 ACME server，限制可签发名称、challenge 和账户权限；对公网页面使用外部 ACME CA 的客户端集成。两者分开配置和审计。不使用域名控制证明作为一般 workload 身份证明。
+- 管理 UI 按身份、应用、策略、信任、证书和审计组织。支持签发/续期/吊销、证书链和到期告警、issuer 与 bundle 状态、操作审批、只读盘点及可追踪故障。导入外部证书仅记录实际所有权与到期证据，不能绕过授权或宣称能够撤销未知外部证书；默认不收集 leaf 私钥。安全相关操作具有正式 API、operation_id、错误模型和完整 PEP。
+- Go、Rust、Java 参考客户端验证 TLS/mTLS、JWT/内省、轮换、错误证书与代理拒绝，不通过硬编码共享 secret 模拟身份。SDK 在业务服务建立安全连接和执行 PEP，不能借此绕过标准库验证。ForgeLab 仍 defer，采用独立合成应用验证，不切换任何生产消费者。
+
+## 9. 标准依据与版本治理
+
+规范来源（实现前复核当前勘误、更新与库支持情况）：
+
+- [RFC 8446 TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446.html)、[RFC 9325 TLS 安全建议](https://www.rfc-editor.org/rfc/rfc9325.html)
+- [RFC 5280 X.509 PKI](https://www.rfc-editor.org/rfc/rfc5280.html)、[RFC 2986 PKCS #10 CSR](https://www.rfc-editor.org/rfc/rfc2986.html)、[RFC 9525 服务身份验证](https://www.rfc-editor.org/rfc/rfc9525.html)
+- [RFC 8705 OAuth mTLS](https://www.rfc-editor.org/rfc/rfc8705.html)、[RFC 9700 OAuth 安全最佳实践](https://www.rfc-editor.org/rfc/rfc9700.html)、[RFC 9440 代理 Client-Cert](https://www.rfc-editor.org/rfc/rfc9440.html)
+- [SPIFFE X.509-SVID](https://spiffe.io/docs/latest/spiffe-specs/x509-svid/)、[SPIFFE Workload API](https://spiffe.io/docs/latest/spiffe-specs/spiffe_workload_api/)
+- [RFC 8555 ACME](https://www.rfc-editor.org/rfc/rfc8555.html)
+
+本设计不授予任何生产访问、密钥生成/导入、CA 信任修改、生产切换或发布权限。合成测试根只能用于独立测试，绝不能混入生产 trust bundle。每个阶段证明具体能力后才更新 API、部署手册、运行模式与版本能力；未通过独立实际部署验收时不得声明生产可用。

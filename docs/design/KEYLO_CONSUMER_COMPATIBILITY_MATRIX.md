@@ -1,5 +1,7 @@
 # 消费者兼容矩阵
 
+2026-12-21：本矩阵及两个机器可读 fixture 保留 rc.2 前的消费者发现、调用证据及未验证边界。历史 decision（continue/adapter-required/defer/manual-review）和 required adapters 不代表 Keylo 承诺兼容 Keystone 的旧路由、协议变体或 UI。未来按标准 Keylo 产品契约在消费者侧重新接入、明确退役或继续 defer/manual-review，保留安全不变量但不建设旧接口兼容层。ForgeLab 和 Admin Web 保持 defer，未知生产消费者保持 manual-review；未获授权不执行真实迁移。新增功能由[身份与信任开发计划](../plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)调度。
+
 ## 术语和边界
 
 | 术语 | English | 职责 | 排除项 |
