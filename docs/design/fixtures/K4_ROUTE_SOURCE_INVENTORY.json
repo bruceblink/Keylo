@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 264,
+  "route_declaration_count": 268,
   "entries": [
     {
       "source_path": "src/routes/application.rs",
@@ -390,27 +390,47 @@
     },
     {
       "source_path": "src/routes/dictionary.rs",
-      "line_number": 31,
+      "line_number": 29,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/dictionary.rs",
-      "line_number": 35,
+      "line_number": 33,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/dictionary.rs",
-      "line_number": 39,
+      "line_number": 42,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/dictionary.rs",
-      "line_number": 45,
+      "line_number": 46,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/dictionary.rs",
-      "line_number": 49,
+      "line_number": 50,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 54,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 58,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 62,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/dictionary.rs",
+      "line_number": 66,
       "declaration_text": ".route("
     },
     {

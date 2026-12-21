@@ -1,5 +1,5 @@
 use axum::{
-    routing::{get, post},
+    routing::{get, post, put},
     Router,
 };
 
@@ -20,13 +20,32 @@ pub fn dictionary_admin_routes() -> Router<AppState> {
     Router::new()
         .route(
             "/v1/admin/dictionaries/types",
-            get(list_dictionary_types_handler).post(create_dictionary_type_handler),
+            get(list_dictionary_types_handler),
         )
         .route(
             "/v1/admin/dictionaries/types/{type_id}",
-            get(get_dictionary_type_handler)
-                .put(update_dictionary_type_handler)
-                .delete(delete_dictionary_type_handler),
+            get(get_dictionary_type_handler),
+        )
+        .route(
+            "/v1/admin/dictionaries/data",
+            get(list_dictionary_data_handler),
+        )
+        .route(
+            "/v1/admin/dictionaries/data/{data_id}",
+            get(get_dictionary_data_handler),
+        )
+}
+
+/// Mounts global dictionary mutations for named human platform administrators.
+pub fn human_admin_dictionary_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/v1/admin/dictionaries/types",
+            post(create_dictionary_type_handler),
+        )
+        .route(
+            "/v1/admin/dictionaries/types/{type_id}",
+            put(update_dictionary_type_handler).delete(delete_dictionary_type_handler),
         )
         .route(
             "/v1/admin/dictionaries/types/{type_id}/deactivate",
@@ -34,13 +53,11 @@ pub fn dictionary_admin_routes() -> Router<AppState> {
         )
         .route(
             "/v1/admin/dictionaries/data",
-            get(list_dictionary_data_handler).post(create_dictionary_data_handler),
+            post(create_dictionary_data_handler),
         )
         .route(
             "/v1/admin/dictionaries/data/{data_id}",
-            get(get_dictionary_data_handler)
-                .put(update_dictionary_data_handler)
-                .delete(delete_dictionary_data_handler),
+            put(update_dictionary_data_handler).delete(delete_dictionary_data_handler),
         )
         .route(
             "/v1/admin/dictionaries/data/{data_id}/deactivate",

@@ -2932,6 +2932,298 @@ mod tests {
         }
     }
 
+    async fn setup_dictionary_admin_test() -> (
+        TestServer,
+        sqlx::PgPool,
+        String,
+        String,
+        String,
+        serde_json::Value,
+    ) {
+        let human_username = format!("dictionary-admin-{}", uuid::Uuid::new_v4());
+        let human_password = "DictionaryAdmin#123";
+        let mut config = test_config();
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some(human_username.clone());
+        config.super_admin_email = Some(format!("{human_username}@example.test"));
+        config.super_admin_password = Some(human_password.to_string());
+        config.mfa_require_for_admins = true;
+        let server = setup_database_test_server_with_config(config).await;
+        let pool = setup_organization_test_pool().await;
+        let admin = self::admin_login(&server).await;
+        admin.assert_status_ok();
+        let machine_token = admin.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let human_token = human_admin_login(&server, &human_username, human_password).await;
+        let type_payload = json!({
+            "code": format!("test.dictionary.type.{}", uuid::Uuid::new_v4().simple()),
+            "name": "Human controlled dictionary",
+            "label": "Human controlled dictionary"
+        });
+        (
+            server,
+            pool,
+            human_username,
+            machine_token,
+            human_token,
+            type_payload,
+        )
+    }
+
+    #[tokio::test]
+    async fn test_admin_dictionary_create_update_requires_human_recent_factor() {
+        let (server, pool, human_username, machine_token, human_token, type_payload) =
+            setup_dictionary_admin_test().await;
+        let machine_create = server
+            .post("/v1/admin/dictionaries/types")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&type_payload)
+            .await;
+        assert_eq!(machine_create.status_code(), StatusCode::FORBIDDEN);
+
+        let human_without_factor = server
+            .post("/v1/admin/dictionaries/types")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&type_payload)
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let created = server
+            .post("/v1/admin/dictionaries/types")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&type_payload)
+            .await;
+        created.assert_status_ok();
+        let created_body = created.json::<serde_json::Value>();
+        let type_id = created_body["data"]["id"]
+            .as_str()
+            .expect("created dictionary type id")
+            .to_owned();
+        assert_eq!(created_body["data"]["version"], 1);
+
+        let machine_update = server
+            .put(&format!("/v1/admin/dictionaries/types/{type_id}"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&json!({"name": "Machine update", "version": 1}))
+            .await;
+        assert_eq!(machine_update.status_code(), StatusCode::FORBIDDEN);
+
+        let stale = server
+            .put(&format!("/v1/admin/dictionaries/types/{type_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({"name": "Stale update", "version": 0}))
+            .await;
+        assert_eq!(stale.status_code(), StatusCode::CONFLICT);
+        assert_eq!(stale.json::<serde_json::Value>()["error"], "conflict");
+
+        let updated = server
+            .put(&format!("/v1/admin/dictionaries/types/{type_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&json!({"name": "Human update", "version": 1}))
+            .await;
+        updated.assert_status_ok();
+        assert_eq!(updated.json::<serde_json::Value>()["data"]["version"], 2);
+
+        let duplicate = server
+            .post("/v1/admin/dictionaries/types")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&type_payload)
+            .await;
+        assert_eq!(duplicate.status_code(), StatusCode::CONFLICT);
+
+        let expected_actor = format!("user:{human_username}");
+        let logs = db::get_recent_audit_logs(&pool, 100).await.unwrap();
+        for event_type in ["dictionary.type.created", "dictionary.type.updated"] {
+            assert!(
+                logs.iter().any(|(event, actor, detail, _)| {
+                    event == event_type
+                        && actor.as_deref() == Some(expected_actor.as_str())
+                        && detail
+                            .as_deref()
+                            .is_some_and(|value| value.contains(&type_id))
+                }),
+                "missing human audit actor for {event_type}"
+            );
+        }
+    }
+
+    async fn exercise_dictionary_lifecycle_mutations(
+        server: &TestServer,
+        machine_token: &str,
+        human_token: &str,
+        type_id: &str,
+        data_id: &str,
+    ) {
+        let machine_type_delete = server
+            .delete(&format!("/v1/admin/dictionaries/types/{type_id}"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_type_delete.status_code(), StatusCode::FORBIDDEN);
+        let type_delete_with_data = server
+            .delete(&format!("/v1/admin/dictionaries/types/{type_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        assert_eq!(type_delete_with_data.status_code(), StatusCode::CONFLICT);
+
+        let machine_refresh = server
+            .post("/v1/admin/dictionaries/cache/refresh")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_refresh.status_code(), StatusCode::FORBIDDEN);
+        let refreshed = server
+            .post("/v1/admin/dictionaries/cache/refresh")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        refreshed.assert_status_ok();
+        assert_eq!(
+            refreshed.json::<serde_json::Value>()["data"]["refreshed"],
+            true
+        );
+
+        let machine_deactivate = server
+            .post(&format!("/v1/admin/dictionaries/data/{data_id}/deactivate"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_deactivate.status_code(), StatusCode::FORBIDDEN);
+        let deactivated = server
+            .post(&format!("/v1/admin/dictionaries/data/{data_id}/deactivate"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        deactivated.assert_status_ok();
+        assert_eq!(
+            deactivated.json::<serde_json::Value>()["data"]["enabled"],
+            false
+        );
+
+        let machine_data_delete = server
+            .delete(&format!("/v1/admin/dictionaries/data/{data_id}"))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_data_delete.status_code(), StatusCode::FORBIDDEN);
+        let deleted_data = server
+            .delete(&format!("/v1/admin/dictionaries/data/{data_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        deleted_data.assert_status_ok();
+        assert_eq!(
+            deleted_data.json::<serde_json::Value>()["data"]["deleted"],
+            true
+        );
+
+        let machine_type_deactivate = server
+            .post(&format!(
+                "/v1/admin/dictionaries/types/{type_id}/deactivate"
+            ))
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await;
+        assert_eq!(machine_type_deactivate.status_code(), StatusCode::FORBIDDEN);
+        let type_deactivated = server
+            .post(&format!(
+                "/v1/admin/dictionaries/types/{type_id}/deactivate"
+            ))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        type_deactivated.assert_status_ok();
+
+        let deleted_type = server
+            .delete(&format!("/v1/admin/dictionaries/types/{type_id}"))
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .await;
+        deleted_type.assert_status_ok();
+    }
+
+    #[tokio::test]
+    async fn test_admin_dictionary_cache_deactivate_delete_requires_human_recent_factor() {
+        let (server, pool, human_username, machine_token, human_token, type_payload) =
+            setup_dictionary_admin_test().await;
+        let machine_create = server
+            .post("/v1/admin/dictionaries/types")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&type_payload)
+            .await;
+        assert_eq!(machine_create.status_code(), StatusCode::FORBIDDEN);
+        let human_without_factor = server
+            .post("/v1/admin/dictionaries/types")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&type_payload)
+            .await;
+        assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            human_without_factor.json::<serde_json::Value>()["error"],
+            "mfa_enrollment_required"
+        );
+        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let created_type = server
+            .post("/v1/admin/dictionaries/types")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&type_payload)
+            .await;
+        created_type.assert_status_ok();
+        let type_id = created_type.json::<serde_json::Value>()["data"]["id"]
+            .as_str()
+            .expect("created dictionary type id")
+            .to_owned();
+
+        let data_payload = json!({
+            "dictionary_type_id": type_id,
+            "code": "active-value",
+            "name": "Active value",
+            "label": "Active value",
+            "value": "active-value"
+        });
+        let machine_data = server
+            .post("/v1/admin/dictionaries/data")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .json(&data_payload)
+            .await;
+        assert_eq!(machine_data.status_code(), StatusCode::FORBIDDEN);
+        let created_data = server
+            .post("/v1/admin/dictionaries/data")
+            .add_header("Authorization", format!("Bearer {human_token}"))
+            .json(&data_payload)
+            .await;
+        created_data.assert_status_ok();
+        let data_id = created_data.json::<serde_json::Value>()["data"]["id"]
+            .as_str()
+            .expect("created dictionary data id")
+            .to_owned();
+
+        exercise_dictionary_lifecycle_mutations(
+            &server,
+            &machine_token,
+            &human_token,
+            &type_id,
+            &data_id,
+        )
+        .await;
+
+        let expected_actor = format!("user:{human_username}");
+        let logs = db::get_recent_audit_logs(&pool, 100).await.unwrap();
+        for event_type in [
+            "dictionary.type.created",
+            "dictionary.data.created",
+            "dictionary.cache.refreshed",
+            "dictionary.data.deactivated",
+            "dictionary.data.deleted",
+            "dictionary.type.deactivated",
+            "dictionary.type.deleted",
+        ] {
+            assert!(
+                logs.iter().any(|(event, actor, _, _)| {
+                    event == event_type && actor.as_deref() == Some(expected_actor.as_str())
+                }),
+                "missing human audit actor for {event_type}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn test_admin_user_update_password_revokes_refresh_and_oidc_browser_sessions() {
         let server = setup_database_test_server().await;

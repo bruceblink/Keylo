@@ -216,7 +216,23 @@ fn global_dictionary_routes_have_platform_policy_metadata() {
         assert_eq!(entry.required_permissions.len(), 1);
         assert!(entry.required_permissions[0].starts_with("platform.dictionaries."));
         assert_eq!(entry.handler_module, "src/routes/dictionary.rs");
-        assert_eq!(entry.mount_constructor, "dictionary_admin_routes");
+        let expected_mount = match entry.operation_id.as_str() {
+            "platform.dictionary.types.list"
+            | "platform.dictionary.types.get"
+            | "platform.dictionary.data.list"
+            | "platform.dictionary.data.get" => "dictionary_admin_routes",
+            "platform.dictionary.types.create"
+            | "platform.dictionary.types.update"
+            | "platform.dictionary.types.delete"
+            | "platform.dictionary.types.deactivate"
+            | "platform.dictionary.data.create"
+            | "platform.dictionary.data.update"
+            | "platform.dictionary.data.delete"
+            | "platform.dictionary.data.deactivate"
+            | "platform.dictionary.cache.refresh" => "human_admin_dictionary_routes",
+            other => panic!("unexpected dictionary operation: {other}"),
+        };
+        assert_eq!(entry.mount_constructor, expected_mount);
     }
 }
 

@@ -588,6 +588,16 @@ mod operation_permission_tests {
                 "platform.dictionaries.types.write",
             ),
             (
+                Method::GET,
+                "/v1/admin/dictionaries/types/type-id",
+                "platform.dictionaries.types.read",
+            ),
+            (
+                Method::PUT,
+                "/v1/admin/dictionaries/types/type-id",
+                "platform.dictionaries.types.write",
+            ),
+            (
                 Method::DELETE,
                 "/v1/admin/dictionaries/types/type-id",
                 "platform.dictionaries.types.write",
@@ -603,7 +613,22 @@ mod operation_permission_tests {
                 "platform.dictionaries.data.read",
             ),
             (
+                Method::POST,
+                "/v1/admin/dictionaries/data",
+                "platform.dictionaries.data.write",
+            ),
+            (
+                Method::GET,
+                "/v1/admin/dictionaries/data/data-id",
+                "platform.dictionaries.data.read",
+            ),
+            (
                 Method::PUT,
+                "/v1/admin/dictionaries/data/data-id",
+                "platform.dictionaries.data.write",
+            ),
+            (
+                Method::DELETE,
                 "/v1/admin/dictionaries/data/data-id",
                 "platform.dictionaries.data.write",
             ),
