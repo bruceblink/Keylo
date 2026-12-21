@@ -274,8 +274,6 @@ pub fn admin_user_routes() -> Router<AppState> {
         .route("/v1/admin/users", post(create_user_handler))
         .route("/v1/admin/users/provision", post(provision_user_handler))
         .route("/v1/admin/users/{user_id}", get(get_user_handler))
-        .route("/v1/admin/users/{user_id}", put(update_user_handler))
-        .route("/v1/admin/users/{user_id}", delete(delete_user_handler))
         .route(
             "/v1/admin/users/{user_id}/effective-permissions",
             get(get_user_effective_permissions_handler),
@@ -292,6 +290,13 @@ pub fn admin_user_routes() -> Router<AppState> {
             "/v1/admin/users/migrations/jobs/{job_id}",
             get(get_third_party_import_job_status),
         )
+}
+
+/// Mounts administrator user updates and deletes for named human administrators.
+pub fn human_admin_user_mutation_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/admin/users/{user_id}", put(update_user_handler))
+        .route("/v1/admin/users/{user_id}", delete(delete_user_handler))
 }
 
 /// Mounts administrator password reset for named human administrators.
