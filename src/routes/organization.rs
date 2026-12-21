@@ -25,17 +25,10 @@ use crate::{
 /// Mounts platform-admin organization and membership lifecycle endpoints.
 pub fn organization_admin_routes() -> Router<AppState> {
     Router::new()
-        .route(
-            "/v1/admin/organizations",
-            get(list_organizations_handler).post(create_organization_handler),
-        )
+        .route("/v1/admin/organizations", get(list_organizations_handler))
         .route(
             "/v1/admin/organizations/{organization_id}",
             get(get_organization_handler),
-        )
-        .route(
-            "/v1/admin/organizations/{organization_id}/status",
-            put(update_organization_status_handler),
         )
         .route(
             "/v1/admin/organizations/{organization_id}/memberships",
@@ -43,7 +36,21 @@ pub fn organization_admin_routes() -> Router<AppState> {
         )
         .route(
             "/v1/admin/organizations/{organization_id}/memberships/{principal_id}",
-            get(get_membership_handler).put(upsert_membership_handler),
+            get(get_membership_handler),
+        )
+}
+
+/// Mounts organization lifecycle writes for named human platform administrators.
+pub fn human_admin_organization_mutation_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/admin/organizations", post(create_organization_handler))
+        .route(
+            "/v1/admin/organizations/{organization_id}/status",
+            put(update_organization_status_handler),
+        )
+        .route(
+            "/v1/admin/organizations/{organization_id}/memberships/{principal_id}",
+            put(upsert_membership_handler),
         )
 }
 

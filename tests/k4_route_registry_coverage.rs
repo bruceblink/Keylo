@@ -225,6 +225,20 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
         assert_eq!(entry.mount_constructor, "human_admin_user_migration_routes");
     }
 
+    for operation_id in [
+        "platform.organization.create",
+        "platform.organization.status.update",
+        "platform.organization.membership.upsert",
+    ] {
+        let entry = registry
+            .find_by_operation_id(operation_id)
+            .expect("organization mutation route must be registered");
+        assert_eq!(
+            entry.mount_constructor,
+            "human_admin_organization_mutation_routes"
+        );
+    }
+
     let user_email = registry
         .find_by_operation_id("user.email_verification.request")
         .expect("self user route must be registered");

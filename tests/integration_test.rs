@@ -5932,14 +5932,20 @@ mod tests {
     #[tokio::test]
     async fn test_organization_admin_lifecycle_api_is_scoped_and_idempotent() {
         let pool = setup_organization_test_pool().await;
-        let server = setup_database_test_server().await;
-        let admin_login = self::admin_login(&server).await;
-        admin_login.assert_status_ok();
-        let admin_token = admin_login.json::<serde_json::Value>()["access_token"]
-            .as_str()
-            .unwrap()
-            .to_string();
         let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let human_username = format!("organization-lifecycle-human-{suffix}");
+        let human_password = "OrganizationLifecycleHuman#123";
+        let server = setup_database_test_server_with_config(Config {
+            enable_super_admin_bootstrap: true,
+            super_admin_username: Some(human_username.clone()),
+            super_admin_email: Some(format!("{human_username}@example.test")),
+            super_admin_password: Some(human_password.to_owned()),
+            mfa_require_for_admins: true,
+            ..test_config()
+        })
+        .await;
+        let admin_token = human_admin_login(&server, &human_username, human_password).await;
+        enable_recent_mfa_for_human_token(&human_username, &admin_token).await;
 
         let invalid_create = server
             .post("/v1/admin/organizations")
@@ -7808,8 +7814,18 @@ mod tests {
     #[tokio::test]
     async fn test_organization_scoped_refresh_sessions_follow_live_lifecycle() {
         let pool = setup_organization_test_pool().await;
-        let server = setup_database_test_server().await;
         let suffix = uuid::Uuid::new_v4().simple().to_string();
+        let human_username = format!("organization-refresh-human-{suffix}");
+        let human_password = "OrganizationRefreshHuman#123";
+        let server = setup_database_test_server_with_config(Config {
+            enable_super_admin_bootstrap: true,
+            super_admin_username: Some(human_username.clone()),
+            super_admin_email: Some(format!("{human_username}@example.test")),
+            super_admin_password: Some(human_password.to_owned()),
+            mfa_require_for_admins: true,
+            ..test_config()
+        })
+        .await;
         let organization = db::create_organization(
             &pool,
             &format!("refresh-session-org-{suffix}"),
@@ -7841,12 +7857,8 @@ mod tests {
         .await
         .expect("Failed to activate refresh-session membership");
 
-        let admin_login = self::admin_login(&server).await;
-        admin_login.assert_status_ok();
-        let admin_token = admin_login.json::<serde_json::Value>()["access_token"]
-            .as_str()
-            .unwrap()
-            .to_string();
+        let admin_token = human_admin_login(&server, &human_username, human_password).await;
+        enable_recent_mfa_for_human_token(&human_username, &admin_token).await;
 
         let platform_login = server
             .post("/v1/auth/token")

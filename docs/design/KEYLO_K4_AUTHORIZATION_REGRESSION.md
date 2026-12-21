@@ -145,6 +145,25 @@ Docker PostgreSQL 17 + Mailpit 中通过 1/1，覆盖上述写操作负例、近
 更新幂等、后台任务状态和 audit actor。该结果只证明本地隔离环境，不表示生产部署或
 外部消费者验收。
 
+## Platform organization 写操作矩阵
+
+`POST /v1/admin/organizations`、`PUT /v1/admin/organizations/{organization_id}/status` 和
+`PUT /v1/admin/organizations/{organization_id}/memberships/{principal_id}` 已从
+`organization_admin_routes` 拆到 `human_admin_organization_mutation_routes`。三个写入口同时
+经过 `admin_authorization` 和 `human_platform_admin_authorization`；组织读取和
+`/v1/organizations/*` delegated 路由保持原有边界。
+
+| operation | machine token | human 无近期因子 | human 近期 TOTP | 语义和审计检查 |
+| --- | --- | --- | --- | --- |
+| `platform.organization.create` | 403 | 403 | 200 | 创建组织并记录具名用户 actor |
+| `platform.organization.status.update` | 403 | 403 | 200 | disabled/active 生命周期更新并记录具名用户 actor |
+| `platform.organization.membership.upsert` | 403 | 403 | 200 | customer 组织成员写入；external customer 写入 internal 组织返回 400 |
+
+独立 HTTP 回归 `organization_mutations_require_human_recent_factor_and_audit_actor` 已在
+Docker PostgreSQL 17 + Mailpit 中通过 1/1，覆盖机器拒绝、无近期因子拒绝、近期 TOTP、
+组织状态和成员写入、组织类型边界及 audit actor。该结果只证明本地隔离环境，不表示
+生产部署或外部消费者验收。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：
