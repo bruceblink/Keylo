@@ -5,6 +5,9 @@
 //! extension files remain in the temporary directory and are removed on drop.
 
 use keylo::{
+    private_ca_certificate_delivery::{
+        verify_certificate_delivery_artifact_at, verify_certificate_delivery_for_request_at,
+    },
     private_ca_chain::verify_certificate_chain_at,
     private_ca_csr::verify_csr_and_extract_extensions,
     private_ca_policy::{CertificateRequestPolicy, ProfileType},
@@ -311,4 +314,26 @@ async fn external_openssl_ca_interoperates_with_private_ca_helpers() {
     assert_eq!(verified_chain.length(), 3);
     assert_eq!(verified_chain.root_sha256().len(), 64);
     assert_eq!(verified_chain.leaf_sha256().len(), 64);
+
+    let verified_delivery = verify_certificate_delivery_for_request_at(
+        &chain,
+        verified_chain.leaf_sha256(),
+        &verified_csr,
+        validation_time,
+    )
+    .expect("OpenSSL leaf must bind to issued digest, subject and CSR SPKI");
+    assert_eq!(
+        verified_delivery.leaf_sha256(),
+        verified_chain.leaf_sha256()
+    );
+
+    let artifact = verify_certificate_delivery_artifact_at(
+        &chain,
+        verified_chain.leaf_sha256(),
+        &verified_csr,
+        validation_time,
+    )
+    .expect("OpenSSL leaf must produce an owned public artifact");
+    assert_eq!(artifact.chain_der().len(), 3);
+    assert_eq!(artifact.chain_der()[2], server_der.as_slice());
 }
