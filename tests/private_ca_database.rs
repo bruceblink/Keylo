@@ -140,6 +140,20 @@ async fn private_ca_core_records_enforce_scope_idempotency_and_lifecycle() -> an
     db::activate_certificate_profile(&pool, &profile.id)
         .await?
         .expect("profile must activate");
+    assert!(
+        sqlx::query("UPDATE certificate_profiles SET version = 2 WHERE id = $1")
+            .bind(&profile.id)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+    assert!(
+        sqlx::query("UPDATE trust_domains SET name = 'changed.test' WHERE id = $1")
+            .bind(&org_domain.id)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
     assert!(db::create_certificate_profile(
         &pool,
         CreateCertificateProfileParams {
@@ -190,6 +204,14 @@ async fn private_ca_core_records_enforce_scope_idempotency_and_lifecycle() -> an
     let order = db::create_certificate_order(&pool, order_params).await?;
     let duplicate_order = db::create_certificate_order(&pool, order_params).await?;
     assert_eq!(order.id, duplicate_order.id);
+    assert!(
+        sqlx::query("UPDATE certificate_orders SET request_digest = $2 WHERE id = $1",)
+            .bind(&order.id)
+            .bind("22".repeat(32))
+            .execute(&pool)
+            .await
+            .is_err()
+    );
     assert!(db::create_certificate_order(
         &pool,
         CreateCertificateOrderParams {
@@ -214,6 +236,13 @@ async fn private_ca_core_records_enforce_scope_idempotency_and_lifecycle() -> an
     )
     .await?;
     assert_eq!(certificate.status, "issued");
+    assert!(
+        sqlx::query("UPDATE issued_certificates SET serial_number = 'changed' WHERE id = $1")
+            .bind(&certificate.id)
+            .execute(&pool)
+            .await
+            .is_err()
+    );
     let revocation = db::revoke_certificate(
         &pool,
         RevokeCertificateParams {

@@ -195,6 +195,10 @@ DECLARE
     parent_organization TEXT;
     parent_status TEXT;
     tenant_status TEXT;
+    old_values JSONB;
+    new_values JSONB;
+    old_status TEXT;
+    new_status TEXT;
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'private CA records are immutable and cannot be deleted'
@@ -302,36 +306,109 @@ BEGIN
         RETURN NEW;
     END IF;
 
+    IF TG_OP = 'UPDATE' THEN
+        old_values := to_jsonb(OLD);
+        new_values := to_jsonb(NEW);
+        old_status := old_values ->> 'status';
+        new_status := new_values ->> 'status';
+        IF TG_TABLE_NAME = 'trust_domains' AND (
+            new_values ->> 'id' IS DISTINCT FROM old_values ->> 'id'
+            OR new_values ->> 'tenant_id' IS DISTINCT FROM old_values ->> 'tenant_id'
+            OR new_values ->> 'organization_id' IS DISTINCT FROM old_values ->> 'organization_id'
+            OR new_values ->> 'name' IS DISTINCT FROM old_values ->> 'name'
+        ) THEN
+            RAISE EXCEPTION 'trust-domain identity is immutable' USING ERRCODE = '55000';
+        ELSIF TG_TABLE_NAME = 'certificate_profiles' AND (
+            new_values ->> 'id' IS DISTINCT FROM old_values ->> 'id'
+            OR new_values ->> 'tenant_id' IS DISTINCT FROM old_values ->> 'tenant_id'
+            OR new_values ->> 'organization_id' IS DISTINCT FROM old_values ->> 'organization_id'
+            OR new_values ->> 'trust_domain_id' IS DISTINCT FROM old_values ->> 'trust_domain_id'
+            OR new_values ->> 'name' IS DISTINCT FROM old_values ->> 'name'
+            OR new_values ->> 'version' IS DISTINCT FROM old_values ->> 'version'
+            OR new_values ->> 'profile_type' IS DISTINCT FROM old_values ->> 'profile_type'
+        ) THEN
+            RAISE EXCEPTION 'certificate-profile identity is immutable' USING ERRCODE = '55000';
+        ELSIF TG_TABLE_NAME = 'issuer_providers' AND (
+            new_values ->> 'id' IS DISTINCT FROM old_values ->> 'id'
+            OR new_values ->> 'tenant_id' IS DISTINCT FROM old_values ->> 'tenant_id'
+            OR new_values ->> 'organization_id' IS DISTINCT FROM old_values ->> 'organization_id'
+            OR new_values ->> 'trust_domain_id' IS DISTINCT FROM old_values ->> 'trust_domain_id'
+            OR new_values ->> 'name' IS DISTINCT FROM old_values ->> 'name'
+            OR new_values ->> 'provider_type' IS DISTINCT FROM old_values ->> 'provider_type'
+        ) THEN
+            RAISE EXCEPTION 'issuer-provider identity is immutable' USING ERRCODE = '55000';
+        ELSIF TG_TABLE_NAME = 'certificate_enrollments' AND (
+            new_values ->> 'id' IS DISTINCT FROM old_values ->> 'id'
+            OR new_values ->> 'tenant_id' IS DISTINCT FROM old_values ->> 'tenant_id'
+            OR new_values ->> 'organization_id' IS DISTINCT FROM old_values ->> 'organization_id'
+            OR new_values ->> 'trust_domain_id' IS DISTINCT FROM old_values ->> 'trust_domain_id'
+            OR new_values ->> 'profile_id' IS DISTINCT FROM old_values ->> 'profile_id'
+            OR new_values ->> 'issuer_provider_id' IS DISTINCT FROM old_values ->> 'issuer_provider_id'
+            OR new_values ->> 'subject' IS DISTINCT FROM old_values ->> 'subject'
+            OR new_values ->> 'idempotency_key' IS DISTINCT FROM old_values ->> 'idempotency_key'
+        ) THEN
+            RAISE EXCEPTION 'certificate-enrollment identity is immutable' USING ERRCODE = '55000';
+        ELSIF TG_TABLE_NAME = 'certificate_orders' AND (
+            new_values ->> 'id' IS DISTINCT FROM old_values ->> 'id'
+            OR new_values ->> 'tenant_id' IS DISTINCT FROM old_values ->> 'tenant_id'
+            OR new_values ->> 'organization_id' IS DISTINCT FROM old_values ->> 'organization_id'
+            OR new_values ->> 'enrollment_id' IS DISTINCT FROM old_values ->> 'enrollment_id'
+            OR new_values ->> 'trust_domain_id' IS DISTINCT FROM old_values ->> 'trust_domain_id'
+            OR new_values ->> 'profile_id' IS DISTINCT FROM old_values ->> 'profile_id'
+            OR new_values ->> 'issuer_provider_id' IS DISTINCT FROM old_values ->> 'issuer_provider_id'
+            OR new_values ->> 'request_digest' IS DISTINCT FROM old_values ->> 'request_digest'
+            OR new_values ->> 'idempotency_key' IS DISTINCT FROM old_values ->> 'idempotency_key'
+        ) THEN
+            RAISE EXCEPTION 'certificate-order identity is immutable' USING ERRCODE = '55000';
+        ELSIF TG_TABLE_NAME = 'issued_certificates' AND (
+            new_values ->> 'id' IS DISTINCT FROM old_values ->> 'id'
+            OR new_values ->> 'tenant_id' IS DISTINCT FROM old_values ->> 'tenant_id'
+            OR new_values ->> 'organization_id' IS DISTINCT FROM old_values ->> 'organization_id'
+            OR new_values ->> 'order_id' IS DISTINCT FROM old_values ->> 'order_id'
+            OR new_values ->> 'trust_domain_id' IS DISTINCT FROM old_values ->> 'trust_domain_id'
+            OR new_values ->> 'profile_id' IS DISTINCT FROM old_values ->> 'profile_id'
+            OR new_values ->> 'serial_number' IS DISTINCT FROM old_values ->> 'serial_number'
+            OR new_values ->> 'certificate_sha256' IS DISTINCT FROM old_values ->> 'certificate_sha256'
+            OR new_values ->> 'subject' IS DISTINCT FROM old_values ->> 'subject'
+            OR new_values ->> 'not_before' IS DISTINCT FROM old_values ->> 'not_before'
+            OR new_values ->> 'not_after' IS DISTINCT FROM old_values ->> 'not_after'
+        ) THEN
+            RAISE EXCEPTION 'issued-certificate identity is immutable' USING ERRCODE = '55000';
+        ELSIF TG_TABLE_NAME = 'certificate_revocations' THEN
+            RAISE EXCEPTION 'certificate revocations are immutable' USING ERRCODE = '55000';
+        END IF;
+    END IF;
+
     IF TG_TABLE_NAME = 'trust_domains' AND (
-        OLD.status = 'retired' OR (OLD.status = 'disabled' AND NEW.status = 'active')
-        OR (OLD.status = 'active' AND NEW.status NOT IN ('active', 'disabled', 'retired'))
-        OR (OLD.status = 'disabled' AND NEW.status NOT IN ('disabled', 'retired'))
-        OR (OLD.status = 'retired' AND NEW.status <> 'retired')) THEN
+        old_status = 'retired' OR (old_status = 'disabled' AND new_status = 'active')
+        OR (old_status = 'active' AND new_status NOT IN ('active', 'disabled', 'retired'))
+        OR (old_status = 'disabled' AND new_status NOT IN ('disabled', 'retired'))
+        OR (old_status = 'retired' AND new_status <> 'retired')) THEN
         RAISE EXCEPTION 'invalid trust-domain lifecycle transition'
             USING ERRCODE = '23514';
     ELSIF TG_TABLE_NAME = 'certificate_profiles' AND (
-        (OLD.status = 'draft' AND NEW.status NOT IN ('draft', 'active', 'retired', 'revoked'))
-        OR (OLD.status = 'active' AND NEW.status NOT IN ('active', 'retired', 'revoked'))
-        OR (OLD.status IN ('retired', 'revoked') AND NEW.status <> OLD.status)) THEN
+        (old_status = 'draft' AND new_status NOT IN ('draft', 'active', 'retired', 'revoked'))
+        OR (old_status = 'active' AND new_status NOT IN ('active', 'retired', 'revoked'))
+        OR (old_status IN ('retired', 'revoked') AND new_status <> old_status)) THEN
         RAISE EXCEPTION 'invalid certificate-profile lifecycle transition'
             USING ERRCODE = '23514';
     ELSIF TG_TABLE_NAME = 'issuer_providers' AND (
-        (OLD.status = 'registered' AND NEW.status NOT IN ('registered', 'enabled', 'disabled', 'retired'))
-        OR (OLD.status = 'enabled' AND NEW.status NOT IN ('enabled', 'disabled', 'retired'))
-        OR (OLD.status = 'disabled' AND NEW.status NOT IN ('disabled', 'enabled', 'retired'))
-        OR (OLD.status = 'retired' AND NEW.status <> OLD.status)) THEN
+        (old_status = 'registered' AND new_status NOT IN ('registered', 'enabled', 'disabled', 'retired'))
+        OR (old_status = 'enabled' AND new_status NOT IN ('enabled', 'disabled', 'retired'))
+        OR (old_status = 'disabled' AND new_status NOT IN ('disabled', 'enabled', 'retired'))
+        OR (old_status = 'retired' AND new_status <> old_status)) THEN
         RAISE EXCEPTION 'invalid issuer-provider lifecycle transition'
             USING ERRCODE = '23514';
-    ELSIF TG_TABLE_NAME = 'certificate_enrollments' AND OLD.status IN ('rejected', 'cancelled', 'completed')
-          AND NEW.status <> OLD.status THEN
+    ELSIF TG_TABLE_NAME = 'certificate_enrollments' AND old_status IN ('rejected', 'cancelled', 'completed')
+          AND new_status <> old_status THEN
         RAISE EXCEPTION 'terminal enrollment cannot transition'
             USING ERRCODE = '23514';
-    ELSIF TG_TABLE_NAME = 'certificate_orders' AND OLD.status IN ('issued', 'failed', 'cancelled')
-          AND NEW.status <> OLD.status THEN
+    ELSIF TG_TABLE_NAME = 'certificate_orders' AND old_status IN ('issued', 'failed', 'cancelled')
+          AND new_status <> old_status THEN
         RAISE EXCEPTION 'terminal certificate order cannot transition'
             USING ERRCODE = '23514';
-    ELSIF TG_TABLE_NAME = 'issued_certificates' AND OLD.status IN ('revoked', 'superseded')
-          AND NEW.status <> OLD.status THEN
+    ELSIF TG_TABLE_NAME = 'issued_certificates' AND old_status IN ('revoked', 'superseded')
+          AND new_status <> old_status THEN
         RAISE EXCEPTION 'terminal certificate cannot transition'
             USING ERRCODE = '23514';
     END IF;
