@@ -40,6 +40,9 @@ pub enum SignerIpcError {
     SocketPathOccupied,
     SocketOwnerMismatch,
     SocketPermission(io::Error),
+    SocketParentNotDirectory,
+    SocketParentOwnerMismatch,
+    SocketParentPermission,
     PeerIdentityUnavailable(io::Error),
     PeerIdentityUnsupported,
     PeerIdentityMismatch { expected: u32, actual: u32 },
@@ -72,6 +75,15 @@ impl fmt::Display for SignerIpcError {
             }
             Self::SocketPermission(_) => {
                 formatter.write_str("private_ca_signer_ipc_socket_permission")
+            }
+            Self::SocketParentNotDirectory => {
+                formatter.write_str("private_ca_signer_ipc_socket_parent_not_directory")
+            }
+            Self::SocketParentOwnerMismatch => {
+                formatter.write_str("private_ca_signer_ipc_socket_parent_owner_mismatch")
+            }
+            Self::SocketParentPermission => {
+                formatter.write_str("private_ca_signer_ipc_socket_parent_permission")
             }
             Self::PeerIdentityUnavailable(_) => {
                 formatter.write_str("private_ca_signer_ipc_peer_identity_unavailable")
@@ -116,6 +128,9 @@ impl Error for SignerIpcError {
             }
             Self::SocketPathOccupied
             | Self::SocketOwnerMismatch
+            | Self::SocketParentNotDirectory
+            | Self::SocketParentOwnerMismatch
+            | Self::SocketParentPermission
             | Self::PeerIdentityUnsupported
             | Self::PeerIdentityMismatch { .. }
             | Self::Timeout => None,
@@ -126,14 +141,16 @@ impl Error for SignerIpcError {
 
 /// Bind a signer Unix socket with private owner-only permissions.
 ///
-/// The parent directory must already exist and must be protected by the
-/// caller. An existing path is removed only when it is an owner-matching Unix
-/// socket. Regular files, directories, symlinks, and sockets owned by another
-/// user fail closed. The listener is discarded if the socket cannot be set and
-/// rechecked at mode `0600`; this function does not authenticate the peer or
-/// eliminate all filesystem races outside a protected parent directory.
+/// The parent directory must already exist, be owned by the current effective
+/// user, and grant no group/other permissions. An existing path is removed
+/// only when it is an owner-matching Unix socket. Regular files, directories,
+/// symlinks, and sockets owned by another user fail closed. The listener is
+/// discarded if the socket cannot be set and rechecked at mode `0600`; this
+/// function does not authenticate the peer or eliminate all filesystem races
+/// outside the protected parent directory.
 #[cfg(unix)]
 pub fn bind_private_socket(path: &Path) -> Result<UnixListener, SignerIpcError> {
+    validate_socket_parent(path)?;
     remove_owned_stale_socket(path)?;
     let listener = UnixListener::bind(path).map_err(SignerIpcError::Bind)?;
     if let Err(error) = set_and_verify_socket_permissions(path) {
@@ -142,6 +159,25 @@ pub fn bind_private_socket(path: &Path) -> Result<UnixListener, SignerIpcError> 
         return Err(error);
     }
     Ok(listener)
+}
+
+#[cfg(unix)]
+fn validate_socket_parent(path: &Path) -> Result<(), SignerIpcError> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .ok_or(SignerIpcError::SocketParentNotDirectory)?;
+    let metadata = std::fs::symlink_metadata(parent).map_err(SignerIpcError::Bind)?;
+    if !metadata.file_type().is_dir() {
+        return Err(SignerIpcError::SocketParentNotDirectory);
+    }
+    if metadata.uid() != current_user_id() {
+        return Err(SignerIpcError::SocketParentOwnerMismatch);
+    }
+    if metadata.permissions().mode() & 0o077 != 0 {
+        return Err(SignerIpcError::SocketParentPermission);
+    }
+    Ok(())
 }
 
 #[cfg(unix)]

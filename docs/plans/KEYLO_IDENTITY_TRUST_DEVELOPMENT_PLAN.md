@@ -239,6 +239,8 @@ T4.2 合成结果边界已完成：`src/private_ca_synthetic_signer.rs` 提供 `
 
 IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙箱，也不提供跨主机认证；`bind_private_socket` 已设置 `0600` owner-only 权限并只处理当前用户拥有的 stale Unix socket，`serve_one_for_user` 提供 opt-in 的同主机 peer euid 检查。部署调用方必须把 socket 放在受限目录中，配置仅 control-plane 与 signer 服务账户可访问的 ACL，让 signer 运行在独立进程和最小权限账户中，并禁止把该 Unix socket 暴露为网络 listener。当前未验证 socket ACL/进程隔离、跨用户/跨主机认证、操作系统或硬件故障恢复、真实 CA 私钥保护、RootCertStore、生产 PEM/DER 交付或 KMS/HSM provider 互操作；这些检查仍是下一项 T4.2 验收范围。
 
+本次追加 T4.2 signer socket 父目录权限边界：`bind_private_socket` 在绑定前检查父路径是当前用户拥有的目录，并拒绝任何 group/other 权限；普通文件、符号链接、公开目录和非目录父路径返回稳定错误，受限 `0700` 目录保持正常绑定。`tests/private_ca_signer_socket.rs` 7/7 通过，覆盖 `0600` socket、stale socket、占位路径保护、父目录模式和非目录父路径。该检查只覆盖当前 Unix 主机的文件模式和 euid，不配置服务账户、ACL、沙箱、跨主机认证、Windows named pipe 或故障恢复。
+
 本次追加 T4.2 PostgreSQL 并发提交验收：`tests/private_ca_issuance_concurrency.rs` 为同一个 pending order 同时发起两个 `submit_synthetic_certificate_issuance` 调用。两个调用使用相同的已验证 CSR 元数据、SyntheticCertificateSigner 结果和有效期；数据库 order 行锁使一个调用插入 issued metadata，另一个调用走 exact replay，并返回同一个 `issued_certificates.id`。测试随后检查该 order 只有一条 issued 记录、状态保持 `issued`，以及变更有效期的 replay 被拒绝且不增加记录。使用本机 Docker `postgres:17-alpine`，宿主端口 `127.0.0.1:55435`，命令 `TEST_DATABASE_URL=postgres://postgres:<temporary-password>@127.0.0.1:55435/keylo_test cargo test --locked --test private_ca_issuance_concurrency -- --ignored --nocapture`，结果为 1/1；测试数据库服务和临时密码在验收后清理。
 
 该并发证据只覆盖 metadata-only SyntheticCertificateSigner 与单个 PostgreSQL 17 实例的事务锁定。它不证明真实 signer 进程、socket ACL、跨进程权限、真实 CA 私钥、响应前崩溃、崩溃恢复、RootCertStore、PEM/DER 证书交付或 KMS/HSM provider 互操作。
