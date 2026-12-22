@@ -5,9 +5,12 @@
 //! owns the Redis connection and passes the validated events to
 //! [`MachineConnectionRuntime::apply_revocation_event`](crate::machine_connection_runtime::MachineConnectionRuntime::apply_revocation_event).
 
-use crate::machine_connection_runtime::{MachineConnectionRuntimeError, MachineRevocationEvent};
+use crate::machine_connection::MachineRevocationResult;
+use crate::machine_connection_runtime::{
+    MachineConnectionRuntime, MachineConnectionRuntimeError, MachineRevocationEvent,
+};
 use redis::{streams::StreamReadOptions, AsyncCommands};
-use std::fmt;
+use std::{fmt, time::Duration};
 
 /// Versioned Redis Streams key for machine certificate revocation events.
 pub const MACHINE_REVOCATION_STREAM: &str = "keylo:machine-revocation-stream:v1";
@@ -37,6 +40,19 @@ impl MachineRevocationStreamPage {
         }
     }
 
+    /// Construct a page for a caller that already owns validated events.
+    ///
+    /// The cursor is checked with the same strict grammar used by Redis
+    /// reads. Events are already validated by `MachineRevocationEvent` and are
+    /// applied in the order provided.
+    pub fn from_parts(
+        next_cursor: impl Into<String>,
+        events: Vec<MachineRevocationEvent>,
+    ) -> Result<Self, MachineRevocationStreamError> {
+        let next_cursor = validate_cursor(&next_cursor.into())?;
+        Ok(Self::new(next_cursor, events))
+    }
+
     /// Return the last consumed Redis entry ID, or the input cursor when empty.
     pub fn next_cursor(&self) -> &str {
         &self.next_cursor
@@ -50,6 +66,37 @@ impl MachineRevocationStreamPage {
     /// Consume the page and return its cursor and events.
     pub fn into_parts(self) -> (String, Vec<MachineRevocationEvent>) {
         (self.next_cursor, self.events)
+    }
+}
+
+/// Result of applying one bounded stream page to a local runtime.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MachineRevocationReplayReport {
+    next_cursor: String,
+    event_count: usize,
+    applied_count: usize,
+    stale_count: usize,
+}
+
+impl MachineRevocationReplayReport {
+    /// Return the cursor that the caller can use for the next page.
+    pub fn next_cursor(&self) -> &str {
+        &self.next_cursor
+    }
+
+    /// Return the number of events in the applied page.
+    pub const fn event_count(&self) -> usize {
+        self.event_count
+    }
+
+    /// Return the number of events that advanced the local revocation state.
+    pub const fn applied_count(&self) -> usize {
+        self.applied_count
+    }
+
+    /// Return the number of duplicate or older events ignored by the runtime.
+    pub const fn stale_count(&self) -> usize {
+        self.stale_count
     }
 }
 
@@ -184,6 +231,49 @@ pub async fn read_after(
     }
 
     Ok(MachineRevocationStreamPage::new(next_cursor, events))
+}
+
+/// Apply one already-read page in Redis order.
+///
+/// This function does not read Redis or start a task. The caller controls the
+/// page cursor, retry policy, and drain timeout. A runtime error stops the page
+/// before the cursor is returned, so the caller can retry from the last known
+/// cursor without silently skipping an event.
+pub fn apply_page(
+    runtime: &MachineConnectionRuntime,
+    page: &MachineRevocationStreamPage,
+    drain_timeout: Duration,
+) -> Result<MachineRevocationReplayReport, MachineRevocationStreamError> {
+    let mut applied_count = 0;
+    let mut stale_count = 0;
+    for event in page.events() {
+        match runtime.apply_revocation_event(event, drain_timeout)? {
+            MachineRevocationResult::Applied { .. } => applied_count += 1,
+            MachineRevocationResult::IgnoredStale { .. } => stale_count += 1,
+        }
+    }
+    Ok(MachineRevocationReplayReport {
+        next_cursor: page.next_cursor().to_owned(),
+        event_count: page.events().len(),
+        applied_count,
+        stale_count,
+    })
+}
+
+/// Read and apply one bounded stream page.
+///
+/// The caller owns the cursor and decides whether and when to retry after a
+/// Redis error. This function performs no background work and does not query
+/// the database.
+pub async fn replay_page(
+    client: &redis::Client,
+    runtime: &MachineConnectionRuntime,
+    last_id: &str,
+    count: usize,
+    drain_timeout: Duration,
+) -> Result<MachineRevocationReplayReport, MachineRevocationStreamError> {
+    let page = read_after(client, last_id, count).await?;
+    apply_page(runtime, &page, drain_timeout)
 }
 
 fn encode_event(event: &MachineRevocationEvent) -> Result<String, MachineRevocationStreamError> {
