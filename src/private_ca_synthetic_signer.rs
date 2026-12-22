@@ -41,10 +41,12 @@ impl SyntheticCertificateSigner {
     pub fn issuer_namespace(&self) -> &str {
         &self.issuer_namespace
     }
-}
 
-impl RestrictedCertificateSigner for SyntheticCertificateSigner {
-    fn sign(
+    /// Derive the deterministic metadata that this test signer expects for a
+    /// request. This is exposed so the issuance boundary can compare the
+    /// signer result with an independently named expected-result operation
+    /// before recording metadata as issued.
+    pub fn expected_result(
         &self,
         request: &CertificateSignRequest,
     ) -> Result<CertificateSignResult, SignerBoundaryError> {
@@ -53,6 +55,15 @@ impl RestrictedCertificateSigner for SyntheticCertificateSigner {
         let serial_number = derive_hex(SERIAL_DOMAIN, &self.issuer_namespace, request);
         let certificate_sha256 = derive_hex(CERTIFICATE_DOMAIN, &self.issuer_namespace, request);
         CertificateSignResult::new(&serial_number, &certificate_sha256)
+    }
+}
+
+impl RestrictedCertificateSigner for SyntheticCertificateSigner {
+    fn sign(
+        &self,
+        request: &CertificateSignRequest,
+    ) -> Result<CertificateSignResult, SignerBoundaryError> {
+        self.expected_result(request)
     }
 }
 

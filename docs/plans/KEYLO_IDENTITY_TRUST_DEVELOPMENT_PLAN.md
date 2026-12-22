@@ -219,6 +219,10 @@ T4.2 合成结果边界已完成：`src/private_ca_synthetic_signer.rs` 提供 `
 
 该 T4.2 追加切片仍未完成真实 CA 生成、PostgreSQL 双进程签发、崩溃恢复、RootCertStore 运行时接入、生产证书交付和真实 provider 互操作。
 
+本次新增 T4.2 受限 metadata-only 提交切片：`src/private_ca_issuance.rs` 的 `prepare_certificate_issuance` 在通用 `RestrictedCertificateSigner` 边界执行 subject 和 CSR SPKI `public_key_sha256` 一致性检查；`submit_synthetic_certificate_issuance` 只接受 `SyntheticCertificateSigner`，先比较确定性 signer 结果，再调用 `src/db/private_ca_issuance.rs` 的单事务提交函数。提交函数锁定 order，核对 `request_digest`、enrollment subject/profile/trust-domain/provider、scope、provider 类型和状态、profile/domain 生命周期及 validity，再将 order 从 pending/processing 更新为 issued 并插入 metadata。已加入纯 Rust subject mismatch、public-key digest mismatch、signer unavailable fail-closed、result mapping 和 invalid-validity 测试。`tests/private_ca_issuance.rs` 已加入 PostgreSQL 17 ignored 验收，覆盖真实 CSR fixture、verify_csr、SyntheticCertificateSigner、order pending→issued、exact replay 和变更 replay 不重复写入；因当前环境没有 `TEST_DATABASE_URL`，该数据库验收本次未执行。
+
+该提交切片只保存 serial、`certificate_sha256`、subject 和 validity 等 metadata。它不生成或保存 DER/PEM，不验证或声称 `certificate_sha256` 对应真实证书。真实 CA/证书链交付、隔离 signer 双进程、崩溃恢复、RootCertStore 运行时接入、生产证书交付和真实 provider 互操作仍未完成。
+
 切片 T4.2：离线生成测试根，授权 online intermediate；隔离 signer 进程、私钥独立保管，CSR 持钥证明及服务端名称/扩展授权，受限签发，一次性 bootstrap，证书链验证和提交后交付。支持内部服务器与机器 leaf profile。仅在独立 provider 互操作与安全测试通过时声明相应 HSM/KMS 支持，不把软件密钥作为所有生产场景的强制方案。
 
 退出：合成 CA 与实际 PostgreSQL 17 双进程签发，隔离权限、重复/竞争、重复 serial、未知签名结果、事务失败、崩溃恢复、越权/危险 CSR 扩展、任意签名请求、私钥泄露路径、跨租户/环境、审批伪造、signer 不可用、签发响应前崩溃、审计原子性均通过。备份还原验证不会隐式重置根/签发状态。无法证明密钥隔离或未知结果安全处理则阻塞。

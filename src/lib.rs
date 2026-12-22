@@ -34,6 +34,7 @@ pub mod mtls_trust_bundle_runtime;
 pub mod operation_pdp;
 pub mod private_ca_chain;
 pub mod private_ca_csr;
+pub mod private_ca_issuance;
 pub mod private_ca_policy;
 pub mod private_ca_signer;
 pub mod private_ca_synthetic_signer;
