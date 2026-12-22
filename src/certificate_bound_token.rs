@@ -74,7 +74,21 @@ impl CertificateThumbprint {
     /// or the expected/actual thumbprint in the error text.
     pub fn matches_leaf_der(&self, leaf_der: &[u8]) -> Result<(), CertificateBoundTokenError> {
         let actual = Self::from_leaf_der(leaf_der)?;
-        if self.digest == actual.digest {
+        if digests_match(&self.digest, &actual.digest) {
+            Ok(())
+        } else {
+            Err(CertificateBoundTokenError::ThumbprintMismatch)
+        }
+    }
+
+    /// Compare this binding to the lowercase hexadecimal SHA-256 digest
+    /// recorded by already verified transport evidence.
+    ///
+    /// The digest must contain exactly 64 lowercase hexadecimal characters.
+    /// This method does not parse a certificate or establish TLS trust.
+    pub fn matches_sha256_hex(&self, leaf_digest: &str) -> Result<(), CertificateBoundTokenError> {
+        let actual = decode_sha256_hex(leaf_digest)?;
+        if digests_match(&self.digest, &actual) {
             Ok(())
         } else {
             Err(CertificateBoundTokenError::ThumbprintMismatch)
@@ -108,6 +122,17 @@ pub fn verify_x5t_s256(leaf_der: &[u8], expected: &str) -> Result<(), Certificat
     CertificateThumbprint::parse(expected)?.matches_leaf_der(leaf_der)
 }
 
+/// Compare a token `x5t#S256` value with a verified leaf SHA-256 hex digest.
+///
+/// The caller must obtain `leaf_digest` from an authenticated transport
+/// context. This helper does not grant authorization or validate the context.
+pub fn verify_x5t_s256_hex_digest(
+    leaf_digest: &str,
+    expected: &str,
+) -> Result<(), CertificateBoundTokenError> {
+    CertificateThumbprint::parse(expected)?.matches_sha256_hex(leaf_digest)
+}
+
 /// Errors returned by the certificate binding primitive.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CertificateBoundTokenError {
@@ -115,6 +140,7 @@ pub enum CertificateBoundTokenError {
     InvalidEncoding,
     NonCanonicalEncoding,
     InvalidLength,
+    InvalidLeafDigest,
     ThumbprintMismatch,
 }
 
@@ -125,6 +151,7 @@ impl fmt::Display for CertificateBoundTokenError {
             Self::InvalidEncoding => "certificate_bound_token_thumbprint_encoding_invalid",
             Self::NonCanonicalEncoding => "certificate_bound_token_thumbprint_noncanonical",
             Self::InvalidLength => "certificate_bound_token_thumbprint_length_invalid",
+            Self::InvalidLeafDigest => "certificate_bound_token_leaf_digest_invalid",
             Self::ThumbprintMismatch => "certificate_bound_token_thumbprint_mismatch",
         };
         formatter.write_str(message)
@@ -132,6 +159,41 @@ impl fmt::Display for CertificateBoundTokenError {
 }
 
 impl std::error::Error for CertificateBoundTokenError {}
+
+fn decode_sha256_hex(value: &str) -> Result<[u8; 32], CertificateBoundTokenError> {
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(CertificateBoundTokenError::InvalidLeafDigest);
+    }
+
+    let bytes = value.as_bytes();
+    let mut digest = [0_u8; 32];
+    let (pairs, remainder) = bytes.as_chunks::<2>();
+    debug_assert!(remainder.is_empty());
+    for (index, pair) in pairs.iter().enumerate() {
+        digest[index] = (hex_nibble(pair[0]) << 4) | hex_nibble(pair[1]);
+    }
+    Ok(digest)
+}
+
+fn hex_nibble(byte: u8) -> u8 {
+    match byte {
+        b'0'..=b'9' => byte - b'0',
+        b'a'..=b'f' => byte - b'a' + 10,
+        _ => unreachable!("decode_sha256_hex validates every character"),
+    }
+}
+
+fn digests_match(left: &[u8; 32], right: &[u8; 32]) -> bool {
+    let mut difference = 0_u8;
+    for (left_byte, right_byte) in left.iter().zip(right) {
+        difference |= left_byte ^ right_byte;
+    }
+    difference == 0
+}
 
 #[cfg(test)]
 mod tests {

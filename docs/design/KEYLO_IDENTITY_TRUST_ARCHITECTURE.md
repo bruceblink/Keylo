@@ -38,7 +38,7 @@ Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与
 
 `src/mtls_trust_bundle_runtime.rs` 提供显式的运行时 trust bundle 版本容器。调用方必须提交递增版本、scope、TrustDomain 和 PEM bundle；组件先复用 `mtls_trust_bundle` 的 hash、数量、PEM、重复证书和 RootCertStore 校验，再以原子 snapshot 替换 `Arc<RootCertStore>`。发布失败时保留旧 bundle。该容器不接入数据库、文件监视或跨进程分发。
 
-`src/certificate_bound_token.rs` 只处理 RFC 8705 `cnf.x5t#S256` 的基础绑定值：从调用方已经验证的 leaf DER 计算 SHA-256 并使用无填充 base64url 编码，严格解析 32 字节摘要，并比较实际 leaf DER。错误不包含证书内容或摘要值。该模块不发行或解析 JWT，不接入现有 service token、HTTP route、资源服务器或 mTLS proof，也不授予授权；证书绑定仍必须在后续切片中结合真实 TLS 对端、Token 签名、audience、expiry、scope 和权限检查完成。
+`src/certificate_bound_token.rs` 只处理 RFC 8705 `cnf.x5t#S256` 的基础绑定值：从调用方已经验证的 leaf DER 计算 SHA-256 并使用无填充 base64url 编码，严格解析 32 字节摘要，并比较实际 leaf DER；也提供对 `VerifiedPeerContext`/`MachineMtlsConnectionInfo` 已记录的 64 位小写十六进制 leaf 摘要的严格比较。比较使用固定长度字节累积，错误不包含证书内容或摘要值。该模块不发行或解析 JWT，不接入现有 service token、HTTP route、资源服务器或 mTLS proof，也不授予授权；证书绑定仍必须在后续切片中结合真实 TLS 对端、Token 签名、audience、expiry、scope 和权限检查完成。
 
 ## 3. 体系结构与信任边界
 
