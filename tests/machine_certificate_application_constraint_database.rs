@@ -362,6 +362,24 @@ async fn machine_certificate_application_constraints_fail_closed_and_enforce_rls
         .is_none(),
         "disabled application must fail closed"
     );
+    sqlx::query("UPDATE applications SET status = 'archived' WHERE id = $1")
+        .bind(&application_a)
+        .execute(&pool)
+        .await?;
+    assert!(
+        resolve_machine_certificate_application_identity(
+            &pool,
+            &binding.certificate_sha256,
+            &candidate,
+            Some(&organization_a),
+            &application_a,
+            "read",
+            "application-api",
+        )
+        .await?
+        .is_none(),
+        "archived application must fail closed"
+    );
     sqlx::query("UPDATE applications SET status = 'active' WHERE id = $1")
         .bind(&application_a)
         .execute(&pool)
