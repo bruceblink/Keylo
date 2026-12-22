@@ -19,6 +19,7 @@ pub mod mail;
 pub mod middleware;
 pub mod mode_manifest;
 pub mod models;
+pub mod mtls;
 pub mod operation_pdp;
 pub mod provider_credentials;
 pub mod provider_keyring_file;
