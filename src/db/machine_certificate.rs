@@ -6,6 +6,7 @@ use crate::models::{
     CreateMachineCertificateBindingParams, MachineCertificateBinding,
     MACHINE_CERTIFICATE_STATUS_DISABLED, MACHINE_CERTIFICATE_STATUS_REVOKED,
 };
+use crate::mtls_identity::SpiffeUriSanCandidate;
 
 const SELECT_BINDING: &str = "SELECT machine_certificate_bindings.id,
     machine_certificate_bindings.principal_id, machine_certificate_bindings.tenant_id,
@@ -156,6 +157,51 @@ pub async fn lookup_active_machine_certificate_binding(
                 OR (organization.status = 'active' AND tenant.status = 'active'))"
     )))
     .bind(fingerprint)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(binding)
+}
+
+/// Resolve a verified transport fingerprint and URI SAN candidate to a stable
+/// device/service Principal in one exact organization scope. The caller must
+/// obtain the fingerprint from `VerifiedPeerContext`; this function never
+/// treats the fingerprint as a Principal identifier.
+pub async fn lookup_active_machine_certificate_binding_for_candidate(
+    pool: &PgPool,
+    leaf_certificate_sha256: &str,
+    candidate: &SpiffeUriSanCandidate,
+    organization_id: Option<&str>,
+) -> Result<Option<MachineCertificateBinding>> {
+    let fingerprint = normalize_fingerprint(leaf_certificate_sha256)?;
+    let expected_organization_id = organization_id
+        .map(|value| required_text(value, "certificate_organization_id", 255))
+        .transpose()?;
+    let canonical_uri = candidate.canonical_uri();
+    let mut transaction = global_transaction(pool).await?;
+    let binding = sqlx::query_as::<_, MachineCertificateBinding>(sqlx::AssertSqlSafe(format!(
+        "{SELECT_BINDING}
+         INNER JOIN principals AS principal ON principal.id = machine_certificate_bindings.principal_id
+         LEFT JOIN organizations AS organization ON organization.id = machine_certificate_bindings.organization_id
+         LEFT JOIN tenants AS tenant ON tenant.id = machine_certificate_bindings.tenant_id
+         WHERE machine_certificate_bindings.certificate_sha256 = $1
+           AND machine_certificate_bindings.uri_san = $2
+           AND machine_certificate_bindings.trust_domain = $3
+           AND machine_certificate_bindings.workload_path = $4
+           AND machine_certificate_bindings.organization_id IS NOT DISTINCT FROM $5
+           AND machine_certificate_bindings.status = 'active'
+           AND machine_certificate_bindings.not_before <= NOW()
+           AND machine_certificate_bindings.not_after > NOW()
+           AND principal.principal_type IN ('device', 'service')
+           AND principal.active = TRUE
+           AND (machine_certificate_bindings.organization_id IS NULL
+                OR (organization.status = 'active' AND tenant.status = 'active'))"
+    )))
+    .bind(fingerprint)
+    .bind(canonical_uri)
+    .bind(candidate.trust_domain())
+    .bind(candidate.workload_path())
+    .bind(expected_organization_id)
     .fetch_optional(&mut *transaction)
     .await?;
     transaction.commit().await?;

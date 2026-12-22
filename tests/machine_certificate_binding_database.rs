@@ -3,8 +3,9 @@ use keylo::db::{
     create_device, create_machine_certificate_binding, create_service_client,
     disable_machine_certificate_binding, get_machine_certificate_binding, init_db_pool,
     list_machine_certificate_bindings, lookup_active_machine_certificate_binding,
-    revoke_machine_certificate_binding, run_migrations, set_tenant_context_for_organization,
-    CreateDeviceParams, CreateServiceClientParams,
+    lookup_active_machine_certificate_binding_for_candidate, revoke_machine_certificate_binding,
+    run_migrations, set_tenant_context_for_organization, CreateDeviceParams,
+    CreateServiceClientParams,
 };
 use keylo::models::CreateMachineCertificateBindingParams;
 use keylo::mtls_identity::parse_spiffe_uri;
@@ -252,6 +253,28 @@ async fn machine_certificate_bindings_enforce_scope_rotation_and_rls() -> anyhow
         organization_binding.organization_id.as_deref(),
         Some(organization_a.as_str())
     );
+    let organization_candidate =
+        parse_spiffe_uri(&organization_binding.uri_san).expect("binding URI candidate must parse");
+    let resolved_organization = lookup_active_machine_certificate_binding_for_candidate(
+        &pool,
+        &organization_binding.certificate_sha256,
+        &organization_candidate,
+        Some(&organization_a),
+    )
+    .await?
+    .expect("matching candidate must resolve the stable organization Principal");
+    assert_eq!(resolved_organization.principal_id, organization_device);
+    assert!(
+        lookup_active_machine_certificate_binding_for_candidate(
+            &pool,
+            &organization_binding.certificate_sha256,
+            &organization_candidate,
+            Some(&organization_b),
+        )
+        .await?
+        .is_none(),
+        "cross-organization candidate resolution must fail closed"
+    );
 
     let service_params = OwnedBindingParams::new(
         &organization_service,
@@ -265,6 +288,20 @@ async fn machine_certificate_bindings_enforce_scope_rotation_and_rls() -> anyhow
         .await
         .expect("organization service certificate binding must succeed");
     assert_eq!(service_binding.principal_id, organization_service);
+
+    let mismatched_candidate = parse_spiffe_uri("spiffe://example.test/workload/other")
+        .expect("mismatched candidate must parse");
+    assert!(
+        lookup_active_machine_certificate_binding_for_candidate(
+            &pool,
+            &service_binding.certificate_sha256,
+            &mismatched_candidate,
+            Some(&organization_a),
+        )
+        .await?
+        .is_none(),
+        "candidate URI mismatch must fail closed"
+    );
 
     let duplicate_params = OwnedBindingParams::new(
         &platform_device,

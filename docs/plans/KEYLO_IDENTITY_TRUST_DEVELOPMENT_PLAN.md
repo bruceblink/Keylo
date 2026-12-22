@@ -123,7 +123,9 @@ T2.1 第一切片已完成独立 mTLS listener 边界：`src/mtls.rs` 提供 `Mt
 
 `machine_certificate_bindings` 持久化切片已完成：migration `20261225120000_add_machine_certificate_bindings.sql` 保存稳定 device/service Principal、Tenant/Organization scope、TrustDomain、workload path、URI SAN、证书 SHA-256、有效期和 active/revoked/disabled 状态；复合 scope 外键、唯一指纹、范围触发器和 FORCE RLS 保持证书为可轮换凭据，不把指纹作为 Principal。`create_machine_certificate_binding`、列表、有效绑定查询、撤销、禁用和读取 API 只在 Global transaction 内运行，并拒绝 inactive/revoked/expired Principal、Organization/Tenant、跨组织 scope 和重复指纹。隔离 PostgreSQL 17 + Mailpit targeted test `machine_certificate_bindings_enforce_scope_rotation_and_rls` 1/1 已通过，覆盖 migration rerun、platform/organization/service binding、证书轮换、状态拒绝、重复指纹、跨组织拒绝和 RLS scope cleanup。该切片尚未接入 mTLS listener、业务路由或授权决策。
 
-T2.1 剩余范围是可信 bundle 版本、URI SAN candidate 到 Principal/TrustDomain 的显式注册映射、租户/应用约束和 machine identity 状态。后续切片继续使用合成 fixture 和真实跨进程服务，不依赖本地 CA 签发；初始化信任、缺失状态 fail closed，按 T0 上界管理过期/状态、连接隔离与排空。
+`lookup_active_machine_certificate_binding_for_candidate` 已把 `VerifiedPeerContext` 提供的 leaf 指纹、canonical URI SAN candidate 和期望 Organization scope 与 active binding 做严格匹配，并返回稳定 `principal_id`；candidate、状态、有效期、Principal/Organization/Tenant 任一不匹配都失败关闭。该解析仍是独立服务层能力，不接入业务路由或 PEP/PDP。
+
+T2.1 剩余范围是可信 bundle 版本、撤销传播、租户/应用约束和 machine identity 状态，以及业务 PEP/PDP 接入。后续切片继续使用合成 fixture 和真实跨进程服务，不依赖本地 CA 签发；初始化信任、缺失状态 fail closed，按 T0 上界管理过期/状态、连接隔离与排空。
 
 切片 T2.2：通过 PEP/PDP 将证书认证结果与逐 API 的 RBAC+ABAC 链连接；完成机器证书注册/禁用/轮换数据及管理界面。只有独立验证代理链后才启用 RFC 9440 转发模式，否则继续仅原生 mTLS。
 
@@ -171,4 +173,4 @@ T2.1 剩余范围是可信 bundle 版本、URI SAN candidate 到 Principal/Trust
 
 ## 11. 当前下一步
 
-设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1/T1.2 本机范围和 T2.1 transport、URI SAN candidate、machine certificate binding 切片已完成。下一项是补齐可信 bundle 版本和 URI SAN candidate 到稳定 Principal 的显式注册映射，再单独评审业务 PEP/PDP 接入。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。
+设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1/T1.2 本机范围和 T2.1 transport、URI SAN candidate、machine certificate binding、candidate→stable Principal resolver 切片已完成。下一项是补齐可信 bundle 版本、撤销传播和租户/应用约束，再单独评审业务 PEP/PDP 接入。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。
