@@ -219,11 +219,13 @@ T4.2 合成结果边界已完成：`src/private_ca_synthetic_signer.rs` 提供 `
 
 本次 T4.2 证书链验证最小切片已完成：`src/private_ca_chain.rs` 接受固定 root→intermediate→leaf DER 链，拒绝空链、短链、过长链、重复证书、单证书或总链超限以及每个 DER 的外层 trailing bytes。验证器固定接受 RSA PKCS#1 SHA-256/384/512 以及匹配 P-256/P-384 曲线的 ECDSA SHA-256/384 签名，检查 TBS 与外层签名算法一致，验证 root 自签名、每个 child 使用 parent 公钥的签名、Issuer/Subject raw name 关系、注入时间的 Validity、父子有效期包含关系、critical BasicConstraints、CA 角色和 KeyUsage；仅允许 BasicConstraints 与 KeyUsage 两类已处理的 critical extension，其它 critical extension fail closed，并只返回链长度及 root/leaf SHA-256。测试 fixture 只包含 OpenSSL 生成的 DER 公共证书，不包含私钥。该模块只解析调用方提供的公有 DER，不保存或输出 DER/PEM，不读取私钥，不接入 signer/KMS/HSM/RootCertStore/DB。
 
-该 T4.2 追加切片仍未完成真实 CA 生成、PostgreSQL 双进程签发、崩溃恢复、RootCertStore 运行时接入、生产证书交付和真实 provider 互操作。
+本次新增 T4.2 OpenSSL 外部 CA 互操作验收已在本机通过 1/1：`tests/private_ca_openssl_interop_acceptance.rs` 使用实际 `openssl` 进程在每次测试临时目录生成 RSA-2048 root CA、online intermediate、server leaf key/CSR/certificate，并把 CSR/证书转换为 DER。测试先由 OpenSSL 验证 root→intermediate→leaf 链，再调用 `verify_csr_and_extract_extensions` 验证 CSR Proof-of-Possession 和固定 SAN/EKU/KeyUsage/BasicConstraints，调用 `CertificateRequestPolicy::validate_csr_extensions` 的 server profile，最后调用 `verify_certificate_chain_at` 检查签名、Issuer/Subject、有效期和顺序。命令为 `cargo test --locked --test private_ca_openssl_interop_acceptance -- --ignored --nocapture`，结果为 1/1。所有 key/PEM/CSR/DER/扩展文件只在临时目录存在并在测试结束删除；测试不写数据库，不接入生产 RootCertStore、KMS/HSM 或 HTTP 路由。
+
+该 T4.2 追加切片仍未完成真实生产 CA、隔离 signer 双进程、PostgreSQL 双进程签发、崩溃恢复、RootCertStore 运行时接入、生产证书交付和真实 provider 互操作。
 
 本次新增 T4.2 受限 metadata-only 提交切片：`src/private_ca_issuance.rs` 的 `prepare_certificate_issuance` 在通用 `RestrictedCertificateSigner` 边界执行 subject 和 CSR SPKI `public_key_sha256` 一致性检查；`submit_synthetic_certificate_issuance` 只接受 `SyntheticCertificateSigner`，先比较确定性 signer 结果，再调用 `src/db/private_ca_issuance.rs` 的单事务提交函数。提交函数锁定 order，核对 `request_digest`、enrollment subject/profile/trust-domain/provider、scope、provider 类型和状态、profile/domain 生命周期及 validity，再将 order 从 pending/processing 更新为 issued 并插入 metadata。已加入纯 Rust subject mismatch、public-key digest mismatch、signer unavailable fail-closed、result mapping 和 invalid-validity 测试。`tests/private_ca_issuance.rs` 的 PostgreSQL 17 ignored 验收已在隔离 Docker 数据库中执行并通过 1/1，覆盖真实 CSR fixture、verify_csr、SyntheticCertificateSigner、order pending→issued、exact replay 和变更 replay 不重复写入；脚本全量路由断言失败不影响该目标测试的结果。
 
-该提交切片只保存 serial、`certificate_sha256`、subject 和 validity 等 metadata。它不生成或保存 DER/PEM，不验证或声称 `certificate_sha256` 对应真实证书。真实 CA/证书链交付、隔离 signer 双进程、崩溃恢复、RootCertStore 运行时接入、生产证书交付和真实 provider 互操作仍未完成。
+该提交切片只保存 serial、`certificate_sha256`、subject 和 validity 等 metadata。它不生成或保存 DER/PEM，不验证或声称 `certificate_sha256` 对应真实证书。真实生产 CA/证书链交付、隔离 signer 双进程、崩溃恢复、RootCertStore 运行时接入、生产证书交付和真实 provider 互操作仍未完成。
 
 切片 T4.2：离线生成测试根，授权 online intermediate；隔离 signer 进程、私钥独立保管，CSR 持钥证明及服务端名称/扩展授权，受限签发，一次性 bootstrap，证书链验证和提交后交付。支持内部服务器与机器 leaf profile。仅在独立 provider 互操作与安全测试通过时声明相应 HSM/KMS 支持，不把软件密钥作为所有生产场景的强制方案。
 
