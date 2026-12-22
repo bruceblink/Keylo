@@ -384,6 +384,18 @@ account 的方法/路径组合。现有 OAuth integration tests 继续覆盖 pro
 组合。服务 token introspection 继续使用独立的 service token middleware、scope、audience 和
 live service 检查；本切片不改变 token 签发或内省的业务语义。
 
+## OIDC public operation registry
+
+`public_routes` 的七个 OIDC 入口已登记为 `oidc.authorize`、`oidc.login`、
+`oidc.consent`、`oidc.logout`、`oidc.token`、`oidc.userinfo` 和 `oidc.discovery`。
+这些入口统一使用 `public` access type、`client` application scope、空权限和
+`public_protocol_handler_check`。入口分类不替代处理器对 client、PKCE、浏览器会话、Bearer
+和 token 的协议校验。
+
+`oidc_public_routes_have_explicit_protocol_policy` 和全量 operation PDP 回归覆盖七个
+method/path 组合。本切片不改变 OIDC authorization、login、consent、logout、token、userinfo
+或 discovery 的现有处理语义。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：

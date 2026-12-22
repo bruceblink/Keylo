@@ -95,6 +95,7 @@ fn public_and_protocol_candidates_are_active_with_explicit_protocol_policy() {
     assert!(operation_ids.contains("public.health.read"));
     assert!(operation_ids.contains("auth.token.issue"));
     assert!(operation_ids.contains("service.token.issue"));
+    assert!(operation_ids.contains("oidc.discovery"));
 
     for entry in public_entries {
         assert_eq!(entry.status, RegistryStatus::Active);
@@ -131,6 +132,79 @@ fn service_token_issue_has_explicit_protocol_policy() {
     assert_eq!(entry.route_declaration, "post(service_token)");
     assert_eq!(entry.runtime_policy, "public_protocol_handler_check");
     assert_eq!(entry.status, RegistryStatus::Active);
+}
+
+#[test]
+fn oidc_public_routes_have_explicit_protocol_policy() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let expected = [
+        (
+            "oidc.authorize",
+            HttpMethod::Get,
+            "/v1/oidc/authorize",
+            "get(oidc::authorize)",
+        ),
+        (
+            "oidc.login",
+            HttpMethod::Post,
+            "/v1/oidc/login",
+            "post(oidc::login)",
+        ),
+        (
+            "oidc.consent",
+            HttpMethod::Post,
+            "/v1/oidc/consent",
+            "post(oidc::consent)",
+        ),
+        (
+            "oidc.logout",
+            HttpMethod::Post,
+            "/v1/oidc/logout",
+            "post(oidc::logout)",
+        ),
+        (
+            "oidc.token",
+            HttpMethod::Post,
+            "/v1/oidc/token",
+            "post(oidc::token)",
+        ),
+        (
+            "oidc.userinfo",
+            HttpMethod::Get,
+            "/v1/oidc/userinfo",
+            "get(oidc::userinfo)",
+        ),
+        (
+            "oidc.discovery",
+            HttpMethod::Get,
+            "/.well-known/openid-configuration",
+            "get(oidc::discovery)",
+        ),
+    ];
+
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| entry.operation_id.starts_with("oidc."))
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), expected.len());
+
+    for (operation_id, method, path, route_declaration) in expected {
+        let entry = registry
+            .find_by_operation_id(operation_id)
+            .unwrap_or_else(|| panic!("{operation_id} must be registered"));
+        assert_eq!(entry.method, method);
+        assert_eq!(entry.path_template, path);
+        assert_eq!(entry.access_type, AccessType::Public);
+        assert!(entry.required_permissions.is_empty());
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert_eq!(entry.application_scope, "client");
+        assert_eq!(entry.handler_module, "src/routes/oidc.rs");
+        assert_eq!(entry.mount_constructor, "public_routes");
+        assert_eq!(entry.route_declaration, route_declaration);
+        assert_eq!(entry.runtime_policy, "public_protocol_handler_check");
+        assert_eq!(entry.status, RegistryStatus::Active);
+    }
 }
 
 #[test]
@@ -1253,7 +1327,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 261);
+    assert_eq!(registry.entries.len(), 268);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.access_type {
@@ -1302,7 +1376,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 261);
+    assert_eq!(registry.entries.len(), 268);
 
     for entry in &registry.entries {
         let path = entry
