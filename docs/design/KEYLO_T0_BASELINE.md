@@ -144,6 +144,8 @@ T0 的文档、依赖审查、威胁模型、证书负例和 Rust 基线证据�
 
 配置和 listener 的局部验收证据：`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 均通过；`cargo test --locked --test tls_config -- --nocapture` 通过 8/8，`cargo test --locked --test tls_listener -- --nocapture` 通过 4/4，`cargo test --locked --test mtls_listener -- --nocapture` 通过 8/8，`cargo test --locked --test mtls_identity -- --nocapture` 通过 5/5。证据覆盖 TLS 1.3 真实 TCP 握手、明文拒绝后的继续接入、默认 HTTP 回归、独立 mTLS 合法双向握手、无证书/错误 CA/错误 EKU 拒绝、VerifiedPeerContext 摘要稳定性和握手未完成拒绝、严格 URI SAN candidate 解析及缺失/重复/错误组件拒绝；不覆盖 Principal/租户/应用映射、业务 PeerContext 约束、完整错误主机名/过期/未知链矩阵、并发、热加载、业务路由接入、代理、数据库或外呼 TLS。
 
+machine certificate binding 的 PostgreSQL 17 targeted evidence：`machine_certificate_bindings_enforce_scope_rotation_and_rls` 1/1。该测试覆盖 versioned migration rerun、platform/organization/service Principal binding、重复指纹、证书轮换、撤销/禁用/过期/inactive 状态拒绝、跨组织 scope 拒绝、FORCE RLS 可见性和连接池 scope 清理；不证明 mTLS listener 已挂载或业务授权已接入。
+
 platform tabular user import/export 已接入 `human_admin_tabular_user_routes`，Docker PostgreSQL 17 + Mailpit 专项已通过：`test_admin_tabular_import_requires_human_recent_factor_and_audits` 1/1、`test_admin_tabular_export_requires_human_recent_factor_and_redacts_secrets` 1/1；测试覆盖机器拒绝、无近期因子拒绝、近期 TOTP、CSV 导入/导出、敏感字段脱敏和审计 actor。
 
 customer-support grant create/revoke 已接入 `human_admin_customer_support_grant_routes`，Docker PostgreSQL 17 + Mailpit 专项已通过：`customer_support_grant_mutations_require_human_recent_factor` 1/1、`customer_support_grant_context_rejects_other_organization` 1/1；测试覆盖 machine 403、human no-factor/recent TOTP、grant/revoke、跨组织拒绝和审计 actor。

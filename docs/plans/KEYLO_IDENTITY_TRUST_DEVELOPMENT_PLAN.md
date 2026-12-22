@@ -23,7 +23,7 @@
 
 切片 T1.1 已完成 TLS 配置边界和原生 listener 接入：`src/tls.rs` 读取 `TLS_ENABLED`、`TLS_CERT_PATH`、`TLS_KEY_PATH` 和 `TLS_PROTOCOL`，缺省关闭 TLS；启用时只接受 TLS 1.3，证书和私钥必须可读、非空、可解析且匹配，并构建 Rustls `ServerConfig`。`TlsListener` 在 Axum 前完成 Tokio-Rustls 握手，明文和握手错误连接被拒绝，失败后继续接受后续连接；`TLS_ADDR`、`TLS_PORT` 可独立覆盖监听地址和端口，未设置时沿用 `SERVER_ADDR`、`SERVER_PORT`。`TLS_ENABLED=false` 继续使用原有 HTTP listener 和默认端口。`tests/tls_config.rs` 的 8 个测试覆盖配置边界，`tests/tls_listener.rs` 覆盖 TLS 1.3 业务请求、明文拒绝后的继续接入、默认 HTTP 回归和错配/非法协议启动失败。该切片复用现有 `rustls 0.23.46`，没有新增直接依赖。
 
-当前仍未实现原子加载轮换、可信反向代理、网络隔离、mTLS、CA、证书签发、PostgreSQL TLS 或外呼 TLS。上述项目必须在后续切片中单独实现和验收。公开服务与机器 mTLS listener 仍需保持分离；T1 不发布未经过身份验证的机器路由。
+当前仍未实现原子加载轮换、可信反向代理、网络隔离、生产 mTLS listener 挂载、CA、证书签发、PostgreSQL TLS 或外呼 TLS。独立 mTLS transport listener、VerifiedPeerContext、URI SAN candidate 和 machine certificate binding 已在后续 T2.1 切片完成，但它们尚未接入公开服务或机器业务路由。上述项目必须继续单独实现和验收；公开服务与机器 mTLS listener 保持分离。
 
 `keylo healthcheck` 当前仍向 `SERVER_PORT` 发送 HTTP 请求。TLS listener 启用时该探针不能作为有效的 TLS readiness 检查，后续切片必须提供使用证书验证的 TLS 探针或明确的独立健康端点；默认 `TLS_ENABLED=false` 的 Docker 和本地 HTTP 路径不受影响。
 
@@ -119,7 +119,9 @@ T2.1 第一切片已完成独立 mTLS listener 边界：`src/mtls.rs` 提供 `Mt
 
 `VerifiedPeerContext` 只在已完成的 mTLS 握手上记录远端地址、证书链长度、leaf DER 的 SHA-256 摘要和 WebPkiClientVerifier 已完成验证的事实。该结构不解析 URI SAN、不选择 TrustDomain、不映射 Principal/租户/应用，也不授予业务权限。
 
-独立 `src/mtls_identity.rs` 已增加严格 URI SAN candidate 解析：使用锁定的 `x509-parser 0.18.1` 读取已验证 leaf DER，只接受唯一的 SPIFFE URI SAN，拒绝缺失/非 URI/重复/非法组件，并返回 raw URI、TrustDomain 和 workload path。该 candidate 不映射 Principal、租户、应用或权限，也不接入业务路由；`tests/mtls_identity.rs` 的 5 项测试覆盖合法 URI、DNS-only/缺失 SAN、坏 DER、多 URI/重复 URI 和非法 SPIFFE 组件。
+独立 `src/mtls_identity.rs` 已增加严格 URI SAN candidate 解析：使用锁定的 `x509-parser 0.18.1` 读取已验证 leaf DER，只接受唯一的 SPIFFE URI SAN，拒绝缺失/非 URI/重复/非法组件，并返回 raw URI、TrustDomain、workload path 和用于持久化的 canonical URI。该 candidate 不映射 Principal、租户、应用或权限，也不接入业务路由；`tests/mtls_identity.rs` 的 5 项测试覆盖合法 URI、DNS-only/缺失 SAN、坏 DER、多 URI/重复 URI 和非法 SPIFFE 组件。
+
+`machine_certificate_bindings` 持久化切片已完成：migration `20261225120000_add_machine_certificate_bindings.sql` 保存稳定 device/service Principal、Tenant/Organization scope、TrustDomain、workload path、URI SAN、证书 SHA-256、有效期和 active/revoked/disabled 状态；复合 scope 外键、唯一指纹、范围触发器和 FORCE RLS 保持证书为可轮换凭据，不把指纹作为 Principal。`create_machine_certificate_binding`、列表、有效绑定查询、撤销、禁用和读取 API 只在 Global transaction 内运行，并拒绝 inactive/revoked/expired Principal、Organization/Tenant、跨组织 scope 和重复指纹。隔离 PostgreSQL 17 + Mailpit targeted test `machine_certificate_bindings_enforce_scope_rotation_and_rls` 1/1 已通过，覆盖 migration rerun、platform/organization/service binding、证书轮换、状态拒绝、重复指纹、跨组织拒绝和 RLS scope cleanup。该切片尚未接入 mTLS listener、业务路由或授权决策。
 
 T2.1 剩余范围是可信 bundle 版本、URI SAN candidate 到 Principal/TrustDomain 的显式注册映射、租户/应用约束和 machine identity 状态。后续切片继续使用合成 fixture 和真实跨进程服务，不依赖本地 CA 签发；初始化信任、缺失状态 fail closed，按 T0 上界管理过期/状态、连接隔离与排空。
 
@@ -169,4 +171,4 @@ T2.1 剩余范围是可信 bundle 版本、URI SAN candidate 到 Principal/Trust
 
 ## 11. 当前下一步
 
-设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1 已接入独立 TLS listener 并完成核心真实握手验收，下一项是补齐完整负例矩阵后进入人类管理控制平面。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。
+设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1/T1.2 本机范围和 T2.1 transport、URI SAN candidate、machine certificate binding 切片已完成。下一项是补齐可信 bundle 版本和 URI SAN candidate 到稳定 Principal 的显式注册映射，再单独评审业务 PEP/PDP 接入。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。

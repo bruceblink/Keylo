@@ -36,6 +36,14 @@ impl SpiffeUriSanCandidate {
     pub fn workload_path(&self) -> &str {
         &self.workload_path
     }
+
+    /// Return the canonical URI used for persisted certificate bindings.
+    ///
+    /// `raw_uri` remains available as evidence from the certificate. Callers
+    /// that persist a binding must use this normalized form.
+    pub fn canonical_uri(&self) -> String {
+        format!("spiffe://{}{}", self.trust_domain, self.workload_path)
+    }
 }
 
 /// Errors returned when a certificate cannot provide one strict SPIFFE URI SAN.

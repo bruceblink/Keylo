@@ -75,7 +75,7 @@ flowchart TD
 
 TLS 是加密与服务端身份验证；mTLS 在此基础上验证客户端持钥身份，不等同业务授权。
 
-当前实现状态：`MtlsConfig` 使用显式 `MTLS_*` 配置和 Rustls `WebPkiClientVerifier`，`MtlsListener` 在握手阶段要求客户端证书。`VerifiedPeerContext` 在握手完成后记录远端地址、证书链长度、leaf DER SHA-256 摘要和客户端证书已通过 verifier 的事实。`mtls_identity` 只从已验证 leaf DER 中提取唯一且严格规范的 SPIFFE URI SAN candidate。该 listener 不接入公开 `main` listener 或现有业务路由，不信任未经认证的请求头，不从证书直接授予业务权限；candidate 也不映射 Principal。真实工作负载身份、URI SAN—TrustDomain—Principal 映射、撤销状态、租户/应用约束和业务 PEP/PDP 接入仍待后续切片。
+当前实现状态：`MtlsConfig` 使用显式 `MTLS_*` 配置和 Rustls `WebPkiClientVerifier`，`MtlsListener` 在握手阶段要求客户端证书。`VerifiedPeerContext` 在握手完成后记录远端地址、证书链长度、leaf DER SHA-256 摘要和客户端证书已通过 verifier 的事实。`mtls_identity` 只从已验证 leaf DER 中提取唯一且严格规范的 SPIFFE URI SAN candidate；`machine_certificate_bindings` 保存经过输入校验的 candidate 与稳定 device/service Principal 的可轮换凭据记录，并使用 Tenant/Organization scope、唯一指纹和状态检查。该 listener 不接入公开 `main` listener 或现有业务路由，不信任未经认证的请求头，不从证书直接授予业务权限；绑定记录也不接入 PEP/PDP。真实工作负载身份映射、可信 bundle 版本、撤销传播、租户/应用授权和业务 PEP/PDP 接入仍待后续切片。
 
 - 新建受控机器接口使用 TLS 1.3；公众浏览器/API 的 TLS 1.3 为优先配置，确有互操作需求才显式支持安全 TLS 1.2 配置，独立验收；拒绝更早版本。使用 Rustls 等经审查的库，不自行实现握手或验证。禁止关闭主机名、有效期、签名、链路验证；服务器 DNS/IP SAN 与预期服务名匹配，禁止 CN fallback。
 - 公开 TLS 与严格 mTLS 使用独立 listener/authority，机器入口在握手阶段要求经过指定信任域验证的客户端证书；不使用 optional client-auth 后根据 header 猜测身份。限制握手/连接/读写超时、并发、证书链长度和输入大小。初期关闭 0-RTT 和严格 mTLS 会话恢复，后续只有证明身份、证书状态、重放边界正确才启用。

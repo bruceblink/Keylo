@@ -154,6 +154,10 @@ fn parses_a_verified_leaf_with_one_spiffe_uri_san() {
     assert_eq!(candidate.raw_uri(), "spiffe://EXAMPLE.TEST/workload/api");
     assert_eq!(candidate.trust_domain(), "example.test");
     assert_eq!(candidate.workload_path(), "/workload/api");
+    assert_eq!(
+        candidate.canonical_uri(),
+        "spiffe://example.test/workload/api"
+    );
 }
 
 #[test]
