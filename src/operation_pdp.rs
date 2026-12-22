@@ -295,6 +295,25 @@ mod tests {
     }
 
     #[test]
+    fn machine_access_type_has_stable_name_and_fails_closed_on_human_operation() {
+        let parsed: AccessType = serde_json::from_str("\"machine\"")
+            .expect("machine access type must use the stable snake_case name");
+        assert_eq!(parsed, AccessType::Machine);
+        assert!(AccessType::ALL.contains(&AccessType::Machine));
+
+        let error = evaluate(OperationRequest {
+            method: HttpMethod::Get,
+            path: "/api/rbac/roles",
+            access_type: Some(AccessType::Machine),
+            application_scope: Some("admin"),
+            organization_id: Some("org-1"),
+            permissions: ADMIN,
+        })
+        .expect_err("machine identity must not satisfy a human admin boundary");
+        assert_eq!(error, OperationPdpError::AccessTypeMismatch);
+    }
+
+    #[test]
     fn registered_boundary_accepts_public_and_rejects_known_method_mismatch() {
         let health = evaluate_registered_boundary(OperationRequest {
             method: HttpMethod::Get,

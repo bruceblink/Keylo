@@ -18,6 +18,9 @@ pub enum AccessType {
     Public,
     Authenticated,
     User,
+    /// mTLS workload identity boundary; transport verification and business
+    /// authorization remain separate concerns.
+    Machine,
     Admin,
     PlatformAdmin,
     Service,
@@ -27,10 +30,11 @@ pub enum AccessType {
 
 impl AccessType {
     /// 候选登记表允许的全部访问类型。
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Public,
         Self::Authenticated,
         Self::User,
+        Self::Machine,
         Self::Admin,
         Self::PlatformAdmin,
         Self::Service,
@@ -44,6 +48,7 @@ impl AccessType {
             Self::Public => "public",
             Self::Authenticated => "authenticated",
             Self::User => "user",
+            Self::Machine => "machine",
             Self::Admin => "admin",
             Self::PlatformAdmin => "platform_admin",
             Self::Service => "service",

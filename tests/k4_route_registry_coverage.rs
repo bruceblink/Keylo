@@ -1731,6 +1731,7 @@ fn every_active_entry_has_runtime_policy_evidence() {
                 AccessType::Admin => "admin_permission_middleware",
                 AccessType::PlatformAdmin => "admin_platform_permission_middleware",
                 AccessType::User => "user_authorization_middleware",
+                AccessType::Machine => "machine_mtls_pep_pdp",
                 AccessType::Service => "service_auth_middleware",
                 AccessType::CustomerSupport => "customer_support_auth_middleware",
                 AccessType::Setup => "setup_state_handler_check",

@@ -137,6 +137,8 @@ T2.1 第一切片已完成独立 mTLS listener 边界：`src/mtls.rs` 提供 `Mt
 
 切片 T2.2：通过 PEP/PDP 将证书认证结果与逐 API 的 RBAC+ABAC 链连接；完成机器证书注册/禁用/轮换数据及管理界面。只有独立验证代理链后才启用 RFC 9440 转发模式，否则继续仅原生 mTLS。
 
+T2.2 的注册表基础已先行完成：`AccessType::Machine` 使用稳定的 `machine` snake_case 值，已加入访问类型白名单和纯 Rust PDP 回归。当前候选注册表仍不包含 machine operation，`MtlsListener` 也未挂载到启动流程；该类型只用于后续独立机器入口的分类，不表示证书认证、业务路由或业务授权已经接入。
+
 退出：两个 OS 进程实际双向握手及业务访问。证书正确但无权限、无 cert、坏签名、过期/未生效、错误锚、错误 EKU、错误 SAN、跨 tenant/domain/environment、冒充 Principal、伪造 header、未注册 workload、撤销/禁用、连接复用、数据库/信任源中断均有负例；恶意情况下受保护操作为零。对外证书状态语义和撤销延迟明确且实际测量。合成 Go/Rust 参考服务验证，不使用 ForgeLab。
 
 ## 5. T3 — OAuth 2.0 mTLS 与证书绑定 Token
@@ -181,4 +183,4 @@ T2.1 第一切片已完成独立 mTLS listener 边界：`src/mtls.rs` 提供 `Mt
 
 ## 11. 当前下一步
 
-设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1/T1.2 本机范围和 T2.1 transport、URI SAN candidate、machine certificate binding、candidate→stable Principal resolver、trust bundle version metadata、machine certificate application constraint resolver 以及 machine identity state 服务层检查已完成。当前仍未实现撤销传播、连接缓存/排空、RootCertStore 加载、mTLS listener 挂载、业务路由和 PEP/PDP。下一项是先补齐撤销传播与连接边界，再单独评审 T2.2 listener/业务 PEP/PDP 接入。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。
+设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1/T1.2 本机范围和 T2.1 transport、URI SAN candidate、machine certificate binding、candidate→stable Principal resolver、trust bundle version metadata、machine certificate application constraint resolver 以及 machine identity state 服务层检查已完成。T2.2 已先完成 `AccessType::Machine` 的注册表基础和纯 Rust PDP 回归，但候选注册表仍没有 machine operation。当前仍未实现撤销传播、连接缓存/排空、RootCertStore 加载、mTLS listener 挂载、业务路由和 PEP/PDP。下一项是先补齐撤销传播与连接边界，再单独评审 T2.2 listener/业务 PEP/PDP 接入。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。
