@@ -51,7 +51,7 @@ chrono = "0.4"
 uuid = { version = "1.23", features = ["v4"] }
 urlencoding = "2.1"
 url = "2.5.9"
-x509-parser = "=0.18.1"
+x509-parser = { version = "=0.18.1", default-features = false, features = ["verify"] }
 bcrypt = "0.19"
 sha2 = "0.10"
 hex = "0.4"

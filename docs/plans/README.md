@@ -1,6 +1,6 @@
 # 开发计划入口
 
-2026-12-21：rc.2 发布验收已完成。Keylo 3.0 采用全新安装范围，当前核心验收以本机 Docker、PostgreSQL 17、Mailpit 和 Rust 测试为准。T0–T7 是后续设计路线；生产部署、历史数据迁移和受控生产窗口不作为当前 K10/T0 阻塞。K0–K10 历史证据保留，K11 真实消费者迁移保持 defer/未启动，不阻塞全新安装核心。当前主线已完成 T1.2、T2.1/T2.2 运行边界、T3 certificate-bound service token 切片、T4.1 metadata-only 私有 CA 核心及 human admin API，以及 T4.2 纯策略与合成结果边界，并按独立功能验收、提交和推送。T3 的跨主机、双 OS、生产 CA/信任分发和完整互操作仍未验收；T4.1/T4.2 尚未接入真实 signer、PEM、根/中间 CA、RootCertStore 或 KMS/HSM。下一步是 T4.2 真实 CA 互操作。以下 K 阶段条目是历史验收记录。
+2026-12-21：rc.2 发布验收已完成。Keylo 3.0 采用全新安装范围，当前核心验收以本机 Docker、PostgreSQL 17、Mailpit 和 Rust 测试为准。T0–T7 是后续设计路线；生产部署、历史数据迁移和受控生产窗口不作为当前 K10/T0 阻塞。K0–K10 历史证据保留，K11 真实消费者迁移保持 defer/未启动，不阻塞全新安装核心。当前主线已完成 T1.2、T2.1/T2.2 运行边界、T3 certificate-bound service token 切片、T4.1 metadata-only 私有 CA 核心及 human admin API，以及 T4.2 纯策略、合成结果和 CSR 持钥证明最小切片，并按独立功能验收、提交和推送。T3 的跨主机、双 OS、生产 CA/信任分发和完整互操作仍未验收；T4.1/T4.2 尚未接入真实 signer、PEM、根/中间 CA、RootCertStore 或 KMS/HSM。下一步是 T4.2 真实 CA 互操作。以下 K 阶段条目是历史验收记录。
 
 - [Keylo 统一身份、访问与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)：当前新增研发、阶段门禁与证据清单。
 - [Keylo 统一身份、访问与信任架构规范](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)：TLS/mTLS、工作负载身份、私有 PKI 目标设计。
@@ -11,8 +11,8 @@
 - **T3 certificate-bound service token 已完成本机范围**：`x5t#S256`、machine service token、`certificate_auth_required`、当前 binding 生命周期检查、标准 machine OAuth client_credentials、machine OAuth Discovery、双证书 rotation、service introspection active/cnf、blacklist inactive 和资源拒绝矩阵均已实现并通过 PostgreSQL 17 + OpenSSL 验收。公开 `/v1/service/token` 和公开 OIDC Discovery 保持现有行为。
 - **T3 未完成边界**：跨主机、双 OS、生产 CA/信任分发、真实外部工具互操作、多个资源服务器和生产撤销传播仍未验收。不得将本机证据写成生产可用结论。
 - **T4.1 已完成本机范围**：metadata-only 的 TrustDomain、CertificateProfile、IssuerProvider、Enrollment、CertificateOrder、IssuedCertificate 和 Revocation 持久模型，以及 human admin private CA API 已接入。fresh PostgreSQL 17 HTTP 验收 1/1 通过，覆盖 machine token 403、人类管理员完整生命周期 200、重复 enrollment 幂等和跨组织拒绝。真实 signer、PEM、根/中间 CA、RootCertStore、KMS/HSM 和生产证书交付仍未接入。
-- **T4.2 纯策略与合成结果边界已完成**：profile 的 SAN/EKU/key usage/Basic Constraints/validity/trust-domain 约束和 wildcard 拒绝已实现，并转换为受限 `CertificateSignRequest`。`SyntheticCertificateSigner` 仅按 issuer namespace 和已验证请求字段确定性地产生测试 serial 与 certificate SHA-256 metadata。该切片不生成 PEM/DER，不读取或保存私钥，不调用 KMS/HSM。
-- **T4.2 未完成边界**：真实 CA、证书链、CSR 持钥证明、PostgreSQL 双进程签发、崩溃恢复、RootCertStore、生产证书交付和真实 signer 互操作仍未完成。
+- **T4.2 纯策略、合成结果和 CSR 持钥证明最小边界已完成**：profile 的 SAN/EKU/key usage/Basic Constraints/validity/trust-domain 约束和 wildcard 拒绝已实现，并转换为受限 `CertificateSignRequest`。`SyntheticCertificateSigner` 仅按 issuer namespace 和已验证请求字段确定性地产生测试 serial 与 certificate SHA-256 metadata。`private_ca_csr` 使用 `x509-parser 0.18.1` 的 `verify` feature 解析 DER PKCS#10 CSR，严格拒绝外层 trailing bytes，拒绝非 v1、弱 RSA/不支持 EC 或签名算法以及重复/危险 CSR 属性，验证 CSR 自签名的 Proof-of-Possession，并只返回 subject、SPKI `public_key_sha256` 和 CSR `request_sha256`；支持 server-side expected public-key digest 绑定。该切片不解析或信任 CSR 的 SAN/EKU 作为授权来源，profile/SAN/EKU 仍由 server policy 驱动；不生成 PEM/DER，不读取或保存私钥，不调用 KMS/HSM。
+- **T4.2 未完成边界**：真实 CA、证书链、PostgreSQL 双进程签发、崩溃恢复、RootCertStore、生产证书交付和真实 signer/provider 互操作仍未完成。
 - **下一项**：验证真实 CA 互操作；继续保持生产根、生产私钥和生产 KMS 不接入。
 
 - [Keylo 与 Keystone Phoenix 合并迁移开发计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)：K0–K11 的线性实施与验收。

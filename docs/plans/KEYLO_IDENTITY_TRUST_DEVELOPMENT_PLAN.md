@@ -213,7 +213,9 @@ T4.1 管理 API 已补齐：`human_admin_private_ca_routes` 经过 admin 权限�
 
 T4.2 合成结果边界已完成：`src/private_ca_synthetic_signer.rs` 提供 `SyntheticCertificateSigner`，只接受已经通过策略边界构造的 `CertificateSignRequest`，使用 issuer namespace 和请求字段的长度分隔编码生成确定性的 serial 与 `certificate_sha256` metadata。相同请求保持幂等，order/profile/subject/public key digest 和 signer namespace 的变化都会产生隔离结果。该 signer 不生成 PEM/DER，不读取或保存私钥，不调用 KMS/HSM，也不代表真实 CA 签发。
 
-该 T4.2 切片只完成合成结果边界。真实 CA、证书链、CSR 持钥证明、PostgreSQL 双进程签发、崩溃恢复、RootCertStore、生产证书交付和真实 provider 互操作仍未完成。
+本次 T4.2 CSR 持钥证明最小切片已完成：`src/private_ca_csr.rs` 使用 `x509-parser 0.18.1` 的 `verify` feature 解析 DER PKCS#10 CSR，严格拒绝外层 parser remainder，拒绝非 v1、弱 RSA/不支持 EC 或签名算法以及重复/危险 CSR 属性，使用 CSR 中的公钥验证签名 Proof-of-Possession，并返回 metadata-only `VerifiedCertificateRequest`（subject、SPKI `public_key_sha256`、CSR `request_sha256`）。模块提供 server-side expected public-key digest 绑定方法；错误边界覆盖空输入、DER parse、trailing bytes、签名失败和 digest mismatch。CSR 的 SAN/EKU 或其他扩展不作为授权来源，profile/SAN/EKU 仍由 server policy 驱动。该模块不保存 DER/PEM，不读取或保存私钥，不生成证书，不调用 signer/KMS/HSM。
+
+该 T4.2 追加切片仍未完成真实 CA、证书链、PostgreSQL 双进程签发、崩溃恢复、RootCertStore、生产证书交付和真实 provider 互操作。
 
 切片 T4.2：离线生成测试根，授权 online intermediate；隔离 signer 进程、私钥独立保管，CSR 持钥证明及服务端名称/扩展授权，受限签发，一次性 bootstrap，证书链验证和提交后交付。支持内部服务器与机器 leaf profile。仅在独立 provider 互操作与安全测试通过时声明相应 HSM/KMS 支持，不把软件密钥作为所有生产场景的强制方案。
 
