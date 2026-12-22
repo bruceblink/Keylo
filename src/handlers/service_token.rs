@@ -6,6 +6,7 @@ use crate::machine_mtls::MachineMtlsConnectionInfo;
 use crate::models::service::{
     CertificateConfirmation, ServiceClaims, ServiceTokenRequest, ServiceTokenResponse,
 };
+use crate::mtls_identity::SpiffeUriSanCandidate;
 use crate::state::AppState;
 use axum::extract::{Extension, State};
 use axum::http::HeaderMap;
@@ -297,6 +298,7 @@ pub async fn validate_certificate_bound_service_token(
     state: &AppState,
     token: &str,
     leaf_digest: &str,
+    candidate: &SpiffeUriSanCandidate,
     expected_audience: &str,
     expected_scope: &str,
 ) -> Result<ServiceClaims, AuthError> {
@@ -314,6 +316,26 @@ pub async fn validate_certificate_bound_service_token(
             .await
             .map_err(|_| AuthError::DatabaseError("Token validation failed".to_owned()))?
             || !service_token_claims_are_active(db, &claims).await
+        {
+            return Err(AuthError::Unauthorized);
+        }
+        let service_id = claims
+            .sub
+            .strip_prefix("service:")
+            .ok_or(AuthError::Unauthorized)?;
+        if svc_db::service_client_certificate_auth_required(db, service_id)
+            .await
+            .map_err(|_| {
+                AuthError::DatabaseError("Service certificate policy lookup failed".to_owned())
+            })?
+            && !crate::db::machine_certificate_binding_matches_service(
+                db,
+                service_id,
+                leaf_digest,
+                candidate,
+            )
+            .await
+            .map_err(|_| AuthError::DatabaseError("Certificate binding lookup failed".to_owned()))?
         {
             return Err(AuthError::Unauthorized);
         }

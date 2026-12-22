@@ -44,6 +44,8 @@ Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与
 
 service client 的 `certificate_auth_required` 是显式的发行策略。默认值为 false；启用后，公开 client-secret 发行入口 fail closed，machine 发行入口必须在同一 service client、Principal、organization/Tenant scope 下找到 active、未过期且未撤销/禁用的 `machine_certificate_bindings`，并将真实握手 leaf digest 与 URI SAN candidate 传入绑定查询。匹配失败不会签发 Token。该策略只约束启用它的 service client，不改变 legacy client 或公开 service route 的普通行为。
 
+资源验证对 required client 不缓存签发时的绑定结果。每次访问都会使用当前 verified leaf 与 URI SAN candidate 执行 binding/service 查询，因此同一旧 Token 在 binding revoke、disable 或 expiry 后不能继续访问资源。legacy client 只执行现有 cnf、JWT、黑名单和 live service context 检查，不自动获得新的 binding 生命周期约束。
+
 ## 3. 体系结构与信任边界
 
 ```mermaid

@@ -209,6 +209,7 @@ pub async fn machine_bound_resource(
         &state,
         bearer.token(),
         connection.leaf_certificate_sha256(),
+        connection.candidate(),
         MACHINE_BOUND_RESOURCE_AUDIENCE,
         MACHINE_BOUND_RESOURCE_SCOPE,
     )

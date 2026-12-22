@@ -187,6 +187,8 @@ T3 的基础工具切片已完成：`src/certificate_bound_token.rs` 提供 RFC 
 
 服务客户端现在可以通过 `certificate_auth_required` 显式关闭公开 client-secret 回退。该策略默认关闭以保持现有客户端兼容；启用后，`POST /v1/service/token` 返回拒绝，`POST /v1/machine/service-token` 还必须将已验证 leaf、严格 URI SAN 与同一 service Principal 的 active `machine_certificate_bindings`、组织/Tenant scope 和有效期匹配。binding 被撤销、禁用、过期或由同一 CA 签发但未登记时均拒绝。该策略在 service client migration、管理读写和组织服务管理中使用同一事务边界；本机 PostgreSQL 17/OpenSSL HTTP fixture 与绑定数据库测试已覆盖这些负例。
 
+资源侧 `GET /v1/machine/bound-resource` 现在对 `certificate_auth_required=true` 的 service token 重新核对当前 binding 生命周期。它从 verified `MachineMtlsConnectionInfo` 取得 leaf digest 与 URI SAN candidate，并在每次请求检查 service Principal、组织/Tenant scope、状态和有效期；旧 Token 在 binding 被撤销、禁用或过期后均返回拒绝。`certificate_auth_required=false` 的 legacy certificate-bound token 保持原有 cnf/service-context 行为。required HTTP fixture 已覆盖匹配资源 200 以及 revoke/disable/expiry 后旧 Token 的拒绝。
+
 该 slice 仍不等同完整 T3 验收。跨主机、两个 OS、生产 CA/信任分发、真实撤销事件传播、多个资源服务器和完整互操作尚未执行；验收 fixture 只证明本机 loopback HTTP 与本地 PostgreSQL 17 的实现行为。
 
 实现 RFC 8705 tls_client_auth、client_credentials 及 certificate-bound access token；注册/验证 client_id 及证书身份，检查 cnf.x5t#S256、Token audience/expiry/scope 及真实对端证明。对已启用 certificate-required 客户端禁用其他认证方法回退。只更新实际实现且验收的 Discovery 元数据与 endpoint aliases。

@@ -40,6 +40,23 @@ async fn issue_token(
     .await
 }
 
+async fn access_resource(
+    address: SocketAddr,
+    ca: &Path,
+    certificate: &Path,
+    key: &Path,
+    token: &str,
+) -> Result<String, String> {
+    machine_http(
+        address,
+        ca,
+        Some(certificate),
+        Some(key),
+        MachineHttpRequest::new("GET", "/v1/machine/bound-resource", Some(token), None),
+    )
+    .await
+}
+
 async fn create_binding(
     pool: &PgPool,
     principal_id: &str,
@@ -128,6 +145,13 @@ async fn certificate_required_service_token_rejects_fallback_and_stale_bindings(
         "clientAuth",
         "URI:spiffe://example.test/workload/d",
     );
+    let (client_e, client_e_key) = fixture.leaf(
+        "required-e-expiring-binding",
+        &ca,
+        &ca_key,
+        "clientAuth",
+        "URI:spiffe://example.test/workload/e",
+    );
     let now = Utc::now().naive_utc();
     let binding_a = create_binding(
         &pool,
@@ -152,6 +176,15 @@ async fn certificate_required_service_token_rejects_fallback_and_stale_bindings(
         &principal_id,
         &client_d,
         "d",
+        now - Duration::minutes(1),
+        now + Duration::hours(1),
+    )
+    .await;
+    let binding_e = create_binding(
+        &pool,
+        &principal_id,
+        &client_e,
+        "e",
         now - Duration::minutes(1),
         now + Duration::hours(1),
     )
@@ -196,6 +229,10 @@ async fn certificate_required_service_token_rejects_fallback_and_stale_bindings(
             .map(str::len),
         Some(43)
     );
+    let valid_resource = access_resource(machine_addr, &ca, &client_a, &client_a_key, &token)
+        .await
+        .expect("matching certificate resource request must complete");
+    assert!(valid_resource.starts_with("HTTP/1.1 200"));
 
     let other = issue_token(machine_addr, &ca, &client_b, &client_b_key, &request_body)
         .await
@@ -210,6 +247,16 @@ async fn certificate_required_service_token_rejects_fallback_and_stale_bindings(
         .await
         .expect("active binding request must complete");
     assert!(disabled_valid.starts_with("HTTP/1.1 200"));
+    let disabled_token = response_json(&disabled_valid)["access_token"]
+        .as_str()
+        .expect("disabled binding token must exist")
+        .to_owned();
+    assert!(
+        access_resource(machine_addr, &ca, &client_d, &client_d_key, &disabled_token,)
+            .await
+            .expect("active disabled-binding resource request must complete")
+            .starts_with("HTTP/1.1 200")
+    );
     db::disable_machine_certificate_binding(&pool, &binding_d, Some("acceptance"))
         .await
         .expect("binding must be disabled");
@@ -217,6 +264,46 @@ async fn certificate_required_service_token_rejects_fallback_and_stale_bindings(
         .await
         .expect("disabled binding request must complete");
     assert!(disabled.starts_with("HTTP/1.1 401") || disabled.starts_with("HTTP/1.1 403"));
+    let disabled_resource =
+        access_resource(machine_addr, &ca, &client_d, &client_d_key, &disabled_token)
+            .await
+            .expect("disabled binding resource request must complete");
+    assert!(
+        disabled_resource.starts_with("HTTP/1.1 401")
+            || disabled_resource.starts_with("HTTP/1.1 403")
+    );
+
+    let expiring_valid = issue_token(machine_addr, &ca, &client_e, &client_e_key, &request_body)
+        .await
+        .expect("expiring binding request must complete");
+    assert!(expiring_valid.starts_with("HTTP/1.1 200"));
+    let expiring_token = response_json(&expiring_valid)["access_token"]
+        .as_str()
+        .expect("expiring binding token must exist")
+        .to_owned();
+    assert!(
+        access_resource(machine_addr, &ca, &client_e, &client_e_key, &expiring_token,)
+            .await
+            .expect("active expiring-binding resource request must complete")
+            .starts_with("HTTP/1.1 200")
+    );
+    sqlx::query(
+        "UPDATE machine_certificate_bindings
+         SET not_after = NOW() - INTERVAL '1 minute'
+         WHERE id = $1",
+    )
+    .bind(&binding_e)
+    .execute(&pool)
+    .await
+    .expect("binding expiry must be applied");
+    let expired_resource =
+        access_resource(machine_addr, &ca, &client_e, &client_e_key, &expiring_token)
+            .await
+            .expect("expired binding resource request must complete");
+    assert!(
+        expired_resource.starts_with("HTTP/1.1 401")
+            || expired_resource.starts_with("HTTP/1.1 403")
+    );
 
     db::revoke_machine_certificate_binding(&pool, &binding_a, Some("acceptance"))
         .await
@@ -225,6 +312,13 @@ async fn certificate_required_service_token_rejects_fallback_and_stale_bindings(
         .await
         .expect("revoked binding request must complete");
     assert!(revoked.starts_with("HTTP/1.1 401") || revoked.starts_with("HTTP/1.1 403"));
+    let revoked_resource = access_resource(machine_addr, &ca, &client_a, &client_a_key, &token)
+        .await
+        .expect("revoked binding resource request must complete");
+    assert!(
+        revoked_resource.starts_with("HTTP/1.1 401")
+            || revoked_resource.starts_with("HTTP/1.1 403")
+    );
 
     public_task.abort();
     machine_task.abort();
