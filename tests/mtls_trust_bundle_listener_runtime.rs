@@ -1,0 +1,414 @@
+#![cfg(unix)]
+
+//! Acceptance for explicit trust bundle snapshots applied to new mTLS handshakes.
+//!
+//! The listener uses a snapshot produced by `MachineTrustBundleRuntime`. A
+//! later explicit replacement accepts a new client CA while an established
+//! connection remains usable. Invalid or stale publications leave the current
+//! snapshot and listener configuration unchanged.
+
+use axum::serve::Listener;
+use keylo::{
+    machine_mtls_listener::MachineMtlsListener,
+    mtls_identity::parse_leaf_uri_san,
+    mtls_trust_bundle_runtime::{MachineTrustBundleRuntime, TrustBundleRuntimeError},
+    mtls_trust_bundle_server::build_machine_server_config_from_snapshot,
+};
+use rustls::{
+    client::ClientConfig,
+    pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer, ServerName},
+    RootCertStore,
+};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    net::SocketAddr,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::Arc,
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+    time::timeout,
+};
+use tokio_rustls::{client::TlsStream, TlsConnector};
+use uuid::Uuid;
+
+struct CertificateFixture {
+    path: PathBuf,
+}
+
+impl CertificateFixture {
+    fn new() -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "keylo-trust-listener-{}-{}",
+            std::process::id(),
+            Uuid::new_v4()
+        ));
+        fs::create_dir(&path).expect("create certificate fixture directory");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
+            .expect("certificate fixture directory must be private");
+        Self { path }
+    }
+
+    fn ca(&self, name: &str) -> (PathBuf, PathBuf) {
+        let certificate = self.path.join(format!("{name}.ca.crt.pem"));
+        let private_key = self.path.join(format!("{name}.ca.key.pem"));
+        run_openssl([
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-sha256",
+            "-days",
+            "2",
+            "-subj",
+            &format!("/CN={name} Test CA"),
+            "-addext",
+            "basicConstraints=critical,CA:TRUE,pathlen:1",
+            "-addext",
+            "keyUsage=critical,keyCertSign,cRLSign",
+            "-keyout",
+            path(&private_key),
+            "-out",
+            path(&certificate),
+        ]);
+        (certificate, private_key)
+    }
+
+    fn leaf(
+        &self,
+        name: &str,
+        ca_certificate: &Path,
+        ca_key: &Path,
+        extended_key_usage: &str,
+        subject_alt_name: &str,
+    ) -> (PathBuf, PathBuf) {
+        let certificate = self.path.join(format!("{name}.crt.pem"));
+        let private_key = self.path.join(format!("{name}.key.pem"));
+        let csr = self.path.join(format!("{name}.csr.pem"));
+        let extension_file = self.path.join(format!("{name}.ext"));
+        fs::write(
+            &extension_file,
+            format!(
+                "basicConstraints=critical,CA:FALSE\n\
+                 keyUsage=critical,digitalSignature,keyEncipherment\n\
+                 extendedKeyUsage=critical,{extended_key_usage}\n\
+                 subjectAltName={subject_alt_name}\n"
+            ),
+        )
+        .expect("write leaf certificate extensions");
+        run_openssl([
+            "req",
+            "-new",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-sha256",
+            "-subj",
+            &format!("/CN={name}"),
+            "-keyout",
+            path(&private_key),
+            "-out",
+            path(&csr),
+        ]);
+        run_openssl([
+            "x509",
+            "-req",
+            "-in",
+            path(&csr),
+            "-CA",
+            path(ca_certificate),
+            "-CAkey",
+            path(ca_key),
+            "-CAcreateserial",
+            "-days",
+            "1",
+            "-sha256",
+            "-extfile",
+            path(&extension_file),
+            "-out",
+            path(&certificate),
+        ]);
+        (certificate, private_key)
+    }
+}
+
+impl Drop for CertificateFixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn path(value: &Path) -> &str {
+    value.to_str().expect("certificate fixture path is UTF-8")
+}
+
+fn run_openssl<const N: usize>(args: [&str; N]) {
+    let status = Command::new("openssl")
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("OpenSSL is required for this acceptance");
+    assert!(status.success(), "OpenSSL command failed");
+}
+
+fn certificates(path: &Path) -> Vec<CertificateDer<'static>> {
+    CertificateDer::pem_slice_iter(&fs::read(path).expect("read certificate PEM"))
+        .collect::<Result<Vec<_>, _>>()
+        .expect("decode certificate PEM")
+        .into_iter()
+        .map(CertificateDer::into_owned)
+        .collect()
+}
+
+fn private_key(path: &Path) -> PrivateKeyDer<'static> {
+    PrivateKeyDer::from_pem_slice(&fs::read(path).expect("read private key PEM"))
+        .expect("decode private key PEM")
+}
+
+fn bundle_digest(pem: &[u8]) -> String {
+    hex::encode(Sha256::digest(pem))
+}
+
+fn client_config(
+    server_ca: &Path,
+    client_certificate: &Path,
+    client_key: &Path,
+) -> Arc<ClientConfig> {
+    let mut roots = RootCertStore::empty();
+    for certificate in certificates(server_ca) {
+        roots.add(certificate).expect("add server CA root");
+    }
+    let builder =
+        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .expect("TLS 1.3 client configuration")
+            .with_root_certificates(roots);
+    Arc::new(
+        builder
+            .with_client_auth_cert(certificates(client_certificate), private_key(client_key))
+            .expect("client certificate configuration"),
+    )
+}
+
+async fn connect_client(
+    address: SocketAddr,
+    server_ca: &Path,
+    client_certificate: &Path,
+    client_key: &Path,
+) -> Result<TlsStream<TcpStream>, String> {
+    let connector = TlsConnector::from(client_config(server_ca, client_certificate, client_key));
+    let stream = TcpStream::connect(address)
+        .await
+        .map_err(|error| format!("connect: {error}"))?;
+    let server_name = ServerName::try_from(String::from("localhost"))
+        .map_err(|error| format!("server name: {error}"))?;
+    connector
+        .connect(server_name, stream)
+        .await
+        .map_err(|error| format!("TLS handshake: {error}"))
+}
+
+#[tokio::test]
+async fn trust_snapshot_replacement_changes_future_machine_handshakes() {
+    let fixture = CertificateFixture::new();
+    let (server_ca, server_ca_key) = fixture.ca("server");
+    let (server_certificate, server_key) = fixture.leaf(
+        "server",
+        &server_ca,
+        &server_ca_key,
+        "serverAuth",
+        "DNS:localhost",
+    );
+    let (client_ca_a, client_ca_a_key) = fixture.ca("client-a");
+    let (client_a_certificate, client_a_key) = fixture.leaf(
+        "client-a",
+        &client_ca_a,
+        &client_ca_a_key,
+        "clientAuth",
+        "URI:spiffe://example.test/workload/runtime-a",
+    );
+    let (client_ca_b, client_ca_b_key) = fixture.ca("client-b");
+    let (client_b_certificate, client_b_key) = fixture.leaf(
+        "client-b",
+        &client_ca_b,
+        &client_ca_b_key,
+        "clientAuth",
+        "URI:spiffe://example.test/workload/runtime-b",
+    );
+    let client_a_pem = fs::read(&client_ca_a).expect("read client A CA bundle");
+    let client_b_pem = fs::read(&client_ca_b).expect("read client B CA bundle");
+    let client_a_leaf = certificates(&client_a_certificate)
+        .into_iter()
+        .next()
+        .expect("client A certificate must contain one leaf");
+    assert_eq!(
+        parse_leaf_uri_san(client_a_leaf.as_ref())
+            .expect("client A URI SAN must parse")
+            .canonical_uri(),
+        "spiffe://example.test/workload/runtime-a"
+    );
+    let runtime = MachineTrustBundleRuntime::new();
+    runtime
+        .publish(
+            1,
+            "machine",
+            "example.test",
+            &client_a_pem,
+            Some(&bundle_digest(&client_a_pem)),
+            Some(1),
+        )
+        .expect("initial trust bundle must publish");
+    let snapshot_a = runtime
+        .snapshot()
+        .expect("initial snapshot read")
+        .expect("initial snapshot exists");
+    let listener_config =
+        build_machine_server_config_from_snapshot(&server_certificate, &server_key, &snapshot_a)
+            .expect("initial machine server config must build");
+    let listener = MachineMtlsListener::bind("127.0.0.1:0".parse().unwrap(), listener_config)
+        .await
+        .expect("machine listener must bind");
+    let address = listener.local_addr().expect("machine listener address");
+    let mut listener = listener;
+
+    let client_a_task = tokio::spawn({
+        let server_ca = server_ca.clone();
+        let certificate = client_a_certificate.clone();
+        let key = client_a_key.clone();
+        async move { connect_client(address, &server_ca, &certificate, &key).await }
+    });
+    let (mut server_a, _) = timeout(Duration::from_secs(2), listener.accept())
+        .await
+        .expect("listener must accept client A");
+    let mut client_a = client_a_task
+        .await
+        .expect("client A task must not panic")
+        .expect("client A must complete initial handshake");
+    client_a.write_all(b"before").await.expect("client A write");
+    let mut old_data = [0_u8; 6];
+    server_a
+        .read_exact(&mut old_data)
+        .await
+        .expect("server read");
+    assert_eq!(&old_data, b"before");
+
+    assert!(matches!(
+        runtime.publish(
+            1,
+            "machine",
+            "example.test",
+            &client_b_pem,
+            Some(&bundle_digest(&client_b_pem)),
+            Some(1),
+        ),
+        Err(TrustBundleRuntimeError::StaleVersion { .. })
+    ));
+    assert_eq!(
+        runtime.publish(
+            2,
+            "other",
+            "example.test",
+            &client_b_pem,
+            Some(&bundle_digest(&client_b_pem)),
+            Some(1),
+        ),
+        Err(TrustBundleRuntimeError::ScopeMismatch)
+    );
+    assert_eq!(
+        runtime
+            .snapshot()
+            .expect("snapshot read after rejected publishes")
+            .expect("snapshot remains available")
+            .metadata
+            .version,
+        1
+    );
+
+    let client_a_again_task = tokio::spawn({
+        let server_ca = server_ca.clone();
+        let certificate = client_a_certificate.clone();
+        let key = client_a_key.clone();
+        async move { connect_client(address, &server_ca, &certificate, &key).await }
+    });
+    let (_server_a_again, _) = timeout(Duration::from_secs(2), listener.accept())
+        .await
+        .expect("listener must accept client A while stale publish is rejected");
+    client_a_again_task
+        .await
+        .expect("second client A task must not panic")
+        .expect("client A must remain accepted");
+
+    runtime
+        .publish(
+            2,
+            "machine",
+            "example.test",
+            &client_b_pem,
+            Some(&bundle_digest(&client_b_pem)),
+            Some(1),
+        )
+        .expect("new client B trust bundle must publish");
+    let snapshot_b = runtime
+        .snapshot()
+        .expect("new snapshot read")
+        .expect("new snapshot exists");
+    assert_eq!(snapshot_b.metadata.version, 2);
+    assert_eq!(snapshot_b.roots.len(), 1);
+    assert_eq!(
+        snapshot_b.metadata.bundle.sha256,
+        bundle_digest(&client_b_pem)
+    );
+    assert_ne!(
+        snapshot_a.roots.roots[0].subject,
+        snapshot_b.roots.roots[0].subject
+    );
+    let replacement =
+        build_machine_server_config_from_snapshot(&server_certificate, &server_key, &snapshot_b)
+            .expect("replacement machine server config must build");
+    listener
+        .replace_server_config(replacement)
+        .expect("explicit listener replacement must succeed");
+
+    let accept_task = tokio::spawn(async move { listener.accept().await });
+    let _old_client =
+        connect_client(address, &server_ca, &client_a_certificate, &client_a_key).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        !accept_task.is_finished(),
+        "client A must not be returned by the machine listener after replacement"
+    );
+    let client_b = connect_client(address, &server_ca, &client_b_certificate, &client_b_key)
+        .await
+        .expect("client B must succeed after replacement");
+    let (_server_b, remote_b) = timeout(Duration::from_secs(2), accept_task)
+        .await
+        .expect("listener must accept client B")
+        .expect("listener task must not panic");
+    assert_eq!(
+        remote_b
+            .connection_info()
+            .expect("client B must carry verified context")
+            .candidate()
+            .canonical_uri(),
+        "spiffe://example.test/workload/runtime-b"
+    );
+
+    client_a
+        .write_all(b"after")
+        .await
+        .expect("old client remains writable");
+    let mut retained_data = [0_u8; 5];
+    server_a
+        .read_exact(&mut retained_data)
+        .await
+        .expect("old connection remains readable");
+    assert_eq!(&retained_data, b"after");
+    drop(client_b);
+}
