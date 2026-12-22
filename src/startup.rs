@@ -1030,10 +1030,10 @@ fn database_router(app_state: AppState, cors_allowed_origins: Vec<String>) -> Ro
 pub struct RuntimeRouters {
     pub public: Router,
     pub machine: Router,
+    pub machine_runtime: MachineConnectionRuntime,
 }
 
-fn machine_router(app_state: AppState) -> Router {
-    let connection_runtime = MachineConnectionRuntime::new();
+fn machine_router(app_state: AppState, connection_runtime: MachineConnectionRuntime) -> Router {
     routes::machine_workload::machine_workload_routes()
         .route_layer(middleware::from_fn(
             routes::machine_workload::machine_operation_pdp_middleware,
@@ -1044,9 +1044,11 @@ fn machine_router(app_state: AppState) -> Router {
 }
 
 fn runtime_routers(app_state: AppState, cors_allowed_origins: Vec<String>) -> RuntimeRouters {
+    let machine_runtime = MachineConnectionRuntime::new();
     RuntimeRouters {
         public: database_router(app_state.clone(), cors_allowed_origins),
-        machine: machine_router(app_state),
+        machine: machine_router(app_state, machine_runtime.clone()),
+        machine_runtime,
     }
 }
 

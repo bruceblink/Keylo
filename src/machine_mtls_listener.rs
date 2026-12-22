@@ -6,7 +6,10 @@
 //! machine-only router. No request header is read and no business permission
 //! is granted by this module.
 
-use crate::machine_mtls::{MachineMtlsConnectionError, MachineMtlsConnectionInfo};
+use crate::{
+    machine_connection_runtime::MachineConnectionRuntime,
+    machine_mtls::{MachineMtlsConnectionError, MachineMtlsConnectionInfo},
+};
 use axum::{
     body::Body,
     extract::{connect_info::Connected, ConnectInfo},
@@ -21,23 +24,78 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{server::TlsStream, TlsAcceptor};
 use uuid::Uuid;
 
+/// Owns one transport connection ID until Axum drops all address clones.
+///
+/// The guard does not grant access. It only removes the connection handle from
+/// the runtime map after the accepted transport is fully gone.
+struct ConnectionLifetime {
+    runtime: MachineConnectionRuntime,
+    connection_id: String,
+}
+
+impl fmt::Debug for ConnectionLifetime {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConnectionLifetime")
+            .field("connection_id", &self.connection_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for ConnectionLifetime {
+    fn drop(&mut self) {
+        if let Err(error) = self.runtime.close(&self.connection_id) {
+            tracing::debug!(
+                connection_id = %self.connection_id,
+                %error,
+                "machine connection cleanup completed without a runtime handle"
+            );
+        }
+    }
+}
+
 /// Connection metadata supplied to Axum's `ConnectInfo` extractor.
 ///
 /// The local listener address has no peer evidence. Accepted connections carry
 /// the evidence produced by the completed mTLS handshake and URI SAN parser.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct MachineMtlsRemoteAddr {
     socket_addr: SocketAddr,
     connection_id: Option<String>,
     connection_info: Option<MachineMtlsConnectionInfo>,
+    _lifetime: Option<Arc<ConnectionLifetime>>,
+}
+
+impl fmt::Debug for MachineMtlsRemoteAddr {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("MachineMtlsRemoteAddr")
+            .field("socket_addr", &self.socket_addr)
+            .field("connection_id", &self.connection_id)
+            .field("connection_info", &self.connection_info.is_some())
+            .field("lifetime", &self._lifetime.is_some())
+            .finish()
+    }
 }
 
 impl MachineMtlsRemoteAddr {
-    fn accepted(socket_addr: SocketAddr, connection_info: MachineMtlsConnectionInfo) -> Self {
+    fn accepted(
+        socket_addr: SocketAddr,
+        connection_info: MachineMtlsConnectionInfo,
+        runtime: Option<MachineConnectionRuntime>,
+    ) -> Self {
+        let connection_id = Uuid::new_v4().to_string();
+        let lifetime = runtime.map(|runtime| {
+            Arc::new(ConnectionLifetime {
+                runtime,
+                connection_id: connection_id.clone(),
+            })
+        });
         Self {
             socket_addr,
-            connection_id: Some(Uuid::new_v4().to_string()),
+            connection_id: Some(connection_id),
             connection_info: Some(connection_info),
+            _lifetime: lifetime,
         }
     }
 
@@ -46,6 +104,7 @@ impl MachineMtlsRemoteAddr {
             socket_addr,
             connection_id: None,
             connection_info: None,
+            _lifetime: None,
         }
     }
 
@@ -71,6 +130,7 @@ impl MachineMtlsRemoteAddr {
 pub struct MachineMtlsListener {
     listener: TcpListener,
     acceptor: TlsAcceptor,
+    runtime: Option<MachineConnectionRuntime>,
 }
 
 impl fmt::Debug for MachineMtlsListener {
@@ -88,12 +148,40 @@ impl MachineMtlsListener {
         Self {
             listener,
             acceptor: TlsAcceptor::from(server_config),
+            runtime: None,
+        }
+    }
+
+    /// Wrap a listener with a runtime whose connection handles are released
+    /// after all accepted-address clones are dropped.
+    pub fn new_with_runtime(
+        listener: TcpListener,
+        server_config: Arc<ServerConfig>,
+        runtime: MachineConnectionRuntime,
+    ) -> Self {
+        Self {
+            listener,
+            acceptor: TlsAcceptor::from(server_config),
+            runtime: Some(runtime),
         }
     }
 
     /// Bind an independent machine mTLS listener.
     pub async fn bind(addr: SocketAddr, server_config: Arc<ServerConfig>) -> io::Result<Self> {
         Ok(Self::new(TcpListener::bind(addr).await?, server_config))
+    }
+
+    /// Bind an independent machine listener with connection-handle cleanup.
+    pub async fn bind_with_runtime(
+        addr: SocketAddr,
+        server_config: Arc<ServerConfig>,
+        runtime: MachineConnectionRuntime,
+    ) -> io::Result<Self> {
+        Ok(Self::new_with_runtime(
+            TcpListener::bind(addr).await?,
+            server_config,
+            runtime,
+        ))
     }
 
     /// Return the underlying TCP listener address.
@@ -133,7 +221,11 @@ impl Listener for MachineMtlsListener {
                 Ok(connection_info) => {
                     return (
                         stream,
-                        MachineMtlsRemoteAddr::accepted(remote_addr, connection_info),
+                        MachineMtlsRemoteAddr::accepted(
+                            remote_addr,
+                            connection_info,
+                            self.runtime.clone(),
+                        ),
                     );
                 }
                 Err(error) => {

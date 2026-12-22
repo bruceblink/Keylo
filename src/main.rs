@@ -75,6 +75,7 @@ use axum::{
     Router,
 };
 use keylo::config::Config;
+use keylo::machine_connection_runtime::MachineConnectionRuntime;
 use keylo::machine_mtls_listener::{MachineMtlsListener, MachineMtlsRemoteAddr};
 use keylo::mtls::MtlsConfig;
 use keylo::startup;
@@ -186,12 +187,13 @@ fn machine_listener_enabled(mtls_config: &MtlsConfig, machine_router_present: bo
 async fn serve_machine_app(
     mtls_config: MtlsConfig,
     machine_router: Router,
+    machine_runtime: MachineConnectionRuntime,
 ) -> Result<(), anyhow::Error> {
     let server_config = mtls_config
         .server_config()
         .ok_or_else(|| anyhow::anyhow!("machine mTLS listener is disabled"))?;
     let address = mtls_config.settings().listen_addr;
-    let listener = MachineMtlsListener::bind(address, server_config)
+    let listener = MachineMtlsListener::bind_with_runtime(address, server_config, machine_runtime)
         .await
         .map_err(|error| {
             anyhow::anyhow!(
@@ -215,12 +217,14 @@ async fn serve_app(
     mtls_config: MtlsConfig,
     app: Router,
     machine_router: Option<Router>,
+    machine_runtime: Option<MachineConnectionRuntime>,
 ) -> Result<(), anyhow::Error> {
     if machine_listener_enabled(&mtls_config, machine_router.is_some()) {
         let machine_router = machine_router.expect("machine router was checked as present");
+        let machine_runtime = machine_runtime.expect("machine runtime was checked as present");
         tokio::try_join!(
             serve_public_app(config, tls_config, app),
-            serve_machine_app(mtls_config, machine_router),
+            serve_machine_app(mtls_config, machine_router, machine_runtime),
         )
         .map(|_| ())
     } else {
@@ -318,11 +322,15 @@ async fn main() -> Result<(), anyhow::Error> {
 
     // Try to initialize the app with database. In development we can fall back to in-memory mode,
     // but production must fail fast if startup requirements are not satisfied.
-    let (app, machine_router) =
+    let (app, machine_router, machine_runtime) =
         match startup::init_runtime_routers_with_db(config.clone(), &config.database_url).await {
             Ok(routers) => {
                 tracing::info!("Database initialized successfully");
-                (routers.public, Some(routers.machine))
+                (
+                    routers.public,
+                    Some(routers.machine),
+                    Some(routers.machine_runtime),
+                )
             }
             Err(e) => {
                 if config.is_production() || !config.allow_in_memory_fallback {
@@ -339,11 +347,23 @@ async fn main() -> Result<(), anyhow::Error> {
                     "Machine mTLS listener is not started because database initialization failed"
                 );
                 }
-                (startup::init_app_router_with_config(config.clone()), None)
+                (
+                    startup::init_app_router_with_config(config.clone()),
+                    None,
+                    None,
+                )
             }
         };
 
-    serve_app(&config, tls_config, mtls_config, app, machine_router).await
+    serve_app(
+        &config,
+        tls_config,
+        mtls_config,
+        app,
+        machine_router,
+        machine_runtime,
+    )
+    .await
 }
 
 #[cfg(test)]

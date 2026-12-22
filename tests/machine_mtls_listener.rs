@@ -1,8 +1,15 @@
 use axum::{
-    extract::Extension, http::StatusCode, middleware, routing::get, serve::Listener, Router,
+    extract::{ConnectInfo, Extension},
+    http::StatusCode,
+    middleware,
+    routing::get,
+    serve::Listener,
+    Router,
 };
 use axum_test::TestServer;
 use keylo::{
+    machine_connection::{MachineConnectionError, MachineConnectionIdentity},
+    machine_connection_runtime::{MachineConnectionRuntime, MachineConnectionRuntimeError},
     machine_mtls::MachineMtlsConnectionInfo,
     machine_mtls_listener::{
         machine_connection_info_middleware, MachineMtlsListener, MachineMtlsRemoteAddr,
@@ -19,7 +26,7 @@ use std::{
     net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{
@@ -425,4 +432,109 @@ async fn machine_context_middleware_rejects_requests_without_listener_evidence()
     let server = TestServer::new(app);
     let response = server.get("/probe").await;
     assert_eq!(response.status_code(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn machine_listener_releases_runtime_handle_after_transport_close() {
+    let fixture = CertificateFixture::new();
+    let (ca_certificate, ca_key) = fixture.generate_ca("lifecycle");
+    let (server_certificate, server_key) = fixture.generate_leaf(
+        "server",
+        &ca_certificate,
+        &ca_key,
+        "serverAuth",
+        "DNS:localhost",
+    );
+    let (client_certificate, client_key) = fixture.generate_leaf(
+        "client",
+        &ca_certificate,
+        &ca_key,
+        "clientAuth",
+        "URI:spiffe://example.test/workload/lifecycle",
+    );
+    let runtime = MachineConnectionRuntime::new();
+    let observed_connection = Arc::new(Mutex::new(None::<String>));
+    let listener = MachineMtlsListener::bind_with_runtime(
+        "127.0.0.1:0".parse().expect("loopback address"),
+        server_config(&server_certificate, &server_key, &ca_certificate),
+        runtime.clone(),
+    )
+    .await
+    .expect("machine listener must bind");
+    let address = listener.local_addr().expect("machine listener address");
+    let observed_for_handler = observed_connection.clone();
+    let runtime_for_handler = runtime.clone();
+    async fn probe(
+        ConnectInfo(remote_addr): ConnectInfo<MachineMtlsRemoteAddr>,
+        Extension(info): Extension<MachineMtlsConnectionInfo>,
+        Extension(runtime): Extension<MachineConnectionRuntime>,
+        Extension(observed): Extension<Arc<Mutex<Option<String>>>>,
+    ) -> &'static str {
+        let connection_id = remote_addr
+            .connection_id()
+            .expect("accepted connection must have an ID")
+            .to_owned();
+        let identity =
+            MachineConnectionIdentity::new("binding-lifecycle", info.leaf_certificate_sha256())
+                .expect("fixture identity must be valid");
+        let _request_lease = runtime
+            .begin_request(&connection_id, identity)
+            .expect("runtime must admit the request");
+        {
+            let mut observed = observed
+                .lock()
+                .expect("observation mutex must not be poisoned");
+            *observed = Some(connection_id);
+        }
+        "ok"
+    }
+    let app = Router::new()
+        .route("/probe", get(probe))
+        .layer(middleware::from_fn(machine_connection_info_middleware))
+        .layer(Extension(runtime_for_handler))
+        .layer(Extension(observed_for_handler));
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<MachineMtlsRemoteAddr>(),
+        )
+        .await;
+    });
+
+    let response = machine_request(
+        address,
+        &ca_certificate,
+        Some(&client_certificate),
+        Some(&client_key),
+    )
+    .await
+    .expect("machine request must complete");
+    assert!(String::from_utf8(response)
+        .expect("response must be UTF-8")
+        .contains("200 OK"));
+
+    let connection_id = observed_connection
+        .lock()
+        .expect("observation mutex must not be poisoned")
+        .clone()
+        .expect("handler must observe the connection ID");
+    let mut cleaned = false;
+    for _ in 0..30 {
+        if matches!(
+            runtime.state(&connection_id),
+            Err(MachineConnectionRuntimeError::Connection(
+                MachineConnectionError::ConnectionNotFound
+            ))
+        ) {
+            cleaned = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        cleaned,
+        "runtime handle must be removed after transport close"
+    );
+    server.abort();
+    let _ = server.await;
 }
