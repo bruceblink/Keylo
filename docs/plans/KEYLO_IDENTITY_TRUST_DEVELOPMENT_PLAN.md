@@ -211,6 +211,10 @@ T4.1 管理 API 已补齐：`human_admin_private_ca_routes` 经过 admin 权限�
 
 切片 T4.1：TrustDomain、CertificateProfile、IssuerProvider、Enrollment、CertificateOrder、Certificate/Revocation 持久模型；租户复合约束/RLS、profile 版本、职责分离、幂等事务、审计；受限 signer 接口和外部 issuer provider。模型/控制台先用合成数据，不接触真实根或生产 KMS。
 
+T4.2 合成结果边界已完成：`src/private_ca_synthetic_signer.rs` 提供 `SyntheticCertificateSigner`，只接受已经通过策略边界构造的 `CertificateSignRequest`，使用 issuer namespace 和请求字段的长度分隔编码生成确定性的 serial 与 `certificate_sha256` metadata。相同请求保持幂等，order/profile/subject/public key digest 和 signer namespace 的变化都会产生隔离结果。该 signer 不生成 PEM/DER，不读取或保存私钥，不调用 KMS/HSM，也不代表真实 CA 签发。
+
+该 T4.2 切片只完成合成结果边界。真实 CA、证书链、CSR 持钥证明、PostgreSQL 双进程签发、崩溃恢复、RootCertStore、生产证书交付和真实 provider 互操作仍未完成。
+
 切片 T4.2：离线生成测试根，授权 online intermediate；隔离 signer 进程、私钥独立保管，CSR 持钥证明及服务端名称/扩展授权，受限签发，一次性 bootstrap，证书链验证和提交后交付。支持内部服务器与机器 leaf profile。仅在独立 provider 互操作与安全测试通过时声明相应 HSM/KMS 支持，不把软件密钥作为所有生产场景的强制方案。
 
 退出：合成 CA 与实际 PostgreSQL 17 双进程签发，隔离权限、重复/竞争、重复 serial、未知签名结果、事务失败、崩溃恢复、越权/危险 CSR 扩展、任意签名请求、私钥泄露路径、跨租户/环境、审批伪造、signer 不可用、签发响应前崩溃、审计原子性均通过。备份还原验证不会隐式重置根/签发状态。无法证明密钥隔离或未知结果安全处理则阻塞。
