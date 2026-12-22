@@ -281,6 +281,7 @@ pub async fn resolve_machine_certificate_application_identity(
                   SELECT 1 FROM device_principal_scopes AS device_scope
                   WHERE device_scope.principal_id = principal.id
                     AND device_scope.organization_id IS NOT DISTINCT FROM binding.organization_id
+                    AND device_scope.tenant_id IS NOT DISTINCT FROM binding.tenant_id
               ))
               OR (principal.principal_type = 'service' AND EXISTS (
                   SELECT 1 FROM service_clients AS service_client

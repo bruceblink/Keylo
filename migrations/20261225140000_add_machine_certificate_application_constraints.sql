@@ -208,14 +208,28 @@ BEGIN
             RAISE EXCEPTION 'machine certificate application constraint status is terminal'
                 USING ERRCODE = '55000';
         END IF;
-        IF NEW.status = 'revoked' AND NEW.revoked_at IS NULL THEN
+        IF NEW.status = OLD.status THEN
+            IF NEW.revoked_at IS DISTINCT FROM OLD.revoked_at
+               OR NEW.revoke_reason IS DISTINCT FROM OLD.revoke_reason
+               OR NEW.disabled_at IS DISTINCT FROM OLD.disabled_at THEN
+                RAISE EXCEPTION 'machine certificate application constraint lifecycle metadata is managed by status transitions'
+                    USING ERRCODE = '55000';
+            END IF;
+        ELSIF NEW.status = 'revoked' THEN
             NEW.revoked_at := COALESCE(OLD.revoked_at, NOW());
-        END IF;
-        IF NEW.status = 'disabled' AND NEW.disabled_at IS NULL THEN
+            NEW.disabled_at := OLD.disabled_at;
+            NEW.revoke_reason := COALESCE(NEW.revoke_reason, OLD.revoke_reason);
+        ELSIF NEW.status = 'disabled' THEN
+            NEW.revoked_at := OLD.revoked_at;
             NEW.disabled_at := COALESCE(OLD.disabled_at, NOW());
+            NEW.revoke_reason := OLD.revoke_reason;
         END IF;
     ELSIF NEW.status <> 'active' THEN
         RAISE EXCEPTION 'new machine certificate application constraints must start active'
+            USING ERRCODE = '23514';
+    ELSIF NEW.revoked_at IS NOT NULL OR NEW.disabled_at IS NOT NULL
+          OR NEW.revoke_reason IS NOT NULL THEN
+        RAISE EXCEPTION 'active machine certificate application constraints cannot carry lifecycle metadata'
             USING ERRCODE = '23514';
     END IF;
 
@@ -258,6 +272,7 @@ BEGIN
         RAISE EXCEPTION 'machine certificate application constraint scope is not active'
             USING ERRCODE = '23514';
     END IF;
+    NEW.updated_at := NOW();
     RETURN NEW;
 END;
 $$;

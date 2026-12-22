@@ -433,6 +433,157 @@ async fn machine_certificate_application_constraints_fail_closed_and_enforce_rls
         .await?
     );
 
+    let state_input = BindingInput::new(
+        &principal_id,
+        &organization_a,
+        &format!("{suffix}-state"),
+        0x43,
+        now - Duration::minutes(1),
+        now + Duration::hours(1),
+    );
+    let state_binding = create_machine_certificate_binding(&pool, state_input.params()).await?;
+    let state_candidate = parse_spiffe_uri(&state_binding.uri_san).unwrap();
+    let state_constraint = create_machine_certificate_application_constraint(
+        &pool,
+        CreateMachineCertificateApplicationConstraintParams {
+            machine_certificate_binding_id: &state_binding.id,
+            application_id: &application_a,
+            organization_id: &organization_a,
+            allowed_scopes: &["read".to_string()],
+            allowed_audiences: &["application-api".to_string()],
+        },
+    )
+    .await?;
+    sqlx::query("UPDATE principals SET active = FALSE WHERE id = $1")
+        .bind(&principal_id)
+        .execute(&pool)
+        .await?;
+    assert!(
+        resolve_machine_certificate_application_identity(
+            &pool,
+            &state_binding.certificate_sha256,
+            &state_candidate,
+            Some(&organization_a),
+            &application_a,
+            "read",
+            "application-api",
+        )
+        .await?
+        .is_none(),
+        "inactive device Principal must fail closed"
+    );
+    sqlx::query("UPDATE principals SET active = TRUE WHERE id = $1")
+        .bind(&principal_id)
+        .execute(&pool)
+        .await?;
+    sqlx::query("UPDATE tenants SET status = 'disabled' WHERE id = $1")
+        .bind(&tenant_a)
+        .execute(&pool)
+        .await?;
+    assert!(
+        resolve_machine_certificate_application_identity(
+            &pool,
+            &state_binding.certificate_sha256,
+            &state_candidate,
+            Some(&organization_a),
+            &application_a,
+            "read",
+            "application-api",
+        )
+        .await?
+        .is_none(),
+        "inactive Tenant must fail closed"
+    );
+    sqlx::query("UPDATE tenants SET status = 'active' WHERE id = $1")
+        .bind(&tenant_a)
+        .execute(&pool)
+        .await?;
+    sqlx::query("UPDATE machine_certificate_bindings SET status = 'revoked', revoked_at = NOW() WHERE id = $1")
+        .bind(&state_binding.id)
+        .execute(&pool)
+        .await?;
+    assert!(
+        resolve_machine_certificate_application_identity(
+            &pool,
+            &state_binding.certificate_sha256,
+            &state_candidate,
+            Some(&organization_a),
+            &application_a,
+            "read",
+            "application-api",
+        )
+        .await?
+        .is_none(),
+        "revoked certificate binding must fail closed"
+    );
+    assert!(
+        disable_machine_certificate_application_constraint(
+            &pool,
+            &state_constraint.id,
+            Some("cleanup")
+        )
+        .await?
+    );
+
+    for (suffix_part, byte, not_before, not_after) in [
+        (
+            "future-binding",
+            0x44,
+            now + Duration::hours(1),
+            now + Duration::hours(2),
+        ),
+        (
+            "expired-binding",
+            0x45,
+            now - Duration::hours(2),
+            now - Duration::hours(1),
+        ),
+    ] {
+        let validity_input = BindingInput::new(
+            &principal_id,
+            &organization_a,
+            &format!("{suffix}-{suffix_part}"),
+            byte,
+            not_before,
+            not_after,
+        );
+        let validity_binding =
+            create_machine_certificate_binding(&pool, validity_input.params()).await?;
+        let validity_candidate = parse_spiffe_uri(&validity_binding.uri_san).unwrap();
+        create_machine_certificate_application_constraint(
+            &pool,
+            CreateMachineCertificateApplicationConstraintParams {
+                machine_certificate_binding_id: &validity_binding.id,
+                application_id: &application_a,
+                organization_id: &organization_a,
+                allowed_scopes: &["read".to_string()],
+                allowed_audiences: &["application-api".to_string()],
+            },
+        )
+        .await?;
+        assert!(
+            resolve_machine_certificate_application_identity(
+                &pool,
+                &validity_binding.certificate_sha256,
+                &validity_candidate,
+                Some(&organization_a),
+                &application_a,
+                "read",
+                "application-api",
+            )
+            .await?
+            .is_none(),
+            "not-before and expired certificate bindings must fail closed"
+        );
+    }
+
+    let expected_visible: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM machine_certificate_application_constraints WHERE tenant_id = $1",
+    )
+    .bind(&tenant_a)
+    .fetch_one(&pool)
+    .await?;
+
     let role = format!("cert_application_rls_{}", Uuid::new_v4().simple());
     create_fixture_role(&pool, &role).await;
     let database_url = std::env::var("TEST_DATABASE_URL")?;
@@ -453,7 +604,7 @@ async fn machine_certificate_application_constraints_fail_closed_and_enforce_rls
     .fetch_one(&mut *transaction)
     .await?;
     assert_eq!(
-        visible, 2,
+        visible, expected_visible,
         "Tenant A must see only its retained constraints"
     );
     transaction.commit().await?;
