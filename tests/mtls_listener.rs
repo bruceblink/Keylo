@@ -1,7 +1,9 @@
 use axum::{routing::get, serve::Listener, Router};
+use keylo::machine_mtls::{MachineMtlsConnectionError, MachineMtlsConnectionInfo};
 use keylo::mtls::{
     MtlsConfig, MtlsListener, MtlsSettings, VerifiedPeerContext, VerifiedPeerContextError,
 };
+use keylo::mtls_identity::UriSanCandidateError;
 use rustls::{
     client::ClientConfig,
     pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer, ServerName},
@@ -280,6 +282,55 @@ async fn context_for_client(
         .expect("context server must finish")
         .expect("context server task must not panic")
         .expect("verified peer context must be available")
+}
+
+async fn start_machine_context_server(
+    server_certificate: &Path,
+    server_key: &Path,
+    client_ca: &Path,
+) -> (
+    SocketAddr,
+    JoinHandle<Result<MachineMtlsConnectionInfo, MachineMtlsConnectionError>>,
+) {
+    let settings = MtlsSettings::enabled(
+        server_certificate,
+        server_key,
+        client_ca,
+        SocketAddr::new(IpAddr::from([127, 0, 0, 1]), 0),
+    );
+    let config = MtlsConfig::from_settings(settings).expect("mTLS configuration must build");
+    let mut listener = MtlsListener::bind(
+        "127.0.0.1:0".parse().expect("loopback address"),
+        config
+            .server_config()
+            .expect("mTLS server config is enabled"),
+    )
+    .await
+    .expect("mTLS listener must bind");
+    let address = listener.local_addr().expect("mTLS listener address");
+    let task = tokio::spawn(async move {
+        let (stream, remote_addr) = listener.accept().await;
+        MachineMtlsConnectionInfo::from_stream(&stream, remote_addr.socket_addr())
+    });
+    (address, task)
+}
+
+async fn machine_context_for_client(
+    server_certificate: &Path,
+    server_key: &Path,
+    client_ca: &Path,
+    client_certificate: &Path,
+    client_key: &Path,
+) -> Result<MachineMtlsConnectionInfo, MachineMtlsConnectionError> {
+    let (address, server) =
+        start_machine_context_server(server_certificate, server_key, client_ca).await;
+    complete_client_handshake(address, client_ca, client_certificate, client_key)
+        .await
+        .expect("client handshake must complete");
+    timeout(Duration::from_secs(2), server)
+        .await
+        .expect("machine context server must finish")
+        .expect("machine context server task must not panic")
 }
 
 async fn mtls_request(
@@ -572,4 +623,116 @@ fn verified_peer_context_rejects_an_incomplete_handshake() {
     )
     .expect_err("missing peer certificate must fail closed");
     assert_eq!(error, VerifiedPeerContextError::HandshakeIncomplete);
+}
+
+#[tokio::test]
+async fn machine_mtls_connection_info_extracts_one_verified_uri_candidate() {
+    let fixture = CertificateFixture::new();
+    let (ca_certificate, ca_key) = fixture.generate_ca("machine-valid");
+    let (server_certificate, server_key) = fixture.generate_leaf(
+        "machine-server",
+        &ca_certificate,
+        &ca_key,
+        "serverAuth",
+        "DNS:localhost",
+    );
+    let (client_certificate, client_key) = fixture.generate_leaf(
+        "machine-client",
+        &ca_certificate,
+        &ca_key,
+        "clientAuth",
+        "URI:spiffe://EXAMPLE.TEST/workload/api",
+    );
+
+    let info = machine_context_for_client(
+        &server_certificate,
+        &server_key,
+        &ca_certificate,
+        &client_certificate,
+        &client_key,
+    )
+    .await
+    .expect("valid URI SAN must produce machine connection info");
+
+    assert!(info.peer_context().client_certificate_verified());
+    assert_eq!(info.candidate().trust_domain(), "example.test");
+    assert_eq!(info.candidate().workload_path(), "/workload/api");
+    assert_eq!(
+        info.candidate().canonical_uri(),
+        "spiffe://example.test/workload/api"
+    );
+    assert_eq!(info.remote_addr().ip(), IpAddr::from([127, 0, 0, 1]));
+    assert_eq!(info.leaf_certificate_sha256().len(), 64);
+}
+
+#[tokio::test]
+async fn machine_mtls_connection_info_rejects_a_missing_uri_candidate() {
+    let fixture = CertificateFixture::new();
+    let (ca_certificate, ca_key) = fixture.generate_ca("machine-missing");
+    let (server_certificate, server_key) = fixture.generate_leaf(
+        "machine-server",
+        &ca_certificate,
+        &ca_key,
+        "serverAuth",
+        "DNS:localhost",
+    );
+    let (client_certificate, client_key) = fixture.generate_leaf(
+        "machine-client",
+        &ca_certificate,
+        &ca_key,
+        "clientAuth",
+        "DNS:workload.example.test",
+    );
+
+    let error = machine_context_for_client(
+        &server_certificate,
+        &server_key,
+        &ca_certificate,
+        &client_certificate,
+        &client_key,
+    )
+    .await
+    .expect_err("missing URI SAN must fail closed");
+
+    assert_eq!(
+        error,
+        MachineMtlsConnectionError::InvalidUriSan(
+            UriSanCandidateError::NonUriSubjectAlternativeName
+        )
+    );
+}
+
+#[tokio::test]
+async fn machine_mtls_connection_info_rejects_an_invalid_uri_candidate() {
+    let fixture = CertificateFixture::new();
+    let (ca_certificate, ca_key) = fixture.generate_ca("machine-invalid");
+    let (server_certificate, server_key) = fixture.generate_leaf(
+        "machine-server",
+        &ca_certificate,
+        &ca_key,
+        "serverAuth",
+        "DNS:localhost",
+    );
+    let (client_certificate, client_key) = fixture.generate_leaf(
+        "machine-client",
+        &ca_certificate,
+        &ca_key,
+        "clientAuth",
+        "URI:https://example.test/workload/api",
+    );
+
+    let error = machine_context_for_client(
+        &server_certificate,
+        &server_key,
+        &ca_certificate,
+        &client_certificate,
+        &client_key,
+    )
+    .await
+    .expect_err("non-SPIFFE URI SAN must fail closed");
+
+    assert_eq!(
+        error,
+        MachineMtlsConnectionError::InvalidUriSan(UriSanCandidateError::InvalidScheme)
+    );
 }
