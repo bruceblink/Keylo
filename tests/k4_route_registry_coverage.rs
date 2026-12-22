@@ -208,7 +208,7 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
         })
         .collect::<Vec<_>>();
 
-    assert_eq!(entries.len(), 60);
+    assert_eq!(entries.len(), 65);
     for entry in entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         assert!(!entry.runtime_policy.is_empty());
@@ -221,6 +221,7 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
                 || entry.handler_module == "src/routes/post.rs"
                 || entry.handler_module == "src/routes/application.rs"
                 || entry.handler_module == "src/routes/machine.rs"
+                || entry.handler_module == "src/routes/oidc.rs"
         );
     }
 
@@ -360,6 +361,74 @@ fn organization_machine_routes_have_explicit_user_policy_metadata() {
         assert_eq!(entry.application_scope, "client");
         assert_eq!(entry.handler_module, "src/routes/machine.rs");
         assert_eq!(entry.mount_constructor, "organization_machine_routes");
+        assert_eq!(entry.route_declaration, route_declaration);
+        assert_eq!(entry.runtime_policy, "user_authorization_middleware");
+        assert_eq!(entry.status, RegistryStatus::Active);
+    }
+}
+
+#[test]
+fn organization_oidc_routes_have_explicit_user_policy_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let expected = [
+        (
+            "organization.oidc.clients.list",
+            HttpMethod::Get,
+            "/v1/organizations/{organization_id}/oidc/clients",
+            "organization.oidc.clients.read",
+            "get(oidc::list_organization_clients)",
+        ),
+        (
+            "organization.oidc.clients.create",
+            HttpMethod::Post,
+            "/v1/organizations/{organization_id}/oidc/clients",
+            "organization.oidc.clients.write",
+            "post(oidc::create_organization_client)",
+        ),
+        (
+            "organization.oidc.clients.get",
+            HttpMethod::Get,
+            "/v1/organizations/{organization_id}/oidc/clients/{client_id}",
+            "organization.oidc.clients.read",
+            "get(oidc::get_organization_client)",
+        ),
+        (
+            "organization.oidc.clients.update",
+            HttpMethod::Put,
+            "/v1/organizations/{organization_id}/oidc/clients/{client_id}",
+            "organization.oidc.clients.write",
+            "put(oidc::update_organization_client)",
+        ),
+        (
+            "organization.oidc.clients.secret.rotate",
+            HttpMethod::Post,
+            "/v1/organizations/{organization_id}/oidc/clients/{client_id}/rotate-secret",
+            "organization.oidc.clients.write",
+            "post(oidc::rotate_organization_client_secret)",
+        ),
+    ];
+
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| entry.operation_id.starts_with("organization.oidc.clients."))
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), expected.len());
+
+    for (operation_id, method, path_template, permission, route_declaration) in expected {
+        let entry = registry
+            .find_by_operation_id(operation_id)
+            .unwrap_or_else(|| {
+                panic!("organization OIDC operation must be registered: {operation_id}")
+            });
+        assert_eq!(entry.method, method);
+        assert_eq!(entry.path_template, path_template);
+        assert_eq!(entry.access_type, AccessType::User);
+        assert_eq!(entry.required_permissions, [permission]);
+        assert_eq!(entry.organization_scope.as_str(), "active");
+        assert_eq!(entry.application_scope, "client");
+        assert_eq!(entry.handler_module, "src/routes/oidc.rs");
+        assert_eq!(entry.mount_constructor, "organization_routes");
         assert_eq!(entry.route_declaration, route_declaration);
         assert_eq!(entry.runtime_policy, "user_authorization_middleware");
         assert_eq!(entry.status, RegistryStatus::Active);
@@ -988,7 +1057,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 250);
+    assert_eq!(registry.entries.len(), 255);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.access_type {
@@ -1037,7 +1106,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 250);
+    assert_eq!(registry.entries.len(), 255);
 
     for entry in &registry.entries {
         let path = entry

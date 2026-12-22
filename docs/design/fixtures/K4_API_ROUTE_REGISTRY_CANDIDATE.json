@@ -2712,6 +2712,91 @@
       "runtime_policy": "user_authorization_middleware"
     },
     {
+      "operation_id": "organization.oidc.clients.list",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/oidc/clients",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.oidc.clients.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/oidc.rs",
+      "mount_constructor": "organization_routes",
+      "route_declaration": "get(oidc::list_organization_clients)",
+      "source_path": "src/routes/oidc.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.oidc.clients.create",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/oidc/clients",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.oidc.clients.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/oidc.rs",
+      "mount_constructor": "organization_routes",
+      "route_declaration": "post(oidc::create_organization_client)",
+      "source_path": "src/routes/oidc.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.oidc.clients.get",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/oidc/clients/{client_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.oidc.clients.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/oidc.rs",
+      "mount_constructor": "organization_routes",
+      "route_declaration": "get(oidc::get_organization_client)",
+      "source_path": "src/routes/oidc.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.oidc.clients.update",
+      "method": "PUT",
+      "path_template": "/v1/organizations/{organization_id}/oidc/clients/{client_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.oidc.clients.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/oidc.rs",
+      "mount_constructor": "organization_routes",
+      "route_declaration": "put(oidc::update_organization_client)",
+      "source_path": "src/routes/oidc.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.oidc.clients.secret.rotate",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/oidc/clients/{client_id}/rotate-secret",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.oidc.clients.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/oidc.rs",
+      "mount_constructor": "organization_routes",
+      "route_declaration": "post(oidc::rotate_organization_client_secret)",
+      "source_path": "src/routes/oidc.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
       "operation_id": "platform.organization.departments.list",
       "method": "GET",
       "path_template": "/v1/admin/organizations/{organization_id}/departments",

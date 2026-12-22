@@ -64,7 +64,7 @@ machine admin 的 6 个 platform generic 路由已完成 operation registry 与�
 
 organization machine 的 8 个实际 HTTP operation 已完成 operation registry 与逐方法 PDP 分类，覆盖 organization device 列表/创建/读取/更新和 organization machine Principal API key 列表/创建/轮换/撤销；使用 `organization.machine.*` operation id、`user` access type、active organization scope、client application scope 和 `user_authorization_middleware`。handler 继续核验 signed active organization context、delegated owner/admin membership、目标 Principal scope 和近期 MFA，跨组织、停用组织和 scope 迁移仍失败关闭。
 
-OIDC admin 的 4 个 platform generic CRUD 路由已完成 operation registry 与逐方法 PDP 映射，使用 `platform.oidc.clients.read/write`；既有 secret rotation human route 和 organization OIDC routes 保持原边界。
+OIDC admin 的 4 个 platform generic CRUD 路由已完成 operation registry 与逐方法 PDP 映射，使用 `platform.oidc.clients.read/write`；既有 secret rotation human route 和 organization OIDC routes 保持原边界。organization OIDC client 的 5 个实际 operation（list/create/get/update/secret rotate）也已完成 `organization.oidc.clients.*` registry 与逐方法 PDP 分类，使用 `user` access type、active organization scope、client application scope 和 `organization.oidc.clients.read/write` 权限；handler 继续核验 signed active organization context、delegated owner/admin membership、近期 MFA 和跨组织失败关闭。
 
 OAuth generic admin 的 6 个实际 provider/account/link 路由已完成 operation registry 与逐方法 PDP 映射，使用 `platform.oauth.providers.read/write` 和 `platform.oauth.accounts.read/write`；provider get/update/delete 的既有 route group 与 human boundary 保持原边界。
 

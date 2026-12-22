@@ -319,6 +319,19 @@ context，并由 handler 继续实时核验 owner/admin delegated membership、�
 handler 组合，operation PDP 继续要求 organization id，既有 organization machine HTTP integration
 继续覆盖跨组织 device/API key 拒绝、scope 不可迁移、key rotation 和 revoke 行为。
 
+## Organization OIDC client operation registry
+
+`src/routes/oidc.rs` 的 `organization_routes` 当前声明五个 organization-scoped OIDC client
+operation：list、create、get、update 和 secret rotate。它们使用稳定的
+`organization.oidc.clients.*` operation id、`user` access type、`active` organization scope、
+`client` application scope 以及 `organization.oidc.clients.read/write` required permissions。
+登记项只描述逐 method 的 PDP 边界；handler 继续使用 signed active organization context，实时核验
+owner/admin delegated membership，并对 create、update 和 secret rotate 要求近期 MFA。
+
+`organization_oidc_routes_have_explicit_user_policy_metadata` 覆盖全部五个 method/path/handler
+组合。读取和写入都按 path organization 过滤，跨组织、停用组织、非 manager 和 scope 不一致请求
+继续由现有 handler 失败关闭；OIDC client scope 不可迁移，rotation 不返回 secret。
+
 ## OIDC admin operation registry
 
 `admin_routes` 的四个 generic platform OIDC 管理路由已分别登记 list/create/get/update
