@@ -31,12 +31,14 @@ Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与
 
 - [服务启动](../../src/main.rs#L204-L224) 使用 TCP listener 和 axum::serve；[Cargo.toml](../../Cargo.toml) 存在 Rustls 相关依赖，但依赖存在不能证明入站 TLS 或 mTLS。
 - [机器主体模型](../../src/models/machine.rs)、[机器路由](../../src/routes/machine.rs) 与 [API 参考](../reference/API_REFERENCE.md) 覆盖机器凭据和服务 Token；不能据此声明证书身份或 RFC 8705 已实现。
-- [Discovery 注册](../../src/startup.rs#L1162-L1163) 当前声明 client secret 方法；尚无已验收的证书客户端认证和证书绑定 Token。
+- [Discovery 注册](../../src/startup.rs#L1162-L1163) 当前声明 client secret 方法；尚无已验收的证书客户端认证和证书绑定 Token。`src/certificate_bound_token.rs` 只提供严格的 `x5t#S256` 计算、解析和 leaf DER 比较工具，不改变该能力边界。
 - [管理控制台](../../web/src/main.tsx#L432-L439) 当前通过管理客户端凭据获取 Token；[认证 handler](../../src/handlers/auth.rs#L912-L929) 创建 client principal。后续改为具名操作者、人类身份与 step-up，不将该凭据模式扩大至 CA 管理。
 
 上述为源码盘点，不是运行/生产测试。当前新增的 `src/mtls.rs`、`src/mtls_trust_bundle.rs`、`src/mtls_identity.rs`、`src/machine_mtls_listener.rs`、`src/machine_connection_runtime.rs`、`machine_certificate_bindings`、`trust_bundle_versions` 和 `machine_certificate_application_constraints` 提供独立的 mTLS 配置、listener、transport-only `VerifiedPeerContext`、严格 URI SAN candidate 解析、candidate→stable Principal/application resolver、不含证书材料的信任 bundle 元数据以及 machine identity state 的服务层 fail-closed 检查。`MtlsConfig` 通过 `mtls_trust_bundle` 从显式 PEM client CA bundle 加载 Rustls `RootCertStore`；helper 校验 bundle 非空、PEM 解析、证书数量、raw PEM SHA-256、重复 DER 摘要和 RootCertStore 写入，不读取私钥；`trust_bundle_versions` 元数据仍不自动驱动该加载，也不定义 CA 签发或跨主机撤销事件传播。`src/startup.rs` 构造 public/machine 分离的 `RuntimeRouters`，`src/main.rs` 仅在 `MTLS_ENABLED=true` 且数据库初始化成功时启动独立 machine listener；in-memory fallback 不启动该 listener。当前代码已接入 machine route、逐 operation PDP、connection-info middleware 和连接状态撤销传播：每个已接受连接有 UUID、连接句柄和单调撤销 epoch；machine handler 每次请求继续查询数据库，只有匹配 binding/constraint lifecycle revoked、disabled 或 expired 时才发布证书撤销信号，错误 scope/audience 不触发证书撤销。runtime-bound `MachineMtlsListener` 还在所有 `ConnectInfo` 地址副本释放后使用 Arc lifetime guard 调用 `runtime.close`；该行为由 listener lifecycle test 验证。真实跨进程业务验收已完成单机证据，但跨主机事件总线、连接排空集成和撤销延迟上界仍未完成。以下仍是目标设计约定；不得提前写入已支持功能清单、Discovery 或 Release 能力声明。启动、配置、API 路径、库选择和部署细节须在相应阶段通过最小实现与互操作评审冻结。
 
 `src/mtls_trust_bundle_runtime.rs` 提供显式的运行时 trust bundle 版本容器。调用方必须提交递增版本、scope、TrustDomain 和 PEM bundle；组件先复用 `mtls_trust_bundle` 的 hash、数量、PEM、重复证书和 RootCertStore 校验，再以原子 snapshot 替换 `Arc<RootCertStore>`。发布失败时保留旧 bundle。该容器不接入数据库、文件监视或跨进程分发。
+
+`src/certificate_bound_token.rs` 只处理 RFC 8705 `cnf.x5t#S256` 的基础绑定值：从调用方已经验证的 leaf DER 计算 SHA-256 并使用无填充 base64url 编码，严格解析 32 字节摘要，并比较实际 leaf DER。错误不包含证书内容或摘要值。该模块不发行或解析 JWT，不接入现有 service token、HTTP route、资源服务器或 mTLS proof，也不授予授权；证书绑定仍必须在后续切片中结合真实 TLS 对端、Token 签名、audience、expiry、scope 和权限检查完成。
 
 ## 3. 体系结构与信任边界
 

@@ -177,6 +177,8 @@ T2.2 的独立路由边界已先行完成：`AccessType::Machine` 使用稳定�
 
 ## 5. T3 — OAuth 2.0 mTLS 与证书绑定 Token
 
+T3 的基础工具切片已完成：`src/certificate_bound_token.rs` 提供 RFC 8705 `cnf.x5t#S256` 的 leaf DER SHA-256、无填充 base64url 编码、严格 32 字节解析和绑定比较；纯 Rust 测试 3/3 通过，workspace check 和严格 Clippy 通过。该切片不接入 JWT claims、service token、HTTP route、资源服务器或 mTLS proof，不改变现有认证行为。
+
 实现 RFC 8705 tls_client_auth、client_credentials 及 certificate-bound access token；注册/验证 client_id 及证书身份，检查 cnf.x5t#S256、Token audience/expiry/scope 及真实对端证明。对已启用 certificate-required 客户端禁用其他认证方法回退。只更新实际实现且验收的 Discovery 元数据与 endpoint aliases。
 
 退出：真实授权服务器与资源服务器进程；合法证书/Token、盗取 Token 无证书、同 CA 另一证书、轮换前后 Token、错误 cnf 编码/摘要、普通 bearer 入口、错误 client/aud/scope、缺失或多余 alias、内省和撤销故障均有确定性及集成证据；证明 Token 不能跨证书、租户、资源服务器复用。现有浏览器 OAuth/OIDC 流程不退化，服务自身 mTLS 与用户委派上下文独立。
