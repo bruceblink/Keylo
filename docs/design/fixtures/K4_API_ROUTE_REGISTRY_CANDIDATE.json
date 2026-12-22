@@ -304,6 +304,36 @@
       "runtime_policy": "public_protocol_handler_check"
     },
     {
+      "operation_id": "identity.upstream.login",
+      "method": "GET",
+      "path_template": "/v1/upstream/oidc/{source_name}/login",
+      "access_type": "public",
+      "required_permissions": [],
+      "organization_scope": "none",
+      "application_scope": "client",
+      "handler_module": "src/routes/identity.rs",
+      "mount_constructor": "identity_public_routes",
+      "route_declaration": "get(begin_oidc_upstream_login)",
+      "source_path": "src/routes/identity.rs",
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
+    },
+    {
+      "operation_id": "identity.upstream.callback",
+      "method": "GET",
+      "path_template": "/v1/upstream/oidc/callback",
+      "access_type": "public",
+      "required_permissions": [],
+      "organization_scope": "none",
+      "application_scope": "client",
+      "handler_module": "src/routes/identity.rs",
+      "mount_constructor": "identity_public_routes",
+      "route_declaration": "get(complete_oidc_upstream_login)",
+      "source_path": "src/routes/identity.rs",
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
+    },
+    {
       "operation_id": "authorization.check",
       "method": "POST",
       "path_template": "/v1/authorize/check",

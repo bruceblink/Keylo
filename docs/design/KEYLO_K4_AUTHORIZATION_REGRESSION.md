@@ -411,6 +411,17 @@ configuration 响应、注册、邮件验证、密码重置、JIT 注册、管�
 `auth_public_routes_have_explicit_protocol_policy` 和全量 operation PDP 回归覆盖十个新
 method/path 组合及既有 `auth.token.issue`。
 
+## Identity upstream public operation registry
+
+`identity_public_routes` 的两个上游 OIDC 浏览器入口已登记为
+`identity.upstream.login` 和 `identity.upstream.callback`。两个入口使用 `public` access
+type、`client` application scope、空权限和 `public_protocol_handler_check`；入口分类不替代
+处理器对 active identity source、source name、PKCE state、nonce、callback code/error 和
+JIT membership 的检查。
+
+`identity_public_routes_have_explicit_protocol_policy` 和全量 operation PDP 回归覆盖两个
+method/path 组合。本切片不改变上游登录、callback state 消费或外部身份映射的现有语义。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：
