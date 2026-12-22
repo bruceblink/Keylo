@@ -293,6 +293,18 @@ update 和 human unlink operation 保持原有 route group 与 middleware。
 该切片只补齐 operation registry 和逐方法 PDP 映射，不改变 identity source 的组织范围、
 generic admin 读取、human update/unlink 或外部 OIDC 运行语义。
 
+## Identity self operation registry
+
+`identity_self_routes` 的两个用户自有上游身份入口已登记为
+`user.identity_sources.links.list` 和 `user.identity_sources.unlink`。两个入口使用
+`user` access type、`active` organization scope、`client` application scope、`user.self`
+required permission 和 `user_authorization_middleware`。处理器继续按当前主体、identity source
+和外部 mapping 执行列表、unlink、最后登录保护、session revoke 与审计检查；登记不扩大主体
+范围或跨组织访问能力。
+
+`identity_self_routes_have_explicit_user_policy_metadata` 和全量 operation PDP 回归覆盖两个
+method/path/handler 组合。
+
 ## Machine admin operation registry
 
 `machine_admin_routes` 的六个 platform machine 管理路由已登记稳定

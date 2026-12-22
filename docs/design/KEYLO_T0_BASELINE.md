@@ -210,6 +210,8 @@ ABAC policy 管理的 6 个实际 POST 路由已完成 operation registry 与 PD
 
 identity source admin 的 4 个实际 generic 路由已完成 operation registry 与 PDP 权限映射；列表、创建、OIDC discovery 和 links 列表保持原有 generic admin middleware，既有 source get、human update/unlink 及 identity HTTP 回归保持不变。
 
+identity self 的两个用户自有上游身份入口已完成 operation registry 与逐方法 PDP 分类：`GET /v1/user/identity-sources/links` 和 `DELETE /v1/user/identity-sources/{source_id}/link` 使用 `user.identity_sources.links.list`、`user.identity_sources.unlink`、`user` access type、active organization scope、client application scope、`user.self` 权限和 `user_authorization_middleware`。handler 继续执行当前主体、source、外部 mapping、最后登录保护、session revoke 和审计检查；登记不扩大主体或组织访问范围。
+
 machine admin 的 6 个实际 platform generic 路由已完成 operation registry 与 PDP 权限映射；device 列表/创建/读取/更新和 platform API key 列表/创建保持现有 generic middleware，既有 API key rotate/revoke human route 与 organization machine routes 保持原边界。
 
 organization machine 的 8 个实际 operation 已完成 operation registry 与 PDP 分类：device 列表/创建/读取/更新和 organization machine Principal API key 列表/创建/轮换/撤销使用 `organization.machine.*` operation id、`user` access type、active organization scope、client application scope 和 `user_authorization_middleware`。signed active organization context、delegated owner/admin membership、目标 Principal scope、近期 MFA、跨组织拒绝和 scope 不可迁移语义保持不变。

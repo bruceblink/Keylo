@@ -4245,6 +4245,40 @@
       "runtime_policy": "user_authorization_middleware"
     },
     {
+      "operation_id": "user.identity_sources.links.list",
+      "method": "GET",
+      "path_template": "/v1/user/identity-sources/links",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/identity.rs",
+      "mount_constructor": "identity_self_routes",
+      "route_declaration": "get(list_my_oidc_upstream_identities)",
+      "source_path": "src/routes/identity.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "user.identity_sources.unlink",
+      "method": "DELETE",
+      "path_template": "/v1/user/identity-sources/{source_id}/link",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/identity.rs",
+      "mount_constructor": "identity_self_routes",
+      "route_declaration": "delete(unlink_oidc_upstream_identity)",
+      "source_path": "src/routes/identity.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
       "operation_id": "platform.users.tabular_import",
       "method": "POST",
       "path_template": "/v1/admin/users/tabular/import",
