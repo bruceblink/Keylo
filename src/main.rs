@@ -77,6 +77,7 @@ use axum::{
 use keylo::config::Config;
 use keylo::machine_connection_runtime::MachineConnectionRuntime;
 use keylo::machine_mtls_listener::{MachineMtlsListener, MachineMtlsRemoteAddr};
+use keylo::machine_revocation_stream_runtime::MachineRevocationStreamRuntime;
 use keylo::mtls::MtlsConfig;
 use keylo::startup;
 use keylo::tls::{TlsConfig, TlsListener, TlsRemoteAddr};
@@ -105,6 +106,12 @@ async fn healthcheck() -> Result<(), anyhow::Error> {
         response.status()
     );
     Ok(())
+}
+
+async fn shutdown_signal() {
+    if let Err(error) = tokio::signal::ctrl_c().await {
+        tracing::warn!(%error, "failed to install Ctrl-C shutdown listener");
+    }
 }
 
 fn configured_http_addr(config: &Config) -> SocketAddr {
@@ -163,6 +170,7 @@ async fn serve_public_app(
             listener,
             app.into_make_service_with_connect_info::<TlsRemoteAddr>(),
         )
+        .with_graceful_shutdown(shutdown_signal())
         .await
         .map_err(|error| anyhow::anyhow!("TLS server error: {}", error))
     } else {
@@ -175,6 +183,7 @@ async fn serve_public_app(
             listener,
             app.into_make_service_with_connect_info::<SocketAddr>(),
         )
+        .with_graceful_shutdown(shutdown_signal())
         .await
         .map_err(|error| anyhow::anyhow!("Server error: {}", error))
     }
@@ -207,6 +216,7 @@ async fn serve_machine_app(
         listener,
         machine_router.into_make_service_with_connect_info::<MachineMtlsRemoteAddr>(),
     )
+    .with_graceful_shutdown(shutdown_signal())
     .await
     .map_err(|error| anyhow::anyhow!("Machine mTLS server error: {}", error))
 }
@@ -222,11 +232,30 @@ async fn serve_app(
     if machine_listener_enabled(&mtls_config, machine_router.is_some()) {
         let machine_router = machine_router.expect("machine router was checked as present");
         let machine_runtime = machine_runtime.expect("machine runtime was checked as present");
-        tokio::try_join!(
+        let stream_runtime = if keylo::machine_revocation_stream_runtime::should_start(
+            true,
+            config.redis_url.as_deref(),
+        ) {
+            Some(
+                MachineRevocationStreamRuntime::start(
+                    config.redis_url.as_deref().expect("Redis URL was checked"),
+                    machine_runtime.clone(),
+                )
+                .map_err(|error| {
+                    anyhow::anyhow!("Failed to start machine revocation stream: {error}")
+                })?,
+            )
+        } else {
+            None
+        };
+        let result = tokio::try_join!(
             serve_public_app(config, tls_config, app),
             serve_machine_app(mtls_config, machine_router, machine_runtime),
-        )
-        .map(|_| ())
+        );
+        if let Some(mut stream_runtime) = stream_runtime {
+            stream_runtime.shutdown().await;
+        }
+        result.map(|_| ())
     } else {
         if machine_router.is_some() && !mtls_config.is_enabled() {
             tracing::info!("Machine mTLS listener is disabled; public listener only");
