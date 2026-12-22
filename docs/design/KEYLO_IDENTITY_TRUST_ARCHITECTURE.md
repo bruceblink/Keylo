@@ -95,6 +95,8 @@ TLS 是加密与服务端身份验证；mTLS 在此基础上验证客户端持�
 
 `tests/machine_revocation_redis_fault_matrix.rs` 的纯 Rust cursor 边界测试 1 项通过，Redis ignored 验收 1/1 通过。测试覆盖多客户端 append/read/reconnect、重复和旧 epoch 幂等、未知字段与非法 payload fail-fast、不可达 Redis 返回错误以及空页保持 cursor；本机观测 append/read/reconnect 约 1ms，仅作为运行记录。该证据不覆盖跨主机、多实例、真实网络故障、自动消费者或性能 SLA。
 
+`tests/machine_runtime_negative_matrix.rs` 使用 fresh PostgreSQL 17、OpenSSL、`MachineMtlsListener`、machine router 和数据库 resolver，ignored 验收 1/1 通过，耗时约 1.42 秒。测试确认合法 mTLS 下伪造 header 不改变身份；缺少 active application constraint、跨组织路径和未注册 workload 返回 403；错误 CA 和无客户端证书在握手阶段失败；同一 keep-alive 连接撤销后第二个请求返回 403，新连接也返回 403。该证据仍未覆盖错误 EKU、过期或未生效证书、真实跨主机/两个 OS、数据库中断和完整 PEP/PDP 退出矩阵。
+
 `mtls_trust_bundle_runtime` 的替换动作只由受控调用方显式触发。当前没有文件监视、数据库版本选择、自动热加载或跨主机分发。RootCertStore snapshot 不能单独证明 listener 已切换或旧连接已经排空。
 
 `MachineMtlsListener::replace_server_config` 提供显式的 listener 配置替换。调用方必须先构造并校验新的 `ServerConfig`；方法只替换内存中的 TLS acceptor，后续握手使用新配置，已完成握手的连接继续使用原连接。该方法不读取文件、不查询数据库、不启动 watcher 或后台任务，也不关闭旧连接。`tests/machine_mtls_listener_reload.rs` 的 1/1 验收覆盖两个客户端 CA、未来握手切换和旧连接保持可用。该证据不表示已完成文件监视、数据库驱动版本选择、RootCertStore 自动热加载或跨主机分发。
