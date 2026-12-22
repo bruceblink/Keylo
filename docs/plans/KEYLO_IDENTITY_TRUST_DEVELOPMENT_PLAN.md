@@ -189,6 +189,8 @@ T3 的基础工具切片已完成：`src/certificate_bound_token.rs` 提供 RFC 
 
 资源侧 `GET /v1/machine/bound-resource` 现在对 `certificate_auth_required=true` 的 service token 重新核对当前 binding 生命周期。它从 verified `MachineMtlsConnectionInfo` 取得 leaf digest 与 URI SAN candidate，并在每次请求检查 service Principal、组织/Tenant scope、状态和有效期；旧 Token 在 binding 被撤销、禁用或过期后均返回拒绝。`certificate_auth_required=false` 的 legacy certificate-bound token 保持原有 cnf/service-context 行为。required HTTP fixture 已覆盖匹配资源 200 以及 revoke/disable/expiry 后旧 Token 的拒绝。
 
+machine listener 还提供标准化的 `POST /v1/machine/oauth/token` 和 `GET /.well-known/oauth-authorization-server`。Token 入口只接受 `application/x-www-form-urlencoded` 的 `grant_type=client_credentials`、`client_id`、可选 `scope` 和 `audience`；不接受 `client_secret`，并要求 required service client 的当前 mTLS binding。Discovery 只在 machine listener 上提供，声明 `client_credentials`、`tls_client_auth`、实际 service scopes/audiences 和 `token_endpoint`；公开 OIDC Discovery 保持原有 client-secret 方法。fresh PostgreSQL 17/OpenSSL acceptance 已覆盖 Discovery、合法 Token、无证书、secret 字段、错误证书、scope 和 audience 拒绝。
+
 该 slice 仍不等同完整 T3 验收。跨主机、两个 OS、生产 CA/信任分发、真实撤销事件传播、多个资源服务器和完整互操作尚未执行；验收 fixture 只证明本机 loopback HTTP 与本地 PostgreSQL 17 的实现行为。
 
 实现 RFC 8705 tls_client_auth、client_credentials 及 certificate-bound access token；注册/验证 client_id 及证书身份，检查 cnf.x5t#S256、Token audience/expiry/scope 及真实对端证明。对已启用 certificate-required 客户端禁用其他认证方法回退。只更新实际实现且验收的 Discovery 元数据与 endpoint aliases。

@@ -36,6 +36,8 @@ pub const MACHINE_PROBE_AUDIENCE: &str = "keylo-machine-probe";
 pub const MACHINE_SERVICE_TOKEN_ISSUE_SCOPE: &str = "machine.service_token.issue";
 pub const MACHINE_BOUND_RESOURCE_SCOPE: &str = "machine.service_token.read";
 pub const MACHINE_BOUND_RESOURCE_AUDIENCE: &str = "keylo-machine-resource";
+pub const MACHINE_OAUTH_TOKEN_SCOPE: &str = "machine.oauth.token.issue";
+pub const MACHINE_OAUTH_DISCOVERY_SCOPE: &str = "machine.oauth.discovery.read";
 
 #[derive(Debug, Deserialize)]
 pub struct MachineProbePath {
@@ -53,6 +55,14 @@ pub fn machine_workload_routes() -> Router<AppState> {
         .route(
             "/v1/machine/service-token",
             post(crate::handlers::service::machine_service_token),
+        )
+        .route(
+            "/v1/machine/oauth/token",
+            post(crate::handlers::machine_oauth::machine_oauth_token),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(crate::handlers::machine_oauth::machine_oauth_discovery),
         )
         .route("/v1/machine/bound-resource", get(machine_bound_resource))
 }
@@ -84,6 +94,10 @@ fn evaluate_machine_operation(
     let organization_id = organization_id_from_path(path);
     let permissions = if path == "/v1/machine/service-token" {
         &[MACHINE_SERVICE_TOKEN_ISSUE_SCOPE][..]
+    } else if path == "/v1/machine/oauth/token" {
+        &[MACHINE_OAUTH_TOKEN_SCOPE][..]
+    } else if path == "/.well-known/oauth-authorization-server" {
+        &[MACHINE_OAUTH_DISCOVERY_SCOPE][..]
     } else if path == "/v1/machine/bound-resource" {
         &[MACHINE_BOUND_RESOURCE_SCOPE][..]
     } else {

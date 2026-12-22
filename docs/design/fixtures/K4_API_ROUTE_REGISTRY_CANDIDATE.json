@@ -4977,6 +4977,40 @@
       "source_path": "src/routes/machine_workload.rs",
       "status": "active",
       "runtime_policy": "machine_mtls_pep_pdp"
+    },
+    {
+      "operation_id": "machine.oauth.token",
+      "method": "POST",
+      "path_template": "/v1/machine/oauth/token",
+      "access_type": "machine",
+      "required_permissions": [
+        "machine.oauth.token.issue"
+      ],
+      "organization_scope": "none",
+      "application_scope": "machine",
+      "handler_module": "src/handlers/machine_oauth.rs",
+      "mount_constructor": "machine_workload_routes",
+      "route_declaration": "post(crate::handlers::machine_oauth::machine_oauth_token)",
+      "source_path": "src/routes/machine_workload.rs",
+      "status": "active",
+      "runtime_policy": "machine_mtls_pep_pdp"
+    },
+    {
+      "operation_id": "machine.oauth.discovery",
+      "method": "GET",
+      "path_template": "/.well-known/oauth-authorization-server",
+      "access_type": "machine",
+      "required_permissions": [
+        "machine.oauth.discovery.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "machine",
+      "handler_module": "src/handlers/machine_oauth.rs",
+      "mount_constructor": "machine_workload_routes",
+      "route_declaration": "get(crate::handlers::machine_oauth::machine_oauth_discovery)",
+      "source_path": "src/routes/machine_workload.rs",
+      "status": "active",
+      "runtime_policy": "machine_mtls_pep_pdp"
     }
   ]
 }

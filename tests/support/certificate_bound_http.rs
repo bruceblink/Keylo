@@ -243,6 +243,7 @@ pub struct MachineHttpRequest<'a> {
     path: &'a str,
     token: Option<&'a str>,
     body: Option<&'a str>,
+    content_type: &'a str,
 }
 
 impl<'a> MachineHttpRequest<'a> {
@@ -257,6 +258,11 @@ impl<'a> MachineHttpRequest<'a> {
             path,
             token,
             body,
+            content_type: if path == "/v1/machine/oauth/token" {
+                "application/x-www-form-urlencoded"
+            } else {
+                "application/json"
+            },
         }
     }
 }
@@ -284,9 +290,10 @@ pub async fn machine_http(
         .map(|value| format!("Authorization: Bearer {value}\r\n"))
         .unwrap_or_default();
     let request = format!(
-        "{} {} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{authorization}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        "{} {} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{authorization}Content-Type: {}\r\nContent-Length: {}\r\n\r\n{body}",
         request.method,
         request.path,
+        request.content_type,
         body.len()
     );
     stream

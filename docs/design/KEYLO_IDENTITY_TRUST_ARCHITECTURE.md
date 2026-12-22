@@ -46,6 +46,8 @@ service client 的 `certificate_auth_required` 是显式的发行策略。默认
 
 资源验证对 required client 不缓存签发时的绑定结果。每次访问都会使用当前 verified leaf 与 URI SAN candidate 执行 binding/service 查询，因此同一旧 Token 在 binding revoke、disable 或 expiry 后不能继续访问资源。legacy client 只执行现有 cnf、JWT、黑名单和 live service context 检查，不自动获得新的 binding 生命周期约束。
 
+machine listener 的 OAuth 入口与公开 OIDC 入口分离。`POST /v1/machine/oauth/token` 使用 URL encoded client-credentials 请求，不读取或接受 `client_secret`；`GET /.well-known/oauth-authorization-server` 必须先通过 mTLS binding，返回实际支持的 token endpoint、grant type、`tls_client_auth` 和当前 service scope/audience。该 Discovery 不挂载到 public router，也不改变 `/.well-known/openid-configuration` 的 client-secret 元数据。
+
 ## 3. 体系结构与信任边界
 
 ```mermaid

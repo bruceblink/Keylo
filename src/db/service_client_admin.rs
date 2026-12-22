@@ -4,7 +4,7 @@ use anyhow::Result;
 use sqlx::{PgPool, Row};
 
 use super::{UpdateServiceClientParams, SERVICE_CLIENT_SCOPE_ORGANIZATION};
-use crate::models::service::ServiceInfo;
+use crate::models::service::{ServiceInfo, ServiceTokenPolicy};
 
 pub async fn get_service_client(pool: &PgPool, service_id: &str) -> Result<Option<ServiceInfo>> {
     let mut transaction = pool.begin().await?;
@@ -406,6 +406,109 @@ pub async fn update_service_client_as_organization_manager_with_certificate_requ
     transaction.commit().await?;
 
     Ok(result.rows_affected() > 0)
+}
+
+/// Return whether a service currently requires certificate-bound issuance and
+/// resource proof. Missing clients return false; callers must still perform
+/// the separate live service-context check before accepting a token.
+pub async fn service_client_certificate_auth_required(
+    pool: &PgPool,
+    service_id: &str,
+) -> Result<bool> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let required = sqlx::query_scalar::<_, bool>(
+        "SELECT certificate_auth_required FROM service_clients WHERE service_id = $1",
+    )
+    .bind(service_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .unwrap_or(false);
+    transaction.commit().await?;
+    Ok(required)
+}
+
+/// Read the active policy for a service client without accepting a secret.
+/// This is used only by the isolated mTLS client-credentials endpoint after
+/// the caller has supplied verified transport evidence.
+pub async fn get_service_token_policy(
+    pool: &PgPool,
+    service_id: &str,
+) -> Result<Option<ServiceTokenPolicy>> {
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let policy = sqlx::query(
+        "SELECT allowed_scopes, allowed_audiences, introspection_allowed,
+                certificate_auth_required, token_ttl_seconds
+         FROM service_clients
+         WHERE service_id = $1 AND active = TRUE",
+    )
+    .bind(service_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .map(|row| ServiceTokenPolicy {
+        allowed_scopes: row.get("allowed_scopes"),
+        allowed_audiences: row.get("allowed_audiences"),
+        introspection_allowed: row.get("introspection_allowed"),
+        certificate_auth_required: row.get("certificate_auth_required"),
+        token_ttl_seconds: row.get("token_ttl_seconds"),
+    });
+    transaction.commit().await?;
+    Ok(policy)
+}
+
+/// Resolve the unique active certificate-bound service for one verified leaf
+/// and URI SAN. The query applies service, Principal, scope and lifecycle
+/// checks before returning a service id for machine Discovery.
+pub async fn find_certificate_bound_service_client(
+    pool: &PgPool,
+    leaf_certificate_sha256: &str,
+    candidate: &crate::mtls_identity::SpiffeUriSanCandidate,
+) -> Result<Option<String>> {
+    let fingerprint = leaf_certificate_sha256.trim().to_ascii_lowercase();
+    if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        anyhow::bail!("certificate_sha256_invalid");
+    }
+    let mut transaction = pool.begin().await?;
+    crate::db::set_global_scope(&mut transaction).await?;
+    let service_id = sqlx::query_scalar::<_, String>(
+        r#"
+        SELECT service_client.service_id
+        FROM machine_certificate_bindings AS binding
+        INNER JOIN principals AS principal
+            ON principal.id = binding.principal_id
+           AND principal.principal_type = 'service'
+           AND principal.active = TRUE
+        INNER JOIN service_clients AS service_client
+            ON service_client.service_id = principal.ref_id
+           AND service_client.active = TRUE
+           AND service_client.certificate_auth_required = TRUE
+        LEFT JOIN organizations AS organization
+            ON organization.id = binding.organization_id
+        LEFT JOIN tenants AS tenant
+            ON tenant.id = binding.tenant_id
+        WHERE binding.certificate_sha256 = $1
+          AND binding.uri_san = $2
+          AND binding.trust_domain = $3
+          AND binding.workload_path = $4
+          AND binding.organization_id IS NOT DISTINCT FROM service_client.organization_id
+          AND binding.tenant_id IS NOT DISTINCT FROM service_client.tenant_id
+          AND binding.status = 'active'
+          AND binding.not_before <= NOW()
+          AND binding.not_after > NOW()
+          AND (binding.organization_id IS NULL
+               OR (organization.status = 'active' AND tenant.status = 'active'))
+        LIMIT 1
+        "#,
+    )
+    .bind(fingerprint)
+    .bind(candidate.canonical_uri())
+    .bind(candidate.trust_domain())
+    .bind(candidate.workload_path())
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(service_id)
 }
 
 /// Converts a service-client result row into the metadata safe for API output.

@@ -7,6 +7,7 @@ pub mod dictionary;
 pub mod email;
 pub mod file;
 pub mod identity;
+pub mod machine_oauth;
 pub mod monitoring;
 pub mod notice;
 pub mod oidc;

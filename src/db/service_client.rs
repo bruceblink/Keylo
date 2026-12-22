@@ -394,26 +394,6 @@ pub async fn service_client_is_active(pool: &PgPool, service_id: &str) -> Result
     Ok(active)
 }
 
-/// Return whether a service currently requires certificate-bound issuance and
-/// resource proof. Missing clients return false; callers must still perform
-/// the separate live service-context check before accepting a token.
-pub async fn service_client_certificate_auth_required(
-    pool: &PgPool,
-    service_id: &str,
-) -> Result<bool> {
-    let mut transaction = pool.begin().await?;
-    crate::db::set_global_scope(&mut transaction).await?;
-    let required = sqlx::query_scalar::<_, bool>(
-        "SELECT certificate_auth_required FROM service_clients WHERE service_id = $1",
-    )
-    .bind(service_id)
-    .fetch_optional(&mut *transaction)
-    .await?
-    .unwrap_or(false);
-    transaction.commit().await?;
-    Ok(required)
-}
-
 /// Verifies that a service token still names the same live machine identity.
 ///
 /// Both expected values are exact nullable comparisons: a platform token can

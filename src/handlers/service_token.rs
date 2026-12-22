@@ -352,7 +352,7 @@ pub async fn validate_certificate_bound_service_token(
 /// The database CHECK is the authoritative guard, but this explicit boundary
 /// keeps a corrupted or partially migrated record from silently minting a
 /// token with a misleading organization context.
-fn service_scope_is_well_formed(scope: &svc_db::ServiceClientScope) -> bool {
+pub(crate) fn service_scope_is_well_formed(scope: &svc_db::ServiceClientScope) -> bool {
     matches!(
         (scope.scope_kind.as_str(), scope.organization_id.as_deref()),
         (svc_db::SERVICE_CLIENT_SCOPE_PLATFORM, None)
@@ -384,18 +384,18 @@ pub fn mint_service_token(
     )
 }
 
-struct ServiceTokenMintInput<'a> {
-    service_id: &'a str,
-    principal_id: Option<&'a str>,
-    organization_id: Option<&'a str>,
-    scopes: &'a [String],
-    audience: &'a str,
-    expires_in: i64,
-    certificate_thumbprint: Option<&'a str>,
+pub(crate) struct ServiceTokenMintInput<'a> {
+    pub(crate) service_id: &'a str,
+    pub(crate) principal_id: Option<&'a str>,
+    pub(crate) organization_id: Option<&'a str>,
+    pub(crate) scopes: &'a [String],
+    pub(crate) audience: &'a str,
+    pub(crate) expires_in: i64,
+    pub(crate) certificate_thumbprint: Option<&'a str>,
 }
 
 /// Sign one service JWT with an optional RFC 8705 certificate confirmation.
-fn mint_service_token_with_binding(
+pub(crate) fn mint_service_token_with_binding(
     state: &AppState,
     input: ServiceTokenMintInput<'_>,
 ) -> Result<String, AuthError> {
@@ -442,7 +442,7 @@ pub fn decode_service_token_for_audience(
 }
 
 /// 解析请求的 scope：必须是 allowed_scopes 的子集
-fn resolve_scopes(
+pub(crate) fn resolve_scopes(
     requested: &Option<String>,
     allowed: &[String],
 ) -> Result<Vec<String>, AuthError> {
@@ -462,7 +462,10 @@ fn resolve_scopes(
 }
 
 /// 解析请求的 audience：必须在 allowed_audiences 范围内（或为通配 "*"）
-fn resolve_audience(requested: &Option<String>, allowed: &[String]) -> Result<String, AuthError> {
+pub(crate) fn resolve_audience(
+    requested: &Option<String>,
+    allowed: &[String],
+) -> Result<String, AuthError> {
     let wildcard = "*".to_string();
 
     match requested {

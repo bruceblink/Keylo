@@ -1475,6 +1475,48 @@ fn certificate_bound_service_token_routes_have_machine_boundaries() {
 }
 
 #[test]
+fn machine_oauth_routes_have_machine_mtls_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let token = registry
+        .find_by_operation_id("machine.oauth.token")
+        .expect("machine OAuth token route must be registered");
+    assert_eq!(token.method, HttpMethod::Post);
+    assert_eq!(token.path_template, "/v1/machine/oauth/token");
+    assert_eq!(token.access_type, AccessType::Machine);
+    assert_eq!(token.application_scope, "machine");
+    assert_eq!(token.required_permissions, ["machine.oauth.token.issue"]);
+    assert_eq!(token.runtime_policy, "machine_mtls_pep_pdp");
+
+    let discovery = registry
+        .find_by_operation_id("machine.oauth.discovery")
+        .expect("machine OAuth discovery route must be registered");
+    assert_eq!(discovery.method, HttpMethod::Get);
+    assert_eq!(
+        discovery.path_template,
+        "/.well-known/oauth-authorization-server"
+    );
+    assert_eq!(discovery.access_type, AccessType::Machine);
+    assert_eq!(discovery.application_scope, "machine");
+    assert_eq!(
+        discovery.required_permissions,
+        ["machine.oauth.discovery.read"]
+    );
+    assert_eq!(discovery.runtime_policy, "machine_mtls_pep_pdp");
+
+    let token_decision = evaluate_registered_boundary(OperationRequest {
+        method: HttpMethod::Post,
+        path: "/v1/machine/oauth/token",
+        access_type: Some(AccessType::Machine),
+        application_scope: Some("machine"),
+        organization_id: None,
+        permissions: &["machine.oauth.token.issue"],
+    })
+    .expect("machine OAuth token boundary must resolve")
+    .expect("machine OAuth token operation must be registered");
+    assert_eq!(token_decision.operation_id, "machine.oauth.token");
+}
+
+#[test]
 fn notice_routes_have_human_mutation_metadata() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let entries = registry
@@ -1805,7 +1847,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 294);
+    assert_eq!(registry.entries.len(), 296);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.operation_id.as_str() {
@@ -1858,7 +1900,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 294);
+    assert_eq!(registry.entries.len(), 296);
 
     for entry in &registry.entries {
         let path = entry

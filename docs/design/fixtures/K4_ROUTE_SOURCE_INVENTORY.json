@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 282,
+  "route_declaration_count": 284,
   "entries": [
     {
       "source_path": "src/routes/abac.rs",
@@ -562,21 +562,6 @@
       "source_path": "src/routes/machine.rs",
       "line_number": 89,
       "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/machine_workload.rs",
-      "line_number": 49,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/machine_workload.rs",
-      "line_number": 53,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/machine_workload.rs",
-      "line_number": 57,
-      "declaration_text": ".route(\"/v1/machine/bound-resource\", get(machine_bound_resource))"
     },
     {
       "source_path": "src/routes/menu.rs",
@@ -1412,6 +1397,31 @@
       "source_path": "src/startup.rs",
       "line_number": 390,
       "declaration_text": ".route(\"/protected\", get(protected))"
+    },
+    {
+      "source_path": "src/routes/machine_workload.rs",
+      "line_number": 51,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine_workload.rs",
+      "line_number": 55,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine_workload.rs",
+      "line_number": 59,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine_workload.rs",
+      "line_number": 63,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine_workload.rs",
+      "line_number": 67,
+      "declaration_text": ".route(\"/v1/machine/bound-resource\", get(machine_bound_resource))"
     }
   ]
 }
