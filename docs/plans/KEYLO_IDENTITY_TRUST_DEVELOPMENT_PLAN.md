@@ -77,6 +77,11 @@ outer middleware 继续核验 access token、黑名单、主体状态和密码�
 `organization-context` handler 继续核验 user Principal、active membership 和签名组织上下文。
 登记不改变现有受保护路由的处理边界。
 
+服务集成入口 `POST /v1/auth/introspect` 已登记为 `service.auth.introspect`，使用 `service`
+access type、`service` application scope、空 required permissions 和
+`service_integration_middleware`。外层与专用 service middleware 继续核验 `admin-backend`
+audience、read scope、服务存活状态和 introspection allowlist；登记不扩大服务 token 的实时授权范围。
+
 `identity_public_routes` 的两个上游 OIDC 入口已登记为 `identity.upstream.login` 和 `identity.upstream.callback`。两个入口统一使用 `public` access type、`client` application scope、空 required permissions 和 `public_protocol_handler_check`；处理器继续核验 active identity source、source name、PKCE state、nonce、callback code/error 和 JIT membership。登记不表示匿名请求可以跳过上游身份协议校验。
 
 legacy OAuth `oauth_public_routes` 的两个入口已登记为 `oauth.login` 和 `oauth.callback`，完整路径分别为 `/v1/auth/oauth/login/{provider}` 与 `/v1/auth/oauth/callback/{provider}`。两个入口统一使用 `public` access type、`client` application scope、空 required permissions 和 `public_protocol_handler_check`；处理器继续核验 provider、state、redirect 和一次性 OAuth transaction，登记不表示匿名请求可以绕过 OAuth 协议校验。

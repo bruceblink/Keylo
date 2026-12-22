@@ -1419,6 +1419,21 @@
       "runtime_policy": "admin_permission_middleware"
     },
     {
+      "operation_id": "service.auth.introspect",
+      "method": "POST",
+      "path_template": "/v1/auth/introspect",
+      "access_type": "service",
+      "required_permissions": [],
+      "organization_scope": "none",
+      "application_scope": "service",
+      "handler_module": "src/routes/auth.rs",
+      "mount_constructor": "service_integration_routes",
+      "route_declaration": "post(auth_introspect)",
+      "source_path": "src/routes/auth.rs",
+      "status": "active",
+      "runtime_policy": "service_integration_middleware"
+    },
+    {
       "operation_id": "service.token.introspect",
       "method": "POST",
       "path_template": "/v1/service/introspect",

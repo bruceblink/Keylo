@@ -458,6 +458,13 @@ method/path 组合。本切片不改变 legacy OAuth login、callback、state �
 
 ## Service、Setup 和公开协议边界
 
+`service_integration_routes` 的 `POST /v1/auth/introspect` 已登记为
+`service.auth.introspect`。该入口使用 `service` access type、`service` application scope、空
+权限和 `service_integration_middleware`。外层 `service_auth_middleware` 负责服务 token 的
+基本存活与 operation boundary，专用 middleware 继续校验 `admin-backend` audience、read
+scope、服务状态和 `service_introspection_allowed`。本切片不改变 handler 或已有
+`/v1/service/introspect` 的业务语义。
+
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：
 
 - service integration 路由要求 service token、`admin-backend` audience、`read` scope、live service 状态和 introspection 开关。

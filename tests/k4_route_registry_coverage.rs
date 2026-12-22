@@ -137,6 +137,49 @@ fn service_token_issue_has_explicit_protocol_policy() {
 }
 
 #[test]
+fn service_integration_route_has_explicit_policy_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entry = registry
+        .find_by_operation_id("service.auth.introspect")
+        .expect("service integration operation must be registered");
+
+    assert_eq!(entry.method, HttpMethod::Post);
+    assert_eq!(entry.path_template, "/v1/auth/introspect");
+    assert_eq!(entry.access_type, AccessType::Service);
+    assert!(entry.required_permissions.is_empty());
+    assert_eq!(entry.organization_scope.as_str(), "none");
+    assert_eq!(entry.application_scope, "service");
+    assert_eq!(entry.handler_module, "src/routes/auth.rs");
+    assert_eq!(entry.mount_constructor, "service_integration_routes");
+    assert_eq!(entry.route_declaration, "post(auth_introspect)");
+    assert_eq!(entry.runtime_policy, "service_integration_middleware");
+    assert_eq!(entry.status, RegistryStatus::Active);
+
+    let decision = evaluate_registered_boundary(OperationRequest {
+        method: HttpMethod::Post,
+        path: "/v1/auth/introspect",
+        access_type: Some(AccessType::Service),
+        application_scope: Some("service"),
+        organization_id: None,
+        permissions: &[],
+    })
+    .expect("service integration boundary must resolve")
+    .expect("service integration operation must be registered");
+    assert_eq!(decision.operation_id, "service.auth.introspect");
+
+    let error = evaluate_registered_boundary(OperationRequest {
+        method: HttpMethod::Post,
+        path: "/v1/auth/introspect",
+        access_type: Some(AccessType::Authenticated),
+        application_scope: Some("client"),
+        organization_id: None,
+        permissions: &[],
+    })
+    .expect_err("service integration must reject a normal authenticated boundary");
+    assert_eq!(error.to_string(), "operation_access_type_mismatch");
+}
+
+#[test]
 fn oidc_public_routes_have_explicit_protocol_policy() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let expected = [
@@ -1619,18 +1662,21 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 287);
+    assert_eq!(registry.entries.len(), 288);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
-        let expected_policy = match entry.access_type {
-            AccessType::Admin => "admin_permission_middleware",
-            AccessType::PlatformAdmin => "admin_platform_permission_middleware",
-            AccessType::User => "user_authorization_middleware",
-            AccessType::Service => "service_auth_middleware",
-            AccessType::CustomerSupport => "customer_support_auth_middleware",
-            AccessType::Setup => "setup_state_handler_check",
-            AccessType::Public => "public_protocol_handler_check",
-            AccessType::Authenticated => "auth_middleware",
+        let expected_policy = match entry.operation_id.as_str() {
+            "service.auth.introspect" => "service_integration_middleware",
+            _ => match entry.access_type {
+                AccessType::Admin => "admin_permission_middleware",
+                AccessType::PlatformAdmin => "admin_platform_permission_middleware",
+                AccessType::User => "user_authorization_middleware",
+                AccessType::Service => "service_auth_middleware",
+                AccessType::CustomerSupport => "customer_support_auth_middleware",
+                AccessType::Setup => "setup_state_handler_check",
+                AccessType::Public => "public_protocol_handler_check",
+                AccessType::Authenticated => "auth_middleware",
+            },
         };
         assert_eq!(
             entry.runtime_policy, expected_policy,
@@ -1668,7 +1714,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 287);
+    assert_eq!(registry.entries.len(), 288);
 
     for entry in &registry.entries {
         let path = entry
