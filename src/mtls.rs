@@ -6,6 +6,7 @@
 //! future machine listener can use this boundary before adding certificate
 //! identity mapping or business authorization.
 
+use crate::mtls_trust_bundle::load_pem_bundle_file;
 use crate::tls::TlsConfigError;
 use axum::{
     extract::connect_info::Connected,
@@ -14,7 +15,7 @@ use axum::{
 use rustls::{
     pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer},
     server::WebPkiClientVerifier,
-    RootCertStore, ServerConfig, ServerConnection,
+    ServerConfig, ServerConnection,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -183,16 +184,12 @@ impl MtlsConfig {
 
         let server_certificates = load_certificates(MTLS_CERT_PATH_ENV, certificate_path)?;
         let private_key = load_private_key(MTLS_KEY_PATH_ENV, private_key_path)?;
-        let client_ca_certificates = load_certificates(MTLS_CLIENT_CA_PATH_ENV, client_ca_path)?;
-        let mut roots = RootCertStore::empty();
-        for certificate in client_ca_certificates {
-            roots
-                .add(certificate)
-                .map_err(|error| MtlsConfigError::ClientTrust {
-                    path: client_ca_path.to_path_buf(),
-                    message: error.to_string(),
-                })?;
-        }
+        let (roots, _) = load_pem_bundle_file(client_ca_path, None, None).map_err(|error| {
+            MtlsConfigError::ClientTrust {
+                path: client_ca_path.to_path_buf(),
+                message: error.to_string(),
+            }
+        })?;
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let client_verifier =
             WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider.clone())

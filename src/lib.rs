@@ -25,6 +25,7 @@ pub mod mode_manifest;
 pub mod models;
 pub mod mtls;
 pub mod mtls_identity;
+pub mod mtls_trust_bundle;
 pub mod operation_pdp;
 pub mod provider_credentials;
 pub mod provider_keyring_file;
