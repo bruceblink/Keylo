@@ -8,10 +8,14 @@
 
 use std::{error::Error, fmt};
 
-use x509_parser::prelude::ASN1Time;
+use sha2::{Digest, Sha256};
+use x509_parser::prelude::{ASN1Time, FromDer, X509Certificate};
 
-use crate::private_ca_chain::{
-    verify_certificate_chain_at, CertificateChainError, VerifiedCertificateChain,
+use crate::{
+    private_ca_chain::{
+        verify_certificate_chain_at, CertificateChainError, VerifiedCertificateChain,
+    },
+    private_ca_csr::VerifiedCertificateRequest,
 };
 
 /// Chain metadata that is safe to pass to a delivery boundary after the
@@ -43,7 +47,11 @@ impl VerifiedCertificateDelivery {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CertificateDeliveryError {
     InvalidExpectedLeafDigest,
+    InvalidRequestPublicKeyDigest,
     LeafDigestMismatch,
+    LeafParse,
+    LeafSubjectMismatch,
+    LeafPublicKeyDigestMismatch,
     Chain(CertificateChainError),
 }
 
@@ -53,8 +61,18 @@ impl fmt::Display for CertificateDeliveryError {
             Self::InvalidExpectedLeafDigest => {
                 formatter.write_str("private_ca_delivery_expected_leaf_digest_invalid")
             }
+            Self::InvalidRequestPublicKeyDigest => {
+                formatter.write_str("private_ca_delivery_request_public_key_digest_invalid")
+            }
             Self::LeafDigestMismatch => {
                 formatter.write_str("private_ca_delivery_leaf_digest_mismatch")
+            }
+            Self::LeafParse => formatter.write_str("private_ca_delivery_leaf_parse"),
+            Self::LeafSubjectMismatch => {
+                formatter.write_str("private_ca_delivery_leaf_subject_mismatch")
+            }
+            Self::LeafPublicKeyDigestMismatch => {
+                formatter.write_str("private_ca_delivery_leaf_public_key_digest_mismatch")
             }
             Self::Chain(error) => write!(formatter, "private_ca_delivery_chain:{error}"),
         }
@@ -65,7 +83,12 @@ impl Error for CertificateDeliveryError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Chain(error) => Some(error),
-            Self::InvalidExpectedLeafDigest | Self::LeafDigestMismatch => None,
+            Self::InvalidExpectedLeafDigest
+            | Self::InvalidRequestPublicKeyDigest
+            | Self::LeafDigestMismatch
+            | Self::LeafParse
+            | Self::LeafSubjectMismatch
+            | Self::LeafPublicKeyDigestMismatch => None,
         }
     }
 }
@@ -95,10 +118,46 @@ pub fn verify_certificate_delivery_at(
     Ok(VerifiedCertificateDelivery { chain: verified })
 }
 
+/// Validate a chain and issued digest, then bind the leaf subject and SPKI to
+/// an already verified CSR request. The request metadata is compared exactly;
+/// no CSR or certificate bytes are retained after this function returns.
+pub fn verify_certificate_delivery_for_request_at(
+    chain: &[&[u8]],
+    expected_leaf_sha256: &str,
+    verified_request: &VerifiedCertificateRequest,
+    at: ASN1Time,
+) -> Result<VerifiedCertificateDelivery, CertificateDeliveryError> {
+    let verified = verify_certificate_delivery_at(chain, expected_leaf_sha256, at)?;
+    let expected_public_key_sha256 =
+        normalize_request_digest(verified_request.public_key_sha256())?;
+    let leaf_der = chain.last().ok_or(CertificateDeliveryError::LeafParse)?;
+    let (remaining, leaf) =
+        X509Certificate::from_der(leaf_der).map_err(|_| CertificateDeliveryError::LeafParse)?;
+    if !remaining.is_empty() {
+        return Err(CertificateDeliveryError::LeafParse);
+    }
+    if leaf.subject().to_string() != verified_request.subject() {
+        return Err(CertificateDeliveryError::LeafSubjectMismatch);
+    }
+    let leaf_public_key_sha256 = hex::encode(Sha256::digest(leaf.public_key().raw));
+    if leaf_public_key_sha256 != expected_public_key_sha256 {
+        return Err(CertificateDeliveryError::LeafPublicKeyDigestMismatch);
+    }
+    Ok(verified)
+}
+
 fn normalize_digest(value: &str) -> Result<String, CertificateDeliveryError> {
     let value = value.trim();
     if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(CertificateDeliveryError::InvalidExpectedLeafDigest);
+    }
+    Ok(value.to_ascii_lowercase())
+}
+
+fn normalize_request_digest(value: &str) -> Result<String, CertificateDeliveryError> {
+    let value = value.trim();
+    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(CertificateDeliveryError::InvalidRequestPublicKeyDigest);
     }
     Ok(value.to_ascii_lowercase())
 }

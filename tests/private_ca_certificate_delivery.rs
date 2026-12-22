@@ -1,7 +1,9 @@
 use keylo::private_ca_certificate_delivery::{
-    verify_certificate_delivery_at, CertificateDeliveryError,
+    verify_certificate_delivery_at, verify_certificate_delivery_for_request_at,
+    CertificateDeliveryError,
 };
 use keylo::private_ca_chain::CertificateChainError;
+use keylo::private_ca_csr::VerifiedCertificateRequest;
 use x509_parser::prelude::ASN1Time;
 
 const ROOT_DER: &[u8] = include_bytes!("fixtures/root.der");
@@ -9,6 +11,9 @@ const INTERMEDIATE_DER: &[u8] = include_bytes!("fixtures/intermediate.der");
 const LEAF_DER: &[u8] = include_bytes!("fixtures/leaf.der");
 const LEAF_SHA256: &str = "3bda48d7f2e1d423b97ab3df832dacc3a5f495a3d1ca6a81f9edcce878f8576c";
 const ROOT_SHA256: &str = "7e9980e09127fd90a3109f0892d6d76207e57b892f991009ec95e4a350315b1c";
+const LEAF_SUBJECT: &str = "CN=Keylo Chain Leaf, O=Keylo Test";
+const LEAF_PUBLIC_KEY_SHA256: &str =
+    "887ca207a646db752545b74899a7eb7940cf2c5b2e5f71bb34e4a2bf9b2db54d";
 
 fn validation_time() -> ASN1Time {
     ASN1Time::from_timestamp(1_797_984_000).expect("fixture validation time is representable")
@@ -16,6 +21,14 @@ fn validation_time() -> ASN1Time {
 
 fn valid_chain() -> [&'static [u8]; 3] {
     [ROOT_DER, INTERMEDIATE_DER, LEAF_DER]
+}
+
+fn verified_request() -> VerifiedCertificateRequest {
+    VerifiedCertificateRequest {
+        subject: LEAF_SUBJECT.to_owned(),
+        public_key_sha256: LEAF_PUBLIC_KEY_SHA256.to_owned(),
+        request_sha256: "00".repeat(32),
+    }
 }
 
 #[test]
@@ -61,5 +74,66 @@ fn delivery_binding_preserves_chain_fail_closed_errors() {
         Err(CertificateDeliveryError::Chain(
             CertificateChainError::Signature
         ))
+    );
+}
+
+#[test]
+fn delivery_binding_matches_leaf_subject_and_csr_public_key() {
+    let verified = verify_certificate_delivery_for_request_at(
+        &valid_chain(),
+        LEAF_SHA256,
+        &verified_request(),
+        validation_time(),
+    )
+    .expect("leaf metadata must match the verified request");
+
+    assert_eq!(verified.leaf_sha256(), LEAF_SHA256);
+}
+
+#[test]
+fn delivery_binding_rejects_leaf_subject_mismatch() {
+    let mut request = verified_request();
+    request.subject = "CN=Unexpected Leaf, O=Keylo Test".to_owned();
+
+    assert_eq!(
+        verify_certificate_delivery_for_request_at(
+            &valid_chain(),
+            LEAF_SHA256,
+            &request,
+            validation_time(),
+        ),
+        Err(CertificateDeliveryError::LeafSubjectMismatch)
+    );
+}
+
+#[test]
+fn delivery_binding_rejects_leaf_public_key_mismatch() {
+    let mut request = verified_request();
+    request.public_key_sha256 = "00".repeat(32);
+
+    assert_eq!(
+        verify_certificate_delivery_for_request_at(
+            &valid_chain(),
+            LEAF_SHA256,
+            &request,
+            validation_time(),
+        ),
+        Err(CertificateDeliveryError::LeafPublicKeyDigestMismatch)
+    );
+}
+
+#[test]
+fn delivery_binding_rejects_malformed_request_public_key_digest() {
+    let mut request = verified_request();
+    request.public_key_sha256 = "not-a-digest".to_owned();
+
+    assert_eq!(
+        verify_certificate_delivery_for_request_at(
+            &valid_chain(),
+            LEAF_SHA256,
+            &request,
+            validation_time(),
+        ),
+        Err(CertificateDeliveryError::InvalidRequestPublicKeyDigest)
     );
 }
