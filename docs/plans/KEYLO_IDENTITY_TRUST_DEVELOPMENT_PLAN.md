@@ -237,6 +237,10 @@ IPC 模块不负责 socket 目录、文件权限、对端进程身份、stale so
 
 该并发证据只覆盖 metadata-only SyntheticCertificateSigner 与单个 PostgreSQL 17 实例的事务锁定。它不证明真实 signer 进程、socket ACL、跨进程权限、真实 CA 私钥、响应前崩溃、崩溃恢复、RootCertStore、PEM/DER 证书交付或 KMS/HSM provider 互操作。
 
+本次追加 T4.2 signer 退出和响应前断开验收：`tests/fixtures/private_ca_signer_process.rs` 保留默认正常模式，并提供仅测试使用的 `crash-before-request` 和 `crash-before-response` 模式。前者接受 Unix socket 连接后立即关闭，不读取请求；后者读取完整请求 frame 后在写结果前以非零状态退出。`tests/private_ca_signer_crash_acceptance.rs` 通过真实独立子进程验证两种情况下客户端只得到 `Read`/`Write` 失败，不得到签发 metadata；子进程退出状态为非零，且 helper 清理 socket。命令 `cargo test --locked --test private_ca_signer_crash_acceptance -- --nocapture` 结果为 2/2（另有 1 个 PostgreSQL ignored 测试）。
+
+同一测试的 PostgreSQL 17 ignored 验收在新建 Docker `postgres:17-alpine`、`127.0.0.1:55435` 数据库中通过：命令为 `TEST_DATABASE_URL=postgres://postgres:<temporary-password>@127.0.0.1:55435/keylo_test cargo test --locked --test private_ca_signer_crash_acceptance -- --ignored --nocapture`，结果为 1/1。测试在 IPC 失败后不调用 metadata 提交函数，检查 order 仍为 `pending` 且 `issued_certificates` 数量为 0；临时数据库容器和密码在验收后清理。该证据验证受控测试进程在请求前/响应前退出时的 fail-closed 调用边界，不等同于操作系统信号、硬件故障、真实 signer 崩溃恢复、事务中断恢复或生产密钥隔离；socket ACL、对端身份、stale socket、重放/并发和 KMS/HSM 仍未验证。
+
 切片 T4.2：离线生成测试根，授权 online intermediate；隔离 signer 进程、私钥独立保管，CSR 持钥证明及服务端名称/扩展授权，受限签发，一次性 bootstrap，证书链验证和提交后交付。支持内部服务器与机器 leaf profile。仅在独立 provider 互操作与安全测试通过时声明相应 HSM/KMS 支持，不把软件密钥作为所有生产场景的强制方案。
 
 退出：合成 CA 与实际 PostgreSQL 17 双进程签发，隔离权限、重复/竞争、重复 serial、未知签名结果、事务失败、崩溃恢复、越权/危险 CSR 扩展、任意签名请求、私钥泄露路径、跨租户/环境、审批伪造、signer 不可用、签发响应前崩溃、审计原子性均通过。备份还原验证不会隐式重置根/签发状态。无法证明密钥隔离或未知结果安全处理则阻塞。
