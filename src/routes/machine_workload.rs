@@ -5,7 +5,11 @@
 //! `MachineMtlsConnectionInfo`，本模块不会从 HTTP header 推断机器身份。
 
 use axum::{
+    body::Body,
     extract::{Extension, Path, State},
+    http::{Method, Request, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
@@ -13,8 +17,12 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::{
-    errors::AuthError, machine_mtls::MachineMtlsConnectionInfo,
-    models::ResolvedMachineCertificateApplicationIdentity, state::AppState,
+    api_registry::AccessType,
+    errors::AuthError,
+    machine_mtls::MachineMtlsConnectionInfo,
+    models::ResolvedMachineCertificateApplicationIdentity,
+    operation_pdp::{self, OperationDecision, OperationPdpError, OperationRequest},
+    state::AppState,
 };
 
 pub const MACHINE_PROBE_SCOPE: &str = "machine.probe.read";
@@ -32,6 +40,54 @@ pub fn machine_workload_routes() -> Router<AppState> {
         "/v1/machine/organizations/{organization_id}/applications/{application_id}/probe",
         get(machine_probe),
     )
+}
+
+/// Enforce the registered machine operation before the handler performs the
+/// database identity and application constraint lookup.
+pub async fn machine_operation_pdp_middleware(request: Request<Body>, next: Next) -> Response {
+    let method = request.method().clone();
+    let path = request.uri().path().to_owned();
+    match evaluate_machine_operation(&method, &path, AccessType::Machine) {
+        Ok(Some(_)) => next.run(request).await,
+        Ok(None) | Err(_) => (
+            StatusCode::FORBIDDEN,
+            axum::Json(json!({
+                "success": false,
+                "error": "operation_not_authorized"
+            })),
+        )
+            .into_response(),
+    }
+}
+
+fn evaluate_machine_operation(
+    method: &Method,
+    path: &str,
+    access_type: AccessType,
+) -> Result<Option<OperationDecision>, OperationPdpError> {
+    let method = operation_pdp::http_method(method).ok_or(OperationPdpError::MethodMismatch)?;
+    let organization_id = organization_id_from_path(path);
+    let request = OperationRequest {
+        method,
+        path,
+        access_type: Some(access_type),
+        application_scope: Some("machine"),
+        organization_id,
+        permissions: &[MACHINE_PROBE_SCOPE],
+    };
+    let boundary = operation_pdp::evaluate_registered_boundary(request.clone())?;
+    if boundary.is_none() {
+        return Ok(None);
+    }
+    operation_pdp::evaluate(request).map(Some)
+}
+
+fn organization_id_from_path(path: &str) -> Option<&str> {
+    let segments = path.split('/').collect::<Vec<_>>();
+    segments
+        .windows(2)
+        .find(|pair| pair[0] == "organizations")
+        .and_then(|pair| (!pair[1].is_empty()).then_some(pair[1]))
 }
 
 /// Resolve the verified certificate against one application constraint and
@@ -93,9 +149,12 @@ fn machine_probe_payload(
 #[cfg(test)]
 mod tests {
     use super::{
-        machine_probe_payload, MachineProbePath, MACHINE_PROBE_AUDIENCE, MACHINE_PROBE_SCOPE,
+        evaluate_machine_operation, machine_probe_payload, organization_id_from_path,
+        MachineProbePath, MACHINE_PROBE_AUDIENCE, MACHINE_PROBE_SCOPE,
     };
+    use crate::api_registry::AccessType;
     use crate::models::ResolvedMachineCertificateApplicationIdentity;
+    use axum::http::Method;
 
     #[test]
     fn machine_probe_uses_fixed_scope_and_audience() {
@@ -137,5 +196,27 @@ mod tests {
         .expect("machine probe path must deserialize");
         assert_eq!(path.organization_id, "org-1");
         assert_eq!(path.application_id, "application-1");
+    }
+
+    #[test]
+    fn machine_operation_pdp_rejects_non_machine_access_types() {
+        let path = "/v1/machine/organizations/org-1/applications/app-1/probe";
+        assert_eq!(organization_id_from_path(path), Some("org-1"));
+        let error = evaluate_machine_operation(&Method::GET, path, AccessType::Service)
+            .expect_err("service access must not satisfy machine operation");
+        assert_eq!(error.to_string(), "operation_access_type_mismatch");
+        let error = evaluate_machine_operation(&Method::GET, path, AccessType::Public)
+            .expect_err("public access must not satisfy machine operation");
+        assert_eq!(error.to_string(), "operation_access_type_mismatch");
+    }
+
+    #[test]
+    fn machine_operation_pdp_accepts_only_the_registered_machine_boundary() {
+        let path = "/v1/machine/organizations/org-1/applications/app-1/probe";
+        let decision = evaluate_machine_operation(&Method::GET, path, AccessType::Machine)
+            .expect("machine operation must evaluate")
+            .expect("machine operation must be registered");
+        assert_eq!(decision.operation_id, "machine.workload.probe");
+        assert!(organization_id_from_path("/v1/machine/probe").is_none());
     }
 }

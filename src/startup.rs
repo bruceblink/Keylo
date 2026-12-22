@@ -1,5 +1,6 @@
 use crate::config::{build_database_url, database_password_from_env_result, Config};
 use crate::handlers::{favicon, healthz, index, metrics, protected, readyz};
+use crate::machine_mtls_listener::machine_connection_info_middleware;
 use crate::mail::{provider_from_config, MailProvider};
 use crate::middleware::{auth, http_log, mode};
 use crate::routes;
@@ -1021,6 +1022,30 @@ fn database_router(app_state: AppState, cors_allowed_origins: Vec<String>) -> Ro
         .with_state(app_state)
 }
 
+/// The public and machine routers share the same application state but remain
+/// separate listener surfaces. The machine router is never merged into the
+/// public database router.
+pub struct RuntimeRouters {
+    pub public: Router,
+    pub machine: Router,
+}
+
+fn machine_router(app_state: AppState) -> Router {
+    routes::machine_workload::machine_workload_routes()
+        .route_layer(middleware::from_fn(
+            routes::machine_workload::machine_operation_pdp_middleware,
+        ))
+        .layer(middleware::from_fn(machine_connection_info_middleware))
+        .with_state(app_state)
+}
+
+fn runtime_routers(app_state: AppState, cors_allowed_origins: Vec<String>) -> RuntimeRouters {
+    RuntimeRouters {
+        public: database_router(app_state.clone(), cors_allowed_origins),
+        machine: machine_router(app_state),
+    }
+}
+
 pub fn init_app_router() -> Router {
     let config = Config::default();
     let cors_allowed_origins = config.cors_allowed_origins.clone();
@@ -1072,6 +1097,18 @@ pub async fn init_app_router_with_db(
     config: Config,
     database_url: &str,
 ) -> Result<Router, anyhow::Error> {
+    Ok(init_runtime_routers_with_db(config, database_url)
+        .await?
+        .public)
+}
+
+/// Initialize both the public database router and the isolated machine router
+/// from one shared database pool. Callers decide whether to bind the machine
+/// listener; constructing the router alone never exposes it publicly.
+pub async fn init_runtime_routers_with_db(
+    config: Config,
+    database_url: &str,
+) -> Result<RuntimeRouters, anyhow::Error> {
     let database_url = resolve_database_url(database_url)?;
     validate_database_startup_config(&config, &database_url)?;
     let mut startup_config = config.clone();
@@ -1085,7 +1122,7 @@ pub async fn init_app_router_with_db(
 
     let cors_allowed_origins = config.cors_allowed_origins.clone();
     let app_state = AppState::new(config, Some(Arc::new(db)))?;
-    Ok(database_router(app_state, cors_allowed_origins))
+    Ok(runtime_routers(app_state, cors_allowed_origins))
 }
 
 /// 测试专用：显式传入 admin 凭据，避免 std::env::set_var 的并发竞态。
@@ -1574,6 +1611,23 @@ wwIDAQAB
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn public_router_does_not_mount_machine_workload_route() {
+        let app = init_app_router_with_config(test_config());
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("GET")
+                    .uri("/v1/machine/organizations/org-1/applications/app-1/probe")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

@@ -75,6 +75,8 @@ use axum::{
     Router,
 };
 use keylo::config::Config;
+use keylo::machine_mtls_listener::{MachineMtlsListener, MachineMtlsRemoteAddr};
+use keylo::mtls::MtlsConfig;
 use keylo::startup;
 use keylo::tls::{TlsConfig, TlsListener, TlsRemoteAddr};
 use std::net::SocketAddr;
@@ -142,7 +144,7 @@ async fn restore_socket_addr_connect_info(request: Request, next: Next) -> Respo
     next.run(request).await
 }
 
-async fn serve_app(
+async fn serve_public_app(
     config: &Config,
     tls_config: TlsConfig,
     app: Router,
@@ -177,6 +179,58 @@ async fn serve_app(
     }
 }
 
+fn machine_listener_enabled(mtls_config: &MtlsConfig, machine_router_present: bool) -> bool {
+    machine_router_present && mtls_config.is_enabled()
+}
+
+async fn serve_machine_app(
+    mtls_config: MtlsConfig,
+    machine_router: Router,
+) -> Result<(), anyhow::Error> {
+    let server_config = mtls_config
+        .server_config()
+        .ok_or_else(|| anyhow::anyhow!("machine mTLS listener is disabled"))?;
+    let address = mtls_config.settings().listen_addr;
+    let listener = MachineMtlsListener::bind(address, server_config)
+        .await
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "Failed to bind machine mTLS listener to {}: {}",
+                address,
+                error
+            )
+        })?;
+    tracing::info!("🚀 Machine mTLS server listening on {}", address);
+    axum::serve(
+        listener,
+        machine_router.into_make_service_with_connect_info::<MachineMtlsRemoteAddr>(),
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!("Machine mTLS server error: {}", error))
+}
+
+async fn serve_app(
+    config: &Config,
+    tls_config: TlsConfig,
+    mtls_config: MtlsConfig,
+    app: Router,
+    machine_router: Option<Router>,
+) -> Result<(), anyhow::Error> {
+    if machine_listener_enabled(&mtls_config, machine_router.is_some()) {
+        let machine_router = machine_router.expect("machine router was checked as present");
+        tokio::try_join!(
+            serve_public_app(config, tls_config, app),
+            serve_machine_app(mtls_config, machine_router),
+        )
+        .map(|_| ())
+    } else {
+        if machine_router.is_some() && !mtls_config.is_enabled() {
+            tracing::info!("Machine mTLS listener is disabled; public listener only");
+        }
+        serve_public_app(config, tls_config, app).await
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     match std::env::args_os().nth(1).as_deref() {
@@ -201,6 +255,7 @@ async fn main() -> Result<(), anyhow::Error> {
     // Load configuration
     let config = Config::from_env_checked()?;
     let tls_config = TlsConfig::from_env()?;
+    let mtls_config = MtlsConfig::from_env()?;
 
     // Initialize logging
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
@@ -263,24 +318,44 @@ async fn main() -> Result<(), anyhow::Error> {
 
     // Try to initialize the app with database. In development we can fall back to in-memory mode,
     // but production must fail fast if startup requirements are not satisfied.
-    let app = match startup::init_app_router_with_db(config.clone(), &config.database_url).await {
-        Ok(app) => {
-            tracing::info!("Database initialized successfully");
-            app
-        }
-        Err(e) => {
-            if config.is_production() || !config.allow_in_memory_fallback {
-                tracing::error!("Failed to initialize Keylo: {}", e);
-                return Err(anyhow::anyhow!("Failed to initialize Keylo: {}", e));
+    let (app, machine_router) =
+        match startup::init_runtime_routers_with_db(config.clone(), &config.database_url).await {
+            Ok(routers) => {
+                tracing::info!("Database initialized successfully");
+                (routers.public, Some(routers.machine))
             }
+            Err(e) => {
+                if config.is_production() || !config.allow_in_memory_fallback {
+                    tracing::error!("Failed to initialize Keylo: {}", e);
+                    return Err(anyhow::anyhow!("Failed to initialize Keylo: {}", e));
+                }
 
-            tracing::warn!(
-                "Failed to initialize database: {}. Using in-memory mode.",
-                e
-            );
-            startup::init_app_router_with_config(config.clone())
-        }
-    };
+                tracing::warn!(
+                    "Failed to initialize database: {}. Using in-memory mode.",
+                    e
+                );
+                if mtls_config.is_enabled() {
+                    tracing::warn!(
+                    "Machine mTLS listener is not started because database initialization failed"
+                );
+                }
+                (startup::init_app_router_with_config(config.clone()), None)
+            }
+        };
 
-    serve_app(&config, tls_config, app).await
+    serve_app(&config, tls_config, mtls_config, app, machine_router).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::machine_listener_enabled;
+    use keylo::mtls::{MtlsConfig, MtlsSettings};
+
+    #[test]
+    fn disabled_machine_mtls_never_binds_a_machine_listener() {
+        let config = MtlsConfig::from_settings(MtlsSettings::disabled())
+            .expect("disabled mTLS settings must be valid");
+        assert!(!machine_listener_enabled(&config, true));
+        assert!(!machine_listener_enabled(&config, false));
+    }
 }
