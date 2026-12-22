@@ -4926,6 +4926,23 @@
       "source_path": "src/routes/quota.rs",
       "status": "active",
       "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "machine.workload.probe",
+      "method": "GET",
+      "path_template": "/v1/machine/organizations/{organization_id}/applications/{application_id}/probe",
+      "access_type": "machine",
+      "required_permissions": [
+        "machine.probe.read"
+      ],
+      "organization_scope": "path_resource",
+      "application_scope": "machine",
+      "handler_module": "src/routes/machine_workload.rs",
+      "mount_constructor": "machine_workload_routes",
+      "route_declaration": "get(machine_probe)",
+      "source_path": "src/routes/machine_workload.rs",
+      "status": "active",
+      "runtime_policy": "machine_mtls_pep_pdp"
     }
   ]
 }

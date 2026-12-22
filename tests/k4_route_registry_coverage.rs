@@ -1392,6 +1392,51 @@ fn machine_admin_routes_have_explicit_platform_policy_metadata() {
 }
 
 #[test]
+fn machine_workload_probe_has_explicit_mtls_policy_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entry = registry
+        .find_by_operation_id("machine.workload.probe")
+        .expect("machine workload probe must be registered");
+
+    assert_eq!(entry.method, HttpMethod::Get);
+    assert_eq!(
+        entry.path_template,
+        "/v1/machine/organizations/{organization_id}/applications/{application_id}/probe"
+    );
+    assert_eq!(entry.access_type, AccessType::Machine);
+    assert_eq!(entry.organization_scope.as_str(), "path_resource");
+    assert_eq!(entry.application_scope, "machine");
+    assert_eq!(entry.handler_module, "src/routes/machine_workload.rs");
+    assert_eq!(entry.mount_constructor, "machine_workload_routes");
+    assert_eq!(entry.route_declaration, "get(machine_probe)");
+    assert_eq!(entry.runtime_policy, "machine_mtls_pep_pdp");
+    assert_eq!(entry.required_permissions, ["machine.probe.read"]);
+
+    let decision = evaluate_registered_boundary(OperationRequest {
+        method: HttpMethod::Get,
+        path: "/v1/machine/organizations/org-1/applications/app-1/probe",
+        access_type: Some(AccessType::Machine),
+        application_scope: Some("machine"),
+        organization_id: Some("org-1"),
+        permissions: &["machine.probe.read"],
+    })
+    .expect("machine workload boundary must resolve")
+    .expect("machine workload operation must be registered");
+    assert_eq!(decision.operation_id, "machine.workload.probe");
+
+    let error = evaluate_registered_boundary(OperationRequest {
+        method: HttpMethod::Get,
+        path: "/v1/machine/organizations/org-1/applications/app-1/probe",
+        access_type: Some(AccessType::Service),
+        application_scope: Some("service"),
+        organization_id: Some("org-1"),
+        permissions: &["machine.probe.read"],
+    })
+    .expect_err("machine workload route must reject service access");
+    assert_eq!(error.to_string(), "operation_access_type_mismatch");
+}
+
+#[test]
 fn notice_routes_have_human_mutation_metadata() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let entries = registry
@@ -1722,7 +1767,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 291);
+    assert_eq!(registry.entries.len(), 292);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.operation_id.as_str() {
@@ -1775,7 +1820,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 291);
+    assert_eq!(registry.entries.len(), 292);
 
     for entry in &registry.entries {
         let path = entry

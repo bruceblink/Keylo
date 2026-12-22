@@ -82,15 +82,8 @@ fn candidate_registry_entries_reference_known_mount_groups() {
         access_types.insert(entry.access_type);
     }
 
-    // `machine` is a reserved access boundary until the dedicated mTLS route
-    // registry slice is mounted. Existing route entries must still cover every
-    // currently registered access type.
-    let registered_access_types = AccessType::ALL
-        .into_iter()
-        .filter(|access_type| *access_type != AccessType::Machine)
-        .collect::<Vec<_>>();
-    assert_eq!(access_types.len(), registered_access_types.len());
-    for access_type in registered_access_types {
+    assert_eq!(access_types.len(), AccessType::ALL.len());
+    for access_type in AccessType::ALL {
         assert!(
             access_types.contains(&access_type),
             "candidate registry must cover {}",

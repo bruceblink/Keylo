@@ -11,6 +11,7 @@ pub mod entitlement;
 pub mod file;
 pub mod identity;
 pub mod machine;
+pub mod machine_workload;
 pub mod menu;
 pub mod mfa;
 pub mod monitoring;
