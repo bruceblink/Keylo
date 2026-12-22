@@ -19,6 +19,36 @@
       "runtime_policy": "public_protocol_handler_check"
     },
     {
+      "operation_id": "public.metrics.read",
+      "method": "GET",
+      "path_template": "/metrics",
+      "access_type": "public",
+      "required_permissions": [],
+      "organization_scope": "none",
+      "application_scope": "none",
+      "handler_module": "src/startup.rs",
+      "mount_constructor": "base_public_routes",
+      "route_declaration": "get(metrics)",
+      "source_path": "src/startup.rs",
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
+    },
+    {
+      "operation_id": "public.readiness.read",
+      "method": "GET",
+      "path_template": "/readyz",
+      "access_type": "public",
+      "required_permissions": [],
+      "organization_scope": "none",
+      "application_scope": "none",
+      "handler_module": "src/startup.rs",
+      "mount_constructor": "base_public_routes",
+      "route_declaration": "get(readyz)",
+      "source_path": "src/startup.rs",
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
+    },
+    {
       "operation_id": "platform.mode.read",
       "method": "GET",
       "path_template": "/v1/platform/mode",

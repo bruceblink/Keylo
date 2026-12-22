@@ -221,6 +221,11 @@ allowlist 检查；该登记不替代 live service authorization。
 HTML 页面继续排除在 API registry 之外；mode route matrix 继续核验三种模式、无凭据响应和
 manifest 边界。
 
+`base_public_routes` 的 `GET /metrics` 和 `GET /readyz` 已登记为 `public.metrics.read` 与
+`public.readiness.read`，使用 `public` access type、空 application/organization scope、空权限和
+`public_protocol_handler_check`。metrics/readiness handler 的指标输出、依赖检查和故障响应保持
+原有语义；favicon 与根页面继续排除在 API registry 外。
+
 resource admin 的 8 个实际 HTTP 路由已完成 operation registry 与 PDP 权限映射；`resource_admin_routes` 保持现有 generic middleware 及 machine/global/组织 scope 语义。`resource_admin_routes_have_explicit_policy_metadata` 和 RBAC unit mapping 覆盖资源列表、创建、更新、变更列表、回退、权限列表、分配和撤销；既有 resource integration 继续覆盖跨组织拒绝。本切片不声明完整 resource BOLA/BFLA 验收。
 
 ABAC policy 管理的 6 个实际 POST 路由已完成 operation registry 与 PDP 权限映射；保持 `policy_admin_routes` 的 generic admin middleware 和 handler 内 `require_policy_permission` 检查。registry/RBAC Rust 回归覆盖 validate、draft、publish、rollback、simulate 和 evaluate，既有 ABAC HTTP/持久化回归保持不变。

@@ -93,6 +93,8 @@ fn public_and_protocol_candidates_are_active_with_explicit_protocol_policy() {
         .map(|entry| entry.operation_id.as_str())
         .collect::<HashSet<_>>();
     assert!(operation_ids.contains("public.health.read"));
+    assert!(operation_ids.contains("public.metrics.read"));
+    assert!(operation_ids.contains("public.readiness.read"));
     assert!(operation_ids.contains("platform.mode.read"));
     assert!(operation_ids.contains("auth.token.issue"));
     assert!(operation_ids.contains("service.token.issue"));
@@ -135,6 +137,43 @@ fn platform_mode_route_has_explicit_protocol_policy() {
     assert_eq!(entry.route_declaration, "get(platform_mode)");
     assert_eq!(entry.runtime_policy, "public_protocol_handler_check");
     assert_eq!(entry.status, RegistryStatus::Active);
+}
+
+#[test]
+fn infrastructure_public_routes_have_explicit_protocol_policy() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let expected = [
+        ("public.metrics.read", "/metrics", "get(metrics)"),
+        ("public.readiness.read", "/readyz", "get(readyz)"),
+    ];
+
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| {
+            entry.handler_module == "src/startup.rs"
+                && entry.mount_constructor == "base_public_routes"
+                && matches!(entry.path_template.as_str(), "/metrics" | "/readyz")
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), expected.len());
+
+    for (operation_id, path, route_declaration) in expected {
+        let entry = registry
+            .find_by_operation_id(operation_id)
+            .unwrap_or_else(|| panic!("{operation_id} must be registered"));
+        assert_eq!(entry.method, HttpMethod::Get);
+        assert_eq!(entry.path_template, path);
+        assert_eq!(entry.access_type, AccessType::Public);
+        assert!(entry.required_permissions.is_empty());
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert_eq!(entry.application_scope, "none");
+        assert_eq!(entry.handler_module, "src/startup.rs");
+        assert_eq!(entry.mount_constructor, "base_public_routes");
+        assert_eq!(entry.route_declaration, route_declaration);
+        assert_eq!(entry.runtime_policy, "public_protocol_handler_check");
+        assert_eq!(entry.status, RegistryStatus::Active);
+    }
 }
 
 #[test]
@@ -1683,7 +1722,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 289);
+    assert_eq!(registry.entries.len(), 291);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.operation_id.as_str() {
@@ -1735,7 +1774,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 289);
+    assert_eq!(registry.entries.len(), 291);
 
     for entry in &registry.entries {
         let path = entry

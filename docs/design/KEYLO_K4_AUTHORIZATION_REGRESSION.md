@@ -467,6 +467,17 @@ method/path 组合。本切片不改变 legacy OAuth login、callback、state �
 覆盖该入口的 method/path、模式边界和无凭据响应。本切片不改变 `KEYLO_MODE` 的启动检查或
 `SetupModeManifest` 内容。
 
+## Infrastructure public operation registry
+
+`base_public_routes` 的 `GET /metrics` 和 `GET /readyz` 已分别登记为
+`public.metrics.read` 与 `public.readiness.read`。两个入口使用 `public` access type、空
+application/organization scope、空权限和 `public_protocol_handler_check`；metrics 与 readiness
+handler 继续生成指标并执行依赖检查，登记不改变故障响应语义。
+
+`infrastructure_public_routes_have_explicit_protocol_policy`、metrics/readiness 现有回归和
+全量 operation PDP 回归覆盖两个 method/path 组合。`/favicon.ico` 和根页面继续作为兼容入口，
+不纳入 API operation registry。
+
 ## Service、Setup 和公开协议边界
 
 `service_integration_routes` 的 `POST /v1/auth/introspect` 已登记为
