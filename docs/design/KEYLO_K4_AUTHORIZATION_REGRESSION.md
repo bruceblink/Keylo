@@ -338,4 +338,11 @@ account 的方法/路径组合。现有 OAuth integration tests 继续覆盖 pro
 - setup asset 路由在 setup wizard 关闭时返回 404，避免配置关闭后继续暴露 setup 资源。
 - public health、JWKS、token 和 OAuth/OIDC 路由继续使用各自的协议校验、state/client binding 和公开输入限制。
 
+setup 的五个实际路由已完成 operation registry/PDP 分类：`setup.page.read`、
+`setup.status_page.read`、`setup.asset.read`、`setup.status.read` 和 `setup.initialize`。
+这些登记项使用 `setup` access type、`setup` application scope 和
+`setup_state_handler_check` runtime policy，required permissions 保持为空。入口继续使用
+`setup_operation_pdp_middleware`，处理器负责 `ENABLE_SETUP_WIZARD`、初始化状态、资源路径
+和数据库/依赖检查；registry 分类不把 setup 路由转换为普通 human admin 操作。
+
 本节记录的是现有检查和定向负例边界。它不替代真实 service consumer、外部 IdP 或生产 setup 配置验收。

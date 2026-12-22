@@ -175,6 +175,8 @@ authorization routes 的四个入口已完成 operation registry/PDP 分类：�
 
 MFA protected user routes 的四个 POST 入口已完成 operation registry/PDP 分类：TOTP enrollment、TOTP verification、TOTP reset 和 recent MFA verification。它们继续使用 `self_user_routes` 与 `user_authorization_middleware`，保持 token-bound proof、速率限制、恢复码消费和失败关闭语义。
 
+setup 的五个入口已完成 operation registry/PDP 分类：setup 页面、只读状态页面、静态资源、状态接口和初始化接口分别使用稳定 `setup.*` operation id，`setup` access type、`setup` application scope、空 required permissions 以及 `setup_state_handler_check`。它们继续使用 `setup_operation_pdp_middleware`，处理器保留 `ENABLE_SETUP_WIZARD`、初始化状态、资源路径和数据库/依赖检查；该分类不把 setup 控制面改成普通 human admin 路由。
+
 resource admin 的 8 个实际 HTTP 路由已完成 operation registry 与 PDP 权限映射；`resource_admin_routes` 保持现有 generic middleware 及 machine/global/组织 scope 语义。`resource_admin_routes_have_explicit_policy_metadata` 和 RBAC unit mapping 覆盖资源列表、创建、更新、变更列表、回退、权限列表、分配和撤销；既有 resource integration 继续覆盖跨组织拒绝。本切片不声明完整 resource BOLA/BFLA 验收。
 
 ABAC policy 管理的 6 个实际 POST 路由已完成 operation registry 与 PDP 权限映射；保持 `policy_admin_routes` 的 generic admin middleware 和 handler 内 `require_policy_permission` 检查。registry/RBAC Rust 回归覆盖 validate、draft、publish、rollback、simulate 和 evaluate，既有 ABAC HTTP/持久化回归保持不变。
