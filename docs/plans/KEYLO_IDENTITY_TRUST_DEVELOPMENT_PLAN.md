@@ -215,7 +215,9 @@ T4.2 合成结果边界已完成：`src/private_ca_synthetic_signer.rs` 提供 `
 
 本次 T4.2 CSR 持钥证明最小切片已完成：`src/private_ca_csr.rs` 使用 `x509-parser 0.18.1` 的 `verify` feature 解析 DER PKCS#10 CSR，严格拒绝外层 parser remainder，拒绝非 v1、弱 RSA/不支持 EC 或签名算法以及重复/危险 CSR 属性，使用 CSR 中的公钥验证签名 Proof-of-Possession，并返回 metadata-only `VerifiedCertificateRequest`（subject、SPKI `public_key_sha256`、CSR `request_sha256`）。模块提供 server-side expected public-key digest 绑定方法；错误边界覆盖空输入、DER parse、trailing bytes、签名失败和 digest mismatch。CSR 的 SAN/EKU 或其他扩展不作为授权来源，profile/SAN/EKU 仍由 server policy 驱动。该模块不保存 DER/PEM，不读取或保存私钥，不生成证书，不调用 signer/KMS/HSM。
 
-该 T4.2 追加切片仍未完成真实 CA、证书链、PostgreSQL 双进程签发、崩溃恢复、RootCertStore、生产证书交付和真实 provider 互操作。
+本次 T4.2 证书链验证最小切片已完成：`src/private_ca_chain.rs` 接受固定 root→intermediate→leaf DER 链，拒绝空链、短链、过长链、重复证书、单证书或总链超限以及每个 DER 的外层 trailing bytes。验证器固定接受 RSA PKCS#1 SHA-256/384/512 以及匹配 P-256/P-384 曲线的 ECDSA SHA-256/384 签名，检查 TBS 与外层签名算法一致，验证 root 自签名、每个 child 使用 parent 公钥的签名、Issuer/Subject raw name 关系、注入时间的 Validity、父子有效期包含关系、critical BasicConstraints、CA 角色和 KeyUsage；仅允许 BasicConstraints 与 KeyUsage 两类已处理的 critical extension，其它 critical extension fail closed，并只返回链长度及 root/leaf SHA-256。测试 fixture 只包含 OpenSSL 生成的 DER 公共证书，不包含私钥。该模块只解析调用方提供的公有 DER，不保存或输出 DER/PEM，不读取私钥，不接入 signer/KMS/HSM/RootCertStore/DB。
+
+该 T4.2 追加切片仍未完成真实 CA 生成、PostgreSQL 双进程签发、崩溃恢复、RootCertStore 运行时接入、生产证书交付和真实 provider 互操作。
 
 切片 T4.2：离线生成测试根，授权 online intermediate；隔离 signer 进程、私钥独立保管，CSR 持钥证明及服务端名称/扩展授权，受限签发，一次性 bootstrap，证书链验证和提交后交付。支持内部服务器与机器 leaf profile。仅在独立 provider 互操作与安全测试通过时声明相应 HSM/KMS 支持，不把软件密钥作为所有生产场景的强制方案。
 
