@@ -54,6 +54,8 @@ machine listener 的 OAuth 入口与公开 OIDC 入口分离。`POST /v1/machine
 
 T4.1 已增加私有 CA 核心的 metadata-only 持久边界：`trust_domains`、`certificate_profiles`、`issuer_providers`、`certificate_enrollments`、`certificate_orders`、`issued_certificates` 和 `certificate_revocations` 使用显式 platform/Organization scope、Tenant RLS、profile version、请求摘要、序列号、证书摘要和单向生命周期。触发器拒绝跨 TrustDomain scope、重复或不一致 idempotency、非法状态回退、删除和 revoked/retired 复活。该切片不保存 PEM、CSR、私钥或 signer 凭据；`src/private_ca_signer.rs` 只定义 `RestrictedCertificateSigner` 请求/结果边界，真实 CA signer、根证书、中间证书、RootCertStore、KMS/HSM 和签发流程仍未接入。
 
+T4.1 已接入独立的 human admin private CA HTTP 路由组：`human_admin_private_ca_routes` 提供 TrustDomain、CertificateProfile、IssuerProvider、Enrollment、CertificateOrder、IssuedCertificate 和 revocation 的创建、读取、激活、撤销入口。路由同时经过普通 admin 权限检查和具名人类 platform admin 边界；machine admin token 不能调用这些入口。HTTP 响应只返回 metadata 和生命周期状态，不返回 PEM、CSR、私钥、签名材料或 KMS/HSM 凭据。fresh PostgreSQL 17 Docker HTTP 验收 `tests/private_ca_http_acceptance.rs` 1/1 通过，覆盖 machine token 403、人类管理员完整创建到撤销 200、重复 enrollment 返回相同 ID，以及跨 TrustDomain/Organization enrollment 拒绝。真实 signer、PEM 交付、根/中间 CA、RootCertStore、KMS/HSM 和生产证书签发仍未接入。
+
 ## 3. 体系结构与信任边界
 
 ```mermaid

@@ -205,7 +205,9 @@ machine listener 还提供标准化的 `POST /v1/machine/oauth/token` 和 `GET /
 
 T4.1 首个持久化切片已完成：migration `20261225160000_add_private_ca_core.sql` 建立 `trust_domains`、`certificate_profiles`、`issuer_providers`、`certificate_enrollments`、`certificate_orders`、`issued_certificates` 和 `certificate_revocations` 的最小可信记录边界。记录只保存租户/组织范围、策略版本、请求摘要、序列号、证书摘要、主体和生命周期，不保存 PEM、私钥、CSR 内容或 signer 凭据。表使用复合范围约束、FORCE RLS、不可删除触发器、单向状态转换和显式 idempotency key；Rust API 对 TrustDomain、profile、provider、enrollment、order、issued certificate 和 revocation 使用显式 Global transaction。`src/private_ca_signer.rs` 只提供严格校验的 `RestrictedCertificateSigner` 请求/结果接口，signer 不生成或保存密钥。
 
-本机 PostgreSQL 17 ignored 验收 `tests/private_ca_database.rs` 1/1 通过，覆盖 migration rerun、platform/organization scope、disabled/unknown TrustDomain、profile version、enrollment/order 重复与不一致 idempotency、issued certificate、重复 revocation、RLS 读取边界以及 signer unavailable fail closed。该切片不接入真实 CA、证书签发、RootCertStore、私钥、KMS/HSM、HTTP 路由或管理界面。
+本机 PostgreSQL 17 ignored 验收 `tests/private_ca_database.rs` 1/1 通过，覆盖 migration rerun、platform/organization scope、disabled/unknown TrustDomain、profile version、enrollment/order 重复与不一致 idempotency、issued certificate、重复 revocation、RLS 读取边界以及 signer unavailable fail closed。该切片不接入真实 CA、证书签发、RootCertStore、私钥、KMS/HSM 和生产交付；管理 API 证据见下一段。
+
+T4.1 管理 API 已补齐：`human_admin_private_ca_routes` 经过 admin 权限和具名人类 platform admin 边界，提供 TrustDomain、profile、issuer、enrollment、order、issued certificate 和 revocation 的 metadata-only HTTP 操作。fresh PostgreSQL 17 Docker HTTP 验收 `tests/private_ca_http_acceptance.rs` 1/1 通过，覆盖 machine admin token 403、人类管理员创建/激活/登记/报名/订单/证书记录/撤销 200、重复 enrollment 幂等，以及跨 TrustDomain/Organization enrollment 400。该 API 不返回 PEM、CSR、私钥或 signer 凭据，也未接入真实 signer、根/中间 CA、RootCertStore、KMS/HSM 或生产证书交付。
 
 切片 T4.1：TrustDomain、CertificateProfile、IssuerProvider、Enrollment、CertificateOrder、Certificate/Revocation 持久模型；租户复合约束/RLS、profile 版本、职责分离、幂等事务、审计；受限 signer 接口和外部 issuer provider。模型/控制台先用合成数据，不接触真实根或生产 KMS。
 

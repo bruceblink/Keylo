@@ -120,6 +120,9 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
             _ => None,
         };
     }
+    if segments.starts_with(&["v1", "admin", "private-ca"]) {
+        return private_ca_permission(method, &segments[3..]);
+    }
     if segments.starts_with(&["v1", "admin", "identity-sources"]) {
         return match segments[3..] {
             [] if *method == Method::GET => Some("platform.identity_sources.read"),
@@ -170,6 +173,59 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
         return Some("platform.jwt.manage");
     }
     None
+}
+
+fn private_ca_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    let (resource, rest) = segments.split_first()?;
+    let (read, write) = match *resource {
+        "trust-domains" => (
+            "platform.private_ca.trust_domains.read",
+            "platform.private_ca.trust_domains.write",
+        ),
+        "profiles" => (
+            "platform.private_ca.profiles.read",
+            "platform.private_ca.profiles.write",
+        ),
+        "issuers" => (
+            "platform.private_ca.issuers.read",
+            "platform.private_ca.issuers.write",
+        ),
+        "enrollments" => (
+            "platform.private_ca.enrollments.read",
+            "platform.private_ca.enrollments.write",
+        ),
+        "orders" => (
+            "platform.private_ca.orders.read",
+            "platform.private_ca.orders.write",
+        ),
+        "certificates" => (
+            "platform.private_ca.certificates.read",
+            "platform.private_ca.certificates.write",
+        ),
+        _ => return None,
+    };
+    match rest {
+        [] if *method == Method::GET => Some(read),
+        [] if *method == Method::POST => Some(write),
+        [resource_id] if !resource_id.is_empty() && *method == Method::GET => Some(read),
+        [resource_id] if !resource_id.is_empty() && *method == Method::POST => Some(write),
+        [resource_id, action]
+            if !resource_id.is_empty() && *method == Method::POST && *action == "disable" =>
+        {
+            Some(write)
+        }
+        [resource_id, action]
+            if !resource_id.is_empty() && *method == Method::POST && *action == "activate" =>
+        {
+            Some(write)
+        }
+        [resource_id, action]
+            if !resource_id.is_empty() && *method == Method::POST && *action == "revoke" =>
+        {
+            Some(write)
+        }
+        _ => None,
+    }
 }
 
 fn resource_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {

@@ -910,6 +910,17 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                     auth::human_platform_admin_authorization_middleware,
                 )),
         )
+        .merge(
+            routes::private_ca::human_admin_private_ca_routes()
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::admin_authorization_middleware,
+                ))
+                .route_layer(middleware::from_fn_with_state(
+                    app_state.clone(),
+                    auth::human_platform_admin_authorization_middleware,
+                )),
+        )
         .merge(routes::identity::identity_admin_routes().route_layer(
             middleware::from_fn_with_state(app_state.clone(), auth::admin_authorization_middleware),
         ))

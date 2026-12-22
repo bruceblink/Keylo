@@ -167,6 +167,22 @@ pub async fn activate_certificate_profile(
     update_profile_status(pool, id, CERTIFICATE_PROFILE_STATUS_ACTIVE).await
 }
 
+pub async fn get_certificate_profile(
+    pool: &PgPool,
+    id: &str,
+) -> Result<Option<CertificateProfile>> {
+    let id = required(id, "profile_id", 255)?;
+    let mut transaction = global_transaction(pool).await?;
+    let row = sqlx::query_as::<_, CertificateProfile>(sqlx::AssertSqlSafe(format!(
+        "SELECT {PROFILE_COLUMNS} FROM certificate_profiles WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(row)
+}
+
 async fn update_profile_status(
     pool: &PgPool,
     id: &str,
@@ -218,6 +234,19 @@ pub async fn register_issuer_provider(
     .bind(provider_type)
     .bind(endpoint)
     .fetch_one(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(row)
+}
+
+pub async fn get_issuer_provider(pool: &PgPool, id: &str) -> Result<Option<IssuerProvider>> {
+    let id = required(id, "issuer_provider_id", 255)?;
+    let mut transaction = global_transaction(pool).await?;
+    let row = sqlx::query_as::<_, IssuerProvider>(sqlx::AssertSqlSafe(format!(
+        "SELECT {ISSUER_COLUMNS} FROM issuer_providers WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(&mut *transaction)
     .await?;
     transaction.commit().await?;
     Ok(row)
@@ -299,6 +328,19 @@ pub async fn create_enrollment(
     Ok(row)
 }
 
+pub async fn get_enrollment(pool: &PgPool, id: &str) -> Result<Option<CertificateEnrollment>> {
+    let id = required(id, "enrollment_id", 255)?;
+    let mut transaction = global_transaction(pool).await?;
+    let row = sqlx::query_as::<_, CertificateEnrollment>(sqlx::AssertSqlSafe(format!(
+        "SELECT {ENROLLMENT_COLUMNS} FROM certificate_enrollments WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(row)
+}
+
 pub async fn create_certificate_order(
     pool: &PgPool,
     params: CreateCertificateOrderParams<'_>,
@@ -356,6 +398,19 @@ pub async fn create_certificate_order(
         }
         existing
     };
+    transaction.commit().await?;
+    Ok(row)
+}
+
+pub async fn get_certificate_order(pool: &PgPool, id: &str) -> Result<Option<CertificateOrder>> {
+    let id = required(id, "order_id", 255)?;
+    let mut transaction = global_transaction(pool).await?;
+    let row = sqlx::query_as::<_, CertificateOrder>(sqlx::AssertSqlSafe(format!(
+        "SELECT {ORDER_COLUMNS} FROM certificate_orders WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(&mut *transaction)
+    .await?;
     transaction.commit().await?;
     Ok(row)
 }

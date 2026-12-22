@@ -14,6 +14,7 @@ pub mod oidc;
 pub mod passkey;
 pub mod password_reset;
 pub mod post;
+pub mod private_ca;
 pub mod scheduler;
 pub mod service;
 pub mod service_token;

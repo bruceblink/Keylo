@@ -22,6 +22,7 @@ pub mod organization;
 pub mod passkey;
 pub mod post;
 pub mod principal;
+pub mod private_ca;
 pub mod quota;
 pub mod rbac;
 pub mod resource;

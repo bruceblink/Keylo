@@ -1,0 +1,382 @@
+use axum::extract::{Path, State};
+use axum::Json;
+use chrono::{DateTime, NaiveDateTime};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::db::private_ca as private_ca_db;
+use crate::errors::{is_unique_violation, AuthError};
+use crate::models::{
+    Claims, CreateCertificateOrderParams, CreateCertificateProfileParams, CreateEnrollmentParams,
+    CreateTrustDomainParams, RecordCertificateParams, RegisterIssuerProviderParams,
+    RevokeCertificateParams,
+};
+use crate::state::AppState;
+
+#[derive(Debug, Deserialize)]
+pub struct CreateTrustDomainRequest {
+    pub organization_id: Option<String>,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateCertificateProfileRequest {
+    pub trust_domain_id: String,
+    pub name: String,
+    pub version: i64,
+    pub profile_type: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RegisterIssuerProviderRequest {
+    pub trust_domain_id: String,
+    pub name: String,
+    pub provider_type: String,
+    pub endpoint: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateEnrollmentRequest {
+    pub trust_domain_id: String,
+    pub profile_id: String,
+    pub issuer_provider_id: Option<String>,
+    pub subject: String,
+    pub idempotency_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateCertificateOrderRequest {
+    pub enrollment_id: String,
+    pub request_digest: String,
+    pub idempotency_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RecordIssuedCertificateRequest {
+    pub order_id: String,
+    pub serial_number: String,
+    pub certificate_sha256: String,
+    pub subject: String,
+    pub not_before: String,
+    pub not_after: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RevokeCertificateRequest {
+    pub reason: String,
+}
+
+fn require_db(state: &AppState) -> Result<&sqlx::PgPool, AuthError> {
+    state
+        .db
+        .as_deref()
+        .ok_or_else(|| AuthError::DatabaseError("Database not available".to_string()))
+}
+
+fn map_private_ca_error(error: anyhow::Error) -> AuthError {
+    let message = error.to_string();
+    if is_unique_violation(error.as_ref()) {
+        return AuthError::Conflict("Private CA metadata already exists".to_string());
+    }
+    if message.starts_with("private_ca_") {
+        return match message.as_str() {
+            "private_ca_trust_domain_not_active"
+            | "private_ca_organization_not_active"
+            | "private_ca_profile_not_active"
+            | "private_ca_enrollment_not_eligible"
+            | "private_ca_order_not_issuable" => AuthError::InvalidRequest(message),
+            _ if message.contains("idempotency_mismatch") => AuthError::Conflict(message),
+            _ => AuthError::InvalidRequest(message),
+        };
+    }
+    AuthError::DatabaseError(message)
+}
+
+async fn audit(state: &AppState, event: &str, actor: &str, detail: &str) {
+    if let Some(db) = state.db.as_deref() {
+        if let Err(error) =
+            crate::db::create_audit_log_in_global_scope(db, event, Some(actor), Some(detail)).await
+        {
+            tracing::warn!(event, error = %error, "private CA audit write failed");
+        }
+    }
+}
+
+fn parse_timestamp(value: &str, field: &str) -> Result<NaiveDateTime, AuthError> {
+    if let Ok(date) = DateTime::parse_from_rfc3339(value) {
+        return Ok(date.naive_utc());
+    }
+    NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f")
+        .map_err(|_| AuthError::InvalidRequest(format!("{field} must be RFC3339")))
+}
+
+pub async fn create_trust_domain(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<CreateTrustDomainRequest>,
+) -> Result<Json<crate::models::TrustDomain>, AuthError> {
+    let db = require_db(&state)?;
+    let row = private_ca_db::create_trust_domain(
+        db,
+        CreateTrustDomainParams {
+            organization_id: payload.organization_id.as_deref(),
+            name: &payload.name,
+        },
+    )
+    .await
+    .map_err(map_private_ca_error)?;
+    audit(
+        &state,
+        "private_ca.trust_domain.created",
+        &claims.sub,
+        &row.id,
+    )
+    .await;
+    Ok(Json(row))
+}
+
+pub async fn get_trust_domain(
+    State(state): State<AppState>,
+    Path(trust_domain_id): Path<String>,
+) -> Result<Json<crate::models::TrustDomain>, AuthError> {
+    let row = private_ca_db::get_trust_domain(require_db(&state)?, &trust_domain_id)
+        .await
+        .map_err(map_private_ca_error)?
+        .ok_or(AuthError::NotFound)?;
+    Ok(Json(row))
+}
+
+pub async fn disable_trust_domain(
+    claims: Claims,
+    State(state): State<AppState>,
+    Path(trust_domain_id): Path<String>,
+) -> Result<Json<crate::models::TrustDomain>, AuthError> {
+    let row = private_ca_db::disable_trust_domain(require_db(&state)?, &trust_domain_id)
+        .await
+        .map_err(map_private_ca_error)?
+        .ok_or(AuthError::NotFound)?;
+    audit(
+        &state,
+        "private_ca.trust_domain.disabled",
+        &claims.sub,
+        &row.id,
+    )
+    .await;
+    Ok(Json(row))
+}
+
+pub async fn create_certificate_profile(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<CreateCertificateProfileRequest>,
+) -> Result<Json<crate::models::CertificateProfile>, AuthError> {
+    let row = private_ca_db::create_certificate_profile(
+        require_db(&state)?,
+        CreateCertificateProfileParams {
+            trust_domain_id: &payload.trust_domain_id,
+            name: &payload.name,
+            version: payload.version,
+            profile_type: &payload.profile_type,
+        },
+    )
+    .await
+    .map_err(map_private_ca_error)?;
+    audit(&state, "private_ca.profile.created", &claims.sub, &row.id).await;
+    Ok(Json(row))
+}
+
+pub async fn get_certificate_profile(
+    State(state): State<AppState>,
+    Path(profile_id): Path<String>,
+) -> Result<Json<crate::models::CertificateProfile>, AuthError> {
+    let row = private_ca_db::get_certificate_profile(require_db(&state)?, &profile_id)
+        .await
+        .map_err(map_private_ca_error)?
+        .ok_or(AuthError::NotFound)?;
+    Ok(Json(row))
+}
+
+pub async fn activate_certificate_profile(
+    claims: Claims,
+    State(state): State<AppState>,
+    Path(profile_id): Path<String>,
+) -> Result<Json<crate::models::CertificateProfile>, AuthError> {
+    let row = private_ca_db::activate_certificate_profile(require_db(&state)?, &profile_id)
+        .await
+        .map_err(map_private_ca_error)?
+        .ok_or(AuthError::NotFound)?;
+    audit(&state, "private_ca.profile.activated", &claims.sub, &row.id).await;
+    Ok(Json(row))
+}
+
+pub async fn register_issuer_provider(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<RegisterIssuerProviderRequest>,
+) -> Result<Json<crate::models::IssuerProvider>, AuthError> {
+    let row = private_ca_db::register_issuer_provider(
+        require_db(&state)?,
+        RegisterIssuerProviderParams {
+            trust_domain_id: &payload.trust_domain_id,
+            name: &payload.name,
+            provider_type: &payload.provider_type,
+            endpoint: payload.endpoint.as_deref(),
+        },
+    )
+    .await
+    .map_err(map_private_ca_error)?;
+    audit(
+        &state,
+        "private_ca.issuer_provider.registered",
+        &claims.sub,
+        &row.id,
+    )
+    .await;
+    Ok(Json(row))
+}
+
+pub async fn get_issuer_provider(
+    State(state): State<AppState>,
+    Path(issuer_id): Path<String>,
+) -> Result<Json<crate::models::IssuerProvider>, AuthError> {
+    let row = private_ca_db::get_issuer_provider(require_db(&state)?, &issuer_id)
+        .await
+        .map_err(map_private_ca_error)?
+        .ok_or(AuthError::NotFound)?;
+    Ok(Json(row))
+}
+
+pub async fn create_enrollment(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<CreateEnrollmentRequest>,
+) -> Result<Json<crate::models::CertificateEnrollment>, AuthError> {
+    let row = private_ca_db::create_enrollment(
+        require_db(&state)?,
+        CreateEnrollmentParams {
+            trust_domain_id: &payload.trust_domain_id,
+            profile_id: &payload.profile_id,
+            issuer_provider_id: payload.issuer_provider_id.as_deref(),
+            subject: &payload.subject,
+            idempotency_key: &payload.idempotency_key,
+        },
+    )
+    .await
+    .map_err(map_private_ca_error)?;
+    audit(
+        &state,
+        "private_ca.enrollment.created",
+        &claims.sub,
+        &row.id,
+    )
+    .await;
+    Ok(Json(row))
+}
+
+pub async fn get_enrollment(
+    State(state): State<AppState>,
+    Path(enrollment_id): Path<String>,
+) -> Result<Json<crate::models::CertificateEnrollment>, AuthError> {
+    let row = private_ca_db::get_enrollment(require_db(&state)?, &enrollment_id)
+        .await
+        .map_err(map_private_ca_error)?
+        .ok_or(AuthError::NotFound)?;
+    Ok(Json(row))
+}
+
+pub async fn create_certificate_order(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<CreateCertificateOrderRequest>,
+) -> Result<Json<crate::models::CertificateOrder>, AuthError> {
+    let row = private_ca_db::create_certificate_order(
+        require_db(&state)?,
+        CreateCertificateOrderParams {
+            enrollment_id: &payload.enrollment_id,
+            request_digest: &payload.request_digest,
+            idempotency_key: &payload.idempotency_key,
+        },
+    )
+    .await
+    .map_err(map_private_ca_error)?;
+    audit(&state, "private_ca.order.created", &claims.sub, &row.id).await;
+    Ok(Json(row))
+}
+
+pub async fn get_certificate_order(
+    State(state): State<AppState>,
+    Path(order_id): Path<String>,
+) -> Result<Json<crate::models::CertificateOrder>, AuthError> {
+    let row = private_ca_db::get_certificate_order(require_db(&state)?, &order_id)
+        .await
+        .map_err(map_private_ca_error)?
+        .ok_or(AuthError::NotFound)?;
+    Ok(Json(row))
+}
+
+pub async fn record_issued_certificate(
+    claims: Claims,
+    State(state): State<AppState>,
+    Json(payload): Json<RecordIssuedCertificateRequest>,
+) -> Result<Json<crate::models::IssuedCertificate>, AuthError> {
+    let not_before = parse_timestamp(&payload.not_before, "not_before")?;
+    let not_after = parse_timestamp(&payload.not_after, "not_after")?;
+    let row = private_ca_db::record_issued_certificate(
+        require_db(&state)?,
+        RecordCertificateParams {
+            order_id: &payload.order_id,
+            serial_number: &payload.serial_number,
+            certificate_sha256: &payload.certificate_sha256,
+            subject: &payload.subject,
+            not_before,
+            not_after,
+        },
+    )
+    .await
+    .map_err(map_private_ca_error)?;
+    audit(
+        &state,
+        "private_ca.certificate.recorded",
+        &claims.sub,
+        &row.id,
+    )
+    .await;
+    Ok(Json(row))
+}
+
+pub async fn get_issued_certificate(
+    State(state): State<AppState>,
+    Path(certificate_id): Path<String>,
+) -> Result<Json<crate::models::IssuedCertificate>, AuthError> {
+    let row = private_ca_db::get_issued_certificate(require_db(&state)?, &certificate_id)
+        .await
+        .map_err(map_private_ca_error)?
+        .ok_or(AuthError::NotFound)?;
+    Ok(Json(row))
+}
+
+pub async fn revoke_certificate(
+    claims: Claims,
+    State(state): State<AppState>,
+    Path(certificate_id): Path<String>,
+    Json(payload): Json<RevokeCertificateRequest>,
+) -> Result<Json<crate::models::CertificateRevocation>, AuthError> {
+    let row = private_ca_db::revoke_certificate(
+        require_db(&state)?,
+        RevokeCertificateParams {
+            certificate_id: &certificate_id,
+            reason: &payload.reason,
+        },
+    )
+    .await
+    .map_err(map_private_ca_error)?
+    .ok_or(AuthError::NotFound)?;
+    audit(
+        &state,
+        "private_ca.certificate.revoked",
+        &claims.sub,
+        &json!({"certificate_id": row.certificate_id, "revocation_id": row.id}).to_string(),
+    )
+    .await;
+    Ok(Json(row))
+}
