@@ -1,6 +1,6 @@
 use keylo::private_ca_certificate_delivery::{
-    verify_certificate_delivery_at, verify_certificate_delivery_for_request_at,
-    CertificateDeliveryError,
+    verify_certificate_delivery_artifact_at, verify_certificate_delivery_at,
+    verify_certificate_delivery_for_request_at, CertificateDeliveryError,
 };
 use keylo::private_ca_chain::CertificateChainError;
 use keylo::private_ca_csr::VerifiedCertificateRequest;
@@ -135,5 +135,46 @@ fn delivery_binding_rejects_malformed_request_public_key_digest() {
             validation_time(),
         ),
         Err(CertificateDeliveryError::InvalidRequestPublicKeyDigest)
+    );
+}
+
+#[test]
+fn artifact_owns_verified_public_der_chain_and_metadata() {
+    let mut root = ROOT_DER.to_vec();
+    let mut intermediate = INTERMEDIATE_DER.to_vec();
+    let mut leaf = LEAF_DER.to_vec();
+    let original_chain = [root.as_slice(), intermediate.as_slice(), leaf.as_slice()];
+    let artifact = verify_certificate_delivery_artifact_at(
+        &original_chain,
+        LEAF_SHA256,
+        &verified_request(),
+        validation_time(),
+    )
+    .expect("verified public chain must produce an artifact");
+
+    root[0] ^= 1;
+    intermediate[0] ^= 1;
+    leaf[0] ^= 1;
+
+    assert_eq!(artifact.chain_der().len(), 3);
+    assert_eq!(artifact.chain_der()[0], ROOT_DER);
+    assert_eq!(artifact.chain_der()[1], INTERMEDIATE_DER);
+    assert_eq!(artifact.chain_der()[2], LEAF_DER);
+    assert_eq!(artifact.metadata().leaf_sha256(), LEAF_SHA256);
+}
+
+#[test]
+fn artifact_reuses_fail_closed_metadata_binding() {
+    let mut request = verified_request();
+    request.subject = "CN=Unexpected Leaf, O=Keylo Test".to_owned();
+
+    assert_eq!(
+        verify_certificate_delivery_artifact_at(
+            &valid_chain(),
+            LEAF_SHA256,
+            &request,
+            validation_time(),
+        ),
+        Err(CertificateDeliveryError::LeafSubjectMismatch)
     );
 }

@@ -2,9 +2,9 @@
 //!
 //! This module binds an already validated root-to-leaf DER chain to the
 //! `certificate_sha256` metadata recorded for an issued certificate. It
-//! returns only owned chain metadata. It does not retain or generate DER/PEM,
-//! read private keys, call a signer, access the database, or update a trust
-//! store.
+//! returns owned chain metadata and, through the artifact API, an owned copy
+//! of the already validated public DER chain. It does not generate PEM, read
+//! private keys, call a signer, access the database, or update a trust store.
 
 use std::{error::Error, fmt};
 
@@ -39,6 +39,29 @@ impl VerifiedCertificateDelivery {
     /// Return the lowercase SHA-256 digest of the leaf DER certificate.
     pub fn leaf_sha256(&self) -> &str {
         self.chain.leaf_sha256()
+    }
+}
+
+/// An in-memory public certificate chain that passed delivery validation.
+///
+/// The DER values are copied from the caller after chain, issued-digest, CSR
+/// subject, and CSR SPKI checks succeed. The artifact owns only public
+/// certificate bytes; it contains no private key and is not persisted.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerifiedCertificateArtifact {
+    chain: Vec<Vec<u8>>,
+    metadata: VerifiedCertificateDelivery,
+}
+
+impl VerifiedCertificateArtifact {
+    /// Return the owned root-to-leaf DER chain.
+    pub fn chain_der(&self) -> &[Vec<u8>] {
+        &self.chain
+    }
+
+    /// Return the metadata produced by the delivery validation boundary.
+    pub fn metadata(&self) -> &VerifiedCertificateDelivery {
+        &self.metadata
     }
 }
 
@@ -144,6 +167,29 @@ pub fn verify_certificate_delivery_for_request_at(
         return Err(CertificateDeliveryError::LeafPublicKeyDigestMismatch);
     }
     Ok(verified)
+}
+
+/// Validate a public chain and return an owned in-memory DER artifact.
+///
+/// This function applies the same issued digest, leaf subject, and SPKI
+/// binding checks as [`verify_certificate_delivery_for_request_at`] before it
+/// copies the public DER values. It does not persist or publish the artifact.
+pub fn verify_certificate_delivery_artifact_at(
+    chain: &[&[u8]],
+    expected_leaf_sha256: &str,
+    verified_request: &VerifiedCertificateRequest,
+    at: ASN1Time,
+) -> Result<VerifiedCertificateArtifact, CertificateDeliveryError> {
+    let metadata = verify_certificate_delivery_for_request_at(
+        chain,
+        expected_leaf_sha256,
+        verified_request,
+        at,
+    )?;
+    Ok(VerifiedCertificateArtifact {
+        chain: chain.iter().map(|der| (*der).to_vec()).collect(),
+        metadata,
+    })
 }
 
 fn normalize_digest(value: &str) -> Result<String, CertificateDeliveryError> {
