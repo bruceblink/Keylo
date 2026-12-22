@@ -10,9 +10,11 @@ use axum::{
     http::{Method, Request, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
+use axum_extra::headers::{authorization::Bearer, Authorization};
+use axum_extra::TypedHeader;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -31,6 +33,9 @@ use std::time::Duration;
 
 pub const MACHINE_PROBE_SCOPE: &str = "machine.probe.read";
 pub const MACHINE_PROBE_AUDIENCE: &str = "keylo-machine-probe";
+pub const MACHINE_SERVICE_TOKEN_ISSUE_SCOPE: &str = "machine.service_token.issue";
+pub const MACHINE_BOUND_RESOURCE_SCOPE: &str = "machine.service_token.read";
+pub const MACHINE_BOUND_RESOURCE_AUDIENCE: &str = "keylo-machine-resource";
 
 #[derive(Debug, Deserialize)]
 pub struct MachineProbePath {
@@ -40,10 +45,16 @@ pub struct MachineProbePath {
 
 /// Construct the isolated machine workload route group.
 pub fn machine_workload_routes() -> Router<AppState> {
-    Router::new().route(
-        "/v1/machine/organizations/{organization_id}/applications/{application_id}/probe",
-        get(machine_probe),
-    )
+    Router::new()
+        .route(
+            "/v1/machine/organizations/{organization_id}/applications/{application_id}/probe",
+            get(machine_probe),
+        )
+        .route(
+            "/v1/machine/service-token",
+            post(crate::handlers::service::machine_service_token),
+        )
+        .route("/v1/machine/bound-resource", get(machine_bound_resource))
 }
 
 /// Enforce the registered machine operation before the handler performs the
@@ -71,13 +82,20 @@ fn evaluate_machine_operation(
 ) -> Result<Option<OperationDecision>, OperationPdpError> {
     let method = operation_pdp::http_method(method).ok_or(OperationPdpError::MethodMismatch)?;
     let organization_id = organization_id_from_path(path);
+    let permissions = if path == "/v1/machine/service-token" {
+        &[MACHINE_SERVICE_TOKEN_ISSUE_SCOPE][..]
+    } else if path == "/v1/machine/bound-resource" {
+        &[MACHINE_BOUND_RESOURCE_SCOPE][..]
+    } else {
+        &[MACHINE_PROBE_SCOPE][..]
+    };
     let request = OperationRequest {
         method,
         path,
         access_type: Some(access_type),
         application_scope: Some("machine"),
         organization_id,
-        permissions: &[MACHINE_PROBE_SCOPE],
+        permissions,
     };
     let boundary = operation_pdp::evaluate_registered_boundary(request.clone())?;
     if boundary.is_none() {
@@ -169,6 +187,41 @@ pub async fn machine_probe(
         .map_err(|_error| AuthError::Forbidden)?;
 
     Ok(Json(machine_probe_payload(&identity)))
+}
+
+/// A resource endpoint that accepts only certificate-bound service tokens.
+///
+/// It is mounted on the isolated machine listener. The bearer token alone is
+/// insufficient: the request must also carry the verified mTLS leaf that
+/// matches `cnf.x5t#S256`.
+pub async fn machine_bound_resource(
+    State(state): State<AppState>,
+    connection: Option<Extension<MachineMtlsConnectionInfo>>,
+    authorization: Option<TypedHeader<Authorization<Bearer>>>,
+) -> Result<Json<serde_json::Value>, AuthError> {
+    let Some(Extension(connection)) = connection else {
+        return Err(AuthError::Unauthorized);
+    };
+    let Some(TypedHeader(Authorization(bearer))) = authorization else {
+        return Err(AuthError::Unauthorized);
+    };
+    let claims = crate::handlers::service::validate_certificate_bound_service_token(
+        &state,
+        bearer.token(),
+        connection.leaf_certificate_sha256(),
+        MACHINE_BOUND_RESOURCE_AUDIENCE,
+        MACHINE_BOUND_RESOURCE_SCOPE,
+    )
+    .await?;
+    Ok(Json(json!({
+        "success": true,
+        "data": {
+            "subject": claims.sub,
+            "audience": claims.aud,
+            "scope": claims.scope,
+            "certificate_bound": true
+        }
+    })))
 }
 
 fn machine_probe_payload(

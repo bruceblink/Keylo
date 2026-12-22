@@ -4943,6 +4943,40 @@
       "source_path": "src/routes/machine_workload.rs",
       "status": "active",
       "runtime_policy": "machine_mtls_pep_pdp"
+    },
+    {
+      "operation_id": "machine.service_token.issue",
+      "method": "POST",
+      "path_template": "/v1/machine/service-token",
+      "access_type": "machine",
+      "required_permissions": [
+        "machine.service_token.issue"
+      ],
+      "organization_scope": "none",
+      "application_scope": "machine",
+      "handler_module": "src/routes/machine_workload.rs",
+      "mount_constructor": "machine_workload_routes",
+      "route_declaration": "post(crate::handlers::service::machine_service_token)",
+      "source_path": "src/routes/machine_workload.rs",
+      "status": "active",
+      "runtime_policy": "machine_mtls_pep_pdp"
+    },
+    {
+      "operation_id": "machine.service_token.resource",
+      "method": "GET",
+      "path_template": "/v1/machine/bound-resource",
+      "access_type": "machine",
+      "required_permissions": [
+        "machine.service_token.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "machine",
+      "handler_module": "src/routes/machine_workload.rs",
+      "mount_constructor": "machine_workload_routes",
+      "route_declaration": "get(machine_bound_resource)",
+      "source_path": "src/routes/machine_workload.rs",
+      "status": "active",
+      "runtime_policy": "machine_mtls_pep_pdp"
     }
   ]
 }

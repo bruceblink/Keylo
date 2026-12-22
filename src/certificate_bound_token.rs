@@ -40,6 +40,12 @@ impl CertificateThumbprint {
         Ok(Self::from_digest(bytes))
     }
 
+    /// Build one thumbprint from the lowercase hexadecimal SHA-256 digest
+    /// recorded by an already verified TLS transport context.
+    pub fn from_sha256_hex(value: &str) -> Result<Self, CertificateBoundTokenError> {
+        Ok(Self::from_digest(decode_sha256_hex(value)?))
+    }
+
     /// Parse a canonical `x5t#S256` value from a token confirmation object.
     pub fn parse(value: &str) -> Result<Self, CertificateBoundTokenError> {
         if value.contains('=') {

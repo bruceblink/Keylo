@@ -15,6 +15,7 @@ pub mod password_reset;
 pub mod post;
 pub mod scheduler;
 pub mod service;
+pub mod service_token;
 pub mod setup;
 pub mod tabular;
 pub mod user;

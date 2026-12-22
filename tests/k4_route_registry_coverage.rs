@@ -1437,6 +1437,44 @@ fn machine_workload_probe_has_explicit_mtls_policy_metadata() {
 }
 
 #[test]
+fn certificate_bound_service_token_routes_have_machine_boundaries() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let issue = registry
+        .find_by_operation_id("machine.service_token.issue")
+        .expect("machine service-token issue route must be registered");
+    assert_eq!(issue.method, HttpMethod::Post);
+    assert_eq!(issue.path_template, "/v1/machine/service-token");
+    assert_eq!(issue.access_type, AccessType::Machine);
+    assert_eq!(issue.application_scope, "machine");
+    assert_eq!(issue.organization_scope.as_str(), "none");
+    assert_eq!(issue.required_permissions, ["machine.service_token.issue"]);
+    assert_eq!(issue.runtime_policy, "machine_mtls_pep_pdp");
+    let resource = registry
+        .find_by_operation_id("machine.service_token.resource")
+        .expect("machine bound resource route must be registered");
+    assert_eq!(resource.method, HttpMethod::Get);
+    assert_eq!(resource.path_template, "/v1/machine/bound-resource");
+    assert_eq!(resource.access_type, AccessType::Machine);
+    assert_eq!(
+        resource.required_permissions,
+        ["machine.service_token.read"]
+    );
+    assert_eq!(resource.runtime_policy, "machine_mtls_pep_pdp");
+
+    let decision = evaluate_registered_boundary(OperationRequest {
+        method: HttpMethod::Post,
+        path: "/v1/machine/service-token",
+        access_type: Some(AccessType::Machine),
+        application_scope: Some("machine"),
+        organization_id: None,
+        permissions: &["machine.service_token.issue"],
+    })
+    .expect("machine issue boundary must resolve")
+    .expect("machine issue operation must be registered");
+    assert_eq!(decision.operation_id, "machine.service_token.issue");
+}
+
+#[test]
 fn notice_routes_have_human_mutation_metadata() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let entries = registry
@@ -1767,7 +1805,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 292);
+    assert_eq!(registry.entries.len(), 294);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.operation_id.as_str() {
@@ -1820,7 +1858,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 292);
+    assert_eq!(registry.entries.len(), 294);
 
     for entry in &registry.entries {
         let path = entry

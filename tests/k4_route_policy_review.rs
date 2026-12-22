@@ -57,7 +57,7 @@ fn route_policy_review_has_expected_metadata_and_count() {
 
     assert_eq!(policy.schema_version, 1);
     assert_eq!(policy.status, "review_required");
-    assert_eq!(policy.entry_count, 280);
+    assert_eq!(policy.entry_count, 282);
     assert_eq!(policy.entries.len(), policy.entry_count);
 }
 
@@ -65,7 +65,7 @@ fn route_policy_review_has_expected_metadata_and_count() {
 fn route_policy_review_covers_every_source_identity_once() {
     let inventory = inventory();
     let policy = policy_review();
-    assert_eq!(inventory.entries.len(), 280);
+    assert_eq!(inventory.entries.len(), 282);
 
     let expected = inventory
         .entries
@@ -104,7 +104,11 @@ fn route_policy_review_entries_are_explicit_review_placeholders() {
         assert!(!entry.source_path.trim().is_empty());
         assert!(entry.line > 0);
 
-        assert_eq!(entry.method, "GET");
+        let expected_method = match (entry.source_path.as_str(), entry.line) {
+            ("src/routes/machine_workload.rs", 53) => "POST",
+            _ => "GET",
+        };
+        assert_eq!(entry.method, expected_method);
         assert_eq!(
             entry.path_template,
             format!("/review-required/{}", entry.line)

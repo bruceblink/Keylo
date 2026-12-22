@@ -18,6 +18,12 @@ pub struct ServiceClaims {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization_id: Option<String>,
 
+    /// Optional RFC 8705 confirmation data. The public service-token endpoint
+    /// leaves this absent; the isolated machine mTLS token endpoint sets it to
+    /// the verified leaf certificate thumbprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnf: Option<CertificateConfirmation>,
+
     /// Issuer：签发方
     pub iss: String,
 
@@ -42,6 +48,13 @@ pub struct ServiceClaims {
 
     /// JWT ID（用于审计与吊销）
     pub jti: String,
+}
+
+/// JOSE confirmation data for a certificate-bound service token.
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CertificateConfirmation {
+    #[serde(rename = "x5t#S256")]
+    pub x5t_s256: String,
 }
 
 /// 获取服务 Token 的请求体（Client Credentials Flow）
@@ -105,6 +118,8 @@ pub struct IntrospectResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub organization_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub cnf: Option<CertificateConfirmation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
@@ -128,6 +143,7 @@ impl IntrospectResponse {
             principal_id: None,
             principal_type: None,
             organization_id: None,
+            cnf: None,
             scope: None,
             role: None,
             aud: None,
@@ -145,6 +161,7 @@ impl IntrospectResponse {
             principal_id: claims.principal_id.clone(),
             principal_type: claims.principal_type.clone(),
             organization_id: claims.organization_id.clone(),
+            cnf: claims.cnf.clone(),
             scope: Some(claims.scope.join(" ")),
             role: claims.role.clone(),
             aud: Some(claims.aud.clone()),
