@@ -32,7 +32,7 @@ async fn wait_for_state(
 ) {
     timeout(Duration::from_secs(3), async {
         loop {
-            if runtime.state(connection_id).ok() == Some(expected.clone()) {
+            if runtime.state(connection_id).ok() == Some(expected) {
                 return;
             }
             sleep(Duration::from_millis(10)).await;
