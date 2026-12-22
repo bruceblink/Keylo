@@ -193,6 +193,8 @@ machine listener 还提供标准化的 `POST /v1/machine/oauth/token` 和 `GET /
 
 同一 required service 的双证书 rotation matrix 已加入：两个 active leaf/binding 分别签发 Token A/B，两个 Token 在对应证书上都能访问 bound resource；交换证书访问任一 Token 被拒绝。撤销旧 binding A 后 Token A 立即返回拒绝，Token B 继续返回 200。该证据仍是本机 PostgreSQL 17/OpenSSL 验收，不宣称跨主机撤销传播。
 
+证书绑定 Token 的内省和吊销矩阵已加入 machine OAuth acceptance：合法 `cnf.x5t#S256` Token 通过真实 service Bearer middleware 调用 `/v1/service/introspect` 返回 `active=true` 和 `cnf`；写入 PostgreSQL blacklist 后同一内省返回 `active=false`，machine bound-resource 同时拒绝该 Token。该测试不改变 public/OIDC Discovery 行为。
+
 该 slice 仍不等同完整 T3 验收。跨主机、两个 OS、生产 CA/信任分发、真实撤销事件传播、多个资源服务器和完整互操作尚未执行；验收 fixture 只证明本机 loopback HTTP 与本地 PostgreSQL 17 的实现行为。
 
 实现 RFC 8705 tls_client_auth、client_credentials 及 certificate-bound access token；注册/验证 client_id 及证书身份，检查 cnf.x5t#S256、Token audience/expiry/scope 及真实对端证明。对已启用 certificate-required 客户端禁用其他认证方法回退。只更新实际实现且验收的 Discovery 元数据与 endpoint aliases。

@@ -340,7 +340,7 @@ pub async fn seed_service(pool: &PgPool, certificate_auth_required: bool) -> (St
     let suffix = Uuid::new_v4().simple().to_string();
     let service_id = format!("certificate-bound-{suffix}");
     let secret = "CertificateBoundSecret#123".to_owned();
-    let scopes = vec![MACHINE_BOUND_RESOURCE_SCOPE.to_owned()];
+    let scopes = vec![MACHINE_BOUND_RESOURCE_SCOPE.to_owned(), "read".to_owned()];
     let audiences = vec![MACHINE_BOUND_RESOURCE_AUDIENCE.to_owned()];
     db::create_service_client_with_certificate_requirement(
         pool,

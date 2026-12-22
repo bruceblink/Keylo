@@ -50,6 +50,8 @@ machine listener 的 OAuth 入口与公开 OIDC 入口分离。`POST /v1/machine
 
 证书轮换使用独立 binding 记录。两个 active leaf 可以为同一 required service 分别签发 sender-constrained Token；每个 Token 只能由其对应 verified leaf 使用。撤销旧 binding 只使旧 Token 的资源访问失败，保留新 binding 和 Token 的访问能力。
 
+内省继续使用现有 `/v1/service/introspect` 及 service Bearer middleware。合法 certificate-bound Token 的内省响应保留 `active` 和 `cnf.x5t#S256`；Token 加入 blacklist 后，内省返回 inactive，资源侧也拒绝同一 Token。该行为只增加 T3 验收证据，不扩展 public/OIDC Discovery 能力。
+
 ## 3. 体系结构与信任边界
 
 ```mermaid

@@ -242,6 +242,71 @@ async fn machine_oauth_mtls_discovery_and_client_credentials_matrix() {
         .expect("Token B on A request must complete");
     assert!(token_b_on_a.starts_with("HTTP/1.1 401") || token_b_on_a.starts_with("HTTP/1.1 403"));
 
+    let introspection_form = format!(
+        "grant_type=client_credentials&client_id={service_id}&scope=read&audience={MACHINE_BOUND_RESOURCE_AUDIENCE}"
+    );
+    let introspection_issued = oauth_form(
+        machine_addr,
+        &ca,
+        Some(&client),
+        Some(&client_key),
+        &introspection_form,
+    )
+    .await
+    .expect("introspection caller token request must complete");
+    assert!(introspection_issued.starts_with("HTTP/1.1 200"));
+    let introspection_token = response_json(&introspection_issued)["access_token"]
+        .as_str()
+        .expect("introspection caller token must exist")
+        .to_owned();
+    let public_client = reqwest::Client::new();
+    let active_introspection = public_client
+        .post(format!("http://{public_addr}/v1/service/introspect"))
+        .bearer_auth(&introspection_token)
+        .json(&json!({"token": token.as_str()}))
+        .send()
+        .await
+        .expect("active introspection request must complete");
+    assert_eq!(active_introspection.status(), reqwest::StatusCode::OK);
+    let active_body = active_introspection
+        .json::<Value>()
+        .await
+        .expect("active introspection response must decode");
+    assert_eq!(active_body["active"], true);
+    assert_eq!(
+        active_body["cnf"]["x5t#S256"].as_str().map(str::len),
+        Some(43)
+    );
+
+    let target_exp = jwt_payload(&token)["exp"]
+        .as_i64()
+        .expect("target token must contain exp");
+    db::blacklist_token(&pool, &token, Some("acceptance"), target_exp)
+        .await
+        .expect("target token blacklist must succeed");
+    let inactive_introspection = public_client
+        .post(format!("http://{public_addr}/v1/service/introspect"))
+        .bearer_auth(&introspection_token)
+        .json(&json!({"token": token.as_str()}))
+        .send()
+        .await
+        .expect("inactive introspection request must complete");
+    assert_eq!(inactive_introspection.status(), reqwest::StatusCode::OK);
+    assert_eq!(
+        inactive_introspection
+            .json::<Value>()
+            .await
+            .expect("inactive introspection response must decode")["active"],
+        false
+    );
+    let blacklisted_resource = resource_request(machine_addr, &ca, &client, &client_key, &token)
+        .await
+        .expect("blacklisted resource request must complete");
+    assert!(
+        blacklisted_resource.starts_with("HTTP/1.1 401")
+            || blacklisted_resource.starts_with("HTTP/1.1 403")
+    );
+
     let secret_auth = oauth_form(
         machine_addr,
         &ca,
