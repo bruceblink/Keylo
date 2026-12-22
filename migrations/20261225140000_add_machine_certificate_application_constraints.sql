@@ -222,7 +222,7 @@ BEGIN
         ELSIF NEW.status = 'disabled' THEN
             NEW.revoked_at := OLD.revoked_at;
             NEW.disabled_at := COALESCE(OLD.disabled_at, NOW());
-            NEW.revoke_reason := OLD.revoke_reason;
+            NEW.revoke_reason := COALESCE(NEW.revoke_reason, OLD.revoke_reason);
         END IF;
     ELSIF NEW.status <> 'active' THEN
         RAISE EXCEPTION 'new machine certificate application constraints must start active'

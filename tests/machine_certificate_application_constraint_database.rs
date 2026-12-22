@@ -2,7 +2,8 @@ use chrono::{Duration, Utc};
 use keylo::db::{
     create_device, create_machine_certificate_application_constraint,
     create_machine_certificate_binding, create_service_client,
-    disable_machine_certificate_application_constraint, init_db_pool,
+    disable_machine_certificate_application_constraint,
+    get_machine_certificate_application_constraint, init_db_pool,
     resolve_machine_certificate_application_identity,
     revoke_machine_certificate_application_constraint, run_migrations, CreateDeviceParams,
     CreateServiceClientParams,
@@ -387,6 +388,14 @@ async fn machine_certificate_application_constraints_fail_closed_and_enforce_rls
     assert!(
         disable_machine_certificate_application_constraint(&pool, &constraint.id, Some("test"))
             .await?
+    );
+    assert_eq!(
+        get_machine_certificate_application_constraint(&pool, &constraint.id)
+            .await?
+            .expect("disabled constraint must remain readable")
+            .revoke_reason
+            .as_deref(),
+        Some("test")
     );
     assert!(
         resolve_machine_certificate_application_identity(
