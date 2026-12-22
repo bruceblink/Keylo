@@ -37,6 +37,8 @@ struct TestContext {
     pool: PgPool,
     server: TestServer,
     admin_id: String,
+    human_admin_username: String,
+    human_admin_password: String,
     suffix: String,
 }
 
@@ -56,6 +58,8 @@ impl TestContext {
             .expect("PostgreSQL test database migrations must succeed");
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let admin_id = format!("password-auth-admin-{suffix}");
+        let human_admin_username = format!("password-auth-human-admin-{suffix}");
+        let human_admin_password = "PasswordAuthHumanAdmin#123".to_string();
         let config = Config {
             jwt_private_key_pem: JWT_KEYS.0.clone(),
             jwt_public_key_pem: JWT_KEYS.1.clone(),
@@ -63,7 +67,10 @@ impl TestContext {
             environment: "test".to_string(),
             redis_url: None,
             enable_setup_wizard: false,
-            enable_super_admin_bootstrap: false,
+            enable_super_admin_bootstrap: true,
+            super_admin_username: Some(human_admin_username.clone()),
+            super_admin_email: Some(format!("{human_admin_username}@example.test")),
+            super_admin_password: Some(human_admin_password.clone()),
             auth_rate_limit_max_requests: 1000,
             auth_global_rate_limit_max_requests: 10_000,
             ..Default::default()
@@ -80,6 +87,8 @@ impl TestContext {
             pool,
             server: TestServer::new(app),
             admin_id,
+            human_admin_username,
+            human_admin_password,
             suffix,
         }
     }
@@ -110,11 +119,14 @@ impl TestContext {
         response.json()
     }
 
-    async fn admin_token(&self) -> String {
+    async fn human_admin_token(&self) -> String {
         let response = self
             .server
-            .post("/v1/admin/token")
-            .json(&json!({"client_id": self.admin_id, "client_secret": ADMIN_SECRET}))
+            .post("/v1/auth/token")
+            .json(&json!({
+                "client_id": self.human_admin_username,
+                "client_secret": self.human_admin_password
+            }))
             .await;
         response.assert_status_ok();
         access_token(&response.json())
@@ -315,7 +327,7 @@ async fn password_change_required_blocks_all_authorization_endpoints_until_passw
     )
     .await;
 
-    let admin_token = context.admin_token().await;
+    let admin_token = context.human_admin_token().await;
     let reset = context
         .server
         .post(&format!("/v1/admin/users/{}/reset-password", employee.id))

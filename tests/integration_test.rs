@@ -1264,7 +1264,7 @@ mod tests {
         assert_eq!(human_without_factor.status_code(), StatusCode::FORBIDDEN);
         assert_eq!(
             human_without_factor.json::<serde_json::Value>()["error"],
-            "mfa_required"
+            "mfa_enrollment_required"
         );
         enable_recent_mfa_for_human_token(&human_username, &human_token).await;
         let machine_rotate = server
@@ -3540,7 +3540,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_admin_user_update_password_revokes_refresh_and_oidc_browser_sessions() {
-        let server = setup_database_test_server().await;
+        let (server, admin_token) = setup_human_admin_database_server("password-update").await;
         let database_url = required_test_database_url();
         let pool = db::init_db_pool(&database_url)
             .await
@@ -3574,12 +3574,6 @@ mod tests {
         )
         .await
         .unwrap();
-        let admin = self::admin_login(&server).await;
-        admin.assert_status_ok();
-        let admin_token = admin.json::<serde_json::Value>()["access_token"]
-            .as_str()
-            .unwrap()
-            .to_string();
 
         let update = server
             .put(&format!("/v1/admin/users/{}", user.id))
@@ -4340,12 +4334,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_inactive_user_cannot_get_auth_token() {
-        let server = setup_database_test_server().await;
-
-        let admin_login_resp = self::admin_login(&server).await;
-        admin_login_resp.assert_status_ok();
-        let admin_body: serde_json::Value = admin_login_resp.json();
-        let admin_access_token = admin_body["access_token"].as_str().unwrap();
+        let (server, admin_access_token) = setup_human_admin_database_server("inactive-user").await;
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
