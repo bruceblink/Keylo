@@ -194,6 +194,12 @@ Bearer、token 和 discovery 响应校验；该登记不扩大匿名访问能力
 执行 client credentials、注册、邮件验证、密码重置、JIT、管理员凭据、refresh session 和
 撤销 token 校验；该登记不扩大匿名访问能力。
 
+`protected_router` 的三个入口已登记为 `auth.logout`、`auth.me.read` 和
+`auth.organization_context.select`，统一使用 `authenticated`/`client` 入口分类、空组织范围、
+空权限和 `auth_middleware`。outer middleware 继续检查 access token、黑名单、主体状态和
+密码变更状态；`organization-context` handler 继续检查 user Principal、active membership 和
+签名组织上下文，该登记不扩大受保护入口的访问能力。
+
 `identity_public_routes` 的两个上游 OIDC 入口已登记为 `identity.upstream.login` 和
 `identity.upstream.callback`，使用 `public`/`client` 入口分类、空权限和
 `public_protocol_handler_check`。处理器继续核验 active identity source、source name、PKCE

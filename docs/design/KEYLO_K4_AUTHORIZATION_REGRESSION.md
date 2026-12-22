@@ -423,6 +423,17 @@ configuration 响应、注册、邮件验证、密码重置、JIT 注册、管�
 `auth_public_routes_have_explicit_protocol_policy` 和全量 operation PDP 回归覆盖十个新
 method/path 组合及既有 `auth.token.issue`。
 
+## Auth protected operation registry
+
+`protected_router` 的三个入口已登记为 `auth.logout`、`auth.me.read` 和
+`auth.organization_context.select`。三个入口统一使用 `authenticated` access type、`client`
+application scope、空 organization scope、空权限和 `auth_middleware`。外层 middleware 继续
+检查 access token、黑名单、主体状态、密码变更状态和注册的 method/path；
+`organization-context` handler 继续检查 user Principal、active membership 和签名组织上下文。
+
+`auth_protected_routes_have_explicit_auth_policy` 和全量 operation PDP 回归覆盖这三个
+method/path 组合。本切片不改变 logout、me 或 organization-context 的处理语义。
+
 ## Identity upstream public operation registry
 
 `identity_public_routes` 的两个上游 OIDC 浏览器入口已登记为

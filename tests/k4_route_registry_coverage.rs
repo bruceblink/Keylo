@@ -448,6 +448,58 @@ fn auth_public_routes_have_explicit_protocol_policy() {
 }
 
 #[test]
+fn auth_protected_routes_have_explicit_auth_policy() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let expected = [
+        (
+            "auth.logout",
+            HttpMethod::Post,
+            "/v1/auth/logout",
+            "post(auth_logout)",
+        ),
+        (
+            "auth.me.read",
+            HttpMethod::Get,
+            "/v1/auth/me",
+            "get(auth_me)",
+        ),
+        (
+            "auth.organization_context.select",
+            HttpMethod::Post,
+            "/v1/auth/organization-context",
+            "post(auth_select_organization_context)",
+        ),
+    ];
+
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| {
+            entry.handler_module == "src/routes/auth.rs"
+                && entry.mount_constructor == "protected_router"
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), expected.len());
+
+    for (operation_id, method, path, route_declaration) in expected {
+        let entry = registry
+            .find_by_operation_id(operation_id)
+            .unwrap_or_else(|| panic!("{operation_id} must be registered"));
+        assert_eq!(entry.method, method);
+        assert_eq!(entry.path_template, path);
+        assert_eq!(entry.access_type, AccessType::Authenticated);
+        assert!(entry.required_permissions.is_empty());
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert_eq!(entry.application_scope, "client");
+        assert_eq!(entry.handler_module, "src/routes/auth.rs");
+        assert_eq!(entry.mount_constructor, "protected_router");
+        assert_eq!(entry.route_declaration, route_declaration);
+        assert_eq!(entry.runtime_policy, "auth_middleware");
+        assert_eq!(entry.status, RegistryStatus::Active);
+    }
+}
+
+#[test]
 fn authorization_routes_have_explicit_handler_auth_boundary() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let entries = registry
@@ -1567,7 +1619,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 284);
+    assert_eq!(registry.entries.len(), 287);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.access_type {
@@ -1616,7 +1668,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 284);
+    assert_eq!(registry.entries.len(), 287);
 
     for entry in &registry.entries {
         let path = entry

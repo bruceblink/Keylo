@@ -70,6 +70,13 @@ OIDC admin 的 4 个 platform generic CRUD 路由已完成 operation registry �
 
 `auth::public_router` 的十个剩余公开入口已登记为 `auth.configuration.read`、`auth.jwks.read`、`auth.register`、`auth.email_verification.confirm`、`auth.password_reset.request`、`auth.password_reset.confirm`、`auth.jit_register`、`admin.token.issue`、`auth.refresh` 和 `auth.refresh.logout`。这些入口统一使用 `public` access type、`client` application scope、空 required permissions 和 `public_protocol_handler_check`；处理器继续核验 client credentials、注册、邮件验证、密码重置、JIT、管理员凭据、refresh session 和撤销 token。登记不表示匿名请求可以跳过协议校验。
 
+`protected_router` 的三个受保护入口已登记为 `auth.logout`、`auth.me.read` 和
+`auth.organization_context.select`。它们统一使用 `authenticated` access type、`client`
+application scope、空 organization scope、空 required permissions 和 `auth_middleware`；
+outer middleware 继续核验 access token、黑名单、主体状态和密码变更状态，
+`organization-context` handler 继续核验 user Principal、active membership 和签名组织上下文。
+登记不改变现有受保护路由的处理边界。
+
 `identity_public_routes` 的两个上游 OIDC 入口已登记为 `identity.upstream.login` 和 `identity.upstream.callback`。两个入口统一使用 `public` access type、`client` application scope、空 required permissions 和 `public_protocol_handler_check`；处理器继续核验 active identity source、source name、PKCE state、nonce、callback code/error 和 JIT membership。登记不表示匿名请求可以跳过上游身份协议校验。
 
 legacy OAuth `oauth_public_routes` 的两个入口已登记为 `oauth.login` 和 `oauth.callback`，完整路径分别为 `/v1/auth/oauth/login/{provider}` 与 `/v1/auth/oauth/callback/{provider}`。两个入口统一使用 `public` access type、`client` application scope、空 required permissions 和 `public_protocol_handler_check`；处理器继续核验 provider、state、redirect 和一次性 OAuth transaction，登记不表示匿名请求可以绕过 OAuth 协议校验。
