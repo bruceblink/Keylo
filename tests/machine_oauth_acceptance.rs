@@ -19,9 +19,14 @@ use support::{
     test_config, CertificateFixture, MachineHttpRequest,
 };
 
-async fn create_binding(pool: &PgPool, principal_id: &str, certificate: &Path) -> String {
-    let workload_path = "/workload/oauth";
-    let uri_san = parse_spiffe_uri("spiffe://example.test/workload/oauth")
+async fn create_binding(
+    pool: &PgPool,
+    principal_id: &str,
+    certificate: &Path,
+    workload: &str,
+) -> String {
+    let workload_path = format!("/workload/{workload}");
+    let uri_san = parse_spiffe_uri(&format!("spiffe://example.test{workload_path}"))
         .expect("SPIFFE URI must parse")
         .canonical_uri();
     let certificate_sha256 = certificate_sha256(certificate);
@@ -31,7 +36,7 @@ async fn create_binding(pool: &PgPool, principal_id: &str, certificate: &Path) -
             principal_id,
             organization_id: None,
             trust_domain: "example.test",
-            workload_path,
+            workload_path: &workload_path,
             uri_san: &uri_san,
             certificate_sha256: &certificate_sha256,
             not_before: Utc::now().naive_utc() - Duration::minutes(1),
@@ -56,6 +61,23 @@ async fn oauth_form(
         certificate,
         key,
         MachineHttpRequest::new("POST", "/v1/machine/oauth/token", None, Some(body)),
+    )
+    .await
+}
+
+async fn resource_request(
+    address: SocketAddr,
+    ca: &Path,
+    certificate: &Path,
+    key: &Path,
+    token: &str,
+) -> Result<String, String> {
+    machine_http(
+        address,
+        ca,
+        Some(certificate),
+        Some(key),
+        MachineHttpRequest::new("GET", "/v1/machine/bound-resource", Some(token), None),
     )
     .await
 }
@@ -91,6 +113,13 @@ async fn machine_oauth_mtls_discovery_and_client_credentials_matrix() {
         "clientAuth",
         "URI:spiffe://example.test/workload/oauth",
     );
+    let (client_b, client_b_key) = fixture.leaf(
+        "oauth-client-b",
+        &ca,
+        &ca_key,
+        "clientAuth",
+        "URI:spiffe://example.test/workload/oauth-b",
+    );
     let (wrong_client, wrong_client_key) = fixture.leaf(
         "oauth-wrong-client",
         &ca,
@@ -98,7 +127,8 @@ async fn machine_oauth_mtls_discovery_and_client_credentials_matrix() {
         "clientAuth",
         "URI:spiffe://example.test/workload/wrong",
     );
-    let binding_id = create_binding(&pool, &principal_id, &client).await;
+    let binding_a = create_binding(&pool, &principal_id, &client, "oauth").await;
+    let binding_b = create_binding(&pool, &principal_id, &client_b, "oauth-b").await;
     let routers = startup::init_runtime_routers_with_db(test_config(&database_url), &database_url)
         .await
         .expect("runtime routers must initialize");
@@ -179,6 +209,38 @@ async fn machine_oauth_mtls_discovery_and_client_credentials_matrix() {
             .map(str::len),
         Some(43)
     );
+    let valid_resource = resource_request(machine_addr, &ca, &client, &client_key, &token)
+        .await
+        .expect("Token A resource request must complete");
+    assert!(valid_resource.starts_with("HTTP/1.1 200"));
+    let issued_b = oauth_form(
+        machine_addr,
+        &ca,
+        Some(&client_b),
+        Some(&client_b_key),
+        &form,
+    )
+    .await
+    .expect("second valid OAuth form must complete");
+    assert!(issued_b.starts_with("HTTP/1.1 200"));
+    let token_b = response_json(&issued_b)["access_token"]
+        .as_str()
+        .expect("Token B response must contain access_token")
+        .to_owned();
+    assert!(
+        resource_request(machine_addr, &ca, &client_b, &client_b_key, &token_b)
+            .await
+            .expect("Token B resource request must complete")
+            .starts_with("HTTP/1.1 200")
+    );
+    let token_a_on_b = resource_request(machine_addr, &ca, &client_b, &client_b_key, &token)
+        .await
+        .expect("Token A on B request must complete");
+    assert!(token_a_on_b.starts_with("HTTP/1.1 401") || token_a_on_b.starts_with("HTTP/1.1 403"));
+    let token_b_on_a = resource_request(machine_addr, &ca, &client, &client_key, &token_b)
+        .await
+        .expect("Token B on A request must complete");
+    assert!(token_b_on_a.starts_with("HTTP/1.1 401") || token_b_on_a.starts_with("HTTP/1.1 403"));
 
     let secret_auth = oauth_form(
         machine_addr,
@@ -224,9 +286,19 @@ async fn machine_oauth_mtls_discovery_and_client_credentials_matrix() {
         .await
         .is_err());
 
-    db::revoke_machine_certificate_binding(&pool, &binding_id, Some("acceptance"))
+    db::revoke_machine_certificate_binding(&pool, &binding_a, Some("acceptance"))
         .await
         .expect("binding revoke must succeed");
+    let revoked_token_a = resource_request(machine_addr, &ca, &client, &client_key, &token)
+        .await
+        .expect("revoked Token A resource request must complete");
+    assert!(
+        revoked_token_a.starts_with("HTTP/1.1 401") || revoked_token_a.starts_with("HTTP/1.1 403")
+    );
+    let retained_token_b = resource_request(machine_addr, &ca, &client_b, &client_b_key, &token_b)
+        .await
+        .expect("retained Token B resource request must complete");
+    assert!(retained_token_b.starts_with("HTTP/1.1 200"));
     let revoked_discovery = machine_http(
         machine_addr,
         &ca,
@@ -240,6 +312,10 @@ async fn machine_oauth_mtls_discovery_and_client_credentials_matrix() {
         revoked_discovery.starts_with("HTTP/1.1 401")
             || revoked_discovery.starts_with("HTTP/1.1 403")
     );
+
+    db::revoke_machine_certificate_binding(&pool, &binding_b, Some("cleanup"))
+        .await
+        .expect("binding B cleanup revoke must succeed");
 
     public_task.abort();
     machine_task.abort();

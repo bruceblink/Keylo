@@ -48,6 +48,8 @@ service client 的 `certificate_auth_required` 是显式的发行策略。默认
 
 machine listener 的 OAuth 入口与公开 OIDC 入口分离。`POST /v1/machine/oauth/token` 使用 URL encoded client-credentials 请求，不读取或接受 `client_secret`；`GET /.well-known/oauth-authorization-server` 必须先通过 mTLS binding，返回实际支持的 token endpoint、grant type、`tls_client_auth` 和当前 service scope/audience。该 Discovery 不挂载到 public router，也不改变 `/.well-known/openid-configuration` 的 client-secret 元数据。
 
+证书轮换使用独立 binding 记录。两个 active leaf 可以为同一 required service 分别签发 sender-constrained Token；每个 Token 只能由其对应 verified leaf 使用。撤销旧 binding 只使旧 Token 的资源访问失败，保留新 binding 和 Token 的访问能力。
+
 ## 3. 体系结构与信任边界
 
 ```mermaid

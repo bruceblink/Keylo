@@ -191,6 +191,8 @@ T3 的基础工具切片已完成：`src/certificate_bound_token.rs` 提供 RFC 
 
 machine listener 还提供标准化的 `POST /v1/machine/oauth/token` 和 `GET /.well-known/oauth-authorization-server`。Token 入口只接受 `application/x-www-form-urlencoded` 的 `grant_type=client_credentials`、`client_id`、可选 `scope` 和 `audience`；不接受 `client_secret`，并要求 required service client 的当前 mTLS binding。Discovery 只在 machine listener 上提供，声明 `client_credentials`、`tls_client_auth`、实际 service scopes/audiences 和 `token_endpoint`；公开 OIDC Discovery 保持原有 client-secret 方法。fresh PostgreSQL 17/OpenSSL acceptance 已覆盖 Discovery、合法 Token、无证书、secret 字段、错误证书、scope 和 audience 拒绝。
 
+同一 required service 的双证书 rotation matrix 已加入：两个 active leaf/binding 分别签发 Token A/B，两个 Token 在对应证书上都能访问 bound resource；交换证书访问任一 Token 被拒绝。撤销旧 binding A 后 Token A 立即返回拒绝，Token B 继续返回 200。该证据仍是本机 PostgreSQL 17/OpenSSL 验收，不宣称跨主机撤销传播。
+
 该 slice 仍不等同完整 T3 验收。跨主机、两个 OS、生产 CA/信任分发、真实撤销事件传播、多个资源服务器和完整互操作尚未执行；验收 fixture 只证明本机 loopback HTTP 与本地 PostgreSQL 17 的实现行为。
 
 实现 RFC 8705 tls_client_auth、client_credentials 及 certificate-bound access token；注册/验证 client_id 及证书身份，检查 cnf.x5t#S256、Token audience/expiry/scope 及真实对端证明。对已启用 certificate-required 客户端禁用其他认证方法回退。只更新实际实现且验收的 Discovery 元数据与 endpoint aliases。
