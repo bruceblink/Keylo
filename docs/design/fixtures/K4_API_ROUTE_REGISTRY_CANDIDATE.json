@@ -19,6 +19,21 @@
       "runtime_policy": "public_protocol_handler_check"
     },
     {
+      "operation_id": "platform.mode.read",
+      "method": "GET",
+      "path_template": "/v1/platform/mode",
+      "access_type": "public",
+      "required_permissions": [],
+      "organization_scope": "none",
+      "application_scope": "none",
+      "handler_module": "src/routes/account.rs",
+      "mount_constructor": "account_routes",
+      "route_declaration": "get(platform_mode)",
+      "source_path": "src/routes/account.rs",
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
+    },
+    {
       "operation_id": "auth.token.issue",
       "method": "POST",
       "path_template": "/v1/auth/token",

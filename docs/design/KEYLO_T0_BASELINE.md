@@ -215,6 +215,12 @@ state、redirect 和一次性 OAuth transaction；嵌套 path 登记不扩大匿
 和专用 integration middleware 继续执行 audience、read scope、服务状态和 introspection
 allowlist 检查；该登记不替代 live service authorization。
 
+`account_routes` 中唯一 API 入口 `GET /v1/platform/mode` 已登记为 `platform.mode.read`，使用
+`public` access type、空 application scope、空组织范围、空权限和
+`public_protocol_handler_check`。同一 mount 下的密码恢复、邮件验证、管理员控制台和账户中心
+HTML 页面继续排除在 API registry 之外；mode route matrix 继续核验三种模式、无凭据响应和
+manifest 边界。
+
 resource admin 的 8 个实际 HTTP 路由已完成 operation registry 与 PDP 权限映射；`resource_admin_routes` 保持现有 generic middleware 及 machine/global/组织 scope 语义。`resource_admin_routes_have_explicit_policy_metadata` 和 RBAC unit mapping 覆盖资源列表、创建、更新、变更列表、回退、权限列表、分配和撤销；既有 resource integration 继续覆盖跨组织拒绝。本切片不声明完整 resource BOLA/BFLA 验收。
 
 ABAC policy 管理的 6 个实际 POST 路由已完成 operation registry 与 PDP 权限映射；保持 `policy_admin_routes` 的 generic admin middleware 和 handler 内 `require_policy_permission` 检查。registry/RBAC Rust 回归覆盖 validate、draft、publish、rollback、simulate 和 evaluate，既有 ABAC HTTP/持久化回归保持不变。

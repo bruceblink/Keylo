@@ -456,6 +456,17 @@ method/path 组合。本切片不改变上游登录、callback state 消费或�
 `oauth_public_routes_have_explicit_protocol_policy` 和全量 operation PDP 回归覆盖两个
 method/path 组合。本切片不改变 legacy OAuth login、callback、state 消费或失败响应语义。
 
+## Platform mode operation registry
+
+`account_routes` 中唯一的 API 入口 `GET /v1/platform/mode` 已登记为
+`platform.mode.read`。该入口使用 `public` access type、空 application scope、空组织范围、
+空权限和 `public_protocol_handler_check`；同一 mount 下的密码恢复、邮件验证、管理员控制台和
+账户中心 HTML 页面不属于 API registry。
+
+`platform_mode_route_has_explicit_protocol_policy`、mode route matrix 和 mode manifest 回归
+覆盖该入口的 method/path、模式边界和无凭据响应。本切片不改变 `KEYLO_MODE` 的启动检查或
+`SetupModeManifest` 内容。
+
 ## Service、Setup 和公开协议边界
 
 `service_integration_routes` 的 `POST /v1/auth/introspect` 已登记为

@@ -90,6 +90,8 @@ customer-support 的六个实际 route operation 已完成 registry 与逐方法
 
 公开服务 token 签发入口 `POST /v1/service/token` 已登记为 `service.token.issue`，使用 `public` access type、`client` application scope、空 required permissions 和 `public_protocol_handler_check`。该登记只覆盖入口的 operation/PDP 分类；服务处理器继续核验 service credentials、速率限制、服务客户端状态和 live organization context，因此不表示匿名请求可以签发 token。service introspection 仍由独立的 service token middleware、audience、scope 和 live service 检查保护。
 
+`account_routes` 中唯一 API 入口 `GET /v1/platform/mode` 已登记为 `platform.mode.read`，使用 `public` access type、空 application scope、空 organization scope、空 required permissions 和 `public_protocol_handler_check`。同一 mount 下的密码恢复、邮件验证、管理员控制台和账户中心 HTML 页面不属于 API registry；mode route matrix 继续核验三种模式、无凭据响应和 manifest 边界。
+
 OIDC `public_routes` 的七个入口已登记为 `oidc.authorize`、`oidc.login`、`oidc.consent`、`oidc.logout`、`oidc.token`、`oidc.userinfo` 和 `oidc.discovery`。这些入口统一使用 `public` access type、`client` application scope、空 required permissions 和 `public_protocol_handler_check`；处理器继续核验 client、PKCE、浏览器会话、Bearer、token 和 discovery 响应，登记不表示匿名请求可以绕过协议校验。
 
 OAuth generic admin 的 6 个实际 provider/account/link 路由已完成 operation registry 与逐方法 PDP 映射，使用 `platform.oauth.providers.read/write` 和 `platform.oauth.accounts.read/write`；provider get/update/delete 的既有 route group 与 human boundary 保持原边界。
