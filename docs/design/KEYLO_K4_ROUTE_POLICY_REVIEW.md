@@ -18,8 +18,8 @@
 ## 当前切片
 
 `docs/design/fixtures/K4_ROUTE_POLICY_REVIEW.json` 根据
-`K4_ROUTE_SOURCE_INVENTORY.json` 生成。文件包含 189 条记录，每条记录保留一个
-`source_path` 与 `line` 源码身份。顶层 `entry_count` 为 189，顶层和每条记录的
+`K4_ROUTE_SOURCE_INVENTORY.json` 生成。文件包含 280 条记录，每条记录保留一个
+`source_path` 与 `line` 源码身份。顶层 `entry_count` 为 280，顶层和每条记录的
 `status` 都是 `review_required`。
 
 当前记录统一使用以下待审查值：
@@ -40,7 +40,7 @@ cargo fmt --all
 cargo test --locked --test k4_route_policy_review -- --nocapture
 ```
 
-`tests/k4_route_policy_review.rs` 检查 JSON 可解析、条目数量为 189、
+`tests/k4_route_policy_review.rs` 检查 JSON 可解析、条目数量为 280、
 `operation_id` 唯一、源码身份完整覆盖、字段非空，以及所有记录保持
 `review_required` 状态和上述待审查初始值。
 
