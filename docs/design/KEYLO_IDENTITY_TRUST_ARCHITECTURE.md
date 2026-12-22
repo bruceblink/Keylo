@@ -81,6 +81,8 @@ TLS 是加密与服务端身份验证；mTLS 在此基础上验证客户端持�
 
 `MachineRevocationEvent` 是传输无关的撤销事件接口，仅包含 `certificate_sha256` 和 `epoch` 两个字段。构造函数校验 64 个十六进制字符的证书摘要和正数 epoch；`MachineConnectionRuntime::apply_revocation_event` 先推进本地单调 epoch，再按 registry 处理 stale/duplicate、`Draining` 和新 admission fail closed。该接口不包含 HTTP header、Principal 或 permission 字段，也不信任认证 header。`src/machine_revocation_bus.rs` 提供可选 Redis Pub/Sub transport，固定 channel 为 `keylo:machine-revocation:v1`；publish/subscribe 的 JSON 只包含 `certificate_sha256` 与 `epoch`，未知字段或其他无效 payload 会记录 payload 长度后跳过。Redis、stream 或 runtime 错误直接返回，`CancellationToken` 控制订阅生命周期。该 transport 不自动启动、不查询数据库、只调用本地 runtime，不代表已完成跨主机事件源接入。`machine_revocation_bus` 2/2 与 `machine_connection_runtime` 5/5 unit tests 已通过；跨主机传播、Docker 延迟/故障矩阵和撤销延迟实测仍未完成。
 
+`tests/machine_revocation_redis_acceptance.rs` 是 ignored 的本机 Redis transport 验收。使用 Docker `redis:8.6.2-alpine`、`REDIS_URL=redis://127.0.0.1:56346/` 和命令 `cargo test --locked --test machine_revocation_redis_acceptance -- --ignored --nocapture`，结果为 1/1。测试确认 publish 事件进入 subscribe runtime，匹配证书先进入 `Draining` 再变为 `Revoked`，其他证书保持隔离，重复或旧 epoch 不改变状态，`CancellationToken` 能使订阅正常退出；验收容器已清理。该证据只覆盖单机 Redis transport，不等同跨主机或多实例延迟、断线恢复、事件源接入和完整撤销传播矩阵。
+
 `mtls_trust_bundle_runtime` 的替换动作只由受控调用方显式触发。当前没有文件监视、数据库版本选择、自动热加载或跨主机分发。RootCertStore snapshot 不能单独证明 listener 已切换或旧连接已经排空。
 
 - 新建受控机器接口使用 TLS 1.3；公众浏览器/API 的 TLS 1.3 为优先配置，确有互操作需求才显式支持安全 TLS 1.2 配置，独立验收；拒绝更早版本。使用 Rustls 等经审查的库，不自行实现握手或验证。禁止关闭主机名、有效期、签名、链路验证；服务器 DNS/IP SAN 与预期服务名匹配，禁止 CN fallback。
