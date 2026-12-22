@@ -125,11 +125,15 @@ T2.1 第一切片已完成独立 mTLS listener 边界：`src/mtls.rs` 提供 `Mt
 
 `lookup_active_machine_certificate_binding_for_candidate` 已把 `VerifiedPeerContext` 提供的 leaf 指纹、canonical URI SAN candidate 和期望 Organization scope 与 active binding 做严格匹配，并返回稳定 `principal_id`；candidate、状态、有效期、Principal/Organization/Tenant 任一不匹配都失败关闭。该解析仍是独立服务层能力，不接入业务路由或 PEP/PDP。
 
-T2.1 剩余范围是可信 bundle 版本、撤销传播、租户/应用约束和 machine identity 状态，以及业务 PEP/PDP 接入。后续切片继续使用合成 fixture 和真实跨进程服务，不依赖本地 CA 签发；初始化信任、缺失状态 fail closed，按 T0 上界管理过期/状态、连接隔离与排空。
+当前 T2.1 服务层范围已完成可信 bundle 版本、租户/应用约束和 machine identity state。machine identity state 的服务层检查覆盖 certificate binding、Principal、device/service、application、Tenant/Organization 的 active 状态，certificate 的 not-before/not-after、revoked/disabled 状态，URI/fingerprint、scope/audience 和 RLS；所有不匹配都 fail closed。该结论由下述两个 fresh PostgreSQL 17 targeted test 支持，不表示运行时 listener 或业务请求已接入。
+
+当前仍未实现撤销传播、连接缓存/排空、RootCertStore 加载、mTLS listener 挂载、业务路由和 PEP/PDP 接入。后续切片继续使用合成 fixture 和真实跨进程服务，不依赖本地 CA 签发；初始化信任、缺失状态 fail closed，按 T0 上界管理过期/状态、连接隔离与排空。
 
 可信 bundle 版本元数据切片已完成：migration `20261225130000_add_trust_bundle_versions.sql` 只保存 bundle SHA-256、证书数量、TrustDomain、显式 platform/Organization scope、有效期和 staged/active/retired/revoked 状态，不保存 PEM/私钥，也不自动加载 Rustls trust store。`create_trust_bundle_version`、列表、读取、activate、retire、revoke 和 `select_active_trust_bundle_version` API 使用 Global transaction；选择必须给出精确 Organization scope、TrustDomain 和版本，只有 active 且当前有效的行可返回，禁止 latest/default fallback。复合 Organization/Tenant 外键、唯一 scope/version 与 scope/fingerprint、FORCE RLS、不可变字段/禁止删除触发器和单向状态转换保护历史。隔离 PostgreSQL 17 targeted test `trust_bundle_versions_enforce_lifecycle_validity_and_rls` 覆盖 migration rerun、platform/organization RLS、唯一性、staged/overlap、状态转换、不可变/删除拒绝、expired/not-before/revoked fail closed、跨组织隔离和 scope cleanup。该切片仍未接入 RootCertStore、CA、撤销传播、业务路由或 PEP/PDP。
 
 租户应用约束切片已完成：migration `20261225140000_add_machine_certificate_application_constraints.sql` 使用独立关系绑定 `machine_certificate_binding_id` 与 `applications.id`，保存 Organization/Tenant scope、非空 `allowed_scopes`/`allowed_audiences`、active/revoked/disabled 生命周期和时间戳；复合 scope 外键、binding/application 同 scope 触发器、active application 创建约束、唯一关系、不可变字段和 FORCE RLS 均已接入。`create_machine_certificate_application_constraint`、列表、读取、撤销、禁用及 `resolve_machine_certificate_application_identity` API 在一个 Global transaction 内检查 leaf fingerprint、严格 URI SAN candidate、期望 Organization、application、Principal/device 或 service 状态、证书有效期、Tenant/Organization 状态、scope 精确匹配和 audience 精确/`*` 匹配；任何错误或跨边界输入均返回空结果，响应只包含稳定 Principal/application 元数据。fresh PostgreSQL 17 targeted test `machine_certificate_application_constraints_fail_closed_and_enforce_rls` 1/1 已通过，覆盖 migration rerun/索引恢复、平台与组织 scope、应用停用、约束禁用/撤销、service inactive、错误 scope/audience/application、wildcard audience、重复关系和 RLS scope cleanup。该切片仍未接入 mTLS listener、CA、撤销传播、业务路由或 PEP/PDP。
+
+上述 machine certificate binding 与 application constraint 测试共同证明 machine identity state 的服务层 fail-closed 检查已完成。它们不证明撤销状态已经传播到已建立连接或缓存，也不证明 mTLS listener、业务路由、PEP/PDP 或 CA 已接入。
 
 切片 T2.2：通过 PEP/PDP 将证书认证结果与逐 API 的 RBAC+ABAC 链连接；完成机器证书注册/禁用/轮换数据及管理界面。只有独立验证代理链后才启用 RFC 9440 转发模式，否则继续仅原生 mTLS。
 
@@ -177,4 +181,4 @@ T2.1 剩余范围是可信 bundle 版本、撤销传播、租户/应用约束和
 
 ## 11. 当前下一步
 
-设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1/T1.2 本机范围和 T2.1 transport、URI SAN candidate、machine certificate binding、candidate→stable Principal resolver、trust bundle version metadata、machine certificate application constraint resolver 切片已完成。下一项是补齐撤销传播和 machine identity 状态，再单独评审业务 PEP/PDP 接入。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。
+设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1/T1.2 本机范围和 T2.1 transport、URI SAN candidate、machine certificate binding、candidate→stable Principal resolver、trust bundle version metadata、machine certificate application constraint resolver 以及 machine identity state 服务层检查已完成。当前仍未实现撤销传播、连接缓存/排空、RootCertStore 加载、mTLS listener 挂载、业务路由和 PEP/PDP。下一项是先补齐撤销传播与连接边界，再单独评审 T2.2 listener/业务 PEP/PDP 接入。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。
