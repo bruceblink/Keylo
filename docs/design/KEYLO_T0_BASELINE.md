@@ -186,6 +186,14 @@ OIDC `public_routes` 的七个入口已登记为 `oidc.authorize`、`oidc.login`
 入口分类、空权限和 `public_protocol_handler_check`。处理器继续执行 client、PKCE、浏览器会话、
 Bearer、token 和 discovery 响应校验；该登记不扩大匿名访问能力。
 
+`auth::public_router` 中的十个剩余公开入口已登记为 `auth.configuration.read`、
+`auth.jwks.read`、`auth.register`、`auth.email_verification.confirm`、
+`auth.password_reset.request`、`auth.password_reset.confirm`、`auth.jit_register`、
+`admin.token.issue`、`auth.refresh` 和 `auth.refresh.logout`，与既有 `auth.token.issue`
+一起使用 `public`/`client` 入口分类、空权限和 `public_protocol_handler_check`。处理器继续
+执行 client credentials、注册、邮件验证、密码重置、JIT、管理员凭据、refresh session 和
+撤销 token 校验；该登记不扩大匿名访问能力。
+
 resource admin 的 8 个实际 HTTP 路由已完成 operation registry 与 PDP 权限映射；`resource_admin_routes` 保持现有 generic middleware 及 machine/global/组织 scope 语义。`resource_admin_routes_have_explicit_policy_metadata` 和 RBAC unit mapping 覆盖资源列表、创建、更新、变更列表、回退、权限列表、分配和撤销；既有 resource integration 继续覆盖跨组织拒绝。本切片不声明完整 resource BOLA/BFLA 验收。
 
 ABAC policy 管理的 6 个实际 POST 路由已完成 operation registry 与 PDP 权限映射；保持 `policy_admin_routes` 的 generic admin middleware 和 handler 内 `require_policy_permission` 检查。registry/RBAC Rust 回归覆盖 validate、draft、publish、rollback、simulate 和 evaluate，既有 ABAC HTTP/持久化回归保持不变。

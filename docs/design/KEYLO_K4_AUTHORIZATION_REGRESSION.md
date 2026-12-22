@@ -396,6 +396,21 @@ live service 检查；本切片不改变 token 签发或内省的业务语义。
 method/path 组合。本切片不改变 OIDC authorization、login、consent、logout、token、userinfo
 或 discovery 的现有处理语义。
 
+## Auth public operation registry
+
+`auth::public_router` 中除既有 `auth.token.issue` 外的十个入口已登记为
+`auth.configuration.read`、`auth.jwks.read`、`auth.register`、
+`auth.email_verification.confirm`、`auth.password_reset.request`、
+`auth.password_reset.confirm`、`auth.jit_register`、`admin.token.issue`、
+`auth.refresh` 和 `auth.refresh.logout`。这些入口统一使用 `public` access type、
+`client` application scope、空权限和 `public_protocol_handler_check`。
+
+该登记只描述公开入口的 operation/PDP 分类。处理器仍负责 client credentials、JWKS 和
+configuration 响应、注册、邮件验证、密码重置、JIT 注册、管理员凭据、refresh session
+以及一次性撤销 token 的协议校验；`public`/`client` 不表示匿名请求可以绕过这些校验。
+`auth_public_routes_have_explicit_protocol_policy` 和全量 operation PDP 回归覆盖十个新
+method/path 组合及既有 `auth.token.issue`。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：

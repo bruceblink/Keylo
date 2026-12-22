@@ -208,6 +208,106 @@ fn oidc_public_routes_have_explicit_protocol_policy() {
 }
 
 #[test]
+fn auth_public_routes_have_explicit_protocol_policy() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let expected = [
+        (
+            "auth.configuration.read",
+            HttpMethod::Get,
+            "/.well-known/keylo-configuration",
+            "get(keylo_configuration)",
+        ),
+        (
+            "auth.jwks.read",
+            HttpMethod::Get,
+            "/.well-known/jwks.json",
+            "get(auth_jwks)",
+        ),
+        (
+            "auth.register",
+            HttpMethod::Post,
+            "/v1/auth/register",
+            "post(register_user)",
+        ),
+        (
+            "auth.email_verification.confirm",
+            HttpMethod::Post,
+            "/v1/auth/email-verification/confirm",
+            "post(confirm_email_verification)",
+        ),
+        (
+            "auth.password_reset.request",
+            HttpMethod::Post,
+            "/v1/auth/password-reset/request",
+            "post(request_password_reset)",
+        ),
+        (
+            "auth.password_reset.confirm",
+            HttpMethod::Post,
+            "/v1/auth/password-reset/confirm",
+            "post(confirm_password_reset)",
+        ),
+        (
+            "auth.jit_register",
+            HttpMethod::Post,
+            "/v1/auth/migrations/jit-register",
+            "post(jit_register_user)",
+        ),
+        (
+            "auth.token.issue",
+            HttpMethod::Post,
+            "/v1/auth/token",
+            "post(auth_token)",
+        ),
+        (
+            "admin.token.issue",
+            HttpMethod::Post,
+            "/v1/admin/token",
+            "post(admin_token)",
+        ),
+        (
+            "auth.refresh",
+            HttpMethod::Post,
+            "/v1/auth/refresh",
+            "post(auth_refresh)",
+        ),
+        (
+            "auth.refresh.logout",
+            HttpMethod::Post,
+            "/v1/auth/logout-refresh-token",
+            "post(auth_logout_refresh_token)",
+        ),
+    ];
+
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| {
+            entry.handler_module == "src/routes/auth.rs"
+                && entry.mount_constructor == "public_router"
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), expected.len());
+
+    for (operation_id, method, path, route_declaration) in expected {
+        let entry = registry
+            .find_by_operation_id(operation_id)
+            .unwrap_or_else(|| panic!("{operation_id} must be registered"));
+        assert_eq!(entry.method, method);
+        assert_eq!(entry.path_template, path);
+        assert_eq!(entry.access_type, AccessType::Public);
+        assert!(entry.required_permissions.is_empty());
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert_eq!(entry.application_scope, "client");
+        assert_eq!(entry.handler_module, "src/routes/auth.rs");
+        assert_eq!(entry.mount_constructor, "public_router");
+        assert_eq!(entry.route_declaration, route_declaration);
+        assert_eq!(entry.runtime_policy, "public_protocol_handler_check");
+        assert_eq!(entry.status, RegistryStatus::Active);
+    }
+}
+
+#[test]
 fn authorization_routes_have_explicit_handler_auth_boundary() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let entries = registry
@@ -1327,7 +1427,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 268);
+    assert_eq!(registry.entries.len(), 278);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.access_type {
@@ -1376,7 +1476,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 268);
+    assert_eq!(registry.entries.len(), 278);
 
     for entry in &registry.entries {
         let path = entry
