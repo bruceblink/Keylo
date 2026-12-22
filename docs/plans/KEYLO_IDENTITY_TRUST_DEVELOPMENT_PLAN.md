@@ -127,6 +127,8 @@ T2.1 第一切片已完成独立 mTLS listener 边界：`src/mtls.rs` 提供 `Mt
 
 T2.1 剩余范围是可信 bundle 版本、撤销传播、租户/应用约束和 machine identity 状态，以及业务 PEP/PDP 接入。后续切片继续使用合成 fixture 和真实跨进程服务，不依赖本地 CA 签发；初始化信任、缺失状态 fail closed，按 T0 上界管理过期/状态、连接隔离与排空。
 
+可信 bundle 版本元数据切片已完成：migration `20261225130000_add_trust_bundle_versions.sql` 只保存 bundle SHA-256、证书数量、TrustDomain、显式 platform/Organization scope、有效期和 staged/active/retired/revoked 状态，不保存 PEM/私钥，也不自动加载 Rustls trust store。`create_trust_bundle_version`、列表、读取、activate、retire、revoke 和 `select_active_trust_bundle_version` API 使用 Global transaction；选择必须给出精确 Organization scope、TrustDomain 和版本，只有 active 且当前有效的行可返回，禁止 latest/default fallback。复合 Organization/Tenant 外键、唯一 scope/version 与 scope/fingerprint、FORCE RLS、不可变字段/禁止删除触发器和单向状态转换保护历史。隔离 PostgreSQL 17 targeted test `trust_bundle_versions_enforce_lifecycle_validity_and_rls` 覆盖 migration rerun、platform/organization RLS、唯一性、staged/overlap、状态转换、不可变/删除拒绝、expired/not-before/revoked fail closed、跨组织隔离和 scope cleanup。该切片仍未接入 RootCertStore、CA、撤销传播、业务路由或 PEP/PDP。
+
 切片 T2.2：通过 PEP/PDP 将证书认证结果与逐 API 的 RBAC+ABAC 链连接；完成机器证书注册/禁用/轮换数据及管理界面。只有独立验证代理链后才启用 RFC 9440 转发模式，否则继续仅原生 mTLS。
 
 退出：两个 OS 进程实际双向握手及业务访问。证书正确但无权限、无 cert、坏签名、过期/未生效、错误锚、错误 EKU、错误 SAN、跨 tenant/domain/environment、冒充 Principal、伪造 header、未注册 workload、撤销/禁用、连接复用、数据库/信任源中断均有负例；恶意情况下受保护操作为零。对外证书状态语义和撤销延迟明确且实际测量。合成 Go/Rust 参考服务验证，不使用 ForgeLab。
@@ -173,4 +175,4 @@ T2.1 剩余范围是可信 bundle 版本、撤销传播、租户/应用约束和
 
 ## 11. 当前下一步
 
-设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1/T1.2 本机范围和 T2.1 transport、URI SAN candidate、machine certificate binding、candidate→stable Principal resolver 切片已完成。下一项是补齐可信 bundle 版本、撤销传播和租户/应用约束，再单独评审业务 PEP/PDP 接入。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。
+设计 PR 已合并，K10 全新安装退出审计已完成，T0 基线证据已记录；T1.1/T1.2 本机范围和 T2.1 transport、URI SAN candidate、machine certificate binding、candidate→stable Principal resolver、trust bundle version metadata 切片已完成。下一项是补齐撤销传播和租户/应用约束，再单独评审业务 PEP/PDP 接入。当前没有执行证书签发、生产部署、生产凭据访问或消费者迁移。历史 K 阶段的证据由原计划保管。

@@ -46,6 +46,7 @@ pub mod settings;
 pub mod tabular;
 pub mod tenant;
 pub mod tenant_self_service;
+pub mod trust_bundle_version;
 pub mod user;
 
 pub use abac_policy::*;
@@ -84,6 +85,7 @@ pub use settings::*;
 pub use tabular::*;
 pub use tenant::*;
 pub use tenant_self_service::*;
+pub use trust_bundle_version::*;
 pub use user::*;
 
 fn token_hash(token: &str) -> String {

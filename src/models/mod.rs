@@ -27,6 +27,7 @@ pub mod service;
 mod setup;
 mod tabular;
 mod tenant_self_service;
+mod trust_bundle_version;
 mod user;
 
 pub use application::*;
@@ -58,4 +59,5 @@ pub use service::*;
 pub use setup::*;
 pub use tabular::*;
 pub use tenant_self_service::*;
+pub use trust_bundle_version::*;
 pub use user::*;
