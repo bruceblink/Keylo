@@ -227,6 +227,12 @@ T4.2 合成结果边界已完成：`src/private_ca_synthetic_signer.rs` 提供 `
 
 该提交切片只保存 serial、`certificate_sha256`、subject 和 validity 等 metadata。它不生成或保存 DER/PEM，不验证或声称 `certificate_sha256` 对应真实证书。真实生产 CA/证书链交付、隔离 signer 双进程、崩溃恢复、RootCertStore 运行时接入、生产证书交付和真实 provider 互操作仍未完成。
 
+本次追加 T4.2 signer IPC metadata 边界：`src/private_ca_signer_ipc.rs` 使用 Tokio `UnixListener`/`UnixStream` 和 serde JSON DTO，在请求与结果之间使用 4 字节 big-endian payload 长度。`MAX_FRAME_BYTES` 固定为 16 KiB；零长度、超限、截断、JSON 解析失败和未知字段均 fail closed。接收的请求 DTO 必须重新调用 `CertificateSignRequest::new`，接收的结果 DTO 必须重新调用 `CertificateSignResult::new`，因此传输层不能绕过既有字段和摘要校验。`serve_one` 接受一个连接并处理一个请求，`sign_once` 连接一个 socket 并完成一次请求/结果交换；模块只传输 trust domain、profile、order、subject、public key 摘要、serial 和 certificate 摘要，不传输 PEM、DER、CSR、私钥或 signer 凭据。`SignerIpcError` 的显示文本使用稳定类别，底层 I/O/JSON 错误仅保留为本地 source。
+
+本机验证已完成：`tests/private_ca_signer_ipc.rs` 的 5 个 Tokio 测试覆盖正常 metadata round-trip、请求字段重建失败、超限 frame、零长度 frame 和结果字段重建失败，命令 `cargo test --locked --test private_ca_signer_ipc` 结果为 5/5；`cargo fmt --all -- --check` 与 `cargo clippy --locked --test private_ca_signer_ipc -- -D warnings` 通过。该证据只覆盖同一主机内的单连接协议实现，不等同于独立 signer 进程验收。
+
+IPC 模块不负责 socket 目录、文件权限、对端进程身份、stale socket 清理、服务账户或进程沙箱。部署调用方必须使用受限目录和 ACL（至少只允许 control-plane 与 signer 服务账户访问），让 signer 运行在独立进程和最小权限账户中，并禁止把该 Unix socket 暴露为网络 listener。当前未验证 socket ACL/进程隔离、双进程 PostgreSQL 签发、响应前崩溃、崩溃恢复、请求重放/并发、真实 CA 私钥保护、RootCertStore、生产 PEM/DER 交付或 KMS/HSM provider 互操作；这些检查仍是下一项 T4.2 验收范围。
+
 切片 T4.2：离线生成测试根，授权 online intermediate；隔离 signer 进程、私钥独立保管，CSR 持钥证明及服务端名称/扩展授权，受限签发，一次性 bootstrap，证书链验证和提交后交付。支持内部服务器与机器 leaf profile。仅在独立 provider 互操作与安全测试通过时声明相应 HSM/KMS 支持，不把软件密钥作为所有生产场景的强制方案。
 
 退出：合成 CA 与实际 PostgreSQL 17 双进程签发，隔离权限、重复/竞争、重复 serial、未知签名结果、事务失败、崩溃恢复、越权/危险 CSR 扩展、任意签名请求、私钥泄露路径、跨租户/环境、审批伪造、signer 不可用、签发响应前崩溃、审计原子性均通过。备份还原验证不会隐式重置根/签发状态。无法证明密钥隔离或未知结果安全处理则阻塞。

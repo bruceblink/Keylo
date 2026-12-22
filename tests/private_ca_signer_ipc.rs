@@ -1,0 +1,210 @@
+#![cfg(unix)]
+
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use keylo::{
+    private_ca_signer::{CertificateSignRequest, RestrictedCertificateSigner, SignerBoundaryError},
+    private_ca_signer_ipc::{serve_one, sign_once, SignerIpcError, MAX_FRAME_BYTES},
+    private_ca_synthetic_signer::SyntheticCertificateSigner,
+};
+use tokio::{
+    io::AsyncWriteExt,
+    net::{UnixListener, UnixStream},
+};
+
+const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+static SOCKET_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn request() -> CertificateSignRequest {
+    CertificateSignRequest::new(
+        "example.test",
+        "machine-v1",
+        "order-1",
+        "spiffe://example.test/workload/a",
+        DIGEST,
+    )
+    .expect("test request must validate")
+}
+
+fn socket_path(label: &str) -> PathBuf {
+    let timestamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock must be after epoch")
+        .as_nanos();
+    let counter = SOCKET_COUNTER.fetch_add(1, Ordering::Relaxed);
+    PathBuf::from(format!(
+        "/tmp/keylo-signer-{label}-{}-{timestamp}-{counter}.sock",
+        std::process::id()
+    ))
+}
+
+fn signer() -> Arc<dyn RestrictedCertificateSigner> {
+    Arc::new(SyntheticCertificateSigner::new("issuer-a").expect("issuer must validate"))
+}
+
+#[tokio::test]
+async fn sign_once_round_trips_metadata_only_result() {
+    let path = socket_path("round-trip");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+    let server = tokio::spawn({
+        let signer = signer();
+        async move { serve_one(&listener, signer).await }
+    });
+
+    let request = request();
+    let result = sign_once(&path, &request)
+        .await
+        .expect("signer IPC must return metadata");
+    let expected = SyntheticCertificateSigner::new("issuer-a")
+        .expect("issuer must validate")
+        .sign(&request)
+        .expect("synthetic signer must return metadata");
+    assert_eq!(result, expected);
+    assert!(server.await.expect("server task must join").is_ok());
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn server_rejects_invalid_request_after_json_decode() {
+    let path = socket_path("invalid-request");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+    let server = tokio::spawn({
+        let signer = signer();
+        async move { serve_one(&listener, signer).await }
+    });
+
+    let mut stream = UnixStream::connect(&path)
+        .await
+        .expect("client must connect to test socket");
+    let payload = br#"{"trust_domain":"","profile_id":"profile","order_id":"order","subject":"subject","public_key_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}"#;
+    stream
+        .write_all(&(payload.len() as u32).to_be_bytes())
+        .await
+        .expect("request length must write");
+    stream
+        .write_all(payload)
+        .await
+        .expect("request payload must write");
+    drop(stream);
+
+    let error = server
+        .await
+        .expect("server task must join")
+        .expect_err("invalid request must fail closed");
+    assert!(matches!(
+        error,
+        SignerIpcError::InvalidRequest(SignerBoundaryError::InvalidField("trust_domain"))
+    ));
+    assert_eq!(
+        error.to_string(),
+        "private_ca_signer_ipc_request_invalid:private_ca_signer_field_invalid:trust_domain"
+    );
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn server_rejects_frames_over_maximum_before_allocating_payload() {
+    let path = socket_path("oversized");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+    let server = tokio::spawn({
+        let signer = signer();
+        async move { serve_one(&listener, signer).await }
+    });
+
+    let mut stream = UnixStream::connect(&path)
+        .await
+        .expect("client must connect to test socket");
+    let length = u32::try_from(MAX_FRAME_BYTES + 1).expect("test frame length must fit u32");
+    stream
+        .write_all(&length.to_be_bytes())
+        .await
+        .expect("oversized frame header must write");
+    drop(stream);
+
+    let error = server
+        .await
+        .expect("server task must join")
+        .expect_err("oversized frame must fail closed");
+    assert!(matches!(error, SignerIpcError::FrameTooLarge));
+    assert_eq!(error.to_string(), "private_ca_signer_ipc_frame_too_large");
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn server_rejects_zero_length_frames_with_stable_error() {
+    let path = socket_path("zero-length");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+    let server = tokio::spawn({
+        let signer = signer();
+        async move { serve_one(&listener, signer).await }
+    });
+
+    let mut stream = UnixStream::connect(&path)
+        .await
+        .expect("client must connect to test socket");
+    stream
+        .write_all(&0_u32.to_be_bytes())
+        .await
+        .expect("zero frame header must write");
+    drop(stream);
+
+    let error = server
+        .await
+        .expect("server task must join")
+        .expect_err("zero-length frame must fail closed");
+    assert!(matches!(error, SignerIpcError::FrameLengthInvalid));
+    assert_eq!(
+        error.to_string(),
+        "private_ca_signer_ipc_frame_length_invalid"
+    );
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn client_revalidates_result_metadata_from_remote_process() {
+    let path = socket_path("invalid-result");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("test server must accept");
+        let mut header = [0_u8; 4];
+        tokio::io::AsyncReadExt::read_exact(&mut stream, &mut header)
+            .await
+            .expect("test server must read request header");
+        let length = u32::from_be_bytes(header) as usize;
+        let mut request_payload = vec![0_u8; length];
+        tokio::io::AsyncReadExt::read_exact(&mut stream, &mut request_payload)
+            .await
+            .expect("test server must read request payload");
+
+        let payload = br#"{"serial_number":"serial-1","certificate_sha256":"bad"}"#;
+        stream
+            .write_all(&(payload.len() as u32).to_be_bytes())
+            .await
+            .expect("test result length must write");
+        stream
+            .write_all(payload)
+            .await
+            .expect("test result payload must write");
+    });
+
+    let error = sign_once(&path, &request())
+        .await
+        .expect_err("invalid remote result must fail closed");
+    assert!(matches!(
+        error,
+        SignerIpcError::InvalidResult(SignerBoundaryError::InvalidDigest)
+    ));
+    assert_eq!(
+        error.to_string(),
+        "private_ca_signer_ipc_result_invalid:private_ca_signer_digest_invalid"
+    );
+    server.await.expect("test server task must join");
+    let _ = std::fs::remove_file(path);
+}
