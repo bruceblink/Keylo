@@ -19,7 +19,11 @@ use axum::{
     serve::{IncomingStream, Listener},
 };
 use rustls::ServerConfig;
-use std::{fmt, io, net::SocketAddr, sync::Arc};
+use std::{
+    fmt, io,
+    net::SocketAddr,
+    sync::{Arc, RwLock},
+};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{server::TlsStream, TlsAcceptor};
 use uuid::Uuid;
@@ -129,7 +133,7 @@ impl MachineMtlsRemoteAddr {
 /// identity candidate. It is independent from the public TLS listener.
 pub struct MachineMtlsListener {
     listener: TcpListener,
-    acceptor: TlsAcceptor,
+    acceptor: Arc<RwLock<TlsAcceptor>>,
     runtime: Option<MachineConnectionRuntime>,
 }
 
@@ -147,7 +151,7 @@ impl MachineMtlsListener {
     pub fn new(listener: TcpListener, server_config: Arc<ServerConfig>) -> Self {
         Self {
             listener,
-            acceptor: TlsAcceptor::from(server_config),
+            acceptor: Arc::new(RwLock::new(TlsAcceptor::from(server_config))),
             runtime: None,
         }
     }
@@ -161,7 +165,7 @@ impl MachineMtlsListener {
     ) -> Self {
         Self {
             listener,
-            acceptor: TlsAcceptor::from(server_config),
+            acceptor: Arc::new(RwLock::new(TlsAcceptor::from(server_config))),
             runtime: Some(runtime),
         }
     }
@@ -182,6 +186,25 @@ impl MachineMtlsListener {
             server_config,
             runtime,
         ))
+    }
+
+    /// Replace the server configuration used for future TLS handshakes.
+    ///
+    /// The operation is explicit. It does not read files, query the database,
+    /// start a watcher, or close connections that already completed a
+    /// handshake. A caller must validate and construct the `ServerConfig`
+    /// before invoking this method.
+    pub fn replace_server_config(
+        &self,
+        server_config: Arc<ServerConfig>,
+    ) -> Result<(), MachineMtlsListenerError> {
+        let mut acceptor = self
+            .acceptor
+            .write()
+            .map_err(|_| MachineMtlsListenerError::AcceptorStateUnavailable)?;
+        *acceptor = TlsAcceptor::from(server_config);
+        tracing::info!("machine mTLS server configuration replaced for new connections");
+        Ok(())
     }
 
     /// Return the underlying TCP listener address.
@@ -205,7 +228,14 @@ impl Listener for MachineMtlsListener {
                 }
             };
 
-            let stream = match self.acceptor.accept(stream).await {
+            let acceptor = match self.acceptor.read() {
+                Ok(acceptor) => acceptor.clone(),
+                Err(_) => {
+                    tracing::error!("machine mTLS acceptor state is unavailable");
+                    continue;
+                }
+            };
+            let stream = match acceptor.accept(stream).await {
                 Ok(stream) => stream,
                 Err(error) => {
                     tracing::warn!(
@@ -239,6 +269,24 @@ impl Listener for MachineMtlsListener {
         self.listener.local_addr().map(MachineMtlsRemoteAddr::local)
     }
 }
+
+/// Errors returned when a listener cannot replace its in-memory TLS acceptor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MachineMtlsListenerError {
+    AcceptorStateUnavailable,
+}
+
+impl fmt::Display for MachineMtlsListenerError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AcceptorStateUnavailable => {
+                formatter.write_str("machine_mtls_acceptor_state_unavailable")
+            }
+        }
+    }
+}
+
+impl std::error::Error for MachineMtlsListenerError {}
 
 impl Connected<IncomingStream<'_, MachineMtlsListener>> for MachineMtlsRemoteAddr {
     fn connect_info(stream: IncomingStream<'_, MachineMtlsListener>) -> Self {

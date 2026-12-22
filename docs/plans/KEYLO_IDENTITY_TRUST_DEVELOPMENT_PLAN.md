@@ -135,6 +135,10 @@ T2.1 第一切片已完成独立 mTLS listener 边界：`src/mtls.rs` 提供 `Mt
 
 `src/machine_revocation_stream.rs` 已提供可选 Redis Streams replay transport。固定 stream key 为 `keylo:machine-revocation-stream:v1`，记录只允许 `payload` 字段；`append` 使用 `XADD`，`read_after` 使用显式 `<u64>-<u64>` cursor，读取数量限制为 1 至 256，并返回下一游标。entry ID、字段集合、UTF-8、JSON、证书摘要和 epoch 校验失败时直接返回错误，不记录 payload。该适配器不自动启动消费者、不查询数据库、不改变事件来源，重放后的状态仍由本地 runtime 的单调 epoch 规则处理。
 
+`apply_page` 和 `replay_page` 已接入有界重放应用。调用方控制 cursor、count、drain timeout 和 retry；运行时错误会在返回下一游标前停止，允许从上一个游标重试。返回报告区分总事件数、已推进事件数和 stale/duplicate 事件数。该实现不启动后台任务、不查询数据库，也不替调用方决定消费进度。
+
+`tests/machine_revocation_stream_replay_consumer.rs` 的纯 Rust 页面应用测试 2/2 通过；其中 ignored Redis 验收 1/1 通过，覆盖断线重连后从上一个 cursor 继续读取、重复和旧 epoch 的 stale 结果、匹配证书排空后撤销，以及其他证书隔离。
+
 `tests/machine_revocation_stream_acceptance.rs` 是 ignored 的本机 Redis Streams 验收。使用 Docker `redis:8.6.2-alpine`、`REDIS_URL=redis://127.0.0.1:56379/` 和命令 `cargo test --locked --test machine_revocation_stream_acceptance -- --ignored --nocapture`，结果为 1/1。测试使用两个独立 runtime，覆盖独立 cursor、断线重连 replay、重复事件与旧 epoch 幂等处理，以及匹配证书和其他证书的状态隔离。该证据只覆盖单机 replay adapter，不等同跨主机、多实例、延迟/故障矩阵、自动消费者、事件源接入或完整撤销传播矩阵。
 
 真实 machine runtime 验收已记录在 `tests/machine_runtime_acceptance.rs`。该测试使用本机 Docker `postgres:17-alpine` 和临时 OpenSSL 证书，执行命令为 `cargo test --locked --test machine_runtime_acceptance -- --ignored --nocapture`（前置条件是 `TEST_DATABASE_URL` 指向本次独立 PostgreSQL 17 数据库），结果为 1/1。测试启动独立的 public 与 machine loopback listener；合法 mTLS probe 返回 200，并返回 device Principal、application 和 organization；伪造 header 不改变身份；public listener 的 machine path 返回 401；缺少客户端证书和非法 URI SAN fail closed；撤销 application constraint 后新请求返回 403。该证据覆盖 service/runtime 接线和每次请求的数据库身份检查，不等同于 main 二进制的两个 OS 进程验收、数据库撤销事件自动传播、连接排空、RootCertStore 热加载或完整 T2.2 退出矩阵。
@@ -154,6 +158,8 @@ T2.2 的独立路由边界已先行完成：`AccessType::Machine` 使用稳定�
 退出：两个 OS 进程实际双向握手及业务访问。证书正确但无权限、无 cert、坏签名、过期/未生效、错误锚、错误 EKU、错误 SAN、跨 tenant/domain/environment、冒充 Principal、伪造 header、未注册 workload、撤销/禁用、连接复用、数据库/信任源中断均有负例；恶意情况下受保护操作为零。对外证书状态语义和撤销延迟明确且实际测量。合成 Go/Rust 参考服务验证，不使用 ForgeLab。
 
 `src/mtls_trust_bundle_runtime.rs` 已提供显式 trust bundle 版本容器：调用方提交递增版本、scope、TrustDomain 和 PEM bundle；组件复用 `mtls_trust_bundle` 的 PEM、hash、证书数量、重复 DER 和 RootCertStore 校验，成功后原子替换 snapshot，失败时保留旧 bundle。`tests/mtls_trust_bundle_runtime.rs` 3/3 已通过，覆盖首次/递增发布、旧版本与 scope/TrustDomain mismatch、坏 bundle 保留旧状态以及并发 snapshot。该容器不接入数据库 trust bundle 选择、文件监视、自动热加载或跨进程分发。
+
+`MachineMtlsListener::replace_server_config` 已提供显式 listener 配置替换。调用方先构造并校验新的 `ServerConfig`，替换只影响后续 TLS 握手，已建立连接继续使用原配置。该方法不读取文件、不查询数据库、不启动 watcher 或后台任务，也不关闭旧连接。`tests/machine_mtls_listener_reload.rs` 已完成 1/1 验收，覆盖两个客户端 CA、未来握手切换和旧连接保持可用。该证据不表示文件监视、数据库版本选择、RootCertStore 自动热加载或跨主机分发已经完成。
 
 ## 5. T3 — OAuth 2.0 mTLS 与证书绑定 Token
 
@@ -195,7 +201,7 @@ T2.2 的独立路由边界已先行完成：`AccessType::Machine` 使用稳定�
 
 消费者未来另行登记：仓库和精确 SHA、真实调用位置及链、运行责任方、协议/业务语义、目标 Keylo 接口约定与重新接入/退役决定、合成/真实非生产验证、待授权生产证据、回滚条件和撤销验证；未知生产消费者 manual-review，ForgeLab defer。没有历史接口兼容实施任务。任何实际跨仓库修改及生产迁移必须另行授权。
 
-当前 RootCertStore 运行时范围只支持显式 publish/snapshot。数据库驱动版本选择、文件监视热加载、跨主机分发、旧连接排空和完整 T5 轮换仍未完成。
+当前 RootCertStore 运行时范围只支持显式 publish/snapshot；listener 只支持调用方显式替换内存中的 `ServerConfig`。数据库驱动版本选择、文件监视热加载、跨主机分发、旧连接排空和完整 T5 轮换仍未完成。
 
 ## 11. 当前下一步
 
