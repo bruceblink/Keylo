@@ -16,7 +16,7 @@ use std::{
 };
 use tokio::task::yield_now;
 use uuid::Uuid;
-use x509_parser::prelude::ASN1Time;
+use x509_parser::prelude::{FromDer, X509Certificate};
 
 struct OpenSslFixture {
     directory: PathBuf,
@@ -299,7 +299,14 @@ async fn external_openssl_ca_interoperates_with_private_ca_helpers() {
         intermediate_der.as_slice(),
         server_der.as_slice(),
     ];
-    let verified_chain = verify_certificate_chain_at(&chain, ASN1Time::now())
+    let (remaining, leaf) = X509Certificate::from_der(&server_der)
+        .expect("server certificate DER must parse for a deterministic validation time");
+    assert!(
+        remaining.is_empty(),
+        "server certificate DER must be complete"
+    );
+    let validation_time = leaf.validity.not_before;
+    let verified_chain = verify_certificate_chain_at(&chain, validation_time)
         .expect("OpenSSL root to intermediate to leaf chain must verify");
     assert_eq!(verified_chain.length(), 3);
     assert_eq!(verified_chain.root_sha256().len(), 64);
