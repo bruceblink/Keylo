@@ -5,37 +5,37 @@
   "entries": [
     {
       "source_path": "src/startup.rs",
-      "line_number": 327,
+      "line_number": 330,
       "declaration_text": ".route(\"/healthz\", get(healthz))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 328,
+      "line_number": 331,
       "declaration_text": ".route(\"/metrics\", get(metrics))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 329,
+      "line_number": 332,
       "declaration_text": ".route(\"/readyz\", get(readyz))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 330,
+      "line_number": 333,
       "declaration_text": ".route(\"/favicon.ico\", get(favicon))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 331,
+      "line_number": 334,
       "declaration_text": ".route(\"/\", get(index));"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 343,
+      "line_number": 346,
       "declaration_text": ".route(\"/protected\", get(protected))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 387,
+      "line_number": 390,
       "declaration_text": ".route(\"/protected\", get(protected))"
     },
     {
@@ -1400,7 +1400,7 @@
     },
     {
       "source_path": "src/routes/machine_workload.rs",
-      "line_number": 31,
+      "line_number": 43,
       "declaration_text": "Router::new().route("
     }
   ]
