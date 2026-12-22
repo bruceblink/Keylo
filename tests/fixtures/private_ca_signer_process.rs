@@ -5,7 +5,8 @@
 
 #[cfg(unix)]
 use keylo::{
-    private_ca_signer_ipc::serve_one, private_ca_synthetic_signer::SyntheticCertificateSigner,
+    private_ca_signer_ipc::{bind_private_socket, serve_one},
+    private_ca_synthetic_signer::SyntheticCertificateSigner,
 };
 #[cfg(unix)]
 use std::{env, error::Error, fs, path::PathBuf, sync::Arc};
@@ -27,11 +28,7 @@ enum ProcessMode {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let (socket_path, mode) = socket_arguments()?;
-    if socket_path.exists() {
-        return Err(format!("signer socket already exists: {}", socket_path.display()).into());
-    }
-
-    let listener = UnixListener::bind(&socket_path)?;
+    let listener = bind_private_socket(&socket_path)?;
     let signer = Arc::new(SyntheticCertificateSigner::new("process-acceptance")?);
     let result: Result<(), Box<dyn Error>> = match mode {
         ProcessMode::Normal => serve_one(&listener, signer)

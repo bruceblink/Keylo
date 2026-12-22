@@ -6,6 +6,9 @@
 
 use std::{error::Error, fmt, io, path::Path, sync::Arc};
 
+#[cfg(unix)]
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
@@ -26,10 +29,14 @@ pub const MAX_FRAME_BYTES: usize = 16 * 1024;
 /// but are not included in the public error string.
 #[derive(Debug)]
 pub enum SignerIpcError {
+    Bind(io::Error),
     Accept(io::Error),
     Connect(io::Error),
     Read(io::Error),
     Write(io::Error),
+    SocketPathOccupied,
+    SocketOwnerMismatch,
+    SocketPermission(io::Error),
     FrameTooLarge,
     FrameLengthInvalid,
     Encode(serde_json::Error),
@@ -45,10 +52,20 @@ pub type PrivateCaSignerIpcError = SignerIpcError;
 impl fmt::Display for SignerIpcError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Bind(_) => formatter.write_str("private_ca_signer_ipc_bind"),
             Self::Accept(_) => formatter.write_str("private_ca_signer_ipc_accept"),
             Self::Connect(_) => formatter.write_str("private_ca_signer_ipc_connect"),
             Self::Read(_) => formatter.write_str("private_ca_signer_ipc_read"),
             Self::Write(_) => formatter.write_str("private_ca_signer_ipc_write"),
+            Self::SocketPathOccupied => {
+                formatter.write_str("private_ca_signer_ipc_socket_path_occupied")
+            }
+            Self::SocketOwnerMismatch => {
+                formatter.write_str("private_ca_signer_ipc_socket_owner_mismatch")
+            }
+            Self::SocketPermission(_) => {
+                formatter.write_str("private_ca_signer_ipc_socket_permission")
+            }
             Self::FrameTooLarge => formatter.write_str("private_ca_signer_ipc_frame_too_large"),
             Self::FrameLengthInvalid => {
                 formatter.write_str("private_ca_signer_ipc_frame_length_invalid")
@@ -69,16 +86,77 @@ impl fmt::Display for SignerIpcError {
 impl Error for SignerIpcError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Accept(error) | Self::Connect(error) | Self::Read(error) | Self::Write(error) => {
-                Some(error)
-            }
+            Self::Bind(error)
+            | Self::Accept(error)
+            | Self::Connect(error)
+            | Self::Read(error)
+            | Self::Write(error)
+            | Self::SocketPermission(error) => Some(error),
             Self::Encode(error) | Self::Decode(error) => Some(error),
             Self::InvalidRequest(error) | Self::InvalidResult(error) | Self::Signer(error) => {
                 Some(error)
             }
+            Self::SocketPathOccupied | Self::SocketOwnerMismatch => None,
             Self::FrameTooLarge | Self::FrameLengthInvalid => None,
         }
     }
+}
+
+/// Bind a signer Unix socket with private owner-only permissions.
+///
+/// The parent directory must already exist and must be protected by the
+/// caller. An existing path is removed only when it is an owner-matching Unix
+/// socket. Regular files, directories, symlinks, and sockets owned by another
+/// user fail closed. The listener is discarded if the socket cannot be set and
+/// rechecked at mode `0600`; this function does not authenticate the peer or
+/// eliminate all filesystem races outside a protected parent directory.
+#[cfg(unix)]
+pub fn bind_private_socket(path: &Path) -> Result<UnixListener, SignerIpcError> {
+    remove_owned_stale_socket(path)?;
+    let listener = UnixListener::bind(path).map_err(SignerIpcError::Bind)?;
+    if let Err(error) = set_and_verify_socket_permissions(path) {
+        drop(listener);
+        let _ = std::fs::remove_file(path);
+        return Err(error);
+    }
+    Ok(listener)
+}
+
+#[cfg(unix)]
+fn remove_owned_stale_socket(path: &Path) -> Result<(), SignerIpcError> {
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(SignerIpcError::Bind(error)),
+    };
+    if !metadata.file_type().is_socket() {
+        return Err(SignerIpcError::SocketPathOccupied);
+    }
+    if metadata.uid() != current_user_id() {
+        return Err(SignerIpcError::SocketOwnerMismatch);
+    }
+    std::fs::remove_file(path).map_err(SignerIpcError::Bind)
+}
+
+#[cfg(unix)]
+fn set_and_verify_socket_permissions(path: &Path) -> Result<(), SignerIpcError> {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+        .map_err(SignerIpcError::SocketPermission)?;
+    let metadata = std::fs::symlink_metadata(path).map_err(SignerIpcError::SocketPermission)?;
+    if !metadata.file_type().is_socket() || metadata.permissions().mode() & 0o777 != 0o600 {
+        return Err(SignerIpcError::SocketPermission(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "signer socket permissions were not set to 0600",
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn current_user_id() -> u32 {
+    // `geteuid` has no unsafe preconditions and is used only for stale socket
+    // ownership comparison before removing a filesystem entry.
+    unsafe { libc::geteuid() }
 }
 
 /// JSON representation of [`CertificateSignRequest`].
