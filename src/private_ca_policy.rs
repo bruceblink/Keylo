@@ -8,6 +8,7 @@
 use std::{fmt, net::IpAddr, str::FromStr};
 
 use crate::mtls_identity::parse_spiffe_uri;
+use crate::private_ca_csr::VerifiedCsrExtensions;
 use crate::private_ca_signer::{CertificateSignRequest, SignerBoundaryError};
 
 /// The supported certificate profile families.
@@ -228,6 +229,93 @@ impl CertificateRequestPolicy {
         validate_sans(self, attributes)?;
         validate_profile_extensions(self.profile_type, attributes.is_ca, &eku, &key_usage)?;
         Ok(())
+    }
+
+    /// Validate extension declarations extracted from a proof-of-possession
+    /// CSR.  The declarations remain candidates until this method accepts
+    /// them; no CSR bytes or key material cross into the signer request.
+    pub fn validate_csr_extensions(
+        &self,
+        extensions: &VerifiedCsrExtensions,
+    ) -> Result<(), PolicyError> {
+        self.validate_csr_extensions_with_expected_spiffe_uri(extensions, None)
+    }
+
+    /// Validate CSR extensions and, when supplied, bind the one SPIFFE URI to
+    /// an already expected canonical URI from enrollment state.
+    pub fn validate_csr_extensions_with_expected_spiffe_uri(
+        &self,
+        extensions: &VerifiedCsrExtensions,
+        expected_spiffe_uri: Option<&str>,
+    ) -> Result<(), PolicyError> {
+        validate_policy_required(&self.trust_domain, "trust_domain", 253)?;
+        validate_policy_required(&self.profile_id, "profile_id", 255)?;
+        validate_trust_domain(&self.trust_domain)?;
+        if self.max_validity_seconds == 0 {
+            return Err(PolicyError::InvalidPolicy("max_validity_seconds"));
+        }
+
+        // SAN and EKU are request hints, not certificate-critical constraints.
+        // Only the two constraints consumed by the profile policy may be
+        // requested as critical extensions.
+        for extension in &extensions.extensions {
+            if extension.critical && extension.oid != "2.5.29.15" && extension.oid != "2.5.29.19" {
+                return Err(PolicyError::InvalidRequest("critical_extension"));
+            }
+        }
+
+        let basic_constraints = extensions
+            .basic_constraints
+            .as_ref()
+            .ok_or(PolicyError::CaConstraint)?;
+
+        let mut dns_names = extensions.dns_names.clone();
+        dns_names.extend(extensions.ip_addresses.iter().cloned());
+        let spiffe_uri = match self.profile_type {
+            ProfileType::Client | ProfileType::Machine => {
+                if extensions.uri_sans.len() != 1 {
+                    return Err(if extensions.uri_sans.is_empty() {
+                        PolicyError::MissingSan(self.profile_type.as_str())
+                    } else {
+                        PolicyError::InvalidSan("spiffe")
+                    });
+                }
+                let candidate = parse_spiffe_uri(&extensions.uri_sans[0])
+                    .map_err(|_| PolicyError::InvalidSan("spiffe"))?;
+                if let Some(expected) = expected_spiffe_uri {
+                    let expected = parse_spiffe_uri(expected)
+                        .map_err(|_| PolicyError::InvalidSan("spiffe"))?;
+                    if candidate.canonical_uri() != expected.canonical_uri() {
+                        return Err(PolicyError::InvalidSan("spiffe_mismatch"));
+                    }
+                }
+                Some(candidate.canonical_uri())
+            }
+            ProfileType::Server | ProfileType::Intermediate => {
+                if !extensions.uri_sans.is_empty() {
+                    return Err(PolicyError::UnexpectedSan(self.profile_type.as_str()));
+                }
+                None
+            }
+        };
+
+        let is_ca = basic_constraints.is_ca;
+        if !basic_constraints.is_ca && basic_constraints.path_len_constraint.is_some() {
+            return Err(PolicyError::CaConstraint);
+        }
+
+        let attributes = CertificateRequestAttributes {
+            spiffe_uri,
+            dns_names,
+            eku: extensions.eku.clone(),
+            key_usage: extensions.key_usage.clone(),
+            is_ca,
+            ..CertificateRequestAttributes::default()
+        };
+        let eku = normalized_values(&attributes.eku, "eku")?;
+        let key_usage = normalized_values(&attributes.key_usage, "key_usage")?;
+        validate_sans(self, &attributes)?;
+        validate_profile_extensions(self.profile_type, is_ca, &eku, &key_usage)
     }
 }
 

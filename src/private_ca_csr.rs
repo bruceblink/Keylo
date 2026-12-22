@@ -31,6 +31,12 @@ use x509_parser::{
 /// Maximum DER request size accepted by this metadata-only boundary.
 pub const MAX_CSR_DER_LENGTH: usize = 64 * 1024;
 
+pub use crate::private_ca_csr_extensions::{
+    extract_csr_extensions, parse_and_verify_csr_with_extensions,
+    verify_csr_and_extract_extensions, verify_csr_with_extensions, CsrRequestedExtension,
+    CsrRequestedExtensions, VerifiedCsrBasicConstraints, VerifiedCsrExtensions,
+};
+
 /// Metadata retained after a CSR has passed parsing and proof-of-possession
 /// verification. No DER, PEM, or private-key material is stored here.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -126,17 +132,7 @@ impl Error for CsrError {}
 
 /// Parse and verify one complete DER PKCS#10 CSR.
 pub fn verify_csr(der: &[u8]) -> Result<VerifiedCertificateRequest, CsrError> {
-    if der.is_empty() {
-        return Err(CsrError::EmptyInput);
-    }
-    if der.len() > MAX_CSR_DER_LENGTH {
-        return Err(CsrError::InputTooLarge);
-    }
-
-    let (remaining, csr) = X509CertificationRequest::from_der(der).map_err(|_| CsrError::Parse)?;
-    if !remaining.is_empty() {
-        return Err(CsrError::TrailingBytes);
-    }
+    let csr = parse_complete_csr(der)?;
     validate_csr_structure(&csr)?;
     verify_parsed_csr(&csr, der)
 }
@@ -164,6 +160,21 @@ pub fn parse_and_verify_csr_with_expected_public_key_sha256(
     expected: &str,
 ) -> Result<VerifiedCertificateRequest, CsrError> {
     verify_csr_with_expected_public_key_sha256(der, expected)
+}
+
+fn parse_complete_csr(der: &[u8]) -> Result<X509CertificationRequest<'_>, CsrError> {
+    if der.is_empty() {
+        return Err(CsrError::EmptyInput);
+    }
+    if der.len() > MAX_CSR_DER_LENGTH {
+        return Err(CsrError::InputTooLarge);
+    }
+
+    let (remaining, csr) = X509CertificationRequest::from_der(der).map_err(|_| CsrError::Parse)?;
+    if !remaining.is_empty() {
+        return Err(CsrError::TrailingBytes);
+    }
+    Ok(csr)
 }
 
 fn verify_parsed_csr(
