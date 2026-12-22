@@ -115,9 +115,11 @@ setup 的五个入口已完成 operation registry 与 PDP 分类，使用 `setup
 
 ## 4. T2 — 外部 CA 与工作负载 mTLS
 
-T2.1 第一切片已完成独立 mTLS listener 边界：`src/mtls.rs` 提供 `MtlsSettings`、`MtlsConfig` 和 `MtlsListener`，读取显式 `MTLS_ENABLED`、`MTLS_CERT_PATH`、`MTLS_KEY_PATH`、`MTLS_CLIENT_CA_PATH`、`MTLS_ADDR`、`MTLS_PORT` 和 TLS 1.3 协议设置；使用 Rustls `WebPkiClientVerifier` 要求客户端证书，并拒绝无证书、错误信任 CA 和错误 client EKU。该 listener 尚未挂载到 `main` 或现有业务路由，不信任请求头，也不把证书身份映射到 Principal、租户或权限。`tests/mtls_listener.rs` 的 5 项测试覆盖关闭配置、合法双向握手和三类握手拒绝。
+T2.1 第一切片已完成独立 mTLS listener 边界：`src/mtls.rs` 提供 `MtlsSettings`、`MtlsConfig`、`MtlsListener` 和 transport-only `VerifiedPeerContext`，读取显式 `MTLS_ENABLED`、`MTLS_CERT_PATH`、`MTLS_KEY_PATH`、`MTLS_CLIENT_CA_PATH`、`MTLS_ADDR`、`MTLS_PORT` 和 TLS 1.3 协议设置；使用 Rustls `WebPkiClientVerifier` 要求客户端证书，并拒绝无证书、错误信任 CA 和错误 client EKU。该 listener 尚未挂载到 `main` 或现有业务路由，不信任请求头，也不把证书身份映射到 Principal、租户或权限。`tests/mtls_listener.rs` 的 8 项测试覆盖关闭配置、合法双向握手、三类握手拒绝以及 VerifiedPeerContext 的摘要稳定性、不同 leaf 区分和握手未完成拒绝。
 
-T2.1 剩余范围是 verified PeerContext、可信 bundle 版本、显式 URI SAN—TrustDomain—Principal 映射、租户/应用约束和 machine identity 状态。后续切片继续使用合成 fixture 和真实跨进程服务，不依赖本地 CA 签发；初始化信任、缺失状态 fail closed，按 T0 上界管理过期/状态、连接隔离与排空。
+`VerifiedPeerContext` 只在已完成的 mTLS 握手上记录远端地址、证书链长度、leaf DER 的 SHA-256 摘要和 WebPkiClientVerifier 已完成验证的事实。该结构不解析 URI SAN、不选择 TrustDomain、不映射 Principal/租户/应用，也不授予业务权限。
+
+T2.1 剩余范围是可信 bundle 版本、显式 URI SAN—TrustDomain—Principal 映射、租户/应用约束和 machine identity 状态。后续切片继续使用合成 fixture 和真实跨进程服务，不依赖本地 CA 签发；初始化信任、缺失状态 fail closed，按 T0 上界管理过期/状态、连接隔离与排空。
 
 切片 T2.2：通过 PEP/PDP 将证书认证结果与逐 API 的 RBAC+ABAC 链连接；完成机器证书注册/禁用/轮换数据及管理界面。只有独立验证代理链后才启用 RFC 9440 转发模式，否则继续仅原生 mTLS。
 

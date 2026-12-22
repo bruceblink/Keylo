@@ -14,8 +14,9 @@ use axum::{
 use rustls::{
     pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer},
     server::WebPkiClientVerifier,
-    RootCertStore, ServerConfig,
+    RootCertStore, ServerConfig, ServerConnection,
 };
+use sha2::{Digest, Sha256};
 use std::{
     env, fmt, fs, io,
     net::{IpAddr, SocketAddr},
@@ -251,6 +252,96 @@ impl MtlsRemoteAddr {
         self.0
     }
 }
+
+/// Evidence extracted after a client-authenticated TLS handshake.
+///
+/// The context contains only transport evidence. It does not parse identity
+/// names, select a tenant, or grant business permissions. Callers must invoke
+/// this helper only after [`MtlsListener::accept`] returns successfully.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedPeerContext {
+    remote_addr: SocketAddr,
+    leaf_certificate_sha256: String,
+    certificate_chain_len: usize,
+    client_certificate_verified: bool,
+}
+
+impl VerifiedPeerContext {
+    /// Extract verified transport evidence from a completed server handshake.
+    pub fn from_server_connection(
+        connection: &ServerConnection,
+        remote_addr: SocketAddr,
+    ) -> Result<Self, VerifiedPeerContextError> {
+        if connection.is_handshaking() {
+            return Err(VerifiedPeerContextError::HandshakeIncomplete);
+        }
+        let certificates = connection
+            .peer_certificates()
+            .ok_or(VerifiedPeerContextError::NoPeerCertificate)?;
+        let leaf = certificates
+            .first()
+            .ok_or(VerifiedPeerContextError::EmptyCertificateChain)?;
+
+        Ok(Self {
+            remote_addr,
+            leaf_certificate_sha256: hex::encode(Sha256::digest(leaf.as_ref())),
+            certificate_chain_len: certificates.len(),
+            client_certificate_verified: true,
+        })
+    }
+
+    /// Extract verified transport evidence from a completed mTLS stream.
+    pub fn from_stream(
+        stream: &TlsStream<TcpStream>,
+        remote_addr: SocketAddr,
+    ) -> Result<Self, VerifiedPeerContextError> {
+        let (_, connection) = stream.get_ref();
+        Self::from_server_connection(connection, remote_addr)
+    }
+
+    /// Return the remote socket address observed by the listener.
+    pub fn remote_addr(&self) -> SocketAddr {
+        self.remote_addr
+    }
+
+    /// Return the lowercase hexadecimal SHA-256 digest of the leaf DER.
+    pub fn leaf_certificate_sha256(&self) -> &str {
+        &self.leaf_certificate_sha256
+    }
+
+    /// Return the number of certificates in the verified peer chain.
+    pub fn certificate_chain_len(&self) -> usize {
+        self.certificate_chain_len
+    }
+
+    /// Return whether the configured WebPkiClientVerifier accepted the client.
+    pub fn client_certificate_verified(&self) -> bool {
+        self.client_certificate_verified
+    }
+}
+
+/// Errors returned when transport evidence is not available for a peer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VerifiedPeerContextError {
+    /// The handshake did not provide a client certificate.
+    NoPeerCertificate,
+    /// The connection has not completed its TLS handshake.
+    HandshakeIncomplete,
+    /// Rustls reported a peer certificate collection without a leaf.
+    EmptyCertificateChain,
+}
+
+impl fmt::Display for VerifiedPeerContextError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoPeerCertificate => formatter.write_str("peer certificate is unavailable"),
+            Self::HandshakeIncomplete => formatter.write_str("TLS handshake is incomplete"),
+            Self::EmptyCertificateChain => formatter.write_str("peer certificate chain is empty"),
+        }
+    }
+}
+
+impl std::error::Error for VerifiedPeerContextError {}
 
 impl MtlsListener {
     /// Wrap a bound TCP listener with a validated mTLS server configuration.

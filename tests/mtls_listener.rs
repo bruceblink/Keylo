@@ -1,9 +1,11 @@
-use axum::{routing::get, Router};
-use keylo::mtls::{MtlsConfig, MtlsListener, MtlsSettings};
+use axum::{routing::get, serve::Listener, Router};
+use keylo::mtls::{
+    MtlsConfig, MtlsListener, MtlsSettings, VerifiedPeerContext, VerifiedPeerContextError,
+};
 use rustls::{
     client::ClientConfig,
     pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer, ServerName},
-    RootCertStore,
+    RootCertStore, ServerConnection,
 };
 use std::{
     fs,
@@ -208,6 +210,78 @@ async fn start_server(
     (address, task)
 }
 
+async fn start_context_server(
+    server_certificate: &Path,
+    server_key: &Path,
+    client_ca: &Path,
+) -> (
+    SocketAddr,
+    JoinHandle<Result<VerifiedPeerContext, VerifiedPeerContextError>>,
+) {
+    let settings = MtlsSettings::enabled(
+        server_certificate,
+        server_key,
+        client_ca,
+        SocketAddr::new(IpAddr::from([127, 0, 0, 1]), 0),
+    );
+    let config = MtlsConfig::from_settings(settings).expect("mTLS configuration must build");
+    let mut listener = MtlsListener::bind(
+        "127.0.0.1:0".parse().expect("loopback address"),
+        config
+            .server_config()
+            .expect("mTLS server config is enabled"),
+    )
+    .await
+    .expect("mTLS listener must bind");
+    let address = listener.local_addr().expect("mTLS listener address");
+    let task = tokio::spawn(async move {
+        let (stream, remote_addr) = listener.accept().await;
+        VerifiedPeerContext::from_stream(&stream, remote_addr.socket_addr())
+    });
+    (address, task)
+}
+
+async fn complete_client_handshake(
+    address: SocketAddr,
+    server_ca: &Path,
+    client_certificate: &Path,
+    client_key: &Path,
+) -> Result<(), String> {
+    let connector = TlsConnector::from(client_config(
+        server_ca,
+        Some(client_certificate),
+        Some(client_key),
+    ));
+    let stream = TcpStream::connect(address)
+        .await
+        .map_err(|error| format!("connect: {error}"))?;
+    let server_name = ServerName::try_from(String::from("localhost"))
+        .map_err(|error| format!("server name: {error}"))?;
+    connector
+        .connect(server_name, stream)
+        .await
+        .map_err(|error| format!("TLS handshake: {error}"))?;
+    Ok(())
+}
+
+async fn context_for_client(
+    server_certificate: &Path,
+    server_key: &Path,
+    client_ca: &Path,
+    client_certificate: &Path,
+    client_key: &Path,
+) -> VerifiedPeerContext {
+    let (address, server) = start_context_server(server_certificate, server_key, client_ca).await;
+    complete_client_handshake(address, client_ca, client_certificate, client_key)
+        .await
+        .expect("client handshake must complete");
+    timeout(Duration::from_secs(2), server)
+        .await
+        .expect("context server must finish")
+        .expect("context server task must not panic")
+        .expect("verified peer context must be available")
+}
+
 async fn mtls_request(
     address: SocketAddr,
     server_ca: &Path,
@@ -375,4 +449,127 @@ async fn mtls_listener_rejects_a_client_with_server_only_eku() {
 
     server.abort();
     let _ = server.await;
+}
+
+#[tokio::test]
+async fn verified_peer_context_records_stable_leaf_digest() {
+    let fixture = CertificateFixture::new();
+    let (ca_certificate, ca_key) = fixture.generate_ca("stable-context");
+    let (server_certificate, server_key) = fixture.generate_leaf(
+        "stable-server",
+        &ca_certificate,
+        &ca_key,
+        "serverAuth",
+        "DNS:localhost",
+    );
+    let (client_certificate, client_key) = fixture.generate_leaf(
+        "stable-client",
+        &ca_certificate,
+        &ca_key,
+        "clientAuth",
+        "URI:spiffe://example/stable",
+    );
+
+    let first = context_for_client(
+        &server_certificate,
+        &server_key,
+        &ca_certificate,
+        &client_certificate,
+        &client_key,
+    )
+    .await;
+    let second = context_for_client(
+        &server_certificate,
+        &server_key,
+        &ca_certificate,
+        &client_certificate,
+        &client_key,
+    )
+    .await;
+
+    assert_eq!(
+        first.leaf_certificate_sha256(),
+        second.leaf_certificate_sha256()
+    );
+    assert_eq!(first.certificate_chain_len(), 1);
+    assert!(first.client_certificate_verified());
+    assert_eq!(first.remote_addr().ip(), IpAddr::from([127, 0, 0, 1]));
+}
+
+#[tokio::test]
+async fn verified_peer_context_changes_for_a_different_leaf_certificate() {
+    let fixture = CertificateFixture::new();
+    let (ca_certificate, ca_key) = fixture.generate_ca("different-context");
+    let (server_certificate, server_key) = fixture.generate_leaf(
+        "different-server",
+        &ca_certificate,
+        &ca_key,
+        "serverAuth",
+        "DNS:localhost",
+    );
+    let (first_client_certificate, first_client_key) = fixture.generate_leaf(
+        "first-client",
+        &ca_certificate,
+        &ca_key,
+        "clientAuth",
+        "URI:spiffe://example/first",
+    );
+    let (second_client_certificate, second_client_key) = fixture.generate_leaf(
+        "second-client",
+        &ca_certificate,
+        &ca_key,
+        "clientAuth",
+        "URI:spiffe://example/second",
+    );
+
+    let first = context_for_client(
+        &server_certificate,
+        &server_key,
+        &ca_certificate,
+        &first_client_certificate,
+        &first_client_key,
+    )
+    .await;
+    let second = context_for_client(
+        &server_certificate,
+        &server_key,
+        &ca_certificate,
+        &second_client_certificate,
+        &second_client_key,
+    )
+    .await;
+
+    assert_ne!(
+        first.leaf_certificate_sha256(),
+        second.leaf_certificate_sha256()
+    );
+}
+
+#[test]
+fn verified_peer_context_rejects_an_incomplete_handshake() {
+    let fixture = CertificateFixture::new();
+    let (ca_certificate, ca_key) = fixture.generate_ca("missing-context");
+    let (server_certificate, server_key) = fixture.generate_leaf(
+        "missing-server",
+        &ca_certificate,
+        &ca_key,
+        "serverAuth",
+        "DNS:localhost",
+    );
+    let settings = MtlsSettings::enabled(
+        &server_certificate,
+        &server_key,
+        &ca_certificate,
+        "127.0.0.1:0".parse().expect("loopback address"),
+    );
+    let config = MtlsConfig::from_settings(settings).expect("mTLS configuration must build");
+    let connection = ServerConnection::new(config.server_config().expect("server config"))
+        .expect("server connection must build");
+
+    let error = VerifiedPeerContext::from_server_connection(
+        &connection,
+        "127.0.0.1:443".parse().expect("socket address"),
+    )
+    .expect_err("missing peer certificate must fail closed");
+    assert_eq!(error, VerifiedPeerContextError::HandshakeIncomplete);
 }
