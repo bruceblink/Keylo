@@ -192,9 +192,17 @@ BEGIN
     IF NEW.status <> OLD.status THEN
         IF NEW.status = 'active' THEN
             NEW.activated_at := COALESCE(OLD.activated_at, NOW());
+            NEW.retired_at := OLD.retired_at;
+            NEW.revoked_at := OLD.revoked_at;
+            NEW.revoke_reason := OLD.revoke_reason;
         ELSIF NEW.status = 'retired' THEN
+            NEW.activated_at := OLD.activated_at;
             NEW.retired_at := COALESCE(OLD.retired_at, NOW());
+            NEW.revoked_at := OLD.revoked_at;
+            NEW.revoke_reason := OLD.revoke_reason;
         ELSIF NEW.status = 'revoked' THEN
+            NEW.activated_at := OLD.activated_at;
+            NEW.retired_at := OLD.retired_at;
             NEW.revoked_at := COALESCE(OLD.revoked_at, NOW());
             NEW.revoke_reason := COALESCE(NEW.revoke_reason, OLD.revoke_reason);
         END IF;
