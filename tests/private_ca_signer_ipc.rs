@@ -11,11 +11,15 @@ use std::{
 
 use keylo::{
     private_ca_signer::{CertificateSignRequest, RestrictedCertificateSigner, SignerBoundaryError},
-    private_ca_signer_ipc::{serve_one, sign_once, SignerIpcError, MAX_FRAME_BYTES},
+    private_ca_signer_ipc::{
+        serve_one, serve_one_with_timeout, sign_once, sign_once_with_timeout, SignerIpcError,
+        MAX_FRAME_BYTES,
+    },
     private_ca_synthetic_signer::SyntheticCertificateSigner,
 };
+use std::time::Duration;
 use tokio::{
-    io::AsyncWriteExt,
+    io::{AsyncReadExt, AsyncWriteExt},
     net::{UnixListener, UnixStream},
 };
 
@@ -206,5 +210,97 @@ async fn client_revalidates_result_metadata_from_remote_process() {
         "private_ca_signer_ipc_result_invalid:private_ca_signer_digest_invalid"
     );
     server.await.expect("test server task must join");
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn server_timeout_is_stable_and_listener_can_serve_afterward() {
+    let path = socket_path("server-timeout");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+
+    let timeout_error = serve_one_with_timeout(&listener, signer(), Duration::from_millis(10))
+        .await
+        .expect_err("accept without a client must time out");
+    assert!(matches!(timeout_error, SignerIpcError::Timeout));
+    assert_eq!(timeout_error.to_string(), "private_ca_signer_ipc_timeout");
+
+    let server = tokio::spawn({
+        let signer = signer();
+        async move { serve_one(&listener, signer).await }
+    });
+    let result = sign_once(&path, &request())
+        .await
+        .expect("listener must remain usable after timeout");
+    let expected = SyntheticCertificateSigner::new("issuer-a")
+        .expect("issuer must validate")
+        .sign(&request())
+        .expect("synthetic signer must return metadata");
+    assert_eq!(result, expected);
+    assert!(server.await.expect("server task must join").is_ok());
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn server_read_timeout_returns_stable_error() {
+    let path = socket_path("server-read-timeout");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+    let server = tokio::spawn({
+        let signer = signer();
+        async move { serve_one_with_timeout(&listener, signer, Duration::from_millis(50)).await }
+    });
+    let stream = UnixStream::connect(&path)
+        .await
+        .expect("client must connect without sending a frame");
+    let error = server
+        .await
+        .expect("server task must join")
+        .expect_err("server read without a frame must time out");
+    assert!(matches!(error, SignerIpcError::Timeout));
+    assert_eq!(error.to_string(), "private_ca_signer_ipc_timeout");
+    drop(stream);
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn client_timeout_closes_unresponsive_stream() {
+    let path = socket_path("client-timeout");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("server must accept client");
+        let mut request_bytes = Vec::new();
+        stream
+            .read_to_end(&mut request_bytes)
+            .await
+            .expect("server must observe client close");
+    });
+
+    let error = sign_once_with_timeout(&path, &request(), Duration::from_millis(10))
+        .await
+        .expect_err("unresponsive server must time out");
+    assert!(matches!(error, SignerIpcError::Timeout));
+    assert_eq!(error.to_string(), "private_ca_signer_ipc_timeout");
+    server.await.expect("server task must join");
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn client_timeout_api_preserves_normal_round_trip() {
+    let path = socket_path("client-timeout-round-trip");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+    let server = tokio::spawn({
+        let signer = signer();
+        async move { serve_one(&listener, signer).await }
+    });
+
+    let request = request();
+    let result = sign_once_with_timeout(&path, &request, Duration::from_secs(1))
+        .await
+        .expect("normal response must complete before timeout");
+    let expected = SyntheticCertificateSigner::new("issuer-a")
+        .expect("issuer must validate")
+        .sign(&request)
+        .expect("synthetic signer must return metadata");
+    assert_eq!(result, expected);
+    assert!(server.await.expect("server task must join").is_ok());
     let _ = std::fs::remove_file(path);
 }

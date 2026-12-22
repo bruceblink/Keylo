@@ -4,7 +4,7 @@
 //! [`CertificateSignRequest`] and [`CertificateSignResult`]. It does not carry
 //! certificates, private keys, CSR bytes, or signer credentials.
 
-use std::{error::Error, fmt, io, path::Path, sync::Arc};
+use std::{error::Error, fmt, io, path::Path, sync::Arc, time::Duration};
 
 #[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{UnixListener, UnixStream},
+    time::timeout,
 };
 
 use crate::private_ca_signer::{
@@ -37,6 +38,7 @@ pub enum SignerIpcError {
     SocketPathOccupied,
     SocketOwnerMismatch,
     SocketPermission(io::Error),
+    Timeout,
     FrameTooLarge,
     FrameLengthInvalid,
     Encode(serde_json::Error),
@@ -66,6 +68,7 @@ impl fmt::Display for SignerIpcError {
             Self::SocketPermission(_) => {
                 formatter.write_str("private_ca_signer_ipc_socket_permission")
             }
+            Self::Timeout => formatter.write_str("private_ca_signer_ipc_timeout"),
             Self::FrameTooLarge => formatter.write_str("private_ca_signer_ipc_frame_too_large"),
             Self::FrameLengthInvalid => {
                 formatter.write_str("private_ca_signer_ipc_frame_length_invalid")
@@ -96,7 +99,7 @@ impl Error for SignerIpcError {
             Self::InvalidRequest(error) | Self::InvalidResult(error) | Self::Signer(error) => {
                 Some(error)
             }
-            Self::SocketPathOccupied | Self::SocketOwnerMismatch => None,
+            Self::SocketPathOccupied | Self::SocketOwnerMismatch | Self::Timeout => None,
             Self::FrameTooLarge | Self::FrameLengthInvalid => None,
         }
     }
@@ -251,6 +254,24 @@ pub async fn serve_one(
     write_result(&mut stream, &result).await
 }
 
+/// Accept and process one connection with an opt-in total asynchronous timeout.
+///
+/// The timeout covers listener accept, frame reads, signer invocation and the
+/// result write. Dropping the timed-out future releases the accepted stream;
+/// the listener remains owned by the caller and can serve another connection.
+/// A synchronous signer implementation cannot be interrupted while it is
+/// executing; callers must keep that implementation bounded as well.
+pub async fn serve_one_with_timeout(
+    listener: &UnixListener,
+    signer: Arc<dyn RestrictedCertificateSigner>,
+    timeout_duration: Duration,
+) -> Result<(), SignerIpcError> {
+    match timeout(timeout_duration, serve_one(listener, signer)).await {
+        Ok(result) => result,
+        Err(_) => Err(SignerIpcError::Timeout),
+    }
+}
+
 /// Connect to a signer socket, send one request, and receive one result.
 pub async fn sign_once<P: AsRef<Path>>(
     socket_path: P,
@@ -260,6 +281,29 @@ pub async fn sign_once<P: AsRef<Path>>(
         .await
         .map_err(SignerIpcError::Connect)?;
     sign_once_stream(&mut stream, request).await
+}
+
+/// Connect and exchange one request/result pair with an opt-in total timeout.
+///
+/// A timeout drops the Unix stream and returns a stable error category. The
+/// caller owns retry policy and must decide whether a timed-out request can be
+/// safely retried for its order.
+pub async fn sign_once_with_timeout<P: AsRef<Path>>(
+    socket_path: P,
+    request: &CertificateSignRequest,
+    timeout_duration: Duration,
+) -> Result<CertificateSignResult, SignerIpcError> {
+    match timeout(timeout_duration, async {
+        let mut stream = UnixStream::connect(socket_path)
+            .await
+            .map_err(SignerIpcError::Connect)?;
+        sign_once_stream(&mut stream, request).await
+    })
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => Err(SignerIpcError::Timeout),
+    }
 }
 
 /// Send and receive one request over an already connected signer stream.
