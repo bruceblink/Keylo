@@ -7,6 +7,8 @@
 use std::{error::Error, fmt, io, path::Path, sync::Arc, time::Duration};
 
 #[cfg(unix)]
+use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 
 use serde::{Deserialize, Serialize};
@@ -38,6 +40,9 @@ pub enum SignerIpcError {
     SocketPathOccupied,
     SocketOwnerMismatch,
     SocketPermission(io::Error),
+    PeerIdentityUnavailable(io::Error),
+    PeerIdentityUnsupported,
+    PeerIdentityMismatch { expected: u32, actual: u32 },
     Timeout,
     FrameTooLarge,
     FrameLengthInvalid,
@@ -68,6 +73,15 @@ impl fmt::Display for SignerIpcError {
             Self::SocketPermission(_) => {
                 formatter.write_str("private_ca_signer_ipc_socket_permission")
             }
+            Self::PeerIdentityUnavailable(_) => {
+                formatter.write_str("private_ca_signer_ipc_peer_identity_unavailable")
+            }
+            Self::PeerIdentityUnsupported => {
+                formatter.write_str("private_ca_signer_ipc_peer_identity_unsupported")
+            }
+            Self::PeerIdentityMismatch { .. } => {
+                formatter.write_str("private_ca_signer_ipc_peer_identity_mismatch")
+            }
             Self::Timeout => formatter.write_str("private_ca_signer_ipc_timeout"),
             Self::FrameTooLarge => formatter.write_str("private_ca_signer_ipc_frame_too_large"),
             Self::FrameLengthInvalid => {
@@ -94,12 +108,17 @@ impl Error for SignerIpcError {
             | Self::Connect(error)
             | Self::Read(error)
             | Self::Write(error)
-            | Self::SocketPermission(error) => Some(error),
+            | Self::SocketPermission(error)
+            | Self::PeerIdentityUnavailable(error) => Some(error),
             Self::Encode(error) | Self::Decode(error) => Some(error),
             Self::InvalidRequest(error) | Self::InvalidResult(error) | Self::Signer(error) => {
                 Some(error)
             }
-            Self::SocketPathOccupied | Self::SocketOwnerMismatch | Self::Timeout => None,
+            Self::SocketPathOccupied
+            | Self::SocketOwnerMismatch
+            | Self::PeerIdentityUnsupported
+            | Self::PeerIdentityMismatch { .. }
+            | Self::Timeout => None,
             Self::FrameTooLarge | Self::FrameLengthInvalid => None,
         }
     }
@@ -248,10 +267,99 @@ pub async fn serve_one(
     listener: &UnixListener,
     signer: Arc<dyn RestrictedCertificateSigner>,
 ) -> Result<(), SignerIpcError> {
-    let (mut stream, _) = listener.accept().await.map_err(SignerIpcError::Accept)?;
+    let (stream, _) = listener.accept().await.map_err(SignerIpcError::Accept)?;
+    serve_stream(stream, signer).await
+}
+
+/// Accept one connection after verifying its operating-system peer euid.
+///
+/// This is an opt-in check. The default [`serve_one`] API keeps its existing
+/// behavior for callers that already enforce identity through a protected
+/// socket directory and service account. On Linux this uses `SO_PEERCRED`; on
+/// macOS it uses `getpeereid`. It does not replace filesystem ACLs, sandboxing,
+/// or application-level authorization.
+#[cfg(unix)]
+pub async fn serve_one_for_user(
+    listener: &UnixListener,
+    expected_uid: u32,
+    signer: Arc<dyn RestrictedCertificateSigner>,
+) -> Result<(), SignerIpcError> {
+    let (stream, _) = listener.accept().await.map_err(SignerIpcError::Accept)?;
+    verify_peer_uid(&stream, expected_uid)?;
+    serve_stream(stream, signer).await
+}
+
+/// Verify an accepted Unix stream belongs to the expected operating-system
+/// effective user ID.
+#[cfg(unix)]
+pub fn verify_peer_uid(stream: &UnixStream, expected_uid: u32) -> Result<(), SignerIpcError> {
+    let actual_uid = peer_uid(stream)?;
+    if actual_uid != expected_uid {
+        return Err(SignerIpcError::PeerIdentityMismatch {
+            expected: expected_uid,
+            actual: actual_uid,
+        });
+    }
+    Ok(())
+}
+
+async fn serve_stream(
+    mut stream: UnixStream,
+    signer: Arc<dyn RestrictedCertificateSigner>,
+) -> Result<(), SignerIpcError> {
     let request = read_request(&mut stream).await?;
     let result = signer.sign(&request).map_err(SignerIpcError::Signer)?;
     write_result(&mut stream, &result).await
+}
+
+#[cfg(target_os = "linux")]
+fn peer_uid(stream: &UnixStream) -> Result<u32, SignerIpcError> {
+    let mut credentials = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut length = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut credentials as *mut libc::ucred).cast(),
+            &mut length,
+        )
+    };
+    if result != 0 {
+        return Err(SignerIpcError::PeerIdentityUnavailable(
+            io::Error::last_os_error(),
+        ));
+    }
+    if usize::try_from(length).ok() != Some(std::mem::size_of::<libc::ucred>()) {
+        return Err(SignerIpcError::PeerIdentityUnavailable(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unexpected SO_PEERCRED length",
+        )));
+    }
+    Ok(credentials.uid)
+}
+
+#[cfg(target_os = "macos")]
+fn peer_uid(stream: &UnixStream) -> Result<u32, SignerIpcError> {
+    let mut effective_uid: libc::uid_t = 0;
+    let mut effective_gid: libc::gid_t = 0;
+    let result =
+        unsafe { libc::getpeereid(stream.as_raw_fd(), &mut effective_uid, &mut effective_gid) };
+    if result != 0 {
+        return Err(SignerIpcError::PeerIdentityUnavailable(
+            io::Error::last_os_error(),
+        ));
+    }
+    Ok(effective_uid)
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+fn peer_uid(_stream: &UnixStream) -> Result<u32, SignerIpcError> {
+    Err(SignerIpcError::PeerIdentityUnsupported)
 }
 
 /// Accept and process one connection with an opt-in total asynchronous timeout.

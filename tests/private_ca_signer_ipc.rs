@@ -12,8 +12,8 @@ use std::{
 use keylo::{
     private_ca_signer::{CertificateSignRequest, RestrictedCertificateSigner, SignerBoundaryError},
     private_ca_signer_ipc::{
-        serve_one, serve_one_with_timeout, sign_once, sign_once_with_timeout, SignerIpcError,
-        MAX_FRAME_BYTES,
+        serve_one, serve_one_for_user, serve_one_with_timeout, sign_once, sign_once_with_timeout,
+        SignerIpcError, MAX_FRAME_BYTES,
     },
     private_ca_synthetic_signer::SyntheticCertificateSigner,
 };
@@ -51,6 +51,12 @@ fn socket_path(label: &str) -> PathBuf {
 
 fn signer() -> Arc<dyn RestrictedCertificateSigner> {
     Arc::new(SyntheticCertificateSigner::new("issuer-a").expect("issuer must validate"))
+}
+
+fn current_uid() -> u32 {
+    // The test only compares the OS-provided effective UID with the peer
+    // credentials returned by the Unix socket API.
+    unsafe { libc::geteuid() }
 }
 
 #[tokio::test]
@@ -296,6 +302,70 @@ async fn client_timeout_api_preserves_normal_round_trip() {
     let result = sign_once_with_timeout(&path, &request, Duration::from_secs(1))
         .await
         .expect("normal response must complete before timeout");
+    let expected = SyntheticCertificateSigner::new("issuer-a")
+        .expect("issuer must validate")
+        .sign(&request)
+        .expect("synthetic signer must return metadata");
+    assert_eq!(result, expected);
+    assert!(server.await.expect("server task must join").is_ok());
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn server_accepts_matching_peer_uid() {
+    let path = socket_path("peer-uid-match");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+    let server = tokio::spawn({
+        let signer = signer();
+        let uid = current_uid();
+        async move { serve_one_for_user(&listener, uid, signer).await }
+    });
+
+    let request = request();
+    let result = sign_once(&path, &request)
+        .await
+        .expect("matching peer UID must be accepted");
+    let expected = SyntheticCertificateSigner::new("issuer-a")
+        .expect("issuer must validate")
+        .sign(&request)
+        .expect("synthetic signer must return metadata");
+    assert_eq!(result, expected);
+    assert!(server.await.expect("server task must join").is_ok());
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn server_rejects_wrong_peer_uid_and_listener_remains_usable() {
+    let path = socket_path("peer-uid-mismatch");
+    let listener = Arc::new(UnixListener::bind(&path).expect("socket must bind"));
+    let wrong_uid = current_uid().wrapping_add(1);
+    let server = tokio::spawn({
+        let listener = Arc::clone(&listener);
+        let signer = signer();
+        async move { serve_one_for_user(&listener, wrong_uid, signer).await }
+    });
+
+    let _ = sign_once(&path, &request()).await;
+    let error = server
+        .await
+        .expect("server task must join")
+        .expect_err("wrong peer UID must fail closed");
+    assert!(matches!(error, SignerIpcError::PeerIdentityMismatch { .. }));
+    assert_eq!(
+        error.to_string(),
+        "private_ca_signer_ipc_peer_identity_mismatch"
+    );
+
+    let server = tokio::spawn({
+        let listener = Arc::clone(&listener);
+        let signer = signer();
+        let uid = current_uid();
+        async move { serve_one_for_user(&listener, uid, signer).await }
+    });
+    let request = request();
+    let result = sign_once(&path, &request)
+        .await
+        .expect("listener must remain usable after peer rejection");
     let expected = SyntheticCertificateSigner::new("issuer-a")
         .expect("issuer must validate")
         .sign(&request)
