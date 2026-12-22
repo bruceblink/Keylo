@@ -1,0 +1,104 @@
+//! Fail-closed certificate chain validation before certificate delivery.
+//!
+//! This module binds an already validated root-to-leaf DER chain to the
+//! `certificate_sha256` metadata recorded for an issued certificate. It
+//! returns only owned chain metadata. It does not retain or generate DER/PEM,
+//! read private keys, call a signer, access the database, or update a trust
+//! store.
+
+use std::{error::Error, fmt};
+
+use x509_parser::prelude::ASN1Time;
+
+use crate::private_ca_chain::{
+    verify_certificate_chain_at, CertificateChainError, VerifiedCertificateChain,
+};
+
+/// Chain metadata that is safe to pass to a delivery boundary after the
+/// leaf digest matches the issued-certificate record.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerifiedCertificateDelivery {
+    chain: VerifiedCertificateChain,
+}
+
+impl VerifiedCertificateDelivery {
+    /// Return the number of certificates in the validated chain.
+    pub fn length(&self) -> usize {
+        self.chain.length()
+    }
+
+    /// Return the lowercase SHA-256 digest of the root DER certificate.
+    pub fn root_sha256(&self) -> &str {
+        self.chain.root_sha256()
+    }
+
+    /// Return the lowercase SHA-256 digest of the leaf DER certificate.
+    pub fn leaf_sha256(&self) -> &str {
+        self.chain.leaf_sha256()
+    }
+}
+
+/// Errors returned when a certificate chain cannot be bound to issued
+/// metadata without guessing.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CertificateDeliveryError {
+    InvalidExpectedLeafDigest,
+    LeafDigestMismatch,
+    Chain(CertificateChainError),
+}
+
+impl fmt::Display for CertificateDeliveryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidExpectedLeafDigest => {
+                formatter.write_str("private_ca_delivery_expected_leaf_digest_invalid")
+            }
+            Self::LeafDigestMismatch => {
+                formatter.write_str("private_ca_delivery_leaf_digest_mismatch")
+            }
+            Self::Chain(error) => write!(formatter, "private_ca_delivery_chain:{error}"),
+        }
+    }
+}
+
+impl Error for CertificateDeliveryError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Chain(error) => Some(error),
+            Self::InvalidExpectedLeafDigest | Self::LeafDigestMismatch => None,
+        }
+    }
+}
+
+/// Validate a root-to-leaf chain against the current UTC time and bind its
+/// leaf DER digest to the issued-certificate metadata.
+pub fn verify_certificate_delivery(
+    chain: &[&[u8]],
+    expected_leaf_sha256: &str,
+) -> Result<VerifiedCertificateDelivery, CertificateDeliveryError> {
+    verify_certificate_delivery_at(chain, expected_leaf_sha256, ASN1Time::now())
+}
+
+/// Validate a root-to-leaf chain at a deterministic time and bind its leaf DER
+/// digest to the issued-certificate metadata.
+pub fn verify_certificate_delivery_at(
+    chain: &[&[u8]],
+    expected_leaf_sha256: &str,
+    at: ASN1Time,
+) -> Result<VerifiedCertificateDelivery, CertificateDeliveryError> {
+    let expected_leaf_sha256 = normalize_digest(expected_leaf_sha256)?;
+    let verified =
+        verify_certificate_chain_at(chain, at).map_err(CertificateDeliveryError::Chain)?;
+    if verified.leaf_sha256() != expected_leaf_sha256 {
+        return Err(CertificateDeliveryError::LeafDigestMismatch);
+    }
+    Ok(VerifiedCertificateDelivery { chain: verified })
+}
+
+fn normalize_digest(value: &str) -> Result<String, CertificateDeliveryError> {
+    let value = value.trim();
+    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(CertificateDeliveryError::InvalidExpectedLeafDigest);
+    }
+    Ok(value.to_ascii_lowercase())
+}

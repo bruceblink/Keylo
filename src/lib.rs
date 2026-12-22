@@ -32,6 +32,7 @@ pub mod mtls_identity;
 pub mod mtls_trust_bundle;
 pub mod mtls_trust_bundle_runtime;
 pub mod operation_pdp;
+pub mod private_ca_certificate_delivery;
 pub mod private_ca_chain;
 pub mod private_ca_csr;
 pub mod private_ca_csr_extensions;
