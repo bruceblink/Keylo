@@ -332,6 +332,23 @@ owner/admin delegated membership，并对 create、update 和 secret rotate 要�
 组合。读取和写入都按 path organization 过滤，跨组织、停用组织、非 manager 和 scope 不一致请求
 继续由现有 handler 失败关闭；OIDC client scope 不可迁移，rotation 不返回 secret。
 
+## Customer-support context and read operation registry
+
+`customer_support.rs` 的六个实际 customer-support 入口已完成 operation registry 与逐方法 PDP
+分类：`customer_support.context.issue` 使用 `user` access type、`client` application scope、
+空 organization scope 和 `user_authorization_middleware`，负责把当前 support Principal 的有效
+grant 交换为短期 support token；organization、memberships、resources、authorization audit logs
+和 refresh sessions 五个读取入口使用 `customer_support.*` operation id、`customer_support`
+access type、`support` application scope、`path_resource` organization scope 和
+`customer_support_auth_middleware`。读取入口继续按 token grant、目标 organization 和单项 read
+operation 实时检查，registry 不授予跨组织访问。
+
+`customer_support_context_and_access_routes_have_explicit_policy_metadata` 覆盖全部六个
+method/path/handler 组合、`user.self`/`customer_support.read` 权限描述、PDP access/application/
+organization scope 以及专用 middleware。测试还验证普通 user 不能调用 support read route，缺少
+path organization 时拒绝；handler 继续记录 allow/deny 审计，并在 grant 撤销、过期、主体停用或
+目标 organization 不一致时失败关闭。
+
 ## OIDC admin operation registry
 
 `admin_routes` 的四个 generic platform OIDC 管理路由已分别登记 list/create/get/update

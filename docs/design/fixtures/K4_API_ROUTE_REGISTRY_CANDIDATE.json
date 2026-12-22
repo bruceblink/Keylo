@@ -1061,6 +1061,23 @@
       "runtime_policy": "service_auth_middleware"
     },
     {
+      "operation_id": "customer_support.context.issue",
+      "method": "POST",
+      "path_template": "/v1/customer-support/context",
+      "access_type": "user",
+      "required_permissions": [
+        "user.self"
+      ],
+      "organization_scope": "none",
+      "application_scope": "client",
+      "handler_module": "src/routes/customer_support.rs",
+      "mount_constructor": "customer_support_context_routes",
+      "route_declaration": "post(mint_customer_support_context)",
+      "source_path": "src/routes/customer_support.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
       "operation_id": "customer_support.organization.read",
       "method": "GET",
       "path_template": "/v1/customer-support/organizations/{organization_id}",
@@ -1073,6 +1090,74 @@
       "handler_module": "src/routes/customer_support.rs",
       "mount_constructor": "customer_support_access_routes",
       "route_declaration": "get(get_customer_support_organization)",
+      "source_path": "src/routes/customer_support.rs",
+      "status": "active",
+      "runtime_policy": "customer_support_auth_middleware"
+    },
+    {
+      "operation_id": "customer_support.memberships.list",
+      "method": "GET",
+      "path_template": "/v1/customer-support/organizations/{organization_id}/memberships",
+      "access_type": "customer_support",
+      "required_permissions": [
+        "customer_support.read"
+      ],
+      "organization_scope": "path_resource",
+      "application_scope": "support",
+      "handler_module": "src/routes/customer_support.rs",
+      "mount_constructor": "customer_support_access_routes",
+      "route_declaration": "get(list_customer_support_memberships)",
+      "source_path": "src/routes/customer_support.rs",
+      "status": "active",
+      "runtime_policy": "customer_support_auth_middleware"
+    },
+    {
+      "operation_id": "customer_support.resources.list",
+      "method": "GET",
+      "path_template": "/v1/customer-support/organizations/{organization_id}/resources",
+      "access_type": "customer_support",
+      "required_permissions": [
+        "customer_support.read"
+      ],
+      "organization_scope": "path_resource",
+      "application_scope": "support",
+      "handler_module": "src/routes/customer_support.rs",
+      "mount_constructor": "customer_support_access_routes",
+      "route_declaration": "get(list_customer_support_resources)",
+      "source_path": "src/routes/customer_support.rs",
+      "status": "active",
+      "runtime_policy": "customer_support_auth_middleware"
+    },
+    {
+      "operation_id": "customer_support.authorization_audit_logs.list",
+      "method": "GET",
+      "path_template": "/v1/customer-support/organizations/{organization_id}/authorization-audit-logs",
+      "access_type": "customer_support",
+      "required_permissions": [
+        "customer_support.read"
+      ],
+      "organization_scope": "path_resource",
+      "application_scope": "support",
+      "handler_module": "src/routes/customer_support.rs",
+      "mount_constructor": "customer_support_access_routes",
+      "route_declaration": "get(list_customer_support_authorization_audit_logs)",
+      "source_path": "src/routes/customer_support.rs",
+      "status": "active",
+      "runtime_policy": "customer_support_auth_middleware"
+    },
+    {
+      "operation_id": "customer_support.refresh_sessions.list",
+      "method": "GET",
+      "path_template": "/v1/customer-support/organizations/{organization_id}/refresh-sessions",
+      "access_type": "customer_support",
+      "required_permissions": [
+        "customer_support.read"
+      ],
+      "organization_scope": "path_resource",
+      "application_scope": "support",
+      "handler_module": "src/routes/customer_support.rs",
+      "mount_constructor": "customer_support_access_routes",
+      "route_declaration": "get(list_customer_support_refresh_sessions)",
       "source_path": "src/routes/customer_support.rs",
       "status": "active",
       "runtime_policy": "customer_support_auth_middleware"

@@ -8,7 +8,7 @@
 use axum::http::Method;
 use keylo::api_registry::{candidate_registry, AccessType, HttpMethod, RegistryStatus};
 use keylo::middleware::rbac::admin_permission_for_request;
-use keylo::operation_pdp::{evaluate, OperationRequest};
+use keylo::operation_pdp::{evaluate, evaluate_registered_boundary, OperationRequest};
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -1022,6 +1022,181 @@ fn customer_support_grant_mutations_have_human_admin_metadata() {
 }
 
 #[test]
+fn customer_support_context_and_access_routes_have_explicit_policy_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let expected = [
+        (
+            "customer_support.context.issue",
+            HttpMethod::Post,
+            "/v1/customer-support/context",
+            AccessType::User,
+            "user.self",
+            "none",
+            "client",
+            "customer_support_context_routes",
+            "post(mint_customer_support_context)",
+            "user_authorization_middleware",
+        ),
+        (
+            "customer_support.organization.read",
+            HttpMethod::Get,
+            "/v1/customer-support/organizations/{organization_id}",
+            AccessType::CustomerSupport,
+            "customer_support.read",
+            "path_resource",
+            "support",
+            "customer_support_access_routes",
+            "get(get_customer_support_organization)",
+            "customer_support_auth_middleware",
+        ),
+        (
+            "customer_support.memberships.list",
+            HttpMethod::Get,
+            "/v1/customer-support/organizations/{organization_id}/memberships",
+            AccessType::CustomerSupport,
+            "customer_support.read",
+            "path_resource",
+            "support",
+            "customer_support_access_routes",
+            "get(list_customer_support_memberships)",
+            "customer_support_auth_middleware",
+        ),
+        (
+            "customer_support.resources.list",
+            HttpMethod::Get,
+            "/v1/customer-support/organizations/{organization_id}/resources",
+            AccessType::CustomerSupport,
+            "customer_support.read",
+            "path_resource",
+            "support",
+            "customer_support_access_routes",
+            "get(list_customer_support_resources)",
+            "customer_support_auth_middleware",
+        ),
+        (
+            "customer_support.authorization_audit_logs.list",
+            HttpMethod::Get,
+            "/v1/customer-support/organizations/{organization_id}/authorization-audit-logs",
+            AccessType::CustomerSupport,
+            "customer_support.read",
+            "path_resource",
+            "support",
+            "customer_support_access_routes",
+            "get(list_customer_support_authorization_audit_logs)",
+            "customer_support_auth_middleware",
+        ),
+        (
+            "customer_support.refresh_sessions.list",
+            HttpMethod::Get,
+            "/v1/customer-support/organizations/{organization_id}/refresh-sessions",
+            AccessType::CustomerSupport,
+            "customer_support.read",
+            "path_resource",
+            "support",
+            "customer_support_access_routes",
+            "get(list_customer_support_refresh_sessions)",
+            "customer_support_auth_middleware",
+        ),
+    ];
+
+    let entries = registry
+        .entries
+        .iter()
+        .filter(|entry| {
+            entry.operation_id == "customer_support.context.issue"
+                || entry.operation_id.starts_with("customer_support.")
+        })
+        .filter(|entry| {
+            entry.mount_constructor == "customer_support_context_routes"
+                || entry.mount_constructor == "customer_support_access_routes"
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(entries.len(), expected.len());
+
+    for (
+        operation_id,
+        method,
+        path_template,
+        access_type,
+        permission,
+        organization_scope,
+        application_scope,
+        mount_constructor,
+        route_declaration,
+        runtime_policy,
+    ) in expected
+    {
+        let entry = registry
+            .find_by_operation_id(operation_id)
+            .unwrap_or_else(|| {
+                panic!("customer-support operation must be registered: {operation_id}")
+            });
+        assert_eq!(entry.method, method);
+        assert_eq!(entry.path_template, path_template);
+        assert_eq!(entry.access_type, access_type);
+        assert_eq!(entry.required_permissions, [permission]);
+        assert_eq!(entry.organization_scope.as_str(), organization_scope);
+        assert_eq!(entry.application_scope, application_scope);
+        assert_eq!(entry.handler_module, "src/routes/customer_support.rs");
+        assert_eq!(entry.mount_constructor, mount_constructor);
+        assert_eq!(entry.route_declaration, route_declaration);
+        assert_eq!(entry.runtime_policy, runtime_policy);
+        assert_eq!(entry.status, RegistryStatus::Active);
+    }
+
+    let context_permissions = ["user.self"];
+    let context = evaluate_registered_boundary(OperationRequest {
+        method: HttpMethod::Post,
+        path: "/v1/customer-support/context",
+        access_type: Some(AccessType::User),
+        application_scope: Some("client"),
+        organization_id: None,
+        permissions: &context_permissions,
+    })
+    .expect("context operation must resolve")
+    .expect("context operation must be registered");
+    assert_eq!(context.operation_id, "customer_support.context.issue");
+
+    let support_permissions = ["customer_support.read"];
+    let memberships = evaluate_registered_boundary(OperationRequest {
+        method: HttpMethod::Get,
+        path: "/v1/customer-support/organizations/org-1/memberships",
+        access_type: Some(AccessType::CustomerSupport),
+        application_scope: Some("support"),
+        organization_id: Some("org-1"),
+        permissions: &support_permissions,
+    })
+    .expect("membership operation must resolve")
+    .expect("membership operation must be registered");
+    assert_eq!(
+        memberships.operation_id,
+        "customer_support.memberships.list"
+    );
+
+    let error = evaluate_registered_boundary(OperationRequest {
+        method: HttpMethod::Get,
+        path: "/v1/customer-support/organizations/org-1/resources",
+        access_type: Some(AccessType::User),
+        application_scope: Some("support"),
+        organization_id: Some("org-1"),
+        permissions: &support_permissions,
+    })
+    .expect_err("support route must reject a normal user boundary");
+    assert_eq!(error.to_string(), "operation_access_type_mismatch");
+
+    let error = evaluate_registered_boundary(OperationRequest {
+        method: HttpMethod::Get,
+        path: "/v1/customer-support/organizations/org-1/resources",
+        access_type: Some(AccessType::CustomerSupport),
+        application_scope: Some("support"),
+        organization_id: None,
+        permissions: &support_permissions,
+    })
+    .expect_err("support route must require a path organization");
+    assert_eq!(error.to_string(), "operation_organization_scope_required");
+}
+
+#[test]
 fn scheduler_mutations_have_human_admin_metadata() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let entries = registry
@@ -1057,7 +1232,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 255);
+    assert_eq!(registry.entries.len(), 260);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.access_type {
@@ -1106,7 +1281,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 255);
+    assert_eq!(registry.entries.len(), 260);
 
     for entry in &registry.entries {
         let path = entry
