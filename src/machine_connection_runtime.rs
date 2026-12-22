@@ -10,6 +10,7 @@ use crate::machine_connection::{
     MachineConnectionState, MachineRequestLease, MachineRevocationResult, MachineRevocationSignal,
     MachineRevocationTarget,
 };
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fmt,
@@ -30,6 +31,48 @@ struct RuntimeState {
 #[derive(Clone)]
 pub struct MachineConnectionRuntime {
     state: Arc<RuntimeState>,
+}
+
+/// A transport-neutral certificate revocation event.
+///
+/// The event identifies only the verified leaf certificate and a monotonic
+/// epoch. It carries no HTTP metadata, Principal value, or business permission.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct MachineRevocationEvent {
+    certificate_sha256: String,
+    epoch: u64,
+}
+
+impl MachineRevocationEvent {
+    /// Construct one validated event from a certificate digest and epoch.
+    pub fn new(
+        certificate_sha256: impl Into<String>,
+        epoch: u64,
+    ) -> Result<Self, MachineConnectionRuntimeError> {
+        let certificate_sha256 = certificate_sha256.into().trim().to_ascii_lowercase();
+        if certificate_sha256.len() != 64
+            || !certificate_sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(MachineConnectionRuntimeError::InvalidEventCertificate);
+        }
+        if epoch == 0 {
+            return Err(MachineConnectionRuntimeError::InvalidEventEpoch);
+        }
+        Ok(Self {
+            certificate_sha256,
+            epoch,
+        })
+    }
+
+    pub fn certificate_sha256(&self) -> &str {
+        &self.certificate_sha256
+    }
+
+    pub const fn epoch(&self) -> u64 {
+        self.epoch
+    }
 }
 
 impl Default for MachineConnectionRuntime {
@@ -104,6 +147,24 @@ impl MachineConnectionRuntime {
             .map_err(MachineConnectionRuntimeError::Connection)
     }
 
+    /// Apply an externally supplied event after its transport has authenticated
+    /// the event source. Stale epochs are ignored by the shared registry.
+    pub fn apply_revocation_event(
+        &self,
+        event: &MachineRevocationEvent,
+        drain_timeout: Duration,
+    ) -> Result<MachineRevocationResult, MachineConnectionRuntimeError> {
+        self.observe_epoch(event.epoch());
+        let target = MachineRevocationTarget::certificate(event.certificate_sha256().to_owned())
+            .map_err(MachineConnectionRuntimeError::Connection)?;
+        let signal = MachineRevocationSignal::new(target, event.epoch())
+            .map_err(MachineConnectionRuntimeError::Connection)?;
+        self.state
+            .registry
+            .revoke(&signal, drain_timeout)
+            .map_err(MachineConnectionRuntimeError::Connection)
+    }
+
     fn next_epoch(&self) -> Result<u64, MachineConnectionRuntimeError> {
         let mut current = self.state.next_epoch.load(Ordering::SeqCst);
         loop {
@@ -117,6 +178,21 @@ impl MachineConnectionRuntime {
                 Ordering::SeqCst,
             ) {
                 Ok(_) => return Ok(next),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+
+    fn observe_epoch(&self, epoch: u64) {
+        let mut current = self.state.next_epoch.load(Ordering::SeqCst);
+        while current < epoch {
+            match self.state.next_epoch.compare_exchange(
+                current,
+                epoch,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => return,
                 Err(observed) => current = observed,
             }
         }
@@ -168,6 +244,8 @@ pub enum MachineConnectionRuntimeError {
     Connection(MachineConnectionError),
     IdentityMismatch,
     EpochExhausted,
+    InvalidEventCertificate,
+    InvalidEventEpoch,
     StateUnavailable,
 }
 
@@ -177,6 +255,12 @@ impl fmt::Display for MachineConnectionRuntimeError {
             Self::Connection(error) => write!(formatter, "{error}"),
             Self::IdentityMismatch => formatter.write_str("machine_connection_identity_mismatch"),
             Self::EpochExhausted => formatter.write_str("machine_connection_epoch_exhausted"),
+            Self::InvalidEventCertificate => {
+                formatter.write_str("machine_revocation_event_certificate_invalid")
+            }
+            Self::InvalidEventEpoch => {
+                formatter.write_str("machine_revocation_event_epoch_invalid")
+            }
             Self::StateUnavailable => formatter.write_str("machine_connection_state_unavailable"),
         }
     }
@@ -238,5 +322,90 @@ mod tests {
                 state: MachineConnectionState::Revoked
             })
         ));
+    }
+
+    #[test]
+    fn revocation_event_has_stable_wire_fields_and_round_trips() {
+        let digest = "AB".repeat(32);
+        let event = MachineRevocationEvent::new(digest, 7).expect("event must be valid");
+        let json = serde_json::to_string(&event).expect("event must serialize");
+        assert_eq!(
+            json,
+            format!(
+                "{{\"certificate_sha256\":\"{}\",\"epoch\":7}}",
+                "ab".repeat(32)
+            )
+        );
+        let decoded: MachineRevocationEvent =
+            serde_json::from_str(&json).expect("event must deserialize");
+        assert_eq!(decoded, event);
+    }
+
+    #[test]
+    fn revocation_event_rejects_invalid_certificate_or_epoch() {
+        assert_eq!(
+            MachineRevocationEvent::new("not-a-digest", 1),
+            Err(MachineConnectionRuntimeError::InvalidEventCertificate)
+        );
+        assert_eq!(
+            MachineRevocationEvent::new("aa".repeat(32), 0),
+            Err(MachineConnectionRuntimeError::InvalidEventEpoch)
+        );
+    }
+
+    #[test]
+    fn external_event_drains_matching_connection_and_ignores_stale_events() {
+        let runtime = MachineConnectionRuntime::new();
+        let matching = runtime
+            .admit_or_get("connection-a", identity('a'))
+            .expect("matching connection must be admitted");
+        let other = runtime
+            .admit_or_get("connection-b", identity('b'))
+            .expect("other connection must be admitted");
+        let lease = matching.begin_request().expect("request must be admitted");
+        let event = MachineRevocationEvent::new("a".repeat(64), 5).expect("event must be valid");
+
+        assert_eq!(
+            runtime
+                .apply_revocation_event(&event, Duration::from_secs(1))
+                .expect("event must apply"),
+            MachineRevocationResult::Applied {
+                affected_connections: 1,
+                draining_connections: 1,
+            }
+        );
+        assert_eq!(
+            runtime.state("connection-a").expect("state must exist"),
+            MachineConnectionState::Draining
+        );
+        assert_eq!(
+            runtime.state("connection-b").expect("state must exist"),
+            MachineConnectionState::Active
+        );
+        assert_eq!(
+            runtime
+                .apply_revocation_event(&event, Duration::ZERO)
+                .expect("duplicate event must be accepted idempotently"),
+            MachineRevocationResult::IgnoredStale { previous_epoch: 5 }
+        );
+        let stale = MachineRevocationEvent::new("a".repeat(64), 4).expect("event must be valid");
+        assert_eq!(
+            runtime
+                .apply_revocation_event(&stale, Duration::ZERO)
+                .expect("stale event must be ignored"),
+            MachineRevocationResult::IgnoredStale { previous_epoch: 5 }
+        );
+        drop(lease);
+        assert_eq!(
+            runtime.state("connection-a").expect("state must exist"),
+            MachineConnectionState::Revoked
+        );
+        assert!(matches!(
+            runtime.admit_or_get("connection-a-new", identity('a')),
+            Err(MachineConnectionRuntimeError::Connection(
+                MachineConnectionError::CertificateRevoked
+            ))
+        ));
+        assert!(other.begin_request().is_ok());
     }
 }
