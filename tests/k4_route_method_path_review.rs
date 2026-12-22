@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 const INVENTORY_JSON: &str = include_str!("../docs/design/fixtures/K4_ROUTE_SOURCE_INVENTORY.json");
-const EXPECTED_ROUTE_DECLARATIONS: usize = 262;
+const EXPECTED_ROUTE_DECLARATIONS: usize = 279;
 const EXPECTED_METHOD_DECLARATIONS: usize = 306;
 const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 304;
 const MAX_LINES_AFTER_DECLARATION: usize = 8;
@@ -309,12 +309,12 @@ fn duplicate_method_path_pairs_are_explicit_and_limited() {
     assert_eq!(token.len(), 2);
     assert!(token.iter().any(|route| {
         route.source_path == "src/routes/auth.rs"
-            && route.line_number == 84
+            && route.line_number == 100
             && route.declaration_text == ".route(\"/v1/auth/token\", post(auth_token))"
     }));
     assert!(token.iter().any(|route| {
         route.source_path == "src/routes/oauth.rs"
-            && route.line_number == 2366
+            && route.line_number == 2394
             && route.declaration_text
                 == ".route(\"/v1/auth/token\", post(crate::handlers::auth_token))"
     }));

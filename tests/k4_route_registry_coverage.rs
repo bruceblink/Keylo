@@ -208,7 +208,7 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
         })
         .collect::<Vec<_>>();
 
-    assert_eq!(entries.len(), 52);
+    assert_eq!(entries.len(), 60);
     for entry in entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         assert!(!entry.runtime_policy.is_empty());
@@ -220,6 +220,7 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
                 || entry.handler_module == "src/routes/department.rs"
                 || entry.handler_module == "src/routes/post.rs"
                 || entry.handler_module == "src/routes/application.rs"
+                || entry.handler_module == "src/routes/machine.rs"
         );
     }
 
@@ -281,6 +282,88 @@ fn user_and_organization_routes_have_explicit_policy_metadata() {
     assert_eq!(organization_service.access_type.as_str(), "user");
     assert_eq!(organization_service.organization_scope.as_str(), "active");
     assert_eq!(organization_service.application_scope, "client");
+}
+
+#[test]
+fn organization_machine_routes_have_explicit_user_policy_metadata() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let expected = [
+        (
+            "organization.machine.devices.list",
+            HttpMethod::Get,
+            "/v1/organizations/{organization_id}/devices",
+            "organization.machine.devices.read",
+            "get(list_organization_devices_handler)",
+        ),
+        (
+            "organization.machine.devices.create",
+            HttpMethod::Post,
+            "/v1/organizations/{organization_id}/devices",
+            "organization.machine.devices.write",
+            "post(create_organization_device_handler)",
+        ),
+        (
+            "organization.machine.devices.get",
+            HttpMethod::Get,
+            "/v1/organizations/{organization_id}/devices/{device_id}",
+            "organization.machine.devices.read",
+            "get(get_organization_device_handler)",
+        ),
+        (
+            "organization.machine.devices.update",
+            HttpMethod::Put,
+            "/v1/organizations/{organization_id}/devices/{device_id}",
+            "organization.machine.devices.write",
+            "put(update_organization_device_handler)",
+        ),
+        (
+            "organization.machine.api_keys.list",
+            HttpMethod::Get,
+            "/v1/organizations/{organization_id}/principals/{principal_id}/api-keys",
+            "organization.machine.api_keys.read",
+            "get(list_organization_api_keys_handler)",
+        ),
+        (
+            "organization.machine.api_keys.create",
+            HttpMethod::Post,
+            "/v1/organizations/{organization_id}/principals/{principal_id}/api-keys",
+            "organization.machine.api_keys.write",
+            "post(create_organization_api_key_handler)",
+        ),
+        (
+            "organization.machine.api_keys.rotate",
+            HttpMethod::Post,
+            "/v1/organizations/{organization_id}/principals/{principal_id}/api-keys/{key_id}/rotate",
+            "organization.machine.api_keys.write",
+            "post(rotate_organization_api_key_handler)",
+        ),
+        (
+            "organization.machine.api_keys.revoke",
+            HttpMethod::Delete,
+            "/v1/organizations/{organization_id}/principals/{principal_id}/api-keys/{key_id}",
+            "organization.machine.api_keys.write",
+            "delete(revoke_organization_api_key_handler)",
+        ),
+    ];
+
+    for (operation_id, method, path_template, permission, route_declaration) in expected {
+        let entry = registry
+            .find_by_operation_id(operation_id)
+            .unwrap_or_else(|| {
+                panic!("organization machine operation must be registered: {operation_id}")
+            });
+        assert_eq!(entry.method, method);
+        assert_eq!(entry.path_template, path_template);
+        assert_eq!(entry.access_type, AccessType::User);
+        assert_eq!(entry.required_permissions, [permission]);
+        assert_eq!(entry.organization_scope.as_str(), "active");
+        assert_eq!(entry.application_scope, "client");
+        assert_eq!(entry.handler_module, "src/routes/machine.rs");
+        assert_eq!(entry.mount_constructor, "organization_machine_routes");
+        assert_eq!(entry.route_declaration, route_declaration);
+        assert_eq!(entry.runtime_policy, "user_authorization_middleware");
+        assert_eq!(entry.status, RegistryStatus::Active);
+    }
 }
 
 #[test]
@@ -905,7 +988,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 242);
+    assert_eq!(registry.entries.len(), 250);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.access_type {
@@ -954,7 +1037,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 242);
+    assert_eq!(registry.entries.len(), 250);
 
     for entry in &registry.entries {
         let path = entry

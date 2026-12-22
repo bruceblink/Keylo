@@ -2576,6 +2576,142 @@
       "runtime_policy": "user_authorization_middleware"
     },
     {
+      "operation_id": "organization.machine.devices.list",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/devices",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.machine.devices.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "organization_machine_routes",
+      "route_declaration": "get(list_organization_devices_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.machine.devices.create",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/devices",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.machine.devices.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "organization_machine_routes",
+      "route_declaration": "post(create_organization_device_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.machine.devices.get",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/devices/{device_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.machine.devices.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "organization_machine_routes",
+      "route_declaration": "get(get_organization_device_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.machine.devices.update",
+      "method": "PUT",
+      "path_template": "/v1/organizations/{organization_id}/devices/{device_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.machine.devices.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "organization_machine_routes",
+      "route_declaration": "put(update_organization_device_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.machine.api_keys.list",
+      "method": "GET",
+      "path_template": "/v1/organizations/{organization_id}/principals/{principal_id}/api-keys",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.machine.api_keys.read"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "organization_machine_routes",
+      "route_declaration": "get(list_organization_api_keys_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.machine.api_keys.create",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/principals/{principal_id}/api-keys",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.machine.api_keys.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "organization_machine_routes",
+      "route_declaration": "post(create_organization_api_key_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.machine.api_keys.rotate",
+      "method": "POST",
+      "path_template": "/v1/organizations/{organization_id}/principals/{principal_id}/api-keys/{key_id}/rotate",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.machine.api_keys.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "organization_machine_routes",
+      "route_declaration": "post(rotate_organization_api_key_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
+      "operation_id": "organization.machine.api_keys.revoke",
+      "method": "DELETE",
+      "path_template": "/v1/organizations/{organization_id}/principals/{principal_id}/api-keys/{key_id}",
+      "access_type": "user",
+      "required_permissions": [
+        "organization.machine.api_keys.write"
+      ],
+      "organization_scope": "active",
+      "application_scope": "client",
+      "handler_module": "src/routes/machine.rs",
+      "mount_constructor": "organization_machine_routes",
+      "route_declaration": "delete(revoke_organization_api_key_handler)",
+      "source_path": "src/routes/machine.rs",
+      "status": "active",
+      "runtime_policy": "user_authorization_middleware"
+    },
+    {
       "operation_id": "platform.organization.departments.list",
       "method": "GET",
       "path_template": "/v1/admin/organizations/{organization_id}/departments",

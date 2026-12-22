@@ -305,6 +305,20 @@ middleware。已有 API key rotate/revoke 的 human route operation 继续使用
 六个 generic machine operation 及两个既有 human API key operation。本切片只补齐 registry
 和逐方法 PDP 映射，不改变 machine/global 或组织 scope 行为。
 
+## Organization machine operation registry
+
+`organization_machine_routes` 的八个实际 HTTP operation 已登记稳定
+`organization.machine.*` operation id，使用 `user` access type、`active` organization scope、
+`client` application scope 和 `user_authorization_middleware`。device 列表/创建/读取/更新以及
+organization machine Principal 的 API key 列表/创建/轮换/撤销均保留 signed active organization
+context，并由 handler 继续实时核验 owner/admin delegated membership、目标 Principal scope 和
+近期 MFA。registry 只描述运行边界，不把 API key secret 写入登记数据，也不改变跨组织或停用组织的
+失败关闭语义。
+
+`organization_machine_routes_have_explicit_user_policy_metadata` 覆盖全部八个 method/path/
+handler 组合，operation PDP 继续要求 organization id，既有 organization machine HTTP integration
+继续覆盖跨组织 device/API key 拒绝、scope 不可迁移、key rotation 和 revoke 行为。
+
 ## OIDC admin operation registry
 
 `admin_routes` 的四个 generic platform OIDC 管理路由已分别登记 list/create/get/update
