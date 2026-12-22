@@ -20,7 +20,7 @@
 
 本文只整理当前源码中的安全入口、数据流和已存在的保护措施。本文不授予生产访问权限，不声明新协议已经支持，也不替代实际互操作验收。证据来自源码、现有 Rust 测试、隔离 Docker Compose 验收和当前部署文档。未执行生产网络、生产凭据、外部 CA、真实代理或真实工作负载身份测试。
 
-T0 的当前目标是冻结威胁模型、依赖审查范围、可复现测量环境和最小安全不变量。T1.1 在验证配置后将 Rustls `ServerConfig` 接入公开 TLS listener；`TLS_ENABLED=false` 保留原有 HTTP listener 和默认端口。独立 `MtlsListener` 仅作为未挂载的传输边界；未完成的 URI SAN/TrustDomain/Principal 映射、CA 或 PKI 能力不得写入 Discovery、API 参考、部署能力清单或 Release 说明。
+T0 的当前目标是冻结威胁模型、依赖审查范围、可复现测量环境和最小安全不变量。T1.1 在验证配置后将 Rustls `ServerConfig` 接入公开 TLS listener；`TLS_ENABLED=false` 保留原有 HTTP listener 和默认端口。独立 `MtlsListener` 仅作为未挂载的传输边界；未完成的 URI SAN candidate 到 TrustDomain/Principal 的映射、CA 或 PKI 能力不得写入 Discovery、API 参考、部署能力清单或 Release 说明。
 
 ## 2. 当前系统入口盘点
 
@@ -142,7 +142,7 @@ T0 的文档、依赖审查、威胁模型、证书负例和 Rust 基线证据�
 5. 固定测量环境、负载命令、p50/p95/p99、CPU/内存、连接池/锁等待和故障预算记录格式。
 6. 为 T1 TLS listener 和人类管理身份切片定义最小差异、回滚和真实进程验收命令。
 
-配置和 listener 的局部验收证据：`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 均通过；`cargo test --locked --test tls_config -- --nocapture` 通过 8/8，`cargo test --locked --test tls_listener -- --nocapture` 通过 4/4，`cargo test --locked --test mtls_listener -- --nocapture` 通过 8/8。证据覆盖 TLS 1.3 真实 TCP 握手、明文拒绝后的继续接入、默认 HTTP 回归、独立 mTLS 合法双向握手、无证书/错误 CA/错误 EKU 拒绝、VerifiedPeerContext 摘要稳定性和握手未完成拒绝、配置错配和非法协议失败；不覆盖 URI SAN/TrustDomain/Principal 映射、业务 PeerContext 约束、完整错误主机名/过期/未知链矩阵、并发、热加载、业务路由接入、代理、数据库或外呼 TLS。
+配置和 listener 的局部验收证据：`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 均通过；`cargo test --locked --test tls_config -- --nocapture` 通过 8/8，`cargo test --locked --test tls_listener -- --nocapture` 通过 4/4，`cargo test --locked --test mtls_listener -- --nocapture` 通过 8/8，`cargo test --locked --test mtls_identity -- --nocapture` 通过 5/5。证据覆盖 TLS 1.3 真实 TCP 握手、明文拒绝后的继续接入、默认 HTTP 回归、独立 mTLS 合法双向握手、无证书/错误 CA/错误 EKU 拒绝、VerifiedPeerContext 摘要稳定性和握手未完成拒绝、严格 URI SAN candidate 解析及缺失/重复/错误组件拒绝；不覆盖 Principal/租户/应用映射、业务 PeerContext 约束、完整错误主机名/过期/未知链矩阵、并发、热加载、业务路由接入、代理、数据库或外呼 TLS。
 
 platform tabular user import/export 已接入 `human_admin_tabular_user_routes`，Docker PostgreSQL 17 + Mailpit 专项已通过：`test_admin_tabular_import_requires_human_recent_factor_and_audits` 1/1、`test_admin_tabular_export_requires_human_recent_factor_and_redacts_secrets` 1/1；测试覆盖机器拒绝、无近期因子拒绝、近期 TOTP、CSV 导入/导出、敏感字段脱敏和审计 actor。
 

@@ -119,7 +119,9 @@ T2.1 第一切片已完成独立 mTLS listener 边界：`src/mtls.rs` 提供 `Mt
 
 `VerifiedPeerContext` 只在已完成的 mTLS 握手上记录远端地址、证书链长度、leaf DER 的 SHA-256 摘要和 WebPkiClientVerifier 已完成验证的事实。该结构不解析 URI SAN、不选择 TrustDomain、不映射 Principal/租户/应用，也不授予业务权限。
 
-T2.1 剩余范围是可信 bundle 版本、显式 URI SAN—TrustDomain—Principal 映射、租户/应用约束和 machine identity 状态。后续切片继续使用合成 fixture 和真实跨进程服务，不依赖本地 CA 签发；初始化信任、缺失状态 fail closed，按 T0 上界管理过期/状态、连接隔离与排空。
+独立 `src/mtls_identity.rs` 已增加严格 URI SAN candidate 解析：使用锁定的 `x509-parser 0.18.1` 读取已验证 leaf DER，只接受唯一的 SPIFFE URI SAN，拒绝缺失/非 URI/重复/非法组件，并返回 raw URI、TrustDomain 和 workload path。该 candidate 不映射 Principal、租户、应用或权限，也不接入业务路由；`tests/mtls_identity.rs` 的 5 项测试覆盖合法 URI、DNS-only/缺失 SAN、坏 DER、多 URI/重复 URI 和非法 SPIFFE 组件。
+
+T2.1 剩余范围是可信 bundle 版本、URI SAN candidate 到 Principal/TrustDomain 的显式注册映射、租户/应用约束和 machine identity 状态。后续切片继续使用合成 fixture 和真实跨进程服务，不依赖本地 CA 签发；初始化信任、缺失状态 fail closed，按 T0 上界管理过期/状态、连接隔离与排空。
 
 切片 T2.2：通过 PEP/PDP 将证书认证结果与逐 API 的 RBAC+ABAC 链连接；完成机器证书注册/禁用/轮换数据及管理界面。只有独立验证代理链后才启用 RFC 9440 转发模式，否则继续仅原生 mTLS。
 
