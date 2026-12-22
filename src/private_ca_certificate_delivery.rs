@@ -52,6 +52,9 @@ impl VerifiedCertificateDelivery {
 pub struct VerifiedCertificateArtifact {
     chain: Vec<Vec<u8>>,
     metadata: VerifiedCertificateDelivery,
+    leaf_serial_number: String,
+    leaf_subject: String,
+    leaf_public_key_sha256: String,
 }
 
 impl VerifiedCertificateArtifact {
@@ -71,6 +74,21 @@ impl VerifiedCertificateArtifact {
     /// Return the metadata produced by the delivery validation boundary.
     pub fn metadata(&self) -> &VerifiedCertificateDelivery {
         &self.metadata
+    }
+
+    /// Return the serial number parsed from the validated leaf certificate.
+    pub fn leaf_serial_number(&self) -> &str {
+        &self.leaf_serial_number
+    }
+
+    /// Return the subject parsed from the validated leaf certificate.
+    pub fn leaf_subject(&self) -> &str {
+        &self.leaf_subject
+    }
+
+    /// Return the SPKI SHA-256 parsed from the validated leaf certificate.
+    pub fn leaf_public_key_sha256(&self) -> &str {
+        &self.leaf_public_key_sha256
     }
 
     /// Build an in-memory Rustls trust store containing only the validated root.
@@ -210,9 +228,18 @@ pub fn verify_certificate_delivery_artifact_at(
         verified_request,
         at,
     )?;
+    let leaf_der = chain.last().ok_or(CertificateDeliveryError::LeafParse)?;
+    let (remaining, leaf) =
+        X509Certificate::from_der(leaf_der).map_err(|_| CertificateDeliveryError::LeafParse)?;
+    if !remaining.is_empty() {
+        return Err(CertificateDeliveryError::LeafParse);
+    }
     Ok(VerifiedCertificateArtifact {
         chain: chain.iter().map(|der| (*der).to_vec()).collect(),
         metadata,
+        leaf_serial_number: leaf.tbs_certificate.raw_serial_as_string(),
+        leaf_subject: leaf.subject().to_string(),
+        leaf_public_key_sha256: hex::encode(Sha256::digest(leaf.public_key().raw)),
     })
 }
 

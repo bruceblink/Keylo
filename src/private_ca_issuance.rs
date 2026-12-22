@@ -20,6 +20,7 @@ use sqlx::PgPool;
 use crate::{
     db,
     models::IssuedCertificate,
+    private_ca_certificate_delivery::VerifiedCertificateArtifact,
     private_ca_csr::VerifiedCertificateRequest,
     private_ca_signer::{
         CertificateSignRequest, CertificateSignResult, RestrictedCertificateSigner,
@@ -50,6 +51,8 @@ pub enum CertificateIssuanceError {
     /// The concrete synthetic signer returned metadata different from its
     /// deterministic expected result.
     SyntheticResultMismatch,
+    /// The verified public certificate artifact and signer metadata disagree.
+    CertificateArtifactMismatch(&'static str),
 }
 
 impl fmt::Display for CertificateIssuanceError {
@@ -73,6 +76,10 @@ impl fmt::Display for CertificateIssuanceError {
             Self::SyntheticResultMismatch => {
                 formatter.write_str("private_ca_issuance_synthetic_result_mismatch")
             }
+            Self::CertificateArtifactMismatch(field) => write!(
+                formatter,
+                "private_ca_issuance_certificate_artifact_mismatch:{field}"
+            ),
         }
     }
 }
@@ -86,7 +93,8 @@ impl Error for CertificateIssuanceError {
             | Self::PublicKeyDigestMismatch
             | Self::OrderBindingMismatch(_)
             | Self::InvalidValidity
-            | Self::SyntheticResultMismatch => None,
+            | Self::SyntheticResultMismatch
+            | Self::CertificateArtifactMismatch(_) => None,
         }
     }
 }
@@ -140,6 +148,59 @@ pub async fn submit_synthetic_certificate_issuance(
         return Err(CertificateIssuanceError::SyntheticResultMismatch);
     }
     db::record_synthetic_issued_certificate(
+        pool,
+        sign_request,
+        verified_request,
+        signed.serial_number(),
+        signed.certificate_sha256(),
+        not_before,
+        not_after,
+    )
+    .await
+    .map_err(CertificateIssuanceError::Database)
+}
+
+/// Submit metadata from a real signer only after its public certificate
+/// artifact has passed chain, subject, and SPKI validation.
+///
+/// The artifact is not persisted. Its leaf serial and digest are compared with
+/// the signer result before the external-provider transaction is started. This
+/// prevents a metadata-only response from being marked issued without a
+/// matching public certificate.
+pub async fn submit_verified_certificate_issuance(
+    pool: &PgPool,
+    sign_request: &CertificateSignRequest,
+    verified_request: &VerifiedCertificateRequest,
+    signed: &CertificateSignResult,
+    artifact: &VerifiedCertificateArtifact,
+    not_before: NaiveDateTime,
+    not_after: NaiveDateTime,
+) -> Result<IssuedCertificate, CertificateIssuanceError> {
+    if not_after <= not_before {
+        return Err(CertificateIssuanceError::InvalidValidity);
+    }
+    validate_request_binding(sign_request, verified_request)?;
+    if artifact.leaf_subject() != verified_request.subject() {
+        return Err(CertificateIssuanceError::CertificateArtifactMismatch(
+            "subject",
+        ));
+    }
+    if artifact.leaf_public_key_sha256() != verified_request.public_key_sha256() {
+        return Err(CertificateIssuanceError::CertificateArtifactMismatch(
+            "public_key_sha256",
+        ));
+    }
+    if artifact.metadata().leaf_sha256() != signed.certificate_sha256() {
+        return Err(CertificateIssuanceError::CertificateArtifactMismatch(
+            "certificate_sha256",
+        ));
+    }
+    if artifact.leaf_serial_number() != signed.serial_number() {
+        return Err(CertificateIssuanceError::CertificateArtifactMismatch(
+            "serial_number",
+        ));
+    }
+    db::record_verified_issued_certificate(
         pool,
         sign_request,
         verified_request,

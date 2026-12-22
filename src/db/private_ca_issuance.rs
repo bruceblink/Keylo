@@ -1,10 +1,11 @@
-//! Atomic persistence for the metadata-only synthetic issuance boundary.
+//! Atomic persistence for metadata-only private CA issuance boundaries.
 //!
 //! The caller has already checked the CSR proof of possession and the signer
 //! result. This module re-checks the order's canonical database context while
 //! holding the order row lock, then advances the order and inserts the issued
 //! metadata in the same transaction. No certificate bytes or private key
-//! material are accepted here.
+//! material are accepted here. Synthetic and verified external provider paths
+//! remain separate at the public API boundary.
 
 use anyhow::{bail, Result};
 use chrono::NaiveDateTime;
@@ -35,13 +36,65 @@ pub async fn record_synthetic_issued_certificate(
     not_before: NaiveDateTime,
     not_after: NaiveDateTime,
 ) -> Result<IssuedCertificate> {
+    record_issued_certificate_for_provider(
+        pool,
+        sign_request,
+        verified_request,
+        IssuanceValues {
+            serial_number,
+            certificate_sha256,
+            not_before,
+            not_after,
+        },
+        "synthetic",
+    )
+    .await
+}
+
+/// Atomically validate and persist one verified real-signer result.
+///
+/// The caller must validate the public certificate artifact and bind its
+/// serial/digest to the signer result before entering this metadata-only
+/// transaction. This function only accepts an external provider row; the
+/// synthetic path remains separate and explicit.
+pub(crate) async fn record_verified_issued_certificate(
+    pool: &PgPool,
+    sign_request: &CertificateSignRequest,
+    verified_request: &VerifiedCertificateRequest,
+    serial_number: &str,
+    certificate_sha256: &str,
+    not_before: NaiveDateTime,
+    not_after: NaiveDateTime,
+) -> Result<IssuedCertificate> {
+    record_issued_certificate_for_provider(
+        pool,
+        sign_request,
+        verified_request,
+        IssuanceValues {
+            serial_number,
+            certificate_sha256,
+            not_before,
+            not_after,
+        },
+        "external",
+    )
+    .await
+}
+
+async fn record_issued_certificate_for_provider(
+    pool: &PgPool,
+    sign_request: &CertificateSignRequest,
+    verified_request: &VerifiedCertificateRequest,
+    values: IssuanceValues<'_>,
+    expected_provider_type: &str,
+) -> Result<IssuedCertificate> {
     let input = IssuanceInput::new(
         sign_request,
         verified_request,
-        serial_number,
-        certificate_sha256,
-        not_before,
-        not_after,
+        values.serial_number,
+        values.certificate_sha256,
+        values.not_before,
+        values.not_after,
     )?;
     let mut transaction = pool.begin().await?;
     crate::db::set_global_scope(&mut transaction).await?;
@@ -62,10 +115,17 @@ pub async fn record_synthetic_issued_certificate(
         .as_deref()
         .ok_or_else(|| anyhow::anyhow!("private_ca_issuance_order_binding_mismatch:provider"))?;
     let provider = load_provider(&mut transaction, provider_id).await?;
-    validate_provider(&order, &provider)?;
+    validate_provider(&order, &provider, expected_provider_type)?;
     let row = insert_issued(&mut transaction, &order, &input).await?;
     transaction.commit().await?;
     Ok(row)
+}
+
+struct IssuanceValues<'a> {
+    serial_number: &'a str,
+    certificate_sha256: &'a str,
+    not_before: NaiveDateTime,
+    not_after: NaiveDateTime,
 }
 
 struct IssuanceInput {
@@ -310,11 +370,15 @@ async fn load_provider(
     })
 }
 
-fn validate_provider(order: &CertificateOrder, provider: &ProviderContext) -> Result<()> {
+fn validate_provider(
+    order: &CertificateOrder,
+    provider: &ProviderContext,
+    expected_provider_type: &str,
+) -> Result<()> {
     if provider.tenant_id != order.tenant_id
         || provider.organization_id != order.organization_id
         || provider.trust_domain_id != order.trust_domain_id
-        || provider.provider_type != "synthetic"
+        || provider.provider_type != expected_provider_type
         || !matches!(provider.status.as_str(), "registered" | "enabled")
     {
         bail!("private_ca_issuance_order_binding_mismatch:issuer_provider");
