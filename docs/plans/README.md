@@ -1,6 +1,6 @@
 # 开发计划入口
 
-2026-12-21：rc.2 发布验收已完成。Keylo 3.0 采用全新安装范围，当前核心验收以本机 Docker、PostgreSQL 17、Mailpit 和 Rust 测试为准。T0–T7 是后续设计路线；生产部署、历史数据迁移和受控生产窗口不作为当前 K10/T0 阻塞。K0–K10 历史证据保留，K11 真实消费者迁移保持 defer/未启动，不阻塞全新安装核心。当前主线已完成 T1.2、T2.1/T2.2 运行边界、T3 certificate-bound service token 切片和 T4.1 metadata-only 私有 CA 核心及 human admin API，并按独立功能验收、提交和推送。T3 的跨主机、双 OS、生产 CA/信任分发和完整互操作仍未验收；T4.1 尚未接入真实 signer、PEM、根/中间 CA、RootCertStore 或 KMS/HSM。下一主线进入 T4.2 CSR/证书策略和合成 signer。以下 K 阶段条目是历史验收记录。
+2026-12-21：rc.2 发布验收已完成。Keylo 3.0 采用全新安装范围，当前核心验收以本机 Docker、PostgreSQL 17、Mailpit 和 Rust 测试为准。T0–T7 是后续设计路线；生产部署、历史数据迁移和受控生产窗口不作为当前 K10/T0 阻塞。K0–K10 历史证据保留，K11 真实消费者迁移保持 defer/未启动，不阻塞全新安装核心。当前主线已完成 T1.2、T2.1/T2.2 运行边界、T3 certificate-bound service token 切片、T4.1 metadata-only 私有 CA 核心及 human admin API，以及 T4.2 纯证书策略边界，并按独立功能验收、提交和推送。T3 的跨主机、双 OS、生产 CA/信任分发和完整互操作仍未验收；T4.1/T4.2 尚未接入真实 signer、PEM、根/中间 CA、RootCertStore 或 KMS/HSM。下一步是 T4.2 合成 signer 与真实 CA 互操作。以下 K 阶段条目是历史验收记录。
 
 - [Keylo 统一身份、访问与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)：当前新增研发、阶段门禁与证据清单。
 - [Keylo 统一身份、访问与信任架构规范](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)：TLS/mTLS、工作负载身份、私有 PKI 目标设计。
@@ -11,7 +11,8 @@
 - **T3 certificate-bound service token 已完成本机范围**：`x5t#S256`、machine service token、`certificate_auth_required`、当前 binding 生命周期检查、标准 machine OAuth client_credentials、machine OAuth Discovery、双证书 rotation、service introspection active/cnf、blacklist inactive 和资源拒绝矩阵均已实现并通过 PostgreSQL 17 + OpenSSL 验收。公开 `/v1/service/token` 和公开 OIDC Discovery 保持现有行为。
 - **T3 未完成边界**：跨主机、双 OS、生产 CA/信任分发、真实外部工具互操作、多个资源服务器和生产撤销传播仍未验收。不得将本机证据写成生产可用结论。
 - **T4.1 已完成本机范围**：metadata-only 的 TrustDomain、CertificateProfile、IssuerProvider、Enrollment、CertificateOrder、IssuedCertificate 和 Revocation 持久模型，以及 human admin private CA API 已接入。fresh PostgreSQL 17 HTTP 验收 1/1 通过，覆盖 machine token 403、人类管理员完整生命周期 200、重复 enrollment 幂等和跨组织拒绝。真实 signer、PEM、根/中间 CA、RootCertStore、KMS/HSM 和生产证书交付仍未接入。
-- **下一项**：进入 **T4.2 CSR/证书策略和合成 signer**，先实现 profile 约束、SAN/EKU/key usage/Basic Constraints/validity 校验与受限 `CertificateSignRequest` 转换，再用合成 signer 完成本机 PostgreSQL 17 验收；不接触生产根、生产私钥或生产 KMS。
+- **T4.2 纯策略边界已完成**：profile 的 SAN/EKU/key usage/Basic Constraints/validity/trust-domain 约束和 wildcard 拒绝已实现，并转换为受限 `CertificateSignRequest`。该切片只使用纯 Rust 测试，不接触真实 signer、PEM、根/中间 CA、RootCertStore、KMS/HSM 或生产证书交付。
+- **下一项**：实现 T4.2 合成 signer，再验证真实 CA 互操作；继续保持生产根、生产私钥和生产 KMS 不接入。
 
 - [Keylo 与 Keystone Phoenix 合并迁移开发计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)：K0–K11 的线性实施与验收。
 - [Keylo Platform 3.0 总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)：目标架构与安全边界。
