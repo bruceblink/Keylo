@@ -34,6 +34,21 @@
       "runtime_policy": "public_protocol_handler_check"
     },
     {
+      "operation_id": "service.token.issue",
+      "method": "POST",
+      "path_template": "/v1/service/token",
+      "access_type": "public",
+      "required_permissions": [],
+      "organization_scope": "none",
+      "application_scope": "client",
+      "handler_module": "src/routes/service.rs",
+      "mount_constructor": "service_public_routes",
+      "route_declaration": "post(service_token)",
+      "source_path": "src/routes/service.rs",
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
+    },
+    {
       "operation_id": "authorization.check",
       "method": "POST",
       "path_template": "/v1/authorize/check",

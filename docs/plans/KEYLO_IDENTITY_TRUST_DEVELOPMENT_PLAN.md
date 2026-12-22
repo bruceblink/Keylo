@@ -68,6 +68,8 @@ OIDC admin 的 4 个 platform generic CRUD 路由已完成 operation registry �
 
 customer-support 的六个实际 route operation 已完成 registry 与逐方法 PDP 分类：context issue 使用 `user` access type、`client` application scope、空 organization scope 和 `user_authorization_middleware`，只允许当前 support Principal 将有效 grant 交换为 5 分钟内且不超过 grant 到期时间的 support token；organization、memberships、resources、authorization audit logs 和 refresh sessions 使用 `customer_support` access type、`support` application scope、path organization scope 和 `customer_support_auth_middleware`。读取 handler 继续按 customer-support token、目标 organization 和 grant 中的单项 read operation 做实时检查，并对跨组织、撤销、过期、主体停用和审计写入失败保持拒绝。
 
+公开服务 token 签发入口 `POST /v1/service/token` 已登记为 `service.token.issue`，使用 `public` access type、`client` application scope、空 required permissions 和 `public_protocol_handler_check`。该登记只覆盖入口的 operation/PDP 分类；服务处理器继续核验 service credentials、速率限制、服务客户端状态和 live organization context，因此不表示匿名请求可以签发 token。service introspection 仍由独立的 service token middleware、audience、scope 和 live service 检查保护。
+
 OAuth generic admin 的 6 个实际 provider/account/link 路由已完成 operation registry 与逐方法 PDP 映射，使用 `platform.oauth.providers.read/write` 和 `platform.oauth.accounts.read/write`；provider get/update/delete 的既有 route group 与 human boundary 保持原边界。
 
 authorization routes 的四个授权入口已完成 operation registry 与 PDP 分类；入口保持 `public_operation_pdp_middleware`，由 handler 继续核验 Bearer、service token 或受限 machine API key，并执行主体/组织边界检查。该 registry public/client 标识不表示匿名可用。

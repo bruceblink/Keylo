@@ -94,6 +94,7 @@ fn public_and_protocol_candidates_are_active_with_explicit_protocol_policy() {
         .collect::<HashSet<_>>();
     assert!(operation_ids.contains("public.health.read"));
     assert!(operation_ids.contains("auth.token.issue"));
+    assert!(operation_ids.contains("service.token.issue"));
 
     for entry in public_entries {
         assert_eq!(entry.status, RegistryStatus::Active);
@@ -110,6 +111,26 @@ fn public_and_protocol_candidates_are_active_with_explicit_protocol_policy() {
             entry.operation_id
         );
     }
+}
+
+#[test]
+fn service_token_issue_has_explicit_protocol_policy() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entry = registry
+        .find_by_operation_id("service.token.issue")
+        .expect("service token issue operation must be registered");
+
+    assert_eq!(entry.method, HttpMethod::Post);
+    assert_eq!(entry.path_template, "/v1/service/token");
+    assert_eq!(entry.access_type, AccessType::Public);
+    assert!(entry.required_permissions.is_empty());
+    assert_eq!(entry.organization_scope.as_str(), "none");
+    assert_eq!(entry.application_scope, "client");
+    assert_eq!(entry.handler_module, "src/routes/service.rs");
+    assert_eq!(entry.mount_constructor, "service_public_routes");
+    assert_eq!(entry.route_declaration, "post(service_token)");
+    assert_eq!(entry.runtime_policy, "public_protocol_handler_check");
+    assert_eq!(entry.status, RegistryStatus::Active);
 }
 
 #[test]
@@ -1232,7 +1253,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 260);
+    assert_eq!(registry.entries.len(), 261);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.access_type {
@@ -1281,7 +1302,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 260);
+    assert_eq!(registry.entries.len(), 261);
 
     for entry in &registry.entries {
         let path = entry

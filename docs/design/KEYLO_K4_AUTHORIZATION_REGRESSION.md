@@ -372,6 +372,18 @@ group。
 account 的方法/路径组合。现有 OAuth integration tests 继续覆盖 provider create/list、账户
 关联拒绝、state 单次消费、update 和 delete。
 
+## Service token issue operation registry
+
+`service_public_routes` 的 `POST /v1/service/token` 已登记为
+`service.token.issue`。该入口使用 `public` access type、`client` application scope、空
+权限和 `public_protocol_handler_check`，因为入口层只负责路由分类；处理器仍必须核验
+`service_id`、`service_secret`、速率限制、服务客户端状态和组织上下文。`public`/`client`
+登记不表示匿名请求可以签发 token。
+
+`service_token_issue_has_explicit_protocol_policy` 和全量 operation PDP 回归覆盖该 method/path
+组合。服务 token introspection 继续使用独立的 service token middleware、scope、audience 和
+live service 检查；本切片不改变 token 签发或内省的业务语义。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：
