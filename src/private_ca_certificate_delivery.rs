@@ -8,6 +8,7 @@
 
 use std::{error::Error, fmt};
 
+use rustls::{pki_types::CertificateDer, RootCertStore};
 use sha2::{Digest, Sha256};
 use x509_parser::prelude::{ASN1Time, FromDer, X509Certificate};
 
@@ -54,6 +55,14 @@ pub struct VerifiedCertificateArtifact {
 }
 
 impl VerifiedCertificateArtifact {
+    /// Return the owned root DER that can be used as a trust anchor.
+    pub fn root_der(&self) -> &[u8] {
+        self.chain
+            .first()
+            .map(Vec::as_slice)
+            .expect("verified artifact must contain a root certificate")
+    }
+
     /// Return the owned root-to-leaf DER chain.
     pub fn chain_der(&self) -> &[Vec<u8>] {
         &self.chain
@@ -62,6 +71,18 @@ impl VerifiedCertificateArtifact {
     /// Return the metadata produced by the delivery validation boundary.
     pub fn metadata(&self) -> &VerifiedCertificateDelivery {
         &self.metadata
+    }
+
+    /// Build an in-memory Rustls trust store containing only the validated root.
+    ///
+    /// Intermediate and leaf certificates remain delivery artifacts. They are
+    /// not trust anchors and are intentionally excluded from this store.
+    pub fn build_root_store(&self) -> Result<RootCertStore, CertificateDeliveryError> {
+        let mut roots = RootCertStore::empty();
+        roots
+            .add(CertificateDer::from(self.root_der().to_vec()))
+            .map_err(|_| CertificateDeliveryError::RootStore)?;
+        Ok(roots)
     }
 }
 
@@ -75,6 +96,7 @@ pub enum CertificateDeliveryError {
     LeafParse,
     LeafSubjectMismatch,
     LeafPublicKeyDigestMismatch,
+    RootStore,
     Chain(CertificateChainError),
 }
 
@@ -97,6 +119,7 @@ impl fmt::Display for CertificateDeliveryError {
             Self::LeafPublicKeyDigestMismatch => {
                 formatter.write_str("private_ca_delivery_leaf_public_key_digest_mismatch")
             }
+            Self::RootStore => formatter.write_str("private_ca_delivery_root_store_invalid"),
             Self::Chain(error) => write!(formatter, "private_ca_delivery_chain:{error}"),
         }
     }
@@ -111,7 +134,8 @@ impl Error for CertificateDeliveryError {
             | Self::LeafDigestMismatch
             | Self::LeafParse
             | Self::LeafSubjectMismatch
-            | Self::LeafPublicKeyDigestMismatch => None,
+            | Self::LeafPublicKeyDigestMismatch
+            | Self::RootStore => None,
         }
     }
 }

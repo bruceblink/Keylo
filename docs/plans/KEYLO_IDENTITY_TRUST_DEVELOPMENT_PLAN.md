@@ -223,6 +223,8 @@ T4.2 合成结果边界已完成：`src/private_ca_synthetic_signer.rs` 提供 `
 
 该 T4.2 追加切片仍未完成真实生产 CA/signer/provider、RootCertStore 运行时接入、生产 PEM/DER 或 HTTP 证书交付、跨用户/跨主机权限和对端身份、Windows named pipe、进程沙箱、操作系统或硬件故障恢复以及 KMS/HSM 互操作。
 
+本次追加 T4.2 artifact 到 RootCertStore 的内存边界：`VerifiedCertificateArtifact::root_der` 返回已验证链的 root DER，`build_root_store` 只把该 root 加入 Rustls `RootCertStore`，不把 intermediate 或 leaf 当作 trust anchor。目标 Rust 测试验证 root 顺序和 store 长度为 1；该 API 不查询数据库，不执行文件监视或 listener 热加载，不跨进程分发，也不代表生产信任更新或撤销收敛。
+
 本次新增 T4.2 受限 metadata-only 提交切片：`src/private_ca_issuance.rs` 的 `prepare_certificate_issuance` 在通用 `RestrictedCertificateSigner` 边界执行 subject 和 CSR SPKI `public_key_sha256` 一致性检查；`submit_synthetic_certificate_issuance` 只接受 `SyntheticCertificateSigner`，先比较确定性 signer 结果，再调用 `src/db/private_ca_issuance.rs` 的单事务提交函数。提交函数锁定 order，核对 `request_digest`、enrollment subject/profile/trust-domain/provider、scope、provider 类型和状态、profile/domain 生命周期及 validity，再将 order 从 pending/processing 更新为 issued 并插入 metadata。已加入纯 Rust subject mismatch、public-key digest mismatch、signer unavailable fail-closed、result mapping 和 invalid-validity 测试。`tests/private_ca_issuance.rs` 的 PostgreSQL 17 ignored 验收已在隔离 Docker 数据库中执行并通过 1/1，覆盖真实 CSR fixture、verify_csr、SyntheticCertificateSigner、order pending→issued、exact replay 和变更 replay 不重复写入；脚本全量路由断言失败不影响该目标测试的结果。
 
 该提交切片只保存 serial、`certificate_sha256`、subject 和 validity 等 metadata。它不生成或保存 DER/PEM，不验证或声称 `certificate_sha256` 对应真实证书。真实生产 CA/signer/provider、RootCertStore 运行时接入、生产证书交付、跨用户/跨主机权限、操作系统或硬件故障恢复和 KMS/HSM 互操作仍未完成。

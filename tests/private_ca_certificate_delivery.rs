@@ -164,6 +164,24 @@ fn artifact_owns_verified_public_der_chain_and_metadata() {
 }
 
 #[test]
+fn artifact_builds_a_root_store_from_the_root_only() {
+    let artifact = verify_certificate_delivery_artifact_at(
+        &valid_chain(),
+        LEAF_SHA256,
+        &verified_request(),
+        validation_time(),
+    )
+    .expect("verified public chain must produce an artifact");
+
+    let roots = artifact
+        .build_root_store()
+        .expect("validated root must build a trust store");
+    assert_eq!(artifact.root_der(), ROOT_DER);
+    assert_eq!(artifact.chain_der().len(), 3);
+    assert_eq!(roots.len(), 1, "only the root may become a trust anchor");
+}
+
+#[test]
 fn artifact_reuses_fail_closed_metadata_binding() {
     let mut request = verified_request();
     request.subject = "CN=Unexpected Leaf, O=Keylo Test".to_owned();
