@@ -422,6 +422,17 @@ JIT membership 的检查。
 `identity_public_routes_have_explicit_protocol_policy` 和全量 operation PDP 回归覆盖两个
 method/path 组合。本切片不改变上游登录、callback state 消费或外部身份映射的现有语义。
 
+## Legacy OAuth public operation registry
+
+`oauth_public_routes` 的两个入口已登记为 `oauth.login` 和 `oauth.callback`，完整路径分别为
+`/v1/auth/oauth/login/{provider}` 与 `/v1/auth/oauth/callback/{provider}`。两个入口使用
+`public` access type、`client` application scope、空权限和 `public_protocol_handler_check`；
+嵌套挂载前缀已经写入完整 path template，入口分类不替代处理器对 provider、state、redirect
+和一次性 OAuth transaction 的检查。
+
+`oauth_public_routes_have_explicit_protocol_policy` 和全量 operation PDP 回归覆盖两个
+method/path 组合。本切片不改变 legacy OAuth login、callback、state 消费或失败响应语义。
+
 ## Service、Setup 和公开协议边界
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：

@@ -334,6 +334,36 @@
       "runtime_policy": "public_protocol_handler_check"
     },
     {
+      "operation_id": "oauth.login",
+      "method": "GET",
+      "path_template": "/v1/auth/oauth/login/{provider}",
+      "access_type": "public",
+      "required_permissions": [],
+      "organization_scope": "none",
+      "application_scope": "client",
+      "handler_module": "src/routes/oauth.rs",
+      "mount_constructor": "oauth_public_routes",
+      "route_declaration": "get(oauth_login)",
+      "source_path": "src/routes/oauth.rs",
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
+    },
+    {
+      "operation_id": "oauth.callback",
+      "method": "GET",
+      "path_template": "/v1/auth/oauth/callback/{provider}",
+      "access_type": "public",
+      "required_permissions": [],
+      "organization_scope": "none",
+      "application_scope": "client",
+      "handler_module": "src/routes/oauth.rs",
+      "mount_constructor": "oauth_public_routes",
+      "route_declaration": "get(oauth_callback)",
+      "source_path": "src/routes/oauth.rs",
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
+    },
+    {
       "operation_id": "authorization.check",
       "method": "POST",
       "path_template": "/v1/authorize/check",

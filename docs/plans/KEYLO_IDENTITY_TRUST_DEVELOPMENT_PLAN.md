@@ -70,6 +70,8 @@ OIDC admin 的 4 个 platform generic CRUD 路由已完成 operation registry �
 
 `identity_public_routes` 的两个上游 OIDC 入口已登记为 `identity.upstream.login` 和 `identity.upstream.callback`。两个入口统一使用 `public` access type、`client` application scope、空 required permissions 和 `public_protocol_handler_check`；处理器继续核验 active identity source、source name、PKCE state、nonce、callback code/error 和 JIT membership。登记不表示匿名请求可以跳过上游身份协议校验。
 
+legacy OAuth `oauth_public_routes` 的两个入口已登记为 `oauth.login` 和 `oauth.callback`，完整路径分别为 `/v1/auth/oauth/login/{provider}` 与 `/v1/auth/oauth/callback/{provider}`。两个入口统一使用 `public` access type、`client` application scope、空 required permissions 和 `public_protocol_handler_check`；处理器继续核验 provider、state、redirect 和一次性 OAuth transaction，登记不表示匿名请求可以绕过 OAuth 协议校验。
+
 customer-support 的六个实际 route operation 已完成 registry 与逐方法 PDP 分类：context issue 使用 `user` access type、`client` application scope、空 organization scope 和 `user_authorization_middleware`，只允许当前 support Principal 将有效 grant 交换为 5 分钟内且不超过 grant 到期时间的 support token；organization、memberships、resources、authorization audit logs 和 refresh sessions 使用 `customer_support` access type、`support` application scope、path organization scope 和 `customer_support_auth_middleware`。读取 handler 继续按 customer-support token、目标 organization 和 grant 中的单项 read operation 做实时检查，并对跨组织、撤销、过期、主体停用和审计写入失败保持拒绝。
 
 公开服务 token 签发入口 `POST /v1/service/token` 已登记为 `service.token.issue`，使用 `public` access type、`client` application scope、空 required permissions 和 `public_protocol_handler_check`。该登记只覆盖入口的 operation/PDP 分类；服务处理器继续核验 service credentials、速率限制、服务客户端状态和 live organization context，因此不表示匿名请求可以签发 token。service introspection 仍由独立的 service token middleware、audience、scope 和 live service 检查保护。
