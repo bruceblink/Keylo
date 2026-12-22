@@ -145,6 +145,8 @@ T2.2 的独立路由边界已先行完成：`AccessType::Machine` 使用稳定�
 
 退出：两个 OS 进程实际双向握手及业务访问。证书正确但无权限、无 cert、坏签名、过期/未生效、错误锚、错误 EKU、错误 SAN、跨 tenant/domain/environment、冒充 Principal、伪造 header、未注册 workload、撤销/禁用、连接复用、数据库/信任源中断均有负例；恶意情况下受保护操作为零。对外证书状态语义和撤销延迟明确且实际测量。合成 Go/Rust 参考服务验证，不使用 ForgeLab。
 
+`src/mtls_trust_bundle_runtime.rs` 已提供显式 trust bundle 版本容器：调用方提交递增版本、scope、TrustDomain 和 PEM bundle；组件复用 `mtls_trust_bundle` 的 PEM、hash、证书数量、重复 DER 和 RootCertStore 校验，成功后原子替换 snapshot，失败时保留旧 bundle。`tests/mtls_trust_bundle_runtime.rs` 3/3 已通过，覆盖首次/递增发布、旧版本与 scope/TrustDomain mismatch、坏 bundle 保留旧状态以及并发 snapshot。该容器不接入数据库 trust bundle 选择、文件监视、自动热加载或跨进程分发。
+
 ## 5. T3 — OAuth 2.0 mTLS 与证书绑定 Token
 
 实现 RFC 8705 tls_client_auth、client_credentials 及 certificate-bound access token；注册/验证 client_id 及证书身份，检查 cnf.x5t#S256、Token audience/expiry/scope 及真实对端证明。对已启用 certificate-required 客户端禁用其他认证方法回退。只更新实际实现且验收的 Discovery 元数据与 endpoint aliases。
@@ -184,6 +186,8 @@ T2.2 的独立路由边界已先行完成：`AccessType::Machine` 使用稳定�
 在 PR 记录目标、基线 SHA、最小差异、威胁项/需求 ID、风险与回滚、精确复跑命令、依赖版本、真实日志/退出码、可核验 CI 链接及 main 独立证据。为 TLS、证书、身份、Token、授权、信任分发和 signer 各维度登记输入、预期、实际、通过/失败/未执行（及原因）；固定合成证书、受控时间、固定序列种子且标明仅测试使用。证书私钥、生产配置/日志敏感值不上传。记录测量环境、原始脱敏指标和阈值对照；差异须可复现。阶段退出记录包括未解决问题、范围及责任人；不得把跳过、仅编译通过、模拟或静态扫描描述为运行验收。
 
 消费者未来另行登记：仓库和精确 SHA、真实调用位置及链、运行责任方、协议/业务语义、目标 Keylo 接口约定与重新接入/退役决定、合成/真实非生产验证、待授权生产证据、回滚条件和撤销验证；未知生产消费者 manual-review，ForgeLab defer。没有历史接口兼容实施任务。任何实际跨仓库修改及生产迁移必须另行授权。
+
+当前 RootCertStore 运行时范围只支持显式 publish/snapshot。数据库驱动版本选择、文件监视热加载、跨主机分发、旧连接排空和完整 T5 轮换仍未完成。
 
 ## 11. 当前下一步
 
