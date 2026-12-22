@@ -233,6 +233,10 @@ T4.2 合成结果边界已完成：`src/private_ca_synthetic_signer.rs` 提供 `
 
 IPC 模块不负责 socket 目录、文件权限、对端进程身份、stale socket 清理、服务账户或进程沙箱。部署调用方必须使用受限目录和 ACL（至少只允许 control-plane 与 signer 服务账户访问），让 signer 运行在独立进程和最小权限账户中，并禁止把该 Unix socket 暴露为网络 listener。当前未验证 socket ACL/进程隔离、双进程 PostgreSQL 签发、响应前崩溃、崩溃恢复、请求重放/并发、真实 CA 私钥保护、RootCertStore、生产 PEM/DER 交付或 KMS/HSM provider 互操作；这些检查仍是下一项 T4.2 验收范围。
 
+本次追加 T4.2 PostgreSQL 并发提交验收：`tests/private_ca_issuance_concurrency.rs` 为同一个 pending order 同时发起两个 `submit_synthetic_certificate_issuance` 调用。两个调用使用相同的已验证 CSR 元数据、SyntheticCertificateSigner 结果和有效期；数据库 order 行锁使一个调用插入 issued metadata，另一个调用走 exact replay，并返回同一个 `issued_certificates.id`。测试随后检查该 order 只有一条 issued 记录、状态保持 `issued`，以及变更有效期的 replay 被拒绝且不增加记录。使用本机 Docker `postgres:17-alpine`，宿主端口 `127.0.0.1:55435`，命令 `TEST_DATABASE_URL=postgres://postgres:<temporary-password>@127.0.0.1:55435/keylo_test cargo test --locked --test private_ca_issuance_concurrency -- --ignored --nocapture`，结果为 1/1；测试数据库服务和临时密码在验收后清理。
+
+该并发证据只覆盖 metadata-only SyntheticCertificateSigner 与单个 PostgreSQL 17 实例的事务锁定。它不证明真实 signer 进程、socket ACL、跨进程权限、真实 CA 私钥、响应前崩溃、崩溃恢复、RootCertStore、PEM/DER 证书交付或 KMS/HSM provider 互操作。
+
 切片 T4.2：离线生成测试根，授权 online intermediate；隔离 signer 进程、私钥独立保管，CSR 持钥证明及服务端名称/扩展授权，受限签发，一次性 bootstrap，证书链验证和提交后交付。支持内部服务器与机器 leaf profile。仅在独立 provider 互操作与安全测试通过时声明相应 HSM/KMS 支持，不把软件密钥作为所有生产场景的强制方案。
 
 退出：合成 CA 与实际 PostgreSQL 17 双进程签发，隔离权限、重复/竞争、重复 serial、未知签名结果、事务失败、崩溃恢复、越权/危险 CSR 扩展、任意签名请求、私钥泄露路径、跨租户/环境、审批伪造、signer 不可用、签发响应前崩溃、审计原子性均通过。备份还原验证不会隐式重置根/签发状态。无法证明密钥隔离或未知结果安全处理则阻塞。
