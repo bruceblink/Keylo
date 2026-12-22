@@ -145,6 +145,8 @@ T2.1 第一切片已完成独立 mTLS listener 边界：`src/mtls.rs` 提供 `Mt
 
 `tests/machine_revocation_stream_acceptance.rs` 是 ignored 的本机 Redis Streams 验收。使用 Docker `redis:8.6.2-alpine`、`REDIS_URL=redis://127.0.0.1:56379/` 和命令 `cargo test --locked --test machine_revocation_stream_acceptance -- --ignored --nocapture`，结果为 1/1。测试使用两个独立 runtime，覆盖独立 cursor、断线重连 replay、重复事件与旧 epoch 幂等处理，以及匹配证书和其他证书的状态隔离。该证据只覆盖单机 replay adapter，不等同跨主机、多实例、延迟/故障矩阵、自动消费者、事件源接入或完整撤销传播矩阵。
 
+`tests/machine_revocation_stream_multi_instance_matrix.rs` 使用两个独立 Redis client、runtime 和 consumer，并用 `tokio::join!` 并发消费。纯 Rust 测试 1/1 通过，Redis Docker ignored 验收 1/1 通过；本机观测 `multi_instance_propagation_ms=1.38`。测试覆盖 `Draining`/`Active` 隔离、duplicate/stale 幂等、request lease 结束后进入 `Revoked`，以及保存 cursor 后 drop/reconnect 的空页结果。该证据只覆盖同一 Redis 服务上的本机多实例模拟，不覆盖跨主机、两个 OS、真实网络故障或固定性能 SLA。
+
 `tests/machine_connection_drain_latency_matrix.rs` 已完成 5/5 本机测试，覆盖 idle close、in-flight drain、正常排空、超时强制撤销和 8 个连接并发 close/revoke。测试记录实际耗时毫秒，但不设置或冻结性能 SLA。测试使用合成连接和本地 tokio 调度，不证明跨主机、多实例、真实网络故障或完整运行时延迟上界。
 
 `tests/machine_revocation_redis_fault_matrix.rs` 的纯 Rust cursor 边界测试 1 项通过，Redis ignored 验收 1/1 通过。测试覆盖多客户端 append/read/reconnect、重复和旧 epoch 幂等、未知字段与非法 payload fail-fast、不可达 Redis 返回错误以及空页保持 cursor；本机观测 append/read/reconnect 约 1ms，仅作为运行记录。该证据不覆盖跨主机、多实例、真实网络故障、自动消费者或性能 SLA。
