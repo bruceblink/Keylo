@@ -1,10 +1,12 @@
 use crate::config::{build_database_url, database_password_from_env_result, Config};
 use crate::handlers::{favicon, healthz, index, metrics, protected, readyz};
+use crate::machine_connection_runtime::MachineConnectionRuntime;
 use crate::machine_mtls_listener::machine_connection_info_middleware;
 use crate::mail::{provider_from_config, MailProvider};
 use crate::middleware::{auth, http_log, mode};
 use crate::routes;
 use crate::state::AppState;
+use axum::extract::Extension;
 use axum::http::HeaderValue;
 use axum::middleware;
 use axum::routing::get;
@@ -1031,11 +1033,13 @@ pub struct RuntimeRouters {
 }
 
 fn machine_router(app_state: AppState) -> Router {
+    let connection_runtime = MachineConnectionRuntime::new();
     routes::machine_workload::machine_workload_routes()
         .route_layer(middleware::from_fn(
             routes::machine_workload::machine_operation_pdp_middleware,
         ))
         .layer(middleware::from_fn(machine_connection_info_middleware))
+        .layer(Extension(connection_runtime))
         .with_state(app_state)
 }
 

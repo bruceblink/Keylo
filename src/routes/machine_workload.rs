@@ -6,7 +6,7 @@
 
 use axum::{
     body::Body,
-    extract::{Extension, Path, State},
+    extract::{ConnectInfo, Extension, Path, State},
     http::{Method, Request, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
@@ -19,11 +19,15 @@ use serde_json::json;
 use crate::{
     api_registry::AccessType,
     errors::AuthError,
+    machine_connection::MachineConnectionIdentity,
+    machine_connection_runtime::MachineConnectionRuntime,
     machine_mtls::MachineMtlsConnectionInfo,
+    machine_mtls_listener::MachineMtlsRemoteAddr,
     models::ResolvedMachineCertificateApplicationIdentity,
     operation_pdp::{self, OperationDecision, OperationPdpError, OperationRequest},
     state::AppState,
 };
+use std::time::Duration;
 
 pub const MACHINE_PROBE_SCOPE: &str = "machine.probe.read";
 pub const MACHINE_PROBE_AUDIENCE: &str = "keylo-machine-probe";
@@ -97,18 +101,30 @@ pub async fn machine_probe(
     State(state): State<AppState>,
     Path(path): Path<MachineProbePath>,
     connection: Option<Extension<MachineMtlsConnectionInfo>>,
+    remote_addr: ConnectInfo<MachineMtlsRemoteAddr>,
+    runtime: Extension<MachineConnectionRuntime>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
     let Some(Extension(connection)) = connection else {
         return Err(AuthError::Unauthorized);
     };
+    let connection_id = remote_addr
+        .0
+        .connection_id()
+        .map(str::to_owned)
+        .ok_or(AuthError::Unauthorized)?;
+    let runtime = runtime.0;
+    let leaf_certificate_sha256 = connection.leaf_certificate_sha256().to_owned();
+    let candidate = connection.candidate().clone();
+    drop(connection);
+    drop(remote_addr);
     let database = state
         .db
         .as_deref()
         .ok_or_else(|| AuthError::DatabaseError("Database not available".to_owned()))?;
     let identity = crate::db::resolve_machine_certificate_application_identity(
         database,
-        connection.leaf_certificate_sha256(),
-        connection.candidate(),
+        &leaf_certificate_sha256,
+        &candidate,
         Some(&path.organization_id),
         &path.application_id,
         MACHINE_PROBE_SCOPE,
@@ -122,8 +138,35 @@ pub async fn machine_probe(
             "machine workload identity lookup failed"
         );
         AuthError::DatabaseError("Machine workload identity lookup failed".to_owned())
-    })?
-    .ok_or(AuthError::Forbidden)?;
+    })?;
+    let Some(identity) = identity else {
+        let lifecycle_revoked = crate::db::machine_certificate_application_identity_is_revoked(
+            database,
+            &leaf_certificate_sha256,
+            &candidate,
+            Some(&path.organization_id),
+            &path.application_id,
+        )
+        .await
+        .map_err(|_error| {
+            AuthError::DatabaseError("Machine workload lifecycle lookup failed".to_owned())
+        })?;
+        if lifecycle_revoked {
+            runtime
+                .revoke_certificate(&leaf_certificate_sha256, Duration::from_secs(5))
+                .map_err(|_error| AuthError::Forbidden)?;
+        }
+        return Err(AuthError::Forbidden);
+    };
+
+    let connection_identity = MachineConnectionIdentity::new(
+        identity.machine_certificate_binding_id.clone(),
+        &leaf_certificate_sha256,
+    )
+    .map_err(|_error| AuthError::Forbidden)?;
+    let _request_lease = runtime
+        .begin_request(&connection_id, connection_identity)
+        .map_err(|_error| AuthError::Forbidden)?;
 
     Ok(Json(machine_probe_payload(&identity)))
 }

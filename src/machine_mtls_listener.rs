@@ -19,6 +19,7 @@ use rustls::ServerConfig;
 use std::{fmt, io, net::SocketAddr, sync::Arc};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{server::TlsStream, TlsAcceptor};
+use uuid::Uuid;
 
 /// Connection metadata supplied to Axum's `ConnectInfo` extractor.
 ///
@@ -27,6 +28,7 @@ use tokio_rustls::{server::TlsStream, TlsAcceptor};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MachineMtlsRemoteAddr {
     socket_addr: SocketAddr,
+    connection_id: Option<String>,
     connection_info: Option<MachineMtlsConnectionInfo>,
 }
 
@@ -34,6 +36,7 @@ impl MachineMtlsRemoteAddr {
     fn accepted(socket_addr: SocketAddr, connection_info: MachineMtlsConnectionInfo) -> Self {
         Self {
             socket_addr,
+            connection_id: Some(Uuid::new_v4().to_string()),
             connection_info: Some(connection_info),
         }
     }
@@ -41,6 +44,7 @@ impl MachineMtlsRemoteAddr {
     fn local(socket_addr: SocketAddr) -> Self {
         Self {
             socket_addr,
+            connection_id: None,
             connection_info: None,
         }
     }
@@ -48,6 +52,11 @@ impl MachineMtlsRemoteAddr {
     /// Return the observed remote socket address.
     pub fn socket_addr(&self) -> SocketAddr {
         self.socket_addr
+    }
+
+    /// Return the stable ID assigned to one accepted transport connection.
+    pub fn connection_id(&self) -> Option<&str> {
+        self.connection_id.as_deref()
     }
 
     /// Return verified machine connection evidence when this is an accepted

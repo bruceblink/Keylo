@@ -309,3 +309,61 @@ pub async fn resolve_machine_certificate_application_identity(
     transaction.commit().await?;
     Ok(row)
 }
+
+/// Check whether an otherwise matching certificate/application relation was
+/// rejected by a lifecycle state. Capability mismatches return `false` so a
+/// caller does not revoke a certificate merely because it requested another
+/// scope or audience.
+pub async fn machine_certificate_application_identity_is_revoked(
+    pool: &PgPool,
+    leaf_certificate_sha256: &str,
+    candidate: &SpiffeUriSanCandidate,
+    expected_organization_id: Option<&str>,
+    application_id: &str,
+) -> Result<bool> {
+    let fingerprint =
+        normalize_id(leaf_certificate_sha256, "certificate_sha256")?.to_ascii_lowercase();
+    if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        bail!("certificate_sha256_invalid");
+    }
+    let expected_organization_id = expected_organization_id
+        .map(|value| normalize_id(value, "certificate_organization_id"))
+        .transpose()?;
+    let application_id = normalize_id(application_id, "application_id")?;
+    let mut transaction = global_transaction(pool).await?;
+    let revoked = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (
+            SELECT 1
+            FROM machine_certificate_bindings AS binding
+            INNER JOIN machine_certificate_application_constraints AS constraint_row
+                ON constraint_row.machine_certificate_binding_id = binding.id
+            INNER JOIN applications AS application
+                ON application.id = constraint_row.application_id
+            WHERE binding.certificate_sha256 = $1
+              AND binding.uri_san = $2
+              AND binding.trust_domain = $3
+              AND binding.workload_path = $4
+              AND binding.organization_id IS NOT DISTINCT FROM $5
+              AND application.id = $6
+              AND (
+                  binding.status <> 'active'
+                  OR binding.not_before > NOW()
+                  OR binding.not_after <= NOW()
+                  OR constraint_row.status <> 'active'
+                  OR application.status <> 'active'
+              )
+        )
+        "#,
+    )
+    .bind(fingerprint)
+    .bind(candidate.canonical_uri())
+    .bind(candidate.trust_domain())
+    .bind(candidate.workload_path())
+    .bind(expected_organization_id)
+    .bind(application_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(revoked)
+}
