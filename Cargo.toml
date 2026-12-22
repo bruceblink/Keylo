@@ -19,6 +19,12 @@ name = "k2_refresh_session_process_probe"
 test = false
 bench = false
 
+[[bin]]
+path = "tests/fixtures/private_ca_signer_process.rs"
+name = "private_ca_signer_process"
+test = false
+bench = false
+
 [lib]
 path = "src/lib.rs"
 
