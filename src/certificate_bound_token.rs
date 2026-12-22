@@ -155,7 +155,7 @@ mod tests {
         );
         assert_eq!(
             CertificateThumbprint::parse("=").unwrap_err(),
-            CertificateBoundTokenError::InvalidEncoding
+            CertificateBoundTokenError::NonCanonicalEncoding
         );
         assert_eq!(
             CertificateThumbprint::parse(&format!("{}=", "a".repeat(43))).unwrap_err(),
