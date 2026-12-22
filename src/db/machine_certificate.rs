@@ -208,6 +208,58 @@ pub async fn lookup_active_machine_certificate_binding_for_candidate(
     Ok(binding)
 }
 
+/// Verify that a verified leaf and URI SAN are bound to the requested service
+/// client. The binding and service must share the same organization/Tenant
+/// boundary and all lifecycle checks must be active at query time.
+pub async fn machine_certificate_binding_matches_service(
+    pool: &PgPool,
+    service_id: &str,
+    leaf_certificate_sha256: &str,
+    candidate: &SpiffeUriSanCandidate,
+) -> Result<bool> {
+    let fingerprint = normalize_fingerprint(leaf_certificate_sha256)?;
+    let mut transaction = global_transaction(pool).await?;
+    let row = sqlx::query(
+        r#"
+        SELECT 1
+        FROM machine_certificate_bindings AS binding
+        INNER JOIN principals AS principal
+            ON principal.id = binding.principal_id
+           AND principal.principal_type = 'service'
+           AND principal.ref_id = $1
+           AND principal.active = TRUE
+        INNER JOIN service_clients AS service_client
+            ON service_client.service_id = principal.ref_id
+           AND service_client.active = TRUE
+        LEFT JOIN organizations AS organization
+            ON organization.id = binding.organization_id
+        LEFT JOIN tenants AS tenant
+            ON tenant.id = binding.tenant_id
+        WHERE binding.certificate_sha256 = $2
+          AND binding.uri_san = $3
+          AND binding.trust_domain = $4
+          AND binding.workload_path = $5
+          AND binding.organization_id IS NOT DISTINCT FROM service_client.organization_id
+          AND binding.tenant_id IS NOT DISTINCT FROM service_client.tenant_id
+          AND binding.status = 'active'
+          AND binding.not_before <= NOW()
+          AND binding.not_after > NOW()
+          AND (binding.organization_id IS NULL
+               OR (organization.status = 'active' AND tenant.status = 'active'))
+        LIMIT 1
+        "#,
+    )
+    .bind(service_id)
+    .bind(fingerprint)
+    .bind(candidate.canonical_uri())
+    .bind(candidate.trust_domain())
+    .bind(candidate.workload_path())
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(row.is_some())
+}
+
 /// Revoke a binding and retain its historical row for audit/recovery review.
 pub async fn revoke_machine_certificate_binding(
     pool: &PgPool,

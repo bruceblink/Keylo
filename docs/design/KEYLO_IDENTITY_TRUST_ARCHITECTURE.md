@@ -42,6 +42,8 @@ Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与
 
 该 slice 已有纯 Rust claims 测试和 ignored 的本机 HTTP 验收 fixture（`tests/certificate_bound_service_token_acceptance.rs`）。fixture 使用 Docker PostgreSQL 17 和临时 OpenSSL CA，在独立 public/machine loopback listener 上验证合法 mTLS token/resource 200、public token 无 `cnf`、无证书握手拒绝、同 CA 另一证书和错误 cnf 拒绝、错误 audience/scope 拒绝。跨主机、两个 OS、生产 CA/信任分发、真实撤销事件传播和完整 T3 互操作仍未验收；该 fixture 也不替代生产 CA 与多进程部署验收。
 
+service client 的 `certificate_auth_required` 是显式的发行策略。默认值为 false；启用后，公开 client-secret 发行入口 fail closed，machine 发行入口必须在同一 service client、Principal、organization/Tenant scope 下找到 active、未过期且未撤销/禁用的 `machine_certificate_bindings`，并将真实握手 leaf digest 与 URI SAN candidate 传入绑定查询。匹配失败不会签发 Token。该策略只约束启用它的 service client，不改变 legacy client 或公开 service route 的普通行为。
+
 ## 3. 体系结构与信任边界
 
 ```mermaid

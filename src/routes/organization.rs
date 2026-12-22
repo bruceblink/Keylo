@@ -718,7 +718,7 @@ async fn register_delegated_service_handler(
     let contact = payload.contact.as_deref().and_then(trimmed_service_value);
     let db = require_organization_db(&state)?;
 
-    svc_db::create_service_client_as_organization_manager(
+    svc_db::create_service_client_as_organization_manager_with_certificate_requirement(
         db,
         &organization_id,
         &actor.id,
@@ -737,6 +737,7 @@ async fn register_delegated_service_handler(
             owner: owner.as_deref(),
             contact: contact.as_deref(),
         },
+        payload.certificate_auth_required,
     )
     .await
     .map_err(|error| {
@@ -829,27 +830,29 @@ async fn update_delegated_service_handler(
     let owner = payload.owner.as_deref().and_then(trimmed_service_value);
     let contact = payload.contact.as_deref().and_then(trimmed_service_value);
     let db = require_organization_db(&state)?;
-    let updated = svc_db::update_service_client_as_organization_manager(
-        db,
-        &organization_id,
-        &actor.id,
-        svc_db::UpdateServiceClientParams {
-            service_id: &service_id,
-            name: payload.name.as_deref(),
-            description: payload.description.as_deref(),
-            allowed_scopes: allowed_scopes.as_deref(),
-            allowed_audiences: allowed_audiences.as_deref(),
-            active: payload.active,
-            integration_type: integration_type.as_deref(),
-            // The delegated request type cannot enable organization introspection.
-            introspection_allowed: Some(false),
-            token_ttl_seconds: payload.token_ttl_seconds,
-            owner: owner.as_deref(),
-            contact: contact.as_deref(),
-        },
-    )
-    .await
-    .map_err(map_delegated_error)?;
+    let updated =
+        svc_db::update_service_client_as_organization_manager_with_certificate_requirement(
+            db,
+            &organization_id,
+            &actor.id,
+            svc_db::UpdateServiceClientParams {
+                service_id: &service_id,
+                name: payload.name.as_deref(),
+                description: payload.description.as_deref(),
+                allowed_scopes: allowed_scopes.as_deref(),
+                allowed_audiences: allowed_audiences.as_deref(),
+                active: payload.active,
+                integration_type: integration_type.as_deref(),
+                // The delegated request type cannot enable organization introspection.
+                introspection_allowed: Some(false),
+                token_ttl_seconds: payload.token_ttl_seconds,
+                owner: owner.as_deref(),
+                contact: contact.as_deref(),
+            },
+            payload.certificate_auth_required,
+        )
+        .await
+        .map_err(map_delegated_error)?;
     if !updated {
         return Err(AuthError::NotFound);
     }

@@ -138,7 +138,7 @@ pub async fn register_service(
         ));
     }
 
-    svc_db::create_service_client(
+    svc_db::create_service_client_with_certificate_requirement(
         db,
         svc_db::CreateServiceClientParams {
             service_id: &payload.service_id,
@@ -154,6 +154,7 @@ pub async fn register_service(
             owner: owner.as_deref(),
             contact: contact.as_deref(),
         },
+        payload.certificate_auth_required,
     )
     .await
     .map_err(|e| {
@@ -235,7 +236,7 @@ pub async fn update_service(
     let owner = payload.owner.as_deref().and_then(non_empty_trimmed);
     let contact = payload.contact.as_deref().and_then(non_empty_trimmed);
 
-    let updated = svc_db::update_service_client(
+    let updated = svc_db::update_service_client_with_certificate_requirement(
         db,
         svc_db::UpdateServiceClientParams {
             service_id: &service_id,
@@ -250,6 +251,7 @@ pub async fn update_service(
             owner: owner.as_deref(),
             contact: contact.as_deref(),
         },
+        payload.certificate_auth_required,
     )
     .await
     .map_err(|e| AuthError::DatabaseError(e.to_string()))?;

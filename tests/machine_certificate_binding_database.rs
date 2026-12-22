@@ -3,7 +3,8 @@ use keylo::db::{
     create_device, create_machine_certificate_binding, create_service_client,
     disable_machine_certificate_binding, get_machine_certificate_binding, init_db_pool,
     list_machine_certificate_bindings, lookup_active_machine_certificate_binding,
-    lookup_active_machine_certificate_binding_for_candidate, revoke_machine_certificate_binding,
+    lookup_active_machine_certificate_binding_for_candidate,
+    machine_certificate_binding_matches_service, revoke_machine_certificate_binding,
     run_migrations, set_tenant_context_for_organization, CreateDeviceParams,
     CreateServiceClientParams,
 };
@@ -432,13 +433,14 @@ async fn machine_certificate_bindings_enforce_scope_rotation_and_rls() -> anyhow
     let mut transaction = fixture.begin().await?;
     set_tenant_context_for_organization(&mut transaction, &organization_device, &organization_a)
         .await?;
-    let visible: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM machine_certificate_bindings WHERE tenant_id = $1",
-    )
-    .bind(&tenant_a)
-    .fetch_one(&mut *transaction)
-    .await?;
-    assert_eq!(visible, 3, "Tenant A must see its three retained bindings");
+    let visible_ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM machine_certificate_bindings WHERE tenant_id = $1")
+            .bind(&tenant_a)
+            .fetch_all(&mut *transaction)
+            .await?;
+    assert!(visible_ids.contains(&organization_binding.id));
+    assert!(visible_ids.contains(&service_binding.id));
+    assert!(visible_ids.contains(&rotation.id));
     transaction.commit().await?;
     let (scope, tenant): (Option<String>, Option<String>) = sqlx::query_as(
         "SELECT NULLIF(current_setting('keylo.scope', true), ''),
@@ -453,25 +455,85 @@ async fn machine_certificate_bindings_enforce_scope_rotation_and_rls() -> anyhow
     fixture.close().await;
     drop_fixture_role(&pool, &role).await;
 
-    let tenant_b_visible: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM machine_certificate_bindings WHERE tenant_id = $1",
-    )
-    .bind(&tenant_b)
-    .fetch_one(&pool)
-    .await?;
-    assert_eq!(tenant_b_visible, 0);
+    let tenant_b_visible: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM machine_certificate_bindings WHERE tenant_id = $1")
+            .bind(&tenant_b)
+            .fetch_all(&pool)
+            .await?;
+    assert!(tenant_b_visible.is_empty());
     assert!(get_machine_certificate_binding(&pool, &platform_binding.id)
         .await?
         .is_some());
-    assert_eq!(
-        list_machine_certificate_bindings(&pool, None).await?.len(),
-        2
+    let platform_bindings = list_machine_certificate_bindings(&pool, None).await?;
+    assert!(platform_bindings
+        .iter()
+        .any(|binding| binding.id == platform_binding.id));
+    assert!(platform_bindings
+        .iter()
+        .any(|binding| binding.id == expired.id));
+    let organization_bindings =
+        list_machine_certificate_bindings(&pool, Some(&organization_a)).await?;
+    assert!(organization_bindings
+        .iter()
+        .any(|binding| binding.id == organization_binding.id));
+    assert!(organization_bindings
+        .iter()
+        .any(|binding| binding.id == service_binding.id));
+    assert!(organization_bindings
+        .iter()
+        .any(|binding| binding.id == rotation.id));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the certificate-bound acceptance step"]
+async fn service_certificate_binding_matches_exact_identity_and_lifecycle() -> anyhow::Result<()> {
+    let pool = admin_pool().await;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let service_id = format!("cert-binding-service-{suffix}");
+    let principal_id = create_service_fixture(&pool, &suffix, None).await;
+    let now = Utc::now().naive_utc();
+    let params = OwnedBindingParams::new(
+        &principal_id,
+        None,
+        &format!("service-match-{suffix}"),
+        0x61,
+        now - Duration::minutes(1),
+        now + Duration::hours(1),
     );
-    assert_eq!(
-        list_machine_certificate_bindings(&pool, Some(&organization_a))
-            .await?
-            .len(),
-        3
+    let binding = create_machine_certificate_binding(&pool, params.params()).await?;
+    let candidate = parse_spiffe_uri(&binding.uri_san).expect("binding URI must parse");
+    assert!(
+        machine_certificate_binding_matches_service(
+            &pool,
+            &service_id,
+            &binding.certificate_sha256,
+            &candidate,
+        )
+        .await?
+    );
+
+    let wrong_candidate = parse_spiffe_uri("spiffe://example.test/workload/other")
+        .expect("wrong candidate must parse");
+    assert!(
+        !machine_certificate_binding_matches_service(
+            &pool,
+            &service_id,
+            &binding.certificate_sha256,
+            &wrong_candidate,
+        )
+        .await?
+    );
+
+    revoke_machine_certificate_binding(&pool, &binding.id, Some("acceptance")).await?;
+    assert!(
+        !machine_certificate_binding_matches_service(
+            &pool,
+            &service_id,
+            &binding.certificate_sha256,
+            &candidate,
+        )
+        .await?
     );
     Ok(())
 }

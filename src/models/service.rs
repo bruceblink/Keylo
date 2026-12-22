@@ -76,6 +76,8 @@ pub struct ServiceTokenPolicy {
     pub allowed_audiences: Vec<String>,
     pub introspection_allowed: bool,
     pub token_ttl_seconds: Option<i64>,
+    /// Require a verified machine certificate for service-token issuance.
+    pub certificate_auth_required: bool,
 }
 
 /// 服务 Token 响应
@@ -197,6 +199,10 @@ pub struct RegisterServiceRequest {
     pub owner: Option<String>,
     /// 服务联系信息
     pub contact: Option<String>,
+    /// Require the certificate-bound machine token route and disable the
+    /// public client-secret fallback for this service client.
+    #[serde(default)]
+    pub certificate_auth_required: bool,
 }
 
 /// Registration payload for an owner/admin creating a service in its active organization.
@@ -216,6 +222,9 @@ pub struct RegisterOrganizationServiceRequest {
     pub token_ttl_seconds: Option<i64>,
     pub owner: Option<String>,
     pub contact: Option<String>,
+    /// Require verified machine mTLS for service-token issuance.
+    #[serde(default)]
+    pub certificate_auth_required: bool,
 }
 
 /// 更新服务配置的请求（管理接口）
@@ -231,6 +240,8 @@ pub struct UpdateServiceRequest {
     pub token_ttl_seconds: Option<i64>,
     pub owner: Option<String>,
     pub contact: Option<String>,
+    /// Change whether this service requires certificate-bound token issuance.
+    pub certificate_auth_required: Option<bool>,
 }
 
 /// Mutable metadata accepted from an organization owner/admin.
@@ -249,6 +260,8 @@ pub struct UpdateOrganizationServiceRequest {
     pub token_ttl_seconds: Option<i64>,
     pub owner: Option<String>,
     pub contact: Option<String>,
+    /// Change whether this service requires certificate-bound token issuance.
+    pub certificate_auth_required: Option<bool>,
 }
 
 /// 服务信息（管理接口响应）
@@ -266,6 +279,8 @@ pub struct ServiceInfo {
     pub active: bool,
     pub integration_type: String,
     pub introspection_allowed: bool,
+    /// Whether public client-secret token fallback is disabled.
+    pub certificate_auth_required: bool,
     pub token_ttl_seconds: Option<i64>,
     pub owner: Option<String>,
     pub contact: Option<String>,

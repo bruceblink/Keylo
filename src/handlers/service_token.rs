@@ -23,7 +23,7 @@ pub async fn service_token(
     Json(payload): Json<ServiceTokenRequest>,
 ) -> Result<Json<ServiceTokenResponse>, AuthError> {
     let client_ip = extract_client_ip(&headers, peer_addr, state.config.trust_proxy_headers);
-    service_token_inner(state, payload, client_ip, None).await
+    service_token_inner(state, payload, client_ip, None, None).await
 }
 
 /// POST /v1/machine/service-token
@@ -40,7 +40,14 @@ pub async fn machine_service_token(
     let thumbprint = CertificateThumbprint::from_sha256_hex(&leaf_digest)
         .map_err(|_| AuthError::Unauthorized)?;
     let client_ip = format!("machine-cert:{leaf_digest}");
-    service_token_inner(state, payload, client_ip, Some(thumbprint.as_str())).await
+    service_token_inner(
+        state,
+        payload,
+        client_ip,
+        Some(thumbprint.as_str()),
+        Some(&connection),
+    )
+    .await
 }
 
 async fn service_token_inner(
@@ -48,6 +55,7 @@ async fn service_token_inner(
     payload: ServiceTokenRequest,
     client_ip: String,
     certificate_thumbprint: Option<&str>,
+    certificate_connection: Option<&MachineMtlsConnectionInfo>,
 ) -> Result<Json<ServiceTokenResponse>, AuthError> {
     let client_ip_hash = service_token_digest(&client_ip);
     let service_id_hash = service_token_digest(&payload.service_id);
@@ -166,6 +174,25 @@ async fn service_token_inner(
                 let expires_in = policy
                     .token_ttl_seconds
                     .unwrap_or(state.config.service_token_expiry_seconds);
+                if policy.certificate_auth_required {
+                    let Some(connection) = certificate_connection else {
+                        // A certificate-required client must never fall back to
+                        // the public client-secret endpoint.
+                        return Err(AuthError::Forbidden);
+                    };
+                    let certificate_matches =
+                        crate::db::machine_certificate_binding_matches_service(
+                            db,
+                            &payload.service_id,
+                            connection.leaf_certificate_sha256(),
+                            connection.candidate(),
+                        )
+                        .await
+                        .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
+                    if !certificate_matches {
+                        return Err(AuthError::Unauthorized);
+                    }
+                }
                 let principal = crate::db::ensure_service_principal(db, &payload.service_id)
                     .await
                     .map_err(|e| AuthError::DatabaseError(e.to_string()))?

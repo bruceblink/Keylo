@@ -185,6 +185,8 @@ T3 的基础工具切片已完成：`src/certificate_bound_token.rs` 提供 RFC 
 
 当前已完成一个不改变公开认证行为的 opt-in slice：独立 machine listener 增加 `POST /v1/machine/service-token` 和 `GET /v1/machine/bound-resource`。前者要求握手注入的 `MachineMtlsConnectionInfo`，复用 service credential、organization/status 和 scope/audience 检查，并签发含 `cnf.x5t#S256` 的 service JWT；后者要求同一 verified leaf digest、固定 audience/scope、JWT expiry、黑名单和 service context。公开 `/v1/service/token` 保持无 `cnf`，且不会为 certificate-required client 提供 bearer fallback。纯 Rust claims tests 与 ignored HTTP fixture 已加入；fixture 需要本机 Docker PostgreSQL 17 和 OpenSSL，覆盖合法 mTLS 200、无证书、另一证书、错误 cnf、公开 bearer、错误 audience/scope 的拒绝矩阵。
 
+服务客户端现在可以通过 `certificate_auth_required` 显式关闭公开 client-secret 回退。该策略默认关闭以保持现有客户端兼容；启用后，`POST /v1/service/token` 返回拒绝，`POST /v1/machine/service-token` 还必须将已验证 leaf、严格 URI SAN 与同一 service Principal 的 active `machine_certificate_bindings`、组织/Tenant scope 和有效期匹配。binding 被撤销、禁用、过期或由同一 CA 签发但未登记时均拒绝。该策略在 service client migration、管理读写和组织服务管理中使用同一事务边界；本机 PostgreSQL 17/OpenSSL HTTP fixture 与绑定数据库测试已覆盖这些负例。
+
 该 slice 仍不等同完整 T3 验收。跨主机、两个 OS、生产 CA/信任分发、真实撤销事件传播、多个资源服务器和完整互操作尚未执行；验收 fixture 只证明本机 loopback HTTP 与本地 PostgreSQL 17 的实现行为。
 
 实现 RFC 8705 tls_client_auth、client_credentials 及 certificate-bound access token；注册/验证 client_id 及证书身份，检查 cnf.x5t#S256、Token audience/expiry/scope 及真实对端证明。对已启用 certificate-required 客户端禁用其他认证方法回退。只更新实际实现且验收的 Discovery 元数据与 endpoint aliases。
