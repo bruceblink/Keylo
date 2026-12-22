@@ -52,6 +52,8 @@ machine listener 的 OAuth 入口与公开 OIDC 入口分离。`POST /v1/machine
 
 内省继续使用现有 `/v1/service/introspect` 及 service Bearer middleware。合法 certificate-bound Token 的内省响应保留 `active` 和 `cnf.x5t#S256`；Token 加入 blacklist 后，内省返回 inactive，资源侧也拒绝同一 Token。该行为只增加 T3 验收证据，不扩展 public/OIDC Discovery 能力。
 
+T4.1 已增加私有 CA 核心的 metadata-only 持久边界：`trust_domains`、`certificate_profiles`、`issuer_providers`、`certificate_enrollments`、`certificate_orders`、`issued_certificates` 和 `certificate_revocations` 使用显式 platform/Organization scope、Tenant RLS、profile version、请求摘要、序列号、证书摘要和单向生命周期。触发器拒绝跨 TrustDomain scope、重复或不一致 idempotency、非法状态回退、删除和 revoked/retired 复活。该切片不保存 PEM、CSR、私钥或 signer 凭据；`src/private_ca_signer.rs` 只定义 `RestrictedCertificateSigner` 请求/结果边界，真实 CA signer、根证书、中间证书、RootCertStore、KMS/HSM 和签发流程仍未接入。
+
 ## 3. 体系结构与信任边界
 
 ```mermaid

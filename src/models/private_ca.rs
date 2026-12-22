@@ -1,0 +1,187 @@
+use chrono::NaiveDateTime;
+use serde::Serialize;
+use sqlx::FromRow;
+
+pub const TRUST_DOMAIN_STATUS_ACTIVE: &str = "active";
+pub const TRUST_DOMAIN_STATUS_DISABLED: &str = "disabled";
+pub const TRUST_DOMAIN_STATUS_RETIRED: &str = "retired";
+
+pub const CERTIFICATE_PROFILE_STATUS_DRAFT: &str = "draft";
+pub const CERTIFICATE_PROFILE_STATUS_ACTIVE: &str = "active";
+pub const CERTIFICATE_PROFILE_STATUS_RETIRED: &str = "retired";
+pub const CERTIFICATE_PROFILE_STATUS_REVOKED: &str = "revoked";
+
+pub const ISSUER_PROVIDER_STATUS_REGISTERED: &str = "registered";
+pub const ISSUER_PROVIDER_STATUS_ENABLED: &str = "enabled";
+pub const ISSUER_PROVIDER_STATUS_DISABLED: &str = "disabled";
+pub const ISSUER_PROVIDER_STATUS_RETIRED: &str = "retired";
+
+pub const ENROLLMENT_STATUS_PENDING: &str = "pending";
+pub const ENROLLMENT_STATUS_APPROVED: &str = "approved";
+pub const ENROLLMENT_STATUS_REJECTED: &str = "rejected";
+pub const ENROLLMENT_STATUS_CANCELLED: &str = "cancelled";
+pub const ENROLLMENT_STATUS_COMPLETED: &str = "completed";
+
+pub const CERTIFICATE_ORDER_STATUS_PENDING: &str = "pending";
+pub const CERTIFICATE_ORDER_STATUS_PROCESSING: &str = "processing";
+pub const CERTIFICATE_ORDER_STATUS_ISSUED: &str = "issued";
+pub const CERTIFICATE_ORDER_STATUS_FAILED: &str = "failed";
+pub const CERTIFICATE_ORDER_STATUS_CANCELLED: &str = "cancelled";
+
+pub const CERTIFICATE_STATUS_ISSUED: &str = "issued";
+pub const CERTIFICATE_STATUS_REVOKED: &str = "revoked";
+pub const CERTIFICATE_STATUS_EXPIRED: &str = "expired";
+pub const CERTIFICATE_STATUS_SUPERSEDED: &str = "superseded";
+
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct TrustDomain {
+    pub id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub name: String,
+    pub status: String,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
+}
+
+#[derive(Clone, Copy)]
+pub struct CreateTrustDomainParams<'a> {
+    pub organization_id: Option<&'a str>,
+    pub name: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct CertificateProfile {
+    pub id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub trust_domain_id: String,
+    pub name: String,
+    pub version: i64,
+    pub profile_type: String,
+    pub status: String,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
+}
+
+#[derive(Clone, Copy)]
+pub struct CreateCertificateProfileParams<'a> {
+    pub trust_domain_id: &'a str,
+    pub name: &'a str,
+    pub version: i64,
+    pub profile_type: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct IssuerProvider {
+    pub id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub trust_domain_id: String,
+    pub name: String,
+    pub provider_type: String,
+    pub status: String,
+    pub endpoint: Option<String>,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
+}
+
+#[derive(Clone, Copy)]
+pub struct RegisterIssuerProviderParams<'a> {
+    pub trust_domain_id: &'a str,
+    pub name: &'a str,
+    pub provider_type: &'a str,
+    pub endpoint: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct CertificateEnrollment {
+    pub id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub trust_domain_id: String,
+    pub profile_id: String,
+    pub issuer_provider_id: Option<String>,
+    pub subject: String,
+    pub idempotency_key: String,
+    pub status: String,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
+}
+
+#[derive(Clone, Copy)]
+pub struct CreateEnrollmentParams<'a> {
+    pub trust_domain_id: &'a str,
+    pub profile_id: &'a str,
+    pub issuer_provider_id: Option<&'a str>,
+    pub subject: &'a str,
+    pub idempotency_key: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct CertificateOrder {
+    pub id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub enrollment_id: String,
+    pub trust_domain_id: String,
+    pub profile_id: String,
+    pub issuer_provider_id: Option<String>,
+    pub request_digest: String,
+    pub idempotency_key: String,
+    pub status: String,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
+}
+
+#[derive(Clone, Copy)]
+pub struct CreateCertificateOrderParams<'a> {
+    pub enrollment_id: &'a str,
+    pub request_digest: &'a str,
+    pub idempotency_key: &'a str,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct IssuedCertificate {
+    pub id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub order_id: String,
+    pub trust_domain_id: String,
+    pub profile_id: String,
+    pub serial_number: String,
+    pub certificate_sha256: String,
+    pub subject: String,
+    pub status: String,
+    pub not_before: NaiveDateTime,
+    pub not_after: NaiveDateTime,
+    pub created_at: NaiveDateTime,
+    pub updated_at: NaiveDateTime,
+}
+
+#[derive(Clone, Copy)]
+pub struct RecordCertificateParams<'a> {
+    pub order_id: &'a str,
+    pub serial_number: &'a str,
+    pub certificate_sha256: &'a str,
+    pub subject: &'a str,
+    pub not_before: NaiveDateTime,
+    pub not_after: NaiveDateTime,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct CertificateRevocation {
+    pub id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub certificate_id: String,
+    pub reason: String,
+    pub revoked_at: NaiveDateTime,
+    pub created_at: NaiveDateTime,
+}
+
+#[derive(Clone, Copy)]
+pub struct RevokeCertificateParams<'a> {
+    pub certificate_id: &'a str,
+    pub reason: &'a str,
+}
