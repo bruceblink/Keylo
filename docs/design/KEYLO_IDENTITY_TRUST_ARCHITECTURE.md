@@ -83,6 +83,10 @@ TLS 是加密与服务端身份验证；mTLS 在此基础上验证客户端持�
 
 `tests/machine_revocation_redis_acceptance.rs` 是 ignored 的本机 Redis transport 验收。使用 Docker `redis:8.6.2-alpine`、`REDIS_URL=redis://127.0.0.1:56346/` 和命令 `cargo test --locked --test machine_revocation_redis_acceptance -- --ignored --nocapture`，结果为 1/1。测试确认 publish 事件进入 subscribe runtime，匹配证书先进入 `Draining` 再变为 `Revoked`，其他证书保持隔离，重复或旧 epoch 不改变状态，`CancellationToken` 能使订阅正常退出；验收容器已清理。该证据只覆盖单机 Redis transport，不等同跨主机或多实例延迟、断线恢复、事件源接入和完整撤销传播矩阵。
 
+`src/machine_revocation_stream.rs` 提供可选 Redis Streams replay transport，固定 stream key 为 `keylo:machine-revocation-stream:v1`，每条记录只使用 `payload` 字段。`append` 使用 `XADD` 写入已验证事件；`read_after` 使用显式 `<u64>-<u64>` cursor 和 1 至 256 的读取上限，返回下一游标与事件。entry ID、字段集合、UTF-8、JSON、证书摘要和 epoch 任一校验失败都会 fail fast，并且错误信息不包含 payload。该适配器不自动启动消费者、不查询数据库、不改变事件来源，也不替代本地 runtime 的单调 epoch 处理。
+
+`tests/machine_revocation_stream_acceptance.rs` 是 ignored 的本机 Redis Streams 验收。使用 Docker `redis:8.6.2-alpine` 和 `REDIS_URL=redis://127.0.0.1:56379/` 运行 `cargo test --locked --test machine_revocation_stream_acceptance -- --ignored --nocapture`，结果为 1/1。测试使用两个独立 runtime，覆盖独立 cursor、断线后从游标重放、重复事件与旧 epoch 幂等处理，以及匹配证书和其他证书的状态隔离。该证据只覆盖单机 replay adapter，不等同跨主机、多实例、延迟/故障矩阵、自动消费者、事件源接入或完整撤销传播矩阵。
+
 `mtls_trust_bundle_runtime` 的替换动作只由受控调用方显式触发。当前没有文件监视、数据库版本选择、自动热加载或跨主机分发。RootCertStore snapshot 不能单独证明 listener 已切换或旧连接已经排空。
 
 - 新建受控机器接口使用 TLS 1.3；公众浏览器/API 的 TLS 1.3 为优先配置，确有互操作需求才显式支持安全 TLS 1.2 配置，独立验收；拒绝更早版本。使用 Rustls 等经审查的库，不自行实现握手或验证。禁止关闭主机名、有效期、签名、链路验证；服务器 DNS/IP SAN 与预期服务名匹配，禁止 CN fallback。
