@@ -1935,6 +1935,7 @@ dependencies = [
  "bcrypt",
  "chrono",
  "dotenvy",
+ "futures-util",
  "hex",
  "http",
  "http-body-util",

@@ -38,6 +38,7 @@ pub struct MachineConnectionRuntime {
 /// The event identifies only the verified leaf certificate and a monotonic
 /// epoch. It carries no HTTP metadata, Principal value, or business permission.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct MachineRevocationEvent {
     certificate_sha256: String,
     epoch: u64,
