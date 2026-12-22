@@ -967,7 +967,6 @@ mod tests {
     async fn test_keylo_2_0_service_principal_authorization_flow() {
         let server = setup_test_server().await;
         let token = get_access_token(&server).await;
-        let machine_token = get_machine_access_token(&server).await;
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -1016,7 +1015,7 @@ mod tests {
         for id in [&service_id, &denied_service_id] {
             let service_resp = server
                 .post("/v1/admin/services")
-                .add_header("Authorization", format!("Bearer {}", machine_token))
+                .add_header("Authorization", format!("Bearer {}", token))
                 .json(&json!({
                     "service_id": id,
                     "service_secret": service_secret,
@@ -1030,7 +1029,7 @@ mod tests {
 
         let wrong_audience_service_resp = server
             .post("/v1/admin/services")
-            .add_header("Authorization", format!("Bearer {}", machine_token))
+            .add_header("Authorization", format!("Bearer {}", token))
             .json(&json!({
                 "service_id": wrong_audience_service_id,
                 "service_secret": service_secret,
@@ -1043,7 +1042,7 @@ mod tests {
 
         let principals_resp = server
             .get("/v1/admin/principals?principal_type=service")
-            .add_header("Authorization", format!("Bearer {}", machine_token))
+            .add_header("Authorization", format!("Bearer {}", token))
             .await;
         principals_resp.assert_status_ok();
         let principals_body: serde_json::Value = principals_resp.json();
@@ -1071,7 +1070,7 @@ mod tests {
                 "/v1/admin/principals/{}/effective-permissions",
                 service_principal_id
             ))
-            .add_header("Authorization", format!("Bearer {}", machine_token))
+            .add_header("Authorization", format!("Bearer {}", token))
             .await;
         effective_resp.assert_status_ok();
         let effective_body: serde_json::Value = effective_resp.json();
@@ -1083,7 +1082,7 @@ mod tests {
 
         let resource_resp = server
             .post("/v1/admin/resources")
-            .add_header("Authorization", format!("Bearer {}", machine_token))
+            .add_header("Authorization", format!("Bearer {}", token))
             .json(&json!({
                 "app": "crawler",
                 "resource_type": "service",
@@ -1099,7 +1098,7 @@ mod tests {
 
         let resource_update_resp = server
             .put(&format!("/v1/admin/resources/{}", resource_id))
-            .add_header("Authorization", format!("Bearer {}", machine_token))
+            .add_header("Authorization", format!("Bearer {}", token))
             .json(&json!({
                 "name": "Crawler invoke v2",
                 "expected_version": resource_version,
@@ -1112,7 +1111,7 @@ mod tests {
 
         let resource_changes_resp = server
             .get(&format!("/v1/admin/resources/{}/changes", resource_id))
-            .add_header("Authorization", format!("Bearer {}", machine_token))
+            .add_header("Authorization", format!("Bearer {}", token))
             .await;
         resource_changes_resp.assert_status_ok();
         let resource_changes: serde_json::Value = resource_changes_resp.json();
