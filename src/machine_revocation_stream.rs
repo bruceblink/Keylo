@@ -11,6 +11,7 @@ use crate::machine_connection_runtime::{
 };
 use redis::{streams::StreamReadOptions, AsyncCommands};
 use std::{fmt, time::Duration};
+use tokio_util::sync::CancellationToken;
 
 /// Versioned Redis Streams key for machine certificate revocation events.
 pub const MACHINE_REVOCATION_STREAM: &str = "keylo:machine-revocation-stream:v1";
@@ -108,6 +109,7 @@ pub enum MachineRevocationStreamError {
     Runtime(MachineConnectionRuntimeError),
     InvalidCursor,
     InvalidCount,
+    InvalidPollInterval,
     MissingEntryId,
     InvalidEntry { id: String, reason: &'static str },
 }
@@ -122,6 +124,9 @@ impl fmt::Display for MachineRevocationStreamError {
             Self::Runtime(error) => write!(formatter, "machine_revocation_stream_runtime: {error}"),
             Self::InvalidCursor => formatter.write_str("machine_revocation_stream_cursor_invalid"),
             Self::InvalidCount => formatter.write_str("machine_revocation_stream_count_invalid"),
+            Self::InvalidPollInterval => {
+                formatter.write_str("machine_revocation_stream_poll_interval_invalid")
+            }
             Self::MissingEntryId => {
                 formatter.write_str("machine_revocation_stream_entry_id_missing")
             }
@@ -143,6 +148,7 @@ impl std::error::Error for MachineRevocationStreamError {
             Self::Runtime(error) => Some(error),
             Self::InvalidCursor
             | Self::InvalidCount
+            | Self::InvalidPollInterval
             | Self::MissingEntryId
             | Self::InvalidEntry { .. } => None,
         }
@@ -196,9 +202,7 @@ pub async fn read_after(
     count: usize,
 ) -> Result<MachineRevocationStreamPage, MachineRevocationStreamError> {
     let cursor = validate_cursor(last_id)?;
-    if count == 0 || count > MAX_READ_COUNT {
-        return Err(MachineRevocationStreamError::InvalidCount);
-    }
+    validate_count(count)?;
 
     let mut connection = client.get_multiplexed_async_connection().await?;
     let options = StreamReadOptions::default().count(count);
@@ -276,6 +280,149 @@ pub async fn replay_page(
     apply_page(runtime, &page, drain_timeout)
 }
 
+/// Cumulative result returned by an explicitly driven Streams consumer.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MachineRevocationStreamConsumerReport {
+    next_cursor: String,
+    page_count: usize,
+    event_count: usize,
+    applied_count: usize,
+    stale_count: usize,
+}
+
+impl MachineRevocationStreamConsumerReport {
+    fn new(next_cursor: String) -> Self {
+        Self {
+            next_cursor,
+            page_count: 0,
+            event_count: 0,
+            applied_count: 0,
+            stale_count: 0,
+        }
+    }
+
+    fn record(&mut self, page: &MachineRevocationReplayReport) {
+        self.next_cursor = page.next_cursor().to_owned();
+        self.page_count += 1;
+        self.event_count += page.event_count();
+        self.applied_count += page.applied_count();
+        self.stale_count += page.stale_count();
+    }
+
+    /// Return the last successfully consumed stream entry ID.
+    pub fn next_cursor(&self) -> &str {
+        &self.next_cursor
+    }
+
+    /// Return the number of pages polled, including empty pages.
+    pub const fn page_count(&self) -> usize {
+        self.page_count
+    }
+
+    /// Return the total number of events read from successful pages.
+    pub const fn event_count(&self) -> usize {
+        self.event_count
+    }
+
+    /// Return the total number of events that advanced runtime state.
+    pub const fn applied_count(&self) -> usize {
+        self.applied_count
+    }
+
+    /// Return the total number of duplicate or older events ignored.
+    pub const fn stale_count(&self) -> usize {
+        self.stale_count
+    }
+}
+
+/// Explicit Redis Streams consumer state.
+///
+/// Creating this value does not connect to Redis or start a task. The caller
+/// chooses when to call [`Self::poll_once`] or [`Self::run_until_cancel`], owns
+/// retry and shutdown policy, and can inspect [`Self::cursor`] after an error.
+pub struct MachineRevocationStreamConsumer {
+    client: redis::Client,
+    runtime: MachineConnectionRuntime,
+    cursor: String,
+    count: usize,
+    drain_timeout: Duration,
+    idle_poll_interval: Duration,
+}
+
+impl MachineRevocationStreamConsumer {
+    /// Build a consumer without connecting to Redis or starting background work.
+    pub fn new(
+        client: redis::Client,
+        runtime: MachineConnectionRuntime,
+        last_id: &str,
+        count: usize,
+        drain_timeout: Duration,
+        idle_poll_interval: Duration,
+    ) -> Result<Self, MachineRevocationStreamError> {
+        let cursor = validate_cursor(last_id)?;
+        validate_count(count)?;
+        if idle_poll_interval.is_zero() {
+            return Err(MachineRevocationStreamError::InvalidPollInterval);
+        }
+        Ok(Self {
+            client,
+            runtime,
+            cursor,
+            count,
+            drain_timeout,
+            idle_poll_interval,
+        })
+    }
+
+    /// Return the last cursor that was successfully applied.
+    pub fn cursor(&self) -> &str {
+        &self.cursor
+    }
+
+    /// Read and apply one page, updating the cursor only after success.
+    pub async fn poll_once(
+        &mut self,
+    ) -> Result<MachineRevocationReplayReport, MachineRevocationStreamError> {
+        let report = replay_page(
+            &self.client,
+            &self.runtime,
+            &self.cursor,
+            self.count,
+            self.drain_timeout,
+        )
+        .await?;
+        self.cursor = report.next_cursor().to_owned();
+        Ok(report)
+    }
+
+    /// Poll until the caller cancels the explicitly started consumer.
+    ///
+    /// Redis or runtime errors return immediately. The internal cursor remains
+    /// at the last successful page so the caller can inspect it and decide how
+    /// to retry. Empty pages wait for the configured interval before polling.
+    pub async fn run_until_cancel(
+        &mut self,
+        cancellation: &CancellationToken,
+    ) -> Result<MachineRevocationStreamConsumerReport, MachineRevocationStreamError> {
+        let mut report = MachineRevocationStreamConsumerReport::new(self.cursor.clone());
+        loop {
+            tokio::select! {
+                _ = cancellation.cancelled() => return Ok(report),
+                page = self.poll_once() => {
+                    let page = page?;
+                    report.record(&page);
+                    if page.event_count() == 0 {
+                        tokio::select! {
+                            _ = cancellation.cancelled() => return Ok(report),
+                            _ = tokio::time::sleep(self.idle_poll_interval) => {},
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn encode_event(event: &MachineRevocationEvent) -> Result<String, MachineRevocationStreamError> {
     let validated = MachineRevocationEvent::new(event.certificate_sha256(), event.epoch())?;
     serde_json::to_string(&validated).map_err(MachineRevocationStreamError::from)
@@ -318,6 +465,13 @@ fn validate_cursor(cursor: &str) -> Result<String, MachineRevocationStreamError>
         return Err(MachineRevocationStreamError::InvalidCursor);
     }
     Ok(cursor.to_owned())
+}
+
+fn validate_count(count: usize) -> Result<(), MachineRevocationStreamError> {
+    if count == 0 || count > MAX_READ_COUNT {
+        return Err(MachineRevocationStreamError::InvalidCount);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

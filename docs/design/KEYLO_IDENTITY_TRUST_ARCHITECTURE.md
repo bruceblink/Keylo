@@ -89,6 +89,10 @@ TLS 是加密与服务端身份验证；mTLS 在此基础上验证客户端持�
 
 `tests/machine_revocation_stream_replay_consumer.rs` 的纯 Rust 页面应用测试 2/2 通过；其中 ignored Redis 验收 1/1 通过，覆盖断线后从上一个 cursor 继续读取、重复和旧 epoch 只产生 stale 结果、匹配证书进入排空并在请求结束后撤销，以及其他证书保持 active。
 
+`MachineRevocationStreamConsumer` 提供显式的 Tokio 消费状态。`new` 只校验 cursor、count、排空超时和 idle interval，不连接 Redis，也不启动任务；调用方显式调用 `poll_once` 或 `run_until_cancel`，并负责重试、取消和消费进度。空页按 idle interval 等待；Redis 或 runtime 错误立即返回，并保留最后成功 cursor。累计报告包含 page、event、applied 和 stale 计数。该消费者不自动启动，不使用 watcher、数据库查询或 Supervisor。
+
+`tests/machine_revocation_stream_consumer.rs` 的 consumer constructor 纯 Rust 测试 1/1 通过，Redis Docker ignored 验收 1/1 通过。该证据只覆盖本机显式消费、取消和 cursor 保留，不覆盖跨主机、多实例、真实网络故障或固定性能 SLA。
+
 `tests/machine_revocation_stream_acceptance.rs` 是 ignored 的本机 Redis Streams 验收。使用 Docker `redis:8.6.2-alpine` 和 `REDIS_URL=redis://127.0.0.1:56379/` 运行 `cargo test --locked --test machine_revocation_stream_acceptance -- --ignored --nocapture`，结果为 1/1。测试使用两个独立 runtime，覆盖独立 cursor、断线后从游标重放、重复事件与旧 epoch 幂等处理，以及匹配证书和其他证书的状态隔离。该证据只覆盖单机 replay adapter，不等同跨主机、多实例、延迟/故障矩阵、自动消费者、事件源接入或完整撤销传播矩阵。
 
 `tests/machine_connection_drain_latency_matrix.rs` 的 5/5 本机测试覆盖 idle close、in-flight drain、正常排空、超时强制撤销和 8 个连接并发 close/revoke。测试记录实际耗时毫秒，但不设置或冻结性能 SLA。测试使用合成连接和本地 tokio 调度，不证明跨主机、多实例、真实网络故障或完整运行时延迟上界。
