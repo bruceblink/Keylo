@@ -15,6 +15,7 @@ pub mod handlers;
 mod jwt_key_storage;
 pub mod keystone_conversion;
 pub mod keystone_mapping;
+pub mod machine_connection;
 pub mod machine_mtls;
 pub mod mail;
 pub mod middleware;
