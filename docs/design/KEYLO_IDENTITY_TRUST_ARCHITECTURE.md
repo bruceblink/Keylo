@@ -99,7 +99,9 @@ TLS 是加密与服务端身份验证；mTLS 在此基础上验证客户端持�
 
 `tests/machine_revocation_redis_fault_matrix.rs` 的纯 Rust cursor 边界测试 1 项通过，Redis ignored 验收 1/1 通过。测试覆盖多客户端 append/read/reconnect、重复和旧 epoch 幂等、未知字段与非法 payload fail-fast、不可达 Redis 返回错误以及空页保持 cursor；本机观测 append/read/reconnect 约 1ms，仅作为运行记录。该证据不覆盖跨主机、多实例、真实网络故障、自动消费者或性能 SLA。
 
-`tests/machine_runtime_negative_matrix.rs` 使用 fresh PostgreSQL 17、OpenSSL、`MachineMtlsListener`、machine router 和数据库 resolver，ignored 验收 1/1 通过，耗时约 1.42 秒。测试确认合法 mTLS 下伪造 header 不改变身份；缺少 active application constraint、跨组织路径和未注册 workload 返回 403；错误 CA 和无客户端证书在握手阶段失败；同一 keep-alive 连接撤销后第二个请求返回 403，新连接也返回 403。该证据仍未覆盖错误 EKU、过期或未生效证书、真实跨主机/两个 OS、数据库中断和完整 PEP/PDP 退出矩阵。
+`tests/machine_runtime_negative_matrix.rs` 使用 fresh PostgreSQL 17、OpenSSL、`MachineMtlsListener`、machine router 和数据库 resolver，ignored 验收 1/1 通过，耗时约 1.42 秒。测试确认合法 mTLS 下伪造 header 不改变身份；缺少 active application constraint、跨组织路径和未注册 workload 返回 403；错误 CA 和无客户端证书在握手阶段失败；同一 keep-alive 连接撤销后第二个请求返回 403，新连接也返回 403。该证据仍未覆盖真实跨主机/两个 OS、数据库中断和完整 PEP/PDP 退出矩阵。
+
+`tests/machine_certificate_lifecycle_negative_matrix.rs` 使用真实 `MachineMtlsListener`、OpenSSL 和合成证书，ignored 验收 1/1 通过。错误 EKU（`serverAuth`）、过期证书、not-yet-valid 证书、错误 DNS SAN 和缺失 SAN 都在 TLS 握手或 identity boundary fail closed；每次拒绝后，listener 仍能接受合法 `clientAuth` 和 SPIFFE URI SAN 客户端。该证据只覆盖本机 listener 的证书生命周期负例，不覆盖跨主机、两个 OS 或真实网络故障。
 
 `mtls_trust_bundle_runtime` 的替换动作只由受控调用方显式触发。当前没有文件监视、数据库版本选择、自动热加载或跨主机分发。RootCertStore snapshot 不能单独证明 listener 已切换或旧连接已经排空。
 
