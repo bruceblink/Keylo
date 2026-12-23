@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{UnixListener, UnixStream},
+    sync::watch,
     time::timeout,
 };
 
@@ -310,6 +311,39 @@ pub async fn serve_one(
 ) -> Result<(), SignerIpcError> {
     let (stream, _) = listener.accept().await.map_err(SignerIpcError::Accept)?;
     serve_stream(stream, signer).await
+}
+
+/// Serve sequential signer requests until the shutdown receiver is set.
+///
+/// Each connection is isolated: malformed frames, signer rejections, and
+/// write failures close only that connection and are logged before the loop
+/// accepts the next one. Listener accept failures remain fatal. The caller
+/// owns the protected listener and the shutdown sender; no certificates,
+/// private keys, or CSR bytes cross this metadata-only loop.
+pub async fn serve_until_shutdown(
+    listener: &UnixListener,
+    signer: Arc<dyn RestrictedCertificateSigner>,
+    mut shutdown: watch::Receiver<bool>,
+) -> Result<(), SignerIpcError> {
+    loop {
+        if *shutdown.borrow() {
+            return Ok(());
+        }
+        tokio::select! {
+            biased;
+            changed = shutdown.changed() => {
+                if changed.is_err() || *shutdown.borrow() {
+                    return Ok(());
+                }
+            }
+            accepted = listener.accept() => {
+                let (stream, _) = accepted.map_err(SignerIpcError::Accept)?;
+                if let Err(error) = serve_stream(stream, Arc::clone(&signer)).await {
+                    tracing::warn!(error = %error, "private CA signer IPC connection failed");
+                }
+            }
+        }
+    }
 }
 
 /// Accept one connection after verifying its operating-system peer euid.

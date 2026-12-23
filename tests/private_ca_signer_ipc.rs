@@ -12,8 +12,8 @@ use std::{
 use keylo::{
     private_ca_signer::{CertificateSignRequest, RestrictedCertificateSigner, SignerBoundaryError},
     private_ca_signer_ipc::{
-        serve_one, serve_one_for_user, serve_one_for_users, serve_one_with_timeout, sign_once,
-        sign_once_with_timeout, SignerIpcError, MAX_FRAME_BYTES,
+        serve_one, serve_one_for_user, serve_one_for_users, serve_one_with_timeout,
+        serve_until_shutdown, sign_once, sign_once_with_timeout, SignerIpcError, MAX_FRAME_BYTES,
     },
     private_ca_synthetic_signer::SyntheticCertificateSigner,
 };
@@ -21,6 +21,7 @@ use std::time::Duration;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{UnixListener, UnixStream},
+    sync::watch,
 };
 
 const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -309,6 +310,73 @@ async fn client_timeout_api_preserves_normal_round_trip() {
     assert_eq!(result, expected);
     assert!(server.await.expect("server task must join").is_ok());
     let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn service_loop_handles_multiple_requests_and_shutdown() {
+    let path = socket_path("service-loop");
+    let listener = Arc::new(UnixListener::bind(&path).expect("socket must bind"));
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let server_listener = Arc::clone(&listener);
+    let server =
+        tokio::spawn(
+            async move { serve_until_shutdown(&server_listener, signer(), shutdown_rx).await },
+        );
+
+    let request = request();
+    let first = sign_once(&path, &request)
+        .await
+        .expect("first request must succeed");
+    let second = sign_once(&path, &request)
+        .await
+        .expect("second request must succeed");
+    assert_eq!(first, second);
+
+    shutdown_tx
+        .send(true)
+        .expect("shutdown receiver must exist");
+    assert!(server.await.expect("service task must join").is_ok());
+    drop(listener);
+    std::fs::remove_file(&path).expect("socket path must be removable after shutdown");
+    assert!(sign_once(&path, &request).await.is_err());
+}
+
+#[tokio::test]
+async fn service_loop_isolates_bad_request_and_keeps_serving() {
+    let path = socket_path("service-loop-invalid");
+    let listener = Arc::new(UnixListener::bind(&path).expect("socket must bind"));
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let server_listener = Arc::clone(&listener);
+    let server =
+        tokio::spawn(
+            async move { serve_until_shutdown(&server_listener, signer(), shutdown_rx).await },
+        );
+
+    let mut invalid_stream = UnixStream::connect(&path)
+        .await
+        .expect("invalid client must connect");
+    let payload = br#"{"trust_domain":""}"#;
+    invalid_stream
+        .write_all(&(payload.len() as u32).to_be_bytes())
+        .await
+        .expect("invalid frame length must write");
+    invalid_stream
+        .write_all(payload)
+        .await
+        .expect("invalid frame payload must write");
+    drop(invalid_stream);
+
+    let result = sign_once(&path, &request())
+        .await
+        .expect("a bad request must not stop the service loop");
+    assert_eq!(result, signer().sign(&request()).expect("signer result"));
+
+    shutdown_tx
+        .send(true)
+        .expect("shutdown receiver must exist");
+    assert!(server.await.expect("service task must join").is_ok());
+    drop(listener);
+    std::fs::remove_file(path).expect("socket path must be removable after shutdown");
 }
 
 #[tokio::test]
