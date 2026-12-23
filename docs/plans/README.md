@@ -7,6 +7,7 @@
 
 ## 当前主线和下一步
 
+- **T5.29 CRL freshness executor integration 已完成本机边界**：`execute_private_ca_crl_refresh_task_with_freshness` 在 T5.20/T5.21 artifact、issuer、snapshot 和 signer result binding 之后调用 T5.28 freshness policy；not-yet-valid、expired、stale、missing nextUpdate、lifetime-too-long 和 invalid policy 都是永久失败，旧 executor API 保持兼容。该切片不修改 scheduler 状态，不执行 signer，不接入生产 CA 或凭据。
 - **T2.2 已完成本机运行范围**：machine workload probe、逐 operation PDP、public/machine router 分离、请求内撤销传播、Redis Pub/Sub、Redis Streams replay、连接排空矩阵、Redis 故障矩阵和可取消 Tokio Streams consumer 已接入并通过本机 Docker/Rust 验收。跨主机事件源、双 OS 业务访问、传播延迟 SLA 和完整运行时退出矩阵仍未验收。
 - **T3 certificate-bound service token 已完成本机范围**：`x5t#S256`、machine service token、`certificate_auth_required`、当前 binding 生命周期检查、标准 machine OAuth client_credentials、machine OAuth Discovery、双证书 rotation、service introspection active/cnf、blacklist inactive 和资源拒绝矩阵均已实现并通过 PostgreSQL 17 + OpenSSL 验收。公开 `/v1/service/token` 和公开 OIDC Discovery 保持现有行为。
 - **T3 未完成边界**：跨主机、双 OS、生产 CA/信任分发、真实外部工具互操作、多个资源服务器和生产撤销传播仍未验收。不得将本机证据写成生产可用结论。

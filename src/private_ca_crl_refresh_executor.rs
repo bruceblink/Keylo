@@ -13,6 +13,9 @@ use sqlx::PgPool;
 
 use crate::models::SchedulerTaskExecution;
 use crate::private_ca_crl_artifact::VerifiedCrlArtifact;
+use crate::private_ca_crl_freshness::{
+    validate_verified_crl_freshness, CrlFreshnessError, CrlFreshnessPolicy,
+};
 use crate::private_ca_crl_refresh_execution::{
     prepare_private_ca_crl_refresh_artifact, PrivateCaCrlRefreshExecutionPreparationError,
 };
@@ -31,6 +34,7 @@ pub enum PrivateCaCrlRefreshExecutorError {
     Stale,
     RevalidationFailed(AnyhowError),
     SignerResult(crate::private_ca_crl_signer::CrlSignerResultError),
+    Freshness(CrlFreshnessError),
 }
 
 impl PrivateCaCrlRefreshExecutorError {
@@ -46,6 +50,7 @@ impl PrivateCaCrlRefreshExecutorError {
                 crate::private_ca_crl_scheduler::PRIVATE_CA_CRL_REVALIDATION_FAILED
             }
             Self::SignerResult(error) => error.code(),
+            Self::Freshness(error) => error.code(),
         }
     }
 
@@ -67,6 +72,7 @@ impl Error for PrivateCaCrlRefreshExecutorError {
         match self {
             Self::RevalidationFailed(error) => Some(error.root_cause()),
             Self::SignerResult(error) => Some(error),
+            Self::Freshness(error) => Some(error),
             Self::TaskTypeInvalid | Self::MetadataInvalid | Self::Stale => None,
         }
     }
@@ -112,6 +118,32 @@ pub async fn execute_private_ca_crl_refresh_task(
         prepare_private_ca_crl_refresh_artifact(pool, &task.input, der, issuer_der, signer_result)
             .await
             .map_err(map_preparation_error)?;
+    Ok(build_private_ca_crl_refresh_result(
+        prepared.artifact(),
+        signer_result,
+    ))
+}
+
+/// Execute one CRL refresh task and enforce the caller's fixed-time freshness
+/// policy after the artifact and signer metadata pass all binding checks.
+pub async fn execute_private_ca_crl_refresh_task_with_freshness(
+    pool: &PgPool,
+    task: &SchedulerTaskExecution,
+    der: &[u8],
+    issuer_der: &[u8],
+    signer_result: &CrlSignerResult,
+    as_of: i64,
+    policy: CrlFreshnessPolicy,
+) -> Result<Value, PrivateCaCrlRefreshExecutorError> {
+    if task.task_type != PRIVATE_CA_CRL_REFRESH_TASK_TYPE {
+        return Err(PrivateCaCrlRefreshExecutorError::TaskTypeInvalid);
+    }
+    let prepared =
+        prepare_private_ca_crl_refresh_artifact(pool, &task.input, der, issuer_der, signer_result)
+            .await
+            .map_err(map_preparation_error)?;
+    validate_verified_crl_freshness(prepared.artifact(), as_of, policy)
+        .map_err(PrivateCaCrlRefreshExecutorError::Freshness)?;
     Ok(build_private_ca_crl_refresh_result(
         prepared.artifact(),
         signer_result,
@@ -195,6 +227,16 @@ mod tests {
         assert_eq!(
             error.code(),
             crate::private_ca_crl_scheduler::PRIVATE_CA_CRL_METADATA_INVALID
+        );
+        assert!(!error.is_retryable());
+    }
+
+    #[test]
+    fn freshness_failures_are_permanent_executor_errors() {
+        let error = PrivateCaCrlRefreshExecutorError::Freshness(CrlFreshnessError::Stale);
+        assert_eq!(
+            error.code(),
+            crate::private_ca_crl_freshness::PRIVATE_CA_CRL_FRESHNESS_STALE
         );
         assert!(!error.is_retryable());
     }

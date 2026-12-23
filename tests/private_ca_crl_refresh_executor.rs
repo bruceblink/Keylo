@@ -14,9 +14,10 @@ use keylo::{
         SchedulerTaskExecution,
     },
     private_ca_crl_artifact::verify_private_ca_crl_artifact_with_issuer,
+    private_ca_crl_freshness::CrlFreshnessPolicy,
     private_ca_crl_refresh_executor::{
         build_private_ca_crl_refresh_result, execute_private_ca_crl_refresh_task,
-        PrivateCaCrlRefreshExecutorError,
+        execute_private_ca_crl_refresh_task_with_freshness, PrivateCaCrlRefreshExecutorError,
     },
     private_ca_crl_scheduler::{
         build_private_ca_crl_refresh_task_input, PRIVATE_CA_CRL_REFRESH_TASK_TYPE,
@@ -163,6 +164,42 @@ async fn executor_prepares_verified_result_without_scheduler_writes() -> anyhow:
         assert_eq!(result["revoked_entry_count"], 1);
         assert_eq!(result["artifact_sha256"], signer.artifact_sha256());
         assert_eq!(result["snapshot_sha256"], signer.snapshot_sha256());
+
+        let freshness_result = execute_private_ca_crl_refresh_task_with_freshness(
+            &pool,
+            &task(input.clone()),
+            SIGNED_CRL_DER,
+            SIGNED_CRL_ISSUER_DER,
+            &signer,
+            signer.metadata().this_update,
+            CrlFreshnessPolicy::new(1, i64::MAX)?,
+        )
+        .await
+        .expect("current CRL must satisfy freshness policy");
+        assert_eq!(
+            freshness_result["artifact_sha256"],
+            signer.artifact_sha256()
+        );
+
+        let invalid_policy = execute_private_ca_crl_refresh_task_with_freshness(
+            &pool,
+            &task(input.clone()),
+            SIGNED_CRL_DER,
+            SIGNED_CRL_ISSUER_DER,
+            &signer,
+            signer.metadata().this_update,
+            CrlFreshnessPolicy {
+                max_staleness_seconds: 0,
+                max_lifetime_seconds: 1,
+            },
+        )
+        .await
+        .expect_err("invalid freshness policy must fail closed");
+        assert_eq!(
+            invalid_policy.code(),
+            keylo::private_ca_crl_freshness::PRIVATE_CA_CRL_FRESHNESS_POLICY_INVALID
+        );
+        assert!(!invalid_policy.is_retryable());
 
         let mut stale_input = input.clone();
         stale_input["snapshot_sha256"] = serde_json::json!("b".repeat(64));
