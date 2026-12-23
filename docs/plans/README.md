@@ -29,9 +29,8 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 
 ### T5.40–T7/K11 路线状态
 
-- **当前阻塞点是 T5.40 数据库验收**。先补 fresh `postgres:17-alpine` 本机 Docker 测试，至少覆盖 signer IPC 成功、`pending → issued`、exact replay 只保留一条记录、serial/digest mismatch 保持 `pending` 且无 issued row、wrong peer UID 永久失败、可重试 client I/O/timeout 和 public metadata allowlist。建议命令：`TEST_DATABASE_URL=postgres://<temporary-user>:<temporary-password>@127.0.0.1:<port>/<temporary-database> cargo test --locked --test private_ca_signer_issuance_acceptance -- --ignored --nocapture`。数据库和 socket 必须为本次测试专用临时资源，测试结束清理；不得把 lazy pool 或 no-run 编译当作数据库验收。
-- **T5.41 交付物**：新增独立 acceptance test 和结果记录，复用 `submit_verified_certificate_issuance_with_signer_client`，不复制业务逻辑。停止条件：数据库提交失败被误分类为可重试、replay 产生重复 issued row、敏感字段进入 result、signer 未通过 peer UID 检查，或无法取得 fresh PostgreSQL 17。
-- **T5.42 交付物**：失败矩阵和事务边界证据，覆盖 artifact/policy/CSR extension/validity mismatch、disabled provider、wrong peer、signer protocol 和数据库错误；明确哪些错误可重试。停止条件：任一拒绝改变 order/issued 状态，或错误分类掩盖数据库故障。
+- **T5.40/T5.41 已完成**：`tests/private_ca_signer_execution.rs` 普通测试 6/6，`tests/private_ca_signer_issuance_acceptance.rs` fresh PostgreSQL 17 ignored acceptance 1/1，使用隔离 `postgres:17-alpine`（宿主端口 `55441`），覆盖 signer IPC、`pending → issued`、exact replay 单行/单 audit、serial/digest mismatch、wrong peer UID 和 public metadata allowlist；已运行 `cargo fmt --all -- --check`、目标 Clippy、普通测试 6/6 和 fresh PostgreSQL 17 ignored acceptance 1/1。
+- **当前下一项是 T5.42 failure and transaction matrix**：失败矩阵和事务边界证据覆盖 artifact/policy/CSR extension/validity mismatch、disabled provider、wrong peer、signer protocol 和数据库错误，并明确哪些错误可重试。停止条件：任一拒绝改变 order/issued 状态，或错误分类掩盖数据库故障。
 - **T5.43+ 仅在 T5.41/T5.42 收口后设计**：再评审 certificate renewal worker 到 signer client 的接线、claim/lease/fencing/completion、重试上界和审计。不得在没有成功与失败数据库证据时接入 scheduler、生产 signer 或生产 CA。
 - **T6**：T5.41/T5.42 通过后，先以隔离 SPIRE/ACME fixture 验证协议和接口能力；未验证 Workload API 或 ACME Discovery 前，不宣称提供该标准服务。测试仍使用本机 Docker、PostgreSQL 17 和测试 CA，不接触公有 CA、域名或生产凭据。
 - **T7**：T5 与选定的 T6 切片通过后，冻结四种运行模式矩阵，验证启动、依赖、禁用路由/任务、单/双实例、备份恢复、故障注入、UI 和发布产物。`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、严格 Clippy、目标 PostgreSQL 17/Docker tests 和文档 gate 必须分别记录；任一真实浏览器、生产配置、HA 或发布资产缺失时保持未完成。
