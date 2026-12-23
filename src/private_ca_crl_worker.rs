@@ -1,8 +1,9 @@
 //! Run one CRL refresh task through the persistent Tokio scheduler.
 //!
-//! The artifact source is an explicit caller-owned boundary. It may obtain
-//! public bytes from an external provider, but this module never executes a
-//! signer, stores the bytes, or changes scheduler state directly.
+//! The worker supports an explicit caller-owned artifact source and a Unix-only
+//! protected signer client entry point. Both paths pass bounded public material
+//! to the existing executor; this module does not store DER, PEM, CSR, private
+//! keys or credentials outside the scheduler result metadata.
 
 use std::{error::Error, fmt, future::Future};
 
@@ -12,9 +13,18 @@ use sqlx::PgPool;
 use crate::private_ca_crl_freshness::CrlFreshnessPolicy;
 use crate::private_ca_crl_refresh_executor::execute_private_ca_crl_refresh_task;
 use crate::private_ca_crl_refresh_executor::execute_private_ca_crl_refresh_task_with_freshness;
-use crate::private_ca_crl_scheduler::PRIVATE_CA_CRL_REFRESH_TASK_TYPE;
+use crate::private_ca_crl_scheduler::{
+    prepare_private_ca_crl_refresh_task, PrivateCaCrlRefreshTaskPreparationError,
+    PRIVATE_CA_CRL_REFRESH_TASK_TYPE,
+};
 use crate::private_ca_crl_signer::{
     CrlSignerResult, MAX_CRL_SIGNER_DER_BYTES, MAX_CRL_SIGNER_ISSUER_DER_BYTES,
+};
+#[cfg(unix)]
+use crate::private_ca_crl_signer_client::PrivateCaCrlSignerClient;
+#[cfg(unix)]
+use crate::private_ca_crl_signer_execution::{
+    execute_private_ca_crl_signing, PrivateCaCrlSignerExecutionError,
 };
 use crate::scheduler_worker::{ExecutionFailure, SchedulerWorker, SchedulerWorkerReport};
 
@@ -181,6 +191,75 @@ where
         .await
 }
 
+/// Claim and execute one CRL refresh task through the protected Unix signer
+/// client.
+///
+/// The callback first revalidates the queued metadata snapshot, then builds a
+/// bounded signer request through the execution adapter, and finally delegates
+/// artifact verification and scheduler result construction to the existing
+/// refresh executor. The generic scheduler still owns claim, lease, fencing,
+/// completion and retry persistence.
+#[cfg(unix)]
+pub async fn run_private_ca_crl_refresh_once_with_signer_client(
+    worker: &SchedulerWorker,
+    pool: &PgPool,
+    client: &PrivateCaCrlSignerClient,
+) -> anyhow::Result<Option<SchedulerWorkerReport>> {
+    let pool = pool.clone();
+    let client = client.clone();
+    worker
+        .run_once_for_task_type(
+            PRIVATE_CA_CRL_REFRESH_TASK_TYPE,
+            move |task, _claim, _cancellation| {
+                let pool = pool.clone();
+                let client = client.clone();
+                async move {
+                    let snapshot = prepare_private_ca_crl_refresh_task(&pool, &task.input)
+                        .await
+                        .map_err(map_task_preparation_failure)?;
+                    let input = execute_private_ca_crl_signing(&snapshot, &client)
+                        .await
+                        .map_err(map_signer_execution_failure)?;
+                    execute_private_ca_crl_refresh_task(
+                        &pool,
+                        &task,
+                        input.der(),
+                        input.issuer_der(),
+                        input.signer_result(),
+                    )
+                    .await
+                    .map_err(|error| {
+                        if error.is_retryable() {
+                            ExecutionFailure::retryable(error.code(), error.to_string())
+                        } else {
+                            ExecutionFailure::permanent(error.code(), error.to_string())
+                        }
+                    })
+                }
+            },
+        )
+        .await
+}
+
+fn map_task_preparation_failure(
+    error: PrivateCaCrlRefreshTaskPreparationError,
+) -> ExecutionFailure {
+    if error.is_retryable() {
+        ExecutionFailure::retryable(error.code(), error.to_string())
+    } else {
+        ExecutionFailure::permanent(error.code(), error.to_string())
+    }
+}
+
+#[cfg(unix)]
+fn map_signer_execution_failure(error: PrivateCaCrlSignerExecutionError) -> ExecutionFailure {
+    if error.is_retryable() {
+        ExecutionFailure::retryable(error.code(), error.to_string())
+    } else {
+        ExecutionFailure::permanent(error.code(), error.to_string())
+    }
+}
+
 fn validate_bytes(
     value: &[u8],
     max_bytes: usize,
@@ -252,5 +331,39 @@ mod tests {
         let retryable = source_failure("crl_source_timeout", true);
         assert!(retryable.retryable);
         assert_eq!(retryable.code, "crl_source_timeout");
+    }
+
+    #[test]
+    fn signer_client_worker_maps_preparation_failures() {
+        let permanent =
+            map_task_preparation_failure(PrivateCaCrlRefreshTaskPreparationError::Stale);
+        assert!(!permanent.retryable);
+        assert_eq!(permanent.code, "private_ca_crl_task_stale");
+
+        let retryable = map_task_preparation_failure(
+            PrivateCaCrlRefreshTaskPreparationError::RevalidationFailed(anyhow::anyhow!(
+                "database unavailable"
+            )),
+        );
+        assert!(retryable.retryable);
+        assert_eq!(retryable.code, "private_ca_crl_revalidation_failed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn signer_client_worker_maps_execution_failures() {
+        let permanent = map_signer_execution_failure(PrivateCaCrlSignerExecutionError::Client(
+            crate::private_ca_crl_signer_client::PrivateCaCrlSignerClientError::Protocol(
+                crate::private_ca_crl_signer_ipc::CrlSignerIpcError::FrameTooLarge,
+            ),
+        ));
+        assert!(!permanent.retryable);
+        assert_eq!(permanent.code, "private_ca_crl_signer_client_protocol");
+
+        let retryable = map_signer_execution_failure(PrivateCaCrlSignerExecutionError::Client(
+            crate::private_ca_crl_signer_client::PrivateCaCrlSignerClientError::Timeout,
+        ));
+        assert!(retryable.retryable);
+        assert_eq!(retryable.code, "private_ca_crl_signer_client_timeout");
     }
 }
