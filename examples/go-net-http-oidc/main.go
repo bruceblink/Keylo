@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/gob"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -14,11 +15,11 @@ import (
 )
 
 var (
-	issuer       = requiredEnv("KEYLO_ISSUER")
-	clientID     = requiredEnv("OIDC_CLIENT_ID")
-	clientSecret = os.Getenv("OIDC_CLIENT_SECRET")
-	redirectURI  = envOr("OIDC_REDIRECT_URI", "http://127.0.0.1:3000/oidc/callback")
-	port         = envOr("PORT", "3000")
+	issuer       string
+	clientID     string
+	clientSecret string
+	redirectURI  string
+	port         string
 	sessions     = scs.New()
 )
 
@@ -27,6 +28,11 @@ type profile struct {
 	Name          string `json:"name,omitempty"`
 	Email         string `json:"email,omitempty"`
 	EmailVerified bool   `json:"email_verified,omitempty"`
+}
+
+// init registers the concrete profile type stored in SCS's gob-encoded session map.
+func init() {
+	gob.Register(profile{})
 }
 
 // requiredEnv reads identity-boundary configuration without providing unsafe defaults.
@@ -106,6 +112,12 @@ func callbackHandler(oauthConfig oauth2.Config, verifier *oidc.IDTokenVerifier) 
 }
 
 func main() {
+	issuer = requiredEnv("KEYLO_ISSUER")
+	clientID = requiredEnv("OIDC_CLIENT_ID")
+	clientSecret = os.Getenv("OIDC_CLIENT_SECRET")
+	redirectURI = envOr("OIDC_REDIRECT_URI", "http://127.0.0.1:3000/oidc/callback")
+	port = envOr("PORT", "3000")
+
 	redirectURL, err := url.Parse(redirectURI)
 	if err != nil {
 		log.Fatal(err)
