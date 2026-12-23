@@ -15,7 +15,8 @@ use keylo::{
     private_ca_renewal_scheduler::{
         build_certificate_renewal_task_input, certificate_renewal_idempotency_key,
         enqueue_certificate_renewal_task, parse_certificate_renewal_task_input,
-        revalidate_certificate_renewal_task, CertificateRenewalTaskMetadata,
+        prepare_certificate_renewal_task, revalidate_certificate_renewal_task,
+        CertificateRenewalTaskMetadata, PRIVATE_CA_RENEWAL_METADATA_INVALID,
         PRIVATE_CA_RENEWAL_TASK_STALE, PRIVATE_CA_RENEWAL_TASK_TYPE,
     },
 };
@@ -403,6 +404,51 @@ async fn renewal_task_revalidation_accepts_exact_metadata_and_rejects_stale_rows
                 .await
                 .expect_err("changed task metadata must be stale");
         assert_eq!(mismatch_error.to_string(), PRIVATE_CA_RENEWAL_TASK_STALE);
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
+    pool.close().await;
+    drop_database(&maintenance_url, &database_name).await?;
+    result
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh PostgreSQL 17 database; run in the renewal scheduler acceptance step"]
+async fn renewal_task_prepare_classifies_metadata_and_live_state() -> anyhow::Result<()> {
+    let (maintenance_url, database_name, pool) = fresh_database().await?;
+    let result = async {
+        db::run_migrations(&pool).await?;
+        let as_of = fixed_time("2026-12-25T17:30:00");
+        let issued = revalidation_context(
+            &pool,
+            &format!("prepare-{}", Uuid::new_v4().simple()),
+            as_of,
+            fixed_time("2026-12-25T18:00:00"),
+        )
+        .await?;
+        let metadata = renewal_metadata(&issued);
+        let input = serde_json::to_value(&metadata)?;
+
+        let candidate = prepare_certificate_renewal_task(&pool, &input, as_of).await?;
+        assert_eq!(candidate.id, issued.id);
+        assert_eq!(candidate.order_id, issued.order_id);
+        assert_eq!(candidate.not_after, issued.not_after);
+
+        let mut invalid_input = input.clone();
+        invalid_input["certificate_sha256"] = json!("g".repeat(64));
+        let invalid = prepare_certificate_renewal_task(&pool, &invalid_input, as_of)
+            .await
+            .expect_err("malformed task metadata must fail before live revalidation");
+        assert_eq!(invalid.to_string(), PRIVATE_CA_RENEWAL_METADATA_INVALID);
+        assert!(!invalid.is_retryable());
+
+        let mut stale_input = input;
+        stale_input["subject"] = json!(format!("{}/stale", issued.subject));
+        let stale = prepare_certificate_renewal_task(&pool, &stale_input, as_of)
+            .await
+            .expect_err("changed task metadata must be classified as stale");
+        assert_eq!(stale.to_string(), PRIVATE_CA_RENEWAL_TASK_STALE);
+        assert!(!stale.is_retryable());
         Ok::<(), anyhow::Error>(())
     }
     .await;

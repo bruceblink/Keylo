@@ -4,8 +4,9 @@
 //! contact a CA. They only validate the ten-field JSON emitted by T5.4.
 
 use keylo::private_ca_renewal_scheduler::{
-    parse_certificate_renewal_task_input, CertificateRenewalTaskMetadata,
-    CertificateRenewalTaskMetadataError,
+    parse_certificate_renewal_task_input, validate_certificate_renewal_task_input,
+    CertificateRenewalTaskMetadata, CertificateRenewalTaskMetadataError,
+    CertificateRenewalTaskPreparationError, PRIVATE_CA_RENEWAL_METADATA_INVALID,
 };
 use serde_json::{json, Value};
 
@@ -48,6 +49,26 @@ fn parses_valid_t54_metadata_without_external_side_effects() {
             not_after: "2026-12-25T18:00:00".to_owned(),
         }
     );
+}
+
+#[test]
+fn validates_metadata_with_stable_preparation_error_classification() {
+    let metadata = validate_certificate_renewal_task_input(&valid_input()).expect("valid metadata");
+    assert_eq!(metadata.certificate_id, "certificate-1");
+
+    let mut invalid = valid_input();
+    invalid["certificate_id"] = json!("");
+    let error = validate_certificate_renewal_task_input(&invalid)
+        .expect_err("invalid metadata must fail before database access");
+    assert_eq!(error.code(), PRIVATE_CA_RENEWAL_METADATA_INVALID);
+    assert_eq!(error.to_string(), PRIVATE_CA_RENEWAL_METADATA_INVALID);
+    assert!(!error.is_retryable());
+    assert!(matches!(
+        error,
+        CertificateRenewalTaskPreparationError::MetadataInvalid(
+            CertificateRenewalTaskMetadataError::Invalid
+        )
+    ));
 }
 
 #[test]

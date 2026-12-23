@@ -20,9 +20,16 @@ use crate::{
 /// Catalog identifier reserved for certificate renewal work.
 pub const PRIVATE_CA_RENEWAL_TASK_TYPE: &str = "private-ca-certificate-renewal";
 
+/// Stable error returned when a renewal task input cannot be parsed or
+/// validated before any database work starts.
+pub const PRIVATE_CA_RENEWAL_METADATA_INVALID: &str = "private_ca_renewal_metadata_invalid";
+
 /// Stable error returned when a parsed renewal task no longer matches live DB
 /// state or falls outside the certificate validity window.
 pub const PRIVATE_CA_RENEWAL_TASK_STALE: &str = "private_ca_renewal_task_stale";
+
+/// Stable error returned when live metadata revalidation cannot complete.
+pub const PRIVATE_CA_RENEWAL_REVALIDATION_FAILED: &str = "private_ca_renewal_revalidation_failed";
 
 /// Parsed metadata for one private CA certificate renewal task.
 ///
@@ -54,12 +61,56 @@ pub enum CertificateRenewalTaskMetadataError {
 impl fmt::Display for CertificateRenewalTaskMetadataError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Invalid => formatter.write_str("private_ca_renewal_metadata_invalid"),
+            Self::Invalid => formatter.write_str(PRIVATE_CA_RENEWAL_METADATA_INVALID),
         }
     }
 }
 
 impl Error for CertificateRenewalTaskMetadataError {}
+
+/// Failure classification for the metadata-only renewal execution boundary.
+///
+/// Metadata errors and stale rows are permanent task failures. Database or
+/// connection failures remain a separate category so a caller can retry them
+/// without treating an infrastructure fault as stale certificate metadata.
+#[derive(Debug)]
+pub enum CertificateRenewalTaskPreparationError {
+    MetadataInvalid(CertificateRenewalTaskMetadataError),
+    Stale,
+    RevalidationFailed(anyhow::Error),
+}
+
+impl CertificateRenewalTaskPreparationError {
+    /// Return the stable scheduler error code for this classification.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::MetadataInvalid(_) => PRIVATE_CA_RENEWAL_METADATA_INVALID,
+            Self::Stale => PRIVATE_CA_RENEWAL_TASK_STALE,
+            Self::RevalidationFailed(_) => PRIVATE_CA_RENEWAL_REVALIDATION_FAILED,
+        }
+    }
+
+    /// Only an infrastructure failure is retryable by a scheduler caller.
+    pub const fn is_retryable(&self) -> bool {
+        matches!(self, Self::RevalidationFailed(_))
+    }
+}
+
+impl fmt::Display for CertificateRenewalTaskPreparationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.code())
+    }
+}
+
+impl Error for CertificateRenewalTaskPreparationError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::MetadataInvalid(error) => Some(error),
+            Self::RevalidationFailed(error) => Some(error.root_cause()),
+            Self::Stale => None,
+        }
+    }
+}
 
 /// Parse and validate the exact metadata payload emitted for renewal tasks.
 ///
@@ -73,6 +124,16 @@ pub fn parse_certificate_renewal_task_input(
         .map_err(|_| CertificateRenewalTaskMetadataError::Invalid)?;
     validate_certificate_renewal_task_metadata(&metadata)?;
     Ok(metadata)
+}
+
+/// Validate task input and classify malformed metadata for an execution
+/// caller. This synchronous step performs no database work and is shared by
+/// the async preparation boundary below.
+pub fn validate_certificate_renewal_task_input(
+    input: &Value,
+) -> Result<CertificateRenewalTaskMetadata, CertificateRenewalTaskPreparationError> {
+    parse_certificate_renewal_task_input(input)
+        .map_err(CertificateRenewalTaskPreparationError::MetadataInvalid)
 }
 
 fn validate_certificate_renewal_task_metadata(
@@ -156,6 +217,30 @@ pub async fn revalidate_certificate_renewal_task(
     db::private_ca::revalidate_certificate_renewal_candidate(pool, params, as_of)
         .await?
         .ok_or_else(|| anyhow::anyhow!(PRIVATE_CA_RENEWAL_TASK_STALE))
+}
+
+/// Prepare one queued renewal task for a future signer/executor boundary.
+///
+/// The caller must obtain the input through the persistent scheduler claim
+/// path. This function only parses the task `input`, revalidates current
+/// metadata in PostgreSQL, and returns the current candidate. It does not
+/// claim, renew, complete, or requeue a task; it never changes `available_at`
+/// or fencing state and never calls a CA or signer.
+pub async fn prepare_certificate_renewal_task(
+    pool: &PgPool,
+    input: &Value,
+    as_of: NaiveDateTime,
+) -> Result<CertificateRenewalCandidate, CertificateRenewalTaskPreparationError> {
+    let metadata = validate_certificate_renewal_task_input(input)?;
+    revalidate_certificate_renewal_task(pool, &metadata, as_of)
+        .await
+        .map_err(|error| {
+            if error.to_string() == PRIVATE_CA_RENEWAL_TASK_STALE {
+                CertificateRenewalTaskPreparationError::Stale
+            } else {
+                CertificateRenewalTaskPreparationError::RevalidationFailed(error)
+            }
+        })
 }
 
 #[derive(Debug, Serialize)]
