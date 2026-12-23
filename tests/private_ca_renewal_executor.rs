@@ -77,6 +77,7 @@ fn renewal_executor_result_contains_only_public_metadata() {
             "serial_number",
             "certificate_sha256",
             "subject",
+            "status",
             "not_before",
             "not_after",
         ]

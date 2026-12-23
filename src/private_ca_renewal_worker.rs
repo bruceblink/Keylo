@@ -4,16 +4,38 @@
 //! retry persistence. This adapter only maps the metadata-only renewal executor
 //! into that callback shape and never calls scheduler state functions directly.
 
+use std::future::Future;
+
 use chrono::NaiveDateTime;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
+#[cfg(unix)]
+use crate::db;
 use crate::models::IssuedCertificate;
 use crate::private_ca_certificate_delivery::VerifiedCertificateArtifact;
 use crate::private_ca_csr::{CsrRequestedExtensions, VerifiedCertificateRequest};
+#[cfg(unix)]
+use crate::private_ca_issuance::submit_verified_certificate_issuance;
+#[cfg(unix)]
+use crate::private_ca_issuance::CertificateIssuanceError;
 use crate::private_ca_policy::CertificateRequestPolicy;
 use crate::private_ca_renewal_executor::execute_private_ca_renewal_task;
 use crate::private_ca_renewal_scheduler::PRIVATE_CA_RENEWAL_TASK_TYPE;
+#[cfg(unix)]
+use crate::private_ca_renewal_scheduler::{
+    prepare_certificate_renewal_task, CertificateRenewalTaskPreparationError,
+};
+#[cfg(unix)]
+use crate::private_ca_renewal_signer::{
+    PrivateCaRenewalSignerInput, PrivateCaRenewalSignerInputParts,
+};
+#[cfg(unix)]
+use crate::private_ca_signer::CertificateSignRequest;
+#[cfg(unix)]
+use crate::private_ca_signer_client::PrivateCaSignerClient;
+#[cfg(unix)]
+use crate::private_ca_signer_execution::execute_private_ca_signing;
 use crate::scheduler_worker::{ExecutionFailure, SchedulerWorker, SchedulerWorkerReport};
 
 /// Owned metadata required to issue one certificate for a renewal order.
@@ -153,6 +175,186 @@ pub async fn run_private_ca_renewal_once(
         .await
 }
 
+/// Claim and execute one renewal task through the protected Unix signer
+/// client.
+///
+/// The context source supplies already verified request metadata and a public
+/// certificate artifact. The callback revalidates the queued task, creates a
+/// pending renewal order, signs the restricted request, submits the verified
+/// issuance metadata, and returns only the public certificate result.
+#[cfg(unix)]
+pub async fn run_private_ca_renewal_once_with_signer_client<F, Fut>(
+    worker: &SchedulerWorker,
+    pool: &PgPool,
+    client: &PrivateCaSignerClient,
+    source: F,
+    as_of: NaiveDateTime,
+) -> anyhow::Result<Option<SchedulerWorkerReport>>
+where
+    F: Fn(Value) -> Fut + Clone + Send + Sync + 'static,
+    Fut: Future<Output = Result<RenewalSignerRequestContext, ExecutionFailure>> + Send + 'static,
+{
+    let pool = pool.clone();
+    let client = client.clone();
+    worker
+        .run_once_for_task_type(
+            PRIVATE_CA_RENEWAL_TASK_TYPE,
+            move |task, _claim, _cancellation| {
+                let pool = pool.clone();
+                let client = client.clone();
+                let source = source.clone();
+                async move {
+                    let candidate = prepare_certificate_renewal_task(&pool, &task.input, as_of)
+                        .await
+                        .map_err(map_renewal_preparation_failure)?;
+                    let context = source(task.input.clone()).await?;
+                    if context.source_certificate_id() != candidate.id {
+                        return Err(ExecutionFailure::permanent(
+                            "private_ca_renewal_source_certificate_mismatch",
+                            "private_ca_renewal_source_certificate_mismatch",
+                        ));
+                    }
+
+                    let order = db::create_renewal_order(
+                        &pool,
+                        db::CreateRenewalOrderParams {
+                            source_certificate_id: context.source_certificate_id(),
+                            request_digest: context.verified_request().request_sha256(),
+                            idempotency_key: context.idempotency_key(),
+                            as_of,
+                        },
+                    )
+                    .await
+                    .map_err(|error| {
+                        map_renewal_database_failure(
+                            "private_ca_renewal_order_creation_failed",
+                            error,
+                        )
+                    })?;
+                    let sign_request = CertificateSignRequest::new(
+                        &order.trust_domain,
+                        context.policy().profile_id.as_str(),
+                        &order.order.id,
+                        context.verified_request().subject(),
+                        context.verified_request().public_key_sha256(),
+                    )
+                    .map_err(|error| {
+                        ExecutionFailure::permanent(
+                            "private_ca_renewal_sign_request_invalid",
+                            error.to_string(),
+                        )
+                    })?;
+                    let signed = execute_private_ca_signing(
+                        &sign_request,
+                        context.verified_request(),
+                        &client,
+                    )
+                    .await
+                    .map_err(|error| {
+                        if error.is_retryable() {
+                            ExecutionFailure::retryable(error.code(), error.to_string())
+                        } else {
+                            ExecutionFailure::permanent(error.code(), error.to_string())
+                        }
+                    })?;
+                    let input =
+                        PrivateCaRenewalSignerInput::new(PrivateCaRenewalSignerInputParts {
+                            sign_request,
+                            verified_request: context.verified_request().clone(),
+                            policy: context.policy().clone(),
+                            requested_extensions: context.requested_extensions().clone(),
+                            expected_spiffe_uri: context.expected_spiffe_uri().map(str::to_owned),
+                            signed,
+                            artifact: context.artifact().clone(),
+                            not_before: context.not_before(),
+                            not_after: context.not_after(),
+                        })
+                        .map_err(|error| {
+                            ExecutionFailure::permanent(error.code(), error.to_string())
+                        })?;
+                    let issued =
+                        submit_verified_certificate_issuance(&pool, &input.as_verified_issuance())
+                            .await
+                            .map_err(map_renewal_issuance_failure)?;
+                    Ok(build_renewal_issued_result(&issued))
+                }
+            },
+        )
+        .await
+}
+
+#[cfg(unix)]
+fn map_renewal_preparation_failure(
+    error: CertificateRenewalTaskPreparationError,
+) -> ExecutionFailure {
+    if error.is_retryable() {
+        ExecutionFailure::retryable(error.code(), error.to_string())
+    } else {
+        ExecutionFailure::permanent(error.code(), error.to_string())
+    }
+}
+
+#[cfg(unix)]
+fn map_renewal_issuance_failure(error: CertificateIssuanceError) -> ExecutionFailure {
+    let retryable = match &error {
+        CertificateIssuanceError::Database(error) => is_retryable_database_error(error),
+        CertificateIssuanceError::SubjectMismatch
+        | CertificateIssuanceError::PublicKeyDigestMismatch
+        | CertificateIssuanceError::SignerBoundary(_)
+        | CertificateIssuanceError::OrderBindingMismatch(_)
+        | CertificateIssuanceError::InvalidValidity
+        | CertificateIssuanceError::SyntheticResultMismatch
+        | CertificateIssuanceError::CertificateArtifactMismatch(_)
+        | CertificateIssuanceError::Policy(_)
+        | CertificateIssuanceError::PolicyContextMismatch(_) => false,
+    };
+    if retryable {
+        ExecutionFailure::retryable(
+            "private_ca_renewal_issuance_submission_failed",
+            error.to_string(),
+        )
+    } else {
+        ExecutionFailure::permanent(
+            "private_ca_renewal_issuance_submission_failed",
+            error.to_string(),
+        )
+    }
+}
+
+#[cfg(unix)]
+fn map_renewal_database_failure(code: &'static str, error: anyhow::Error) -> ExecutionFailure {
+    if is_retryable_database_error(&error) {
+        ExecutionFailure::retryable(code, error.to_string())
+    } else {
+        ExecutionFailure::permanent(code, error.to_string())
+    }
+}
+
+#[cfg(unix)]
+fn is_retryable_database_error(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<sqlx::Error>()
+            .is_some_and(is_retryable_sqlx_error)
+    })
+}
+
+#[cfg(unix)]
+fn is_retryable_sqlx_error(error: &sqlx::Error) -> bool {
+    match error {
+        sqlx::Error::Io(_)
+        | sqlx::Error::Tls(_)
+        | sqlx::Error::Protocol(_)
+        | sqlx::Error::PoolTimedOut
+        | sqlx::Error::PoolClosed
+        | sqlx::Error::WorkerCrashed => true,
+        sqlx::Error::Database(error) => error
+            .code()
+            .is_some_and(|code| code.starts_with("08") || code == "40001" || code == "40P01"),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,6 +375,35 @@ mod tests {
         assert_eq!(
             retryable_failure.code,
             "private_ca_renewal_revalidation_failed"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn renewal_database_failures_keep_transient_errors_retryable() {
+        let transient = map_renewal_database_failure(
+            "private_ca_renewal_order_creation_failed",
+            anyhow::Error::new(sqlx::Error::PoolTimedOut),
+        );
+        assert!(transient.retryable);
+
+        let stable = map_renewal_database_failure(
+            "private_ca_renewal_order_creation_failed",
+            anyhow::anyhow!("private_ca_renewal_source_revoked"),
+        );
+        assert!(!stable.retryable);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn issuance_scope_failures_remain_permanent() {
+        let failure = map_renewal_issuance_failure(CertificateIssuanceError::OrderBindingMismatch(
+            "trust_domain",
+        ));
+        assert!(!failure.retryable);
+        assert_eq!(
+            failure.code,
+            "private_ca_renewal_issuance_submission_failed"
         );
     }
 

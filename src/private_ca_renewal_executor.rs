@@ -78,6 +78,7 @@ pub fn build_private_ca_renewal_result(candidate: &CertificateRenewalCandidate) 
         "serial_number": candidate.serial_number,
         "certificate_sha256": candidate.certificate_sha256,
         "subject": candidate.subject,
+        "status": "issued",
         "not_before": format_timestamp(candidate.not_before),
         "not_after": format_timestamp(candidate.not_after),
     })

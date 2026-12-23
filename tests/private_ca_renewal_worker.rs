@@ -5,11 +5,13 @@
 //! public metadata result.
 
 use anyhow::Context;
-use chrono::Duration;
+use chrono::{Duration, NaiveDateTime};
 use keylo::{
-    db, models::EnqueueSchedulerTaskRequest,
+    db,
+    models::{EnqueueSchedulerTaskRequest, IssuedCertificate},
     private_ca_renewal_scheduler::enqueue_certificate_renewal_task,
-    private_ca_renewal_worker::run_private_ca_renewal_once, scheduler_runtime::WorkerOutcome,
+    private_ca_renewal_worker::{build_renewal_issued_result, run_private_ca_renewal_once},
+    scheduler_runtime::WorkerOutcome,
     scheduler_worker::SchedulerWorker,
 };
 use serde_json::json;
@@ -87,6 +89,7 @@ async fn renewal_worker_claims_only_renewal_and_persists_public_result() -> anyh
                 "serial_number",
                 "certificate_sha256",
                 "subject",
+                "status",
                 "not_before",
                 "not_after",
             ]
@@ -110,6 +113,63 @@ async fn renewal_worker_claims_only_renewal_and_persists_public_result() -> anyh
     pool.close().await;
     drop_database(&maintenance_url, &database_name).await?;
     result
+}
+
+#[test]
+fn renewal_worker_result_contains_only_public_certificate_metadata() {
+    let certificate = IssuedCertificate {
+        id: "certificate-1".to_owned(),
+        tenant_id: Some("tenant-1".to_owned()),
+        organization_id: Some("organization-1".to_owned()),
+        order_id: "order-1".to_owned(),
+        trust_domain_id: "trust-domain-1".to_owned(),
+        profile_id: "profile-1".to_owned(),
+        serial_number: "serial-1".to_owned(),
+        certificate_sha256: "a".repeat(64),
+        subject: "spiffe://example.test/workload/renewal".to_owned(),
+        status: "issued".to_owned(),
+        not_before: NaiveDateTime::parse_from_str("2026-12-25T17:30:00", "%Y-%m-%dT%H:%M:%S")
+            .expect("test timestamp must parse"),
+        not_after: NaiveDateTime::parse_from_str("2027-12-25T17:30:00", "%Y-%m-%dT%H:%M:%S")
+            .expect("test timestamp must parse"),
+        created_at: NaiveDateTime::parse_from_str("2026-12-25T17:30:00", "%Y-%m-%dT%H:%M:%S")
+            .expect("test timestamp must parse"),
+        updated_at: NaiveDateTime::parse_from_str("2026-12-25T17:30:00", "%Y-%m-%dT%H:%M:%S")
+            .expect("test timestamp must parse"),
+    };
+
+    let result = build_renewal_issued_result(&certificate);
+    let object = result
+        .as_object()
+        .expect("renewal result must be a JSON object");
+    let keys = object
+        .keys()
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        keys,
+        [
+            "certificate_id",
+            "tenant_id",
+            "organization_id",
+            "order_id",
+            "trust_domain_id",
+            "profile_id",
+            "serial_number",
+            "certificate_sha256",
+            "subject",
+            "status",
+            "not_before",
+            "not_after",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+    );
+    assert_eq!(object["certificate_id"], "certificate-1");
+    assert_eq!(object["status"], "issued");
+    assert!(!result.to_string().contains("private_key"));
+    assert!(!result.to_string().contains("csr"));
 }
 
 async fn read_task_state(
