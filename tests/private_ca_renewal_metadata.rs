@@ -7,6 +7,7 @@ use keylo::private_ca_renewal_scheduler::{
     parse_certificate_renewal_task_input, validate_certificate_renewal_task_input,
     CertificateRenewalTaskMetadata, CertificateRenewalTaskMetadataError,
     CertificateRenewalTaskPreparationError, PRIVATE_CA_RENEWAL_METADATA_INVALID,
+    PRIVATE_CA_RENEWAL_REVALIDATION_FAILED,
 };
 use serde_json::{json, Value};
 
@@ -69,6 +70,19 @@ fn validates_metadata_with_stable_preparation_error_classification() {
             CertificateRenewalTaskMetadataError::Invalid
         )
     ));
+
+    let infrastructure = CertificateRenewalTaskPreparationError::RevalidationFailed(
+        anyhow::anyhow!("connection refused"),
+    );
+    assert_eq!(
+        infrastructure.code(),
+        PRIVATE_CA_RENEWAL_REVALIDATION_FAILED
+    );
+    assert_eq!(
+        infrastructure.to_string(),
+        PRIVATE_CA_RENEWAL_REVALIDATION_FAILED
+    );
+    assert!(infrastructure.is_retryable());
 }
 
 #[test]
