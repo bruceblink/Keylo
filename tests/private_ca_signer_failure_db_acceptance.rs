@@ -352,9 +352,10 @@ async fn signer_client_failure_and_transaction_matrix() -> anyhow::Result<()> {
         assert_pending(&pool, &missing_provider.order_id).await?;
 
         let replay = context(&pool, &Uuid::new_v4().simple().to_string()).await?;
-        let issued = submit(&pool, &replay)
-            .await?
-            .expect("initial replay context must issue");
+        let (left, right) = tokio::join!(submit(&pool, &replay), submit(&pool, &replay));
+        let issued = left?.expect("first concurrent signer call must issue");
+        let concurrent_replay = right?.expect("second concurrent signer call must replay");
+        assert_eq!(issued.id, concurrent_replay.id);
         let mut wrong_domain = replay.clone();
         wrong_domain.request = CertificateSignRequest::new(
             "wrong.example.test",
@@ -396,6 +397,7 @@ async fn signer_client_failure_and_transaction_matrix() -> anyhow::Result<()> {
         .fetch_one(&pool)
         .await?;
         assert_eq!(audits, 1);
+
         Ok::<(), anyhow::Error>(())
     }
     .await;
