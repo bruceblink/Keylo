@@ -153,7 +153,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ## 7. 本机实际验收证据
 
-本节记录提交 `c3be8b7` 前后的本机候选结果。证据来自 macOS ARM64 主机和 Linux ARM64 Docker。以下条目说明对应运行的测试结果，不代表本次重新执行。
+本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节补充 `e94521e` 的 T6.2-C 结果。这里记录的是既有运行结果。本次没有重新执行这些检查。
 
 ### 7.1 ACME、四模式和共享状态
 
@@ -180,4 +180,31 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ### 7.4 未覆盖的验收范围
 
-以上结果使用本机 macOS ARM64 和 Linux ARM64 Docker。它们不能替代生产 Linux AMD64 结果。硬件 Passkey、跨主机 machine mTLS、生产 TLS/代理、PostgreSQL HA、生产 RPO/RTO、签名及正式 Release 证据仍未验收。K11 真实消费者验收仍未启动，需另行授权后开始。Standalone PKI 的专用 Web UI、生产外部 ACME 自动化、机器 mTLS listener 自动启用、续期和 CRL 进程自动启用也不属于已完成范围。
+本段记录提交 `c3be8b7` 历史快照中未覆盖的范围。后续记录见第 7.5–7.8 节。该候选使用本机 macOS ARM64 和 Linux ARM64 Docker。生产 Linux AMD64 结果需单独记录。硬件 Passkey、跨主机 machine mTLS、生产 TLS/代理、PostgreSQL HA、生产 RPO/RTO、签名及正式 Release 证据仍未验收。K11 真实消费者验收仍未启动，需另行授权后开始。Standalone PKI 的专用 Web UI、生产外部 ACME 自动化、机器 mTLS listener 自动启用、续期和 CRL 进程自动启用也不属于已完成范围。
+
+### 7.5 Private ACME 与 PKI 界面
+
+- 提交 `2f145ae` 的 private ACME 只在单独启用原生 TLS 后接收请求。本机验收覆盖 directory、一次性 nonce 的 GET/HEAD、账户创建/更新/停用和 ES256 JWS。[HTTP 验收脚本](../../scripts/private_acme_http_acceptance.sh)运行[HTTP 测试](../../tests/private_acme_http_acceptance.rs)。HTTP 建单、控制证明、签发、交付和撤销尚未上线。T6.2-C 的数据库状态验收见第 7.8 节。
+- 提交 `0e72ef0` 新增 Standalone PKI 管理界面。人工 Chrome 窗口只检查首屏显示和键盘操作。其他界面流程没有人工窗口证据。真实后端 Playwright 桌面与移动界面生命周期为 2/2。默认真实后端套件为 12/12，mock 套件为 58/58。[PKI Playwright 测试](../../web/tests/standalone-pki-console.real.spec.ts)、[mock 测试](../../web/tests/standalone-pki-console.spec.ts)和[真实服务 runner](../../web/tests/real-service-runner.mjs)记录自动化范围。
+
+### 7.6 Rust、数据库、客户端和负载
+
+- 提交 `3472f3e` 在独立 macOS ARM64 上使用 Rust 1.100.1、PostgreSQL 17.12（端口 `56289`）和 Mailpit v1.21.8（端口 `56290`、`56291`）运行 `cargo test --locked --lib --tests --no-fail-fast -- --test-threads=1`，退出码为 0。结果为 1001 passed、0 failed、273 ignored、258 个测试目标。private CA HTTP、signer、CRL 和续期专项合计 15/15。备份、迁移和回滚专项合计 3/3。目标测试路径见[private CA HTTP](../../tests/private_ca_http_acceptance.rs)、[signer](../../tests/private_ca_signer_issuance_acceptance.rs)、[CRL HTTP](../../tests/private_ca_crl_http_acceptance.rs)、[续期](../../tests/private_ca_renewal_worker_signer_acceptance.rs)、[备份恢复](../../tests/backup_restore_acceptance.rs)、[迁移](../../tests/release_migration_rehearsal.rs)和[回滚](../../tests/upgrade_rollback_rehearsal.rs)。
+- 同一候选的双进程验收首次从通用数据库账号启动时，在 Keylo 启动前因账号不符合仓库脚本前提而退出。随后使用[仓库专用脚本](../../scripts/t7_dual_process_acceptance.sh)和独立 PostgreSQL 17.12（端口 `57146`）重新运行，结果为 1/1。该结果保留了初次启动失败原因，也记录了符合测试前提后的完成结果。
+- 同一提交的 300 秒只读负载共发出 3600 个请求。`/readyz`、`/v1/platform/mode` 和匿名 private CA GET 各 1200 次。HTTP 结果分别为 1200×200、1200×200、1200×401。p95 分别为 10.445 ms、8.564 ms 和 3.307 ms。PostgreSQL 17.12（端口 `56733`）暂停和恢复后，同一 Keylo 进程的 readiness 依次返回 200、503、200，清理通过。这些数值只描述本机运行。它们没有定义或验证生产 SLA。
+- 提交 `0525f74` 并由 `1aabd48` 的补正脚本运行 Rust 1.100.1、Go 1.27.5 和 OpenJDK 25.0.5.0.3 客户端的原生 HTTPS/mTLS 矩阵。三个客户端各运行六项。可信根和已登记机器证书请求成功。错误根、主机名不匹配、缺少机器证书及不可信机器证书请求被拒绝。独立 PostgreSQL 17.12 使用端口 `63906`。[验收脚本](../../scripts/t7_tls_client_acceptance.sh)退出码为 0。临时口令及 Compose 容器、数据卷和网络均已清理。
+
+### 7.7 Web 工具链、Linux ARM64 Compose 与 CI
+
+- 提交 `a36dec9` 使用 Vite 7.3.8 和 semver 6.3.2 执行 `npm ci`、依赖版本检查、完整 `npm audit`、`npm audit --omit=dev` 和生产构建，命令均退出 0。mock 58/58、默认真实后端 12/12、PKI 真实后端 2/2 通过。对应文件见 [web package.json](../../web/package.json)和[lockfile](../../web/package-lock.json)。
+- 同一提交的本机原生 Linux ARM64 runtime image 与 Compose 验收退出码为 0。运行使用 Docker 29.10.1、Compose v5.8.1、内部 PostgreSQL 17.12/Redis 8.6.2 和回环 HTTP 端口 `55286`。它验证启动、重启、JWT 与 MFA 恢复、Redis 故障恢复和 OAuth。之后清理临时镜像标签、卷、网络和容器。Docker 镜像配置摘要为 `sha256:09b51e0b202887a05faf68f6f5e1aa495784c138824ae6dfa748a7d4e7a8e5dd`。这是本机 Linux ARM64 结果，不是生产部署。
+- Linux AMD64 的 [GitHub Actions run 51416214352](https://github.com/bruceblink/Keylo/actions/runs/51416214352) 使用 Ubuntu 26.04.1 runner 2.338.2。实际镜像与 Compose job [158875043909](https://github.com/bruceblink/Keylo/actions/runs/51416214352/job/158875043909)、普通 Rust 测试、安全审计和 Integration Examples 均通过。整体 CI 因 K1 job [158875043823](https://github.com/bruceblink/Keylo/actions/runs/51416214352/job/158875043823) 中旧清理测试对整表执行维护而失败。该测试实际删除 11 行。严格断言只允许删除 2 行。该 run 中 AMD64 镜像与 Compose job 通过。整套 CI 未通过。
+- 提交 `eea4cf8` 将两个清理测试改为使用独立 UUID 数据库，并保留原有严格断言。在 PostgreSQL 17.12（端口 `62647`）上的 K1.2 结果为 29/29。竞争测试为 1/1，角色测试为 1/1。旁路检查确认 rate 和 login 两类既有记录各保留 2 条。临时数据库与服务清理通过。[修复提交](https://github.com/bruceblink/Keylo/commit/eea4cf8)。
+- 固定 main `1aabd48` 的 push CI run [51444031269](https://github.com/bruceblink/Keylo/actions/runs/51444031269) 中，Production Compose job [158968808572](https://github.com/bruceblink/Keylo/actions/runs/51444031269/job/158968808572) 已用 Ubuntu 原生 Linux AMD64 验证本机镜像和启动/重启。Security Audit job [158968507717](https://github.com/bruceblink/Keylo/actions/runs/51444031269/job/158968507717) 与 Integration Examples job [158968808680](https://github.com/bruceblink/Keylo/actions/runs/51444031269/job/158968808680) 已通过。Run Tests job [158968808636](https://github.com/bruceblink/Keylo/actions/runs/51444031269/job/158968808636) 的全量 Rust/coverage 步骤被后续候选自动取消。整个 run 的终态是 cancelled。整套 CI 未通过。
+- 固定提交 `1aabd48` 时，本机运行[发布产物检查脚本测试](../../scripts/test_release_artifact_gate.py)为 11/11、[发布检查脚本测试](../../scripts/test_release_gate.py)为 13/13、[Compose 诊断测试](../../scripts/test_production_compose_diagnostics.py)为 5/5。它们只检查本机脚本和合成产物清单规则。它们没有验证可信签名或正式发布。PowerShell 本机不可用。本任务的相对链接检查只核对 Markdown 链接指向的本地文件是否存在。
+
+### 7.8 T6.2-C 私有 ACME 数据状态（提交 `e94521e`）
+
+- 在 clean `1aabd48` 基础上加入 C 切片后，[private ACME order 状态验收脚本](../../scripts/private_acme_order_state_acceptance.sh)使用隔离 PostgreSQL 17（loopback 端口 `65084`）退出 0，数据库验收为 1/1。三项 DNS 名称规范化与排序单测通过。`cargo fmt --all -- --check`、`cargo check --locked --workspace`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 workspace build 均通过。
+- 该实现保存 pending order 与名称授权数据库状态。验收覆盖 FORCE RLS 与 `NOBYPASSRLS`、迁移重复应用、DNS 名称规范化、账户名/信任域/server profile version/issuer approval 核验、幂等与过期、同名后续重新申请、账户和信任域停用及清理。HTTP 建单、控制证明、签发、交付和撤销尚未上线。下一项是具名管理员名称授权入口。[数据库验收测试](../../tests/private_acme_order_state_acceptance.rs)
+- 主会话对提交 `e94521e` 做独立冷归档复验。`scripts/private_acme_http_acceptance.sh` 为 2/2，数据库状态脚本为 1/1。四个数据库测试目标共 5 项。Standalone PKI 目标内有两项。备份、迁移和升级回滚目标各一项。五项均退出 0。四个数据库目标使用隔离 PostgreSQL 17.12（端口 `49243`）。清理核对通过。目标代码和测试见[private ACME HTTP](../../tests/private_acme_http_acceptance.rs)、[private ACME order state](../../tests/private_acme_order_state_acceptance.rs)、[Standalone PKI](../../tests/standalone_pki_acceptance.rs)、[备份恢复](../../tests/backup_restore_acceptance.rs)、[迁移](../../tests/release_migration_rehearsal.rs)和[升级回滚](../../tests/upgrade_rollback_rehearsal.rs)。

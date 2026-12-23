@@ -57,6 +57,19 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 - `c3be8b7` 已导出 Linux ARM64 OCI，并核对 manifest、SPDX SBOM 和 SLSA provenance。Linux AMD64 本机尝试停在 `rustc --version` 的 QEMU signal 11 预检；Linux AMD64 仍缺本机原生构建和验收证据，也没有 Cosign 或远端 Release 证据。
 - 测试入口、命令、逐项结果和未覆盖范围见[T7 四运行模式产品验收矩阵](07-t7-product-acceptance-matrix.md)。
 
+### T7 本机候选证据（基线 `1aabd48`）
+
+- `2f145ae` 的私有 ACME 仅在单独启用原生 TLS 后提供目录、一次性 nonce GET/HEAD、账户创建/更新/停用和 ES256 JWS。HTTP 下单、授权、签发和撤销尚未验收。T6.2-C 的数据库状态验收见下方 `e94521e` 记录。`0e72ef0` 的 PKI 管理页面只完成人工 Chrome 首屏和键盘检查。真实后端 Playwright 桌面/移动生命周期为 2/2，默认 real suite 为 12/12，mock 为 58/58。
+- `3472f3e` 的 macOS ARM64 Rust/PostgreSQL 17.12/Mailpit 普通 suite 为 1001 passed、0 failed、273 ignored、258 targets。PKI HTTP/signer/CRL/续期专项为 15/15。备份/迁移/回滚专项为 3/3。双进程测试先因数据库账号前提不符在启动前退出。随后按仓库脚本使用独立 PostgreSQL 17.12 重跑为 1/1。`0525f74`/`1aabd48` 的 Rust、Go 和 Java 客户端原生 HTTPS/mTLS 六项检查均完成。
+- `a36dec9` 的 Vite/semver 审计、Web build、mock/real Playwright 和 Linux ARM64 runtime Compose 检查均通过。`eea4cf8` 将 K1 清理测试隔离到独立 UUID 数据库后，本机 PostgreSQL 17.12 目标检查通过。较早的 Linux AMD64 CI 镜像和 Compose 工作成功。同次 CI 的旧 K1 清理测试对整表执行维护并实际删除 11 行。严格断言只允许删除 2 行，因此整体 CI 失败。三个 Python 离线测试各为 11/11、13/13、5/5。它们只检查本机脚本和合成产物清单规则。它们没有验证正式签名发布。K11 仍未启动，需另行授权。
+- 逐项环境、命令和限制见[T7 四运行模式产品验收矩阵](07-t7-product-acceptance-matrix.md)。提交 `1aabd48` 的 Production Compose job、Security Audit job 和 Integration Examples job 已通过。Run Tests 的全量 Rust/coverage 步骤因后续候选自动取消。整次 run 最终取消。整套 CI 未通过。[Actions run 51444031269](https://github.com/bruceblink/Keylo/actions/runs/51444031269)
+
+### T6.2-C 私有 ACME 数据状态（提交 `e94521e`）
+
+- 在 clean `1aabd48` 基础上加入 C 切片后，`scripts/private_acme_order_state_acceptance.sh` 使用隔离 PostgreSQL 17（loopback 端口 `65084`）退出 0，数据库验收为 1/1。三项 DNS 名称规范化与排序单测通过。`cargo fmt --all -- --check`、`cargo check --locked --workspace`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 workspace build 均通过。
+- 验收覆盖 FORCE RLS 与 `NOBYPASSRLS`、迁移重复应用、DNS 名称规范化、账户名/信任域/server profile version/issuer approval 核验、幂等与过期、同名后续重新申请、账户和信任域停用及清理。这一切片只保存 pending order 与名称授权数据库状态。HTTP 建单、控制证明、签发、交付和撤销尚未上线。下一项是具名管理员名称授权入口。详细范围见[T7 四运行模式产品验收矩阵](07-t7-product-acceptance-matrix.md)。
+- 主会话对提交 `e94521e` 做独立冷归档复验。private ACME HTTP 为 2/2，数据库状态为 1/1。四个数据库测试目标共 5 项。Standalone PKI 目标内有两项。备份、迁移和升级回滚目标各一项。五项命令均退出 0。四个数据库目标使用隔离 PostgreSQL 17.12（端口 `49243`）。清理核对通过。
+
 ### T5.40–T7/K11 路线状态（旧基线 `0869b28`）
 
 - **T5.40/T5.41 已完成**：`tests/private_ca_signer_execution.rs` 普通测试 6/6，`tests/private_ca_signer_issuance_acceptance.rs` fresh PostgreSQL 17 ignored acceptance 1/1，使用隔离 `postgres:17-alpine`（宿主端口 `55441`），覆盖 signer IPC、`pending → issued`、exact replay 单行/单 audit、serial/digest mismatch、wrong peer UID 和 public metadata allowlist；已运行 `cargo fmt --all -- --check`、目标 Clippy、普通测试 6/6 和 fresh PostgreSQL 17 ignored acceptance 1/1。
