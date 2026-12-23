@@ -3,8 +3,10 @@
 use keylo::{
     models::{CertificateRevocationListEntry, CertificateRevocationListSnapshot},
     private_ca_crl_artifact::{
-        verify_private_ca_crl_artifact, verify_private_ca_crl_artifact_with_metadata,
-        CrlArtifactMetadata, PrivateCaCrlArtifactError,
+        verify_private_ca_crl_artifact, verify_private_ca_crl_artifact_with_issuer,
+        verify_private_ca_crl_artifact_with_issuer_and_metadata,
+        verify_private_ca_crl_artifact_with_metadata, CrlArtifactMetadata,
+        PrivateCaCrlArtifactError,
     },
 };
 use sha2::{Digest, Sha256};
@@ -17,6 +19,9 @@ use uuid::Uuid;
 use x509_parser::prelude::parse_x509_crl;
 
 const CRL_DER: &[u8] = include_bytes!("fixtures/private_ca_crl.der");
+const SIGNED_CRL_DER: &[u8] = include_bytes!("fixtures/private_ca_crl_signed.der");
+const SIGNED_CRL_ISSUER_DER: &[u8] = include_bytes!("fixtures/private_ca_crl_issuer.der");
+const OTHER_ISSUER_DER: &[u8] = include_bytes!("fixtures/root.der");
 
 fn snapshot_with_serials(serials: &[&str]) -> CertificateRevocationListSnapshot {
     CertificateRevocationListSnapshot::new(
@@ -140,6 +145,59 @@ fn crl_artifact_compares_bounded_issuer_and_update_metadata() {
     );
 }
 
+#[test]
+fn crl_artifact_verifies_issuer_name_and_signature_and_rejects_tampering() {
+    let snapshot = snapshot_with_serials(&["01"]);
+    let artifact = verify_private_ca_crl_artifact_with_issuer(
+        SIGNED_CRL_DER,
+        SIGNED_CRL_ISSUER_DER,
+        &snapshot,
+    )
+    .expect("fixture CRL signature must verify with its issuer certificate");
+    assert_eq!(artifact.serial_numbers(), &["01".to_owned()]);
+
+    let mut tampered_signature = SIGNED_CRL_DER.to_vec();
+    *tampered_signature
+        .last_mut()
+        .expect("signed CRL must contain a signature") ^= 1;
+    assert_eq!(
+        verify_private_ca_crl_artifact_with_issuer(
+            &tampered_signature,
+            SIGNED_CRL_ISSUER_DER,
+            &snapshot,
+        ),
+        Err(PrivateCaCrlArtifactError::SignatureInvalid)
+    );
+
+    let mut issuer_with_trailing_bytes = SIGNED_CRL_ISSUER_DER.to_vec();
+    issuer_with_trailing_bytes.push(0);
+    assert_eq!(
+        verify_private_ca_crl_artifact_with_issuer(
+            SIGNED_CRL_DER,
+            &issuer_with_trailing_bytes,
+            &snapshot,
+        ),
+        Err(PrivateCaCrlArtifactError::IssuerDerTrailingBytes)
+    );
+
+    assert_eq!(
+        verify_private_ca_crl_artifact_with_issuer(SIGNED_CRL_DER, &[], &snapshot),
+        Err(PrivateCaCrlArtifactError::IssuerDerInvalid)
+    );
+    assert_eq!(
+        verify_private_ca_crl_artifact_with_issuer(
+            SIGNED_CRL_DER,
+            &SIGNED_CRL_ISSUER_DER[..SIGNED_CRL_ISSUER_DER.len() - 1],
+            &snapshot,
+        ),
+        Err(PrivateCaCrlArtifactError::IssuerDerInvalid)
+    );
+    assert_eq!(
+        verify_private_ca_crl_artifact_with_issuer(SIGNED_CRL_DER, OTHER_ISSUER_DER, &snapshot),
+        Err(PrivateCaCrlArtifactError::IssuerNameMismatch)
+    );
+}
+
 struct OpenSslFixture {
     directory: PathBuf,
 }
@@ -231,6 +289,24 @@ impl OpenSslFixture {
         );
         fs::read(crl_der).expect("fresh CRL DER must be readable")
     }
+
+    fn issuer_der(&self) -> Vec<u8> {
+        let certificate = self.path("ca.cert.pem");
+        let issuer_der = self.path("ca.cert.der");
+        run_openssl(
+            "convert fresh CRL issuer certificate to DER",
+            &[
+                "x509",
+                "-in",
+                path_arg(&certificate).as_str(),
+                "-outform",
+                "DER",
+                "-out",
+                path_arg(&issuer_der).as_str(),
+            ],
+        );
+        fs::read(issuer_der).expect("fresh CRL issuer DER must be readable")
+    }
 }
 
 impl Drop for OpenSslFixture {
@@ -260,6 +336,7 @@ fn run_openssl(operation: &str, arguments: &[&str]) {
 fn fresh_openssl_crl_artifact_acceptance_and_negative_cases() {
     let fixture = OpenSslFixture::new();
     let der = fixture.generate_crl();
+    let issuer_der = fixture.issuer_der();
     let (_, crl) = parse_x509_crl(&der).expect("fresh OpenSSL CRL must parse");
     let serials: Vec<String> = crl
         .iter_revoked_certificates()
@@ -276,6 +353,13 @@ fn fresh_openssl_crl_artifact_acceptance_and_negative_cases() {
     let artifact = verify_private_ca_crl_artifact_with_metadata(&der, &snapshot, Some(&expected))
         .expect("fresh OpenSSL CRL must bind to its snapshot");
     assert_eq!(artifact.snapshot_entry_count(), 2);
+    verify_private_ca_crl_artifact_with_issuer_and_metadata(
+        &der,
+        &issuer_der,
+        &snapshot,
+        Some(&expected),
+    )
+    .expect("fresh OpenSSL CRL signature must verify with its issuer certificate");
 
     let mut tampered = der.clone();
     let serial_bytes = crl
@@ -295,6 +379,14 @@ fn fresh_openssl_crl_artifact_acceptance_and_negative_cases() {
     assert_eq!(
         verify_private_ca_crl_artifact(&der[..der.len() - 1], &snapshot),
         Err(PrivateCaCrlArtifactError::DerInvalid)
+    );
+    let mut signature_tampered = der.clone();
+    *signature_tampered
+        .last_mut()
+        .expect("fresh CRL must contain a signature") ^= 1;
+    assert_eq!(
+        verify_private_ca_crl_artifact_with_issuer(&signature_tampered, &issuer_der, &snapshot),
+        Err(PrivateCaCrlArtifactError::SignatureInvalid)
     );
     let only_first = snapshot_with_serials(&[serials[0].as_str()]);
     assert_eq!(

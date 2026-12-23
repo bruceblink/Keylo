@@ -1,14 +1,16 @@
 //! Bind a public DER CRL to the metadata-only T5.10 revocation snapshot.
 //!
 //! This boundary parses one complete X.509 CRL, compares its revoked serials
-//! with the snapshot, and returns an owned public DER artifact. It does not
-//! persist the artifact, read a private key, verify a CRL signature, generate
-//! a CRL, or distribute revocation data.
+//! with the snapshot, and returns an owned public DER artifact. When an issuer
+//! certificate is supplied, it also binds the CRL issuer name to the issuer
+//! subject and verifies the CRL signature with the issuer public key. It does
+//! not persist the artifact, read a private key, generate a CRL, or distribute
+//! revocation data.
 
 use std::{collections::BTreeSet, error::Error, fmt};
 
 use sha2::{Digest, Sha256};
-use x509_parser::prelude::parse_x509_crl;
+use x509_parser::prelude::{parse_x509_crl, FromDer, X509Certificate};
 
 use crate::models::{CertificateRevocationListSnapshot, CertificateRevocationListSnapshotError};
 
@@ -20,6 +22,12 @@ pub const PRIVATE_CA_CRL_ARTIFACT_DER_INVALID: &str = "private_ca_crl_artifact_d
 /// Stable error returned when valid DER is followed by another byte sequence.
 pub const PRIVATE_CA_CRL_ARTIFACT_DER_TRAILING_BYTES: &str =
     "private_ca_crl_artifact_der_trailing_bytes";
+/// Stable error returned when the supplied issuer certificate DER is invalid.
+pub const PRIVATE_CA_CRL_ARTIFACT_ISSUER_DER_INVALID: &str =
+    "private_ca_crl_artifact_issuer_der_invalid";
+/// Stable error returned when issuer certificate DER has trailing bytes.
+pub const PRIVATE_CA_CRL_ARTIFACT_ISSUER_DER_TRAILING_BYTES: &str =
+    "private_ca_crl_artifact_issuer_der_trailing_bytes";
 /// Stable error returned when the T5.10 snapshot is not valid metadata.
 pub const PRIVATE_CA_CRL_ARTIFACT_SNAPSHOT_INVALID: &str =
     "private_ca_crl_artifact_snapshot_invalid";
@@ -37,6 +45,14 @@ pub const PRIVATE_CA_CRL_ARTIFACT_METADATA_INVALID: &str =
     "private_ca_crl_artifact_metadata_invalid";
 /// Stable error returned when the expected issuer differs from the CRL issuer.
 pub const PRIVATE_CA_CRL_ARTIFACT_ISSUER_MISMATCH: &str = "private_ca_crl_artifact_issuer_mismatch";
+/// Stable error returned when CRL issuer and issuer certificate subject names
+/// differ in their encoded X.509 `Name` values.
+pub const PRIVATE_CA_CRL_ARTIFACT_ISSUER_NAME_MISMATCH: &str =
+    "private_ca_crl_artifact_issuer_name_mismatch";
+/// Stable error returned when the CRL signature does not verify with the
+/// supplied issuer certificate public key.
+pub const PRIVATE_CA_CRL_ARTIFACT_SIGNATURE_INVALID: &str =
+    "private_ca_crl_artifact_signature_invalid";
 /// Stable error returned when the expected thisUpdate differs from the CRL.
 pub const PRIVATE_CA_CRL_ARTIFACT_THIS_UPDATE_MISMATCH: &str =
     "private_ca_crl_artifact_this_update_mismatch";
@@ -120,12 +136,16 @@ impl VerifiedCrlArtifact {
 pub enum PrivateCaCrlArtifactError {
     DerInvalid,
     DerTrailingBytes,
+    IssuerDerInvalid,
+    IssuerDerTrailingBytes,
     SnapshotInvalid(CertificateRevocationListSnapshotError),
     DuplicateSerial,
     EntryCountMismatch,
     SerialSetMismatch,
     MetadataInvalid,
     IssuerMismatch,
+    IssuerNameMismatch,
+    SignatureInvalid,
     ThisUpdateMismatch,
     NextUpdateMismatch,
 }
@@ -136,12 +156,16 @@ impl PrivateCaCrlArtifactError {
         match self {
             Self::DerInvalid => PRIVATE_CA_CRL_ARTIFACT_DER_INVALID,
             Self::DerTrailingBytes => PRIVATE_CA_CRL_ARTIFACT_DER_TRAILING_BYTES,
+            Self::IssuerDerInvalid => PRIVATE_CA_CRL_ARTIFACT_ISSUER_DER_INVALID,
+            Self::IssuerDerTrailingBytes => PRIVATE_CA_CRL_ARTIFACT_ISSUER_DER_TRAILING_BYTES,
             Self::SnapshotInvalid(_) => PRIVATE_CA_CRL_ARTIFACT_SNAPSHOT_INVALID,
             Self::DuplicateSerial => PRIVATE_CA_CRL_ARTIFACT_DUPLICATE_SERIAL,
             Self::EntryCountMismatch => PRIVATE_CA_CRL_ARTIFACT_ENTRY_COUNT_MISMATCH,
             Self::SerialSetMismatch => PRIVATE_CA_CRL_ARTIFACT_SERIAL_SET_MISMATCH,
             Self::MetadataInvalid => PRIVATE_CA_CRL_ARTIFACT_METADATA_INVALID,
             Self::IssuerMismatch => PRIVATE_CA_CRL_ARTIFACT_ISSUER_MISMATCH,
+            Self::IssuerNameMismatch => PRIVATE_CA_CRL_ARTIFACT_ISSUER_NAME_MISMATCH,
+            Self::SignatureInvalid => PRIVATE_CA_CRL_ARTIFACT_SIGNATURE_INVALID,
             Self::ThisUpdateMismatch => PRIVATE_CA_CRL_ARTIFACT_THIS_UPDATE_MISMATCH,
             Self::NextUpdateMismatch => PRIVATE_CA_CRL_ARTIFACT_NEXT_UPDATE_MISMATCH,
         }
@@ -171,12 +195,42 @@ pub fn verify_private_ca_crl_artifact(
     verify_private_ca_crl_artifact_with_metadata(der, snapshot, None)
 }
 
+/// Parse and verify one complete public DER CRL against its issuer
+/// certificate and a T5.10 metadata snapshot.
+pub fn verify_private_ca_crl_artifact_with_issuer(
+    der: &[u8],
+    issuer_der: &[u8],
+    snapshot: &CertificateRevocationListSnapshot,
+) -> Result<VerifiedCrlArtifact, PrivateCaCrlArtifactError> {
+    verify_private_ca_crl_artifact_with_issuer_and_metadata(der, issuer_der, snapshot, None)
+}
+
 /// Parse and bind one CRL, optionally comparing bounded issuer and update
 /// metadata supplied by the caller.
 pub fn verify_private_ca_crl_artifact_with_metadata(
     der: &[u8],
     snapshot: &CertificateRevocationListSnapshot,
     expected_metadata: Option<&CrlArtifactMetadata>,
+) -> Result<VerifiedCrlArtifact, PrivateCaCrlArtifactError> {
+    verify_private_ca_crl_artifact_internal(der, snapshot, expected_metadata, None)
+}
+
+/// Parse and verify one CRL against an issuer certificate, optionally
+/// comparing bounded issuer and update metadata supplied by the caller.
+pub fn verify_private_ca_crl_artifact_with_issuer_and_metadata(
+    der: &[u8],
+    issuer_der: &[u8],
+    snapshot: &CertificateRevocationListSnapshot,
+    expected_metadata: Option<&CrlArtifactMetadata>,
+) -> Result<VerifiedCrlArtifact, PrivateCaCrlArtifactError> {
+    verify_private_ca_crl_artifact_internal(der, snapshot, expected_metadata, Some(issuer_der))
+}
+
+fn verify_private_ca_crl_artifact_internal(
+    der: &[u8],
+    snapshot: &CertificateRevocationListSnapshot,
+    expected_metadata: Option<&CrlArtifactMetadata>,
+    issuer_der: Option<&[u8]>,
 ) -> Result<VerifiedCrlArtifact, PrivateCaCrlArtifactError> {
     snapshot
         .validate()
@@ -195,6 +249,15 @@ pub fn verify_private_ca_crl_artifact_with_metadata(
         parse_x509_crl(der).map_err(|_| PrivateCaCrlArtifactError::DerInvalid)?;
     if !remaining.is_empty() {
         return Err(PrivateCaCrlArtifactError::DerTrailingBytes);
+    }
+
+    if let Some(issuer_der) = issuer_der {
+        let issuer = parse_issuer_certificate(issuer_der)?;
+        if crl.issuer().as_raw() != issuer.subject().as_raw() {
+            return Err(PrivateCaCrlArtifactError::IssuerNameMismatch);
+        }
+        crl.verify_signature(issuer.public_key())
+            .map_err(|_| PrivateCaCrlArtifactError::SignatureInvalid)?;
     }
 
     let crl_serials = unique_serials(
@@ -232,6 +295,26 @@ pub fn verify_crl_artifact(
     snapshot: &CertificateRevocationListSnapshot,
 ) -> Result<VerifiedCrlArtifact, PrivateCaCrlArtifactError> {
     verify_private_ca_crl_artifact(der, snapshot)
+}
+
+/// Short alias for callers that already operate in the private CA namespace.
+pub fn verify_crl_artifact_with_issuer(
+    der: &[u8],
+    issuer_der: &[u8],
+    snapshot: &CertificateRevocationListSnapshot,
+) -> Result<VerifiedCrlArtifact, PrivateCaCrlArtifactError> {
+    verify_private_ca_crl_artifact_with_issuer(der, issuer_der, snapshot)
+}
+
+fn parse_issuer_certificate<'a>(
+    issuer_der: &'a [u8],
+) -> Result<X509Certificate<'a>, PrivateCaCrlArtifactError> {
+    let (remaining, issuer) = X509Certificate::from_der(issuer_der)
+        .map_err(|_| PrivateCaCrlArtifactError::IssuerDerInvalid)?;
+    if !remaining.is_empty() {
+        return Err(PrivateCaCrlArtifactError::IssuerDerTrailingBytes);
+    }
+    Ok(issuer)
 }
 
 fn unique_serials<I, S>(serials: I) -> Result<BTreeSet<String>, PrivateCaCrlArtifactError>
