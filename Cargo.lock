@@ -1944,7 +1944,6 @@ dependencies = [
  "lettre",
  "libc",
  "mime",
- "oauth2",
  "openidconnect",
  "parking_lot",
  "redis",
