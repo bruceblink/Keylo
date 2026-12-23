@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: keylo_private_acme_acceptance
+      POSTGRES_USER: keylo_acme
+      POSTGRES_PASSWORD: ${KEYLO_PRIVATE_ACME_TEST_DB_PASSWORD:?}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U keylo_acme -d keylo_private_acme_acceptance
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "127.0.0.1::5432"
+    restart: unless-stopped
+    volumes:
+      - private_acme_postgres_data:/var/lib/postgresql/data
+
+volumes:
+  private_acme_postgres_data:
