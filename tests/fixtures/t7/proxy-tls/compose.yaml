@@ -1,0 +1,98 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keylo_t7_proxy
+      POSTGRES_USER: keylo_t7
+      POSTGRES_PASSWORD_FILE: /run/secrets/database-password
+    secrets:
+      - database-password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    networks:
+      - database
+
+  keylo:
+    image: ${T7_KEYLO_IMAGE:?T7_KEYLO_IMAGE is required}
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://keylo_t7@postgres:5432/keylo_t7_proxy
+      DATABASE_PASSWORD_FILE: /run/secrets/database-password
+      RUN_DATABASE_MIGRATIONS: "true"
+      ENVIRONMENT: test
+      SERVER_ADDR: 0.0.0.0
+      SERVER_PORT: "2345"
+      TLS_ADDR: 0.0.0.0
+      TLS_PORT: "2345"
+      TLS_ENABLED: "true"
+      TLS_PROTOCOL: tls1.3
+      TLS_CERT_PATH: /run/keylo-tls/keylo.pem
+      TLS_KEY_PATH: /run/keylo-tls/keylo-key.pem
+      OIDC_PUBLIC_ISSUER: https://keylo.test
+      MFA_SECRET_KEY: ${T7_MFA_SECRET_KEY:?T7_MFA_SECRET_KEY is required}
+      ENABLE_SETUP_WIZARD: "false"
+      ALLOW_IN_MEMORY_FALLBACK: "false"
+      LOG_TO_FILE: "false"
+      RUST_LOG: keylo=info,axum=warn
+    secrets:
+      - database-password
+    volumes:
+      - ${T7_RUNTIME_DIR:?T7_RUNTIME_DIR is required}/keylo:/run/keylo-tls:ro
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - database
+      - upstream
+
+  proxy:
+    image: nginx:1.31.9-alpine
+    pull_policy: never
+    restart: unless-stopped
+    expose:
+      - "443"
+    ports:
+      - target: 443
+        published: "0"
+        host_ip: 127.0.0.1
+        protocol: tcp
+    volumes:
+      - ${T7_FIXTURE_DIR:?T7_FIXTURE_DIR is required}:/run/t7-config:ro
+      - ${T7_RUNTIME_DIR:?T7_RUNTIME_DIR is required}/proxy:/run/proxy-tls:ro
+      - ${T7_RUNTIME_DIR:?T7_RUNTIME_DIR is required}/trust:/run/keylo-trust:ro
+    depends_on:
+      - keylo
+    networks:
+      - upstream
+      - front
+
+secrets:
+  database-password:
+    file: ${T7_RUNTIME_DIR:?T7_RUNTIME_DIR is required}/database-password
+
+volumes:
+  postgres_data:
+
+networks:
+  # Keylo 与 PostgreSQL 只连接内部网络；代理通过 upstream 访问 Keylo，front 仅用于 loopback 发布端口。
+  database:
+    driver: bridge
+    internal: true
+  upstream:
+    driver: bridge
+    internal: true
+  front:
+    driver: bridge
