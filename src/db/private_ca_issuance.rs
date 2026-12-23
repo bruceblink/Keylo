@@ -19,6 +19,8 @@ use crate::{
 };
 
 const CERTIFICATE_COLUMNS: &str = "id, tenant_id, organization_id, order_id, trust_domain_id, profile_id, serial_number, certificate_sha256, subject, status, not_before, not_after, created_at, updated_at";
+const EXTERNAL_ISSUANCE_AUDIT_EVENT: &str = "private_ca.certificate.issued";
+const EXTERNAL_ISSUANCE_AUDIT_ACTOR: &str = "private_ca.external_issuer";
 
 /// Atomically validate and persist one synthetic issuance result.
 ///
@@ -104,6 +106,9 @@ async fn record_issued_certificate_for_provider(
     let provider = load_provider(&mut transaction, provider_id).await?;
     validate_provider(&order, &provider, expected_provider_type)?;
     let row = insert_issued(&mut transaction, &order, &input).await?;
+    if expected_provider_type == "external" {
+        insert_external_issuance_audit(&mut transaction, &order, &row).await?;
+    }
     transaction.commit().await?;
     Ok(row)
 }
@@ -416,6 +421,28 @@ async fn insert_issued(
     .fetch_one(&mut **transaction)
     .await
     .map_err(Into::into)
+}
+
+async fn insert_external_issuance_audit(
+    transaction: &mut Transaction<'_, Postgres>,
+    order: &CertificateOrder,
+    certificate: &IssuedCertificate,
+) -> Result<()> {
+    let detail = format!(
+        "order_id={};certificate_id={};profile_id={}",
+        order.id, certificate.id, order.profile_id
+    );
+    sqlx::query(
+        "INSERT INTO audit_logs (id, event_type, actor, detail)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(EXTERNAL_ISSUANCE_AUDIT_EVENT)
+    .bind(EXTERNAL_ISSUANCE_AUDIT_ACTOR)
+    .bind(detail)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }
 
 fn required(value: &str, field: &'static str, max_len: usize) -> Result<String> {

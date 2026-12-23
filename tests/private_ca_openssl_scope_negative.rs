@@ -131,6 +131,10 @@ async fn real_openssl_external_submission_rejects_cross_scope_context() -> anyho
     assert_eq!(issued.status, "issued");
     assert_eq!(issued.order_id, scope.order.id);
     assert_order_issued_once(&pool, &scope.order.id).await?;
+    assert_external_issuance_audit_count(&pool, &scope.order.id, 1).await?;
+    let replay = submit_valid(&pool, &scope, &evidence).await?;
+    assert_eq!(replay.id, issued.id);
+    assert_external_issuance_audit_count(&pool, &scope.order.id, 1).await?;
     Ok(())
 }
 
@@ -422,7 +426,8 @@ async fn assert_scope_rejected(
     .await
     .expect_err(description);
     assert_database_scope_error(error, expected_reason);
-    assert_order_pending(pool, &order.id).await
+    assert_order_pending(pool, &order.id).await?;
+    assert_external_issuance_audit_count(pool, &order.id, 0).await
 }
 
 async fn submit_valid(
@@ -488,5 +493,23 @@ async fn assert_order_issued_once(pool: &PgPool, order_id: &str) -> anyhow::Resu
             .fetch_one(pool)
             .await?;
     assert_eq!(count, 1);
+    Ok(())
+}
+
+async fn assert_external_issuance_audit_count(
+    pool: &PgPool,
+    order_id: &str,
+    expected: i64,
+) -> anyhow::Result<()> {
+    let detail_pattern = format!("%order_id={order_id};%");
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM audit_logs
+         WHERE event_type = 'private_ca.certificate.issued'
+           AND detail LIKE $1",
+    )
+    .bind(detail_pattern)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(count, expected);
     Ok(())
 }
