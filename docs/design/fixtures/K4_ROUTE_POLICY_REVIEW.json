@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 284,
+  "entry_count": 285,
   "entries": [
     {
       "operation_id": "route.src.startup.rs.330.get",
@@ -3410,6 +3410,18 @@
       "status": "review_required",
       "source_path": "src/routes/machine_workload.rs",
       "line": 67
+    },
+    {
+      "operation_id": "route.src.routes.private_ca.rs.70.post",
+      "method": "POST",
+      "path_template": "/review-required/70",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/private_ca.rs",
+      "line": 70
     }
   ]
 }
