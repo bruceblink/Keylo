@@ -35,6 +35,13 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 
 ## 当前主线和下一步
 
+### T6.1-C 本机验收（提交 `0b5ccaf`，旧基线 `0869b28`）
+
+- T6.1-C 本机实现和验收已通过。环境使用 SPIRE 1.17.0、Go 1.27.5 和本机 ARM64 Docker。`spire-server`、`spire-agent` 与 `spire-stream-client` 使用 SPIRE 1.17.0 GHCR 镜像。server 在 Compose 网络内部监听 8081，宿主机未发布端口。
+- agent 重启时，`spire-stream-client` 容器 ID 和重启计数保持不变。agent 恢复后，客户端在 30 秒时限内收到当前有效的 X.509 凭据和信任包。实测叶证书更新时信任包保持不变。同一信任域新增信任锚后，信任包中的信任锚从 1 个增至 2 个。撤销旧信任锚后，信任包中的信任锚回到 1 个。
+- Keylo `MachineMtlsListener` 目标 Rust 测试通过 1/1。初始叶证书和同根轮换后的叶证书均可握手。旧叶证书在有效期内因旧信任锚移除而被拒绝。新叶证书被接受。
+- `bash -n scripts/spire_rotation_stream_acceptance.sh`、双文件 Compose `config --quiet`、`GOTOOLCHAIN=go1.27.5 go test ./...`、`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo check --locked --workspace --all-targets` 均通过。完整 Docker 脚本调用 `cargo test --locked --test spire_rotation_acceptance -- --ignored --nocapture`，结果为 1/1。成功和失败路径均会移除容器、数据卷、运行目录链接和临时凭据。T6.1-D 联邦信任当前实施中，完整 T6.1 仍待 T6.1-D 验收。运行命令和证据范围见[验收脚本](../../scripts/spire_rotation_stream_acceptance.sh)与[SPIRE fixture 说明](../../tests/fixtures/spire/README.md)。
+
 ### T5.40–T7/K11 路线状态
 
 - **T5.40/T5.41 已完成**：`tests/private_ca_signer_execution.rs` 普通测试 6/6，`tests/private_ca_signer_issuance_acceptance.rs` fresh PostgreSQL 17 ignored acceptance 1/1，使用隔离 `postgres:17-alpine`（宿主端口 `55441`），覆盖 signer IPC、`pending → issued`、exact replay 单行/单 audit、serial/digest mismatch、wrong peer UID 和 public metadata allowlist；已运行 `cargo fmt --all -- --check`、目标 Clippy、普通测试 6/6 和 fresh PostgreSQL 17 ignored acceptance 1/1。
