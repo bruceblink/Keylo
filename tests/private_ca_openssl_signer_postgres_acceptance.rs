@@ -227,6 +227,34 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
     ));
     assert_order_pending(&pool, &order.id).await?;
 
+    sqlx::query("UPDATE issuer_providers SET status = 'disabled' WHERE id = $1")
+        .bind(&provider.id)
+        .execute(&pool)
+        .await?;
+    let disabled = submit_verified_certificate_issuance(
+        &pool,
+        &sign_request,
+        &verified,
+        &signed,
+        &artifact,
+        not_before,
+        not_after,
+    )
+    .await
+    .expect_err("disabled external provider must fail closed");
+    assert!(matches!(
+        disabled,
+        CertificateIssuanceError::Database(error)
+            if error
+                .to_string()
+                .contains("private_ca_issuance_order_binding_mismatch:issuer_provider")
+    ));
+    assert_order_pending(&pool, &order.id).await?;
+    sqlx::query("UPDATE issuer_providers SET status = 'registered' WHERE id = $1")
+        .bind(&provider.id)
+        .execute(&pool)
+        .await?;
+
     let first = submit_verified_certificate_issuance(
         &pool,
         &sign_request,
