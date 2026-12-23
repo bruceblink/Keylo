@@ -44,6 +44,7 @@ pub mod private_ca_chain;
 pub mod private_ca_crl_artifact;
 pub mod private_ca_crl_http;
 pub mod private_ca_crl_pem;
+pub mod private_ca_crl_refresh_execution;
 pub mod private_ca_crl_scheduler;
 pub mod private_ca_crl_signer;
 pub mod private_ca_csr;
