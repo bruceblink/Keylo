@@ -511,6 +511,35 @@ pub async fn sign_once_with_timeout<P: AsRef<Path>>(
     }
 }
 
+/// Connect and exchange one request/result pair after verifying the Unix
+/// peer's effective user ID.
+///
+/// The identity check runs immediately after connect and before any request
+/// frame is written. A peer mismatch is returned as a permanent identity
+/// failure; the caller must not retry the request against the same endpoint
+/// without changing the identity policy. The timeout covers connect, peer
+/// identity lookup, frame I/O and result validation.
+#[cfg(unix)]
+pub async fn sign_once_with_timeout_for_user<P: AsRef<Path>>(
+    socket_path: P,
+    request: &CertificateSignRequest,
+    expected_uid: u32,
+    timeout_duration: Duration,
+) -> Result<CertificateSignResult, SignerIpcError> {
+    match timeout(timeout_duration, async {
+        let mut stream = UnixStream::connect(socket_path)
+            .await
+            .map_err(SignerIpcError::Connect)?;
+        verify_peer_uid(&stream, expected_uid)?;
+        sign_once_stream(&mut stream, request).await
+    })
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => Err(SignerIpcError::Timeout),
+    }
+}
+
 /// Send and receive one request over an already connected signer stream.
 pub async fn sign_once_stream(
     stream: &mut UnixStream,

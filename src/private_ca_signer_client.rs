@@ -87,6 +87,7 @@ impl Error for PrivateCaSignerClientError {
 pub struct PrivateCaSignerClient {
     socket_path: PathBuf,
     timeout: Duration,
+    peer_uid: Option<u32>,
 }
 
 impl PrivateCaSignerClient {
@@ -95,6 +96,22 @@ impl PrivateCaSignerClient {
         Self {
             socket_path: socket_path.into(),
             timeout,
+            peer_uid: None,
+        }
+    }
+
+    /// Construct a client that verifies the connected signer peer's effective
+    /// user ID before sending each request.
+    #[cfg(unix)]
+    pub fn new_with_peer_uid(
+        socket_path: impl Into<PathBuf>,
+        timeout: Duration,
+        expected_uid: u32,
+    ) -> Self {
+        Self {
+            socket_path: socket_path.into(),
+            timeout,
+            peer_uid: Some(expected_uid),
         }
     }
 
@@ -106,12 +123,51 @@ impl PrivateCaSignerClient {
         self.timeout
     }
 
+    pub const fn peer_uid(&self) -> Option<u32> {
+        self.peer_uid
+    }
+
     /// Exchange one metadata request/result pair using the configured timeout.
     pub async fn sign(
         &self,
         request: &CertificateSignRequest,
     ) -> Result<CertificateSignResult, PrivateCaSignerClientError> {
-        sign_once_with_timeout(&self.socket_path, request, self.timeout).await
+        let result = match self.peer_uid {
+            Some(expected_uid) => {
+                sign_once_with_timeout_for_user(
+                    &self.socket_path,
+                    request,
+                    expected_uid,
+                    self.timeout,
+                )
+                .await
+            }
+            None => sign_once_with_timeout(&self.socket_path, request, self.timeout).await,
+        };
+        result
+    }
+
+    /// Exchange one request after explicitly checking the expected peer UID.
+    /// This allows a client created with [`Self::new`] to opt into the check
+    /// for one call without changing its default behavior.
+    #[cfg(unix)]
+    pub async fn sign_with_peer_uid(
+        &self,
+        request: &CertificateSignRequest,
+        expected_uid: u32,
+    ) -> Result<CertificateSignResult, PrivateCaSignerClientError> {
+        sign_once_with_timeout_for_user(&self.socket_path, request, expected_uid, self.timeout)
+            .await
+    }
+
+    /// Exchange one request using the UID configured by
+    /// [`Self::new_with_peer_uid`].
+    #[cfg(unix)]
+    pub async fn sign_with_configured_peer_uid(
+        &self,
+        request: &CertificateSignRequest,
+    ) -> Result<CertificateSignResult, PrivateCaSignerClientError> {
+        self.sign(request).await
     }
 
     /// Alias that makes the one-shot behavior explicit at call sites.
@@ -133,6 +189,25 @@ pub async fn sign_once_with_timeout<P: AsRef<Path>>(
     private_ca_signer_ipc::sign_once_with_timeout(socket_path, request, timeout)
         .await
         .map_err(classify_ipc_error)
+}
+
+/// Connect to the signer socket, verify its Unix peer UID, and exchange one
+/// metadata-only result with a total asynchronous timeout.
+#[cfg(unix)]
+pub async fn sign_once_with_timeout_for_user<P: AsRef<Path>>(
+    socket_path: P,
+    request: &CertificateSignRequest,
+    expected_uid: u32,
+    timeout: Duration,
+) -> Result<CertificateSignResult, PrivateCaSignerClientError> {
+    private_ca_signer_ipc::sign_once_with_timeout_for_user(
+        socket_path,
+        request,
+        expected_uid,
+        timeout,
+    )
+    .await
+    .map_err(classify_ipc_error)
 }
 
 fn classify_ipc_error(error: SignerIpcError) -> PrivateCaSignerClientError {

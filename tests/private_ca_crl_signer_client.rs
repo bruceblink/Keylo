@@ -45,6 +45,12 @@ fn request() -> CrlSignerIpcRequest {
         .expect("test request must validate")
 }
 
+fn current_uid() -> u32 {
+    // The client check compares the OS-provided effective UID with the peer
+    // credentials returned by the Unix socket API.
+    unsafe { libc::geteuid() }
+}
+
 fn response() -> CrlSignerIpcResponse {
     let signer_result = CrlSignerResult::new(
         &"cd".repeat(32),
@@ -183,6 +189,69 @@ async fn unresponsive_socket_is_a_retryable_timeout_error() {
     assert_eq!(error.code(), "private_ca_crl_signer_client_timeout");
     assert!(error.is_retryable());
     server.await.expect("test server task must join");
+    fs::remove_file(&socket).expect("socket path must be removable");
+    fs::remove_dir(root).expect("private CRL IPC directory must be removable");
+}
+
+#[tokio::test]
+async fn configured_peer_uid_accepts_current_euid() {
+    let (root, socket) = socket_path();
+    let listener = Arc::new(bind_private_socket(&socket).expect("private socket must bind"));
+    let server_listener = Arc::clone(&listener);
+    let server = tokio::spawn(async move {
+        keylo::private_ca_crl_signer_ipc::serve_one(
+            &server_listener,
+            Arc::new(StaticResponder(response())),
+        )
+        .await
+    });
+
+    let result = PrivateCaCrlSignerClient::new_with_peer_uid(
+        socket.clone(),
+        Duration::from_secs(1),
+        current_uid(),
+    )
+    .sign(&request())
+    .await
+    .expect("current peer UID must be accepted");
+    assert_eq!(result, response());
+    server
+        .await
+        .expect("server task must join")
+        .expect("server request must succeed");
+    drop(listener);
+    fs::remove_file(&socket).expect("socket path must be removable");
+    fs::remove_dir(root).expect("private CRL IPC directory must be removable");
+}
+
+#[tokio::test]
+async fn peer_uid_mismatch_is_permanent_and_does_not_retry() {
+    let (root, socket) = socket_path();
+    let listener = Arc::new(bind_private_socket(&socket).expect("private socket must bind"));
+    let server_listener = Arc::clone(&listener);
+    let server = tokio::spawn(async move {
+        keylo::private_ca_crl_signer_ipc::serve_one(
+            &server_listener,
+            Arc::new(StaticResponder(response())),
+        )
+        .await
+    });
+
+    let wrong_uid = current_uid().wrapping_add(1);
+    let error = PrivateCaCrlSignerClient::new_with_peer_uid(
+        socket.clone(),
+        Duration::from_secs(1),
+        wrong_uid,
+    )
+    .sign(&request())
+    .await
+    .expect_err("wrong peer UID must fail closed");
+    assert!(matches!(error, PrivateCaCrlSignerClientError::Protocol(_)));
+    assert_eq!(error.code(), "private_ca_crl_signer_client_protocol");
+    assert!(!error.is_retryable());
+    let server_error = server.await.expect("server task must join");
+    assert!(server_error.is_err(), "no request must reach the responder");
+    drop(listener);
     fs::remove_file(&socket).expect("socket path must be removable");
     fs::remove_dir(root).expect("private CRL IPC directory must be removable");
 }
