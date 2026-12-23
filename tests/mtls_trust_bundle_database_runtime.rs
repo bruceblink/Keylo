@@ -214,6 +214,18 @@ async fn selects_exact_active_metadata_before_runtime_publication() -> anyhow::R
         (now - Duration::minutes(1), future),
     )
     .await;
+    let organization_runtime = MachineTrustBundleRuntime::new();
+    let organization_published = publish_active_trust_bundle(
+        &pool,
+        &organization_runtime,
+        Some(&organization),
+        &domain,
+        1,
+        &pem_b,
+    )
+    .await?;
+    assert_eq!(organization_published.metadata.scope, organization);
+    assert_snapshot_version(&organization_runtime, 1, &digest(&pem_b));
     let wrong_scope = publish_active_trust_bundle(
         &pool,
         &runtime,
