@@ -51,6 +51,12 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 - `bash -n scripts/spire_federation_acceptance.sh`、`docker compose -f tests/fixtures/spire/federation/compose.yaml config --quiet`、`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked --workspace --all-targets` 均通过。普通目标测试显示 1 项 ignored。成功运行后已实测清理随机 Compose 项目、容器、数据卷、网络和临时凭据。失败时脚本也会触发清理流程，本次未实测失败路径。
 - T6.1 本机阶段验收完成。下一步进入 T6.2 ACME。双域 fixture 细节见[双域联邦测试环境说明](../../tests/fixtures/spire/federation/README.md)。
 
+### T7 本机候选进展（候选 `c3be8b7`）
+
+- 后续本机证据覆盖 Pebble 2.10.1 HTTP-01 客户端互操作、私有 ACME 账户与 nonce 状态、四模式运行和 Standalone PKI、双 Keylo 进程共享 PostgreSQL、OIDC 浏览器回跳与客户端，以及隔离 Compose、恢复和负载检查。每项结果绑定各自候选提交；T7 整体和生产环境仍未验收，Standalone PKI 专用 Web 页面仍在开发。
+- `c3be8b7` 已导出 Linux ARM64 OCI，并核对 manifest、SPDX SBOM 和 SLSA provenance。Linux AMD64 本机尝试停在 `rustc --version` 的 QEMU signal 11 预检；Linux AMD64 仍缺本机原生构建和验收证据，也没有 Cosign 或远端 Release 证据。
+- 测试入口、命令、逐项结果和未覆盖范围见[T7 四运行模式产品验收矩阵](07-t7-product-acceptance-matrix.md)。
+
 ### T5.40–T7/K11 路线状态（旧基线 `0869b28`）
 
 - **T5.40/T5.41 已完成**：`tests/private_ca_signer_execution.rs` 普通测试 6/6，`tests/private_ca_signer_issuance_acceptance.rs` fresh PostgreSQL 17 ignored acceptance 1/1，使用隔离 `postgres:17-alpine`（宿主端口 `55441`），覆盖 signer IPC、`pending → issued`、exact replay 单行/单 audit、serial/digest mismatch、wrong peer UID 和 public metadata allowlist；已运行 `cargo fmt --all -- --check`、目标 Clippy、普通测试 6/6 和 fresh PostgreSQL 17 ignored acceptance 1/1。

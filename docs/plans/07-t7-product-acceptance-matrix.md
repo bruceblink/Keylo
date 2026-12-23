@@ -2,7 +2,7 @@
 
 ## 1. 范围与前置证据
 
-本文按[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)第 9、13 节和[身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)定义 T7 范围。本文冻结 Standalone PKI 第一实现切片，并列出 T7 后续验收证据。
+本文按[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)第 9、13 节和[身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)定义 T7 范围。第 2–6 节的 Standalone PKI 第一实现切片范围在提交 `ecf2f35` 冻结。第 7 节追加后续本机实测结果，不扩大冻结范围，也不把本机证据列为生产验收。
 
 T6.1-C 已在提交 `0b5ccaf` 完成本机 SPIRE 流更新、SVID 轮换、信任包更新和 `spire-agent` 重启恢复验收。[计划记录](README.md#L38)列出运行环境、结果、[验收脚本](../../scripts/spire_rotation_stream_acceptance.sh)和[Rust 验收测试](../../tests/spire_rotation_acceptance.rs)。标记为 `#[ignore]` 的 Rust 验收测试通过 1/1。
 
@@ -19,7 +19,7 @@ T6.1-D 已在提交 `bd5624b` 完成本机双信任域联邦授权和撤销验�
 | Standalone Admin / `standalone-admin` | 保持当前路由、任务和默认模式。`ThirdPartyUserImport` 继续允许。当前 private CA API 入口继续挂载。 |
 | Standalone IAM / `standalone-iam` | 保持当前共享 IAM 路由、8 组组织/资源/客服路径 404 和 `ThirdPartyUserImport` 拒绝行为。当前 private CA API 入口继续挂载。 |
 | SaaS Platform / `saas-platform` | 保持当前路由、SaaS 模块和 `ThirdPartyUserImport` 行为。当前 private CA API 入口继续挂载。 |
-| Standalone PKI / `standalone-pki` | 当前尚未实现。第一切片新增该配置值和模块清单。PostgreSQL 是启动必需项。保留必要的初始化、就绪状态和具名管理员认证。复用现有 private CA API。继续核验已有 Organization scope 的 PKI 配置。关闭组织管理、资源、客服、租户自助、权益、配额及 `ThirdPartyUserImport`。不新增组织管理路由。 |
+| Standalone PKI / `standalone-pki` | 提交 `ed5168d` 已新增该配置值和模块清单。第一切片要求 PostgreSQL 作为启动必需项，保留必要的初始化、就绪状态和具名管理员认证，复用现有 private CA API，并核验已有 Organization scope 的 PKI 配置。关闭组织管理、资源、客服、租户自助、权益、配额及 `ThirdPartyUserImport`。不新增组织管理路由。 |
 
 ### 2.1 兼容与禁用规则
 
@@ -128,6 +128,9 @@ cargo test --locked --test private_ca_http_acceptance -- --ignored --nocapture
 cargo test --locked --test private_ca_signer_issuance_acceptance -- --ignored --nocapture
 cargo test --locked --test private_ca_openssl_signer_postgres_acceptance -- --ignored --nocapture
 cargo test --locked --test private_ca_openssl_signer_process_acceptance -- --ignored --nocapture
+cargo test --locked --test private_ca_crl_http_acceptance -- --ignored --nocapture
+cargo test --locked --test release_migration_rehearsal -- --ignored --nocapture
+cargo test --locked --test standalone_pki_acceptance -- --ignored --nocapture
 cargo test --locked --test backup_restore_acceptance -- --ignored --nocapture
 cargo test --locked --test upgrade_rollback_rehearsal -- --ignored --nocapture
 ```
@@ -135,10 +138,11 @@ cargo test --locked --test upgrade_rollback_rehearsal -- --ignored --nocapture
 多实例撤销事件测试需单独提供隔离 Redis 8。
 
 ```sh
+REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_revocation_redis_fault_matrix -- --ignored --nocapture
 REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_revocation_stream_multi_instance_matrix -- --ignored --nocapture
 ```
 
-执行前把尖括号中的端口替换为空闲端口。现有 Redis Stream 测试覆盖消费者之间的事件传播。完整双 Keylo 进程 HTTP 验收尚无现成命令，需在独立实现切片中新增明确的测试目标和运行命令。
+执行前把尖括号中的端口替换为空闲端口。现有 Redis Stream 测试覆盖消费者之间的事件传播。真实双 Keylo 进程 HTTP 验收使用[验收脚本](../../scripts/t7_dual_process_acceptance.sh)和[集成测试](../../tests/t7_dual_process_acceptance.rs)，当前结果见第 7.1 节。
 
 ## 6. 候选回滚边界
 
@@ -146,3 +150,34 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 - 验收失败时回退该切片，恢复原三模式的解析、路由和任务行为。保留已有 PostgreSQL 数据和审计记录。
 - 证书续期和 CRL 后台任务进程启动接线另行实现和验收。后续若接线验收失败，停止新进程并保留已存任务记录。
 - 需要 schema migration 时，为迁移单独定义验收和回退步骤。
+
+## 7. 本机实际验收证据
+
+本节记录提交 `c3be8b7` 前后的本机候选结果。证据来自 macOS ARM64 主机和 Linux ARM64 Docker。以下条目说明对应运行的测试结果，不代表本次重新执行。
+
+### 7.1 ACME、四模式和共享状态
+
+- 提交 `1086e2b` 使用 Pebble 2.10.1 验证 Rust ACME 客户端：一项测试完成 HTTP-01 和证书签发，另一项拒绝错误信任根；两项均通过，结果为 2/2。[验收脚本](../../scripts/acme_client_interop_acceptance.sh)会启动隔离 Pebble Compose 环境并运行[集成测试](../../tests/acme_client_interop.rs)。这是测试客户端互操作证据；生产外部自动化尚未接入。
+- 提交 `e9e3458` 在 PostgreSQL 17.12（本机端口 `59699`）验证私有 ACME 账户、一次性 nonce、信任域隔离和普通运行角色不能绕过 RLS，结果为 1/1。[状态验收脚本](../../scripts/private_acme_state_acceptance.sh)运行[数据库验收测试](../../tests/private_acme_state_acceptance.rs)。该次验收未发起 HTTP 请求。
+- 提交 `ed5168d` 实现 Standalone PKI 模式。四种模式各启动一个真实 Keylo 进程并检查 readiness，同时检查禁用路由；Standalone PKI 缺少 PostgreSQL 时，即使允许 memory fallback 也以非零状态退出。相关检查见[Standalone PKI 验收测试](../../tests/standalone_pki_acceptance.rs)。本机记录包含单元测试 70/70、route/K4 测试 12/12、PostgreSQL ignored 目标 4/4 和双进程测试 1/1。该实现包含 18 条 private CA 方法/路径；机器 mTLS listener、证书续期和 CRL 进程不会因该模式自动启动。专用 Web 管理页面仍在开发。
+- 提交 `2d12ff5` 在真实 PostgreSQL 17.12 上启动两个 Keylo 进程。并发使用同一键只保留一条任务和一条记录，Organization 不匹配请求被拒绝；进程退出并重启后仍可读取共享数据，结果为 1/1。[验收脚本](../../scripts/t7_dual_process_acceptance.sh)启动[双进程集成测试](../../tests/t7_dual_process_acceptance.rs)。该证据覆盖同机共享数据库，不覆盖跨主机运行。
+
+### 7.2 浏览器、OIDC 客户端和授权
+
+- 提交 `ceabc02` 修复 OIDC 回跳 CSP。真实后端 Playwright 套件为 12/12，包含 desktop 和 mobile consent；mock 测试为 55/55。Playwright 用例见[OIDC consent 测试](../../web/tests/oidc-consent.real.spec.ts)，真实服务入口见[runner](../../web/tests/real-service-runner.mjs)。12/12 是自动化后端测试结果，不是人工真实窗口验收。
+- 提交 `05f91f3` 修复 Go 示例的 OIDC profile session 持久化。Go 1.27.5、Rust 1.100.1 和 Java 25/Spring 三个客户端实例均连接真实 Keylo，完成 OIDC 授权、身份验证和拒绝回调重放。本机服务使用 localhost HTTP；该结果只覆盖 OIDC。[Go 示例](../../examples/go-net-http-oidc/README.md)、[Rust 示例](../../examples/rust-axum-oidc/README.md)和[Spring Boot 示例](../../examples/spring-boot-oidc/README.md)可查看客户端入口和本地运行说明。
+- 提交 `01f2a0c` 将运行时授权切换为内嵌注册表。该提交的干净 `git archive` 使用隔离 PostgreSQL 17.12 和 Mailpit，实际运行 `cargo test --locked --lib --tests --no-fail-fast -- --test-threads=1`，结果为 994 passed、0 failed、271 ignored，覆盖 256 个测试目标。另有 private CA 与 CRL HTTP 专项结果 4/4。测试入口见[全套本机测试脚本](../../scripts/run_tests.sh)、[private CA HTTP 测试](../../tests/private_ca_http_acceptance.rs)和[CRL HTTP 测试](../../tests/private_ca_crl_http_acceptance.rs)。这些是隔离候选结果，不代表生产环境验收。
+- 提交 `c758564` 更新 8 项 Rust 依赖。锁定依赖树下 389 项测试通过、13 项 ignored；安全审计发现从 9 项降为 1 项。剩余 `chrono` 项当时没有可用修复版本，因此保留既有 CI 规则。Windows 只检查锁定依赖树，没有 Windows 构建或运行证据。[依赖锁文件](../../Cargo.lock)
+
+### 7.3 Compose、恢复和本机负载
+
+- `c3be8b7` 的 [Production Compose 检查脚本](../../scripts/check_production_compose.py)搭配 `c758564` 源码构建的 Linux ARM64 scratch 镜像，摘要为 `sha256:4ad710a5e2ab5dd46ed99b2ed69ebbd1b4e0f5042913b912b6e2d15a6628fb90`。完整隔离 Compose 验收退出码为 0。脚本用合成具名用户和 TOTP，覆盖机器主体拒绝、未完成 TOTP 验证时的拒绝，以及启动和 readiness、JWT 轮换重启、MFA、生产模板 PostgreSQL 角色、Redis 断连与恢复、真实 lockout 和 OAuth。这是本机隔离验收，不是部署证据。
+- 干净提交 `c3be8b7cd924cbaf66553d58aa5eee7bd5aaad8c` 的本机 Buildx 成功导出 Linux ARM64 OCI。OCI 索引为 `sha256:949e9162c361aae19f6f641714921b0eb7c7bc259e6e20788bfd596f5d5aae9d`，镜像 manifest 为 `sha256:f73eb22bef152531f66ba4a884bd374b8a64564ba6347adb600a45e95d1e8ac2`。已核对 blobs 的 SHA-256，并确认 SPDX SBOM 和 SLSA provenance 的 subject 均指向该 manifest；临时归档已清理。该本机 OCI 没有 Cosign 签名或远端 Release 结果。
+- 同一提交的 `--platform linux/amd64` 本机尝试在 Dockerfile `rustc --version` 预检处因 QEMU signal 11 退出，应用编译没有开始。未更改 Docker 工具链，也未绕过版本检查。Linux AMD64 仍缺本机原生构建和验收证据。
+- 在 `e9e3458` 候选上，本机 backup/restore、release migration 和 upgrade rollback 验收各为 1/1。[备份恢复](../../tests/backup_restore_acceptance.rs)、[release migration](../../tests/release_migration_rehearsal.rs)和[升级回滚](../../tests/upgrade_rollback_rehearsal.rs)测试均使用合成数据；这些结果不构成生产 HA 或恢复时间承诺。
+- Redis 8.12.2 故障处理验收和双 consumer 事件传播验收各为 1/1。对应测试为[Redis 故障矩阵](../../tests/machine_revocation_redis_fault_matrix.rs)和[多实例事件矩阵](../../tests/machine_revocation_stream_multi_instance_matrix.rs)。它们验证本机隔离服务行为，不证明生产多节点 HA。
+- 提交 `ecf2f35` 的 60.05 秒只读负载记录中，`/readyz` 和 mode endpoint 各有 360 次 HTTP 200。`/readyz` 的 p95、p99、最大值分别为 65.025、66.546、80.043 ms；mode endpoint 分别为 63.115、63.828、64.669 ms。该测量只用于本机诊断，不是生产阈值或 SLA。
+
+### 7.4 未覆盖的验收范围
+
+以上结果使用本机 macOS ARM64 和 Linux ARM64 Docker。它们不能替代生产 Linux AMD64 结果。硬件 Passkey、跨主机 machine mTLS、生产 TLS/代理、PostgreSQL HA、生产 RPO/RTO、签名及正式 Release 证据仍未验收。K11 真实消费者验收仍未启动，需另行授权后开始。Standalone PKI 的专用 Web UI、生产外部 ACME 自动化、机器 mTLS listener 自动启用、续期和 CRL 进程自动启用也不属于已完成范围。
