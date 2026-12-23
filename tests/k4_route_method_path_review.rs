@@ -4,14 +4,15 @@
 //! checks that each inventory entry exposes an Axum method and a quoted path;
 //! it does not execute a router or grant authorization.
 
+use keylo::api_registry::candidate_registry;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 const INVENTORY_JSON: &str = include_str!("../docs/design/fixtures/K4_ROUTE_SOURCE_INVENTORY.json");
-const EXPECTED_ROUTE_DECLARATIONS: usize = 285;
-const EXPECTED_METHOD_DECLARATIONS: usize = 312;
-const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 310;
+const EXPECTED_ROUTE_DECLARATIONS: usize = 302;
+const EXPECTED_METHOD_DECLARATIONS: usize = 329;
+const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 327;
 const MAX_LINES_AFTER_DECLARATION: usize = 8;
 
 const AXUM_METHODS: [(&str, &str); 5] = [
@@ -279,6 +280,54 @@ fn every_inventory_route_has_a_method_and_quoted_path() {
 
     assert_eq!(routes.len(), EXPECTED_METHOD_DECLARATIONS);
     assert_eq!(unique_pairs.len(), EXPECTED_UNIQUE_METHOD_PATH_PAIRS);
+}
+
+#[test]
+fn private_ca_routes_match_registered_operations() {
+    let routes = observed_routes();
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let private_ca_routes = routes
+        .iter()
+        .filter(|route| route.source_path == "src/routes/private_ca.rs")
+        .collect::<Vec<_>>();
+    let private_ca_entries = registry
+        .entries
+        .iter()
+        .filter(|entry| entry.source_path == "src/routes/private_ca.rs")
+        .collect::<Vec<_>>();
+    assert_eq!(private_ca_routes.len(), 18);
+    assert_eq!(private_ca_entries.len(), private_ca_routes.len());
+
+    let source_pairs = private_ca_routes
+        .iter()
+        .map(|route| (route.method, route.path.as_str()))
+        .collect::<BTreeSet<_>>();
+    let operation_pairs = private_ca_entries
+        .iter()
+        .map(|entry| (entry.method.as_str(), entry.path_template.as_str()))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(source_pairs.len(), private_ca_routes.len());
+    assert_eq!(operation_pairs.len(), private_ca_entries.len());
+    assert_eq!(source_pairs, operation_pairs);
+
+    for route in private_ca_routes {
+        let matching_entries = private_ca_entries
+            .iter()
+            .filter(|entry| {
+                entry.method.as_str() == route.method && entry.path_template == route.path
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(matching_entries.len(), 1, "{} {}", route.method, route.path);
+        let entry = matching_entries[0];
+        assert_eq!(entry.mount_constructor, "human_admin_private_ca_routes");
+        assert!(
+            bounded_route_call(&route.source_path, route.line_number)
+                .contains(&entry.route_declaration),
+            "{} must match the source route at line {}",
+            entry.operation_id,
+            route.line_number
+        );
+    }
 }
 
 #[test]

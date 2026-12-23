@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 285,
+  "route_declaration_count": 302,
   "entries": [
     {
       "source_path": "src/routes/abac.rs",
@@ -1425,7 +1425,92 @@
     },
     {
       "source_path": "src/routes/private_ca.rs",
+      "line_number": 14,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 18,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 22,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 26,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 30,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 34,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 38,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 42,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 46,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 50,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 54,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 58,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 62,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 66,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
       "line_number": 70,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 74,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 78,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 82,
       "declaration_text": ".route("
     }
   ]
