@@ -45,6 +45,7 @@ pub enum SignerIpcError {
     SocketParentPermission,
     PeerIdentityUnavailable(io::Error),
     PeerIdentityUnsupported,
+    PeerIdentityAllowlistEmpty,
     PeerIdentityMismatch { expected: u32, actual: u32 },
     Timeout,
     FrameTooLarge,
@@ -91,6 +92,9 @@ impl fmt::Display for SignerIpcError {
             Self::PeerIdentityUnsupported => {
                 formatter.write_str("private_ca_signer_ipc_peer_identity_unsupported")
             }
+            Self::PeerIdentityAllowlistEmpty => {
+                formatter.write_str("private_ca_signer_ipc_peer_identity_allowlist_empty")
+            }
             Self::PeerIdentityMismatch { .. } => {
                 formatter.write_str("private_ca_signer_ipc_peer_identity_mismatch")
             }
@@ -132,6 +136,7 @@ impl Error for SignerIpcError {
             | Self::SocketParentOwnerMismatch
             | Self::SocketParentPermission
             | Self::PeerIdentityUnsupported
+            | Self::PeerIdentityAllowlistEmpty
             | Self::PeerIdentityMismatch { .. }
             | Self::Timeout => None,
             Self::FrameTooLarge | Self::FrameLengthInvalid => None,
@@ -322,6 +327,28 @@ pub async fn serve_one_for_user(
 ) -> Result<(), SignerIpcError> {
     let (stream, _) = listener.accept().await.map_err(SignerIpcError::Accept)?;
     verify_peer_uid(&stream, expected_uid)?;
+    serve_stream(stream, signer).await
+}
+
+/// Accept one connection after verifying its peer euid is in an explicit
+/// same-host allowlist. The allowlist must be non-empty. This remains an
+/// operating-system identity check; it does not configure filesystem ACLs or
+/// authenticate a remote host.
+#[cfg(unix)]
+pub async fn serve_one_for_users(
+    listener: &UnixListener,
+    allowed_uids: &[u32],
+    signer: Arc<dyn RestrictedCertificateSigner>,
+) -> Result<(), SignerIpcError> {
+    let expected = allowed_uids
+        .first()
+        .copied()
+        .ok_or(SignerIpcError::PeerIdentityAllowlistEmpty)?;
+    let (stream, _) = listener.accept().await.map_err(SignerIpcError::Accept)?;
+    let actual = peer_uid(&stream)?;
+    if !allowed_uids.contains(&actual) {
+        return Err(SignerIpcError::PeerIdentityMismatch { expected, actual });
+    }
     serve_stream(stream, signer).await
 }
 

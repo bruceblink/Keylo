@@ -12,8 +12,8 @@ use std::{
 use keylo::{
     private_ca_signer::{CertificateSignRequest, RestrictedCertificateSigner, SignerBoundaryError},
     private_ca_signer_ipc::{
-        serve_one, serve_one_for_user, serve_one_with_timeout, sign_once, sign_once_with_timeout,
-        SignerIpcError, MAX_FRAME_BYTES,
+        serve_one, serve_one_for_user, serve_one_for_users, serve_one_with_timeout, sign_once,
+        sign_once_with_timeout, SignerIpcError, MAX_FRAME_BYTES,
     },
     private_ca_synthetic_signer::SyntheticCertificateSigner,
 };
@@ -371,6 +371,71 @@ async fn server_rejects_wrong_peer_uid_and_listener_remains_usable() {
         .sign(&request)
         .expect("synthetic signer must return metadata");
     assert_eq!(result, expected);
+    assert!(server.await.expect("server task must join").is_ok());
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn server_accepts_peer_uid_from_allowlist() {
+    let path = socket_path("peer-uid-allowlist-match");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+    let server = tokio::spawn({
+        let signer = signer();
+        let uid = current_uid();
+        async move { serve_one_for_users(&listener, &[uid, uid.wrapping_add(1)], signer).await }
+    });
+
+    let result = sign_once(&path, &request())
+        .await
+        .expect("peer UID in allowlist must be accepted");
+    assert_eq!(result, signer().sign(&request()).expect("signer result"));
+    assert!(server.await.expect("server task must join").is_ok());
+    let _ = std::fs::remove_file(path);
+}
+
+#[tokio::test]
+async fn server_rejects_empty_or_wrong_allowlist_and_remains_usable() {
+    let path = socket_path("peer-uid-allowlist-reject");
+    let listener = Arc::new(UnixListener::bind(&path).expect("socket must bind"));
+    let empty_server = tokio::spawn({
+        let listener = Arc::clone(&listener);
+        let signer = signer();
+        async move { serve_one_for_users(&listener, &[], signer).await }
+    });
+    let empty_error = empty_server
+        .await
+        .expect("empty allowlist task must join")
+        .expect_err("empty allowlist must fail closed");
+    assert!(matches!(
+        empty_error,
+        SignerIpcError::PeerIdentityAllowlistEmpty
+    ));
+
+    let wrong_uid = current_uid().wrapping_add(1);
+    let wrong_server = tokio::spawn({
+        let listener = Arc::clone(&listener);
+        let signer = signer();
+        async move { serve_one_for_users(&listener, &[wrong_uid], signer).await }
+    });
+    let _ = sign_once(&path, &request()).await;
+    let wrong_error = wrong_server
+        .await
+        .expect("wrong allowlist task must join")
+        .expect_err("wrong allowlist must fail closed");
+    assert!(matches!(
+        wrong_error,
+        SignerIpcError::PeerIdentityMismatch { .. }
+    ));
+
+    let server = tokio::spawn({
+        let listener = Arc::clone(&listener);
+        let signer = signer();
+        let uid = current_uid();
+        async move { serve_one_for_users(&listener, &[uid], signer).await }
+    });
+    sign_once(&path, &request())
+        .await
+        .expect("listener must remain usable after allowlist rejection");
     assert!(server.await.expect("server task must join").is_ok());
     let _ = std::fs::remove_file(path);
 }
