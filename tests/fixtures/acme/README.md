@@ -20,8 +20,10 @@ HTTP-01 授权、订单完成、证书返回、DNS SAN 和签发链。客户端�
 Pebble 签发根证书请求目录，并要求错误明确来自 TLS 证书验证。网络协议
 流程设置总时限，避免测试无限等待。
 
-本切片只覆盖本机隔离的 Rust ACME 客户端与 Pebble 互操作。Keylo 私有 ACME
-服务列入后续实现范围。
+Pebble 测试环境只证明本机 Rust ACME 客户端与测试 CA 的互操作。另一个验收脚本
+会运行正常 `keylo` 进程，核对私有 ACME 的默认关闭、mode/TLS 启动限制、账户目录和
+一次性 nonce。该服务当前只支持账户与 nonce 阶段。订单、名称授权、HTTP-01、CSR
+校验、证书签发、续期和撤销仍待实现。
 
 从仓库根目录运行：
 
@@ -30,4 +32,5 @@ bash -n scripts/acme_client_interop_acceptance.sh
 docker compose -f tests/fixtures/acme/compose.yaml config --quiet
 cargo test --locked --test acme_client_interop
 scripts/acme_client_interop_acceptance.sh
+scripts/private_acme_http_acceptance.sh
 ```

@@ -148,6 +148,29 @@ const STANDALONE_PKI_PRIVATE_CA_ROUTES: [RouteCase; 18] = [
     },
 ];
 
+const STANDALONE_PKI_ACME_ROUTES: [RouteCase; 5] = [
+    RouteCase {
+        method: "GET",
+        path: "/acme/directory",
+    },
+    RouteCase {
+        method: "HEAD",
+        path: "/acme/new-nonce",
+    },
+    RouteCase {
+        method: "GET",
+        path: "/acme/new-nonce",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/acme/new-account",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/acme/account/account-1",
+    },
+];
+
 fn test_config(mode: KeyloMode) -> Config {
     Config {
         mode,
@@ -306,6 +329,16 @@ fn standalone_pki_mode_has_only_the_minimum_mode_route_surface() {
             route.path
         );
     }
+    for route in STANDALONE_PKI_ACME_ROUTES {
+        assert!(mode::route_enabled(&mode, route.path), "{}", route.path);
+        let method = Method::from_bytes(route.method.as_bytes()).unwrap();
+        assert!(
+            mode::route_enabled_for_method(&mode, &method, route.path),
+            "{} {}",
+            route.method,
+            route.path
+        );
+    }
     for path in [
         "/v1/admin/users",
         "/v1/admin/organizations/org-1",
@@ -329,6 +362,21 @@ fn standalone_pki_mode_has_only_the_minimum_mode_route_surface() {
         &mode,
         &Method::POST,
         "/v1/admin/private-ca/profiles/profile-1"
+    ));
+    assert!(!mode::route_enabled_for_method(
+        &mode,
+        &Method::POST,
+        "/acme/directory"
+    ));
+    assert!(!mode::route_enabled_for_method(
+        &mode,
+        &Method::GET,
+        "/acme/new-account"
+    ));
+    assert!(!mode::route_enabled_for_method(
+        &mode,
+        &Method::GET,
+        "/acme/account/account-1"
     ));
 }
 

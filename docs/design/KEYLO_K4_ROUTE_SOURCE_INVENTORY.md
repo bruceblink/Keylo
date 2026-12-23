@@ -11,7 +11,7 @@
 ## 当前切片
 
 `docs/design/fixtures/K4_ROUTE_SOURCE_INVENTORY.json` 登记当前
-`src/startup.rs` 和 `src/routes/*.rs` 中的 302 个 Axum `.route()` 源码声明。每条记录包含
+`src/startup.rs` 和 `src/routes/*.rs` 中的 306 个 Axum `.route()` 源码声明。每条记录包含
 `source_path`、`line_number` 和 `declaration_text`。测试会扫描相同的源码目录，并检查登记数量、
 文件、行号、原始声明文本和源码登记唯一性。
 

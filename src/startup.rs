@@ -4,6 +4,7 @@ use crate::machine_connection_runtime::MachineConnectionRuntime;
 use crate::machine_mtls_listener::machine_connection_info_middleware;
 use crate::mail::{provider_from_config, MailProvider};
 use crate::middleware::{auth, http_log, mode};
+use crate::private_acme::PrivateAcmeServiceConfig;
 use crate::routes;
 use crate::state::AppState;
 use axum::extract::Extension;
@@ -86,6 +87,11 @@ fn validate_database_startup_config(
 /// declarations remain inspectable, while unsupported required capabilities
 /// fail closed at actual startup.
 pub fn validate_mode_startup_dependencies(config: &Config) -> Result<(), anyhow::Error> {
+    let private_acme = PrivateAcmeServiceConfig::from_environment(&config.mode)?;
+    anyhow::ensure!(
+        private_acme.is_none() || !config.allow_in_memory_fallback,
+        "KEYLO_PRIVATE_ACME_ENABLED requires database-only startup"
+    );
     let database_configured = !config.database_url.trim().is_empty();
     let database_disabled = config.allow_in_memory_fallback && !database_configured;
     let health = config.mode.startup_dependency_health(
@@ -1013,8 +1019,12 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
         ))
 }
 
-fn database_router(app_state: AppState, cors_allowed_origins: Vec<String>) -> Router {
-    Router::new()
+fn database_router(
+    app_state: AppState,
+    cors_allowed_origins: Vec<String>,
+    private_acme: Option<PrivateAcmeServiceConfig>,
+) -> Router {
+    let router = Router::new()
         .merge(base_public_routes(true))
         .merge(
             routes::setup::setup_routes()
@@ -1022,7 +1032,13 @@ fn database_router(app_state: AppState, cors_allowed_origins: Vec<String>) -> Ro
         )
         .merge(service_protected_routes(&app_state))
         .merge(customer_support_protected_routes(&app_state))
-        .merge(protected_routes(&app_state))
+        .merge(protected_routes(&app_state));
+    let router = if let Some(config) = private_acme {
+        router.merge(routes::private_acme::private_acme_routes(config))
+    } else {
+        router
+    };
+    router
         .layer(cors_layer(cors_allowed_origins))
         .layer(middleware::from_fn_with_state(
             app_state.clone(),
@@ -1054,10 +1070,14 @@ fn machine_router(app_state: AppState, connection_runtime: MachineConnectionRunt
         .with_state(app_state)
 }
 
-fn runtime_routers(app_state: AppState, cors_allowed_origins: Vec<String>) -> RuntimeRouters {
+fn runtime_routers(
+    app_state: AppState,
+    cors_allowed_origins: Vec<String>,
+    private_acme: Option<PrivateAcmeServiceConfig>,
+) -> RuntimeRouters {
     let machine_runtime = MachineConnectionRuntime::new();
     RuntimeRouters {
-        public: database_router(app_state.clone(), cors_allowed_origins),
+        public: database_router(app_state.clone(), cors_allowed_origins, private_acme),
         machine: machine_router(app_state, machine_runtime.clone()),
         machine_runtime,
     }
@@ -1131,6 +1151,7 @@ pub async fn init_runtime_routers_with_db(
     let mut startup_config = config.clone();
     startup_config.database_url = database_url.clone();
     validate_mode_startup_dependencies(&startup_config)?;
+    let private_acme = PrivateAcmeServiceConfig::from_environment(&startup_config.mode)?;
     warn_if_jwt_keys_were_generated(&config);
     require_redis_ready_in_production(&config).await?;
 
@@ -1139,7 +1160,11 @@ pub async fn init_runtime_routers_with_db(
 
     let cors_allowed_origins = config.cors_allowed_origins.clone();
     let app_state = AppState::new(config, Some(Arc::new(db)))?;
-    Ok(runtime_routers(app_state, cors_allowed_origins))
+    Ok(runtime_routers(
+        app_state,
+        cors_allowed_origins,
+        private_acme,
+    ))
 }
 
 /// 测试专用：显式传入 admin 凭据，避免 std::env::set_var 的并发竞态。
@@ -1185,8 +1210,13 @@ pub async fn init_app_router_with_db_and_admin_and_mail_provider(
     crate::db::seed_super_admin_user(&db, &config).await?;
 
     let cors_allowed_origins = config.cors_allowed_origins.clone();
+    let private_acme = PrivateAcmeServiceConfig::from_environment(&config.mode)?;
     let app_state = AppState::new_with_mail_provider(config, Some(Arc::new(db)), mail_provider)?;
-    Ok(database_router(app_state, cors_allowed_origins))
+    Ok(database_router(
+        app_state,
+        cors_allowed_origins,
+        private_acme,
+    ))
 }
 
 fn validate_test_database_startup_config(config: &Config) -> Result<(), anyhow::Error> {

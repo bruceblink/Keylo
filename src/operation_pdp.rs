@@ -145,6 +145,7 @@ pub fn evaluate_registered_boundary(
 ) -> Result<Option<OperationDecision>, OperationPdpError> {
     let method = match request.method {
         HttpMethod::Get => Method::GET,
+        HttpMethod::Head => Method::HEAD,
         HttpMethod::Post => Method::POST,
         HttpMethod::Put => Method::PUT,
         HttpMethod::Patch => Method::PATCH,
@@ -157,6 +158,9 @@ pub fn evaluate_registered_boundary(
             }
             evaluate_boundary(request).map(Some)
         }
+        Err(OperationPdpError::UnknownOperation) if request.method == HttpMethod::Head => {
+            Err(OperationPdpError::UnknownOperation)
+        }
         Err(OperationPdpError::UnknownOperation) => Ok(None),
         Err(error) => Err(error),
     }
@@ -166,6 +170,7 @@ pub fn evaluate_registered_boundary(
 pub fn http_method(method: &Method) -> Option<HttpMethod> {
     match *method {
         Method::GET => Some(HttpMethod::Get),
+        Method::HEAD => Some(HttpMethod::Head),
         Method::POST => Some(HttpMethod::Post),
         Method::PUT => Some(HttpMethod::Put),
         Method::PATCH => Some(HttpMethod::Patch),

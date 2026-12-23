@@ -79,6 +79,7 @@ use keylo::machine_connection_runtime::MachineConnectionRuntime;
 use keylo::machine_mtls_listener::{MachineMtlsListener, MachineMtlsRemoteAddr};
 use keylo::machine_revocation_stream_runtime::MachineRevocationStreamRuntime;
 use keylo::mtls::MtlsConfig;
+use keylo::private_acme::PrivateAcmeServiceConfig;
 use keylo::startup;
 use keylo::tls::{TlsConfig, TlsListener, TlsRemoteAddr};
 use std::net::SocketAddr;
@@ -289,6 +290,8 @@ async fn main() -> Result<(), anyhow::Error> {
     let config = Config::from_env_checked()?;
     let tls_config = TlsConfig::from_env()?;
     let mtls_config = MtlsConfig::from_env()?;
+    let private_acme_enabled = PrivateAcmeServiceConfig::from_environment(&config.mode)?.is_some();
+    PrivateAcmeServiceConfig::validate_tls_enabled(private_acme_enabled, tls_config.is_enabled())?;
 
     // Initialize logging
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()

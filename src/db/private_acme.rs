@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::models::{
     PrivateAcmeAccount, PrivateAcmeNonceConsumeResult, RegisterPrivateAcmeAccountParams,
+    UpdatePrivateAcmeAccountParams,
 };
 
 const PRIVATE_ACME_ACCOUNT_COLUMNS: &str =
@@ -29,6 +30,16 @@ pub async fn register_private_acme_account(
     pool: &PgPool,
     params: RegisterPrivateAcmeAccountParams<'_>,
 ) -> Result<PrivateAcmeAccount> {
+    Ok(register_private_acme_account_with_status(pool, params)
+        .await?
+        .0)
+}
+
+/// Register an account key and report whether this transaction inserted it.
+pub async fn register_private_acme_account_with_status(
+    pool: &PgPool,
+    params: RegisterPrivateAcmeAccountParams<'_>,
+) -> Result<(PrivateAcmeAccount, bool)> {
     let trust_domain_id = required_identifier(params.trust_domain_id, "trust_domain_id")?;
     validate_contacts(params.contacts)?;
     let (key_thumbprint, public_jwk) = normalized_public_jwk(params.public_jwk)?;
@@ -58,22 +69,68 @@ pub async fn register_private_acme_account(
         .fetch_optional(&mut *transaction)
         .await?;
 
-    let account = match inserted {
-        Some(account) => account,
+    let (account, created) = match inserted {
+        Some(account) => (account, true),
         None => {
             let select_sql = format!(
                 "SELECT {PRIVATE_ACME_ACCOUNT_COLUMNS}
                  FROM private_acme_accounts
                  WHERE trust_domain_id = $1 AND key_thumbprint = $2"
             );
-            sqlx::query_as::<_, PrivateAcmeAccount>(sqlx::AssertSqlSafe(select_sql))
-                .bind(&trust_domain_id)
-                .bind(&key_thumbprint)
-                .fetch_one(&mut *transaction)
-                .await?
+            (
+                sqlx::query_as::<_, PrivateAcmeAccount>(sqlx::AssertSqlSafe(select_sql))
+                    .bind(&trust_domain_id)
+                    .bind(&key_thumbprint)
+                    .fetch_one(&mut *transaction)
+                    .await?,
+                false,
+            )
         }
     };
 
+    transaction.commit().await?;
+    Ok((account, created))
+}
+
+/// Update account contacts or deactivate one active account in its trust domain.
+pub async fn update_private_acme_account(
+    pool: &PgPool,
+    params: UpdatePrivateAcmeAccountParams<'_>,
+) -> Result<Option<PrivateAcmeAccount>> {
+    let trust_domain_id = required_identifier(params.trust_domain_id, "trust_domain_id")?;
+    let account_id = required_identifier(params.account_id, "account_id")?;
+    let contacts = match params.contacts {
+        Some(contacts) => {
+            validate_contacts(contacts)?;
+            Some(Json(serde_json::to_value(contacts)?))
+        }
+        None => None,
+    };
+    ensure!(
+        contacts.is_some() || params.deactivate,
+        "private_acme_account_update_empty"
+    );
+    let mut transaction = super::private_ca::global_transaction(pool).await?;
+    let query = format!(
+        "UPDATE private_acme_accounts AS account
+         SET contacts = COALESCE($3, account.contacts),
+             status = CASE WHEN $4 THEN 'deactivated' ELSE account.status END
+         WHERE account.trust_domain_id = $1 AND account.id = $2
+           AND account.status = 'valid'
+           AND EXISTS (
+               SELECT 1 FROM trust_domains AS domain
+               WHERE domain.id = account.trust_domain_id
+                 AND domain.status = 'active'
+           )
+         RETURNING {PRIVATE_ACME_ACCOUNT_COLUMNS}"
+    );
+    let account = sqlx::query_as::<_, PrivateAcmeAccount>(sqlx::AssertSqlSafe(query))
+        .bind(trust_domain_id)
+        .bind(account_id)
+        .bind(contacts)
+        .bind(params.deactivate)
+        .fetch_optional(&mut *transaction)
+        .await?;
     transaction.commit().await?;
     Ok(account)
 }

@@ -8,7 +8,10 @@
 use axum::http::Method;
 use keylo::api_registry::{candidate_registry, AccessType, HttpMethod, RegistryStatus};
 use keylo::middleware::rbac::admin_permission_for_request;
-use keylo::operation_pdp::{evaluate, evaluate_registered_boundary, OperationRequest};
+use keylo::operation_pdp::{
+    access_type_for_request, evaluate, evaluate_registered_boundary, http_method,
+    OperationPdpError, OperationRequest,
+};
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -1847,7 +1850,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 314);
+    assert_eq!(registry.entries.len(), 319);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.operation_id.as_str() {
@@ -1884,6 +1887,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
     }) {
         let method = match entry.method {
             HttpMethod::Get => Method::GET,
+            HttpMethod::Head => Method::HEAD,
             HttpMethod::Post => Method::POST,
             HttpMethod::Put => Method::PUT,
             HttpMethod::Patch => Method::PATCH,
@@ -1900,7 +1904,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 314);
+    assert_eq!(registry.entries.len(), 319);
 
     for entry in &registry.entries {
         let path = entry
@@ -1924,6 +1928,7 @@ fn every_active_registry_entry_resolves_through_operation_pdp() {
             .collect::<Vec<_>>();
         let method = match entry.method {
             HttpMethod::Get => keylo::api_registry::HttpMethod::Get,
+            HttpMethod::Head => keylo::api_registry::HttpMethod::Head,
             HttpMethod::Post => keylo::api_registry::HttpMethod::Post,
             HttpMethod::Put => keylo::api_registry::HttpMethod::Put,
             HttpMethod::Patch => keylo::api_registry::HttpMethod::Patch,
@@ -2015,5 +2020,73 @@ fn private_ca_crl_delivery_route_has_human_admin_read_policy() {
     assert_eq!(
         admin_permission_for_request(&Method::POST, path),
         Some("platform.private_ca.trust_domains.read")
+    );
+}
+
+#[test]
+fn private_acme_protocol_registry_covers_head_and_rejects_unknown_head_paths() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let expected = [
+        (
+            "private_acme.directory.read",
+            HttpMethod::Get,
+            "/acme/directory",
+        ),
+        ("private_acme.nonce.get", HttpMethod::Get, "/acme/new-nonce"),
+        (
+            "private_acme.nonce.head",
+            HttpMethod::Head,
+            "/acme/new-nonce",
+        ),
+        (
+            "private_acme.account.create",
+            HttpMethod::Post,
+            "/acme/new-account",
+        ),
+        (
+            "private_acme.account.update",
+            HttpMethod::Post,
+            "/acme/account/{account_id}",
+        ),
+    ];
+    for (operation_id, method, path) in expected {
+        let entry = registry
+            .find_by_operation_id(operation_id)
+            .expect("private ACME protocol operation must be registered");
+        assert_eq!(entry.method, method);
+        assert_eq!(entry.path_template, path);
+        assert_eq!(entry.access_type, AccessType::Public);
+        assert!(entry.required_permissions.is_empty());
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert_eq!(entry.application_scope, "none");
+        assert_eq!(entry.mount_constructor, "private_acme_routes");
+        assert_eq!(entry.source_path, "src/routes/private_acme.rs");
+        assert_eq!(entry.handler_module, "src/handlers/private_acme.rs");
+        assert_eq!(entry.runtime_policy, "public_protocol_handler_check");
+    }
+
+    assert_eq!(http_method(&Method::HEAD), Some(HttpMethod::Head));
+    assert_eq!(
+        access_type_for_request(&Method::HEAD, "/acme/new-nonce"),
+        Ok(AccessType::Public)
+    );
+    assert_eq!(
+        access_type_for_request(&Method::HEAD, "/acme/new-account"),
+        Err(OperationPdpError::MethodMismatch)
+    );
+    assert_eq!(
+        access_type_for_request(&Method::HEAD, "/acme/unknown"),
+        Err(OperationPdpError::UnknownOperation)
+    );
+    assert_eq!(
+        evaluate_registered_boundary(OperationRequest {
+            method: HttpMethod::Head,
+            path: "/acme/unknown",
+            access_type: None,
+            application_scope: None,
+            organization_id: None,
+            permissions: &[],
+        }),
+        Err(OperationPdpError::UnknownOperation)
     );
 }

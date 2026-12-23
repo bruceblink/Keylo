@@ -86,6 +86,8 @@ impl OrganizationScope {
 pub enum HttpMethod {
     #[serde(rename = "GET")]
     Get,
+    #[serde(rename = "HEAD")]
+    Head,
     #[serde(rename = "POST")]
     Post,
     #[serde(rename = "PUT")]
@@ -98,12 +100,20 @@ pub enum HttpMethod {
 
 impl HttpMethod {
     /// 候选登记表允许的全部 HTTP method。
-    pub const ALL: [Self; 5] = [Self::Get, Self::Post, Self::Put, Self::Patch, Self::Delete];
+    pub const ALL: [Self; 6] = [
+        Self::Get,
+        Self::Head,
+        Self::Post,
+        Self::Put,
+        Self::Patch,
+        Self::Delete,
+    ];
 
     /// 返回稳定的 HTTP method 文本。
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Get => "GET",
+            Self::Head => "HEAD",
             Self::Post => "POST",
             Self::Put => "PUT",
             Self::Patch => "PATCH",

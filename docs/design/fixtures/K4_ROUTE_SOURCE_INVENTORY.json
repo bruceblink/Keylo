@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 302,
+  "route_declaration_count": 306,
   "entries": [
     {
       "source_path": "src/routes/abac.rs",
@@ -1365,37 +1365,37 @@
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 330,
+      "line_number": 336,
       "declaration_text": ".route(\"/healthz\", get(healthz))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 331,
+      "line_number": 337,
       "declaration_text": ".route(\"/metrics\", get(metrics))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 332,
+      "line_number": 338,
       "declaration_text": ".route(\"/readyz\", get(readyz))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 333,
+      "line_number": 339,
       "declaration_text": ".route(\"/favicon.ico\", get(favicon))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 334,
+      "line_number": 340,
       "declaration_text": ".route(\"/\", get(index));"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 346,
+      "line_number": 352,
       "declaration_text": ".route(\"/protected\", get(protected))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 390,
+      "line_number": 396,
       "declaration_text": ".route(\"/protected\", get(protected))"
     },
     {
@@ -1511,6 +1511,26 @@
     {
       "source_path": "src/routes/private_ca.rs",
       "line_number": 82,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 10,
+      "declaration_text": ".route(\"/acme/directory\", get(private_acme::directory))"
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 11,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 15,
+      "declaration_text": ".route(\"/acme/new-account\", post(private_acme::new_account))"
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 16,
       "declaration_text": ".route("
     }
   ]

@@ -33,12 +33,18 @@ pub async fn request_response_logging_middleware(
     );
     let max_body_bytes = state.config.http_log_body_max_bytes;
     let oauth_transaction = is_oauth_transaction_path(uri.path());
+    let acme_transaction = is_private_acme_transaction_path(uri.path());
+    let sensitive_transaction = oauth_transaction || acme_transaction;
 
     let (parts, body) = request.into_parts();
-    let captured = if oauth_transaction {
+    let captured = if sensitive_transaction {
         BodyLogResult::Skipped {
             body,
-            log: "[request body omitted: OAuth transaction]".to_owned(),
+            log: if oauth_transaction {
+                "[request body omitted: OAuth transaction]".to_owned()
+            } else {
+                "[request body omitted: ACME protocol]".to_owned()
+            },
         }
     } else {
         collect_body_for_logging(
@@ -69,13 +75,17 @@ pub async fn request_response_logging_middleware(
             return StatusCode::BAD_REQUEST.into_response();
         }
     };
-    let request_headers = format_transaction_headers_for_log(&headers, oauth_transaction);
+    let request_headers = if acme_transaction {
+        "[headers omitted: ACME protocol]".to_owned()
+    } else {
+        format_transaction_headers_for_log(&headers, oauth_transaction)
+    };
 
     let response = next.run(request).await;
     let status = response.status();
     let response_headers = response.headers().clone();
     let response_body_logging_allowed =
-        !oauth_transaction && should_log_response_body(&uri, &response_headers);
+        !sensitive_transaction && should_log_response_body(&uri, &response_headers);
     let (response_parts, response_body) = response.into_parts();
     let (response, response_body) = if response_body_logging_allowed {
         match collect_body_for_logging(
@@ -113,12 +123,18 @@ pub async fn request_response_logging_middleware(
             Response::from_parts(response_parts, response_body),
             if oauth_transaction {
                 "[response body omitted: OAuth transaction]".to_owned()
+            } else if acme_transaction {
+                "[response body omitted: ACME protocol]".to_owned()
             } else {
                 "[response body omitted: static/front-end asset]".to_owned()
             },
         )
     };
-    let response_headers = format_transaction_headers_for_log(&response_headers, oauth_transaction);
+    let response_headers = if acme_transaction {
+        "[headers omitted: ACME protocol]".to_owned()
+    } else {
+        format_transaction_headers_for_log(&response_headers, oauth_transaction)
+    };
     let duration_ms = started_at.elapsed().as_millis();
     state
         .runtime_metrics
@@ -240,6 +256,10 @@ fn is_oauth_transaction_path(path: &str) -> bool {
         || path.starts_with("/api/oauth/link/")
 }
 
+fn is_private_acme_transaction_path(path: &str) -> bool {
+    path == "/acme" || path.starts_with("/acme/")
+}
+
 fn format_transaction_headers_for_log(headers: &HeaderMap, oauth_transaction: bool) -> String {
     if oauth_transaction {
         return "[headers omitted: OAuth transaction]".to_owned();
@@ -252,7 +272,7 @@ fn redact_uri(uri: &Uri) -> String {
         return uri.path().to_string();
     };
 
-    if is_oauth_transaction_path(uri.path()) {
+    if is_oauth_transaction_path(uri.path()) || is_private_acme_transaction_path(uri.path()) {
         return format!("{}?{}", uri.path(), REDACTED);
     }
 
@@ -401,7 +421,7 @@ fn is_sensitive_header(name: &HeaderName) -> bool {
     let lower = name.as_str().to_ascii_lowercase();
     matches!(
         lower.as_str(),
-        "authorization" | "cookie" | "set-cookie" | "x-api-key" | "api-key"
+        "authorization" | "cookie" | "set-cookie" | "x-api-key" | "api-key" | "replay-nonce"
     ) || lower.contains("token")
         || lower.contains("secret")
 }
@@ -640,5 +660,28 @@ mod tests {
             format_transaction_headers_for_log(&headers, true),
             "[headers omitted: OAuth transaction]"
         );
+    }
+
+    #[test]
+    fn private_acme_logging_omits_signed_bodies_nonces_and_query_values() {
+        for path in [
+            "/acme/directory",
+            "/acme/new-nonce",
+            "/acme/new-account",
+            "/acme/account/account-1",
+        ] {
+            assert!(is_private_acme_transaction_path(path));
+            let uri: Uri = format!("{path}?token=synthetic").parse().unwrap();
+            assert_eq!(redact_uri(&uri), format!("{path}?***"));
+        }
+        assert!(!is_private_acme_transaction_path("/acme-legacy/account"));
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "replay-nonce",
+            HeaderValue::from_static("one-time-synthetic-nonce"),
+        );
+        let formatted = format_headers_for_log(&headers);
+        assert!(!formatted.contains("one-time-synthetic-nonce"));
     }
 }

@@ -30,6 +30,14 @@ pub struct RegisterPrivateAcmeAccountParams<'a> {
     pub terms_of_service_agreed: bool,
 }
 
+#[derive(Clone, Copy)]
+pub struct UpdatePrivateAcmeAccountParams<'a> {
+    pub trust_domain_id: &'a str,
+    pub account_id: &'a str,
+    pub contacts: Option<&'a [String]>,
+    pub deactivate: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrivateAcmeNonceConsumeResult {
     Consumed,

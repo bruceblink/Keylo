@@ -232,6 +232,26 @@ const STANDALONE_PKI_ROUTE_METHODS: &[ModeRouteMethod] = &[
         method: "POST",
         path: "/v1/admin/private-ca/certificates/{certificate_id}/revoke",
     },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/acme/directory",
+    },
+    ModeRouteMethod {
+        method: "HEAD",
+        path: "/acme/new-nonce",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/acme/new-nonce",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/acme/new-account",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/acme/account/{account_id}",
+    },
 ];
 
 fn path_matches_prefix(path: &str, prefix: &str) -> bool {
