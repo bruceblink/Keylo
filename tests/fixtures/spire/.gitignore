@@ -1,0 +1,6 @@
+*
+!.gitignore
+!README.md
+!compose.yaml
+!server.conf
+!agent.conf

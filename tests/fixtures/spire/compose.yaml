@@ -1,0 +1,54 @@
+services:
+  spire-server:
+    image: ghcr.io/spiffe/spire-server:1.17.0
+    user: "0:0"
+    command:
+      - -config
+      - /etc/spire/server/server.conf
+    volumes:
+      - ./server.conf:/etc/spire/server/server.conf:ro
+      - ./.runtime:/run/spire/runtime
+      - spire_server_data:/var/lib/spire/server
+      - spire_server_run:/run/spire/server
+    healthcheck:
+      test:
+        - CMD
+        - /opt/spire/bin/spire-server
+        - healthcheck
+        - -socketPath
+        - /run/spire/server/private/api.sock
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  spire-agent:
+    image: ghcr.io/spiffe/spire-agent:1.17.0
+    command:
+      - -config
+      - /etc/spire/agent/agent.conf
+      - -joinTokenFile
+      - /run/spire/runtime/join_token
+    depends_on:
+      spire-server:
+        condition: service_healthy
+    volumes:
+      - ./agent.conf:/etc/spire/agent/agent.conf:ro
+      - ./.runtime:/run/spire/runtime
+      - spire_agent_data:/var/lib/spire/agent
+      - spire_agent_run:/run/spire/agent
+    healthcheck:
+      test:
+        - CMD
+        - /opt/spire/bin/spire-agent
+        - health
+        - -socketPath
+        - /run/spire/agent/public/api.sock
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  spire_server_data:
+  spire_server_run:
+  spire_agent_data:
+  spire_agent_run:
