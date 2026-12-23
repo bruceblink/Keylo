@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 const INVENTORY_JSON: &str = include_str!("../docs/design/fixtures/K4_ROUTE_SOURCE_INVENTORY.json");
-const EXPECTED_ROUTE_DECLARATIONS: usize = 306;
-const EXPECTED_METHOD_DECLARATIONS: usize = 334;
-const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 332;
+const EXPECTED_ROUTE_DECLARATIONS: usize = 308;
+const EXPECTED_METHOD_DECLARATIONS: usize = 336;
+const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 334;
 const MAX_LINES_AFTER_DECLARATION: usize = 8;
 
 const AXUM_METHODS: [(&str, &str); 6] = [
@@ -371,6 +371,49 @@ fn private_acme_routes_match_registered_operations_including_explicit_head() {
             .contains(&matching[0].route_declaration));
     }
     assert_eq!(matching(&routes, "HEAD", "/acme/new-nonce").len(), 1);
+}
+
+#[test]
+fn private_acme_dns_grant_routes_match_registered_operations() {
+    let routes = observed_routes();
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let grant_routes = routes
+        .iter()
+        .filter(|route| route.source_path == "src/routes/private_acme_admin.rs")
+        .collect::<Vec<_>>();
+    let grant_entries = registry
+        .entries
+        .iter()
+        .filter(|entry| entry.source_path == "src/routes/private_acme_admin.rs")
+        .collect::<Vec<_>>();
+    assert_eq!(grant_routes.len(), 2);
+    assert_eq!(grant_entries.len(), grant_routes.len());
+
+    let source_pairs = grant_routes
+        .iter()
+        .map(|route| (route.method, route.path.as_str()))
+        .collect::<BTreeSet<_>>();
+    let registry_pairs = grant_entries
+        .iter()
+        .map(|entry| (entry.method.as_str(), entry.path_template.as_str()))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(source_pairs, registry_pairs);
+    for route in grant_routes {
+        let matching = grant_entries
+            .iter()
+            .filter(|entry| {
+                entry.method.as_str() == route.method && entry.path_template == route.path
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(matching.len(), 1, "{} {}", route.method, route.path);
+        assert_eq!(
+            matching[0].mount_constructor,
+            "human_admin_private_acme_dns_grant_routes"
+        );
+        assert_eq!(matching[0].access_type.as_str(), "admin");
+        assert!(bounded_route_call(&route.source_path, route.line_number)
+            .contains(&matching[0].route_declaration));
+    }
 }
 
 #[test]

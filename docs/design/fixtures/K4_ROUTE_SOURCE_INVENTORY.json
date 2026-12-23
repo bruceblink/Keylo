@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 306,
+  "route_declaration_count": 308,
   "entries": [
     {
       "source_path": "src/routes/abac.rs",
@@ -1531,6 +1531,16 @@
     {
       "source_path": "src/routes/private_acme.rs",
       "line_number": 16,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme_admin.rs",
+      "line_number": 11,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme_admin.rs",
+      "line_number": 15,
       "declaration_text": ".route("
     }
   ]

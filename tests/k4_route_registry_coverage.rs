@@ -1850,7 +1850,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 319);
+    assert_eq!(registry.entries.len(), 321);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.operation_id.as_str() {
@@ -1898,13 +1898,13 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
         assert_eq!(permission, entry.required_permissions[0]);
         checked += 1;
     }
-    assert_eq!(checked, 194);
+    assert_eq!(checked, 196);
 }
 
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 319);
+    assert_eq!(registry.entries.len(), 321);
 
     for entry in &registry.entries {
         let path = entry
@@ -2020,6 +2020,78 @@ fn private_ca_crl_delivery_route_has_human_admin_read_policy() {
     assert_eq!(
         admin_permission_for_request(&Method::POST, path),
         Some("platform.private_ca.trust_domains.read")
+    );
+}
+
+#[test]
+fn private_acme_dns_grant_routes_have_exact_permission_boundaries() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let expected = [
+        (
+            "platform.private_ca.acme.dns_grants.create",
+            HttpMethod::Post,
+            "/v1/admin/private-ca/trust-domains/{trust_domain_id}/acme/dns-grants",
+            "platform.private_ca.trust_domains.write",
+            "post(private_acme_admin::create_dns_grant)",
+        ),
+        (
+            "platform.private_ca.acme.dns_grants.get",
+            HttpMethod::Get,
+            "/v1/admin/private-ca/trust-domains/{trust_domain_id}/acme/dns-grants/{grant_id}",
+            "platform.private_ca.trust_domains.read",
+            "get(private_acme_admin::get_dns_grant)",
+        ),
+    ];
+
+    for (operation_id, method, path, permission, declaration) in expected {
+        let entry = registry
+            .find_by_operation_id(operation_id)
+            .unwrap_or_else(|| panic!("{operation_id} must be registered"));
+        assert_eq!(entry.method, method);
+        assert_eq!(entry.path_template, path);
+        assert_eq!(entry.access_type, AccessType::Admin);
+        assert_eq!(entry.required_permissions, [permission]);
+        assert_eq!(entry.organization_scope.as_str(), "none");
+        assert_eq!(entry.application_scope, "admin");
+        assert_eq!(entry.handler_module, "src/handlers/private_acme_admin.rs");
+        assert_eq!(
+            entry.mount_constructor,
+            "human_admin_private_acme_dns_grant_routes"
+        );
+        assert_eq!(entry.route_declaration, declaration);
+        assert_eq!(entry.source_path, "src/routes/private_acme_admin.rs");
+        assert_eq!(entry.runtime_policy, "admin_permission_middleware");
+
+        let concrete_path = path
+            .replace("{trust_domain_id}", "domain-test")
+            .replace("{grant_id}", "grant-test");
+        let actual_method = match method {
+            HttpMethod::Get => Method::GET,
+            HttpMethod::Post => Method::POST,
+            _ => panic!("only GET and POST are expected"),
+        };
+        assert_eq!(
+            admin_permission_for_request(&actual_method, &concrete_path),
+            Some(permission)
+        );
+        let decision = evaluate_registered_boundary(OperationRequest {
+            method,
+            path: &concrete_path,
+            access_type: Some(AccessType::Admin),
+            application_scope: Some("admin"),
+            organization_id: None,
+            permissions: &[permission],
+        })
+        .expect("private ACME grant route boundary must resolve")
+        .expect("private ACME grant route must be registered");
+        assert_eq!(decision.operation_id, operation_id);
+    }
+    assert_eq!(
+        admin_permission_for_request(
+            &Method::GET,
+            "/v1/admin/private-ca/trust-domains/domain-test/acme/dns-grants"
+        ),
+        None
     );
 }
 

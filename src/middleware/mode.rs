@@ -169,6 +169,14 @@ const STANDALONE_PKI_ROUTE_METHODS: &[ModeRouteMethod] = &[
         path: "/v1/admin/private-ca/trust-domains/{trust_domain_id}",
     },
     ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/trust-domains/{trust_domain_id}/acme/dns-grants",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/admin/private-ca/trust-domains/{trust_domain_id}/acme/dns-grants/{grant_id}",
+    },
+    ModeRouteMethod {
         method: "GET",
         path: "/v1/admin/private-ca/trust-domains/{trust_domain_id}/crl",
     },

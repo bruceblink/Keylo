@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 306,
+  "entry_count": 308,
   "entries": [
     {
       "operation_id": "route.src.startup.rs.336.get",
@@ -3674,6 +3674,30 @@
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
       "line": 16
+    },
+    {
+      "operation_id": "route.src.routes.private_acme_admin.rs.11.post",
+      "method": "POST",
+      "path_template": "/review-required/11",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/private_acme_admin.rs",
+      "line": 11
+    },
+    {
+      "operation_id": "route.src.routes.private_acme_admin.rs.15.get",
+      "method": "GET",
+      "path_template": "/review-required/15",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/private_acme_admin.rs",
+      "line": 15
     }
   ]
 }

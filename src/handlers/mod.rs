@@ -15,6 +15,7 @@ pub mod passkey;
 pub mod password_reset;
 pub mod post;
 pub mod private_acme;
+pub mod private_acme_admin;
 mod private_acme_auth;
 mod private_acme_support;
 pub mod private_ca;

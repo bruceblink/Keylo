@@ -205,6 +205,16 @@ fn private_ca_permission(method: &Method, segments: &[&str]) -> Option<&'static 
         _ => return None,
     };
     match rest {
+        [trust_domain_id, "acme", "dns-grants"]
+            if !trust_domain_id.is_empty() && *method == Method::POST =>
+        {
+            Some(write)
+        }
+        [trust_domain_id, "acme", "dns-grants", grant_id]
+            if !trust_domain_id.is_empty() && !grant_id.is_empty() && *method == Method::GET =>
+        {
+            Some(read)
+        }
         [] if *method == Method::GET => Some(read),
         [] if *method == Method::POST => Some(write),
         [resource_id] if !resource_id.is_empty() && *method == Method::GET => Some(read),

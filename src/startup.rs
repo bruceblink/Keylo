@@ -916,17 +916,6 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
                     auth::human_platform_admin_authorization_middleware,
                 )),
         )
-        .merge(
-            routes::private_ca::human_admin_private_ca_routes()
-                .route_layer(middleware::from_fn_with_state(
-                    app_state.clone(),
-                    auth::admin_authorization_middleware,
-                ))
-                .route_layer(middleware::from_fn_with_state(
-                    app_state.clone(),
-                    auth::human_platform_admin_authorization_middleware,
-                )),
-        )
         .merge(routes::identity::identity_admin_routes().route_layer(
             middleware::from_fn_with_state(app_state.clone(), auth::admin_authorization_middleware),
         ))
@@ -1019,6 +1008,31 @@ fn protected_routes(app_state: &AppState) -> Router<AppState> {
         ))
 }
 
+fn human_admin_private_ca_routes(
+    app_state: &AppState,
+    private_acme: Option<&PrivateAcmeServiceConfig>,
+) -> Router<AppState> {
+    let mut routes = routes::private_ca::human_admin_private_ca_routes();
+    if let Some(config) = private_acme {
+        routes = routes.merge(
+            routes::private_acme_admin::human_admin_private_acme_dns_grant_routes(config.clone()),
+        );
+    }
+    routes
+        .route_layer(middleware::from_fn_with_state(
+            app_state.clone(),
+            auth::admin_authorization_middleware,
+        ))
+        .route_layer(middleware::from_fn_with_state(
+            app_state.clone(),
+            auth::human_platform_admin_authorization_middleware,
+        ))
+        .layer(middleware::from_fn_with_state(
+            app_state.clone(),
+            auth::auth_middleware,
+        ))
+}
+
 fn database_router(
     app_state: AppState,
     cors_allowed_origins: Vec<String>,
@@ -1032,7 +1046,11 @@ fn database_router(
         )
         .merge(service_protected_routes(&app_state))
         .merge(customer_support_protected_routes(&app_state))
-        .merge(protected_routes(&app_state));
+        .merge(protected_routes(&app_state))
+        .merge(human_admin_private_ca_routes(
+            &app_state,
+            private_acme.as_ref(),
+        ));
     let router = if let Some(config) = private_acme {
         router.merge(routes::private_acme::private_acme_routes(config))
     } else {

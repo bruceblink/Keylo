@@ -16,14 +16,13 @@ use crate::models::{
     PRIVATE_ACME_AUTHORIZATION_STATUS_PENDING,
 };
 
-#[path = "private_acme_order_validation.rs"]
-mod validation;
+pub use super::private_acme_dns_grants::create_private_acme_dns_grant;
+use super::private_acme_order_validation as validation;
 use validation::{
-    canonical_dns_name, names_snapshot, order_request_digest, prepare_names, required_text,
-    PreparedName,
+    names_snapshot, order_request_digest, prepare_names, required_text, PreparedName,
 };
 
-const DNS_GRANT_COLUMNS: &str =
+pub(super) const DNS_GRANT_COLUMNS: &str =
     "id, tenant_id, organization_id, trust_domain_id, account_id, profile_id, profile_version, \
      issuer_provider_id, dns_name, approval_reference, approved_by, approved_at, expires_at, created_at";
 const ORDER_COLUMNS: &str =
@@ -33,75 +32,9 @@ const ORDER_NAME_COLUMNS: &str =
     "order_id, tenant_id, organization_id, trust_domain_id, account_id, profile_id, profile_version, \
      issuer_provider_id, grant_id, dns_name, authorization_status, expires_at, created_at";
 #[derive(Debug, Clone)]
-struct Scope {
-    tenant_id: Option<String>,
-    organization_id: Option<String>,
-}
-
-/// Store one immutable, exact DNS permission for a valid account and active
-/// server profile. The approval reference and actor are public audit metadata.
-pub async fn create_private_acme_dns_grant(
-    pool: &PgPool,
-    params: CreatePrivateAcmeDnsGrantParams<'_>,
-) -> Result<PrivateAcmeDnsGrant> {
-    let trust_domain_id = required_text(params.trust_domain_id, "trust_domain_id", 255)?;
-    let account_id = required_text(params.account_id, "account_id", 255)?;
-    let profile_id = required_text(params.profile_id, "profile_id", 255)?;
-    let issuer_provider_id = required_text(params.issuer_provider_id, "issuer_provider_id", 255)?;
-    let dns_name = canonical_dns_name(params.dns_name)?;
-    let approval_reference = required_text(params.approval_reference, "approval_reference", 255)?;
-    let approved_by = required_text(params.approved_by, "approved_by", 255)?;
-    ensure!(
-        params.profile_version > 0,
-        "private_acme_profile_version_invalid"
-    );
-
-    let mut transaction = super::private_ca::global_transaction(pool).await?;
-    let scope =
-        active_domain_account_scope(&mut transaction, &trust_domain_id, &account_id).await?;
-    validate_active_profile_provider(
-        &mut transaction,
-        &scope,
-        &trust_domain_id,
-        &profile_id,
-        params.profile_version,
-        &issuer_provider_id,
-    )
-    .await?;
-    let now = database_clock(&mut transaction).await?;
-    ensure!(params.expires_at > now, "private_acme_dns_grant_expired");
-
-    let id = Uuid::new_v4().simple().to_string();
-    let query = format!(
-        "INSERT INTO private_acme_dns_grants
-            (id, tenant_id, organization_id, trust_domain_id, account_id, profile_id,
-             profile_version, issuer_provider_id, dns_name, approval_reference, approved_by,
-             expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-         ON CONFLICT (trust_domain_id, account_id, dns_name, approval_reference) DO NOTHING
-         RETURNING {DNS_GRANT_COLUMNS}"
-    );
-    let inserted = sqlx::query_as::<_, PrivateAcmeDnsGrant>(sqlx::AssertSqlSafe(query))
-        .bind(id)
-        .bind(&scope.tenant_id)
-        .bind(&scope.organization_id)
-        .bind(&trust_domain_id)
-        .bind(&account_id)
-        .bind(&profile_id)
-        .bind(params.profile_version)
-        .bind(&issuer_provider_id)
-        .bind(&dns_name)
-        .bind(&approval_reference)
-        .bind(&approved_by)
-        .bind(params.expires_at)
-        .fetch_optional(&mut *transaction)
-        .await?;
-    let grant = match inserted {
-        Some(grant) => grant,
-        None => existing_grant(&mut transaction, params, &scope, &dns_name).await?,
-    };
-    transaction.commit().await?;
-    Ok(grant)
+pub(super) struct Scope {
+    pub(super) tenant_id: Option<String>,
+    pub(super) organization_id: Option<String>,
 }
 
 /// Create or replay one pending ACME order after locking and checking every
@@ -238,7 +171,7 @@ pub async fn get_private_acme_order(
     Ok(snapshot)
 }
 
-async fn active_domain_account_scope(
+pub(super) async fn active_domain_account_scope(
     transaction: &mut Transaction<'_, Postgres>,
     trust_domain_id: &str,
     account_id: &str,
@@ -273,7 +206,7 @@ async fn active_domain_account_scope(
     Ok(scope)
 }
 
-async fn existing_grant(
+pub(super) async fn existing_grant(
     transaction: &mut Transaction<'_, Postgres>,
     params: CreatePrivateAcmeDnsGrantParams<'_>,
     scope: &Scope,
@@ -305,7 +238,7 @@ async fn existing_grant(
     Ok(grant)
 }
 
-async fn validate_active_profile_provider(
+pub(super) async fn validate_active_profile_provider(
     transaction: &mut Transaction<'_, Postgres>,
     scope: &Scope,
     trust_domain_id: &str,
@@ -508,7 +441,9 @@ async fn load_order_names(
     )
 }
 
-async fn database_clock(transaction: &mut Transaction<'_, Postgres>) -> Result<NaiveDateTime> {
+pub(super) async fn database_clock(
+    transaction: &mut Transaction<'_, Postgres>,
+) -> Result<NaiveDateTime> {
     Ok(
         sqlx::query_scalar("SELECT clock_timestamp() AT TIME ZONE 'UTC'")
             .fetch_one(&mut **transaction)

@@ -5088,6 +5088,36 @@
       "runtime_policy": "admin_permission_middleware"
     },
     {
+      "operation_id": "platform.private_ca.acme.dns_grants.create",
+      "method": "POST",
+      "path_template": "/v1/admin/private-ca/trust-domains/{trust_domain_id}/acme/dns-grants",
+      "access_type": "admin",
+      "required_permissions": ["platform.private_ca.trust_domains.write"],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/handlers/private_acme_admin.rs",
+      "mount_constructor": "human_admin_private_acme_dns_grant_routes",
+      "route_declaration": "post(private_acme_admin::create_dns_grant)",
+      "source_path": "src/routes/private_acme_admin.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "platform.private_ca.acme.dns_grants.get",
+      "method": "GET",
+      "path_template": "/v1/admin/private-ca/trust-domains/{trust_domain_id}/acme/dns-grants/{grant_id}",
+      "access_type": "admin",
+      "required_permissions": ["platform.private_ca.trust_domains.read"],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/handlers/private_acme_admin.rs",
+      "mount_constructor": "human_admin_private_acme_dns_grant_routes",
+      "route_declaration": "get(private_acme_admin::get_dns_grant)",
+      "source_path": "src/routes/private_acme_admin.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "platform.private_ca.profiles.create",
       "method": "POST",
       "path_template": "/v1/admin/private-ca/profiles",

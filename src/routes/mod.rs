@@ -23,6 +23,7 @@ pub mod passkey;
 pub mod post;
 pub mod principal;
 pub mod private_acme;
+pub mod private_acme_admin;
 pub mod private_ca;
 pub mod quota;
 pub mod rbac;

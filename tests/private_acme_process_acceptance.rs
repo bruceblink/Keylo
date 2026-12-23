@@ -5,13 +5,19 @@
 //! the configured account-stage directory on the normal binary path.
 
 #[cfg(unix)]
+#[path = "support/private_acme_dns_grants.rs"]
+mod private_acme_dns_grants;
+#[cfg(unix)]
+#[path = "support/private_acme_process_dns_grants.rs"]
+mod process_dns_grants;
+#[cfg(unix)]
 #[path = "support/test_database.rs"]
 mod test_database;
 
 #[cfg(unix)]
 use anyhow::{ensure, Context, Result};
 #[cfg(unix)]
-use keylo::{db, models::CreateTrustDomainParams};
+use keylo::db;
 #[cfg(unix)]
 use reqwest::{Certificate, Client, StatusCode};
 #[cfg(unix)]
@@ -29,6 +35,8 @@ use uuid::Uuid;
 
 #[cfg(unix)]
 const PROCESS_TIMEOUT: Duration = Duration::from_secs(90);
+#[cfg(unix)]
+const PROCESS_ADMIN_PASSWORD: &str = "Synthetic-Process-Test-123!";
 
 #[cfg(unix)]
 struct RuntimeDirectory {
@@ -87,6 +95,7 @@ struct RunningKeylo {
     child: Option<Child>,
     port: u16,
     scheme: &'static str,
+    username: String,
 }
 
 #[cfg(unix)]
@@ -179,19 +188,14 @@ async fn normal_keylo_process_gates_private_acme_on_mode_and_tls() -> Result<()>
 #[cfg(unix)]
 async fn run_process_acceptance(database_url: &str, pool: &sqlx::PgPool) -> Result<()> {
     db::run_migrations(pool).await?;
-    let domain = db::create_trust_domain(
-        pool,
-        CreateTrustDomainParams {
-            organization_id: None,
-            name: &format!("process-{}.test", Uuid::new_v4().simple()),
-        },
-    )
-    .await?;
+    let setup =
+        private_acme_dns_grants::create_domain_setup(pool, &Uuid::new_v4().simple().to_string())
+            .await?;
     let runtime = RuntimeDirectory::new(database_url)?;
 
-    verify_mode_and_tls_rejections(&runtime, &domain.id)?;
-    verify_default_off_process(&runtime).await?;
-    verify_enabled_tls_process(&runtime, &domain.id).await
+    verify_mode_and_tls_rejections(&runtime, &setup.trust_domain_id)?;
+    verify_default_off_process(&runtime, &setup.trust_domain_id).await?;
+    verify_enabled_tls_process(&runtime, &setup).await
 }
 
 #[cfg(unix)]
@@ -231,7 +235,10 @@ fn verify_mode_and_tls_rejections(runtime: &RuntimeDirectory, trust_domain_id: &
 }
 
 #[cfg(unix)]
-async fn verify_default_off_process(runtime: &RuntimeDirectory) -> Result<()> {
+async fn verify_default_off_process(
+    runtime: &RuntimeDirectory,
+    trust_domain_id: &str,
+) -> Result<()> {
     let port = reserve_port()?;
     let mut process = spawn_keylo(
         runtime,
@@ -258,6 +265,13 @@ async fn verify_default_off_process(runtime: &RuntimeDirectory) -> Result<()> {
     ensure!(response.status() == StatusCode::UNAUTHORIZED);
     let body = response.text().await?;
     ensure!(!body.contains("account-nonce-only"));
+    process_dns_grants::assert_grant_route_absent(
+        &client,
+        &format!("http://127.0.0.1:{}", process.port),
+        &process.username,
+        trust_domain_id,
+    )
+    .await?;
     eprintln!("Normal Keylo default-off directory check: route denied before ACME response.");
     process.stop()?;
     Ok(())
@@ -266,7 +280,7 @@ async fn verify_default_off_process(runtime: &RuntimeDirectory) -> Result<()> {
 #[cfg(unix)]
 async fn verify_enabled_tls_process(
     runtime: &RuntimeDirectory,
-    trust_domain_id: &str,
+    setup: &private_acme_dns_grants::DomainSetup,
 ) -> Result<()> {
     let (certificate, private_key, root_certificate) = generate_tls_material(&runtime.path)?;
     let port = reserve_port()?;
@@ -279,7 +293,7 @@ async fn verify_enabled_tls_process(
             mode: "standalone-pki",
             acme_enabled: true,
             tls_material: Some((&certificate, &private_key)),
-            trust_domain_id,
+            trust_domain_id: &setup.trust_domain_id,
             capture_stderr: false,
         },
     )?;
@@ -306,6 +320,15 @@ async fn verify_enabled_tls_process(
         .headers()
         .get(reqwest::header::CACHE_CONTROL)
         .is_some_and(|value| value == "no-store"));
+    process_dns_grants::create_and_read_grant(
+        &client,
+        &format!("https://127.0.0.1:{port}"),
+        &process.username,
+        setup,
+        &runtime.run_id,
+    )
+    .await?;
+    eprintln!("Normal Keylo TLS DNS grant create/read: passed.");
     process.stop()?;
     Ok(())
 }
@@ -317,6 +340,7 @@ fn spawn_keylo(
     options: ProcessOptions<'_>,
 ) -> Result<RunningKeylo> {
     let run_id = Uuid::new_v4().simple().to_string();
+    let username = format!("acme-process-{run_id}");
     let tls_enabled = options.tls_material.is_some();
     let mut command = Command::new(&runtime.binary);
     command
@@ -332,12 +356,12 @@ fn spawn_keylo(
         .env("ALLOW_IN_MEMORY_FALLBACK", "false")
         .env("ENABLE_SETUP_WIZARD", "false")
         .env("ENABLE_SUPER_ADMIN_BOOTSTRAP", "true")
-        .env("SUPER_ADMIN_USERNAME", format!("acme-process-{run_id}"))
+        .env("SUPER_ADMIN_USERNAME", &username)
         .env(
             "SUPER_ADMIN_EMAIL",
             format!("acme-process-{run_id}@example.test"),
         )
-        .env("SUPER_ADMIN_PASSWORD", "Synthetic-Process-Test-123!")
+        .env("SUPER_ADMIN_PASSWORD", PROCESS_ADMIN_PASSWORD)
         .env("ADMIN_CLIENT_ID", format!("acme-process-client-{run_id}"))
         .env(
             "ADMIN_CLIENT_SECRET",
@@ -386,6 +410,7 @@ fn spawn_keylo(
         child: Some(child),
         port,
         scheme: if tls_enabled { "https" } else { "http" },
+        username,
     })
 }
 

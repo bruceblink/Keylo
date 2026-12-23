@@ -316,6 +316,8 @@ fn standalone_pki_mode_has_only_the_minimum_mode_route_surface() {
         "/v1/user/passkeys/authentication/options",
         "/v1/user/passkeys/authentication/complete",
         "/v1/admin/audit-logs",
+        "/v1/admin/private-ca/trust-domains/domain-1/acme/dns-grants",
+        "/v1/admin/private-ca/trust-domains/domain-1/acme/dns-grants/grant-1",
     ] {
         assert!(mode::route_enabled(&mode, path), "{path}");
     }
@@ -357,6 +359,16 @@ fn standalone_pki_mode_has_only_the_minimum_mode_route_surface() {
         &mode,
         &Method::GET,
         "/v1/admin/private-ca/trust-domains"
+    ));
+    assert!(!mode::route_enabled_for_method(
+        &mode,
+        &Method::GET,
+        "/v1/admin/private-ca/trust-domains/domain-1/acme/dns-grants"
+    ));
+    assert!(!mode::route_enabled_for_method(
+        &mode,
+        &Method::POST,
+        "/v1/admin/private-ca/trust-domains/domain-1/acme/dns-grants/grant-1"
     ));
     assert!(!mode::route_enabled_for_method(
         &mode,
@@ -421,6 +433,26 @@ async fn standalone_pki_private_ca_route_gate_checks_the_registered_method() {
         .json(&serde_json::json!({"name":"mode-gate.test"}))
         .await;
     assert_eq!(near_path.status_code(), StatusCode::NOT_FOUND);
+}
+
+#[test]
+fn other_modes_keep_their_existing_route_gate_behavior() {
+    for mode in [
+        KeyloMode::StandaloneAdmin,
+        KeyloMode::StandaloneIam,
+        KeyloMode::SaasPlatform,
+    ] {
+        assert!(mode::route_enabled_for_method(
+            &mode,
+            &Method::POST,
+            "/v1/admin/private-ca/trust-domains/domain-1/acme/dns-grants"
+        ));
+        assert!(mode::route_enabled_for_method(
+            &mode,
+            &Method::GET,
+            "/v1/admin/private-ca/trust-domains/domain-1/acme/dns-grants/grant-1"
+        ));
+    }
 }
 
 #[tokio::test]
