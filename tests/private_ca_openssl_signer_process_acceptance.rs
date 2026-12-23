@@ -18,6 +18,7 @@ use keylo::{
 use sha2::{Digest, Sha256};
 use std::{
     fs,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Stdio,
@@ -28,7 +29,10 @@ use tokio::{
     time::{sleep, timeout, Instant},
 };
 use uuid::Uuid;
-use x509_parser::prelude::{FromDer, X509Certificate};
+use x509_parser::{
+    extensions::GeneralName,
+    prelude::{FromDer, X509Certificate},
+};
 
 struct OpenSslFixture {
     directory: PathBuf,
@@ -137,16 +141,6 @@ impl OpenSslFixture {
     fn generate_leaf(&self) -> (PathBuf, PathBuf) {
         let key = self.path("leaf.key.pem");
         let csr = self.path("leaf.csr.pem");
-        let extensions = self.path("leaf.extensions");
-        write_file(
-            &extensions,
-            "basicConstraints=critical,CA:FALSE\n\
-             keyUsage=critical,digitalSignature,keyEncipherment\n\
-             extendedKeyUsage=serverAuth\n\
-             subjectAltName=DNS:server.keylo.test,IP:192.0.2.10\n\
-             subjectKeyIdentifier=hash\n\
-             authorityKeyIdentifier=keyid,issuer\n",
-        );
         run_openssl(
             "generate leaf CSR",
             vec![
@@ -261,7 +255,6 @@ async fn real_openssl_signer_process_binds_metadata_to_leaf_artifact() {
         .arg(&csr_der_path)
         .arg(&intermediate_certificate)
         .arg(&intermediate_key)
-        .arg(fixture.path("leaf.extensions"))
         .arg(&output_der_path)
         .kill_on_drop(true)
         .stdin(Stdio::null())
@@ -307,6 +300,7 @@ async fn real_openssl_signer_process_binds_metadata_to_leaf_artifact() {
     ];
     let (remaining, leaf) = X509Certificate::from_der(&leaf_der).expect("leaf DER must parse");
     assert!(remaining.is_empty(), "leaf DER must be complete");
+    assert_leaf_extensions_match_csr(&leaf, &extensions);
     let validation_time = leaf.validity.not_before;
     let verified_chain = verify_certificate_chain_at(&chain, validation_time)
         .expect("root to intermediate to OpenSSL leaf chain must verify");
@@ -339,6 +333,94 @@ async fn real_openssl_signer_process_binds_metadata_to_leaf_artifact() {
     );
 }
 
+fn assert_leaf_extensions_match_csr(
+    leaf: &X509Certificate<'_>,
+    requested: &keylo::private_ca_csr::CsrRequestedExtensions,
+) {
+    let san = leaf
+        .subject_alternative_name()
+        .expect("leaf SAN must parse")
+        .expect("leaf SAN must be present");
+    let mut dns_names = Vec::new();
+    let mut ip_addresses = Vec::new();
+    for name in &san.value.general_names {
+        match name {
+            GeneralName::DNSName(value) => dns_names.push(value.to_ascii_lowercase()),
+            GeneralName::IPAddress(value) => ip_addresses.push(ip_address(value)),
+            other => panic!("unexpected leaf SAN: {other:?}"),
+        }
+    }
+    assert_eq!(dns_names, requested.dns_names());
+    assert_eq!(ip_addresses, requested.ip_addresses());
+
+    let eku = leaf
+        .extended_key_usage()
+        .expect("leaf EKU must parse")
+        .expect("leaf EKU must be present")
+        .value;
+    let actual_eku = [
+        (eku.server_auth, "serverauth"),
+        (eku.client_auth, "clientauth"),
+    ]
+    .into_iter()
+    .filter_map(|(enabled, name)| enabled.then_some(name.to_owned()))
+    .collect::<Vec<_>>();
+    assert_eq!(actual_eku, requested.eku());
+
+    let key_usage = leaf
+        .key_usage()
+        .expect("leaf key usage must parse")
+        .expect("leaf key usage must be present")
+        .value;
+    let actual_key_usage = [
+        (key_usage.digital_signature(), "digitalsignature"),
+        (key_usage.non_repudiation(), "nonrepudiation"),
+        (key_usage.key_encipherment(), "keyencipherment"),
+        (key_usage.data_encipherment(), "dataencipherment"),
+        (key_usage.key_agreement(), "keyagreement"),
+        (key_usage.key_cert_sign(), "keycertsign"),
+        (key_usage.crl_sign(), "crlsign"),
+        (key_usage.encipher_only(), "encipheronly"),
+        (key_usage.decipher_only(), "decipheronly"),
+    ]
+    .into_iter()
+    .filter_map(|(enabled, name)| enabled.then_some(name.to_owned()))
+    .collect::<Vec<_>>();
+    assert_eq!(actual_key_usage, requested.key_usage());
+
+    let basic_constraints = leaf
+        .basic_constraints()
+        .expect("leaf basic constraints must parse")
+        .expect("leaf basic constraints must be present")
+        .value;
+    let requested_constraints = requested
+        .basic_constraints()
+        .expect("CSR basic constraints must be present");
+    assert_eq!(basic_constraints.ca, requested_constraints.is_ca());
+    assert_eq!(
+        basic_constraints.path_len_constraint,
+        requested_constraints.path_len_constraint()
+    );
+}
+
+fn ip_address(value: &[u8]) -> String {
+    match value {
+        [a, b, c, d] => IpAddr::V4(Ipv4Addr::new(*a, *b, *c, *d)).to_string(),
+        [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] => IpAddr::V6(Ipv6Addr::new(
+            u16::from_be_bytes([*a, *b]),
+            u16::from_be_bytes([*c, *d]),
+            u16::from_be_bytes([*e, *f]),
+            u16::from_be_bytes([*g, *h]),
+            u16::from_be_bytes([*i, *j]),
+            u16::from_be_bytes([*k, *l]),
+            u16::from_be_bytes([*m, *n]),
+            u16::from_be_bytes([*o, *p]),
+        ))
+        .to_string(),
+        other => panic!("unexpected IP SAN length: {}", other.len()),
+    }
+}
+
 #[tokio::test]
 #[ignore]
 async fn real_openssl_signer_rejects_private_key_with_group_permissions() {
@@ -357,7 +439,6 @@ async fn real_openssl_signer_rejects_private_key_with_group_permissions() {
         .arg(&csr_der_path)
         .arg(&intermediate_certificate)
         .arg(&intermediate_key)
-        .arg(fixture.path("leaf.extensions"))
         .arg(&output_der_path)
         .kill_on_drop(true)
         .stdin(Stdio::null())

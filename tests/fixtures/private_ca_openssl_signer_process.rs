@@ -1,8 +1,10 @@
 //! Disposable test-only signer process backed by a local OpenSSL invocation.
 //!
 //! The process reads only paths supplied by the ignored acceptance test. All
-//! private keys, CSRs, extension files, and generated certificates stay in the
-//! test's private temporary directory. The IPC response carries metadata only.
+//! private keys, CSRs, and generated certificates stay in the test's private
+//! temporary directory. Leaf extensions are copied from the verified CSR by
+//! OpenSSL; no independent extension file is accepted. The IPC response
+//! carries metadata only.
 
 #[cfg(unix)]
 use keylo::{
@@ -33,7 +35,6 @@ struct OpenSslSigner {
     verified_request: VerifiedCertificateRequest,
     issuer_certificate: PathBuf,
     issuer_key: PathBuf,
-    extension_file: PathBuf,
     csr_der: PathBuf,
     output_der: PathBuf,
 }
@@ -43,7 +44,6 @@ impl OpenSslSigner {
     fn from_paths(
         issuer_certificate: PathBuf,
         issuer_key: PathBuf,
-        extension_file: PathBuf,
         csr_der: PathBuf,
         output_der: PathBuf,
     ) -> Result<Self, Box<dyn Error>> {
@@ -54,7 +54,6 @@ impl OpenSslSigner {
             verified_request,
             issuer_certificate,
             issuer_key,
-            extension_file,
             csr_der,
             output_der,
         })
@@ -79,8 +78,8 @@ impl OpenSslSigner {
             "-days".to_owned(),
             "5".to_owned(),
             "-sha256".to_owned(),
-            "-extfile".to_owned(),
-            path_arg(&self.extension_file),
+            "-copy_extensions".to_owned(),
+            "copy".to_owned(),
             "-outform".to_owned(),
             "DER".to_owned(),
             "-out".to_owned(),
@@ -145,7 +144,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let signer = Arc::new(OpenSslSigner::from_paths(
         arguments.issuer_certificate,
         arguments.issuer_key,
-        arguments.extension_file,
         arguments.csr_der,
         arguments.output_der,
     )?);
@@ -168,7 +166,6 @@ struct SignerArguments {
     csr_der: PathBuf,
     issuer_certificate: PathBuf,
     issuer_key: PathBuf,
-    extension_file: PathBuf,
     output_der: PathBuf,
 }
 
@@ -181,15 +178,14 @@ fn signer_arguments() -> Result<SignerArguments, Box<dyn Error>> {
         arguments.next(),
         arguments.next(),
         arguments.next(),
-        arguments.next(),
     ];
     if arguments.next().is_some() || paths.iter().any(Option::is_none) {
         return Err(
-            "usage: private_ca_openssl_signer_process <socket> <csr.der> <issuer.crt.pem> <issuer.key.pem> <extensions> <output.der>"
+            "usage: private_ca_openssl_signer_process <socket> <csr.der> <issuer.crt.pem> <issuer.key.pem> <output.der>"
                 .into(),
         );
     }
-    let [socket_path, csr_der, issuer_certificate, issuer_key, extension_file, output_der] = paths;
+    let [socket_path, csr_der, issuer_certificate, issuer_key, output_der] = paths;
     Ok(SignerArguments {
         socket_path: socket_path.expect("validated signer socket path").into(),
         csr_der: csr_der.expect("validated CSR path").into(),
@@ -197,7 +193,6 @@ fn signer_arguments() -> Result<SignerArguments, Box<dyn Error>> {
             .expect("validated issuer certificate path")
             .into(),
         issuer_key: issuer_key.expect("validated issuer key path").into(),
-        extension_file: extension_file.expect("validated extension path").into(),
         output_der: output_der.expect("validated output path").into(),
     })
 }
