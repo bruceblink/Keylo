@@ -1,4 +1,4 @@
-//! K7 department API acceptance against a fresh PostgreSQL 17 database.
+//! Enterprise department API acceptance against a fresh PostgreSQL 17 database.
 //!
 //! The ignored tests use the real database router. They cover migration
 //! reruns, hierarchy constraints, organization-manager authorization, and the
@@ -18,13 +18,13 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-const ADMIN_CLIENT_ID: &str = "k7-department-admin";
+const ADMIN_CLIENT_ID: &str = "enterprise-department-admin";
 const ADMIN_CLIENT_SECRET: &str = "K7DepartmentAdmin#123";
 const MANAGER_PASSWORD: &str = "K7DepartmentManager#123";
 
 async fn test_pool() -> PgPool {
     let database_url = std::env::var("TEST_DATABASE_URL")
-        .expect("TEST_DATABASE_URL must be set for K7 PostgreSQL acceptance");
+        .expect("TEST_DATABASE_URL must be set for Enterprise PostgreSQL acceptance");
     let pool = init_db_pool(&database_url)
         .await
         .expect("connect to PostgreSQL acceptance database");
@@ -36,7 +36,7 @@ async fn test_pool() -> PgPool {
 
 async fn test_server() -> TestServer {
     let database_url = std::env::var("TEST_DATABASE_URL")
-        .expect("TEST_DATABASE_URL must be set for K7 HTTP acceptance");
+        .expect("TEST_DATABASE_URL must be set for Enterprise HTTP acceptance");
     let config = Config {
         environment: "test".to_string(),
         database_url: database_url.clone(),
@@ -52,7 +52,7 @@ async fn test_server() -> TestServer {
         ADMIN_CLIENT_SECRET,
     )
     .await
-    .expect("initialize database-backed K7 router");
+    .expect("initialize database-backed Enterprise router");
     TestServer::new(app)
 }
 
@@ -96,7 +96,7 @@ async fn login_platform_admin(server: &TestServer) -> String {
 }
 
 #[tokio::test]
-#[ignore = "requires an isolated PostgreSQL 17 database; run in the K7 Rust acceptance step"]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn department_migration_is_idempotent_and_hierarchy_is_organization_scoped() {
     let pool = test_pool().await;
     let migration = std::fs::read_to_string(concat!(
@@ -112,16 +112,16 @@ async fn department_migration_is_idempotent_and_hierarchy_is_organization_scoped
     let suffix = Uuid::new_v4().simple().to_string();
     let organization_a = create_organization(
         &pool,
-        &format!("k7-department-a-{suffix}"),
-        "K7 Department A",
+        &format!("enterprise-department-a-{suffix}"),
+        "Enterprise Department A",
         "customer",
     )
     .await
     .expect("create organization A");
     let organization_b = create_organization(
         &pool,
-        &format!("k7-department-b-{suffix}"),
-        "K7 Department B",
+        &format!("enterprise-department-b-{suffix}"),
+        "Enterprise Department B",
         "customer",
     )
     .await
@@ -192,7 +192,7 @@ async fn department_migration_is_idempotent_and_hierarchy_is_organization_scoped
             (id, tenant_id, organization_id, code, name, parent_id)
          VALUES ($1, $2, $3, 'self-parent', 'Self parent', $1)",
     )
-    .bind(format!("k7-self-parent-{suffix}"))
+    .bind(format!("enterprise-self-parent-{suffix}"))
     .bind("tenant-default")
     .bind(&organization_a.id)
     .execute(&pool)
@@ -212,30 +212,30 @@ async fn department_migration_is_idempotent_and_hierarchy_is_organization_scoped
 }
 
 #[tokio::test]
-#[ignore = "requires an isolated PostgreSQL 17 database; run in the K7 Rust acceptance step"]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn department_http_boundaries_cover_manager_platform_and_cross_organization_denials() {
     let pool = test_pool().await;
     let suffix = Uuid::new_v4().simple().to_string();
     let organization_a = create_organization(
         &pool,
-        &format!("k7-http-a-{suffix}"),
-        "K7 HTTP A",
+        &format!("enterprise-http-a-{suffix}"),
+        "Enterprise HTTP A",
         "customer",
     )
     .await
     .expect("create HTTP organization A");
     let organization_b = create_organization(
         &pool,
-        &format!("k7-http-b-{suffix}"),
-        "K7 HTTP B",
+        &format!("enterprise-http-b-{suffix}"),
+        "Enterprise HTTP B",
         "customer",
     )
     .await
     .expect("create HTTP organization B");
     let manager = create_user(
         &pool,
-        &format!("k7-http-manager-{suffix}"),
-        &format!("k7-http-manager-{suffix}@example.test"),
+        &format!("enterprise-http-manager-{suffix}"),
+        &format!("enterprise-http-manager-{suffix}@example.test"),
         Some(MANAGER_PASSWORD),
     )
     .await

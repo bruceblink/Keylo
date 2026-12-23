@@ -1,4 +1,4 @@
-//! K7 Excel-compatible CSV user import/export acceptance against PostgreSQL 17.
+//! Enterprise Excel-compatible CSV user import/export acceptance against PostgreSQL 17.
 
 use anyhow::Context;
 use axum_test::TestServer;
@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-const ADMIN_CLIENT_ID: &str = "k7-tabular-admin";
+const ADMIN_CLIENT_ID: &str = "enterprise-tabular-admin";
 const ADMIN_CLIENT_SECRET: &str = "K7TabularAdmin#123";
 
 fn database_url_for_name(database_url: &str, database_name: &str) -> anyhow::Result<String> {
@@ -20,8 +20,8 @@ fn database_url_for_name(database_url: &str, database_name: &str) -> anyhow::Res
 
 fn assert_generated_database_name(name: &str) {
     let suffix = name
-        .strip_prefix("keylo_k7_tabular_")
-        .expect("only generated K7 tabular databases may be modified");
+        .strip_prefix("keylo_enterprise_tabular_")
+        .expect("only generated Enterprise tabular databases may be modified");
     assert_eq!(suffix.len(), 32);
     assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
 }
@@ -50,7 +50,7 @@ async fn fresh_database() -> anyhow::Result<(String, String, PgPool)> {
     let configured_url = std::env::var("TEST_DATABASE_URL")
         .context("TEST_DATABASE_URL must point to PostgreSQL 17")?;
     let maintenance_url = database_url_for_name(&configured_url, "postgres")?;
-    let database_name = format!("keylo_k7_tabular_{}", Uuid::new_v4().simple());
+    let database_name = format!("keylo_enterprise_tabular_{}", Uuid::new_v4().simple());
     assert_generated_database_name(&database_name);
     let maintenance = db::init_db_pool(&maintenance_url).await?;
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
@@ -98,7 +98,7 @@ async fn admin_token(server: &TestServer) -> anyhow::Result<String> {
 }
 
 #[tokio::test]
-#[ignore = "requires a fresh PostgreSQL 17 database; run in the K7 Rust acceptance step"]
+#[ignore = "requires a fresh PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn tabular_user_csv_round_trip_is_bounded_audited_and_atomic() -> anyhow::Result<()> {
     let (maintenance_url, database_name, pool) = fresh_database().await?;
     let result = async {
@@ -106,15 +106,15 @@ async fn tabular_user_csv_round_trip_is_bounded_audited_and_atomic() -> anyhow::
         db::run_migrations(&pool).await?;
         let first = db::create_user(
             &pool,
-            &format!("k7-tabular-a-{}", Uuid::new_v4()),
-            &format!("k7-tabular-a-{}@example.test", Uuid::new_v4()),
+            &format!("enterprise-tabular-a-{}", Uuid::new_v4()),
+            &format!("enterprise-tabular-a-{}@example.test", Uuid::new_v4()),
             Some("K7TabularUser#123"),
         )
         .await?;
         let second = db::create_user(
             &pool,
-            &format!("k7-tabular-b-{}", Uuid::new_v4()),
-            &format!("k7-tabular-b-{}@example.test", Uuid::new_v4()),
+            &format!("enterprise-tabular-b-{}", Uuid::new_v4()),
+            &format!("enterprise-tabular-b-{}@example.test", Uuid::new_v4()),
             Some("K7TabularUser#123"),
         )
         .await?;

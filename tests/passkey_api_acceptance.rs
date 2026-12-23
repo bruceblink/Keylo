@@ -1,4 +1,4 @@
-//! K7 Passkey storage and ceremony-state acceptance against PostgreSQL 17.
+//! Enterprise Passkey storage and ceremony-state acceptance against PostgreSQL 17.
 //!
 //! WebAuthn cryptographic ceremony execution requires a real browser or
 //! authenticator. This test covers the server-side state boundary: migration
@@ -17,16 +17,16 @@ fn database_url_for_name(database_url: &str, database_name: &str) -> anyhow::Res
 
 fn assert_generated_database_name(name: &str) {
     let suffix = name
-        .strip_prefix("keylo_k7_passkey_")
-        .expect("only generated K7 Passkey databases may be modified");
+        .strip_prefix("keylo_enterprise_passkey_")
+        .expect("only generated Enterprise Passkey databases may be modified");
     assert_eq!(suffix.len(), 32);
     assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
 }
 
 fn assert_generated_role_name(name: &str) {
     let suffix = name
-        .strip_prefix("k7_passkey_runtime_")
-        .expect("only generated K7 Passkey roles may be modified");
+        .strip_prefix("enterprise_passkey_runtime_")
+        .expect("only generated Enterprise Passkey roles may be modified");
     assert_eq!(suffix.len(), 32);
     assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
 }
@@ -67,7 +67,7 @@ async fn fresh_database() -> anyhow::Result<(String, String, PgPool)> {
     let configured_url = std::env::var("TEST_DATABASE_URL")
         .context("TEST_DATABASE_URL must point to PostgreSQL 17")?;
     let maintenance_url = database_url_for_name(&configured_url, "postgres")?;
-    let database_name = format!("keylo_k7_passkey_{}", Uuid::new_v4().simple());
+    let database_name = format!("keylo_enterprise_passkey_{}", Uuid::new_v4().simple());
     assert_generated_database_name(&database_name);
     let maintenance = db::init_db_pool(&maintenance_url).await?;
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
@@ -81,10 +81,10 @@ async fn fresh_database() -> anyhow::Result<(String, String, PgPool)> {
 }
 
 #[tokio::test]
-#[ignore = "requires a fresh PostgreSQL 17 database; run in the K7 Rust acceptance step"]
+#[ignore = "requires a fresh PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn passkey_challenges_are_scoped_single_use_and_revocable() -> anyhow::Result<()> {
     let (maintenance_url, database_name, pool) = fresh_database().await?;
-    let runtime_role = format!("k7_passkey_runtime_{}", Uuid::new_v4().simple());
+    let runtime_role = format!("enterprise_passkey_runtime_{}", Uuid::new_v4().simple());
     assert_generated_role_name(&runtime_role);
     let result = async {
         db::run_migrations(&pool).await?;
@@ -102,14 +102,14 @@ async fn passkey_challenges_are_scoped_single_use_and_revocable() -> anyhow::Res
 
         let user = db::create_user(
             &pool,
-            &format!("k7-passkey-{}", Uuid::new_v4()),
+            &format!("enterprise-passkey-{}", Uuid::new_v4()),
             &format!("{}@example.test", Uuid::new_v4()),
             Some("K7PasskeyUser#123"),
         )
         .await?;
         let other_user = db::create_user(
             &pool,
-            &format!("k7-passkey-other-{}", Uuid::new_v4()),
+            &format!("enterprise-passkey-other-{}", Uuid::new_v4()),
             &format!("{}@example.test", Uuid::new_v4()),
             Some("K7PasskeyOther#123"),
         )

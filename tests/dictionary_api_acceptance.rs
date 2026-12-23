@@ -1,4 +1,4 @@
-//! K7 platform-global dictionary acceptance against a fresh PostgreSQL 17 database.
+//! Enterprise platform-global dictionary acceptance against a fresh PostgreSQL 17 database.
 //!
 //! The ignored tests use the real database router. They cover migration reruns,
 //! global-scope lifecycle/version checks, platform-admin authorization, audit
@@ -22,13 +22,13 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-const ADMIN_CLIENT_ID: &str = "k7-dictionary-admin";
+const ADMIN_CLIENT_ID: &str = "enterprise-dictionary-admin";
 const ADMIN_CLIENT_SECRET: &str = "K7DictionaryAdmin#123";
 const MANAGER_PASSWORD: &str = "K7DictionaryManager#123";
 
 async fn test_pool() -> PgPool {
     let database_url = std::env::var("TEST_DATABASE_URL")
-        .expect("TEST_DATABASE_URL must be set for K7 PostgreSQL acceptance");
+        .expect("TEST_DATABASE_URL must be set for Enterprise PostgreSQL acceptance");
     let pool = init_db_pool(&database_url)
         .await
         .expect("connect to PostgreSQL acceptance database");
@@ -40,7 +40,7 @@ async fn test_pool() -> PgPool {
 
 async fn test_server() -> TestServer {
     let database_url = std::env::var("TEST_DATABASE_URL")
-        .expect("TEST_DATABASE_URL must be set for K7 HTTP acceptance");
+        .expect("TEST_DATABASE_URL must be set for Enterprise HTTP acceptance");
     let config = Config {
         environment: "test".to_string(),
         database_url: database_url.clone(),
@@ -56,7 +56,7 @@ async fn test_server() -> TestServer {
         ADMIN_CLIENT_SECRET,
     )
     .await
-    .expect("initialize database-backed K7 router");
+    .expect("initialize database-backed Enterprise router");
     TestServer::new(app)
 }
 
@@ -100,7 +100,7 @@ async fn login_platform_admin(server: &TestServer) -> String {
 }
 
 #[tokio::test]
-#[ignore = "requires an isolated PostgreSQL 17 database; run in the K7 Rust acceptance step"]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn dictionary_migration_is_idempotent_and_global_lifecycle_is_versioned() {
     let pool = test_pool().await;
     let migration = std::fs::read_to_string(concat!(
@@ -117,9 +117,9 @@ async fn dictionary_migration_is_idempotent_and_global_lifecycle_is_versioned() 
     let dictionary_type = create_dictionary_type_for_platform(
         &pool,
         &CreateDictionaryTypeRequest {
-            code: format!("k7_dictionary_type_{suffix}"),
-            name: "K7 Dictionary Type".to_string(),
-            label: Some("K7 Dictionary Type".to_string()),
+            code: format!("enterprise_dictionary_type_{suffix}"),
+            name: "Enterprise Dictionary Type".to_string(),
+            label: Some("Enterprise Dictionary Type".to_string()),
             status: None,
             enabled: None,
             remark: Some("lifecycle acceptance".to_string()),
@@ -257,11 +257,11 @@ async fn dictionary_migration_is_idempotent_and_global_lifecycle_is_versioned() 
 }
 
 #[tokio::test]
-#[ignore = "requires an isolated PostgreSQL 17 database; run in the K7 Rust acceptance step"]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn dictionary_constraints_reject_invalid_values_and_duplicates() {
     let pool = test_pool().await;
     let suffix = Uuid::new_v4().simple().to_string();
-    let code = format!("k7_dictionary_constraints_{suffix}");
+    let code = format!("enterprise_dictionary_constraints_{suffix}");
     let dictionary_type = create_dictionary_type_for_platform(
         &pool,
         &CreateDictionaryTypeRequest {
@@ -455,22 +455,22 @@ async fn dictionary_constraints_reject_invalid_values_and_duplicates() {
 }
 
 #[tokio::test]
-#[ignore = "requires an isolated PostgreSQL 17 database; run in the K7 Rust acceptance step"]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
     let pool = test_pool().await;
     let suffix = Uuid::new_v4().simple().to_string();
     let organization = create_organization(
         &pool,
-        &format!("k7-dictionary-http-{suffix}"),
-        "K7 Dictionary HTTP",
+        &format!("enterprise-dictionary-http-{suffix}"),
+        "Enterprise Dictionary HTTP",
         "customer",
     )
     .await
     .expect("create dictionary HTTP organization");
     let manager = create_user(
         &pool,
-        &format!("k7-dictionary-manager-{suffix}"),
-        &format!("k7-dictionary-manager-{suffix}@example.test"),
+        &format!("enterprise-dictionary-manager-{suffix}"),
+        &format!("enterprise-dictionary-manager-{suffix}@example.test"),
         Some(MANAGER_PASSWORD),
     )
     .await
@@ -508,7 +508,7 @@ async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
         .post("/v1/admin/dictionaries/types")
         .add_header("Authorization", format!("Bearer {platform_token}"))
         .json(&json!({
-            "code": format!("k7-http-dictionary-{suffix}"),
+            "code": format!("enterprise-http-dictionary-{suffix}"),
             "name": "HTTP Dictionary",
             "label": "HTTP Dictionary"
         }))

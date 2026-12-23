@@ -1,4 +1,4 @@
-//! K7 platform file import/export acceptance.
+//! Enterprise platform file import/export acceptance.
 //!
 //! The test uses a disposable PostgreSQL 17 database.  The file content is
 //! stored in PostgreSQL, so a database backup includes the imported object.
@@ -19,16 +19,16 @@ fn database_url_for_name(database_url: &str, database_name: &str) -> anyhow::Res
 
 fn assert_generated_database_name(name: &str) {
     let suffix = name
-        .strip_prefix("keylo_k7_file_")
-        .expect("only generated K7 databases may be modified");
+        .strip_prefix("keylo_enterprise_file_")
+        .expect("only generated Enterprise databases may be modified");
     assert_eq!(suffix.len(), 32);
     assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
 }
 
 fn assert_generated_role_name(name: &str) {
     let suffix = name
-        .strip_prefix("k7_file_runtime_")
-        .expect("only generated K7 roles may be modified");
+        .strip_prefix("enterprise_file_runtime_")
+        .expect("only generated Enterprise roles may be modified");
     assert_eq!(suffix.len(), 32);
     assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
 }
@@ -69,7 +69,7 @@ async fn fresh_database() -> anyhow::Result<(String, String, PgPool)> {
     let configured_url = std::env::var("TEST_DATABASE_URL")
         .context("TEST_DATABASE_URL must point to PostgreSQL 17")?;
     let maintenance_url = database_url_for_name(&configured_url, "postgres")?;
-    let database_name = format!("keylo_k7_file_{}", uuid::Uuid::new_v4().simple());
+    let database_name = format!("keylo_enterprise_file_{}", uuid::Uuid::new_v4().simple());
     assert_generated_database_name(&database_name);
     let maintenance = db::init_db_pool(&maintenance_url).await?;
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
@@ -84,10 +84,10 @@ async fn fresh_database() -> anyhow::Result<(String, String, PgPool)> {
 }
 
 #[tokio::test]
-#[ignore = "requires a fresh PostgreSQL 17 database; run in the K7 Rust acceptance step"]
+#[ignore = "requires a fresh PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn platform_files_cover_import_export_acl_integrity_and_soft_delete() -> anyhow::Result<()> {
     let (maintenance_url, database_name, pool) = fresh_database().await?;
-    let runtime_role = format!("k7_file_runtime_{}", uuid::Uuid::new_v4().simple());
+    let runtime_role = format!("enterprise_file_runtime_{}", uuid::Uuid::new_v4().simple());
     assert_generated_role_name(&runtime_role);
     let result = async {
         db::run_migrations(&pool).await?;
@@ -132,7 +132,7 @@ async fn platform_files_cover_import_export_acl_integrity_and_soft_delete() -> a
                  id, file_name, content_type, size_bytes, sha256, content
              ) VALUES ($1, $2, $3, $4, $5, $6)",
         )
-        .bind("k7-file-rls-no-scope")
+        .bind("enterprise-file-rls-no-scope")
         .bind("probe.txt")
         .bind("text/plain")
         .bind(4_i64)
@@ -156,7 +156,7 @@ async fn platform_files_cover_import_export_acl_integrity_and_soft_delete() -> a
                  id, file_name, content_type, size_bytes, sha256, content
              ) VALUES ($1, $2, $3, $4, $5, $6)",
         )
-        .bind("k7-file-rls-probe")
+        .bind("enterprise-file-rls-probe")
         .bind("probe.txt")
         .bind("text/plain")
         .bind(4_i64)
@@ -171,7 +171,7 @@ async fn platform_files_cover_import_export_acl_integrity_and_soft_delete() -> a
         assert_eq!(visible, 1);
         global_scope.rollback().await?;
 
-        let content = b"K7 import/export content";
+        let content = b"Enterprise import/export content";
         let digest = hex::encode(sha2::Sha256::digest(content));
         let file = db::create_platform_file(
             &pool,
@@ -179,7 +179,7 @@ async fn platform_files_cover_import_export_acl_integrity_and_soft_delete() -> a
             "application/json",
             content,
             &digest,
-            Some("k7-file-actor"),
+            Some("enterprise-file-actor"),
         )
         .await?;
         assert_eq!(file.size_bytes, content.len() as i64);
@@ -199,15 +199,15 @@ async fn platform_files_cover_import_export_acl_integrity_and_soft_delete() -> a
 
         let audit_details: Vec<String> = sqlx::query_scalar(
             "SELECT detail FROM audit_logs
-             WHERE event_type = 'platform.file.created' AND actor = 'k7-file-actor'",
+             WHERE event_type = 'platform.file.created' AND actor = 'enterprise-file-actor'",
         )
         .fetch_all(&pool)
         .await?;
         assert_eq!(audit_details.len(), 1);
         assert!(audit_details[0].contains(&file.id));
-        assert!(!audit_details[0].contains("K7 import/export content"));
+        assert!(!audit_details[0].contains("Enterprise import/export content"));
 
-        db::delete_platform_file(&pool, &file.id, Some("k7-file-actor"))
+        db::delete_platform_file(&pool, &file.id, Some("enterprise-file-actor"))
             .await?
             .expect("active file must be deletable");
         assert!(db::get_platform_file(&pool, &file.id).await?.is_none());
@@ -215,7 +215,7 @@ async fn platform_files_cover_import_export_acl_integrity_and_soft_delete() -> a
             .await?
             .is_none());
         assert!(
-            db::delete_platform_file(&pool, &file.id, Some("k7-file-actor"))
+            db::delete_platform_file(&pool, &file.id, Some("enterprise-file-actor"))
                 .await?
                 .is_none()
         );

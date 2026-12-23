@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "stage": "K7",
+  "stage": "Enterprise",
   "status": "in_progress",
   "entries": [
     {
-      "id": "K7-5-notice-notification",
+      "id": "Enterprise-5-notice-notification",
       "area": "公告与通知",
       "status": "passed",
-      "evidence_test": "tests/k7_notice_api.rs",
+      "evidence_test": "tests/notice_api_acceptance.rs",
       "migration": "migrations/20261223141000_add_notices_and_user_notifications.sql",
       "required_operations": [
         "platform.notices.list",
@@ -25,10 +25,10 @@
       "boundary": "真实浏览器公告界面尚未验收"
     },
     {
-      "id": "K7-6-file-import-export",
+      "id": "Enterprise-6-file-import-export",
       "area": "文件导入与导出",
       "status": "passed",
-      "evidence_test": "tests/k7_file_api.rs",
+      "evidence_test": "tests/file_api_acceptance.rs",
       "migration": "migrations/20261223150000_add_platform_files.sql",
       "required_operations": [
         "platform.files.list",
@@ -45,10 +45,10 @@
       "boundary": "生产对象存储、多节点共享存储和生产恢复窗口尚未验收"
     },
     {
-      "id": "K7-7-monitoring-audit",
+      "id": "Enterprise-7-monitoring-audit",
       "area": "监控与业务审计",
       "status": "passed",
-      "evidence_test": "tests/k7_monitor_audit_api.rs",
+      "evidence_test": "tests/monitoring_audit_api_acceptance.rs",
       "required_operations": [
         "admin.monitoring.audit_logs.list",
         "admin.monitoring.summary"
@@ -62,23 +62,23 @@
       "boundary": "生产监控后端和外部运维日志尚未验收"
     },
     {
-      "id": "K7-8-backup-restore",
+      "id": "Enterprise-8-backup-restore",
       "area": "备份与恢复",
       "status": "passed",
-      "evidence_test": "tests/k7_backup_restore.rs",
+      "evidence_test": "tests/backup_restore_acceptance.rs",
       "acceptance": [
         "PostgreSQL template restore",
-        "K7 table and file digest preservation",
+        "Enterprise table and file digest preservation",
         "RLS runtime role boundary",
         "failed restore leaves sentinel unchanged"
       ],
       "boundary": "生产备份调度、外部对象存储和多节点恢复尚未验收"
     },
     {
-      "id": "K7-9-menu",
+      "id": "Enterprise-9-menu",
       "area": "用户菜单",
       "status": "passed",
-      "evidence_test": "tests/k7_menu_api.rs",
+      "evidence_test": "tests/menu_api_acceptance.rs",
       "required_operations": [
         "user.menus.list"
       ],
@@ -90,10 +90,10 @@
       "boundary": "完整菜单管理界面和浏览器验收尚未完成"
     },
     {
-      "id": "K7-10-passkey",
+      "id": "Enterprise-10-passkey",
       "area": "Passkey 与敏感操作认证",
       "status": "passed",
-      "evidence_test": "tests/k7_passkey_api.rs",
+      "evidence_test": "tests/passkey_api_acceptance.rs",
       "migration": "migrations/20261223160000_add_passkeys.sql",
       "required_operations": [
         "user.passkeys.list",
@@ -112,7 +112,7 @@
       "boundary": "真实浏览器、硬件认证器和生产 RP ID/origin 尚未验收"
     },
     {
-      "id": "K7-11-excel-import-export",
+      "id": "Enterprise-11-excel-import-export",
       "area": "Excel 导入导出扩展",
       "status": "passed",
       "acceptance": [
@@ -123,15 +123,15 @@
         "permission and anonymous rejection"
       ],
       "boundary": "当前实现使用 UTF-8 CSV（Excel-compatible）而不是 XLSX；生产浏览器界面和更大异步批处理仍未验收",
-      "evidence_test": "tests/k7_tabular_api.rs",
+      "evidence_test": "tests/tabular_api_acceptance.rs",
       "required_operations": [
         "platform.users.tabular_import",
         "platform.users.tabular_export"
       ]
     },
     {
-      "id": "K7-browser-complete",
-      "area": "K7 完整浏览器验收",
+      "id": "Enterprise-browser-complete",
+      "area": "Enterprise 完整浏览器验收",
       "status": "pending",
       "acceptance": [
         "桌面真实窗口",
@@ -139,7 +139,7 @@
         "加载、空、错误和重试",
         "写操作和权限拒绝"
       ],
-      "boundary": "当前 K7 新增入口尚未全部完成真实浏览器闭环"
+      "boundary": "当前 Enterprise 新增入口尚未全部完成真实浏览器闭环"
     }
   ]
 }

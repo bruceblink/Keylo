@@ -1,4 +1,4 @@
-//! K7-D2 platform-global configuration entry acceptance.
+//! Enterprise-D2 platform-global configuration entry acceptance.
 //!
 //! The test creates a disposable PostgreSQL database.  It stays ignored by
 //! default because it requires PostgreSQL 17 and a database role allowed to
@@ -19,8 +19,8 @@ fn database_url_for_name(database_url: &str, database_name: &str) -> anyhow::Res
 
 fn assert_generated_database_name(name: &str) {
     let suffix = name
-        .strip_prefix("keylo_k7_config_")
-        .expect("only generated K7 databases may be modified");
+        .strip_prefix("keylo_enterprise_config_")
+        .expect("only generated Enterprise databases may be modified");
     assert_eq!(suffix.len(), 32);
     assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
 }
@@ -49,7 +49,7 @@ async fn fresh_database() -> anyhow::Result<(String, String, PgPool)> {
     let configured_url = std::env::var("TEST_DATABASE_URL")
         .context("TEST_DATABASE_URL must point to PostgreSQL 17")?;
     let maintenance_url = database_url_for_name(&configured_url, "postgres")?;
-    let database_name = format!("keylo_k7_config_{}", uuid::Uuid::new_v4().simple());
+    let database_name = format!("keylo_enterprise_config_{}", uuid::Uuid::new_v4().simple());
     assert_generated_database_name(&database_name);
     let maintenance = db::init_db_pool(&maintenance_url).await?;
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
@@ -68,7 +68,7 @@ fn non_sensitive_request(key: &str, value: &str) -> CreateConfigEntryRequest {
         key: key.to_owned(),
         name: key.to_owned(),
         value: Some(value.to_owned()),
-        description: Some("K7 config test".to_owned()),
+        description: Some("Enterprise config test".to_owned()),
         enabled: Some(true),
         mutable: Some(true),
         sensitive: Some(false),
@@ -78,7 +78,7 @@ fn non_sensitive_request(key: &str, value: &str) -> CreateConfigEntryRequest {
 }
 
 #[tokio::test]
-#[ignore = "requires a fresh PostgreSQL 17 database; run in the K7 Rust acceptance step"]
+#[ignore = "requires a fresh PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn config_entries_cover_migration_crud_redaction_and_boundaries() -> anyhow::Result<()> {
     let (maintenance_url, database_name, pool) = fresh_database().await?;
     let result = async {
@@ -100,10 +100,13 @@ async fn config_entries_cover_migration_crud_redaction_and_boundaries() -> anyho
             "migration ledger must be current after rerun"
         );
 
-        let mut request = non_sensitive_request("k7.config.mode", "safe");
-        let entry =
-            db::create_config_entry_for_platform_with_actor(&pool, &request, Some("k7-test-actor"))
-                .await?;
+        let mut request = non_sensitive_request("enterprise.config.mode", "safe");
+        let entry = db::create_config_entry_for_platform_with_actor(
+            &pool,
+            &request,
+            Some("enterprise-test-actor"),
+        )
+        .await?;
         assert_eq!(entry.value.as_deref(), Some("safe"));
         assert_eq!(entry.version, 1);
         assert_eq!(entry.allowed_values, serde_json::json!(["safe", "strict"]));
@@ -116,13 +119,13 @@ async fn config_entries_cover_migration_crud_redaction_and_boundaries() -> anyho
 
         let updated = db::update_config_entry_for_platform_with_actor(
             &pool,
-            "k7.config.mode",
+            "enterprise.config.mode",
             &UpdateConfigEntryRequest {
                 value: Some("strict".to_owned()),
                 expected_version: Some(1),
                 ..Default::default()
             },
-            Some("k7-test-actor"),
+            Some("enterprise-test-actor"),
         )
         .await?
         .expect("updated config entry must exist");
@@ -130,7 +133,7 @@ async fn config_entries_cover_migration_crud_redaction_and_boundaries() -> anyho
         assert_eq!(updated.version, 2);
         let conflict = db::update_config_entry_for_platform(
             &pool,
-            "k7.config.mode",
+            "enterprise.config.mode",
             &UpdateConfigEntryRequest {
                 value: Some("safe".to_owned()),
                 expected_version: Some(1),
@@ -144,14 +147,14 @@ async fn config_entries_cover_migration_crud_redaction_and_boundaries() -> anyho
         let sensitive_error = db::create_config_entry_for_platform(
             &pool,
             &CreateConfigEntryRequest {
-                key: "k7.config.secret.invalid".to_owned(),
+                key: "enterprise.config.secret.invalid".to_owned(),
                 name: "Invalid secret".to_owned(),
                 value: Some("do-not-store".to_owned()),
                 description: None,
                 enabled: None,
                 mutable: None,
                 sensitive: Some(true),
-                secret_ref: Some("secret/k7/invalid".to_owned()),
+                secret_ref: Some("secret/enterprise/invalid".to_owned()),
                 allowed_values: None,
             },
         )
@@ -165,32 +168,36 @@ async fn config_entries_cover_migration_crud_redaction_and_boundaries() -> anyho
         let sensitive = db::create_config_entry_for_platform_with_actor(
             &pool,
             &CreateConfigEntryRequest {
-                key: "k7.config.secret".to_owned(),
-                name: "K7 secret".to_owned(),
+                key: "enterprise.config.secret".to_owned(),
+                name: "Enterprise secret".to_owned(),
                 value: None,
                 description: None,
                 enabled: Some(true),
                 mutable: Some(true),
                 sensitive: Some(true),
-                secret_ref: Some("secret/k7/config".to_owned()),
+                secret_ref: Some("secret/enterprise/config".to_owned()),
                 allowed_values: None,
             },
-            Some("k7-test-actor"),
+            Some("enterprise-test-actor"),
         )
         .await?;
         assert!(sensitive.value.is_none());
-        assert_eq!(sensitive.secret_ref.as_deref(), Some("secret/k7/config"));
+        assert_eq!(
+            sensitive.secret_ref.as_deref(),
+            Some("secret/enterprise/config")
+        );
 
         let mut global = pool.begin().await?;
         db::set_global_scope(&mut global).await?;
-        let stored_value: Option<String> =
-            sqlx::query_scalar("SELECT value FROM config_entries WHERE key = 'k7.config.secret'")
-                .fetch_one(&mut *global)
-                .await?;
+        let stored_value: Option<String> = sqlx::query_scalar(
+            "SELECT value FROM config_entries WHERE key = 'enterprise.config.secret'",
+        )
+        .fetch_one(&mut *global)
+        .await?;
         assert!(stored_value.is_none(), "sensitive value must not be stored");
         let audit_details: Vec<String> = sqlx::query_scalar(
             "SELECT detail FROM audit_logs
-             WHERE event_type LIKE 'config.%' AND actor = 'k7-test-actor'
+             WHERE event_type LIKE 'config.%' AND actor = 'enterprise-test-actor'
              ORDER BY created_at",
         )
         .fetch_all(&mut *global)
@@ -198,19 +205,19 @@ async fn config_entries_cover_migration_crud_redaction_and_boundaries() -> anyho
         global.commit().await?;
         assert!(!audit_details.is_empty());
         assert!(audit_details.iter().all(|detail| {
-            !detail.contains("do-not-store") && !detail.contains("secret/k7/config")
+            !detail.contains("do-not-store") && !detail.contains("secret/enterprise/config")
         }));
 
         let deactivated = db::deactivate_config_entry_for_platform_with_actor(
             &pool,
-            "k7.config.mode",
-            Some("k7-test-actor"),
+            "enterprise.config.mode",
+            Some("enterprise-test-actor"),
         )
         .await?
         .expect("entry must exist before deactivation");
         assert!(!deactivated.enabled);
         assert!(
-            !db::get_config_entry_for_platform(&pool, "k7.config.mode")
+            !db::get_config_entry_for_platform(&pool, "enterprise.config.mode")
                 .await?
                 .expect("deactivated entries remain queryable")
                 .enabled
@@ -225,11 +232,13 @@ async fn config_entries_cover_migration_crud_redaction_and_boundaries() -> anyho
             0,
         )
         .await?;
-        assert!(deleted_rows.iter().any(|row| row.key == "k7.config.mode"));
+        assert!(deleted_rows
+            .iter()
+            .any(|row| row.key == "enterprise.config.mode"));
         db::delete_config_entry_for_platform_with_actor(
             &pool,
-            "k7.config.secret",
-            Some("k7-test-actor"),
+            "enterprise.config.secret",
+            Some("enterprise-test-actor"),
         )
         .await?
         .expect("secret entry must exist before soft delete");

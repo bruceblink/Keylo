@@ -1,8 +1,8 @@
-//! K7 backup and restore acceptance against a fresh PostgreSQL 17 service.
+//! Enterprise backup and restore acceptance against a fresh PostgreSQL 17 service.
 //!
 //! The repository does not ship a production backup command. This test uses
 //! PostgreSQL's isolated `CREATE DATABASE ... TEMPLATE ...` snapshot path as a
-//! restore-equivalent. It verifies that K7 rows and file bytes survive a
+//! restore-equivalent. It verifies that Enterprise rows and file bytes survive a
 //! database-level restore and that a failed restore preflight leaves an
 //! existing target untouched. Production backup scheduling, external object
 //! storage and multi-node recovery remain deployment responsibilities.
@@ -22,8 +22,8 @@ fn database_url_for_name(database_url: &str, database_name: &str) -> anyhow::Res
 
 fn owned_database_name(name: &str) -> &str {
     let suffix = name
-        .strip_prefix("keylo_k7_backup_")
-        .expect("only generated K7 backup databases may be modified");
+        .strip_prefix("keylo_enterprise_backup_")
+        .expect("only generated Enterprise backup databases may be modified");
     assert_eq!(suffix.len(), 32);
     assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
     name
@@ -31,8 +31,8 @@ fn owned_database_name(name: &str) -> &str {
 
 fn owned_role_name(name: &str) -> &str {
     let suffix = name
-        .strip_prefix("k7_backup_runtime_")
-        .expect("only generated K7 backup roles may be modified");
+        .strip_prefix("enterprise_backup_runtime_")
+        .expect("only generated Enterprise backup roles may be modified");
     assert_eq!(suffix.len(), 32);
     assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
     name
@@ -97,11 +97,11 @@ async fn global_transaction(pool: &PgPool) -> anyhow::Result<Transaction<'_, Pos
     Ok(transaction)
 }
 
-async fn insert_k7_rows(pool: &PgPool) -> anyhow::Result<(String, String, String, String)> {
+async fn insert_enterprise_rows(pool: &PgPool) -> anyhow::Result<(String, String, String, String)> {
     let user = db::create_user(
         pool,
-        &format!("k7-backup-user-{}", Uuid::new_v4()),
-        &format!("k7-backup-{}@example.test", Uuid::new_v4()),
+        &format!("enterprise-backup-user-{}", Uuid::new_v4()),
+        &format!("enterprise-backup-{}@example.test", Uuid::new_v4()),
         Some("K7Backup#123"),
     )
     .await?;
@@ -118,7 +118,7 @@ async fn insert_k7_rows(pool: &PgPool) -> anyhow::Result<(String, String, String
     let dictionary_type_id = Uuid::new_v4().to_string();
     let dictionary_data_id = Uuid::new_v4().to_string();
     let file_id = Uuid::new_v4().to_string();
-    let content = b"K7 backup restore bytes";
+    let content = b"Enterprise backup restore bytes";
     let digest = hex::encode(Sha256::digest(content));
     let mut transaction = global_transaction(pool).await?;
     sqlx::query(
@@ -129,8 +129,8 @@ async fn insert_k7_rows(pool: &PgPool) -> anyhow::Result<(String, String, String
     .bind(&department_id)
     .bind(&tenant_id)
     .bind(organization_id)
-    .bind("k7-backup-department")
-    .bind("K7 Backup Department")
+    .bind("enterprise-backup-department")
+    .bind("Enterprise Backup Department")
     .execute(&mut *transaction)
     .await?;
     sqlx::query(
@@ -141,8 +141,8 @@ async fn insert_k7_rows(pool: &PgPool) -> anyhow::Result<(String, String, String
     .bind(&post_id)
     .bind(&tenant_id)
     .bind(organization_id)
-    .bind("k7-backup-post")
-    .bind("K7 Backup Post")
+    .bind("enterprise-backup-post")
+    .bind("Enterprise Backup Post")
     .execute(&mut *transaction)
     .await?;
     sqlx::query(
@@ -151,9 +151,9 @@ async fn insert_k7_rows(pool: &PgPool) -> anyhow::Result<(String, String, String
          VALUES ($1, $2, $3, $4, 'active', TRUE)",
     )
     .bind(&dictionary_type_id)
-    .bind("k7_backup_type")
-    .bind("K7 Backup Type")
-    .bind("K7 Backup Type")
+    .bind("enterprise_backup_type")
+    .bind("Enterprise Backup Type")
+    .bind("Enterprise Backup Type")
     .execute(&mut *transaction)
     .await?;
     sqlx::query(
@@ -163,9 +163,9 @@ async fn insert_k7_rows(pool: &PgPool) -> anyhow::Result<(String, String, String
     )
     .bind(&dictionary_data_id)
     .bind(&dictionary_type_id)
-    .bind("k7_backup_value")
-    .bind("K7 Backup Value")
-    .bind("K7 Backup Value")
+    .bind("enterprise_backup_value")
+    .bind("Enterprise Backup Value")
+    .bind("Enterprise Backup Value")
     .bind("backup-safe")
     .execute(&mut *transaction)
     .await?;
@@ -174,10 +174,10 @@ async fn insert_k7_rows(pool: &PgPool) -> anyhow::Result<(String, String, String
             (key, name, value, description, enabled, mutable, sensitive, allowed_values)
          VALUES ($1, $2, $3, $4, TRUE, TRUE, FALSE, '[]'::jsonb)",
     )
-    .bind("k7.backup.restore")
-    .bind("K7 Backup Restore")
+    .bind("enterprise.backup.restore")
+    .bind("Enterprise Backup Restore")
     .bind("enabled")
-    .bind("K7 backup manifest fixture")
+    .bind("Enterprise backup manifest fixture")
     .execute(&mut *transaction)
     .await?;
     sqlx::query(
@@ -186,8 +186,8 @@ async fn insert_k7_rows(pool: &PgPool) -> anyhow::Result<(String, String, String
          VALUES ($1, $2, $3, 'published', NOW(), $4, $4)",
     )
     .bind(&notice_id)
-    .bind("K7 Backup Notice")
-    .bind("K7 backup content")
+    .bind("Enterprise Backup Notice")
+    .bind("Enterprise backup content")
     .bind(&user.id)
     .execute(&mut *transaction)
     .await?;
@@ -205,7 +205,7 @@ async fn insert_k7_rows(pool: &PgPool) -> anyhow::Result<(String, String, String
          VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(&file_id)
-    .bind("k7-backup.txt")
+    .bind("enterprise-backup.txt")
     .bind("text/plain")
     .bind(content.len() as i64)
     .bind(&digest)
@@ -217,9 +217,9 @@ async fn insert_k7_rows(pool: &PgPool) -> anyhow::Result<(String, String, String
 
     db::create_audit_log_in_global_scope(
         pool,
-        "k7.backup.restore.fixture",
+        "enterprise.backup.restore.fixture",
         Some(&user.id),
-        Some("manifest=k7-backup;file_sha256=recorded"),
+        Some("manifest=enterprise-backup;file_sha256=recorded"),
     )
     .await?;
     Ok((user.id, notice_id, file_id, digest))
@@ -236,16 +236,17 @@ async fn table_count(pool: &PgPool, table: &str) -> anyhow::Result<i64> {
 }
 
 #[tokio::test]
-#[ignore = "requires a fresh PostgreSQL 17 database; run in the K7 Rust acceptance step"]
-async fn k7_database_snapshot_restore_preserves_key_tables_files_and_acl() -> anyhow::Result<()> {
+#[ignore = "requires a fresh PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
+async fn enterprise_database_snapshot_restore_preserves_key_tables_files_and_acl(
+) -> anyhow::Result<()> {
     let configured_url = std::env::var("TEST_DATABASE_URL")
         .context("TEST_DATABASE_URL must point to PostgreSQL 17")?;
     let maintenance_url = database_url_for_name(&configured_url, "postgres")?;
     let maintenance = db::init_db_pool(&maintenance_url).await?;
-    let source_name = format!("keylo_k7_backup_{}", Uuid::new_v4().simple());
-    let restored_name = format!("keylo_k7_backup_{}", Uuid::new_v4().simple());
-    let guard_name = format!("keylo_k7_backup_{}", Uuid::new_v4().simple());
-    let runtime_role = format!("k7_backup_runtime_{}", Uuid::new_v4().simple());
+    let source_name = format!("keylo_enterprise_backup_{}", Uuid::new_v4().simple());
+    let restored_name = format!("keylo_enterprise_backup_{}", Uuid::new_v4().simple());
+    let guard_name = format!("keylo_enterprise_backup_{}", Uuid::new_v4().simple());
+    let runtime_role = format!("enterprise_backup_runtime_{}", Uuid::new_v4().simple());
     create_database(&maintenance, &source_name).await?;
     let source_url = database_url_for_name(&configured_url, &source_name)?;
     let source = db::init_db_pool(&source_url).await?;
@@ -254,7 +255,7 @@ async fn k7_database_snapshot_restore_preserves_key_tables_files_and_acl() -> an
         db::run_migrations(&source)
             .await
             .context("source migrations must be replayable")?;
-        let (user_id, notice_id, file_id, file_digest) = insert_k7_rows(&source).await?;
+        let (user_id, notice_id, file_id, file_digest) = insert_enterprise_rows(&source).await?;
         let manifest = json!({
             "schema_version": 1,
             "tables": {
@@ -307,11 +308,11 @@ async fn k7_database_snapshot_restore_preserves_key_tables_files_and_acl() -> an
         assert_eq!(restored_file.get::<String, _>("sha256"), file_digest);
         assert_eq!(
             restored_file.get::<i64, _>("size_bytes"),
-            b"K7 backup restore bytes".len() as i64
+            b"Enterprise backup restore bytes".len() as i64
         );
         assert_eq!(
             restored_file.get::<Vec<u8>, _>("content"),
-            b"K7 backup restore bytes"
+            b"Enterprise backup restore bytes"
         );
         let notification_exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(
@@ -327,7 +328,7 @@ async fn k7_database_snapshot_restore_preserves_key_tables_files_and_acl() -> an
         let audit_exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(
                  SELECT 1 FROM audit_logs
-                 WHERE event_type = 'k7.backup.restore.fixture'
+                 WHERE event_type = 'enterprise.backup.restore.fixture'
              )",
         )
         .fetch_one(&restored)

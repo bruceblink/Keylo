@@ -1,4 +1,4 @@
-//! K7 menu read API acceptance against a fresh PostgreSQL 17 database.
+//! Enterprise menu read API acceptance against a fresh PostgreSQL 17 database.
 
 use anyhow::Context;
 use axum_test::TestServer;
@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-const ADMIN_CLIENT_ID: &str = "k7-menu-admin";
+const ADMIN_CLIENT_ID: &str = "enterprise-menu-admin";
 const ADMIN_CLIENT_SECRET: &str = "K7MenuAdmin#123";
 const USER_PASSWORD: &str = "K7MenuUser#123";
 
@@ -23,8 +23,8 @@ fn database_url_for_name(database_url: &str, database_name: &str) -> anyhow::Res
 
 fn assert_generated_database_name(name: &str) {
     let suffix = name
-        .strip_prefix("keylo_k7_menu_")
-        .expect("only generated K7 menu databases may be modified");
+        .strip_prefix("keylo_enterprise_menu_")
+        .expect("only generated Enterprise menu databases may be modified");
     assert_eq!(suffix.len(), 32);
     assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
 }
@@ -53,7 +53,7 @@ async fn fresh_database() -> anyhow::Result<(String, String, PgPool)> {
     let configured_url = std::env::var("TEST_DATABASE_URL")
         .context("TEST_DATABASE_URL must point to PostgreSQL 17")?;
     let maintenance_url = database_url_for_name(&configured_url, "postgres")?;
-    let database_name = format!("keylo_k7_menu_{}", Uuid::new_v4().simple());
+    let database_name = format!("keylo_enterprise_menu_{}", Uuid::new_v4().simple());
     assert_generated_database_name(&database_name);
     let maintenance = db::init_db_pool(&maintenance_url).await?;
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
@@ -86,7 +86,7 @@ async fn test_server(database_url: &str) -> anyhow::Result<TestServer> {
 }
 
 #[tokio::test]
-#[ignore = "requires a fresh PostgreSQL 17 database; run in the K7 Rust acceptance step"]
+#[ignore = "requires a fresh PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn user_menus_filter_by_effective_permission_and_reject_anonymous_requests(
 ) -> anyhow::Result<()> {
     let (maintenance_url, database_name, pool) = fresh_database().await?;
@@ -95,8 +95,8 @@ async fn user_menus_filter_by_effective_permission_and_reject_anonymous_requests
         let suffix = Uuid::new_v4().simple().to_string();
         let user = db::create_user(
             &pool,
-            &format!("k7-menu-user-{suffix}"),
-            &format!("k7-menu-user-{suffix}@example.test"),
+            &format!("enterprise-menu-user-{suffix}"),
+            &format!("enterprise-menu-user-{suffix}@example.test"),
             Some(USER_PASSWORD),
         )
         .await?;

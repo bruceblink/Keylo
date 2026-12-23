@@ -1,4 +1,4 @@
-//! K7 monitoring and business-audit API acceptance against PostgreSQL 17.
+//! Enterprise monitoring and business-audit API acceptance against PostgreSQL 17.
 //!
 //! The ignored HTTP test uses a disposable database so that audit rows, RLS
 //! scope and administrator middleware are exercised together.
@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-const ADMIN_CLIENT_ID: &str = "k7-monitor-admin";
+const ADMIN_CLIENT_ID: &str = "enterprise-monitor-admin";
 const ADMIN_CLIENT_SECRET: &str = "K7MonitorAdmin#123";
 
 fn database_url_for_name(database_url: &str, database_name: &str) -> anyhow::Result<String> {
@@ -21,8 +21,8 @@ fn database_url_for_name(database_url: &str, database_name: &str) -> anyhow::Res
 
 fn assert_generated_database_name(name: &str) {
     let suffix = name
-        .strip_prefix("keylo_k7_monitor_")
-        .expect("only generated K7 databases may be modified");
+        .strip_prefix("keylo_enterprise_monitor_")
+        .expect("only generated Enterprise databases may be modified");
     assert_eq!(suffix.len(), 32);
     assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
 }
@@ -31,7 +31,7 @@ async fn fresh_database() -> anyhow::Result<(String, String, PgPool)> {
     let configured_url = std::env::var("TEST_DATABASE_URL")
         .context("TEST_DATABASE_URL must point to PostgreSQL 17")?;
     let maintenance_url = database_url_for_name(&configured_url, "postgres")?;
-    let database_name = format!("keylo_k7_monitor_{}", Uuid::new_v4().simple());
+    let database_name = format!("keylo_enterprise_monitor_{}", Uuid::new_v4().simple());
     assert_generated_database_name(&database_name);
     let maintenance = db::init_db_pool(&maintenance_url).await?;
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
@@ -100,7 +100,7 @@ async fn admin_token(server: &TestServer) -> String {
 }
 
 #[tokio::test]
-#[ignore = "requires an isolated PostgreSQL 17 database; run in the K7 Rust acceptance step"]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn monitoring_and_business_audit_api_enforce_scope_redaction_and_pagination() {
     let (maintenance_url, database_name, pool) = fresh_database().await.expect("fresh database");
     let database_url = database_url_for_name(
@@ -112,16 +112,16 @@ async fn monitoring_and_business_audit_api_enforce_scope_redaction_and_paginatio
         db::run_migrations(&pool).await.expect("migrations");
         db::create_audit_log_in_global_scope(
             &pool,
-            "k7.monitor.login",
-            Some("k7-monitor-actor"),
+            "enterprise.monitor.login",
+            Some("enterprise-monitor-actor"),
             Some(r#"{"password":"secret-value","action":"login"}"#),
         )
         .await
         .expect("insert audit event");
         db::create_audit_log_in_global_scope(
             &pool,
-            "k7.monitor.other",
-            Some("k7-monitor-other"),
+            "enterprise.monitor.other",
+            Some("enterprise-monitor-other"),
             Some("safe=true"),
         )
         .await
@@ -130,13 +130,13 @@ async fn monitoring_and_business_audit_api_enforce_scope_redaction_and_paginatio
         let server = test_server(&database_url).await.expect("database router");
         let token = admin_token(&server).await;
         let response = server
-            .get("/v1/admin/monitoring/audit-logs?event_type=k7.monitor.login&limit=1")
+            .get("/v1/admin/monitoring/audit-logs?event_type=enterprise.monitor.login&limit=1")
             .add_header("authorization", format!("Bearer {token}"))
             .await;
         assert_eq!(response.status_code(), 200);
         let body = response.json::<Value>();
         assert_eq!(body["data"].as_array().map(Vec::len), Some(1));
-        assert_eq!(body["data"][0]["actor"], "k7-monitor-actor");
+        assert_eq!(body["data"][0]["actor"], "enterprise-monitor-actor");
         let detail = body["data"][0]["detail"]
             .as_str()
             .expect("redacted audit detail string");
@@ -144,7 +144,7 @@ async fn monitoring_and_business_audit_api_enforce_scope_redaction_and_paginatio
         assert!(!body.to_string().contains("secret-value"));
 
         let no_match = server
-            .get("/v1/admin/monitoring/audit-logs?organization_id=unknown-k7-org")
+            .get("/v1/admin/monitoring/audit-logs?organization_id=unknown-enterprise-org")
             .add_header("authorization", format!("Bearer {token}"))
             .await;
         assert_eq!(no_match.status_code(), 200);
