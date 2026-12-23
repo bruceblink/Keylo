@@ -3,30 +3,18 @@
 //! The test exercises the organization-manager API boundary, tenant isolation,
 //! lifecycle transitions, audit redaction, and the non-bypass RLS policy.
 
+#[path = "test_database.rs"]
+mod test_database;
+
 use anyhow::{Context, Result};
 use axum_test::TestServer;
 use keylo::{config::Config, db, startup};
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use uuid::Uuid;
 
 pub(crate) const ADMIN_CLIENT_ID: &str = "application-registration-admin";
 pub(crate) const ADMIN_CLIENT_SECRET: &str = "ApplicationRegistrationAdmin#123";
 pub(crate) const USER_PASSWORD: &str = "ApplicationRegistrationUser#123";
-
-pub(crate) fn database_url_for_name(database_url: &str, database_name: &str) -> Result<String> {
-    let mut url = url::Url::parse(database_url)?;
-    url.set_path(&format!("/{database_name}"));
-    Ok(url.to_string())
-}
-
-pub(crate) fn assert_generated_database_name(name: &str) {
-    let suffix = name
-        .strip_prefix("keylo_application_registration_")
-        .expect("only generated application registration databases may be modified");
-    assert_eq!(suffix.len(), 32);
-    assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
-}
 
 pub(crate) fn assert_generated_role_name(name: &str) {
     let suffix = name
@@ -37,41 +25,16 @@ pub(crate) fn assert_generated_role_name(name: &str) {
 }
 
 pub(crate) async fn fresh_database() -> Result<(String, String, String, PgPool)> {
-    let configured_url = std::env::var("TEST_DATABASE_URL")
-        .context("TEST_DATABASE_URL must point to PostgreSQL 17")?;
-    let maintenance_url = database_url_for_name(&configured_url, "postgres")?;
-    let database_name = format!("keylo_application_registration_{}", Uuid::new_v4().simple());
-    assert_generated_database_name(&database_name);
-    let database_url = database_url_for_name(&configured_url, &database_name)?;
-    let maintenance = db::init_db_pool(&maintenance_url).await?;
-    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-        "CREATE DATABASE \"{database_name}\""
-    )))
-    .execute(&maintenance)
-    .await?;
-    maintenance.close().await;
-    let pool = db::init_db_pool(&database_url).await?;
-    Ok((maintenance_url, database_name, database_url, pool))
+    test_database::fresh_database("keylo_application_registration").await
 }
 
 pub(crate) async fn drop_database(maintenance_url: &str, database_name: &str) -> Result<()> {
-    assert_generated_database_name(database_name);
-    let maintenance = db::init_db_pool(maintenance_url).await?;
-    sqlx::query(
-        "SELECT pg_terminate_backend(pid)
-         FROM pg_stat_activity
-         WHERE datname = $1 AND pid <> pg_backend_pid()",
+    test_database::drop_database(
+        maintenance_url,
+        "keylo_application_registration",
+        database_name,
     )
-    .bind(database_name)
-    .execute(&maintenance)
-    .await?;
-    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-        "DROP DATABASE IF EXISTS \"{database_name}\""
-    )))
-    .execute(&maintenance)
-    .await?;
-    maintenance.close().await;
-    Ok(())
+    .await
 }
 
 pub(crate) async fn create_runtime_role(pool: &PgPool, role_name: &str) -> Result<()> {

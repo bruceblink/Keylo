@@ -1,9 +1,15 @@
+#[path = "support/test_database.rs"]
+mod test_database;
+
+use anyhow::{Context, Result};
 use axum_test::TestServer;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use futures_util::FutureExt;
 use keylo::{config::Config, db, startup};
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::panic::AssertUnwindSafe;
+use test_database::{drop_database, fresh_database};
 use uuid::Uuid;
 
 const ADMIN_CLIENT_ID: &str = "user-mutation-human-boundary-admin";
@@ -12,18 +18,16 @@ const ADMIN_CLIENT_SECRET: &str = "UserMutationHumanBoundary#123";
 struct UserMutationFixture {
     server: TestServer,
     pool: PgPool,
+    maintenance_url: String,
+    database_name: String,
     username: String,
     password: String,
 }
 
-async fn setup_fixture() -> UserMutationFixture {
-    let database_url = std::env::var("TEST_DATABASE_URL")
-        .expect("user mutation HTTP tests require TEST_DATABASE_URL");
-    let suffix = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock must be valid")
-        .as_nanos();
-    let username = format!("user-mutation-admin-{suffix}");
+async fn setup_fixture() -> Result<UserMutationFixture> {
+    let (maintenance_url, database_name, database_url, pool) =
+        fresh_database("keylo_user_mutation").await?;
+    let username = format!("user-mutation-admin-{}", Uuid::new_v4().simple());
     let password = "UserMutationAdmin#123".to_owned();
     let config = Config {
         environment: "test".to_owned(),
@@ -38,22 +42,33 @@ async fn setup_fixture() -> UserMutationFixture {
         mfa_require_for_admins: true,
         ..Config::default()
     };
-    let app = startup::init_app_router_with_db_and_admin(
+    let setup = startup::init_app_router_with_db_and_admin(
         config,
         &database_url,
         ADMIN_CLIENT_ID,
         ADMIN_CLIENT_SECRET,
     )
     .await
-    .expect("user mutation router should initialize");
-    let pool = db::init_db_pool(&database_url)
-        .await
-        .expect("user mutation pool should initialize");
-    UserMutationFixture {
-        server: TestServer::new(app),
-        pool,
-        username,
-        password,
+    .context("user mutation router should initialize")
+    .map(TestServer::new);
+    match setup {
+        Ok(server) => Ok(UserMutationFixture {
+            server,
+            pool,
+            maintenance_url,
+            database_name,
+            username,
+            password,
+        }),
+        Err(error) => {
+            pool.close().await;
+            match drop_database(&maintenance_url, "keylo_user_mutation", &database_name).await {
+                Ok(()) => Err(error),
+                Err(cleanup_error) => Err(error.context(format!(
+                    "isolated user mutation database cleanup also failed: {cleanup_error:#}"
+                ))),
+            }
+        }
     }
 }
 
@@ -130,9 +145,29 @@ async fn enable_recent_mfa(fixture: &UserMutationFixture, token: &str) {
 
 #[tokio::test]
 async fn user_update_delete_require_human_recent_factor_and_audit_actor() {
-    let fixture = setup_fixture().await;
-    let machine = machine_token(&fixture).await;
-    let human = human_token(&fixture, "UserMutationBoundary/initial").await;
+    let fixture = setup_fixture()
+        .await
+        .expect("isolated user mutation fixture should initialize");
+    let result = AssertUnwindSafe(verify_user_mutations(&fixture))
+        .catch_unwind()
+        .await;
+    let maintenance_url = fixture.maintenance_url.clone();
+    let database_name = fixture.database_name.clone();
+    drop(fixture.server);
+    fixture.pool.close().await;
+    let cleanup = drop_database(&maintenance_url, "keylo_user_mutation", &database_name).await;
+    match result {
+        Ok(()) => cleanup.expect("isolated user mutation database should be removed"),
+        Err(payload) => {
+            cleanup.expect("isolated user mutation database should be removed after a panic");
+            std::panic::resume_unwind(payload)
+        }
+    }
+}
+
+async fn verify_user_mutations(fixture: &UserMutationFixture) {
+    let machine = machine_token(fixture).await;
+    let human = human_token(fixture, "UserMutationBoundary/initial").await;
     let target = db::create_user(
         &fixture.pool,
         &format!("user-mutation-target-{}", Uuid::new_v4().simple()),
@@ -165,7 +200,7 @@ async fn user_update_delete_require_human_recent_factor_and_audit_actor() {
         "mfa_enrollment_required"
     );
 
-    enable_recent_mfa(&fixture, &human).await;
+    enable_recent_mfa(fixture, &human).await;
     let updated = fixture
         .server
         .put(&update_path)
