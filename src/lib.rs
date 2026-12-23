@@ -45,6 +45,8 @@ pub mod private_ca_policy;
 pub mod private_ca_signer;
 #[cfg(unix)]
 pub mod private_ca_signer_ipc;
+#[cfg(unix)]
+pub mod private_ca_signer_service;
 pub mod private_ca_synthetic_signer;
 pub mod provider_credentials;
 pub mod provider_keyring_file;

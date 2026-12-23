@@ -15,6 +15,7 @@ use keylo::{
         serve_one, serve_one_for_user, serve_one_for_users, serve_one_with_timeout,
         serve_until_shutdown, sign_once, sign_once_with_timeout, SignerIpcError, MAX_FRAME_BYTES,
     },
+    private_ca_signer_service::serve_until_shutdown_for_users,
     private_ca_synthetic_signer::SyntheticCertificateSigner,
 };
 use std::time::Duration;
@@ -377,6 +378,87 @@ async fn service_loop_isolates_bad_request_and_keeps_serving() {
     assert!(server.await.expect("service task must join").is_ok());
     drop(listener);
     std::fs::remove_file(path).expect("socket path must be removable after shutdown");
+}
+
+#[tokio::test]
+async fn allowlist_service_loop_handles_current_uid_and_shutdown() {
+    let path = socket_path("service-loop-allowlist");
+    let listener = Arc::new(UnixListener::bind(&path).expect("socket must bind"));
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let server_listener = Arc::clone(&listener);
+    let server = tokio::spawn(async move {
+        serve_until_shutdown_for_users(&server_listener, &[current_uid()], signer(), shutdown_rx)
+            .await
+    });
+
+    let result = sign_once(&path, &request())
+        .await
+        .expect("current UID must be accepted by the service loop");
+    assert_eq!(result, signer().sign(&request()).expect("signer result"));
+    shutdown_tx
+        .send(true)
+        .expect("shutdown receiver must exist");
+    assert!(server.await.expect("service task must join").is_ok());
+    drop(listener);
+    std::fs::remove_file(path).expect("socket path must be removable after shutdown");
+}
+
+#[tokio::test]
+async fn allowlist_service_loop_rejects_wrong_uid_and_keeps_serving() {
+    let path = socket_path("service-loop-allowlist-reject");
+    let listener = Arc::new(UnixListener::bind(&path).expect("socket must bind"));
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let wrong_uid = current_uid().wrapping_add(1);
+    let server_listener = Arc::clone(&listener);
+    let server = tokio::spawn(async move {
+        serve_until_shutdown_for_users(&server_listener, &[wrong_uid], signer(), shutdown_rx).await
+    });
+
+    assert!(
+        sign_once(&path, &request()).await.is_err(),
+        "wrong UID must be rejected before request processing"
+    );
+    shutdown_tx
+        .send(true)
+        .expect("shutdown receiver must exist");
+    assert!(server.await.expect("service task must join").is_ok());
+
+    let (replacement_tx, replacement_rx) = watch::channel(false);
+    let server_listener = Arc::clone(&listener);
+    let server = tokio::spawn(async move {
+        serve_until_shutdown_for_users(&server_listener, &[current_uid()], signer(), replacement_rx)
+            .await
+    });
+    let result = sign_once(&path, &request())
+        .await
+        .expect("listener must remain usable after peer rejection");
+    assert_eq!(result, signer().sign(&request()).expect("signer result"));
+    replacement_tx
+        .send(true)
+        .expect("replacement shutdown receiver must exist");
+    assert!(server
+        .await
+        .expect("replacement server task must join")
+        .is_ok());
+    drop(listener);
+    std::fs::remove_file(path).expect("socket path must be removable after shutdown");
+}
+
+#[tokio::test]
+async fn allowlist_service_loop_rejects_empty_allowlist() {
+    let path = socket_path("service-loop-allowlist-empty");
+    let listener = UnixListener::bind(&path).expect("socket must bind");
+    let (_shutdown_tx, shutdown_rx) = watch::channel(false);
+    let error = serve_until_shutdown_for_users(&listener, &[], signer(), shutdown_rx)
+        .await
+        .expect_err("empty allowlist must fail closed");
+    assert!(matches!(error, SignerIpcError::PeerIdentityAllowlistEmpty));
+    assert_eq!(
+        error.to_string(),
+        "private_ca_signer_ipc_peer_identity_allowlist_empty"
+    );
+    drop(listener);
+    std::fs::remove_file(path).expect("socket path must be removable");
 }
 
 #[tokio::test]

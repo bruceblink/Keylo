@@ -400,7 +400,7 @@ pub fn verify_peer_uid(stream: &UnixStream, expected_uid: u32) -> Result<(), Sig
     Ok(())
 }
 
-async fn serve_stream(
+pub(crate) async fn serve_stream(
     mut stream: UnixStream,
     signer: Arc<dyn RestrictedCertificateSigner>,
 ) -> Result<(), SignerIpcError> {
@@ -410,7 +410,7 @@ async fn serve_stream(
 }
 
 #[cfg(target_os = "linux")]
-fn peer_uid(stream: &UnixStream) -> Result<u32, SignerIpcError> {
+pub(crate) fn peer_uid(stream: &UnixStream) -> Result<u32, SignerIpcError> {
     let mut credentials = libc::ucred {
         pid: 0,
         uid: 0,
@@ -441,7 +441,7 @@ fn peer_uid(stream: &UnixStream) -> Result<u32, SignerIpcError> {
 }
 
 #[cfg(target_os = "macos")]
-fn peer_uid(stream: &UnixStream) -> Result<u32, SignerIpcError> {
+pub(crate) fn peer_uid(stream: &UnixStream) -> Result<u32, SignerIpcError> {
     let mut effective_uid: libc::uid_t = 0;
     let mut effective_gid: libc::gid_t = 0;
     let result =
@@ -455,7 +455,7 @@ fn peer_uid(stream: &UnixStream) -> Result<u32, SignerIpcError> {
 }
 
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
-fn peer_uid(_stream: &UnixStream) -> Result<u32, SignerIpcError> {
+pub(crate) fn peer_uid(_stream: &UnixStream) -> Result<u32, SignerIpcError> {
     Err(SignerIpcError::PeerIdentityUnsupported)
 }
 
