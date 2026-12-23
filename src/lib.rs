@@ -48,6 +48,8 @@ pub mod private_ca_crl_refresh_execution;
 pub mod private_ca_crl_refresh_executor;
 pub mod private_ca_crl_scheduler;
 pub mod private_ca_crl_signer;
+#[cfg(unix)]
+pub mod private_ca_crl_signer_ipc;
 pub mod private_ca_crl_worker;
 pub mod private_ca_csr;
 pub mod private_ca_csr_extensions;
