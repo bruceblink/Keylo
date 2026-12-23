@@ -110,6 +110,12 @@ docker compose -f compose.yaml down --volumes --remove-orphans
 The ignored Rust target currently provides a lightweight Compose configuration
 check. The complete runtime path is covered by the shell script above.
 
+The two-domain federation acceptance runs from `scripts/spire_federation_acceptance.sh`.
+It uses a separate Compose project under `tests/fixtures/spire/federation`, verifies
+endpoint SPIFFE ID checking and per-entry bundle scope, then removes the server
+relationship and the imported bundle in separate steps before checking new mTLS
+connections.
+
 ```sh
 cargo test --locked --test spire_acceptance -- --ignored --nocapture
 ```

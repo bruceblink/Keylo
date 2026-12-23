@@ -1,0 +1,108 @@
+services:
+  spire-server-keylo:
+    image: ghcr.io/spiffe/spire-server:1.17.0
+    user: "0:0"
+    command:
+      - -config
+      - /etc/spire/server.conf
+    volumes:
+      - ./server.keylo.conf:/etc/spire/server.conf:ro
+      - ./.runtime:/run/spire/runtime:ro
+      - keylo_server_data:/var/lib/spire/server
+      - keylo_server_run:/run/spire/server
+    healthcheck:
+      test:
+        - CMD
+        - /opt/spire/bin/spire-server
+        - healthcheck
+        - -socketPath
+        - /run/spire/server/private/api.sock
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  spire-server-partner:
+    image: ghcr.io/spiffe/spire-server:1.17.0
+    user: "0:0"
+    command:
+      - -config
+      - /etc/spire/server.conf
+    volumes:
+      - ./server.partner.conf:/etc/spire/server.conf:ro
+      - ./.runtime:/run/spire/runtime:ro
+      - partner_server_data:/var/lib/spire/server
+      - partner_server_run:/run/spire/server
+    healthcheck:
+      test:
+        - CMD
+        - /opt/spire/bin/spire-server
+        - healthcheck
+        - -socketPath
+        - /run/spire/server/private/api.sock
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  spire-agent-keylo:
+    image: ghcr.io/spiffe/spire-agent:1.17.0
+    command:
+      - -config
+      - /etc/spire/agent.conf
+      - -joinTokenFile
+      - /run/spire/runtime/keylo_join_token
+    depends_on:
+      spire-server-keylo:
+        condition: service_healthy
+    volumes:
+      - ./agent.keylo.conf:/etc/spire/agent.conf:ro
+      - ./.runtime:/run/spire/runtime:ro
+      - ./.runtime/workload-output:/run/spire/workload-output:rw
+      - keylo_agent_data:/var/lib/spire/agent
+      - keylo_agent_run:/run/spire/agent
+    healthcheck:
+      test:
+        - CMD
+        - /opt/spire/bin/spire-agent
+        - healthcheck
+        - -socketPath
+        - /run/spire/agent/public/api.sock
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  spire-agent-partner:
+    image: ghcr.io/spiffe/spire-agent:1.17.0
+    command:
+      - -config
+      - /etc/spire/agent.conf
+      - -joinTokenFile
+      - /run/spire/runtime/partner_join_token
+    depends_on:
+      spire-server-partner:
+        condition: service_healthy
+    volumes:
+      - ./agent.partner.conf:/etc/spire/agent.conf:ro
+      - ./.runtime:/run/spire/runtime:ro
+      - ./.runtime/workload-output:/run/spire/workload-output:rw
+      - partner_agent_data:/var/lib/spire/agent
+      - partner_agent_run:/run/spire/agent
+    healthcheck:
+      test:
+        - CMD
+        - /opt/spire/bin/spire-agent
+        - healthcheck
+        - -socketPath
+        - /run/spire/agent/public/api.sock
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  keylo_server_data:
+  keylo_server_run:
+  keylo_agent_data:
+  keylo_agent_run:
+  partner_server_data:
+  partner_server_run:
+  partner_agent_data:
+  partner_agent_run:

@@ -11,3 +11,11 @@ stream-client/*
 !stream-client/go.mod
 !stream-client/go.sum
 !stream-client/main.go
+!federation/
+federation/*
+!federation/README.md
+!federation/compose.yaml
+!federation/server.keylo.conf
+!federation/server.partner.conf
+!federation/agent.keylo.conf
+!federation/agent.partner.conf
