@@ -8,7 +8,8 @@
 
 use keylo::{
     private_ca_certificate_delivery::{
-        verify_certificate_delivery_artifact_at, verify_certificate_delivery_for_request_at,
+        verify_certificate_delivery_artifact_for_request_extensions_at,
+        verify_certificate_delivery_for_request_at,
     },
     private_ca_chain::verify_certificate_chain_at,
     private_ca_csr::verify_csr_and_extract_extensions,
@@ -316,14 +317,31 @@ async fn real_openssl_signer_process_binds_metadata_to_leaf_artifact() {
     )
     .expect("real OpenSSL leaf must bind to the verified CSR and metadata");
     assert_eq!(delivery.leaf_sha256(), verified_chain.leaf_sha256());
-    let artifact = verify_certificate_delivery_artifact_at(
+    let artifact = verify_certificate_delivery_artifact_for_request_extensions_at(
         &chain,
         result.certificate_sha256(),
         &verified_csr,
+        &extensions,
         validation_time,
     )
     .expect("real OpenSSL chain must produce a public artifact");
     assert_eq!(artifact.chain_der()[2], leaf_der.as_slice());
+    let mut mismatched_extensions = extensions.clone();
+    mismatched_extensions.dns_names = vec!["different.keylo.test".to_owned()];
+    let mismatch = verify_certificate_delivery_artifact_for_request_extensions_at(
+        &chain,
+        result.certificate_sha256(),
+        &verified_csr,
+        &mismatched_extensions,
+        validation_time,
+    )
+    .expect_err("mismatched CSR extensions must not produce an artifact");
+    assert_eq!(
+        mismatch,
+        keylo::private_ca_certificate_delivery::CertificateDeliveryError::LeafExtensionMismatch(
+            "dns_names"
+        )
+    );
     assert_eq!(
         artifact
             .build_root_store()

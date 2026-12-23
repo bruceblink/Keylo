@@ -6,17 +6,24 @@
 //! of the already validated public DER chain. It does not generate PEM, read
 //! private keys, call a signer, access the database, or update a trust store.
 
-use std::{error::Error, fmt};
+use std::{
+    error::Error,
+    fmt,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+};
 
 use rustls::{pki_types::CertificateDer, RootCertStore};
 use sha2::{Digest, Sha256};
-use x509_parser::prelude::{ASN1Time, FromDer, X509Certificate};
+use x509_parser::{
+    extensions::GeneralName,
+    prelude::{ASN1Time, FromDer, X509Certificate},
+};
 
 use crate::{
     private_ca_chain::{
         verify_certificate_chain_at, CertificateChainError, VerifiedCertificateChain,
     },
-    private_ca_csr::VerifiedCertificateRequest,
+    private_ca_csr::{CsrRequestedExtensions, VerifiedCertificateRequest},
 };
 
 /// Chain metadata that is safe to pass to a delivery boundary after the
@@ -114,6 +121,8 @@ pub enum CertificateDeliveryError {
     LeafParse,
     LeafSubjectMismatch,
     LeafPublicKeyDigestMismatch,
+    LeafExtensionParse,
+    LeafExtensionMismatch(&'static str),
     RootStore,
     Chain(CertificateChainError),
 }
@@ -137,6 +146,15 @@ impl fmt::Display for CertificateDeliveryError {
             Self::LeafPublicKeyDigestMismatch => {
                 formatter.write_str("private_ca_delivery_leaf_public_key_digest_mismatch")
             }
+            Self::LeafExtensionParse => {
+                formatter.write_str("private_ca_delivery_leaf_extension_parse")
+            }
+            Self::LeafExtensionMismatch(field) => {
+                write!(
+                    formatter,
+                    "private_ca_delivery_leaf_extension_mismatch:{field}"
+                )
+            }
             Self::RootStore => formatter.write_str("private_ca_delivery_root_store_invalid"),
             Self::Chain(error) => write!(formatter, "private_ca_delivery_chain:{error}"),
         }
@@ -153,6 +171,8 @@ impl Error for CertificateDeliveryError {
             | Self::LeafParse
             | Self::LeafSubjectMismatch
             | Self::LeafPublicKeyDigestMismatch
+            | Self::LeafExtensionParse
+            | Self::LeafExtensionMismatch(_)
             | Self::RootStore => None,
         }
     }
@@ -241,6 +261,193 @@ pub fn verify_certificate_delivery_artifact_at(
         leaf_subject: leaf.subject().to_string(),
         leaf_public_key_sha256: hex::encode(Sha256::digest(leaf.public_key().raw)),
     })
+}
+
+/// Validate a public chain, issued metadata, CSR identity, and CSR extension
+/// declarations before returning an owned public artifact. The leaf extension
+/// values must match the already verified CSR SAN, EKU, KeyUsage, and
+/// BasicConstraints values. The profile policy remains the authority that
+/// accepts or rejects those CSR declarations before signing.
+pub fn verify_certificate_delivery_artifact_for_request_extensions_at(
+    chain: &[&[u8]],
+    expected_leaf_sha256: &str,
+    verified_request: &VerifiedCertificateRequest,
+    requested_extensions: &CsrRequestedExtensions,
+    at: ASN1Time,
+) -> Result<VerifiedCertificateArtifact, CertificateDeliveryError> {
+    let artifact =
+        verify_certificate_delivery_artifact_at(chain, expected_leaf_sha256, verified_request, at)?;
+    let leaf_der = chain.last().ok_or(CertificateDeliveryError::LeafParse)?;
+    let (remaining, leaf) =
+        X509Certificate::from_der(leaf_der).map_err(|_| CertificateDeliveryError::LeafParse)?;
+    if !remaining.is_empty() {
+        return Err(CertificateDeliveryError::LeafParse);
+    }
+    validate_leaf_extensions(&leaf, requested_extensions)?;
+    Ok(artifact)
+}
+
+fn validate_leaf_extensions(
+    leaf: &X509Certificate<'_>,
+    requested: &CsrRequestedExtensions,
+) -> Result<(), CertificateDeliveryError> {
+    validate_extension_criticality(leaf, requested)?;
+    let san_values = leaf_san_values(leaf)?;
+    if san_values.dns_names != requested.dns_names() {
+        return Err(CertificateDeliveryError::LeafExtensionMismatch("dns_names"));
+    }
+    if san_values.ip_addresses != requested.ip_addresses() {
+        return Err(CertificateDeliveryError::LeafExtensionMismatch(
+            "ip_addresses",
+        ));
+    }
+    if san_values.uri_sans != requested.uri_sans() {
+        return Err(CertificateDeliveryError::LeafExtensionMismatch("uri_sans"));
+    }
+
+    let actual_eku = leaf
+        .extended_key_usage()
+        .map_err(|_| CertificateDeliveryError::LeafExtensionParse)?
+        .map(|extension| {
+            if extension.value.any
+                || extension.value.code_signing
+                || extension.value.email_protection
+                || extension.value.time_stamping
+                || extension.value.ocsp_signing
+                || !extension.value.other.is_empty()
+            {
+                return Err(CertificateDeliveryError::LeafExtensionMismatch("eku"));
+            }
+            Ok([
+                (extension.value.server_auth, "serverauth"),
+                (extension.value.client_auth, "clientauth"),
+            ]
+            .into_iter()
+            .filter_map(|(enabled, name)| enabled.then_some(name.to_owned()))
+            .collect::<Vec<_>>())
+        })
+        .transpose()?
+        .unwrap_or_default();
+    if actual_eku != requested.eku() {
+        return Err(CertificateDeliveryError::LeafExtensionMismatch("eku"));
+    }
+
+    let actual_key_usage = leaf
+        .key_usage()
+        .map_err(|_| CertificateDeliveryError::LeafExtensionParse)?
+        .map(|extension| key_usage_values(extension.value))
+        .unwrap_or_default();
+    if actual_key_usage != requested.key_usage() {
+        return Err(CertificateDeliveryError::LeafExtensionMismatch("key_usage"));
+    }
+
+    let actual_basic_constraints = leaf
+        .basic_constraints()
+        .map_err(|_| CertificateDeliveryError::LeafExtensionParse)?
+        .map(|extension| (extension.value.ca, extension.value.path_len_constraint));
+    let requested_basic_constraints = requested
+        .basic_constraints()
+        .map(|extension| (extension.is_ca(), extension.path_len_constraint()));
+    if actual_basic_constraints != requested_basic_constraints {
+        return Err(CertificateDeliveryError::LeafExtensionMismatch(
+            "basic_constraints",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_extension_criticality(
+    leaf: &X509Certificate<'_>,
+    requested: &CsrRequestedExtensions,
+) -> Result<(), CertificateDeliveryError> {
+    for (oid, field) in [
+        ("2.5.29.17", "san_critical"),
+        ("2.5.29.37", "eku_critical"),
+        ("2.5.29.15", "key_usage_critical"),
+        ("2.5.29.19", "basic_constraints_critical"),
+    ] {
+        let requested_critical = requested
+            .extensions()
+            .iter()
+            .find(|extension| extension.oid() == oid)
+            .map(|extension| extension.critical());
+        let leaf_critical = leaf
+            .extensions()
+            .iter()
+            .find(|extension| extension.oid.to_id_string() == oid)
+            .map(|extension| extension.critical);
+        if requested_critical != leaf_critical {
+            return Err(CertificateDeliveryError::LeafExtensionMismatch(field));
+        }
+    }
+    Ok(())
+}
+
+fn leaf_san_values(leaf: &X509Certificate<'_>) -> Result<LeafSanValues, CertificateDeliveryError> {
+    let Some(extension) = leaf
+        .subject_alternative_name()
+        .map_err(|_| CertificateDeliveryError::LeafExtensionParse)?
+    else {
+        return Ok(LeafSanValues::default());
+    };
+    let mut dns_names = Vec::new();
+    let mut ip_addresses = Vec::new();
+    let mut uri_sans = Vec::new();
+    for name in &extension.value.general_names {
+        match name {
+            GeneralName::DNSName(value) => dns_names.push(value.to_ascii_lowercase()),
+            GeneralName::IPAddress(value) => ip_addresses.push(ip_address(value)?),
+            GeneralName::URI(value) => uri_sans.push((*value).to_owned()),
+            _ => return Err(CertificateDeliveryError::LeafExtensionMismatch("san")),
+        }
+    }
+    Ok(LeafSanValues {
+        dns_names,
+        ip_addresses,
+        uri_sans,
+    })
+}
+
+#[derive(Default)]
+struct LeafSanValues {
+    dns_names: Vec<String>,
+    ip_addresses: Vec<String>,
+    uri_sans: Vec<String>,
+}
+
+fn ip_address(value: &[u8]) -> Result<String, CertificateDeliveryError> {
+    match value {
+        [a, b, c, d] => Ok(IpAddr::V4(Ipv4Addr::new(*a, *b, *c, *d)).to_string()),
+        [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] => Ok(IpAddr::V6(Ipv6Addr::new(
+            u16::from_be_bytes([*a, *b]),
+            u16::from_be_bytes([*c, *d]),
+            u16::from_be_bytes([*e, *f]),
+            u16::from_be_bytes([*g, *h]),
+            u16::from_be_bytes([*i, *j]),
+            u16::from_be_bytes([*k, *l]),
+            u16::from_be_bytes([*m, *n]),
+            u16::from_be_bytes([*o, *p]),
+        ))
+        .to_string()),
+        _ => Err(CertificateDeliveryError::LeafExtensionMismatch("san_ip")),
+    }
+}
+
+fn key_usage_values(usage: &x509_parser::extensions::KeyUsage) -> Vec<String> {
+    [
+        (usage.digital_signature(), "digitalsignature"),
+        (usage.non_repudiation(), "nonrepudiation"),
+        (usage.key_encipherment(), "keyencipherment"),
+        (usage.data_encipherment(), "dataencipherment"),
+        (usage.key_agreement(), "keyagreement"),
+        (usage.key_cert_sign(), "keycertsign"),
+        (usage.crl_sign(), "crlsign"),
+        (usage.encipher_only(), "encipheronly"),
+        (usage.decipher_only(), "decipheronly"),
+    ]
+    .into_iter()
+    .filter_map(|(enabled, name)| enabled.then_some(name.to_owned()))
+    .collect()
 }
 
 fn normalize_digest(value: &str) -> Result<String, CertificateDeliveryError> {
