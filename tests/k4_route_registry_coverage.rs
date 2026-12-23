@@ -1847,7 +1847,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 312);
+    assert_eq!(registry.entries.len(), 313);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.operation_id.as_str() {
@@ -1894,13 +1894,13 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
         assert_eq!(permission, entry.required_permissions[0]);
         checked += 1;
     }
-    assert_eq!(checked, 192);
+    assert_eq!(checked, 193);
 }
 
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 312);
+    assert_eq!(registry.entries.len(), 313);
 
     for entry in &registry.entries {
         let path = entry
@@ -1941,4 +1941,48 @@ fn every_active_registry_entry_resolves_through_operation_pdp() {
         .unwrap_or_else(|error| panic!("{} did not resolve: {error}", entry.operation_id));
         assert_eq!(decision.operation_id, entry.operation_id);
     }
+}
+
+#[test]
+fn private_ca_crl_route_has_human_admin_read_policy() {
+    let registry = candidate_registry().expect("candidate registry must validate");
+    let entry = registry
+        .find_by_operation_id("platform.private_ca.trust_domains.crl.get")
+        .expect("private CA CRL metadata operation must be registered");
+
+    assert_eq!(entry.method, HttpMethod::Get);
+    assert_eq!(
+        entry.path_template,
+        "/v1/admin/private-ca/trust-domains/{trust_domain_id}/crl"
+    );
+    assert_eq!(entry.access_type, AccessType::Admin);
+    assert_eq!(
+        entry.required_permissions,
+        ["platform.private_ca.trust_domains.read"]
+    );
+    assert_eq!(entry.organization_scope.as_str(), "none");
+    assert_eq!(entry.application_scope, "admin");
+    assert_eq!(entry.mount_constructor, "human_admin_private_ca_routes");
+    assert_eq!(
+        entry.route_declaration,
+        "get(private_ca::get_certificate_revocation_list_snapshot)"
+    );
+    assert_eq!(entry.runtime_policy, "admin_permission_middleware");
+
+    let path = "/v1/admin/private-ca/trust-domains/domain-id/crl";
+    assert_eq!(
+        admin_permission_for_request(&Method::GET, path),
+        Some("platform.private_ca.trust_domains.read")
+    );
+    let decision = evaluate_registered_boundary(OperationRequest {
+        method: HttpMethod::Get,
+        path,
+        access_type: Some(AccessType::Admin),
+        application_scope: Some("admin"),
+        organization_id: None,
+        permissions: &[],
+    })
+    .expect("private CA CRL operation boundary must resolve")
+    .expect("private CA CRL operation must be registered");
+    assert_eq!(decision.operation_id, entry.operation_id);
 }

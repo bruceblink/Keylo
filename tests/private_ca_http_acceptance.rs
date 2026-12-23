@@ -338,6 +338,218 @@ async fn private_ca_http_lifecycle_enforces_human_scope_and_idempotency() {
 
 #[tokio::test]
 #[ignore = "requires a fresh PostgreSQL 17 database"]
+async fn private_ca_http_serves_metadata_only_crl_for_human_admin() {
+    let fixture = setup().await;
+    let human = human_token(&fixture).await;
+    let machine = machine_token(&fixture).await;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let domain_a = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/trust-domains",
+        &human,
+        json!({
+            "organization_id": fixture.organization_a,
+            "name": format!("crl-a-{suffix}.test")
+        }),
+    )
+    .await;
+    let domain_a_id = domain_a["id"].as_str().expect("domain A id").to_owned();
+    let domain_b = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/trust-domains",
+        &human,
+        json!({
+            "organization_id": fixture.organization_b,
+            "name": format!("crl-b-{suffix}.test")
+        }),
+    )
+    .await;
+    let domain_b_id = domain_b["id"].as_str().expect("domain B id").to_owned();
+    let certificate_a =
+        create_revoked_crl_certificate(&fixture, &human, &domain_a_id, &format!("a-{suffix}"))
+            .await;
+    let certificate_b =
+        create_revoked_crl_certificate(&fixture, &human, &domain_b_id, &format!("b-{suffix}"))
+            .await;
+
+    let path_a = format!("/v1/admin/private-ca/trust-domains/{domain_a_id}/crl");
+    assert_eq!(
+        fixture.server.get(&path_a).await.status_code(),
+        StatusCode::UNAUTHORIZED
+    );
+    let machine_response = fixture
+        .server
+        .get(&path_a)
+        .add_header("Authorization", format!("Bearer {machine}"))
+        .await;
+    assert_eq!(machine_response.status_code(), StatusCode::FORBIDDEN);
+
+    let response_a = fixture
+        .server
+        .get(&path_a)
+        .add_header("Authorization", format!("Bearer {human}"))
+        .await;
+    response_a.assert_status_ok();
+    let snapshot_a = response_a.json::<Value>();
+    assert_eq!(snapshot_a["trust_domain_id"], domain_a_id);
+    assert_eq!(snapshot_a["trust_domain"], domain_a["name"]);
+    assert_eq!(snapshot_a["organization_id"], fixture.organization_a);
+    assert_eq!(snapshot_a["entries"].as_array().map(Vec::len), Some(1));
+    assert_eq!(snapshot_a["entries"][0]["certificate_id"], certificate_a);
+    assert_ne!(snapshot_a["entries"][0]["certificate_id"], certificate_b);
+    for forbidden in [
+        "PRIVATE KEY",
+        "CERTIFICATE REQUEST",
+        "BEGIN X509 CRL",
+        "der",
+    ] {
+        assert!(!snapshot_a.to_string().contains(forbidden));
+    }
+
+    let path_b = format!("/v1/admin/private-ca/trust-domains/{domain_b_id}/crl");
+    let response_b = fixture
+        .server
+        .get(&path_b)
+        .add_header("Authorization", format!("Bearer {human}"))
+        .await;
+    response_b.assert_status_ok();
+    let snapshot_b = response_b.json::<Value>();
+    assert_eq!(snapshot_b["trust_domain_id"], domain_b_id);
+    assert_eq!(snapshot_b["entries"].as_array().map(Vec::len), Some(1));
+    assert_eq!(snapshot_b["entries"][0]["certificate_id"], certificate_b);
+    assert_ne!(snapshot_b["entries"][0]["certificate_id"], certificate_a);
+
+    fixture
+        .server
+        .post(&format!(
+            "/v1/admin/private-ca/trust-domains/{domain_a_id}/disable"
+        ))
+        .add_header("Authorization", format!("Bearer {human}"))
+        .await
+        .assert_status_ok();
+    let disabled = fixture
+        .server
+        .get(&path_a)
+        .add_header("Authorization", format!("Bearer {human}"))
+        .await;
+    assert_eq!(disabled.status_code(), StatusCode::NOT_FOUND);
+    let unknown = fixture
+        .server
+        .get("/v1/admin/private-ca/trust-domains/missing-domain/crl")
+        .add_header("Authorization", format!("Bearer {human}"))
+        .await;
+    assert_eq!(unknown.status_code(), StatusCode::NOT_FOUND);
+    let invalid = fixture
+        .server
+        .get(&format!(
+            "/v1/admin/private-ca/trust-domains/{}/crl",
+            "x".repeat(256)
+        ))
+        .add_header("Authorization", format!("Bearer {human}"))
+        .await;
+    assert_eq!(invalid.status_code(), StatusCode::BAD_REQUEST);
+}
+
+async fn create_revoked_crl_certificate(
+    fixture: &Fixture,
+    human: &str,
+    trust_domain_id: &str,
+    label: &str,
+) -> String {
+    let profile = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/profiles",
+        human,
+        json!({
+            "trust_domain_id": trust_domain_id,
+            "name": format!("crl-profile-{label}"),
+            "version": 1,
+            "profile_type": "machine"
+        }),
+    )
+    .await;
+    let profile_id = profile["id"].as_str().expect("CRL profile id").to_owned();
+    fixture
+        .server
+        .post(&format!(
+            "/v1/admin/private-ca/profiles/{profile_id}/activate"
+        ))
+        .add_header("Authorization", format!("Bearer {human}"))
+        .await
+        .assert_status_ok();
+    let provider = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/issuers",
+        human,
+        json!({
+            "trust_domain_id": trust_domain_id,
+            "name": format!("crl-provider-{label}"),
+            "provider_type": "synthetic"
+        }),
+    )
+    .await;
+    let provider_id = provider["id"].as_str().expect("CRL provider id").to_owned();
+    let subject = format!("spiffe://{label}.test/workload/crl");
+    let enrollment = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/enrollments",
+        human,
+        json!({
+            "trust_domain_id": trust_domain_id,
+            "profile_id": profile_id,
+            "issuer_provider_id": provider_id,
+            "subject": subject,
+            "idempotency_key": format!("crl-enrollment-{label}")
+        }),
+    )
+    .await;
+    let enrollment_id = enrollment["id"]
+        .as_str()
+        .expect("CRL enrollment id")
+        .to_owned();
+    let order = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/orders",
+        human,
+        json!({
+            "enrollment_id": enrollment_id,
+            "request_digest": "33".repeat(32),
+            "idempotency_key": format!("crl-order-{label}")
+        }),
+    )
+    .await;
+    let order_id = order["id"].as_str().expect("CRL order id").to_owned();
+    let serial = format!("crl-serial-{label}");
+    let digest = "bb".repeat(32);
+    let now = Utc::now().naive_utc();
+    let issued = db::private_ca::record_issued_certificate(
+        &fixture.pool,
+        RecordCertificateParams {
+            order_id: &order_id,
+            serial_number: &serial,
+            certificate_sha256: &digest,
+            subject: &subject,
+            not_before: now - Duration::minutes(1),
+            not_after: now + Duration::hours(1),
+        },
+    )
+    .await
+    .expect("CRL certificate metadata must be recorded");
+    db::private_ca::revoke_certificate(
+        &fixture.pool,
+        keylo::models::RevokeCertificateParams {
+            certificate_id: &issued.id,
+            reason: "keyCompromise",
+        },
+    )
+    .await
+    .expect("CRL certificate metadata must be revoked")
+    .expect("CRL revocation must be recorded");
+    issued.id
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh PostgreSQL 17 database"]
 async fn private_ca_http_delivers_verified_pem_chain_without_private_material() {
     let fixture = setup().await;
     let human = human_token(&fixture).await;

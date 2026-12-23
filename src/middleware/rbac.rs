@@ -214,6 +214,7 @@ fn private_ca_permission(method: &Method, segments: &[&str]) -> Option<&'static 
         {
             Some(write)
         }
+        [resource_id, "crl"] if !resource_id.is_empty() && *method == Method::GET => Some(read),
         [resource_id, action]
             if !resource_id.is_empty() && *method == Method::POST && *action == "activate" =>
         {
@@ -717,6 +718,24 @@ mod operation_permission_tests {
         assert_eq!(
             admin_permission_for_request(&Method::GET, "/api/rbac/roles"),
             Some("admin.rbac.roles.read")
+        );
+    }
+
+    #[test]
+    fn maps_private_ca_crl_metadata_to_trust_domain_read_permission() {
+        assert_eq!(
+            admin_permission_for_request(
+                &Method::GET,
+                "/v1/admin/private-ca/trust-domains/domain-id/crl"
+            ),
+            Some("platform.private_ca.trust_domains.read")
+        );
+        assert_eq!(
+            admin_permission_for_request(
+                &Method::POST,
+                "/v1/admin/private-ca/trust-domains/domain-id/crl"
+            ),
+            None
         );
     }
 

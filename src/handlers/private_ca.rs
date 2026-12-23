@@ -9,9 +9,9 @@ use x509_parser::prelude::ASN1Time;
 use crate::db::private_ca as private_ca_db;
 use crate::errors::{is_unique_violation, AuthError};
 use crate::models::{
-    Claims, CreateCertificateOrderParams, CreateCertificateProfileParams, CreateEnrollmentParams,
-    CreateTrustDomainParams, RecordCertificateParams, RegisterIssuerProviderParams,
-    RevokeCertificateParams,
+    CertificateRevocationListSnapshot, Claims, CreateCertificateOrderParams,
+    CreateCertificateProfileParams, CreateEnrollmentParams, CreateTrustDomainParams,
+    RecordCertificateParams, RegisterIssuerProviderParams, RevokeCertificateParams,
 };
 use crate::private_ca_certificate_delivery::verify_certificate_delivery_artifact_for_issued_metadata_at;
 use crate::private_ca_certificate_http::verified_certificate_pem_response;
@@ -104,6 +104,18 @@ fn map_private_ca_error(error: anyhow::Error) -> AuthError {
     AuthError::DatabaseError(message)
 }
 
+fn map_private_ca_crl_error(error: anyhow::Error) -> AuthError {
+    let message = error.to_string();
+    match message.as_str() {
+        // Unknown and disabled trust domains have the same database result.
+        // Treat both as a missing resource so the endpoint does not disclose
+        // whether a disabled domain ever existed.
+        "private_ca_trust_domain_not_active" => AuthError::NotFound,
+        "private_ca_trust_domain_id_invalid" => AuthError::InvalidRequest(message),
+        _ => map_private_ca_error(error),
+    }
+}
+
 async fn audit(state: &AppState, event: &str, actor: &str, detail: &str) {
     if let Some(db) = state.db.as_deref() {
         if let Err(error) =
@@ -156,6 +168,22 @@ pub async fn get_trust_domain(
         .map_err(map_private_ca_error)?
         .ok_or(AuthError::NotFound)?;
     Ok(Json(row))
+}
+
+/// Return only the revocation metadata for one active trust domain.
+///
+/// The database query selects trust-domain scope, revocation identifiers,
+/// serials, certificate digests, timestamps and reasons. It never reads or
+/// returns DER, PEM, CSR or private-key material.
+pub async fn get_certificate_revocation_list_snapshot(
+    State(state): State<AppState>,
+    Path(trust_domain_id): Path<String>,
+) -> Result<Json<CertificateRevocationListSnapshot>, AuthError> {
+    let snapshot =
+        crate::db::list_certificate_revocation_list_snapshot(require_db(&state)?, &trust_domain_id)
+            .await
+            .map_err(map_private_ca_crl_error)?;
+    Ok(Json(snapshot))
 }
 
 pub async fn disable_trust_domain(
