@@ -65,6 +65,11 @@ def request(base, path, payload=None, token=None, status=200, cookie=None, metho
     return json.loads(response) if response and (content_type == "application/json" or content_type.endswith("+json")) else {}
 
 
+def public_error_code(body):
+    error = body.get("error")
+    return error if isinstance(error, str) and error.replace("_", "").isalnum() else "unknown"
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -118,7 +123,8 @@ def oauth_callback_result(base, provider, state, status, cookie=None, *, cancell
                    status=status, cookie=cookie)
 
 
-def check_oauth_authorization_contract(base, redis_command, admin_token):
+def check_oauth_authorization_contract(base, redis_command, machine_admin_token,
+                                       human_admin_token):
     """Check ordinary authorization redirects in the disposable Compose fixture.
 
     Never follow the provider redirect. This is an issuance contract test, not
@@ -132,7 +138,7 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
     def create_fixture(label, client_id, authorization_query="", scope="profile"):
         name = prefix + "-" + label
         redirect = "https://keylo.example.test/callback/" + name
-        created = request(base, "/api/oauth/providers", token=admin_token, payload={
+        created = request(base, "/api/oauth/providers", token=machine_admin_token, payload={
             "name": name,
             "client_id": client_id,
             "client_secret": secrets.token_urlsafe(24),
@@ -322,7 +328,8 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
             state, _, cookie = issue(name)
             check(cookie is not None, "Missing browser proof")
             updated = request(base, "/api/oauth/providers/" + provider_ids[name],
-                              payload={"scope": "profile email"}, token=admin_token, method="PUT")
+                              payload={"scope": "profile email"}, token=human_admin_token,
+                              method="PUT")
             check(updated.get("success") is True, "Synthetic provider revision update failed")
             browser = cookie.key + "=" + cookie.value
             key = "keylo:oauth:state:" + state
@@ -344,7 +351,7 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
                   "Missing lifecycle transaction cookies")
 
             disabled = request(base, provider_path, payload={"active": False},
-                               token=admin_token, method="PUT")
+                               token=human_admin_token, method="PUT")
             check(disabled.get("success") is True, "Synthetic provider disable failed")
             result = oauth_callback_result(
                 base, lifecycle_name, disabled_state, 400,
@@ -356,7 +363,7 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
                   "Disabled provider callback must consume its matched state")
 
             reenabled = request(base, provider_path, payload={"active": True},
-                                token=admin_token, method="PUT")
+                                token=human_admin_token, method="PUT")
             check(reenabled.get("success") is True, "Synthetic provider reenable failed")
             result = oauth_callback_result(
                 base, lifecycle_name, pending_state, 400,
@@ -383,7 +390,7 @@ def check_oauth_authorization_contract(base, redis_command, admin_token):
             state, _, cookie = issue(lifecycle_name)
             check(cookie is not None, "Missing replacement transaction cookie")
             deleted = request(base, "/api/oauth/providers/" + old_id,
-                              token=admin_token, method="DELETE")
+                              token=human_admin_token, method="DELETE")
             check(deleted.get("success") is True, "Synthetic provider deletion failed")
             replacement_name, _ = create_fixture("replacement", "fixture-replacement")
             check(replacement_name == lifecycle_name and provider_ids[lifecycle_name] != old_id,
@@ -710,8 +717,19 @@ def current_totp(seed):
     return step, f"{number % 1000000:06d}"
 
 
+def next_totp(seed, previous_step):
+    deadline = time.monotonic() + 35
+    while int(time.time()) // 30 <= previous_step:
+        check(time.monotonic() < deadline, "Fresh TOTP step unavailable")
+        time.sleep(1)
+    step, code = current_totp(seed)
+    check(step > previous_step, "TOTP replay")
+    return step, code
+
+
 def check_login_lockout(base, redis_command, postgres_query, session_gate, admin_token,
-                        user_credentials, admin_credentials):
+                        human_admin_credentials, human_admin_totp_seed,
+                        human_admin_last_totp_step, user_credentials, admin_credentials):
     """Exercise the real lock store with only disposable Compose principals."""
     client_id = "compose-lockout-" + uuid.uuid4().hex
     redirect = "https://client.example.test/callback"
@@ -722,11 +740,25 @@ def check_login_lockout(base, redis_command, postgres_query, session_gate, admin
     check(created.get("success") is True, "Synthetic OIDC client creation failed")
     service_id = "compose-service-lockout-" + uuid.uuid4().hex
     service_secret = secrets.token_urlsafe(32)
-    registered = request(base, "/v1/admin/services", token=admin_token, payload={
-        "service_id": service_id, "service_secret": service_secret,
+    service_payload = {
+        "service_id": service_id,
+        "service_secret": service_secret,
         "name": "Compose service lockout regression",
-        "allowed_scopes": ["read"], "allowed_audiences": ["fixture-api"],
-    })
+        "allowed_scopes": ["read"],
+        "allowed_audiences": ["fixture-api"],
+    }
+    machine_denied = request(base, "/v1/admin/services", token=admin_token,
+                             payload=service_payload, status=403)
+    check(machine_denied.get("error") == "insufficient_role"
+          and machine_denied.get("code") == 1014,
+          "Machine service creation must return the stable insufficient-role error")
+    human_admin_token = request(base, "/v1/auth/token", payload=human_admin_credentials)["access_token"]
+    _, proof_code = next_totp(human_admin_totp_seed, human_admin_last_totp_step)
+    proof = request(base, "/v1/user/mfa/verify", token=human_admin_token,
+                    payload={"totp_code": proof_code})["data"]
+    check(proof["method"] == "totp", "Named admin MFA proof failed before service fixture")
+    registered = request(base, "/v1/admin/services", token=human_admin_token,
+                         payload=service_payload)
     check(registered.get("service_id") == service_id, "Synthetic service registration failed")
     service_credentials = {"client_id": service_id, "client_secret": service_secret}
     wrong_secret = secrets.token_urlsafe(32)
@@ -1004,6 +1036,7 @@ def check_login_lockout(base, redis_command, postgres_query, session_gate, admin
     case("Redis incomplete threshold recovery", incomplete_transition, race_lock, race_fail)
     case("Redis inconsistent stale marker recovery", stale_marker, race_lock, race_fail)
     check(not failures, f"{len(failures)} lockout regression cases failed")
+    return human_admin_token
 
 
 def verify(image):
@@ -1015,6 +1048,9 @@ def verify(image):
         env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
         admin_fixture = secrets.token_urlsafe(24) + "Aa1!"
         user_fixture = secrets.token_urlsafe(24) + "Aa1!"
+        human_admin_username = "compose-human-" + uuid.uuid4().hex[:12]
+        human_admin_email = human_admin_username + "@example.test"
+        human_admin_password = secrets.token_urlsafe(24) + "Aa1!"
         # Supply a generated credential to the existing fixture generator.
         # Keep it only in memory after the generator consumes the input.
         redis_fixture = secrets.token_urlsafe(32)
@@ -1127,6 +1163,16 @@ def verify(image):
         service["ports"] = [{"target": 2345, "published": "0",
                              "host_ip": "127.0.0.1", "protocol": "tcp"}]
         runtime = work / "compose.runtime.json"
+        human_admin_environment = {
+            "ENABLE_SUPER_ADMIN_BOOTSTRAP": "true",
+            "SUPER_ADMIN_USERNAME": human_admin_username,
+            "SUPER_ADMIN_EMAIL": human_admin_email,
+            "SUPER_ADMIN_PASSWORD": human_admin_password,
+        }
+        service["environment"].update(human_admin_environment)
+        service["environment"]["MFA_REQUIRE_FOR_ADMINS"] = "true"
+        migration_service["environment"].update(human_admin_environment)
+        migration_service["environment"]["MFA_REQUIRE_FOR_ADMINS"] = "true"
         runtime.write_text(json.dumps(config), encoding="utf-8")
         runtime.chmod(0o600)
         compose[-1] = str(runtime)
@@ -1208,6 +1254,49 @@ def verify(image):
             admin = request(base, "/v1/admin/token", payload={
                 "client_id": ADMIN_ID, "client_secret": admin_fixture,
             })["access_token"]
+
+            next_kid = "compose-rotation-" + uuid.uuid4().hex[:12]
+            request(base, "/v1/admin/security/jwt-keys/rotate", token=admin,
+                    payload={"key_id": next_kid, "overlap_seconds": 900}, status=403)
+            check(keys(base) == before, "Machine admin token changed the signing key set")
+
+            human = request(base, "/v1/auth/token", payload={
+                "client_id": human_admin_username, "client_secret": human_admin_password,
+            })["access_token"]
+            human_denied = request(base, "/v1/admin/security/jwt-keys/rotate", token=human,
+                                   payload={"key_id": next_kid, "overlap_seconds": 900},
+                                   status=403)
+            check(human_denied.get("error") == "mfa_enrollment_required",
+                  "Named platform admin without an MFA factor must be denied")
+            check(keys(base) == before, "Unenrolled named admin changed the signing key set")
+
+            human_enrollment = request(base, "/v1/user/mfa/totp/enroll", payload={},
+                                       token=human)["data"]
+            human_step, human_code = current_totp(human_enrollment["manual_entry_key"])
+            human_enabled = request(base, "/v1/user/mfa/totp/verify", token=human,
+                                    payload={"code": human_code})["data"]
+            check(human_enabled["enabled"] is True and len(human_enabled["recovery_codes"]) == 10,
+                  "Named admin MFA enrollment failed")
+            pending_mfa_denied = request(base, "/v1/admin/security/jwt-keys/rotate", token=human,
+                                         payload={"key_id": next_kid, "overlap_seconds": 900},
+                                         status=403)
+            check(pending_mfa_denied.get("error") == "mfa_required",
+                  "Enabled but unverified named admin must be denied")
+            check(keys(base) == before, "Unverified named admin changed the signing key set")
+            human_proof_step, fresh_human_code = next_totp(
+                human_enrollment["manual_entry_key"], human_step)
+            recent_mfa = request(base, "/v1/user/mfa/verify", token=human,
+                                 payload={"totp_code": fresh_human_code})["data"]
+            check(recent_mfa["method"] == "totp", "Named admin recent MFA verification failed")
+
+            other_human = request(base, "/v1/auth/token", payload={
+                "client_id": human_admin_username, "client_secret": human_admin_password,
+            })["access_token"]
+            unbound_denied = request(base, "/v1/admin/security/jwt-keys/rotate", token=other_human,
+                                     payload={"key_id": next_kid, "overlap_seconds": 900},
+                                     status=403)
+            check(keys(base) == before, "Unbound MFA token changed the signing key set")
+
             username = "compose-fixture-" + uuid.uuid4().hex[:12]
             request(base, "/v1/auth/register", payload={
                 "username": username, "email": username + "@example.test", "password": user_fixture,
@@ -1221,10 +1310,18 @@ def verify(image):
                               payload={"code": code})["data"]
             check(enabled["enabled"] is True and len(enabled["recovery_codes"]) == 10,
                   "MFA enrollment failed before restart")
-            next_kid = "compose-rotation-" + uuid.uuid4().hex[:12]
-            rotation = request(base, "/v1/admin/security/jwt-keys/rotate", token=admin,
-                               payload={"key_id": next_kid, "overlap_seconds": 900})["data"]
+            rotation_response = request(base, "/v1/admin/security/jwt-keys/rotate", token=human,
+                                        payload={"key_id": next_kid, "overlap_seconds": 900},
+                                        status=(200, 403))
+            unbound_error = public_error_code(unbound_denied)
+            rotation_error = public_error_code(rotation_response)
+            check(unbound_error == "mfa_required" and "data" in rotation_response,
+                  "MFA-bound rotation failed: unbound token error=" + unbound_error
+                  + ", verified token error=" + rotation_error)
+            rotation = rotation_response["data"]
             check(rotation["active_key_id"] == next_kid, "Signing key rotation failed")
+            print("Production signing-key rotation rejects machine and unverified tokens, then accepts bound human MFA",
+                  flush=True)
             rotated = keys(base)
             check(set(rotated) == {initial_kid, next_kid}, "Wrong rotated JWKS")
             check(rotated[initial_kid] == before[initial_kid], "Passive public key changed")
@@ -1304,12 +1401,7 @@ def verify(image):
             print("Production process restarts after operator rollback with restored active and passive keys", flush=True)
             # Verify the enabled factor from its persisted encrypted seed,
             # without replaying the enrollment's TOTP time step.
-            deadline = time.monotonic() + 35
-            while int(time.time()) // 30 <= step:
-                check(time.monotonic() < deadline, "Fresh TOTP step unavailable")
-                time.sleep(1)
-            fresh_step, fresh_code = current_totp(enrollment["manual_entry_key"])
-            check(fresh_step > step, "TOTP replay")
+            fresh_step, fresh_code = next_totp(enrollment["manual_entry_key"], step)
             proof = request(base, "/v1/user/mfa/verify", token=user,
                             payload={"totp_code": fresh_code})["data"]
             check(proof["method"] == "totp", "Persisted MFA seed verification failed")
@@ -1683,11 +1775,19 @@ def verify(image):
                                           "Remove only synthetic expiry fixtures")
             ready(base)
             print("Production Redis command failure and counter recovery matrix passed", flush=True)
-            check_login_lockout(base, redis_fixture_command, postgres_query, session_gate,
-                                recovered_admin, user_credentials, admin_credentials)
+            human_admin_credentials = {
+                "client_id": human_admin_username,
+                "client_secret": human_admin_password,
+            }
+            lockout_human_admin_token = check_login_lockout(
+                base, redis_fixture_command, postgres_query, session_gate, recovered_admin,
+                human_admin_credentials, human_enrollment["manual_entry_key"], human_proof_step,
+                user_credentials, admin_credentials,
+            )
             ready(base)
             print("Production Redis login lockout matrix passed", flush=True)
-            check_oauth_authorization_contract(base, redis_fixture_command, recovered_admin)
+            check_oauth_authorization_contract(
+                base, redis_fixture_command, recovered_admin, lockout_human_admin_token)
             ready(base)
         except Exception:
             report_failure()
