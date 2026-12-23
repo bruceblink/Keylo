@@ -66,6 +66,8 @@ pub mod private_ca_signer;
 #[cfg(unix)]
 pub mod private_ca_signer_client;
 #[cfg(unix)]
+pub mod private_ca_signer_execution;
+#[cfg(unix)]
 pub mod private_ca_signer_ipc;
 #[cfg(unix)]
 pub mod private_ca_signer_service;

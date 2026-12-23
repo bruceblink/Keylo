@@ -293,7 +293,13 @@ fn validate_external_request_policy(
     Ok(())
 }
 
-fn validate_request_binding(
+/// Validate that a server-side signing request is bound to the verified CSR
+/// metadata before any signer boundary is called.
+///
+/// This check compares only the subject and SPKI SHA-256 metadata. Callers
+/// must run it before opening a signer IPC request so a mismatched request
+/// cannot reach the signer process.
+pub fn validate_request_binding(
     sign_request: &CertificateSignRequest,
     verified_request: &VerifiedCertificateRequest,
 ) -> Result<(), CertificateIssuanceError> {
