@@ -48,6 +48,7 @@ pub mod private_ca_crl_refresh_execution;
 pub mod private_ca_crl_refresh_executor;
 pub mod private_ca_crl_scheduler;
 pub mod private_ca_crl_signer;
+pub mod private_ca_crl_worker;
 pub mod private_ca_csr;
 pub mod private_ca_csr_extensions;
 pub mod private_ca_external_issuance;
