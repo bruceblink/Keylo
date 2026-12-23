@@ -966,13 +966,19 @@ async function main() {
       writeStatus('Serve mode is ready. Type stop or press Ctrl+C to remove the isolated services.');
       process.stdin.setEncoding('utf8');
       let stdinBuffer = '';
-      process.stdin.on('data', (chunk) => {
+      const onStdinData = (chunk) => {
         stdinBuffer += chunk;
         const lines = stdinBuffer.split(/\r?\n/);
         stdinBuffer = lines.pop() ?? '';
         if (lines.some((line) => line.trim().toLowerCase() === 'stop')) requestServeStop();
-      });
-      await waitForShutdown();
+      };
+      process.stdin.on('data', onStdinData);
+      try {
+        await waitForShutdown();
+      } finally {
+        process.stdin.removeListener('data', onStdinData);
+        process.stdin.pause();
+      }
       exitCode = requestedSignal ? signalExitCode() : 0;
     } else {
       const mailpitURL = `http://127.0.0.1:${state.mailpitPort}`;
