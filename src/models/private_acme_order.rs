@@ -4,7 +4,12 @@ use serde_json::Value;
 use sqlx::FromRow;
 
 pub const PRIVATE_ACME_ORDER_STATUS_PENDING: &str = "pending";
+pub const PRIVATE_ACME_ORDER_STATUS_READY: &str = "ready";
+pub const PRIVATE_ACME_ORDER_STATUS_INVALID: &str = "invalid";
 pub const PRIVATE_ACME_AUTHORIZATION_STATUS_PENDING: &str = "pending";
+pub const PRIVATE_ACME_AUTHORIZATION_STATUS_VALID: &str = "valid";
+pub const PRIVATE_ACME_AUTHORIZATION_STATUS_INVALID: &str = "invalid";
+pub const PRIVATE_ACME_AUTHORIZATION_STATUS_EXPIRED: &str = "expired";
 
 /// One explicit, time-bounded DNS permission for an ACME account.
 #[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
@@ -92,4 +97,19 @@ pub struct CreatePrivateAcmeOrderParams<'a> {
     pub account_id: &'a str,
     pub idempotency_key: &'a str,
     pub names: &'a [PrivateAcmeRequestedName<'a>],
+}
+
+/// Client-visible order input. Grant and issuer identifiers stay server-selected.
+#[derive(Clone, Copy)]
+pub struct CreatePrivateAcmeProtocolOrderParams<'a> {
+    pub trust_domain_id: &'a str,
+    pub account_id: &'a str,
+    pub dns_names: &'a [String],
+}
+
+/// Result accepted from a completed DNS control check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrivateAcmeAuthorizationOutcome {
+    Valid,
+    Invalid,
 }

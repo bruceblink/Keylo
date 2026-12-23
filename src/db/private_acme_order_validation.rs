@@ -24,6 +24,16 @@ struct CanonicalOrderRequest<'a> {
     names: Vec<(&'a str, &'a str)>,
 }
 
+#[derive(Serialize)]
+struct CanonicalProtocolOrderRequest<'a> {
+    trust_domain_id: &'a str,
+    account_id: &'a str,
+    profile_id: &'a str,
+    profile_version: i64,
+    issuer_provider_id: &'a str,
+    dns_names: Vec<&'a str>,
+}
+
 pub(super) fn canonical_dns_name(value: &str) -> Result<String> {
     ensure!(
         value.len() >= 3 && value.len() <= 253 && value == value.to_ascii_lowercase(),
@@ -116,6 +126,25 @@ pub(super) fn order_request_digest(
             .iter()
             .map(|name| (name.dns_name.as_str(), name.grant_id.as_str()))
             .collect(),
+    };
+    Ok(hex::encode(Sha256::digest(serde_json::to_vec(&canonical)?)))
+}
+
+pub(super) fn protocol_order_request_digest(
+    trust_domain_id: &str,
+    account_id: &str,
+    profile_id: &str,
+    profile_version: i64,
+    issuer_provider_id: &str,
+    names: &[PreparedName],
+) -> Result<String> {
+    let canonical = CanonicalProtocolOrderRequest {
+        trust_domain_id,
+        account_id,
+        profile_id,
+        profile_version,
+        issuer_provider_id,
+        dns_names: names.iter().map(|name| name.dns_name.as_str()).collect(),
     };
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(&canonical)?)))
 }

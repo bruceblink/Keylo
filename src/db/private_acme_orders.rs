@@ -25,7 +25,7 @@ use validation::{
 pub(super) const DNS_GRANT_COLUMNS: &str =
     "id, tenant_id, organization_id, trust_domain_id, account_id, profile_id, profile_version, \
      issuer_provider_id, dns_name, approval_reference, approved_by, approved_at, expires_at, created_at";
-const ORDER_COLUMNS: &str =
+pub(super) const ORDER_COLUMNS: &str =
     "id, tenant_id, organization_id, trust_domain_id, account_id, profile_id, profile_version, \
      issuer_provider_id, request_digest, idempotency_key, names_snapshot, status, expires_at, created_at, updated_at";
 const ORDER_NAME_COLUMNS: &str =
@@ -395,7 +395,7 @@ async fn validate_existing_order(
     Ok(())
 }
 
-async fn insert_order_names(
+pub(super) async fn insert_order_names(
     transaction: &mut Transaction<'_, Postgres>,
     order: &PrivateAcmeOrder,
     names: &[PreparedName],
@@ -425,7 +425,7 @@ async fn insert_order_names(
     Ok(())
 }
 
-async fn load_order_names(
+pub(super) async fn load_order_names(
     transaction: &mut Transaction<'_, Postgres>,
     order_id: &str,
 ) -> Result<Vec<PrivateAcmeOrderName>> {
