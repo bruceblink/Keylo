@@ -9,12 +9,15 @@ use axum::serve::Listener;
 use keylo::{
     machine_mtls_listener::{MachineMtlsListener, MachineMtlsListenerConfigHandle},
     mtls::{MtlsConfig, MtlsSettings},
+    mtls_trust_bundle_listener_apply::apply_trust_bundle_snapshot_to_listener_handle,
+    mtls_trust_bundle_runtime::MachineTrustBundleRuntime,
 };
 use rustls::{
     client::ClientConfig,
     pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer, ServerName},
     RootCertStore,
 };
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     net::{IpAddr, SocketAddr},
@@ -284,13 +287,25 @@ async fn explicit_server_config_swap_only_changes_future_handshakes() {
         .expect("old connection remains readable");
     assert_eq!(&old_data, b"old");
 
-    config_handle
-        .replace_server_config(server_config(
-            &server_certificate,
-            &server_key,
-            &client_ca_b,
-        ))
-        .expect("handle config replacement must succeed");
+    let client_b_bundle = fs::read(&client_ca_b).expect("client B CA must be readable");
+    let runtime = MachineTrustBundleRuntime::new();
+    runtime
+        .publish(
+            1,
+            "machine",
+            "example.test",
+            &client_b_bundle,
+            Some(&hex::encode(Sha256::digest(&client_b_bundle))),
+            Some(1),
+        )
+        .expect("client B trust bundle must publish");
+    apply_trust_bundle_snapshot_to_listener_handle(
+        &runtime,
+        &server_certificate,
+        &server_key,
+        &config_handle,
+    )
+    .expect("handle snapshot application must succeed");
 
     let accept_task = tokio::spawn(async move { listener.accept().await });
     let old_client =

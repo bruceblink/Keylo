@@ -7,7 +7,9 @@
 use std::{fmt, path::Path};
 
 use crate::{
-    machine_mtls_listener::{MachineMtlsListener, MachineMtlsListenerError},
+    machine_mtls_listener::{
+        MachineMtlsListener, MachineMtlsListenerConfigHandle, MachineMtlsListenerError,
+    },
     mtls_trust_bundle_runtime::{
         MachineTrustBundleRuntime, TrustBundleRuntimeError, TrustBundleVersionMetadata,
     },
@@ -23,6 +25,31 @@ pub enum TrustBundleListenerApplyError {
     SnapshotUnavailable,
     ServerConfig(TrustBundleServerConfigError),
     Listener(MachineMtlsListenerError),
+}
+
+pub(crate) trait TrustBundleListenerConfigTarget {
+    fn replace_server_config(
+        &self,
+        server_config: std::sync::Arc<rustls::ServerConfig>,
+    ) -> Result<(), MachineMtlsListenerError>;
+}
+
+impl TrustBundleListenerConfigTarget for MachineMtlsListener {
+    fn replace_server_config(
+        &self,
+        server_config: std::sync::Arc<rustls::ServerConfig>,
+    ) -> Result<(), MachineMtlsListenerError> {
+        MachineMtlsListener::replace_server_config(self, server_config)
+    }
+}
+
+impl TrustBundleListenerConfigTarget for MachineMtlsListenerConfigHandle {
+    fn replace_server_config(
+        &self,
+        server_config: std::sync::Arc<rustls::ServerConfig>,
+    ) -> Result<(), MachineMtlsListenerError> {
+        MachineMtlsListenerConfigHandle::replace_server_config(self, server_config)
+    }
 }
 
 impl fmt::Display for TrustBundleListenerApplyError {
@@ -58,6 +85,35 @@ pub fn apply_trust_bundle_snapshot_to_listener(
     server_private_key_path: &Path,
     listener: &MachineMtlsListener,
 ) -> Result<TrustBundleVersionMetadata, TrustBundleListenerApplyError> {
+    apply_trust_bundle_snapshot_to_config_target(
+        runtime,
+        server_certificate_path,
+        server_private_key_path,
+        listener,
+    )
+}
+
+/// Apply the runtime snapshot through a cloneable listener configuration handle.
+pub fn apply_trust_bundle_snapshot_to_listener_handle(
+    runtime: &MachineTrustBundleRuntime,
+    server_certificate_path: &Path,
+    server_private_key_path: &Path,
+    handle: &MachineMtlsListenerConfigHandle,
+) -> Result<TrustBundleVersionMetadata, TrustBundleListenerApplyError> {
+    apply_trust_bundle_snapshot_to_config_target(
+        runtime,
+        server_certificate_path,
+        server_private_key_path,
+        handle,
+    )
+}
+
+pub(crate) fn apply_trust_bundle_snapshot_to_config_target<T: TrustBundleListenerConfigTarget>(
+    runtime: &MachineTrustBundleRuntime,
+    server_certificate_path: &Path,
+    server_private_key_path: &Path,
+    target: &T,
+) -> Result<TrustBundleVersionMetadata, TrustBundleListenerApplyError> {
     let snapshot = runtime
         .snapshot()
         .map_err(TrustBundleListenerApplyError::Runtime)?
@@ -68,7 +124,7 @@ pub fn apply_trust_bundle_snapshot_to_listener(
         &snapshot,
     )
     .map_err(TrustBundleListenerApplyError::ServerConfig)?;
-    listener
+    target
         .replace_server_config(server_config)
         .map_err(TrustBundleListenerApplyError::Listener)?;
     Ok(snapshot.metadata)

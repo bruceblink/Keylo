@@ -11,11 +11,13 @@ use std::{path::PathBuf, time::Duration};
 use tokio::{sync::watch, time::interval};
 
 use crate::{
-    machine_mtls_listener::MachineMtlsListener,
+    machine_mtls_listener::{MachineMtlsListener, MachineMtlsListenerConfigHandle},
     mtls_trust_bundle_file::{
         publish_trust_bundle_file_candidate, read_trust_bundle_file, TrustBundleFileError,
     },
-    mtls_trust_bundle_listener_apply::apply_trust_bundle_snapshot_to_listener,
+    mtls_trust_bundle_listener_apply::{
+        apply_trust_bundle_snapshot_to_config_target, TrustBundleListenerConfigTarget,
+    },
     mtls_trust_bundle_runtime::MachineTrustBundleRuntime,
     mtls_trust_bundle_server::build_machine_server_config_from_snapshot,
 };
@@ -41,6 +43,30 @@ pub async fn watch_trust_bundle_file_and_apply_listener(
     runtime: MachineTrustBundleRuntime,
     config: TrustBundleFileListenerConfig,
     listener: &MachineMtlsListener,
+    shutdown: watch::Receiver<bool>,
+) -> Result<(), TrustBundleFileError> {
+    watch_trust_bundle_file_and_apply_target(runtime, config, listener, shutdown).await
+}
+
+/// Poll a PEM/manifest pair and apply accepted snapshots through a detached
+/// listener configuration handle.
+///
+/// The handle shares only the listener acceptor state. It can be moved into a
+/// lifecycle task without borrowing or taking ownership of the Axum TCP
+/// listener. Existing connections remain on their original TLS configuration.
+pub async fn watch_trust_bundle_file_and_apply_listener_handle(
+    runtime: MachineTrustBundleRuntime,
+    config: TrustBundleFileListenerConfig,
+    handle: MachineMtlsListenerConfigHandle,
+    shutdown: watch::Receiver<bool>,
+) -> Result<(), TrustBundleFileError> {
+    watch_trust_bundle_file_and_apply_target(runtime, config, &handle, shutdown).await
+}
+
+async fn watch_trust_bundle_file_and_apply_target<T: TrustBundleListenerConfigTarget>(
+    runtime: MachineTrustBundleRuntime,
+    config: TrustBundleFileListenerConfig,
+    target: &T,
     mut shutdown: watch::Receiver<bool>,
 ) -> Result<(), TrustBundleFileError> {
     if config.poll_interval.is_zero() {
@@ -102,11 +128,11 @@ pub async fn watch_trust_bundle_file_and_apply_listener(
                     tracing::warn!(error = %error, "trust bundle file publication rejected for machine listener");
                     continue;
                 }
-                if let Err(error) = apply_trust_bundle_snapshot_to_listener(
+                if let Err(error) = apply_trust_bundle_snapshot_to_config_target(
                     &runtime,
                     &config.server_certificate_path,
                     &config.server_private_key_path,
-                    listener,
+                    target,
                 ) {
                     match runtime.restore_snapshot_if_current(version, previous) {
                         Ok(true) => tracing::warn!(error = %error, "trust bundle snapshot apply rejected; previous runtime and listener state retained"),
