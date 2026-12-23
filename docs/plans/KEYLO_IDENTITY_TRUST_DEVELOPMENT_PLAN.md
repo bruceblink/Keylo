@@ -249,7 +249,7 @@ T4.2 合成结果边界已完成：`src/private_ca_synthetic_signer.rs` 提供 `
 
 本次追加 T4.2 Unix signer peer UID allowlist 边界：`serve_one_for_users` 要求非空 UID allowlist，并在读取请求前使用 Linux `SO_PEERCRED` 或 macOS `getpeereid` 核对当前连接的有效用户 ID；空 allowlist 返回 `private_ca_signer_ipc_peer_identity_allowlist_empty`，不在 allowlist 的对端返回 `private_ca_signer_ipc_peer_identity_mismatch`，listener 仍可复用。`tests/private_ca_signer_ipc.rs` 现有测试外新增 allowlist 成功、空 allowlist、错误 allowlist 和 listener 复用测试，目标命令结果为 13/13。该切片仍只覆盖同一主机的 Unix 身份 allowlist，不配置跨用户 ACL 或服务账户运行环境，不提供跨主机认证、Windows named pipe、进程沙箱、故障恢复或 KMS/HSM。
 
-IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙箱，也不提供跨主机认证；`bind_private_socket` 已设置 `0600` owner-only 权限并只处理当前用户拥有的 stale Unix socket，`serve_one_for_user` 提供 opt-in 的同主机 peer euid 检查。部署调用方必须把 socket 放在受限目录中，配置仅 control-plane 与 signer 服务账户可访问的 ACL，让 signer 运行在独立进程和最小权限账户中，并禁止把该 Unix socket 暴露为网络 listener。当前未验证 socket ACL/进程隔离、跨用户/跨主机认证、操作系统或硬件故障恢复、真实 CA 私钥保护、RootCertStore、生产 PEM/DER 交付或 KMS/HSM provider 互操作；这些检查仍是下一项 T4.2 验收范围。
+IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙箱，也不提供跨主机认证；`bind_private_socket` 已设置 `0600` owner-only 权限并只处理当前用户拥有的 stale Unix socket，`serve_one_for_user`/`serve_one_for_users` 提供 opt-in 的同主机 peer euid/UID allowlist 检查。部署调用方必须把 socket 放在受限目录中，配置仅 control-plane 与 signer 服务账户可访问的 ACL，让 signer 运行在独立进程和最小权限账户中，并禁止把该 Unix socket 暴露为网络 listener。当前未验证 socket ACL/进程隔离、跨用户/跨主机认证、操作系统或硬件故障恢复、真实 CA 私钥保护、RootCertStore、生产 PEM/DER 交付或 KMS/HSM provider 互操作；这些检查仍是下一项 T4.2 验收范围。
 
 本次追加 T4.2 signer socket 父目录权限边界：`bind_private_socket` 在绑定前检查父路径是当前用户拥有的目录，并拒绝任何 group/other 权限；普通文件、符号链接、公开目录和非目录父路径返回稳定错误，受限 `0700` 目录保持正常绑定。`tests/private_ca_signer_socket.rs` 7/7 通过，覆盖 `0600` socket、stale socket、占位路径保护、父目录模式和非目录父路径。该检查只覆盖当前 Unix 主机的文件模式和 euid，不配置服务账户、ACL、沙箱、跨主机认证、Windows named pipe 或故障恢复。
 
