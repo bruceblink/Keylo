@@ -1,6 +1,6 @@
 # Keylo 与 Keystone Phoenix 合并迁移开发计划
 
-日期：2026-12-23。状态：K0–K10 历史迁移与 rc.2 发布记录已冻结；后续身份与信任路线以源码功能基线 `c170230` 的开发计划为准；当前文档 HEAD 为 `20eae78`。本文不表示生产切换或消费者迁移已授权。
+日期：2026-12-23。状态：K0–K10 历史迁移与 rc.2 发布记录已冻结；后续身份与信任路线以源码功能基线 `c170230` 的开发计划为准；当前文档 HEAD 为 `a14334f`。本文不表示生产切换或消费者迁移已授权。
 唯一长期产品仓库：bruceblink/Keylo。Keystone Phoenix 即日起冻结新增功能，进入受限迁移维护；迁移完成后归档，不再作为独立产品维护。本文与[总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)共同构成目标研发基线，不构成生产切换或发布授权。
 
 2026-12-23 修订：本文件保留 K0–K11 的历史、迁移与发布边界。新增研发由[身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)及[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)调度；源码功能基线已推进到 T5.40，但 T5.40 fresh PostgreSQL 17 signer-client issuance 验收未收口，T5.41+、T6、T7 仍按依赖顺序等待，K11 实际消费者迁移不启动。Keylo 是全新设计，不实现 Keystone 历史接口兼容层；历史记录与 fixture 中的兼容、适配词汇仅记录原有证据或接入差异，不构成新产品实现要求。保留安全语义、可恢复性和标准协议；未来对消费者采用标准 Keylo 接口约定重新接入、明确退役或继续 defer/manual-review。生产变更须独立批准。

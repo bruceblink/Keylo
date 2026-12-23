@@ -15,7 +15,7 @@
 
 命名规则：使用 IAM、PKI、CA、PEP、PDP、TLS、mTLS、SPIFFE、ACME 的标准缩写；使用 `Principal` 表示稳定主体，使用 `certificate` 表示可轮换凭据，使用 `TrustDomain` 表示信任范围。文中“控制平面”只表示注册、策略和审计职责，“数据平面”只表示连接和业务请求处理职责。
 
-日期：2026-12-23。审查基线：文档 HEAD `20eae78`；源码功能基线 `c170230`；`main` 与 `origin/main` 已同步到 `20eae78`。状态：T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40 适配器已实现，但 fresh PostgreSQL 17 数据库验收未执行；T5.41+、T6、T7 仍为后续路线，K11 保持未启动。
+日期：2026-12-23。审查基线：文档 HEAD `a14334f`；源码功能基线 `c170230`；`main` 与 `origin/main` 已同步到 `a14334f`。状态：T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40 适配器已实现，但 fresh PostgreSQL 17 数据库验收未执行；T5.41+、T6、T7 仍为后续路线，K11 保持未启动。
 
 ## 1. 产品定位和非目标
 
@@ -60,7 +60,7 @@ T4.1 已接入独立的 human admin private CA HTTP 路由组：`human_admin_pri
 
 源码功能基线 `c170230` 已实现 T5.33–T5.40 的 Unix signer client、peer UID 检查、CRL execution/worker 接线、freshness policy，以及 certificate signer client 到 verified issuance metadata 的适配器。`submit_verified_certificate_issuance_with_signer_client` 先执行 subject/SPKI request binding，再调用受保护的 `PrivateCaSignerClient`，最后复用已有的 `submit_verified_certificate_issuance` 完成 policy、CSR extension、public artifact、validity 和 external-provider metadata transaction。适配器只传递 metadata；它不读取或持有 CSR、DER、PEM、private key 或 signer credentials。
 
-T5.40 当前状态是“实现完成，数据库验收未完成”。`tests/private_ca_signer_execution.rs` 只有 6 个非 ignored 目标测试，覆盖 IPC round-trip、binding preflight、missing socket retryability 和 wrong peer UID；没有 `TEST_DATABASE_URL` 或 fresh PostgreSQL 17 success/pending→issued 测试。因此 exact replay、serial/digest mismatch、provider/policy/extension failure、数据库事务边界和 public metadata allowlist 仍未验证。lazy pool、编译、`--no-run` 或静态阅读不能替代该验收。
+T5.40 当前状态是“实现完成，数据库验收未完成”。`tests/private_ca_signer_execution.rs` 普通执行测试 6/6 通过，覆盖 IPC round-trip、binding preflight、missing socket retryability 和 wrong peer UID；新增 `tests/private_ca_signer_issuance_acceptance.rs` 的 1 个显式 ignored fresh PostgreSQL 17 acceptance，覆盖 pending→issued、exact replay、serial/digest mismatch、wrong peer 和 public metadata allowlist。当前 `TEST_DATABASE_URL` 未提供，因此该数据库验收未执行；provider/policy/extension failure 和数据库事务边界仍未验证。lazy pool、编译、`--no-run` 或静态阅读不能替代该验收。
 
 T5.41+ 必须按顺序先补 fresh `postgres:17-alpine` acceptance，再补失败/事务矩阵，最后才评审 renewal scheduler 到 signer client 的接线和 machine certificate rotation。任何拒绝改变 order/issued 状态、replay 产生重复记录、错误分类允许不安全重试、peer UID/owner-only socket 未通过、敏感材料进入结果或日志，均停止当前切片。T5.41+ 不能把 test-only OpenSSL、Unix socket 或本机 Docker 证据写成生产 signer/CA/KMS/HSM 能力。
 
