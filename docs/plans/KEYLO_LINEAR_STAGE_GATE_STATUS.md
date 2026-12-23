@@ -1,6 +1,6 @@
 # Keylo 线性阶段验收状态
 
-2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前文档 HEAD 为 `a14334f`，源码功能基线为 `c170230`，`main` 与 `origin/main` 已同步到 `a14334f`。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成。普通 execution 测试 6/6，private_ca_signer_issuance_acceptance.rs 的 fresh PostgreSQL 17 ignored acceptance 1/1 通过，容器 postgres:17-alpine host 55441，覆盖 pending→issued、exact replay、serial/digest mismatch、wrong peer 和 public metadata allowlist。下一步为 T5.42 failure and transaction matrix。T5.41+、T6、T7 尚未开始；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
+2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前文档 HEAD 为 `e271565`，源码功能基线为 `c170230`，`main` 与 `origin/main` 已同步到 `e271565`。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成。普通 execution 测试 6/6，private_ca_signer_issuance_acceptance.rs 的 fresh PostgreSQL 17 ignored acceptance 1/1 通过，容器 postgres:17-alpine host 55441，覆盖 pending→issued、exact replay、serial/digest mismatch、wrong peer 和 public metadata allowlist。下一步为 T5.42 failure and transaction matrix。T5.41+、T6、T7 尚未开始；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
 
 ## 术语和状态规则
 
@@ -16,7 +16,7 @@
 2. Rust 测试、格式检查和 Clippy 只能证明它们覆盖的范围。它们不能替代生产或外部证据。
 3. 阶段存在未完成项时，继续修复当前阶段或等待证据，不用下一阶段的代码掩盖缺口。
 4. 计划需要修改时，先核实当前事实和退出条件，再更新计划。计划更新不能自动授予生产切换权限。
-5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足；后续身份与信任路线当前停在 T5.40 数据库验收，不因局部测试通过而进入 T5.41+、T6 或 T7。生产、历史迁移、K11 及其他外部边界保持独立。
+5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足；后续身份与信任路线当前线性主线已完成 T5.40/T5.41，下一项 T5.42 failure and transaction matrix，不因局部测试通过而进入 T5.41+、T6 或 T7。生产、历史迁移、K11 及其他外部边界保持独立。
 
 ## 当前线性位置
 
