@@ -62,6 +62,7 @@ pub mod redis_lock_migration_journal;
 pub mod redis_rate_migration_journal;
 pub mod redis_state_migration;
 pub mod routes;
+pub mod scheduler_backoff;
 pub mod scheduler_runtime;
 pub mod scheduler_worker;
 pub mod security_state_key;
