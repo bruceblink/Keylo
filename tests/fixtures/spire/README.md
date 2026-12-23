@@ -4,7 +4,8 @@ This fixture is a disposable SPIRE 1.17.0 lab. It uses the official GHCR
 images, a `join_token` node attestor, the Unix workload attestor, and the Unix
 SPIFFE Workload API socket. The smoke script creates a temporary CA and join
 token, starts the server and agent, registers one workload, and fetches an
-X.509-SVID and bundle.
+X.509-SVID and bundle. The mTLS acceptance script registers two workloads and
+uses their SVIDs with the Keylo machine mTLS listener.
 
 The fixture deliberately stops at consuming an external SPIFFE identity. Keylo
 does not implement or expose a SPIFFE Workload API server here. The generated
@@ -22,6 +23,18 @@ The script validates the Compose file, starts the server and agent with their
 Unix API sockets, registers one workload, fetches its X.509-SVID and bundle,
 checks the SPIFFE URI SAN, verifies the certificate chain with OpenSSL, and
 removes the temporary Compose project and runtime files.
+
+Run the dual workload mTLS acceptance from the repository root:
+
+```sh
+scripts/spire_mtls_multi_workload_acceptance.sh
+```
+
+The mTLS script registers two workloads, fetches and selects both SVIDs by URI
+SAN, performs TLS 1.3 mutual handshakes through `MachineMtlsListener`, checks
+bidirectional I/O and distinct connection identities, and rejects an unrelated
+client CA and an invalid URI SAN. It removes temporary certificates, runtime
+files, containers, and volumes after success or failure.
 
 Basic fixture inspection commands from this directory:
 
