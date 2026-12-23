@@ -1,0 +1,113 @@
+//! Freshness policy checks for already verified public CRL metadata.
+//!
+//! This module uses Unix seconds and bounded integer arithmetic. It does not
+//! parse or generate DER, access a database, call a signer, or persist bytes.
+
+use std::{error::Error, fmt};
+
+use crate::private_ca_crl_artifact::{CrlArtifactMetadata, VerifiedCrlArtifact};
+
+pub const PRIVATE_CA_CRL_FRESHNESS_POLICY_INVALID: &str = "private_ca_crl_freshness_policy_invalid";
+pub const PRIVATE_CA_CRL_FRESHNESS_NOT_YET_VALID: &str = "private_ca_crl_freshness_not_yet_valid";
+pub const PRIVATE_CA_CRL_FRESHNESS_NEXT_UPDATE_MISSING: &str =
+    "private_ca_crl_freshness_next_update_missing";
+pub const PRIVATE_CA_CRL_FRESHNESS_EXPIRED: &str = "private_ca_crl_freshness_expired";
+pub const PRIVATE_CA_CRL_FRESHNESS_STALE: &str = "private_ca_crl_freshness_stale";
+pub const PRIVATE_CA_CRL_FRESHNESS_LIFETIME_TOO_LONG: &str =
+    "private_ca_crl_freshness_lifetime_too_long";
+pub const PRIVATE_CA_CRL_FRESHNESS_TIMESTAMP_OVERFLOW: &str =
+    "private_ca_crl_freshness_timestamp_overflow";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CrlFreshnessPolicy {
+    pub max_staleness_seconds: i64,
+    pub max_lifetime_seconds: i64,
+}
+
+impl CrlFreshnessPolicy {
+    pub fn new(
+        max_staleness_seconds: i64,
+        max_lifetime_seconds: i64,
+    ) -> Result<Self, CrlFreshnessError> {
+        if max_staleness_seconds <= 0 || max_lifetime_seconds <= 0 {
+            return Err(CrlFreshnessError::PolicyInvalid);
+        }
+        Ok(Self {
+            max_staleness_seconds,
+            max_lifetime_seconds,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CrlFreshnessError {
+    PolicyInvalid,
+    NotYetValid,
+    NextUpdateMissing,
+    Expired,
+    Stale,
+    LifetimeTooLong,
+    TimestampOverflow,
+}
+
+impl CrlFreshnessError {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::PolicyInvalid => PRIVATE_CA_CRL_FRESHNESS_POLICY_INVALID,
+            Self::NotYetValid => PRIVATE_CA_CRL_FRESHNESS_NOT_YET_VALID,
+            Self::NextUpdateMissing => PRIVATE_CA_CRL_FRESHNESS_NEXT_UPDATE_MISSING,
+            Self::Expired => PRIVATE_CA_CRL_FRESHNESS_EXPIRED,
+            Self::Stale => PRIVATE_CA_CRL_FRESHNESS_STALE,
+            Self::LifetimeTooLong => PRIVATE_CA_CRL_FRESHNESS_LIFETIME_TOO_LONG,
+            Self::TimestampOverflow => PRIVATE_CA_CRL_FRESHNESS_TIMESTAMP_OVERFLOW,
+        }
+    }
+}
+
+impl fmt::Display for CrlFreshnessError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.code())
+    }
+}
+
+impl Error for CrlFreshnessError {}
+
+pub fn validate_crl_freshness(
+    metadata: &CrlArtifactMetadata,
+    as_of: i64,
+    policy: CrlFreshnessPolicy,
+) -> Result<(), CrlFreshnessError> {
+    if policy.max_staleness_seconds <= 0 || policy.max_lifetime_seconds <= 0 {
+        return Err(CrlFreshnessError::PolicyInvalid);
+    }
+    if metadata.this_update > as_of {
+        return Err(CrlFreshnessError::NotYetValid);
+    }
+    let Some(next_update) = metadata.next_update else {
+        return Err(CrlFreshnessError::NextUpdateMissing);
+    };
+    if next_update <= as_of {
+        return Err(CrlFreshnessError::Expired);
+    }
+    let age = as_of
+        .checked_sub(metadata.this_update)
+        .ok_or(CrlFreshnessError::TimestampOverflow)?;
+    if age > policy.max_staleness_seconds {
+        return Err(CrlFreshnessError::Stale);
+    }
+    let lifetime = next_update
+        .checked_sub(metadata.this_update)
+        .ok_or(CrlFreshnessError::TimestampOverflow)?;
+    if lifetime > policy.max_lifetime_seconds {
+        return Err(CrlFreshnessError::LifetimeTooLong);
+    }
+    Ok(())
+}
+
+pub fn validate_verified_crl_freshness(
+    artifact: &VerifiedCrlArtifact,
+    as_of: i64,
+    policy: CrlFreshnessPolicy,
+) -> Result<(), CrlFreshnessError> {
+    validate_crl_freshness(artifact.metadata(), as_of, policy)
+}
