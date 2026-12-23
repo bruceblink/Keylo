@@ -317,7 +317,7 @@ IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙�
 
 本次追加 T4.2 signer IPC service loop：`src/private_ca_signer_ipc.rs` 新增 `serve_until_shutdown`，在同一受限 Unix listener 上顺序处理多个 metadata 请求，使用 Tokio `watch::Receiver<bool>` 接收受控退出；坏 frame、无效请求、signer rejection 或连接写失败只隔离当前连接并继续服务，listener accept 失败才返回。该 loop 保持既有单次 `serve_one`、超时和 peer UID API，不传输证书、CSR 或私钥。`tests/private_ca_signer_ipc.rs` 15/15 通过，覆盖连续请求、坏请求后继续服务、shutdown 返回和退出后不再接受；`cargo fmt --all -- --check`、workspace check 和严格 Clippy 通过。该证据只覆盖本机 Unix/Tokio，不代表跨主机认证、Windows named pipe、进程沙箱、生产 signer、故障恢复或 KMS/HSM 已完成。
 
-本次追加 T4.2 signer IPC service loop peer UID allowlist：新增 `src/private_ca_signer_service.rs` 的 `serve_until_shutdown_for_users`，在每个连接读取 metadata request 前调用同主机 Unix peer UID 检查；空 allowlist 返回 `private_ca_signer_ipc_peer_identity_allowlist_empty`，错误 UID 只隔离当前连接并保持 listener 可由下一 loop 复用，当前 UID 可连续签发并响应受控 shutdown。`tests/private_ca_signer_ipc.rs` 18/18 通过，覆盖当前 UID 连续请求、错误 UID 后 listener 复用、空 allowlist和 shutdown；`cargo fmt --all -- --check`、workspace check 和严格 Clippy 通过。该证据只覆盖本机 Unix UID，不代表跨主机认证、Windows named pipe、文件 ACL/服务账户、进程沙箱、生产 signer、故障恢复或 KMS/HSM 已完成。
+本次追加 T4.2 signer IPC service loop peer UID allowlist：新增 `src/private_ca_signer_service.rs` 的 `serve_until_shutdown_for_users`，在每个连接读取 metadata request 前调用同主机 Unix peer UID 检查；空 allowlist 返回 `private_ca_signer_ipc_peer_identity_allowlist_empty`，错误 UID 只隔离当前连接并保持 listener 可由下一 loop 复用，当前 UID 可连续签发并响应受控 shutdown。`tests/private_ca_signer_ipc.rs` 18/18 通过，覆盖当前 UID 连续请求、错误 UID 后 listener 复用、空 allowlist 和 shutdown；`cargo fmt --all -- --check`、workspace check 和严格 Clippy 通过。该证据只覆盖本机 Unix UID，不代表跨主机认证、Windows named pipe、文件 ACL/服务账户、进程沙箱、生产 signer、故障恢复或 KMS/HSM 已完成。
 
 ## 11. 当前下一步
 
