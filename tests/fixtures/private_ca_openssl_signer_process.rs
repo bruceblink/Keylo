@@ -32,6 +32,7 @@ use x509_parser::prelude::{FromDer, X509Certificate};
 
 #[cfg(unix)]
 struct OpenSslSigner {
+    expected_request: CertificateSignRequest,
     verified_request: VerifiedCertificateRequest,
     issuer_certificate: PathBuf,
     issuer_key: PathBuf,
@@ -42,6 +43,9 @@ struct OpenSslSigner {
 #[cfg(unix)]
 impl OpenSslSigner {
     fn from_paths(
+        expected_trust_domain: String,
+        expected_profile_id: String,
+        expected_order_id: String,
         issuer_certificate: PathBuf,
         issuer_key: PathBuf,
         csr_der: PathBuf,
@@ -50,7 +54,15 @@ impl OpenSslSigner {
         validate_private_key_permissions(&issuer_key)?;
         let csr = fs::read(&csr_der)?;
         let verified_request = verify_csr(&csr)?;
+        let expected_request = CertificateSignRequest::new(
+            &expected_trust_domain,
+            &expected_profile_id,
+            &expected_order_id,
+            verified_request.subject(),
+            verified_request.public_key_sha256(),
+        )?;
         Ok(Self {
+            expected_request,
             verified_request,
             issuer_certificate,
             issuer_key,
@@ -127,6 +139,17 @@ impl RestrictedCertificateSigner for OpenSslSigner {
         &self,
         request: &CertificateSignRequest,
     ) -> Result<CertificateSignResult, SignerBoundaryError> {
+        if request.trust_domain() != self.expected_request.trust_domain() {
+            return Err(SignerBoundaryError::Rejected(
+                "request_trust_domain_mismatch",
+            ));
+        }
+        if request.profile_id() != self.expected_request.profile_id() {
+            return Err(SignerBoundaryError::Rejected("request_profile_id_mismatch"));
+        }
+        if request.order_id() != self.expected_request.order_id() {
+            return Err(SignerBoundaryError::Rejected("request_order_id_mismatch"));
+        }
         if request.subject() != self.verified_request.subject() {
             return Err(SignerBoundaryError::Rejected("csr_subject_mismatch"));
         }
@@ -142,6 +165,9 @@ impl RestrictedCertificateSigner for OpenSslSigner {
 async fn main() -> Result<(), Box<dyn Error>> {
     let arguments = signer_arguments()?;
     let signer = Arc::new(OpenSslSigner::from_paths(
+        arguments.expected_trust_domain,
+        arguments.expected_profile_id,
+        arguments.expected_order_id,
         arguments.issuer_certificate,
         arguments.issuer_key,
         arguments.csr_der,
@@ -166,6 +192,9 @@ struct SignerArguments {
     csr_der: PathBuf,
     issuer_certificate: PathBuf,
     issuer_key: PathBuf,
+    expected_trust_domain: String,
+    expected_profile_id: String,
+    expected_order_id: String,
     output_der: PathBuf,
 }
 
@@ -178,14 +207,30 @@ fn signer_arguments() -> Result<SignerArguments, Box<dyn Error>> {
         arguments.next(),
         arguments.next(),
         arguments.next(),
+        arguments.next(),
+        arguments.next(),
+        arguments.next(),
     ];
     if arguments.next().is_some() || paths.iter().any(Option::is_none) {
         return Err(
-            "usage: private_ca_openssl_signer_process <socket> <csr.der> <issuer.crt.pem> <issuer.key.pem> <output.der>"
+            "usage: private_ca_openssl_signer_process <socket> <csr.der> <issuer.crt.pem> <issuer.key.pem> <trust-domain> <profile-id> <order-id> <output.der>"
                 .into(),
         );
     }
-    let [socket_path, csr_der, issuer_certificate, issuer_key, output_der] = paths;
+    let [socket_path, csr_der, issuer_certificate, issuer_key, expected_trust_domain, expected_profile_id, expected_order_id, output_der] =
+        paths;
+    let expected_trust_domain = expected_trust_domain
+        .expect("validated trust-domain argument")
+        .into_string()
+        .map_err(|_| "trust-domain argument must be UTF-8")?;
+    let expected_profile_id = expected_profile_id
+        .expect("validated profile argument")
+        .into_string()
+        .map_err(|_| "profile argument must be UTF-8")?;
+    let expected_order_id = expected_order_id
+        .expect("validated order argument")
+        .into_string()
+        .map_err(|_| "order argument must be UTF-8")?;
     Ok(SignerArguments {
         socket_path: socket_path.expect("validated signer socket path").into(),
         csr_der: csr_der.expect("validated CSR path").into(),
@@ -193,6 +238,9 @@ fn signer_arguments() -> Result<SignerArguments, Box<dyn Error>> {
             .expect("validated issuer certificate path")
             .into(),
         issuer_key: issuer_key.expect("validated issuer key path").into(),
+        expected_trust_domain,
+        expected_profile_id,
+        expected_order_id,
         output_der: output_der.expect("validated output path").into(),
     })
 }

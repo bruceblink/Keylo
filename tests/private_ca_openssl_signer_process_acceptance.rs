@@ -14,6 +14,7 @@ use keylo::{
     private_ca_chain::verify_certificate_chain_at,
     private_ca_csr::verify_csr_and_extract_extensions,
     private_ca_policy::{CertificateRequestAttributes, CertificateRequestPolicy, ProfileType},
+    private_ca_signer::CertificateSignRequest,
     private_ca_signer_ipc::sign_once_with_timeout,
 };
 use sha2::{Digest, Sha256};
@@ -256,6 +257,9 @@ async fn real_openssl_signer_process_binds_metadata_to_leaf_artifact() {
         .arg(&csr_der_path)
         .arg(&intermediate_certificate)
         .arg(&intermediate_key)
+        .arg(request.trust_domain())
+        .arg(request.profile_id())
+        .arg(request.order_id())
         .arg(&output_der_path)
         .kill_on_drop(true)
         .stdin(Stdio::null())
@@ -349,6 +353,98 @@ async fn real_openssl_signer_process_binds_metadata_to_leaf_artifact() {
             .len(),
         1
     );
+}
+
+#[tokio::test]
+#[ignore]
+async fn real_openssl_signer_rejects_request_context_mismatch() {
+    let fixture = OpenSslFixture::new();
+    let (root_certificate, root_key) = fixture.generate_root();
+    let intermediate_certificate = fixture.generate_intermediate(&root_certificate, &root_key);
+    let intermediate_key = fixture.path("intermediate.key.pem");
+    let (_leaf_key, leaf_csr) = fixture.generate_leaf();
+    let csr_der_path = fixture.convert_to_der("context-leaf.csr.der", &leaf_csr, true);
+    let csr_der = fs::read(&csr_der_path).expect("leaf CSR DER must be readable");
+    let (verified_csr, _) = verify_csr_and_extract_extensions(&csr_der)
+        .expect("context CSR must pass proof-of-possession validation");
+    let expected_trust_domain = "example.test";
+    let expected_profile_id = "server";
+    let expected_order_id = "order-context-bound";
+    let mismatches = [
+        (
+            "trust-domain",
+            CertificateSignRequest::new(
+                "other.test",
+                expected_profile_id,
+                expected_order_id,
+                verified_csr.subject(),
+                verified_csr.public_key_sha256(),
+            )
+            .expect("trust-domain mismatch request must validate"),
+        ),
+        (
+            "profile",
+            CertificateSignRequest::new(
+                expected_trust_domain,
+                "client",
+                expected_order_id,
+                verified_csr.subject(),
+                verified_csr.public_key_sha256(),
+            )
+            .expect("profile mismatch request must validate"),
+        ),
+        (
+            "order",
+            CertificateSignRequest::new(
+                expected_trust_domain,
+                expected_profile_id,
+                "other-order",
+                verified_csr.subject(),
+                verified_csr.public_key_sha256(),
+            )
+            .expect("order mismatch request must validate"),
+        ),
+    ];
+
+    for (label, request) in mismatches {
+        let socket_path = fixture.path(&format!("context-{label}.sock"));
+        let output_der_path = fixture.path(&format!("context-{label}.der"));
+        let mut child = Command::new(env!("CARGO_BIN_EXE_private_ca_openssl_signer_process"))
+            .arg(&socket_path)
+            .arg(&csr_der_path)
+            .arg(&intermediate_certificate)
+            .arg(&intermediate_key)
+            .arg(expected_trust_domain)
+            .arg(expected_profile_id)
+            .arg(expected_order_id)
+            .arg(&output_der_path)
+            .kill_on_drop(true)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("context signer process must spawn");
+        wait_for_socket(&mut child, &socket_path)
+            .await
+            .expect("context signer socket must bind");
+        let error = sign_once_with_timeout(&socket_path, &request, Duration::from_secs(5))
+            .await
+            .expect_err("mismatched request context must fail closed");
+        assert!(error.to_string().starts_with("private_ca_signer_ipc_"));
+        let output = timeout(Duration::from_secs(5), child.wait_with_output())
+            .await
+            .expect("context signer process must exit promptly")
+            .expect("context signer process wait must succeed");
+        assert!(
+            !output.status.success(),
+            "{label} mismatch must exit nonzero"
+        );
+        assert!(!socket_path.exists(), "{label} mismatch must clean socket");
+        assert!(
+            !output_der_path.exists(),
+            "{label} mismatch must not generate a leaf"
+        );
+    }
 }
 
 fn assert_leaf_extensions_match_csr(
@@ -457,6 +553,9 @@ async fn real_openssl_signer_rejects_private_key_with_group_permissions() {
         .arg(&csr_der_path)
         .arg(&intermediate_certificate)
         .arg(&intermediate_key)
+        .arg("example.test")
+        .arg("server")
+        .arg("order-private-key-permission")
         .arg(&output_der_path)
         .kill_on_drop(true)
         .stdin(Stdio::null())
