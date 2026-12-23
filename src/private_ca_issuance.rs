@@ -180,6 +180,11 @@ pub async fn submit_verified_certificate_issuance(
         return Err(CertificateIssuanceError::InvalidValidity);
     }
     validate_request_binding(sign_request, verified_request)?;
+    if !artifact.has_verified_extensions() {
+        return Err(CertificateIssuanceError::CertificateArtifactMismatch(
+            "extensions",
+        ));
+    }
     if artifact.leaf_subject() != verified_request.subject() {
         return Err(CertificateIssuanceError::CertificateArtifactMismatch(
             "subject",

@@ -62,6 +62,7 @@ pub struct VerifiedCertificateArtifact {
     leaf_serial_number: String,
     leaf_subject: String,
     leaf_public_key_sha256: String,
+    extensions_bound: bool,
 }
 
 impl VerifiedCertificateArtifact {
@@ -96,6 +97,15 @@ impl VerifiedCertificateArtifact {
     /// Return the SPKI SHA-256 parsed from the validated leaf certificate.
     pub fn leaf_public_key_sha256(&self) -> &str {
         &self.leaf_public_key_sha256
+    }
+
+    /// Return whether the artifact passed the CSR extension binding boundary.
+    ///
+    /// The marker is private and can only be set by the extension-aware
+    /// verifier in this module. Callers cannot construct a trusted marker from
+    /// an unverified DER chain.
+    pub fn has_verified_extensions(&self) -> bool {
+        self.extensions_bound
     }
 
     /// Build an in-memory Rustls trust store containing only the validated root.
@@ -260,6 +270,7 @@ pub fn verify_certificate_delivery_artifact_at(
         leaf_serial_number: leaf.tbs_certificate.raw_serial_as_string(),
         leaf_subject: leaf.subject().to_string(),
         leaf_public_key_sha256: hex::encode(Sha256::digest(leaf.public_key().raw)),
+        extensions_bound: false,
     })
 }
 
@@ -275,7 +286,7 @@ pub fn verify_certificate_delivery_artifact_for_request_extensions_at(
     requested_extensions: &CsrRequestedExtensions,
     at: ASN1Time,
 ) -> Result<VerifiedCertificateArtifact, CertificateDeliveryError> {
-    let artifact =
+    let mut artifact =
         verify_certificate_delivery_artifact_at(chain, expected_leaf_sha256, verified_request, at)?;
     let leaf_der = chain.last().ok_or(CertificateDeliveryError::LeafParse)?;
     let (remaining, leaf) =
@@ -284,6 +295,7 @@ pub fn verify_certificate_delivery_artifact_for_request_extensions_at(
         return Err(CertificateDeliveryError::LeafParse);
     }
     validate_leaf_extensions(&leaf, requested_extensions)?;
+    artifact.extensions_bound = true;
     Ok(artifact)
 }
 

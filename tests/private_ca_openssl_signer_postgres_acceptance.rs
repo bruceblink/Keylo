@@ -22,8 +22,11 @@ use keylo::{
         CreateCertificateOrderParams, CreateCertificateProfileParams, CreateEnrollmentParams,
         CreateTrustDomainParams, RegisterIssuerProviderParams,
     },
-    private_ca_certificate_delivery::verify_certificate_delivery_artifact_at,
-    private_ca_csr::verify_csr,
+    private_ca_certificate_delivery::{
+        verify_certificate_delivery_artifact_at,
+        verify_certificate_delivery_artifact_for_request_extensions_at,
+    },
+    private_ca_csr::verify_csr_and_extract_extensions,
     private_ca_issuance::{submit_verified_certificate_issuance, CertificateIssuanceError},
     private_ca_signer::{CertificateSignRequest, CertificateSignResult},
     private_ca_signer_ipc::sign_once_with_timeout,
@@ -36,7 +39,6 @@ use tokio::{
 use uuid::Uuid;
 use x509_parser::prelude::{FromDer, X509Certificate};
 
-const CSR_DER: &[u8] = include_bytes!("fixtures/private_ca_csr.der");
 const MIGRATION: &str = include_str!("../migrations/20261225160000_add_private_ca_core.sql");
 
 async fn acceptance_pool() -> PgPool {
@@ -65,19 +67,13 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
     let (root_certificate, root_key) = fixture.generate_root();
     let intermediate_certificate = fixture.generate_intermediate(&root_certificate, &root_key);
     let intermediate_key = fixture.path("intermediate.key.pem");
-    let csr_path = fixture.path("leaf.csr.der");
-    fs::write(&csr_path, CSR_DER)?;
+    let csr_path = fixture.generate_leaf_csr_der();
+    let csr_der = fs::read(&csr_path)?;
     let root_der_path = fixture.convert_to_der("root.crt.der", &root_certificate, false);
     let intermediate_der_path =
         fixture.convert_to_der("intermediate.crt.der", &intermediate_certificate, false);
-    let extensions = fixture.path("leaf.extensions");
-    write_file(
-        &extensions,
-        "basicConstraints=critical,CA:FALSE\n\
-         keyUsage=critical,digitalSignature,keyEncipherment\n\
-         subjectAltName=DNS:keylo-csr-fixture.example.test\n",
-    );
-    let verified = verify_csr(CSR_DER).expect("CSR fixture must verify");
+    let (verified, requested_extensions) = verify_csr_and_extract_extensions(&csr_der)
+        .expect("CSR fixture must verify and expose extensions");
 
     let suffix = Uuid::new_v4().simple().to_string();
     let domain = db::create_trust_domain(
@@ -145,7 +141,6 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
         &csr_path,
         &intermediate_certificate,
         &intermediate_key,
-        &extensions,
         &output_der,
     )
     .await?;
@@ -178,17 +173,42 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
         intermediate_der.as_slice(),
         leaf_der.as_slice(),
     ];
-    let artifact = verify_certificate_delivery_artifact_at(
+    let identity_artifact = verify_certificate_delivery_artifact_at(
         &chain,
         signed.certificate_sha256(),
         &verified,
         leaf.validity.not_before,
     )
     .expect("OpenSSL leaf must bind to the verified request and chain");
+    let artifact = verify_certificate_delivery_artifact_for_request_extensions_at(
+        &chain,
+        signed.certificate_sha256(),
+        &verified,
+        &requested_extensions,
+        leaf.validity.not_before,
+    )
+    .expect("OpenSSL leaf must bind to CSR extensions");
     assert_eq!(artifact.leaf_serial_number(), signed.serial_number());
 
     let not_before = (Utc::now() - ChronoDuration::minutes(1)).naive_utc();
     let not_after = (Utc::now() + ChronoDuration::hours(1)).naive_utc();
+    let unbound_error = submit_verified_certificate_issuance(
+        &pool,
+        &sign_request,
+        &verified,
+        &signed,
+        &identity_artifact,
+        not_before,
+        not_after,
+    )
+    .await
+    .expect_err("identity-only artifact must not enter external issuance");
+    assert!(matches!(
+        unbound_error,
+        CertificateIssuanceError::CertificateArtifactMismatch("extensions")
+    ));
+    assert_order_pending(&pool, &order.id).await?;
+
     let mismatch = CertificateSignResult::new("wrong-serial", signed.certificate_sha256())?;
     let error = submit_verified_certificate_issuance(
         &pool,
@@ -364,6 +384,37 @@ impl OpenSslFixture {
         certificate
     }
 
+    fn generate_leaf_csr_der(&self) -> PathBuf {
+        let key = self.path("leaf.key.pem");
+        let csr = self.path("leaf.csr.pem");
+        run_openssl(
+            "generate leaf CSR",
+            vec![
+                "req",
+                "-new",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-sha256",
+                "-subj",
+                "/C=US/O=Keylo Test/CN=keylo-csr-fixture.example.test",
+                "-addext",
+                "basicConstraints=critical,CA:FALSE",
+                "-addext",
+                "keyUsage=critical,digitalSignature,keyEncipherment",
+                "-addext",
+                "extendedKeyUsage=serverAuth",
+                "-addext",
+                "subjectAltName=DNS:keylo-csr-fixture.example.test,IP:192.0.2.10",
+                "-keyout",
+                &path_arg(&key),
+                "-out",
+                &path_arg(&csr),
+            ],
+        );
+        self.convert_to_der("leaf.csr.der", &csr, true)
+    }
+
     fn convert_to_der(&self, name: &str, input: &Path, csr: bool) -> PathBuf {
         let output = self.path(name);
         run_openssl(
@@ -399,7 +450,6 @@ impl SpawnedSigner {
         csr: &Path,
         issuer_certificate: &Path,
         issuer_key: &Path,
-        extensions: &Path,
         output_der: &Path,
     ) -> io::Result<Self> {
         let mut process = Command::new(env!("CARGO_BIN_EXE_private_ca_openssl_signer_process"))
@@ -407,7 +457,6 @@ impl SpawnedSigner {
             .arg(csr)
             .arg(issuer_certificate)
             .arg(issuer_key)
-            .arg(extensions)
             .arg(output_der)
             .kill_on_drop(true)
             .stdin(Stdio::null())
