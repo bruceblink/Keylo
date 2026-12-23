@@ -1,7 +1,10 @@
+#[path = "k1_postgres_security_state/support.rs"]
+mod k1_postgres_security_state_support;
+
 use keylo::db::{
-    init_db_pool, run_migrations, CleanupDecision, LoginClearDecision, LoginFailureDecision,
-    LoginLockDecision, LoginRecheckDecision, PostgresSecurityStateStore, RateDecision,
-    RatePairDecision, SequentialRateDecision,
+    init_db_pool, run_migrations, LoginClearDecision, LoginFailureDecision, LoginLockDecision,
+    LoginRecheckDecision, PostgresSecurityStateStore, RateDecision, RatePairDecision,
+    SequentialRateDecision,
 };
 use sqlx::{postgres::PgPoolOptions, PgPool};
 
@@ -453,175 +456,17 @@ async fn lock08_postgres_closed_pool_returns_unavailable() {
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
 async fn cleanup01_postgres_removes_only_expired_security_state() {
-    let pool = test_pool().await;
-    let store = PostgresSecurityStateStore::new(&pool);
-    let digest = [0xAA; 32];
-    cleanup(&pool, &digest).await;
-
-    sqlx::query(
-        r#"INSERT INTO public.security_rate_buckets
-             (scope, key_digest, bucket_start, "count", expires_at, created_at, updated_at)
-         VALUES (
-             'source', $1, CURRENT_TIMESTAMP - INTERVAL '10 seconds', 1,
-             CURRENT_TIMESTAMP - INTERVAL '1 second',
-             CURRENT_TIMESTAMP - INTERVAL '20 seconds',
-             CURRENT_TIMESTAMP - INTERVAL '20 seconds'
-         )"#,
-    )
-    .bind(digest)
-    .execute(&pool)
-    .await
-    .expect("insert expired rate bucket");
-    sqlx::query(
-        "INSERT INTO public.security_login_states
-             (key_digest, failed_count, failure_expires_at, created_at, updated_at)
-         VALUES (
-             $1, 1, CURRENT_TIMESTAMP - INTERVAL '1 second',
-             CURRENT_TIMESTAMP - INTERVAL '20 seconds',
-             CURRENT_TIMESTAMP - INTERVAL '20 seconds'
-         )",
-    )
-    .bind(digest)
-    .execute(&pool)
-    .await
-    .expect("insert expired login state");
-
-    assert_eq!(
-        store.cleanup_expired(10).await,
-        CleanupDecision::Removed { rows: 2 }
-    );
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM public.security_rate_buckets WHERE key_digest = $1",
-        )
-        .bind(digest)
-        .fetch_one(&pool)
+    k1_postgres_security_state_support::cleanup01_postgres_removes_only_expired_security_state()
         .await
-        .expect("count rate buckets"),
-        0
-    );
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM public.security_login_states WHERE key_digest = $1",
-        )
-        .bind(digest)
-        .fetch_one(&pool)
-        .await
-        .expect("count login states"),
-        0
-    );
-
-    pool.close().await;
+        .expect("run cleanup01 with an isolated PostgreSQL database");
 }
 
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL database; run in the K1.2 acceptance step"]
 async fn cleanup02_postgres_skips_in_flight_writes_and_preserves_renewed_state() {
-    let pool = test_pool().await;
-    let store = PostgresSecurityStateStore::new(&pool);
-    let busy = [0xAB; 32];
-    let idle = [0xAC; 32];
-    let live = [0xAD; 32];
-    for digest in [&busy, &idle, &live] {
-        cleanup(&pool, digest).await;
-    }
-
-    // The busy row is strictly older, so the legacy LIMIT always picks it.
-    for (digest, minutes) in [(&busy, 10_i64), (&idle, 5_i64)] {
-        sqlx::query(
-            r#"INSERT INTO public.security_rate_buckets
-                (scope, key_digest, bucket_start, "count", expires_at)
-               VALUES ('source', $1, CURRENT_TIMESTAMP - ($2::bigint + 10) * INTERVAL '1 minute',
-                       1, CURRENT_TIMESTAMP - $2::bigint * INTERVAL '1 minute')"#,
-        )
-        .bind(digest)
-        .bind(minutes)
-        .execute(&pool)
+    k1_postgres_security_state_support::cleanup02_postgres_skips_in_flight_writes_and_preserves_renewed_state()
         .await
-        .expect("seed expired rate bucket");
-        sqlx::query(
-            "INSERT INTO public.security_login_states
-                (key_digest, failed_count, failure_expires_at, created_at)
-             VALUES ($1, 1, CURRENT_TIMESTAMP - $2::bigint * INTERVAL '1 minute',
-                     CURRENT_TIMESTAMP - ($2::bigint + 10) * INTERVAL '1 minute')",
-        )
-        .bind(digest)
-        .bind(minutes)
-        .execute(&pool)
-        .await
-        .expect("seed expired login state");
-    }
-    sqlx::query(
-        r#"INSERT INTO public.security_rate_buckets
-            (scope, key_digest, bucket_start, "count", expires_at)
-           VALUES ('source', $1, CURRENT_TIMESTAMP, 1,
-                   CURRENT_TIMESTAMP + INTERVAL '1 hour')"#,
-    )
-    .bind(live)
-    .execute(&pool)
-    .await
-    .expect("seed live rate bucket");
-    assert_eq!(
-        store.record_login_failure(&live, 1, 3600).await,
-        LoginFailureDecision::Locked
-    );
-
-    // Hold row locks in an independent DB transaction. The old row versions
-    // still look expired to other transactions until this write commits.
-    let mut writer = pool.begin().await.expect("begin concurrent writer");
-    sqlx::query(r#"UPDATE public.security_rate_buckets SET "count" = 2 WHERE key_digest = $1"#)
-        .bind(busy)
-        .execute(&mut *writer)
-        .await
-        .expect("lock expired rate bucket");
-    sqlx::query(
-        "UPDATE public.security_login_states
-         SET failed_count = 1, failure_expires_at = CURRENT_TIMESTAMP + INTERVAL '1 hour'
-         WHERE key_digest = $1",
-    )
-    .bind(busy)
-    .execute(&mut *writer)
-    .await
-    .expect("renew login failures while holding row lock");
-
-    let result = tokio::time::timeout(std::time::Duration::from_secs(5), store.cleanup_expired(1))
-        .await
-        .expect("cleanup must not wait for an in-flight writer");
-    assert_eq!(result, CleanupDecision::Removed { rows: 2 });
-    writer.commit().await.expect("commit concurrent writer");
-
-    // The previously locked expired bucket can be reclaimed in a later batch.
-    // The renewed failure window and the active lock must remain.
-    assert_eq!(
-        store.cleanup_expired(1).await,
-        CleanupDecision::Removed { rows: 1 }
-    );
-    let renewed: (i64, bool) = sqlx::query_as(
-        "SELECT failed_count, failure_expires_at > CURRENT_TIMESTAMP
-         FROM public.security_login_states WHERE key_digest = $1",
-    )
-    .bind(busy)
-    .fetch_one(&pool)
-    .await
-    .expect("read renewed failure state");
-    assert_eq!(renewed, (1, true));
-    assert_eq!(
-        store.check_login_lock(&live).await,
-        LoginLockDecision::Locked
-    );
-    let live_count: i64 = sqlx::query_scalar(
-        r#"SELECT "count" FROM public.security_rate_buckets WHERE key_digest = $1"#,
-    )
-    .bind(live)
-    .fetch_one(&pool)
-    .await
-    .expect("read live rate bucket");
-    assert_eq!(live_count, 1);
-
-    for digest in [&busy, &idle, &live] {
-        cleanup(&pool, digest).await;
-    }
-    pool.close().await;
+        .expect("run cleanup02 with an isolated PostgreSQL database");
 }
 
 #[tokio::test]
