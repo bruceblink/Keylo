@@ -14,6 +14,7 @@ const CONTAINER_OWNER_LABEL = 'io.keylo.real-service-runner';
 const SERVICE_READINESS_TIMEOUT_MS = 120_000;
 const CONTAINER_READINESS_TIMEOUT_MS = 60_000;
 const SAFE_TEST_TITLES = new Set([
+  'OIDC consent reaches the registered callback and preserves denial and code replay checks',
   'OIDC recovery opens an isolated tab and preserves authorization state',
   'OIDC login failures can be retried without retaining passwords',
   'real SMTP links verify email and reset a password exactly once',

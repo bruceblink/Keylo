@@ -739,21 +739,71 @@ fn login_retry_page(request: &OidcAuthorizeRequest, client_name: &str, username:
     login_page_for_user(request, client_name, Some(username))
 }
 
-fn consent_page(request: &OidcAuthorizeRequest, client_name: &str) -> Response {
+/// Accept only normalized domain characters that CSP can parse as one host source.
+fn is_csp_domain_host_source(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    !host.is_empty()
+        && host.len() <= 253
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+}
+
+/// Derive one canonical callback origin after the request matched a registered redirect URI.
+fn consent_form_action_origin(request: &OidcAuthorizeRequest) -> Result<String, AuthError> {
+    let redirect_uri = url::Url::parse(&request.redirect_uri).map_err(|_| {
+        AuthError::InvalidRequest("registered redirect_uri is not a valid absolute URL".to_string())
+    })?;
+    let host_is_csp_safe = match redirect_uri.host() {
+        Some(url::Host::Domain(host)) => is_csp_domain_host_source(host),
+        Some(url::Host::Ipv4(_)) | Some(url::Host::Ipv6(_)) => true,
+        None => false,
+    };
+    if !matches!(redirect_uri.scheme(), "http" | "https")
+        || !host_is_csp_safe
+        || !redirect_uri
+            .port_or_known_default()
+            .is_some_and(|port| port > 0)
+        || !redirect_uri.username().is_empty()
+        || redirect_uri.password().is_some()
+        || redirect_uri.fragment().is_some()
+    {
+        return Err(AuthError::InvalidRequest(
+            "registered redirect_uri cannot be used for consent".to_string(),
+        ));
+    }
+    Ok(redirect_uri.origin().ascii_serialization())
+}
+
+/// Render consent with a form policy limited to Keylo and this validated callback origin.
+fn consent_page(request: &OidcAuthorizeRequest, client_name: &str) -> Result<Response, AuthError> {
+    let callback_origin = consent_form_action_origin(request)?;
     let body = format!("<!doctype html><html><body><main><h1>Authorize {}</h1><p>Requested scopes: {}</p><form method=\"post\" action=\"/v1/oidc/consent\">{}<button name=\"decision\" value=\"approve\" type=\"submit\">Approve</button><button name=\"decision\" value=\"deny\" type=\"submit\">Deny</button></form></main></body></html>", html_escape(client_name), html_escape(&request.scope), authorization_hidden_fields(request));
-    (
+    let content_security_policy = HeaderValue::from_str(&format!(
+        "default-src 'none'; base-uri 'none'; form-action 'self' {callback_origin}; frame-ancestors 'none'"
+    ))
+    .map_err(|_| {
+        AuthError::InternalServerError("Failed to construct consent security policy".to_string())
+    })?;
+    Ok((
         StatusCode::OK,
         [
-            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-store"),
             (
-                header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/html; charset=utf-8"),
             ),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+            (header::CONTENT_SECURITY_POLICY, content_security_policy),
         ],
         body,
     )
-        .into_response()
+        .into_response())
 }
 
 /// Load an active relying party and reject malformed authorization data before credentials or a browser session are accepted.
@@ -836,7 +886,7 @@ pub async fn authorize(
         .await
         .map_err(|error| AuthError::DatabaseError(error.to_string()))?
         .ok_or(AuthError::Unauthorized)?;
-    Ok(consent_page(&request, &client.name))
+    consent_page(&request, &client.name)
 }
 
 /// Authenticate a local user under the shared password-login policy, then establish a browser session and show consent.
@@ -895,6 +945,7 @@ pub async fn login(
             &request.username,
         ));
     }
+    let mut response = consent_page(&request.authorization, &client.name)?;
     let raw_session = Uuid::new_v4().simple().to_string();
     crate::db::create_browser_session(
         db,
@@ -923,7 +974,6 @@ pub async fn login(
             _ => Err(error),
         };
     }
-    let mut response = consent_page(&request.authorization, &client.name);
     let cookie = oidc_session_cookie(
         &raw_session,
         28_800,
@@ -1155,6 +1205,19 @@ mod tests {
         }
     }
 
+    fn authorization_request(redirect_uri: &str) -> OidcAuthorizeRequest {
+        OidcAuthorizeRequest {
+            response_type: "code".to_string(),
+            client_id: "client".to_string(),
+            redirect_uri: redirect_uri.to_string(),
+            scope: "openid profile".to_string(),
+            state: Some("state-value".to_string()),
+            nonce: Some("nonce-value".to_string()),
+            code_challenge: "a".repeat(43),
+            code_challenge_method: "S256".to_string(),
+        }
+    }
+
     #[test]
     fn id_token_email_verification_claim_preserves_boolean_state() {
         let claims = OidcIdTokenClaims {
@@ -1323,6 +1386,45 @@ mod tests {
         assert!(!page.contains("Portal <Admin>"));
         assert!(page.contains("<title>Sign in - Keylo</title>"));
         assert!(page.contains("content=\"width=device-width, initial-scale=1\""));
+    }
+
+    #[test]
+    fn consent_page_policy_allows_only_the_normalized_callback_origin() {
+        let request = authorization_request("HTTPS://CLIENT.EXAMPLE:8443/callback?tenant=1");
+
+        let response = consent_page(&request, "Portal").unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_SECURITY_POLICY],
+            "default-src 'none'; base-uri 'none'; form-action 'self' https://client.example:8443; frame-ancestors 'none'"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+
+    #[test]
+    fn consent_page_rejects_wildcard_or_unusable_callback_origins() {
+        let request = authorization_request("https://*.client.example/callback");
+
+        assert!(consent_form_action_origin(&request).is_err());
+        assert!(consent_page(&request, "Portal").is_err());
+        assert!(!is_csp_domain_host_source("client.example;form-action"));
+        assert!(!is_csp_domain_host_source("client.example,other.example"));
+        assert!(!is_csp_domain_host_source("client_example"));
+        assert!(
+            consent_form_action_origin(&authorization_request("http://127.0.0.1:0/callback"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn consent_page_policy_preserves_canonical_ipv6_loopback_origin() {
+        let request = authorization_request("http://[::1]:32123/callback");
+
+        assert_eq!(
+            consent_form_action_origin(&request).unwrap(),
+            "http://[::1]:32123"
+        );
     }
 
     #[tokio::test]
