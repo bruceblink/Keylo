@@ -93,4 +93,6 @@ axum-test = "19.0.0"
 http-body-util = "0.1.0"
 hyper-util = { version = "0.1", features = ["client", "http1", "client-legacy"] }
 openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls"] }
+# Pebble interoperability tests only; keep the ACME client out of production dependencies.
+instant-acme = { version = "=0.8.6", default-features = false, features = ["hyper-rustls", "ring", "rcgen"] }
 parking_lot = "0.12"

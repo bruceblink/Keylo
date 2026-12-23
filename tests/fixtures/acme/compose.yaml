@@ -1,0 +1,38 @@
+services:
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:2.10.1
+    command:
+      - -config
+      - test/config/pebble-config.json
+      - -strict
+      - -dnsserver
+      - challtestsrv:8053
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+    depends_on:
+      challtestsrv:
+        condition: service_started
+    ports:
+      - "127.0.0.1::14000"
+      - "127.0.0.1::15000"
+    restart: unless-stopped
+    networks:
+      - acme_fixture
+
+  challtestsrv:
+    image: ghcr.io/letsencrypt/pebble-challtestsrv:2.10.1
+    command:
+      - -defaultIPv6
+      - ""
+      - -defaultIPv4
+      - 127.0.0.1
+    ports:
+      - "127.0.0.1::8055"
+      - "127.0.0.1::8053/udp"
+    restart: unless-stopped
+    networks:
+      - acme_fixture
+
+networks:
+  acme_fixture:
+    driver: bridge
