@@ -7,9 +7,94 @@
 use chrono::NaiveDateTime;
 use sqlx::PgPool;
 
+use crate::private_ca_certificate_delivery::VerifiedCertificateArtifact;
+use crate::private_ca_csr::{CsrRequestedExtensions, VerifiedCertificateRequest};
+use crate::private_ca_policy::CertificateRequestPolicy;
 use crate::private_ca_renewal_executor::execute_private_ca_renewal_task;
 use crate::private_ca_renewal_scheduler::PRIVATE_CA_RENEWAL_TASK_TYPE;
 use crate::scheduler_worker::{ExecutionFailure, SchedulerWorker, SchedulerWorkerReport};
+
+/// Owned metadata required to issue one certificate for a renewal order.
+///
+/// The context contains only already verified request metadata and a public
+/// certificate artifact. It never owns CSR, PEM, certificate private-key or
+/// signer credential bytes.
+#[derive(Clone, Debug)]
+pub struct RenewalSignerRequestContext {
+    source_certificate_id: String,
+    idempotency_key: String,
+    verified_request: VerifiedCertificateRequest,
+    policy: CertificateRequestPolicy,
+    requested_extensions: CsrRequestedExtensions,
+    expected_spiffe_uri: Option<String>,
+    artifact: VerifiedCertificateArtifact,
+    not_before: NaiveDateTime,
+    not_after: NaiveDateTime,
+}
+
+impl RenewalSignerRequestContext {
+    /// Construct one owned signer context from verified metadata.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        source_certificate_id: impl Into<String>,
+        idempotency_key: impl Into<String>,
+        verified_request: VerifiedCertificateRequest,
+        policy: CertificateRequestPolicy,
+        requested_extensions: CsrRequestedExtensions,
+        expected_spiffe_uri: Option<String>,
+        artifact: VerifiedCertificateArtifact,
+        not_before: NaiveDateTime,
+        not_after: NaiveDateTime,
+    ) -> Self {
+        Self {
+            source_certificate_id: source_certificate_id.into(),
+            idempotency_key: idempotency_key.into(),
+            verified_request,
+            policy,
+            requested_extensions,
+            expected_spiffe_uri,
+            artifact,
+            not_before,
+            not_after,
+        }
+    }
+
+    pub fn source_certificate_id(&self) -> &str {
+        &self.source_certificate_id
+    }
+
+    pub fn idempotency_key(&self) -> &str {
+        &self.idempotency_key
+    }
+
+    pub fn verified_request(&self) -> &VerifiedCertificateRequest {
+        &self.verified_request
+    }
+
+    pub fn policy(&self) -> &CertificateRequestPolicy {
+        &self.policy
+    }
+
+    pub fn requested_extensions(&self) -> &CsrRequestedExtensions {
+        &self.requested_extensions
+    }
+
+    pub fn expected_spiffe_uri(&self) -> Option<&str> {
+        self.expected_spiffe_uri.as_deref()
+    }
+
+    pub fn artifact(&self) -> &VerifiedCertificateArtifact {
+        &self.artifact
+    }
+
+    pub fn not_before(&self) -> NaiveDateTime {
+        self.not_before
+    }
+
+    pub fn not_after(&self) -> NaiveDateTime {
+        self.not_after
+    }
+}
 
 /// Claim and execute one renewal task through the generic scheduler worker.
 ///
