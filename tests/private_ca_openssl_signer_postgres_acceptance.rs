@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use chrono::{Duration as ChronoDuration, Utc};
+use chrono::Duration as ChronoDuration;
 use keylo::{
     db,
     models::{
@@ -141,7 +141,7 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
         &domain.name,
         &profile.id,
         ProfileType::Server,
-        3_600,
+        604_800,
     );
 
     let output_der = fixture.path("issued-leaf.der");
@@ -150,6 +150,7 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
         &csr_path,
         &intermediate_certificate,
         &intermediate_key,
+        &sign_request,
         &output_der,
     )
     .await?;
@@ -199,8 +200,8 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
     .expect("OpenSSL leaf must bind to CSR extensions");
     assert_eq!(artifact.leaf_serial_number(), signed.serial_number());
 
-    let not_before = (Utc::now() - ChronoDuration::minutes(1)).naive_utc();
-    let not_after = (Utc::now() + ChronoDuration::hours(1)).naive_utc();
+    let not_before = artifact.leaf_not_before();
+    let not_after = artifact.leaf_not_after();
     let unbound = VerifiedCertificateIssuance {
         sign_request: &sign_request,
         verified_request: &verified,
@@ -242,6 +243,26 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
     ));
     assert_order_pending(&pool, &order.id).await?;
 
+    let validity_mismatch_input = VerifiedCertificateIssuance {
+        sign_request: &sign_request,
+        verified_request: &verified,
+        policy: &policy,
+        requested_extensions: &requested_extensions,
+        expected_spiffe_uri: None,
+        signed: &signed,
+        artifact: &artifact,
+        not_before: not_before + ChronoDuration::seconds(1),
+        not_after,
+    };
+    let validity_mismatch = submit_verified_certificate_issuance(&pool, &validity_mismatch_input)
+        .await
+        .expect_err("metadata validity must match the signed leaf");
+    assert!(matches!(
+        validity_mismatch,
+        CertificateIssuanceError::CertificateArtifactMismatch("validity")
+    ));
+    assert_order_pending(&pool, &order.id).await?;
+
     sqlx::query("UPDATE issuer_providers SET status = 'disabled' WHERE id = $1")
         .bind(&provider.id)
         .execute(&pool)
@@ -268,7 +289,7 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
                 .contains("private_ca_issuance_order_binding_mismatch:issuer_provider")
     ));
     assert_order_pending(&pool, &order.id).await?;
-    sqlx::query("UPDATE issuer_providers SET status = 'registered' WHERE id = $1")
+    sqlx::query("UPDATE issuer_providers SET status = 'enabled' WHERE id = $1")
         .bind(&provider.id)
         .execute(&pool)
         .await?;
@@ -489,6 +510,7 @@ impl SpawnedSigner {
         csr: &Path,
         issuer_certificate: &Path,
         issuer_key: &Path,
+        request: &CertificateSignRequest,
         output_der: &Path,
     ) -> io::Result<Self> {
         let mut process = Command::new(env!("CARGO_BIN_EXE_private_ca_openssl_signer_process"))
@@ -496,6 +518,9 @@ impl SpawnedSigner {
             .arg(csr)
             .arg(issuer_certificate)
             .arg(issuer_key)
+            .arg(request.trust_domain())
+            .arg(request.profile_id())
+            .arg(request.order_id())
             .arg(output_der)
             .kill_on_drop(true)
             .stdin(Stdio::null())

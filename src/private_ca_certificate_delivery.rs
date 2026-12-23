@@ -12,6 +12,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
 };
 
+use chrono::{DateTime, NaiveDateTime, Utc};
 use rustls::{pki_types::CertificateDer, RootCertStore};
 use sha2::{Digest, Sha256};
 use x509_parser::{
@@ -62,6 +63,8 @@ pub struct VerifiedCertificateArtifact {
     leaf_serial_number: String,
     leaf_subject: String,
     leaf_public_key_sha256: String,
+    leaf_not_before: NaiveDateTime,
+    leaf_not_after: NaiveDateTime,
     extensions_bound: bool,
 }
 
@@ -97,6 +100,16 @@ impl VerifiedCertificateArtifact {
     /// Return the SPKI SHA-256 parsed from the validated leaf certificate.
     pub fn leaf_public_key_sha256(&self) -> &str {
         &self.leaf_public_key_sha256
+    }
+
+    /// Return the validated leaf `not_before` timestamp in UTC.
+    pub fn leaf_not_before(&self) -> NaiveDateTime {
+        self.leaf_not_before
+    }
+
+    /// Return the validated leaf `not_after` timestamp in UTC.
+    pub fn leaf_not_after(&self) -> NaiveDateTime {
+        self.leaf_not_after
     }
 
     /// Return whether the artifact passed the CSR extension binding boundary.
@@ -264,14 +277,24 @@ pub fn verify_certificate_delivery_artifact_at(
     if !remaining.is_empty() {
         return Err(CertificateDeliveryError::LeafParse);
     }
+    let leaf_not_before = as_utc_naive_datetime(leaf.validity.not_before.timestamp())?;
+    let leaf_not_after = as_utc_naive_datetime(leaf.validity.not_after.timestamp())?;
     Ok(VerifiedCertificateArtifact {
         chain: chain.iter().map(|der| (*der).to_vec()).collect(),
         metadata,
         leaf_serial_number: leaf.tbs_certificate.raw_serial_as_string(),
         leaf_subject: leaf.subject().to_string(),
         leaf_public_key_sha256: hex::encode(Sha256::digest(leaf.public_key().raw)),
+        leaf_not_before,
+        leaf_not_after,
         extensions_bound: false,
     })
+}
+
+fn as_utc_naive_datetime(timestamp: i64) -> Result<NaiveDateTime, CertificateDeliveryError> {
+    DateTime::<Utc>::from_timestamp(timestamp, 0)
+        .map(|value| value.naive_utc())
+        .ok_or(CertificateDeliveryError::LeafParse)
 }
 
 /// Validate a public chain, issued metadata, CSR identity, and CSR extension

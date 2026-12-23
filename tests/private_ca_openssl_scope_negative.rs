@@ -8,7 +8,6 @@
 
 use std::{fs, path::PathBuf, time::Duration};
 
-use chrono::{Duration as ChronoDuration, Utc};
 use keylo::{
     db,
     models::{
@@ -74,8 +73,8 @@ async fn real_openssl_external_submission_rejects_cross_scope_context() -> anyho
         &verified,
         &requested_extensions,
     )?;
-    let not_before = (Utc::now() - ChronoDuration::minutes(1)).naive_utc();
-    let not_after = (Utc::now() + ChronoDuration::hours(1)).naive_utc();
+    let not_before = artifact.leaf_not_before();
+    let not_after = artifact.leaf_not_after();
     let evidence = SubmissionEvidence {
         verified: &verified,
         requested_extensions: &requested_extensions,
@@ -279,7 +278,7 @@ async fn create_active_profile(
 }
 
 fn policy(trust_domain: &str, profile_id: &str) -> CertificateRequestPolicy {
-    CertificateRequestPolicy::for_profile(trust_domain, profile_id, ProfileType::Server, 7_200)
+    CertificateRequestPolicy::for_profile(trust_domain, profile_id, ProfileType::Server, 604_800)
 }
 
 async fn sign_with_openssl(

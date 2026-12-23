@@ -4,7 +4,7 @@ use keylo::private_ca_certificate_delivery::{
 };
 use keylo::private_ca_chain::CertificateChainError;
 use keylo::private_ca_csr::VerifiedCertificateRequest;
-use x509_parser::prelude::ASN1Time;
+use x509_parser::prelude::{ASN1Time, FromDer, X509Certificate};
 
 const ROOT_DER: &[u8] = include_bytes!("fixtures/root.der");
 const INTERMEDIATE_DER: &[u8] = include_bytes!("fixtures/intermediate.der");
@@ -161,6 +161,16 @@ fn artifact_owns_verified_public_der_chain_and_metadata() {
     assert_eq!(artifact.chain_der()[1], INTERMEDIATE_DER);
     assert_eq!(artifact.chain_der()[2], LEAF_DER);
     assert_eq!(artifact.metadata().leaf_sha256(), LEAF_SHA256);
+    let (remaining, leaf) = X509Certificate::from_der(LEAF_DER).expect("leaf fixture parses");
+    assert!(remaining.is_empty());
+    assert_eq!(
+        artifact.leaf_not_before().and_utc().timestamp(),
+        leaf.validity.not_before.timestamp()
+    );
+    assert_eq!(
+        artifact.leaf_not_after().and_utc().timestamp(),
+        leaf.validity.not_after.timestamp()
+    );
 }
 
 #[test]

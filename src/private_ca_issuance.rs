@@ -214,6 +214,13 @@ pub async fn submit_verified_certificate_issuance(
         issuance.not_before,
         issuance.not_after,
     )?;
+    if issuance.not_before != issuance.artifact.leaf_not_before()
+        || issuance.not_after != issuance.artifact.leaf_not_after()
+    {
+        return Err(CertificateIssuanceError::CertificateArtifactMismatch(
+            "validity",
+        ));
+    }
     if !issuance.artifact.has_verified_extensions() {
         return Err(CertificateIssuanceError::CertificateArtifactMismatch(
             "extensions",
