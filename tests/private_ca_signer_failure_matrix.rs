@@ -13,12 +13,20 @@ use std::{
 
 use keylo::{
     private_ca_certificate_delivery::{
-        verify_certificate_delivery_artifact_at, VerifiedCertificateArtifact,
+        verify_certificate_delivery_artifact_at,
+        verify_certificate_delivery_artifact_for_request_extensions_at,
+        VerifiedCertificateArtifact,
     },
-    private_ca_csr::VerifiedCertificateRequest,
+    private_ca_csr::{
+        CsrRequestedExtension, CsrRequestedExtensions, VerifiedCertificateRequest,
+        VerifiedCsrBasicConstraints,
+    },
     private_ca_issuance::CertificateIssuanceError,
     private_ca_policy::{CertificateRequestPolicy, ProfileType},
-    private_ca_signer::CertificateSignRequest,
+    private_ca_signer::{
+        CertificateSignRequest, CertificateSignResult, RestrictedCertificateSigner,
+        SignerBoundaryError,
+    },
     private_ca_signer_client::{PrivateCaSignerClient, PrivateCaSignerClientError},
     private_ca_signer_execution::{
         execute_private_ca_signing, submit_verified_certificate_issuance_with_signer_client,
@@ -66,6 +74,64 @@ fn fixture_artifact() -> VerifiedCertificateArtifact {
             .expect("fixture validation time must be representable"),
     )
     .expect("static certificate chain must produce a verified artifact")
+}
+
+fn fixture_extensions() -> CsrRequestedExtensions {
+    CsrRequestedExtensions {
+        extensions: vec![
+            CsrRequestedExtension {
+                oid: "2.5.29.17".to_owned(),
+                critical: false,
+            },
+            CsrRequestedExtension {
+                oid: "2.5.29.37".to_owned(),
+                critical: false,
+            },
+            CsrRequestedExtension {
+                oid: "2.5.29.15".to_owned(),
+                critical: true,
+            },
+            CsrRequestedExtension {
+                oid: "2.5.29.19".to_owned(),
+                critical: true,
+            },
+        ],
+        dns_names: vec!["leaf.chain.test".to_owned()],
+        ip_addresses: Vec::new(),
+        uri_sans: Vec::new(),
+        eku: vec!["serverauth".to_owned()],
+        key_usage: vec!["digitalsignature".to_owned(), "keyencipherment".to_owned()],
+        basic_constraints: Some(VerifiedCsrBasicConstraints {
+            is_ca: false,
+            path_len_constraint: None,
+        }),
+    }
+}
+
+fn fixture_extension_bound_artifact() -> VerifiedCertificateArtifact {
+    let verified = fixture_verified_request();
+    let extensions = fixture_extensions();
+    verify_certificate_delivery_artifact_for_request_extensions_at(
+        &[ROOT_DER, INTERMEDIATE_DER, LEAF_DER],
+        LEAF_SHA256,
+        &verified,
+        &extensions,
+        x509_parser::prelude::ASN1Time::from_timestamp(1_797_984_000)
+            .expect("fixture validation time must be representable"),
+    )
+    .expect("static certificate chain and extensions must produce an artifact")
+}
+
+#[derive(Clone)]
+struct StaticSigner(CertificateSignResult);
+
+impl RestrictedCertificateSigner for StaticSigner {
+    fn sign(
+        &self,
+        _request: &CertificateSignRequest,
+    ) -> Result<CertificateSignResult, SignerBoundaryError> {
+        Ok(self.0.clone())
+    }
 }
 
 fn unavailable_pool() -> sqlx::PgPool {
@@ -271,6 +337,63 @@ async fn submission_adapter_rejects_policy_context_before_database_write() {
             .await
             .expect_err("policy context mismatch must reject before database access");
     assert_eq!(error.code(), "private_ca_signer_issuance_policy");
+    assert!(!error.is_retryable());
+    server
+        .await
+        .expect("signer task must join")
+        .expect("signer request must succeed");
+    drop(listener);
+    fs::remove_file(socket).expect("signer socket must be removable");
+    fs::remove_dir(root).expect("signer directory must be removable");
+}
+
+#[tokio::test]
+async fn submission_adapter_rejects_wrong_signer_serial_before_database_write() {
+    let artifact = fixture_extension_bound_artifact();
+    let verified_request = fixture_verified_request();
+    let sign_request = CertificateSignRequest::new(
+        "example.test",
+        "machine-v1",
+        "order-1",
+        LEAF_SUBJECT,
+        LEAF_PUBLIC_KEY_SHA256,
+    )
+    .expect("fixture sign request must validate");
+    let (root, socket) = missing_socket_path();
+    let listener = Arc::new(bind_private_socket(&socket).expect("signer socket must bind"));
+    let server_listener = Arc::clone(&listener);
+    let signed = CertificateSignResult::new("wrong-serial", LEAF_SHA256)
+        .expect("static signer result must validate");
+    let server =
+        tokio::spawn(
+            async move { serve_one(&server_listener, Arc::new(StaticSigner(signed))).await },
+        );
+    let client = PrivateCaSignerClient::new(socket.clone(), Duration::from_millis(100));
+    let policy = CertificateRequestPolicy::for_profile(
+        "example.test",
+        "machine-v1",
+        ProfileType::Server,
+        3_000_000,
+    );
+    let requested_extensions = fixture_extensions();
+    let input = CertificateSignerIssuance {
+        sign_request: &sign_request,
+        verified_request: &verified_request,
+        policy: &policy,
+        requested_extensions: &requested_extensions,
+        expected_spiffe_uri: None,
+        artifact: &artifact,
+        not_before: artifact.leaf_not_before(),
+        not_after: artifact.leaf_not_after(),
+        client: &client,
+    };
+
+    let error =
+        submit_verified_certificate_issuance_with_signer_client(&unavailable_pool(), &input)
+            .await
+            .expect_err("wrong signer serial must reject before database access");
+    assert!(matches!(error, PrivateCaSignerIssuanceError::Artifact(_)));
+    assert_eq!(error.code(), "private_ca_signer_issuance_artifact");
     assert!(!error.is_retryable());
     server
         .await
