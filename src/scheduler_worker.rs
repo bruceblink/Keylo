@@ -102,9 +102,51 @@ impl SchedulerWorker {
         F: FnOnce(SchedulerTaskExecution, ClaimedTask, CancellationToken) -> Fut + Send + 'static,
         Fut: Future<Output = Result<Value, ExecutionFailure>> + Send + 'static,
     {
-        let Some((task, claim_row)) =
-            db::claim_next_scheduler_task(&self.pool, &self.worker_id, self.lease_seconds).await?
-        else {
+        self.run_once_filtered(None, executor).await
+    }
+
+    /// Claim and execute one task of an exact catalog type.
+    ///
+    /// The database filter runs before a claim is created. This prevents a
+    /// dedicated worker from permanently failing an enabled task owned by a
+    /// different subsystem.
+    pub async fn run_once_for_task_type<F, Fut>(
+        &self,
+        task_type: &str,
+        executor: F,
+    ) -> Result<Option<SchedulerWorkerReport>>
+    where
+        F: FnOnce(SchedulerTaskExecution, ClaimedTask, CancellationToken) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<Value, ExecutionFailure>> + Send + 'static,
+    {
+        self.run_once_filtered(Some(task_type), executor).await
+    }
+
+    async fn run_once_filtered<F, Fut>(
+        &self,
+        task_type: Option<&str>,
+        executor: F,
+    ) -> Result<Option<SchedulerWorkerReport>>
+    where
+        F: FnOnce(SchedulerTaskExecution, ClaimedTask, CancellationToken) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<Value, ExecutionFailure>> + Send + 'static,
+    {
+        let claimed = match task_type {
+            Some(task_type) => {
+                db::claim_next_scheduler_task_of_type(
+                    &self.pool,
+                    &self.worker_id,
+                    self.lease_seconds,
+                    task_type,
+                )
+                .await?
+            }
+            None => {
+                db::claim_next_scheduler_task(&self.pool, &self.worker_id, self.lease_seconds)
+                    .await?
+            }
+        };
+        let Some((task, claim_row)) = claimed else {
             return Ok(None);
         };
         let claim =

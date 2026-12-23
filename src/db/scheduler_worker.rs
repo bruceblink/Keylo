@@ -16,6 +16,44 @@ pub async fn claim_next_scheduler_task(
     worker_id: &str,
     lease_seconds: i64,
 ) -> Result<Option<(SchedulerTaskExecution, SchedulerClaim)>> {
+    claim_next_scheduler_task_filtered(pool, worker_id, lease_seconds, None).await
+}
+
+/// Atomically claim the oldest queued task for one exact task type.
+///
+/// Dedicated workers use this boundary so a task handler cannot accidentally
+/// claim another subsystem's enabled task. Claim, lease and fencing semantics
+/// remain identical to [`claim_next_scheduler_task`].
+pub async fn claim_next_scheduler_task_of_type(
+    pool: &PgPool,
+    worker_id: &str,
+    lease_seconds: i64,
+    task_type: &str,
+) -> Result<Option<(SchedulerTaskExecution, SchedulerClaim)>> {
+    validate_task_type(task_type)?;
+    claim_next_scheduler_task_filtered(pool, worker_id, lease_seconds, Some(task_type)).await
+}
+
+fn validate_task_type(task_type: &str) -> Result<()> {
+    if task_type.trim().is_empty()
+        || task_type.len() > 120
+        || !task_type.bytes().enumerate().all(|(index, byte)| {
+            byte.is_ascii_lowercase()
+                || byte.is_ascii_digit()
+                || (index > 0 && matches!(byte, b'.' | b'_' | b'-'))
+        })
+    {
+        bail!("scheduler_task_type_invalid");
+    }
+    Ok(())
+}
+
+async fn claim_next_scheduler_task_filtered(
+    pool: &PgPool,
+    worker_id: &str,
+    lease_seconds: i64,
+    task_type: Option<&str>,
+) -> Result<Option<(SchedulerTaskExecution, SchedulerClaim)>> {
     if worker_id.trim().is_empty()
         || worker_id.len() > 255
         || worker_id.chars().any(char::is_control)
@@ -36,6 +74,7 @@ pub async fn claim_next_scheduler_task(
          INNER JOIN scheduler_task_catalog catalog ON catalog.task_type = task.task_type
          LEFT JOIN scheduler_claims claim ON claim.task_id = task.id
          WHERE catalog.enabled = TRUE
+           AND ($1::text IS NULL OR task.task_type = $1)
            AND (
              (task.status = 'queued' AND task.available_at <= clock_timestamp() AND
                 (claim.task_id IS NULL OR claim.state IN ('succeeded', 'failed', 'cancelled')
@@ -49,6 +88,7 @@ pub async fn claim_next_scheduler_task(
          FOR UPDATE OF task SKIP LOCKED
          LIMIT 1",
     )
+    .bind(task_type)
     .fetch_optional(&mut *transaction)
     .await?;
     let Some(candidate) = candidate else {
@@ -243,4 +283,19 @@ pub async fn record_scheduler_effect_once(
     transaction.commit().await?;
     let _ = claim;
     Ok(inserted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_task_type;
+
+    #[test]
+    fn dedicated_task_type_validation_matches_catalog_format() {
+        assert!(validate_task_type("private-ca-certificate-renewal").is_ok());
+        assert!(validate_task_type("private_ca").is_ok());
+        assert!(validate_task_type("").is_err());
+        assert!(validate_task_type("Private-Ca").is_err());
+        assert!(validate_task_type("private ca").is_err());
+        assert!(validate_task_type(".private-ca").is_err());
+    }
 }
