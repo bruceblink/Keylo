@@ -8,6 +8,7 @@ export default defineConfig({
   outputDir: path.join(tmpdir(), 'keylo-account-recovery-playwright-results'),
   fullyParallel: true,
   reporter: 'list',
+  preserveOutput: 'never',
   use: {
     baseURL: 'http://127.0.0.1:5174',
     trace: 'retain-on-failure'

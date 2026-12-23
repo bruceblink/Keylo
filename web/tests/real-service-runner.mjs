@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createCipheriv, createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { createCipheriv, createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -338,6 +338,12 @@ async function prepareTemporaryKeyloConfig(tempRoot, values) {
     SMTP_TIMEOUT_SECONDS: '5',
     ADMIN_CLIENT_ID: values.adminId,
     ADMIN_CLIENT_SECRET: values.adminSecret,
+    ENABLE_SUPER_ADMIN_BOOTSTRAP: 'true',
+    SUPER_ADMIN_USERNAME: values.humanAdminUsername,
+    SUPER_ADMIN_EMAIL: values.humanAdminEmail,
+    SUPER_ADMIN_PASSWORD: values.humanAdminPassword,
+    MFA_REQUIRE_FOR_ADMINS: 'true',
+    MFA_SECRET_KEY: values.mfaSecretKey,
     LOG_TO_FILE: 'false',
     ENABLE_SETUP_WIZARD: 'true',
     ALLOW_IN_MEMORY_FALLBACK: 'false'
@@ -802,6 +808,76 @@ async function provisionDemoClient(state) {
   }
 }
 
+function decodeBase32(value) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bytes = [];
+  let buffer = 0;
+  let bits = 0;
+  for (const character of value.toUpperCase().replace(/=+$/, '')) {
+    const digit = alphabet.indexOf(character);
+    if (digit < 0) fail('human_admin_totp_seed_invalid');
+    buffer = ((buffer << 5) | digit) & 0xffff;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 0xff);
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+function totpCodeAtStep(seed, step) {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const digest = createHmac('sha1', decodeBase32(seed)).update(counter).digest();
+  const offset = digest[digest.length - 1] & 0x0f;
+  const value = digest.readUInt32BE(offset) & 0x7fffffff;
+  return String(value % 1_000_000).padStart(6, '0');
+}
+
+// Prepare the isolated admin's TOTP factor once so both browser projects use
+// distinct recent proofs without repeating enrollment in the shared database.
+async function provisionHumanAdminTotp(state) {
+  const login = await fetch(`${state.baseURL}/v1/auth/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      client_id: state.humanAdminUsername,
+      client_secret: state.humanAdminPassword
+    }),
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!login.ok) fail(`human_admin_totp_login_http_${login.status}`);
+  const loginBody = await login.json();
+  if (typeof loginBody.access_token !== 'string') fail('human_admin_totp_login_invalid');
+  const headers = {
+    'content-type': 'application/json',
+    authorization: `Bearer ${loginBody.access_token}`
+  };
+
+  const enrollment = await fetch(`${state.baseURL}/v1/user/mfa/totp/enroll`, {
+    method: 'POST',
+    headers,
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!enrollment.ok) fail(`human_admin_totp_enrollment_http_${enrollment.status}`);
+  const enrollmentBody = await enrollment.json();
+  const seed = enrollmentBody?.data?.manual_entry_key;
+  if (typeof seed !== 'string' || seed.length === 0) fail('human_admin_totp_enrollment_invalid');
+
+  const step = Math.floor(Date.now() / 30_000);
+  const activation = await fetch(`${state.baseURL}/v1/user/mfa/totp/verify`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ code: totpCodeAtStep(seed, step) }),
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!activation.ok) fail(`human_admin_totp_activation_http_${activation.status}`);
+  state.humanAdminTotpSeed = seed;
+  state.humanAdminTotpLastStep = step;
+  writeStatus('Synthetic named admin TOTP: enabled through the existing enrollment API.');
+}
+
 function demoAuthorizeURL(baseURL) {
   const verifier = randomBytes(32);
   const params = new URLSearchParams({
@@ -930,6 +1006,10 @@ async function main() {
     state.runId = randomUUID().replaceAll('-', '');
     state.adminId = `real-admin-${randomBytes(8).toString('hex')}`;
     state.adminSecret = randomBytes(32).toString('hex');
+    state.humanAdminUsername = `real-human-${randomBytes(8).toString('hex')}`;
+    state.humanAdminEmail = `${state.humanAdminUsername}@example.test`;
+    state.humanAdminPassword = `RealAdmin#${randomBytes(24).toString('hex')}A9!`;
+    state.mfaSecretKey = randomBytes(32).toString('base64');
 
     await buildArtifacts(options);
     await ensureLocalDocker();
@@ -950,7 +1030,11 @@ async function main() {
       smtpPort: state.smtpPort,
       baseURL: state.baseURL,
       adminId: state.adminId,
-      adminSecret: state.adminSecret
+      adminSecret: state.adminSecret,
+      humanAdminUsername: state.humanAdminUsername,
+      humanAdminEmail: state.humanAdminEmail,
+      humanAdminPassword: state.humanAdminPassword,
+      mfaSecretKey: state.mfaSecretKey
     });
     await prepareTemporaryWebAssets(state.tempRoot);
 
@@ -981,6 +1065,7 @@ async function main() {
       }
       exitCode = requestedSignal ? signalExitCode() : 0;
     } else {
+      await provisionHumanAdminTotp(state);
       const mailpitURL = `http://127.0.0.1:${state.mailpitPort}`;
       const outputDirectory = path.join(state.tempRoot, 'playwright-results');
       await fs.mkdir(outputDirectory, { recursive: true, mode: 0o700 });
@@ -989,6 +1074,10 @@ async function main() {
         KEYLO_REAL_MAILPIT_URL: mailpitURL,
         KEYLO_REAL_ADMIN_ID: state.adminId,
         KEYLO_REAL_ADMIN_SECRET: state.adminSecret,
+        KEYLO_REAL_HUMAN_ADMIN_USERNAME: state.humanAdminUsername,
+        KEYLO_REAL_HUMAN_ADMIN_PASSWORD: state.humanAdminPassword,
+        KEYLO_REAL_HUMAN_ADMIN_TOTP_SEED: state.humanAdminTotpSeed,
+        KEYLO_REAL_HUMAN_ADMIN_TOTP_LAST_STEP: String(state.humanAdminTotpLastStep),
         KEYLO_REAL_OUTPUT_DIR: outputDirectory,
         PLAYWRIGHT_NO_COPY_PROMPT: '1'
       });

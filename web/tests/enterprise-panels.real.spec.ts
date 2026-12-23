@@ -34,7 +34,7 @@ test('Enterprise panels load against the Rust service', async ({ page, request }
   const adminToken = page.waitForResponse((response) =>
     response.url().endsWith('/v1/admin/token') && response.request().method() === 'POST'
   );
-  await page.getByRole('button', { name: '登录' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
   expect((await adminToken).ok()).toBe(true);
   await expect(page.getByText('数据已更新。')).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: '企业管理', exact: true }).click();

@@ -1,10 +1,22 @@
 import { expect, test, type Page } from '@playwright/test';
+import { nextUnusedTotp } from './support/totp';
 
 const adminClientId = process.env.KEYLO_REAL_ADMIN_ID;
 const adminClientSecret = process.env.KEYLO_REAL_ADMIN_SECRET;
+const humanAdminUsername = process.env.KEYLO_REAL_HUMAN_ADMIN_USERNAME;
+const humanAdminPassword = process.env.KEYLO_REAL_HUMAN_ADMIN_PASSWORD;
+const humanAdminTotpSeed = process.env.KEYLO_REAL_HUMAN_ADMIN_TOTP_SEED;
+const humanAdminTotpLastStep = Number(process.env.KEYLO_REAL_HUMAN_ADMIN_TOTP_LAST_STEP);
 
-if (!adminClientId || !adminClientSecret) {
-  throw new Error('KEYLO_REAL_ADMIN_ID and KEYLO_REAL_ADMIN_SECRET are required');
+if (
+  !adminClientId
+  || !adminClientSecret
+  || !humanAdminUsername
+  || !humanAdminPassword
+  || !humanAdminTotpSeed
+  || !Number.isSafeInteger(humanAdminTotpLastStep)
+) {
+  throw new Error('Real admin credentials are required from the isolated runner.');
 }
 
 async function assertPageFitsViewport(page: Page) {
@@ -28,7 +40,7 @@ async function realBrowserFlow(page: Page, action: (setStage: (stage: string) =>
   }
 }
 
-test('Admin console loads against the Rust service', async ({ page, request }) => {
+test('Admin console loads against the Rust service', async ({ page, request }, testInfo) => {
   await realBrowserFlow(page, async (setStage) => {
     const failedDashboardRoutes = new Set<string>();
     const dashboardRouteLabels: Record<string, string> = {
@@ -59,7 +71,7 @@ test('Admin console loads against the Rust service', async ({ page, request }) =
     const tokenResponsePromise = page.waitForResponse((response) =>
       response.url().endsWith('/v1/admin/token') && response.request().method() === 'POST'
     );
-    await page.getByRole('button', { name: '登录' }).click();
+    await page.getByRole('button', { name: '登录', exact: true }).click();
     const tokenResponse = await tokenResponsePromise;
     setStage(`admin_token_${tokenResponse.status()}`);
     expect(tokenResponse.ok()).toBe(true);
@@ -135,7 +147,58 @@ test('Admin console loads against the Rust service', async ({ page, request }) =
     }
 
     const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const machineServiceId = `machine-denied-${suffix}`;
+    await page.getByRole('button', { name: '应用', exact: true }).click();
+    await expect(page.getByRole('button', { name: '创建应用' })).toBeDisabled();
+    const machineWrite = await request.post('/v1/admin/services', {
+      headers: { Authorization: `Bearer ${tokenBody.access_token ?? ''}` },
+      data: {
+        service_id: machineServiceId,
+        service_secret: `secret-${suffix}`,
+        name: 'Machine denied application',
+        allowed_scopes: ['read'],
+        allowed_audiences: ['admin-backend']
+      }
+    });
+    setStage(`machine_application_write_http_${machineWrite.status()}`);
+    expect(machineWrite.status()).toBe(403);
+    const machineLookup = await request.get(`/v1/admin/services/${encodeURIComponent(machineServiceId)}`, {
+      headers: { Authorization: `Bearer ${tokenBody.access_token ?? ''}` }
+    });
+    setStage(`machine_application_lookup_http_${machineLookup.status()}`);
+    expect(machineLookup.status()).toBe(404);
+
+    setStage('switch_to_named_admin_login');
+    await page.getByRole('button', { name: '退出' }).click();
+    await expect(page.getByLabel('具名管理员用户名')).toBeVisible();
+    await page.getByLabel('具名管理员用户名').fill(humanAdminUsername);
+    await page.getByLabel('具名管理员密码').fill(humanAdminPassword);
+    const humanTokenResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith('/v1/auth/token') && response.request().method() === 'POST'
+    );
+    await page.getByRole('button', { name: '登录具名管理员' }).click();
+    const humanTokenResponse = await humanTokenResponsePromise;
+    setStage(`human_admin_login_http_${humanTokenResponse.status()}`);
+    expect(humanTokenResponse.ok()).toBe(true);
+
     const serviceId = `real-ui-${suffix}`;
+    setStage('prepare_human_admin_recent_mfa');
+    const projectStepOffset = testInfo.project.name === 'real-mobile' ? 2 : 1;
+    const humanTotp = await nextUnusedTotp(
+      humanAdminTotpSeed,
+      humanAdminTotpLastStep,
+      humanAdminTotpLastStep + projectStepOffset
+    );
+    await page.getByLabel('TOTP 验证码').fill(humanTotp.code);
+    const humanMfaResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith('/v1/user/mfa/verify') && response.request().method() === 'POST'
+    );
+    await page.getByRole('button', { name: '验证并进入管理控制台' }).click();
+    const humanMfaResponse = await humanMfaResponsePromise;
+    setStage(`human_admin_mfa_http_${humanMfaResponse.status()}`);
+    expect(humanMfaResponse.ok()).toBe(true);
+    await expect(page.getByText('数据已更新。')).toBeVisible();
+
     setStage('create_application');
     await page.getByRole('button', { name: '应用', exact: true }).click();
     await page.getByLabel('服务 ID').fill(serviceId);
@@ -147,6 +210,7 @@ test('Admin console loads against the Rust service', async ({ page, request }) =
     );
     await page.getByRole('button', { name: '创建应用' }).click();
     const applicationResponse = await applicationResponsePromise;
+    setStage(`create_application_http_${applicationResponse.status()}`);
     expect(applicationResponse.ok()).toBe(true);
     await expect(page.getByRole('status', { name: '应用管理状态' })).toHaveText('应用已创建。');
     await expect(page.getByText(serviceId, { exact: true })).toBeVisible();
@@ -170,7 +234,7 @@ test('Admin console loads against the Rust service', async ({ page, request }) =
 
     setStage('logout');
     await page.getByRole('button', { name: '退出' }).click();
-    await expect(page.getByRole('button', { name: '登录' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '用户', exact: true })).toHaveCount(0);
     await assertPageFitsViewport(page);
   });

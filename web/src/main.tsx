@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AccountCenterPage } from './account-center';
 import { EnterpriseAdminPanel } from './enterprise-panels';
+import { HumanAdminSession } from './human-admin-session';
 import {
   RuntimeModePanel,
   SetupModeManifest,
@@ -56,6 +57,7 @@ type ApiError = {
 type AccountMode = 'setup' | 'account-center' | 'password-reset' | 'email-verification';
 
 type AdminTab = 'users' | 'clients' | 'applications' | 'access' | 'sessions' | 'identity-sources' | 'enterprise';
+type AdminSessionMode = 'machine' | 'human';
 
 type AdminMe = {
   sub: string;
@@ -233,6 +235,7 @@ function AdminPage() {
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [token, setToken] = useState('');
+  const [sessionMode, setSessionMode] = useState<AdminSessionMode | null>(null);
   const [me, setMe] = useState<AdminMe | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [clients, setClients] = useState<AdminClient[]>([]);
@@ -243,15 +246,19 @@ function AdminPage() {
   const [identitySources, setIdentitySources] = useState<AdminIdentitySource[]>([]);
   const [tab, setTab] = useState<AdminTab>('users');
   const [loading, setLoading] = useState(false);
+  const [dashboardReady, setDashboardReady] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
   const [updatingClientId, setUpdatingClientId] = useState<string | null>(null);
   const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
   const [updatingIdentitySourceId, setUpdatingIdentitySourceId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+  const writeToken = token;
+  const writeAuthorized = sessionMode === 'human' && dashboardReady;
 
   async function loadDashboard(nextToken: string) {
     setLoading(true);
+    setDashboardReady(false);
     setLoadError(false);
     setMessage('正在读取管理数据...');
     try {
@@ -292,8 +299,10 @@ function AdminPage() {
       setPermissions(permissionsResponse.data ?? []);
       setSessions(sessionsResponse.data ?? []);
       setIdentitySources(identitySourcesResponse.identity_sources ?? identitySourcesResponse.data ?? []);
+      setDashboardReady(true);
       setMessage('数据已更新。');
     } catch (error) {
+      setDashboardReady(false);
       setLoadError(true);
       const detail = apiErrorMessage(error, '读取管理数据失败。');
       setMessage(detail.includes('403') ? '没有权限访问管理数据（403）。' : detail);
@@ -303,6 +312,7 @@ function AdminPage() {
   }
 
   async function updateUserStatus(user: AdminUser) {
+    if (!writeAuthorized) return;
     const active = user.active === false;
     setUpdatingUserId(user.id);
     setMessage(active ? '正在启用用户...' : '正在停用用户...');
@@ -310,7 +320,7 @@ function AdminPage() {
       const response = await fetch(`/v1/admin/users/${encodeURIComponent(user.id)}`, {
         method: 'PUT',
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${writeToken}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({ active })
@@ -331,6 +341,7 @@ function AdminPage() {
   }
 
   async function updateClientStatus(client: AdminClient) {
+    if (!writeAuthorized) return;
     const active = client.active === false;
     setUpdatingClientId(client.id);
     setMessage(active ? '正在启用客户端...' : '正在停用客户端...');
@@ -338,7 +349,7 @@ function AdminPage() {
       const response = await fetch(`/v1/admin/clients/${encodeURIComponent(client.id)}`, {
         method: 'PUT',
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${writeToken}`,
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({ active })
@@ -359,6 +370,7 @@ function AdminPage() {
   }
 
   async function revokeSession(session: AdminRefreshSession) {
+    if (!writeAuthorized) return;
     if (session.revoked_at !== null && session.revoked_at !== undefined) {
       return;
     }
@@ -369,7 +381,7 @@ function AdminPage() {
         `/v1/admin/refresh-sessions/${encodeURIComponent(session.id)}`,
         {
           method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { Authorization: `Bearer ${writeToken}` }
         }
       );
       if (response.status === 403) {
@@ -393,6 +405,7 @@ function AdminPage() {
   }
 
   async function updateIdentitySourceStatus(source: AdminIdentitySource) {
+    if (!writeAuthorized) return;
     const active = source.active === false;
     setUpdatingIdentitySourceId(source.id);
     setMessage(active ? '正在启用身份源...' : '正在停用身份源...');
@@ -402,7 +415,7 @@ function AdminPage() {
         {
           method: 'PUT',
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${writeToken}`,
             'Content-Type': 'application/json'
           },
           body: JSON.stringify({ active })
@@ -436,6 +449,7 @@ function AdminPage() {
       });
       const body = await readJson<{ access_token: string }>(response);
       setClientSecret('');
+      setSessionMode('machine');
       setToken(body.access_token);
       await loadDashboard(body.access_token);
     } catch (error) {
@@ -444,8 +458,16 @@ function AdminPage() {
     }
   }
 
+  function useHumanAdminToken(humanAccessToken: string) {
+    setSessionMode('human');
+    setToken(humanAccessToken);
+    setClientSecret('');
+    void loadDashboard(humanAccessToken);
+  }
+
   function logout() {
     setToken('');
+    setDashboardReady(false);
     setMe(null);
     setUsers([]);
     setClients([]);
@@ -454,6 +476,7 @@ function AdminPage() {
     setPermissions([]);
     setSessions([]);
     setIdentitySources([]);
+    setSessionMode(null);
     setLoadError(false);
     setUpdatingUserId(null);
     setUpdatingClientId(null);
@@ -470,11 +493,12 @@ function AdminPage() {
           <div>
             <p className="eyebrow">KEYLO ADMINISTRATION</p>
             <h1 id="admin-console-heading">管理控制台</h1>
-            <p>使用管理员客户端凭据登录。凭据只在当前页面内使用，退出后会清除。</p>
+            <p>机器管理员登录后只读。具名平台管理员可以在下方独立登录并完成 TOTP 验证。</p>
           </div>
         </header>
         <RuntimeModePanel state={runtimeMode} />
         <section className="panel admin-login-panel">
+          <div className="panel-title"><h2>机器管理员登录（只读）</h2></div>
           <form
             action="/v1/admin/token"
             method="post"
@@ -515,6 +539,7 @@ function AdminPage() {
           </form>
           <p className="status" role="status" aria-live="polite">{message}</p>
         </section>
+        <HumanAdminSession onAuthorized={useHumanAdminToken} />
       </main>
     );
   }
@@ -525,7 +550,10 @@ function AdminPage() {
         <div>
           <p className="eyebrow">KEYLO ADMINISTRATION</p>
           <h1>管理控制台</h1>
-          <p>{me?.sub ?? '管理员'} · {me?.scope?.join(', ') ?? 'admin'}</p>
+          <p>
+            {me?.sub ?? '管理员'} · {sessionMode === 'human' ? '具名管理员' : '机器管理员（只读）'}
+            {' · '}{me?.scope?.join(', ') ?? 'admin'}
+          </p>
         </div>
         <div className="admin-actions">
           <button
@@ -582,10 +610,14 @@ function AdminPage() {
           </button>
         ) : null}
       </div>
+      {sessionMode === 'machine' ? (
+        <p className="hint">机器管理员会话只提供读取。退出后可使用具名平台管理员身份登录并完成 TOTP 验证。</p>
+      ) : null}
       {tab === 'users' ? (
         <AdminUsers
           users={users}
           updatingUserId={updatingUserId}
+          canWrite={writeAuthorized}
           onUpdateStatus={(user) => void updateUserStatus(user)}
         />
       ) : null}
@@ -593,6 +625,7 @@ function AdminPage() {
         <AdminClients
           clients={clients}
           updatingClientId={updatingClientId}
+          canWrite={writeAuthorized}
           onUpdateStatus={(client) => void updateClientStatus(client)}
         />
       ) : null}
@@ -600,7 +633,8 @@ function AdminPage() {
         <AdminApplications
           applications={applications}
           loading={loading}
-          token={token}
+          token={writeToken}
+          humanAuthorized={writeAuthorized}
           onApplicationCreated={(application) =>
             setApplications((current) => [
               ...current.filter((item) => item.service_id !== application.service_id),
@@ -613,7 +647,8 @@ function AdminPage() {
         <AdminAccess
           roles={roles}
           permissions={permissions}
-          token={token}
+          token={writeToken}
+          humanAuthorized={writeAuthorized}
           onRoleCreated={(role) => setRoles((current) => [...current, role])}
           onPermissionCreated={(permission) =>
             setPermissions((current) => [...current, permission])
@@ -625,6 +660,7 @@ function AdminPage() {
           sessions={sessions}
           loading={loading}
           revokingSessionId={revokingSessionId}
+          canWrite={writeAuthorized}
           onRevoke={(session) => void revokeSession(session)}
         />
       ) : null}
@@ -633,10 +669,11 @@ function AdminPage() {
           identitySources={identitySources}
           loading={loading}
           updatingIdentitySourceId={updatingIdentitySourceId}
+          canWrite={writeAuthorized}
           onUpdateStatus={(source) => void updateIdentitySourceStatus(source)}
         />
       ) : null}
-      {tab === 'enterprise' ? <EnterpriseAdminPanel token={token} /> : null}
+      {tab === 'enterprise' ? <EnterpriseAdminPanel token={writeToken} /> : null}
     </main>
   );
 }
@@ -644,10 +681,12 @@ function AdminPage() {
 function AdminUsers({
   users,
   updatingUserId,
+  canWrite,
   onUpdateStatus
 }: {
   users: AdminUser[];
   updatingUserId: string | null;
+  canWrite: boolean;
   onUpdateStatus: (user: AdminUser) => void;
 }) {
   return (
@@ -672,7 +711,7 @@ function AdminUsers({
                         className="secondary compact-button"
                         aria-label={`${user.active === false ? '启用' : '停用'} ${label}`}
                         onClick={() => onUpdateStatus(user)}
-                        disabled={updating}
+                        disabled={updating || !canWrite}
                       >
                         {updating ? '处理中...' : user.active === false ? '启用' : '停用'}
                       </button>
@@ -699,11 +738,13 @@ function AdminApplications({
   applications,
   loading,
   token,
+  humanAuthorized,
   onApplicationCreated
 }: {
   applications: AdminService[];
   loading: boolean;
   token: string;
+  humanAuthorized: boolean;
   onApplicationCreated: (application: AdminService) => void;
 }) {
   const [serviceId, setServiceId] = useState('');
@@ -718,6 +759,10 @@ function AdminApplications({
 
   async function createApplication(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!humanAuthorized) {
+      setMessage('请先完成具名管理员身份和近期 TOTP 验证。');
+      return;
+    }
     const normalizedServiceId = serviceId.trim();
     const normalizedName = name.trim();
     const scopes = splitApplicationValues(allowedScopes);
@@ -846,8 +891,11 @@ function AdminApplications({
           value={organizationId}
           onChange={(event) => setOrganizationId(event.target.value)}
         />
+        {!humanAuthorized ? (
+          <p className="hint">请先在上方完成具名管理员登录和 TOTP 验证。</p>
+        ) : null}
         <div className="actions">
-          <button type="submit" disabled={creating}>
+          <button type="submit" disabled={creating || !humanAuthorized}>
             {creating ? '创建中...' : '创建应用'}
           </button>
         </div>
@@ -878,10 +926,12 @@ function AdminApplications({
 function AdminClients({
   clients,
   updatingClientId,
+  canWrite,
   onUpdateStatus
 }: {
   clients: AdminClient[];
   updatingClientId: string | null;
+  canWrite: boolean;
   onUpdateStatus: (client: AdminClient) => void;
 }) {
   return (
@@ -906,7 +956,7 @@ function AdminClients({
                         className="secondary compact-button"
                         aria-label={`${client.active === false ? '启用' : '停用'} ${label}`}
                         onClick={() => onUpdateStatus(client)}
-                        disabled={updating}
+                        disabled={updating || !canWrite}
                       >
                         {updating ? '处理中...' : client.active === false ? '启用' : '停用'}
                       </button>
@@ -934,11 +984,13 @@ function AdminSessions({
   sessions,
   loading,
   revokingSessionId,
+  canWrite,
   onRevoke
 }: {
   sessions: AdminRefreshSession[];
   loading: boolean;
   revokingSessionId: string | null;
+  canWrite: boolean;
   onRevoke: (session: AdminRefreshSession) => void;
 }) {
   return (
@@ -964,6 +1016,7 @@ function AdminSessions({
                     aria-label={`${session.revoked_at === null || session.revoked_at === undefined ? '撤销' : '已撤销'}会话 ${session.id}`}
                     onClick={() => onRevoke(session)}
                     disabled={
+                      !canWrite ||
                       revokingSessionId === session.id ||
                       (session.revoked_at !== null && session.revoked_at !== undefined)
                     }
@@ -988,11 +1041,13 @@ function AdminIdentitySources({
   identitySources,
   loading,
   updatingIdentitySourceId,
+  canWrite,
   onUpdateStatus
 }: {
   identitySources: AdminIdentitySource[];
   loading: boolean;
   updatingIdentitySourceId: string | null;
+  canWrite: boolean;
   onUpdateStatus: (source: AdminIdentitySource) => void;
 }) {
   return (
@@ -1016,7 +1071,7 @@ function AdminIdentitySources({
                     className="secondary compact-button"
                     aria-label={`${source.active === false ? '启用' : '停用'} ${source.display_name || source.name}`}
                     onClick={() => onUpdateStatus(source)}
-                    disabled={updatingIdentitySourceId === source.id}
+                    disabled={!canWrite || updatingIdentitySourceId === source.id}
                   >
                     {updatingIdentitySourceId === source.id
                       ? '处理中...'
@@ -1038,12 +1093,14 @@ function AdminAccess({
   roles,
   permissions,
   token,
+  humanAuthorized,
   onRoleCreated,
   onPermissionCreated
 }: {
   roles: AdminRole[];
   permissions: AdminPermission[];
   token: string;
+  humanAuthorized: boolean;
   onRoleCreated: (role: AdminRole) => void;
   onPermissionCreated: (permission: AdminPermission) => void;
 }) {
@@ -1059,6 +1116,10 @@ function AdminAccess({
 
   async function createRole(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!humanAuthorized) {
+      setRoleMessage('请先完成具名管理员身份和近期 TOTP 验证。');
+      return;
+    }
     const name = roleName.trim();
     if (!name) {
       setRoleMessage('角色名称不能为空。');
@@ -1102,6 +1163,10 @@ function AdminAccess({
 
   async function createPermission(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!humanAuthorized) {
+      setPermissionMessage('请先完成具名管理员身份和近期 TOTP 验证。');
+      return;
+    }
     const name = permissionName.trim();
     if (!name) {
       setPermissionMessage('权限名称不能为空。');
@@ -1173,8 +1238,11 @@ function AdminAccess({
             <option value="service">服务</option>
             <option value="client">客户端</option>
           </select>
+          {!humanAuthorized ? (
+            <p className="hint">请先在上方完成具名管理员登录和 TOTP 验证。</p>
+          ) : null}
           <div className="actions">
-            <button type="submit" disabled={creatingRole}>
+            <button type="submit" disabled={creatingRole || !humanAuthorized}>
               {creatingRole ? '创建中...' : '创建角色'}
             </button>
           </div>
@@ -1201,8 +1269,11 @@ function AdminAccess({
             value={permissionDescription}
             onChange={(event) => setPermissionDescription(event.target.value)}
           />
+          {!humanAuthorized ? (
+            <p className="hint">请先在上方完成具名管理员登录和 TOTP 验证。</p>
+          ) : null}
           <div className="actions">
-            <button type="submit" disabled={creatingPermission}>
+            <button type="submit" disabled={creatingPermission || !humanAuthorized}>
               {creatingPermission ? '创建中...' : '创建权限'}
             </button>
           </div>

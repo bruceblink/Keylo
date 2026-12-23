@@ -18,7 +18,7 @@ async function mockAdminBase(page: import('@playwright/test').Page) {
 async function loginAdmin(page: import('@playwright/test').Page) {
   await page.getByLabel('Admin Client ID').fill('admin-root');
   await page.getByLabel('Admin Client Secret').fill('secret');
-  await page.getByRole('button', { name: '登录' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
 }
 
 async function mockAccountBase(page: import('@playwright/test').Page) {

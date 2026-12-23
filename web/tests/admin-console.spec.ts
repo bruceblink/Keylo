@@ -2,18 +2,30 @@ import { expect, test } from '@playwright/test';
 
 const adminRoute = '/setup/admin/';
 
+test.use({ trace: 'off', screenshot: 'off', video: 'off' });
+
 async function mockAdminData(page: import('@playwright/test').Page) {
   await page.route('**/v1/admin/token', async (route) => {
     await route.fulfill({ json: { access_token: 'admin-access-token' } });
   });
+  await page.route('**/v1/auth/token', async (route) => {
+    await route.fulfill({ json: { access_token: 'named-admin-access-token' } });
+  });
+  await page.route('**/v1/user/mfa/verify', async (route) => {
+    await route.fulfill({ json: { success: true, data: { method: 'totp', verified_until: 1_900_000_000 } } });
+  });
+  await page.route('**/v1/user/profile', async (route) => {
+    await route.fulfill({ json: { success: true, data: { user_class: 'internal_employee' } } });
+  });
+  await page.route('**/v1/admin/services?limit=1', async (route) => {
+    await route.fulfill({ json: { services: [] } });
+  });
   await page.route('**/v1/auth/me', async (route) => {
+    const namedAdmin = route.request().headers().authorization === 'Bearer named-admin-access-token';
     await route.fulfill({
-      json: {
-        sub: 'client:admin-root',
-        principal_type: 'client',
-        scope: ['admin'],
-        role: ['admin']
-      }
+      json: namedAdmin
+        ? { sub: 'user:platform-operator', uid: 'user-1', principal_type: 'user', scope: ['admin'], role: ['admin'] }
+        : { sub: 'client:admin-root', principal_type: 'client', scope: ['admin'], role: ['admin'] }
     });
   });
   await page.route('**/v1/admin/users?limit=50', async (route) => {
@@ -28,6 +40,14 @@ async function mockAdminData(page: import('@playwright/test').Page) {
             active: true
           }
         ]
+      }
+    });
+  });
+  await page.route('**/v1/admin/users/user-1', async (route) => {
+    await route.fulfill({
+      json: {
+        success: true,
+        data: { id: 'user-1', username: 'alice', user_class: 'internal_employee', active: true }
       }
     });
   });
@@ -106,7 +126,17 @@ async function mockAdminData(page: import('@playwright/test').Page) {
 async function login(page: import('@playwright/test').Page) {
   await page.getByLabel('Admin Client ID').fill('admin-root');
   await page.getByLabel('Admin Client Secret').fill('test-secret');
-  await page.getByRole('button', { name: '登录' }).click();
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+}
+
+async function authorizeHumanAdmin(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: '退出' }).click();
+  await page.getByLabel('具名管理员用户名').fill('platform-operator');
+  await page.getByLabel('具名管理员密码').fill('synthetic-password');
+  await page.getByRole('button', { name: '登录具名管理员' }).click();
+  await page.getByLabel('TOTP 验证码').fill('123456');
+  await page.getByRole('button', { name: '验证并进入管理控制台' }).click();
+  await expect(page.getByText('数据已更新。')).toBeVisible();
 }
 
 test('admin console defaults to a login form and keeps management data hidden', async ({ page }) => {
@@ -193,6 +223,10 @@ test('admin console updates a user status and reflects the API response', async 
   await mockAdminData(page);
   let requestBody: unknown;
   await page.route('**/v1/admin/users/user-1', async (route) => {
+    if (route.request().method() !== 'PUT') {
+      await route.fallback();
+      return;
+    }
     requestBody = route.request().postDataJSON();
     await route.fulfill({
       json: {
@@ -210,6 +244,7 @@ test('admin console updates a user status and reflects the API response', async 
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '停用 alice' }).click();
 
   await expect(page.getByRole('status')).toHaveText('用户已停用。');
@@ -220,11 +255,16 @@ test('admin console updates a user status and reflects the API response', async 
 test('admin console reports a forbidden user write without changing the row', async ({ page }) => {
   await mockAdminData(page);
   await page.route('**/v1/admin/users/user-1', async (route) => {
+    if (route.request().method() !== 'PUT') {
+      await route.fallback();
+      return;
+    }
     await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
   });
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '停用 alice' }).click();
 
   await expect(page.getByRole('status')).toHaveText('没有权限更新用户（403）。');
@@ -252,6 +292,7 @@ test('admin console updates a client status and reflects the API response', asyn
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '客户端' }).click();
   await page.getByRole('button', { name: '停用 Portal' }).click();
   await requestStarted;
@@ -272,6 +313,7 @@ test('admin console reports a forbidden client write without changing the row', 
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '客户端' }).click();
   await page.getByRole('button', { name: '停用 Portal' }).click();
 
@@ -305,6 +347,7 @@ test('admin console creates a role and appends the API response', async ({ page 
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '角色与权限' }).click();
   await page.getByLabel('角色名称').fill('support_operator');
   await page.locator('#admin-role-description').fill('Support operator');
@@ -333,6 +376,7 @@ test('admin console reports a forbidden role write and keeps the form data', asy
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '角色与权限' }).click();
   await page.getByLabel('角色名称').fill('restricted_operator');
   await page.locator('#admin-role-description').fill('Restricted operator');
@@ -367,6 +411,7 @@ test('admin console creates a permission and appends the API response', async ({
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '角色与权限' }).click();
   await page.getByLabel('权限名称').fill('users:write');
   await page.locator('#admin-permission-description').fill('Update users');
@@ -390,6 +435,7 @@ test('admin console reports a forbidden permission write and keeps the form data
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '角色与权限' }).click();
   await page.getByLabel('权限名称').fill('restricted:write');
   await page.locator('#admin-permission-description').fill('Restricted permission');
@@ -578,6 +624,7 @@ test('admin console revokes a refresh session and updates its state', async ({ p
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '会话' }).click();
   await page.getByRole('button', { name: '撤销会话 session-1' }).click();
 
@@ -595,6 +642,7 @@ test('admin console preserves a refresh session after forbidden revoke', async (
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '会话' }).click();
   await page.getByRole('button', { name: '撤销会话 session-1' }).click();
 
@@ -627,6 +675,7 @@ test('admin console updates an identity source status and reflects the API respo
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '身份源' }).click();
   await page.getByRole('button', { name: '停用 企业 OIDC' }).click();
 
@@ -643,6 +692,7 @@ test('admin console preserves an identity source after forbidden status update',
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '身份源' }).click();
   await page.getByRole('button', { name: '停用 企业 OIDC' }).click();
 
@@ -712,6 +762,37 @@ test('admin console shows application loading and empty states', async ({ page }
   await expect(page.getByText('暂无应用数据。')).toBeVisible();
 });
 
+test('admin console blocks human-bound writes until recent MFA is verified', async ({ page }) => {
+  await mockAdminData(page);
+  let serviceWriteRequests = 0;
+  let roleWriteRequests = 0;
+  await page.route('**/v1/admin/services', async (route) => {
+    if (route.request().method() === 'POST') serviceWriteRequests += 1;
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+  await page.route('**/api/rbac/roles', async (route) => {
+    if (route.request().method() === 'POST') roleWriteRequests += 1;
+    await route.fulfill({ status: 403, json: { message: 'Forbidden' } });
+  });
+
+  await page.goto(adminRoute);
+  await login(page);
+  await expect(page.getByRole('button', { name: '停用 alice' })).toBeDisabled();
+  await page.getByRole('button', { name: '客户端' }).click();
+  await expect(page.getByRole('button', { name: '停用 Portal' })).toBeDisabled();
+  await page.getByRole('button', { name: '应用' }).click();
+  await expect(page.getByRole('button', { name: '创建应用' })).toBeDisabled();
+  await page.getByRole('button', { name: '角色与权限' }).click();
+  await expect(page.getByRole('button', { name: '创建角色' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '创建权限' })).toBeDisabled();
+  await page.getByRole('button', { name: '会话' }).click();
+  await expect(page.getByRole('button', { name: '撤销会话 session-1' })).toBeDisabled();
+  await page.getByRole('button', { name: '身份源' }).click();
+  await expect(page.getByRole('button', { name: '停用 企业 OIDC' })).toBeDisabled();
+  expect(serviceWriteRequests).toBe(0);
+  expect(roleWriteRequests).toBe(0);
+});
+
 test('admin console creates an application and clears the service secret', async ({ page }) => {
   await mockAdminData(page);
   let requestBody: unknown;
@@ -733,6 +814,7 @@ test('admin console creates an application and clears the service secret', async
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '应用' }).click();
   await page.getByLabel('服务 ID').fill('inventory-api');
   await page.getByLabel('服务密钥').fill('inventory-secret');
@@ -770,6 +852,7 @@ test('admin console keeps application form data after a forbidden write', async 
 
   await page.goto(adminRoute);
   await login(page);
+  await authorizeHumanAdmin(page);
   await page.getByRole('button', { name: '应用' }).click();
   await page.getByLabel('服务 ID').fill('restricted-api');
   await page.getByLabel('服务密钥').fill('restricted-secret');
