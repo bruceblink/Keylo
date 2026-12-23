@@ -41,6 +41,7 @@ pub mod private_ca_certificate_pem;
 pub mod private_ca_chain;
 pub mod private_ca_csr;
 pub mod private_ca_csr_extensions;
+pub mod private_ca_external_issuance;
 pub mod private_ca_issuance;
 pub mod private_ca_policy;
 pub mod private_ca_signer;
