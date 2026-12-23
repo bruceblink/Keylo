@@ -70,6 +70,17 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 - 验收覆盖 FORCE RLS 与 `NOBYPASSRLS`、迁移重复应用、DNS 名称规范化、账户名/信任域/server profile version/issuer approval 核验、幂等与过期、同名后续重新申请、账户和信任域停用及清理。这一切片只保存 pending order 与名称授权数据库状态。HTTP 建单、控制证明、签发、交付和撤销尚未上线。下一项是具名管理员名称授权入口。详细范围见[T7 四运行模式产品验收矩阵](07-t7-product-acceptance-matrix.md)。
 - 主会话对提交 `e94521e` 做独立冷归档复验。private ACME HTTP 为 2/2，数据库状态为 1/1。四个数据库测试目标共 5 项。Standalone PKI 目标内有两项。备份、迁移和升级回滚目标各一项。五项命令均退出 0。四个数据库目标使用隔离 PostgreSQL 17.12（端口 `49243`）。清理核对通过。
 
+### T7 后续验收摘要（main `49d4112`）
+
+- `24bf1bc` 在本机 PostgreSQL 17.12 双节点上完成故障切换验收 1/1。原主库停止后，同一 Keylo 进程 readiness 经 503 恢复为 200。原有 1 条任务和 1 条审计记录保留。已确认的 1 条任务样本损失为 0/1。该次本机切换记录和生产恢复目标分开维护。
+- `4fb1f4e` 增加具名近期 MFA 管理员的私有 ACME DNS grant 管理。D1 本机数据库和 HTTPS 进程测试分别为 1/1。HTTP `newOrder`、DNS proof 和签发还未完成。
+- `23852d4` 修复 OAuth 验收使用的身份。生产 OAuth 源码 487 行逐字节不变。clean archive 普通 Rust suite 为 1007 passed、0 failed、277 ignored、262 targets。OAuth 存储、D1 和迁移/轮换/加密恢复专项也通过。`b47d12a` UI mock 为 58/58，真实后端默认套件为 12/12，PKI 为 2/2。
+- `23852d4` 的主 CI run 51457775344 最终成功。K1.1 后续 run 51454108076 和 51457775436 均通过 3 项 Rust 测试及 3 项接口规则检查。旧 3 分钟窗口任务的取消原因尚未公布。`116b722` 将检查窗口改为 6 分钟。
+- `55b93a0` 的代理脚本使用 loopback 入口完成本机双段 TLS、错误证书拒绝和配置恢复检查。测试未实现 RFC 9440 身份代理，也未验收生产拓扑或信任分发。
+- `49d4112` 增加 D2-A DNS 名称授权数据库状态。本机验收覆盖授权方齐全后状态从 `pending` 变为 `ready`、平台与组织范围隔离、迁移重放、并发请求、过期授权和错误账号拒绝。相同名称可在之后重新申请。该切片尚无 DNS 证明流程或新 HTTP 路由。
+- 本机 clean archive 复验使用 `23852d4`，并核对十个文件的 SHA-256。格式、全目标检查、严格 Clippy 和全目标构建通过。D2-A PostgreSQL 17.12 结果为 1/1，端口 `61354`。C 结果为 1/1，端口 `61403`。D1 结果为 2/2，端口 `61426`。D2-A 本机验收源码与推送提交的生产代码一致。`55b93a0` 只增加代理测试脚本。
+- 硬件 Passkey、生产 CA/KMS、生产代理、数据库 HA、生产 RPO/RTO、可信签名发布仍待验收。K11 真实消费者接入仍未启动，需另行授权。完整数值和范围见[T7 四运行模式产品验收矩阵](07-t7-product-acceptance-matrix.md)。
+
 ### T5.40–T7/K11 路线状态（旧基线 `0869b28`）
 
 - **T5.40/T5.41 已完成**：`tests/private_ca_signer_execution.rs` 普通测试 6/6，`tests/private_ca_signer_issuance_acceptance.rs` fresh PostgreSQL 17 ignored acceptance 1/1，使用隔离 `postgres:17-alpine`（宿主端口 `55441`），覆盖 signer IPC、`pending → issued`、exact replay 单行/单 audit、serial/digest mismatch、wrong peer UID 和 public metadata allowlist；已运行 `cargo fmt --all -- --check`、目标 Clippy、普通测试 6/6 和 fresh PostgreSQL 17 ignored acceptance 1/1。
