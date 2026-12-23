@@ -5,7 +5,10 @@ use http_body_util::BodyExt;
 use keylo::{
     models::{CertificateRevocationListEntry, CertificateRevocationListSnapshot},
     private_ca_crl_artifact::verify_private_ca_crl_artifact,
-    private_ca_crl_http::{verified_crl_pem_response, CRL_CONTENT_TYPE},
+    private_ca_crl_freshness::CrlFreshnessPolicy,
+    private_ca_crl_http::{
+        fresh_verified_crl_pem_response, verified_crl_pem_response, CRL_CONTENT_TYPE,
+    },
     private_ca_crl_pem::encode_verified_crl_artifact_pem,
 };
 
@@ -41,9 +44,13 @@ fn snapshot_with_serials(serials: &[&str]) -> CertificateRevocationListSnapshot 
 }
 
 fn pem_artifact() -> keylo::private_ca_crl_pem::VerifiedCrlPemArtifact {
-    let artifact = verify_private_ca_crl_artifact(CRL_DER, &snapshot_with_serials(&["01"]))
-        .expect("fixture CRL must bind to the metadata snapshot");
+    let artifact = verified_artifact();
     encode_verified_crl_artifact_pem(&artifact).expect("verified CRL must encode as PEM")
+}
+
+fn verified_artifact() -> keylo::private_ca_crl_artifact::VerifiedCrlArtifact {
+    verify_private_ca_crl_artifact(CRL_DER, &snapshot_with_serials(&["01"]))
+        .expect("fixture CRL must bind to the metadata snapshot")
 }
 
 #[tokio::test]
@@ -80,4 +87,28 @@ async fn formats_a_public_crl_pem_response_with_fixed_download_headers() {
     assert!(!text.contains("PRIVATE KEY"));
     assert!(!text.contains("CERTIFICATE REQUEST"));
     assert!(!text.contains("BEGIN CERTIFICATE"));
+}
+
+#[test]
+fn freshness_aware_formatter_accepts_current_and_rejects_stale_crl() {
+    let artifact = verified_artifact();
+    let as_of = artifact.metadata().this_update;
+    let policy = CrlFreshnessPolicy::new(1, i64::MAX).expect("freshness policy must validate");
+    let response = fresh_verified_crl_pem_response(&artifact, as_of, policy)
+        .expect("current CRL must produce a response");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .expect("content type must be present"),
+        CRL_CONTENT_TYPE
+    );
+
+    let stale = fresh_verified_crl_pem_response(&artifact, as_of + 2, policy)
+        .expect_err("stale CRL must not produce a response");
+    assert_eq!(
+        stale.code(),
+        keylo::private_ca_crl_freshness::PRIVATE_CA_CRL_FRESHNESS_STALE
+    );
 }

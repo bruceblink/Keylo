@@ -8,6 +8,11 @@
 use axum::{body::Body, response::Response};
 use http::{header, HeaderValue, StatusCode};
 
+use crate::private_ca_crl_artifact::VerifiedCrlArtifact;
+use crate::private_ca_crl_freshness::{
+    validate_verified_crl_freshness, CrlFreshnessError, CrlFreshnessPolicy,
+};
+use crate::private_ca_crl_pem::encode_verified_crl_artifact_pem;
 use crate::private_ca_crl_pem::VerifiedCrlPemArtifact;
 
 /// Media type used for an RFC 7468 textual PEM response body.
@@ -36,4 +41,24 @@ pub fn verified_crl_pem_response(artifact: &VerifiedCrlPemArtifact) -> Response 
         HeaderValue::from_static(CRL_DISPOSITION),
     );
     response
+}
+
+/// Validate freshness before formatting a verified CRL download response.
+///
+/// The artifact has already passed DER, snapshot, issuer and signature
+/// binding. This helper adds the caller's fixed-time freshness policy and then
+/// reuses the existing public PEM response formatter. It performs no routing,
+/// authorization, persistence or signer operation.
+pub fn fresh_verified_crl_pem_response(
+    artifact: &VerifiedCrlArtifact,
+    as_of: i64,
+    policy: CrlFreshnessPolicy,
+) -> Result<Response, CrlFreshnessError> {
+    validate_verified_crl_freshness(artifact, as_of, policy)?;
+    // VerifiedCrlArtifact is constructed only from non-empty DER. The encoder
+    // error is therefore unreachable while preserving the existing API's
+    // freshness-only error type.
+    let pem = encode_verified_crl_artifact_pem(artifact)
+        .expect("verified CRL artifact must contain non-empty DER");
+    Ok(verified_crl_pem_response(&pem))
 }
