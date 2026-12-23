@@ -5,8 +5,10 @@
 //! into that callback shape and never calls scheduler state functions directly.
 
 use chrono::NaiveDateTime;
+use serde_json::{json, Value};
 use sqlx::PgPool;
 
+use crate::models::IssuedCertificate;
 use crate::private_ca_certificate_delivery::VerifiedCertificateArtifact;
 use crate::private_ca_csr::{CsrRequestedExtensions, VerifiedCertificateRequest};
 use crate::private_ca_policy::CertificateRequestPolicy;
@@ -94,6 +96,29 @@ impl RenewalSignerRequestContext {
     pub fn not_after(&self) -> NaiveDateTime {
         self.not_after
     }
+}
+
+/// Build the public scheduler result for an issued renewal certificate.
+///
+/// The result deliberately contains only the same metadata allowlist used by
+/// the metadata-only renewal executor. Status and audit timestamps remain in
+/// the database, while certificate bytes, CSR, private key and signer payload
+/// never cross the scheduler result boundary.
+pub fn build_renewal_issued_result(certificate: &IssuedCertificate) -> Value {
+    json!({
+        "certificate_id": certificate.id,
+        "tenant_id": certificate.tenant_id,
+        "organization_id": certificate.organization_id,
+        "order_id": certificate.order_id,
+        "trust_domain_id": certificate.trust_domain_id,
+        "profile_id": certificate.profile_id,
+        "serial_number": certificate.serial_number,
+        "certificate_sha256": certificate.certificate_sha256,
+        "subject": certificate.subject,
+        "status": certificate.status,
+        "not_before": certificate.not_before.format("%Y-%m-%dT%H:%M:%S%.f").to_string(),
+        "not_after": certificate.not_after.format("%Y-%m-%dT%H:%M:%S%.f").to_string(),
+    })
 }
 
 /// Claim and execute one renewal task through the generic scheduler worker.
