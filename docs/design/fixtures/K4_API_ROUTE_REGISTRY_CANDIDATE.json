@@ -5058,6 +5058,21 @@
       "runtime_policy": "admin_permission_middleware"
     },
     {
+      "operation_id": "platform.private_ca.trust_domains.crl.delivery",
+      "method": "POST",
+      "path_template": "/v1/admin/private-ca/trust-domains/{trust_domain_id}/crl/delivery",
+      "access_type": "admin",
+      "required_permissions": ["platform.private_ca.trust_domains.read"],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/handlers/private_ca.rs",
+      "mount_constructor": "human_admin_private_ca_routes",
+      "route_declaration": "post(private_ca::deliver_certificate_revocation_list)",
+      "source_path": "src/routes/private_ca.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "platform.private_ca.trust_domains.disable",
       "method": "POST",
       "path_template": "/v1/admin/private-ca/trust-domains/{trust_domain_id}/disable",

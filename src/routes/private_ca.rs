@@ -24,6 +24,10 @@ pub fn human_admin_private_ca_routes() -> Router<AppState> {
             get(private_ca::get_certificate_revocation_list_snapshot),
         )
         .route(
+            "/v1/admin/private-ca/trust-domains/{trust_domain_id}/crl/delivery",
+            post(private_ca::deliver_certificate_revocation_list),
+        )
+        .route(
             "/v1/admin/private-ca/trust-domains/{trust_domain_id}/disable",
             post(private_ca::disable_trust_domain),
         )

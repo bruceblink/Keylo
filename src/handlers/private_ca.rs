@@ -1,5 +1,6 @@
 use axum::extract::{Path, State};
 use axum::Json;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::{DateTime, NaiveDateTime};
 use rustls::pki_types::{pem::PemObject, CertificateDer};
 use serde::Deserialize;
@@ -16,9 +17,14 @@ use crate::models::{
 use crate::private_ca_certificate_delivery::verify_certificate_delivery_artifact_for_issued_metadata_at;
 use crate::private_ca_certificate_http::verified_certificate_pem_response;
 use crate::private_ca_certificate_pem::encode_verified_certificate_artifact_pem;
+use crate::private_ca_crl_artifact::verify_private_ca_crl_artifact_with_issuer;
+use crate::private_ca_crl_http::verified_crl_pem_response;
+use crate::private_ca_crl_pem::encode_verified_crl_artifact_pem;
 use crate::state::AppState;
 
 const MAX_CERTIFICATE_CHAIN_PEM_BYTES: usize = 128 * 1024;
+const MAX_CRL_DER_BYTES: usize = 256 * 1024;
+const MAX_CRL_DER_BASE64_BYTES: usize = MAX_CRL_DER_BYTES.div_ceil(3) * 4;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateTrustDomainRequest {
@@ -76,6 +82,13 @@ pub struct RevokeCertificateRequest {
 #[derive(Debug, Deserialize)]
 pub struct DeliverCertificateRequest {
     pub certificate_chain_pem: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeliverCrlRequest {
+    pub crl_der_base64: String,
+    pub issuer_certificate_der_base64: String,
 }
 
 fn require_db(state: &AppState) -> Result<&sqlx::PgPool, AuthError> {
@@ -184,6 +197,33 @@ pub async fn get_certificate_revocation_list_snapshot(
             .await
             .map_err(map_private_ca_crl_error)?;
     Ok(Json(snapshot))
+}
+
+/// Verify and return a caller-supplied public CRL for one active trust domain.
+///
+/// The database remains metadata-only. The request carries a bounded DER CRL
+/// and its public issuer certificate; both are decoded, bound to the current
+/// revocation snapshot, and signature-checked before PEM formatting. No DER,
+/// PEM, CSR, or key material is persisted by this handler.
+pub async fn deliver_certificate_revocation_list(
+    State(state): State<AppState>,
+    Path(trust_domain_id): Path<String>,
+    Json(payload): Json<DeliverCrlRequest>,
+) -> Result<axum::response::Response, AuthError> {
+    let crl_der = decode_public_der(&payload.crl_der_base64, "crl_der_base64")?;
+    let issuer_der = decode_public_der(
+        &payload.issuer_certificate_der_base64,
+        "issuer_certificate_der_base64",
+    )?;
+    let snapshot =
+        crate::db::list_certificate_revocation_list_snapshot(require_db(&state)?, &trust_domain_id)
+            .await
+            .map_err(map_private_ca_crl_error)?;
+    let artifact = verify_private_ca_crl_artifact_with_issuer(&crl_der, &issuer_der, &snapshot)
+        .map_err(|error| AuthError::InvalidRequest(error.to_string()))?;
+    let pem = encode_verified_crl_artifact_pem(&artifact)
+        .map_err(|error| AuthError::InvalidRequest(error.to_string()))?;
+    Ok(verified_crl_pem_response(&pem))
 }
 
 pub async fn disable_trust_domain(
@@ -477,4 +517,21 @@ fn parse_certificate_chain_pem(value: &str) -> Result<Vec<Vec<u8>>, AuthError> {
         .into_iter()
         .map(|certificate| certificate.as_ref().to_vec())
         .collect())
+}
+
+fn decode_public_der(value: &str, field: &str) -> Result<Vec<u8>, AuthError> {
+    if value.is_empty() || value.len() > MAX_CRL_DER_BASE64_BYTES {
+        return Err(AuthError::InvalidRequest(format!(
+            "private_ca_crl_{field}_too_large"
+        )));
+    }
+    let decoded = STANDARD
+        .decode(value)
+        .map_err(|_| AuthError::InvalidRequest(format!("private_ca_crl_{field}_base64_invalid")))?;
+    if decoded.is_empty() || decoded.len() > MAX_CRL_DER_BYTES {
+        return Err(AuthError::InvalidRequest(format!(
+            "private_ca_crl_{field}_too_large"
+        )));
+    }
+    Ok(decoded)
 }

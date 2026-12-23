@@ -215,6 +215,9 @@ fn private_ca_permission(method: &Method, segments: &[&str]) -> Option<&'static 
             Some(write)
         }
         [resource_id, "crl"] if !resource_id.is_empty() && *method == Method::GET => Some(read),
+        [resource_id, "crl", "delivery"] if !resource_id.is_empty() && *method == Method::POST => {
+            Some(read)
+        }
         [resource_id, action]
             if !resource_id.is_empty() && *method == Method::POST && *action == "activate" =>
         {
@@ -736,6 +739,13 @@ mod operation_permission_tests {
                 "/v1/admin/private-ca/trust-domains/domain-id/crl"
             ),
             None
+        );
+        assert_eq!(
+            admin_permission_for_request(
+                &Method::POST,
+                "/v1/admin/private-ca/trust-domains/domain-id/crl/delivery"
+            ),
+            Some("platform.private_ca.trust_domains.read")
         );
     }
 
