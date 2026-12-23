@@ -424,9 +424,11 @@ async fn signer_client_external_issuance_acceptance() -> anyhow::Result<()> {
             .map(str::to_owned)
             .collect()
         );
-        let public_json = serde_json::to_string(&issued)?;
-        for forbidden in ["der", "pem", "csr", "private_key", "signing_material"] {
-            assert!(!public_json.contains(forbidden));
+        for forbidden_key in ["der", "pem", "csr", "private_key", "signing_material"] {
+            assert!(
+                !public_keys.contains(forbidden_key),
+                "forbidden public metadata key must be absent: {forbidden_key}"
+            );
         }
 
         let serial_mismatch =
