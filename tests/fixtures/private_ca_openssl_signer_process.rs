@@ -20,6 +20,7 @@ use std::{
     env,
     error::Error,
     fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
     sync::Arc,
@@ -46,6 +47,7 @@ impl OpenSslSigner {
         csr_der: PathBuf,
         output_der: PathBuf,
     ) -> Result<Self, Box<dyn Error>> {
+        validate_private_key_permissions(&issuer_key)?;
         let csr = fs::read(&csr_der)?;
         let verified_request = verify_csr(&csr)?;
         Ok(Self {
@@ -102,6 +104,22 @@ impl OpenSslSigner {
         CertificateSignResult::new(&serial, &certificate_sha256)
             .map_err(|_| SignerBoundaryError::Unavailable)
     }
+}
+
+#[cfg(unix)]
+fn validate_private_key_permissions(path: &Path) -> Result<(), Box<dyn Error>> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.file_type().is_file() {
+        return Err("private_ca_signer_private_key_not_regular".into());
+    }
+    let effective_uid = unsafe { libc::geteuid() };
+    if metadata.uid() != effective_uid {
+        return Err("private_ca_signer_private_key_owner_mismatch".into());
+    }
+    if metadata.mode() & 0o077 != 0 {
+        return Err("private_ca_signer_private_key_permissions_too_open".into());
+    }
+    Ok(())
 }
 
 #[cfg(unix)]

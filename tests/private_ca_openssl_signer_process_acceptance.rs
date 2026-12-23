@@ -339,6 +339,50 @@ async fn real_openssl_signer_process_binds_metadata_to_leaf_artifact() {
     );
 }
 
+#[tokio::test]
+#[ignore]
+async fn real_openssl_signer_rejects_private_key_with_group_permissions() {
+    let fixture = OpenSslFixture::new();
+    let (root_certificate, root_key) = fixture.generate_root();
+    let intermediate_certificate = fixture.generate_intermediate(&root_certificate, &root_key);
+    let intermediate_key = fixture.path("intermediate.key.pem");
+    fs::set_permissions(&intermediate_key, fs::Permissions::from_mode(0o640))
+        .expect("private key permissions must be changed for the negative case");
+    let (_leaf_key, leaf_csr) = fixture.generate_leaf();
+    let csr_der_path = fixture.convert_to_der("leaf.csr.der", &leaf_csr, true);
+    let output_der_path = fixture.path("issued-leaf.der");
+    let socket_path = fixture.path("signer.sock");
+    let child = Command::new(env!("CARGO_BIN_EXE_private_ca_openssl_signer_process"))
+        .arg(&socket_path)
+        .arg(&csr_der_path)
+        .arg(&intermediate_certificate)
+        .arg(&intermediate_key)
+        .arg(fixture.path("leaf.extensions"))
+        .arg(&output_der_path)
+        .kill_on_drop(true)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("OpenSSL signer process must spawn");
+    let output = timeout(Duration::from_secs(5), child.wait_with_output())
+        .await
+        .expect("permission rejection process must exit promptly")
+        .expect("permission rejection process wait must succeed");
+    assert!(
+        !output.status.success(),
+        "open private key must fail closed"
+    );
+    assert!(
+        !socket_path.exists(),
+        "rejected signer must not bind a socket"
+    );
+    assert!(
+        !output_der_path.exists(),
+        "rejected signer must not issue a leaf"
+    );
+}
+
 async fn wait_for_socket(process: &mut Child, path: &Path) -> std::io::Result<()> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
