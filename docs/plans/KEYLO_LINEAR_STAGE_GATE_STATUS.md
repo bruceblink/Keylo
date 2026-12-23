@@ -1,6 +1,6 @@
 # Keylo 线性阶段验收状态
 
-2026-12-21 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收已完成，依据[迁移计划的正式发布记录](KEYLO_KEYSTONE_MIGRATION_PLAN.md)。本次范围不要求生产部署或历史数据迁移；K11 未启动。以下 K 阶段详情为历史快照；[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)是已合并的后续设计路线，T0–T7 全部待开始。
+2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前源码审查基线为 HEAD `c170230`，`main` 与 `origin/main` 一致。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40 适配器已实现，但 `tests/private_ca_signer_execution.rs` 只有 6 个非 ignored 测试，没有 fresh PostgreSQL 17 success/pending→issued 或负例事务验收，因此 T5.40 仍为实施中。T5.41+、T6、T7 尚未开始；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
 
 ## 术语和状态规则
 
@@ -16,11 +16,18 @@
 2. Rust 测试、格式检查和 Clippy 只能证明它们覆盖的范围。它们不能替代生产或外部证据。
 3. 阶段存在未完成项时，继续修复当前阶段或等待证据，不用下一阶段的代码掩盖缺口。
 4. 计划需要修改时，先核实当前事实和退出条件，再更新计划。计划更新不能自动授予生产切换权限。
-5. K4 的角色继承、逐 operation PDP 和全量授权回归已按当前提交记录核对。K8 和 K9 核心退出条件已按当前证据满足，K10 rc.2 发布和全新安装验收已完成；T0–T7 可按后续设计路线开始，生产、历史迁移、K11 及其他外部边界保持独立。
+5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足；后续身份与信任路线当前停在 T5.40 数据库验收，不因局部测试通过而进入 T5.41+、T6 或 T7。生产、历史迁移、K11 及其他外部边界保持独立。
 
 ## 当前线性位置
 
-当前线性位置：**K10 Migration and Release Acceptance：阶段验收 / 核心完成**。rc.2 发布和全新安装本机 Docker 验收已通过；生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本次全新安装退出范围。T0–T7 是已合并的后续设计路线，全部待开始；下一项按路线进入 T0。K0/K1 核心功能、K2 IAM 核心功能、K3 Multi-tenancy、K4 Enterprise RBAC/API Registry、K5 ABAC Policy Engine、K6 Administration Console、K7 Enterprise Administration、K8 Distributed Scheduler 和 K9 SaaS Application Foundation 已完成核心阶段验收。K11 仍保持未启动。
+当前线性位置：**K10 Migration and Release Acceptance：阶段验收 / 核心完成；后续 T5.40：实施中，等待 fresh PostgreSQL 17 验收**。rc.2 发布和全新安装本机 Docker 验收属于历史 K10 证据。T0–T4.2 及 T5.1–T5.39 的本机边界已有计划记录；T5.40 的 signer-client issuance 数据库成功/失败矩阵未执行，不能进入 T5.41+。T6/T7 仅保留设计路线，K11 仍未启动。生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本机核心退出范围。
+
+## 当前后续路线门禁
+
+- **T5.40 退出条件**：fresh `postgres:17-alpine` acceptance 必须验证 `pending → issued`、exact replay 单行、serial/digest mismatch 保持 pending/无 issued row、wrong peer UID、client I/O/timeout retryability 和 public metadata allowlist；建议命令为 `TEST_DATABASE_URL=postgres://<temporary-user>:<temporary-password>@127.0.0.1:<port>/<temporary-database> cargo test --locked --test private_ca_signer_issuance_acceptance -- --ignored --nocapture`。未取得 Docker/PG17、测试 signer 未通过 owner-only socket/peer UID、拒绝路径改变状态或错误分类不清时停止。
+- **T5.41+**：T5.40 收口后才设计 worker signer 接线、claim/lease/fencing/completion、有限重试、审计和 machine certificate rotation。
+- **T6/T7**：T5.41/T5.42 收口后，T6 先用 SPIRE/ACME 隔离 fixture 验证协议；T7 冻结四种模式矩阵并分别记录本机 Docker/PG17、真实浏览器/客户端、双实例/HA 和发布证据。缺少真实证据时保持未完成。
+- **K11**：依赖 T7 核心验收、消费者清单和单独迁移授权；ForgeLab 继续 `defer`，未知消费者继续 `manual-review`。本机 Docker、模拟浏览器或 mapping dry-run 不能证明生产迁移。
 
 ## 历史核心隔离验收记录
 

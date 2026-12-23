@@ -1,9 +1,9 @@
 # Keylo 与 Keystone Phoenix 合并迁移开发计划
 
-日期：2026-12-14。状态：总体方向已获维护者确认；待 PR 合并成为研发基线。
+日期：2026-12-23。状态：K0–K10 历史迁移与 rc.2 发布记录已冻结；后续身份与信任路线以 `HEAD c170230` 的开发计划为准。本文不表示生产切换或消费者迁移已授权。
 唯一长期产品仓库：bruceblink/Keylo。Keystone Phoenix 即日起冻结新增功能，进入受限迁移维护；迁移完成后归档，不再作为独立产品维护。本文与[总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)共同构成目标研发基线，不构成生产切换或发布授权。
 
-2026-12-21 修订：本文件保留 K0–K11 的历史、迁移与发布边界。新增研发由[身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)及[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md) T0–T7 调度，K11 实际消费者迁移不启动。Keylo 是全新设计，不实现 Keystone 历史接口兼容层；历史记录与 fixture 中的兼容、适配词汇仅记录原有证据或接入差异，不构成新产品实现要求。保留安全语义、可恢复性和标准协议；未来对消费者采用标准 Keylo 契约重新接入、明确退役或继续 defer/manual-review。生产变更须独立批准。
+2026-12-23 修订：本文件保留 K0–K11 的历史、迁移与发布边界。新增研发由[身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)及[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)调度；当前代码已推进到 T5.40，但 T5.40 fresh PostgreSQL 17 signer-client issuance 验收未收口，T5.41+、T6、T7 仍按依赖顺序等待，K11 实际消费者迁移不启动。Keylo 是全新设计，不实现 Keystone 历史接口兼容层；历史记录与 fixture 中的兼容、适配词汇仅记录原有证据或接入差异，不构成新产品实现要求。保留安全语义、可恢复性和标准协议；未来对消费者采用标准 Keylo 接口约定重新接入、明确退役或继续 defer/manual-review。生产变更须独立批准。
 
 当前预发布版本为 `v3.0.0-rc.2`（已于 2026-12-21 通过发布验收）。annotated Tag object 为 `87179783092e67024d4c37a3abd6c8ef3a2e92f0`，指向提交 `11f99294d7359d5b7846142f6fa35acd5a95db4f`；GitHub Release 已发布为 prerelease，GHCR 已验收 digest `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`。Tag、Release、SBOM/provenance、Cosign、候选镜像前置检查和全新安装本机 Docker 验收均有独立证据；本次范围不要求生产部署或历史数据迁移。
 
@@ -119,7 +119,12 @@ Rust 进程内负载诊断已在 Rust `1.100.1`、`aarch64-apple-darwin` 上通�
 退出：核心门禁、Release 资产、真实 amd64 镜像、全新安装 Compose matrix、Rust 负载基线、升级/回滚演练和 rc.2 发布链路通过；生产部署与历史迁移不作为本次退出条件。
 
 ### K11 — Deferred Consumer Migration and Retirement
-ForgeLab 作为独立 SaaS 后期接入：OIDC、租户成员、API 注册/授权、产品权益，真实跨站登录/刷新/退出/撤权；保留匿名本地实验，不将浏览器声明当权限依据。按实际产品需求选择接入范围，无固定提前日期。其他存量消费者按新 Keylo 契约逐个重新接入或明确退役；未知生产消费者保持 manual-review。原矩阵及其 fixture 保留历史证据，不作为兼容开发待办。
+ForgeLab 作为独立 SaaS 后期接入：OIDC、租户成员、API 注册/授权、产品权益，真实跨站登录/刷新/退出/撤权；保留匿名本地实验，不将浏览器声明当权限依据。按实际产品需求选择接入范围，无固定提前日期。其他存量消费者按新 Keylo 接口约定逐个重新接入或明确退役；未知生产消费者保持 `manual-review`。原矩阵及其 fixture 保留历史证据，不作为兼容开发待办。
+
+K11 当前保持未启动。进入条件是：T7 核心验收完成；消费者清单、真实调用位置和目标接口约定已复核；维护者为指定消费者提供独立迁移授权、生产窗口、回滚点和撤权验证责任。每个消费者的交付物包括仓库与精确 SHA、非生产真实服务/浏览器或客户端证据、生产审批、回滚演练记录、旧入口退役确认和归档记录。建议先运行只读矩阵 `cargo test --locked --test consumer_compatibility_matrix -- --nocapture`，再逐消费者执行真实互操作；本机 Docker、PostgreSQL 17、模拟浏览器、静态 mapping 或 dry-run 不能证明生产迁移。
+
+停止条件是任一消费者保持 `manual-review`、ForgeLab 仍未明确接入范围、缺少真实调用方或生产回滚点、旧入口仍被使用、迁移后撤权/退出未验证，或生产变更授权缺失。停止时保留旧入口和回滚证据，不删除数据、Tag、Release 或分支。
+
 Keystone 最终归档条件：所有仍在使用的消费者迁移或有批准的替代方案；数据和文件完成验收与备份；旧生产入口退役与回滚窗口结束；Tag/Release/证据保留；获得实际生产切换和归档所需权限。不得因为 3.0 发布就自动关闭 Keystone。
 
 ## 4. 迁移与回滚规则

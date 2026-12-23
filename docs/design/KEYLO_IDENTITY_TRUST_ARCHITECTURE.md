@@ -15,7 +15,7 @@
 
 命名规则：使用 IAM、PKI、CA、PEP、PDP、TLS、mTLS、SPIFFE、ACME 的标准缩写；使用 `Principal` 表示稳定主体，使用 `certificate` 表示可轮换凭据，使用 `TrustDomain` 表示信任范围。文中“控制平面”只表示注册、策略和审计职责，“数据平面”只表示连接和业务请求处理职责。
 
-日期：2026-12-21。状态：已合并的目标设计；T0–T7 实施未开始。配套：[总体架构](KEYLO_PLATFORM_3_ARCHITECTURE.md)、[线性开发计划](../plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)。
+日期：2026-12-23。审查基线：HEAD `c170230`（`main` 与 `origin/main` 一致）。状态：T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40 适配器已实现，但 fresh PostgreSQL 17 数据库验收未执行；T5.41+、T6、T7 仍为后续路线，K11 保持未启动。
 
 ## 1. 产品定位和非目标
 
@@ -27,7 +27,7 @@ Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与
 
 ## 2. 当前事实与设计边界
 
-基线 main：`598be71c77b44633d8e3abecc05cf3149fd5e2a4`。v3.0.0-rc.2 已通过预发布验收，不等同生产部署。源码观察：
+源码审查基线 main：`c170230`。v3.0.0-rc.2 已通过预发布验收，不等同生产部署。源码观察：
 
 - [服务启动](../../src/main.rs#L204-L224) 使用 TCP listener 和 axum::serve；[Cargo.toml](../../Cargo.toml) 存在 Rustls 相关依赖，但依赖存在不能证明入站 TLS 或 mTLS。
 - [机器主体模型](../../src/models/machine.rs)、[机器路由](../../src/routes/machine.rs) 与 [API 参考](../reference/API_REFERENCE.md) 覆盖机器凭据和服务 Token；不能据此声明证书身份或 RFC 8705 已实现。
@@ -55,6 +55,16 @@ machine listener 的 OAuth 入口与公开 OIDC 入口分离。`POST /v1/machine
 T4.1 已增加私有 CA 核心的 metadata-only 持久边界：`trust_domains`、`certificate_profiles`、`issuer_providers`、`certificate_enrollments`、`certificate_orders`、`issued_certificates` 和 `certificate_revocations` 使用显式 platform/Organization scope、Tenant RLS、profile version、请求摘要、序列号、证书摘要和单向生命周期。触发器拒绝跨 TrustDomain scope、重复或不一致 idempotency、非法状态回退、删除和 revoked/retired 复活。该切片不保存 PEM、CSR、私钥或 signer 凭据；`src/private_ca_signer.rs` 只定义 `RestrictedCertificateSigner` 请求/结果边界，真实 CA signer、根证书、中间证书、RootCertStore、KMS/HSM 和签发流程仍未接入。
 
 T4.1 已接入独立的 human admin private CA HTTP 路由组：`human_admin_private_ca_routes` 提供 TrustDomain、CertificateProfile、IssuerProvider、Enrollment、CertificateOrder、IssuedCertificate 和 revocation 的创建、读取、激活、撤销入口。路由同时经过普通 admin 权限检查和具名人类 platform admin 边界；machine admin token 不能调用这些入口。HTTP 响应只返回 metadata 和生命周期状态，不返回 PEM、CSR、私钥、签名材料或 KMS/HSM 凭据。fresh PostgreSQL 17 Docker HTTP 验收 `tests/private_ca_http_acceptance.rs` 1/1 通过，覆盖 machine token 403、人类管理员完整创建到撤销 200、重复 enrollment 返回相同 ID，以及跨 TrustDomain/Organization enrollment 拒绝。真实 signer、PEM 交付、根/中间 CA、RootCertStore、KMS/HSM 和生产证书签发仍未接入。
+
+## 2.1 T5 signer 与 CRL execution 当前边界
+
+当前 HEAD `c170230` 已实现 T5.33–T5.40 的 Unix signer client、peer UID 检查、CRL execution/worker 接线、freshness policy，以及 certificate signer client 到 verified issuance metadata 的适配器。`submit_verified_certificate_issuance_with_signer_client` 先执行 subject/SPKI request binding，再调用受保护的 `PrivateCaSignerClient`，最后复用已有的 `submit_verified_certificate_issuance` 完成 policy、CSR extension、public artifact、validity 和 external-provider metadata transaction。适配器只传递 metadata；它不读取或持有 CSR、DER、PEM、private key 或 signer credentials。
+
+T5.40 当前状态是“实现完成，数据库验收未完成”。`tests/private_ca_signer_execution.rs` 只有 6 个非 ignored 目标测试，覆盖 IPC round-trip、binding preflight、missing socket retryability 和 wrong peer UID；没有 `TEST_DATABASE_URL` 或 fresh PostgreSQL 17 success/pending→issued 测试。因此 exact replay、serial/digest mismatch、provider/policy/extension failure、数据库事务边界和 public metadata allowlist 仍未验证。lazy pool、编译、`--no-run` 或静态阅读不能替代该验收。
+
+T5.41+ 必须按顺序先补 fresh `postgres:17-alpine` acceptance，再补失败/事务矩阵，最后才评审 renewal scheduler 到 signer client 的接线和 machine certificate rotation。任何拒绝改变 order/issued 状态、replay 产生重复记录、错误分类允许不安全重试、peer UID/owner-only socket 未通过、敏感材料进入结果或日志，均停止当前切片。T5.41+ 不能把 test-only OpenSSL、Unix socket 或本机 Docker 证据写成生产 signer/CA/KMS/HSM 能力。
+
+T6.1 SPIRE 和 T6.2 ACME 仅在 T5.41/T5.42 收口后进入隔离 fixture 设计；先验证实际协议、Discovery/endpoint 和能力等级，再决定是否提供原生 Workload API 或私有 ACME server。T7 依赖 T5 收口和至少一个标准接入路径，必须冻结四种运行模式矩阵，并分别记录本机 Docker/PostgreSQL 17、真实浏览器/客户端、双实例/HA、发布产物和生产边界。K11 依赖 T7 核心验收、消费者清单和单独迁移授权；ForgeLab 继续 defer，未知消费者继续 manual-review。上述路线不授予生产访问、生产密钥、CA 信任修改或消费者迁移权限。
 
 ## 3. 体系结构与信任边界
 
