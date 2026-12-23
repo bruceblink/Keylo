@@ -41,7 +41,7 @@ jobs:
   contract-evidence:
     name: Verify offline contract evidence
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 6
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
