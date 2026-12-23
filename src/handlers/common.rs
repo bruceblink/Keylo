@@ -174,7 +174,7 @@ pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
             checks,
             "invalid_mode",
             "runtime mode is invalid",
-            "Set KEYLO_MODE to standalone-admin, standalone-iam, or saas-platform, then restart.",
+            "Set KEYLO_MODE to standalone-admin, standalone-iam, saas-platform, or standalone-pki, then restart.",
             "KEYLO_MODE is invalid",
         );
     }

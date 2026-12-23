@@ -7,7 +7,7 @@
 
 use axum::{middleware, Router};
 use axum_test::TestServer;
-use http::StatusCode;
+use http::{Method, StatusCode};
 use keylo::config::{Config, KeyloMode};
 use keylo::middleware::{auth, mode};
 use keylo::routes;
@@ -73,6 +73,81 @@ const SHARED_ROUTES: [RouteCase; 4] = [
     },
 ];
 
+const STANDALONE_PKI_PRIVATE_CA_ROUTES: [RouteCase; 18] = [
+    RouteCase {
+        method: "POST",
+        path: "/v1/admin/private-ca/trust-domains",
+    },
+    RouteCase {
+        method: "GET",
+        path: "/v1/admin/private-ca/trust-domains/domain-1",
+    },
+    RouteCase {
+        method: "GET",
+        path: "/v1/admin/private-ca/trust-domains/domain-1/crl",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/v1/admin/private-ca/trust-domains/domain-1/crl/delivery",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/v1/admin/private-ca/trust-domains/domain-1/disable",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/v1/admin/private-ca/profiles",
+    },
+    RouteCase {
+        method: "GET",
+        path: "/v1/admin/private-ca/profiles/profile-1",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/v1/admin/private-ca/profiles/profile-1/activate",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/v1/admin/private-ca/issuers",
+    },
+    RouteCase {
+        method: "GET",
+        path: "/v1/admin/private-ca/issuers/issuer-1",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/v1/admin/private-ca/enrollments",
+    },
+    RouteCase {
+        method: "GET",
+        path: "/v1/admin/private-ca/enrollments/enrollment-1",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/v1/admin/private-ca/orders",
+    },
+    RouteCase {
+        method: "GET",
+        path: "/v1/admin/private-ca/orders/order-1",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/v1/admin/private-ca/certificates",
+    },
+    RouteCase {
+        method: "GET",
+        path: "/v1/admin/private-ca/certificates/certificate-1",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/v1/admin/private-ca/certificates/certificate-1/delivery",
+    },
+    RouteCase {
+        method: "POST",
+        path: "/v1/admin/private-ca/certificates/certificate-1/revoke",
+    },
+];
+
 fn test_config(mode: KeyloMode) -> Config {
     Config {
         mode,
@@ -104,6 +179,7 @@ fn mode_route_server(mode: KeyloMode) -> TestServer {
         .merge(routes::machine::organization_machine_routes())
         .merge(routes::oidc::organization_routes())
         .merge(routes::resource::resource_admin_routes())
+        .merge(routes::private_ca::human_admin_private_ca_routes())
         .merge(routes::authorization::authorization_routes())
         .merge(routes::user::admin_user_routes())
         .merge(routes::service::service_admin_routes())
@@ -182,6 +258,121 @@ async fn mode_endpoint_and_route_matrix_are_consistent_without_credentials() {
             assert_eq!(second, first, "status must be stable for {}", route.path);
         }
     }
+}
+
+#[test]
+fn standalone_pki_mode_has_only_the_minimum_mode_route_surface() {
+    let mode = KeyloMode::parse("standalone-pki");
+
+    for path in [
+        "/healthz",
+        "/readyz",
+        "/v1/platform/mode",
+        "/setup",
+        "/setup/status-page",
+        "/setup/status",
+        "/setup/initialize",
+        "/setup/assets/admin.js",
+        "/setup/admin",
+        "/setup/account",
+        "/v1/auth/token",
+        "/v1/auth/me",
+        "/v1/auth/logout",
+        "/v1/auth/refresh",
+        "/v1/auth/logout-refresh-token",
+        "/v1/user/profile",
+        "/v1/user/change-password",
+        "/v1/user/mfa/totp/enroll",
+        "/v1/user/mfa/totp/verify",
+        "/v1/user/mfa/totp/reset",
+        "/v1/user/mfa/verify",
+        "/v1/user/passkeys",
+        "/v1/user/passkeys/passkey-1",
+        "/v1/user/passkeys/registration/options",
+        "/v1/user/passkeys/registration/complete",
+        "/v1/user/passkeys/authentication/options",
+        "/v1/user/passkeys/authentication/complete",
+        "/v1/admin/audit-logs",
+    ] {
+        assert!(mode::route_enabled(&mode, path), "{path}");
+    }
+    for route in STANDALONE_PKI_PRIVATE_CA_ROUTES {
+        assert!(mode::route_enabled(&mode, route.path), "{}", route.path);
+        let method = Method::from_bytes(route.method.as_bytes()).unwrap();
+        assert!(
+            mode::route_enabled_for_method(&mode, &method, route.path),
+            "{} {}",
+            route.method,
+            route.path
+        );
+    }
+    for path in [
+        "/v1/admin/users",
+        "/v1/admin/organizations/org-1",
+        "/v1/organizations/org-1/services",
+        "/v1/admin/resources/resource-1",
+        "/v1/customer-support/context",
+        "/v1/admin/entitlements",
+        "/v1/admin/quotas",
+        "/v1/tenant/profile",
+        "/v1/admin/private-ca-legacy",
+        "/v1/admin/private-ca/profiles/profile-1/activate/extra",
+    ] {
+        assert!(!mode::route_enabled(&mode, path), "{path}");
+    }
+    assert!(!mode::route_enabled_for_method(
+        &mode,
+        &Method::GET,
+        "/v1/admin/private-ca/trust-domains"
+    ));
+    assert!(!mode::route_enabled_for_method(
+        &mode,
+        &Method::POST,
+        "/v1/admin/private-ca/profiles/profile-1"
+    ));
+}
+
+#[tokio::test]
+async fn standalone_pki_passes_allowed_private_ca_paths_to_authentication_first() {
+    let server = mode_route_server(KeyloMode::parse("standalone-pki"));
+
+    let manifest_response = server.get("/v1/platform/mode").await;
+    assert_eq!(manifest_response.status_code(), StatusCode::OK);
+    assert_eq!(
+        manifest_response.json::<serde_json::Value>()["mode"],
+        "standalone-pki"
+    );
+
+    let private_ca = server
+        .get("/v1/admin/private-ca/trust-domains/domain-1")
+        .await;
+    assert_eq!(private_ca.status_code(), StatusCode::UNAUTHORIZED);
+
+    let human_identity = server.get("/v1/auth/me").await;
+    assert_eq!(human_identity.status_code(), StatusCode::UNAUTHORIZED);
+
+    let disabled = server.get("/v1/admin/users").await;
+    assert_eq!(disabled.status_code(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn standalone_pki_private_ca_route_gate_checks_the_registered_method() {
+    let server = mode_route_server(KeyloMode::parse("standalone-pki"));
+
+    let registered_method = server
+        .post("/v1/admin/private-ca/trust-domains")
+        .json(&serde_json::json!({"name":"mode-gate.test"}))
+        .await;
+    assert_eq!(registered_method.status_code(), StatusCode::UNAUTHORIZED);
+
+    let wrong_method = server.get("/v1/admin/private-ca/trust-domains").await;
+    assert_eq!(wrong_method.status_code(), StatusCode::NOT_FOUND);
+
+    let near_path = server
+        .post("/v1/admin/private-ca/trust-domains-extra")
+        .json(&serde_json::json!({"name":"mode-gate.test"}))
+        .await;
+    assert_eq!(near_path.status_code(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

@@ -105,6 +105,22 @@ async fn readiness_fault_matrix_reports_missing_unavailable_saas_fallback_and_in
 }
 
 #[tokio::test]
+async fn standalone_pki_readiness_rejects_explicit_in_memory_fallback() {
+    let (status, body) = probe(
+        readiness_config(KeyloMode::parse("standalone-pki"), "", true),
+        None,
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["checks"]["database"], "disabled");
+    assert_eq!(dependency(&body, "postgresql")["state"], "disabled");
+    assert_eq!(dependency(&body, "postgresql")["required"], true);
+    assert_eq!(dependency(&body, "postgresql")["ready"], false);
+    assert_eq!(body["checks"]["mode_dependencies"]["ready"], false);
+}
+
+#[tokio::test]
 #[ignore = "requires an isolated PostgreSQL 17 database in TEST_DATABASE_URL"]
 async fn readiness_fault_matrix_reports_healthy_postgresql_17() {
     let database_url =

@@ -1,144 +1,16 @@
 use keylo::db;
 use reqwest::{Client, Response, StatusCode};
-use rsa::{
-    pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding},
-    rand_core::OsRng,
-    RsaPrivateKey, RsaPublicKey,
-};
 use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgPool, Postgres, Transaction};
-use std::{
-    fs,
-    net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener},
-    os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::{Child, Command, Stdio},
-    time::{Duration, Instant},
-};
+use std::time::Duration;
 use url::Url;
-use uuid::Uuid;
 
-pub const ADMIN_PASSWORD: &str = "T7DualProcess#Acceptance123";
+#[path = "keylo_test_process.rs"]
+mod process;
+pub use process::{reserve_loopback_port, KeyloProcess, RuntimeConfig, ADMIN_PASSWORD};
+
 pub const MACHINE_CLIENT_ID: &str = "t7-dual-process-machine";
 pub const MACHINE_CLIENT_SECRET: &str = "T7DualProcessMachine#Acceptance123";
-
-pub struct RuntimeConfig {
-    pub binary: PathBuf,
-    pub database_url: String,
-    pub runtime_dir: PathBuf,
-    pub run_id: String,
-    pub username: String,
-    email: String,
-    jwt_key_id: String,
-}
-
-impl Drop for RuntimeConfig {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.runtime_dir);
-    }
-}
-
-pub struct KeyloProcess {
-    child: Option<Child>,
-    pub port: u16,
-}
-
-impl KeyloProcess {
-    pub fn spawn(config: &RuntimeConfig, port: u16) -> Self {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let child = Command::new(&config.binary)
-            .current_dir(&config.runtime_dir)
-            .env_clear()
-            .env("PATH", path)
-            .env("HOME", &config.runtime_dir)
-            .env("ENVIRONMENT", "test")
-            .env("KEYLO_MODE", "standalone-admin")
-            .env("DATABASE_URL", &config.database_url)
-            .env("SERVER_ADDR", "127.0.0.1")
-            .env("SERVER_PORT", port.to_string())
-            .env("ALLOW_IN_MEMORY_FALLBACK", "false")
-            .env("ENABLE_SETUP_WIZARD", "false")
-            .env("ENABLE_SUPER_ADMIN_BOOTSTRAP", "true")
-            .env("SUPER_ADMIN_USERNAME", &config.username)
-            .env("SUPER_ADMIN_EMAIL", &config.email)
-            .env("SUPER_ADMIN_PASSWORD", ADMIN_PASSWORD)
-            .env("ADMIN_CLIENT_ID", MACHINE_CLIENT_ID)
-            .env("ADMIN_CLIENT_SECRET", MACHINE_CLIENT_SECRET)
-            .env("MFA_REQUIRE_FOR_ADMINS", "false")
-            .env("OAUTH_STATE_BACKEND", "postgres")
-            .env("SECURITY_STATE_BACKEND", "postgres")
-            .env("JWT_ISSUER", "t7-dual-process.test")
-            .env("JWT_KEY_ID", &config.jwt_key_id)
-            .env(
-                "JWT_PRIVATE_KEY_PATH",
-                config.runtime_dir.join("jwt-private.pem"),
-            )
-            .env(
-                "JWT_PUBLIC_KEY_PATH",
-                config.runtime_dir.join("jwt-public.pem"),
-            )
-            .env("LOG_TO_FILE", "false")
-            .env("MAIL_PROVIDER", "disabled")
-            .env("RUN_DATABASE_MIGRATIONS", "true")
-            .env("RUST_LOG", "error")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn the real Keylo binary");
-        Self {
-            child: Some(child),
-            port,
-        }
-    }
-
-    pub async fn wait_ready(&mut self, client: &Client) {
-        let deadline = Instant::now() + Duration::from_secs(90);
-        let url = endpoint(self.port, "/readyz");
-        while Instant::now() < deadline {
-            if let Some(child) = self.child.as_mut() {
-                if let Some(status) = child.try_wait().expect("check Keylo process state") {
-                    panic!("Keylo exited before readiness with {status}");
-                }
-            }
-            if let Ok(response) = client.get(&url).send().await {
-                if response.status() == StatusCode::OK {
-                    let body: Value = response.json().await.expect("read readiness JSON");
-                    assert_eq!(body["status"], "ok");
-                    assert_eq!(body["checks"]["database"], "ok");
-                    return;
-                }
-            }
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
-        panic!("Keylo did not become ready on loopback port {}", self.port);
-    }
-
-    pub fn stop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let status = match child.try_wait().expect("check Keylo process before stop") {
-                Some(status) => status,
-                None => {
-                    child.kill().expect("stop the Keylo test process");
-                    child.wait().expect("reap the Keylo test process")
-                }
-            };
-            assert!(
-                !status.success(),
-                "forced stop should terminate the test process"
-            );
-        }
-    }
-}
-
-impl Drop for KeyloProcess {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
 
 pub struct RunningAcceptance {
     pub first: KeyloProcess,
@@ -165,9 +37,9 @@ pub async fn start() -> RunningAcceptance {
         second_port = reserve_loopback_port();
     }
 
-    let mut first = KeyloProcess::spawn(&config, first_port);
+    let mut first = KeyloProcess::spawn_for_mode(&config, first_port, "standalone-admin");
     first.wait_ready(&client).await;
-    let mut second = KeyloProcess::spawn(&config, second_port);
+    let mut second = KeyloProcess::spawn_for_mode(&config, second_port, "standalone-admin");
     second.wait_ready(&client).await;
     RunningAcceptance {
         first,
@@ -178,61 +50,14 @@ pub async fn start() -> RunningAcceptance {
     }
 }
 
-fn endpoint(port: u16, path: &str) -> String {
-    format!("http://127.0.0.1:{port}{path}")
-}
-
-fn reserve_loopback_port() -> u16 {
-    TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0))
-        .expect("reserve a loopback port")
-        .local_addr()
-        .expect("read reserved loopback port")
-        .port()
-}
-
 fn runtime_config(database_url: String) -> RuntimeConfig {
     let url = Url::parse(&database_url).expect("test database URL must parse");
-    assert!(matches!(url.scheme(), "postgres" | "postgresql"));
-    assert_eq!(url.host_str(), Some("127.0.0.1"));
     assert_eq!(url.username(), "keylo_t7");
-    assert!(url.path().trim_start_matches('/').starts_with("keylo_t7_"));
-    assert!(url.query().is_none() && url.fragment().is_none());
-
-    let run_id = Uuid::new_v4().simple().to_string();
-    let runtime_dir = std::env::temp_dir().join(format!("keylo-t7-dual-{run_id}"));
-    fs::create_dir(&runtime_dir).expect("create private test runtime directory");
-    fs::set_permissions(&runtime_dir, fs::Permissions::from_mode(0o700))
-        .expect("restrict test runtime directory permissions");
-    create_shared_jwt_keys(&runtime_dir);
-
-    RuntimeConfig {
-        binary: PathBuf::from(env!("CARGO_BIN_EXE_keylo")),
-        database_url,
-        runtime_dir,
-        run_id: run_id.clone(),
-        username: format!("t7-dual-admin-{run_id}"),
-        email: format!("t7-dual-admin-{run_id}@example.test"),
-        jwt_key_id: format!("t7-dual-{run_id}"),
-    }
+    process::runtime_config_for_local_database(database_url, "keylo_t7")
 }
 
-fn create_shared_jwt_keys(runtime_dir: &std::path::Path) {
-    let private_key = RsaPrivateKey::new(&mut OsRng, 2048).expect("generate synthetic JWT key");
-    let public_key = RsaPublicKey::from(&private_key);
-    let private_pem = private_key
-        .to_pkcs8_pem(LineEnding::LF)
-        .expect("encode synthetic private key");
-    let public_pem = public_key
-        .to_public_key_pem(LineEnding::LF)
-        .expect("encode synthetic public key");
-    let private_path = runtime_dir.join("jwt-private.pem");
-    let public_path = runtime_dir.join("jwt-public.pem");
-    fs::write(&private_path, private_pem.as_bytes()).expect("write test JWT private key");
-    fs::write(&public_path, public_pem.as_bytes()).expect("write test JWT public key");
-    fs::set_permissions(private_path, fs::Permissions::from_mode(0o600))
-        .expect("restrict test JWT private key permissions");
-    fs::set_permissions(public_path, fs::Permissions::from_mode(0o600))
-        .expect("restrict test JWT public key permissions");
+fn endpoint(port: u16, path: &str) -> String {
+    format!("http://127.0.0.1:{port}{path}")
 }
 
 async fn test_pool(database_url: &str) -> PgPool {
@@ -307,8 +132,29 @@ pub async fn get_json(
 
 async fn json_response(response: Response, expected: StatusCode, label: &str) -> Value {
     let status = response.status();
-    assert_eq!(status, expected, "{label} returned {status}");
-    response.json().await.expect("response body must be JSON")
+    let body = response.json::<Value>().await.unwrap_or(Value::Null);
+    let error_code = stable_error_code(&body).unwrap_or("none");
+    assert_eq!(
+        status, expected,
+        "{label} returned {status}; stable_error_code={error_code}"
+    );
+    body
+}
+
+fn stable_error_code(body: &Value) -> Option<&str> {
+    [
+        body.get("error").and_then(Value::as_str),
+        body.get("code").and_then(Value::as_str),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|value| {
+        !value.is_empty()
+            && value.len() <= 64
+            && value.bytes().all(|byte| {
+                byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_-".contains(&byte)
+            })
+    })
 }
 
 pub async fn create_organization_rows(pool: &PgPool, run_id: &str) -> (String, String) {

@@ -1,7 +1,7 @@
 use axum::{
     body::Body,
     extract::State,
-    http::{Request, StatusCode},
+    http::{Method, Request, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -24,8 +24,248 @@ const STANDALONE_IAM_DISABLED_PREFIXES: [&str; 8] = [
     "/v1/principals/me/resource-tree",
 ];
 
+#[derive(Clone, Copy)]
+struct ModeRouteMethod {
+    method: &'static str,
+    path: &'static str,
+}
+
+/// Minimal human-admin, setup, readiness, and PKI route surface for Standalone PKI.
+const STANDALONE_PKI_ROUTE_METHODS: &[ModeRouteMethod] = &[
+    ModeRouteMethod {
+        method: "GET",
+        path: "/healthz",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/readyz",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/platform/mode",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/setup",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/setup/status-page",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/setup/assets/{*path}",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/setup/status",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/setup/initialize",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/setup/admin",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/setup/admin/",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/setup/account",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/setup/account/",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/auth/token",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/auth/refresh",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/auth/logout-refresh-token",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/auth/me",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/auth/logout",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/user/profile",
+    },
+    ModeRouteMethod {
+        method: "PUT",
+        path: "/v1/user/profile",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/user/change-password",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/user/mfa/totp/enroll",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/user/mfa/totp/verify",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/user/mfa/totp/reset",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/user/mfa/verify",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/user/passkeys",
+    },
+    ModeRouteMethod {
+        method: "DELETE",
+        path: "/v1/user/passkeys/{passkey_id}",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/user/passkeys/registration/options",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/user/passkeys/registration/complete",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/user/passkeys/authentication/options",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/user/passkeys/authentication/complete",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/admin/audit-logs",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/admin/monitoring/audit-logs",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/trust-domains",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/admin/private-ca/trust-domains/{trust_domain_id}",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/admin/private-ca/trust-domains/{trust_domain_id}/crl",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/trust-domains/{trust_domain_id}/crl/delivery",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/trust-domains/{trust_domain_id}/disable",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/profiles",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/admin/private-ca/profiles/{profile_id}",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/profiles/{profile_id}/activate",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/issuers",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/admin/private-ca/issuers/{issuer_id}",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/enrollments",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/admin/private-ca/enrollments/{enrollment_id}",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/orders",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/admin/private-ca/orders/{order_id}",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/certificates",
+    },
+    ModeRouteMethod {
+        method: "GET",
+        path: "/v1/admin/private-ca/certificates/{certificate_id}",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/certificates/{certificate_id}/delivery",
+    },
+    ModeRouteMethod {
+        method: "POST",
+        path: "/v1/admin/private-ca/certificates/{certificate_id}/revoke",
+    },
+];
+
 fn path_matches_prefix(path: &str, prefix: &str) -> bool {
     path == prefix || (path.starts_with(prefix) && path.as_bytes().get(prefix.len()) == Some(&b'/'))
+}
+
+fn path_matches_pattern(path: &str, pattern: &str) -> bool {
+    if path == pattern {
+        return true;
+    }
+
+    let mut path_segments = path.strip_prefix('/').unwrap_or(path).split('/');
+    for pattern_segment in pattern.strip_prefix('/').unwrap_or(pattern).split('/') {
+        if pattern_segment.starts_with("{*") && pattern_segment.ends_with('}') {
+            return path_segments
+                .next()
+                .is_some_and(|segment| !segment.is_empty())
+                && path_segments.all(|segment| !segment.is_empty());
+        }
+        let Some(path_segment) = path_segments.next() else {
+            return false;
+        };
+        let is_parameter = pattern_segment.starts_with('{') && pattern_segment.ends_with('}');
+        if path_segment.is_empty() || (!is_parameter && path_segment != pattern_segment) {
+            return false;
+        }
+    }
+    path_segments.next().is_none()
+}
+
+fn standalone_pki_path_enabled(path: &str) -> bool {
+    STANDALONE_PKI_ROUTE_METHODS
+        .iter()
+        .any(|route| path_matches_pattern(path, route.path))
 }
 
 /// Return whether the selected functional mode exposes a registered path.
@@ -41,8 +281,24 @@ pub fn route_enabled(mode: &KeyloMode, path: &str) -> bool {
         KeyloMode::StandaloneIam => !STANDALONE_IAM_DISABLED_PREFIXES
             .iter()
             .any(|prefix| path_matches_prefix(path, prefix)),
+        KeyloMode::StandalonePki => standalone_pki_path_enabled(path),
         KeyloMode::Invalid(_) => false,
     }
+}
+
+/// Check a method and path together for modes with a narrow HTTP surface.
+/// Existing modes keep their previous path-only gate.
+pub fn route_enabled_for_method(mode: &KeyloMode, method: &Method, path: &str) -> bool {
+    if !matches!(mode, KeyloMode::StandalonePki) {
+        return route_enabled(mode, path);
+    }
+
+    STANDALONE_PKI_ROUTE_METHODS.iter().any(|route| {
+        path_matches_pattern(path, route.path)
+            && (method == Method::OPTIONS
+                || route.method == method.as_str()
+                || (route.method == "GET" && method == Method::HEAD))
+    })
 }
 
 /// Reject a route before authentication or a domain handler executes when the
@@ -53,7 +309,7 @@ pub async fn mode_route_middleware(
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    if route_enabled(&state.config.mode, request.uri().path()) {
+    if route_enabled_for_method(&state.config.mode, request.method(), request.uri().path()) {
         next.run(request).await
     } else {
         StatusCode::NOT_FOUND.into_response()
@@ -105,6 +361,51 @@ mod tests {
             assert!(route_enabled(&mode, "/v1/admin/resources"));
             assert!(route_enabled(&mode, "/v1/organizations/org-1"));
         }
+    }
+
+    #[test]
+    fn standalone_pki_checks_exact_method_and_segment_boundaries() {
+        let mode = KeyloMode::StandalonePki;
+        assert!(route_enabled_for_method(
+            &mode,
+            &Method::POST,
+            "/v1/admin/private-ca/trust-domains"
+        ));
+        assert!(route_enabled_for_method(
+            &mode,
+            &Method::GET,
+            "/v1/admin/private-ca/trust-domains/domain-1"
+        ));
+        assert!(route_enabled_for_method(
+            &mode,
+            &Method::HEAD,
+            "/v1/admin/private-ca/trust-domains/domain-1"
+        ));
+        assert!(route_enabled_for_method(
+            &mode,
+            &Method::OPTIONS,
+            "/v1/admin/private-ca/trust-domains/domain-1"
+        ));
+        assert!(!route_enabled_for_method(
+            &mode,
+            &Method::GET,
+            "/v1/admin/private-ca/trust-domains"
+        ));
+        assert!(!route_enabled_for_method(
+            &mode,
+            &Method::POST,
+            "/v1/admin/private-ca/trust-domains-extra"
+        ));
+        assert!(!route_enabled_for_method(
+            &mode,
+            &Method::POST,
+            "/v1/admin/private-ca/profiles/profile-1/activate/extra"
+        ));
+        assert!(route_enabled_for_method(
+            &mode,
+            &Method::GET,
+            "/setup/assets/admin/main.js"
+        ));
     }
 
     #[test]

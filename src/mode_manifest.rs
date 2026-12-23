@@ -127,6 +127,7 @@ impl KeyloMode {
         };
         let iam = matches!(self, Self::StandaloneIam);
         let saas = matches!(self, Self::SaasPlatform);
+        let pki = matches!(self, Self::StandalonePki);
         let invalid = invalid_reason.is_some();
 
         let mut modules = vec![
@@ -152,15 +153,29 @@ impl KeyloMode {
             ),
             module(
                 "applications",
-                !invalid,
-                "Application and service client routes are available",
+                !invalid && !pki,
+                if pki {
+                    "Not part of standalone-pki"
+                } else {
+                    "Application and service client routes are available"
+                },
             ),
         ];
+
+        if pki {
+            modules.push(module(
+                "private-ca",
+                true,
+                "Private CA management routes are available",
+            ));
+        }
 
         modules.push(if invalid {
             unavailable("organization-management", invalid_reason.unwrap())
         } else if iam {
             unavailable("organization-management", "Disabled in standalone-iam")
+        } else if pki {
+            unavailable("organization-management", "Disabled in standalone-pki")
         } else {
             module(
                 "organization-management",
@@ -172,6 +187,8 @@ impl KeyloMode {
             unavailable("resources", invalid_reason.unwrap())
         } else if iam {
             unavailable("resources", "Disabled in standalone-iam")
+        } else if pki {
+            unavailable("resources", "Disabled in standalone-pki")
         } else {
             module(
                 "resources",
@@ -183,6 +200,8 @@ impl KeyloMode {
             unavailable("customer-support", invalid_reason.unwrap())
         } else if iam {
             unavailable("customer-support", "Disabled in standalone-iam")
+        } else if pki {
+            unavailable("customer-support", "Disabled in standalone-pki")
         } else {
             module(
                 "customer-support",
@@ -248,6 +267,21 @@ impl KeyloMode {
                     "PostgreSQL-backed quota store is implemented",
                 ),
             ]
+        } else if pki {
+            vec![
+                dependency(
+                    "postgresql",
+                    true,
+                    "PostgreSQL is required for standalone-pki",
+                ),
+                dependency(
+                    "scheduler-catalog",
+                    false,
+                    "Not part of standalone-pki first slice",
+                ),
+                dependency("entitlement-engine", false, "Not part of standalone-pki"),
+                dependency("quota-store", false, "Not part of standalone-pki"),
+            ]
         } else {
             vec![
                 dependency(
@@ -310,8 +344,12 @@ impl KeyloMode {
                             available: dependency.available,
                             required,
                             state: ModeDependencyHealthState::Disabled,
-                            ready: true,
-                            reason: "PostgreSQL is disabled by explicit in-memory fallback",
+                            ready: !matches!(self, Self::StandalonePki),
+                            reason: if matches!(self, Self::StandalonePki) {
+                                "standalone-pki requires PostgreSQL and rejects in-memory fallback"
+                            } else {
+                                "PostgreSQL is disabled by explicit in-memory fallback"
+                            },
                         }
                     } else if database_ready {
                         ModeDependencyHealth {
@@ -378,7 +416,7 @@ impl KeyloMode {
     fn dependency_required(&self, key: &str) -> bool {
         match self {
             Self::StandaloneAdmin | Self::StandaloneIam => key == "postgresql",
-            Self::SaasPlatform => key == "postgresql",
+            Self::SaasPlatform | Self::StandalonePki => key == "postgresql",
             Self::Invalid(_) => true,
         }
     }
@@ -460,6 +498,59 @@ mod tests {
             manifest.module("applications").unwrap().state,
             ModeModuleState::Enabled
         );
+    }
+
+    #[test]
+    fn standalone_pki_manifest_requires_postgresql_and_disables_other_modules() {
+        let mode = KeyloMode::parse("standalone-pki");
+        let manifest = mode.mode_manifest();
+
+        assert_eq!(manifest.mode, "standalone-pki");
+        for key in [
+            "authentication",
+            "authorization",
+            "administration",
+            "account-center",
+            "private-ca",
+        ] {
+            assert_eq!(
+                manifest.module(key).unwrap().state,
+                ModeModuleState::Enabled,
+                "{key} must be enabled in Standalone PKI"
+            );
+        }
+        for key in [
+            "applications",
+            "organization-management",
+            "resources",
+            "customer-support",
+            "tenant-self-service",
+            "scheduler",
+            "entitlements",
+            "quota",
+        ] {
+            assert_eq!(
+                manifest.module(key).unwrap().state,
+                ModeModuleState::Unavailable,
+                "{key} must be unavailable in Standalone PKI"
+            );
+        }
+        assert!(manifest.dependency("postgresql").unwrap().available);
+        for key in ["scheduler-catalog", "entitlement-engine", "quota-store"] {
+            assert!(!manifest.dependency(key).unwrap().available);
+        }
+
+        let missing_database = mode.startup_dependency_health(false, false, false);
+        let postgres = missing_database.dependency("postgresql").unwrap();
+        assert!(postgres.required);
+        assert!(!missing_database.ready);
+        assert_eq!(postgres.state, ModeDependencyHealthState::NotConfigured);
+
+        let in_memory = mode.startup_dependency_health(false, false, true);
+        let postgres = in_memory.dependency("postgresql").unwrap();
+        assert!(postgres.required);
+        assert!(!in_memory.ready);
+        assert_eq!(postgres.state, ModeDependencyHealthState::Disabled);
     }
 
     #[test]

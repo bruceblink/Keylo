@@ -373,7 +373,7 @@ async fn assert_restart_preserves_state(
     )
     .await;
     let port = run.second.port;
-    run.second = support::KeyloProcess::spawn(&run.config, port);
+    run.second = support::KeyloProcess::spawn_for_mode(&run.config, port, "standalone-admin");
     run.second.wait_ready(&run.client).await;
     assert_enrollment_read(
         run,

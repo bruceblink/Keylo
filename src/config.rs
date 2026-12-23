@@ -84,13 +84,13 @@ const DEFAULT_SMTP_PASSWORD_KEY_PATHS: [&str; 3] = [
 
 /// Functional deployment mode declared by `KEYLO_MODE`.
 ///
-/// The mode is metadata in this slice. Route and task gating remains a later
-/// The route and task mapping is defined by the active mode manifest.
+/// Route and task rules use this mode after startup validation accepts it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeyloMode {
     StandaloneAdmin,
     StandaloneIam,
     SaasPlatform,
+    StandalonePki,
     Invalid(String),
 }
 
@@ -100,6 +100,7 @@ impl KeyloMode {
             "standalone-admin" => Self::StandaloneAdmin,
             "standalone-iam" => Self::StandaloneIam,
             "saas-platform" => Self::SaasPlatform,
+            "standalone-pki" => Self::StandalonePki,
             value => Self::Invalid(value.to_string()),
         }
     }
@@ -109,6 +110,7 @@ impl KeyloMode {
             Self::StandaloneAdmin => "standalone-admin",
             Self::StandaloneIam => "standalone-iam",
             Self::SaasPlatform => "saas-platform",
+            Self::StandalonePki => "standalone-pki",
             Self::Invalid(value) => value,
         }
     }
@@ -116,7 +118,7 @@ impl KeyloMode {
     fn validation_error(&self) -> Option<String> {
         match self {
             Self::Invalid(value) => Some(format!(
-                "KEYLO_MODE has unsupported value '{}'; expected standalone-admin, standalone-iam, or saas-platform",
+                "KEYLO_MODE has unsupported value '{}'; expected standalone-admin, standalone-iam, saas-platform, or standalone-pki",
                 value
             )),
             _ => None,
@@ -1299,6 +1301,12 @@ impl Config {
         self.validate_common(&mut errors);
         self.validate_optional_management_client_seed(&mut errors);
 
+        if matches!(self.mode, KeyloMode::StandalonePki) {
+            errors.push(
+                "standalone-pki requires PostgreSQL and cannot use in-memory fallback".to_string(),
+            );
+        }
+
         if self.is_production() {
             errors.push("ALLOW_IN_MEMORY_FALLBACK cannot be used in production".to_string());
         }
@@ -1724,6 +1732,9 @@ mod tests {
         );
         assert_eq!(KeyloMode::parse("Standalone-IAM"), KeyloMode::StandaloneIam);
         assert_eq!(KeyloMode::parse("saas-platform"), KeyloMode::SaasPlatform);
+        let pki = KeyloMode::parse("standalone-pki");
+        assert!(!matches!(pki, KeyloMode::Invalid(_)));
+        assert_eq!(pki.as_str(), "standalone-pki");
         assert_eq!(KeyloMode::parse("unknown-mode").as_str(), "unknown-mode");
     }
 
@@ -1734,6 +1745,7 @@ mod tests {
             KeyloMode::StandaloneAdmin,
             KeyloMode::StandaloneIam,
             KeyloMode::SaasPlatform,
+            KeyloMode::parse("standalone-pki"),
         ] {
             config.mode = mode;
             assert!(config.validate_for_database_startup().is_ok());
@@ -1743,6 +1755,19 @@ mod tests {
         let error = config.validate_for_database_startup().unwrap_err();
         assert!(error.contains("KEYLO_MODE"));
         assert!(error.contains("unsupported"));
+    }
+
+    #[test]
+    fn standalone_pki_rejects_in_memory_startup() {
+        let mut config = valid_config();
+        config.mode = KeyloMode::parse("standalone-pki");
+        config.allow_in_memory_fallback = true;
+
+        let error = config
+            .validate_for_in_memory_startup()
+            .expect_err("Standalone PKI requires PostgreSQL");
+        assert!(error.contains("standalone-pki"));
+        assert!(error.contains("PostgreSQL"));
     }
 
     #[test]

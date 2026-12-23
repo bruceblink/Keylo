@@ -51,6 +51,7 @@ mod tests {
         assert!(task_enabled(&KeyloMode::StandaloneAdmin, task));
         assert!(!task_enabled(&KeyloMode::StandaloneIam, task));
         assert!(task_enabled(&KeyloMode::SaasPlatform, task));
+        assert!(!task_enabled(&KeyloMode::parse("standalone-pki"), task));
         assert!(!task_enabled(
             &KeyloMode::Invalid("unknown".to_owned()),
             task
