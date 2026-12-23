@@ -1,6 +1,6 @@
 # Keylo 线性阶段验收状态
 
-2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前源码审查基线为 HEAD `c170230`，`main` 与 `origin/main` 一致。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40 适配器已实现，但 `tests/private_ca_signer_execution.rs` 只有 6 个非 ignored 测试，没有 fresh PostgreSQL 17 success/pending→issued 或负例事务验收，因此 T5.40 仍为实施中。T5.41+、T6、T7 尚未开始；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
+2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前文档 HEAD 为 `20eae78`，源码功能基线为 `c170230`，`main` 与 `origin/main` 已同步到 `20eae78`。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40 适配器已实现，但 `tests/private_ca_signer_execution.rs` 只有 6 个非 ignored 测试，没有 fresh PostgreSQL 17 success/pending→issued 或负例事务验收，因此 T5.40 仍为实施中。T5.41+、T6、T7 尚未开始；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
 
 ## 术语和状态规则
 
@@ -144,7 +144,7 @@ K7-12 浏览器与退出矩阵核对：已提交 `5a2e48a`，使用 `node tests/
 
 ## 历史阶段后续记录
 
-K8 核心退出审计已完成，K9 核心退出审计也已完成。K10 已完成版本元数据准备、合成迁移/恢复演练、Keystone schema/data mapping dry-run、合成 conversion dry-run、消费者兼容 inventory、Release artifact metadata gate、manifest Release asset、本机 arm64/amd64 候选 Compose 检查、全新安装 Production Compose matrix、loopback runtime candidate check、Rust 负载基线、离线 release gate tests、Compose failure 诊断、Linux secret readiness 修复、Release notes/documentation consistency gate，以及 rc.2 的 Tag、GHCR、SBOM、provenance、Cosign 和 GitHub Release 远端验收。当前线性阶段已完成 K10 全新安装核心验收；下一项进入 T0 设计路线，不启动 K11。生产部署、历史数据迁移、多节点、数据库 HA 和外部消费者保持独立范围。
+历史快照（不覆盖 2026-12-23 审查基线）：K8 核心退出审计已完成，K9 核心退出审计也已完成。K10 已完成版本元数据准备、合成迁移/恢复演练、Keystone schema/data mapping dry-run、合成 conversion dry-run、消费者兼容 inventory、Release artifact metadata gate、manifest Release asset、本机 arm64/amd64 候选 Compose 检查、全新安装 Production Compose matrix、loopback runtime candidate check、Rust 负载基线、离线 release gate tests、Compose failure 诊断、Linux secret readiness 修复、Release notes/documentation consistency gate，以及 rc.2 的 Tag、GHCR、SBOM、provenance、Cosign 和 GitHub Release 远端验收。历史记录曾将 K10 后续写为 T0 设计路线；该表述只属于历史快照，不覆盖当前 T5.40 状态。生产部署、历史数据迁移、多节点、数据库 HA 和外部消费者保持独立范围。 当前审查基线已推进到 T5.40 signer-client issuance 数据库验收 pending；下一项不是 T0，而是完成 T5.40 退出条件后再评估 T5.41+。K11 仍未启动。
 
 生产客户清单属于运行时数据，不作为 K0/K1 阶段阻塞项。HTTP 端到端时限和正式性能判据也不作为本轮阻塞项。
 

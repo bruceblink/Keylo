@@ -15,7 +15,7 @@
 
 命名规则：使用 IAM、PKI、CA、PEP、PDP、TLS、mTLS、SPIFFE、ACME 的标准缩写；使用 `Principal` 表示稳定主体，使用 `certificate` 表示可轮换凭据，使用 `TrustDomain` 表示信任范围。文中“控制平面”只表示注册、策略和审计职责，“数据平面”只表示连接和业务请求处理职责。
 
-日期：2026-12-23。审查基线：HEAD `c170230`（`main` 与 `origin/main` 一致）。状态：T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40 适配器已实现，但 fresh PostgreSQL 17 数据库验收未执行；T5.41+、T6、T7 仍为后续路线，K11 保持未启动。
+日期：2026-12-23。审查基线：文档 HEAD `20eae78`；源码功能基线 `c170230`；`main` 与 `origin/main` 已同步到 `20eae78`。状态：T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40 适配器已实现，但 fresh PostgreSQL 17 数据库验收未执行；T5.41+、T6、T7 仍为后续路线，K11 保持未启动。
 
 ## 1. 产品定位和非目标
 
@@ -27,7 +27,7 @@ Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与
 
 ## 2. 当前事实与设计边界
 
-源码审查基线 main：`c170230`。v3.0.0-rc.2 已通过预发布验收，不等同生产部署。源码观察：
+源码审查基线 main：`c170230`；当前文档 HEAD：`20eae78`。v3.0.0-rc.2 已通过预发布验收，不等同生产部署。源码观察：
 
 - [服务启动](../../src/main.rs#L204-L224) 使用 TCP listener 和 axum::serve；[Cargo.toml](../../Cargo.toml) 存在 Rustls 相关依赖，但依赖存在不能证明入站 TLS 或 mTLS。
 - [机器主体模型](../../src/models/machine.rs)、[机器路由](../../src/routes/machine.rs) 与 [API 参考](../reference/API_REFERENCE.md) 覆盖机器凭据和服务 Token；不能据此声明证书身份或 RFC 8705 已实现。
@@ -58,7 +58,7 @@ T4.1 已接入独立的 human admin private CA HTTP 路由组：`human_admin_pri
 
 ## 2.1 T5 signer 与 CRL execution 当前边界
 
-当前 HEAD `c170230` 已实现 T5.33–T5.40 的 Unix signer client、peer UID 检查、CRL execution/worker 接线、freshness policy，以及 certificate signer client 到 verified issuance metadata 的适配器。`submit_verified_certificate_issuance_with_signer_client` 先执行 subject/SPKI request binding，再调用受保护的 `PrivateCaSignerClient`，最后复用已有的 `submit_verified_certificate_issuance` 完成 policy、CSR extension、public artifact、validity 和 external-provider metadata transaction。适配器只传递 metadata；它不读取或持有 CSR、DER、PEM、private key 或 signer credentials。
+源码功能基线 `c170230` 已实现 T5.33–T5.40 的 Unix signer client、peer UID 检查、CRL execution/worker 接线、freshness policy，以及 certificate signer client 到 verified issuance metadata 的适配器。`submit_verified_certificate_issuance_with_signer_client` 先执行 subject/SPKI request binding，再调用受保护的 `PrivateCaSignerClient`，最后复用已有的 `submit_verified_certificate_issuance` 完成 policy、CSR extension、public artifact、validity 和 external-provider metadata transaction。适配器只传递 metadata；它不读取或持有 CSR、DER、PEM、private key 或 signer credentials。
 
 T5.40 当前状态是“实现完成，数据库验收未完成”。`tests/private_ca_signer_execution.rs` 只有 6 个非 ignored 目标测试，覆盖 IPC round-trip、binding preflight、missing socket retryability 和 wrong peer UID；没有 `TEST_DATABASE_URL` 或 fresh PostgreSQL 17 success/pending→issued 测试。因此 exact replay、serial/digest mismatch、provider/policy/extension failure、数据库事务边界和 public metadata allowlist 仍未验证。lazy pool、编译、`--no-run` 或静态阅读不能替代该验收。
 
