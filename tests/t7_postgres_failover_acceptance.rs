@@ -1,0 +1,207 @@
+#![cfg(unix)]
+
+//! Local T7 acceptance for a real PostgreSQL 17 streaming standby and manual promotion.
+
+#[path = "support/t7_postgres_failover.rs"]
+mod support;
+
+use reqwest::StatusCode;
+use serde_json::{json, Value};
+use sqlx::PgPool;
+use std::time::{Duration, Instant};
+
+#[tokio::test]
+#[ignore = "requires a fresh isolated PostgreSQL 17 primary and streaming standby; run scripts/t7_postgres_failover_acceptance.sh"]
+async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_readiness() {
+    let mut run = support::RunningAcceptance::start().await;
+    assert!(support::is_in_recovery(&run.standby_pool).await);
+    let primary_version = support::postgres_major(&run.pool).await;
+    let standby_version = support::postgres_major(&run.standby_pool).await;
+    wait_for_streaming(&run.pool).await;
+    let human_token = support::login(&run.client, run.keylo_port, &run.config.username).await;
+    let before_key = format!("t7-pgfail-before-{}", run.config.run_id);
+    let before_task = enqueue(
+        &run.pool,
+        &run.client,
+        &human_token,
+        run.keylo_port,
+        &before_key,
+    )
+    .await;
+    wait_for_standby_task(&run.standby_pool, &before_key).await;
+    assert!(support::is_streaming(&run.pool).await);
+    assert_standby_rejects_write(&run.standby_pool).await;
+
+    let outage_started = Instant::now();
+    run.stop_primary();
+    let detection_time = support::wait_for_status(
+        &run.client,
+        run.keylo_port,
+        StatusCode::SERVICE_UNAVAILABLE,
+        Duration::from_secs(20),
+    )
+    .await;
+    let time_to_503 = outage_started.elapsed();
+
+    let recovery_started = Instant::now();
+    run.promote_standby();
+    wait_until_promoted(&run.standby_pool).await;
+    run.proxy.set_target(std::net::SocketAddr::from((
+        std::net::Ipv4Addr::LOCALHOST,
+        run.standby_port,
+    )));
+    let readiness_time = support::wait_for_status(
+        &run.client,
+        run.keylo_port,
+        StatusCode::OK,
+        Duration::from_secs(30),
+    )
+    .await;
+    let measured_unavailable = recovery_started.elapsed();
+
+    let retained = task_count(&run.pool, &before_key).await;
+    let retained_audit = audit_count(&run.pool, &before_task).await;
+    assert_eq!(
+        retained, 1,
+        "the acknowledged pre-failover task must remain"
+    );
+    assert_eq!(retained_audit, 1, "the pre-failover audit row must remain");
+
+    let after_key = format!("t7-pgfail-after-{}", run.config.run_id);
+    let after_task = enqueue(
+        &run.pool,
+        &run.client,
+        &human_token,
+        run.keylo_port,
+        &after_key,
+    )
+    .await;
+    let post_failover_count = task_count(&run.pool, &after_key).await;
+    let post_failover_audit = audit_count(&run.pool, &after_task).await;
+    assert_eq!(
+        post_failover_count, 1,
+        "the promoted database must accept a write"
+    );
+    assert_eq!(
+        post_failover_audit, 1,
+        "the promoted database must record the new audit row"
+    );
+
+    println!(
+        "T7_FAILOVER_EVIDENCE postgres_primary={}.{} postgres_standby={}.{} primary_port={} standby_port={} proxy_port={} pre_promotion_write=denied standby_replayed_task=1 old_primary_stopped=true stop_to_503_ms={} stop_complete_to_503_ms={} promotion_to_200_probe_ms={} observed_503_to_200_ms={} acknowledged_pre_failover_tasks=1 retained_after_promotion={} measured_confirmed_task_loss={} post_failover_write=1 post_failover_audit=1 pre_failover_audit_retained={}",
+        primary_version / 10_000,
+        primary_version % 10_000,
+        standby_version / 10_000,
+        standby_version % 10_000,
+        run.primary_port,
+        run.standby_port,
+        run.proxy.address().port(),
+        time_to_503.as_millis(),
+        detection_time.as_millis(),
+        readiness_time.as_millis(),
+        measured_unavailable.as_millis(),
+        retained,
+        1 - retained,
+        retained_audit
+    );
+    run.process.stop();
+}
+
+async fn enqueue(
+    pool: &PgPool,
+    client: &reqwest::Client,
+    token: &str,
+    port: u16,
+    idempotency_key: &str,
+) -> String {
+    let response = client
+        .post(support::endpoint(port, "/v1/admin/scheduler/tasks"))
+        .bearer_auth(token)
+        .json(&json!({
+            "task_type": "third-party-user-import",
+            "input": {"provider": format!("{idempotency_key}.test"), "users": []},
+            "idempotency_key": idempotency_key
+        }))
+        .send()
+        .await
+        .expect("submit a synthetic scheduler task");
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response
+        .json::<Value>()
+        .await
+        .expect("read synthetic scheduler task response");
+    let task_id = body["data"]["task"]["id"]
+        .as_str()
+        .expect("scheduler response must include a task id")
+        .to_owned();
+    assert_eq!(task_count(pool, idempotency_key).await, 1);
+    task_id
+}
+
+async fn task_count(pool: &PgPool, key: &str) -> i64 {
+    support::global_scalar(
+        pool,
+        "SELECT COUNT(*) FROM scheduler_tasks WHERE task_type = 'third-party-user-import' AND idempotency_key = $1",
+        key,
+    )
+    .await
+}
+
+async fn audit_count(pool: &PgPool, task_id: &str) -> i64 {
+    support::global_scalar(
+        pool,
+        "SELECT COUNT(*) FROM audit_logs WHERE event_type = 'scheduler.task.enqueued' AND detail LIKE $1",
+        &format!("%task_id={task_id};%"),
+    )
+    .await
+}
+
+async fn wait_for_standby_task(pool: &PgPool, key: &str) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    while tokio::time::Instant::now() < deadline {
+        if task_count(pool, key).await == 1 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the standby did not replay the acknowledged task within 30 seconds");
+}
+
+async fn wait_for_streaming(pool: &PgPool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    while tokio::time::Instant::now() < deadline {
+        if support::is_streaming(pool).await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the primary did not report an active streaming standby within 30 seconds");
+}
+
+async fn assert_standby_rejects_write(pool: &PgPool) {
+    let result = sqlx::query("CREATE TABLE public.t7_failover_must_remain_read_only (id integer)")
+        .execute(pool)
+        .await;
+    let error = result.expect_err("standby must reject writes before promotion");
+    assert!(
+        error.to_string().to_ascii_lowercase().contains("read-only"),
+        "standby write refusal must be caused by recovery read-only state: {error}"
+    );
+    let table: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('public.t7_failover_must_remain_read_only')::text")
+            .fetch_one(pool)
+            .await
+            .expect("verify rejected write did not create a table");
+    assert!(table.is_none());
+}
+
+async fn wait_until_promoted(pool: &PgPool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    while tokio::time::Instant::now() < deadline {
+        if !support::is_in_recovery(pool).await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("standby did not leave recovery after promotion");
+}

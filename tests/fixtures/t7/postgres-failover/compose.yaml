@@ -1,0 +1,79 @@
+services:
+  primary:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${T7_POSTGRES_USER:?set T7_POSTGRES_USER}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_DB: ${T7_POSTGRES_DB:?set T7_POSTGRES_DB}
+    secrets:
+      - postgres_password
+    ports:
+      - "127.0.0.1:${T7_PRIMARY_PORT:?set T7_PRIMARY_PORT}:5432"
+    volumes:
+      - primary_data:/var/lib/postgresql/data
+      - ./pg_hba.conf:/etc/postgresql/t7-pg_hba.conf:ro
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=4
+      - -c
+      - hba_file=/etc/postgresql/t7-pg_hba.conf
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    networks:
+      - t7_private
+
+  standby:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      primary:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: ${T7_POSTGRES_USER:?set T7_POSTGRES_USER}
+      POSTGRES_DB: ${T7_POSTGRES_DB:?set T7_POSTGRES_DB}
+      PGDATA: /var/lib/postgresql/data
+    secrets:
+      - postgres_password
+    ports:
+      - "127.0.0.1:${T7_STANDBY_PORT:?set T7_STANDBY_PORT}:5432"
+    volumes:
+      - standby_data:/var/lib/postgresql/data
+      - ./standby-entrypoint.sh:/usr/local/bin/t7-standby-entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/t7-standby-entrypoint.sh"]
+    command:
+      - postgres
+      - -c
+      - hot_standby=on
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+    networks:
+      - t7_private
+
+volumes:
+  primary_data:
+  standby_data:
+
+secrets:
+  postgres_password:
+    file: ${T7_POSTGRES_PASSWORD_FILE:?set T7_POSTGRES_PASSWORD_FILE}
+
+networks:
+  t7_private: {}
