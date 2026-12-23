@@ -19,8 +19,10 @@ const SAFE_TEST_TITLES = new Set([
   'OIDC login failures can be retried without retaining passwords',
   'real SMTP links verify email and reset a password exactly once',
   'Admin console loads against the Rust service',
-  'Enterprise panels load against the Rust service'
+  'Enterprise panels load against the Rust service',
+  'Standalone PKI console completes a live configuration and certificate-state flow'
 ]);
+const PKI_REAL_TEST_TITLE = 'Standalone PKI console completes a live configuration and certificate-state flow';
 
 class RunnerFailure extends Error {
   constructor(stage, exitCode = 1) {
@@ -44,10 +46,11 @@ function fail(stage, exitCode = 1) {
 }
 
 function parseArguments(argv) {
-  const options = { serve: false, skipBuild: false, help: false, playwrightArgs: [] };
+  const options = { serve: false, skipBuild: false, help: false, mode: 'standalone-admin', playwrightArgs: [] };
   let forwarding = false;
 
-  for (const argument of argv) {
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index];
     if (forwarding) {
       options.playwrightArgs.push(argument);
       continue;
@@ -64,6 +67,13 @@ function parseArguments(argv) {
       options.serve = true;
       continue;
     }
+    if (argument === '--mode') {
+      const mode = argv[index + 1];
+      if (mode !== 'standalone-pki') fail('unsupported_mode', 64);
+      options.mode = mode;
+      index += 1;
+      continue;
+    }
     if (argument === '--help' || argument === '-h') {
       options.help = true;
       continue;
@@ -73,8 +83,11 @@ function parseArguments(argv) {
 
   for (let index = 0; index < options.playwrightArgs.length; index += 1) {
     const argument = options.playwrightArgs[index];
-    if (argument.startsWith('--grep=')) continue;
-    if (argument === '--grep' && index + 1 < options.playwrightArgs.length) {
+    if (argument.startsWith('--grep=') || argument.startsWith('--grep-invert=')) continue;
+    if (
+      (argument === '--grep' || argument === '--grep-invert')
+      && index + 1 < options.playwrightArgs.length
+    ) {
       index += 1;
       continue;
     }
@@ -88,7 +101,7 @@ function parseArguments(argv) {
 }
 
 function printUsage() {
-  writeStatus('Usage: node tests/real-service-runner.mjs [--skip-build] [--serve] [-- PLAYWRIGHT_ARGS...]');
+  writeStatus('Usage: node tests/real-service-runner.mjs [--skip-build] [--serve] [--mode standalone-pki] [-- PLAYWRIGHT_ARGS...]');
 }
 
 // Pass only platform runtime paths and the explicit local test inputs to child processes.
@@ -349,6 +362,7 @@ async function prepareTemporaryKeyloConfig(tempRoot, values) {
     ENABLE_SETUP_WIZARD: 'true',
     ALLOW_IN_MEMORY_FALLBACK: 'false'
   };
+  if (values.mode === 'standalone-pki') entries.KEYLO_MODE = values.mode;
 
   const dotenv = `${Object.entries(entries).map(([key, value]) => `${key}=${value}`).join('\n')}\n`;
   await fs.writeFile(path.join(tempRoot, '.env'), dotenv, { mode: 0o600 });
@@ -1004,6 +1018,14 @@ async function main() {
       return 0;
     }
     state.options = options;
+    if (!options.serve) {
+      const hasGrep = options.playwrightArgs.some((argument) => argument === '--grep' || argument.startsWith('--grep='));
+      if (options.mode === 'standalone-pki') {
+        if (!hasGrep) options.playwrightArgs.push('--grep', PKI_REAL_TEST_TITLE);
+      } else {
+        options.playwrightArgs.push('--grep-invert', PKI_REAL_TEST_TITLE);
+      }
+    }
     state.runId = randomUUID().replaceAll('-', '');
     state.adminId = `real-admin-${randomBytes(8).toString('hex')}`;
     state.adminSecret = randomBytes(32).toString('hex');
@@ -1026,6 +1048,7 @@ async function main() {
     state.baseURL = state.keyloURL;
     await prepareTemporaryKeyloConfig(state.tempRoot, {
       runId: state.runId,
+        mode: options.mode,
       keyloPort: state.keyloPort,
       databasePort: state.databasePort,
       smtpPort: state.smtpPort,
@@ -1045,9 +1068,17 @@ async function main() {
     await verifyReadinessFaultMatrix(state);
 
     if (options.serve) {
-      await provisionDemoClient(state);
+      if (options.mode === 'standalone-pki') {
+        await provisionHumanAdminTotp(state);
+        writeStatus(`Standalone PKI console: ${state.keyloURL}/setup/admin/.`);
+        writeStatus('Standalone PKI browser service is ready; OIDC demo provisioning was skipped.');
+      } else {
+        await provisionDemoClient(state);
+      }
       writeStatus(`Mailpit UI/API: http://127.0.0.1:${state.mailpitPort}/`);
-      writeStatus(`Demo sign-in: ${demoAuthorizeURL(state.baseURL)}`);
+      if (options.mode !== 'standalone-pki') {
+        writeStatus(`Demo sign-in: ${demoAuthorizeURL(state.baseURL)}`);
+      }
       writeStatus('Serve mode is ready. Type stop or press Ctrl+C to remove the isolated services.');
       process.stdin.setEncoding('utf8');
       let stdinBuffer = '';

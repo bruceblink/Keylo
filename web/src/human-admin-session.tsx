@@ -17,10 +17,14 @@ type AdminUserReadResponse = {
 };
 
 type HumanAdminSessionProps = {
-  onAuthorized: (token: string) => void;
+  onAuthorized: (token: string, identity?: AdminMeResponse) => void;
+  mode?: 'admin' | 'private-ca';
 };
 
-export function HumanAdminSession({ onAuthorized }: HumanAdminSessionProps) {
+export function HumanAdminSession({
+  onAuthorized,
+  mode = 'admin'
+}: HumanAdminSessionProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
@@ -72,7 +76,9 @@ export function HumanAdminSession({ onAuthorized }: HumanAdminSessionProps) {
     }
 
     setBusy(true);
-    setMessage('正在验证 TOTP 并检查管理员权限...');
+    setMessage(mode === 'private-ca'
+      ? '正在验证 TOTP 和具名用户身份...'
+      : '正在验证 TOTP 并检查管理员权限...');
     try {
       const mfaResponse = await fetch('/v1/user/mfa/verify', {
         method: 'POST',
@@ -97,6 +103,16 @@ export function HumanAdminSession({ onAuthorized }: HumanAdminSessionProps) {
       }
 
       const me = await meResponse.json() as AdminMeResponse;
+      if (mode === 'private-ca') {
+        if (me.principal_type !== 'user' || !me.uid) {
+          setMessage('登录响应未确认具名用户身份，请重新登录。');
+          return;
+        }
+        setMessage('具名身份和近期 TOTP 已验证。服务器会在每个 Private CA 请求中检查账号当前权限。');
+        onAuthorized(humanToken, me);
+        return;
+      }
+
       const hasAdminRole = me.role?.some((role) => role === 'admin' || role === 'super_admin')
         || me.scope?.includes('admin');
       if (
@@ -122,7 +138,7 @@ export function HumanAdminSession({ onAuthorized }: HumanAdminSessionProps) {
         return;
       }
 
-      onAuthorized(humanToken);
+      onAuthorized(humanToken, me);
     } catch {
       setTotpCode('');
       setMessage('具名管理员验证失败，请检查连接后重试。');
@@ -134,12 +150,20 @@ export function HumanAdminSession({ onAuthorized }: HumanAdminSessionProps) {
   return (
     <section className="panel human-admin-session" aria-labelledby="human-admin-session-heading">
       <div className="panel-title">
-        <h2 id="human-admin-session-heading">具名平台管理员登录</h2>
+        <h2 id="human-admin-session-heading">
+          {mode === 'private-ca' ? '具名管理员登录' : '具名平台管理员登录'}
+        </h2>
         <span>用户身份与 TOTP</span>
       </div>
-      <p className="hint">
-        使用具名平台管理员账号登录。页面会验证近期 TOTP，并读取服务器返回的管理员身份和管理数据权限。
-      </p>
+      {mode === 'private-ca' ? (
+        <p className="hint">
+          使用具名账号登录并完成近期 TOTP。近期验证只确认当前身份。服务器会在每个 Private CA 请求中检查当前账号状态、平台权限和近期因子。
+        </p>
+      ) : (
+        <p className="hint">
+          使用具名平台管理员账号登录。页面会验证近期 TOTP，并读取服务器返回的管理员身份和管理数据权限。
+        </p>
+      )}
       {!humanToken ? (
         <form className="human-admin-login-form" onSubmit={(event) => void signIn(event)}>
           <label htmlFor="human-admin-username">具名管理员用户名</label>
@@ -186,7 +210,11 @@ export function HumanAdminSession({ onAuthorized }: HumanAdminSessionProps) {
           />
           <div className="actions">
             <button type="submit" disabled={busy || totpCode.trim().length !== 6}>
-              {busy ? '验证中...' : '验证并进入管理控制台'}
+              {busy
+                ? '验证中...'
+                : mode === 'private-ca'
+                  ? '验证并进入 PKI 控制台'
+                  : '验证并进入管理控制台'}
             </button>
             <button
               type="button"

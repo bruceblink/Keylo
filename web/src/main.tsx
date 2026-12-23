@@ -3,12 +3,14 @@ import { createRoot } from 'react-dom/client';
 import { AccountCenterPage } from './account-center';
 import { EnterpriseAdminPanel } from './enterprise-panels';
 import { HumanAdminSession } from './human-admin-session';
+import { PrivateCaConsole } from './private-ca-console';
 import {
   RuntimeModePanel,
   SetupModeManifest,
   setupModeDependencyLabel,
   setupModeLabel,
   setupModeModuleLabel,
+  type RuntimeModeState,
   useRuntimeModeManifest
 } from './mode-manifest';
 // @ts-ignore: CSS side-effect import without type declarations
@@ -198,7 +200,7 @@ async function readJson<T>(response: Response): Promise<T> {
 
 function App() {
   if (isAdminPath()) {
-    return <AdminPage />;
+    return <AdminRoute />;
   }
   const mode = accountMode();
   if (mode === 'password-reset') {
@@ -230,8 +232,28 @@ async function adminGet<T>(token: string, path: string): Promise<T> {
   return readJson<T>(response);
 }
 
-function AdminPage() {
+function AdminRoute() {
   const runtimeMode = useRuntimeModeManifest();
+  if (runtimeMode.loading && !runtimeMode.manifest) {
+    return (
+      <main className="page account-page admin-login-page">
+        <header className="header">
+          <div>
+            <p className="eyebrow">KEYLO ADMINISTRATION</p>
+            <h1 id="admin-console-heading">管理控制台</h1>
+          </div>
+        </header>
+        <RuntimeModePanel state={runtimeMode} />
+      </main>
+    );
+  }
+  if (runtimeMode.manifest?.mode === 'standalone-pki') {
+    return <PrivateCaConsole modeState={runtimeMode} />;
+  }
+  return <AdminPage runtimeMode={runtimeMode} />;
+}
+
+function AdminPage({ runtimeMode }: { runtimeMode: RuntimeModeState }) {
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [token, setToken] = useState('');

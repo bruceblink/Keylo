@@ -140,6 +140,139 @@ body {
   margin-bottom: 0;
 }
 
+.private-ca-page {
+  width: min(1180px, calc(100% - 32px));
+}
+
+.private-ca-session {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.private-ca-session > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.private-ca-session span {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+.private-ca-session p {
+  max-width: 620px;
+  margin-bottom: 0;
+}
+
+.private-ca-scope-note,
+.private-ca-help {
+  font-size: 13px;
+}
+
+.private-ca-workflow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.private-ca-panel {
+  min-width: 0;
+  margin: 0;
+}
+
+.private-ca-form {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.private-ca-form input,
+.private-ca-form select,
+.private-ca-page > .panel input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: max(1rem, 1em);
+}
+
+.private-ca-form button {
+  justify-self: start;
+  margin-top: 8px;
+}
+
+.private-ca-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.private-ca-result {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f8f9fc;
+}
+
+.private-ca-result div {
+  display: grid;
+  grid-template-columns: minmax(72px, 100px) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.private-ca-result dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.private-ca-result dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.private-ca-notice,
+.private-ca-error {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.private-ca-notice {
+  border-color: #a6f4c5;
+  color: var(--ok);
+}
+
+.private-ca-error {
+  border-color: #fecdca;
+  color: var(--bad);
+}
+
+.private-ca-denied {
+  border-color: #fecdca;
+}
+
+.private-ca-denied h2 {
+  color: var(--bad);
+}
+
 .admin-tabs {
   display: flex;
   gap: 4px;
@@ -739,6 +872,14 @@ pre {
 
   .admin-header {
     align-items: flex-start;
+  }
+
+  .private-ca-workflow {
+    grid-template-columns: 1fr;
+  }
+
+  .private-ca-session {
+    flex-direction: column;
   }
 
   .enterprise-toolbar {

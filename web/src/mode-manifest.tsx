@@ -36,6 +36,8 @@ export function setupModeLabel(mode?: string): string {
       return 'Standalone IAM';
     case 'saas-platform':
       return 'SaaS Platform';
+    case 'standalone-pki':
+      return 'Standalone PKI';
     default:
       return '模式未声明';
   }
@@ -48,6 +50,7 @@ export function setupModeModuleLabel(key: string): string {
     administration: '管理控制台',
     'account-center': '账户中心',
     applications: '应用与客户端',
+    'private-ca': '私有 CA',
     'organization-management': '组织管理',
     resources: '资源管理',
     'customer-support': '客户支持',

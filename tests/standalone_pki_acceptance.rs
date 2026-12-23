@@ -98,6 +98,16 @@ async fn exercise_standalone_pki(database_url: &str, suffix: &str) -> anyhow::Re
     identity.assert_status_ok();
     assert_eq!(identity.json::<Value>()["sub"], format!("user:{username}"));
 
+    let self_profile = server
+        .get("/v1/user/profile")
+        .add_header("Authorization", format!("Bearer {token}"))
+        .await;
+    assert_eq!(
+        self_profile.status_code(),
+        StatusCode::FORBIDDEN,
+        "admin-only human access tokens do not pass the regular user-profile middleware"
+    );
+
     let unauthenticated = server
         .post("/v1/admin/private-ca/trust-domains")
         .json(&json!({
@@ -190,6 +200,7 @@ async fn assert_real_process_mode(
     assert_eq!(private_ca_response.status(), StatusCode::UNAUTHORIZED);
 
     if mode == "standalone-pki" {
+        assert_real_private_ca_process_flow(config, client, port).await;
         for path in ["/v1/admin/users", "/v1/admin/token", "/v1/oidc/authorize"] {
             let url = format!("http://127.0.0.1:{port}{path}");
             let request = if path == "/v1/admin/token" {
@@ -210,6 +221,144 @@ async fn assert_real_process_mode(
     }
 
     process.stop();
+}
+
+#[cfg(unix)]
+async fn assert_real_private_ca_process_flow(
+    config: &process_support::RuntimeConfig,
+    client: &reqwest::Client,
+    port: u16,
+) {
+    let prefix = &config.run_id;
+    let (status, _) = private_ca_process_request(
+        client,
+        port,
+        reqwest::Method::POST,
+        "/v1/admin/private-ca/trust-domains",
+        None,
+        Some(json!({"name": format!("unauthorized-{prefix}.test")})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, login) = private_ca_process_request(
+        client,
+        port,
+        reqwest::Method::POST,
+        "/v1/auth/token",
+        None,
+        Some(json!({
+            "client_id": config.username,
+            "client_secret": process_support::ADMIN_PASSWORD
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let token = login["access_token"]
+        .as_str()
+        .expect("named admin login returns an access token");
+    let domain = private_ca_process_json(
+        client,
+        port,
+        reqwest::Method::POST,
+        "/v1/admin/private-ca/trust-domains",
+        token,
+        json!({"name": format!("process-{prefix}.test")}),
+    )
+    .await;
+    let domain_id = domain["id"].as_str().expect("trust domain id").to_owned();
+    let stored_domain = private_ca_process_json(
+        client,
+        port,
+        reqwest::Method::GET,
+        &format!("/v1/admin/private-ca/trust-domains/{domain_id}"),
+        token,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(stored_domain["name"], format!("process-{prefix}.test"));
+
+    let profile = private_ca_process_json(
+        client,
+        port,
+        reqwest::Method::POST,
+        "/v1/admin/private-ca/profiles",
+        token,
+        json!({
+            "trust_domain_id": domain_id,
+            "name": format!("machine-{prefix}"),
+            "version": 1,
+            "profile_type": "machine"
+        }),
+    )
+    .await;
+    let profile_id = profile["id"]
+        .as_str()
+        .expect("certificate profile id")
+        .to_owned();
+    let activated_profile = private_ca_process_json(
+        client,
+        port,
+        reqwest::Method::POST,
+        &format!("/v1/admin/private-ca/profiles/{profile_id}/activate"),
+        token,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(activated_profile["status"], "active");
+}
+
+#[cfg(unix)]
+async fn private_ca_process_json(
+    client: &reqwest::Client,
+    port: u16,
+    method: reqwest::Method,
+    path: &str,
+    token: &str,
+    payload: Value,
+) -> Value {
+    let (status, body) = private_ca_process_request(
+        client,
+        port,
+        method,
+        path,
+        Some(token),
+        (!payload.is_null()).then_some(payload),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "Private CA process request {path} failed with {}",
+        body["error"].as_str().unwrap_or("unknown")
+    );
+    body
+}
+
+#[cfg(unix)]
+async fn private_ca_process_request(
+    client: &reqwest::Client,
+    port: u16,
+    method: reqwest::Method,
+    path: &str,
+    token: Option<&str>,
+    payload: Option<Value>,
+) -> (StatusCode, Value) {
+    let url = format!("http://127.0.0.1:{port}{path}");
+    let mut request = client.request(method, url);
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    if let Some(payload) = payload {
+        request = request.json(&payload);
+    }
+    let response = request
+        .send()
+        .await
+        .expect("submit local Private CA request");
+    let status = response.status();
+    let body = response.json::<Value>().await.unwrap_or(Value::Null);
+    (status, body)
 }
 
 #[cfg(unix)]
