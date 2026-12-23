@@ -7,6 +7,7 @@ compose_project="keylo-t7-tls-$(basename "$run_dir" | tr -cd '[:alnum:]' | tr '[
 compose_file="$run_dir/compose.yml"
 target_dir="${T7_CARGO_TARGET_DIR:-$run_dir/cargo-target}"
 compose_ready=false
+T7_POSTGRES_TEST_PASSWORD=""
 case "$target_dir" in
     /*) ;;
     *) printf 'T7_CARGO_TARGET_DIR must be an absolute path.\n' >&2; exit 1 ;;
@@ -14,17 +15,25 @@ esac
 mkdir -p "$target_dir"
 
 cleanup() {
-    local result=$?
+    local result=$? cleanup_failed=0
     trap - EXIT
     if [[ "$compose_ready" == true ]]; then
-        docker compose -p "$compose_project" -f "$compose_file" down --volumes --remove-orphans >/dev/null 2>&1 || result=1
-        local remaining
-        remaining="$(docker ps -aq --filter "label=com.docker.compose.project=$compose_project" || true)"
-        if [[ -n "$remaining" ]]; then
-            printf 'T7 TLS cleanup left a container for its isolated Compose project.\n' >&2
+        docker compose -p "$compose_project" -f "$compose_file" down --volumes --remove-orphans >/dev/null 2>&1 || cleanup_failed=1
+        local remaining_containers remaining_volumes remaining_networks
+        remaining_containers="$(docker ps -aq --filter "label=com.docker.compose.project=$compose_project" || true)"
+        remaining_volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$compose_project" || true)"
+        remaining_networks="$(docker network ls -q --filter "label=com.docker.compose.project=$compose_project" || true)"
+        if [[ -n "$remaining_containers" || -n "$remaining_volumes" || -n "$remaining_networks" ]]; then
+            printf 'T7 TLS cleanup left resources for its isolated Compose project.\n' >&2
+            cleanup_failed=1
+        fi
+        if [[ "$cleanup_failed" == 1 ]]; then
             result=1
+        else
+            printf 'T7 TLS Compose cleanup passed: no containers, volumes, or networks remain.\n'
         fi
     fi
+    unset T7_POSTGRES_TEST_PASSWORD TEST_DATABASE_URL database_url
     rm -rf "$run_dir"
     exit "$result"
 }
@@ -52,6 +61,8 @@ case "$javac_version" in
     'javac 25.'*) ;;
     *) printf 'Required Java compiler is 25.x; found %s\n' "$javac_version" >&2; exit 1 ;;
 esac
+T7_POSTGRES_TEST_PASSWORD="$(openssl rand -hex 24)"
+export T7_POSTGRES_TEST_PASSWORD
 
 cat >"$compose_file" <<'YAML'
 services:
@@ -61,7 +72,7 @@ services:
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: keylo_tls_test
-      POSTGRES_PASSWORD: test_only_loopback
+      POSTGRES_PASSWORD: "${T7_POSTGRES_TEST_PASSWORD:?T7_POSTGRES_TEST_PASSWORD is required}"
     ports:
       - "127.0.0.1::5432"
     healthcheck:
@@ -95,8 +106,11 @@ done
 published="$(docker compose -p "$compose_project" -f "$compose_file" port postgres 5432)"
 port="${published##*:}"
 [[ "$port" =~ ^[0-9]+$ ]] || { printf 'Could not read the loopback PostgreSQL port.\n' >&2; exit 1; }
-database_url="postgres://keylo_tls_test:test_only_loopback@127.0.0.1:${port}/postgres?sslmode=disable"
-printf 'PostgreSQL 17 is healthy on an isolated loopback port; the test will verify a SQLx connection.\n'
+postgres_version="$(docker compose -p "$compose_project" -f "$compose_file" exec -T postgres psql -U keylo_tls_test -d postgres -Atc 'SHOW server_version')"
+[[ "${postgres_version%%.*}" == "17" ]] || { printf 'Isolated database is not PostgreSQL 17.\n' >&2; exit 1; }
+printf 'PostgreSQL %s is healthy on 127.0.0.1:%s.\n' "$postgres_version" "$port"
+database_url="postgres://keylo_tls_test:${T7_POSTGRES_TEST_PASSWORD}@127.0.0.1:${port}/postgres?sslmode=disable"
+export TEST_DATABASE_URL="$database_url"
 
 export GOTOOLCHAIN=go1.27.5
 export CARGO_TARGET_DIR="$target_dir"
@@ -104,4 +118,4 @@ rustup run stable cargo fmt --all -- --check
 rustup run stable cargo check --locked --workspace --all-targets
 rustup run stable cargo clippy --locked --workspace --all-targets -- -D warnings
 rustup run stable cargo build --locked --workspace
-TEST_DATABASE_URL="$database_url" rustup run stable cargo test --locked --test t7_tls_client_acceptance -- --ignored --nocapture
+rustup run stable cargo test --locked --test t7_tls_client_acceptance -- --ignored --nocapture
