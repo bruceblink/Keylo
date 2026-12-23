@@ -1,6 +1,7 @@
 use keylo::private_ca_crl_artifact::CrlArtifactMetadata;
 use keylo::private_ca_crl_freshness::{
-    validate_crl_freshness, CrlFreshnessError, CrlFreshnessPolicy,
+    default_crl_freshness_policy, validate_crl_freshness, CrlFreshnessError, CrlFreshnessPolicy,
+    PRIVATE_CA_CRL_DEFAULT_MAX_LIFETIME_SECONDS, PRIVATE_CA_CRL_DEFAULT_MAX_STALENESS_SECONDS,
 };
 
 fn metadata(this_update: i64, next_update: Option<i64>) -> CrlArtifactMetadata {
@@ -73,4 +74,19 @@ fn rejects_invalid_policy_and_timestamp_overflow() {
         validate_crl_freshness(&metadata(i64::MIN, Some(i64::MAX)), i64::MIN + 1, policy()),
         Err(CrlFreshnessError::TimestampOverflow)
     );
+}
+
+#[test]
+fn default_http_policy_is_positive_and_centralized() {
+    let policy = default_crl_freshness_policy();
+    assert_eq!(
+        policy.max_staleness_seconds,
+        PRIVATE_CA_CRL_DEFAULT_MAX_STALENESS_SECONDS
+    );
+    assert_eq!(
+        policy.max_lifetime_seconds,
+        PRIVATE_CA_CRL_DEFAULT_MAX_LIFETIME_SECONDS
+    );
+    assert!(policy.max_staleness_seconds > 0);
+    assert!(policy.max_lifetime_seconds > policy.max_staleness_seconds);
 }

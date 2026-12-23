@@ -18,6 +18,20 @@ pub const PRIVATE_CA_CRL_FRESHNESS_LIFETIME_TOO_LONG: &str =
 pub const PRIVATE_CA_CRL_FRESHNESS_TIMESTAMP_OVERFLOW: &str =
     "private_ca_crl_freshness_timestamp_overflow";
 
+/// Maximum age accepted by the human-admin CRL delivery route.
+///
+/// The route receives a public CRL from the signer boundary and must reject a
+/// signed artifact that is too old even when its signature and revoked serial
+/// set still match the database snapshot. Seven days matches the normal CRL
+/// publication interval used by the local OpenSSL fixtures while allowing a
+/// bounded delivery delay.
+pub const PRIVATE_CA_CRL_DEFAULT_MAX_STALENESS_SECONDS: i64 = 7 * 24 * 60 * 60;
+
+/// Maximum `nextUpdate - thisUpdate` lifetime accepted by the human-admin
+/// delivery route. The extra day permits a bounded clock or scheduling skew
+/// without accepting a long-lived revocation list.
+pub const PRIVATE_CA_CRL_DEFAULT_MAX_LIFETIME_SECONDS: i64 = 8 * 24 * 60 * 60;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CrlFreshnessPolicy {
     pub max_staleness_seconds: i64,
@@ -37,6 +51,18 @@ impl CrlFreshnessPolicy {
             max_lifetime_seconds,
         })
     }
+}
+
+/// Construct the fixed policy used by the HTTP delivery boundary.
+///
+/// Keeping the defaults in this module prevents route handlers from scattering
+/// freshness numbers and gives pure tests one stable policy definition.
+pub fn default_crl_freshness_policy() -> CrlFreshnessPolicy {
+    CrlFreshnessPolicy::new(
+        PRIVATE_CA_CRL_DEFAULT_MAX_STALENESS_SECONDS,
+        PRIVATE_CA_CRL_DEFAULT_MAX_LIFETIME_SECONDS,
+    )
+    .expect("CRL freshness defaults must be valid")
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

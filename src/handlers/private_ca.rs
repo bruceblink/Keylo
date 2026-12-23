@@ -1,7 +1,7 @@
 use axum::extract::{Path, State};
 use axum::Json;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use chrono::{DateTime, NaiveDateTime};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use rustls::pki_types::{pem::PemObject, CertificateDer};
 use serde::Deserialize;
 use serde_json::json;
@@ -18,8 +18,8 @@ use crate::private_ca_certificate_delivery::verify_certificate_delivery_artifact
 use crate::private_ca_certificate_http::verified_certificate_pem_response;
 use crate::private_ca_certificate_pem::encode_verified_certificate_artifact_pem;
 use crate::private_ca_crl_artifact::verify_private_ca_crl_artifact_with_issuer;
-use crate::private_ca_crl_http::verified_crl_pem_response;
-use crate::private_ca_crl_pem::encode_verified_crl_artifact_pem;
+use crate::private_ca_crl_freshness::default_crl_freshness_policy;
+use crate::private_ca_crl_http::fresh_verified_crl_pem_response;
 use crate::state::AppState;
 
 const MAX_CERTIFICATE_CHAIN_PEM_BYTES: usize = 128 * 1024;
@@ -221,9 +221,12 @@ pub async fn deliver_certificate_revocation_list(
             .map_err(map_private_ca_crl_error)?;
     let artifact = verify_private_ca_crl_artifact_with_issuer(&crl_der, &issuer_der, &snapshot)
         .map_err(|error| AuthError::InvalidRequest(error.to_string()))?;
-    let pem = encode_verified_crl_artifact_pem(&artifact)
-        .map_err(|error| AuthError::InvalidRequest(error.to_string()))?;
-    Ok(verified_crl_pem_response(&pem))
+    fresh_verified_crl_pem_response(
+        &artifact,
+        Utc::now().timestamp(),
+        default_crl_freshness_policy(),
+    )
+    .map_err(|error| AuthError::InvalidRequest(error.to_string()))
 }
 
 pub async fn disable_trust_domain(

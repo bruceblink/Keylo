@@ -11,12 +11,15 @@ use chrono::{Duration, Utc};
 use keylo::{config::Config, db, models::RecordCertificateParams, startup};
 use serde_json::{json, Value};
 use sqlx::PgPool;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
 use uuid::Uuid;
 
 const ADMIN_CLIENT_ID: &str = "private-ca-crl-http-machine";
 const ADMIN_CLIENT_SECRET: &str = "PrivateCaCrlHttpMachine#123";
-const SIGNED_CRL_DER: &[u8] = include_bytes!("fixtures/private_ca_crl_signed.der");
-const SIGNED_CRL_ISSUER_DER: &[u8] = include_bytes!("fixtures/private_ca_crl_issuer.der");
 
 struct Fixture {
     server: TestServer,
@@ -241,10 +244,155 @@ async fn create_revoked_certificate(
     domain_id
 }
 
-fn valid_body() -> Value {
+struct OpenSslCrlFixture {
+    directory: PathBuf,
+}
+
+impl OpenSslCrlFixture {
+    fn new() -> Self {
+        let directory = std::env::temp_dir().join(format!(
+            "keylo-private-ca-crl-http-{}-{}",
+            std::process::id(),
+            Uuid::new_v4()
+        ));
+        fs::create_dir(&directory).expect("private OpenSSL directory must be created");
+        fs::create_dir(directory.join("newcerts")).expect("newcerts directory must be created");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
+                .expect("OpenSSL directory must be private");
+        }
+        Self { directory }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.directory.join(name)
+    }
+
+    fn generate(&self, last_update: Option<&str>, next_update: Option<&str>) -> (Vec<u8>, Vec<u8>) {
+        let key = self.path("ca.key.pem");
+        let certificate = self.path("ca.cert.pem");
+        run_openssl(
+            "generate HTTP CRL CA",
+            &[
+                "req".to_owned(),
+                "-x509".to_owned(),
+                "-newkey".to_owned(),
+                "rsa:2048".to_owned(),
+                "-nodes".to_owned(),
+                "-sha256".to_owned(),
+                "-days".to_owned(),
+                "3650".to_owned(),
+                "-subj".to_owned(),
+                "/C=US/O=Keylo Test/CN=HTTP CRL CA".to_owned(),
+                "-keyout".to_owned(),
+                path_arg(&key),
+                "-out".to_owned(),
+                path_arg(&certificate),
+            ],
+        );
+        fs::write(self.path("serial"), "1000\n").expect("serial file must be written");
+        fs::write(self.path("crlnumber"), "1000\n").expect("CRL number must be written");
+        fs::write(
+            self.path("index.txt"),
+            "R\t291231235959Z\t261220000000Z,keyCompromise\t01\tunknown\t/C=US/O=Keylo Test/CN=Revoked HTTP\n",
+        )
+        .expect("index file must be written");
+        let config = self.path("openssl.cnf");
+        fs::write(
+            &config,
+            format!(
+                "[ ca ]\ndefault_ca = CA_default\n[ CA_default ]\ndatabase = {}\nnew_certs_dir = {}\ncertificate = {}\nprivate_key = {}\nserial = {}\ncrlnumber = {}\ndefault_md = sha256\ndefault_crl_days = 7\ncrl_extensions = crl_ext\n[ crl_ext ]\nauthorityKeyIdentifier = keyid:always\n",
+                path_arg(&self.path("index.txt")),
+                path_arg(&self.path("newcerts")),
+                path_arg(&certificate),
+                path_arg(&key),
+                path_arg(&self.path("serial")),
+                path_arg(&self.path("crlnumber")),
+            ),
+        )
+        .expect("OpenSSL config must be written");
+
+        let crl_pem = self.path("crl.pem");
+        let mut arguments = vec![
+            "ca".to_owned(),
+            "-config".to_owned(),
+            path_arg(&config),
+            "-gencrl".to_owned(),
+            "-batch".to_owned(),
+        ];
+        if let Some(value) = last_update {
+            arguments.push("-crl_lastupdate".to_owned());
+            arguments.push(value.to_owned());
+        }
+        if let Some(value) = next_update {
+            arguments.push("-crl_nextupdate".to_owned());
+            arguments.push(value.to_owned());
+        }
+        arguments.push("-out".to_owned());
+        arguments.push(path_arg(&crl_pem));
+        run_openssl("generate HTTP CRL", &arguments);
+
+        let crl_der = self.path("crl.der");
+        run_openssl(
+            "convert HTTP CRL to DER",
+            &[
+                "crl".to_owned(),
+                "-in".to_owned(),
+                path_arg(&crl_pem),
+                "-outform".to_owned(),
+                "DER".to_owned(),
+                "-out".to_owned(),
+                path_arg(&crl_der),
+            ],
+        );
+        let issuer_der = self.path("issuer.der");
+        run_openssl(
+            "convert HTTP CRL issuer to DER",
+            &[
+                "x509".to_owned(),
+                "-in".to_owned(),
+                path_arg(&certificate),
+                "-outform".to_owned(),
+                "DER".to_owned(),
+                "-out".to_owned(),
+                path_arg(&issuer_der),
+            ],
+        );
+        (
+            fs::read(crl_der).expect("HTTP CRL DER must be readable"),
+            fs::read(issuer_der).expect("HTTP CRL issuer DER must be readable"),
+        )
+    }
+}
+
+impl Drop for OpenSslCrlFixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.directory);
+    }
+}
+
+fn path_arg(path: &Path) -> String {
+    path.to_str()
+        .expect("temporary OpenSSL path must be UTF-8")
+        .to_owned()
+}
+
+fn run_openssl(operation: &str, arguments: &[String]) {
+    let status = Command::new("openssl")
+        .args(arguments)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap_or_else(|_| panic!("OpenSSL is required for {operation}"));
+    assert!(status.success(), "OpenSSL failed during {operation}");
+}
+
+fn valid_body(crl_der: &[u8], issuer_der: &[u8]) -> Value {
     json!({
-        "crl_der_base64": STANDARD.encode(SIGNED_CRL_DER),
-        "issuer_certificate_der_base64": STANDARD.encode(SIGNED_CRL_ISSUER_DER)
+        "crl_der_base64": STANDARD.encode(crl_der),
+        "issuer_certificate_der_base64": STANDARD.encode(issuer_der)
     })
 }
 
@@ -258,12 +406,15 @@ async fn private_ca_http_delivers_verified_crl_pem_with_human_boundary() {
     let domain_a = create_revoked_certificate(&fixture, &human, &format!("a-{suffix}"), "01").await;
     let domain_b = create_revoked_certificate(&fixture, &human, &format!("b-{suffix}"), "02").await;
     let path_a = format!("/v1/admin/private-ca/trust-domains/{domain_a}/crl/delivery");
+    let current_crl = OpenSslCrlFixture::new();
+    let (current_der, current_issuer_der) = current_crl.generate(None, None);
+    let current_body = valid_body(&current_der, &current_issuer_der);
 
     assert_eq!(
         fixture
             .server
             .post(&path_a)
-            .json(&valid_body())
+            .json(&current_body)
             .await
             .status_code(),
         StatusCode::UNAUTHORIZED
@@ -273,7 +424,7 @@ async fn private_ca_http_delivers_verified_crl_pem_with_human_boundary() {
             .server
             .post(&path_a)
             .add_header("Authorization", format!("Bearer {machine}"))
-            .json(&valid_body())
+            .json(&current_body)
             .await
             .status_code(),
         StatusCode::FORBIDDEN
@@ -282,7 +433,7 @@ async fn private_ca_http_delivers_verified_crl_pem_with_human_boundary() {
         .server
         .post(&path_a)
         .add_header("Authorization", format!("Bearer {human}"))
-        .json(&valid_body())
+        .json(&current_body)
         .await;
     response.assert_status_ok();
     assert_eq!(
@@ -299,14 +450,14 @@ async fn private_ca_http_delivers_verified_crl_pem_with_human_boundary() {
             .server
             .post(&path_b)
             .add_header("Authorization", format!("Bearer {human}"))
-            .json(&valid_body())
+            .json(&current_body)
             .await
             .status_code(),
         StatusCode::BAD_REQUEST
     );
 
-    let mut tampered = valid_body();
-    tampered["crl_der_base64"] = json!(STANDARD.encode([SIGNED_CRL_DER, &[0]].concat()));
+    let mut tampered = current_body.clone();
+    tampered["crl_der_base64"] = json!(STANDARD.encode([current_der.as_slice(), &[0]].concat()));
     assert_eq!(
         fixture
             .server
@@ -318,7 +469,7 @@ async fn private_ca_http_delivers_verified_crl_pem_with_human_boundary() {
         StatusCode::BAD_REQUEST
     );
 
-    let mut wrong_issuer = valid_body();
+    let mut wrong_issuer = current_body.clone();
     wrong_issuer["issuer_certificate_der_base64"] =
         json!(STANDARD.encode(include_bytes!("fixtures/root.der")));
     assert_eq!(
@@ -332,7 +483,7 @@ async fn private_ca_http_delivers_verified_crl_pem_with_human_boundary() {
         StatusCode::BAD_REQUEST
     );
 
-    let mut unknown_field = valid_body();
+    let mut unknown_field = current_body.clone();
     unknown_field["unexpected"] = json!(true);
     assert_eq!(
         fixture
@@ -343,5 +494,20 @@ async fn private_ca_http_delivers_verified_crl_pem_with_human_boundary() {
             .await
             .status_code(),
         StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let stale_crl = OpenSslCrlFixture::new();
+    let (stale_der, stale_issuer_der) =
+        stale_crl.generate(Some("20200101000000Z"), Some("20200108000000Z"));
+    let stale_response = fixture
+        .server
+        .post(&path_a)
+        .add_header("Authorization", format!("Bearer {human}"))
+        .json(&valid_body(&stale_der, &stale_issuer_der))
+        .await;
+    assert_eq!(stale_response.status_code(), StatusCode::BAD_REQUEST);
+    assert!(
+        !stale_response.text().contains("BEGIN X509 CRL"),
+        "stale CRL must not return a PEM body"
     );
 }
