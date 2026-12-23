@@ -5,16 +5,16 @@ use keylo::{
     db,
     models::{
         CertificateRevocationListEntry, CertificateRevocationListSnapshot,
-        CreateCertificateOrderParams, CreateCertificateProfileParams, CreateEnrollmentParams,
-        CreateTrustDomainParams, RecordCertificateParams, RegisterIssuerProviderParams,
+        CertificateRevocationListSnapshotError, CreateCertificateOrderParams,
+        CreateCertificateProfileParams, CreateEnrollmentParams, CreateTrustDomainParams,
+        RecordCertificateParams, RegisterIssuerProviderParams,
     },
 };
 use sha2::Digest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-#[path = "support/private_ca_renewal.rs"]
-#[allow(dead_code)]
+#[path = "support/private_ca_crl.rs"]
 mod private_ca_support;
 
 use private_ca_support::{drop_database, fixed_time, fresh_database};
@@ -59,6 +59,133 @@ fn crl_snapshot_serializes_metadata_and_sorts_ties() {
     for forbidden in ["cert_bytes", "certificate_pem", "der", "csr", "private_key"] {
         assert!(!encoded.to_string().contains(forbidden));
     }
+}
+
+#[test]
+fn crl_snapshot_fingerprint_is_deterministic_and_changes_with_metadata() {
+    let revoked_at = fixed_time("2026-12-25T17:30:00");
+    let entry = |id: &str| CertificateRevocationListEntry {
+        id: id.to_owned(),
+        tenant_id: Some("tenant-1".to_owned()),
+        organization_id: Some("organization-1".to_owned()),
+        trust_domain_id: "domain-1".to_owned(),
+        trust_domain: "example.test".to_owned(),
+        certificate_id: format!("certificate-{id}"),
+        serial_number: format!("serial-{id}"),
+        certificate_sha256: "a".repeat(64),
+        revoked_at,
+        reason: "keyCompromise".to_owned(),
+    };
+    let snapshot_a = CertificateRevocationListSnapshot::new(
+        "domain-1".to_owned(),
+        "example.test".to_owned(),
+        Some("tenant-1".to_owned()),
+        Some("organization-1".to_owned()),
+        vec![entry("revocation-b"), entry("revocation-a")],
+    );
+    let snapshot_b = CertificateRevocationListSnapshot::new(
+        "domain-1".to_owned(),
+        "example.test".to_owned(),
+        Some("tenant-1".to_owned()),
+        Some("organization-1".to_owned()),
+        vec![entry("revocation-a"), entry("revocation-b")],
+    );
+
+    assert_eq!(snapshot_a.validate(), Ok(()));
+    let fingerprint = snapshot_a
+        .canonical_sha256()
+        .expect("valid snapshot must fingerprint");
+    assert_eq!(fingerprint.len(), 64);
+    assert!(fingerprint
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+    assert_eq!(
+        fingerprint,
+        snapshot_b
+            .canonical_sha256()
+            .expect("same metadata must fingerprint identically")
+    );
+
+    let mut changed = snapshot_a.clone();
+    changed.entries[0].reason = "cessationOfOperation".to_owned();
+    assert_ne!(
+        fingerprint,
+        changed
+            .canonical_sha256()
+            .expect("changed valid metadata must fingerprint")
+    );
+}
+
+#[test]
+fn crl_snapshot_validation_rejects_scope_digest_order_and_required_field_errors() {
+    let revoked_at = fixed_time("2026-12-25T17:30:00");
+    let entry = |id: &str| CertificateRevocationListEntry {
+        id: id.to_owned(),
+        tenant_id: Some("tenant-1".to_owned()),
+        organization_id: Some("organization-1".to_owned()),
+        trust_domain_id: "domain-1".to_owned(),
+        trust_domain: "example.test".to_owned(),
+        certificate_id: format!("certificate-{id}"),
+        serial_number: format!("serial-{id}"),
+        certificate_sha256: "a".repeat(64),
+        revoked_at,
+        reason: "keyCompromise".to_owned(),
+    };
+    let valid = CertificateRevocationListSnapshot::new(
+        "domain-1".to_owned(),
+        "example.test".to_owned(),
+        Some("tenant-1".to_owned()),
+        Some("organization-1".to_owned()),
+        vec![entry("revocation-a"), entry("revocation-b")],
+    );
+
+    let mut snapshot_scope = valid.clone();
+    snapshot_scope.trust_domain_id.clear();
+    assert_eq!(
+        snapshot_scope.validate(),
+        Err(CertificateRevocationListSnapshotError::SnapshotScopeInvalid("trust_domain_id"))
+    );
+
+    let mut entry_scope = valid.clone();
+    entry_scope.entries[0].trust_domain_id = "domain-2".to_owned();
+    assert_eq!(
+        entry_scope.validate(),
+        Err(CertificateRevocationListSnapshotError::EntryScopeMismatch(
+            "trust_domain_id"
+        ))
+    );
+
+    let mut entry_domain = valid.clone();
+    entry_domain.entries[0].trust_domain = "other.test".to_owned();
+    assert_eq!(
+        entry_domain.validate(),
+        Err(CertificateRevocationListSnapshotError::EntryDomainMismatch)
+    );
+
+    let mut digest = valid.clone();
+    digest.entries[0].certificate_sha256 = "A".repeat(64);
+    assert_eq!(
+        digest.validate(),
+        Err(CertificateRevocationListSnapshotError::DigestInvalid)
+    );
+
+    let unsorted = CertificateRevocationListSnapshot {
+        entries: vec![entry("revocation-b"), entry("revocation-a")],
+        ..valid.clone()
+    };
+    assert_eq!(
+        unsorted.canonical_sha256(),
+        Err(CertificateRevocationListSnapshotError::EntryOrderInvalid)
+    );
+
+    let mut required = valid;
+    required.entries[0].reason.clear();
+    assert_eq!(
+        required.validate(),
+        Err(CertificateRevocationListSnapshotError::EntryFieldInvalid(
+            "reason"
+        ))
+    );
 }
 
 async fn organization(pool: &PgPool, suffix: &str) -> anyhow::Result<(String, String)> {

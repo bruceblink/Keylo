@@ -1,6 +1,8 @@
 use chrono::NaiveDateTime;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use sqlx::FromRow;
+use std::{error::Error, fmt};
 
 pub const TRUST_DOMAIN_STATUS_ACTIVE: &str = "active";
 pub const TRUST_DOMAIN_STATUS_DISABLED: &str = "disabled";
@@ -229,6 +231,80 @@ pub struct CertificateRevocationListSnapshot {
     pub entries: Vec<CertificateRevocationListEntry>,
 }
 
+/// Stable validation failures for a metadata-only CRL source snapshot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CertificateRevocationListSnapshotError {
+    SnapshotScopeInvalid(&'static str),
+    SnapshotDomainInvalid,
+    EntryScopeMismatch(&'static str),
+    EntryDomainMismatch,
+    EntryFieldInvalid(&'static str),
+    DigestInvalid,
+    EntryOrderInvalid,
+    DuplicateEntryId,
+    Serialization,
+}
+
+impl fmt::Display for CertificateRevocationListSnapshotError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SnapshotScopeInvalid(field) => {
+                write!(formatter, "private_ca_crl_snapshot_scope_invalid:{field}")
+            }
+            Self::SnapshotDomainInvalid => {
+                formatter.write_str("private_ca_crl_snapshot_domain_invalid")
+            }
+            Self::EntryScopeMismatch(field) => {
+                write!(
+                    formatter,
+                    "private_ca_crl_snapshot_entry_scope_mismatch:{field}"
+                )
+            }
+            Self::EntryDomainMismatch => {
+                formatter.write_str("private_ca_crl_snapshot_entry_domain_mismatch")
+            }
+            Self::EntryFieldInvalid(field) => {
+                write!(formatter, "private_ca_crl_snapshot_entry_invalid:{field}")
+            }
+            Self::DigestInvalid => formatter.write_str("private_ca_crl_snapshot_digest_invalid"),
+            Self::EntryOrderInvalid => {
+                formatter.write_str("private_ca_crl_snapshot_entry_order_invalid")
+            }
+            Self::DuplicateEntryId => {
+                formatter.write_str("private_ca_crl_snapshot_duplicate_entry_id")
+            }
+            Self::Serialization => {
+                formatter.write_str("private_ca_crl_snapshot_serialization_failed")
+            }
+        }
+    }
+}
+
+impl Error for CertificateRevocationListSnapshotError {}
+
+#[derive(Serialize)]
+struct CanonicalCertificateRevocationListSnapshot<'a> {
+    trust_domain_id: &'a str,
+    trust_domain: &'a str,
+    tenant_id: Option<&'a str>,
+    organization_id: Option<&'a str>,
+    entries: Vec<CanonicalCertificateRevocationListEntry<'a>>,
+}
+
+#[derive(Serialize)]
+struct CanonicalCertificateRevocationListEntry<'a> {
+    id: &'a str,
+    tenant_id: Option<&'a str>,
+    organization_id: Option<&'a str>,
+    trust_domain_id: &'a str,
+    trust_domain: &'a str,
+    certificate_id: &'a str,
+    serial_number: &'a str,
+    certificate_sha256: &'a str,
+    revoked_at: &'a NaiveDateTime,
+    reason: &'a str,
+}
+
 impl CertificateRevocationListSnapshot {
     /// Build a snapshot and keep its entries in deterministic source order.
     pub fn new(
@@ -251,6 +327,145 @@ impl CertificateRevocationListSnapshot {
             entries,
         }
     }
+
+    /// Validate scope, metadata and deterministic source order before use.
+    pub fn validate(&self) -> Result<(), CertificateRevocationListSnapshotError> {
+        if self.trust_domain_id.trim().is_empty() {
+            return Err(
+                CertificateRevocationListSnapshotError::SnapshotScopeInvalid("trust_domain_id"),
+            );
+        }
+        if self.trust_domain.trim().is_empty() {
+            return Err(CertificateRevocationListSnapshotError::SnapshotDomainInvalid);
+        }
+        validate_optional_scope(
+            self.tenant_id.as_deref(),
+            "tenant_id",
+            CertificateRevocationListSnapshotError::SnapshotScopeInvalid,
+        )?;
+        validate_optional_scope(
+            self.organization_id.as_deref(),
+            "organization_id",
+            CertificateRevocationListSnapshotError::SnapshotScopeInvalid,
+        )?;
+
+        let mut previous = None;
+        let mut ids = std::collections::BTreeSet::new();
+        for entry in &self.entries {
+            validate_entry_field(&entry.id, "id")?;
+            validate_entry_field(&entry.certificate_id, "certificate_id")?;
+            validate_entry_field(&entry.serial_number, "serial_number")?;
+            validate_entry_field(&entry.trust_domain_id, "trust_domain_id")?;
+            validate_entry_field(&entry.trust_domain, "trust_domain")?;
+            validate_entry_field(&entry.reason, "reason")?;
+            validate_optional_scope(
+                entry.tenant_id.as_deref(),
+                "tenant_id",
+                CertificateRevocationListSnapshotError::EntryFieldInvalid,
+            )?;
+            validate_optional_scope(
+                entry.organization_id.as_deref(),
+                "organization_id",
+                CertificateRevocationListSnapshotError::EntryFieldInvalid,
+            )?;
+            if entry.trust_domain_id != self.trust_domain_id {
+                return Err(CertificateRevocationListSnapshotError::EntryScopeMismatch(
+                    "trust_domain_id",
+                ));
+            }
+            if entry.trust_domain != self.trust_domain {
+                return Err(CertificateRevocationListSnapshotError::EntryDomainMismatch);
+            }
+            if entry.tenant_id != self.tenant_id {
+                return Err(CertificateRevocationListSnapshotError::EntryScopeMismatch(
+                    "tenant_id",
+                ));
+            }
+            if entry.organization_id != self.organization_id {
+                return Err(CertificateRevocationListSnapshotError::EntryScopeMismatch(
+                    "organization_id",
+                ));
+            }
+            if entry.certificate_sha256.len() != 64
+                || !entry
+                    .certificate_sha256
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            {
+                return Err(CertificateRevocationListSnapshotError::DigestInvalid);
+            }
+            if !ids.insert(entry.id.as_str()) {
+                return Err(CertificateRevocationListSnapshotError::DuplicateEntryId);
+            }
+            if previous.is_some_and(|previous: &CertificateRevocationListEntry| {
+                previous
+                    .revoked_at
+                    .cmp(&entry.revoked_at)
+                    .then_with(|| previous.id.cmp(&entry.id))
+                    .is_gt()
+            }) {
+                return Err(CertificateRevocationListSnapshotError::EntryOrderInvalid);
+            }
+            previous = Some(entry);
+        }
+        Ok(())
+    }
+
+    /// Return a deterministic SHA-256 fingerprint of validated metadata.
+    ///
+    /// The fingerprint is an integrity hint for this in-memory source
+    /// snapshot. It is not a signature and does not publish or replace a CRL.
+    pub fn canonical_sha256(&self) -> Result<String, CertificateRevocationListSnapshotError> {
+        self.validate()?;
+        let canonical = CanonicalCertificateRevocationListSnapshot {
+            trust_domain_id: &self.trust_domain_id,
+            trust_domain: &self.trust_domain,
+            tenant_id: self.tenant_id.as_deref(),
+            organization_id: self.organization_id.as_deref(),
+            entries: self
+                .entries
+                .iter()
+                .map(|entry| CanonicalCertificateRevocationListEntry {
+                    id: &entry.id,
+                    tenant_id: entry.tenant_id.as_deref(),
+                    organization_id: entry.organization_id.as_deref(),
+                    trust_domain_id: &entry.trust_domain_id,
+                    trust_domain: &entry.trust_domain,
+                    certificate_id: &entry.certificate_id,
+                    serial_number: &entry.serial_number,
+                    certificate_sha256: &entry.certificate_sha256,
+                    revoked_at: &entry.revoked_at,
+                    reason: &entry.reason,
+                })
+                .collect(),
+        };
+        let bytes = serde_json::to_vec(&canonical)
+            .map_err(|_| CertificateRevocationListSnapshotError::Serialization)?;
+        Ok(hex::encode(Sha256::digest(bytes)))
+    }
+}
+
+fn validate_entry_field(
+    value: &str,
+    field: &'static str,
+) -> Result<(), CertificateRevocationListSnapshotError> {
+    if value.trim().is_empty() {
+        return Err(CertificateRevocationListSnapshotError::EntryFieldInvalid(
+            field,
+        ));
+    }
+    Ok(())
+}
+
+fn validate_optional_scope(
+    value: Option<&str>,
+    field: &'static str,
+    invalid: fn(&'static str) -> CertificateRevocationListSnapshotError,
+) -> Result<(), CertificateRevocationListSnapshotError> {
+    if value.is_some_and(|value| value.trim().is_empty()) {
+        return Err(invalid(field));
+    }
+    Ok(())
 }
 
 /// Short alias for callers that refer to the source as a CRL snapshot.
