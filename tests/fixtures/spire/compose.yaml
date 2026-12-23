@@ -40,7 +40,7 @@ services:
       test:
         - CMD
         - /opt/spire/bin/spire-agent
-        - health
+        - healthcheck
         - -socketPath
         - /run/spire/agent/public/api.sock
       interval: 2s

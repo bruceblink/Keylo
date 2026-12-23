@@ -1,8 +1,9 @@
 //! Acceptance scaffold for consuming an external SPIRE X.509-SVID and bundle.
 //!
 //! The ordinary tests only inspect the tracked fixture and exercise the same
-//! URI and trust-bundle adapters used by the machine mTLS path. The Docker
-//! test remains ignored until a local SPIRE runtime is available.
+//! URI and trust-bundle adapters used by the machine mTLS path. The ignored
+//! Docker target checks the Compose configuration. The complete local runtime
+//! smoke is implemented by scripts/spire_fixture_acceptance.sh.
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use keylo::{
@@ -15,6 +16,7 @@ const SPIRE_VERSION: &str = "1.17.0";
 const SPIFFE_TRUST_DOMAIN: &str = "keylo.test";
 const STATIC_SVID_URI: &str = "spiffe://keylo.test/workload/keylo-acceptance";
 const AGENT_WORKLOAD_API_SOCKET: &str = "/run/spire/agent/public/api.sock";
+const SPIRE_SMOKE_SCRIPT: &str = "scripts/spire_fixture_acceptance.sh";
 
 fn spire_fixture_path(file: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -58,6 +60,14 @@ fn spire_fixture_pins_official_images_and_unix_workload_api() {
         "image: ghcr.io/spiffe/spire-agent:{SPIRE_VERSION}"
     )));
     assert!(compose.contains(AGENT_WORKLOAD_API_SOCKET));
+    assert!(compose.contains("/opt/spire/bin/spire-agent\n        - healthcheck"));
+
+    let smoke_script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(SPIRE_SMOKE_SCRIPT);
+    assert!(
+        smoke_script.is_file(),
+        "SPIRE smoke script is missing: {}",
+        smoke_script.display()
+    );
 
     let server = fixture_text("server.conf");
     assert!(server.contains(&format!("trust_domain = \"{SPIFFE_TRUST_DOMAIN}\"")));
@@ -106,7 +116,7 @@ fn static_svid_uri_and_bundle_metadata_are_consumable() {
 }
 
 #[test]
-#[ignore = "requires Docker and a running SPIRE fixture"]
+#[ignore = "requires Docker and the local SPIRE smoke environment"]
 fn spire_docker_runtime_acceptance() {
     let fixture_dir = spire_fixture_path("");
     let status = Command::new("docker")
