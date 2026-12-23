@@ -4,6 +4,7 @@ use keylo::{config::Config, db, startup};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use std::time::{SystemTime, UNIX_EPOCH};
+use totp_rs::{Algorithm, Secret, TOTP};
 use uuid::Uuid;
 
 const ADMIN_CLIENT_ID: &str = "service-client-boundary-admin";
@@ -35,6 +36,7 @@ async fn setup_fixture() -> ServiceBoundaryFixture {
         super_admin_username: Some(username.clone()),
         super_admin_email: Some(format!("{username}@example.test")),
         super_admin_password: Some(password.clone()),
+        mfa_secret_key: Some(Uuid::new_v4().simple().to_string()),
         mfa_require_for_admins: true,
         ..Config::default()
     };
@@ -126,6 +128,23 @@ async fn enable_recent_mfa(fixture: &ServiceBoundaryFixture, token: &str) {
     .execute(&fixture.pool)
     .await
     .expect("service client boundary recent MFA");
+}
+
+fn totp_code_at_step(seed: &str, step: u64) -> String {
+    let secret = Secret::Encoded(seed.to_owned())
+        .to_bytes()
+        .expect("server-issued TOTP seed should be valid base32");
+    let totp = TOTP::new(
+        Algorithm::SHA1,
+        6,
+        0,
+        30,
+        secret,
+        Some("Keylo".to_owned()),
+        "verification".to_owned(),
+    )
+    .expect("TOTP test input should use the server profile");
+    totp.generate(step * 30)
 }
 
 #[tokio::test]
@@ -225,4 +244,105 @@ async fn service_client_mutations_require_human_recent_factor_and_audit_actor() 
             event_type == event && audit_actor.as_deref() == Some(actor.as_str())
         }));
     }
+}
+
+#[tokio::test]
+async fn human_admin_can_enroll_and_verify_own_totp_without_changing_machine_authority() {
+    let fixture = setup_fixture().await;
+    let machine = machine_token(&fixture).await;
+    let human = human_token(&fixture).await;
+
+    let machine_enrollment = fixture
+        .server
+        .post("/v1/user/mfa/totp/enroll")
+        .add_header("Authorization", format!("Bearer {machine}"))
+        .await;
+    assert_eq!(machine_enrollment.status_code(), 403);
+    assert_eq!(machine_enrollment.json::<Value>()["code"], 1014);
+
+    let suffix = Uuid::new_v4().simple().to_string();
+    let service_id = format!("admin-mfa-{suffix}");
+    let service_payload = json!({
+        "service_id": service_id,
+        "service_secret": format!("AdminMfaSecret#{suffix}"),
+        "name": "Admin MFA acceptance",
+        "allowed_scopes": ["read"],
+        "allowed_audiences": ["admin-backend"]
+    });
+
+    let missing_enrollment = fixture
+        .server
+        .post("/v1/admin/services")
+        .add_header("Authorization", format!("Bearer {human}"))
+        .json(&service_payload)
+        .await;
+    assert_eq!(missing_enrollment.status_code(), 403);
+    assert_eq!(
+        missing_enrollment.json::<Value>()["error"],
+        "mfa_enrollment_required"
+    );
+
+    let enrollment = fixture
+        .server
+        .post("/v1/user/mfa/totp/enroll")
+        .add_header("Authorization", format!("Bearer {human}"))
+        .await;
+    enrollment.assert_status_ok();
+    let seed = enrollment.json::<Value>()["data"]["manual_entry_key"]
+        .as_str()
+        .expect("TOTP enrollment should return its one-time seed")
+        .to_owned();
+    let enrollment_step = chrono::Utc::now().timestamp() as u64 / 30;
+    let enrollment_verify = fixture
+        .server
+        .post("/v1/user/mfa/totp/verify")
+        .add_header("Authorization", format!("Bearer {human}"))
+        .json(&json!({ "code": totp_code_at_step(&seed, enrollment_step) }))
+        .await;
+    enrollment_verify.assert_status_ok();
+    assert_eq!(enrollment_verify.json::<Value>()["data"]["enabled"], true);
+
+    let missing_recent_proof = fixture
+        .server
+        .post("/v1/admin/services")
+        .add_header("Authorization", format!("Bearer {human}"))
+        .json(&service_payload)
+        .await;
+    assert_eq!(missing_recent_proof.status_code(), 403);
+    assert_eq!(
+        missing_recent_proof.json::<Value>()["error"],
+        "mfa_required"
+    );
+
+    let machine_write = fixture
+        .server
+        .post("/v1/admin/services")
+        .add_header("Authorization", format!("Bearer {machine}"))
+        .json(&service_payload)
+        .await;
+    assert_eq!(machine_write.status_code(), 403);
+
+    let current_step = chrono::Utc::now().timestamp() as u64 / 30;
+    let proof_step = current_step.max(enrollment_step + 1);
+    let recent_verification = fixture
+        .server
+        .post("/v1/user/mfa/verify")
+        .add_header("Authorization", format!("Bearer {human}"))
+        .json(&json!({ "totp_code": totp_code_at_step(&seed, proof_step) }))
+        .await;
+    recent_verification.assert_status_ok();
+
+    let created = fixture
+        .server
+        .post("/v1/admin/services")
+        .add_header("Authorization", format!("Bearer {human}"))
+        .json(&service_payload)
+        .await;
+    created.assert_status_ok();
+    assert_eq!(created.json::<Value>()["service_id"], service_id);
+    sqlx::query("DELETE FROM service_clients WHERE service_id = $1")
+        .bind(service_id)
+        .execute(&fixture.pool)
+        .await
+        .expect("the isolated service row should be removed after acceptance");
 }

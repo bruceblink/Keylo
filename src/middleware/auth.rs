@@ -805,7 +805,9 @@ pub async fn platform_admin_authorization_middleware(
     Ok(next.run(request).await)
 }
 
-/// 用户自助接口鉴权：仅允许 user 角色访问
+/// User self-service routes require `user`, except the three exact MFA proof
+/// POST routes may use `admin` for a user principal with a non-empty `uid`.
+/// Those handlers bind every change to the token's own `uid`.
 pub async fn user_authorization_middleware(
     request: Request<Body>,
     next: Next,
@@ -815,9 +817,28 @@ pub async fn user_authorization_middleware(
         None => return Ok(AuthError::Unauthorized.into_response()),
     };
 
-    if let Err(err) =
-        ensure_access_claims(claims, Some("user"), Some("write"), Some("admin-backend"))
-    {
+    let administrator_mfa_self_service = request.method() == Method::POST
+        && matches!(
+            request.uri().path(),
+            "/v1/user/mfa/totp/enroll" | "/v1/user/mfa/totp/verify" | "/v1/user/mfa/verify"
+        )
+        && claims.principal_type.as_deref() == Some("user")
+        && claims
+            .uid
+            .as_deref()
+            .is_some_and(|user_id| !user_id.trim().is_empty())
+        && claims.has_role("admin");
+    let required_role = if administrator_mfa_self_service {
+        "admin"
+    } else {
+        "user"
+    };
+    if let Err(err) = ensure_access_claims(
+        claims,
+        Some(required_role),
+        Some("write"),
+        Some("admin-backend"),
+    ) {
         return Ok(err.into_response());
     }
 
