@@ -20,7 +20,7 @@
 
 ## 当前线性位置
 
-当前线性位置：**K10 Migration and Release Acceptance：阶段验收 / 核心完成；后续 T5.40：实施中，等待 fresh PostgreSQL 17 验收**。rc.2 发布和全新安装本机 Docker 验收属于历史 K10 证据。T0–T4.2 及 T5.1–T5.39 的本机边界已有计划记录；T5.40 的 signer-client issuance 数据库成功/失败矩阵未执行，不能进入 T5.41+。T6/T7 仅保留设计路线，K11 仍未启动。生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本机核心退出范围。
+当前线性位置：**K10 Migration and Release Acceptance：阶段验收 / 核心完成；T5.40/T5.41：已完成；下一步 T5.42 failure and transaction matrix**。rc.2 发布和全新安装本机 Docker 验收属于历史 K10 证据。T0–T4.2 及 T5.1–T5.39 的本机边界已有计划记录；T5.40/T5.41 已有普通 execution 6/6 和 fresh PostgreSQL 17 acceptance 1/1 证据，使用 `postgres:17-alpine` 容器（host 55441），覆盖 `pending → issued`、exact replay、serial/digest mismatch、wrong peer UID 和 public metadata allowlist。T6/T7 仅保留设计路线，K11 仍未启动。生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本机核心退出范围。
 
 ## 当前后续路线门禁
 
