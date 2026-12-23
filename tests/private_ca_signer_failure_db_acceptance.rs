@@ -398,6 +398,26 @@ async fn signer_client_failure_and_transaction_matrix() -> anyhow::Result<()> {
         .await?;
         assert_eq!(audits, 1);
 
+        let audit_failure = context(&pool, &Uuid::new_v4().simple().to_string()).await?;
+        sqlx::query("DROP TABLE audit_logs").execute(&pool).await?;
+        let audit_error = submit(&pool, &audit_failure)
+            .await?
+            .expect_err("audit insert failure must roll back issuance");
+        assert_eq!(audit_error.code(), "private_ca_signer_issuance_submission");
+        assert!(!audit_error.is_retryable());
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM certificate_orders WHERE id = $1")
+                .bind(&audit_failure.order_id)
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(status, "pending");
+        let audit_failure_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM issued_certificates WHERE order_id = $1")
+                .bind(&audit_failure.order_id)
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(audit_failure_count, 0);
+
         Ok::<(), anyhow::Error>(())
     }
     .await;
