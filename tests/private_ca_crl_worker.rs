@@ -14,7 +14,7 @@ use keylo::{
         RegisterIssuerProviderParams,
     },
     private_ca_crl_artifact::verify_private_ca_crl_artifact_with_issuer,
-    private_ca_crl_freshness::CrlFreshnessPolicy,
+    private_ca_crl_freshness::{CrlFreshnessError, CrlFreshnessPolicy},
     private_ca_crl_scheduler::{
         build_private_ca_crl_refresh_task_input, enqueue_private_ca_crl_refresh_task,
         PRIVATE_CA_CRL_REFRESH_TASK_TYPE,
@@ -45,7 +45,7 @@ use keylo::{
         bind_private_socket, CrlSignerIpcError, CrlSignerIpcRequest, CrlSignerIpcResponder,
         CrlSignerIpcResponse,
     },
-    private_ca_crl_worker::run_private_ca_crl_refresh_once_with_signer_client,
+    private_ca_crl_worker::run_private_ca_crl_refresh_once_with_signer_client_with_freshness,
 };
 
 #[path = "support/private_ca_crl.rs"]
@@ -55,6 +55,27 @@ use private_ca_support::{drop_database, fixed_time, fresh_database};
 
 const SIGNED_CRL_DER: &[u8] = include_bytes!("fixtures/private_ca_crl_signed.der");
 const SIGNED_CRL_ISSUER_DER: &[u8] = include_bytes!("fixtures/private_ca_crl_issuer.der");
+
+#[cfg(unix)]
+#[test]
+fn signer_client_freshness_failure_classes_are_stable() {
+    let connect = keylo::private_ca_crl_signer_client::PrivateCaCrlSignerClientError::Connect(
+        CrlSignerIpcError::Connect(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "missing signer socket",
+        )),
+    );
+    assert!(connect.is_retryable());
+
+    let protocol = keylo::private_ca_crl_signer_client::PrivateCaCrlSignerClientError::Protocol(
+        CrlSignerIpcError::FrameTooLarge,
+    );
+    assert!(!protocol.is_retryable());
+    assert_eq!(
+        CrlFreshnessError::Stale.code(),
+        keylo::private_ca_crl_freshness::PRIVATE_CA_CRL_FRESHNESS_STALE
+    );
+}
 
 #[tokio::test]
 #[ignore = "requires a fresh PostgreSQL 17 database"]
@@ -269,6 +290,7 @@ async fn crl_worker_with_signer_client_claims_and_persists_public_result() -> an
         let listener = Arc::new(bind_private_socket(&socket).expect("private socket must bind"));
         let server_listener = Arc::clone(&listener);
         let response = signer_response(&snapshot)?;
+        let current_as_of = response.signer_result().metadata().this_update + 1;
         let server = tokio::spawn(async move {
             keylo::private_ca_crl_signer_ipc::serve_one(
                 &server_listener,
@@ -283,9 +305,15 @@ async fn crl_worker_with_signer_client_claims_and_persists_public_result() -> an
             StdDuration::from_secs(1),
             current_uid(),
         );
-        let report = run_private_ca_crl_refresh_once_with_signer_client(&worker, &pool, &client)
-            .await?
-            .context("CRL signer worker must claim one refresh task")?;
+        let report = run_private_ca_crl_refresh_once_with_signer_client_with_freshness(
+            &worker,
+            &pool,
+            &client,
+            current_as_of,
+            CrlFreshnessPolicy::new(86_400, 7 * 24 * 60 * 60)?,
+        )
+        .await?
+        .context("CRL signer worker must claim one refresh task")?;
         assert_eq!(report.task_id, refresh.task.id);
         assert_eq!(report.attempt, 1);
         assert!(report.persisted);
@@ -335,6 +363,62 @@ async fn crl_worker_with_signer_client_claims_and_persists_public_result() -> an
         drop(listener);
         fs::remove_file(&socket).expect("signer socket must be removable");
         fs::remove_dir(socket_root).expect("signer socket directory must be removable");
+
+        let stale = db::enqueue_scheduler_task(
+            &pool,
+            &EnqueueSchedulerTaskRequest {
+                task_type: PRIVATE_CA_CRL_REFRESH_TASK_TYPE.to_owned(),
+                input: build_private_ca_crl_refresh_task_input(&snapshot)?,
+                idempotency_key: Some("crl-signer-worker-stale-task".to_owned()),
+            },
+            "crl-signer-worker-test",
+        )
+        .await?;
+        let (stale_socket_root, stale_socket) = signer_socket_path();
+        let stale_listener =
+            Arc::new(bind_private_socket(&stale_socket).expect("stale socket must bind"));
+        let stale_server_listener = Arc::clone(&stale_listener);
+        let stale_response = signer_response(&snapshot)?;
+        let stale_as_of = stale_response.signer_result().metadata().this_update + 2;
+        let stale_server = tokio::spawn(async move {
+            keylo::private_ca_crl_signer_ipc::serve_one(
+                &stale_server_listener,
+                Arc::new(StaticResponder(stale_response)),
+            )
+            .await
+        });
+        let stale_client = PrivateCaCrlSignerClient::new_with_peer_uid(
+            stale_socket.clone(),
+            StdDuration::from_secs(1),
+            current_uid(),
+        );
+        let stale_report = run_private_ca_crl_refresh_once_with_signer_client_with_freshness(
+            &worker,
+            &pool,
+            &stale_client,
+            stale_as_of,
+            CrlFreshnessPolicy::new(1, i64::MAX)?,
+        )
+        .await?
+        .context("stale CRL signer task must be claimed")?;
+        assert_eq!(stale_report.task_id, stale.task.id);
+        assert_eq!(
+            stale_report.outcome,
+            WorkerOutcome::Failed(keylo::scheduler_runtime::WorkerFailure::permanent(
+                keylo::private_ca_crl_freshness::PRIVATE_CA_CRL_FRESHNESS_STALE,
+            ))
+        );
+        assert!(stale_report.persisted);
+        let stale_state = read_task_state(&pool, &stale.task.id).await?;
+        assert_eq!(stale_state.0, "failed");
+        assert_eq!(stale_state.1, 1);
+        stale_server
+            .await
+            .expect("stale signer server task must join")
+            .expect("stale signer server request must succeed");
+        drop(stale_listener);
+        fs::remove_file(&stale_socket).expect("stale signer socket must be removable");
+        fs::remove_dir(stale_socket_root).expect("stale signer directory must be removable");
         worker.shutdown(StdDuration::from_secs(1)).await;
         Ok::<(), anyhow::Error>(())
     }

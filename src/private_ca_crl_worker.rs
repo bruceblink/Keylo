@@ -11,8 +11,10 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use crate::private_ca_crl_freshness::CrlFreshnessPolicy;
-use crate::private_ca_crl_refresh_executor::execute_private_ca_crl_refresh_task;
-use crate::private_ca_crl_refresh_executor::execute_private_ca_crl_refresh_task_with_freshness;
+use crate::private_ca_crl_refresh_executor::{
+    execute_private_ca_crl_refresh_task, execute_private_ca_crl_refresh_task_with_freshness,
+    PrivateCaCrlRefreshExecutorError,
+};
 use crate::private_ca_crl_scheduler::{
     prepare_private_ca_crl_refresh_task, PrivateCaCrlRefreshTaskPreparationError,
     PRIVATE_CA_CRL_REFRESH_TASK_TYPE,
@@ -130,13 +132,7 @@ where
                         input.signer_result(),
                     )
                     .await
-                    .map_err(|error| {
-                        if error.is_retryable() {
-                            ExecutionFailure::retryable(error.code(), error.to_string())
-                        } else {
-                            ExecutionFailure::permanent(error.code(), error.to_string())
-                        }
-                    })
+                    .map_err(map_refresh_executor_failure)
                 }
             },
         )
@@ -178,13 +174,7 @@ where
                         policy,
                     )
                     .await
-                    .map_err(|error| {
-                        if error.is_retryable() {
-                            ExecutionFailure::retryable(error.code(), error.to_string())
-                        } else {
-                            ExecutionFailure::permanent(error.code(), error.to_string())
-                        }
-                    })
+                    .map_err(map_refresh_executor_failure)
                 }
             },
         )
@@ -228,13 +218,55 @@ pub async fn run_private_ca_crl_refresh_once_with_signer_client(
                         input.signer_result(),
                     )
                     .await
-                    .map_err(|error| {
-                        if error.is_retryable() {
-                            ExecutionFailure::retryable(error.code(), error.to_string())
-                        } else {
-                            ExecutionFailure::permanent(error.code(), error.to_string())
-                        }
-                    })
+                    .map_err(map_refresh_executor_failure)
+                }
+            },
+        )
+        .await
+}
+
+/// Claim and execute one CRL refresh task through the protected Unix signer
+/// client with a fixed-time freshness policy.
+///
+/// This keeps the signer-client flow and scheduler ownership from the T5.38
+/// entry point, then applies the T5.30 freshness executor to the verified
+/// public artifact. Freshness, snapshot, request, peer, protocol and artifact
+/// failures are permanent. Database revalidation and signer client
+/// connect/read/write/timeout failures retain their retryable classifications.
+#[cfg(unix)]
+pub async fn run_private_ca_crl_refresh_once_with_signer_client_with_freshness(
+    worker: &SchedulerWorker,
+    pool: &PgPool,
+    client: &PrivateCaCrlSignerClient,
+    as_of: i64,
+    policy: CrlFreshnessPolicy,
+) -> anyhow::Result<Option<SchedulerWorkerReport>> {
+    let pool = pool.clone();
+    let client = client.clone();
+    worker
+        .run_once_for_task_type(
+            PRIVATE_CA_CRL_REFRESH_TASK_TYPE,
+            move |task, _claim, _cancellation| {
+                let pool = pool.clone();
+                let client = client.clone();
+                async move {
+                    let snapshot = prepare_private_ca_crl_refresh_task(&pool, &task.input)
+                        .await
+                        .map_err(map_task_preparation_failure)?;
+                    let input = execute_private_ca_crl_signing(&snapshot, &client)
+                        .await
+                        .map_err(map_signer_execution_failure)?;
+                    execute_private_ca_crl_refresh_task_with_freshness(
+                        &pool,
+                        &task,
+                        input.der(),
+                        input.issuer_der(),
+                        input.signer_result(),
+                        as_of,
+                        policy,
+                    )
+                    .await
+                    .map_err(map_refresh_executor_failure)
                 }
             },
         )
@@ -244,6 +276,14 @@ pub async fn run_private_ca_crl_refresh_once_with_signer_client(
 fn map_task_preparation_failure(
     error: PrivateCaCrlRefreshTaskPreparationError,
 ) -> ExecutionFailure {
+    if error.is_retryable() {
+        ExecutionFailure::retryable(error.code(), error.to_string())
+    } else {
+        ExecutionFailure::permanent(error.code(), error.to_string())
+    }
+}
+
+fn map_refresh_executor_failure(error: PrivateCaCrlRefreshExecutorError) -> ExecutionFailure {
     if error.is_retryable() {
         ExecutionFailure::retryable(error.code(), error.to_string())
     } else {
@@ -347,6 +387,28 @@ mod tests {
         );
         assert!(retryable.retryable);
         assert_eq!(retryable.code, "private_ca_crl_revalidation_failed");
+    }
+
+    #[test]
+    fn signer_client_freshness_worker_maps_executor_failures() {
+        let freshness = map_refresh_executor_failure(PrivateCaCrlRefreshExecutorError::Freshness(
+            crate::private_ca_crl_freshness::CrlFreshnessError::Stale,
+        ));
+        assert!(!freshness.retryable);
+        assert_eq!(
+            freshness.code,
+            crate::private_ca_crl_freshness::PRIVATE_CA_CRL_FRESHNESS_STALE
+        );
+
+        let revalidation =
+            map_refresh_executor_failure(PrivateCaCrlRefreshExecutorError::RevalidationFailed(
+                anyhow::anyhow!("database unavailable"),
+            ));
+        assert!(revalidation.retryable);
+        assert_eq!(
+            revalidation.code,
+            crate::private_ca_crl_scheduler::PRIVATE_CA_CRL_REVALIDATION_FAILED
+        );
     }
 
     #[cfg(unix)]
