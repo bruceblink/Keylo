@@ -4,7 +4,10 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 
@@ -21,7 +24,8 @@ use keylo::{
         execute_private_ca_signing, submit_verified_certificate_issuance_with_signer_client,
         CertificateSignerIssuance, PrivateCaSignerIssuanceError,
     },
-    private_ca_signer_ipc::SignerIpcError,
+    private_ca_signer_ipc::{bind_private_socket, serve_one, SignerIpcError},
+    private_ca_synthetic_signer::SyntheticCertificateSigner,
 };
 use sqlx::postgres::PgPoolOptions;
 
@@ -218,4 +222,61 @@ async fn missing_socket_submission_adapter_preserves_retryable_connect_failure()
     ));
     assert_eq!(error.code(), "private_ca_signer_client_connect");
     assert!(error.is_retryable());
+}
+
+#[tokio::test]
+async fn submission_adapter_rejects_policy_context_before_database_write() {
+    let artifact = fixture_artifact();
+    let verified_request = fixture_verified_request();
+    let sign_request = CertificateSignRequest::new(
+        "wrong.example.test",
+        "machine-v1",
+        "order-1",
+        LEAF_SUBJECT,
+        LEAF_PUBLIC_KEY_SHA256,
+    )
+    .expect("fixture sign request must validate");
+    let (root, socket) = missing_socket_path();
+    let listener = Arc::new(bind_private_socket(&socket).expect("signer socket must bind"));
+    let server_listener = Arc::clone(&listener);
+    let server = tokio::spawn(async move {
+        serve_one(
+            &server_listener,
+            Arc::new(SyntheticCertificateSigner::new("issuer-a").expect("issuer validates")),
+        )
+        .await
+    });
+    let client = PrivateCaSignerClient::new(socket.clone(), Duration::from_millis(100));
+    let policy = CertificateRequestPolicy::for_profile(
+        "example.test",
+        "machine-v1",
+        ProfileType::Server,
+        604_800,
+    );
+    let requested_extensions = Default::default();
+    let input = CertificateSignerIssuance {
+        sign_request: &sign_request,
+        verified_request: &verified_request,
+        policy: &policy,
+        requested_extensions: &requested_extensions,
+        expected_spiffe_uri: None,
+        artifact: &artifact,
+        not_before: artifact.leaf_not_before(),
+        not_after: artifact.leaf_not_after(),
+        client: &client,
+    };
+
+    let error =
+        submit_verified_certificate_issuance_with_signer_client(&unavailable_pool(), &input)
+            .await
+            .expect_err("policy context mismatch must reject before database access");
+    assert_eq!(error.code(), "private_ca_signer_issuance_policy");
+    assert!(!error.is_retryable());
+    server
+        .await
+        .expect("signer task must join")
+        .expect("signer request must succeed");
+    drop(listener);
+    fs::remove_file(socket).expect("signer socket must be removable");
+    fs::remove_dir(root).expect("signer directory must be removable");
 }
