@@ -221,12 +221,53 @@ async fn scheduler_workers_coordinate_recovery_retry_renewal_and_effects() -> an
             .expect("retry task must be claimed");
         assert_eq!(retry_report.task_id, retry_task);
         assert!(retry_report.requeued);
+        assert!(
+            db::claim_next_scheduler_task(&pool_a, "backoff-probe", 1)
+                .await?
+                .is_none(),
+            "retry must not be claimable before its available_at time"
+        );
+        sqlx::query(
+            "UPDATE scheduler_tasks
+             SET available_at = clock_timestamp() - INTERVAL '1 second'
+             WHERE id = $1",
+        )
+        .bind(&retry_task)
+        .execute(&pool)
+        .await?;
         let success = worker_a
             .run_once(|_, _, _| async { Ok(json!({"retried":true})) })
             .await?
             .expect("requeued task must be claimed again");
         assert_eq!(success.attempt, 2);
         assert!(success.persisted);
+
+        let terminal_task = enqueue(&pool, "terminal").await?;
+        for attempt in 1..=3 {
+            let report = worker_a
+                .run_once(|_, _, _| async { Err(worker_failure("terminal failure")) })
+                .await?
+                .expect("terminal task must be claimed");
+            assert_eq!(report.task_id, terminal_task);
+            if attempt < 3 {
+                assert!(report.requeued);
+                sqlx::query(
+                    "UPDATE scheduler_tasks
+                     SET available_at = clock_timestamp() - INTERVAL '1 second'
+                     WHERE id = $1",
+                )
+                .bind(&terminal_task)
+                .execute(&pool)
+                .await?;
+            } else {
+                assert!(!report.requeued);
+                assert!(report.persisted);
+            }
+        }
+        assert!(worker_a
+            .run_once(|_, _, _| async { Ok(json!({"unexpected":true})) })
+            .await?
+            .is_none());
 
         let cancel_task = enqueue(&pool, "cancel").await?;
         let cancel_worker = SchedulerWorker::new(pool_a.clone(), "worker-cancel", 1, 1)?;

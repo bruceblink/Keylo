@@ -1,6 +1,7 @@
 use anyhow::{bail, Result};
 use sqlx::PgPool;
 
+use super::scheduler_backoff::set_scheduler_retry_available_at;
 use super::scheduler_claim::{
     global_transaction, insert_worker_audit, lock_active_claim, validate_claim_identity,
     MAX_LEASE_SECONDS,
@@ -36,7 +37,7 @@ pub async fn claim_next_scheduler_task(
          LEFT JOIN scheduler_claims claim ON claim.task_id = task.id
          WHERE catalog.enabled = TRUE
            AND (
-             (task.status = 'queued' AND
+             (task.status = 'queued' AND task.available_at <= clock_timestamp() AND
                 (claim.task_id IS NULL OR claim.state IN ('succeeded', 'failed', 'cancelled')
                  OR claim.lease_expires_at <= clock_timestamp()))
              OR
@@ -160,6 +161,7 @@ pub async fn requeue_scheduler_task(
     .bind(error_message)
     .execute(&mut *transaction)
     .await?;
+    set_scheduler_retry_available_at(&mut transaction, task_id, claim.attempt).await?;
     sqlx::query(
         "UPDATE scheduler_claims
          SET state = 'failed', last_error = $4, completed_at = clock_timestamp(),

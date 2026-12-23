@@ -41,6 +41,7 @@ pub mod rbac;
 pub mod refresh_session;
 pub mod resource;
 pub mod scheduler;
+pub(crate) mod scheduler_backoff;
 pub mod scheduler_claim;
 pub mod scheduler_worker;
 pub mod security_state;
