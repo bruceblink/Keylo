@@ -27,6 +27,7 @@ use keylo::{
         CsrRequestedExtension, CsrRequestedExtensions, VerifiedCertificateRequest,
         VerifiedCsrBasicConstraints,
     },
+    private_ca_issuance::CertificateIssuanceError,
     private_ca_policy::{CertificateRequestPolicy, ProfileType},
     private_ca_signer::{
         CertificateSignRequest, CertificateSignResult, RestrictedCertificateSigner,
@@ -287,6 +288,79 @@ async fn submit(
     Ok(outcome)
 }
 
+// Forward PostgreSQL backend frames until the server confirms COMMIT. The
+// COMMIT and ReadyForQuery frames are intentionally withheld from SQLx.
+async fn forward_until_commit(
+    mut backend: tokio::net::tcp::OwnedReadHalf,
+    mut frontend: tokio::net::tcp::OwnedWriteHalf,
+) -> std::io::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    loop {
+        let tag = backend.read_u8().await?;
+        let length = backend.read_u32().await?;
+        if !(4..=1024 * 1024).contains(&length) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "invalid PostgreSQL backend frame length",
+            ));
+        }
+        let mut payload = vec![0; (length - 4) as usize];
+        backend.read_exact(&mut payload).await?;
+        if tag == b'C' && payload.as_slice() == b"COMMIT\0" {
+            return Ok(());
+        }
+        frontend.write_u8(tag).await?;
+        frontend.write_u32(length).await?;
+        frontend.write_all(&payload).await?;
+    }
+}
+
+async fn drop_first_commit_ack(
+    client: tokio::net::TcpStream,
+    server: tokio::net::TcpStream,
+) -> std::io::Result<()> {
+    let (mut from_client, to_client) = client.into_split();
+    let (from_server, mut to_server) = server.into_split();
+    tokio::select! {
+        result = forward_until_commit(from_server, to_client) => result,
+        result = tokio::io::copy(&mut from_client, &mut to_server) => {
+            result?;
+            Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "client disconnected before PostgreSQL confirmed COMMIT",
+            ))
+        }
+    }
+}
+
+// The first connection loses its COMMIT acknowledgement. Subsequent
+// connections are healthy, so an explicit replay can reach the database.
+async fn commit_ack_fault_proxy(
+    listener: tokio::net::TcpListener,
+    upstream_host: &str,
+    upstream_port: u16,
+    dropped: tokio::sync::oneshot::Sender<()>,
+) -> std::io::Result<()> {
+    use tokio::net::TcpStream;
+
+    let (client, _) = listener.accept().await?;
+    let server = TcpStream::connect((upstream_host, upstream_port)).await?;
+    drop_first_commit_ack(client, server).await?;
+    dropped.send(()).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            "COMMIT fault observer disappeared",
+        )
+    })?;
+
+    loop {
+        let (mut client, _) = listener.accept().await?;
+        let mut server = TcpStream::connect((upstream_host, upstream_port)).await?;
+        let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+    }
+}
+
 async fn assert_pending(pool: &PgPool, order_id: &str) -> anyhow::Result<()> {
     let status: String = sqlx::query_scalar("SELECT status FROM certificate_orders WHERE id = $1")
         .bind(order_id)
@@ -302,6 +376,94 @@ async fn assert_pending(pool: &PgPool, order_id: &str) -> anyhow::Result<()> {
     let audits: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_logs WHERE event_type = 'private_ca.certificate.issued' AND detail LIKE $1").bind(format!("%order_id={order_id}%")).fetch_one(pool).await?;
     assert_eq!(audits, 0);
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh PostgreSQL 17 database; run with TEST_DATABASE_URL"]
+async fn signer_external_issuance_lost_commit_ack_returns_unknown_database_error(
+) -> anyhow::Result<()> {
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
+    use tokio::{net::TcpListener, sync::oneshot};
+
+    let (maintenance_url, database_name, observer) = fresh_database().await?;
+    let result = async {
+        db::run_migrations(&observer).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(MIGRATION))
+            .execute(&observer)
+            .await?;
+        let context = context(&observer, &Uuid::new_v4().simple().to_string()).await?;
+
+        let mut database_url = url::Url::parse(&maintenance_url)?;
+        database_url.set_path(&format!("/{database_name}"));
+        let options: PgConnectOptions = database_url.as_str().parse()?;
+        let upstream_host = options.get_host().to_owned();
+        let upstream_port = options.get_port();
+        anyhow::ensure!(
+            matches!(upstream_host.as_str(), "localhost" | "127.0.0.1" | "::1"),
+            "plaintext PostgreSQL fault proxy requires an isolated loopback database"
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let proxy_port = listener.local_addr()?.port();
+        let proxy_options = options
+            .host("127.0.0.1")
+            .port(proxy_port)
+            .ssl_mode(PgSslMode::Disable);
+        let (dropped_tx, dropped_rx) = oneshot::channel();
+
+        let exercise = async {
+            let fault_pool = PgPoolOptions::new()
+                .max_connections(1)
+                .acquire_timeout(Duration::from_secs(2))
+                .connect_with(proxy_options)
+                .await?;
+            let outcome = submit(&fault_pool, &context).await?;
+            dropped_rx
+                .await
+                .map_err(|_| anyhow::anyhow!("proxy must observe PostgreSQL COMMIT"))?;
+            let error = outcome
+                .expect_err("lost COMMIT acknowledgement must be reported as an error");
+            assert!(matches!(
+                error,
+                PrivateCaSignerIssuanceError::Submission(CertificateIssuanceError::Database(_))
+            ));
+
+            let status: String = sqlx::query_scalar("SELECT status FROM certificate_orders WHERE id = $1").bind(&context.order_id).fetch_one(&observer).await?;
+            let issued_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM issued_certificates WHERE order_id = $1").bind(&context.order_id).fetch_one(&observer).await?;
+            let audit_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_logs WHERE event_type = 'private_ca.certificate.issued' AND detail LIKE $1").bind(format!("%order_id={}%", context.order_id)).fetch_one(&observer).await?;
+            assert!(matches!(status.as_str(), "pending" | "issued"));
+            assert!(matches!(issued_count, 0 | 1));
+            assert!(matches!(audit_count, 0 | 1));
+            assert_eq!(issued_count, audit_count);
+            if status == "issued" {
+                let issued_id: String = sqlx::query_scalar("SELECT id FROM issued_certificates WHERE order_id = $1").bind(&context.order_id).fetch_one(&observer).await?;
+                let replay = submit(&fault_pool, &context)
+                    .await?
+                    .expect("explicit exact replay must recover on a healthy connection");
+                assert_eq!(replay.id, issued_id);
+                let replay_audits: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_logs WHERE event_type = 'private_ca.certificate.issued' AND detail LIKE $1").bind(format!("%order_id={}%", context.order_id)).fetch_one(&observer).await?;
+                assert_eq!(replay_audits, 1);
+            }
+            fault_pool.close().await;
+            Ok::<(), anyhow::Error>(())
+        };
+
+        let proxy = commit_ack_fault_proxy(listener, &upstream_host, upstream_port, dropped_tx);
+        tokio::time::timeout(Duration::from_secs(15), async {
+            tokio::select! {
+                result = exercise => result?,
+                result = proxy => anyhow::bail!("PostgreSQL fault proxy stopped unexpectedly: {result:?}"),
+            }
+            Ok::<(), anyhow::Error>(())
+        })
+        .await
+        .map_err(|_| anyhow::anyhow!("COMMIT acknowledgement loss must be bounded"))??;
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
+    observer.close().await;
+    let cleanup = drop_database(&maintenance_url, &database_name).await;
+    result?;
+    cleanup
 }
 
 fn assert_submission(
