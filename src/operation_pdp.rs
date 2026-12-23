@@ -4,7 +4,7 @@
 //! access, application, organization, and permission requirements. It is pure
 //! and does not read the database.
 
-use crate::api_registry::{candidate_registry, AccessType, HttpMethod, RegistryStatus};
+use crate::api_registry::{runtime_registry, AccessType, HttpMethod, RegistryStatus};
 use axum::http::Method;
 use std::fmt;
 
@@ -79,7 +79,7 @@ fn evaluate_internal(
     request: OperationRequest<'_>,
     enforce_permissions: bool,
 ) -> Result<OperationDecision, OperationPdpError> {
-    let registry = candidate_registry().map_err(|_| OperationPdpError::UnknownOperation)?;
+    let registry = runtime_registry().map_err(|_| OperationPdpError::UnknownOperation)?;
     let path_matches = registry
         .entries
         .iter()
@@ -180,7 +180,7 @@ pub fn access_type_for_request(
     path: &str,
 ) -> Result<AccessType, OperationPdpError> {
     let method = http_method(method).ok_or(OperationPdpError::MethodMismatch)?;
-    let registry = candidate_registry().map_err(|_| OperationPdpError::UnknownOperation)?;
+    let registry = runtime_registry().map_err(|_| OperationPdpError::UnknownOperation)?;
     let path_matches = registry
         .entries
         .iter()
@@ -229,6 +229,11 @@ mod tests {
 
     #[test]
     fn resolves_public_and_admin_operations() {
+        assert_eq!(
+            access_type_for_request(&Method::GET, "/healthz"),
+            Ok(AccessType::Public)
+        );
+
         let public = evaluate(OperationRequest {
             method: HttpMethod::Get,
             path: "/healthz",

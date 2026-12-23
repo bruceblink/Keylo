@@ -307,8 +307,17 @@ impl CandidateRouteRegistry {
             .find(|entry| entry.method == method && entry.path_template == path_template)
     }
 
-    /// 校验候选表元数据、字段白名单、唯一性和源码挂载引用。
+    /// 校验候选表结构和登记项引用的源码证据。
     pub fn validate(&self) -> Result<(), RouteRegistryError> {
+        self.validate_metadata()?;
+        for entry in &self.entries {
+            self.validate_source_reference(entry)?;
+        }
+        Ok(())
+    }
+
+    /// 校验策略运行所需的登记表结构，不读取源码路径。
+    fn validate_metadata(&self) -> Result<(), RouteRegistryError> {
         if self.schema_version != 1 {
             return Err(RouteRegistryError::InvalidMetadata {
                 field: "schema_version",
@@ -337,13 +346,12 @@ impl CandidateRouteRegistry {
         let mut operation_ids = HashSet::new();
         let mut method_templates = HashSet::new();
         for entry in &self.entries {
-            self.validate_entry(entry, &mut operation_ids, &mut method_templates)?;
+            Self::validate_entry(entry, &mut operation_ids, &mut method_templates)?;
         }
         Ok(())
     }
 
     fn validate_entry(
-        &self,
         entry: &RouteRegistryEntry,
         operation_ids: &mut HashSet<String>,
         method_templates: &mut HashSet<(HttpMethod, String)>,
@@ -440,7 +448,7 @@ impl CandidateRouteRegistry {
                 ));
             }
         }
-        self.validate_source_reference(entry)
+        Ok(())
     }
 
     fn validate_source_reference(
@@ -527,14 +535,42 @@ fn validate_relative_path(
     Ok(root.join(path))
 }
 
-/// 加载并校验仓库内的候选注册表 fixture。
+/// 加载候选注册表并完整校验源码证据，供开发检查和 K4 源码清单验收使用。
+/// 运行时 PDP 使用 `runtime_registry`，不依赖源码目录。
 pub fn candidate_registry() -> Result<CandidateRouteRegistry, RouteRegistryError> {
     let registry: CandidateRouteRegistry = serde_json::from_str(CANDIDATE_REGISTRY_JSON)?;
     registry.validate()?;
     Ok(registry)
 }
 
+/// 加载运行时嵌入的策略登记表，只检查结构，不访问构建机源码目录。
+pub(crate) fn runtime_registry() -> Result<CandidateRouteRegistry, RouteRegistryError> {
+    let registry: CandidateRouteRegistry = serde_json::from_str(CANDIDATE_REGISTRY_JSON)?;
+    registry.validate_metadata()?;
+    Ok(registry)
+}
+
 /// `candidate_registry` 的命名别名，供调用方按加载语义使用。
 pub fn load_candidate_registry() -> Result<CandidateRouteRegistry, RouteRegistryError> {
     candidate_registry()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runtime_registry_uses_structural_validation_without_source_access() {
+        let mut registry = runtime_registry().expect("embedded policy registry must validate");
+        registry.entries[0].source_path = "src/missing_runtime_source.rs".to_owned();
+        registry.entries[0].handler_module = "src/missing_runtime_handler.rs".to_owned();
+
+        registry
+            .validate_metadata()
+            .expect("policy validation must not read source files");
+        assert!(matches!(
+            registry.validate(),
+            Err(RouteRegistryError::MissingSource { .. })
+        ));
+    }
 }
