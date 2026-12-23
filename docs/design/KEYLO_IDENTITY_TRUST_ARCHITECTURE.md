@@ -15,7 +15,7 @@
 
 命名规则：使用 IAM、PKI、CA、PEP、PDP、TLS、mTLS、SPIFFE、ACME 的标准缩写；使用 `Principal` 表示稳定主体，使用 `certificate` 表示可轮换凭据，使用 `TrustDomain` 表示信任范围。文中“控制平面”只表示注册、策略和审计职责，“数据平面”只表示连接和业务请求处理职责。
 
-日期：2026-12-23。审查基线：文档审查基线 `e271565`；源码功能基线 `c170230`；`main` 与 `origin/main` 已同步到 `e271565`。状态：T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40 实现与验收已完成，T5.41 已完成；下一步严格线性执行 T5.42 failure and transaction matrix，T5.42、T6、T7 和 K11 仍未完成。
+日期：2026-12-23。审查基线：文档审查基线 `117f756`；源码功能基线 `c170230`；`main` 与 `origin/main` 已同步到 `117f756`。状态：T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成，T5.42 核心失败/事务矩阵已完成本机验收；T5.43 因续期 signer input/order/replay contract 缺口而设计阻塞，T5.44、T6、T7 和 K11 未开始。
 
 ## 1. 产品定位和非目标
 
@@ -27,7 +27,7 @@ Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与
 
 ## 2. 当前事实与设计边界
 
-源码审查基线 main：`c170230`；当前文档 HEAD：`e271565`。v3.0.0-rc.2 已通过预发布验收，不等同生产部署。源码观察：
+源码审查基线 main：`c170230`；当前文档 HEAD：`117f756`。v3.0.0-rc.2 已通过预发布验收，不等同生产部署。源码观察：
 
 - [服务启动](../../src/main.rs#L204-L224) 使用 TCP listener 和 axum::serve；[Cargo.toml](../../Cargo.toml) 存在 Rustls 相关依赖，但依赖存在不能证明入站 TLS 或 mTLS。
 - [机器主体模型](../../src/models/machine.rs)、[机器路由](../../src/routes/machine.rs) 与 [API 参考](../reference/API_REFERENCE.md) 覆盖机器凭据和服务 Token；不能据此声明证书身份或 RFC 8705 已实现。
@@ -62,7 +62,7 @@ T4.1 已接入独立的 human admin private CA HTTP 路由组：`human_admin_pri
 
 T5.40 当前状态是“实现与验收完成”，T5.41 已完成验收。`tests/private_ca_signer_execution.rs` 普通目标测试 6/6 通过，覆盖 IPC round-trip、binding preflight、missing socket retryability 和 wrong peer UID；`tests/private_ca_signer_issuance_acceptance.rs` 的显式 ignored fresh PostgreSQL 17 acceptance 在隔离 `postgres:17-alpine`（宿主端口 `55441`）中通过 1/1，覆盖 pending→issued、exact replay 单行/单 audit、serial/digest mismatch、wrong peer UID 和 public metadata allowlist。已运行 `cargo fmt --all -- --check`、目标 Clippy、普通测试 6/6 和 fresh PostgreSQL 17 ignored acceptance 1/1。该证据只覆盖本机隔离 Docker、Unix socket 和 test-only signer；provider/policy/extension failure 矩阵及数据库事务边界属于下一步 T5.42，生产 signer/CA/KMS/HSM 和跨主机能力仍未验收。
 
-下一步严格线性执行 T5.42 failure and transaction matrix；T5.42 尚未完成。覆盖 serial/digest/subject/SPKI/CSR extension/validity mismatch、disabled provider、wrong peer UID、invalid protocol、connect/read/write/timeout 和数据库提交错误；每个负例检查 order 保持 pending、issued rows 为零或 exact replay 保持单行，并核对 `code()`/`is_retryable()`。T5.43、T5.44、T6、T7 和 K11 不能提前开始。任何拒绝改变 order/issued 状态、replay 产生重复记录、错误分类允许不安全重试、peer UID/owner-only socket 未通过、敏感材料进入结果或日志，均停止当前切片。不得把 test-only OpenSSL、Unix socket 或本机 Docker 证据写成生产 signer/CA/KMS/HSM 能力。
+T5.42 核心失败/事务矩阵已完成本机验收，commit outcome failure 与完整 adapter I/O 组合仍是收口边界。T5.43 当前为设计阻塞：`CertificateRenewalCandidate`/renewal task 只有 `trust_domain_id`、`profile_id`、`order_id`、subject、serial、`certificate_sha256` 和 validity（另有候选 ID/租户组织范围），没有 TrustDomain 名称、SPKI `public_key_sha256`、CSR `request_sha256`、批准的 CSR extensions 或可核验 public certificate artifact。`certificate_sha256` 只表示 leaf certificate digest，禁止把它当作或替代 SPKI digest；原 renewal order 已是 `issued`，禁止直接复用 `record_verified_issued_certificate`。必须先完成 renewal signer input contract、新 renewal order/persistence API 和确定性的 replay identity，再接 worker signer client。T5.44、T6、T7 和 K11 未开始。任何拒绝改变 order/issued 状态、replay 产生重复记录、错误分类允许不安全重试、peer UID/owner-only socket 未通过、敏感材料进入结果或日志，均停止当前切片。不得把 test-only OpenSSL、Unix socket 或本机 Docker 证据写成生产 signer/CA/KMS/HSM 能力。
 
 T6.1 SPIRE 和 T6.2 ACME 仅在 T5.41/T5.42 收口后进入隔离 fixture 设计；先验证实际协议、Discovery/endpoint 和能力等级，再决定是否提供原生 Workload API 或私有 ACME server。T7 依赖 T5 收口和至少一个标准接入路径，必须冻结四种运行模式矩阵，并分别记录本机 Docker/PostgreSQL 17、真实浏览器/客户端、双实例/HA、发布产物和生产边界。K11 依赖 T7 核心验收、消费者清单和单独迁移授权；ForgeLab 继续 defer，未知消费者继续 manual-review。上述路线不授予生产访问、生产密钥、CA 信任修改或消费者迁移权限。
 

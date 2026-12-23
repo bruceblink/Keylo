@@ -63,6 +63,7 @@ pub mod private_ca_issuance;
 pub mod private_ca_policy;
 pub mod private_ca_renewal_executor;
 pub mod private_ca_renewal_scheduler;
+pub mod private_ca_renewal_signer;
 pub mod private_ca_renewal_worker;
 pub mod private_ca_signer;
 #[cfg(unix)]

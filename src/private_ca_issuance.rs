@@ -198,10 +198,9 @@ pub async fn submit_synthetic_certificate_issuance(
 /// transaction starts. The artifact is not persisted; its leaf serial and
 /// digest are compared with the signer result so a metadata-only response
 /// cannot be marked issued without a matching public certificate.
-pub async fn submit_verified_certificate_issuance(
-    pool: &PgPool,
+pub fn validate_verified_certificate_issuance(
     issuance: &VerifiedCertificateIssuance<'_>,
-) -> Result<IssuedCertificate, CertificateIssuanceError> {
+) -> Result<(), CertificateIssuanceError> {
     if issuance.not_after <= issuance.not_before {
         return Err(CertificateIssuanceError::InvalidValidity);
     }
@@ -246,6 +245,14 @@ pub async fn submit_verified_certificate_issuance(
             "serial_number",
         ));
     }
+    Ok(())
+}
+
+pub async fn submit_verified_certificate_issuance(
+    pool: &PgPool,
+    issuance: &VerifiedCertificateIssuance<'_>,
+) -> Result<IssuedCertificate, CertificateIssuanceError> {
+    validate_verified_certificate_issuance(issuance)?;
     db::record_verified_issued_certificate(
         pool,
         issuance.sign_request,
