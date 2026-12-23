@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${T7_POSTGRES_USER:?set T7_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${T7_POSTGRES_PASSWORD:?set T7_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${T7_POSTGRES_DB:?set T7_POSTGRES_DB}
+    ports:
+      - "127.0.0.1:${T7_POSTGRES_PORT:?set T7_POSTGRES_PORT}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+volumes:
+  postgres_data:
