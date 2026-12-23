@@ -19,6 +19,7 @@ use keylo::{
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
+    net::UnixListener,
     time::timeout,
 };
 
@@ -137,6 +138,46 @@ async fn invalid_result_is_a_permanent_client_error() {
     ));
     assert_eq!(error.code(), "private_ca_signer_client_result_invalid");
     assert!(!error.is_retryable());
+    server.await.expect("test server task must join");
+    fs::remove_file(&socket).expect("socket path must be removable");
+    fs::remove_dir(root).expect("private IPC directory must be removable");
+}
+
+#[tokio::test]
+async fn truncated_signer_response_is_a_retryable_read_error() {
+    let (root, socket) = socket_path();
+    let listener = UnixListener::bind(&socket).expect("private socket must bind");
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("test server must accept");
+        let mut header = [0_u8; 4];
+        stream
+            .read_exact(&mut header)
+            .await
+            .expect("test server must read request header");
+        let request_length = u32::from_be_bytes(header) as usize;
+        let mut request_payload = vec![0_u8; request_length];
+        stream
+            .read_exact(&mut request_payload)
+            .await
+            .expect("test server must read request payload");
+
+        let payload = b"bad";
+        stream
+            .write_all(&(8_u32).to_be_bytes())
+            .await
+            .expect("test server must write result header");
+        stream
+            .write_all(payload)
+            .await
+            .expect("test server must write truncated result payload");
+    });
+
+    let error = PrivateCaSignerClient::new(socket.clone(), Duration::from_secs(1))
+        .sign(&request())
+        .await
+        .expect_err("truncated signer result must fail with a read error");
+    assert_eq!(error.code(), "private_ca_signer_client_read");
+    assert!(error.is_retryable());
     server.await.expect("test server task must join");
     fs::remove_file(&socket).expect("socket path must be removable");
     fs::remove_dir(root).expect("private IPC directory must be removable");
