@@ -101,6 +101,19 @@ pub fn reload_trust_bundle_file(
     manifest_path: &Path,
 ) -> Result<TrustBundleVersionMetadata, TrustBundleFileError> {
     let candidate = read_trust_bundle_file(bundle_path, manifest_path)?;
+    publish_trust_bundle_file_candidate(runtime, &candidate)
+}
+
+/// Publish one already-read and validated file candidate.
+///
+/// Callers that also need to build another object from the candidate should
+/// use this function instead of reading the two source files again. This
+/// keeps the manifest, PEM bytes, digest and certificate count from one read
+/// together across validation and publication.
+pub fn publish_trust_bundle_file_candidate(
+    runtime: &MachineTrustBundleRuntime,
+    candidate: &TrustBundleFileCandidate,
+) -> Result<TrustBundleVersionMetadata, TrustBundleFileError> {
     runtime
         .publish(
             candidate.manifest.version,

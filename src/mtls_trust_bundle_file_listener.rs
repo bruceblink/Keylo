@@ -13,7 +13,7 @@ use tokio::{sync::watch, time::interval};
 use crate::{
     machine_mtls_listener::MachineMtlsListener,
     mtls_trust_bundle_file::{
-        read_trust_bundle_file, reload_trust_bundle_file, TrustBundleFileError,
+        publish_trust_bundle_file_candidate, read_trust_bundle_file, TrustBundleFileError,
     },
     mtls_trust_bundle_listener_apply::apply_trust_bundle_snapshot_to_listener,
     mtls_trust_bundle_runtime::MachineTrustBundleRuntime,
@@ -75,14 +75,7 @@ pub async fn watch_trust_bundle_file_and_apply_listener(
                     }
                 };
                 let candidate_runtime = MachineTrustBundleRuntime::new();
-                if let Err(error) = candidate_runtime.publish(
-                    candidate.manifest.version,
-                    &candidate.manifest.scope,
-                    &candidate.manifest.trust_domain,
-                    &candidate.pem_bytes,
-                    Some(&candidate.manifest.bundle_sha256),
-                    Some(candidate.manifest.certificate_count),
-                ) {
+                if let Err(error) = publish_trust_bundle_file_candidate(&candidate_runtime, &candidate) {
                     tracing::warn!(error = %error, "trust bundle candidate failed runtime validation");
                     continue;
                 }
@@ -104,17 +97,11 @@ pub async fn watch_trust_bundle_file_and_apply_listener(
                     tracing::warn!(error = %error, "trust bundle listener server configuration rejected");
                     continue;
                 }
-                let version = match reload_trust_bundle_file(
-                    &runtime,
-                    &config.bundle_path,
-                    &config.manifest_path,
-                ) {
-                    Ok(metadata) => metadata.version,
-                    Err(error) => {
-                        tracing::warn!(error = %error, "trust bundle file reload rejected for machine listener");
-                        continue;
-                    }
-                };
+                let version = candidate.manifest.version;
+                if let Err(error) = publish_trust_bundle_file_candidate(&runtime, &candidate) {
+                    tracing::warn!(error = %error, "trust bundle file publication rejected for machine listener");
+                    continue;
+                }
                 if let Err(error) = apply_trust_bundle_snapshot_to_listener(
                     &runtime,
                     &config.server_certificate_path,
