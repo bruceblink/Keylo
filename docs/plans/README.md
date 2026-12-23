@@ -37,12 +37,21 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 
 ### T6.1-C 本机验收（提交 `0b5ccaf`，旧基线 `0869b28`）
 
-- T6.1-C 本机实现和验收已通过。环境使用 SPIRE 1.17.0、Go 1.27.5 和本机 ARM64 Docker。`spire-server`、`spire-agent` 与 `spire-stream-client` 使用 SPIRE 1.17.0 GHCR 镜像。server 在 Compose 网络内部监听 8081，宿主机未发布端口。
-- agent 重启时，`spire-stream-client` 容器 ID 和重启计数保持不变。agent 恢复后，客户端在 30 秒时限内收到当前有效的 X.509 凭据和信任包。实测叶证书更新时信任包保持不变。同一信任域新增信任锚后，信任包中的信任锚从 1 个增至 2 个。撤销旧信任锚后，信任包中的信任锚回到 1 个。
+- T6.1-C 本机实现和验收已通过。环境使用 SPIRE 1.17.0、Go 1.27.5 和本机 ARM64 Docker。`spire-server`、`spire-agent` 与 `spire-stream-client` 使用 SPIRE 1.17.0 GHCR 镜像。`spire-server` 在 Compose 网络内部监听 8081，宿主机没有映射这个端口。
+- `spire-agent` 重启期间，`spire-stream-client` 容器 ID 和重启计数保持不变。`spire-agent` 恢复后，客户端在 30 秒时限内收到当前有效的 X.509 凭据和信任包。实测叶证书更新时信任包保持不变。同一信任域新增信任锚后，信任包中的信任锚从 1 个增至 2 个。撤销旧信任锚后，信任包中的信任锚回到 1 个。
 - Keylo `MachineMtlsListener` 目标 Rust 测试通过 1/1。初始叶证书和同根轮换后的叶证书均可握手。旧叶证书在有效期内因旧信任锚移除而被拒绝。新叶证书被接受。
-- `bash -n scripts/spire_rotation_stream_acceptance.sh`、双文件 Compose `config --quiet`、`GOTOOLCHAIN=go1.27.5 go test ./...`、`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo check --locked --workspace --all-targets` 均通过。完整 Docker 脚本调用 `cargo test --locked --test spire_rotation_acceptance -- --ignored --nocapture`，结果为 1/1。成功和失败路径均会移除容器、数据卷、运行目录链接和临时凭据。T6.1-D 联邦信任当前实施中，完整 T6.1 仍待 T6.1-D 验收。运行命令和证据范围见[验收脚本](../../scripts/spire_rotation_stream_acceptance.sh)与[SPIRE fixture 说明](../../tests/fixtures/spire/README.md)。
+- `bash -n scripts/spire_rotation_stream_acceptance.sh`、双文件 Compose `config --quiet`、`GOTOOLCHAIN=go1.27.5 go test ./...`、`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo check --locked --workspace --all-targets` 均通过。完整 Docker 脚本调用 `cargo test --locked --test spire_rotation_acceptance -- --ignored --nocapture`，结果为 1/1。成功和失败路径均会移除容器、数据卷、运行目录链接和临时凭据。运行命令和证据范围见[验收脚本](../../scripts/spire_rotation_stream_acceptance.sh)与[SPIRE fixture 说明](../../tests/fixtures/spire/README.md)。
 
-### T5.40–T7/K11 路线状态
+### T6.1-D 双域联邦本机验收（提交 `bd5624b`，旧基线 `0869b28`）
+
+- 正式运行使用本机 ARM64 Docker 和 SPIRE 1.17.0 官方 `spire-server`、`spire-agent` 镜像，验证 `keylo.test` 和 `partner.test` 两个独立信任域。完整运行用时 24.5 秒。Compose 网络未向宿主机发布端口。运行入口见[双域联邦验收脚本](../../scripts/spire_federation_acceptance.sh)。
+- 同一 `partner.test` 信任域中的错误对端端点 SPIFFE ID 被 `https_spiffe` profile 拒绝。修正对端端点 SPIFFE ID 后，A→B 和 B→A 信任关系建立，双方都能刷新对端信任包。只有注册项显式设置 `federatesWith` 的工作负载才收到对端信任包。A 域未授权工作负载只收到本域信任包。
+- 删除 A→B 信任关系后，A 域 SPIRE 服务器仍保存 B 信任包。`bundle delete -mode dissociate` 删除该信任包，并清除关联注册项的 `federatesWith`。Workload API 后续 `fetch x509` 不再返回 B 信任包。B→A 信任关系和信任包也分别完成相同撤销。
+- Rust `before` 阶段和 `after` 阶段各通过 1/1。两个阶段使用同一份仍在有效期内的 B 域 X.509-SVID。before 阶段包含 A、B 两域根证书的信任包可接受 B 对端。after 阶段撤销后，仅含 A 域根证书的信任包对同一 SVID 返回 `UnknownCA` 或 `CertificateUnknown`。A 域只含 URI SAN 的工作负载仍可通过 mTLS。Rustls 客户端按 `keylo.test` DNS SAN 校验 A 域 SPIRE 服务器证书。
+- `bash -n scripts/spire_federation_acceptance.sh`、`docker compose -f tests/fixtures/spire/federation/compose.yaml config --quiet`、`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked --workspace --all-targets` 均通过。普通目标测试显示 1 项 ignored。成功运行后已实测清理随机 Compose 项目、容器、数据卷、网络和临时凭据。失败时脚本也会触发清理流程，本次未实测失败路径。
+- T6.1 本机阶段验收完成。下一步进入 T6.2 ACME。双域 fixture 细节见[双域联邦测试环境说明](../../tests/fixtures/spire/federation/README.md)。
+
+### T5.40–T7/K11 路线状态（旧基线 `0869b28`）
 
 - **T5.40/T5.41 已完成**：`tests/private_ca_signer_execution.rs` 普通测试 6/6，`tests/private_ca_signer_issuance_acceptance.rs` fresh PostgreSQL 17 ignored acceptance 1/1，使用隔离 `postgres:17-alpine`（宿主端口 `55441`），覆盖 signer IPC、`pending → issued`、exact replay 单行/单 audit、serial/digest mismatch、wrong peer UID 和 public metadata allowlist；已运行 `cargo fmt --all -- --check`、目标 Clippy、普通测试 6/6 和 fresh PostgreSQL 17 ignored acceptance 1/1。
 - **T5.42 failure/transaction matrix 核心验收完成**：`tests/private_ca_signer_failure_matrix.rs` 纯 Rust 5/5，`tests/private_ca_signer_failure_db_acceptance.rs` fresh `postgres:17-alpine` DB acceptance 1/1（宿主端口 `55441`），并在基线 `7cac3e8` 中通过 `tests/private_ca_signer_client.rs::truncated_signer_response_is_a_retryable_read_error` 将目标测试扩展到 7/7。read fault 映射为 `private_ca_signer_client_read` 且 `is_retryable()` 为真；`tests/private_ca_signer_failure_db_acceptance.rs::signer_external_issuance_lost_commit_ack_returns_unknown_database_error` fresh PostgreSQL 17 ignored acceptance 1/1 已验证 COMMIT ACK unknown outcome 的数据库错误分类和 bounded recovery。write fault probe 100/100 仍映射为 read，未形成独立 write fault 注入代码；该结果是本机 Unix 注入限制，不代表所有 OS 注入等价。
