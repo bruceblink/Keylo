@@ -42,6 +42,11 @@ use tokio::{
 use uuid::Uuid;
 use x509_parser::prelude::{FromDer, X509Certificate};
 
+#[path = "support/private_ca_external_submission.rs"]
+mod private_ca_external_submission;
+
+use private_ca_external_submission::{submit_composed_issuance, ComposedIssuance};
+
 const MIGRATION: &str = include_str!("../migrations/20261225160000_add_private_ca_core.sql");
 
 async fn acceptance_pool() -> PgPool {
@@ -294,23 +299,21 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
         .execute(&pool)
         .await?;
 
-    let issuance = VerifiedCertificateIssuance {
+    let issuance = ComposedIssuance {
         sign_request: &sign_request,
-        verified_request: &verified,
         policy: &policy,
-        requested_extensions: &requested_extensions,
-        expected_spiffe_uri: None,
+        csr_der: &csr_der,
+        chain: &chain,
         signed: &signed,
-        artifact: &artifact,
         not_before,
         not_after,
     };
-    let first = submit_verified_certificate_issuance(&pool, &issuance).await?;
+    let first = submit_composed_issuance(&pool, &issuance).await?;
     assert_eq!(first.status, "issued");
     assert_eq!(first.order_id, order.id);
     assert_eq!(first.serial_number, signed.serial_number());
     assert_eq!(first.certificate_sha256, signed.certificate_sha256());
-    let replay = submit_verified_certificate_issuance(&pool, &issuance).await?;
+    let replay = submit_composed_issuance(&pool, &issuance).await?;
     assert_eq!(replay.id, first.id);
     assert_order_issued_once(&pool, &order.id).await?;
     Ok(())
