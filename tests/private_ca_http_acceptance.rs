@@ -3,15 +3,22 @@
 //! The test uses a fresh PostgreSQL 17 database. The handlers persist only
 //! lifecycle metadata; no certificate or private key material is generated.
 
+use axum::{http::header, http::StatusCode};
 use axum_test::TestServer;
-use chrono::{Duration, Utc};
-use keylo::{config::Config, db, startup};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use chrono::{Duration, NaiveDateTime, Utc};
+use keylo::{config::Config, db, models::RecordCertificateParams, startup};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
+use x509_parser::prelude::{FromDer, X509Certificate};
 
 const ADMIN_CLIENT_ID: &str = "private-ca-http-machine";
 const ADMIN_CLIENT_SECRET: &str = "PrivateCaHttpMachine#123";
+const ROOT_DER: &[u8] = include_bytes!("fixtures/root.der");
+const INTERMEDIATE_DER: &[u8] = include_bytes!("fixtures/intermediate.der");
+const LEAF_DER: &[u8] = include_bytes!("fixtures/leaf.der");
 
 struct Fixture {
     server: TestServer,
@@ -19,6 +26,7 @@ struct Fixture {
     password: String,
     organization_a: String,
     organization_b: String,
+    pool: PgPool,
 }
 
 async fn setup() -> Fixture {
@@ -62,7 +70,46 @@ async fn setup() -> Fixture {
         password,
         organization_a,
         organization_b,
+        pool,
     }
+}
+
+fn fixture_certificate_metadata() -> (String, String, String, NaiveDateTime, NaiveDateTime) {
+    let (remaining, leaf) = X509Certificate::from_der(LEAF_DER).expect("leaf fixture parses");
+    assert!(remaining.is_empty());
+    let to_naive = |timestamp| {
+        chrono::DateTime::<Utc>::from_timestamp(timestamp, 0)
+            .expect("fixture timestamp must be representable")
+            .naive_utc()
+    };
+    (
+        leaf.tbs_certificate.raw_serial_as_string(),
+        hex::encode(Sha256::digest(LEAF_DER)),
+        leaf.subject().to_string(),
+        to_naive(leaf.validity.not_before.timestamp()),
+        to_naive(leaf.validity.not_after.timestamp()),
+    )
+}
+
+fn fixture_chain_pem() -> String {
+    let mut output = String::new();
+    for der in [ROOT_DER, INTERMEDIATE_DER, LEAF_DER] {
+        output.push_str("-----BEGIN CERTIFICATE-----\n");
+        for chunk in STANDARD.encode(der).as_bytes().chunks(64) {
+            output.push_str(std::str::from_utf8(chunk).expect("base64 is UTF-8"));
+            output.push('\n');
+        }
+        output.push_str("-----END CERTIFICATE-----\n");
+    }
+    output
+}
+
+struct DeliveryMetadata {
+    serial_number: String,
+    certificate_sha256: String,
+    subject: String,
+    not_before: NaiveDateTime,
+    not_after: NaiveDateTime,
 }
 
 async fn create_organization(pool: &PgPool, organization_id: &str, suffix: &str, label: &str) {
@@ -287,4 +334,178 @@ async fn private_ca_http_lifecycle_enforces_human_scope_and_idempotency() {
         .await;
     revoked.assert_status_ok();
     assert_eq!(revoked.json::<Value>()["certificate_id"], certificate_id);
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh PostgreSQL 17 database"]
+async fn private_ca_http_delivers_verified_pem_chain_without_private_material() {
+    let fixture = setup().await;
+    let human = human_token(&fixture).await;
+    let machine = machine_token(&fixture).await;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let (serial_number, certificate_sha256, subject, not_before, not_after) =
+        fixture_certificate_metadata();
+    let metadata = DeliveryMetadata {
+        serial_number,
+        certificate_sha256,
+        subject,
+        not_before,
+        not_after,
+    };
+    let certificate_id = create_delivery_certificate(&fixture, &human, &suffix, &metadata).await;
+    let chain_pem = fixture_chain_pem();
+    assert_delivery_response(&fixture, &human, &machine, &certificate_id, &chain_pem).await;
+    assert_sensitive_payload_rejected(&fixture, &human, &certificate_id).await;
+}
+
+async fn create_delivery_certificate(
+    fixture: &Fixture,
+    human: &str,
+    suffix: &str,
+    metadata: &DeliveryMetadata,
+) -> String {
+    let domain = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/trust-domains",
+        human,
+        json!({
+            "organization_id": fixture.organization_a.clone(),
+            "name": format!("delivery-{suffix}.test")
+        }),
+    )
+    .await;
+    let domain_id = domain["id"].as_str().expect("delivery domain id");
+    let profile = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/profiles",
+        human,
+        json!({
+            "trust_domain_id": domain_id,
+            "name": format!("delivery-profile-{suffix}"),
+            "version": 1,
+            "profile_type": "server"
+        }),
+    )
+    .await;
+    let profile_id = profile["id"].as_str().expect("delivery profile id");
+    fixture
+        .server
+        .post(&format!(
+            "/v1/admin/private-ca/profiles/{profile_id}/activate"
+        ))
+        .add_header("Authorization", format!("Bearer {human}"))
+        .await
+        .assert_status_ok();
+    let provider = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/issuers",
+        human,
+        json!({
+            "trust_domain_id": domain_id,
+            "name": format!("delivery-provider-{suffix}"),
+            "provider_type": "synthetic"
+        }),
+    )
+    .await;
+    let enrollment = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/enrollments",
+        human,
+        json!({
+            "trust_domain_id": domain_id,
+            "profile_id": profile_id,
+            "issuer_provider_id": provider["id"],
+            "subject": metadata.subject,
+            "idempotency_key": format!("delivery-enrollment-{suffix}")
+        }),
+    )
+    .await;
+    let order = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/orders",
+        human,
+        json!({
+            "enrollment_id": enrollment["id"],
+            "request_digest": "22".repeat(32),
+            "idempotency_key": format!("delivery-order-{suffix}")
+        }),
+    )
+    .await;
+    let issued = db::private_ca::record_issued_certificate(
+        &fixture.pool,
+        RecordCertificateParams {
+            order_id: order["id"].as_str().expect("delivery order id"),
+            serial_number: &metadata.serial_number,
+            certificate_sha256: &metadata.certificate_sha256,
+            subject: &metadata.subject,
+            not_before: metadata.not_before,
+            not_after: metadata.not_after,
+        },
+    )
+    .await
+    .expect("fixture metadata must be recorded");
+    issued.id
+}
+
+async fn assert_delivery_response(
+    fixture: &Fixture,
+    human: &str,
+    machine: &str,
+    certificate_id: &str,
+    chain_pem: &str,
+) {
+    let machine_response = fixture
+        .server
+        .post(&format!(
+            "/v1/admin/private-ca/certificates/{}/delivery",
+            certificate_id
+        ))
+        .add_header("Authorization", format!("Bearer {machine}"))
+        .json(&json!({"certificate_chain_pem": chain_pem}))
+        .await;
+    assert_eq!(machine_response.status_code(), StatusCode::FORBIDDEN);
+
+    let response = fixture
+        .server
+        .post(&format!(
+            "/v1/admin/private-ca/certificates/{}/delivery",
+            certificate_id
+        ))
+        .add_header("Authorization", format!("Bearer {human}"))
+        .json(&json!({"certificate_chain_pem": chain_pem}))
+        .await;
+    response.assert_status_ok();
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .expect("delivery content type"),
+        "application/pem-certificate-chain"
+    );
+    assert_eq!(
+        response
+            .headers()
+            .get(header::CONTENT_DISPOSITION)
+            .expect("delivery disposition"),
+        "attachment; filename=\"certificate-chain.pem\""
+    );
+    let body = response.text();
+    assert!(body.contains("-----BEGIN CERTIFICATE-----"));
+    assert!(!body.contains("PRIVATE KEY"));
+    assert!(!body.contains("CERTIFICATE REQUEST"));
+}
+
+async fn assert_sensitive_payload_rejected(fixture: &Fixture, human: &str, certificate_id: &str) {
+    let private_key = fixture
+        .server
+        .post(&format!(
+            "/v1/admin/private-ca/certificates/{}/delivery",
+            certificate_id
+        ))
+        .add_header("Authorization", format!("Bearer {human}"))
+        .json(&json!({
+            "certificate_chain_pem": "-----BEGIN PRIVATE KEY-----\ninvalid\n-----END PRIVATE KEY-----"
+        }))
+        .await;
+    assert_eq!(private_key.status_code(), StatusCode::BAD_REQUEST);
 }

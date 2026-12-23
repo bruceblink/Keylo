@@ -1,5 +1,6 @@
 use keylo::private_ca_certificate_delivery::{
-    verify_certificate_delivery_artifact_at, verify_certificate_delivery_at,
+    verify_certificate_delivery_artifact_at,
+    verify_certificate_delivery_artifact_for_issued_metadata_at, verify_certificate_delivery_at,
     verify_certificate_delivery_for_request_at, CertificateDeliveryError,
 };
 use keylo::private_ca_chain::CertificateChainError;
@@ -204,5 +205,56 @@ fn artifact_reuses_fail_closed_metadata_binding() {
             validation_time(),
         ),
         Err(CertificateDeliveryError::LeafSubjectMismatch)
+    );
+}
+
+#[test]
+fn issued_metadata_binding_rejects_serial_and_validity_mismatch() {
+    let (_, leaf) = X509Certificate::from_der(LEAF_DER).expect("leaf fixture parses");
+    let not_before =
+        chrono::DateTime::<chrono::Utc>::from_timestamp(leaf.validity.not_before.timestamp(), 0)
+            .expect("leaf not_before is representable")
+            .naive_utc();
+    let not_after =
+        chrono::DateTime::<chrono::Utc>::from_timestamp(leaf.validity.not_after.timestamp(), 0)
+            .expect("leaf not_after is representable")
+            .naive_utc();
+    let serial = leaf.tbs_certificate.raw_serial_as_string();
+
+    let artifact = verify_certificate_delivery_artifact_for_issued_metadata_at(
+        &valid_chain(),
+        LEAF_SHA256,
+        LEAF_SUBJECT,
+        &serial,
+        not_before,
+        not_after,
+        validation_time(),
+    )
+    .expect("issued metadata must bind to the verified leaf");
+    assert_eq!(artifact.leaf_serial_number(), serial);
+
+    assert_eq!(
+        verify_certificate_delivery_artifact_for_issued_metadata_at(
+            &valid_chain(),
+            LEAF_SHA256,
+            LEAF_SUBJECT,
+            "wrong-serial",
+            not_before,
+            not_after,
+            validation_time(),
+        ),
+        Err(CertificateDeliveryError::LeafSerialMismatch)
+    );
+    assert_eq!(
+        verify_certificate_delivery_artifact_for_issued_metadata_at(
+            &valid_chain(),
+            LEAF_SHA256,
+            LEAF_SUBJECT,
+            &serial,
+            not_before + chrono::Duration::seconds(1),
+            not_after,
+            validation_time(),
+        ),
+        Err(CertificateDeliveryError::LeafValidityMismatch)
     );
 }

@@ -143,6 +143,8 @@ pub enum CertificateDeliveryError {
     LeafDigestMismatch,
     LeafParse,
     LeafSubjectMismatch,
+    LeafSerialMismatch,
+    LeafValidityMismatch,
     LeafPublicKeyDigestMismatch,
     LeafExtensionParse,
     LeafExtensionMismatch(&'static str),
@@ -165,6 +167,12 @@ impl fmt::Display for CertificateDeliveryError {
             Self::LeafParse => formatter.write_str("private_ca_delivery_leaf_parse"),
             Self::LeafSubjectMismatch => {
                 formatter.write_str("private_ca_delivery_leaf_subject_mismatch")
+            }
+            Self::LeafSerialMismatch => {
+                formatter.write_str("private_ca_delivery_leaf_serial_mismatch")
+            }
+            Self::LeafValidityMismatch => {
+                formatter.write_str("private_ca_delivery_leaf_validity_mismatch")
             }
             Self::LeafPublicKeyDigestMismatch => {
                 formatter.write_str("private_ca_delivery_leaf_public_key_digest_mismatch")
@@ -193,6 +201,8 @@ impl Error for CertificateDeliveryError {
             | Self::LeafDigestMismatch
             | Self::LeafParse
             | Self::LeafSubjectMismatch
+            | Self::LeafSerialMismatch
+            | Self::LeafValidityMismatch
             | Self::LeafPublicKeyDigestMismatch
             | Self::LeafExtensionParse
             | Self::LeafExtensionMismatch(_)
@@ -279,7 +289,64 @@ pub fn verify_certificate_delivery_artifact_at(
     }
     let leaf_not_before = as_utc_naive_datetime(leaf.validity.not_before.timestamp())?;
     let leaf_not_after = as_utc_naive_datetime(leaf.validity.not_after.timestamp())?;
-    Ok(VerifiedCertificateArtifact {
+    Ok(build_artifact(
+        chain,
+        metadata,
+        &leaf,
+        leaf_not_before,
+        leaf_not_after,
+    ))
+}
+
+/// Validate a public chain against the metadata stored for one issued
+/// certificate and return an owned artifact for delivery. This boundary does
+/// not claim CSR or extension binding because the metadata-only row does not
+/// contain the original CSR. External issuance must use the CSR-bound
+/// verifier before this route is called.
+pub fn verify_certificate_delivery_artifact_for_issued_metadata_at(
+    chain: &[&[u8]],
+    expected_leaf_sha256: &str,
+    expected_subject: &str,
+    expected_serial_number: &str,
+    expected_not_before: NaiveDateTime,
+    expected_not_after: NaiveDateTime,
+    at: ASN1Time,
+) -> Result<VerifiedCertificateArtifact, CertificateDeliveryError> {
+    let metadata = verify_certificate_delivery_at(chain, expected_leaf_sha256, at)?;
+    let leaf_der = chain.last().ok_or(CertificateDeliveryError::LeafParse)?;
+    let (remaining, leaf) =
+        X509Certificate::from_der(leaf_der).map_err(|_| CertificateDeliveryError::LeafParse)?;
+    if !remaining.is_empty() {
+        return Err(CertificateDeliveryError::LeafParse);
+    }
+    let leaf_not_before = as_utc_naive_datetime(leaf.validity.not_before.timestamp())?;
+    let leaf_not_after = as_utc_naive_datetime(leaf.validity.not_after.timestamp())?;
+    if leaf.subject().to_string() != expected_subject {
+        return Err(CertificateDeliveryError::LeafSubjectMismatch);
+    }
+    if leaf.tbs_certificate.raw_serial_as_string() != expected_serial_number {
+        return Err(CertificateDeliveryError::LeafSerialMismatch);
+    }
+    if leaf_not_before != expected_not_before || leaf_not_after != expected_not_after {
+        return Err(CertificateDeliveryError::LeafValidityMismatch);
+    }
+    Ok(build_artifact(
+        chain,
+        metadata,
+        &leaf,
+        leaf_not_before,
+        leaf_not_after,
+    ))
+}
+
+fn build_artifact(
+    chain: &[&[u8]],
+    metadata: VerifiedCertificateDelivery,
+    leaf: &X509Certificate<'_>,
+    leaf_not_before: NaiveDateTime,
+    leaf_not_after: NaiveDateTime,
+) -> VerifiedCertificateArtifact {
+    VerifiedCertificateArtifact {
         chain: chain.iter().map(|der| (*der).to_vec()).collect(),
         metadata,
         leaf_serial_number: leaf.tbs_certificate.raw_serial_as_string(),
@@ -288,7 +355,7 @@ pub fn verify_certificate_delivery_artifact_at(
         leaf_not_before,
         leaf_not_after,
         extensions_bound: false,
-    })
+    }
 }
 
 fn as_utc_naive_datetime(timestamp: i64) -> Result<NaiveDateTime, CertificateDeliveryError> {

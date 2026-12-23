@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 284,
+  "route_declaration_count": 285,
   "entries": [
     {
       "source_path": "src/routes/abac.rs",
@@ -1422,6 +1422,11 @@
       "source_path": "src/routes/machine_workload.rs",
       "line_number": 67,
       "declaration_text": ".route(\"/v1/machine/bound-resource\", get(machine_bound_resource))"
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 70,
+      "declaration_text": ".route("
     }
   ]
 }

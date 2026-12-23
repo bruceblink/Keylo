@@ -1,8 +1,10 @@
 use axum::extract::{Path, State};
 use axum::Json;
 use chrono::{DateTime, NaiveDateTime};
+use rustls::pki_types::{pem::PemObject, CertificateDer};
 use serde::Deserialize;
 use serde_json::json;
+use x509_parser::prelude::ASN1Time;
 
 use crate::db::private_ca as private_ca_db;
 use crate::errors::{is_unique_violation, AuthError};
@@ -11,7 +13,12 @@ use crate::models::{
     CreateTrustDomainParams, RecordCertificateParams, RegisterIssuerProviderParams,
     RevokeCertificateParams,
 };
+use crate::private_ca_certificate_delivery::verify_certificate_delivery_artifact_for_issued_metadata_at;
+use crate::private_ca_certificate_http::verified_certificate_pem_response;
+use crate::private_ca_certificate_pem::encode_verified_certificate_artifact_pem;
 use crate::state::AppState;
+
+const MAX_CERTIFICATE_CHAIN_PEM_BYTES: usize = 128 * 1024;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateTrustDomainRequest {
@@ -64,6 +71,11 @@ pub struct RecordIssuedCertificateRequest {
 #[derive(Debug, Deserialize)]
 pub struct RevokeCertificateRequest {
     pub reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeliverCertificateRequest {
+    pub certificate_chain_pem: String,
 }
 
 fn require_db(state: &AppState) -> Result<&sqlx::PgPool, AuthError> {
@@ -355,6 +367,37 @@ pub async fn get_issued_certificate(
     Ok(Json(row))
 }
 
+pub async fn deliver_certificate(
+    State(state): State<AppState>,
+    Path(certificate_id): Path<String>,
+    Json(payload): Json<DeliverCertificateRequest>,
+) -> Result<axum::response::Response, AuthError> {
+    let certificate = private_ca_db::get_issued_certificate(require_db(&state)?, &certificate_id)
+        .await
+        .map_err(map_private_ca_error)?
+        .ok_or(AuthError::NotFound)?;
+    if certificate.status != "issued" {
+        return Err(AuthError::InvalidRequest(
+            "private_ca_certificate_not_issued".to_owned(),
+        ));
+    }
+    let chain = parse_certificate_chain_pem(&payload.certificate_chain_pem)?;
+    let chain_refs = chain.iter().map(Vec::as_slice).collect::<Vec<_>>();
+    let artifact = verify_certificate_delivery_artifact_for_issued_metadata_at(
+        &chain_refs,
+        &certificate.certificate_sha256,
+        &certificate.subject,
+        &certificate.serial_number,
+        certificate.not_before,
+        certificate.not_after,
+        ASN1Time::now(),
+    )
+    .map_err(|error| AuthError::InvalidRequest(error.to_string()))?;
+    let pem = encode_verified_certificate_artifact_pem(&artifact)
+        .map_err(|error| AuthError::InvalidRequest(error.to_string()))?;
+    Ok(verified_certificate_pem_response(&pem))
+}
+
 pub async fn revoke_certificate(
     claims: Claims,
     State(state): State<AppState>,
@@ -379,4 +422,31 @@ pub async fn revoke_certificate(
     )
     .await;
     Ok(Json(row))
+}
+
+fn parse_certificate_chain_pem(value: &str) -> Result<Vec<Vec<u8>>, AuthError> {
+    if value.len() > MAX_CERTIFICATE_CHAIN_PEM_BYTES {
+        return Err(AuthError::InvalidRequest(
+            "private_ca_certificate_chain_too_large".to_owned(),
+        ));
+    }
+    if value.contains("PRIVATE KEY") || value.contains("CERTIFICATE REQUEST") {
+        return Err(AuthError::InvalidRequest(
+            "private_ca_certificate_chain_contains_sensitive_pem".to_owned(),
+        ));
+    }
+    let certificates = CertificateDer::pem_slice_iter(value.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| {
+            AuthError::InvalidRequest("private_ca_certificate_chain_pem_invalid".to_owned())
+        })?;
+    if certificates.is_empty() {
+        return Err(AuthError::InvalidRequest(
+            "private_ca_certificate_chain_empty".to_owned(),
+        ));
+    }
+    Ok(certificates
+        .into_iter()
+        .map(|certificate| certificate.as_ref().to_vec())
+        .collect())
 }

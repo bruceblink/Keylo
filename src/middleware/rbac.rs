@@ -224,6 +224,11 @@ fn private_ca_permission(method: &Method, segments: &[&str]) -> Option<&'static 
         {
             Some(write)
         }
+        [resource_id, action]
+            if !resource_id.is_empty() && *method == Method::POST && *action == "delivery" =>
+        {
+            Some(write)
+        }
         _ => None,
     }
 }
