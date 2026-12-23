@@ -200,6 +200,62 @@ pub struct CertificateRevocation {
     pub created_at: NaiveDateTime,
 }
 
+/// Metadata for one revoked certificate in a trust-domain CRL source.
+///
+/// This value deliberately contains no certificate bytes, PEM, CSR or private
+/// key material. `id` is the immutable revocation row identifier and is used as
+/// the deterministic tie breaker after `revoked_at` when a snapshot is sorted.
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct CertificateRevocationListEntry {
+    pub id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub trust_domain_id: String,
+    pub trust_domain: String,
+    pub certificate_id: String,
+    pub serial_number: String,
+    pub certificate_sha256: String,
+    pub revoked_at: NaiveDateTime,
+    pub reason: String,
+}
+
+/// A metadata-only CRL source snapshot for one active trust domain.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct CertificateRevocationListSnapshot {
+    pub trust_domain_id: String,
+    pub trust_domain: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub entries: Vec<CertificateRevocationListEntry>,
+}
+
+impl CertificateRevocationListSnapshot {
+    /// Build a snapshot and keep its entries in deterministic source order.
+    pub fn new(
+        trust_domain_id: String,
+        trust_domain: String,
+        tenant_id: Option<String>,
+        organization_id: Option<String>,
+        mut entries: Vec<CertificateRevocationListEntry>,
+    ) -> Self {
+        entries.sort_by(|left, right| {
+            left.revoked_at
+                .cmp(&right.revoked_at)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        Self {
+            trust_domain_id,
+            trust_domain,
+            tenant_id,
+            organization_id,
+            entries,
+        }
+    }
+}
+
+/// Short alias for callers that refer to the source as a CRL snapshot.
+pub type CertificateRevocationList = CertificateRevocationListSnapshot;
+
 #[derive(Clone, Copy)]
 pub struct RevokeCertificateParams<'a> {
     pub certificate_id: &'a str,
