@@ -35,6 +35,13 @@ pub struct TrustBundleFileManifest {
     pub certificate_count: usize,
 }
 
+/// Validated file bytes and manifest, before publication to a runtime.
+#[derive(Clone, Debug)]
+pub struct TrustBundleFileCandidate {
+    pub pem_bytes: Vec<u8>,
+    pub manifest: TrustBundleFileManifest,
+}
+
 #[derive(Debug)]
 pub enum TrustBundleFileError {
     InvalidPollInterval,
@@ -93,6 +100,24 @@ pub fn reload_trust_bundle_file(
     bundle_path: &Path,
     manifest_path: &Path,
 ) -> Result<TrustBundleVersionMetadata, TrustBundleFileError> {
+    let candidate = read_trust_bundle_file(bundle_path, manifest_path)?;
+    runtime
+        .publish(
+            candidate.manifest.version,
+            &candidate.manifest.scope,
+            &candidate.manifest.trust_domain,
+            &candidate.pem_bytes,
+            Some(&candidate.manifest.bundle_sha256),
+            Some(candidate.manifest.certificate_count),
+        )
+        .map_err(TrustBundleFileError::Runtime)
+}
+
+/// Read and validate one PEM/manifest pair without changing runtime state.
+pub fn read_trust_bundle_file(
+    bundle_path: &Path,
+    manifest_path: &Path,
+) -> Result<TrustBundleFileCandidate, TrustBundleFileError> {
     let pem_bytes = read_bounded(bundle_path, MAX_TRUST_BUNDLE_FILE_BYTES)?;
     if pem_bytes
         .windows(b"PRIVATE KEY".len())
@@ -106,16 +131,10 @@ pub fn reload_trust_bundle_file(
     let manifest_bytes = read_bounded(manifest_path, MAX_TRUST_BUNDLE_MANIFEST_BYTES)?;
     let manifest: TrustBundleFileManifest = serde_json::from_slice(&manifest_bytes)
         .map_err(|error| TrustBundleFileError::ManifestInvalid(error.to_string()))?;
-    runtime
-        .publish(
-            manifest.version,
-            &manifest.scope,
-            &manifest.trust_domain,
-            &pem_bytes,
-            Some(&manifest.bundle_sha256),
-            Some(manifest.certificate_count),
-        )
-        .map_err(TrustBundleFileError::Runtime)
+    Ok(TrustBundleFileCandidate {
+        pem_bytes,
+        manifest,
+    })
 }
 
 /// Poll a PEM/manifest pair until the caller requests shutdown.

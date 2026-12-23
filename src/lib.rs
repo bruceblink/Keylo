@@ -32,6 +32,7 @@ pub mod mtls_identity;
 pub mod mtls_trust_bundle;
 pub mod mtls_trust_bundle_database;
 pub mod mtls_trust_bundle_file;
+pub mod mtls_trust_bundle_file_listener;
 pub mod mtls_trust_bundle_listener_apply;
 pub mod mtls_trust_bundle_runtime;
 pub mod mtls_trust_bundle_server;

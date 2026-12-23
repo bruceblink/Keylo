@@ -104,6 +104,34 @@ impl MachineTrustBundleRuntime {
             metadata: current.metadata.clone(),
         }))
     }
+
+    /// Restore the previous snapshot when one listener apply failed.
+    ///
+    /// The version guard prevents this recovery path from overwriting a newer
+    /// publication made by another owner. The file watcher is expected to be
+    /// the sole publisher for its runtime; a guarded no-op is safer if that
+    /// ownership assumption is violated.
+    pub fn restore_snapshot_if_current(
+        &self,
+        failed_version: u64,
+        previous: Option<TrustBundleSnapshot>,
+    ) -> Result<bool, TrustBundleRuntimeError> {
+        let mut state = self
+            .state
+            .write()
+            .map_err(|_| TrustBundleRuntimeError::StateUnavailable)?;
+        let Some(current) = state.as_ref() else {
+            return Ok(false);
+        };
+        if current.metadata.version != failed_version {
+            return Ok(false);
+        }
+        *state = previous.map(|snapshot| BundleState {
+            roots: snapshot.roots,
+            metadata: snapshot.metadata,
+        });
+        Ok(true)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

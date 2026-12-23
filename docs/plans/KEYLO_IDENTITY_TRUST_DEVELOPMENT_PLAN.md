@@ -303,7 +303,7 @@ IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙�
 
 消费者未来另行登记：仓库和精确 SHA、真实调用位置及链、运行责任方、协议/业务语义、目标 Keylo 接口约定与重新接入/退役决定、合成/真实非生产验证、待授权生产证据、回滚条件和撤销验证；未知生产消费者 manual-review，ForgeLab defer。没有历史接口兼容实施任务。任何实际跨仓库修改及生产迁移必须另行授权。
 
-当前 RootCertStore 运行时范围只支持显式 publish/snapshot；listener 只支持调用方显式替换内存中的 `ServerConfig`。数据库驱动版本选择、文件监视热加载、跨主机分发、旧连接排空和完整 T5 轮换仍未完成。
+当前 RootCertStore 运行时范围支持显式 publish/snapshot 和 file watcher→listener 的本机应用；listener 只支持调用方显式替换内存中的 `ServerConfig`。数据库驱动版本选择、跨进程/跨主机分发、旧连接排空和完整 T5 轮换仍未完成。
 
 本次追加 T4.2 external signer 提交策略绑定：`VerifiedCertificateIssuance` 把 `CertificateRequestPolicy`、已验证 `CsrRequestedExtensions`、可选 expected SPIFFE URI、signer result、public artifact 和 validity window 绑定为一个提交输入。`submit_verified_certificate_issuance` 在调用 `record_verified_issued_certificate` 前检查 signer request 与 policy 的 trust-domain/profile 一致性，调用 `validate_csr_extensions_with_expected_spiffe_uri` 检查 CSR 的 SAN、EKU、KeyUsage、BasicConstraints 和 criticality，并使用 `chrono::Duration` 检查 profile 最大有效期；策略拒绝、上下文不匹配和超时效请求均不启动 external provider 数据库写入。`private_ca_issuance` 纯 Rust 7/7 通过，`cargo check --workspace --all-targets --locked` 和严格 Clippy 通过，两个 OpenSSL PostgreSQL acceptance 已适配新输入结构并完成 no-run 编译。该切片不代表生产 CA/provider、跨主机或服务账户 ACL、Windows named pipe、进程沙箱、KMS/HSM、真实 HTTP 路由或生产信任更新已完成。
 
@@ -329,7 +329,9 @@ IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙�
 
 本次追加 T4.2 external issuance 组合 API：新增 `src/private_ca_external_issuance.rs` 的 `submit_external_certificate_issuance_from_der` 和 `ExternalCertificateIssuanceInput`，统一执行 CSR proof-of-possession/ExtensionRequest 提取、profile policy、证书链与 CSR 扩展绑定，以及已有 external metadata transaction。`tests/private_ca_external_issuance.rs` 2/2 覆盖 malformed CSR 和 policy/chain 负例，均在数据库提交前失败；`private_ca_openssl_signer_postgres_acceptance` 已把 fresh PostgreSQL 17/OpenSSL 的真实成功与 exact replay 路径切换到组合 API，结果 1/1。格式、workspace check 和严格 Clippy 通过。不改变 synthetic 入口，也不代表生产 signer/provider、跨主机权限、HTTP 路由或 KMS/HSM 已验收。
 
-本次追加 T4.2 trust bundle 文件 reload/watcher：`src/mtls_trust_bundle_file.rs` 使用 deny-unknown-fields manifest（version、scope、trust domain、PEM SHA-256、certificate count）和有界文件读取，拒绝 private key/CSR 标签；`reload_trust_bundle_file` 复用 `MachineTrustBundleRuntime::publish`，`watch_trust_bundle_file` 使用 Tokio interval 与 watch shutdown，任何坏版本、scope/domain、摘要、数量或 PEM 更新均不替换旧 snapshot。`tests/mtls_trust_bundle_file_watcher.rs` 2/2 覆盖初始 reload、递增版本、stale/错误 metadata、敏感 PEM 和 clean shutdown；`cargo fmt --all -- --check`、workspace check 和严格 Clippy 通过。该切片不接入数据库、listener、文件 ACL、跨进程/跨主机分发、Windows named pipe、KMS/HSM 或故障恢复。
+本次追加 T4.2 trust bundle 文件 reload/watcher：`src/mtls_trust_bundle_file.rs` 使用 deny-unknown-fields manifest（version、scope、trust domain、PEM SHA-256、certificate count）和有界文件读取，拒绝 private key/CSR 标签；`reload_trust_bundle_file` 复用 `MachineTrustBundleRuntime::publish`，`watch_trust_bundle_file` 使用 Tokio interval 与 watch shutdown，任何坏版本、scope/domain、摘要、数量或 PEM 更新均不替换旧 snapshot。`tests/mtls_trust_bundle_file_watcher.rs` 2/2 覆盖初始 reload、递增版本、stale/错误 metadata、敏感 PEM 和 clean shutdown；`cargo fmt --all -- --check`、workspace check 和严格 Clippy 通过。本切片没有网络端口，端口不适用；不接入数据库、listener、文件 ACL、跨进程/跨主机分发、Windows named pipe、KMS/HSM 或故障恢复。
+
+本次追加 T4.2 file watcher→machine listener 接线：新增 `TrustBundleFileListenerConfig` 和 `watch_trust_bundle_file_and_apply_listener`，先读取并验证 PEM/manifest candidate 及 server certificate/key，再发布 runtime 并调用 `apply_trust_bundle_snapshot_to_listener`。listener apply 失败按 expected version 恢复旧 runtime，旧 listener 配置保持不变；修复 server key 后同一 bundle version 可以重新应用。reload/apply 失败只记录 warn，watch shutdown 或 dropped sender 干净返回，zero interval fail closed。`tests/mtls_trust_bundle_file_listener.rs` 2/2 覆盖 A→B 新连接、A 不被新 listener 返回、敏感错误更新保持 B、shutdown 和坏 key 修复重试；`tests/mtls_trust_bundle_runtime.rs` 4/4 覆盖 guarded snapshot restore。执行 `cargo fmt --all -- --check`、目标测试、workspace check 和严格 Clippy；本切片没有网络端口，端口不适用，不接入数据库、跨进程/跨主机分发、文件 ACL、服务账户、Windows named pipe、KMS/HSM 或生产故障恢复。
 
 ## 11. 当前下一步
 

@@ -135,6 +135,62 @@ fn stale_or_mismatched_publish_keeps_previous_bundle() {
 }
 
 #[test]
+fn restore_snapshot_if_current_rewinds_only_expected_version() {
+    let fixture = Fixture::new();
+    let first = fixture.ca("restore-first");
+    let second = fixture.ca("restore-second");
+    let runtime = MachineTrustBundleRuntime::new();
+    runtime
+        .publish(
+            1,
+            "platform",
+            "example.test",
+            &first,
+            Some(&digest(&first)),
+            Some(1),
+        )
+        .expect("first bundle must publish");
+    let previous = runtime
+        .snapshot()
+        .expect("first snapshot read")
+        .expect("first snapshot exists");
+    runtime
+        .publish(
+            2,
+            "platform",
+            "example.test",
+            &second,
+            Some(&digest(&second)),
+            Some(1),
+        )
+        .expect("second bundle must publish");
+    assert!(runtime
+        .restore_snapshot_if_current(2, Some(previous.clone()))
+        .expect("restore must complete"));
+    assert_eq!(
+        runtime
+            .snapshot()
+            .expect("restored snapshot read")
+            .expect("restored snapshot exists")
+            .metadata
+            .version,
+        1
+    );
+    assert!(!runtime
+        .restore_snapshot_if_current(2, Some(previous))
+        .expect("wrong expected version must be a guarded no-op"));
+    assert_eq!(
+        runtime
+            .snapshot()
+            .expect("snapshot read after guarded no-op")
+            .expect("snapshot remains available")
+            .metadata
+            .version,
+        1
+    );
+}
+
+#[test]
 fn concurrent_snapshots_observe_a_complete_version() {
     let fixture = Fixture::new();
     let pem = fixture.ca("concurrent");
