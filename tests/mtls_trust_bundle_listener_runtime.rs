@@ -11,6 +11,7 @@ use axum::serve::Listener;
 use keylo::{
     machine_mtls_listener::MachineMtlsListener,
     mtls_identity::parse_leaf_uri_san,
+    mtls_trust_bundle_listener_apply::apply_trust_bundle_snapshot_to_listener,
     mtls_trust_bundle_runtime::{MachineTrustBundleRuntime, TrustBundleRuntimeError},
     mtls_trust_bundle_server::build_machine_server_config_from_snapshot,
 };
@@ -39,6 +40,126 @@ use uuid::Uuid;
 
 struct CertificateFixture {
     path: PathBuf,
+}
+
+#[tokio::test]
+async fn apply_published_snapshot_replaces_future_listener_handshakes() {
+    let fixture = CertificateFixture::new();
+    let (server_ca, server_ca_key) = fixture.ca("apply-server");
+    let (server_certificate, server_key) = fixture.leaf(
+        "apply-server",
+        &server_ca,
+        &server_ca_key,
+        "serverAuth",
+        "DNS:localhost",
+    );
+    let (client_ca_a, client_ca_a_key) = fixture.ca("apply-client-a");
+    let (client_a_certificate, client_a_key) = fixture.leaf(
+        "apply-client-a",
+        &client_ca_a,
+        &client_ca_a_key,
+        "clientAuth",
+        "URI:spiffe://example.test/workload/apply-a",
+    );
+    let (client_ca_b, client_ca_b_key) = fixture.ca("apply-client-b");
+    let (client_b_certificate, client_b_key) = fixture.leaf(
+        "apply-client-b",
+        &client_ca_b,
+        &client_ca_b_key,
+        "clientAuth",
+        "URI:spiffe://example.test/workload/apply-b",
+    );
+    let client_a_pem = fs::read(&client_ca_a).expect("read client A bundle");
+    let client_b_pem = fs::read(&client_ca_b).expect("read client B bundle");
+    let runtime = MachineTrustBundleRuntime::new();
+    runtime
+        .publish(
+            1,
+            "machine",
+            "example.test",
+            &client_a_pem,
+            Some(&bundle_digest(&client_a_pem)),
+            Some(1),
+        )
+        .expect("initial snapshot must publish");
+    let snapshot = runtime
+        .snapshot()
+        .expect("snapshot read")
+        .expect("snapshot exists");
+    let initial_config =
+        build_machine_server_config_from_snapshot(&server_certificate, &server_key, &snapshot)
+            .expect("initial config must build");
+    let listener = MachineMtlsListener::bind("127.0.0.1:0".parse().unwrap(), initial_config)
+        .await
+        .expect("listener must bind");
+    let address = listener.local_addr().expect("listener address");
+    let mut listener = listener;
+
+    let applied = apply_trust_bundle_snapshot_to_listener(
+        &runtime,
+        &server_certificate,
+        &server_key,
+        &listener,
+    )
+    .expect("initial snapshot apply must succeed");
+    assert_eq!(applied.version, 1);
+    let client_a_task = tokio::spawn({
+        let ca = server_ca.clone();
+        let certificate = client_a_certificate.clone();
+        let key = client_a_key.clone();
+        async move { connect_client(address, &ca, &certificate, &key).await }
+    });
+    let (_server_a, _) = timeout(Duration::from_secs(2), listener.accept())
+        .await
+        .expect("listener must accept client A");
+    client_a_task
+        .await
+        .expect("client A task must not panic")
+        .expect("client A must connect before replacement");
+
+    runtime
+        .publish(
+            2,
+            "machine",
+            "example.test",
+            &client_b_pem,
+            Some(&bundle_digest(&client_b_pem)),
+            Some(1),
+        )
+        .expect("replacement snapshot must publish");
+    let applied = apply_trust_bundle_snapshot_to_listener(
+        &runtime,
+        &server_certificate,
+        &server_key,
+        &listener,
+    )
+    .expect("replacement snapshot apply must succeed");
+    assert_eq!(applied.version, 2);
+
+    let accept_task = tokio::spawn(async move { listener.accept().await });
+    let _old_client =
+        connect_client(address, &server_ca, &client_a_certificate, &client_a_key).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        !accept_task.is_finished(),
+        "old client CA must not be returned by the listener after apply"
+    );
+    let client_b = connect_client(address, &server_ca, &client_b_certificate, &client_b_key)
+        .await
+        .expect("new client CA must be accepted after apply");
+    let (_server_b, remote_b) = timeout(Duration::from_secs(2), accept_task)
+        .await
+        .expect("listener must accept client B")
+        .expect("listener task must not panic");
+    assert_eq!(
+        remote_b
+            .connection_info()
+            .expect("client B must carry connection info")
+            .candidate()
+            .canonical_uri(),
+        "spiffe://example.test/workload/apply-b"
+    );
+    drop(client_b);
 }
 
 impl CertificateFixture {
