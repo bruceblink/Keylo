@@ -36,6 +36,21 @@ bidirectional I/O and distinct connection identities, and rejects an unrelated
 client CA and an invalid URI SAN. It removes temporary certificates, runtime
 files, containers, and volumes after success or failure.
 
+Run the PostgreSQL metadata scope acceptance with an isolated PostgreSQL 17
+database:
+
+```sh
+TEST_DATABASE_URL=postgres://<user>:<password>@127.0.0.1:<port>/<database> \
+  cargo test --locked --test spire_metadata_scope_acceptance -- --ignored --nocapture
+```
+
+The Rust acceptance stores trust-bundle metadata for platform and two
+organizations. It verifies exact platform and organization scope selection,
+rejects an incorrect trust domain, organization, or version, and keeps the
+current runtime snapshot after each failed selection. It generates temporary
+OpenSSL bundles and removes them after the test. The same isolated PostgreSQL
+17 database was used for two consecutive successful runs.
+
 Basic fixture inspection commands from this directory:
 
 ```sh
