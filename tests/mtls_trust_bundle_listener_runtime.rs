@@ -9,6 +9,10 @@
 
 use axum::serve::Listener;
 use keylo::{
+    machine_connection::{
+        MachineConnectionIdentity, MachineConnectionState, MachineRevocationResult,
+    },
+    machine_connection_runtime::MachineConnectionRuntime,
     machine_mtls_listener::MachineMtlsListener,
     mtls_identity::parse_leaf_uri_san,
     mtls_trust_bundle_listener_apply::apply_trust_bundle_snapshot_to_listener,
@@ -28,7 +32,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -531,5 +535,218 @@ async fn trust_snapshot_replacement_changes_future_machine_handshakes() {
         .await
         .expect("old connection remains readable");
     assert_eq!(&retained_data, b"after");
+    drop(client_b);
+}
+
+#[tokio::test]
+async fn trust_rotation_and_revocation_drain_keep_connection_boundaries() {
+    let fixture = CertificateFixture::new();
+    let (server_ca, server_ca_key) = fixture.ca("combined-server");
+    let (server_certificate, server_key) = fixture.leaf(
+        "combined-server",
+        &server_ca,
+        &server_ca_key,
+        "serverAuth",
+        "DNS:localhost",
+    );
+    let (client_ca_a, client_ca_a_key) = fixture.ca("combined-client-a");
+    let (client_a_certificate, client_a_key) = fixture.leaf(
+        "combined-client-a",
+        &client_ca_a,
+        &client_ca_a_key,
+        "clientAuth",
+        "URI:spiffe://example.test/workload/combined-a",
+    );
+    let (client_ca_b, client_ca_b_key) = fixture.ca("combined-client-b");
+    let (client_b_certificate, client_b_key) = fixture.leaf(
+        "combined-client-b",
+        &client_ca_b,
+        &client_ca_b_key,
+        "clientAuth",
+        "URI:spiffe://example.test/workload/combined-b",
+    );
+    let client_a_pem = fs::read(&client_ca_a).expect("read client A CA bundle");
+    let client_b_pem = fs::read(&client_ca_b).expect("read client B CA bundle");
+    let trust_runtime = MachineTrustBundleRuntime::new();
+    trust_runtime
+        .publish(
+            1,
+            "machine",
+            "example.test",
+            &client_a_pem,
+            Some(&bundle_digest(&client_a_pem)),
+            Some(1),
+        )
+        .expect("initial trust bundle must publish");
+    let snapshot = trust_runtime
+        .snapshot()
+        .expect("initial snapshot read")
+        .expect("initial snapshot exists");
+    let initial_config =
+        build_machine_server_config_from_snapshot(&server_certificate, &server_key, &snapshot)
+            .expect("initial machine server config must build");
+    let machine_runtime = MachineConnectionRuntime::new();
+    let listener = MachineMtlsListener::bind_with_runtime(
+        "127.0.0.1:0".parse().expect("loopback address"),
+        initial_config,
+        machine_runtime.clone(),
+    )
+    .await
+    .expect("machine listener must bind");
+    let address = listener.local_addr().expect("listener address");
+    let mut listener = listener;
+
+    let client_a_task = tokio::spawn({
+        let server_ca = server_ca.clone();
+        let certificate = client_a_certificate.clone();
+        let key = client_a_key.clone();
+        async move { connect_client(address, &server_ca, &certificate, &key).await }
+    });
+    let (mut server_a, remote_a) = timeout(Duration::from_secs(2), listener.accept())
+        .await
+        .expect("listener must accept client A");
+    let mut client_a = client_a_task
+        .await
+        .expect("client A task must not panic")
+        .expect("client A must complete initial handshake");
+    client_a.write_all(b"before").await.expect("client A write");
+    let mut before = [0_u8; 6];
+    server_a
+        .read_exact(&mut before)
+        .await
+        .expect("server A must read before rotation");
+    assert_eq!(&before, b"before");
+
+    let old_connection_id = remote_a
+        .connection_id()
+        .expect("accepted client A must have a connection ID")
+        .to_owned();
+    let old_info = remote_a
+        .connection_info()
+        .expect("accepted client A must have connection info")
+        .clone();
+    let old_identity = MachineConnectionIdentity::new(
+        old_info.candidate().canonical_uri(),
+        old_info.leaf_certificate_sha256(),
+    )
+    .expect("client A identity must be valid");
+    let old_lease = machine_runtime
+        .begin_request(&old_connection_id, old_identity)
+        .expect("client A request must be admitted");
+
+    trust_runtime
+        .publish(
+            2,
+            "machine",
+            "example.test",
+            &client_b_pem,
+            Some(&bundle_digest(&client_b_pem)),
+            Some(1),
+        )
+        .expect("replacement trust bundle must publish");
+    let applied = apply_trust_bundle_snapshot_to_listener(
+        &trust_runtime,
+        &server_certificate,
+        &server_key,
+        &listener,
+    )
+    .expect("replacement trust bundle must apply");
+    assert_eq!(applied.version, 2);
+
+    client_a
+        .write_all(b"retained")
+        .await
+        .expect("old client must remain writable after rotation");
+    let mut retained = [0_u8; 8];
+    server_a
+        .read_exact(&mut retained)
+        .await
+        .expect("old server stream must remain readable after rotation");
+    assert_eq!(&retained, b"retained");
+
+    let accept_task = tokio::spawn(async move { listener.accept().await });
+    let _old_handshake = timeout(
+        Duration::from_secs(2),
+        connect_client(address, &server_ca, &client_a_certificate, &client_a_key),
+    )
+    .await
+    .expect("old handshake must terminate after rotation");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        !accept_task.is_finished(),
+        "old client CA must not be accepted after rotation"
+    );
+    let client_b = connect_client(address, &server_ca, &client_b_certificate, &client_b_key)
+        .await
+        .expect("new client CA must be accepted after rotation");
+    let (_server_b, remote_b) = timeout(Duration::from_secs(2), accept_task)
+        .await
+        .expect("listener must accept client B")
+        .expect("listener task must not panic");
+    assert_eq!(
+        remote_b
+            .connection_info()
+            .expect("client B must carry connection info")
+            .candidate()
+            .canonical_uri(),
+        "spiffe://example.test/workload/combined-b"
+    );
+    let new_connection_id = remote_b
+        .connection_id()
+        .expect("accepted client B must have a connection ID")
+        .to_owned();
+    let new_info = remote_b
+        .connection_info()
+        .expect("accepted client B must have connection info")
+        .clone();
+    let new_identity = MachineConnectionIdentity::new(
+        new_info.candidate().canonical_uri(),
+        new_info.leaf_certificate_sha256(),
+    )
+    .expect("client B identity must be valid");
+    let new_lease = machine_runtime
+        .begin_request(&new_connection_id, new_identity.clone())
+        .expect("client B request must be admitted");
+    drop(new_lease);
+
+    let started = Instant::now();
+    let revocation = machine_runtime
+        .revoke_certificate(old_info.leaf_certificate_sha256(), Duration::from_secs(1))
+        .expect("old certificate revocation must apply");
+    let elapsed = started.elapsed();
+    eprintln!(
+        "combined_rotation_revocation_elapsed_ms={}",
+        elapsed.as_secs_f64() * 1000.0
+    );
+    assert_eq!(
+        revocation,
+        MachineRevocationResult::Applied {
+            affected_connections: 1,
+            draining_connections: 1,
+        }
+    );
+    assert_eq!(
+        machine_runtime
+            .state(&old_connection_id)
+            .expect("old connection must remain while request drains"),
+        MachineConnectionState::Draining
+    );
+    assert_eq!(
+        machine_runtime
+            .state(&new_connection_id)
+            .expect("new connection must remain active"),
+        MachineConnectionState::Active
+    );
+    drop(old_lease);
+    assert_eq!(
+        machine_runtime
+            .state(&old_connection_id)
+            .expect("revoked connection must remain observable"),
+        MachineConnectionState::Revoked
+    );
+    let new_lease = machine_runtime
+        .begin_request(&new_connection_id, new_identity)
+        .expect("new certificate connection must remain usable");
+    drop(new_lease);
     drop(client_b);
 }
