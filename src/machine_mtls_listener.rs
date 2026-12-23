@@ -137,6 +137,42 @@ pub struct MachineMtlsListener {
     runtime: Option<MachineConnectionRuntime>,
 }
 
+/// Cloneable handle for replacing the TLS configuration used by future
+/// machine listener handshakes.
+///
+/// The handle shares only the listener acceptor state. It does not own the
+/// TCP listener, accept connections, close established streams, or grant
+/// machine authorization. This lets a lifecycle task prepare a replacement
+/// configuration without taking ownership of the Axum listener.
+#[derive(Clone)]
+pub struct MachineMtlsListenerConfigHandle {
+    acceptor: Arc<RwLock<TlsAcceptor>>,
+}
+
+impl fmt::Debug for MachineMtlsListenerConfigHandle {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("MachineMtlsListenerConfigHandle")
+            .finish_non_exhaustive()
+    }
+}
+
+impl MachineMtlsListenerConfigHandle {
+    /// Replace the configuration used by future TLS handshakes.
+    pub fn replace_server_config(
+        &self,
+        server_config: Arc<ServerConfig>,
+    ) -> Result<(), MachineMtlsListenerError> {
+        let mut acceptor = self
+            .acceptor
+            .write()
+            .map_err(|_| MachineMtlsListenerError::AcceptorStateUnavailable)?;
+        *acceptor = TlsAcceptor::from(server_config);
+        tracing::info!("machine mTLS server configuration replaced for new connections");
+        Ok(())
+    }
+}
+
 impl fmt::Debug for MachineMtlsListener {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -188,6 +224,13 @@ impl MachineMtlsListener {
         ))
     }
 
+    /// Return a cloneable handle for future configuration replacement.
+    pub fn config_handle(&self) -> MachineMtlsListenerConfigHandle {
+        MachineMtlsListenerConfigHandle {
+            acceptor: Arc::clone(&self.acceptor),
+        }
+    }
+
     /// Replace the server configuration used for future TLS handshakes.
     ///
     /// The operation is explicit. It does not read files, query the database,
@@ -198,13 +241,7 @@ impl MachineMtlsListener {
         &self,
         server_config: Arc<ServerConfig>,
     ) -> Result<(), MachineMtlsListenerError> {
-        let mut acceptor = self
-            .acceptor
-            .write()
-            .map_err(|_| MachineMtlsListenerError::AcceptorStateUnavailable)?;
-        *acceptor = TlsAcceptor::from(server_config);
-        tracing::info!("machine mTLS server configuration replaced for new connections");
-        Ok(())
+        self.config_handle().replace_server_config(server_config)
     }
 
     /// Return the underlying TCP listener address.
