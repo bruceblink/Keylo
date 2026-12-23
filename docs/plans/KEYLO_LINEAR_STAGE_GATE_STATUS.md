@@ -1,6 +1,6 @@
 # Keylo 线性阶段验收状态
 
-2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前文档 HEAD 为 `a14334f`，源码功能基线为 `c170230`，`main` 与 `origin/main` 已同步到 `a14334f`。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40 适配器已实现，但 `tests/private_ca_signer_execution.rs` 普通执行测试 6/6 通过；新增 `tests/private_ca_signer_issuance_acceptance.rs` 的 1 个显式 ignored fresh PostgreSQL 17 acceptance，覆盖 pending→issued、exact replay、serial/digest mismatch、wrong peer 和 public metadata allowlist；当前 `TEST_DATABASE_URL` 未提供，数据库验收未执行，因此 T5.40 仍为实施中。T5.41+、T6、T7 尚未开始；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
+2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前文档 HEAD 为 `a14334f`，源码功能基线为 `c170230`，`main` 与 `origin/main` 已同步到 `a14334f`。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成。普通 execution 测试 6/6，private_ca_signer_issuance_acceptance.rs 的 fresh PostgreSQL 17 ignored acceptance 1/1 通过，容器 postgres:17-alpine host 55441，覆盖 pending→issued、exact replay、serial/digest mismatch、wrong peer 和 public metadata allowlist。下一步为 T5.42 failure and transaction matrix。T5.41+、T6、T7 尚未开始；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
 
 ## 术语和状态规则
 
