@@ -1,12 +1,13 @@
 use anyhow::{bail, Result};
+use chrono::{Duration, NaiveDateTime};
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use crate::models::{
-    CertificateEnrollment, CertificateOrder, CertificateProfile, CertificateRevocation,
-    CreateCertificateOrderParams, CreateCertificateProfileParams, CreateEnrollmentParams,
-    CreateTrustDomainParams, IssuedCertificate, IssuerProvider, RecordCertificateParams,
-    RegisterIssuerProviderParams, RevokeCertificateParams, TrustDomain,
+    CertificateEnrollment, CertificateOrder, CertificateProfile, CertificateRenewalCandidate,
+    CertificateRevocation, CreateCertificateOrderParams, CreateCertificateProfileParams,
+    CreateEnrollmentParams, CreateTrustDomainParams, IssuedCertificate, IssuerProvider,
+    RecordCertificateParams, RegisterIssuerProviderParams, RevokeCertificateParams, TrustDomain,
     CERTIFICATE_ORDER_STATUS_ISSUED, CERTIFICATE_PROFILE_STATUS_ACTIVE, CERTIFICATE_STATUS_REVOKED,
     TRUST_DOMAIN_STATUS_DISABLED,
 };
@@ -52,6 +53,7 @@ const ISSUER_COLUMNS: &str = "id, tenant_id, organization_id, trust_domain_id, n
 const ENROLLMENT_COLUMNS: &str = "id, tenant_id, organization_id, trust_domain_id, profile_id, issuer_provider_id, subject, idempotency_key, status, created_at, updated_at";
 const ORDER_COLUMNS: &str = "id, tenant_id, organization_id, enrollment_id, trust_domain_id, profile_id, issuer_provider_id, request_digest, idempotency_key, status, created_at, updated_at";
 const CERTIFICATE_COLUMNS: &str = "id, tenant_id, organization_id, order_id, trust_domain_id, profile_id, serial_number, certificate_sha256, subject, status, not_before, not_after, created_at, updated_at";
+const RENEWAL_CANDIDATE_COLUMNS: &str = "certificate.id, certificate.tenant_id, certificate.organization_id, certificate.order_id, certificate.trust_domain_id, certificate.profile_id, certificate.serial_number, certificate.certificate_sha256, certificate.subject, certificate.not_before, certificate.not_after";
 const REVOCATION_COLUMNS: &str =
     "id, tenant_id, organization_id, certificate_id, reason, revoked_at, created_at";
 
@@ -473,6 +475,52 @@ pub async fn get_issued_certificate(pool: &PgPool, id: &str) -> Result<Option<Is
     .await?;
     transaction.commit().await?;
     Ok(row)
+}
+
+/// List issued certificates that are within a bounded renewal window.
+///
+/// The query runs in explicit Global scope because a background renewal task
+/// must inspect all tenant rows. It returns only currently issued, currently
+/// valid and not-revoked metadata, in stable expiry order, with an upper
+/// result limit. It does not enqueue work or contact a signer.
+pub async fn list_certificates_due_for_renewal(
+    pool: &PgPool,
+    as_of: NaiveDateTime,
+    renew_before: Duration,
+    limit: i64,
+) -> Result<Vec<CertificateRenewalCandidate>> {
+    if renew_before < Duration::zero() {
+        bail!("private_ca_renewal_window_invalid");
+    }
+    if !(1..=1000).contains(&limit) {
+        bail!("private_ca_renewal_limit_invalid");
+    }
+    let cutoff = as_of
+        .checked_add_signed(renew_before)
+        .ok_or_else(|| anyhow::anyhow!("private_ca_renewal_window_invalid"))?;
+    let mut transaction = global_transaction(pool).await?;
+    let rows = sqlx::query_as::<_, CertificateRenewalCandidate>(sqlx::AssertSqlSafe(format!(
+        "SELECT {RENEWAL_CANDIDATE_COLUMNS}
+         FROM issued_certificates AS certificate
+         WHERE certificate.status = 'issued'
+           AND certificate.not_before <= $1
+           AND certificate.not_after > $1
+           AND certificate.not_after <= $2
+           AND NOT EXISTS (
+               SELECT 1
+               FROM certificate_revocations AS revocation
+               WHERE revocation.certificate_id = certificate.id
+           )
+         ORDER BY certificate.not_after ASC, certificate.id ASC
+         LIMIT $3"
+    )))
+    .bind(as_of)
+    .bind(cutoff)
+    .bind(limit)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(rows)
 }
 
 pub async fn revoke_certificate(

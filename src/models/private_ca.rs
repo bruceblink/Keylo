@@ -159,6 +159,26 @@ pub struct IssuedCertificate {
     pub updated_at: NaiveDateTime,
 }
 
+/// One issued certificate that is eligible for a later renewal task.
+///
+/// The query that creates this value has already applied the issued status,
+/// validity window, revocation and ordering rules. The row remains metadata
+/// only; it does not contain a certificate or private key.
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct CertificateRenewalCandidate {
+    pub id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub order_id: String,
+    pub trust_domain_id: String,
+    pub profile_id: String,
+    pub serial_number: String,
+    pub certificate_sha256: String,
+    pub subject: String,
+    pub not_before: NaiveDateTime,
+    pub not_after: NaiveDateTime,
+}
+
 #[derive(Clone, Copy)]
 pub struct RecordCertificateParams<'a> {
     pub order_id: &'a str,
