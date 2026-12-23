@@ -34,6 +34,14 @@ pub const PRIVATE_CA_CRL_METADATA_INVALID: &str = "private_ca_crl_metadata_inval
 /// Stable error returned when the enqueue actor is empty or unsafe.
 pub const PRIVATE_CA_CRL_ACTOR_INVALID: &str = "private_ca_crl_actor_invalid";
 
+/// Stable error returned when a queued CRL refresh task no longer matches the
+/// current trust-domain snapshot.
+pub const PRIVATE_CA_CRL_TASK_STALE: &str = "private_ca_crl_task_stale";
+
+/// Stable error returned when the live CRL snapshot cannot be queried or
+/// canonicalized for task revalidation.
+pub const PRIVATE_CA_CRL_REVALIDATION_FAILED: &str = "private_ca_crl_revalidation_failed";
+
 /// Stable fallback error for scheduler failures outside the known classes.
 pub const PRIVATE_CA_CRL_ENQUEUE_FAILED: &str = "private_ca_crl_enqueue_failed";
 
@@ -66,6 +74,66 @@ pub enum PrivateCaCrlRefreshTaskError {
         code: &'static str,
         source: AnyhowError,
     },
+}
+
+/// Stable failure classification for the metadata-only preparation boundary.
+///
+/// Metadata errors and stale snapshots are permanent task failures. A live
+/// database failure remains a separate category so a caller can retry it
+/// without treating an infrastructure fault as stale task metadata.
+#[derive(Debug)]
+pub enum PrivateCaCrlRefreshTaskPreparationError {
+    MetadataInvalid,
+    Stale,
+    RevalidationFailed(AnyhowError),
+}
+
+impl PrivateCaCrlRefreshTaskPreparationError {
+    /// Return the stable scheduler error code for this classification.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::MetadataInvalid => PRIVATE_CA_CRL_METADATA_INVALID,
+            Self::Stale => PRIVATE_CA_CRL_TASK_STALE,
+            Self::RevalidationFailed(_) => PRIVATE_CA_CRL_REVALIDATION_FAILED,
+        }
+    }
+
+    /// Only a database or query failure is retryable by a scheduler caller.
+    pub const fn is_retryable(&self) -> bool {
+        matches!(self, Self::RevalidationFailed(_))
+    }
+}
+
+impl fmt::Display for PrivateCaCrlRefreshTaskPreparationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.code())
+    }
+}
+
+impl Error for PrivateCaCrlRefreshTaskPreparationError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::RevalidationFailed(error) => Some(error.root_cause()),
+            Self::MetadataInvalid | Self::Stale => None,
+        }
+    }
+}
+
+/// Keep the direct revalidation result stable while preserving the database
+/// error as its source for logs and diagnostics.
+#[derive(Debug)]
+struct PrivateCaCrlRevalidationFailed(AnyhowError);
+
+impl fmt::Display for PrivateCaCrlRevalidationFailed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(PRIVATE_CA_CRL_REVALIDATION_FAILED)
+    }
+}
+
+impl Error for PrivateCaCrlRevalidationFailed {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(self.0.root_cause())
+    }
 }
 
 impl PrivateCaCrlRefreshTaskError {
@@ -114,6 +182,15 @@ pub fn parse_private_ca_crl_refresh_task_input(
     Ok(metadata)
 }
 
+/// Parse task input and classify malformed metadata for the preparation
+/// boundary. This synchronous step performs no database work.
+pub fn validate_private_ca_crl_refresh_task_input(
+    input: &Value,
+) -> Result<PrivateCaCrlRefreshTaskMetadata, PrivateCaCrlRefreshTaskPreparationError> {
+    parse_private_ca_crl_refresh_task_input(input)
+        .map_err(|_| PrivateCaCrlRefreshTaskPreparationError::MetadataInvalid)
+}
+
 fn validate_metadata(
     metadata: &PrivateCaCrlRefreshTaskMetadata,
 ) -> Result<(), PrivateCaCrlRefreshTaskError> {
@@ -139,6 +216,17 @@ fn is_sha256(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn revalidation_failed(source: AnyhowError) -> AnyhowError {
+    AnyhowError::new(PrivateCaCrlRevalidationFailed(source))
+}
+
+fn is_stale_domain_error(error: &AnyhowError) -> bool {
+    matches!(
+        error.root_cause().to_string().as_str(),
+        "private_ca_trust_domain_not_active" | "private_ca_trust_domain_id_invalid"
+    )
 }
 
 fn metadata_from_snapshot(
@@ -181,6 +269,60 @@ pub fn private_ca_crl_refresh_idempotency_key(
         "private-ca-crl:{}:{}",
         metadata.trust_domain_id, metadata.snapshot_sha256
     ))
+}
+
+/// Revalidate parsed CRL refresh metadata against the current database
+/// snapshot for its trust domain.
+///
+/// The query returns metadata only. A task is accepted only when the current
+/// trust-domain ID/name, Tenant/Organization scope, canonical snapshot digest
+/// and revoked-entry count all match the queued metadata. Missing or disabled
+/// domains and any mismatch are stale. Database/query failures are kept as a
+/// separate stable revalidation error.
+pub async fn revalidate_private_ca_crl_refresh_task(
+    pool: &PgPool,
+    metadata: &PrivateCaCrlRefreshTaskMetadata,
+) -> anyhow::Result<CertificateRevocationListSnapshot> {
+    let current_snapshot = match db::list_certificate_revocation_list_snapshot(
+        pool,
+        &metadata.trust_domain_id,
+    )
+    .await
+    {
+        Ok(snapshot) => snapshot,
+        Err(error) if is_stale_domain_error(&error) => {
+            return Err(anyhow::anyhow!(PRIVATE_CA_CRL_TASK_STALE));
+        }
+        Err(error) => return Err(revalidation_failed(error)),
+    };
+
+    let current_metadata = metadata_from_snapshot(&current_snapshot)
+        .map_err(|error| revalidation_failed(AnyhowError::new(error)))?;
+    if *metadata != current_metadata {
+        return Err(anyhow::anyhow!(PRIVATE_CA_CRL_TASK_STALE));
+    }
+    Ok(current_snapshot)
+}
+
+/// Prepare one queued CRL refresh task for a future executor boundary.
+///
+/// This function only parses task input and revalidates the current metadata
+/// snapshot. It does not claim or update a scheduler task, generate or sign a
+/// CRL, call a CA, or read certificate bytes, PEM, CSR or private keys.
+pub async fn prepare_private_ca_crl_refresh_task(
+    pool: &PgPool,
+    input: &Value,
+) -> Result<CertificateRevocationListSnapshot, PrivateCaCrlRefreshTaskPreparationError> {
+    let metadata = validate_private_ca_crl_refresh_task_input(input)?;
+    revalidate_private_ca_crl_refresh_task(pool, &metadata)
+        .await
+        .map_err(|error| {
+            if error.root_cause().to_string() == PRIVATE_CA_CRL_TASK_STALE {
+                PrivateCaCrlRefreshTaskPreparationError::Stale
+            } else {
+                PrivateCaCrlRefreshTaskPreparationError::RevalidationFailed(error)
+            }
+        })
 }
 
 fn normalize_actor(actor: &str) -> Result<String, PrivateCaCrlRefreshTaskError> {
