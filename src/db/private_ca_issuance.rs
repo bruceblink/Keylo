@@ -45,6 +45,7 @@ pub async fn record_synthetic_issued_certificate(
             certificate_sha256,
             not_before,
             not_after,
+            expected_profile_type: None,
         },
         "synthetic",
     )
@@ -61,24 +62,10 @@ pub(crate) async fn record_verified_issued_certificate(
     pool: &PgPool,
     sign_request: &CertificateSignRequest,
     verified_request: &VerifiedCertificateRequest,
-    serial_number: &str,
-    certificate_sha256: &str,
-    not_before: NaiveDateTime,
-    not_after: NaiveDateTime,
+    values: IssuanceValues<'_>,
 ) -> Result<IssuedCertificate> {
-    record_issued_certificate_for_provider(
-        pool,
-        sign_request,
-        verified_request,
-        IssuanceValues {
-            serial_number,
-            certificate_sha256,
-            not_before,
-            not_after,
-        },
-        "external",
-    )
-    .await
+    record_issued_certificate_for_provider(pool, sign_request, verified_request, values, "external")
+        .await
 }
 
 async fn record_issued_certificate_for_provider(
@@ -109,7 +96,7 @@ async fn record_issued_certificate_for_provider(
     ensure_open_order(&order)?;
     ensure_no_pending_certificate(&mut transaction, &order.id).await?;
     let parent = load_parent(&mut transaction, &order.enrollment_id).await?;
-    validate_parent(&order, &parent, &input)?;
+    validate_parent(&order, &parent, &input, values.expected_profile_type)?;
     let provider_id = order
         .issuer_provider_id
         .as_deref()
@@ -121,11 +108,12 @@ async fn record_issued_certificate_for_provider(
     Ok(row)
 }
 
-struct IssuanceValues<'a> {
-    serial_number: &'a str,
-    certificate_sha256: &'a str,
-    not_before: NaiveDateTime,
-    not_after: NaiveDateTime,
+pub(crate) struct IssuanceValues<'a> {
+    pub(crate) serial_number: &'a str,
+    pub(crate) certificate_sha256: &'a str,
+    pub(crate) not_before: NaiveDateTime,
+    pub(crate) not_after: NaiveDateTime,
+    pub(crate) expected_profile_type: Option<&'a str>,
 }
 
 struct IssuanceInput {
@@ -255,6 +243,7 @@ struct ParentContext {
     enrollment_profile_id: String,
     enrollment_provider_id: Option<String>,
     profile_status: String,
+    profile_type: String,
     profile_tenant_id: Option<String>,
     profile_organization_id: Option<String>,
     profile_trust_domain_id: String,
@@ -277,6 +266,7 @@ async fn load_parent(
                 enrollment.profile_id AS enrollment_profile_id,
                 enrollment.issuer_provider_id AS enrollment_provider_id,
                 profile.status AS profile_status,
+                profile.profile_type AS profile_type,
                 profile.tenant_id AS profile_tenant_id,
                 profile.organization_id AS profile_organization_id,
                 profile.trust_domain_id AS profile_trust_domain_id,
@@ -303,6 +293,7 @@ async fn load_parent(
         enrollment_profile_id: row.get("enrollment_profile_id"),
         enrollment_provider_id: row.get("enrollment_provider_id"),
         profile_status: row.get("profile_status"),
+        profile_type: row.get("profile_type"),
         profile_tenant_id: row.get("profile_tenant_id"),
         profile_organization_id: row.get("profile_organization_id"),
         profile_trust_domain_id: row.get("profile_trust_domain_id"),
@@ -317,6 +308,7 @@ fn validate_parent(
     order: &CertificateOrder,
     parent: &ParentContext,
     input: &IssuanceInput,
+    expected_profile_type: Option<&str>,
 ) -> Result<()> {
     if order.tenant_id != parent.enrollment_tenant_id
         || order.organization_id != parent.enrollment_organization_id
@@ -335,6 +327,14 @@ fn validate_parent(
         || parent.domain_organization_id != order.organization_id
     {
         bail!("private_ca_issuance_order_binding_mismatch:parent_context");
+    }
+    if let Some(expected_profile_type) = expected_profile_type {
+        if !parent
+            .profile_type
+            .eq_ignore_ascii_case(expected_profile_type)
+        {
+            bail!("private_ca_issuance_order_binding_mismatch:profile_type");
+        }
     }
     Ok(())
 }

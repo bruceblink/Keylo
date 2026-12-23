@@ -97,6 +97,7 @@ async fn real_openssl_external_submission_rejects_cross_scope_context() -> anyho
         &scope.wrong_domain_policy,
         &evidence,
         "cross trust-domain external submission",
+        None,
     )
     .await?;
     let wrong_profile_request = CertificateSignRequest::new(
@@ -113,6 +114,17 @@ async fn real_openssl_external_submission_rejects_cross_scope_context() -> anyho
         &scope.wrong_profile_policy,
         &evidence,
         "cross-profile external submission",
+        None,
+    )
+    .await?;
+    assert_scope_rejected(
+        &pool,
+        &scope.profile_type_mismatch_order,
+        &scope.profile_type_mismatch_request,
+        &scope.profile_type_mismatch_policy,
+        &evidence,
+        "profile type policy mismatch",
+        Some("profile_type"),
     )
     .await?;
     let issued = submit_valid(&pool, &scope, &evidence).await?;
@@ -132,6 +144,9 @@ struct ScopeObjects {
     policy: CertificateRequestPolicy,
     wrong_domain_policy: CertificateRequestPolicy,
     wrong_profile_policy: CertificateRequestPolicy,
+    profile_type_mismatch_order: CertificateOrder,
+    profile_type_mismatch_request: CertificateSignRequest,
+    profile_type_mismatch_policy: CertificateRequestPolicy,
 }
 
 struct OpenSslMaterial {
@@ -203,9 +218,11 @@ async fn create_scope_objects(
         },
     )
     .await?;
-    let profile = create_active_profile(pool, &domain.id, "openssl-scope-leaf").await?;
+    let profile = create_active_profile(pool, &domain.id, "openssl-scope-leaf", "server").await?;
     let wrong_profile =
-        create_active_profile(pool, &wrong_domain.id, "openssl-wrong-scope-leaf").await?;
+        create_active_profile(pool, &wrong_domain.id, "openssl-wrong-scope-leaf", "server").await?;
+    let profile_type_mismatch =
+        create_active_profile(pool, &domain.id, "openssl-profile-type-mismatch", "machine").await?;
     let provider = db::register_issuer_provider(
         pool,
         RegisterIssuerProviderParams {
@@ -216,24 +233,24 @@ async fn create_scope_objects(
         },
     )
     .await?;
-    let enrollment = db::create_enrollment(
+    let order = create_order(
         pool,
-        CreateEnrollmentParams {
-            trust_domain_id: &domain.id,
-            profile_id: &profile.id,
-            issuer_provider_id: Some(&provider.id),
-            subject: verified.subject(),
-            idempotency_key: &format!("openssl-scope-enrollment-{suffix}"),
-        },
+        &domain.id,
+        &profile.id,
+        &provider.id,
+        verified,
+        &suffix,
+        "scope",
     )
     .await?;
-    let order = db::create_certificate_order(
+    let profile_type_mismatch_order = create_order(
         pool,
-        CreateCertificateOrderParams {
-            enrollment_id: &enrollment.id,
-            request_digest: verified.request_sha256(),
-            idempotency_key: &format!("openssl-scope-order-{suffix}"),
-        },
+        &domain.id,
+        &profile_type_mismatch.id,
+        &provider.id,
+        verified,
+        &suffix,
+        "profile-type",
     )
     .await?;
     let sign_request = CertificateSignRequest::new(
@@ -243,6 +260,14 @@ async fn create_scope_objects(
         verified.subject(),
         verified.public_key_sha256(),
     )?;
+    let profile_type_mismatch_request = CertificateSignRequest::new(
+        &domain.name,
+        &profile_type_mismatch.id,
+        &profile_type_mismatch_order.id,
+        verified.subject(),
+        verified.public_key_sha256(),
+    )?;
+    let profile_type_mismatch_policy = policy(&domain.name, &profile_type_mismatch.id);
     Ok(ScopeObjects {
         policy: policy(&domain.name, &profile.id),
         wrong_domain_policy: policy(&wrong_domain.name, &profile.id),
@@ -253,6 +278,9 @@ async fn create_scope_objects(
         wrong_profile,
         order,
         sign_request,
+        profile_type_mismatch_order,
+        profile_type_mismatch_request,
+        profile_type_mismatch_policy,
     })
 }
 
@@ -260,6 +288,7 @@ async fn create_active_profile(
     pool: &PgPool,
     trust_domain_id: &str,
     name: &str,
+    profile_type: &str,
 ) -> anyhow::Result<CertificateProfile> {
     let profile = db::create_certificate_profile(
         pool,
@@ -267,7 +296,7 @@ async fn create_active_profile(
             trust_domain_id,
             name,
             version: 1,
-            profile_type: "server",
+            profile_type,
         },
     )
     .await?;
@@ -275,6 +304,37 @@ async fn create_active_profile(
         .await?
         .expect("profile must activate");
     Ok(profile)
+}
+
+async fn create_order(
+    pool: &PgPool,
+    trust_domain_id: &str,
+    profile_id: &str,
+    provider_id: &str,
+    verified: &VerifiedCertificateRequest,
+    suffix: &str,
+    label: &str,
+) -> anyhow::Result<CertificateOrder> {
+    let enrollment = db::create_enrollment(
+        pool,
+        CreateEnrollmentParams {
+            trust_domain_id,
+            profile_id,
+            issuer_provider_id: Some(provider_id),
+            subject: verified.subject(),
+            idempotency_key: &format!("openssl-{label}-enrollment-{suffix}"),
+        },
+    )
+    .await?;
+    db::create_certificate_order(
+        pool,
+        CreateCertificateOrderParams {
+            enrollment_id: &enrollment.id,
+            request_digest: verified.request_sha256(),
+            idempotency_key: &format!("openssl-{label}-order-{suffix}"),
+        },
+    )
+    .await
 }
 
 fn policy(trust_domain: &str, profile_id: &str) -> CertificateRequestPolicy {
@@ -343,6 +403,7 @@ async fn assert_scope_rejected(
     policy: &CertificateRequestPolicy,
     evidence: &SubmissionEvidence<'_>,
     description: &str,
+    expected_reason: Option<&str>,
 ) -> anyhow::Result<()> {
     let error = submit_verified_certificate_issuance(
         pool,
@@ -360,7 +421,7 @@ async fn assert_scope_rejected(
     )
     .await
     .expect_err(description);
-    assert_database_scope_error(error);
+    assert_database_scope_error(error, expected_reason);
     assert_order_pending(pool, &order.id).await
 }
 
@@ -386,14 +447,18 @@ async fn submit_valid(
     .await?)
 }
 
-fn assert_database_scope_error(error: CertificateIssuanceError) {
-    assert!(matches!(
-        error,
-        CertificateIssuanceError::Database(error)
-            if error
-                .to_string()
-                .contains("private_ca_issuance_order_binding_mismatch")
-    ));
+fn assert_database_scope_error(error: CertificateIssuanceError, expected_reason: Option<&str>) {
+    let CertificateIssuanceError::Database(error) = error else {
+        panic!("expected database scope error, got {error:?}");
+    };
+    let message = error.to_string();
+    assert!(message.contains("private_ca_issuance_order_binding_mismatch"));
+    if let Some(expected_reason) = expected_reason {
+        assert!(
+            message.ends_with(expected_reason),
+            "unexpected scope error: {message}"
+        );
+    }
 }
 
 async fn assert_order_pending(pool: &PgPool, order_id: &str) -> anyhow::Result<()> {

@@ -250,10 +250,13 @@ pub async fn submit_verified_certificate_issuance(
         pool,
         issuance.sign_request,
         issuance.verified_request,
-        issuance.signed.serial_number(),
-        issuance.signed.certificate_sha256(),
-        issuance.not_before,
-        issuance.not_after,
+        db::IssuanceValues {
+            serial_number: issuance.signed.serial_number(),
+            certificate_sha256: issuance.signed.certificate_sha256(),
+            not_before: issuance.not_before,
+            not_after: issuance.not_after,
+            expected_profile_type: Some(issuance.policy.profile_type.as_str()),
+        },
     )
     .await
     .map_err(CertificateIssuanceError::Database)
