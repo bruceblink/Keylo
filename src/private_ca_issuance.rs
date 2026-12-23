@@ -14,14 +14,15 @@
 
 use std::{error::Error, fmt};
 
-use chrono::NaiveDateTime;
+use chrono::{Duration, NaiveDateTime};
 use sqlx::PgPool;
 
 use crate::{
     db,
     models::IssuedCertificate,
     private_ca_certificate_delivery::VerifiedCertificateArtifact,
-    private_ca_csr::VerifiedCertificateRequest,
+    private_ca_csr::{CsrRequestedExtensions, VerifiedCertificateRequest},
+    private_ca_policy::{CertificateRequestPolicy, PolicyError},
     private_ca_signer::{
         CertificateSignRequest, CertificateSignResult, RestrictedCertificateSigner,
         SignerBoundaryError,
@@ -53,6 +54,11 @@ pub enum CertificateIssuanceError {
     SyntheticResultMismatch,
     /// The verified public certificate artifact and signer metadata disagree.
     CertificateArtifactMismatch(&'static str),
+    /// The server-side profile policy rejected the verified CSR declarations
+    /// or requested validity before the external provider transaction.
+    Policy(PolicyError),
+    /// The policy context does not match the restricted signer request.
+    PolicyContextMismatch(&'static str),
 }
 
 impl fmt::Display for CertificateIssuanceError {
@@ -80,6 +86,11 @@ impl fmt::Display for CertificateIssuanceError {
                 formatter,
                 "private_ca_issuance_certificate_artifact_mismatch:{field}"
             ),
+            Self::Policy(error) => write!(formatter, "private_ca_issuance_policy:{error}"),
+            Self::PolicyContextMismatch(field) => write!(
+                formatter,
+                "private_ca_issuance_policy_context_mismatch:{field}"
+            ),
         }
     }
 }
@@ -94,13 +105,33 @@ impl Error for CertificateIssuanceError {
             | Self::OrderBindingMismatch(_)
             | Self::InvalidValidity
             | Self::SyntheticResultMismatch
-            | Self::CertificateArtifactMismatch(_) => None,
+            | Self::CertificateArtifactMismatch(_)
+            | Self::PolicyContextMismatch(_) => None,
+            Self::Policy(error) => Some(error),
         }
     }
 }
 
 /// Descriptive alias for callers that prefer the shorter error name.
 pub type IssuanceError = CertificateIssuanceError;
+
+/// All inputs required to submit one verified certificate result.
+///
+/// Keeping the request, policy, CSR declarations, signer result, public
+/// artifact, and validity window together prevents callers from accidentally
+/// omitting the profile-policy check when they cross the database boundary.
+#[derive(Clone, Copy, Debug)]
+pub struct VerifiedCertificateIssuance<'a> {
+    pub sign_request: &'a CertificateSignRequest,
+    pub verified_request: &'a VerifiedCertificateRequest,
+    pub policy: &'a CertificateRequestPolicy,
+    pub requested_extensions: &'a CsrRequestedExtensions,
+    pub expected_spiffe_uri: Option<&'a str>,
+    pub signed: &'a CertificateSignResult,
+    pub artifact: &'a VerifiedCertificateArtifact,
+    pub not_before: NaiveDateTime,
+    pub not_after: NaiveDateTime,
+}
 
 /// Validate one already verified request and call a generic signer boundary.
 ///
@@ -160,62 +191,96 @@ pub async fn submit_synthetic_certificate_issuance(
     .map_err(CertificateIssuanceError::Database)
 }
 
-/// Submit metadata from a real signer only after its public certificate
-/// artifact has passed chain, subject, and SPKI validation.
+/// Submit metadata from a real signer only after its profile policy, CSR
+/// extensions, and public certificate artifact have passed validation.
 ///
-/// The artifact is not persisted. Its leaf serial and digest are compared with
-/// the signer result before the external-provider transaction is started. This
-/// prevents a metadata-only response from being marked issued without a
-/// matching public certificate.
+/// The policy and artifact are checked before the external-provider
+/// transaction starts. The artifact is not persisted; its leaf serial and
+/// digest are compared with the signer result so a metadata-only response
+/// cannot be marked issued without a matching public certificate.
 pub async fn submit_verified_certificate_issuance(
     pool: &PgPool,
-    sign_request: &CertificateSignRequest,
-    verified_request: &VerifiedCertificateRequest,
-    signed: &CertificateSignResult,
-    artifact: &VerifiedCertificateArtifact,
-    not_before: NaiveDateTime,
-    not_after: NaiveDateTime,
+    issuance: &VerifiedCertificateIssuance<'_>,
 ) -> Result<IssuedCertificate, CertificateIssuanceError> {
-    if not_after <= not_before {
+    if issuance.not_after <= issuance.not_before {
         return Err(CertificateIssuanceError::InvalidValidity);
     }
-    validate_request_binding(sign_request, verified_request)?;
-    if !artifact.has_verified_extensions() {
+    validate_request_binding(issuance.sign_request, issuance.verified_request)?;
+    validate_external_request_policy(
+        issuance.sign_request,
+        issuance.policy,
+        issuance.requested_extensions,
+        issuance.expected_spiffe_uri,
+        issuance.not_before,
+        issuance.not_after,
+    )?;
+    if !issuance.artifact.has_verified_extensions() {
         return Err(CertificateIssuanceError::CertificateArtifactMismatch(
             "extensions",
         ));
     }
-    if artifact.leaf_subject() != verified_request.subject() {
+    if issuance.artifact.leaf_subject() != issuance.verified_request.subject() {
         return Err(CertificateIssuanceError::CertificateArtifactMismatch(
             "subject",
         ));
     }
-    if artifact.leaf_public_key_sha256() != verified_request.public_key_sha256() {
+    if issuance.artifact.leaf_public_key_sha256() != issuance.verified_request.public_key_sha256() {
         return Err(CertificateIssuanceError::CertificateArtifactMismatch(
             "public_key_sha256",
         ));
     }
-    if artifact.metadata().leaf_sha256() != signed.certificate_sha256() {
+    if issuance.artifact.metadata().leaf_sha256() != issuance.signed.certificate_sha256() {
         return Err(CertificateIssuanceError::CertificateArtifactMismatch(
             "certificate_sha256",
         ));
     }
-    if artifact.leaf_serial_number() != signed.serial_number() {
+    if issuance.artifact.leaf_serial_number() != issuance.signed.serial_number() {
         return Err(CertificateIssuanceError::CertificateArtifactMismatch(
             "serial_number",
         ));
     }
     db::record_verified_issued_certificate(
         pool,
-        sign_request,
-        verified_request,
-        signed.serial_number(),
-        signed.certificate_sha256(),
-        not_before,
-        not_after,
+        issuance.sign_request,
+        issuance.verified_request,
+        issuance.signed.serial_number(),
+        issuance.signed.certificate_sha256(),
+        issuance.not_before,
+        issuance.not_after,
     )
     .await
     .map_err(CertificateIssuanceError::Database)
+}
+
+fn validate_external_request_policy(
+    sign_request: &CertificateSignRequest,
+    policy: &CertificateRequestPolicy,
+    requested_extensions: &CsrRequestedExtensions,
+    expected_spiffe_uri: Option<&str>,
+    not_before: NaiveDateTime,
+    not_after: NaiveDateTime,
+) -> Result<(), CertificateIssuanceError> {
+    if sign_request.trust_domain() != policy.trust_domain {
+        return Err(CertificateIssuanceError::PolicyContextMismatch(
+            "trust_domain",
+        ));
+    }
+    if sign_request.profile_id() != policy.profile_id {
+        return Err(CertificateIssuanceError::PolicyContextMismatch(
+            "profile_id",
+        ));
+    }
+    policy
+        .validate_csr_extensions_with_expected_spiffe_uri(requested_extensions, expected_spiffe_uri)
+        .map_err(CertificateIssuanceError::Policy)?;
+    let validity = not_after.signed_duration_since(not_before);
+    let max_seconds = i64::try_from(policy.max_validity_seconds).unwrap_or(i64::MAX);
+    if validity <= Duration::zero() || validity > Duration::seconds(max_seconds) {
+        return Err(CertificateIssuanceError::Policy(
+            PolicyError::ValidityExceedsMax,
+        ));
+    }
+    Ok(())
 }
 
 fn validate_request_binding(
@@ -240,6 +305,9 @@ mod tests {
 
     use chrono::{Duration, Utc};
     use sqlx::postgres::PgPoolOptions;
+
+    use crate::private_ca_csr::VerifiedCsrBasicConstraints;
+    use crate::private_ca_policy::ProfileType;
 
     use super::*;
 
@@ -325,6 +393,100 @@ mod tests {
             CertificateIssuanceError::SignerBoundary(SignerBoundaryError::Unavailable)
         ));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    fn server_policy() -> CertificateRequestPolicy {
+        CertificateRequestPolicy::for_profile(
+            "example.test",
+            "server-v1",
+            ProfileType::Server,
+            3_600,
+        )
+    }
+
+    fn server_extensions() -> CsrRequestedExtensions {
+        CsrRequestedExtensions {
+            dns_names: vec!["api.example.test".to_owned()],
+            eku: vec!["serverAuth".to_owned()],
+            key_usage: vec!["digitalSignature".to_owned(), "keyEncipherment".to_owned()],
+            basic_constraints: Some(VerifiedCsrBasicConstraints {
+                is_ca: false,
+                path_len_constraint: None,
+            }),
+            ..CsrRequestedExtensions::default()
+        }
+    }
+
+    #[test]
+    fn external_policy_rejects_csr_extension_mismatch_before_database() {
+        let request = CertificateSignRequest::new(
+            "example.test",
+            "server-v1",
+            "order-1",
+            "subject",
+            DIGEST_A,
+        )
+        .expect("test signer request must validate");
+        let policy = server_policy();
+        let mut extensions = server_extensions();
+        extensions.eku = vec!["clientAuth".to_owned()];
+        let not_before = Utc::now().naive_utc();
+        let error = validate_external_request_policy(
+            &request,
+            &policy,
+            &extensions,
+            None,
+            not_before,
+            not_before + Duration::seconds(60),
+        )
+        .expect_err("profile policy must reject a client EKU for a server profile");
+        assert!(matches!(
+            error,
+            CertificateIssuanceError::Policy(PolicyError::EkuMismatch)
+        ));
+    }
+
+    #[test]
+    fn external_policy_rejects_context_and_validity_mismatch_before_database() {
+        let request = CertificateSignRequest::new(
+            "example.test",
+            "server-v1",
+            "order-1",
+            "subject",
+            DIGEST_A,
+        )
+        .expect("test signer request must validate");
+        let mut policy = server_policy();
+        policy.profile_id = "other-profile".to_owned();
+        let not_before = Utc::now().naive_utc();
+        let error = validate_external_request_policy(
+            &request,
+            &policy,
+            &server_extensions(),
+            None,
+            not_before,
+            not_before + Duration::seconds(60),
+        )
+        .expect_err("policy profile must bind to the signer request");
+        assert!(matches!(
+            error,
+            CertificateIssuanceError::PolicyContextMismatch("profile_id")
+        ));
+
+        policy.profile_id = request.profile_id().to_owned();
+        let error = validate_external_request_policy(
+            &request,
+            &policy,
+            &server_extensions(),
+            None,
+            not_before,
+            not_before + Duration::seconds(3_601),
+        )
+        .expect_err("requested validity must remain within the profile limit");
+        assert!(matches!(
+            error,
+            CertificateIssuanceError::Policy(PolicyError::ValidityExceedsMax)
+        ));
     }
 
     #[test]

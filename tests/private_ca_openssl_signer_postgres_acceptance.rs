@@ -27,7 +27,10 @@ use keylo::{
         verify_certificate_delivery_artifact_for_request_extensions_at,
     },
     private_ca_csr::verify_csr_and_extract_extensions,
-    private_ca_issuance::{submit_verified_certificate_issuance, CertificateIssuanceError},
+    private_ca_issuance::{
+        submit_verified_certificate_issuance, CertificateIssuanceError, VerifiedCertificateIssuance,
+    },
+    private_ca_policy::{CertificateRequestPolicy, ProfileType},
     private_ca_signer::{CertificateSignRequest, CertificateSignResult},
     private_ca_signer_ipc::sign_once_with_timeout,
 };
@@ -90,7 +93,7 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
             trust_domain_id: &domain.id,
             name: "openssl-external-leaf",
             version: 1,
-            profile_type: "machine",
+            profile_type: "server",
         },
     )
     .await?;
@@ -134,6 +137,12 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
         verified.subject(),
         verified.public_key_sha256(),
     )?;
+    let policy = CertificateRequestPolicy::for_profile(
+        &domain.name,
+        &profile.id,
+        ProfileType::Server,
+        3_600,
+    );
 
     let output_der = fixture.path("issued-leaf.der");
     let mut signer = SpawnedSigner::start(
@@ -192,17 +201,20 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
 
     let not_before = (Utc::now() - ChronoDuration::minutes(1)).naive_utc();
     let not_after = (Utc::now() + ChronoDuration::hours(1)).naive_utc();
-    let unbound_error = submit_verified_certificate_issuance(
-        &pool,
-        &sign_request,
-        &verified,
-        &signed,
-        &identity_artifact,
+    let unbound = VerifiedCertificateIssuance {
+        sign_request: &sign_request,
+        verified_request: &verified,
+        policy: &policy,
+        requested_extensions: &requested_extensions,
+        expected_spiffe_uri: None,
+        signed: &signed,
+        artifact: &identity_artifact,
         not_before,
         not_after,
-    )
-    .await
-    .expect_err("identity-only artifact must not enter external issuance");
+    };
+    let unbound_error = submit_verified_certificate_issuance(&pool, &unbound)
+        .await
+        .expect_err("identity-only artifact must not enter external issuance");
     assert!(matches!(
         unbound_error,
         CertificateIssuanceError::CertificateArtifactMismatch("extensions")
@@ -210,17 +222,20 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
     assert_order_pending(&pool, &order.id).await?;
 
     let mismatch = CertificateSignResult::new("wrong-serial", signed.certificate_sha256())?;
-    let error = submit_verified_certificate_issuance(
-        &pool,
-        &sign_request,
-        &verified,
-        &mismatch,
-        &artifact,
+    let mismatch_input = VerifiedCertificateIssuance {
+        sign_request: &sign_request,
+        verified_request: &verified,
+        policy: &policy,
+        requested_extensions: &requested_extensions,
+        expected_spiffe_uri: None,
+        signed: &mismatch,
+        artifact: &artifact,
         not_before,
         not_after,
-    )
-    .await
-    .expect_err("serial mismatch must fail before database write");
+    };
+    let error = submit_verified_certificate_issuance(&pool, &mismatch_input)
+        .await
+        .expect_err("serial mismatch must fail before database write");
     assert!(matches!(
         error,
         CertificateIssuanceError::CertificateArtifactMismatch("serial_number")
@@ -231,17 +246,20 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
         .bind(&provider.id)
         .execute(&pool)
         .await?;
-    let disabled = submit_verified_certificate_issuance(
-        &pool,
-        &sign_request,
-        &verified,
-        &signed,
-        &artifact,
+    let disabled_input = VerifiedCertificateIssuance {
+        sign_request: &sign_request,
+        verified_request: &verified,
+        policy: &policy,
+        requested_extensions: &requested_extensions,
+        expected_spiffe_uri: None,
+        signed: &signed,
+        artifact: &artifact,
         not_before,
         not_after,
-    )
-    .await
-    .expect_err("disabled external provider must fail closed");
+    };
+    let disabled = submit_verified_certificate_issuance(&pool, &disabled_input)
+        .await
+        .expect_err("disabled external provider must fail closed");
     assert!(matches!(
         disabled,
         CertificateIssuanceError::Database(error)
@@ -255,30 +273,23 @@ async fn openssl_signer_artifact_commits_external_provider_metadata() -> anyhow:
         .execute(&pool)
         .await?;
 
-    let first = submit_verified_certificate_issuance(
-        &pool,
-        &sign_request,
-        &verified,
-        &signed,
-        &artifact,
+    let issuance = VerifiedCertificateIssuance {
+        sign_request: &sign_request,
+        verified_request: &verified,
+        policy: &policy,
+        requested_extensions: &requested_extensions,
+        expected_spiffe_uri: None,
+        signed: &signed,
+        artifact: &artifact,
         not_before,
         not_after,
-    )
-    .await?;
+    };
+    let first = submit_verified_certificate_issuance(&pool, &issuance).await?;
     assert_eq!(first.status, "issued");
     assert_eq!(first.order_id, order.id);
     assert_eq!(first.serial_number, signed.serial_number());
     assert_eq!(first.certificate_sha256, signed.certificate_sha256());
-    let replay = submit_verified_certificate_issuance(
-        &pool,
-        &sign_request,
-        &verified,
-        &signed,
-        &artifact,
-        not_before,
-        not_after,
-    )
-    .await?;
+    let replay = submit_verified_certificate_issuance(&pool, &issuance).await?;
     assert_eq!(replay.id, first.id);
     assert_order_issued_once(&pool, &order.id).await?;
     Ok(())
