@@ -1,6 +1,6 @@
 # Keylo 线性阶段验收状态
 
-2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前文档 HEAD 为 `117f756`，源码功能基线为 `c170230`，`main` 与 `origin/main` 已同步到 `117f756`。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成，T5.42 核心失败/事务矩阵已完成本机验收。普通 execution 测试 6/6，private_ca_signer_issuance_acceptance.rs 的 fresh PostgreSQL 17 ignored acceptance 1/1 通过，容器 postgres:17-alpine host 55441，覆盖 pending→issued、exact replay、serial/digest mismatch、wrong peer 和 public metadata allowlist。T5.43 当前为 renewal input/order/replay contract 设计阻塞；T5.44、T6、T7 尚未开始；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
+2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前文档和源码功能基线为 `e0db22a`，`main` 与 `origin/main` 已同步到 `e0db22a`。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成，T5.42 核心失败/事务矩阵已完成本机验收。T5.43 已实现并完成本机验收，`tests/private_ca_renewal_worker_signer_acceptance.rs` fresh `postgres:17-alpine` ignored acceptance 1/1 通过，覆盖 owner-only Unix IPC、due source/enqueue、renewal order、`pending → issued`、scheduler `succeeded`、public result status/subject、order count=2 和 issued count=2；旧 worker、renewal order、结果 allowlist 和错误分类测试也已通过。T5.44、T6、T7 尚未开始；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
 
 ## 术语和状态规则
 
@@ -16,16 +16,16 @@
 2. Rust 测试、格式检查和 Clippy 只能证明它们覆盖的范围。它们不能替代生产或外部证据。
 3. 阶段存在未完成项时，继续修复当前阶段或等待证据，不用下一阶段的代码掩盖缺口。
 4. 计划需要修改时，先核实当前事实和退出条件，再更新计划。计划更新不能自动授予生产切换权限。
-5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足；后续身份与信任路线当前线性主线已完成 T5.40/T5.41，T5.42 核心矩阵已验收但仍有收口边界，T5.43 因 renewal signer input/order/replay contract 缺口设计阻塞，不因局部测试通过而进入 T5.44、T6 或 T7。生产、历史迁移、K11 及其他外部边界保持独立。
+5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足；后续身份与信任路线当前线性主线已完成 T5.40/T5.41，T5.42 核心矩阵已验收，T5.43 已完成实现与本机端到端验收。下一步进入 T5.44 前，补齐该阶段要求的 rotation/revocation review；T6 和 T7 仍未开始。生产、历史迁移、K11 及其他外部边界保持独立。
 
 ## 当前线性位置
 
-当前线性位置：**K10 Migration and Release Acceptance：阶段验收 / 核心完成；T5.40/T5.41：已完成；T5.42：核心矩阵已验收；T5.43：设计阻塞**。现有 `CertificateRenewalCandidate`/task 缺少 TrustDomain 名称、SPKI `public_key_sha256`、CSR `request_sha256`、批准的 CSR extensions 和 public certificate artifact；`certificate_sha256` 不得冒充 SPKI，原已 `issued` order 不得复用 `record_verified_issued_certificate`。必须先完成 renewal signer input contract、新 renewal order/persistence API 和 replay identity，再接 worker signer client。rc.2 发布和全新安装本机 Docker 验收属于历史 K10 证据。T0–T4.2 及 T5.1–T5.39 的本机边界已有计划记录；T5.40/T5.41 已有普通 execution 6/6 和 fresh PostgreSQL 17 acceptance 1/1 证据，使用 `postgres:17-alpine` 容器（host 55441），覆盖 `pending → issued`、exact replay、serial/digest mismatch、wrong peer UID 和 public metadata allowlist。T5.44/T6/T7 仅保留设计路线，K11 仍未启动。生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本机核心退出范围。
+当前线性位置：**K10 Migration and Release Acceptance：阶段验收 / 核心完成；T5.40/T5.41：已完成；T5.42：核心矩阵已验收；T5.43：实现与本机端到端验收完成；下一步为 T5.44**。T5.43 已补齐 TrustDomain、SPKI `public_key_sha256`、CSR `request_sha256`、批准的 CSR extensions、public artifact、renewal order 和 replay identity，并接入 worker signer client。worker 先执行 live candidate revalidation，再创建独立 `pending` renewal order、调用受保护 signer IPC、提交 verified issuance metadata，最后只写 public result。`certificate_sha256` 仍不得冒充 SPKI，原已 `issued` order 不复用 `record_verified_issued_certificate`。`TEST_DATABASE_URL=postgres://postgres:<temporary-password>@127.0.0.1:55451/keylo_test cargo test --locked --test private_ca_renewal_worker_signer_acceptance -- --ignored --nocapture` 通过 1/1，覆盖 owner-only Unix IPC、due source/enqueue、renewal order、`pending → issued`、scheduler `succeeded`、public result status/subject、order count=2 和 issued count=2。该 acceptance 未覆盖 exact replay 和失败重试矩阵，后续可在 T5.44/T5.45 细化。rc.2 发布和全新安装本机 Docker 验收属于历史 K10 证据。T0–T4.2 及 T5.1–T5.39 的本机边界已有计划记录；T6/T7 仅保留设计路线，K11 仍未启动。生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本机核心退出范围。
 
 ## 当前后续路线门禁
 
 - **T5.40 退出条件**：fresh `postgres:17-alpine` acceptance 必须验证 `pending → issued`、exact replay 单行、serial/digest mismatch 保持 pending/无 issued row、wrong peer UID、client I/O/timeout retryability 和 public metadata allowlist；建议命令为 `TEST_DATABASE_URL=postgres://<temporary-user>:<temporary-password>@127.0.0.1:<port>/<temporary-database> cargo test --locked --test private_ca_signer_issuance_acceptance -- --ignored --nocapture`。未取得 Docker/PG17、测试 signer 未通过 owner-only socket/peer UID、拒绝路径改变状态或错误分类不清时停止。
-- **T5.41+ / T5.43**：T5.42 核心矩阵收口后，先完成 renewal signer input contract、新 renewal order/persistence API 和 replay identity。现有 candidate/task 的字段不足，且原 order 已 `issued`；不得把 `certificate_sha256` 当作 SPKI，不得复用 `record_verified_issued_certificate`。完成这些设计与持久化边界前，不设计 worker signer 接线、claim/lease/fencing/completion、有限重试或审计。
+- **T5.41+ / T5.43**：T5.43 的 renewal signer input contract、renewal order/persistence API、replay identity 和 worker signer-client 接线已实现并完成本机端到端验收。`TEST_DATABASE_URL=postgres://postgres:<temporary-password>@127.0.0.1:55451/keylo_test cargo test --locked --test private_ca_renewal_worker_signer_acceptance -- --ignored --nocapture` 通过 1/1，覆盖 owner-only Unix signer IPC、due source/enqueue、renewal order 创建、`pending → issued`、scheduler succeeded、public result status/subject、order count=2 和 issued count=2。worker 使用现有 Tokio scheduler 的 claim/lease/fencing/completion/retry persistence，并把数据库连接类错误与稳定业务拒绝分开分类。该测试未覆盖 exact replay 和失败重试矩阵，下一步在 T5.44/T5.45 设计与验收中补齐对应边界。
 - **T6/T7**：T5.41/T5.42 收口后，T6 先用 SPIRE/ACME 隔离 fixture 验证协议；T7 冻结四种模式矩阵并分别记录本机 Docker/PG17、真实浏览器/客户端、双实例/HA 和发布证据。缺少真实证据时保持未完成。
 - **K11**：依赖 T7 核心验收、消费者清单和单独迁移授权；ForgeLab 继续 `defer`，未知消费者继续 `manual-review`。本机 Docker、模拟浏览器或 mapping dry-run 不能证明生产迁移。
 
