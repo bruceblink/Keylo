@@ -30,6 +30,7 @@ pub mod models;
 pub mod mtls;
 pub mod mtls_identity;
 pub mod mtls_trust_bundle;
+pub mod mtls_trust_bundle_database;
 pub mod mtls_trust_bundle_runtime;
 pub mod mtls_trust_bundle_server;
 pub mod operation_pdp;
