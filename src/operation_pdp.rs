@@ -211,11 +211,14 @@ pub fn access_type_for_request(
 fn path_matches_template(template: &str, path: &str) -> bool {
     let template_segments = template.trim_matches('/').split('/').collect::<Vec<_>>();
     let path_segments = path.trim_matches('/').split('/').collect::<Vec<_>>();
-    if template_segments.len() != path_segments.len()
-        && !template_segments
-            .last()
-            .is_some_and(|segment| segment.starts_with("{*"))
-    {
+    let has_catch_all = template_segments
+        .last()
+        .is_some_and(|segment| segment.starts_with("{*"));
+    if has_catch_all {
+        if path_segments.len() < template_segments.len() {
+            return false;
+        }
+    } else if template_segments.len() != path_segments.len() {
         return false;
     }
     template_segments
@@ -231,6 +234,26 @@ mod tests {
     use super::*;
 
     const ADMIN: &[&str] = &["admin.rbac.roles.read"];
+
+    #[test]
+    fn catch_all_template_requires_a_resource_segment() {
+        let template = "/setup/assets/{*path}";
+
+        assert!(!path_matches_template(template, "/setup"));
+        assert!(!path_matches_template(template, "/setup/assets"));
+        assert!(path_matches_template(template, "/setup/assets/app.js"));
+        assert!(path_matches_template(
+            template,
+            "/setup/assets/admin/main.js"
+        ));
+    }
+
+    #[test]
+    fn exact_template_still_requires_the_same_path() {
+        assert!(path_matches_template("/setup", "/setup"));
+        assert!(!path_matches_template("/setup", "/setup/assets"));
+        assert!(!path_matches_template("/setup/assets", "/setup"));
+    }
 
     #[test]
     fn resolves_public_and_admin_operations() {
