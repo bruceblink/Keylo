@@ -14,13 +14,15 @@ use keylo::{
         RegisterIssuerProviderParams,
     },
     private_ca_crl_artifact::verify_private_ca_crl_artifact_with_issuer,
+    private_ca_crl_freshness::CrlFreshnessPolicy,
     private_ca_crl_scheduler::{
         build_private_ca_crl_refresh_task_input, enqueue_private_ca_crl_refresh_task,
         PRIVATE_CA_CRL_REFRESH_TASK_TYPE,
     },
     private_ca_crl_signer::CrlSignerResult,
     private_ca_crl_worker::{
-        run_private_ca_crl_refresh_once, source_failure, CrlRefreshArtifactInput,
+        run_private_ca_crl_refresh_once, run_private_ca_crl_refresh_once_with_freshness,
+        source_failure, CrlRefreshArtifactInput,
     },
     scheduler_runtime::WorkerOutcome,
     scheduler_worker::SchedulerWorker,
@@ -147,7 +149,7 @@ async fn crl_worker_claims_only_refresh_and_persists_public_result() -> anyhow::
             &pool,
             &EnqueueSchedulerTaskRequest {
                 task_type: PRIVATE_CA_CRL_REFRESH_TASK_TYPE.to_owned(),
-                input,
+                input: input.clone(),
                 idempotency_key: Some("crl-worker-source-failure".to_owned()),
             },
             "crl-worker-test",
@@ -166,6 +168,44 @@ async fn crl_worker_claims_only_refresh_and_persists_public_result() -> anyhow::
             ))
         );
         assert!(failure_report.persisted);
+
+        let freshness_task = db::enqueue_scheduler_task(
+            &pool,
+            &EnqueueSchedulerTaskRequest {
+                task_type: PRIVATE_CA_CRL_REFRESH_TASK_TYPE.to_owned(),
+                input: input.clone(),
+                idempotency_key: Some("crl-worker-freshness-failure".to_owned()),
+            },
+            "crl-worker-test",
+        )
+        .await?;
+        let stale_as_of = source_input.signer_result().metadata().this_update + 2;
+        let freshness_source = {
+            let source_input = source_input.clone();
+            move |_task_input: Value| {
+                let source_input = source_input.clone();
+                async move { Ok(source_input) }
+            }
+        };
+        let freshness_report = run_private_ca_crl_refresh_once_with_freshness(
+            &worker,
+            &pool,
+            freshness_source,
+            stale_as_of,
+            CrlFreshnessPolicy::new(1, i64::MAX)?,
+        )
+        .await?
+        .context("freshness task must be claimed")?;
+        assert_eq!(freshness_report.task_id, freshness_task.task.id);
+        assert_eq!(
+            freshness_report.outcome,
+            WorkerOutcome::Failed(keylo::scheduler_runtime::WorkerFailure::permanent(
+                keylo::private_ca_crl_freshness::PRIVATE_CA_CRL_FRESHNESS_STALE,
+            ))
+        );
+        assert!(freshness_report.persisted);
+        let freshness_state = read_task_state(&pool, &freshness_task.task.id).await?;
+        assert_eq!(freshness_state.0, "failed");
         worker.shutdown(std::time::Duration::from_secs(1)).await;
         Ok::<(), anyhow::Error>(())
     }

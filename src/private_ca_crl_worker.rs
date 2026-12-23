@@ -9,7 +9,9 @@ use std::{error::Error, fmt, future::Future};
 use serde_json::Value;
 use sqlx::PgPool;
 
+use crate::private_ca_crl_freshness::CrlFreshnessPolicy;
 use crate::private_ca_crl_refresh_executor::execute_private_ca_crl_refresh_task;
+use crate::private_ca_crl_refresh_executor::execute_private_ca_crl_refresh_task_with_freshness;
 use crate::private_ca_crl_scheduler::PRIVATE_CA_CRL_REFRESH_TASK_TYPE;
 use crate::private_ca_crl_signer::{
     CrlSignerResult, MAX_CRL_SIGNER_DER_BYTES, MAX_CRL_SIGNER_ISSUER_DER_BYTES,
@@ -116,6 +118,54 @@ where
                         input.der(),
                         input.issuer_der(),
                         input.signer_result(),
+                    )
+                    .await
+                    .map_err(|error| {
+                        if error.is_retryable() {
+                            ExecutionFailure::retryable(error.code(), error.to_string())
+                        } else {
+                            ExecutionFailure::permanent(error.code(), error.to_string())
+                        }
+                    })
+                }
+            },
+        )
+        .await
+}
+
+/// Claim and execute one CRL refresh task with a fixed-time freshness policy.
+///
+/// The generic scheduler still owns claim, lease, fencing and completion. A
+/// freshness rejection is permanent; only live database revalidation remains
+/// retryable inside the executor mapping.
+pub async fn run_private_ca_crl_refresh_once_with_freshness<F, Fut>(
+    worker: &SchedulerWorker,
+    pool: &PgPool,
+    source: F,
+    as_of: i64,
+    policy: CrlFreshnessPolicy,
+) -> anyhow::Result<Option<SchedulerWorkerReport>>
+where
+    F: Fn(Value) -> Fut + Clone + Send + Sync + 'static,
+    Fut: Future<Output = Result<CrlRefreshArtifactInput, ExecutionFailure>> + Send + 'static,
+{
+    let pool = pool.clone();
+    worker
+        .run_once_for_task_type(
+            PRIVATE_CA_CRL_REFRESH_TASK_TYPE,
+            move |task, _claim, _cancellation| {
+                let pool = pool.clone();
+                let source = source.clone();
+                async move {
+                    let input = source(task.input.clone()).await?;
+                    execute_private_ca_crl_refresh_task_with_freshness(
+                        &pool,
+                        &task,
+                        input.der(),
+                        input.issuer_der(),
+                        input.signer_result(),
+                        as_of,
+                        policy,
                     )
                     .await
                     .map_err(|error| {
