@@ -125,7 +125,7 @@ pub(crate) async fn revalidation_context(
         RegisterIssuerProviderParams {
             trust_domain_id: &domain.id,
             name: "renewal-live-provider",
-            provider_type: "synthetic",
+            provider_type: "external",
             endpoint: None,
         },
     )
