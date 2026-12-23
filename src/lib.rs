@@ -42,6 +42,7 @@ pub mod private_ca_certificate_http;
 pub mod private_ca_certificate_pem;
 pub mod private_ca_chain;
 pub mod private_ca_crl_artifact;
+pub mod private_ca_crl_pem;
 pub mod private_ca_crl_scheduler;
 pub mod private_ca_csr;
 pub mod private_ca_csr_extensions;
