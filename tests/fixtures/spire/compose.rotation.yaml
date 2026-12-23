@@ -1,0 +1,32 @@
+services:
+  spire-server:
+    volumes:
+      - ./server.rotation.conf:/etc/spire/server/server.conf:ro
+  spire-agent:
+    pid: service:spire-stream-client
+    depends_on:
+      spire-stream-client:
+        condition: service_started
+  spire-stream-client:
+    image: ghcr.io/spiffe/spire-agent:1.17.0
+    user: "0:0"
+    restart: "no"
+    entrypoint:
+      - /run/spire/runtime/spire-workloadapi-stream
+    command:
+      - --socket
+      - /run/spire/agent/public/api.sock
+      - --trust-domain
+      - keylo.test
+      - --spiffe-id
+      - spiffe://keylo.test/workload/keylo-rotation
+      - --output-dir
+      - /run/spire/runtime/stream
+      - --event-log
+      - /run/spire/runtime/stream-events.log
+    depends_on:
+      spire-server:
+        condition: service_healthy
+    volumes:
+      - ./.runtime:/run/spire/runtime
+      - spire_agent_run:/run/spire/agent:ro

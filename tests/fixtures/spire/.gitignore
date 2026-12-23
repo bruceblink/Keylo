@@ -2,5 +2,12 @@
 !.gitignore
 !README.md
 !compose.yaml
+!compose.rotation.yaml
 !server.conf
+!server.rotation.conf
 !agent.conf
+!stream-client/
+stream-client/*
+!stream-client/go.mod
+!stream-client/go.sum
+!stream-client/main.go

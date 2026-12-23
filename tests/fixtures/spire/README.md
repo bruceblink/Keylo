@@ -36,6 +36,55 @@ bidirectional I/O and distinct connection identities, and rejects an unrelated
 client CA and an invalid URI SAN. It removes temporary certificates, runtime
 files, containers, and volumes after success or failure.
 
+Run the T6.1-C X.509 stream, rotation, and reconnect acceptance from the
+repository root:
+
+```sh
+bash -n scripts/spire_rotation_stream_acceptance.sh
+docker compose \
+  -f tests/fixtures/spire/compose.yaml \
+  -f tests/fixtures/spire/compose.rotation.yaml config --quiet
+(cd tests/fixtures/spire/stream-client && GOTOOLCHAIN=go1.27.5 go test ./...)
+scripts/spire_rotation_stream_acceptance.sh
+```
+
+The test builds a Linux binary for the Docker daemon architecture with Go
+1.27.5. Its test-only Workload API client uses `github.com/spiffe/go-spiffe/v2`
+v2.11.0. The isolated Docker services use
+`ghcr.io/spiffe/spire-server:1.17.0` and
+`ghcr.io/spiffe/spire-agent:1.17.0`; the persistent client sidecar uses the
+same agent image. The server API listens on port 8081 inside the Compose
+network. No container port is published to the host. The agent Workload API
+uses the shared `/run/spire/agent/public/api.sock` Unix socket.
+
+The rotation overlay uses a separate self-signed SPIRE server configuration
+without an upstream CA. The script exports the initial SPIRE bundle to the
+temporary runtime directory and uses it to bootstrap the agent. The client
+sidecar shares a PID namespace with the agent so the Unix workload attestor
+can inspect the caller. The script restarts only the agent. It verifies that
+the same sidecar container remains running, then waits up to 30 seconds after
+the agent becomes healthy for the existing client to receive and validate a
+current X.509 context.
+
+The Workload API stream records the initial SVID and bundle, a different leaf
+after agent recovery with the same bundle, a same-domain bundle update after
+local authority preparation, a new SVID after authority activation and taint,
+and a final bundle update after the previous authority is revoked. The Go
+client verifies each current SVID chain against the received bundle. The
+script passes `initial`, `leaf-rotated`, and `final` snapshots to the real
+Keylo `MachineMtlsListener` acceptance. The Rust test checks that both leaves
+work with the unchanged initial bundle, that the old leaf is still within its
+validity period when the old trust root is removed, that the old leaf is then
+rejected, and that the replacement leaf is accepted with the final bundle.
+
+The script uses a 300-second workload SVID TTL. It stores temporary SVID
+private keys under a 0700 runtime directory with 0600 file permissions. On
+success or failure, it removes the sidecar, SPIRE containers, Compose volumes,
+runtime link, temporary certificates, and stream snapshots. The acceptance
+covers one local Docker daemon and one SPIRE trust domain. It does not test
+federation, production roots, production credentials, or a Keylo Workload API
+server.
+
 Run the PostgreSQL metadata scope acceptance with an isolated PostgreSQL 17
 database:
 
