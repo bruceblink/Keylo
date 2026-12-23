@@ -91,6 +91,14 @@ async fn record_issued_certificate_for_provider(
     let order = load_order(&mut transaction, &input.order_id).await?;
     validate_order_request(&order, &input)?;
     if order.status == "issued" {
+        validate_issued_replay_context(
+            &mut transaction,
+            &order,
+            &input,
+            expected_provider_type,
+            values.expected_profile_type,
+        )
+        .await?;
         let existing = exact_replay(&mut transaction, &order, &input).await?;
         transaction.commit().await?;
         return Ok(existing);
@@ -315,18 +323,31 @@ fn validate_parent(
     input: &IssuanceInput,
     expected_profile_type: Option<&str>,
 ) -> Result<()> {
+    validate_parent_identity(order, parent, input, expected_profile_type)?;
+    if !matches!(parent.enrollment_status.as_str(), "pending" | "approved")
+        || parent.profile_status != "active"
+        || parent.domain_status != "active"
+    {
+        bail!("private_ca_issuance_order_binding_mismatch:parent_context");
+    }
+    Ok(())
+}
+
+fn validate_parent_identity(
+    order: &CertificateOrder,
+    parent: &ParentContext,
+    input: &IssuanceInput,
+    expected_profile_type: Option<&str>,
+) -> Result<()> {
     if order.tenant_id != parent.enrollment_tenant_id
         || order.organization_id != parent.enrollment_organization_id
         || order.trust_domain_id != parent.enrollment_trust_domain_id
         || order.profile_id != parent.enrollment_profile_id
         || order.issuer_provider_id != parent.enrollment_provider_id
-        || !matches!(parent.enrollment_status.as_str(), "pending" | "approved")
         || parent.enrollment_subject != input.subject
-        || parent.profile_status != "active"
         || parent.profile_tenant_id != order.tenant_id
         || parent.profile_organization_id != order.organization_id
         || parent.profile_trust_domain_id != order.trust_domain_id
-        || parent.domain_status != "active"
         || parent.domain_name != input.trust_domain
         || parent.domain_tenant_id != order.tenant_id
         || parent.domain_organization_id != order.organization_id
@@ -342,6 +363,23 @@ fn validate_parent(
         }
     }
     Ok(())
+}
+
+async fn validate_issued_replay_context(
+    transaction: &mut Transaction<'_, Postgres>,
+    order: &CertificateOrder,
+    input: &IssuanceInput,
+    expected_provider_type: &str,
+    expected_profile_type: Option<&str>,
+) -> Result<()> {
+    let parent = load_parent(transaction, &order.enrollment_id).await?;
+    validate_parent_identity(order, &parent, input, expected_profile_type)?;
+    let provider_id = order
+        .issuer_provider_id
+        .as_deref()
+        .ok_or_else(|| anyhow::anyhow!("private_ca_issuance_order_binding_mismatch:provider"))?;
+    let provider = load_provider(transaction, provider_id).await?;
+    validate_provider_identity(order, &provider, expected_provider_type)
 }
 
 struct ProviderContext {
@@ -380,11 +418,22 @@ fn validate_provider(
     provider: &ProviderContext,
     expected_provider_type: &str,
 ) -> Result<()> {
+    validate_provider_identity(order, provider, expected_provider_type)?;
+    if !matches!(provider.status.as_str(), "registered" | "enabled") {
+        bail!("private_ca_issuance_order_binding_mismatch:issuer_provider");
+    }
+    Ok(())
+}
+
+fn validate_provider_identity(
+    order: &CertificateOrder,
+    provider: &ProviderContext,
+    expected_provider_type: &str,
+) -> Result<()> {
     if provider.tenant_id != order.tenant_id
         || provider.organization_id != order.organization_id
         || provider.trust_domain_id != order.trust_domain_id
         || provider.provider_type != expected_provider_type
-        || !matches!(provider.status.as_str(), "registered" | "enabled")
     {
         bail!("private_ca_issuance_order_binding_mismatch:issuer_provider");
     }
