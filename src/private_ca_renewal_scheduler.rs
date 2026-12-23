@@ -20,6 +20,10 @@ use crate::{
 /// Catalog identifier reserved for certificate renewal work.
 pub const PRIVATE_CA_RENEWAL_TASK_TYPE: &str = "private-ca-certificate-renewal";
 
+/// Stable error returned when a parsed renewal task no longer matches live DB
+/// state or falls outside the certificate validity window.
+pub const PRIVATE_CA_RENEWAL_TASK_STALE: &str = "private_ca_renewal_task_stale";
+
 /// Parsed metadata for one private CA certificate renewal task.
 ///
 /// This value contains only the ten fields emitted by
@@ -111,6 +115,47 @@ fn validate_certificate_renewal_task_metadata(
 fn is_rfc_like_not_after(value: &str) -> bool {
     DateTime::parse_from_rfc3339(value).is_ok()
         || NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f").is_ok()
+}
+
+fn parse_not_after(value: &str) -> Option<NaiveDateTime> {
+    NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f")
+        .ok()
+        .or_else(|| {
+            DateTime::parse_from_rfc3339(value)
+                .ok()
+                .map(|date_time| date_time.naive_utc())
+        })
+}
+
+/// Revalidate parsed renewal metadata in one Global transaction.
+///
+/// A task is accepted only when all certificate and parent graph metadata
+/// still match, the certificate is issued and currently valid, and no
+/// revocation exists. Stale rows return the stable
+/// `private_ca_renewal_task_stale` error. The query remains metadata-only and
+/// never calls a signer or CA.
+pub async fn revalidate_certificate_renewal_task(
+    pool: &PgPool,
+    metadata: &CertificateRenewalTaskMetadata,
+    as_of: NaiveDateTime,
+) -> anyhow::Result<CertificateRenewalCandidate> {
+    let not_after = parse_not_after(&metadata.not_after)
+        .ok_or_else(|| anyhow::anyhow!(PRIVATE_CA_RENEWAL_TASK_STALE))?;
+    let params = db::private_ca::CertificateRenewalRevalidationParams {
+        certificate_id: &metadata.certificate_id,
+        order_id: &metadata.order_id,
+        profile_id: &metadata.profile_id,
+        trust_domain_id: &metadata.trust_domain_id,
+        tenant_id: metadata.tenant_id.as_deref(),
+        organization_id: metadata.organization_id.as_deref(),
+        subject: &metadata.subject,
+        serial_number: &metadata.serial_number,
+        certificate_sha256: &metadata.certificate_sha256,
+        not_after,
+    };
+    db::private_ca::revalidate_certificate_renewal_candidate(pool, params, as_of)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!(PRIVATE_CA_RENEWAL_TASK_STALE))
 }
 
 #[derive(Debug, Serialize)]

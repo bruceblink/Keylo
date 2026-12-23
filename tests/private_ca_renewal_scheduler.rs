@@ -4,16 +4,23 @@
 //! scheduler metadata and never starts a worker or contacts a CA.
 
 use anyhow::Context;
-use chrono::NaiveDateTime;
+use chrono::{Duration, NaiveDateTime};
+use keylo::models::{
+    CreateCertificateOrderParams, CreateCertificateProfileParams, CreateEnrollmentParams,
+    CreateTrustDomainParams, RecordCertificateParams, RegisterIssuerProviderParams,
+};
 use keylo::{
     db,
     models::{CertificateRenewalCandidate, EnqueueSchedulerTaskRequest},
     private_ca_renewal_scheduler::{
         build_certificate_renewal_task_input, certificate_renewal_idempotency_key,
-        enqueue_certificate_renewal_task, PRIVATE_CA_RENEWAL_TASK_TYPE,
+        enqueue_certificate_renewal_task, parse_certificate_renewal_task_input,
+        revalidate_certificate_renewal_task, CertificateRenewalTaskMetadata,
+        PRIVATE_CA_RENEWAL_TASK_STALE, PRIVATE_CA_RENEWAL_TASK_TYPE,
     },
 };
 use serde_json::json;
+use sha2::Digest;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -123,6 +130,124 @@ async fn drop_database(maintenance_url: &str, database_name: &str) -> anyhow::Re
     Ok(())
 }
 
+fn fixed_time(value: &str) -> NaiveDateTime {
+    NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S")
+        .expect("fixed acceptance timestamp must parse")
+}
+
+async fn revalidation_context(
+    pool: &PgPool,
+    suffix: &str,
+    as_of: NaiveDateTime,
+    not_after: NaiveDateTime,
+) -> anyhow::Result<keylo::models::IssuedCertificate> {
+    let tenant_id = format!("renewal-live-tenant-{suffix}");
+    let organization_id = format!("renewal-live-org-{suffix}");
+    sqlx::query(
+        "INSERT INTO tenants (id, slug, name, status)
+         VALUES ($1, $2, $3, 'active')",
+    )
+    .bind(&tenant_id)
+    .bind(format!("{tenant_id}-slug"))
+    .bind("Renewal live revalidation tenant")
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO organizations (id, slug, name, kind, status, tenant_id)
+         VALUES ($1, $2, $3, 'customer', 'active', $4)",
+    )
+    .bind(&organization_id)
+    .bind(format!("{organization_id}-slug"))
+    .bind("Renewal live revalidation organization")
+    .bind(&tenant_id)
+    .execute(pool)
+    .await?;
+    let domain = db::create_trust_domain(
+        pool,
+        CreateTrustDomainParams {
+            organization_id: Some(&organization_id),
+            name: &format!("renewal-live-{suffix}.test"),
+        },
+    )
+    .await?;
+    let profile = db::create_certificate_profile(
+        pool,
+        CreateCertificateProfileParams {
+            trust_domain_id: &domain.id,
+            name: "renewal-live-profile",
+            version: 1,
+            profile_type: "machine",
+        },
+    )
+    .await?;
+    db::activate_certificate_profile(pool, &profile.id)
+        .await?
+        .expect("profile must exist");
+    let provider = db::register_issuer_provider(
+        pool,
+        RegisterIssuerProviderParams {
+            trust_domain_id: &domain.id,
+            name: "renewal-live-provider",
+            provider_type: "synthetic",
+            endpoint: None,
+        },
+    )
+    .await?;
+    let subject = format!("spiffe://{suffix}.test/workload/renewal");
+    let enrollment = db::create_enrollment(
+        pool,
+        CreateEnrollmentParams {
+            trust_domain_id: &domain.id,
+            profile_id: &profile.id,
+            issuer_provider_id: Some(&provider.id),
+            subject: &subject,
+            idempotency_key: &format!("renewal-live-enrollment-{suffix}"),
+        },
+    )
+    .await?;
+    let order = db::create_certificate_order(
+        pool,
+        CreateCertificateOrderParams {
+            enrollment_id: &enrollment.id,
+            request_digest: &hex::encode(sha2::Sha256::digest(suffix.as_bytes())),
+            idempotency_key: &format!("renewal-live-order-{suffix}"),
+        },
+    )
+    .await?;
+    db::record_issued_certificate(
+        pool,
+        RecordCertificateParams {
+            order_id: &order.id,
+            serial_number: &format!("renewal-live-serial-{suffix}"),
+            certificate_sha256: &hex::encode(sha2::Sha256::digest(
+                format!("renewal-live-certificate-{suffix}").as_bytes(),
+            )),
+            subject: &subject,
+            not_before: as_of - Duration::hours(1),
+            not_after,
+        },
+    )
+    .await
+}
+
+fn renewal_metadata(
+    certificate: &keylo::models::IssuedCertificate,
+) -> CertificateRenewalTaskMetadata {
+    parse_certificate_renewal_task_input(&json!({
+        "certificate_id": certificate.id,
+        "order_id": certificate.order_id,
+        "profile_id": certificate.profile_id,
+        "trust_domain_id": certificate.trust_domain_id,
+        "tenant_id": certificate.tenant_id,
+        "organization_id": certificate.organization_id,
+        "subject": certificate.subject,
+        "serial_number": certificate.serial_number,
+        "certificate_sha256": certificate.certificate_sha256,
+        "not_after": certificate.not_after.format("%Y-%m-%dT%H:%M:%S%.f").to_string(),
+    }))
+    .expect("issued certificate metadata must pass task preflight")
+}
+
 #[tokio::test]
 #[ignore = "requires a fresh PostgreSQL 17 database; run in the renewal scheduler acceptance step"]
 async fn renewal_enqueue_is_idempotent_and_fail_closed() -> anyhow::Result<()> {
@@ -190,6 +315,94 @@ async fn renewal_enqueue_is_idempotent_and_fail_closed() -> anyhow::Result<()> {
             .await
             .expect_err("disabled task type must fail closed");
         assert_eq!(disabled.to_string(), "scheduler_task_disabled");
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
+    pool.close().await;
+    drop_database(&maintenance_url, &database_name).await?;
+    result
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh PostgreSQL 17 database; run in the renewal scheduler acceptance step"]
+async fn renewal_task_revalidation_accepts_exact_metadata_and_rejects_stale_rows(
+) -> anyhow::Result<()> {
+    let (maintenance_url, database_name, pool) = fresh_database().await?;
+    let result = async {
+        db::run_migrations(&pool).await?;
+        let as_of = fixed_time("2026-12-25T17:30:00");
+        let exact = revalidation_context(
+            &pool,
+            &format!("exact-{}", Uuid::new_v4().simple()),
+            as_of,
+            fixed_time("2026-12-25T18:00:00"),
+        )
+        .await?;
+        let exact_metadata = renewal_metadata(&exact);
+        let fresh = revalidate_certificate_renewal_task(&pool, &exact_metadata, as_of).await?;
+        assert_eq!(fresh.id, exact.id);
+        assert_eq!(fresh.order_id, exact.order_id);
+        assert_eq!(fresh.not_after, exact.not_after);
+
+        let revoked = revalidation_context(
+            &pool,
+            &format!("revoked-{}", Uuid::new_v4().simple()),
+            as_of,
+            fixed_time("2026-12-25T18:00:00"),
+        )
+        .await?;
+        db::revoke_certificate(
+            &pool,
+            keylo::models::RevokeCertificateParams {
+                certificate_id: &revoked.id,
+                reason: "renewal live revalidation",
+            },
+        )
+        .await?
+        .expect("revocation must be recorded");
+        let revoked_error =
+            revalidate_certificate_renewal_task(&pool, &renewal_metadata(&revoked), as_of)
+                .await
+                .expect_err("revoked certificate must be stale");
+        assert_eq!(revoked_error.to_string(), PRIVATE_CA_RENEWAL_TASK_STALE);
+
+        let expired = revalidation_context(
+            &pool,
+            &format!("expired-{}", Uuid::new_v4().simple()),
+            as_of,
+            fixed_time("2026-12-25T17:29:59"),
+        )
+        .await?;
+        let expired_error =
+            revalidate_certificate_renewal_task(&pool, &renewal_metadata(&expired), as_of)
+                .await
+                .expect_err("expired certificate must be stale");
+        assert_eq!(expired_error.to_string(), PRIVATE_CA_RENEWAL_TASK_STALE);
+
+        let superseded = revalidation_context(
+            &pool,
+            &format!("superseded-{}", Uuid::new_v4().simple()),
+            as_of,
+            fixed_time("2026-12-25T18:00:00"),
+        )
+        .await?;
+        sqlx::query("UPDATE issued_certificates SET status = 'superseded' WHERE id = $1")
+            .bind(&superseded.id)
+            .execute(&pool)
+            .await?;
+        let superseded_error =
+            revalidate_certificate_renewal_task(&pool, &renewal_metadata(&superseded), as_of)
+                .await
+                .expect_err("superseded certificate must be stale");
+        assert_eq!(superseded_error.to_string(), PRIVATE_CA_RENEWAL_TASK_STALE);
+
+        let mut mismatched_metadata = exact_metadata;
+        mismatched_metadata.subject.push_str("/stale");
+        let mismatch_error =
+            revalidate_certificate_renewal_task(&pool, &mismatched_metadata, as_of)
+                .await
+                .expect_err("changed task metadata must be stale");
+        assert_eq!(mismatch_error.to_string(), PRIVATE_CA_RENEWAL_TASK_STALE);
         Ok::<(), anyhow::Error>(())
     }
     .await;
