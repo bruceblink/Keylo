@@ -137,6 +137,9 @@ pub(crate) fn test_process_env_lock() -> ReentrantMutexGuard<'static, ()> {
     TEST_PROCESS_ENV_LOCK.lock()
 }
 
+#[cfg(test)]
+mod env_lock_tests;
+
 fn read_env_or_file(value_key: &str, path_key: &str) -> Option<String> {
     if let Ok(value) = env::var(value_key) {
         if !value.trim().is_empty() {
@@ -2293,45 +2296,6 @@ mod tests {
                 "payment-svc".to_string()
             ]
         );
-    }
-
-    /// Ensures ordinary configuration readers cannot observe another test's temporary variables.
-    #[test]
-    fn config_from_env_waits_for_global_environment_mutations() {
-        use std::sync::mpsc;
-        use std::time::Duration;
-
-        let guard = test_process_env_lock();
-        let previous_password = std::env::var("REDIS_PASSWORD_ENC").ok();
-        std::env::set_var("REDIS_PASSWORD_ENC", "invalid-test-ciphertext");
-        let (started_tx, started_rx) = mpsc::channel();
-        let (completed_tx, completed_rx) = mpsc::channel();
-        let reader = std::thread::spawn(move || {
-            started_tx.send(()).expect("Test reader should start");
-            let _ = Config::from_env();
-            completed_tx
-                .send(())
-                .expect("Test reader should report completion");
-        });
-
-        started_rx
-            .recv_timeout(Duration::from_secs(1))
-            .expect("Test reader should reach the configuration read");
-        assert!(
-            completed_rx
-                .recv_timeout(Duration::from_millis(100))
-                .is_err(),
-            "configuration read must wait while another test mutates process environment"
-        );
-
-        restore_env("REDIS_PASSWORD_ENC", previous_password);
-        drop(guard);
-        completed_rx
-            .recv_timeout(Duration::from_secs(1))
-            .expect("Configuration reader should continue after environment restoration");
-        reader
-            .join()
-            .expect("Configuration reader should not panic after environment restoration");
     }
 
     #[test]
