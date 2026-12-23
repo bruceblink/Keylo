@@ -1,5 +1,7 @@
 # 开发计划入口
 
+T5.40 已新增 Unix-only certificate signer client→verified issuance metadata adapter：`submit_verified_certificate_issuance_with_signer_client` 先复用 T5.36 的 request binding 和 peer-aware `PrivateCaSignerClient` 获取 `CertificateSignResult`，再复用 `submit_verified_certificate_issuance` 执行 policy、CSR extensions、public artifact、validity 和 external provider metadata transaction。`PrivateCaSignerIssuanceError` 为 request/artifact/policy/client/submission 提供稳定 `code()` 与 `is_retryable()`；只有 client connect/read/write/timeout 可重试，request binding、peer UID/protocol、artifact、policy 和 submission 失败保持永久失败。`tests/private_ca_signer_execution.rs` 新增 request preflight 和 missing-socket client failure 测试；当前未运行 fresh PostgreSQL 17 ignored acceptance。适配器只传递已验证 metadata，不读取或保存 DER/PEM/CSR/private key，不接入生产 signer/CA 或 scheduler。
+
 T5.37 已新增 Unix-only CRL signer execution adapter：先校验 metadata snapshot 和 bounded IPC request，再调用 `PrivateCaCrlSignerClient`，返回 `CrlRefreshArtifactInput`；真实 IPC、request preflight、missing socket 和 wrong peer UID 测试已纳入本机验收。
 
 T5.38 已新增 Unix-only CRL signer client worker integration：`SchedulerWorker` 精确领取 CRL refresh task，复用 snapshot revalidation、T5.37 signer execution 和 existing public artifact completion；真实 Unix IPC 与 PostgreSQL 17 ignored worker acceptance 已纳入本机验收。
