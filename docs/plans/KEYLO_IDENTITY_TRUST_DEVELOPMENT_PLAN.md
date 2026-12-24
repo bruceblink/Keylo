@@ -6,7 +6,7 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
-当前源码基线为 `4532bfdd4c8f3a6c24b9c163d74296a6a252c940`。D3-C、T6.2-A/B、C1、C2a 和 C2b 已通过本机切片验收。T5 CRL worker 独立进程已通过本机验收，详见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)。下一步为 T5.46，先设计并验收每个 issuer 的可信根绑定和外部 CSR 来源约定。签发结果查询和 renewal 进程仍需单独验收。T6.1-C/D 已完成本机切片验收。T5 运行时 CRL 交付与发布、T6.1 完整阶段、T7 和 K11 仍未完成。
+当前源码基线为 `32898efd4d20e05cdc00df9075bf509ade035b7b`。T5.46 的原始 CSR 来源预检和 issuer 根绑定已分别通过本机验收，详见[验收矩阵 §7.26](07-t7-product-acceptance-matrix.md#726-t546-续期可信根与-csr-来源预检)。完整来源与签发接线、签发结果查询和 renewal 进程仍需验收。T6.1-C/D 已完成本机切片验收。T5 运行时 CRL 交付与发布、T6.1 完整阶段、T7 和 K11 仍未完成。
 
 ## 1. 基线与调度
 
@@ -438,11 +438,11 @@ IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙�
 | T5.42 | **核心验收完成** | read fault 目标测试 7/7，映射为 `private_ca_signer_client_read` 且 `is_retryable()` 为真；COMMIT ACK unknown outcome 的 fresh PostgreSQL 17 ignored acceptance 1/1 已验证数据库错误分类和 bounded recovery；write probe 100/100 均映射为 read，未形成独立 write fault 注入代码 | 本机 Unix 注入限制；不外推为所有 OS 注入等价 |
 | T5.43 | **实现与本机端到端验收完成** | 已实现 `RenewalSignerRequestContext`、renewal order persistence、replay identity 和 Unix `run_private_ca_renewal_once_with_signer_client`。worker 先执行 live candidate revalidation，再创建独立 `pending` order、调用 signer IPC、提交 verified issuance metadata，并只写 public result。`tests/private_ca_renewal_order.rs` fresh PostgreSQL 17 1/1、旧 worker `tests/private_ca_renewal_worker.rs` fresh PostgreSQL 17 1/1、`tests/private_ca_renewal_worker_signer_acceptance.rs::renewal_worker_signer_client_issues_and_completes_task` fresh PostgreSQL 17 1/1、结果 allowlist 和 transient database error mapping Rust 测试已通过。端到端 acceptance 覆盖 owner-only Unix socket、due source/enqueue、renewal order、`pending → issued`、scheduler `succeeded`、public result status/subject、order count=2 和 issued count=2 | 该 acceptance 未覆盖 exact replay 和失败重试矩阵，后续在 T5.44/T5.45 设计与验收中补齐 |
 | T5.44 | **实现与本机组合验收完成** | `tests/mtls_trust_bundle_listener_runtime.rs::trust_rotation_and_revocation_drain_keep_connection_boundaries` 目标测试 3/3，覆盖 trust bundle v1→v2、旧连接继续读写、新 CA 握手、旧证书 `Draining → Revoked`、新证书 `Active` 和排空耗时 | 跨进程 binding event、跨主机/双 OS 和真实 SLA 未验证 |
-| T5 worker 进程 | **CRL 进程切片完成本机验收** | 独立 CLI 默认关闭，显式启用后复用 CRL signer-client worker。进程验收 2/2，详见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)。 | T5.46 可信根和 CSR 来源、签发结果查询及 renewal 进程接线仍未完成。运行时公开 CRL 交付与发布仍未验收。 |
+| T5 worker 进程 | **CRL 进程切片完成本机验收** | 独立 CLI 默认关闭，显式启用后复用 CRL signer-client worker。进程验收 2/2，详见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)。 | T5.46 可信根绑定和 CSR 来源预检已分别验收。完整来源与签发接线、结果查询及 renewal 进程仍未完成。运行时公开 CRL 交付与发布仍未验收。 |
 | T6.0 | **前置评审完成** | 已选定 SPIRE 1.17.0 官方 GHCR images `ghcr.io/spiffe/spire-server:1.17.0` 和 `ghcr.io/spiffe/spire-agent:1.17.0`，并提交隔离 fixture；能力限定为消费外部 X.509-SVID 和 trust bundle，不提供原生 Workload API | T6.1 完整阶段退出仍未满足 |
 | T6.1 | **A/B-A/B-B/C/D 本机切片已完成，完整阶段未退出** | A/B 验证单 workload、双 workload mTLS 和 PostgreSQL scope。C 在 `0b5ccaf` 验证流恢复、SVID 和信任包轮换。D 在 `bd5624b` 验证双域显式授权、错误对端拒绝和信任撤销。详见[开发计划入口](README.md)与[验收矩阵](07-t7-product-acceptance-matrix.md) | 跨进程 binding event、跨主机、双 OS 和真实传播 SLA 未验证 |
 | T6.2 | **本机授权路径切片验收完成** | D3-C、T6.2-A/B、C1、C2a、C2b 均已通过独立本机验收。三个撤销授权路径分别覆盖签发账户 `kid`、目标证书私钥 JWK、其他账户对全部 DNS identifier 的有效授权。详见[验收矩阵 §7.24](07-t7-product-acceptance-matrix.md#724-t62-c2b-acme-revokecert-其他账户全量授权)。 | 以上限于已验收的本机 profile，不代表整体 RFC 8555 完全合规。 |
-| T7 | **实施中，尚未进行单 SHA 总体验收** | 四模式、真实浏览器/客户端、双实例、备份恢复和发布验证按总体计划验收 | T5 续期来源、签发结果查询、renewal 进程和运行时 CRL 发布等依赖仍未完成。生产 TLS、CA/KMS、HA 和正式 Release 仍未验收 |
+| T7 | **实施中，尚未进行单 SHA 总体验收** | 四模式、真实浏览器/客户端、双实例、备份恢复和发布验证按总体计划验收 | T5 续期来源与签发接线、签发结果查询、renewal 进程和运行时 CRL 发布等依赖仍未完成。生产 TLS、CA/KMS、HA 和正式 Release 仍未验收 |
 | K11 | 保持未启动 | 迁移计划与消费者矩阵仍为 defer/manual-review | 需要单独授权、真实消费者证据、回滚和旧入口退役；本机 Docker 不足以完成生产迁移 |
 
 ### 11.2 T5.42–T6.1 交付顺序
@@ -458,17 +458,15 @@ IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙�
 9. **T6.1-C rotation/stream 已完成本机验收**（提交 `0b5ccaf`）：验证 Workload API 流恢复、SVID 和信任包轮换，以及旧信任锚移除后的 TLS 拒绝。验收结果见[开发计划入口](README.md)。
 10. **T6.1-D federation 已完成本机验收**（提交 `bd5624b`）：验证双域显式授权、错误对端拒绝和信任撤销后的 mTLS 拒绝。验收结果见[开发计划入口](README.md)。
 
-### T5.46 续期可信根与 CSR 来源约定（计划中）
+### T5.46 续期可信根与 CSR 来源预检
 
-当前 `run_private_ca_renewal_once_with_signer_client` 在签名前调用来源回调，要求返回 `RenewalSignerRequestContext`。该上下文包含已验证的 CSR 元数据、策略、批准的扩展、issuer/profile/scope 绑定、公开 artifact 和有效期。现有数据库只保存摘要与公开元数据。通用 signer IPC 只接收主体和公钥摘要，返回序列号与叶证书摘要，尚无通用结果查询。
+两个前置切片已分别通过本机验收。提交 `546f932e` 增加只读 CSR 来源客户端，通过 Unix socket 核验对端 UID，限制消息大小和超时。Keylo 核验返回的绑定、原始 CSR 签名、主体和扩展策略。来源不提供已验证的请求对象或私钥。
 
-T5.46 先设计独立的外部来源接口。来源返回原始 CSR DER 和公开签发材料。Keylo 自行验证 CSR 签名、主体、公钥、扩展和服务端策略绑定，不接受来源声明的 `VerifiedCertificateRequest`，也不读取或持有续期私钥和 CA 私钥。现有回调在签名前要求 artifact。接口设计须明确签名前 CSR 与签发后 artifact 的交付时序，避免在签名前假定新证书已存在。
+提交 `32898efd` 在注册 external issuer 时保存独立配置的 `trusted_root_sha256`。数据库禁止修改该值。旧 issuer 保持未绑定状态，续期检查会拒绝缺少根摘要的记录。根轮换需注册新 issuer 或执行单独批准的迁移。现有续期回调在创建订单和调用 signer 前核验 issuer、域、组织、profile、证书主体、根摘要和公开证书产物。
 
-可信根须从独立于返回证书链的可信配置读取。`verify_certificate_chain_at` 核验链结构、有效期、自签根和签名，不判断该根是否属于指定 issuer。现有 `issuer_providers` 无可信根摘要，`issued_certificates` 也不保存根摘要或完整链。优先评估在 issuer 管理记录中绑定不可变的 `trusted_root_sha256`。现有 API 只支持注册和查询，身份字段已有不可变约束。实现前需确认注册、已有记录绑定、迁移和轮换方式。未绑定可信根的 issuer 必须拒绝续期。根轮换需新 issuer 或单独批准的迁移，不能自动信任返回链中的根。
+两个切片的证据分别见[验收矩阵 §7.26](07-t7-product-acceptance-matrix.md#726-t546-续期可信根与-csr-来源预检)。CSR 测试使用真实来源子进程和 OpenSSL 生成的 CSR。根绑定测试使用固定公开测试证书链和受保护的 metadata signer。两个测试尚未组成实际续期签发链。生产根配置、密钥保管和 CA 运行环境仍需单独验收。
 
-验收需使用真实本地测试 CA 和来源进程，验证合法 CSR 与绑定通过，损坏签名、错误根、错误 issuer/profile/scope 和缺少根绑定均失败。失败不得签发或写入成功记录。接口设计需说明来源身份、数据大小和超时限制。具体协议和生产根配置方式待设计，生产根配置与密钥保管需单独授权。
-
-本切片完成后运行 `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo build --locked --workspace --all-targets` 和新增专项测试。涉及持久化时使用 fresh PostgreSQL 17 验证迁移、旧记录拒绝续期和不可变绑定。测试失败时保留现有记录和审计，不推进 renewal 进程。
+后续先建立通用续期签发请求的持久标识、范围绑定和领取状态。签发结果未知时需通过版本化的 issuer 操作查询原请求。签名服务需保存可查询的持久记录。完成后再接入来源、签发结果和 renewal 进程。
 
 ### 后续签发结果查询与 renewal 进程（计划中）
 
@@ -484,7 +482,7 @@ T5.46 先设计独立的外部来源接口。来源返回原始 CSR DER 和公�
 - **T6.1 SPIRE（当前实施中）**：T6.1-A 已完成自动化单 workload smoke，T6.1-B-A 已完成双 workload mTLS 验收，T6.1-B-B 已完成 PostgreSQL metadata scope 验收。T6.1-B-A 通过真实 `MachineMtlsListener` 验证两个 SPIRE SVID 的 TLS 1.3 双向握手、双向读写、URI SAN 身份区分、无关 CA 拒绝和非法 URI SAN 拒绝，并清理临时资源。T6.1-B-B 使用同一 fresh PostgreSQL 17 数据库连续两次通过 1/1，验证 platform/Organization scope、错误 domain/organization/version fail closed、runtime snapshot 保持和临时 OpenSSL bundle 清理。T6.1-C/D 已分别通过本机轮换和双域联邦验收。
   - **C/D 本机证据**：C 验证流恢复、SVID 和信任包轮换及旧根撤销后的拒绝。D 验证双域显式授权和撤销。提交与命令见[开发计划入口](README.md)。跨进程 binding event、跨主机、双 OS 和真实传播 SLA 仍未验证。
 - **T6.1 阶段退出要求**：上述 T6.1-A 至 T6.1-D 及计划原有的真实工具/协议互操作、Docker service health、PostgreSQL 17 metadata scope 和清理记录均需有证据；任何一项缺失时 T6.1 保持实施中。
-- **T6.2 ACME（当前授权路径的本机切片验收完成）**：D3-C、T6.2-A/B、C1、C2a、C2b 均有独立本机验收。C1 验证签发账户 `kid`，C2a 验证证书私钥 JWK，C2b 验证其他账户对多名称证书全部 identifier 的有效授权。三条路径仅适用于已验收的本机 profile。T5 CRL worker 进程切片已完成本机验收。T5.46 可信根与 CSR 来源、签发结果查询和 renewal 进程仍需分别验收。T5 运行时 CRL 交付与发布、T6.1 完整阶段、T7 和 K11 仍未完成。完整证据见验收矩阵 §7.24 和 §7.25。
+- **T6.2 ACME（当前授权路径的本机切片验收完成）**：D3-C、T6.2-A/B、C1、C2a、C2b 均有独立本机验收。C1 验证签发账户 `kid`，C2a 验证证书私钥 JWK，C2b 验证其他账户对多名称证书全部 identifier 的有效授权。三条路径仅适用于已验收的本机 profile。T5 CRL worker 进程切片已完成本机验收。T5.46 可信根绑定和 CSR 来源预检已有本机证据。完整来源与签发接线、结果查询和 renewal 进程仍需分别验收。T5 运行时 CRL 交付与发布、T6.1 完整阶段、T7 和 K11 仍未完成。完整证据见验收矩阵 §7.24 至 §7.26。
 - **T6 退出**：真实工具/协议客户端互操作、错误域授权拒绝、任务中断/重试、配置和运维说明均有证据；外部网络和生产 CA 缺失时标记未验证。
 
 ## 13. T7 路线：产品整体验收与运维
