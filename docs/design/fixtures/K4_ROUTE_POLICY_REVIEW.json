@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 315,
+  "entry_count": 316,
   "entries": [
     {
       "operation_id": "route.src.routes.abac.rs.40.get",
@@ -3782,6 +3782,18 @@
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
       "line": 52
+    },
+    {
+      "operation_id": "route.src.routes.private_ca_crl_publication.rs.8.get",
+      "method": "GET",
+      "path_template": "/review-required/8",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/private_ca_crl_publication.rs",
+      "line": 8
     }
   ]
 }

@@ -34,6 +34,10 @@ struct ModeRouteMethod {
 const STANDALONE_PKI_ROUTE_METHODS: &[ModeRouteMethod] = &[
     ModeRouteMethod {
         method: "GET",
+        path: "/v1/private-ca/trust-domains/{trust_domain_id}/issuers/{issuer_id}/crl",
+    },
+    ModeRouteMethod {
+        method: "GET",
         path: "/healthz",
     },
     ModeRouteMethod {

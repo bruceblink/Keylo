@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 const INVENTORY_JSON: &str = include_str!("../docs/design/fixtures/K4_ROUTE_SOURCE_INVENTORY.json");
-const EXPECTED_ROUTE_DECLARATIONS: usize = 315;
-const EXPECTED_METHOD_DECLARATIONS: usize = 343;
-const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 341;
+const EXPECTED_ROUTE_DECLARATIONS: usize = 316;
+const EXPECTED_METHOD_DECLARATIONS: usize = 344;
+const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 342;
 const MAX_LINES_AFTER_DECLARATION: usize = 8;
 
 const AXUM_METHODS: [(&str, &str); 6] = [

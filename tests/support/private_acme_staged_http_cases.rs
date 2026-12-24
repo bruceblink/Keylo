@@ -17,6 +17,7 @@ use keylo::{
 };
 use reqwest::StatusCode;
 use serde_json::{json, Value};
+use sha2::Digest;
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
     PgPool,
@@ -115,7 +116,8 @@ async fn run_with_runtime_role(
     order_support::verify_runtime_role(&runtime_pool).await?;
     let suffix = Uuid::new_v4().simple().to_string();
     let organization_id = order_support::create_organization(admin_pool, &suffix).await?;
-    let setup = order_support::create_domain_setup(
+    let signing_ca = TestCa::new()?;
+    let mut setup = order_support::create_domain_setup(
         admin_pool,
         &runtime_pool,
         &suffix,
@@ -123,7 +125,34 @@ async fn run_with_runtime_role(
         131,
     )
     .await?;
-    let signing_ca = TestCa::new()?;
+    let (root_der, issuer_der, _, _) = signing_ca.issuer_provider_files();
+    let root_bytes = std::fs::read(root_der)?;
+    let issuer_bytes = std::fs::read(issuer_der)?;
+    let issuer_hash = hex::encode(sha2::Sha256::digest(&issuer_bytes));
+    let provider = db::register_issuer_provider_with_ca_pins(
+        admin_pool,
+        keylo::models::RegisterIssuerProviderParams {
+            trust_domain_id: &setup.trust_domain_id,
+            name: "acme-pinned-provider",
+            provider_type: "external",
+            endpoint: None,
+        },
+        Some(&signing_ca.root_sha256()?),
+        Some(&issuer_hash),
+    )
+    .await?;
+    let mut wrong_pin = provider.clone();
+    wrong_pin.issuing_ca_sha256 = Some(signing_ca.root_sha256()?);
+    let pin_error = keylo::private_acme_certificate::verify_acme_issuer_pin(
+        &wrong_pin,
+        &signing_ca.root_sha256()?,
+        &[root_bytes, issuer_bytes.clone(), issuer_bytes],
+    )
+    .expect_err("wrong intermediate pin must fail");
+    ensure!(pin_error
+        .to_string()
+        .contains("private_acme_issuing_ca_mismatch"));
+    setup.issuer_provider_id = provider.id;
     order_support::verify_unscoped_rows_are_hidden(&runtime_pool).await?;
     ensure!(!setup.account_id.is_empty());
     let silent_probe = SilentDnsService::start().await?;

@@ -4,6 +4,21 @@
   "status": "active",
   "entries": [
     {
+      "operation_id": "public.private_ca.crl.read",
+      "method": "GET",
+      "path_template": "/v1/private-ca/trust-domains/{trust_domain_id}/issuers/{issuer_id}/crl",
+      "access_type": "public",
+      "required_permissions": [],
+      "organization_scope": "none",
+      "application_scope": "none",
+      "handler_module": "src/private_ca_crl_publication.rs",
+      "mount_constructor": "private_ca_crl_publication_routes",
+      "route_declaration": "get(serve_private_ca_crl)",
+      "source_path": "src/routes/private_ca_crl_publication.rs",
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
+    },
+    {
       "operation_id": "public.health.read",
       "method": "GET",
       "path_template": "/healthz",

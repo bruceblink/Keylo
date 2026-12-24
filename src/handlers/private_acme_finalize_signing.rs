@@ -10,7 +10,9 @@ use crate::{
         PrivateAcmeFinalizeAdmission, PrivateAcmeOrderSnapshot, RecordPrivateAcmeCertificateParams,
     },
     private_acme::{PrivateAcmeIssuanceConfig, PrivateAcmeServiceConfig},
-    private_acme_certificate::{verify_acme_certificate_artifact, VerifiedAcmeCertificateArtifact},
+    private_acme_certificate::{
+        verify_acme_certificate_artifact, verify_acme_issuer_pin, VerifiedAcmeCertificateArtifact,
+    },
     private_acme_finalize::VerifiedAcmeFinalizeCsr,
     private_acme_signer::{AcmeFinalizeSignerPolicy, AcmeFinalizeSignerResponse},
     private_acme_signer_execution::{
@@ -65,22 +67,13 @@ pub(super) async fn process_finalize(
     if receipt.admission_id() != context.admission.id {
         return database_problem(state, config).await;
     }
-    let verified = match verify_signer_artifact(
-        context.issuance,
-        &client,
-        &policy,
-        attempt,
-        &receipt,
-        csr,
-        &context.snapshot,
-    )
-    .await
-    {
-        Ok(verified) => verified,
-        Err(_) => {
-            return acme_problem(state, config, StatusCode::BAD_REQUEST, PROBLEM_BAD_CSR).await
-        }
-    };
+    let verified =
+        match verify_signer_artifact(&context, &client, &policy, attempt, &receipt, csr).await {
+            Ok(verified) => verified,
+            Err(_) => {
+                return acme_problem(state, config, StatusCode::BAD_REQUEST, PROBLEM_BAD_CSR).await
+            }
+        };
     let chain_pem = match String::from_utf8(verified.chain_pem().to_vec()) {
         Ok(chain) => chain,
         Err(_) => return database_problem(state, config).await,
@@ -263,14 +256,16 @@ async fn recover_uncertain_issue(
 }
 
 async fn verify_signer_artifact(
-    issuance: &PrivateAcmeIssuanceConfig,
+    context: &FinalizeContext<'_>,
     client: &PrivateCaSignerClient,
     policy: &AcmeFinalizeSignerPolicy,
     attempt: i64,
     receipt: &AcmeFinalizeSignerResponse,
     csr: &VerifiedAcmeFinalizeCsr,
-    snapshot: &PrivateAcmeOrderSnapshot,
 ) -> anyhow::Result<VerifiedAcmeCertificateArtifact> {
+    let pool = context.pool;
+    let issuance = context.issuance;
+    let snapshot = &context.snapshot;
     let sign_result = receipt
         .sign_result()
         .ok_or_else(|| anyhow::anyhow!("private_acme_signer_rejected"))?;
@@ -278,6 +273,14 @@ async fn verify_signer_artifact(
         .query_acme_certificate_artifact(policy, attempt, sign_result.certificate_sha256())
         .await?
         .ok_or_else(|| anyhow::anyhow!("private_acme_signer_artifact_missing"))?;
+    let provider = db::get_issuer_provider(pool, issuance.issuer_provider_id())
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("private_acme_issuer_provider_missing"))?;
+    verify_acme_issuer_pin(
+        &provider,
+        issuance.issuer_root_sha256(),
+        artifact.chain_der_root_first(),
+    )?;
     let chain = artifact
         .chain_der_root_first()
         .iter()

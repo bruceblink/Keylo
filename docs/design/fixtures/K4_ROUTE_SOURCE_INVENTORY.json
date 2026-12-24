@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 315,
+  "route_declaration_count": 316,
   "entries": [
     {
       "source_path": "src/routes/abac.rs",
@@ -1577,6 +1577,11 @@
       "source_path": "src/routes/private_acme.rs",
       "line_number": 52,
       "declaration_text": "routes = routes.route("
+    },
+    {
+      "source_path": "src/routes/private_ca_crl_publication.rs",
+      "line_number": 8,
+      "declaration_text": "Router::new().route("
     }
   ]
 }

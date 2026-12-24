@@ -52,6 +52,18 @@ pub(crate) async fn list_certificate_revocation_list_snapshot_in_transaction(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     trust_domain_id: &str,
 ) -> Result<CertificateRevocationListSnapshot> {
+    let snapshot =
+        list_unvalidated_crl_entries_in_transaction(transaction, trust_domain_id).await?;
+    snapshot.validate()?;
+    Ok(snapshot)
+}
+
+/// Read the entries before issuer selection. A serial may occur under two
+/// different issuers, so the caller must validate after selecting one issuer.
+pub(crate) async fn list_unvalidated_crl_entries_in_transaction(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    trust_domain_id: &str,
+) -> Result<CertificateRevocationListSnapshot> {
     let trust_domain_id = required(trust_domain_id, "trust_domain_id", 255)?;
     let domain = sqlx::query_as::<_, TrustDomain>(sqlx::AssertSqlSafe(format!(
         "SELECT {TRUST_DOMAIN_COLUMNS}
@@ -129,7 +141,6 @@ pub(crate) async fn list_certificate_revocation_list_snapshot_in_transaction(
         domain.organization_id,
         entries,
     );
-    snapshot.validate()?;
     Ok(snapshot)
 }
 

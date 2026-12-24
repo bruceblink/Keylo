@@ -55,6 +55,7 @@ pub mod private_ca_crl_artifact;
 pub mod private_ca_crl_freshness;
 pub mod private_ca_crl_http;
 pub mod private_ca_crl_pem;
+pub mod private_ca_crl_publication;
 pub mod private_ca_crl_refresh_execution;
 pub mod private_ca_crl_refresh_executor;
 pub mod private_ca_crl_scheduler;

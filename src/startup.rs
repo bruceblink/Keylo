@@ -1040,6 +1040,7 @@ fn database_router(
 ) -> Router {
     let router = Router::new()
         .merge(base_public_routes(true))
+        .merge(routes::private_ca_crl_publication::private_ca_crl_publication_routes())
         .merge(
             routes::setup::setup_routes()
                 .route_layer(middleware::from_fn(auth::setup_operation_pdp_middleware)),

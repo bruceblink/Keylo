@@ -22,9 +22,8 @@ use crate::private_ca_crl_signer::{
     MAX_CRL_SIGNER_ISSUER_DER_BYTES,
 };
 
-/// Maximum JSON frame size. This bounds two 256 KiB base64 DER values and
-/// their public metadata while leaving room for JSON field names.
-pub const MAX_CRL_SIGNER_IPC_FRAME_BYTES: usize = 1024 * 1024;
+/// Maximum JSON frame size for a CRL, issuer and optional root certificate.
+pub const MAX_CRL_SIGNER_IPC_FRAME_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum number of serials accepted in one request.
 pub const MAX_CRL_SIGNER_IPC_SERIALS: usize = 16_384;
 /// Maximum UTF-8 byte length of one serial and the trust-domain identifier.
@@ -100,6 +99,7 @@ impl Error for CrlSignerIpcError {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CrlSignerIpcRequest {
     trust_domain_id: String,
+    issuer_provider_id: Option<String>,
     snapshot_sha256: String,
     revoked_entry_count: usize,
     serial_numbers: Vec<String>,
@@ -114,12 +114,35 @@ impl CrlSignerIpcRequest {
     ) -> Result<Self, CrlSignerIpcError> {
         let request = Self {
             trust_domain_id: trust_domain_id.into(),
+            issuer_provider_id: None,
             snapshot_sha256: snapshot_sha256.into(),
             revoked_entry_count,
             serial_numbers,
         };
         request.validate()?;
         Ok(request)
+    }
+
+    /// Request a CRL for one registered issuer. Legacy requests omit this field.
+    pub fn new_for_issuer(
+        trust_domain_id: String,
+        issuer_provider_id: String,
+        snapshot_sha256: String,
+        serial_numbers: Vec<String>,
+    ) -> Result<Self, CrlSignerIpcError> {
+        let mut request = Self::new(
+            trust_domain_id,
+            snapshot_sha256,
+            serial_numbers.len(),
+            serial_numbers,
+        )?;
+        request.issuer_provider_id = Some(issuer_provider_id);
+        request.validate()?;
+        Ok(request)
+    }
+
+    pub fn issuer_provider_id(&self) -> Option<&str> {
+        self.issuer_provider_id.as_deref()
     }
 
     pub fn trust_domain_id(&self) -> &str {
@@ -140,6 +163,10 @@ impl CrlSignerIpcRequest {
 
     fn validate(&self) -> Result<(), CrlSignerIpcError> {
         if !valid_text(&self.trust_domain_id)
+            || self
+                .issuer_provider_id
+                .as_deref()
+                .is_some_and(|id| !valid_text(id))
             || !is_lower_hex_digest(&self.snapshot_sha256)
             || self.revoked_entry_count > MAX_CRL_SIGNER_ENTRY_COUNT
             || self.serial_numbers.len() > MAX_CRL_SIGNER_IPC_SERIALS
@@ -162,6 +189,7 @@ impl CrlSignerIpcRequest {
 pub struct CrlSignerIpcResponse {
     der: Vec<u8>,
     issuer_der: Vec<u8>,
+    root_der: Option<Vec<u8>>,
     signer_result: CrlSignerResult,
 }
 
@@ -183,8 +211,29 @@ impl CrlSignerIpcResponse {
         Ok(Self {
             der,
             issuer_der,
+            root_der: None,
             signer_result,
         })
+    }
+
+    /// Include the public root for issuer-scoped publication. The receiver
+    /// verifies it against its independently registered root fingerprint.
+    pub fn new_with_root(
+        der: Vec<u8>,
+        issuer_der: Vec<u8>,
+        root_der: Vec<u8>,
+        signer_result: CrlSignerResult,
+    ) -> Result<Self, CrlSignerIpcError> {
+        if root_der.is_empty() || root_der.len() > MAX_CRL_SIGNER_ISSUER_DER_BYTES {
+            return Err(CrlSignerIpcError::ResponseInvalid(RESPONSE_INVALID));
+        }
+        let mut response = Self::new(der, issuer_der, signer_result)?;
+        response.root_der = Some(root_der);
+        Ok(response)
+    }
+
+    pub fn root_der(&self) -> Option<&[u8]> {
+        self.root_der.as_deref()
     }
 
     pub fn der(&self) -> &[u8] {
@@ -211,6 +260,8 @@ pub trait CrlSignerIpcResponder: Send + Sync {
 #[derive(Serialize)]
 struct RequestWire<'a> {
     trust_domain_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    issuer_provider_id: Option<&'a str>,
     snapshot_sha256: &'a str,
     revoked_entry_count: usize,
     serial_numbers: &'a [String],
@@ -220,6 +271,8 @@ struct RequestWire<'a> {
 #[serde(deny_unknown_fields)]
 struct RequestWireOwned {
     trust_domain_id: String,
+    #[serde(default)]
+    issuer_provider_id: Option<String>,
     snapshot_sha256: String,
     revoked_entry_count: usize,
     serial_numbers: Vec<String>,
@@ -230,6 +283,8 @@ struct RequestWireOwned {
 struct ResponseWire {
     crl_der_base64: String,
     issuer_der_base64: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    root_der_base64: Option<String>,
     artifact_sha256: String,
     snapshot_sha256: String,
     issuer_certificate_sha256: String,
@@ -243,6 +298,7 @@ impl<'a> From<&'a CrlSignerIpcRequest> for RequestWire<'a> {
     fn from(value: &'a CrlSignerIpcRequest) -> Self {
         Self {
             trust_domain_id: &value.trust_domain_id,
+            issuer_provider_id: value.issuer_provider_id(),
             snapshot_sha256: &value.snapshot_sha256,
             revoked_entry_count: value.revoked_entry_count,
             serial_numbers: &value.serial_numbers,
@@ -254,12 +310,15 @@ impl TryFrom<RequestWireOwned> for CrlSignerIpcRequest {
     type Error = CrlSignerIpcError;
 
     fn try_from(value: RequestWireOwned) -> Result<Self, Self::Error> {
-        Self::new(
+        let mut request = Self::new(
             value.trust_domain_id,
             value.snapshot_sha256,
             value.revoked_entry_count,
             value.serial_numbers,
-        )
+        )?;
+        request.issuer_provider_id = value.issuer_provider_id;
+        request.validate()?;
+        Ok(request)
     }
 }
 
@@ -269,6 +328,7 @@ impl From<&CrlSignerIpcResponse> for ResponseWire {
         Self {
             crl_der_base64: STANDARD.encode(value.der()),
             issuer_der_base64: STANDARD.encode(value.issuer_der()),
+            root_der_base64: value.root_der().map(|root| STANDARD.encode(root)),
             artifact_sha256: value.signer_result.artifact_sha256().to_owned(),
             snapshot_sha256: value.signer_result.snapshot_sha256().to_owned(),
             issuer_certificate_sha256: value.signer_result.issuer_certificate_sha256().to_owned(),
@@ -302,7 +362,17 @@ impl TryFrom<ResponseWire> for CrlSignerIpcResponse {
             },
         )
         .map_err(|_| CrlSignerIpcError::ResponseInvalid(RESPONSE_INVALID))?;
-        Self::new(der, issuer_der, signer_result)
+        match value.root_der_base64 {
+            Some(root) => Self::new_with_root(
+                der,
+                issuer_der,
+                STANDARD
+                    .decode(root)
+                    .map_err(|_| CrlSignerIpcError::ResponseInvalid(RESPONSE_INVALID))?,
+                signer_result,
+            ),
+            None => Self::new(der, issuer_der, signer_result),
+        }
     }
 }
 

@@ -48,6 +48,8 @@ pub async fn record_synthetic_issued_certificate(
             not_before,
             not_after,
             expected_profile_type: None,
+            root_sha256: None,
+            issuing_ca_sha256: None,
         },
         "synthetic",
     )
@@ -77,7 +79,7 @@ async fn record_issued_certificate_for_provider(
     values: IssuanceValues<'_>,
     expected_provider_type: &str,
 ) -> Result<IssuedCertificate> {
-    let input = IssuanceInput::new(
+    let mut input = IssuanceInput::new(
         sign_request,
         verified_request,
         values.serial_number,
@@ -85,6 +87,8 @@ async fn record_issued_certificate_for_provider(
         values.not_before,
         values.not_after,
     )?;
+    input.root_sha256 = values.root_sha256.map(str::to_owned);
+    input.issuing_ca_sha256 = values.issuing_ca_sha256.map(str::to_owned);
     let mut transaction = pool.begin().await?;
     crate::db::set_global_scope(&mut transaction).await?;
 
@@ -113,6 +117,7 @@ async fn record_issued_certificate_for_provider(
         .ok_or_else(|| anyhow::anyhow!("private_ca_issuance_order_binding_mismatch:provider"))?;
     let provider = load_provider(&mut transaction, provider_id).await?;
     validate_provider(&order, &provider, expected_provider_type)?;
+    validate_issuing_ca(&provider, &input)?;
     let row = insert_issued(&mut transaction, &order, &input).await?;
     if expected_provider_type == "external" {
         insert_external_issuance_audit(&mut transaction, &order, &row).await?;
@@ -127,6 +132,8 @@ pub(crate) struct IssuanceValues<'a> {
     pub(crate) not_before: NaiveDateTime,
     pub(crate) not_after: NaiveDateTime,
     pub(crate) expected_profile_type: Option<&'a str>,
+    pub(crate) root_sha256: Option<&'a str>,
+    pub(crate) issuing_ca_sha256: Option<&'a str>,
 }
 
 struct IssuanceInput {
@@ -139,6 +146,8 @@ struct IssuanceInput {
     certificate_sha256: String,
     not_before: NaiveDateTime,
     not_after: NaiveDateTime,
+    root_sha256: Option<String>,
+    issuing_ca_sha256: Option<String>,
 }
 
 impl IssuanceInput {
@@ -163,6 +172,8 @@ impl IssuanceInput {
             certificate_sha256: digest(certificate_sha256, "certificate_sha256")?,
             not_before,
             not_after,
+            root_sha256: None,
+            issuing_ca_sha256: None,
         })
     }
 }
@@ -203,6 +214,16 @@ async fn exact_replay(
     order: &CertificateOrder,
     input: &IssuanceInput,
 ) -> Result<IssuedCertificate> {
+    let issuing_ca: Option<String> = sqlx::query_scalar(
+        "SELECT issuing_ca_sha256 FROM issued_certificates WHERE order_id = $1 FOR UPDATE",
+    )
+    .bind(&order.id)
+    .fetch_optional(&mut **transaction)
+    .await?
+    .flatten();
+    if issuing_ca != input.issuing_ca_sha256 {
+        bail!("private_ca_issuance_replay_mismatch");
+    }
     let existing = sqlx::query_as::<_, IssuedCertificate>(
         "SELECT id, tenant_id, organization_id, order_id, trust_domain_id, profile_id,
                 serial_number, certificate_sha256, subject, status, not_before, not_after,
@@ -379,7 +400,8 @@ async fn validate_issued_replay_context(
         .as_deref()
         .ok_or_else(|| anyhow::anyhow!("private_ca_issuance_order_binding_mismatch:provider"))?;
     let provider = load_provider(transaction, provider_id).await?;
-    validate_provider_identity(order, &provider, expected_provider_type)
+    validate_provider_identity(order, &provider, expected_provider_type)?;
+    validate_issuing_ca(&provider, input)
 }
 
 struct ProviderContext {
@@ -388,6 +410,8 @@ struct ProviderContext {
     trust_domain_id: String,
     provider_type: String,
     status: String,
+    root_sha256: Option<String>,
+    issuing_ca_sha256: Option<String>,
 }
 
 async fn load_provider(
@@ -395,7 +419,8 @@ async fn load_provider(
     provider_id: &str,
 ) -> Result<ProviderContext> {
     let row = sqlx::query(
-        "SELECT tenant_id, organization_id, trust_domain_id, provider_type, status
+        "SELECT tenant_id, organization_id, trust_domain_id, provider_type, status,
+                trusted_root_sha256, issuing_ca_sha256
          FROM issuer_providers
          WHERE id = $1
          FOR UPDATE",
@@ -410,7 +435,19 @@ async fn load_provider(
         trust_domain_id: row.get("trust_domain_id"),
         provider_type: row.get("provider_type"),
         status: row.get("status"),
+        root_sha256: row.get("trusted_root_sha256"),
+        issuing_ca_sha256: row.get("issuing_ca_sha256"),
     })
+}
+
+fn validate_issuing_ca(provider: &ProviderContext, input: &IssuanceInput) -> Result<()> {
+    if (provider.issuing_ca_sha256.is_some()
+        && provider.issuing_ca_sha256 != input.issuing_ca_sha256)
+        || (provider.root_sha256.is_some() && provider.root_sha256 != input.root_sha256)
+    {
+        bail!("private_ca_issuance_issuing_ca_mismatch");
+    }
+    Ok(())
 }
 
 fn validate_provider(
@@ -452,8 +489,8 @@ async fn insert_issued(
     sqlx::query_as::<_, IssuedCertificate>(sqlx::AssertSqlSafe(format!(
         "INSERT INTO issued_certificates
             (id, tenant_id, organization_id, order_id, trust_domain_id, profile_id,
-             serial_number, certificate_sha256, subject, not_before, not_after)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+             serial_number, certificate_sha256, subject, not_before, not_after, issuing_ca_sha256)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          RETURNING {CERTIFICATE_COLUMNS}"
     )))
     .bind(Uuid::new_v4().to_string())
@@ -467,6 +504,7 @@ async fn insert_issued(
     .bind(&input.subject)
     .bind(input.not_before)
     .bind(input.not_after)
+    .bind(&input.issuing_ca_sha256)
     .fetch_one(&mut **transaction)
     .await
     .map_err(Into::into)

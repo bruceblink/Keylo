@@ -253,6 +253,10 @@ pub async fn submit_verified_certificate_issuance(
     issuance: &VerifiedCertificateIssuance<'_>,
 ) -> Result<IssuedCertificate, CertificateIssuanceError> {
     validate_verified_certificate_issuance(issuance)?;
+    let issuing_ca_sha256 = {
+        use sha2::{Digest, Sha256};
+        hex::encode(Sha256::digest(&issuance.artifact.chain_der()[1]))
+    };
     db::record_verified_issued_certificate(
         pool,
         issuance.sign_request,
@@ -263,6 +267,8 @@ pub async fn submit_verified_certificate_issuance(
             not_before: issuance.not_before,
             not_after: issuance.not_after,
             expected_profile_type: Some(issuance.policy.profile_type.as_str()),
+            root_sha256: Some(issuance.artifact.metadata().root_sha256()),
+            issuing_ca_sha256: Some(&issuing_ca_sha256),
         },
     )
     .await

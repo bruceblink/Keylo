@@ -18,6 +18,7 @@ use crate::{
 };
 
 const ENABLED_ENV: &str = "KEYLO_PRIVATE_CA_CRL_WORKER_ENABLED";
+const PUBLICATION_ENV: &str = "KEYLO_PRIVATE_CA_CRL_PUBLICATION_ENABLED";
 const SIGNER_SOCKET_ENV: &str = "KEYLO_PRIVATE_CA_CRL_SIGNER_SOCKET";
 const SIGNER_UID_ENV: &str = "KEYLO_PRIVATE_CA_CRL_SIGNER_UID";
 const WORKER_ID_ENV: &str = "KEYLO_PRIVATE_CA_CRL_WORKER_ID";
@@ -33,6 +34,7 @@ struct ProcessConfig {
     poll_interval: Duration,
     lease_seconds: i64,
     shutdown_grace: Duration,
+    publication_enabled: bool,
 }
 
 /// Start one independently configured CRL worker process.
@@ -72,18 +74,34 @@ async fn run(process_config: ProcessConfig) -> Result<()> {
         poll_interval_seconds = process_config.poll_interval.as_secs(),
         "Private CA CRL worker process started"
     );
+    let mut next_publication_scan = tokio::time::Instant::now();
     let run_result = loop {
+        if process_config.publication_enabled
+            && tokio::time::Instant::now() >= next_publication_scan
+        {
+            if let Err(error) = crate::private_ca_crl_publication::schedule_due_crl_publications(
+                &pool,
+                chrono::Utc::now().timestamp(),
+            )
+            .await
+            {
+                break Err(error);
+            }
+            next_publication_scan = tokio::time::Instant::now() + Duration::from_secs(60);
+        }
         let iteration = tokio::select! {
             signal_result = &mut shutdown => {
                 break signal_result;
             }
-            result = run_private_ca_crl_refresh_once_with_signer_client_with_freshness(
-                &worker,
-                &pool,
-                &client,
-                chrono::Utc::now().timestamp(),
-                policy,
-            ) => result,
+            result = async {
+                if process_config.publication_enabled {
+                    crate::private_ca_crl_publication::run_crl_refresh_with_publication(&worker, &pool, &client).await
+                } else {
+                    run_private_ca_crl_refresh_once_with_signer_client_with_freshness(
+                        &worker, &pool, &client, chrono::Utc::now().timestamp(), policy,
+                    ).await
+                }
+            } => result,
         };
         if let Err(error) = report_iteration(&process_config.worker_id, iteration) {
             break Err(error);
@@ -216,6 +234,13 @@ impl ProcessConfig {
                 anyhow::anyhow!("KEYLO_PRIVATE_CA_CRL_WORKER_LEASE_SECONDS is invalid")
             })?,
             shutdown_grace,
+            publication_enabled: parse_enabled(env::var(PUBLICATION_ENV).ok().as_deref()).map_err(
+                |_| {
+                    anyhow::anyhow!(
+                        "KEYLO_PRIVATE_CA_CRL_PUBLICATION_ENABLED must be true or false"
+                    )
+                },
+            )?,
         }))
     }
 }

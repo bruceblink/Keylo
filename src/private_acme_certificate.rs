@@ -29,6 +29,31 @@ use crate::{
 /// Media type for the RFC 8555 certificate resource.
 pub const ACME_CERTIFICATE_CHAIN_MEDIA_TYPE: &str = "application/pem-certificate-chain";
 
+/// Compare the issuing CA in a returned chain to the independently registered
+/// provider pin. The caller must also verify the complete certificate chain.
+pub fn verify_acme_issuer_pin(
+    provider: &crate::models::IssuerProvider,
+    configured_root: &str,
+    chain: &[Vec<u8>],
+) -> Result<()> {
+    if let Some(pin) = provider.issuing_ca_sha256.as_deref() {
+        ensure!(
+            (2..=3).contains(&chain.len()),
+            "private_acme_certificate_chain_length"
+        );
+        ensure!(
+            digest(&chain[chain.len() - 2]) == pin,
+            "private_acme_issuing_ca_mismatch"
+        );
+        ensure!(
+            provider.trusted_root_sha256.as_deref() == Some(configured_root)
+                && digest(&chain[0]) == configured_root,
+            "private_acme_issuer_root_mismatch"
+        );
+    }
+    Ok(())
+}
+
 /// A public chain whose leaf passed the ACME request and issuer checks.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerifiedAcmeCertificateArtifact {

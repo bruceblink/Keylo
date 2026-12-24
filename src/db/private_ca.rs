@@ -53,7 +53,7 @@ fn trust_domain(value: &str) -> Result<String> {
 const TRUST_DOMAIN_COLUMNS: &str =
     "id, tenant_id, organization_id, name, status, created_at, updated_at";
 const PROFILE_COLUMNS: &str = "id, tenant_id, organization_id, trust_domain_id, name, version, profile_type, status, created_at, updated_at";
-const ISSUER_COLUMNS: &str = "id, tenant_id, organization_id, trust_domain_id, name, provider_type, status, endpoint, trusted_root_sha256, created_at, updated_at";
+const ISSUER_COLUMNS: &str = "id, tenant_id, organization_id, trust_domain_id, name, provider_type, status, endpoint, trusted_root_sha256, issuing_ca_sha256, created_at, updated_at";
 const ENROLLMENT_COLUMNS: &str = "id, tenant_id, organization_id, trust_domain_id, profile_id, issuer_provider_id, subject, idempotency_key, status, created_at, updated_at";
 const ORDER_COLUMNS: &str = "id, tenant_id, organization_id, enrollment_id, trust_domain_id, profile_id, issuer_provider_id, request_digest, idempotency_key, status, created_at, updated_at";
 const CERTIFICATE_COLUMNS: &str = "id, tenant_id, organization_id, order_id, trust_domain_id, profile_id, serial_number, certificate_sha256, subject, status, not_before, not_after, created_at, updated_at";
@@ -219,9 +219,25 @@ pub async fn register_issuer_provider_with_trusted_root(
     params: RegisterIssuerProviderParams<'_>,
     trusted_root_sha256: Option<&str>,
 ) -> Result<IssuerProvider> {
+    register_issuer_provider_with_ca_pins(pool, params, trusted_root_sha256, None).await
+}
+
+/// Register independent root and issuing CA fingerprints for a private CA.
+pub async fn register_issuer_provider_with_ca_pins(
+    pool: &PgPool,
+    params: RegisterIssuerProviderParams<'_>,
+    trusted_root_sha256: Option<&str>,
+    issuing_ca_sha256: Option<&str>,
+) -> Result<IssuerProvider> {
     let trusted_root_sha256 = trusted_root_sha256
         .map(|value| digest(value, "issuer_trusted_root_sha256"))
         .transpose()?;
+    let issuing_ca_sha256 = issuing_ca_sha256
+        .map(|value| digest(value, "issuing_ca_sha256"))
+        .transpose()?;
+    if issuing_ca_sha256.is_some() && trusted_root_sha256.is_none() {
+        bail!("private_ca_issuing_ca_root_required");
+    }
     let name = required(params.name, "issuer_provider_name", 255)?;
     let provider_type = required(params.provider_type, "issuer_provider_type", 32)?;
     let trust_domain_id = required(params.trust_domain_id, "trust_domain_id", 255)?;
@@ -240,8 +256,8 @@ pub async fn register_issuer_provider_with_trusted_root(
     .ok_or_else(|| anyhow::anyhow!("private_ca_trust_domain_not_active"))?;
     let row = sqlx::query_as::<_, IssuerProvider>(sqlx::AssertSqlSafe(format!(
         "INSERT INTO issuer_providers
-            (id, tenant_id, organization_id, trust_domain_id, name, provider_type, endpoint, trusted_root_sha256)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING {ISSUER_COLUMNS}"
+            (id, tenant_id, organization_id, trust_domain_id, name, provider_type, endpoint, trusted_root_sha256, issuing_ca_sha256)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING {ISSUER_COLUMNS}"
     )))
     .bind(Uuid::new_v4().to_string())
     .bind(scope.get::<Option<String>, _>("tenant_id"))
@@ -251,6 +267,7 @@ pub async fn register_issuer_provider_with_trusted_root(
     .bind(provider_type)
     .bind(endpoint)
     .bind(trusted_root_sha256)
+    .bind(issuing_ca_sha256)
     .fetch_one(&mut *transaction)
     .await?;
     transaction.commit().await?;
