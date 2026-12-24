@@ -84,6 +84,7 @@ pub struct IssuerProvider {
     pub provider_type: String,
     pub status: String,
     pub endpoint: Option<String>,
+    pub trusted_root_sha256: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
 }

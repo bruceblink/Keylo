@@ -46,6 +46,7 @@ pub struct RegisterIssuerProviderRequest {
     pub name: String,
     pub provider_type: String,
     pub endpoint: Option<String>,
+    pub trusted_root_sha256: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -297,7 +298,7 @@ pub async fn register_issuer_provider(
     State(state): State<AppState>,
     Json(payload): Json<RegisterIssuerProviderRequest>,
 ) -> Result<Json<crate::models::IssuerProvider>, AuthError> {
-    let row = private_ca_db::register_issuer_provider(
+    let row = private_ca_db::register_issuer_provider_with_trusted_root(
         require_db(&state)?,
         RegisterIssuerProviderParams {
             trust_domain_id: &payload.trust_domain_id,
@@ -305,6 +306,7 @@ pub async fn register_issuer_provider(
             provider_type: &payload.provider_type,
             endpoint: payload.endpoint.as_deref(),
         },
+        payload.trusted_root_sha256.as_deref(),
     )
     .await
     .map_err(map_private_ca_error)?;

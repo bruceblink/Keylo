@@ -221,6 +221,21 @@ async fn private_ca_http_lifecycle_enforces_human_scope_and_idempotency() {
     .await;
     let domain_b_id = domain_b["id"].as_str().expect("domain B id").to_owned();
 
+    let root_digest = "a".repeat(64);
+    let pinned_issuer = post_json(
+        &fixture.server,
+        "/v1/admin/private-ca/issuers",
+        &human,
+        json!({
+            "trust_domain_id": domain_a_id,
+            "name": format!("pinned-{suffix}"),
+            "provider_type": "external",
+            "trusted_root_sha256": root_digest
+        }),
+    )
+    .await;
+    assert_eq!(pinned_issuer["trusted_root_sha256"], root_digest);
+
     let profile = post_json(
         &fixture.server,
         "/v1/admin/private-ca/profiles",

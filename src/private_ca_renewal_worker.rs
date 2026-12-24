@@ -215,6 +215,8 @@ where
                         ));
                     }
 
+                    verify_renewal_issuer_binding(&pool, &candidate, &context, as_of).await?;
+
                     let order = db::create_renewal_order(
                         &pool,
                         db::CreateRenewalOrderParams {
@@ -281,6 +283,77 @@ where
             },
         )
         .await
+}
+
+#[cfg(unix)]
+async fn verify_renewal_issuer_binding(
+    pool: &PgPool,
+    candidate: &crate::models::CertificateRenewalCandidate,
+    context: &RenewalSignerRequestContext,
+    as_of: NaiveDateTime,
+) -> Result<(), ExecutionFailure> {
+    let root = db::private_ca_renewal::renewal_issuer_trusted_root(
+        pool,
+        candidate,
+        &context.policy().trust_domain,
+        &context.policy().profile_id,
+        context.policy().profile_type.as_str(),
+    )
+    .await
+    .map_err(|error| {
+        map_renewal_database_failure("private_ca_renewal_issuer_scope_mismatch", error)
+    })?
+    .ok_or_else(|| {
+        ExecutionFailure::permanent(
+            "private_ca_renewal_issuer_root_missing",
+            "private_ca_renewal_issuer_root_missing",
+        )
+    })?;
+    if context.artifact().metadata().root_sha256() != root {
+        return Err(ExecutionFailure::permanent(
+            "private_ca_renewal_issuer_root_mismatch",
+            "private_ca_renewal_issuer_root_mismatch",
+        ));
+    }
+    if context.verified_request().subject() != candidate.subject {
+        return Err(ExecutionFailure::permanent(
+            "private_ca_renewal_source_subject_mismatch",
+            "private_ca_renewal_source_subject_mismatch",
+        ));
+    }
+    context
+        .policy()
+        .validate_csr_extensions_with_expected_spiffe_uri(
+            context.requested_extensions(),
+            context.expected_spiffe_uri(),
+        )
+        .map_err(|_| {
+            ExecutionFailure::permanent(
+                "private_ca_renewal_policy_invalid",
+                "private_ca_renewal_policy_invalid",
+            )
+        })?;
+    let at = x509_parser::prelude::ASN1Time::from_timestamp(as_of.and_utc().timestamp()).map_err(
+        |_| {
+            ExecutionFailure::permanent(
+                "private_ca_renewal_time_invalid",
+                "private_ca_renewal_time_invalid",
+            )
+        },
+    )?;
+    let chain: Vec<&[u8]> = context
+        .artifact()
+        .chain_der()
+        .iter()
+        .map(Vec::as_slice)
+        .collect();
+    crate::private_ca_certificate_delivery::verify_certificate_delivery_artifact_for_request_extensions_at(
+        &chain, context.artifact().metadata().leaf_sha256(), context.verified_request(),
+        context.requested_extensions(), at,
+    ).map_err(|_| ExecutionFailure::permanent(
+        "private_ca_renewal_artifact_invalid", "private_ca_renewal_artifact_invalid",
+    ))?;
+    Ok(())
 }
 
 #[cfg(unix)]

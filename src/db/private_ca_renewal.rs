@@ -18,6 +18,54 @@ use super::private_ca::{global_transaction, required};
 const ORDER_COLUMNS: &str =
     "id, tenant_id, organization_id, enrollment_id, trust_domain_id, profile_id, issuer_provider_id, request_digest, idempotency_key, status, created_at, updated_at";
 
+/// Read the independently registered root for the exact source certificate scope.
+pub async fn renewal_issuer_trusted_root(
+    pool: &PgPool,
+    candidate: &crate::models::CertificateRenewalCandidate,
+    policy_domain: &str,
+    policy_profile: &str,
+    policy_profile_type: &str,
+) -> Result<Option<String>> {
+    let mut transaction = global_transaction(pool).await?;
+    let row = sqlx::query(
+        "SELECT provider.trusted_root_sha256
+         FROM issued_certificates AS certificate
+         JOIN certificate_orders AS source_order ON source_order.id = certificate.order_id
+         JOIN issuer_providers AS provider ON provider.id = source_order.issuer_provider_id
+         JOIN trust_domains AS domain ON domain.id = source_order.trust_domain_id
+         JOIN certificate_profiles AS profile ON profile.id = source_order.profile_id
+         WHERE certificate.id = $1 AND source_order.id = $2
+           AND certificate.trust_domain_id = $3 AND certificate.profile_id = $4
+           AND certificate.tenant_id IS NOT DISTINCT FROM $5
+           AND certificate.organization_id IS NOT DISTINCT FROM $6
+           AND source_order.trust_domain_id = certificate.trust_domain_id
+           AND source_order.profile_id = certificate.profile_id
+           AND source_order.tenant_id IS NOT DISTINCT FROM certificate.tenant_id
+           AND source_order.organization_id IS NOT DISTINCT FROM certificate.organization_id
+           AND provider.trust_domain_id = source_order.trust_domain_id
+           AND provider.tenant_id IS NOT DISTINCT FROM source_order.tenant_id
+           AND provider.organization_id IS NOT DISTINCT FROM source_order.organization_id
+           AND provider.provider_type = 'external' AND provider.status IN ('registered', 'enabled')
+           AND domain.name = $7 AND domain.status = 'active'
+           AND profile.id = $8 AND profile.trust_domain_id = domain.id
+           AND profile.profile_type = $9 AND profile.status = 'active'",
+    )
+    .bind(&candidate.id)
+    .bind(&candidate.order_id)
+    .bind(&candidate.trust_domain_id)
+    .bind(&candidate.profile_id)
+    .bind(&candidate.tenant_id)
+    .bind(&candidate.organization_id)
+    .bind(policy_domain)
+    .bind(policy_profile)
+    .bind(policy_profile_type)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    let row = row.ok_or_else(|| anyhow::anyhow!("private_ca_renewal_issuer_scope_mismatch"))?;
+    Ok(row.get("trusted_root_sha256"))
+}
+
 /// Inputs needed to create one renewal order from an issued certificate.
 #[derive(Clone, Copy, Debug)]
 pub struct CreateRenewalOrderParams<'a> {
