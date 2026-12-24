@@ -1,6 +1,8 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（候选 `ce24d74`）
+## 当前执行状态（源码 `11884c5`）
+
+提交 [`11884c5`](https://github.com/bruceblink/Keylo/commit/11884c5375ffc220436d8b03890cc17b633ba555) 的 PKI 生命周期真实浏览器测试通过。测试覆盖具名管理员、签发机构、订单及合成证书元数据的撤销。真实 CA 签名仍需独立验收。候选 `f15777e` 的 IAM、SaaS、PKI 模式测试与 PostgreSQL readiness 恢复专项通过。详见[验收矩阵 §7.44](07-t7-product-acceptance-matrix.md#744-pki-生命周期与模式浏览器验收)。
 
 候选 [`ce24d74`](https://github.com/bruceblink/Keylo/commit/ce24d74099d31f3893095aa504153938f6b25c04) 的 workspace 全量测试通过 1048 项，0 项失败，308 项 ignored 未执行。本机 ARM64 双包装、外部 ACME 客户端、PostgreSQL 主备切换和双进程专项通过。各项证据与边界见[验收矩阵 §7.43](07-t7-product-acceptance-matrix.md#743-候选-ce24d74-本机验收)。完整 T6.2 与 T7 阶段仍未退出。原生 AMD64、生产环境、镜像仓库、签名和正式发布仍需验收。
 

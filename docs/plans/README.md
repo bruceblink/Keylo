@@ -1,6 +1,8 @@
 # 开发计划入口
 
-## 当前执行状态（候选 `ce24d74`）
+## 当前执行状态（源码 `11884c5`）
+
+提交 [`11884c5`](https://github.com/bruceblink/Keylo/commit/11884c5375ffc220436d8b03890cc17b633ba555) 增加 Standalone PKI 真实生命周期浏览器测试。具名管理员登录、签发机构登记、证书申请和合成证书记录的读取与撤销通过。测试使用合成公开证书元数据，未执行真实 CA 签名。IAM、SaaS 和 PKI 的真实模式测试及 PostgreSQL readiness 恢复也有本机证据。详见[验收矩阵 §7.44](07-t7-product-acceptance-matrix.md#744-pki-生命周期与模式浏览器验收)。
 
 候选 [`ce24d74`](https://github.com/bruceblink/Keylo/commit/ce24d74099d31f3893095aa504153938f6b25c04) 的 workspace 全量测试通过 1048 项，0 项失败，308 项 ignored 未执行。本机双包装、外部 ACME 客户端、PostgreSQL 主备切换和双进程专项也已通过。结果与限制见[验收矩阵 §7.43](07-t7-product-acceptance-matrix.md#743-候选-ce24d74-本机验收)。原生 AMD64、生产环境、镜像仓库、签名和正式发布仍需独立验收。
 
