@@ -1,8 +1,8 @@
-# 私有 CA 续期、CRL 发布与可信机器代理运维说明
+# 私有 CA 续期、CRL 与机器身份运维说明
 
 ## 适用范围
 
-本文说明 Keylo 的独立续期进程、CRL 发布进程和可信机器代理监听器。默认情况下，这些进程和监听器均不启用。启用前，操作员需要完成数据库迁移，配置可信来源和签发服务，并核验网络与文件权限。
+本文说明 Keylo 的独立续期进程、CRL 发布进程、原生机器监听器信任包刷新、机器证书撤销事件和可信机器代理。默认情况下，独立进程和可选监听功能均不启用。启用前，操作员需要完成数据库迁移，配置可信来源和签发服务，并核验网络与文件权限。
 
 续期 issuer 提供库接口和持久结果存储。当前测试使用独立 OpenSSL CA 子进程。生产签发服务需实现该接口，并完成独立部署和验收。生产 CA、密钥服务、实际代理部署和跨主机信任分发需要单独验收。Keylo 不接收 CA 私钥。本文中的配置不能证明生产环境已通过验收。
 
@@ -35,7 +35,17 @@
 
 CSR 来源必须为同一任务、源证书和范围稳定返回相同的原始 CSR 字节。即使公钥和主体相同，重新生成 CSR 也可能改变签名字节和摘要。来源应保存原始 CSR，并在重试时返回原值。私钥留在来源控制的安全存储中。
 
-Keylo 在发送签发请求前保存领取记录。签发服务核验范围、根、策略和 CSR，并持久保存结果。请求发送后如发生超时、断线或进程退出，worker 只查询原请求的结果。没有确认结果时，操作员应核查签发服务的持久记录及 CA 审计。不要直接重新签发，也不要删除领取记录来强制重试。确认处理方案后按单独批准的恢复流程操作。
+Keylo 在发送签发请求前保存领取记录。签发服务核验范围、根、策略和 CSR，并持久保存结果。请求发送后如发生超时、断线或进程退出，worker 只查询原请求的结果。没有确认结果时，操作员应核查签发服务的持久记录及 CA 审计。不要直接重新签发，也不要删除领取记录来强制重试。
+
+### 查询续期告警与提交恢复任务
+
+`GET /v1/admin/private-ca/renewals/alerts` 返回平台范围内已过期或即将到期、且没有撤销记录的证书。接口要求具名人类平台管理员和 `platform.private_ca.certificates.read` 权限。机器管理员不能使用该接口。人类管理员还需满足当前 MFA 配置的验证要求。
+
+`within_seconds` 默认为 86400，范围为 1 至 31536000 秒。`limit` 默认为 100，范围为 1 至 1000。响应的 `data.items` 包含证书标识、范围、到期时间、`severity` 和最近的续期及恢复任务状态，不含证书内容。`severity` 为 `expired` 或 `expiring`。有下一页时，`data.next_cursor` 包含 `not_after` 和 `id`。将两项分别作为 `after_not_after` 和 `after_id` 一起提交。没有下一页时，`next_cursor` 为 null。分页时保持相同的窗口参数。
+
+检查告警中的 `renewal_task_id`、`renewal_status` 和 `renewal_error_code`。对于失败且存在原签发领取记录的任务，具备 `platform.private_ca.certificates.write` 权限的人类平台管理员可调用 `POST /v1/admin/private-ca/renewals/{task_id}/recover`。请求体为 `{"request_id":"<UUID>"}`。使用同一个请求 ID 重试 HTTP 请求会返回同一个任务。新的恢复尝试使用新的请求 ID。响应中的 `data.task` 是调度任务摘要，`data.idempotent` 表示是否复用了已有任务。收到响应只表示任务已入队或已存在。通过告警和任务状态检查实际结果。
+
+恢复任务只查询原签发结果。续期进程必须启用，并配置匹配的来源、签发服务和策略。原任务缺少可恢复的领取记录时，接口返回 409。查询结果为 unknown、notfound 或仍在处理时，恢复不会重新签发。先核查签发服务持久记录、原请求绑定和 CA 审计。确认原结果后再决定是否提交新的查询任务。源证书已撤销或过期时，即使查询到结果，Keylo 仍会在保存前核验并拒绝不符合条件的结果。
 
 ## issuer 与证书链
 
@@ -50,6 +60,33 @@ Keylo 在发送签发请求前保存领取记录。签发服务核验范围、�
 可选配置为 `KEYLO_PRIVATE_CA_CRL_WORKER_ID`、`KEYLO_PRIVATE_CA_CRL_WORKER_POLL_INTERVAL_SECONDS`、`KEYLO_PRIVATE_CA_CRL_WORKER_LEASE_SECONDS` 和 `KEYLO_PRIVATE_CA_CRL_WORKER_SHUTDOWN_GRACE_SECONDS`。进程只发布与当前撤销记录、根和签发 CA 匹配且仍有效的 CRL。签发服务保管私钥。Keylo 核验公开签名结果。
 
 读取 `GET /v1/private-ca/trust-domains/{trust_domain_id}/issuers/{issuer_id}/crl`。成功响应的类型为 `application/pkix-crl`。没有发布记录时返回 404。记录过期、无法核验或服务不可用时可能返回 503。核查 worker 状态、issuer 摘要、签名服务和撤销记录。不要继续分发过期 CRL。
+
+## 原生机器监听器的信任包刷新
+
+原生 mTLS 监听器可从文件定期读取公开信任包。默认关闭。先配置 `MTLS_ENABLED=true`、`MTLS_CERT_PATH`、`MTLS_KEY_PATH`、`MTLS_ADDR` 和 `MTLS_PORT`，并确保数据库支持机器路由。然后设置以下变量。
+
+| 配置 | 作用 |
+| --- | --- |
+| `KEYLO_MACHINE_TRUST_BUNDLE_WATCH_ENABLED` | 设置为 `true` 或 `1` 启用文件刷新。未设置、`false` 或 `0` 表示关闭。 |
+| `KEYLO_MACHINE_TRUST_BUNDLE_PATH` | 公开 CA 证书 PEM 文件的绝对路径。启用刷新时用作初始客户端信任来源。 |
+| `KEYLO_MACHINE_TRUST_BUNDLE_MANIFEST_PATH` | 版本清单 JSON 文件的绝对路径。必须与 PEM 路径不同。 |
+| `KEYLO_MACHINE_TRUST_BUNDLE_POLL_SECONDS` | 轮询间隔。默认 5 秒，范围 1 至 3600 秒。 |
+
+清单只接受 `version`、`scope`、`trust_domain`、`bundle_sha256` 和 `certificate_count`。`version` 为正整数。`bundle_sha256` 是 PEM 文件原始字节的 SHA-256。`certificate_count` 为包内证书数量。PEM 最大 512 KiB，清单最大 16 KiB。文件不能包含私钥或 CSR。只允许可信的分发程序写入文件和目录。操作员应通过独立可信渠道核对证书和摘要。
+
+启动时必须能读取并核验文件。启用刷新时，无效的初始文件会阻止机器监听器启动。运行期间，刷新只接受范围和信任域不变、版本递增且摘要与数量匹配的文件。更新失败时保留上次有效配置，并记录警告。新配置用于后续 TLS 握手。已建立的连接不会因信任包刷新而自动关闭。发现持续警告时，核查文件权限、两份文件的版本和摘要，以及服务证书与私钥是否可读。修复后等待下一次轮询，并用测试客户端确认新链和已移除根的实际握手结果。
+
+版本检查保存在进程内。重启后，监听器以启动时提供的有效文件建立初始版本。分发方必须保护文件和版本记录，防止重启时加载旧文件。轮换时先分发包含新旧根的版本，验证新链，再发布移除旧根的更高版本。跨主机分发和传播时间需在实际环境另行验证。
+
+## 机器证书撤销事件
+
+配置 PostgreSQL 和 Redis 后，Keylo HTTP 进程会启动撤销事件发布器。启用原生机器监听器且配置 Redis 时，进程还会启动 Redis Streams 消费者。未配置 Redis 时，数据库仍可记录事件，跨实例消费不会启动。需要跨实例撤销传播时，应在所有相关实例配置同一个 Redis 服务和数据库。
+
+机器证书绑定从 `active` 变为 `revoked` 或 `disabled` 时，数据库在同一事务中记录事件。发布器读取未确认记录，向 `keylo:machine-revocation-stream:v1` 写入事件，并在 Redis 确认后标记已发布。Redis 断连或数据库确认失败时，发布器会重试未确认记录。Redis 已接收但数据库确认失败时，可能出现相同序号的重复事件。消费者按证书和序号处理重复事件，并在重连后从已处理位置继续读取。撤销会关闭对应的空闲原生 TLS 连接，在途请求按排空期限处理。
+
+Redis 必须持久保存已确认的 stream，且不得提前清理消费者尚未处理的记录。消费者重启后从现存 stream 的起点读取。Redis 丢失已确认事件时，发布器不会自动重发已标记的记录。应按获准的恢复流程还原 stream，并核查各实例的消费和连接状态。无法还原时，保留数据库事件和审计记录，交由维护者评估受影响范围并批准恢复方案。不要手工修改发布标记或删除事件来强制重试。
+
+出现发布或消费错误时，先检查 PostgreSQL、Redis 的可用性、访问权限和持久化状态，再检查各实例日志。发布器会重试未确认记录，消费者会重连。故障期间的传播时间没有固定上界。恢复后应核验各实例拒绝已撤销证书，并确认相关空闲连接已关闭。仅看到发布成功不能证明所有实例已处理事件。
 
 ## 可信机器代理
 
@@ -68,8 +105,13 @@ Keylo 在发送签发请求前保存领取记录。签发服务核验范围、�
 ```sh
 cargo test --locked --test private_ca_renewal_issuer
 cargo test --locked --test private_ca_renewal_runtime_acceptance -- --ignored --test-threads=1
+cargo test --locked --test private_ca_renewal_operations_policy
 cargo test --locked --test private_ca_crl_publication -- --ignored --test-threads=1
 cargo test --locked --test machine_trusted_proxy_acceptance -- --ignored --test-threads=1
+scripts/spire_rotation_stream_acceptance.sh
+scripts/machine_revocation_outbox_acceptance.sh
 ```
+
+续期告警和恢复的数据库验收使用 `cargo test --locked --test private_ca_renewal_runtime_acceptance -- --include-ignored --test-threads=1`，并提供隔离 PostgreSQL 17 的 `TEST_DATABASE_URL`。该地址不能包含查询参数或片段。信任刷新与撤销脚本需要本机 Docker。按脚本输出核查测试结果和资源清理。
 
 测试通过后仍需对实际代理的头清理、证书分发、私钥保护、生产签发服务和故障恢复进行部署验收。停用 worker 时保留数据库记录、签发服务持久记录和审计。涉及迁移回退时，使用与目标二进制匹配且已验证的数据库备份。
