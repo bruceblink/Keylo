@@ -13,6 +13,16 @@ pub(super) fn verify_client_certificate(
     client_key: &Path,
     dns_name: &str,
 ) -> Result<()> {
+    verify_client_certificate_for_names(test_root, chain_pem, client_key, &[dns_name.to_owned()])
+}
+
+pub(super) fn verify_client_certificate_for_names(
+    test_root: &Path,
+    chain_pem: &str,
+    client_key: &Path,
+    dns_names: &[String],
+) -> Result<()> {
+    ensure!(!dns_names.is_empty(), "certificate name set is empty");
     let directory = test_root.parent().context("TLS root has no directory")?;
     let leaf_end = chain_pem
         .find("-----END CERTIFICATE-----")
@@ -42,18 +52,20 @@ pub(super) fn verify_client_certificate(
         path_arg(&request_public)?,
     ])?;
     ensure!(fs::read(&leaf_public)? == fs::read(&request_public)?);
-    run_openssl([
-        "verify",
-        "-CAfile",
-        path_arg(test_root)?,
-        "-untrusted",
-        path_arg(&untrusted)?,
-        "-purpose",
-        "sslserver",
-        "-verify_hostname",
-        dns_name,
-        path_arg(&leaf)?,
-    ])?;
+    for dns_name in dns_names {
+        run_openssl([
+            "verify",
+            "-CAfile",
+            path_arg(test_root)?,
+            "-untrusted",
+            path_arg(&untrusted)?,
+            "-purpose",
+            "sslserver",
+            "-verify_hostname",
+            dns_name,
+            path_arg(&leaf)?,
+        ])?;
+    }
     Ok(())
 }
 

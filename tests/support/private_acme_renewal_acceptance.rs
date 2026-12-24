@@ -100,8 +100,17 @@ pub(super) async fn verify_revocation_snapshot(
     account_id: &str,
     first_order_id: &str,
     second_order_id: &str,
+    third_order_id: &str,
 ) -> Result<()> {
-    revocation_crl_snapshot::run(pool, setup, account_id, first_order_id, second_order_id).await
+    revocation_crl_snapshot::run(
+        pool,
+        setup,
+        account_id,
+        first_order_id,
+        second_order_id,
+        third_order_id,
+    )
+    .await
 }
 
 struct UpdatedOrderDelivery {

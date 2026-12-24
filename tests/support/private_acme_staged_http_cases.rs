@@ -28,6 +28,9 @@ use super::dns_support::{LocalDnsService, SilentDnsService};
 #[path = "private_acme_certificate_openssl.rs"]
 mod test_ca;
 use test_ca::TestCa;
+#[cfg(unix)]
+#[path = "private_acme_other_account_revocation_acceptance.rs"]
+mod other_account_revocation_acceptance;
 #[path = "private_acme_real_issuance.rs"]
 mod real_issuance;
 #[path = "private_acme_staged_http_rejections.rs"]
@@ -344,6 +347,9 @@ async fn verify_c2a_and_revocation_snapshot(
         renewed_certificate,
     )
     .await?;
+    let c2b_certificate =
+        other_account_revocation_acceptance::run(context, first_certificate, renewed_certificate)
+            .await?;
     let account_id = context
         .account
         .id()
@@ -356,6 +362,7 @@ async fn verify_c2a_and_revocation_snapshot(
         account_id,
         &first_certificate.order_id,
         &renewed_certificate.order_id,
+        &c2b_certificate.order_id,
     )
     .await
 }

@@ -18,7 +18,17 @@ use uuid::Uuid;
 use super::{order_support, test_ca::TestCa};
 #[path = "private_acme_client_certificate_verification.rs"]
 mod client_certificate_verification;
-use client_certificate_verification::verify_client_certificate;
+#[path = "private_acme_csr_test_support.rs"]
+mod csr_test_support;
+#[path = "private_acme_persisted_delivery_acceptance.rs"]
+mod persisted_delivery_acceptance;
+use client_certificate_verification::{
+    verify_client_certificate, verify_client_certificate_for_names,
+};
+
+pub(super) fn create_client_csr(test_root: &Path, dns_name: &str) -> Result<(Vec<u8>, PathBuf)> {
+    csr_test_support::create_client_csr(test_root, dns_name)
+}
 
 pub(super) fn verify_certificate_for_client(
     test_root: &Path,
@@ -64,6 +74,24 @@ pub(super) struct SignerProcessConfig<'a> {
 }
 
 pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<IssuedCertificateEvidence> {
+    let dns_names = [context.dns_name.to_owned()];
+    run_with_names(context, &dns_names, 11_000, true).await
+}
+
+pub(crate) async fn run_for_names(
+    context: RealIssuanceContext<'_>,
+    dns_names: &[String],
+) -> Result<IssuedCertificateEvidence> {
+    run_with_names(context, dns_names, 0, false).await
+}
+
+async fn run_with_names(
+    context: RealIssuanceContext<'_>,
+    dns_names: &[String],
+    issue_response_delay_ms: u64,
+    expect_lost_ack_recovery: bool,
+) -> Result<IssuedCertificateEvidence> {
+    ensure!(!dns_names.is_empty(), "ACME certificate name set is empty");
     let RealIssuanceContext {
         admin_pool,
         runtime_pool,
@@ -73,28 +101,114 @@ pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<IssuedCertif
         account,
         encoding_key,
         order,
-        dns_name,
+        dns_name: _,
         test_root,
         signing_ca,
     } = context;
+    let prepared =
+        prepare_issuance(runtime_pool, setup, account, order, test_root, dns_names).await?;
+    let delivery = deliver_certificate(CertificateDeliveryContext {
+        client,
+        new_nonce_url,
+        account,
+        encoding_key,
+        order,
+        test_root,
+        signing_ca,
+        prepared: &prepared,
+        dns_names,
+        issue_response_delay_ms,
+        expect_lost_ack_recovery,
+    })
+    .await?;
+    persisted_delivery_acceptance::verify(persisted_delivery_acceptance::ReplayDeliveryContext {
+        admin_pool,
+        client,
+        new_nonce_url,
+        account,
+        key: encoding_key,
+        order,
+        certificate_url: &delivery.certificate_url,
+        certificate_pem: &delivery.certificate_pem,
+        csr_der: &prepared.csr_der,
+        setup,
+        account_id: &prepared.account_id,
+        root_sha256: &delivery.root_sha256,
+    })
+    .await?;
+    let certificate = db::get_private_acme_certificate(
+        admin_pool,
+        &setup.trust_domain_id,
+        &prepared.account_id,
+        &prepared.order_id,
+    )
+    .await?
+    .context("issued ACME certificate was not persisted")?;
+    Ok(IssuedCertificateEvidence {
+        order_id: prepared.order_id,
+        certificate_pem: delivery.certificate_pem,
+        certificate_sha256: certificate.certificate_sha256,
+        public_key_sha256: certificate.public_key_sha256,
+        serial_number: certificate.serial_number,
+        client_key: prepared.client_key,
+    })
+}
+
+struct PreparedIssuance {
+    order_id: String,
+    account_id: String,
+    issuer_provider_id: String,
+    csr_der: Vec<u8>,
+    client_key: PathBuf,
+    policy_json: String,
+}
+
+struct DeliveredCertificate {
+    certificate_url: String,
+    certificate_pem: String,
+    root_sha256: String,
+}
+
+struct CertificateDeliveryContext<'a> {
+    client: &'a reqwest::Client,
+    new_nonce_url: &'a str,
+    account: &'a Account,
+    encoding_key: &'a EncodingKey,
+    order: &'a mut Order,
+    test_root: &'a Path,
+    signing_ca: &'a TestCa,
+    prepared: &'a PreparedIssuance,
+    dns_names: &'a [String],
+    issue_response_delay_ms: u64,
+    expect_lost_ack_recovery: bool,
+}
+
+async fn prepare_issuance(
+    runtime_pool: &PgPool,
+    setup: &order_support::DomainSetup,
+    account: &Account,
+    order: &Order,
+    test_root: &Path,
+    dns_names: &[String],
+) -> Result<PreparedIssuance> {
     let order_id = order
         .url()
         .rsplit('/')
         .next()
-        .context("order URL has no ID")?
-        .to_owned();
+        .context("order URL has no ID")?;
     let account_id = account
         .id()
         .rsplit('/')
         .next()
         .context("account URL has no ID")?;
-    let (csr_der, client_key) = create_client_csr(test_root, dns_name)?;
+    let (csr_der, client_key) =
+        csr_test_support::create_client_csr_for_names(test_root, dns_names)?;
     let verified_csr = keylo::private_acme_finalize::verify_acme_finalize_csr(&csr_der)?;
-    let _admission = keylo::db::private_acme_finalize::record_private_acme_finalize_request(
+    keylo::db::private_acme_finalize::record_private_acme_finalize_request(
         runtime_pool,
         &setup.trust_domain_id,
         account_id,
-        &order_id,
+        order_id,
         &verified_csr,
     )
     .await?;
@@ -102,24 +216,48 @@ pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<IssuedCertif
         runtime_pool,
         &setup.trust_domain_id,
         account_id,
-        &order_id,
+        order_id,
         &verified_csr,
     )
     .await?;
+    Ok(PreparedIssuance {
+        order_id: order_id.to_owned(),
+        account_id: account_id.to_owned(),
+        issuer_provider_id: setup.issuer_provider_id.clone(),
+        csr_der,
+        client_key,
+        policy_json: policy.to_config_json()?,
+    })
+}
+
+async fn deliver_certificate(
+    context: CertificateDeliveryContext<'_>,
+) -> Result<DeliveredCertificate> {
+    let CertificateDeliveryContext {
+        client,
+        new_nonce_url,
+        account,
+        encoding_key,
+        order,
+        test_root,
+        signing_ca,
+        prepared,
+        dns_names,
+        issue_response_delay_ms,
+        expect_lost_ack_recovery,
+    } = context;
     let socket_path = signing_ca.socket_path().clone();
-    let (_root_der, _issuer_der, issuer_certificate, issuer_key) =
-        signing_ca.issuer_provider_files();
-    let policy_json = policy.to_config_json()?;
+    let (_, _, issuer_certificate, issuer_key) = signing_ca.issuer_provider_files();
     let root_sha256 = signing_ca.root_sha256()?;
     let signer_process = start_signer_process(SignerProcessConfig {
         socket_path: &socket_path,
-        policy_json: &policy_json,
-        issuer_provider_id: &setup.issuer_provider_id,
+        policy_json: &prepared.policy_json,
+        issuer_provider_id: &prepared.issuer_provider_id,
         root_sha256: &root_sha256,
         signing_ca,
         issuer_certificate: &issuer_certificate,
         issuer_key: &issuer_key,
-        issue_response_delay_ms: 11_000,
+        issue_response_delay_ms,
     })
     .await?;
     verify_wrong_csr_rejected(
@@ -131,8 +269,7 @@ pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<IssuedCertif
         test_root,
     )
     .await?;
-
-    order.finalize_csr(&csr_der).await?;
+    order.finalize_csr(&prepared.csr_der).await?;
     ensure!(order.state().status == OrderStatus::Valid);
     let certificate_url = order
         .state()
@@ -145,15 +282,34 @@ pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<IssuedCertif
         .context("valid ACME order did not return a certificate")?;
     ensure!(certificate_pem.starts_with("-----BEGIN CERTIFICATE-----"));
     ensure!(!certificate_pem.contains("PRIVATE KEY"));
-    verify_client_certificate(
+    verify_client_certificate_for_names(
         &signing_ca.path("root.pem"),
         &certificate_pem,
-        &client_key,
-        dns_name,
+        &prepared.client_key,
+        dns_names,
     )?;
-    let status = signer_process.wait().await?;
+    verify_signer_exit(
+        signer_process,
+        &socket_path,
+        signing_ca,
+        expect_lost_ack_recovery,
+    )
+    .await?;
+    Ok(DeliveredCertificate {
+        certificate_url,
+        certificate_pem,
+        root_sha256,
+    })
+}
+
+async fn verify_signer_exit(
+    signer_process: RunningSignerProcess,
+    socket_path: &Path,
+    signing_ca: &TestCa,
+    expect_lost_ack_recovery: bool,
+) -> Result<()> {
     ensure!(
-        status.success(),
+        signer_process.wait().await?.success(),
         "independent OpenSSL signer process failed"
     );
     ensure!(
@@ -164,42 +320,19 @@ pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<IssuedCertif
         signing_ca.path("private-artifacts/process-metrics.json"),
     )?)?;
     ensure!(
-        metrics["issue_calls"] == 1
-            && metrics["result_queries"] == 1
-            && metrics["artifact_queries"] == 1,
-        "lost signer acknowledgment must recover by one result query without reissuing"
+        metrics["issue_calls"] == 1,
+        "OpenSSL signer must issue once"
     );
-    println!(
-        "D3-C lost acknowledgment recovery passed with one issue, one receipt query, and one artifact read."
-    );
-
-    verify_replay_and_persisted_delivery(ReplayDeliveryContext {
-        admin_pool,
-        client,
-        new_nonce_url,
-        account,
-        key: encoding_key,
-        order,
-        certificate_url: &certificate_url,
-        certificate_pem: &certificate_pem,
-        csr_der: &csr_der,
-        setup,
-        account_id,
-        root_sha256: &signing_ca.root_sha256()?,
-    })
-    .await?;
-    let certificate =
-        db::get_private_acme_certificate(admin_pool, &setup.trust_domain_id, account_id, &order_id)
-            .await?
-            .context("first issued ACME certificate was not persisted")?;
-    Ok(IssuedCertificateEvidence {
-        order_id,
-        certificate_pem,
-        certificate_sha256: certificate.certificate_sha256,
-        public_key_sha256: certificate.public_key_sha256,
-        serial_number: certificate.serial_number,
-        client_key,
-    })
+    if expect_lost_ack_recovery {
+        ensure!(
+            metrics["result_queries"] == 1 && metrics["artifact_queries"] == 1,
+            "lost signer acknowledgment must recover without reissuing"
+        );
+        println!(
+            "D3-C lost acknowledgment recovery passed with one issue, one receipt query, and one artifact read."
+        );
+    }
+    Ok(())
 }
 
 pub(super) async fn start_signer_process(
@@ -288,7 +421,7 @@ async fn verify_wrong_csr_rejected(
     test_root: &Path,
 ) -> Result<()> {
     let wrong_name = format!("wrong-{}.test", Uuid::new_v4().simple());
-    let (wrong_csr, _) = create_client_csr(test_root, &wrong_name)?;
+    let (wrong_csr, _) = csr_test_support::create_client_csr(test_root, &wrong_name)?;
     let nonce = fetch_nonce(client, new_nonce_url).await?;
     let request = signed_payload(
         key,
@@ -301,169 +434,6 @@ async fn verify_wrong_csr_rejected(
     ensure!(response.status() == reqwest::StatusCode::BAD_REQUEST);
     let problem: Value = response.json().await?;
     ensure!(problem["type"] == "urn:ietf:params:acme:error:badCSR");
-    Ok(())
-}
-
-struct ReplayDeliveryContext<'a> {
-    admin_pool: &'a PgPool,
-    client: &'a reqwest::Client,
-    new_nonce_url: &'a str,
-    account: &'a Account,
-    key: &'a EncodingKey,
-    order: &'a mut Order,
-    certificate_url: &'a str,
-    certificate_pem: &'a str,
-    csr_der: &'a [u8],
-    setup: &'a order_support::DomainSetup,
-    account_id: &'a str,
-    root_sha256: &'a str,
-}
-
-async fn verify_replay_and_persisted_delivery(context: ReplayDeliveryContext<'_>) -> Result<()> {
-    let ReplayDeliveryContext {
-        admin_pool,
-        client,
-        new_nonce_url,
-        account,
-        key,
-        order,
-        certificate_url,
-        certificate_pem,
-        csr_der,
-        setup,
-        account_id,
-        root_sha256,
-    } = context;
-    let finalize_url = order.state().finalize.clone();
-    let finalize_nonce_a = fetch_nonce(client, new_nonce_url).await?;
-    let finalize_nonce_b = fetch_nonce(client, new_nonce_url).await?;
-    let certificate_nonce_a = fetch_nonce(client, new_nonce_url).await?;
-    let certificate_nonce_b = fetch_nonce(client, new_nonce_url).await?;
-    let finalize_request_a = signed_payload(
-        key,
-        account.id(),
-        &finalize_nonce_a,
-        &finalize_url,
-        &json!({"csr": URL_SAFE_NO_PAD.encode(csr_der)}),
-    )?;
-    let finalize_request_b = signed_payload(
-        key,
-        account.id(),
-        &finalize_nonce_b,
-        &finalize_url,
-        &json!({"csr": URL_SAFE_NO_PAD.encode(csr_der)}),
-    )?;
-    let certificate_request_a =
-        signed_post_as_get(key, account.id(), &certificate_nonce_a, certificate_url)?;
-    let certificate_request_b =
-        signed_post_as_get(key, account.id(), &certificate_nonce_b, certificate_url)?;
-    let (finalize_a, finalize_b, certificate_a, certificate_b) = tokio::join!(
-        post_jws(client, &finalize_url, finalize_request_a),
-        post_jws(client, &finalize_url, finalize_request_b),
-        post_jws(client, certificate_url, certificate_request_a),
-        post_jws(client, certificate_url, certificate_request_b),
-    );
-    verify_order_replay_response(finalize_a?, certificate_url).await?;
-    verify_order_replay_response(finalize_b?, certificate_url).await?;
-    verify_certificate_response(certificate_a?, certificate_pem).await?;
-    verify_certificate_response(certificate_b?, certificate_pem).await?;
-    ensure!(order.certificate().await?.as_deref() == Some(certificate_pem));
-
-    verify_database_issuance(
-        admin_pool,
-        setup,
-        account_id,
-        order.url().rsplit('/').next().unwrap(),
-        root_sha256,
-        certificate_pem,
-        csr_der,
-    )
-    .await
-}
-
-async fn verify_database_issuance(
-    pool: &PgPool,
-    setup: &order_support::DomainSetup,
-    account_id: &str,
-    order_id: &str,
-    root_sha256: &str,
-    certificate_pem: &str,
-    csr_der: &[u8],
-) -> Result<()> {
-    let (status, certificate_count, audit_count): (String, i64, i64) = sqlx::query_as(
-        "SELECT order_record.status,
-                (SELECT count(*) FROM private_acme_certificates WHERE order_id = order_record.id),
-                (SELECT count(*) FROM audit_logs
-                 WHERE event_type = 'private_acme.certificate.issued'
-                   AND detail LIKE $2)
-         FROM private_acme_orders AS order_record WHERE order_record.id = $1",
-    )
-    .bind(order_id)
-    .bind(format!("%order_id={order_id};%"))
-    .fetch_one(pool)
-    .await?;
-    ensure!(status == "valid" && certificate_count == 1 && audit_count == 1);
-    let certificate =
-        db::get_private_acme_certificate(pool, &setup.trust_domain_id, account_id, order_id)
-            .await?
-            .context("verified ACME certificate was not persisted")?;
-    ensure!(certificate.issuer_root_sha256 == root_sha256);
-    ensure!(certificate.chain_pem == certificate_pem);
-    verify_concurrent_certificate_persistence(
-        pool,
-        setup,
-        account_id,
-        order_id,
-        &certificate,
-        csr_der,
-    )
-    .await?;
-    let audit_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM audit_logs
-         WHERE event_type = 'private_acme.certificate.issued' AND detail LIKE $1",
-    )
-    .bind(format!("%order_id={order_id};%"))
-    .fetch_one(pool)
-    .await?;
-    ensure!(
-        audit_count == 1,
-        "certificate replay added a duplicate audit"
-    );
-    Ok(())
-}
-
-async fn verify_concurrent_certificate_persistence(
-    pool: &PgPool,
-    setup: &order_support::DomainSetup,
-    account_id: &str,
-    order_id: &str,
-    certificate: &keylo::models::PrivateAcmeCertificate,
-    csr_der: &[u8],
-) -> Result<()> {
-    let csr = keylo::private_acme_finalize::verify_acme_finalize_csr(csr_der)?;
-    let params = keylo::models::RecordPrivateAcmeCertificateParams {
-        trust_domain_id: &setup.trust_domain_id,
-        account_id,
-        order_id,
-        admission_id: &certificate.admission_id,
-        attempt: certificate.attempt,
-        issuer_provider_id: &certificate.issuer_provider_id,
-        request_sha256: &certificate.request_sha256,
-        public_key_sha256: &certificate.public_key_sha256,
-        policy_sha256: &certificate.policy_sha256,
-        issuer_root_sha256: &certificate.issuer_root_sha256,
-        certificate_sha256: &certificate.certificate_sha256,
-        serial_number: &certificate.serial_number,
-        chain_pem: &certificate.chain_pem,
-        not_before: certificate.not_before,
-        not_after: certificate.not_after,
-    };
-    let (first, second) = tokio::join!(
-        db::record_private_acme_certificate(pool, params, &csr),
-        db::record_private_acme_certificate(pool, params, &csr),
-    );
-    ensure!(first?.admission_id == certificate.admission_id);
-    ensure!(second?.admission_id == certificate.admission_id);
     Ok(())
 }
 
@@ -493,55 +463,6 @@ async fn verify_certificate_response(
     );
     ensure!(response.bytes().await?.as_ref() == expected_pem.as_bytes());
     Ok(())
-}
-
-pub(super) fn create_client_csr(test_root: &Path, dns_name: &str) -> Result<(Vec<u8>, PathBuf)> {
-    let directory = test_root.parent().context("TLS root has no directory")?;
-    let suffix = Uuid::new_v4().simple().to_string();
-    let key_path = directory.join(format!("acme-client-{suffix}.key.pem"));
-    let csr_pem = directory.join(format!("acme-client-{suffix}.csr.pem"));
-    let csr_der = directory.join(format!("acme-client-{suffix}.csr.der"));
-    let san = format!("subjectAltName=critical,DNS:{dns_name}");
-    let status = std::process::Command::new("openssl")
-        .args([
-            "req",
-            "-new",
-            "-newkey",
-            "ec",
-            "-pkeyopt",
-            "ec_paramgen_curve:P-384",
-            "-nodes",
-            "-sha384",
-            "-subj",
-            "/",
-            "-addext",
-            &san,
-            "-keyout",
-            path_arg(&key_path)?,
-            "-out",
-            path_arg(&csr_pem)?,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?;
-    ensure!(status.success(), "OpenSSL CSR generation failed");
-    let status = std::process::Command::new("openssl")
-        .args([
-            "req",
-            "-in",
-            path_arg(&csr_pem)?,
-            "-outform",
-            "DER",
-            "-out",
-            path_arg(&csr_der)?,
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?;
-    ensure!(status.success(), "OpenSSL CSR DER conversion failed");
-    Ok((fs::read(csr_der)?, key_path))
 }
 
 fn signed_payload(
@@ -592,8 +513,4 @@ async fn post_jws(client: &reqwest::Client, url: &str, body: Vec<u8>) -> Result<
         .body(body)
         .send()
         .await?)
-}
-
-fn path_arg(path: &Path) -> Result<&str> {
-    path.to_str().context("test CA path is UTF-8")
 }

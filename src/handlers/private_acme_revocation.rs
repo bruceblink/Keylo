@@ -170,12 +170,27 @@ async fn authorize_account_revocation(
         Ok(certificate) => certificate,
         Err(error) => return Err(Box::new(payload_problem(state, config, error).await)),
     };
-    let account_id = verified.account_id;
-    let actor =
-        db::private_acme::PrivateAcmeCertificateRevocationActor::IssuingAccount(account_id.clone());
+    let Some(pool) = state.db.as_deref() else {
+        return Err(Box::new(database_problem(state, config).await));
+    };
+    let owner_account_id = match db::private_acme::find_private_acme_certificate_owner(
+        pool,
+        config.trust_domain_id(),
+        &certificate.sha256,
+        &certificate.serial_number,
+    )
+    .await
+    {
+        Ok(Some(owner)) => owner,
+        Ok(None) => return Err(Box::new(unauthorized_certificate(state, config).await)),
+        Err(_) => return Err(Box::new(database_problem(state, config).await)),
+    };
+    let actor = db::private_acme::PrivateAcmeCertificateRevocationActor::Account(
+        verified.account_id.clone(),
+    );
     Ok(AuthorizedRevocation {
-        requester: format!("private_acme.account:{account_id}"),
-        account_id,
+        requester: format!("private_acme.account:{}", verified.account_id),
+        account_id: owner_account_id,
         certificate,
         actor,
     })

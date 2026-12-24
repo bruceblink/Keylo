@@ -83,6 +83,24 @@ pub(super) fn prepare_crl_signer(
         .map(|(certificate_der, revoked_at)| crl_index_entry(certificate_der, Some(*revoked_at)))
         .collect::<Result<Vec<_>>>()?;
     index_entries.push(crl_index_entry(certificate_der, None)?);
+    write_crl_signer_config(signing_ca, &index_entries)
+}
+
+pub(super) fn prepare_crl_signer_from_snapshot(
+    signing_ca: &TestCa,
+    certificate_der: &[u8],
+    snapshot: &keylo::models::CertificateRevocationListSnapshot,
+) -> Result<PathBuf> {
+    let mut index_entries = snapshot
+        .entries
+        .iter()
+        .map(snapshot_crl_index_entry)
+        .collect::<Result<Vec<_>>>()?;
+    index_entries.push(crl_index_entry(certificate_der, None)?);
+    write_crl_signer_config(signing_ca, &index_entries)
+}
+
+fn write_crl_signer_config(signing_ca: &TestCa, index_entries: &[String]) -> Result<PathBuf> {
     let index = signing_ca.path("crl-index.txt");
     fs::write(&index, index_entries.concat())?;
 
@@ -108,6 +126,19 @@ pub(super) fn prepare_crl_signer(
         ),
     )?;
     Ok(config)
+}
+
+fn snapshot_crl_index_entry(
+    entry: &keylo::models::CertificateRevocationListEntry,
+) -> Result<String> {
+    let not_after = (Utc::now() + chrono::Duration::days(6)).format("%y%m%d%H%M%SZ");
+    let revoked_at = entry.revoked_at.and_utc().format("%y%m%d%H%M%SZ");
+    let serial = entry.serial_number.replace(':', "").to_ascii_uppercase();
+    ensure!(!serial.is_empty(), "snapshot serial must not be empty");
+    let reason = openssl_reason(&entry.reason)?;
+    Ok(format!(
+        "R\t{not_after}\t{revoked_at},{reason}\t{serial}\tunknown\t/CN=Revoked Certificate\n"
+    ))
 }
 
 fn crl_index_entry(
@@ -139,6 +170,21 @@ fn crl_index_entry(
     Ok(format!(
         "R\t{not_after}\t{revocation_entry}\t{serial}\tunknown\t/CN=Revoked ACME Certificate\n"
     ))
+}
+
+fn openssl_reason(reason: &str) -> Result<&'static str> {
+    match reason {
+        "unspecified" => Ok("unspecified"),
+        "keyCompromise" => Ok("keyCompromise"),
+        "cACompromise" => Ok("CACompromise"),
+        "affiliationChanged" => Ok("affiliationChanged"),
+        "superseded" => Ok("superseded"),
+        "cessationOfOperation" => Ok("cessationOfOperation"),
+        "certificateHold" => Ok("certificateHold"),
+        "privilegeWithdrawn" => Ok("privilegeWithdrawn"),
+        "aACompromise" => Ok("AACompromise"),
+        _ => anyhow::bail!("unsupported CRL snapshot reason"),
+    }
 }
 
 fn path_arg(path: &Path) -> &str {

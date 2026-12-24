@@ -16,10 +16,15 @@ use x509_parser::prelude::{parse_x509_crl, FromDer};
 
 #[path = "private_acme_crl_signer_test_support.rs"]
 mod signer_support;
-use signer_support::{crl_signer_socket_path, prepare_crl_signer, RunningCrlSignerProcess};
+use signer_support::{
+    crl_signer_socket_path, prepare_crl_signer, prepare_crl_signer_from_snapshot,
+    RunningCrlSignerProcess,
+};
 
 #[path = "private_acme_revoke_cert_key_acceptance.rs"]
 mod certificate_key_acceptance;
+#[path = "private_acme_revoke_cert_other_account_acceptance.rs"]
+mod other_account_acceptance;
 
 pub(super) struct RevokeAcceptanceContext<'a> {
     pub(super) admin_pool: &'a PgPool,
@@ -55,6 +60,28 @@ pub(super) async fn run_certificate_key(
 ) -> Result<()> {
     let certificate_der = leaf_certificate_der(&certificate_key_certificate.certificate_pem)?;
     certificate_key_acceptance::run(&context, certificate_key_certificate, &certificate_der).await
+}
+
+pub(super) async fn revoke_with_other_account(
+    context: &RevokeAcceptanceContext<'_>,
+    requester: &Account,
+    requester_key: &EncodingKey,
+    certificate: &IssuedCertificateEvidence,
+) -> Result<()> {
+    other_account_acceptance::revoke(context, requester, requester_key, certificate).await
+}
+
+pub(super) async fn reject_other_account(
+    context: &RevokeAcceptanceContext<'_>,
+    requester: &Account,
+    requester_key: &EncodingKey,
+    certificate: &IssuedCertificateEvidence,
+) -> Result<()> {
+    other_account_acceptance::reject(context, requester, requester_key, certificate).await
+}
+
+pub(super) fn certificate_der(certificate_pem: &str) -> Result<Vec<u8>> {
+    leaf_certificate_der(certificate_pem)
 }
 
 async fn verify_signer_failure_rolls_back(
@@ -367,10 +394,11 @@ async fn verify_signed_crl_and_snapshot(
             .iter()
             .find(|entry| entry.serial_number == serial)
             .context("signed CRL serial has no snapshot entry")?;
+        let expected_reason = snapshot_reason_code(&snapshot_entry.reason)?;
         ensure!(crl_entry.extensions().iter().any(|extension| matches!(
             extension.parsed_extension(),
             x509_parser::extensions::ParsedExtension::ReasonCode(reason)
-                if *reason == x509_parser::x509::ReasonCode::Unspecified
+                if *reason == expected_reason
         )));
         let timestamp_delta =
             crl_entry.revocation_date.timestamp() - snapshot_entry.revoked_at.and_utc().timestamp();
@@ -389,7 +417,22 @@ async fn verify_signed_crl_and_snapshot(
     Ok(())
 }
 
-async fn verify_revocation_counts(
+fn snapshot_reason_code(reason: &str) -> Result<x509_parser::x509::ReasonCode> {
+    match reason {
+        "unspecified" => Ok(x509_parser::x509::ReasonCode::Unspecified),
+        "keyCompromise" => Ok(x509_parser::x509::ReasonCode::KeyCompromise),
+        "cACompromise" => Ok(x509_parser::x509::ReasonCode::CACompromise),
+        "affiliationChanged" => Ok(x509_parser::x509::ReasonCode::AffiliationChanged),
+        "superseded" => Ok(x509_parser::x509::ReasonCode::Superseded),
+        "cessationOfOperation" => Ok(x509_parser::x509::ReasonCode::CessationOfOperation),
+        "certificateHold" => Ok(x509_parser::x509::ReasonCode::CertificateHold),
+        "privilegeWithdrawn" => Ok(x509_parser::x509::ReasonCode::PrivilegeWithdrawn),
+        "aACompromise" => Ok(x509_parser::x509::ReasonCode::AACompromise),
+        _ => anyhow::bail!("unsupported CRL snapshot reason"),
+    }
+}
+
+pub(super) async fn verify_revocation_counts(
     pool: &PgPool,
     order_id: &str,
     revocation_count: i64,

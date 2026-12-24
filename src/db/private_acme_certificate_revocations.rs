@@ -58,7 +58,7 @@ pub(crate) enum PrivateAcmeCertificateRevocationOutcome {
 #[cfg(unix)]
 #[derive(Clone)]
 pub(crate) enum PrivateAcmeCertificateRevocationActor {
-    IssuingAccount(String),
+    Account(String),
     CertificateKey(String),
 }
 
@@ -66,7 +66,7 @@ pub(crate) enum PrivateAcmeCertificateRevocationActor {
 impl PrivateAcmeCertificateRevocationActor {
     fn audit_value(self) -> String {
         match self {
-            Self::IssuingAccount(account_id) => format!("private_acme.account:{account_id}"),
+            Self::Account(account_id) => format!("private_acme.account:{account_id}"),
             Self::CertificateKey(certificate_sha256) => {
                 format!("private_acme.certificate_key:{certificate_sha256}")
             }
@@ -161,6 +161,21 @@ async fn record_and_sign_in_transaction(
         serial_number,
     )
     .await?;
+    if let PrivateAcmeCertificateRevocationActor::Account(requester_account_id) = &actor {
+        if !account_is_active_for_certificate(transaction, requester_account_id, &source).await? {
+            return Ok(PrivateAcmeCertificateRevocationOutcome::CertificateNotFound);
+        }
+        if requester_account_id != &source.account_id
+            && !account_has_all_certificate_authorizations(
+                transaction,
+                requester_account_id,
+                &source,
+            )
+            .await?
+        {
+            return Ok(PrivateAcmeCertificateRevocationOutcome::CertificateNotFound);
+        }
+    }
     if find_existing(transaction, &source.order_id)
         .await?
         .is_some()
@@ -201,6 +216,88 @@ async fn record_and_sign_in_transaction(
     )
     .await?;
     Ok(PrivateAcmeCertificateRevocationOutcome::Created { replay_nonce })
+}
+
+#[cfg(unix)]
+async fn account_is_active_for_certificate(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    requester_account_id: &str,
+    certificate: &RevocationSource,
+) -> Result<bool> {
+    let active_account: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM private_acme_accounts
+         WHERE id = $1 AND trust_domain_id = $2 AND status = 'valid'
+           AND tenant_id IS NOT DISTINCT FROM $3
+           AND organization_id IS NOT DISTINCT FROM $4
+         FOR SHARE",
+    )
+    .bind(requester_account_id)
+    .bind(&certificate.trust_domain_id)
+    .bind(&certificate.tenant_id)
+    .bind(&certificate.organization_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    Ok(active_account.is_some())
+}
+
+#[cfg(unix)]
+/// Check the requesting account's persisted, unexpired authorization for every target name.
+async fn account_has_all_certificate_authorizations(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    requester_account_id: &str,
+    certificate: &RevocationSource,
+) -> Result<bool> {
+    let now: chrono::NaiveDateTime =
+        sqlx::query_scalar("SELECT clock_timestamp() AT TIME ZONE 'UTC'")
+            .fetch_one(&mut **transaction)
+            .await?;
+    let target_names: Vec<String> = sqlx::query_scalar(
+        "SELECT dns_name FROM private_acme_order_names
+         WHERE order_id = $1 AND trust_domain_id = $2
+           AND tenant_id IS NOT DISTINCT FROM $3
+           AND organization_id IS NOT DISTINCT FROM $4
+         ORDER BY dns_name",
+    )
+    .bind(&certificate.order_id)
+    .bind(&certificate.trust_domain_id)
+    .bind(&certificate.tenant_id)
+    .bind(&certificate.organization_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    if target_names.is_empty() {
+        return Ok(false);
+    }
+
+    let authorized_names: Vec<String> = sqlx::query_scalar(
+        "SELECT order_name.dns_name
+         FROM private_acme_order_names AS order_name
+         INNER JOIN private_acme_orders AS order_record
+           ON order_record.id = order_name.order_id
+          AND order_record.account_id = order_name.account_id
+          AND order_record.trust_domain_id = order_name.trust_domain_id
+         WHERE order_name.account_id = $1
+           AND order_name.trust_domain_id = $2
+           AND order_name.tenant_id IS NOT DISTINCT FROM $3
+           AND order_name.organization_id IS NOT DISTINCT FROM $4
+           AND order_name.authorization_status = 'valid'
+           AND order_name.expires_at > $5
+           AND order_record.expires_at > $5
+           AND order_record.protocol_request_digest IS NOT NULL
+         ORDER BY order_name.dns_name",
+    )
+    .bind(requester_account_id)
+    .bind(&certificate.trust_domain_id)
+    .bind(&certificate.tenant_id)
+    .bind(&certificate.organization_id)
+    .bind(now)
+    .fetch_all(&mut **transaction)
+    .await?;
+    let authorized_names = authorized_names
+        .into_iter()
+        .collect::<std::collections::HashSet<_>>();
+    Ok(target_names
+        .iter()
+        .all(|dns_name| authorized_names.contains(dns_name)))
 }
 
 #[cfg(unix)]
