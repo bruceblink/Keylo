@@ -37,6 +37,7 @@ pub mod mtls_trust_bundle_file_listener;
 pub mod mtls_trust_bundle_listener_apply;
 pub mod mtls_trust_bundle_runtime;
 pub mod mtls_trust_bundle_server;
+pub mod mtls_trust_bundle_watch_runtime;
 pub mod operation_pdp;
 pub mod private_acme;
 pub mod private_acme_certificate;

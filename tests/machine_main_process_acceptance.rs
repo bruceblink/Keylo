@@ -38,6 +38,9 @@ use tokio::{
 use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
+#[path = "support/machine_trust_bundle_process_cases.rs"]
+mod trust_bundle_cases;
+
 struct CertificateFixture {
     path: PathBuf,
 }
@@ -51,6 +54,29 @@ impl CertificateFixture {
         ));
         fs::create_dir(&path).expect("create certificate fixture directory");
         Self { path }
+    }
+
+    fn jwt_keys(&self) -> (PathBuf, PathBuf) {
+        let private = self.path.join("jwt-private.pem");
+        let public = self.path.join("jwt-public.pem");
+        run_openssl([
+            "genpkey",
+            "-algorithm",
+            "RSA",
+            "-pkeyopt",
+            "rsa_keygen_bits:2048",
+            "-out",
+            path(&private),
+        ]);
+        run_openssl([
+            "pkey",
+            "-in",
+            path(&private),
+            "-pubout",
+            "-out",
+            path(&public),
+        ]);
+        (private, public)
     }
 
     fn leaf(
@@ -240,7 +266,11 @@ fn database_fixture_url() -> String {
         .expect("TEST_DATABASE_URL must explicitly name PostgreSQL 17")
 }
 
-async fn seed_fixture(pool: &PgPool, client_certificate: &Path) -> (String, String, String) {
+async fn seed_fixture(
+    pool: &PgPool,
+    client_certificate: &Path,
+    workload: &str,
+) -> (String, String, String) {
     let suffix = Uuid::new_v4().simple().to_string();
     let organization = db::create_organization(
         pool,
@@ -310,8 +340,8 @@ async fn seed_fixture(pool: &PgPool, client_certificate: &Path) -> (String, Stri
             principal_id: &device.principal_id,
             organization_id: Some(&organization.id),
             trust_domain: "example.test",
-            workload_path: "/workload/main",
-            uri_san: "spiffe://example.test/workload/main",
+            workload_path: workload,
+            uri_san: &format!("spiffe://example.test{workload}"),
             certificate_sha256: &fingerprint,
             not_before: (Utc::now() - ChronoDuration::minutes(1)).naive_utc(),
             not_after: (Utc::now() + ChronoDuration::hours(1)).naive_utc(),
@@ -384,11 +414,12 @@ async fn main_binary_serves_isolated_machine_listener_and_rechecks_revocation() 
         "URI:spiffe://example.test/workload/main",
     );
     let (organization_id, application_id, constraint_id) =
-        seed_fixture(&pool, &client_certificate).await;
+        seed_fixture(&pool, &client_certificate, "/workload/main").await;
     let server_port = reserve_port();
     let machine_port = reserve_port();
     let binary = env!("CARGO_BIN_EXE_keylo");
     let current_dir = std::env::current_dir().expect("read test current directory");
+    let (jwt_private, jwt_public) = fixture.jwt_keys();
     let mut child = ChildGuard(Some(
         Command::new(binary)
             .current_dir(&current_dir)
@@ -408,9 +439,14 @@ async fn main_binary_serves_isolated_machine_listener_and_rechecks_revocation() 
             .env("ENABLE_SETUP_WIZARD", "false")
             .env("MAIL_PROVIDER", "disabled")
             .env("MFA_SECRET_KEY", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-            .env("JWT_PRIVATE_KEY_PATH", current_dir.join("keys/private.pem"))
-            .env("JWT_PUBLIC_KEY_PATH", current_dir.join("keys/public.pem"))
+            .env("JWT_PRIVATE_KEY_PATH", jwt_private)
+            .env("JWT_PUBLIC_KEY_PATH", jwt_public)
             .env("MTLS_ENABLED", "true")
+            .env_remove("KEYLO_MACHINE_TRUST_BUNDLE_WATCH_ENABLED")
+            .env(
+                "KEYLO_MACHINE_TRUST_BUNDLE_PATH",
+                "/nonexistent/disabled-bundle",
+            )
             .env("MTLS_CERT_PATH", &server_certificate)
             .env("MTLS_KEY_PATH", &server_key)
             .env("MTLS_CLIENT_CA_PATH", &ca)

@@ -68,6 +68,7 @@
 //!   http://localhost:2345/v1/service/introspect
 //! ```
 
+use anyhow::Context;
 use axum::{
     extract::{ConnectInfo, Request},
     middleware::Next,
@@ -78,7 +79,8 @@ use keylo::config::Config;
 use keylo::machine_connection_runtime::MachineConnectionRuntime;
 use keylo::machine_mtls_listener::{MachineMtlsListener, MachineMtlsRemoteAddr};
 use keylo::machine_revocation_stream_runtime::MachineRevocationStreamRuntime;
-use keylo::mtls::MtlsConfig;
+use keylo::mtls::{MtlsConfig, MtlsSettings};
+use keylo::mtls_trust_bundle_watch_runtime::MachineTrustBundleWatchConfig;
 use keylo::private_acme::PrivateAcmeServiceConfig;
 use keylo::startup;
 use keylo::tls::{TlsConfig, TlsListener, TlsRemoteAddr};
@@ -110,6 +112,20 @@ async fn healthcheck() -> Result<(), anyhow::Error> {
 }
 
 async fn shutdown_signal() {
+    #[cfg(unix)]
+    if let Ok(mut terminate) =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    {
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => {
+                if let Err(error) = result {
+                    tracing::warn!(%error, "failed to install Ctrl-C shutdown listener");
+                }
+            }
+            _ = terminate.recv() => {}
+        }
+        return;
+    }
     if let Err(error) = tokio::signal::ctrl_c().await {
         tracing::warn!(%error, "failed to install Ctrl-C shutdown listener");
     }
@@ -194,13 +210,24 @@ fn machine_listener_enabled(mtls_config: &MtlsConfig, machine_router_present: bo
     machine_router_present && mtls_config.is_enabled()
 }
 
+struct MachineListenerConfig {
+    tls: MtlsConfig,
+    watcher: Option<MachineTrustBundleWatchConfig>,
+}
+
 async fn serve_machine_app(
     mtls_config: MtlsConfig,
+    watch_config: Option<MachineTrustBundleWatchConfig>,
     machine_router: Router,
     machine_runtime: MachineConnectionRuntime,
 ) -> Result<(), anyhow::Error> {
-    let server_config = mtls_config
-        .server_config()
+    let watcher = watch_config
+        .map(|config| config.bootstrap(mtls_config.settings()))
+        .transpose()?;
+    let server_config = watcher
+        .as_ref()
+        .map(|watch| watch.server_config())
+        .or_else(|| mtls_config.server_config())
         .ok_or_else(|| anyhow::anyhow!("machine mTLS listener is disabled"))?;
     let address = mtls_config.settings().listen_addr;
     let listener = MachineMtlsListener::bind_with_runtime(address, server_config, machine_runtime)
@@ -213,13 +240,33 @@ async fn serve_machine_app(
             )
         })?;
     tracing::info!("🚀 Machine mTLS server listening on {}", address);
-    axum::serve(
-        listener,
-        machine_router.into_make_service_with_connect_info::<MachineMtlsRemoteAddr>(),
-    )
-    .with_graceful_shutdown(shutdown_signal())
-    .await
-    .map_err(|error| anyhow::anyhow!("Machine mTLS server error: {}", error))
+    let handle = listener.config_handle();
+    let server = async move {
+        axum::serve(
+            listener,
+            machine_router.into_make_service_with_connect_info::<MachineMtlsRemoteAddr>(),
+        )
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .map_err(|error| anyhow::anyhow!("Machine mTLS server error: {}", error))
+    };
+    let Some(watcher) = watcher else {
+        return server.await;
+    };
+    let (stop, shutdown) = tokio::sync::watch::channel(false);
+    let mut task = tokio::spawn(watcher.run(handle, shutdown));
+    tokio::pin!(server);
+    tokio::select! {
+        result = &mut server => {
+            let _ = stop.send(true);
+            task.await.context("trust bundle watcher task failed")??;
+            result
+        }
+        result = &mut task => {
+            result.context("trust bundle watcher task failed")??;
+            anyhow::bail!("trust bundle watcher stopped while listener was active")
+        }
+    }
 }
 
 async fn serve_trusted_machine_proxy(
@@ -246,17 +293,24 @@ async fn serve_trusted_machine_proxy(
 async fn serve_app(
     config: &Config,
     tls_config: TlsConfig,
-    mtls_config: MtlsConfig,
+    machine_config: MachineListenerConfig,
     app: Router,
     machine_router: Option<Router>,
     machine_runtime: Option<MachineConnectionRuntime>,
     machine_db: Option<std::sync::Arc<sqlx::PgPool>>,
 ) -> Result<(), anyhow::Error> {
+    let MachineListenerConfig {
+        tls: mtls_config,
+        watcher,
+    } = machine_config;
     let proxy_config = keylo::machine_trusted_proxy::TrustedMachineProxyConfig::from_env()?;
     if proxy_config.is_some() && machine_router.is_none() {
         anyhow::bail!("Trusted machine proxy requires the database-backed machine router");
     }
     let native_enabled = machine_listener_enabled(&mtls_config, machine_router.is_some());
+    if watcher.is_some() && !native_enabled {
+        anyhow::bail!("Trust bundle watcher requires the database-backed native machine listener");
+    }
     if native_enabled || proxy_config.is_some() {
         let machine_router = machine_router.expect("machine router was checked as present");
         let machine_runtime = machine_runtime.expect("machine runtime was checked as present");
@@ -280,7 +334,7 @@ async fn serve_app(
         let native_runtime = machine_runtime.clone();
         let native = async move {
             if native_enabled {
-                serve_machine_app(mtls_config, native_router, native_runtime).await?;
+                serve_machine_app(mtls_config, watcher, native_router, native_runtime).await?;
             }
             Ok::<(), anyhow::Error>(())
         };
@@ -351,7 +405,14 @@ async fn run_service() -> Result<(), anyhow::Error> {
     // Load configuration
     let config = Config::from_env_checked()?;
     let tls_config = TlsConfig::from_env()?;
-    let mtls_config = MtlsConfig::from_env()?;
+    let trust_watch = MachineTrustBundleWatchConfig::from_env()?;
+    let mtls_settings = MtlsSettings::from_env_with_client_ca(
+        trust_watch.as_ref().map(|watch| watch.bundle_path()),
+    )?;
+    let mtls_config = MtlsConfig::from_settings(mtls_settings)?;
+    if trust_watch.is_some() && !mtls_config.is_enabled() {
+        anyhow::bail!("Trust bundle watcher requires native machine mTLS");
+    }
     let private_acme_enabled = PrivateAcmeServiceConfig::from_environment(&config.mode)?.is_some();
     PrivateAcmeServiceConfig::validate_tls_enabled(private_acme_enabled, tls_config.is_enabled())?;
 
@@ -454,7 +515,10 @@ async fn run_service() -> Result<(), anyhow::Error> {
     serve_app(
         &config,
         tls_config,
-        mtls_config,
+        MachineListenerConfig {
+            tls: mtls_config,
+            watcher: trust_watch,
+        },
         app,
         machine_router,
         machine_runtime,

@@ -85,6 +85,11 @@ impl MtlsSettings {
 
     /// Read explicit mTLS settings from the process environment.
     pub fn from_env() -> Result<Self, MtlsConfigError> {
+        Self::from_env_with_client_ca(None)
+    }
+
+    /// Use an explicitly configured trust source when the caller owns reloads.
+    pub fn from_env_with_client_ca(client_ca: Option<&Path>) -> Result<Self, MtlsConfigError> {
         let enabled = match env::var_os(MTLS_ENABLED_ENV) {
             None => false,
             Some(value) => parse_bool(MTLS_ENABLED_ENV, &value)?,
@@ -95,7 +100,10 @@ impl MtlsSettings {
 
         let certificate_path = required_path(MTLS_CERT_PATH_ENV)?;
         let private_key_path = required_path(MTLS_KEY_PATH_ENV)?;
-        let client_ca_path = required_path(MTLS_CLIENT_CA_PATH_ENV)?;
+        let client_ca_path = match client_ca {
+            Some(path) => path.to_path_buf(),
+            None => required_path(MTLS_CLIENT_CA_PATH_ENV)?,
+        };
         let address = required_string(MTLS_ADDR_ENV)?;
         let address = address
             .parse::<IpAddr>()

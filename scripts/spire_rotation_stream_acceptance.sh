@@ -16,6 +16,7 @@ PROJECT_NAME=""
 RUNTIME_DIR=""
 RUNTIME_LINK_CREATED=0
 COMPOSE_STARTED=0
+LIVE_TEST_PID=""
 
 log() { printf '[INFO] %s\n' "$1"; }
 die() { printf '[ERROR] %s\n' "$1" >&2; exit 1; }
@@ -27,6 +28,10 @@ cleanup() {
     local status=$? failed=0
     trap - EXIT INT TERM
     set +e
+    if [[ -n "$LIVE_TEST_PID" && -d "$RUNTIME_DIR" ]]; then
+        touch "$RUNTIME_DIR/live-stop"
+        wait "$LIVE_TEST_PID" 2>/dev/null
+    fi
     if [[ "$status" != 0 && "$COMPOSE_STARTED" == 1 ]]; then
         printf '[INFO] Stream event diagnostics:\n' >&2
         if [[ -f "$RUNTIME_DIR/stream-events.log" ]]; then
@@ -50,6 +55,25 @@ cleanup() {
         ! rm -rf -- "$RUNTIME_DIR"; then failed=1; fi
     if [[ "$status" == 0 && "$failed" == 1 ]]; then status=1; fi
     exit "$status"
+}
+
+wait_for_live_ack() {
+    local name=$1 deadline=$((SECONDS + 90))
+    while ((SECONDS <= deadline)); do
+        [[ -f "$RUNTIME_DIR/ack-$name" ]] && return 0
+        if ! kill -0 "$LIVE_TEST_PID" 2>/dev/null; then
+            cat "$RUNTIME_DIR/live-listener.log" >&2
+            die "Live listener test exited before $name."
+        fi
+        sleep 1
+    done
+    die "Live listener did not acknowledge $name."
+}
+
+live_phase() {
+    local name=$1
+    touch "$RUNTIME_DIR/phase-$name"
+    wait_for_live_ack "$name"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -211,6 +235,7 @@ log "Building the Go 1.27.5 client for Docker $DOCKER_ARCH."
         go build -trimpath -o "$RUNTIME_DIR/spire-workloadapi-stream" .) \
     || die "Could not build the stream client."
 chmod 700 "$RUNTIME_DIR/spire-workloadapi-stream"
+cargo test --locked --test spire_rotation_acceptance --no-run
 compose config --quiet >/dev/null 2>>"$RUNTIME_DIR/errors" || die "Compose config failed."
 
 openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 7 \
@@ -270,6 +295,15 @@ INITIAL_SNAPSHOT="$(snapshot_on_host "$(event_field "$INITIAL_LINE" snapshot)")"
     || die "The initial stream snapshot path is invalid."
 copy_snapshot "$INITIAL_SNAPSHOT" "$RUNTIME_DIR/captured/initial"
 log "Initial stream update: leaf=$INITIAL_LEAF bundle=$INITIAL_BUNDLE."
+KEYLO_SPIRE_LIVE_DIR="$RUNTIME_DIR" \
+KEYLO_SPIRE_ROTATION_SERVER_CA="$RUNTIME_DIR/server_ca.crt" \
+KEYLO_SPIRE_ROTATION_SERVER_CERT="$RUNTIME_DIR/server.crt" \
+KEYLO_SPIRE_ROTATION_SERVER_KEY="$RUNTIME_DIR/server.key" \
+    cargo test --locked --test spire_rotation_acceptance \
+        live_trust_listener::live_stream_updates_native_listener -- \
+        --ignored --exact --nocapture >"$RUNTIME_DIR/live-listener.log" 2>&1 &
+LIVE_TEST_PID=$!
+wait_for_live_ack ready
 STREAM_CONTAINER_ID="$(compose ps -q spire-stream-client)"
 [[ -n "$STREAM_CONTAINER_ID" ]] || die "Could not identify the persistent stream sidecar container."
 STREAM_RESTARTS_BEFORE="$(docker inspect --format '{{.RestartCount}}' "$STREAM_CONTAINER_ID")"
@@ -302,6 +336,7 @@ RECONNECTED_SNAPSHOT="$(snapshot_on_host "$(event_field "$RECONNECTED_LINE" snap
    "$RECONNECTED_BUNDLE" == "$INITIAL_BUNDLE" ]] \
     || die "The stream did not return the current credentials after reconnection."
 log "Same sidecar reconnected in ${RECONNECT_ELAPSED_SECONDS}s after agent health; container=$STREAM_CONTAINER_ID restart_count=$STREAM_RESTARTS_AFTER."
+live_phase reconnected
 
 LEAF_ROTATED_LINE="$RECONNECTED_LINE"
 LEAF_ROTATED="$RECONNECTED_LEAF"
@@ -334,6 +369,7 @@ PREPARED_COUNT="$(event_field "$PREPARED_LINE" bundle_authorities)"
 [[ "$PREPARED_BUNDLE" != "$INITIAL_BUNDLE" && "$PREPARED_LEAF" == "$LEAF_ROTATED" ]] \
     || die "Authority preparation did not produce a bundle-only stream update."
 log "Same-domain bundle update observed: before=$INITIAL_BUNDLE after=$PREPARED_BUNDLE authorities=$PREPARED_COUNT."
+live_phase prepared
 
 log "Activating the replacement authority and requesting its workload SVID."
 compose exec -T spire-server /opt/spire/bin/spire-server localauthority x509 activate \
@@ -360,6 +396,7 @@ NEW_ROOT_COUNT="$(event_field "$NEW_ROOT_LINE" bundle_authorities)"
 [[ "$NEW_ROOT_BUNDLE" == "$PREPARED_BUNDLE" && "$NEW_ROOT_COUNT" == "$PREPARED_COUNT" ]] \
     || die "The replacement SVID did not use the overlap trust bundle."
 log "Replacement-root SVID observed under overlap bundle: leaf=$NEW_ROOT_LEAF bundle=$NEW_ROOT_BUNDLE authorities=$NEW_ROOT_COUNT."
+live_phase newroot
 
 log "Revoking the previous local authority and observing its removal from the bundle."
 compose exec -T spire-server /opt/spire/bin/spire-server localauthority x509 revoke \
@@ -378,12 +415,22 @@ FINAL_SNAPSHOT="$(snapshot_on_host "$(event_field "$FINAL_LINE" snapshot)")" \
     || die "The final bundle update changed the current SVID or kept the old authority."
 copy_snapshot "$FINAL_SNAPSHOT" "$RUNTIME_DIR/captured/final"
 log "Final stream state observed: leaf=$FINAL_LEAF bundle=$FINAL_BUNDLE authorities=$FINAL_COUNT."
+live_phase final
+if ! wait "$LIVE_TEST_PID"; then
+    cat "$RUNTIME_DIR/live-listener.log" >&2
+    LIVE_TEST_PID=""
+    die "Live SPIRE listener acceptance failed."
+fi
+LIVE_TEST_PID=""
+log "Live SPIRE stream updates and native listener trust changes passed."
 
 log "Checking Keylo's real listener against initial, leaf-rotated, and final material."
 KEYLO_SPIRE_ROTATION_ARTIFACTS="$RUNTIME_DIR/captured" \
 KEYLO_SPIRE_ROTATION_SERVER_CA="$RUNTIME_DIR/server_ca.crt" \
 KEYLO_SPIRE_ROTATION_SERVER_CERT="$RUNTIME_DIR/server.crt" \
 KEYLO_SPIRE_ROTATION_SERVER_KEY="$RUNTIME_DIR/server.key" \
-    cargo test --locked --test spire_rotation_acceptance -- --ignored --nocapture
+    cargo test --locked --test spire_rotation_acceptance \
+        spire_leaf_and_root_rotation_changes_future_machine_mtls_handshakes -- \
+        --ignored --exact --nocapture
 
 log "SPIRE streaming, same-root leaf rotation, authority rotation, revocation, and reconnect passed."

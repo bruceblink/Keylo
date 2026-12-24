@@ -35,6 +35,9 @@ use tokio_rustls::{
     client::TlsStream as ClientTlsStream, server::TlsStream as ServerTlsStream, TlsConnector,
 };
 
+#[path = "support/spire_live_trust_listener.rs"]
+mod live_trust_listener;
+
 const TRUST_DOMAIN: &str = "keylo.test";
 const WORKLOAD_URI: &str = "spiffe://keylo.test/workload/keylo-rotation";
 const SERVER_NAME: &str = "keylo.test";

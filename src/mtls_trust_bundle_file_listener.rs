@@ -15,9 +15,7 @@ use crate::{
     mtls_trust_bundle_file::{
         publish_trust_bundle_file_candidate, read_trust_bundle_file, TrustBundleFileError,
     },
-    mtls_trust_bundle_listener_apply::{
-        apply_trust_bundle_snapshot_to_config_target, TrustBundleListenerConfigTarget,
-    },
+    mtls_trust_bundle_listener_apply::TrustBundleListenerConfigTarget,
     mtls_trust_bundle_runtime::MachineTrustBundleRuntime,
     mtls_trust_bundle_server::build_machine_server_config_from_snapshot,
 };
@@ -115,30 +113,35 @@ async fn watch_trust_bundle_file_and_apply_target<T: TrustBundleListenerConfigTa
                     tracing::warn!("trust bundle candidate snapshot missing");
                     continue;
                 };
-                if let Err(error) = build_machine_server_config_from_snapshot(
+                if previous.as_ref().is_some_and(|snapshot|
+                    snapshot.metadata == candidate_snapshot.metadata
+                ) {
+                    continue;
+                }
+                let server_config = match build_machine_server_config_from_snapshot(
                     &config.server_certificate_path,
                     &config.server_private_key_path,
                     &candidate_snapshot,
                 ) {
-                    tracing::warn!(error = %error, "trust bundle listener server configuration rejected");
-                    continue;
-                }
+                    Ok(config) => config,
+                    Err(error) => {
+                        tracing::warn!(error = %error, "trust bundle listener server configuration rejected");
+                        continue;
+                    }
+                };
                 let version = candidate.manifest.version;
                 if let Err(error) = publish_trust_bundle_file_candidate(&runtime, &candidate) {
                     tracing::warn!(error = %error, "trust bundle file publication rejected for machine listener");
                     continue;
                 }
-                if let Err(error) = apply_trust_bundle_snapshot_to_config_target(
-                    &runtime,
-                    &config.server_certificate_path,
-                    &config.server_private_key_path,
-                    target,
-                ) {
+                if let Err(error) = target.replace_server_config(server_config) {
                     match runtime.restore_snapshot_if_current(version, previous) {
                         Ok(true) => tracing::warn!(error = %error, "trust bundle snapshot apply rejected; previous runtime and listener state retained"),
                         Ok(false) => tracing::warn!(error = %error, "trust bundle snapshot apply rejected; runtime changed before rollback"),
                         Err(rollback_error) => tracing::warn!(error = %error, %rollback_error, "trust bundle snapshot apply rejected; runtime rollback failed"),
                     }
+                } else {
+                    tracing::info!(version, "machine trust bundle applied to listener");
                 }
             }
         }
