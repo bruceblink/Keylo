@@ -1,6 +1,8 @@
 # Keylo 线性开发主线与功能清单
 
-> 2026-12-21：新增研发调度以 [身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)（T0–T7）、[总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md) 和 [身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md) 为准。[K0–K11 合并迁移计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md) 保留历史验收/独立迁移边界；本文件保留历史验收、现有能力及未决安全证据，不作为并行功能路线。旧发布候选不自动恢复授权。
+> 当前执行入口为[开发计划入口](README.md)，阶段位置与验收状态见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。本文件的旧路线、时间和“当前”状态均为历史快照，具体以各节日期为准，不作为当前排期。
+>
+> 新增研发顺序以[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)（T0–T7）、[总体架构设计规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md) 和 [身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md) 为准。[K0–K11 合并迁移计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md) 保存历史验收和独立迁移边界。本文件保留历史验收、现有能力及未决安全证据，不作为并行功能路线。旧发布候选不自动恢复授权。
 
 > 更新时间：2026-12-13
 >
@@ -8,9 +10,11 @@
 >
 > 本轮代码基线：`eed24ccf94dc210064dbeaf0ddbbcab0de1a391d`。2026-11-07 已获取远端引用并确认无需快进，`main` 与 `origin/main` 一致。原始代码审查基于 `94c4565`；本轮复核见第 12 节。阶段 8–12 已完成实现与本地验收；阶段 13 已完成日志脱敏实现，Rust 依赖测试因当前执行环境没有可用 crates.io 证书链而待环境验证。历史发布线为 `v2.1.2`，不表示当前 HEAD 已发布；本轮不查询或监测 GitHub CI。
 >
-> 本文是 Keylo 唯一维护中的开发计划和功能清单。主线设计只描述产品边界和技术规则，接口、使用、运维和历史发布文档分别承担各自职责；`docs/archive/` 不作为开发依据。
+> 本文原计划将自身作为维护中的开发计划。自 2026-12-21 起已调整为历史功能清单；当前计划入口和文档职责见[开发计划入口](README.md)。主线设计描述产品边界和技术规则，接口、使用、运维和历史发布文档分别承担各自职责；`docs/archive/` 不作为开发依据。
 
-## 当前 K3 执行记录（2026-12-19）
+> 当前开发状态截至 2026-12-24，源码基线为 `25ff6e92d8883f5f83c8b97f502175c74708c604`。D3-C 已通过本机真实 ACME 客户端签发和领取验收。下一步为 T6.2-A，同名证书新订单验收。撤销/CRL 数据绑定、`revokeCert`、T5 worker 进程接线和 T7 单 SHA 验收仍未完成。请以[开发计划入口](README.md)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)为当前状态来源。
+
+## 历史 K3 执行记录（2026-12-19）
 
 K0/K1/K2 核心已经完成阶段验收。当前唯一实施阶段是 K3，K4 保持暂停。最近 K3 请求路径和 RLS 补齐切片已完成并分别推送：
 

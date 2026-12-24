@@ -288,3 +288,31 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 - 真实证书签发和交付尚未完成。D3-C 首步使用真实 CA 测试签发的证书核验公开链，并按叶证书优先顺序输出。可信根、叶证书 SAN 和 PEM 响应要求见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 - `6ccd1f8` 主 CI run [51506797674](https://github.com/bruceblink/Keylo/actions/runs/51506797674) 于 04:41:03 UTC 成功，四个主 job、双模式打包和 Compose 均通过。隔离浏览器测试 12/12。LLVM 行覆盖率为 63.48%（49,775/78,406）。Codecov action 未阻断 CI，实际上传因缺少认证失败。独立 K1.1 成功。
 - `34b2786` 主 CI run [51512204551](https://github.com/bruceblink/Keylo/actions/runs/51512204551) 的 Run Tests 步骤 12 在本记录时正在执行。独立 K1.1 run [51512204587](https://github.com/bruceblink/Keylo/actions/runs/51512204587) 已成功，两个 Rust contract 目标各为 3/3。
+
+### 7.19 D3-C ACME 真实签发与证书领取
+
+- 提交 [`25ff6e92d8883f5f83c8b97f502175c74708c604`](https://github.com/bruceblink/Keylo/commit/25ff6e92d8883f5f83c8b97f502175c74708c604) 已推送到 `main`。新增迁移 `20261226030000` 保存已核验的公开证书链和签发 metadata。证书链只从真实独立 CA 进程读取。Keylo 核验配置批准根、链签名和有效期、CSR subject/SPKI、完整 DNS SAN 集合、用途和 signer receipt，再用单个事务写入证书、订单 `valid` 和一次签发审计。响应使用 `application/pem-certificate-chain`，以叶证书开始，且不包含 CA 私钥或内部凭据。
+- 独立归档验收运行 Rust 1.100.1、PostgreSQL 17 和 OpenSSL 3.5.9。命令为 `PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_http_acceptance.sh`。fresh PostgreSQL 17 动态端口为 `50573`。ACME HTTPS listener 为 `50579`、`50591`，正常 Keylo 进程 listener 为 `50616`、`50630`。HTTP 目标 2/2，Keylo process 目标 1/1。实际 `instant-acme 0.8.6` 通过 Keylo TLS 完成 DNS-01、finalize 和 `Order::certificate()`。
+- 独立 OpenSSL CA 进程先签发并持久保存 DER 链，再将 issue response 延迟 11 秒，超过 Keylo 的 10 秒等待时间。Keylo 使用同一 UID 校验 Unix socket 的只读 result query 恢复。进程计数是 issue 1 次、result query 1 次、artifact read 1 次，证书没有重复签发。测试同时验证并行 finalize、并行 certificate POST-as-GET、签发结果回放、错误 CSR 拒绝、证书行数 1、订单状态 `valid` 和签发审计行数 1。测试 CA 私钥和证书只在 0700 临时目录中，socket、进程和 PostgreSQL 17 Docker 项目清理通过。
+- C1 证书产物 3/3、D3-A finalize CSR 5/5、证书交付 12/12、PEM 2/2、证书链 10/10、CSR 10/10、CSR extensions 9/9，共 51/51。K4 method/path 5/5、registry 48/48、source inventory 2/2、policy review 3/3。D3-B signer result recovery 使用 fresh PostgreSQL 17 动态端口 `50670`，通过 1/1。`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo build --locked --workspace --all-targets` 和 `cargo audit --ignore RUSTSEC-2023-0071` 均退出 0。依赖审计保留 chrono 0.4.44 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。
+- 本机默认 OpenSSL 4.1.0 执行 C1 artifact test 时，两项根签名正例失败，错误为 `private_acme_certificate_root_signature`。最终通过结果明确绑定 OpenSSL 3.5.9。OpenSSL 4.1.0 测试生成根证书的兼容问题未解决，不记录为该版本通过。
+- D3-C 不代表生产 CA 已部署。生产 issuer、根密钥服务、KMS/HSM、跨主机认证、生产 TLS 和公网浏览器信任未验收。`KEYLO_PRIVATE_ACME_ISSUANCE_ENABLED` 默认关闭。迁移 `20261226030000` 已推送，不回改。T6.2-A 下一步用真实 ACME client 创建同名新订单并领取更新证书，该验收不宣称 worker 自动续期。当前 CRL snapshot 只从 `issued_certificates` 和 `certificate_revocations` 读取。先完成 ACME 证书到撤销/CRL 数据源的持久绑定，再开发 `revokeCert`。
+
+独立复验的选定命令如下。
+
+```bash
+PATH=/opt/homebrew/opt/openssl@3/bin:$PATH cargo test --locked \
+  --test private_acme_certificate_artifact \
+  --test private_acme_finalize_csr \
+  --test private_ca_certificate_delivery \
+  --test private_ca_certificate_pem \
+  --test private_ca_chain \
+  --test private_ca_csr \
+  --test private_ca_csr_extensions \
+  -- --nocapture
+cargo test --locked --test k4_route_method_path_review -- --nocapture
+cargo test --locked --test k4_route_registry_coverage -- --nocapture
+cargo test --locked --test k4_route_source_inventory -- --nocapture
+cargo test --locked --test k4_route_policy_review -- --nocapture
+PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_signer_result_recovery_acceptance.sh
+```

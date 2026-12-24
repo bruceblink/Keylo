@@ -1,25 +1,27 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（已提交源码基线 `34b2786`，截至 2026-12-24）
+## 当前执行状态（已推送源码基线 `25ff6e9`，截至 2026-12-24）
 
 下表是当前阶段和已验证边界的唯一摘要。详细证据仍按提交和环境记录在各计划中。
 
-`6ccd1f8` 原生 Linux AMD64 主 CI run [51506797674](https://github.com/bruceblink/Keylo/actions/runs/51506797674) 于 04:41:03 UTC 成功，四个主 job 均成功。双模式打包和 Compose 通过，隔离浏览器测试 12/12。LLVM 行覆盖率为 63.48%（49,775/78,406）。Codecov action 未阻断 CI，实际上传因缺少认证失败。独立 K1.1 run [51506797596](https://github.com/bruceblink/Keylo/actions/runs/51506797596) 成功，两组 Rust contract 测试各为 3/3。
+源码提交 [`25ff6e92d8883f5f83c8b97f502175c74708c604`](https://github.com/bruceblink/Keylo/commit/25ff6e92d8883f5f83c8b97f502175c74708c604) 已推送。D3-C 已完成本机真实签发与 ACME 证书领取验收。独立 OpenSSL CA 进程签发叶证书。Keylo 核验批准根、证书链、有效期、CSR 公钥、完整 DNS SAN 集合和证书用途，然后原子写入公开链、订单状态和一次签发审计。默认签发 opt-in 关闭，生产 issuer/CA 尚未配置。
 
-`34b2786` 主 CI run [51512204551](https://github.com/bruceblink/Keylo/actions/runs/51512204551) 的 Run Tests 步骤 12 正在执行。独立 K1.1 run [51512204587](https://github.com/bruceblink/Keylo/actions/runs/51512204587) 已成功，两个 Rust contract 目标各为 3/3。`ff9dab5` 和 `6ccd1f8` 的详细证据见验收矩阵 §7.16 和 §7.17。
+验收使用 Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17。真实 `instant-acme 0.8.6` 通过 Keylo TLS 完成 DNS-01、finalize 和证书下载。CA 已保存签发结果后延迟 11 秒，Keylo 超时 10 秒后使用同一 socket 的只读结果查询恢复。CA 计数为 issue 1 次、result query 1 次、artifact read 1 次。HTTP 2/2，Keylo 进程 1/1，D3-B PostgreSQL 结果恢复 1/1。C1 证书产物、D3-A CSR 和既有链/CSR 回归共 51/51。K4 method/path 5/5、registry 48/48、source inventory 2/2、policy review 3/3。格式、all-target 检查、严格 Clippy、all-target build 和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计保留 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。
+
+本机默认 OpenSSL 4.1.0 运行 C1 证书产物测试时，两项正例返回 `private_acme_certificate_root_signature`。最终记录使用 `/opt/homebrew/opt/openssl@3/bin/openssl` 的 OpenSSL 3.5.9。OpenSSL 4.1.0 测试生成的根证书兼容性问题未解决，不能记为通过。此前 `6ccd1f8`、`34b2786` 的 CI 结果只适用于各自源码 SHA，详见验收矩阵 §7.16–§7.18。本次 `25ff6e9` 未记录 GitHub CI 结果。
 
 | 范围 | 当前状态 | 已有证据和未完成边界 |
 | --- | --- | --- |
 | K0–K10 | rc.2 全新安装验收按历史结果记录 | 这些结果属于既有发布历史。本表不据此声明新版本或新发布。 |
 | T0–T5 | 已有本机证据，部分后续边界仍在实施 | Rust、PostgreSQL、Redis、HTTP、OpenSSL 和私有 CA worker 的本机证据已分开记录。private CA renewal/CRL worker 的实际启动接线仍未完成。 |
 | T6.1 | 本机切片已验收，完整阶段未退出 | C/D 覆盖 SVID 与信任包轮换、stream 重连、TLS 拒绝例和联邦撤除。跨主机信任分发、传播 SLA 和生产环境尚未验收。 |
-| T6.2 | D3-B 结果恢复已验收，进入 D3-C 首步 | B 已验原生 TLS 与 ACME account/nonce。C 已验 DNS grant 和 order 持久状态。D1 已验具名管理员近期 MFA grant 路由。D2-A 已验授权状态持久化。D2-B 已验 DNS-01 查询与结果持久化。D2-C 已通过隔离 instant-acme 0.8.6、真实 TLS、回环 DNS 与 PostgreSQL 17 的订单 ready 验收。D3-A 已由 `7ff34aa` 提交、推送并通过本机验收。D3-B 订单摘要 `e95ff32`、signer 元数据 `ff9dab5` 和调用状态 `6ccd1f8` 已通过本机验收。`34b2786` 已推送结果恢复与迁移 `20261226020000`。恢复查询核验可信 UID、确切策略摘要、原准入记录和调用代次。测试 signer 持久化公开测试结果后重启，恢复验收在 PostgreSQL 17.12（端口 `56843`）与真实 Unix 进程中通过 1/1。错误绑定和未知状态不触发重发。B3、B2、准入记录和 D3-A 回归各 1/1。D2-C HTTPS 2/2，真实主程序 1/1。通用 signer 37/37，PostgreSQL 签发与失败回归 5/5。格式、严格 Clippy、全目标检查与构建、安全审计和清理通过。真实证书签发和交付尚未完成。D3-C 首步核验真实 CA 测试签发证书的公开链并按叶证书优先输出。 |
+| T6.2 | D3-C 已通过本机签发与领取验收，进入 T6.2-A | D3-A/D3-B 已通过，D3-C 已在 `25ff6e9` 完成真实 CA 进程签发和 ACME client TLS 领取。独立 CA 实际签发后延迟 11 秒，Keylo 在 10 秒超时后通过只读结果查询恢复，未重复签发。`private_acme_certificates` 保存验证后的公开链及元数据。默认签发 opt-in 关闭，生产 CA/issuer 未配置。下一步 T6.2-A 用真实 ACME client 通过新订单领取同名更新证书，不代表 renewal worker 自动运行。T6.2-B 需要先将 ACME 证书持久记录绑定到撤销和 CRL 查询数据源。当前 CRL snapshot 只查询 `issued_certificates` 与 `certificate_revocations`，不会自动读取 `private_acme_certificates`。T6.2-C 再实现并验收 `revokeCert` 与 CRL 可见性。 |
 | T7 | 核心产品验收进行中 | 四模式、真实浏览器和客户端、两 Keylo 实例共享数据库、本机 PostgreSQL 手动切换以及 Linux ARM64/AMD64 容器证据已分别记录。Passkey 桌面和移动自动化验收已通过 2/2，使用虚拟 CTAP2 认证器。真实 Chrome 窗口检查了登录、界面和键盘焦点，没有使用虚拟认证器，也没有进行硬件 Passkey 操作。默认后端包和可选前后端合包的本机 Linux ARM64 验收及 `cc7e497`、`f4ea1a0` 主 CI 均通过。生产 TLS 与 RFC 9440 可信代理、生产 CA/KMS、生产 HA/RPO/RTO、可信签名、registry 和正式 Release 尚未验收。 |
 | K11 | 未启动 | 需要单独授权和真实消费者验收。 |
 
 ## 当前验证顺序
 
-每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。D3-A 和 D3-B 结果恢复已通过本机验收。`34b2786` 主 CI 的 Run Tests 步骤 12 正在执行，独立 K1.1 已成功。当前进入 D3-C 首步，核验真实 CA 测试签发的证书并按叶证书优先输出公开链。后续阶段代码不提前开始。
+每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。D3-C 已通过本机真实 ACME TLS 验收并推送为 `25ff6e92d8883f5f83c8b97f502175c74708c604`。下一切片是 T6.2-A。同名新订单和新签发不会自动代表 renewal worker 已接线。ACME certificate 与撤销/CRL 数据源的映射仍未实现，因此尚无已验收的 ACME `revokeCert` 入口。
 
 1. **D3-A PKCS#10 只读预检。提交 `7ff34aa`，本机验收完成。**
    - **进入依赖**：D2-C 订单 ready、DNS-01 结果持久化和 TLS 路径已通过隔离验收。
@@ -32,21 +34,23 @@
    - **进入依赖**：D3-A、D3-B 订单 CSR 摘要和受限 signer 元数据边界均已通过本机验收。
    - **已交付的切片**：迁移 `20261226010000` 持久化调用状态。并发请求只领取一次。已知结果重放不连接 signer socket。只有证明请求未发送时才允许重试。发送后中止、超时或写库失败时不重发。迁移 `20261226020000` 支持按稳定 ID 只读查询结果。查询核验可信 UID、确切策略摘要、原准入记录和调用代次。测试 signer 持久化公开测试结果后重启。错误绑定和未知状态不触发重发。
    - **本机验收**：结果恢复在 PostgreSQL 17.12（端口 `56843`）与真实 Unix 进程中通过 1/1。B3 调用状态 `56475`、B2 边界 `56485`、准入记录 `56502` 和 D3-A 预检 `56520` 各为 1/1。D2-C HTTPS 2/2，真实 Keylo 进程 1/1（`56538`）。通用 signer 37/37，PostgreSQL 签发与失败回归 5/5（`56613`），包含 lost COMMIT ACK。格式、全目标检查与构建、严格 Clippy、安全审计和清理通过。审计只保留既有 `chrono` 维护提示。
-   - **当前切片**：进入 D3-C 首步，使用真实 CA 测试签发的证书核验公开链，并按叶证书优先顺序输出。真实证书签发和交付尚未完成。
+   - D3-C 证书签发与交付已通过，详见本表第 3 项和验收矩阵 §7.19。
    - **验证入口**：运行 `scripts/private_acme_signer_result_recovery_acceptance.sh`。回归 `scripts/private_acme_signer_call_state_acceptance.sh`、`scripts/private_acme_signer_boundary_acceptance.sh`、`scripts/private_acme_finalize_record_acceptance.sh`、`scripts/private_acme_finalize_preflight_acceptance.sh` 和 `scripts/private_acme_http_acceptance.sh`。附加 PostgreSQL signer 回归覆盖现有签发和失败测试目标。
    - **回退**：迁移 `20261226000000`、`20261226010000` 和 `20261226020000` 已共享，不回改或删除。`src/db/mod.rs::migration_status` 要求迁移版本数量和校验值完全相同。部署回退时保留迁移和账本。运行旧二进制时，需同时恢复与该版本匹配的备份数据库。正式数据回退需单独验收。
 
-3. **D3-C 证书签发和可验证交付。当前进入首步。**
-   - **进入依赖**：D3-A 和 D3-B 都通过。生产目录仍只公布账户能力，直到整条签发链通过并落实产品 opt-in 边界。
-   - **最小交付**：使用真实 CA 测试签发的证书核验公开链，并按叶证书优先顺序输出。比较 CSR 与证书的 SPKI 和 DNS SAN。验证证书链、有效期和公共交付响应。证书公共链必须以已批准 issuer 的可信根结束。当前 `verify_certificate_chain_at` 只检查链结构和签名并返回 root 摘要，尚未核对该根是否获批准。即使结构和签名正确，根不在批准范围时也要拒绝。空 subject 的最终叶证书必须包含 critical DNS SAN。`application/pem-certificate-chain` 响应必须从叶证书开始。实际 ACME client 必须通过 Keylo TLS 连接领取证书。响应不得包含 signer 私钥或内部凭据。依据 [RFC 5280 §4.1.2.6](https://www.rfc-editor.org/rfc/rfc5280#section-4.1.2.6) 和 [RFC 8555 §9.1](https://www.rfc-editor.org/rfc/rfc8555#section-9.1)。
-   - **验证入口**：运行 `cargo test --locked --test private_ca_certificate_delivery -- --nocapture`、`cargo test --locked --test private_ca_openssl_signer_process_acceptance -- --ignored --nocapture` 和 `scripts/private_acme_http_acceptance.sh`。把实际 finalize 与证书领取用例加到现有 private ACME HTTP 验收目标。当前 `acme_client_interop_acceptance.sh` 只验证 Pebble 客户端互操作，不替代 Keylo 签发交付验收。
-   - **拒绝例与回退**：覆盖错误 SPKI、额外或错误 SAN、无效链、结构正确但根未获批准的证书链、过期证书和未 ready 订单。失败不得交付证书。回退时继续保持账户能力可用，并保留已写入的订单和审计记录。
+3. **D3-C 证书签发和可验证交付已完成本机验收。提交 `25ff6e9`。**
+   - D3-A CSR 实时预检、D3-B 持久签发调用状态和只读结果恢复均已通过。
+   - 已交付的运行路径包含受限 CA 进程接口。UID 校验后的 Unix socket 提供 issue、result query 和 artifact read。CA 进程重新校验 CSR 策略。签发结果与公开 DER 链绑定准入、策略摘要、调用代次、叶证书摘要和序列号。Keylo 校验已批准根、完整链签名和时效、CSR subject/SPKI、exact DNS SAN、用途与 signer receipt。证书表只保存叶优先公共 PEM 和受限 metadata。证书写入、订单 `valid` 和单次签发审计在同一数据库事务中完成。certificate POST-as-GET 只返回已验证证书链并生成新 nonce。签发、结果恢复和证书链读取不会把 CA 私钥或内部凭据写入响应。
+   - 本机独立验收使用 Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17。`scripts/private_acme_http_acceptance.sh` 的 ACME HTTP 目标为 2/2，Keylo 进程目标为 1/1。真实 `instant-acme 0.8.6` 通过 Keylo TLS 完成 DNS-01、finalize 与 `Order::certificate()`。独立 OpenSSL CA 保存 DER 链后延迟 11 秒，超过 Keylo 10 秒 timeout。Keylo 使用同一 socket 的结果查询恢复。独立进程计数为 issue 1 次、result query 1 次、artifact read 1 次。测试覆盖错误 CSR 拒绝、并行 finalize 和证书请求、证书重放、数据库单证书行、订单 `valid` 和单条签发审计。PostgreSQL 测试服务清理通过。
+   - 回归结果为证书产物 3/3、D3-A CSR 5/5、证书交付 12/12、PEM 2/2、链 10/10、CSR 10/10、CSR extension 9/9，共 51/51。K4 method/path 5/5、registry 48/48、source inventory 2/2、policy review 3/3。D3-B PostgreSQL 结果恢复 1/1。格式、workspace/all-target check、严格 Clippy、all-target build 和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计保留 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。
+   - 本机默认 OpenSSL 4.1.0 的 C1 artifact test 两个根签名正例失败，错误为 `private_acme_certificate_root_signature`。同一候选使用 `/opt/homebrew/opt/openssl@3/bin/openssl` 3.5.9 时通过 3/3，并通过上述 ACME E2E。因此本计划不记录 OpenSSL 4.1.0 验收通过。该本机测试生成根证书的兼容问题仍待单独核查。
+   - 本次只验收本机测试 CA、测试根证书、PostgreSQL 17 和同机 Unix socket。生产 issuer/CA、根密钥服务、KMS/HSM、跨主机 CA 认证、部署服务账户、生产 TLS、公共浏览器信任和生产证书交付未验收。签发 opt-in 默认关闭。共享迁移 `20261226030000` 不回改或删除。回退时保留订单、公开证书链、审计和迁移账本，并使用与旧二进制匹配的备份数据库。详细证据见[验收矩阵 §7.19](07-t7-product-acceptance-matrix.md#719-d3-c-acme-真实签发与证书领取)。
 
-4. **T6.2 ACME 续期和吊销生命周期。**
-   - **进入依赖**：D3-C 已通过真实 Keylo TLS 和实际客户端交付验收。
-   - **最小交付**：用一次性 nonce 和真实 ACME client 验证建单、授权、签发、续期、撤销及 CRL 可见性。复用现有 private CA renewal 和 CRL 能力。真实目录仅在完整签发链和 opt-in 条件满足后公布对应能力。
-   - **验证入口**：运行 `scripts/private_acme_http_acceptance.sh`、`scripts/private_acme_dns_proof_acceptance.sh` 和 `scripts/private_acme_dns_grant_http_acceptance.sh`。运行 `cargo test --locked --test private_ca_crl_http_acceptance -- --ignored --nocapture` 和 `cargo test --locked --test private_ca_renewal_worker_signer_acceptance -- --ignored --nocapture`。扩展现有 ACME HTTP 验收目标覆盖真实 client 的续期和撤销。
-   - **拒绝例与回退**：覆盖 nonce 重放、错误账户、错误名称或 TXT、过期授权、错误 TLS 信任根、重复撤销和 signer/CRL 暂不可用。失败不得改变未授权订单或伪造已签发状态。回退时恢复目录能力开关，保留既有订单、证书、撤销记录和审计。
+4. **T6.2 ACME 续期和吊销生命周期。进入 T6.2-A。**
+   - T6.2-A 使用真实 ACME client，以同一 authorized name 建立新订单、完成 DNS-01、finalize 并领取新证书。它复用已验收的 D3-C 签发链，不接入或宣称 renewal worker 自动运行。验收新旧订单隔离、证书 key/SAN/chain 检查和数据库状态。拒绝错误账户、错误名称、错误 TLS 根和 nonce 重放。
+   - T6.2-B 先定义并实现 `private_acme_certificates` 与持久撤销状态、CRL snapshot 的映射。当前 `list_certificate_revocation_list_snapshot` 只读取 `issued_certificates` 与 `certificate_revocations`。D3-C 的 `private_acme_certificates` 不会自动进入 CRL。数据绑定完成前，不公布 `revokeCert` route，也不宣称 ACME 撤销已可见。
+   - T6.2-C 在数据绑定验收通过后，实现并验收真实 ACME client 的 `revokeCert` 请求授权、幂等状态变化和审计，并验证 CRL 返回对应 serial。使用一次性 nonce，拒绝错误账户/证书绑定、重复或不合法请求。CRL 暂不可用时不得伪造撤销成功。
+   - 真实目录只有在 D3-C 签发 opt-in 和生命周期依赖通过后才公布相关能力。失效时保留订单、证书、撤销记录和审计。不得删除已共享 migration。旧二进制恢复需要匹配的数据库备份。
 
 5. **T5 renewal 和 CRL worker 进程接线。**
    - **进入依赖**：现有 renewal 和 CRL worker 定向验收已通过。该进程接线可独立实施，不依赖完整 ACME 生命周期。它仍按当前线性顺序在 T7 汇合前完成。
@@ -71,7 +75,7 @@
 
 下方 `2026-12-23` 状态段落和带“当前”字样的旧章节标题属于历史快照。当前状态以本表和以上顺序为准。
 
-2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前已提交基线为 `e189ee8`。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成。T5.42 failure/transaction matrix 核心验收完成：`tests/private_ca_signer_client.rs::truncated_signer_response_is_a_retryable_read_error` 目标测试 7/7，read fault 映射为 `private_ca_signer_client_read` 且可重试；`tests/private_ca_signer_failure_db_acceptance.rs::signer_external_issuance_lost_commit_ack_returns_unknown_database_error` fresh PostgreSQL 17 ignored acceptance 1/1，已验证 COMMIT ACK unknown outcome 的数据库错误分类和 bounded recovery。write fault probe 100/100 仍映射为 read，未形成独立 write fault 注入代码；该结果记录为本机 Unix 注入限制，不外推为所有 OS 注入等价。T5.43 已实现并完成本机验收。T5.44 组合验收已通过目标测试 3/3，覆盖 trust snapshot v1→v2、旧连接继续读写、新 CA 握手、旧证书 `Draining → Revoked`、新证书保持 `Active` 和实际排空耗时。T6.1-A 自动化单 workload smoke、T6.1-B-A 双 workload mTLS 和 T6.1-B-B PostgreSQL metadata scope 验收已完成。T6.1-C/D、T6.1 完整阶段验收、T6.2、T7 尚未完成；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
+2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前已提交基线为 `0869b28`。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成。T5.42 failure/transaction matrix 核心验收完成：`tests/private_ca_signer_client.rs::truncated_signer_response_is_a_retryable_read_error` 目标测试 7/7，read fault 映射为 `private_ca_signer_client_read` 且可重试；`tests/private_ca_signer_failure_db_acceptance.rs::signer_external_issuance_lost_commit_ack_returns_unknown_database_error` fresh PostgreSQL 17 ignored acceptance 1/1，已验证 COMMIT ACK unknown outcome 的数据库错误分类和 bounded recovery。write fault probe 100/100 仍映射为 read，未形成独立 write fault 注入代码；该结果记录为本机 Unix 注入限制，不外推为所有 OS 注入等价。T5.43 已实现并完成本机验收。T5.44 组合验收已通过目标测试 3/3，覆盖 trust snapshot v1→v2、旧连接继续读写、新 CA 握手、旧证书 `Draining → Revoked`、新证书保持 `Active` 和实际排空耗时。T6.0、T6.1-A、T6.1-B-A 和 T6.1-B-B 已完成本机验收。T6.1-C/D、T6.1 完整阶段验收、T6.2、T7 尚未完成；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
 
 ## 术语和状态规则
 
@@ -87,11 +91,11 @@
 2. Rust 测试、格式检查和 Clippy 只能证明它们覆盖的范围。它们不能替代生产或外部证据。
 3. 阶段存在未完成项时，继续修复当前阶段或等待证据，不用下一阶段的代码掩盖缺口。
 4. 计划需要修改时，先核实当前事实和退出条件，再更新计划。计划更新不能自动授予生产切换权限。
-5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足；后续身份与信任路线当前线性主线已完成 T5.40/T5.41，T5.42 核心验收完成。read fault 目标测试为 7/7，COMMIT ACK unknown outcome 的 fresh PostgreSQL 17 acceptance 为 1/1；write fault probe 100/100 仍映射为 read，未形成独立 write fault 注入代码，该结果属于本机 Unix 注入限制，不代表所有 OS 注入等价。T5.43 与 T5.44 已完成实现和本机验收，下一步进入 T6.0 前置评审；T7 仍未开始。生产、历史迁移、K11 及其他外部边界保持独立。
+5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足。T5.40/T5.41 已完成，T5.42 核心验收完成，T5.43/T5.44 已完成实现与本机验收，T6.0、T6.1-A、T6.1-B-A 和 T6.1-B-B 已完成本机验收。T6.1-C/D 和 T6.1 完整阶段退出条件仍未通过。D3-C 已通过本机真实 ACME 签发与领取验收。当前下一切片为 T6.2-A 同名新订单领取。T6.2-B 撤销/CRL 数据绑定和 T6.2-C `revokeCert` 尚未实施。T5 worker 进程接线、T7、生产 CA 与 K11 仍未完成。
 
 ## 历史快照：线性位置（2026-12-23）
 
-当前线性位置：**K10 Migration and Release Acceptance：阶段验收 / 核心完成；T5.40/T5.41：已完成；T5.42：核心验收完成；T5.43：实现与本机端到端验收完成；T5.44：本机组合验收完成；T6.0 前置评审：已完成；T6.1-A：本机自动化 smoke 已完成；T6.1-B-A：本机双 workload mTLS 已完成；T6.1-B-B：本机 PostgreSQL metadata scope 已完成；T6.1：阶段验收未完成；T6.2、T7：未开始**。当前 HEAD `e189ee8` 的 T6.1-A/B-A 脚本和目标测试已通过本机验证，T6.1-B-B 使用同一隔离 PostgreSQL 17 数据库连续两次通过 1/1，覆盖 platform/Organization scope、错误 domain/organization/version fail closed、runtime snapshot 保持和临时 OpenSSL bundle 清理。Rust runtime acceptance tests 均保持 `#[ignore]`，本次未执行普通 ignored runtime scaffold。T6.1-C/D、跨进程 binding event、跨主机/双 OS、真实 SLA 和 T6.1 完整阶段退出条件仍未验证。rc.2 发布和全新安装本机 Docker 验收属于历史 K10 证据。T6/T7 后续验收仍未完成，K11 仍未启动；生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本机核心退出范围。
+当前线性位置：**K10 Migration and Release Acceptance：阶段验收 / 核心完成；T5.40/T5.41：已完成；T5.42：核心验收完成；T5.43：实现与本机端到端验收完成；T5.44：本机组合验收完成；T6.0：已完成；T6.1-A：本机自动化 smoke 已完成；T6.1-B-A：本机双 workload mTLS 已完成；T6.1-B-B：本机 PostgreSQL metadata scope 已完成；T6.1：阶段验收未完成；T6.2、T7：未开始**。当前 HEAD `0869b28` 的 T6.1-A/B-A 脚本和目标测试已通过本机验证，T6.1-B-B 使用同一隔离 PostgreSQL 17 数据库连续两次通过 1/1，覆盖 platform/Organization scope、错误 domain/organization/version fail closed、runtime snapshot 保持和临时 OpenSSL bundle 清理。Rust runtime acceptance tests 均保持 `#[ignore]`，本次未执行普通 ignored runtime scaffold。下一切片为 T6.1-C rotation/stream；T6.1-D federation、跨进程 binding event、跨主机/双 OS、真实 SLA 和 T6.1 完整阶段退出条件仍未验证。rc.2 发布和全新安装本机 Docker 验收属于历史 K10 证据。T6/T7 后续验收仍未完成，K11 仍未启动；生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本机核心退出范围。
 
 ## 历史快照：后续路线（2026-12-23）
 

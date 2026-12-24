@@ -1,18 +1,18 @@
 # 开发计划入口
 
-## 最新执行状态（截至 2026-12-24，已提交源码基线 `34b2786`）
+## 最新执行状态（截至 2026-12-24，已推送源码基线 `25ff6e9`）
 
-`34b2786` 已提交并推送 D3-B signer 结果恢复。查询校验可信 UID、确切策略摘要、原准入记录和调用代次。测试 signer 将公开测试结果持久化后重启，结果可按稳定 ID 只读查询。错误绑定和未知状态不会触发重发。共享迁移 `20261226020000` 不回改或删除。回退时保留迁移和账本。运行旧二进制时，需同时恢复与该版本匹配的备份数据库。
+源码提交 `25ff6e92d8883f5f83c8b97f502175c74708c604` 已推送到 `main`。D3-C 真实签发和证书交付已完成本机验收。独立 OpenSSL CA 进程实际签发证书。Keylo 校验批准根、证书链、有效期、CSR 公钥、完整 DNS SAN 和用途，再将叶证书优先链写入 PostgreSQL，并通过 ACME certificate POST-as-GET 返回。生产 CA 和生产 issuer 未配置，签发 opt-in 默认关闭。
 
-本机 PostgreSQL 17.12 和真实 Unix 进程的恢复验收为 1/1（端口 `56843`）。B3、B2、准入记录和 D3-A 回归各为 1/1。D2-C HTTPS 为 2/2，真实主程序为 1/1。通用 signer 测试 37/37，PostgreSQL 签发与失败回归共 5/5（端口 `56613`），包含 lost COMMIT ACK。格式、全目标检查与构建、严格 Clippy、安全审计和环境清理通过。审计仅保留现有 `chrono` 维护提示。
+真实 `instant-acme 0.8.6` 通过 Keylo TLS 完成 DNS-01、finalize 和证书领取。独立 CA 在保存签发结果后延迟 11 秒，超过 Keylo 10 秒等待时间。Keylo 通过同一 Unix socket 的只读结果查询恢复。签发、结果查询和链读取计数分别为 1。ACME HTTP 验收 2/2，Keylo 进程验收 1/1。D3-B PostgreSQL 结果恢复验收 1/1。完整证据见[验收矩阵 7.19](07-t7-product-acceptance-matrix.md#719-d3-c-acme-真实签发与证书领取)。
 
-`6ccd1f8` 主 CI run [51506797674](https://github.com/bruceblink/Keylo/actions/runs/51506797674) 于 04:41:03 UTC 成功，四个主 job 均成功。隔离浏览器测试 12/12，LLVM 行覆盖率 63.48%。Codecov action 未阻断 CI，实际上传因缺少认证失败。`34b2786` 主 CI run [51512204551](https://github.com/bruceblink/Keylo/actions/runs/51512204551) 的 Run Tests 步骤 12 正在执行。独立 K1.1 run [51512204587](https://github.com/bruceblink/Keylo/actions/runs/51512204587) 已成功，两个 Rust contract 目标各为 3/3。详细证据见[验收矩阵](07-t7-product-acceptance-matrix.md)。
+本机验收使用 Rust 1.100.1、PostgreSQL 17 和 OpenSSL 3.5.9。格式、全目标检查、严格 Clippy、全目标构建和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。本机默认 OpenSSL 4.1.0 生成的两条测试根链未通过根签名核验，因此不记录 OpenSSL 4.1.0 验收通过。
 
-当前进入 D3-C 首步，使用真实 CA 测试签发的证书核验公开链，并按叶证书优先顺序输出。可信根、叶证书 SAN 和 PEM 响应要求见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。真实证书签发和交付尚未完成。T7 和 K11 的外部证据边界也在该计划中单列。
+下一步为 T6.2-A。真实 ACME client 通过新订单领取同名更新证书，复用 D3-C 已验签发链。该步骤不代表续期 worker 已接入。随后先建立 ACME 证书与撤销/CRL 数据源的持久绑定，再实现 `revokeCert` 和 CRL 端到端验收。现有 CRL 查询没有读取 `private_acme_certificates`。T5 renewal/CRL worker 进程接线和 T7 单 SHA 最终验收仍未完成。详细顺序见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
 下方固定日期的审查基线和旧标题属于历史快照，不表示当前源码基线或阶段状态。
 
-## 当前审查基线（2026-12-23，当前 HEAD `e189ee8`）
+## 历史审查基线（2026-12-23，源码基线 `0869b28`）
 
 工作树为 `main`，与 `origin/main` 一致。本节区分代码状态和验收状态：计划中已有的历史命令没有在本次文档审查中重跑。
 
