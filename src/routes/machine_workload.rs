@@ -172,12 +172,11 @@ pub async fn machine_probe(
         AuthError::DatabaseError("Machine workload identity lookup failed".to_owned())
     })?;
     let Some(identity) = identity else {
-        let lifecycle_revoked = crate::db::machine_certificate_application_identity_is_revoked(
+        let lifecycle_revoked = crate::db::machine_certificate_binding_is_inactive_for_candidate(
             database,
             &leaf_certificate_sha256,
             &candidate,
             Some(&path.organization_id),
-            &path.application_id,
         )
         .await
         .map_err(|_error| {

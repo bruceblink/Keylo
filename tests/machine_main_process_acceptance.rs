@@ -38,6 +38,8 @@ use tokio::{
 use tokio_rustls::TlsConnector;
 use uuid::Uuid;
 
+#[path = "support/machine_revocation_outbox_cases.rs"]
+mod revocation_outbox_cases;
 #[path = "support/machine_trust_bundle_process_cases.rs"]
 mod trust_bundle_cases;
 

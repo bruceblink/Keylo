@@ -24,8 +24,13 @@ use std::{
     net::SocketAddr,
     sync::{Arc, RwLock},
 };
-use tokio::net::{TcpListener, TcpStream};
-use tokio_rustls::{server::TlsStream, TlsAcceptor};
+use tokio::net::TcpListener;
+use tokio_rustls::TlsAcceptor;
+use tokio_util::sync::CancellationToken;
+
+#[path = "machine_revocable_tls.rs"]
+mod revocable_tls;
+pub use revocable_tls::RevocableMachineTlsStream;
 use uuid::Uuid;
 
 /// Owns one transport connection ID until Axum drops all address clones.
@@ -48,6 +53,7 @@ impl fmt::Debug for ConnectionLifetime {
 
 impl Drop for ConnectionLifetime {
     fn drop(&mut self) {
+        self.runtime.unregister_transport(&self.connection_id);
         if let Err(error) = self.runtime.close(&self.connection_id) {
             tracing::debug!(
                 connection_id = %self.connection_id,
@@ -251,7 +257,7 @@ impl MachineMtlsListener {
 }
 
 impl Listener for MachineMtlsListener {
-    type Io = TlsStream<TcpStream>;
+    type Io = RevocableMachineTlsStream;
     type Addr = MachineMtlsRemoteAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
@@ -286,14 +292,28 @@ impl Listener for MachineMtlsListener {
 
             match MachineMtlsConnectionInfo::from_stream(&stream, remote_addr) {
                 Ok(connection_info) => {
-                    return (
-                        stream,
-                        MachineMtlsRemoteAddr::accepted(
-                            remote_addr,
-                            connection_info,
-                            self.runtime.clone(),
-                        ),
+                    let fingerprint = connection_info.leaf_certificate_sha256().to_owned();
+                    let remote = MachineMtlsRemoteAddr::accepted(
+                        remote_addr,
+                        connection_info,
+                        self.runtime.clone(),
                     );
+                    let token = match &self.runtime {
+                        Some(runtime) => match runtime.register_transport(
+                            remote
+                                .connection_id()
+                                .expect("accepted connection has an ID"),
+                            &fingerprint,
+                        ) {
+                            Ok(token) => token,
+                            Err(error) => {
+                                tracing::warn!(%error, "machine TLS transport rejected");
+                                continue;
+                            }
+                        },
+                        None => CancellationToken::new(),
+                    };
+                    return (RevocableMachineTlsStream::new(stream, token), remote);
                 }
                 Err(error) => {
                     log_connection_rejection(remote_addr, &error);

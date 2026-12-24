@@ -10,7 +10,9 @@
 
 use axum::serve::Listener;
 use keylo::{
-    machine_mtls_listener::{MachineMtlsListener, MachineMtlsRemoteAddr},
+    machine_mtls_listener::{
+        MachineMtlsListener, MachineMtlsRemoteAddr, RevocableMachineTlsStream,
+    },
     mtls_trust_bundle_runtime::MachineTrustBundleRuntime,
     mtls_trust_bundle_server::build_machine_server_config_from_snapshot,
 };
@@ -32,9 +34,7 @@ use tokio::{
     net::TcpStream,
     time::{sleep, timeout},
 };
-use tokio_rustls::{
-    client::TlsStream as ClientTlsStream, server::TlsStream as ServerTlsStream, TlsConnector,
-};
+use tokio_rustls::{client::TlsStream as ClientTlsStream, TlsConnector};
 
 const TRUST_DOMAIN: &str = "keylo.test";
 const WORKLOAD_A_URI: &str = "spiffe://keylo.test/workload/keylo-acceptance-a";
@@ -138,7 +138,7 @@ async fn accept_client(
     client: &CertificateMaterial,
     expected_uri: &str,
 ) -> (
-    ServerTlsStream<TcpStream>,
+    RevocableMachineTlsStream,
     MachineMtlsRemoteAddr,
     ClientTlsStream<TcpStream>,
 ) {
@@ -219,7 +219,7 @@ fn assert_connection_identity(remote: &MachineMtlsRemoteAddr, expected_uri: &str
 }
 
 async fn assert_echo(
-    mut server: ServerTlsStream<TcpStream>,
+    mut server: RevocableMachineTlsStream,
     mut client: ClientTlsStream<TcpStream>,
     payload: &[u8],
     response: &[u8],

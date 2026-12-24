@@ -14,6 +14,10 @@ use std::{
 
 use tokio::{sync::Notify, time::sleep};
 
+#[path = "machine_connection_validation.rs"]
+mod validation;
+use validation::{certificate_fingerprint, normalize_identifier};
+
 /// A verified binding and certificate pair associated with one connection.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MachineConnectionIdentity {
@@ -190,6 +194,15 @@ impl Default for MachineConnectionRegistry {
     }
 }
 impl MachineConnectionRegistry {
+    /// Check a verified TLS fingerprint before registering its transport.
+    pub(crate) fn certificate_is_revoked(
+        &self,
+        fingerprint: &str,
+    ) -> Result<bool, MachineConnectionError> {
+        let target = MachineRevocationTarget::certificate(fingerprint.to_owned())?;
+        Ok(self.lock()?.revocation_epochs.contains_key(&target))
+    }
+
     pub fn new() -> Self {
         Self {
             inner: Arc::new(Mutex::new(RegistryInner::default())),
@@ -580,20 +593,3 @@ impl fmt::Display for MachineConnectionError {
     }
 }
 impl std::error::Error for MachineConnectionError {}
-fn normalize_identifier(
-    value: String,
-    field: &'static str,
-) -> Result<String, MachineConnectionError> {
-    let value = value.trim().to_owned();
-    if value.is_empty() || value.len() > 4096 || value.chars().any(char::is_control) {
-        return Err(MachineConnectionError::InvalidIdentifier(field));
-    }
-    Ok(value)
-}
-fn certificate_fingerprint(value: String) -> Result<String, MachineConnectionError> {
-    let value = value.trim().to_ascii_lowercase();
-    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(MachineConnectionError::InvalidCertificateFingerprint);
-    }
-    Ok(value)
-}

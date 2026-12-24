@@ -512,7 +512,16 @@ async fn run_service() -> Result<(), anyhow::Error> {
             }
         };
 
-    serve_app(
+    let publisher = match (machine_db.as_ref(), config.redis_url.as_deref()) {
+        (Some(pool), Some(url)) if !url.trim().is_empty() => Some(
+            keylo::machine_revocation_outbox::MachineRevocationPublisher::start(
+                std::sync::Arc::clone(pool),
+                url,
+            )?,
+        ),
+        _ => None,
+    };
+    let result = serve_app(
         &config,
         tls_config,
         MachineListenerConfig {
@@ -524,7 +533,11 @@ async fn run_service() -> Result<(), anyhow::Error> {
         machine_runtime,
         machine_db,
     )
-    .await
+    .await;
+    if let Some(publisher) = publisher {
+        publisher.shutdown().await;
+    }
+    result
 }
 
 #[cfg(test)]

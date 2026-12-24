@@ -314,6 +314,39 @@ async fn update_binding_status(
     Ok(updated == 1)
 }
 
+/// Check whether this exact verified binding is terminal or expired.
+/// An application-specific denial must never revoke the entire certificate.
+pub async fn machine_certificate_binding_is_inactive_for_candidate(
+    pool: &PgPool,
+    fingerprint: &str,
+    candidate: &SpiffeUriSanCandidate,
+    organization_id: Option<&str>,
+) -> Result<bool> {
+    let fingerprint = required_text(fingerprint, "certificate_sha256", 64)?.to_ascii_lowercase();
+    if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        bail!("certificate_sha256_invalid");
+    }
+    let mut transaction = global_transaction(pool).await?;
+    let inactive = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM machine_certificate_bindings
+            WHERE certificate_sha256 = $1 AND uri_san = $2
+              AND trust_domain = $3 AND workload_path = $4
+              AND organization_id IS NOT DISTINCT FROM $5
+              AND (status <> 'active' OR not_after <= NOW())
+         )",
+    )
+    .bind(fingerprint)
+    .bind(candidate.canonical_uri())
+    .bind(candidate.trust_domain())
+    .bind(candidate.workload_path())
+    .bind(organization_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(inactive)
+}
+
 /// Return the effective status for a row without exposing a raw certificate.
 pub async fn get_machine_certificate_binding(
     pool: &PgPool,

@@ -18,12 +18,18 @@ use std::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
+use tokio_util::sync::CancellationToken;
+
+#[path = "machine_connection_transports.rs"]
+mod transports;
+use transports::MachineTransportRegistry;
 
 struct RuntimeState {
     registry: MachineConnectionRegistry,
     handles: Mutex<HashMap<String, MachineConnectionHandle>>,
+    transports: MachineTransportRegistry,
     next_epoch: AtomicU64,
 }
 
@@ -88,6 +94,7 @@ impl MachineConnectionRuntime {
             state: Arc::new(RuntimeState {
                 registry: MachineConnectionRegistry::new(),
                 handles: Mutex::new(HashMap::new()),
+                transports: MachineTransportRegistry::default(),
                 next_epoch: AtomicU64::new(0),
             }),
         }
@@ -142,10 +149,13 @@ impl MachineConnectionRuntime {
             .map_err(MachineConnectionRuntimeError::Connection)?;
         let signal = MachineRevocationSignal::new(target, epoch)
             .map_err(MachineConnectionRuntimeError::Connection)?;
-        self.state
+        let result = self
+            .state
             .registry
             .revoke(&signal, drain_timeout)
-            .map_err(MachineConnectionRuntimeError::Connection)
+            .map_err(MachineConnectionRuntimeError::Connection)?;
+        self.close_revoked_transports(certificate_sha256, drain_timeout, &result);
+        Ok(result)
     }
 
     /// Apply an externally supplied event after its transport has authenticated
@@ -160,10 +170,80 @@ impl MachineConnectionRuntime {
             .map_err(MachineConnectionRuntimeError::Connection)?;
         let signal = MachineRevocationSignal::new(target, event.epoch())
             .map_err(MachineConnectionRuntimeError::Connection)?;
-        self.state
+        let result = self
+            .state
             .registry
             .revoke(&signal, drain_timeout)
-            .map_err(MachineConnectionRuntimeError::Connection)
+            .map_err(MachineConnectionRuntimeError::Connection)?;
+        self.close_revoked_transports(event.certificate_sha256(), drain_timeout, &result);
+        Ok(result)
+    }
+
+    /// Track a verified TLS transport before its first request. Registration
+    /// checks the registry while holding the transport lock, so a concurrent
+    /// revocation cannot miss a newly accepted connection.
+    pub(crate) fn register_transport(
+        &self,
+        connection_id: &str,
+        fingerprint: &str,
+    ) -> Result<CancellationToken, MachineConnectionRuntimeError> {
+        self.state
+            .transports
+            .register(connection_id, fingerprint, &self.state.registry)
+    }
+
+    pub(crate) fn unregister_transport(&self, connection_id: &str) {
+        self.state.transports.remove(connection_id);
+    }
+
+    fn close_revoked_transports(
+        &self,
+        fingerprint: &str,
+        drain_timeout: Duration,
+        result: &MachineRevocationResult,
+    ) {
+        let MachineRevocationResult::Applied {
+            draining_connections,
+            ..
+        } = result
+        else {
+            return;
+        };
+        let normalized = fingerprint.trim().to_ascii_lowercase();
+        let transports = self.state.transports.matching(&normalized);
+        let handles = self.state.handles.lock().ok();
+        let mut draining = Vec::new();
+        for (id, token) in transports {
+            let in_flight = handles
+                .as_ref()
+                .and_then(|handles| handles.get(&id))
+                .and_then(|handle| handle.in_flight_requests().ok())
+                .unwrap_or(0);
+            if in_flight == 0 {
+                token.cancel();
+            } else {
+                draining.push(token);
+            }
+        }
+        drop(handles);
+        if draining.is_empty() && *draining_connections == 0 {
+            return;
+        }
+        let registry = self.state.registry.clone();
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                tokio::time::sleep(drain_timeout).await;
+                for token in draining {
+                    token.cancel();
+                }
+                let _ = registry.expire_draining(Instant::now());
+            });
+        } else {
+            for token in draining {
+                token.cancel();
+            }
+            let _ = registry.expire_draining(Instant::now() + drain_timeout);
+        }
     }
 
     fn next_epoch(&self) -> Result<u64, MachineConnectionRuntimeError> {

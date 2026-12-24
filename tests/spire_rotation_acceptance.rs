@@ -9,7 +9,9 @@
 use axum::serve::Listener;
 use chrono::Utc;
 use keylo::{
-    machine_mtls_listener::{MachineMtlsListener, MachineMtlsRemoteAddr},
+    machine_mtls_listener::{
+        MachineMtlsListener, MachineMtlsRemoteAddr, RevocableMachineTlsStream,
+    },
     mtls_trust_bundle_runtime::{MachineTrustBundleRuntime, TrustBundleSnapshot},
     mtls_trust_bundle_server::build_machine_server_config_from_snapshot,
 };
@@ -31,9 +33,7 @@ use tokio::{
     net::TcpStream,
     time::timeout,
 };
-use tokio_rustls::{
-    client::TlsStream as ClientTlsStream, server::TlsStream as ServerTlsStream, TlsConnector,
-};
+use tokio_rustls::{client::TlsStream as ClientTlsStream, TlsConnector};
 
 #[path = "support/spire_live_trust_listener.rs"]
 mod live_trust_listener;
@@ -184,7 +184,7 @@ async fn accept_client(
     material: &RotationMaterial,
     client: &SvidMaterial,
 ) -> (
-    ServerTlsStream<TcpStream>,
+    RevocableMachineTlsStream,
     MachineMtlsRemoteAddr,
     ClientTlsStream<TcpStream>,
 ) {
@@ -217,7 +217,7 @@ fn assert_connection_identity(remote: &MachineMtlsRemoteAddr) {
 }
 
 async fn assert_echo(
-    mut server: ServerTlsStream<TcpStream>,
+    mut server: RevocableMachineTlsStream,
     mut client: ClientTlsStream<TcpStream>,
     payload: &[u8],
     response: &[u8],
