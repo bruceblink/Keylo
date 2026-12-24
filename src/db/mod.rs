@@ -48,6 +48,7 @@ pub mod private_acme_signer_call;
 pub mod private_ca;
 pub mod private_ca_issuance;
 pub mod private_ca_renewal;
+pub mod private_ca_renewal_operations;
 pub mod private_ca_renewal_runtime;
 pub mod private_ca_renewal_signer_call;
 pub mod private_ca_revocation;

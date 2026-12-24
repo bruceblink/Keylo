@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 316,
+  "route_declaration_count": 318,
   "entries": [
     {
       "source_path": "src/routes/abac.rs",
@@ -1582,6 +1582,16 @@
       "source_path": "src/routes/private_ca_crl_publication.rs",
       "line_number": 8,
       "declaration_text": "Router::new().route("
+    },
+    {
+      "source_path": "src/routes/private_ca_renewal_operations.rs",
+      "line_number": 11,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca_renewal_operations.rs",
+      "line_number": 15,
+      "declaration_text": ".route("
     }
   ]
 }

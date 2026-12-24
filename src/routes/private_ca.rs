@@ -83,4 +83,5 @@ pub fn human_admin_private_ca_routes() -> Router<AppState> {
             "/v1/admin/private-ca/certificates/{certificate_id}/revoke",
             post(private_ca::revoke_certificate),
         )
+        .merge(crate::routes::private_ca_renewal_operations::private_ca_renewal_operations_routes())
 }

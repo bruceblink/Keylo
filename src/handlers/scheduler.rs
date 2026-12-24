@@ -47,6 +47,13 @@ pub async fn enqueue_scheduler_task_handler(
     State(state): State<AppState>,
     AxumJson(request): AxumJson<EnqueueSchedulerTaskRequest>,
 ) -> Result<Json<serde_json::Value>, AuthError> {
+    // Recovery requires certificate-write authorization and a live original claim.
+    // The generic scheduler endpoint must not bypass that boundary.
+    if request.task_type.trim() == crate::db::private_ca_renewal_operations::RECOVERY_TASK_TYPE {
+        return Err(AuthError::InvalidRequest(
+            "Use the private CA recovery endpoint".into(),
+        ));
+    }
     let result = crate::db::enqueue_scheduler_task(require_db(&state)?, &request, &claims.sub)
         .await
         .map_err(map_scheduler_error)?;

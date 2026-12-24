@@ -35,6 +35,8 @@ use uuid::Uuid;
 
 #[path = "support/renewal_runtime_failure_cases.rs"]
 mod failure_cases;
+#[path = "support/renewal_operations_cases.rs"]
+mod operations_cases;
 #[path = "support/renewal_issuer_process.rs"]
 #[allow(dead_code)]
 mod renewal_issuer_process;

@@ -51,7 +51,7 @@ pub async fn claim_next_scheduler_renewal_task(
         pool,
         worker_id,
         lease_seconds,
-        Some(crate::private_ca_renewal_scheduler::PRIVATE_CA_RENEWAL_TASK_TYPE),
+        None,
         Some((issuers, profiles, subjects)),
     )
     .await
@@ -99,14 +99,23 @@ async fn claim_next_scheduler_task_filtered(
          LEFT JOIN scheduler_claims claim ON claim.task_id = task.id
          WHERE catalog.enabled = TRUE
            AND ($1::text IS NULL OR task.task_type = $1)
-           AND ($2::text[] IS NULL OR EXISTS (
-             SELECT 1 FROM issued_certificates AS cert
-             JOIN certificate_orders AS original ON original.id = cert.order_id
-             JOIN unnest($2::text[], $3::text[], $4::text[]) AS scope(issuer, profile, subject)
-               ON scope.issuer = original.issuer_provider_id AND scope.profile = cert.profile_id
-                 AND scope.subject = cert.subject
-             WHERE cert.id = task.input ->> 'certificate_id'
-           ))
+           AND (($2::text[] IS NULL AND task.task_type <> 'private-ca-certificate-renewal-recovery')
+             OR ($2::text[] IS NOT NULL
+               AND task.task_type IN ('private-ca-certificate-renewal', 'private-ca-certificate-renewal-recovery')
+             AND EXISTS (
+               SELECT 1 FROM unnest($2::text[], $3::text[], $4::text[]) AS scope(issuer, profile, subject)
+               WHERE (task.task_type = 'private-ca-certificate-renewal' AND EXISTS (
+                 SELECT 1 FROM issued_certificates AS cert
+                 JOIN certificate_orders AS original ON original.id = cert.order_id
+                 WHERE cert.id = task.input ->> 'certificate_id'
+                   AND scope.issuer = original.issuer_provider_id AND scope.profile = cert.profile_id
+                   AND scope.subject = cert.subject))
+               OR (task.task_type = 'private-ca-certificate-renewal-recovery' AND EXISTS (
+                 SELECT 1 FROM private_ca_renewal_signer_calls AS signing
+                 WHERE signing.source_certificate_id = task.input -> 'renewal' ->> 'certificate_id'
+                   AND signing.issuer_provider_id = scope.issuer AND signing.profile_id = scope.profile
+                   AND task.input -> 'renewal' ->> 'subject' = scope.subject))
+             )))
            AND (
              (task.status = 'queued' AND task.available_at <= clock_timestamp() AND
                 (claim.task_id IS NULL OR claim.state IN ('succeeded', 'failed', 'cancelled')

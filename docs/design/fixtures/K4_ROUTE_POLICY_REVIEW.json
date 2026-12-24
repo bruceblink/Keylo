@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 316,
+  "entry_count": 318,
   "entries": [
     {
       "operation_id": "route.src.routes.abac.rs.40.get",
@@ -3794,6 +3794,30 @@
       "status": "review_required",
       "source_path": "src/routes/private_ca_crl_publication.rs",
       "line": 8
+    },
+    {
+      "operation_id": "route.src.routes.private_ca_renewal_operations.rs.11.get",
+      "method": "GET",
+      "path_template": "/review-required/11",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/private_ca_renewal_operations.rs",
+      "line": 11
+    },
+    {
+      "operation_id": "route.src.routes.private_ca_renewal_operations.rs.15.post",
+      "method": "POST",
+      "path_template": "/review-required/15",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/private_ca_renewal_operations.rs",
+      "line": 15
     }
   ]
 }

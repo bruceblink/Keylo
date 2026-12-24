@@ -26,6 +26,7 @@ pub mod private_acme;
 pub mod private_acme_admin;
 pub mod private_ca;
 pub mod private_ca_crl_publication;
+pub mod private_ca_renewal_operations;
 pub mod quota;
 pub mod rbac;
 pub mod resource;

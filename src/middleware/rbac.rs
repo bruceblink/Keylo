@@ -176,6 +176,13 @@ pub fn admin_permission_for_request(method: &Method, path: &str) -> Option<&'sta
 }
 
 fn private_ca_permission(method: &Method, segments: &[&str]) -> Option<&'static str> {
+    if let ["renewals", "alerts"] = segments {
+        return (*method == Method::GET).then_some("platform.private_ca.certificates.read");
+    }
+    if let ["renewals", task_id, "recover"] = segments {
+        return (*method == Method::POST && !task_id.is_empty())
+            .then_some("platform.private_ca.certificates.write");
+    }
     let (resource, rest) = segments.split_first()?;
     let (read, write) = match *resource {
         "trust-domains" => (

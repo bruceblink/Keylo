@@ -4,6 +4,36 @@
   "status": "active",
   "entries": [
     {
+      "operation_id": "platform.private_ca.renewals.alerts",
+      "method": "GET",
+      "path_template": "/v1/admin/private-ca/renewals/alerts",
+      "access_type": "admin",
+      "required_permissions": ["platform.private_ca.certificates.read"],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/handlers/private_ca_renewal_operations.rs",
+      "mount_constructor": "private_ca_renewal_operations_routes",
+      "route_declaration": "get(operations::list_alerts)",
+      "source_path": "src/routes/private_ca_renewal_operations.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
+      "operation_id": "platform.private_ca.renewals.recover",
+      "method": "POST",
+      "path_template": "/v1/admin/private-ca/renewals/{task_id}/recover",
+      "access_type": "admin",
+      "required_permissions": ["platform.private_ca.certificates.write"],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/handlers/private_ca_renewal_operations.rs",
+      "mount_constructor": "private_ca_renewal_operations_routes",
+      "route_declaration": "post(operations::recover)",
+      "source_path": "src/routes/private_ca_renewal_operations.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "public.private_ca.crl.read",
       "method": "GET",
       "path_template": "/v1/private-ca/trust-domains/{trust_domain_id}/issuers/{issuer_id}/crl",

@@ -40,6 +40,9 @@ use crate::{
     scheduler_worker::{ExecutionFailure, SchedulerWorker, SchedulerWorkerReport},
 };
 
+#[path = "private_ca_renewal_runtime/recovery.rs"]
+mod recovery;
+
 /// Operator-approved constraints for one issuer, profile and subject.
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -158,6 +161,9 @@ pub async fn run_private_ca_renewal_once_with_issuer(
             &profiles,
             &subjects,
             move |task, _, _| async move {
+                if task.task_type == db::private_ca_renewal_operations::RECOVERY_TASK_TYPE {
+                    return recovery::run(&pool, &source, &issuer, &policies, &task).await;
+                }
                 let prepared = prepare_renewal(&pool, &source, &policies, &task, as_of).await?;
                 finish_renewal(&pool, &issuer, prepared, as_of).await
             },
@@ -279,6 +285,23 @@ async fn finish_renewal(
 ) -> Result<serde_json::Value, ExecutionFailure> {
     let PreparedRenewal { csr, issuer_policy } = prepared;
     let receipt = issue_or_recover(pool, issuer, &issuer_policy, csr.der(), as_of).await?;
+    persist_receipt(
+        pool,
+        issuer,
+        PreparedRenewal { csr, issuer_policy },
+        receipt,
+    )
+    .await
+}
+
+/// Verify the returned public artifact and commit through the live source lock.
+async fn persist_receipt(
+    pool: &PgPool,
+    issuer: &RenewalIssuerClient,
+    prepared: PreparedRenewal,
+    receipt: crate::private_ca_renewal_issuer::RenewalIssuerReceipt,
+) -> Result<serde_json::Value, ExecutionFailure> {
+    let PreparedRenewal { csr, issuer_policy } = prepared;
     let chain = issuer
         .artifact(&issuer_policy, &receipt)
         .await
