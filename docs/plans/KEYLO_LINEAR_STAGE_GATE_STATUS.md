@@ -1,6 +1,8 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（源码 `9569286`）
+## 当前执行状态（源码 `ea90b0e`）
+
+提交 [`ea90b0e`](https://github.com/bruceblink/Keylo/commit/ea90b0eabb3d46ed1cefd11e04b9a432a384c574) 的 IAM 和 SaaS 真实浏览器测试各通过 2/2。默认管理和 PKI 回归通过。该测试覆盖模块可用性、具名管理员验证和 API 边界。完整 T7 验收仍未完成。详见[验收矩阵 §7.39](07-t7-product-acceptance-matrix.md#739-产品模式真实浏览器验收)。
 
 候选 `206d5a6` 完成本机短时 HTTP 负载和 PostgreSQL 恢复测量。Redis 测试仅覆盖 PING 恢复。测量未覆盖签发、续期、撤销或持续运行，不能据此认定生产目标已达成。详见[验收矩阵 §7.38](07-t7-product-acceptance-matrix.md#738-本机短时负载与恢复测量)。
 

@@ -561,3 +561,11 @@ cargo test --locked --test private_ca_backup_restore_acceptance -- --ignored --n
 暂停专属 PostgreSQL 容器后，`/readyz` 返回 503。恢复容器后返回 200。恢复操作和探测共 91.876 ms。暂停专属 Redis 后，PING 失败。恢复后 PING 成功。恢复操作和 PING 共 163.649 ms。Redis 测试只验证服务连接，未验证 Keylo 业务恢复或撤销事件传播。专属容器、卷、网络和进程已清理。
 
 本次短时 HTTP 测量未覆盖 TLS 握手、签发、续期、撤销、持续运行或生产 RPO/RTO。结果不定义产品 SLA。
+
+### 7.39 产品模式真实浏览器验收
+
+提交 [`ea90b0e`](https://github.com/bruceblink/Keylo/commit/ea90b0eabb3d46ed1cefd11e04b9a432a384c574) 增加 Standalone IAM 和 SaaS Platform 的真实服务浏览器测试。隔离树 `63074ca` 与 `bfc5c9b` 的 Web 和运行源码相同。使用真实 Keylo、PostgreSQL 17 和 Mailpit 时，IAM 2/2、SaaS 2/2、默认管理 12/12、Standalone PKI 2/2 通过。测试资源已清理。
+
+本机合包镜像为 Linux ARM64，镜像 ID 为 `sha256:c9afddfd4f1eb6688567e7483206cc0e83ca2778733c0557b396923cfe362e27`。镜像文件系统的 `verify_package_mode bundled` 检查通过。使用该镜像时 IAM 和 SaaS 各通过 2/2。`npm --prefix web run build`、两个运行脚本的 `node --check` 通过。`CI=1 npm --prefix web run test:e2e -- --workers=4` 通过 60/60。真实服务上的虚拟 Passkey 测试通过 2/2。
+
+Chrome 窗口检查了 IAM 页面模式和禁用控件。浏览器专项覆盖模块可用性、具名管理员 TOTP、API 授权与租户上下文。虚拟认证器不证明硬件 Passkey 可用。上述结果不覆盖四模式全部功能或生产环境。

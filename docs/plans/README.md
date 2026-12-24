@@ -1,6 +1,8 @@
 # 开发计划入口
 
-## 当前执行状态（源码 `9569286`）
+## 当前执行状态（源码 `ea90b0e`）
+
+提交 [`ea90b0e`](https://github.com/bruceblink/Keylo/commit/ea90b0eabb3d46ed1cefd11e04b9a432a384c574) 补充 IAM 和 SaaS 真实浏览器测试。默认管理和 PKI 也通过对应回归。测试覆盖模块可用性、具名管理员验证、API 授权和租户上下文。完整产品与生产验收仍未完成。详见[验收矩阵 §7.39](07-t7-product-acceptance-matrix.md#739-产品模式真实浏览器验收)。
 
 候选 `206d5a6` 的本机短时负载和 PostgreSQL 恢复测量见[验收矩阵 §7.38](07-t7-product-acceptance-matrix.md#738-本机短时负载与恢复测量)。Redis 测试仅验证 PING 恢复。生产目标和持续运行仍需验收。
 
