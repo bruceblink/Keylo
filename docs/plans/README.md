@@ -1,6 +1,10 @@
 # 开发计划入口
 
-## 当前执行状态（源码 `1a3233b`）
+## 当前执行状态（源码 `d394196`）
+
+提交 [`d394196`](https://github.com/bruceblink/Keylo/commit/d394196a06fbfc8ad1ef429da59e41f0919f3e19) 修复续期告警的范围切换、会话过期提示和恢复请求权限错误处理。页面显示已应用范围，范围变更后需刷新才能分页。详情见[验收矩阵 §7.48](07-t7-product-acceptance-matrix.md#748-续期告警交互修复)。
+
+提交 [`2b38466`](https://github.com/bruceblink/Keylo/commit/2b3846607451903ee4727cef2c68dec9e394d90e) 增加具名管理员的证书续期告警和只查询恢复入口。真实浏览器验证了过期、临期、未登录和无可恢复记录的情况。恢复任务成功与写权限变更仅有模拟测试证据。提交 [`a002f00`](https://github.com/bruceblink/Keylo/commit/a002f0091b55416f6e5f75b06ce3251b18eeac07) 的本机生命周期负载测试完成 298 次 mTLS 请求和各 30 次测试 CA 签发、撤销。结果与限制见[验收矩阵 §7.47](07-t7-product-acceptance-matrix.md#747-续期告警与生命周期负载验收)。生产性能目标和长期运行仍需验收。
 
 提交 [`1a3233b`](https://github.com/bruceblink/Keylo/commit/1a3233b6272d90fd66370e7b3dda9e92c26cc82c) 修复外部 ACME 证书过期且公开链缺失时无法继续续期的问题。客户端保存已核验的到期时间。真实 Pebble 测试覆盖原链恢复、续期和旧状态处理。生产 CA 和公网域名仍需验收。详见[验收矩阵 §7.46](07-t7-product-acceptance-matrix.md#746-外部-acme-过期与恢复修复)。
 
