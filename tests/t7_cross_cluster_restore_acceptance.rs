@@ -1,0 +1,258 @@
+//! Verify a logical backup restored into a separate PostgreSQL cluster.
+//!
+//! The acceptance script runs this test in three phases. Only the generated
+//! identifiers are saved between phases. Database credentials stay in the
+//! process environment and are never included in the manifest.
+
+use anyhow::{ensure, Context, Result};
+use keylo::db;
+use serde::{Deserialize, Serialize};
+use sqlx::{PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+#[derive(Serialize, Deserialize)]
+struct Manifest {
+    user_id: String,
+    principals: [String; 2],
+    role_id: String,
+    tenants: [String; 2],
+    organizations: [String; 2],
+    events: [String; 2],
+}
+
+fn manifest_path() -> Result<std::path::PathBuf> {
+    Ok(std::env::var_os("T7_BACKUP_MANIFEST")
+        .context("T7_BACKUP_MANIFEST is required")?
+        .into())
+}
+
+async fn pool() -> Result<PgPool> {
+    let url = std::env::var("TEST_DATABASE_URL").context("TEST_DATABASE_URL is required")?;
+    db::init_db_pool(&url).await
+}
+
+async fn global(pool: &PgPool) -> Result<Transaction<'_, Postgres>> {
+    let mut tx = pool.begin().await?;
+    db::set_global_scope(&mut tx).await?;
+    Ok(tx)
+}
+
+async fn seed(pool: &PgPool) -> Result<()> {
+    db::run_migrations(pool).await?;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let user = db::create_user_with_email_verified_as_class(
+        pool,
+        &format!("restore-user-{suffix}"),
+        &format!("restore-{suffix}@example.test"),
+        None,
+        false,
+        keylo::models::USER_CLASS_INTERNAL_EMPLOYEE,
+    )
+    .await?;
+    let principal = db::get_principal_by_ref(pool, "user", &user.id)
+        .await?
+        .context("seeded user principal missing")?;
+    let second_user = db::create_user(
+        pool,
+        &format!("restore-second-{suffix}"),
+        &format!("restore-second-{suffix}@example.test"),
+        None,
+    )
+    .await?;
+    let second_principal = db::get_principal_by_ref(pool, "user", &second_user.id)
+        .await?
+        .context("second seeded user principal missing")?;
+    let role = db::create_role(pool, &format!("restore-role-{suffix}"), None).await?;
+    db::assign_role_to_user(pool, &user.id, &role.id).await?;
+    let manifest = Manifest {
+        user_id: user.id,
+        principals: [principal.id, second_principal.id],
+        role_id: role.id,
+        tenants: [format!("restore-a-{suffix}"), format!("restore-b-{suffix}")],
+        organizations: [
+            format!("restore-org-a-{suffix}"),
+            format!("restore-org-b-{suffix}"),
+        ],
+        events: [
+            format!("restore.tenant.a.{suffix}"),
+            format!("restore.tenant.b.{suffix}"),
+        ],
+    };
+    for i in 0..2 {
+        sqlx::query("INSERT INTO tenants (id, slug, name, status) VALUES ($1, $1, $1, 'active')")
+            .bind(&manifest.tenants[i])
+            .execute(pool)
+            .await?;
+        sqlx::query("INSERT INTO organizations (id, slug, name, kind, status, tenant_id) VALUES ($1, $1, $1, 'customer', 'active', $2)")
+            .bind(&manifest.organizations[i])
+            .bind(&manifest.tenants[i])
+            .execute(pool)
+            .await?;
+        db::upsert_organization_membership(
+            pool,
+            &manifest.organizations[i],
+            &manifest.principals[i],
+            "active",
+            None,
+            None,
+        )
+        .await?;
+        let mut tx = pool.begin().await?;
+        db::set_tenant_context_for_organization(
+            &mut tx,
+            &manifest.principals[i],
+            &manifest.organizations[i],
+        )
+        .await?;
+        sqlx::query("INSERT INTO audit_logs (id, event_type, actor, detail, tenant_id) VALUES ($1, $2, $3, 'synthetic restore evidence', $4)")
+            .bind(Uuid::new_v4().to_string())
+            .bind(&manifest.events[i])
+        .bind(&manifest.principals[i])
+            .bind(&manifest.tenants[i])
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+    }
+    db::create_audit_log_in_global_scope(pool, "restore.before_snapshot", None, None).await?;
+    std::fs::write(manifest_path()?, serde_json::to_vec(&manifest)?)?;
+    Ok(())
+}
+
+async fn check_scope(pool: &PgPool, manifest: &Manifest, role: &str) -> Result<()> {
+    // The role is generated locally and restricted to ASCII hex plus prefix.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE ROLE \"{role}\" NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT"
+    )))
+    .execute(pool)
+    .await?;
+    db::grant_runtime_database_permissions(pool, role).await?;
+    for index in [None, Some(0), Some(1)] {
+        let mut tx = pool.begin().await?;
+        if let Some(i) = index {
+            db::set_tenant_context_for_organization(
+                &mut tx,
+                &manifest.principals[i],
+                &manifest.organizations[i],
+            )
+            .await?;
+        }
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("SET LOCAL ROLE \"{role}\"")))
+            .execute(&mut *tx)
+            .await?;
+        for (i, event) in manifest.events.iter().enumerate() {
+            let count: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE event_type = $1")
+                    .bind(event)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            ensure!(
+                count == i64::from(index == Some(i)),
+                "restored tenant audit scope mismatch"
+            );
+        }
+        if let Some(i) = index {
+            sqlx::query("INSERT INTO audit_logs (id, event_type, actor, detail, tenant_id) VALUES ($1, 'restore.scoped_write', $2, 'synthetic restore write', $3)")
+                .bind(Uuid::new_v4().to_string())
+                .bind(&manifest.principals[i])
+                .bind(&manifest.tenants[i])
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+        } else {
+            tx.rollback().await?;
+        }
+    }
+    let mut denied = pool.begin().await?;
+    db::set_tenant_context_for_organization(
+        &mut denied,
+        &manifest.principals[0],
+        &manifest.organizations[0],
+    )
+    .await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("SET LOCAL ROLE \"{role}\"")))
+        .execute(&mut *denied)
+        .await?;
+    let cross_tenant = sqlx::query("INSERT INTO audit_logs (id, event_type, tenant_id) VALUES ($1, 'restore.cross_tenant', $2)")
+        .bind(Uuid::new_v4().to_string()).bind(&manifest.tenants[1]).execute(&mut *denied).await;
+    ensure!(
+        cross_tenant.is_err(),
+        "restored RLS accepted a cross-tenant write"
+    );
+    denied.rollback().await?;
+    Ok(())
+}
+
+async fn verify(pool: &PgPool) -> Result<()> {
+    let manifest: Manifest = serde_json::from_slice(&std::fs::read(manifest_path()?)?)?;
+    ensure!(
+        db::migration_status(pool).await?.current,
+        "restored migration ledger differs"
+    );
+    db::run_migrations(pool)
+        .await
+        .context("restored migrations must be idempotent")?;
+    ensure!(
+        db::user_has_role(
+            pool,
+            &manifest.user_id,
+            &role_name(pool, &manifest.role_id).await?
+        )
+        .await?,
+        "restored role assignment missing"
+    );
+    let mut tx = global(pool).await?;
+    let before: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE event_type = 'restore.before_snapshot'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let after: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE event_type = 'restore.after_snapshot'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    ensure!(
+        before == 1 && after == 0,
+        "restore does not match the snapshot boundary"
+    );
+    let role = format!("t7_restore_runtime_{}", Uuid::new_v4().simple());
+    check_scope(pool, &manifest, &role).await?;
+    db::create_audit_log_in_global_scope(pool, "restore.target_write", None, None).await?;
+    let mut tx = global(pool).await?;
+    let written: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE event_type = 'restore.target_write'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    ensure!(
+        written == 1,
+        "restored database did not retain the new write"
+    );
+    Ok(())
+}
+
+async fn role_name(pool: &PgPool, id: &str) -> Result<String> {
+    Ok(sqlx::query_scalar("SELECT name FROM roles WHERE id = $1")
+        .bind(id)
+        .fetch_one(pool)
+        .await?)
+}
+
+#[tokio::test]
+#[ignore = "run scripts/t7_cross_cluster_restore_acceptance.sh"]
+async fn cross_cluster_restore() -> Result<()> {
+    let pool = pool().await?;
+    let stage = std::env::var("T7_BACKUP_STAGE").context("T7_BACKUP_STAGE is required")?;
+    let result = match stage.as_str() {
+        "seed" => seed(&pool).await,
+        "after_snapshot" => {
+            db::create_audit_log_in_global_scope(&pool, "restore.after_snapshot", None, None).await
+        }
+        "verify" => verify(&pool).await,
+        _ => anyhow::bail!("unknown backup acceptance phase"),
+    };
+    pool.close().await;
+    result
+}
