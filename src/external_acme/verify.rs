@@ -19,14 +19,6 @@ pub(super) struct Request {
     public_key_sha256: String,
 }
 
-pub(super) fn expiration(pem: &str) -> Result<i64> {
-    let leaf = CertificateDer::pem_slice_iter(pem.as_bytes())
-        .next()
-        .context("empty ACME chain")??;
-    let (_, cert) = X509Certificate::from_der(leaf.as_ref()).context("invalid ACME leaf")?;
-    Ok(cert.validity().not_after.timestamp())
-}
-
 /// Re-encode only certificate objects. Ignore any other PEM blocks returned
 /// by a provider so private material can never be written to the public output.
 pub(super) fn public_pem(pem: &str) -> Result<String> {
@@ -74,6 +66,17 @@ pub(super) fn request(config: &Config) -> Result<Request> {
 /// Validate the chain using the public roots or the explicitly configured test
 /// root. The leaf must have exactly the requested DNS SANs and CSR public key.
 pub(super) fn chain(config: &Config, request: &Request, pem: &str) -> Result<i64> {
+    chain_at(config, request, pem, UnixTime::now())
+}
+
+/// Check a previously issued chain at its recorded validation time when
+/// migrating a completed order. This does not make the chain valid today.
+pub(super) fn chain_at(
+    config: &Config,
+    request: &Request,
+    pem: &str,
+    time: UnixTime,
+) -> Result<i64> {
     ensure!(
         pem.len() <= 1024 * 1024,
         "ACME certificate chain exceeds size limit"
@@ -123,7 +126,7 @@ pub(super) fn chain(config: &Config, request: &Request, pem: &str) -> Result<i64
         &leaf,
         &roots,
         &certs[1..],
-        UnixTime::now(),
+        time,
         provider.signature_verification_algorithms.all,
     )
     .context("ACME certificate chain is not trusted")?;

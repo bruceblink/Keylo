@@ -12,7 +12,7 @@ use instant_acme::{
     Account, AccountBuilder, AccountCredentials, AuthorizationStatus, ChallengeStatus,
     ChallengeType, Identifier, Key, NewOrder, OrderStatus, RetryPolicy,
 };
-use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, UnixTime};
 use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
 use url::Url;
@@ -43,6 +43,9 @@ struct OrderFile {
     phase: Phase,
     order_url: Option<String>,
     issued_at: Option<i64>,
+    /// Absent in older completed states until the original chain is checked.
+    #[serde(default)]
+    not_after: Option<i64>,
     challenges: Vec<ChallengeFile>,
 }
 
@@ -193,14 +196,13 @@ pub(super) async fn run(config: &Config) -> Result<()> {
             saved.phase == Phase::Complete || saved.csr_sha256 == request.sha256,
             "CSR changed while an ACME order is pending"
         );
-        if saved.phase == Phase::Complete && !saved.challenges.is_empty() {
-            cleanup_challenges(config, saved)?;
-        }
-        if saved.phase == Phase::Complete && saved.csr_sha256 == request.sha256 {
-            if config.chain_pem.exists() {
-                let pem = String::from_utf8(store::read_bounded(&config.chain_pem, 1024 * 1024)?)?;
-                let expiry = verify::expiration(&pem)?;
-                let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
+        if saved.phase == Phase::Complete {
+            validate_completed_order(saved)?;
+            if !saved.challenges.is_empty() {
+                cleanup_challenges(config, saved)?;
+            }
+            if saved.csr_sha256 == request.sha256 {
+                let expiry = completed_expiry(config, &request, saved).await?;
                 let issued_at = saved
                     .issued_at
                     .context("completed ACME order has no issuance time")?;
@@ -208,15 +210,22 @@ pub(super) async fn run(config: &Config) -> Result<()> {
                     expiry.saturating_sub(issued_at) > config.renew_before_seconds as i64,
                     "renewal window must be shorter than the issued certificate lifetime"
                 );
+                let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
                 if expiry > now.saturating_add(config.renew_before_seconds as i64) {
-                    verify::chain(config, &request, &pem)?;
+                    if !config.chain_pem.exists() {
+                        // Recover only a chain that is still outside the renewal window.
+                        let account = account(config).await?;
+                        return finish(config, &account, &request, saved).await;
+                    }
+                    let pem =
+                        String::from_utf8(store::read_bounded(&config.chain_pem, 1024 * 1024)?)?;
+                    ensure!(
+                        verify::chain(config, &request, &pem)? == expiry,
+                        "public chain does not match the completed ACME order expiry"
+                    );
                     println!("external ACME certificate is outside the renewal window");
                     return Ok(());
                 }
-            } else {
-                // Recover the completed order if its public output was removed.
-                let account = account(config).await?;
-                return finish(config, &account, &request, state.as_mut().unwrap()).await;
             }
         }
     }
@@ -238,6 +247,75 @@ pub(super) async fn run(config: &Config) -> Result<()> {
     finish(config, &account, &request, state).await
 }
 
+fn validate_completed_order(state: &OrderFile) -> Result<()> {
+    let issued_at = state
+        .issued_at
+        .context("completed ACME order has no issuance time")?;
+    ensure!(
+        issued_at > 0
+            && !state.account_id.is_empty()
+            && state.csr_sha256.len() == 64
+            && state.csr_sha256.bytes().all(|b| b.is_ascii_hexdigit())
+            && state.not_after.is_none_or(|expiry| expiry > issued_at),
+        "completed ACME order has invalid certificate metadata"
+    );
+    validate_order_url(
+        state
+            .order_url
+            .as_deref()
+            .context("completed ACME order has no URL")?,
+    )
+}
+
+/// Older completed states lack an expiry. Query the original order and verify
+/// its chain at the recorded issuance time before saving the expiry. No public
+/// output is written during this migration, even when the old chain expired.
+async fn completed_expiry(
+    config: &Config,
+    request: &verify::Request,
+    state: &mut OrderFile,
+) -> Result<i64> {
+    if let Some(expiry) = state.not_after {
+        return Ok(expiry);
+    }
+    let issued_at = u64::try_from(
+        state
+            .issued_at
+            .context("completed ACME order has no issuance time")?,
+    )?;
+    let account = account(config).await?;
+    ensure!(
+        state.account_id == account.id(),
+        "saved ACME order belongs to a different account"
+    );
+    let url = state
+        .order_url
+        .clone()
+        .context("completed ACME order has no URL")?;
+    validate_order_url(&url)?;
+    let mut order = bounded(account.order(url)).await?;
+    ensure!(
+        order.state().status == OrderStatus::Valid,
+        "completed ACME order is not valid"
+    );
+    let pem = bounded(order.certificate())
+        .await?
+        .context("completed ACME order has no certificate")?;
+    let expiry = verify::chain_at(
+        config,
+        request,
+        &pem,
+        UnixTime::since_unix_epoch(Duration::from_secs(issued_at)),
+    )?;
+    ensure!(
+        expiry > issued_at as i64,
+        "completed ACME order has invalid expiry"
+    );
+    state.not_after = Some(expiry);
+    store::save_state(&config.state_dir, state)?;
+    Ok(expiry)
+}
+
 async fn create_order(
     config: &Config,
     account: &Account,
@@ -251,6 +329,7 @@ async fn create_order(
         phase: Phase::Creating,
         order_url: None,
         issued_at: None,
+        not_after: None,
         challenges: Vec::new(),
     };
     store::save_state(&config.state_dir, &state)?;
@@ -378,12 +457,18 @@ async fn finish(
     .context("cannot retrieve certificate for the existing ACME order")?;
     let expiry = verify::chain(config, request, &pem)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
-    if state.phase != Phase::Complete {
+    if state.phase == Phase::Complete {
+        ensure!(
+            state.not_after == Some(expiry),
+            "completed ACME order expiry changed"
+        );
+    } else {
         ensure!(
             expiry.saturating_sub(now) > config.renew_before_seconds as i64,
             "renewal window must be shorter than the issued certificate lifetime"
         );
         state.issued_at = Some(now);
+        state.not_after = Some(expiry);
     }
     let public_pem = verify::public_pem(&pem)?;
     store::write_atomic(&config.chain_pem, public_pem.as_bytes(), 0o644)?;

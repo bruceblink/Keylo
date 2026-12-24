@@ -111,6 +111,32 @@ assert a['order_url'] == b['order_url'] and a['account_id'] == b['account_id']
 assert a['phase'] == b['phase'] == 'complete'
 PY
 
+# A legacy completed state can recover a still-valid original chain and
+# persist the verified expiry without creating a new order.
+cp -R "$RUNTIME/state" "$RUNTIME/early-legacy-state"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+state = root / 'early-legacy-state/order.json'
+data = json.loads(state.read_text())
+del data['not_after']
+state.write_text(json.dumps(data))
+config = json.loads((root / 'config.json').read_text())
+config['state_dir'] = str(root / 'early-legacy-state')
+config['chain_pem'] = str(root / 'output/early-legacy-chain.pem')
+(root / 'early-legacy-config.json').write_text(json.dumps(config))
+PY
+"$KEYLO" external-acme run "$RUNTIME/early-legacy-config.json"
+cmp "$RUNTIME/output/early-legacy-chain.pem" "$RUNTIME/chain-backup.pem"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+original = json.loads((root / 'order-backup.json').read_text())
+migrated = json.loads((root / 'early-legacy-state/order.json').read_text())
+assert migrated['order_url'] == original['order_url']
+assert migrated['not_after'] == original['not_after']
+PY
+
 # Restore a stale challenge left after the complete state was persisted.
 python3 - "$RUNTIME" <<'PY'
 import json, pathlib, sys
@@ -166,6 +192,34 @@ if "$KEYLO" external-acme run "$RUNTIME/wrong-root.json" >/dev/null 2>&1; then e
 if "$KEYLO" external-acme run "$RUNTIME/long-window.json" >/dev/null 2>&1; then exit 1; fi
 cmp "$RUNTIME/output/chain.pem" "$RUNTIME/chain-backup.pem"
 sleep 65
+# A failed renewal must leave the existing public chain in place. Use a
+# separate copy of the completed state so the missing-output case can run too.
+cp -R "$RUNTIME/state" "$RUNTIME/failure-state"
+cp "$RUNTIME/output/chain.pem" "$RUNTIME/output/failure-chain.pem"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+config = json.loads((root / 'config.json').read_text())
+config['state_dir'] = str(root / 'failure-state')
+config['chain_pem'] = str(root / 'output/failure-chain.pem')
+(root / 'failure-config.json').write_text(json.dumps(config))
+config['issuer_ca_pem'] = str(root / 'directory-root.pem')
+(root / 'failure-wrong-root.json').write_text(json.dumps(config))
+PY
+if "$KEYLO" external-acme run "$RUNTIME/failure-wrong-root.json" >/dev/null 2>&1; then exit 1; fi
+cmp "$RUNTIME/output/failure-chain.pem" "$RUNTIME/chain-backup.pem"
+cp "$RUNTIME/failure-state/order.json" "$RUNTIME/failure-order.json"
+"$KEYLO" external-acme run "$RUNTIME/failure-config.json"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+failed = json.loads((root / 'failure-order.json').read_text())
+recovered = json.loads((root / 'failure-state/order.json').read_text())
+assert failed['phase'] == 'finalizing' and recovered['phase'] == 'complete'
+assert failed['order_url'] == recovered['order_url']
+PY
+# A missing output inside the renewal window must create a new order.
+rm -- "$RUNTIME/output/chain.pem"
 "$KEYLO" external-acme run "$RUNTIME/config.json"
 python3 - "$RUNTIME" <<'PY'
 import json, pathlib, sys
@@ -179,4 +233,67 @@ PY
 openssl x509 -in "$RUNTIME/output/chain.pem" -pubkey -noout > "$RUNTIME/leaf-public.pem"
 openssl req -inform DER -in "$RUNTIME/request.der" -pubkey -noout > "$RUNTIME/csr-public.pem"
 cmp "$RUNTIME/leaf-public.pem" "$RUNTIME/csr-public.pem"
+
+# A damaged completed state must never start a replacement order or alter the
+# existing public chain. Restore the original state after the negative check.
+cp "$RUNTIME/state/order.json" "$RUNTIME/renewed-order.json"
+cp "$RUNTIME/output/chain.pem" "$RUNTIME/renewed-chain.pem"
+python3 - "$RUNTIME/state/order.json" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+state = json.loads(p.read_text())
+state['not_after'] = state['issued_at']
+p.write_text(json.dumps(state))
+PY
+cp "$RUNTIME/state/order.json" "$RUNTIME/damaged-order.json"
+if "$KEYLO" external-acme run "$RUNTIME/config.json" >/dev/null 2>&1; then exit 1; fi
+cmp "$RUNTIME/state/order.json" "$RUNTIME/damaged-order.json"
+cmp "$RUNTIME/output/chain.pem" "$RUNTIME/renewed-chain.pem"
+cp "$RUNTIME/renewed-order.json" "$RUNTIME/state/order.json"
+
+# Simulate an older installation with no persisted expiry. Both this state
+# and the current state must renew after a long outage and a lost output.
+cp -R "$RUNTIME/state" "$RUNTIME/legacy-state"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+path = root / 'legacy-state/order.json'
+state = json.loads(path.read_text())
+del state['not_after']
+path.write_text(json.dumps(state))
+config = json.loads((root / 'config.json').read_text())
+config['state_dir'] = str(root / 'legacy-state')
+config['chain_pem'] = str(root / 'output/legacy-chain.pem')
+(root / 'legacy-config.json').write_text(json.dumps(config))
+PY
+sleep 95
+rm -- "$RUNTIME/output/chain.pem"
+"$KEYLO" external-acme run "$RUNTIME/config.json"
+# Historical verification failure must preserve both the legacy state and the
+# existing output. The correct root can then recover and renew the same order.
+cp "$RUNTIME/renewed-chain.pem" "$RUNTIME/output/legacy-chain.pem"
+cp "$RUNTIME/legacy-state/order.json" "$RUNTIME/legacy-order-before.json"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+config = json.loads((root / 'legacy-config.json').read_text())
+config['issuer_ca_pem'] = str(root / 'directory-root.pem')
+(root / 'legacy-wrong-root.json').write_text(json.dumps(config))
+PY
+if "$KEYLO" external-acme run "$RUNTIME/legacy-wrong-root.json" >/dev/null 2>&1; then exit 1; fi
+cmp "$RUNTIME/legacy-state/order.json" "$RUNTIME/legacy-order-before.json"
+cmp "$RUNTIME/output/legacy-chain.pem" "$RUNTIME/renewed-chain.pem"
+rm -- "$RUNTIME/output/legacy-chain.pem"
+"$KEYLO" external-acme run "$RUNTIME/legacy-config.json"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+old = json.loads((root / 'renewed-order.json').read_text())
+for folder, chain in [('state', 'chain.pem'), ('legacy-state', 'legacy-chain.pem')]:
+    new = json.loads((root / folder / 'order.json').read_text())
+    assert new['phase'] == 'complete' and new['account_id'] == old['account_id']
+    assert new['order_url'] != old['order_url'] and new['csr_sha256'] == old['csr_sha256']
+    assert new['not_after'] > old['not_after']
+    assert (root / 'output' / chain).read_bytes() != (root / 'renewed-chain.pem').read_bytes()
+PY
 printf 'External ACME CLI, HTTP-01 webroot, renewal and order recovery passed.\n'
