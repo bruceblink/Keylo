@@ -153,7 +153,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ## 7. 本机实际验收证据
 
-本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节补充 `e94521e` 的 T6.2-C 结果。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。这里记录的是既有运行结果。本次没有重新执行这些检查。
+本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节补充 `e94521e` 的 T6.2-C 结果。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。这里记录的是既有运行结果。本次没有重新执行这些检查。
 
 ### 7.1 ACME、四模式和共享状态
 
@@ -234,4 +234,11 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 - 提交 `cc7e497` 在 macOS 主机和本机 Linux ARM64 Engine 上验收两种镜像。环境使用 Docker Engine 29.10.1、Buildx 0.39.0 和 Compose 5.8.1。默认后端目标没有 `target` 时跳过 npm/Node 阶段，镜像文件系统不包含 `web/dist`。显式 bundled 目标包含实际 `index` 和带 hash 的 JS/CSS。`Dockerfile-local` 的两个本机构建目标和运行时 alias 均构建通过。
 - 两种模式的 `type=tar` 导出文件和 Docker `type=docker` 可导入镜像均已核对。两种 production-template Compose 的启动、重启和恢复验收通过。合包模式使用 loopback 端口 `55362`，`/setup/admin/` 和实际 JS/CSS 均返回 HTTP 200。
 - 主会话对 `4a5f4a7` 加包装文件组成的精确工作树组合另作核验。两种本地镜像配置摘要为 `sha256:090cec5abfec5d8366bf0d980652735ac79e63bb7873b9cf8accb062f7d8d420` 和 `sha256:148b245f8c5da9af64f4719777838e4a9f5185ad684f12a250750402e4154fd1`。Python 测试 40/40 通过。YAML 和 Compose 两服务模式切换检查通过。相对文档链接检查通过。测试容器和镜像标签已清理。
-- Registry、可信签名、正式 Release 和线上环境尚未验收。`cc7e497` 的 CI 在本记录时等待完成。实现说明见[根 README](../../README.md)和[部署手册](../archive/deployment/PRODUCTION_DEPLOYMENT.md)。
+- Registry、可信签名、正式 Release 和线上环境尚未验收。`cc7e497` 的完整 CI 结果见第 7.12 节。实现说明见[根 README](../../README.md)和[部署手册](../archive/deployment/PRODUCTION_DEPLOYMENT.md)。
+
+### 7.12 D2-C 本机验收与包装 CI（候选 `f4ea1a0`）
+
+- 提交 `f4ea1a0` 使用隔离 `instant-acme` 0.8.6、真实 TLS、回环 DNS 和 PostgreSQL 17 完成订单进入 `ready` 状态的流程。[DNS 证明验收脚本](../../scripts/private_acme_dns_proof_acceptance.sh)运行[DNS 证明验收测试](../../tests/private_acme_dns_proof_acceptance.rs)。HTTP 支持真正空载荷 POST-as-GET 和 `{}` DNS 激活。负例覆盖错误 account/name、nonce 重放、错误 TXT、CNAME、过期、resolver 中止后恢复，以及部分初始化重试幂等。
+- 两套 final wire 验收各为 2/2，production gate 各为 1/1。PostgreSQL 17 端口为 `59401` 和 `59497`。D2-B 回归在独立 PostgreSQL 17 端口 `58599` 和 `58905` 上各为 1/1。私有 ACME library 测试为 11/11。格式、workspace 检查、严格 Clippy 和 build 均通过。隔离服务清理通过。当前真实目录仍只公布账户能力。签发、续期和撤销尚未实现。D3-A 临时归档预检正在进行，结果待确认。
+- 提交 `cc7e497` 的主 [CI run 51478144736](https://github.com/bruceblink/Keylo/actions/runs/51478144736) 于 01:24:46 UTC 终态成功，四个 job 均通过。Ubuntu 26.04.1 原生 Linux AMD64 runner 使用 Docker 29.4.2。Production Compose job [159084053099](https://github.com/bruceblink/Keylo/actions/runs/51478144736/job/159084053099) 的六项 rootfs 检查、默认后端和可选合包的构建及内容检查、Production Compose 启动和重启均通过。Run Tests 的步骤 12–22 均通过，覆盖 Rust、K1.2、OAuth、账户恢复和覆盖率。独立 K1.1 run [51478144627](https://github.com/bruceblink/Keylo/actions/runs/51478144627) 的 3 项 Rust 测试和 3 项接口规则检查通过。
+- `f4ea1a0` 的 CI 结果尚未确认。未据此声明 CI 通过。Registry、可信签名、正式 Release 和线上环境尚未验收。
