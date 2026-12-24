@@ -419,9 +419,11 @@ IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙�
 
 本次追加 T5.43 renewal worker signer-client integration：新增 `RenewalSignerRequestContext`、`PrivateCaRenewalSignerInput` 和 renewal order persistence。worker 入口 `run_private_ca_renewal_once_with_signer_client` 先调用 `prepare_certificate_renewal_task`，再锁定当前 source certificate/order/enrollment/profile/trust-domain/provider 并创建独立 `pending` renewal order，随后通过 owner-only Unix signer client 获取受限 signer result，复用 verified issuance boundary 完成 `pending → issued` metadata transaction，最后只写 public certificate result。scheduler claim、lease、fencing、completion 和 retry persistence 仍由现有 Tokio worker 负责；稳定业务拒绝、signer client I/O 和 transient database errors 使用独立错误分类。`tests/private_ca_renewal_order.rs::renewal_order_revalidates_source_and_is_idempotent` fresh PostgreSQL 17 acceptance 1/1、旧 worker `tests/private_ca_renewal_worker.rs` fresh PostgreSQL 17 acceptance 1/1、`tests/private_ca_renewal_worker_signer_acceptance.rs::renewal_worker_signer_client_issues_and_completes_task` fresh PostgreSQL 17 acceptance 1/1、结果 allowlist 和 transient database error mapping Rust 测试已通过。signer-client worker acceptance 使用 `postgres:17-alpine` 和 owner-only Unix socket，覆盖 due source/enqueue、renewal order、`pending → issued`、scheduler `succeeded`、public result status/subject、order count=2 和 issued count=2。该测试未覆盖 exact replay 和失败重试矩阵，后续在 T5.44/T5.45 设计与验收中补齐。该切片不保存 DER/PEM/CSR/private key 或 signer payload。
 
-## 11. 当前下一步：T6.0–T7/K11
+## 11. 历史排程快照：T6.0–T7/K11（基线 `0869b28`）
 
-### 11.1 当前状态清单
+本节记录 `0869b28` 的排程快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+
+### 11.1 历史状态清单（基线 `0869b28`）
 
 | 范围 | 状态 | 当前证据 | 未完成边界 |
 | --- | --- | --- | --- |

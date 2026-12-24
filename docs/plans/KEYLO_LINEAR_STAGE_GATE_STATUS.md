@@ -1,5 +1,28 @@
 # Keylo 线性阶段验收状态
 
+## 当前执行状态（候选基线 `496d617`，截至 2026-12-24）
+
+下表是当前阶段和已验证边界的唯一摘要。详细证据仍按提交和环境记录在各计划中。
+
+| 范围 | 当前状态 | 已有证据和未完成边界 |
+| --- | --- | --- |
+| K0–K10 | rc.2 全新安装验收按历史结果记录 | 这些结果属于既有发布历史。本表不据此声明新版本或新发布。 |
+| T0–T5 | 已有本机证据，部分后续边界仍在实施 | Rust、PostgreSQL、Redis、HTTP、OpenSSL 和私有 CA worker 的本机证据已分开记录。private CA renewal/CRL worker 的实际启动接线仍未完成。 |
+| T6.1 | 本机切片已验收，完整阶段未退出 | C/D 覆盖 SVID 与信任包轮换、stream 重连、TLS 拒绝例和联邦撤除。跨主机信任分发、传播 SLA 和生产环境尚未验收。 |
+| T6.2 | 部分完成，D2-C 是下一项 | B 已验原生 TLS 与 ACME account/nonce。C 已验 DNS grant 和 order 持久状态。D1 已验具名管理员近期 MFA grant 路由。D2-A 已验授权状态持久化。D2-B 已验 DNS-01 查询与结果持久化，PostgreSQL 17 加回环 DNS 验收 1/1。D2-C 需要实现 signed HTTP `newOrder`、授权读取、空载荷 POST-as-GET，并提供触发 DNS-01 证明查询和读取查询结果的 HTTP 入口。D3 需要验 CSR/SAN、受限签发和可验证证书交付。之后再验 renewal、revocation 和真实 ACME client 全流程。完整签发链完成前，directory 不发布 `newOrder`。 |
+| T7 | 核心产品验收进行中 | 四模式、真实浏览器和客户端、两 Keylo 实例共享数据库、本机 PostgreSQL 手动切换以及 Linux ARM64/AMD64 容器证据已分别记录。Passkey 桌面和移动自动化验收已通过 2/2，使用虚拟 CTAP2 认证器。真实 Chrome 窗口检查了登录、界面和键盘焦点，没有使用虚拟认证器，也没有进行硬件 Passkey 操作。生产 TLS 与 RFC 9440 可信代理、生产 CA/KMS、生产 HA/RPO/RTO 和可信签名发布资产尚未验收。后端服务包默认交付和可选前后端合包是独立待实现需求。 |
+| K11 | 未启动 | 需要单独授权和真实消费者验收。 |
+
+## 当前验证顺序
+
+1. 实现并验收 D2-C。HTTP 层需校验签名 `newOrder`、读取授权、支持空载荷 POST-as-GET，并提供触发 D2-B DNS-01 证明查询和读取查询结果的入口。检查错误签名、错误名称、错误 scope 和重放。完整签发链通过前，directory 不发布 `newOrder`。
+2. 实现并验收 D3 的 CSR/SAN 校验、受限签发和可验证证书交付。检查成功、拒绝和审计状态。
+3. 依序完成 renewal、revocation 和真实 ACME client 的完整生命周期验收。覆盖建单、授权、签发、重放、续期、撤销和错误根拒绝。
+4. 完成 T7 核心产品验收。现有四模式、浏览器/客户端、双实例和 PostgreSQL 切换证据可以并行整理。它们不单独代表 T7 完成。Passkey 本机验收已记录，硬件操作和其余未验项目需要各自通过退出条件。生产和 K11 证据按单独授权和实际环境记录。
+5. 单独实施和验收打包需求。默认交付只含后端服务。前后端合包作为可选产物。检查默认包不含 Web 资产，并验证可选合包中的后端和 UI。当前没有实现或验收证据。
+
+下方 `2026-12-23` 状态段落和带“当前”字样的旧章节标题属于历史快照。当前状态以本表和以上顺序为准。
+
 2026-12-23 状态更新：K10 的 v3.0.0-rc.2 发布和全新安装本机 Docker 核心验收仍按历史证据记录；当前已提交基线为 `e189ee8`。T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成。T5.42 failure/transaction matrix 核心验收完成：`tests/private_ca_signer_client.rs::truncated_signer_response_is_a_retryable_read_error` 目标测试 7/7，read fault 映射为 `private_ca_signer_client_read` 且可重试；`tests/private_ca_signer_failure_db_acceptance.rs::signer_external_issuance_lost_commit_ack_returns_unknown_database_error` fresh PostgreSQL 17 ignored acceptance 1/1，已验证 COMMIT ACK unknown outcome 的数据库错误分类和 bounded recovery。write fault probe 100/100 仍映射为 read，未形成独立 write fault 注入代码；该结果记录为本机 Unix 注入限制，不外推为所有 OS 注入等价。T5.43 已实现并完成本机验收。T5.44 组合验收已通过目标测试 3/3，覆盖 trust snapshot v1→v2、旧连接继续读写、新 CA 握手、旧证书 `Draining → Revoked`、新证书保持 `Active` 和实际排空耗时。T6.1-A 自动化单 workload smoke、T6.1-B-A 双 workload mTLS 和 T6.1-B-B PostgreSQL metadata scope 验收已完成。T6.1-C/D、T6.1 完整阶段验收、T6.2、T7 尚未完成；K11 未启动。生产部署、历史数据迁移、多节点/HA、生产 signer/CA/KMS/HSM 和真实消费者迁移保持独立未验证边界。
 
 ## 术语和状态规则
@@ -18,11 +41,11 @@
 4. 计划需要修改时，先核实当前事实和退出条件，再更新计划。计划更新不能自动授予生产切换权限。
 5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足；后续身份与信任路线当前线性主线已完成 T5.40/T5.41，T5.42 核心验收完成。read fault 目标测试为 7/7，COMMIT ACK unknown outcome 的 fresh PostgreSQL 17 acceptance 为 1/1；write fault probe 100/100 仍映射为 read，未形成独立 write fault 注入代码，该结果属于本机 Unix 注入限制，不代表所有 OS 注入等价。T5.43 与 T5.44 已完成实现和本机验收，下一步进入 T6.0 前置评审；T7 仍未开始。生产、历史迁移、K11 及其他外部边界保持独立。
 
-## 当前线性位置
+## 历史快照：线性位置（2026-12-23）
 
 当前线性位置：**K10 Migration and Release Acceptance：阶段验收 / 核心完成；T5.40/T5.41：已完成；T5.42：核心验收完成；T5.43：实现与本机端到端验收完成；T5.44：本机组合验收完成；T6.0 前置评审：已完成；T6.1-A：本机自动化 smoke 已完成；T6.1-B-A：本机双 workload mTLS 已完成；T6.1-B-B：本机 PostgreSQL metadata scope 已完成；T6.1：阶段验收未完成；T6.2、T7：未开始**。当前 HEAD `e189ee8` 的 T6.1-A/B-A 脚本和目标测试已通过本机验证，T6.1-B-B 使用同一隔离 PostgreSQL 17 数据库连续两次通过 1/1，覆盖 platform/Organization scope、错误 domain/organization/version fail closed、runtime snapshot 保持和临时 OpenSSL bundle 清理。Rust runtime acceptance tests 均保持 `#[ignore]`，本次未执行普通 ignored runtime scaffold。T6.1-C/D、跨进程 binding event、跨主机/双 OS、真实 SLA 和 T6.1 完整阶段退出条件仍未验证。rc.2 发布和全新安装本机 Docker 验收属于历史 K10 证据。T6/T7 后续验收仍未完成，K11 仍未启动；生产部署、历史数据迁移、多节点/HA 和外部消费者不属于本机核心退出范围。
 
-## 当前后续路线门禁
+## 历史快照：后续路线（2026-12-23）
 
 - **T5.40 退出条件**：fresh `postgres:17-alpine` acceptance 必须验证 `pending → issued`、exact replay 单行、serial/digest mismatch 保持 pending/无 issued row、wrong peer UID、client I/O/timeout retryability 和 public metadata allowlist；建议命令为 `TEST_DATABASE_URL=postgres://<temporary-user>:<temporary-password>@127.0.0.1:<port>/<temporary-database> cargo test --locked --test private_ca_signer_issuance_acceptance -- --ignored --nocapture`。未取得 Docker/PG17、测试 signer 未通过 owner-only socket/peer UID、拒绝路径改变状态或错误分类不清时停止。
 - **T5.42 当前收口证据**：`tests/private_ca_signer_failure_matrix.rs` 纯 Rust matrix 5/5、`tests/private_ca_signer_failure_db_acceptance.rs` fresh `postgres:17-alpine` DB acceptance 1/1，及当前 HEAD `7cac3e8` 的 `tests/private_ca_signer_client.rs::truncated_signer_response_is_a_retryable_read_error` 已记录；`cargo test --locked --test private_ca_signer_client -- --nocapture` 目标测试 7/7，read fault 映射为 `private_ca_signer_client_read` 且 `is_retryable()` 为真；`tests/private_ca_signer_failure_db_acceptance.rs::signer_external_issuance_lost_commit_ack_returns_unknown_database_error` fresh PostgreSQL 17 ignored acceptance 1/1 已验证 COMMIT ACK unknown outcome。write fault probe 100/100 仍映射为 read，未形成独立 write fault 注入代码；该结果属于本机 Unix 注入限制，不外推为所有 OS 注入等价。T5.42 核心验收完成，下一步进入 T6.0 前置评审。

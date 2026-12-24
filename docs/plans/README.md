@@ -1,5 +1,11 @@
 # 开发计划入口
 
+## 最新执行状态（截至 2026-12-24，候选基线 `496d617`）
+
+当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。`2ad8935` 增加了 Passkey 注册开始与完成校验。已启用 MFA 的用户需要提交与同一 access token JTI 绑定的近期证明。首次注册仍可用。`496d617` 的桌面和移动自动化验收通过 2/2，使用虚拟 CTAP2 认证器。另在真实 Chrome 窗口检查登录、界面和键盘焦点。该窗口检查没有使用虚拟认证器，也没有进行硬件 Passkey 操作。`523875d` 完成了 T6.2-D2-B 的 DNS-01 查询与结果持久化验收。
+
+T6.2 的下一项是 D2-C。D3、ACME 续期/撤销和真实客户端完整生命周期以及 T7 完整验收仍未完成。后端服务包作为默认交付形式。完整前后端合包作为可选形式。这项打包功能需要单独实现和验收，当前没有完成证据。K11 继续保持未启动，需另行授权。记录时，`496d617` 的主 CI run [51473429309](https://github.com/bruceblink/Keylo/actions/runs/51473429309) 仍在等待完成。下方固定于 2026-12-23 的审查基线和后续历史记录保留原样，不表示当前代码基线或当前阶段状态。
+
 ## 当前审查基线（2026-12-23，当前 HEAD `e189ee8`）
 
 工作树为 `main`，与 `origin/main` 一致。本节区分代码状态和验收状态：计划中已有的历史命令没有在本次文档审查中重跑。
@@ -31,7 +37,7 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 
 ## 开发计划与项目设计对应关系
 
-唯一执行入口是本文件和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。功能主线以[Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)为准，身份与信任路线以[Keylo 统一身份、访问与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)为准。系统设计依据[总体架构](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)和[身份与信任架构规范](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)。[Keylo Keystone 迁移计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)只在 K11 获得单独授权后使用。历史记录文档用于保存已完成证据，不作为并行开发路线，也不创建重复排期。
+当前入口是本 README 顶部的最新执行状态和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。[Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)保留历史功能清单。[Keylo 统一身份、访问与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)记录设计和开发顺序。[T7 四运行模式产品验收矩阵](07-t7-product-acceptance-matrix.md)记录实际验收证据。系统设计依据[总体架构](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)和[身份与信任架构规范](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)。[Keylo Keystone 迁移计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)只在 K11 获得单独授权后使用。历史记录文档用于保存已完成证据，不作为并行开发路线，也不创建重复排期。
 
 ## 当前主线和下一步
 

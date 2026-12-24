@@ -153,7 +153,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ## 7. 本机实际验收证据
 
-本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节补充 `e94521e` 的 T6.2-C 结果。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。这里记录的是既有运行结果。本次没有重新执行这些检查。
+本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节补充 `e94521e` 的 T6.2-C 结果。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。这里记录的是既有运行结果。本次没有重新执行这些检查。
 
 ### 7.1 ACME、四模式和共享状态
 
@@ -220,3 +220,11 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 - 提交 `49d4112` 增加 D2-A DNS 名称授权数据库状态。[协议状态验收脚本](../../scripts/private_acme_protocol_order_state_acceptance.sh)和[测试](../../tests/private_acme_protocol_order_state_acceptance.rs)验证所有授权要求满足后，状态才从 `pending` 变为 `ready`。测试覆盖平台与组织范围隔离、重复迁移、并发请求、授权过期、错误账号拒绝和之后重新申请相同名称。D2-A PostgreSQL 17.12 测试为 1/1，端口 `61354`。当前没有 DNS 证明流程或新 HTTP 路由。
 - 主会话对 `23852d4` 做 clean archive 复验，并核对十个文件的 SHA-256。格式、全目标检查、严格 Clippy 和全目标构建均通过。D2-A 数据库测试为 1/1，端口 `61354`。C 测试为 1/1，端口 `61403`。D1 测试为 2/2，端口 `61426`。D2-A 本机验收源码与推送提交的生产代码一致。`55b93a0` 只增加代理测试脚本。
 - 代理专项只覆盖本机两段 TLS 和服务故障响应。RFC 9440 身份代理、生产拓扑和信任分发尚未验收。身份代理功能尚未实现。硬件 Passkey、生产 CA/KMS、生产代理、数据库 HA 与生产 RPO/RTO、可信签名发布仍待验收。K11 仍未启动，需另行授权。
+
+### 7.10 后续本机证据（截至 `496d617`）
+
+- 提交 `49d4112` 的主 CI run [51462754727](https://github.com/bruceblink/Keylo/actions/runs/51462754727) 四个 job 均通过，覆盖原生 Linux AMD64 Compose、Rust、K1.2、OAuth、Docker 浏览器和 Codecov。独立 K1.1 run [51462754869](https://github.com/bruceblink/Keylo/actions/runs/51462754869) 也通过。同一归档的本机 Linux ARM64 Compose 检查退出码为 0。Docker 镜像配置摘要为 `sha256:b5ae31761bb56f829a926b81d9233bcb2c40486eaf80bb66d304a2b763dded71`。独立 OCI 检查确认索引 `sha256:a6222c00b34ee41063350a5ed423dce903a40edc2f3a4cf209dfb8ffa3c2ce5b`、Linux ARM64 manifest `sha256:e6947e5232e4b670655baa1d862d06b67d0acb527e774a4858bea599d2fe28cf`，SPDX SBOM 与 SLSA v1 provenance 的 subject 均匹配 manifest。34 项本机 release gate、artifact、deployment 和诊断脚本测试通过。这些结果没有验证可信签名、registry 或正式 Release。
+- 提交 `523875d` 完成 T6.2-D2-B DNS-01 查询和结果持久化验收。[D2-B 提交](https://github.com/bruceblink/Keylo/commit/523875d) 的本机 PostgreSQL 17 与回环 DNS 测试为 1/1。主会话和 DNS agent 各自使用的 PostgreSQL 回环端口分别为 `51210` 和 `50905`。DNS 测试服务使用本机动态端口。之前 D2-A 数据库验收为 1/1。既有 HTTPS 协议测试和真实主进程测试各为 1/1，PostgreSQL 端口为 `51377`。私有 ACME Rust 单测为 9/9。格式、workspace 检查、严格 Clippy、build、安全审计和清理均通过。审计只保留既有 `chrono` 提示。没有据此声明新增 HTTP 路由。下一项为 D2-C。
+- 提交 `2ad8935` 增加 Passkey 注册开始和完成校验。已启用 MFA 的用户需要同一 access token JTI 的近期证明。首次注册仍可用。`596e0f3` clean archive 加两份验证文件的 PostgreSQL 17.12 验收使用 agent 端口 `55476` 和 root 端口 `64797`。两个实例中的原路径和新路径各通过 1/1。Passkey Rust library 测试为 3/3。格式、全目标检查、严格 Clippy、build 和两套清理均通过。
+- 提交 `496d617` 的桌面和移动 Passkey 自动化验收为 2/2。测试覆盖注册、TOTP 近期验证、重新登录读取、Passkey 验证和撤销。自动化使用虚拟 CTAP2 认证器。Web `npm ci`、build 和 audit 通过，audit 未发现漏洞。mock 套件为 60/60，默认真实后端套件为 12/12，PKI 真实后端套件为 2/2。实际 Chrome 159.0.8154.113 窗口检查了登录、页面显示和 Tab/Shift+Tab 键盘操作。窗口检查没有使用虚拟认证器，也没有进行硬件 Passkey 操作。独立 runner 退出码为 0，临时资源已清理。硬件 Passkey 操作仍未验收。
+- `2ad8935` 的主 CI run [51469134446](https://github.com/bruceblink/Keylo/actions/runs/51469134446) 终态为 cancelled。Rust 全量和 K1.2 步骤 13–15 实际通过。覆盖率步骤 16 运行时被取消，步骤 17–22 跳过。Security Audit、Integration Examples 和原生 Linux AMD64 Production Compose 均通过。独立 K1.1 run [51469134685](https://github.com/bruceblink/Keylo/actions/runs/51469134685) 的 3 项 Rust 测试和 3 项接口规则检查通过。`496d617` 主 CI run [51473429309](https://github.com/bruceblink/Keylo/actions/runs/51473429309) 在本记录时仍为 pending。没有把该状态写成完整 CI 通过。

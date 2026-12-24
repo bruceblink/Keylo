@@ -17,6 +17,8 @@
 
 日期：2026-12-23。审查基线：文档审查基线 `117f756`；源码功能基线 `c170230`；`main` 与 `origin/main` 已同步到 `117f756`。状态：T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成，T5.42 核心失败/事务矩阵已完成本机验收；T5.43 因续期 signer input/order/replay contract 缺口而设计阻塞，T5.44、T6、T7 和 K11 未开始。
 
+本文顶部状态和第 2.1 节路线属于 `117f756` 的历史设计快照。当前阶段和下一步见[线性阶段验收状态](../plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+
 ## 1. 产品定位和非目标
 
 Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与信任平台）。从产品能力出发重新设计，不以 Keystone 的路由、请求格式、数据库结构或管理界面作为兼容目标。继承有价值的管理能力和安全不变量，而不是旧接口。现有 Keylo 标准协议、已发布版本的安全接口约定和可恢复性仍须受版本治理保护；必要的破坏性演进通过独立版本约定和验收完成。
@@ -56,7 +58,9 @@ T4.1 已增加私有 CA 核心的 metadata-only 持久边界：`trust_domains`�
 
 T4.1 已接入独立的 human admin private CA HTTP 路由组：`human_admin_private_ca_routes` 提供 TrustDomain、CertificateProfile、IssuerProvider、Enrollment、CertificateOrder、IssuedCertificate 和 revocation 的创建、读取、激活、撤销入口。路由同时经过普通 admin 权限检查和具名人类 platform admin 边界；machine admin token 不能调用这些入口。HTTP 响应只返回 metadata 和生命周期状态，不返回 PEM、CSR、私钥、签名材料或 KMS/HSM 凭据。fresh PostgreSQL 17 Docker HTTP 验收 `tests/private_ca_http_acceptance.rs` 1/1 通过，覆盖 machine token 403、人类管理员完整创建到撤销 200、重复 enrollment 返回相同 ID，以及跨 TrustDomain/Organization enrollment 拒绝。真实 signer、PEM 交付、根/中间 CA、RootCertStore、KMS/HSM 和生产证书签发仍未接入。
 
-## 2.1 T5 signer 与 CRL execution 当前边界
+## 2.1 T5 signer 与 CRL execution 历史设计快照（基线 `117f756`）
+
+本节状态记录固定于 `117f756`。当前阶段和下一步见[线性阶段验收状态](../plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
 源码功能基线 `c170230` 已实现 T5.33–T5.40 的 Unix signer client、peer UID 检查、CRL execution/worker 接线、freshness policy，以及 certificate signer client 到 verified issuance metadata 的适配器。`submit_verified_certificate_issuance_with_signer_client` 先执行 subject/SPKI request binding，再调用受保护的 `PrivateCaSignerClient`，最后复用已有的 `submit_verified_certificate_issuance` 完成 policy、CSR extension、public artifact、validity 和 external-provider metadata transaction。适配器只传递 metadata；它不读取或持有 CSR、DER、PEM、private key 或 signer credentials。
 
