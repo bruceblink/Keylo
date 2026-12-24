@@ -65,6 +65,7 @@ pub mod service;
 pub mod service_client;
 pub mod service_client_admin;
 pub mod settings;
+mod super_admin_bootstrap;
 pub mod tabular;
 pub mod tenant;
 pub mod tenant_self_service;
@@ -349,7 +350,10 @@ pub async fn seed_super_admin_user(pool: &PgPool, config: &Config) -> Result<()>
     if !config.enable_super_admin_bootstrap {
         return Ok(());
     }
+    super_admin_bootstrap::run(pool, config).await
+}
 
+async fn seed_super_admin_user_unlocked(pool: &PgPool, config: &Config) -> Result<()> {
     let username = config
         .super_admin_username
         .as_deref()
