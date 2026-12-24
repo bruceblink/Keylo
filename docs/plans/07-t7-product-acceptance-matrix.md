@@ -577,3 +577,15 @@ Chrome 窗口检查了 IAM 页面模式和禁用控件。浏览器专项覆盖�
 隔离树 `0407011` 的 Web 构建和模拟浏览器测试通过 64/64。Rust 同源树 `68613c2` 的格式、workspace 全目标检查、严格 Clippy 和 workspace 构建通过。模式单测通过 1/1，真实 PostgreSQL 租户自助测试通过 1/1，IAM 和 PKI 真实浏览器各通过 2/2。两树的差异仅为模拟测试断言。全目标构建已中止，未记为通过。
 
 IAM 使用 PostgreSQL 端口 `55292` 和 Keylo 端口 `55298`。PKI 分别使用 `55933` 和 `55938`。专属测试资源清理通过。Chrome 窗口检查了 IAM 页面，截图保存在本机 `/tmp/keylo-mode-compat-9Jgfh1/iam-chrome.png`。结果覆盖兼容路由的权限与租户上下文，以及页面模块说明。生产环境仍需独立验收。
+
+### 7.41 ACME 互操作与双包装本机验收
+
+候选 [`799eebf`](https://github.com/bruceblink/Keylo/commit/799eebf1abb05395ffc1090d552464f8ee2f2388) 使用独立 Git 归档和构建目录。Rust 为 1.100.1，OpenSSL 为 3.5.9，Docker Compose 为 5.8.1。测试资源已清理。
+
+`scripts/acme_client_interop_acceptance.sh` 使用 Pebble 2.10.1，2/2 通过。测试客户端完成 HTTP-01 签发，并拒绝错误的 TLS 根。目录、管理、验证和 DNS 端口分别为 `56212`、`56211`、`56210`、`52077`。此测试验证测试客户端访问 Pebble，不证明 Keylo 产品已实现外部 ACME 客户端。
+
+`scripts/private_acme_http_acceptance.sh` 在 PostgreSQL 17（端口 `56281`）上通过 13/13。真实 `instant-acme 0.8.6` 测试客户端通过 Keylo HTTPS 完成 DNS-01、签发、证书领取、续期新订单和三种撤销授权路径。独立测试 CA 签发证书，CRL 结果与撤销记录绑定。正常 Keylo 进程还验证了启动限制和 TLS DNS 授权。生产 CA 与密钥服务仍需单独验收。
+
+同一候选的 Linux ARM64 默认后端镜像为 `sha256:7b30b556c6e1baba2d726e878d2dff935fe2654cbda27ee71eb9251dd72a1817`。前后端合包镜像为 `sha256:e625011fb7ac172024a67e5bb91116326f3bd65a13c8b47f13b95c55f16ec979`。两种镜像的 `verify_package_mode`、`docker save` 和 `docker load`、`check_production_compose` 检查均通过。合包浏览器测试通过 12/12。首次 Python 检查因缺少 `cryptography` 失败，使用临时虚拟环境后通过。专属资源和镜像已清理。
+
+原生 AMD64、镜像仓库、签名和正式 Release 仍需独立验收。以上结果不代表完整 T7 已完成。

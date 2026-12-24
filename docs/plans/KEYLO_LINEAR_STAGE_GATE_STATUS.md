@@ -1,6 +1,8 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（源码 `ccafbf3`）
+## 当前执行状态（候选 `799eebf`）
+
+候选 [`799eebf`](https://github.com/bruceblink/Keylo/commit/799eebf1abb05395ffc1090d552464f8ee2f2388) 的 Pebble 客户端互操作通过 2/2。Keylo HTTPS 与 CRL 专项通过 13/13。默认后端和前后端合包的 Linux ARM64 镜像检查通过，合包浏览器测试通过 12/12。结果仅覆盖本机环境。生产 CA、原生 AMD64、镜像签名和正式发布仍需验收。详见[验收矩阵 §7.41](07-t7-product-acceptance-matrix.md#741-acme-互操作与双包装本机验收)。
 
 提交 [`ccafbf3`](https://github.com/bruceblink/Keylo/commit/ccafbf34847cb00714e5690f69b493c30d035969) 已澄清 Admin 和 IAM 的兼容 API 与标准模块边界。真实租户自助与浏览器专项通过。全目标构建中止，完整 T7 验收仍未完成。详见[验收矩阵 §7.40](07-t7-product-acceptance-matrix.md#740-独立模式兼容接口说明与验证)。
 

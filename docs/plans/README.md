@@ -1,6 +1,8 @@
 # 开发计划入口
 
-## 当前执行状态（源码 `ccafbf3`）
+## 当前执行状态（候选 `799eebf`）
+
+候选 [`799eebf`](https://github.com/bruceblink/Keylo/commit/799eebf1abb05395ffc1090d552464f8ee2f2388) 的 ACME 本机专项通过。Pebble 测试客户端通过 HTTP-01 签发与错误 TLS 根拒绝测试。Keylo HTTPS 测试覆盖 DNS-01、证书领取、续期和撤销。双包装镜像检查及合包浏览器测试也通过。方向、环境和限制见[验收矩阵 §7.41](07-t7-product-acceptance-matrix.md#741-acme-互操作与双包装本机验收)。生产 CA、原生 AMD64、签名和发布仍需验收。
 
 提交 [`ccafbf3`](https://github.com/bruceblink/Keylo/commit/ccafbf34847cb00714e5690f69b493c30d035969) 澄清 Admin 和 IAM 的非标准模块与兼容 API。兼容接口仍执行权限和租户检查，PKI 继续拒绝。相关浏览器和数据库专项已通过。全目标构建中止，完整验收仍未完成。详见[验收矩阵 §7.40](07-t7-product-acceptance-matrix.md#740-独立模式兼容接口说明与验证)。
 
