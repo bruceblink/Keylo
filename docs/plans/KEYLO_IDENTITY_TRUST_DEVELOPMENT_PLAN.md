@@ -6,7 +6,7 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
-当前源码基线为 `555cecafac5af1ba3763b436012efac338144748`。D3-C、T6.2-A 和 T6.2-B 已通过本机切片验收。真实 ACME client 通过 Keylo TLS 完成两个同名证书订单，T6.2-B 已将持久 ACME 撤销 metadata 纳入 CRL snapshot，并对跨来源重复 serial fail closed。下一步为 T6.2-C1 签发账户撤销路径。T6.2-C2 将补齐 RFC 8555 §7.6 的证书私钥和其他授权账户路径。T5 worker 进程接线、T7 单 SHA 最终验收和 K11 仍未完成。
+当前源码基线为 `9898e893c46271b7c85341d64d8d77de9e1ddd7b`。D3-C、T6.2-A、T6.2-B 和 T6.2-C1 已通过本机切片验收。真实 ACME client 通过 Keylo TLS 完成同名证书签发、领取和签发账户撤销。CRL snapshot 与临时 signer DER 成功绑定。C1 仅支持签发账户 `kid` JWS，并只接受省略 `reason` 的请求。下一步为 T6.2-C2a。按当前 CSR 公钥允许范围，C2a 要覆盖 RSA 2048–8192 bit 与 RS256/384/512、EC P-256 与 ES256、EC P-384 与 ES384，并验证 JWK 公钥与目标证书 SPKI 精确匹配。现有 P-384/ES384 E2E 只是一个正例。C2b 继续验收其他账户持有目标证书全部 identifier 有效授权的路径，并拒绝部分授权。两项完成前不声明完整 RFC 8555 §7.6 授权覆盖。运行时 CRL worker 发布、T7 单 SHA 验收和 K11 仍未完成。
 
 ## 1. 基线与调度
 

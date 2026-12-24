@@ -12,7 +12,7 @@
 >
 > 本文原计划将自身作为维护中的开发计划。自 2026-12-21 起已调整为历史功能清单；当前计划入口和文档职责见[开发计划入口](README.md)。主线设计描述产品边界和技术规则，接口、使用、运维和历史发布文档分别承担各自职责；`docs/archive/` 不作为开发依据。
 
-> 当前开发状态截至 2026-12-24，源码基线为 `555cecafac5af1ba3763b436012efac338144748`。D3-C 真实签发和证书领取、T6.2-A 同名新订单和 T6.2-B ACME 撤销 metadata 到 CRL snapshot 的绑定已通过本机验收。跨 PKI/ACME 重复 serial 会在 snapshot API fail closed。下一步为 T6.2-C1 签发账户撤销路径，随后由 T6.2-C2 补齐 RFC 授权方式。T5 worker 进程接线、T7 单 SHA 验收和 K11 仍未完成。请以[开发计划入口](README.md)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)为当前状态来源。
+> 当前开发状态截至 2026-12-24，源码基线为 `9898e893c46271b7c85341d64d8d77de9e1ddd7b`。D3-C、T6.2-A、T6.2-B 和 T6.2-C1 已通过本机切片验收。C1 通过 Keylo TLS 和真实 `instant-acme 0.8.6` 完成签发账户撤销，并验证 signer DER 与 CRL snapshot 绑定。C1 只接受省略 `reason` 的请求，不保存或发布 signer DER，也不接入 T5 runtime worker。下一步为 T6.2-C2a。按当前 CSR 公钥允许范围，C2a 要覆盖 RSA 2048–8192 bit 与 RS256/384/512、EC P-256 与 ES256、EC P-384 与 ES384，并验证证书私钥 JWK 与目标证书 SPKI 精确匹配。现有 P-384/ES384 E2E 是一个正例。C2b 随后验收持有全部 identifier 有效授权的其他账户及部分授权拒绝。两项完成前不声明完整 RFC 8555 §7.6 授权覆盖。T5 worker 进程接线、T7 单 SHA 验收和 K11 仍未完成。请以[开发计划入口](README.md)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)为当前状态来源。
 
 ## 历史 K3 执行记录（2026-12-19）
 
