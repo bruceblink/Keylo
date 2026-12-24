@@ -46,6 +46,10 @@ bench = false
 [lib]
 path = "src/lib.rs"
 
+[features]
+default = []
+external-acme = ["dep:instant-acme", "dep:webpki-roots"]
+
 [dependencies]
 anyhow = "1.0"
 aes-gcm = { version = "0.10", features = ["std"] }
@@ -92,6 +96,8 @@ redis = { version = "1.2", features = ["tokio-comp"] }
 rustls-webpki = "=0.103.16"
 totp-rs = { version = "5.7.2", features = ["gen_secret", "otpauth"] }
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["danger-allow-state-serialisation"] }
+instant-acme = { version = "=0.8.6", default-features = false, features = ["hyper-rustls", "ring"], optional = true }
+webpki-roots = { version = "=1.0.10", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # Descriptor-relative no-follow keyring file loading; already locked transitively.
@@ -103,7 +109,7 @@ axum-test = "19.0.0"
 http-body-util = "0.1.0"
 hyper-util = { version = "0.1", features = ["client", "http1", "client-legacy"] }
 openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls"] }
-# Pebble interoperability tests only; keep the ACME client out of production dependencies.
+# Tests use the client even when the optional external ACME command is disabled.
 instant-acme = { version = "=0.8.6", default-features = false, features = ["hyper-rustls", "ring", "rcgen"] }
 rcgen = { version = "=0.14.12", default-features = false, features = ["ring"] }
 hickory-server = { version = "=0.26.4", default-features = false }

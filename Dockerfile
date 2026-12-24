@@ -30,11 +30,17 @@ RUN cargo chef prepare --recipe-path recipe.json \
     && python3 scripts/normalize_cargo_chef_recipe.py recipe.json
 
 FROM chef AS builder
+ARG KEYLO_EXTERNAL_ACME=0
 COPY --from=planner /app/recipe.json recipe.json
 RUN cargo chef cook --release --target "$(cat /tmp/keylo-target)" --recipe-path recipe.json
 COPY . .
 ENV SQLX_OFFLINE=true
-RUN cargo build --locked --release --bin keylo --target "$(cat /tmp/keylo-target)"
+RUN set -eu; \
+    case "$KEYLO_EXTERNAL_ACME" in \
+        0) cargo build --locked --release --bin keylo --target "$(cat /tmp/keylo-target)" ;; \
+        1) cargo build --locked --release --bin keylo --features external-acme --target "$(cat /tmp/keylo-target)" ;; \
+        *) echo "KEYLO_EXTERNAL_ACME must be 0 or 1" >&2; exit 1 ;; \
+    esac
 
 # Assemble the minimal rootfs in the Debian builder. Fail closed if the
 # executable requires any dynamic loader or shared library.
@@ -53,6 +59,7 @@ RUN set -eu; \
     install -d -m 0755 /runtime/app/keys /runtime/app/logs; \
     install -d -m 1777 /runtime/tmp; \
     /runtime/app/keylo --version; \
+    if [ "$KEYLO_EXTERNAL_ACME" = 1 ]; then /runtime/app/keylo external-acme --help; fi; \
     echo "Verified static Keylo ELF: no interpreter or shared libraries"
 
 # ---------- Debian stable frontend build ----------

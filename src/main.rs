@@ -368,6 +368,12 @@ async fn serve_app(
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     match std::env::args_os().nth(1).as_deref() {
+        Some(argument) if argument == "external-acme" => {
+            #[cfg(all(feature = "external-acme", unix))]
+            return keylo::external_acme::run(std::env::args_os().skip(2)).await;
+            #[cfg(not(all(feature = "external-acme", unix)))]
+            anyhow::bail!("external ACME requires the external-acme feature on Unix");
+        }
         Some(argument) if argument == "oauth-provider-credentials" => {
             return keylo::provider_migration_cli::run(std::env::args_os().skip(2))
                 .await

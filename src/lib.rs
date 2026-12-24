@@ -12,6 +12,8 @@ pub mod config;
 pub mod consumer_compatibility;
 pub mod db;
 pub mod errors;
+#[cfg(all(feature = "external-acme", unix))]
+pub mod external_acme;
 pub mod handlers;
 mod jwt_key_storage;
 pub mod keystone_conversion;
