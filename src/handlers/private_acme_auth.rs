@@ -254,7 +254,10 @@ pub(super) async fn read_jws_body(request: Request<Body>) -> Result<Vec<u8>, Box
         })
 }
 
-async fn trust_domain_is_active(state: &AppState, config: &PrivateAcmeServiceConfig) -> bool {
+pub(super) async fn trust_domain_is_active(
+    state: &AppState,
+    config: &PrivateAcmeServiceConfig,
+) -> bool {
     let Some(pool) = state.db.as_deref() else {
         return false;
     };

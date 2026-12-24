@@ -2,7 +2,7 @@ use super::{order_support, RunningServer};
 use anyhow::{ensure, Context, Result};
 use axum::middleware;
 use chrono::{Duration as ChronoDuration, Utc};
-use instant_acme::{Account, ChallengeType, Identifier, NewOrder, OrderStatus};
+use instant_acme::{Account, ChallengeType, Identifier, NewOrder, Order, OrderStatus};
 use jsonwebtoken::{jws, Algorithm, EncodingKey, Header};
 #[cfg(unix)]
 use keylo::private_acme::PrivateAcmeCrlSignerConfig;
@@ -217,46 +217,22 @@ async fn exercise_staged_client_flow(context: StagedFlowContext<'_>) -> Result<(
     let mut order = account.new_order(&NewOrder::new(&identifiers)).await?;
     ensure!(order.url() == order_url);
     verify_client_order(&mut order, &dns, &good_name).await?;
-    let first_certificate = real_issuance::run(real_issuance::RealIssuanceContext {
+    verify_issued_certificate_revocation_flow(IssuedCertificateRevocationContext {
         admin_pool,
         runtime_pool,
         setup,
         client: &client,
+        directory_url,
         new_nonce_url,
         account: &account,
         encoding_key: &encoding_key,
         order: &mut order,
-        dns_name: &good_name,
-        test_root,
-        signing_ca,
-    })
-    .await?;
-    #[cfg(unix)]
-    revoke_cert_acceptance::run(revoke_cert_acceptance::RevokeAcceptanceContext {
-        admin_pool,
-        client: &client,
-        directory_url,
-        new_nonce_url,
-        revoke_cert_url,
-        trust_domain_id: &setup.trust_domain_id,
-        account: &account,
-        encoding_key: &encoding_key,
-        test_root,
-        signing_ca,
-        first_certificate: &first_certificate,
-    })
-    .await?;
-    renewal_acceptance::run(renewal_acceptance::Context {
-        admin_pool,
-        runtime_pool,
-        setup,
-        account: &account,
-        previous_order: &mut order,
         dns: &dns,
         dns_name: &good_name,
         test_root,
         signing_ca,
-        first_certificate: &first_certificate,
+        #[cfg(unix)]
+        revoke_cert_url,
     })
     .await?;
 
@@ -273,6 +249,115 @@ async fn exercise_staged_client_flow(context: StagedFlowContext<'_>) -> Result<(
     })
     .await?;
     Ok(())
+}
+
+struct IssuedCertificateRevocationContext<'a> {
+    admin_pool: &'a PgPool,
+    runtime_pool: &'a PgPool,
+    setup: &'a order_support::DomainSetup,
+    client: &'a reqwest::Client,
+    directory_url: &'a str,
+    new_nonce_url: &'a str,
+    #[cfg(unix)]
+    revoke_cert_url: &'a str,
+    account: &'a Account,
+    encoding_key: &'a EncodingKey,
+    order: &'a mut Order,
+    dns: &'a LocalDnsService,
+    dns_name: &'a str,
+    test_root: &'a Path,
+    signing_ca: &'a TestCa,
+}
+
+async fn verify_issued_certificate_revocation_flow(
+    context: IssuedCertificateRevocationContext<'_>,
+) -> Result<()> {
+    let first_certificate = real_issuance::run(real_issuance::RealIssuanceContext {
+        admin_pool: context.admin_pool,
+        runtime_pool: context.runtime_pool,
+        setup: context.setup,
+        client: context.client,
+        new_nonce_url: context.new_nonce_url,
+        account: context.account,
+        encoding_key: context.encoding_key,
+        order: context.order,
+        dns_name: context.dns_name,
+        test_root: context.test_root,
+        signing_ca: context.signing_ca,
+    })
+    .await?;
+    #[cfg(unix)]
+    revoke_cert_acceptance::run(revoke_cert_acceptance::RevokeAcceptanceContext {
+        admin_pool: context.admin_pool,
+        client: context.client,
+        directory_url: context.directory_url,
+        new_nonce_url: context.new_nonce_url,
+        revoke_cert_url: context.revoke_cert_url,
+        trust_domain_id: &context.setup.trust_domain_id,
+        account: context.account,
+        encoding_key: context.encoding_key,
+        test_root: context.test_root,
+        signing_ca: context.signing_ca,
+        first_certificate: &first_certificate,
+    })
+    .await?;
+    let renewed_certificate = renewal_acceptance::run(renewal_acceptance::Context {
+        admin_pool: context.admin_pool,
+        runtime_pool: context.runtime_pool,
+        setup: context.setup,
+        account: context.account,
+        previous_order: context.order,
+        dns: context.dns,
+        dns_name: context.dns_name,
+        test_root: context.test_root,
+        signing_ca: context.signing_ca,
+        first_certificate: &first_certificate,
+    })
+    .await?;
+    #[cfg(unix)]
+    verify_c2a_and_revocation_snapshot(&context, &first_certificate, &renewed_certificate).await?;
+    #[cfg(not(unix))]
+    drop(renewed_certificate);
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn verify_c2a_and_revocation_snapshot(
+    context: &IssuedCertificateRevocationContext<'_>,
+    first_certificate: &real_issuance::IssuedCertificateEvidence,
+    renewed_certificate: &real_issuance::IssuedCertificateEvidence,
+) -> Result<()> {
+    revoke_cert_acceptance::run_certificate_key(
+        revoke_cert_acceptance::RevokeAcceptanceContext {
+            admin_pool: context.admin_pool,
+            client: context.client,
+            directory_url: context.directory_url,
+            new_nonce_url: context.new_nonce_url,
+            revoke_cert_url: context.revoke_cert_url,
+            trust_domain_id: &context.setup.trust_domain_id,
+            account: context.account,
+            encoding_key: context.encoding_key,
+            test_root: context.test_root,
+            signing_ca: context.signing_ca,
+            first_certificate,
+        },
+        renewed_certificate,
+    )
+    .await?;
+    let account_id = context
+        .account
+        .id()
+        .rsplit('/')
+        .next()
+        .context("account ID missing")?;
+    renewal_acceptance::verify_revocation_snapshot(
+        context.admin_pool,
+        context.setup,
+        account_id,
+        &first_certificate.order_id,
+        &renewed_certificate.order_id,
+    )
+    .await
 }
 
 async fn create_granted_staged_order(

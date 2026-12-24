@@ -1,11 +1,18 @@
 use super::{
-    private_acme_order_auth::validate_account_jws_request,
+    private_acme_auth::{read_jws_body, request_target_is_secure, trust_domain_is_active},
+    private_acme_order_auth::validate_parsed_account_jws_request,
     private_acme_support::{problem, set_acme_headers},
 };
 use crate::{
     db,
     db::private_acme::PrivateAcmeCertificateRevocationOutcome,
-    private_acme::{PrivateAcmeServiceConfig, PRIVATE_ACME_REVOKE_CERT_PATH},
+    private_acme::{
+        jws::{
+            parse_acme_revoke_cert_jws, verify_acme_jws_payload,
+            verify_certificate_jwk_matches_spki, AcmeJwsKey,
+        },
+        PrivateAcmeServiceConfig, PRIVATE_ACME_REVOKE_CERT_PATH,
+    },
     state::AppState,
 };
 use axum::{
@@ -23,6 +30,9 @@ const PROBLEM_ALREADY_REVOKED: &str = "urn:ietf:params:acme:error:alreadyRevoked
 const PROBLEM_BAD_REVOCATION_REASON: &str = "urn:ietf:params:acme:error:badRevocationReason";
 const PROBLEM_UNAUTHORIZED: &str = "urn:ietf:params:acme:error:unauthorized";
 const PROBLEM_MALFORMED: &str = "urn:ietf:params:acme:error:malformed";
+const PROBLEM_BAD_ALGORITHM: &str = "urn:ietf:params:acme:error:badSignatureAlgorithm";
+const PROBLEM_BAD_PUBLIC_KEY: &str = "urn:ietf:params:acme:error:badPublicKey";
+const PROBLEM_BAD_SIGNATURE: &str = "urn:ietf:params:acme:error:badSignature";
 const PROBLEM_SERVER_INTERNAL: &str = "urn:ietf:params:acme:error:serverInternal";
 
 #[derive(Deserialize)]
@@ -39,24 +49,9 @@ pub async fn revoke_certificate(
     let Some(crl_signer) = configured_crl_signer(&config) else {
         return disabled_route_problem(&state, &config).await;
     };
-    let verified = match validate_account_jws_request(
-        &state,
-        &config,
-        request,
-        PRIVATE_ACME_REVOKE_CERT_PATH,
-        &config.revoke_cert_url(),
-    )
-    .await
-    {
-        Ok(verified) => verified,
+    let authorized = match authorize_revocation_request(&state, &config, request).await {
+        Ok(authorized) => authorized,
         Err(response) => return *response,
-    };
-    if !super::private_acme::consume_nonce(&state, &config, &verified.parsed.nonce).await {
-        return super::private_acme_support::bad_nonce(&state, &config).await;
-    }
-    let certificate = match validate_payload(&verified.payload) {
-        Ok(certificate) => certificate,
-        Err(error) => return payload_problem(&state, &config, error).await,
     };
     let Some(pool) = state.db.as_deref() else {
         return database_problem(&state, &config).await;
@@ -65,22 +60,183 @@ pub async fn revoke_certificate(
         pool,
         crate::models::RecordPrivateAcmeCertificateRevocationParams {
             trust_domain_id: config.trust_domain_id(),
-            account_id: &verified.account_id,
-            certificate_sha256: &certificate.sha256,
-            serial_number: &certificate.serial_number,
+            account_id: &authorized.account_id,
+            certificate_sha256: &authorized.certificate.sha256,
+            serial_number: &authorized.certificate.serial_number,
             reason: "unspecified",
         },
+        authorized.actor,
         crl_signer.client(),
     )
     .await;
     render_outcome(
         &state,
         &config,
-        &verified.account_id,
-        &certificate.sha256,
+        &authorized.requester,
+        &authorized.certificate.sha256,
         outcome,
     )
     .await
+}
+
+struct AuthorizedRevocation {
+    account_id: String,
+    certificate: CertificateIdentity,
+    actor: db::private_acme::PrivateAcmeCertificateRevocationActor,
+    requester: String,
+}
+
+async fn authorize_revocation_request(
+    state: &AppState,
+    config: &PrivateAcmeServiceConfig,
+    request: Request<Body>,
+) -> Result<AuthorizedRevocation, Box<Response>> {
+    let parsed = parse_revocation_request(state, config, request).await?;
+    match parsed.key.clone() {
+        AcmeJwsKey::Kid(_) => authorize_account_revocation(state, config, parsed).await,
+        AcmeJwsKey::Jwk(jwk) => {
+            authorize_certificate_key_revocation(state, config, parsed, jwk).await
+        }
+    }
+}
+
+async fn parse_revocation_request(
+    state: &AppState,
+    config: &PrivateAcmeServiceConfig,
+    request: Request<Body>,
+) -> Result<crate::private_acme::jws::ParsedAcmeJws, Box<Response>> {
+    if !request_target_is_secure(&request, config, PRIVATE_ACME_REVOKE_CERT_PATH) {
+        drop(request);
+        return Err(Box::new(
+            acme_problem(
+                state,
+                config,
+                StatusCode::UNAUTHORIZED,
+                PROBLEM_UNAUTHORIZED,
+                "The request did not use the configured HTTPS endpoint.",
+                false,
+            )
+            .await,
+        ));
+    }
+    if !trust_domain_is_active(state, config).await {
+        return Err(Box::new(
+            acme_problem(
+                state,
+                config,
+                StatusCode::UNAUTHORIZED,
+                PROBLEM_UNAUTHORIZED,
+                "The configured trust domain is not active.",
+                false,
+            )
+            .await,
+        ));
+    }
+    let body = read_jws_body(request).await?;
+    let parsed = match parse_acme_revoke_cert_jws(&body) {
+        Ok(parsed) => parsed,
+        Err(error) => return Err(Box::new(revoke_jws_problem(state, config, error).await)),
+    };
+    if parsed.url != config.revoke_cert_url() {
+        return Err(Box::new(
+            acme_problem(
+                state,
+                config,
+                StatusCode::UNAUTHORIZED,
+                PROBLEM_UNAUTHORIZED,
+                "The protected URL did not match the configured ACME endpoint.",
+                true,
+            )
+            .await,
+        ));
+    }
+    Ok(parsed)
+}
+
+async fn authorize_account_revocation(
+    state: &AppState,
+    config: &PrivateAcmeServiceConfig,
+    parsed: crate::private_acme::jws::ParsedAcmeJws,
+) -> Result<AuthorizedRevocation, Box<Response>> {
+    let verified =
+        validate_parsed_account_jws_request(state, config, parsed, &config.revoke_cert_url())
+            .await?;
+    if !super::private_acme::consume_nonce(state, config, &verified.parsed.nonce).await {
+        return Err(Box::new(
+            super::private_acme_support::bad_nonce(state, config).await,
+        ));
+    }
+    let certificate = match validate_payload(&verified.payload) {
+        Ok(certificate) => certificate,
+        Err(error) => return Err(Box::new(payload_problem(state, config, error).await)),
+    };
+    let account_id = verified.account_id;
+    let actor =
+        db::private_acme::PrivateAcmeCertificateRevocationActor::IssuingAccount(account_id.clone());
+    Ok(AuthorizedRevocation {
+        requester: format!("private_acme.account:{account_id}"),
+        account_id,
+        certificate,
+        actor,
+    })
+}
+
+async fn authorize_certificate_key_revocation(
+    state: &AppState,
+    config: &PrivateAcmeServiceConfig,
+    parsed: crate::private_acme::jws::ParsedAcmeJws,
+    jwk: Box<jsonwebtoken::jwk::Jwk>,
+) -> Result<AuthorizedRevocation, Box<Response>> {
+    let payload = match verify_acme_jws_payload(&parsed, &jwk) {
+        Ok(payload) => payload,
+        Err(error) => return Err(Box::new(revoke_jws_problem(state, config, error).await)),
+    };
+    let certificate = match validate_payload(&payload) {
+        Ok(certificate) => certificate,
+        Err(error) => return Err(Box::new(payload_problem(state, config, error).await)),
+    };
+    if !certificate_jwk_matches(&jwk, &certificate.der) {
+        return Err(Box::new(
+            acme_problem(
+                state,
+                config,
+                StatusCode::FORBIDDEN,
+                PROBLEM_UNAUTHORIZED,
+                "The JWK does not match the target certificate public key.",
+                true,
+            )
+            .await,
+        ));
+    }
+    let Some(pool) = state.db.as_deref() else {
+        return Err(Box::new(database_problem(state, config).await));
+    };
+    let account_id = match db::private_acme::find_private_acme_certificate_owner(
+        pool,
+        config.trust_domain_id(),
+        &certificate.sha256,
+        &certificate.serial_number,
+    )
+    .await
+    {
+        Ok(Some(owner)) => owner,
+        Ok(None) => return Err(Box::new(unauthorized_certificate(state, config).await)),
+        Err(_) => return Err(Box::new(database_problem(state, config).await)),
+    };
+    if !super::private_acme::consume_nonce(state, config, &parsed.nonce).await {
+        return Err(Box::new(
+            super::private_acme_support::bad_nonce(state, config).await,
+        ));
+    }
+    let actor = db::private_acme::PrivateAcmeCertificateRevocationActor::CertificateKey(
+        certificate.sha256.clone(),
+    );
+    Ok(AuthorizedRevocation {
+        requester: format!("private_acme.certificate_key:{}", certificate.sha256),
+        account_id,
+        certificate,
+        actor,
+    })
 }
 
 fn configured_crl_signer(
@@ -97,6 +253,48 @@ async fn disabled_route_problem(state: &AppState, config: &PrivateAcmeServiceCon
         PROBLEM_UNAUTHORIZED,
         "The private ACME revocation route is not enabled.",
         false,
+    )
+    .await
+}
+
+async fn revoke_jws_problem(
+    state: &AppState,
+    config: &PrivateAcmeServiceConfig,
+    error: crate::private_acme::jws::AcmeJwsError,
+) -> Response {
+    let (status, problem_type, detail) = match error {
+        crate::private_acme::jws::AcmeJwsError::Malformed => (
+            StatusCode::BAD_REQUEST,
+            PROBLEM_MALFORMED,
+            "The request is not a supported Flattened JWS object.",
+        ),
+        crate::private_acme::jws::AcmeJwsError::BadAlgorithm => (
+            StatusCode::BAD_REQUEST,
+            PROBLEM_BAD_ALGORITHM,
+            "The revokeCert request algorithm is not supported for its public key type.",
+        ),
+        crate::private_acme::jws::AcmeJwsError::BadPublicKey => (
+            StatusCode::BAD_REQUEST,
+            PROBLEM_BAD_PUBLIC_KEY,
+            "The revokeCert request JWK is not a supported public signing key.",
+        ),
+        crate::private_acme::jws::AcmeJwsError::BadSignature => (
+            StatusCode::UNAUTHORIZED,
+            PROBLEM_BAD_SIGNATURE,
+            "The JWS signature did not verify.",
+        ),
+    };
+    acme_problem(state, config, status, problem_type, detail, true).await
+}
+
+async fn unauthorized_certificate(state: &AppState, config: &PrivateAcmeServiceConfig) -> Response {
+    acme_problem(
+        state,
+        config,
+        StatusCode::FORBIDDEN,
+        PROBLEM_UNAUTHORIZED,
+        "This request is not authorized to revoke the certificate.",
+        true,
     )
     .await
 }
@@ -150,7 +348,7 @@ async fn payload_problem(
 async fn render_outcome(
     state: &AppState,
     config: &PrivateAcmeServiceConfig,
-    account_id: &str,
+    requester: &str,
     certificate_sha256: &str,
     outcome: anyhow::Result<PrivateAcmeCertificateRevocationOutcome>,
 ) -> Response {
@@ -164,7 +362,7 @@ async fn render_outcome(
             set_acme_headers(&mut response, config, Some(&replay_nonce));
             tracing::info!(
                 trust_domain_id = %config.trust_domain_id(),
-                account_id = %account_id,
+                requester = %requester,
                 certificate_sha256 = %certificate_sha256,
                 "Private ACME certificate revocation committed with a verified CRL snapshot."
             );
@@ -195,7 +393,7 @@ async fn render_outcome(
         Err(_) => {
             tracing::warn!(
                 trust_domain_id = %config.trust_domain_id(),
-                account_id = %account_id,
+                requester = %requester,
                 "Private ACME revocation transaction or CRL signer validation failed."
             );
             database_problem(state, config).await
@@ -206,6 +404,7 @@ async fn render_outcome(
 struct CertificateIdentity {
     sha256: String,
     serial_number: String,
+    der: Vec<u8>,
 }
 
 fn decode_certificate(encoded: &str) -> Option<CertificateIdentity> {
@@ -224,7 +423,16 @@ fn decode_certificate(encoded: &str) -> Option<CertificateIdentity> {
     Some(CertificateIdentity {
         sha256: hex::encode(Sha256::digest(&der)),
         serial_number: certificate.tbs_certificate.raw_serial_as_string(),
+        der,
     })
+}
+
+fn certificate_jwk_matches(jwk: &jsonwebtoken::jwk::Jwk, der: &[u8]) -> bool {
+    let Ok((remaining, certificate)) = x509_parser::certificate::X509Certificate::from_der(der)
+    else {
+        return false;
+    };
+    remaining.is_empty() && verify_certificate_jwk_matches_spki(jwk, &certificate).is_ok()
 }
 
 async fn database_problem(state: &AppState, config: &PrivateAcmeServiceConfig) -> Response {

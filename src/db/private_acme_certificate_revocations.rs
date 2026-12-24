@@ -55,12 +55,42 @@ pub(crate) enum PrivateAcmeCertificateRevocationOutcome {
     CertificateNotFound,
 }
 
+#[cfg(unix)]
+#[derive(Clone)]
+pub(crate) enum PrivateAcmeCertificateRevocationActor {
+    IssuingAccount(String),
+    CertificateKey(String),
+}
+
+#[cfg(unix)]
+impl PrivateAcmeCertificateRevocationActor {
+    fn audit_value(self) -> String {
+        match self {
+            Self::IssuingAccount(account_id) => format!("private_acme.account:{account_id}"),
+            Self::CertificateKey(certificate_sha256) => {
+                format!("private_acme.certificate_key:{certificate_sha256}")
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+struct RevocationTransactionParameters<'a> {
+    trust_domain_id: &'a str,
+    account_id: &'a str,
+    certificate_sha256: &'a str,
+    serial_number: &'a str,
+    reason: &'a str,
+    actor: PrivateAcmeCertificateRevocationActor,
+}
+
 /// Commit one revocation only after a current snapshot and signer result bind.
 /// The signed CRL DER stays in memory and is not stored or published here.
 #[cfg(unix)]
 pub(crate) async fn revoke_private_acme_certificate_with_crl_signer(
     pool: &PgPool,
     params: RecordPrivateAcmeCertificateRevocationParams<'_>,
+    actor: PrivateAcmeCertificateRevocationActor,
     signer: &PrivateCaCrlSignerClient,
 ) -> Result<PrivateAcmeCertificateRevocationOutcome> {
     let trust_domain_id = required(params.trust_domain_id, "trust_domain_id", 255)?;
@@ -74,11 +104,14 @@ pub(crate) async fn revoke_private_acme_certificate_with_crl_signer(
     let mut transaction = global_transaction(pool).await?;
     let outcome = record_and_sign_in_transaction(
         &mut transaction,
-        &trust_domain_id,
-        &account_id,
-        &certificate_sha256,
-        &serial_number,
-        &reason,
+        RevocationTransactionParameters {
+            trust_domain_id: &trust_domain_id,
+            account_id: &account_id,
+            certificate_sha256: &certificate_sha256,
+            serial_number: &serial_number,
+            reason: &reason,
+            actor,
+        },
         signer,
     )
     .await;
@@ -97,13 +130,17 @@ pub(crate) async fn revoke_private_acme_certificate_with_crl_signer(
 #[cfg(unix)]
 async fn record_and_sign_in_transaction(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    trust_domain_id: &str,
-    account_id: &str,
-    certificate_sha256: &str,
-    serial_number: &str,
-    reason: &str,
+    parameters: RevocationTransactionParameters<'_>,
     signer: &PrivateCaCrlSignerClient,
 ) -> Result<PrivateAcmeCertificateRevocationOutcome> {
+    let RevocationTransactionParameters {
+        trust_domain_id,
+        account_id,
+        certificate_sha256,
+        serial_number,
+        reason,
+        actor,
+    } = parameters;
     let order_ids = find_order_ids(
         transaction,
         trust_domain_id,
@@ -156,7 +193,7 @@ async fn record_and_sign_in_transaction(
         signer_input.signer_result(),
     )
     .map_err(anyhow::Error::new)?;
-    insert_revocation_audit(transaction, &revocation).await?;
+    insert_revocation_audit(transaction, &revocation, actor).await?;
     let replay_nonce = crate::db::private_acme::issue_private_acme_nonce_in_transaction(
         transaction,
         trust_domain_id,
@@ -170,6 +207,7 @@ async fn record_and_sign_in_transaction(
 async fn insert_revocation_audit(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     revocation: &PrivateAcmeCertificateRevocation,
+    actor: PrivateAcmeCertificateRevocationActor,
 ) -> Result<()> {
     let detail = format!(
         "order_id={};admission_id={};issuer_provider_id={};certificate_sha256={};serial_number={};reason={}",
@@ -185,11 +223,38 @@ async fn insert_revocation_audit(
          VALUES ($1, 'private_acme.certificate.revoked', $2, $3)",
     )
     .bind(Uuid::new_v4().simple().to_string())
-    .bind(format!("private_acme.account:{}", revocation.account_id))
+    .bind(actor.audit_value())
     .bind(detail)
     .execute(&mut **transaction)
     .await?;
     Ok(())
+}
+
+/// Find the single stored owner of an exact ACME certificate identity.
+#[cfg(unix)]
+pub(crate) async fn find_private_acme_certificate_owner(
+    pool: &PgPool,
+    trust_domain_id: &str,
+    certificate_sha256: &str,
+    serial_number: &str,
+) -> Result<Option<String>> {
+    let mut transaction = global_transaction(pool).await?;
+    let account_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT account_id FROM private_acme_certificates
+         WHERE trust_domain_id = $1 AND certificate_sha256 = $2 AND serial_number = $3
+         ORDER BY account_id LIMIT 2",
+    )
+    .bind(trust_domain_id)
+    .bind(certificate_sha256)
+    .bind(serial_number)
+    .fetch_all(&mut *transaction)
+    .await?;
+    ensure!(
+        account_ids.len() <= 1,
+        "private_acme_certificate_revocation_certificate_ambiguous"
+    );
+    transaction.commit().await?;
+    Ok(account_ids.into_iter().next())
 }
 
 /// Record one revocation only for the exact immutable ACME certificate row.

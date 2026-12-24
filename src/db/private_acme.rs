@@ -28,7 +28,8 @@ mod certificate_revocations;
 pub use certificate_revocations::record_private_acme_certificate_revocation;
 #[cfg(unix)]
 pub(crate) use certificate_revocations::{
-    revoke_private_acme_certificate_with_crl_signer, PrivateAcmeCertificateRevocationOutcome,
+    find_private_acme_certificate_owner, revoke_private_acme_certificate_with_crl_signer,
+    PrivateAcmeCertificateRevocationActor, PrivateAcmeCertificateRevocationOutcome,
 };
 
 const PRIVATE_ACME_ACCOUNT_COLUMNS: &str =

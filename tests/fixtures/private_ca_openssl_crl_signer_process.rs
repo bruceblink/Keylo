@@ -9,6 +9,7 @@ use keylo::private_ca_crl_signer_ipc::{
 };
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeSet,
     env,
     error::Error,
     fs,
@@ -55,12 +56,13 @@ impl CrlSignerIpcResponder for OpenSslCrlResponder {
         let serials = crl
             .iter_revoked_certificates()
             .map(|entry| entry.raw_serial_as_string())
-            .collect::<Vec<_>>();
-        if serials.len() != request.revoked_entry_count()
-            || serials
-                .iter()
-                .any(|serial| !request.serial_numbers().contains(serial))
-        {
+            .collect::<BTreeSet<_>>();
+        let expected_serials = request
+            .serial_numbers()
+            .iter()
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        if serials.len() != request.revoked_entry_count() || serials != expected_serials {
             return Err(responder_unavailable());
         }
         let metadata = CrlArtifactMetadata {

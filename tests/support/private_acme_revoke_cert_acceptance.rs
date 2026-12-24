@@ -1,9 +1,8 @@
-//! Real TLS account-key revocation and CRL signer failure acceptance for T6.2-C1.
+//! Real TLS ACME revocation checks for T6.2-C1 and T6.2-C2a.
 
 use super::{real_issuance::IssuedCertificateEvidence, test_ca::TestCa};
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use chrono::{DateTime, Utc};
 use instant_acme::{Account, RevocationRequest};
 use jsonwebtoken::{jws, Algorithm, EncodingKey, Header};
 use keylo::{db, private_ca_crl_artifact::verify_private_ca_crl_artifact_with_issuer};
@@ -12,14 +11,15 @@ use rustls::pki_types::CertificateDer;
 use serde_json::{json, Value};
 use sha2::Digest;
 use sqlx::PgPool;
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    process::{Child, Command, ExitStatus, Stdio},
-    time::Duration,
-};
+use std::{fs, path::Path};
 use x509_parser::prelude::{parse_x509_crl, FromDer};
+
+#[path = "private_acme_crl_signer_test_support.rs"]
+mod signer_support;
+use signer_support::{crl_signer_socket_path, prepare_crl_signer, RunningCrlSignerProcess};
+
+#[path = "private_acme_revoke_cert_key_acceptance.rs"]
+mod certificate_key_acceptance;
 
 pub(super) struct RevokeAcceptanceContext<'a> {
     pub(super) admin_pool: &'a PgPool,
@@ -47,6 +47,14 @@ pub(super) async fn run(context: RevokeAcceptanceContext<'_>) -> Result<()> {
     verify_duplicate_is_rejected(&context, &certificate_der).await?;
     println!("T6.2-C1 real instant-acme account-key revocation and CRL signer binding passed.");
     Ok(())
+}
+
+pub(super) async fn run_certificate_key(
+    context: RevokeAcceptanceContext<'_>,
+    certificate_key_certificate: &IssuedCertificateEvidence,
+) -> Result<()> {
+    let certificate_der = leaf_certificate_der(&certificate_key_certificate.certificate_pem)?;
+    certificate_key_acceptance::run(&context, certificate_key_certificate, &certificate_der).await
 }
 
 async fn verify_signer_failure_rolls_back(
@@ -237,7 +245,7 @@ async fn revoke_with_real_client(
     context: &RevokeAcceptanceContext<'_>,
     certificate_der: &[u8],
 ) -> Result<()> {
-    let config = prepare_crl_signer(context.signing_ca, certificate_der)?;
+    let config = prepare_crl_signer(context.signing_ca, certificate_der, &[])?;
     let signer = RunningCrlSignerProcess::start(context.signing_ca, &config).await?;
     let certificate = CertificateDer::from(certificate_der.to_vec());
     context
@@ -248,12 +256,29 @@ async fn revoke_with_real_client(
         })
         .await?;
     ensure!(signer.wait()?.success(), "CRL signer process failed");
-    verify_signed_crl_and_snapshot(context, certificate_der).await?;
+    verify_signed_crl_and_snapshot(
+        context,
+        certificate_der,
+        &context.first_certificate.order_id,
+    )
+    .await?;
     verify_revocation_counts(
         context.admin_pool,
         &context.first_certificate.order_id,
         1,
         1,
+    )
+    .await?;
+    let account_id = context
+        .account
+        .id()
+        .rsplit('/')
+        .next()
+        .context("account ID missing")?;
+    verify_revocation_actor(
+        context.admin_pool,
+        &context.first_certificate.order_id,
+        &format!("private_acme.account:{account_id}"),
     )
     .await
 }
@@ -287,11 +312,30 @@ async fn verify_duplicate_is_rejected(
 async fn verify_signed_crl_and_snapshot(
     context: &RevokeAcceptanceContext<'_>,
     certificate_der: &[u8],
+    order_id: &str,
 ) -> Result<()> {
     let snapshot =
         db::list_certificate_revocation_list_snapshot(context.admin_pool, context.trust_domain_id)
             .await?;
     let (certificate_sha256, serial_number) = parse_certificate_identity(certificate_der)?;
+    let account_id = context
+        .account
+        .id()
+        .rsplit('/')
+        .next()
+        .context("account ID missing")?;
+    let stored_certificate = db::get_private_acme_certificate(
+        context.admin_pool,
+        context.trust_domain_id,
+        account_id,
+        order_id,
+    )
+    .await?
+    .context("revocation certificate row is missing")?;
+    ensure!(
+        stored_certificate.certificate_sha256 == certificate_sha256
+            && stored_certificate.serial_number == serial_number
+    );
     let entry = snapshot
         .entries
         .iter()
@@ -302,11 +346,44 @@ async fn verify_signed_crl_and_snapshot(
     let crl_der = fs::read(der_path)?;
     let (remaining, crl) = parse_x509_crl(&crl_der).context("signed CRL must parse")?;
     ensure!(remaining.is_empty(), "signed CRL contains trailing bytes");
+    let expected_serials = snapshot
+        .entries
+        .iter()
+        .map(|entry| entry.serial_number.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    let actual_serials = crl
+        .iter_revoked_certificates()
+        .map(|entry| entry.raw_serial_as_string())
+        .collect::<std::collections::BTreeSet<_>>();
     ensure!(
-        crl.iter_revoked_certificates()
-            .any(|entry| entry.raw_serial_as_string() == serial_number),
-        "signed CRL omitted the revoked certificate serial"
+        actual_serials == expected_serials,
+        "signed CRL serials must exactly match the durable snapshot"
     );
+    ensure!(actual_serials.contains(&serial_number));
+    for crl_entry in crl.iter_revoked_certificates() {
+        let serial = crl_entry.raw_serial_as_string();
+        let snapshot_entry = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.serial_number == serial)
+            .context("signed CRL serial has no snapshot entry")?;
+        ensure!(crl_entry.extensions().iter().any(|extension| matches!(
+            extension.parsed_extension(),
+            x509_parser::extensions::ParsedExtension::ReasonCode(reason)
+                if *reason == x509_parser::x509::ReasonCode::Unspecified
+        )));
+        let timestamp_delta =
+            crl_entry.revocation_date.timestamp() - snapshot_entry.revoked_at.and_utc().timestamp();
+        let date_matches = if snapshot_entry.certificate_sha256 == certificate_sha256 {
+            timestamp_delta.abs() <= 5
+        } else {
+            timestamp_delta == 0
+        };
+        ensure!(
+            date_matches,
+            "signed CRL date does not match the revocation snapshot"
+        );
+    }
     let (_, issuer_der, _, _) = context.signing_ca.issuer_provider_files();
     verify_private_ca_crl_artifact_with_issuer(&crl_der, &fs::read(issuer_der)?, &snapshot)?;
     Ok(())
@@ -333,6 +410,25 @@ async fn verify_revocation_counts(
     .await?;
     ensure!(actual_revocations == revocation_count);
     ensure!(actual_audits == audit_count);
+    Ok(())
+}
+
+async fn verify_revocation_actor(
+    pool: &PgPool,
+    order_id: &str,
+    expected_actor: &str,
+) -> Result<()> {
+    let (actual_actor, detail): (String, String) = sqlx::query_as(
+        "SELECT actor, detail FROM audit_logs
+         WHERE event_type = 'private_acme.certificate.revoked' AND detail LIKE $1
+         LIMIT 1",
+    )
+    .bind(format!("%order_id={order_id};%"))
+    .fetch_one(pool)
+    .await?;
+    ensure!(actual_actor == expected_actor);
+    ensure!(!detail.contains("BEGIN CERTIFICATE"));
+    ensure!(!detail.contains("PRIVATE KEY"));
     Ok(())
 }
 
@@ -415,118 +511,4 @@ fn parse_certificate_identity(certificate_der: &[u8]) -> Result<(String, String)
         hex::encode(sha2::Sha256::digest(certificate_der)),
         certificate.tbs_certificate.raw_serial_as_string(),
     ))
-}
-
-struct RunningCrlSignerProcess {
-    child: Option<Child>,
-}
-
-impl RunningCrlSignerProcess {
-    async fn start(signing_ca: &TestCa, config: &Path) -> Result<Self> {
-        let socket = crl_signer_socket_path(signing_ca);
-        let (_, issuer_der, _, issuer_key) = signing_ca.issuer_provider_files();
-        let child = Command::new(env!("CARGO_BIN_EXE_private_ca_openssl_crl_signer_process"))
-            .arg(&socket)
-            .arg(config)
-            .arg(issuer_key)
-            .arg(issuer_der)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::inherit())
-            .spawn()?;
-        let mut signer = Self { child: Some(child) };
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        while !socket.exists() {
-            if let Some(status) = signer.try_wait()? {
-                anyhow::bail!("CRL signer exited before binding its socket with {status}");
-            }
-            if tokio::time::Instant::now() >= deadline {
-                anyhow::bail!("CRL signer did not bind its socket");
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        Ok(signer)
-    }
-
-    fn try_wait(&mut self) -> Result<Option<ExitStatus>> {
-        Ok(self
-            .child
-            .as_mut()
-            .context("CRL signer process is present")?
-            .try_wait()?)
-    }
-
-    fn wait(mut self) -> Result<ExitStatus> {
-        Ok(self
-            .child
-            .take()
-            .context("CRL signer process is present")?
-            .wait()?)
-    }
-}
-
-impl Drop for RunningCrlSignerProcess {
-    fn drop(&mut self) {
-        if let Some(child) = self.child.as_mut() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-fn crl_signer_socket_path(signing_ca: &TestCa) -> PathBuf {
-    signing_ca.socket_path().with_file_name("crl-signer.sock")
-}
-
-fn prepare_crl_signer(signing_ca: &TestCa, certificate_der: &[u8]) -> Result<PathBuf> {
-    let (remaining, certificate) =
-        x509_parser::certificate::X509Certificate::from_der(certificate_der)
-            .map_err(|_| anyhow::anyhow!("test CRL certificate must parse"))?;
-    ensure!(
-        remaining.is_empty(),
-        "test CRL certificate must be one DER value"
-    );
-    let not_after =
-        DateTime::<Utc>::from_timestamp(certificate.validity().not_after.timestamp(), 0)
-            .context("test CRL certificate expiry must be representable")?
-            .format("%y%m%d%H%M%SZ");
-    let revoked_at = Utc::now().format("%y%m%d%H%M%SZ");
-    let serial = certificate
-        .tbs_certificate
-        .raw_serial_as_string()
-        .replace(':', "")
-        .to_ascii_uppercase();
-    ensure!(!serial.is_empty(), "test CRL certificate serial must exist");
-
-    let index = signing_ca.path("crl-index.txt");
-    let new_certs = signing_ca.path("crl-new-certs");
-    fs::create_dir_all(&new_certs)?;
-    fs::set_permissions(&new_certs, fs::Permissions::from_mode(0o700))?;
-    fs::write(
-        &index,
-        format!("R\t{not_after}\t{revoked_at}\t{serial}\tunknown\t/CN=Revoked ACME Certificate\n"),
-    )?;
-    let serial_file = signing_ca.path("crl-serial");
-    let crlnumber_file = signing_ca.path("crl-number");
-    fs::write(&serial_file, "1000\n")?;
-    fs::write(&crlnumber_file, "1000\n")?;
-    let (_, _, issuer_certificate, issuer_key) = signing_ca.issuer_provider_files();
-    let config = signing_ca.path("crl-openssl.cnf");
-    fs::write(
-        &config,
-        format!(
-            "[ca]\ndefault_ca=CA_default\n[CA_default]\ndatabase={}\nnew_certs_dir={}\ncertificate={}\nprivate_key={}\nserial={}\ncrlnumber={}\ndefault_md=sha256\ndefault_crl_days=7\ncrl_extensions=crl_ext\n[crl_ext]\nauthorityKeyIdentifier=keyid:always\n",
-            path_arg(&index),
-            path_arg(&new_certs),
-            path_arg(&issuer_certificate),
-            path_arg(&issuer_key),
-            path_arg(&serial_file),
-            path_arg(&crlnumber_file),
-        ),
-    )?;
-    Ok(config)
-}
-
-fn path_arg(path: &Path) -> &str {
-    path.to_str().expect("temporary OpenSSL path must be UTF-8")
 }

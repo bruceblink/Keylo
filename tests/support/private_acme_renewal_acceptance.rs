@@ -5,7 +5,7 @@ use anyhow::{ensure, Context as AnyhowContext, Result};
 use instant_acme::{Account, Identifier, NewOrder, Order, OrderStatus};
 use keylo::db;
 use sqlx::PgPool;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use real_issuance::IssuedCertificateEvidence;
 
@@ -25,55 +25,122 @@ pub(super) struct Context<'a> {
     pub(super) first_certificate: &'a IssuedCertificateEvidence,
 }
 
-pub(super) async fn run(context: Context<'_>) -> Result<()> {
-    let Context {
-        admin_pool,
-        runtime_pool,
-        setup,
-        account,
-        previous_order,
-        dns,
-        dns_name,
-        test_root,
-        signing_ca,
-        first_certificate,
-    } = context;
-    let account_id = account
+pub(super) async fn run(context: Context<'_>) -> Result<IssuedCertificateEvidence> {
+    let account_id = context
+        .account
         .id()
         .rsplit('/')
         .next()
         .context("account ID missing")?;
-    let previous_order_id = first_certificate.order_id.as_str();
-    let old_pem = previous_order
+    let previous_order_id = context.first_certificate.order_id.as_str();
+    let old_pem = context
+        .previous_order
         .certificate()
         .await?
         .context("previous ACME certificate was not available")?;
-    ensure!(old_pem == first_certificate.certificate_pem);
+    ensure!(old_pem == context.first_certificate.certificate_pem);
     real_issuance::verify_certificate_for_client(
-        &signing_ca.path("root.pem"),
+        &context.signing_ca.path("root.pem"),
         &old_pem,
-        &first_certificate.client_key,
-        dns_name,
+        &context.first_certificate.client_key,
+        context.dns_name,
     )?;
+    let mut updated = issue_updated_order(&context, account_id).await?;
+    let Context {
+        admin_pool,
+        setup,
+        previous_order,
+        first_certificate,
+        ..
+    } = context;
 
-    let identifiers = [Identifier::Dns(dns_name.to_owned())];
-    let mut updated_order = account.new_order(&NewOrder::new(&identifiers)).await?;
-    let updated_order_id = updated_order
+    verify_updated_certificate_rows(UpdatedCertificateRowsContext {
+        pool: admin_pool,
+        setup,
+        account_id,
+        previous_order_id,
+        updated_order_id: &updated.order_id,
+        first_certificate,
+        updated_pem: &updated.certificate_pem,
+        issuer_root_sha256: &updated.issuer_root_sha256,
+    })
+    .await?;
+    previous_order.refresh().await?;
+    updated.order.refresh().await?;
+    ensure!(previous_order.state().status == OrderStatus::Valid);
+    ensure!(updated.order.state().status == OrderStatus::Valid);
+    ensure!(previous_order.certificate().await?.as_deref() == Some(old_pem.as_str()));
+    ensure!(
+        updated.order.certificate().await?.as_deref() == Some(updated.certificate_pem.as_str())
+    );
+    let updated_certificate = db::get_private_acme_certificate(
+        admin_pool,
+        &setup.trust_domain_id,
+        account_id,
+        &updated.order_id,
+    )
+    .await?
+    .context("updated certificate row disappeared after renewal acceptance")?;
+    println!(
+        "T6.2-A same-name new-order update passed with two retained certificates and issuance audits."
+    );
+    Ok(IssuedCertificateEvidence {
+        order_id: updated.order_id,
+        certificate_pem: updated.certificate_pem,
+        certificate_sha256: updated_certificate.certificate_sha256,
+        public_key_sha256: updated_certificate.public_key_sha256,
+        serial_number: updated_certificate.serial_number,
+        client_key: updated.client_key,
+    })
+}
+
+pub(super) async fn verify_revocation_snapshot(
+    pool: &PgPool,
+    setup: &order_support::DomainSetup,
+    account_id: &str,
+    first_order_id: &str,
+    second_order_id: &str,
+) -> Result<()> {
+    revocation_crl_snapshot::run(pool, setup, account_id, first_order_id, second_order_id).await
+}
+
+struct UpdatedOrderDelivery {
+    order: Order,
+    order_id: String,
+    client_key: PathBuf,
+    certificate_pem: String,
+    issuer_root_sha256: String,
+}
+
+async fn issue_updated_order(
+    context: &Context<'_>,
+    account_id: &str,
+) -> Result<UpdatedOrderDelivery> {
+    let Context {
+        runtime_pool,
+        setup,
+        account,
+        dns,
+        dns_name,
+        test_root,
+        ..
+    } = context;
+    let identifiers = [Identifier::Dns((*dns_name).to_owned())];
+    let mut order = account.new_order(&NewOrder::new(&identifiers)).await?;
+    let order_id = order
         .url()
         .rsplit('/')
         .next()
         .context("updated order URL has no ID")?
         .to_owned();
-    ensure!(updated_order_id != previous_order_id);
-    verify_client_order(&mut updated_order, dns, dns_name).await?;
-
+    verify_client_order(&mut order, dns, dns_name).await?;
     let (csr_der, client_key) = real_issuance::create_client_csr(test_root, dns_name)?;
     let verified_csr = keylo::private_acme_finalize::verify_acme_finalize_csr(&csr_der)?;
     db::private_acme_finalize::record_private_acme_finalize_request(
         runtime_pool,
         &setup.trust_domain_id,
         account_id,
-        &updated_order_id,
+        &order_id,
         &verified_csr,
     )
     .await?;
@@ -81,84 +148,76 @@ pub(super) async fn run(context: Context<'_>) -> Result<()> {
         runtime_pool,
         &setup.trust_domain_id,
         account_id,
-        &updated_order_id,
+        &order_id,
         &verified_csr,
     )
     .await?;
-    let socket_path = signing_ca.socket_path().clone();
-    let (_, _, issuer_certificate, issuer_key) = signing_ca.issuer_provider_files();
+    let delivered =
+        finalize_updated_order(context, &mut order, &csr_der, &client_key, policy).await?;
+    Ok(UpdatedOrderDelivery {
+        order,
+        order_id,
+        client_key,
+        certificate_pem: delivered.0,
+        issuer_root_sha256: delivered.1,
+    })
+}
+
+async fn finalize_updated_order(
+    context: &Context<'_>,
+    order: &mut Order,
+    csr_der: &[u8],
+    client_key: &Path,
+    policy: keylo::private_acme_signer::AcmeFinalizeSignerPolicy,
+) -> Result<(String, String)> {
+    let (_, _, issuer_certificate, issuer_key) = context.signing_ca.issuer_provider_files();
+    let socket_path = context.signing_ca.socket_path().clone();
     let policy_json = policy.to_config_json()?;
-    let issuer_root_sha256 = signing_ca.root_sha256()?;
-    let signer_process = real_issuance::start_signer_process(real_issuance::SignerProcessConfig {
+    let issuer_root_sha256 = context.signing_ca.root_sha256()?;
+    let signer = real_issuance::start_signer_process(real_issuance::SignerProcessConfig {
         socket_path: &socket_path,
         policy_json: &policy_json,
-        issuer_provider_id: &setup.issuer_provider_id,
+        issuer_provider_id: &context.setup.issuer_provider_id,
         root_sha256: &issuer_root_sha256,
-        signing_ca,
+        signing_ca: context.signing_ca,
         issuer_certificate: &issuer_certificate,
         issuer_key: &issuer_key,
         issue_response_delay_ms: 0,
     })
     .await?;
-
-    updated_order.finalize_csr(&csr_der).await?;
-    ensure!(updated_order.state().status == OrderStatus::Valid);
-    let updated_pem = updated_order
+    order.finalize_csr(csr_der).await?;
+    ensure!(order.state().status == OrderStatus::Valid);
+    let certificate_pem = order
         .certificate()
         .await?
         .context("updated order did not return a certificate")?;
-    ensure!(!updated_pem.contains("PRIVATE KEY"));
+    ensure!(!certificate_pem.contains("PRIVATE KEY"));
     real_issuance::verify_certificate_for_client(
-        &signing_ca.path("root.pem"),
-        &updated_pem,
-        &client_key,
-        dns_name,
+        &context.signing_ca.path("root.pem"),
+        &certificate_pem,
+        client_key,
+        context.dns_name,
     )?;
-    let signer_status = signer_process.wait().await?;
-    ensure!(signer_status.success(), "updated-order CA process failed");
+    ensure!(
+        signer.wait().await?.success(),
+        "updated-order CA process failed"
+    );
     ensure!(
         !socket_path.exists(),
         "updated-order signer left its socket"
     );
-    let signer_metrics: serde_json::Value = serde_json::from_slice(&std::fs::read(
-        signing_ca.path("private-artifacts/process-metrics.json"),
+    let metrics: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        context
+            .signing_ca
+            .path("private-artifacts/process-metrics.json"),
     )?)?;
     ensure!(
-        signer_metrics["issue_calls"] == 1
-            && signer_metrics["result_queries"] == 0
-            && signer_metrics["artifact_queries"] == 1,
+        metrics["issue_calls"] == 1
+            && metrics["result_queries"] == 0
+            && metrics["artifact_queries"] == 1,
         "updated-order signer request count mismatch"
     );
-
-    verify_updated_certificate_rows(UpdatedCertificateRowsContext {
-        pool: admin_pool,
-        setup,
-        account_id,
-        previous_order_id,
-        updated_order_id: &updated_order_id,
-        first_certificate,
-        updated_pem: &updated_pem,
-        issuer_root_sha256: &issuer_root_sha256,
-    })
-    .await?;
-    revocation_crl_snapshot::run(
-        admin_pool,
-        setup,
-        account_id,
-        previous_order_id,
-        &updated_order_id,
-    )
-    .await?;
-    previous_order.refresh().await?;
-    updated_order.refresh().await?;
-    ensure!(previous_order.state().status == OrderStatus::Valid);
-    ensure!(updated_order.state().status == OrderStatus::Valid);
-    ensure!(previous_order.certificate().await?.as_deref() == Some(old_pem.as_str()));
-    ensure!(updated_order.certificate().await?.as_deref() == Some(updated_pem.as_str()));
-    println!(
-        "T6.2-A same-name new-order update passed with two retained certificates and issuance audits."
-    );
-    Ok(())
+    Ok((certificate_pem, issuer_root_sha256))
 }
 
 struct UpdatedCertificateRowsContext<'a> {

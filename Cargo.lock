@@ -2173,6 +2173,8 @@ dependencies = [
  "libc",
  "mime",
  "openidconnect",
+ "p256",
+ "p384",
  "parking_lot",
  "rcgen",
  "redis",

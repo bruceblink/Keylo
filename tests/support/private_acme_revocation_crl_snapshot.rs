@@ -23,11 +23,11 @@ pub(super) async fn run(
         load_real_certificates(pool, setup, account_id, first_order_id, second_order_id).await?;
     certificate_identity::verify(pool, &first, &second).await?;
     verify_invalid_bindings(pool, setup, account_id, &first, second_order_id).await?;
-    let pki_baseline = create_and_compare_pki_only_baseline(pool, setup, &first).await?;
+    let pki_baseline = create_and_compare_pki_only_baseline(pool, setup, &first, &second).await?;
     verify_unmatched_requests(pool, setup, account_id, &first).await?;
     let first_revocation = record_concurrent_revocation(pool, setup, account_id, &first).await?;
     let second_revocation =
-        record_revocation(pool, setup, account_id, &second, "cessationOfOperation").await?;
+        replay_existing_revocation(pool, setup, account_id, &second, "unspecified").await?;
     verify_combined_snapshot(
         pool,
         setup,
@@ -109,18 +109,19 @@ async fn create_and_compare_pki_only_baseline(
     pool: &PgPool,
     setup: &DomainSetup,
     first_certificate: &PrivateAcmeCertificateMetadata,
+    second_certificate: &PrivateAcmeCertificateMetadata,
 ) -> Result<keylo::models::CertificateRevocationListSnapshot> {
     let baseline = pki_baseline::create_and_read(pool, &setup.trust_domain_id).await?;
     let current =
         db::list_certificate_revocation_list_snapshot(pool, &setup.trust_domain_id).await?;
     ensure!(
-        current.entries.len() == baseline.entries.len() + 1,
-        "snapshot must retain the PKI baseline and one C1 ACME revocation"
+        current.entries.len() == baseline.entries.len() + 2,
+        "snapshot must retain the PKI baseline and both HTTP ACME revocations"
     );
     for entry in &baseline.entries {
         ensure!(
             current.entries.contains(entry),
-            "C1 revocation changed a PKI baseline entry"
+            "ACME revocation changed a PKI baseline entry"
         );
     }
     let current_pki_entries = current
@@ -138,11 +139,11 @@ async fn create_and_compare_pki_only_baseline(
     );
     ensure!(
         current_pki_only.canonical_sha256()? == baseline.canonical_sha256()?,
-        "C1 revocation changed the PKI-only canonical snapshot digest"
+        "ACME revocation changed the PKI-only canonical snapshot digest"
     );
     ensure!(
         current.canonical_sha256()? != baseline.canonical_sha256()?,
-        "C1 revocation must change the combined snapshot digest"
+        "ACME revocation must change the combined snapshot digest"
     );
     let acme_entry = current
         .entries
@@ -160,6 +161,23 @@ async fn create_and_compare_pki_only_baseline(
             && acme_entry.certificate_sha256 == first_certificate.certificate_sha256
             && acme_entry.reason == "unspecified",
         "C1 ACME revocation does not match the first issued certificate"
+    );
+    let c2a_entry = current
+        .entries
+        .iter()
+        .find(|entry| {
+            entry.certificate_id
+                == format!(
+                    "private-acme-certificate:{}",
+                    second_certificate.admission_id
+                )
+        })
+        .context("C2a ACME revocation is missing from the current snapshot")?;
+    ensure!(
+        c2a_entry.serial_number == second_certificate.serial_number
+            && c2a_entry.certificate_sha256 == second_certificate.certificate_sha256
+            && c2a_entry.reason == "unspecified",
+        "C2a ACME revocation does not match the second issued certificate"
     );
     Ok(baseline)
 }
@@ -274,19 +292,42 @@ async fn record_concurrent_revocation(
     Ok(left)
 }
 
-async fn record_revocation(
+async fn replay_existing_revocation(
     pool: &PgPool,
     setup: &DomainSetup,
     account_id: &str,
     certificate: &PrivateAcmeCertificateMetadata,
     reason: &str,
 ) -> Result<keylo::models::PrivateAcmeCertificateRevocation> {
-    db::record_private_acme_certificate_revocation(
+    let existing = db::record_private_acme_certificate_revocation(
         pool,
         revocation_params(&setup.trust_domain_id, account_id, certificate, reason),
     )
     .await?
-    .context("real ACME certificate was not revoked")
+    .context("C2a HTTP revocation row was not available for replay")?;
+    ensure!(
+        existing.account_id == account_id
+            && existing.order_id == certificate.order_id
+            && existing.certificate_sha256 == certificate.certificate_sha256
+            && existing.serial_number == certificate.serial_number
+            && existing.reason == reason,
+        "C2a revocation replay returned a different certificate record"
+    );
+    let conflict = db::record_private_acme_certificate_revocation(
+        pool,
+        revocation_params(
+            &setup.trust_domain_id,
+            account_id,
+            certificate,
+            "cessationOfOperation",
+        ),
+    )
+    .await
+    .expect_err("a changed reason must conflict with the C2a revocation");
+    ensure!(conflict
+        .to_string()
+        .contains("private_acme_certificate_revocation_replay_mismatch"));
+    Ok(existing)
 }
 
 async fn verify_combined_snapshot(

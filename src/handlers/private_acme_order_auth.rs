@@ -47,6 +47,15 @@ pub(super) async fn validate_account_jws_request(
         Ok(parsed) => parsed,
         Err(error) => return Err(Box::new(jws_problem(state, config, error).await)),
     };
+    validate_parsed_account_jws_request(state, config, parsed, endpoint_url).await
+}
+
+pub(super) async fn validate_parsed_account_jws_request(
+    state: &AppState,
+    config: &PrivateAcmeServiceConfig,
+    parsed: ParsedAcmeJws,
+    endpoint_url: &str,
+) -> Result<VerifiedAccountJws, Box<Response>> {
     if parsed.url != endpoint_url {
         return Err(Box::new(
             problem(

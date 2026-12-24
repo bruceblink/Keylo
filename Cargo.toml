@@ -57,6 +57,8 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.157"
 base64 = "0.22"
 rsa = { version = "0.9", features = ["pem"] }
+p256 = "0.14"
+p384 = "0.14"
 # Use Rustls because it makes it easier to cross-compile on CI
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
