@@ -3,9 +3,11 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
-BASELINE_REF="${T7_FAILOVER_BASELINE:-b47d12a}"
-BASELINE_COMMIT="$(git -C "$REPO_ROOT" rev-parse --verify "${BASELINE_REF}^{commit}")"
-BASELINE_SHORT="$(git -C "$REPO_ROOT" rev-parse --short=7 "$BASELINE_COMMIT")"
+if [[ "$#" != 1 || ! "$1" =~ ^[0-9a-f]{40}$ ]]; then
+    printf '[ERROR] Usage: %s <full-candidate-sha>\n' "$0" >&2
+    exit 64
+fi
+CANDIDATE_SHA="$1"
 TMP_ROOT=""
 PROJECT_NAME=""
 COMPOSE_FILE=""
@@ -53,14 +55,12 @@ trap 'exit 143' TERM
 for command_name in cargo docker git openssl python3 rustup shasum tar; do
     command -v "$command_name" >/dev/null 2>&1 || die "Required command not found: $command_name"
 done
+RESOLVED_SHA="$(git -C "$REPO_ROOT" rev-parse --verify "${CANDIDATE_SHA}^{commit}" 2>/dev/null)" ||
+    die "Candidate commit does not exist."
+[[ "$RESOLVED_SHA" == "$CANDIDATE_SHA" ]] || die "Candidate must be a full commit SHA."
 docker info >/dev/null 2>&1 || die "Docker is unavailable."
-case "$BASELINE_SHORT" in
-    e94521e|b47d12a) ;;
-    *) die "Use the authorized e94521e or documentation-only b47d12a baseline." ;;
-esac
 
 STABLE_RUST_VERSION="$(rustup run stable rustc -Vv | awk '/^release: / {version=$2} END {print version}')"
-PROJECT_RUST_VERSION="$(rustc -V | awk '{print $2}')"
 COMPOSE_VERSION="$(docker compose version)"
 RUN_ID="$(openssl rand -hex 8)"
 PROJECT_NAME="keylo-t7-pgfail-$RUN_ID"
@@ -87,8 +87,10 @@ T7_POSTGRES_DB="keylo_t7_$RUN_ID"
 export T7_PRIMARY_PORT T7_STANDBY_PORT T7_POSTGRES_USER T7_POSTGRES_DB
 export T7_POSTGRES_PASSWORD_FILE="$POSTGRES_PASSWORD_FILE"
 
-log "Preparing clean archive baseline $BASELINE_COMMIT; stable Rust $STABLE_RUST_VERSION, repository Rust $PROJECT_RUST_VERSION; $COMPOSE_VERSION."
-git -C "$REPO_ROOT" archive --format=tar "$BASELINE_COMMIT" | tar -xf - -C "$ARCHIVE_ROOT"
+log "Preparing candidate archive $CANDIDATE_SHA; stable Rust $STABLE_RUST_VERSION; $COMPOSE_VERSION."
+git -C "$REPO_ROOT" archive --format=tar --output="$TMP_ROOT/source.tar" "$CANDIDATE_SHA"
+ARCHIVE_SHA="$(shasum -a 256 "$TMP_ROOT/source.tar" | awk '{print $1}')"
+tar -xf "$TMP_ROOT/source.tar" -C "$ARCHIVE_ROOT"
 for relative_path in \
     scripts/t7_postgres_failover_acceptance.sh \
     tests/t7_postgres_failover_acceptance.rs \
@@ -96,14 +98,16 @@ for relative_path in \
     tests/fixtures/t7/postgres-failover/compose.yaml \
     tests/fixtures/t7/postgres-failover/pg_hba.conf \
     tests/fixtures/t7/postgres-failover/standby-entrypoint.sh; do
-    mkdir -p "$ARCHIVE_ROOT/$(dirname "$relative_path")"
-    cp "$REPO_ROOT/$relative_path" "$ARCHIVE_ROOT/$relative_path"
+    [[ -f "$ARCHIVE_ROOT/$relative_path" ]] || die "Candidate archive lacks $relative_path."
 done
-chmod 755 "$ARCHIVE_ROOT/scripts/t7_postgres_failover_acceptance.sh"
+log "Candidate archive SHA-256: $ARCHIVE_SHA."
+PROJECT_TOOLCHAIN="$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["toolchain"]["channel"])' "$ARCHIVE_ROOT/rust-toolchain.toml")"
+PROJECT_RUST_VERSION="$(rustup run "$PROJECT_TOOLCHAIN" rustc -V | awk '{print $2}')"
+log "Candidate Rust toolchain: $PROJECT_TOOLCHAIN, compiler $PROJECT_RUST_VERSION."
 
 cd "$ARCHIVE_ROOT"
 export CARGO_TARGET_DIR
-export RUSTUP_TOOLCHAIN=stable
+export RUSTUP_TOOLCHAIN="$PROJECT_TOOLCHAIN"
 compose config --quiet >/dev/null || die "The isolated PostgreSQL Compose configuration is invalid."
 COMPOSE_STARTED=1
 log "Starting two fresh PostgreSQL 17 containers with independent volumes on loopback ports $T7_PRIMARY_PORT and $T7_STANDBY_PORT."
@@ -142,4 +146,4 @@ shasum -a 256 \
     tests/fixtures/t7/postgres-failover/compose.yaml \
     tests/fixtures/t7/postgres-failover/pg_hba.conf \
     tests/fixtures/t7/postgres-failover/standby-entrypoint.sh
-log "All local checks and manual PostgreSQL 17 failover evidence completed."
+log "All local checks and manual PostgreSQL 17 failover evidence completed for $CANDIDATE_SHA (archive $ARCHIVE_SHA)."
