@@ -392,7 +392,11 @@ async fn issue_nonce_response(
     }
 }
 
-async fn consume_nonce(state: &AppState, config: &PrivateAcmeServiceConfig, nonce: &str) -> bool {
+pub(super) async fn consume_nonce(
+    state: &AppState,
+    config: &PrivateAcmeServiceConfig,
+    nonce: &str,
+) -> bool {
     let Some(pool) = state.db.as_deref() else {
         return false;
     };
@@ -402,7 +406,10 @@ async fn consume_nonce(state: &AppState, config: &PrivateAcmeServiceConfig, nonc
     )
 }
 
-async fn trust_domain_is_active(state: &AppState, config: &PrivateAcmeServiceConfig) -> bool {
+pub(super) async fn trust_domain_is_active(
+    state: &AppState,
+    config: &PrivateAcmeServiceConfig,
+) -> bool {
     let Some(pool) = state.db.as_deref() else {
         return false;
     };

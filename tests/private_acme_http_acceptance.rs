@@ -3,6 +3,12 @@
 //! This test mounts the protocol routes on an isolated TLS listener. A separate
 //! process test checks the normal binary startup and default-off boundary.
 
+#[path = "support/private_acme_dns_proof.rs"]
+mod dns_support;
+#[path = "support/private_acme_order_state.rs"]
+mod order_support;
+#[path = "support/private_acme_staged_http_cases.rs"]
+mod staged_cases;
 #[path = "support/test_database.rs"]
 mod test_database;
 
@@ -167,6 +173,24 @@ async fn private_acme_account_protocol_uses_verified_tls_and_single_use_jws_nonc
     pool.close().await;
     let cleanup = test_database::drop_database(&maintenance_url, prefix, &database_name).await;
     result.context("private ACME HTTPS acceptance exceeded its deadline")??;
+    cleanup?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh PostgreSQL 17 database; run with scripts/private_acme_http_acceptance.sh"]
+async fn private_acme_staged_order_flow_uses_instant_acme_and_dns01() -> Result<()> {
+    let prefix = "keylo_private_acme_staged_http";
+    let (maintenance_url, database_name, database_url, pool) =
+        test_database::fresh_database(prefix).await?;
+    let result = tokio::time::timeout(
+        TEST_TIMEOUT,
+        run_staged_http_acceptance(&pool, &database_url),
+    )
+    .await;
+    pool.close().await;
+    let cleanup = test_database::drop_database(&maintenance_url, prefix, &database_name).await;
+    result.context("staged private ACME HTTPS acceptance exceeded its deadline")??;
     cleanup?;
     Ok(())
 }
@@ -423,6 +447,20 @@ async fn run_http_acceptance(admin_pool: &sqlx::PgPool) -> Result<()> {
     let disabled_problem: Value = disabled_response.json().await?;
     ensure!(disabled_problem["type"] == "urn:ietf:params:acme:error:accountDoesNotExist");
     Ok(())
+}
+
+async fn run_staged_http_acceptance(admin_pool: &sqlx::PgPool, database_url: &str) -> Result<()> {
+    db::run_migrations(admin_pool).await?;
+    let temp = TempDirectory::new()?;
+    let (certificate, private_key, test_root) = temp.generate_tls_material()?;
+    staged_cases::run(
+        admin_pool,
+        database_url,
+        &certificate,
+        &private_key,
+        &test_root,
+    )
+    .await
 }
 
 async fn fetch_nonce(client: &reqwest::Client, url: &str) -> Result<String> {

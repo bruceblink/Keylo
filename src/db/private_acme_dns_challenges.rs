@@ -96,6 +96,35 @@ pub async fn get_private_acme_dns_challenge(
     Ok(challenge)
 }
 
+/// Read the challenge attached to one exact order name and active account scope.
+pub async fn get_private_acme_dns_challenge_for_order_name(
+    pool: &PgPool,
+    trust_domain_id: &str,
+    account_id: &str,
+    order_id: &str,
+    dns_name: &str,
+) -> Result<Option<PrivateAcmeDnsChallenge>> {
+    let trust_domain_id = required_text(trust_domain_id, "trust_domain_id", 255)?;
+    let account_id = required_text(account_id, "account_id", 255)?;
+    let order_id = required_text(order_id, "order_id", 255)?;
+    let dns_name = canonical_dns_name(dns_name)?;
+    let mut transaction = super::private_ca::global_transaction(pool).await?;
+    active_domain_account_scope(&mut transaction, &trust_domain_id, &account_id).await?;
+    let query = format!(
+        "SELECT {CHALLENGE_COLUMNS} FROM private_acme_dns_challenges
+         WHERE order_id = $1 AND trust_domain_id = $2 AND account_id = $3 AND dns_name = $4"
+    );
+    let challenge = sqlx::query_as::<_, PrivateAcmeDnsChallenge>(sqlx::AssertSqlSafe(query))
+        .bind(order_id)
+        .bind(trust_domain_id)
+        .bind(account_id)
+        .bind(dns_name)
+        .fetch_optional(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(challenge)
+}
+
 /// Acquire one DNS query attempt or return the existing busy/terminal state.
 pub async fn claim_private_acme_dns_challenge(
     pool: &PgPool,

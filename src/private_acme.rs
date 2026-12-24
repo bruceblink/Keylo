@@ -18,6 +18,10 @@ pub const PRIVATE_ACME_DIRECTORY_PATH: &str = "/acme/directory";
 pub const PRIVATE_ACME_NEW_NONCE_PATH: &str = "/acme/new-nonce";
 pub const PRIVATE_ACME_NEW_ACCOUNT_PATH: &str = "/acme/new-account";
 pub const PRIVATE_ACME_ACCOUNT_PATH: &str = "/acme/account/";
+pub const PRIVATE_ACME_NEW_ORDER_PATH: &str = "/acme/new-order";
+pub const PRIVATE_ACME_ORDER_PATH: &str = "/acme/order/";
+pub const PRIVATE_ACME_AUTHORIZATION_PATH: &str = "/acme/authorization/";
+pub const PRIVATE_ACME_CHALLENGE_PATH: &str = "/acme/challenge/";
 const PRIVATE_ACME_ENABLED_ENV: &str = "KEYLO_PRIVATE_ACME_ENABLED";
 const PRIVATE_ACME_DIRECTORY_ENV: &str = "KEYLO_PRIVATE_ACME_DIRECTORY_URL";
 const PRIVATE_ACME_TRUST_DOMAIN_ENV: &str = "KEYLO_PRIVATE_ACME_TRUST_DOMAIN_ID";
@@ -129,8 +133,37 @@ impl PrivateAcmeServiceConfig {
         format!("{}{}", self.origin, PRIVATE_ACME_NEW_ACCOUNT_PATH)
     }
 
+    pub(crate) fn new_order_url(&self) -> String {
+        format!("{}{}", self.origin, PRIVATE_ACME_NEW_ORDER_PATH)
+    }
+
     pub(crate) fn account_url(&self, account_id: &str) -> String {
         format!("{}{PRIVATE_ACME_ACCOUNT_PATH}{account_id}", self.origin)
+    }
+
+    pub(crate) fn account_id_from_url<'a>(&self, account_url: &'a str) -> Option<&'a str> {
+        let prefix = format!("{}{PRIVATE_ACME_ACCOUNT_PATH}", self.origin);
+        let account_id = account_url.strip_prefix(&prefix)?;
+        (!account_id.is_empty()
+            && account_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
+        .then_some(account_id)
+    }
+
+    pub(crate) fn order_url(&self, order_id: &str) -> String {
+        format!("{}{PRIVATE_ACME_ORDER_PATH}{order_id}", self.origin)
+    }
+
+    pub(crate) fn authorization_url(&self, order_id: &str, dns_name: &str) -> String {
+        format!(
+            "{}{PRIVATE_ACME_AUTHORIZATION_PATH}{order_id}/{dns_name}",
+            self.origin
+        )
+    }
+
+    pub(crate) fn challenge_url(&self, challenge_id: &str) -> String {
+        format!("{}{PRIVATE_ACME_CHALLENGE_PATH}{challenge_id}", self.origin)
     }
 
     pub(crate) fn request_uses_configured_host(&self, headers: &HeaderMap) -> bool {

@@ -225,7 +225,7 @@ pub(super) fn request_target_is_secure(
         && PrivateAcmeServiceConfig::request_path_matches(request.uri(), path)
 }
 
-async fn read_jws_body(request: Request<Body>) -> Result<Vec<u8>, Box<Response>> {
+pub(super) async fn read_jws_body(request: Request<Body>) -> Result<Vec<u8>, Box<Response>> {
     let media_type = request
         .headers()
         .get(header::CONTENT_TYPE)
