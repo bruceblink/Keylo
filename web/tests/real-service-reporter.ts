@@ -9,7 +9,7 @@ export default class RealServiceReporter implements Reporter {
   onTestEnd(test: TestCase, result: TestResult) {
     if (result.status === 'passed') this.passed += 1;
     else this.failed += 1;
-    const stagePattern = /Real-service check failed: (?:OIDC consent callback|OIDC recovery navigation|SMTP account recovery lifecycle|Admin console|Product mode console) at ([a-z0-9_]+)\. Sensitive diagnostics suppressed\./;
+    const stagePattern = /Real-service check failed: (?:OIDC consent callback|OIDC recovery navigation|SMTP account recovery lifecycle|Admin console|Product mode console|Standalone PKI console) at ([a-z0-9_]+)\. Sensitive diagnostics suppressed\./;
     const safeStage = result.errors
       .map((error) => error.message?.match(stagePattern)?.[1])
       .find((stage) => stage !== undefined);

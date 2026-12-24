@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { nextUnusedTotp } from './support/totp';
+import { exercisePrivateCaLifecycle } from './support/private-ca-browser-lifecycle';
 
 const humanAdminUsername = process.env.KEYLO_REAL_HUMAN_ADMIN_USERNAME;
 const humanAdminPassword = process.env.KEYLO_REAL_HUMAN_ADMIN_PASSWORD;
@@ -138,6 +139,7 @@ test('Standalone PKI console completes a live configuration and certificate-stat
     const profileRead = await profileReadPromise;
     expect(profileRead.ok()).toBe(true);
     expect((await profileRead.json()).id).toBe(profile.id);
+    await exercisePrivateCaLifecycle(page, suffix, (next) => { stage = next; });
     await assertPageFitsViewport(page);
 
     stage = 'check_no_general_admin_probes';
