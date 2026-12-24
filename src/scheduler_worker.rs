@@ -102,7 +102,7 @@ impl SchedulerWorker {
         F: FnOnce(SchedulerTaskExecution, ClaimedTask, CancellationToken) -> Fut + Send + 'static,
         Fut: Future<Output = Result<Value, ExecutionFailure>> + Send + 'static,
     {
-        self.run_once_filtered(None, executor).await
+        self.run_once_filtered(None, None, executor).await
     }
 
     /// Claim and execute one task of an exact catalog type.
@@ -119,20 +119,49 @@ impl SchedulerWorker {
         F: FnOnce(SchedulerTaskExecution, ClaimedTask, CancellationToken) -> Fut + Send + 'static,
         Fut: Future<Output = Result<Value, ExecutionFailure>> + Send + 'static,
     {
-        self.run_once_filtered(Some(task_type), executor).await
+        self.run_once_filtered(Some(task_type), None, executor)
+            .await
     }
 
-    async fn run_once_filtered<F, Fut>(
+    /// Claim only renewals for configured issuer, profile and subject bindings.
+    pub async fn run_once_for_renewal_scopes<F, Fut>(
         &self,
-        task_type: Option<&str>,
+        issuers: &[String],
+        profiles: &[String],
+        subjects: &[String],
         executor: F,
     ) -> Result<Option<SchedulerWorkerReport>>
     where
         F: FnOnce(SchedulerTaskExecution, ClaimedTask, CancellationToken) -> Fut + Send + 'static,
         Fut: Future<Output = Result<Value, ExecutionFailure>> + Send + 'static,
     {
-        let claimed = match task_type {
-            Some(task_type) => {
+        self.run_once_filtered(None, Some((issuers, profiles, subjects)), executor)
+            .await
+    }
+
+    async fn run_once_filtered<F, Fut>(
+        &self,
+        task_type: Option<&str>,
+        renewal_scopes: Option<(&[String], &[String], &[String])>,
+        executor: F,
+    ) -> Result<Option<SchedulerWorkerReport>>
+    where
+        F: FnOnce(SchedulerTaskExecution, ClaimedTask, CancellationToken) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<Value, ExecutionFailure>> + Send + 'static,
+    {
+        let claimed = match (task_type, renewal_scopes) {
+            (_, Some((issuers, profiles, subjects))) => {
+                db::claim_next_scheduler_renewal_task(
+                    &self.pool,
+                    &self.worker_id,
+                    self.lease_seconds,
+                    issuers,
+                    profiles,
+                    subjects,
+                )
+                .await?
+            }
+            (Some(task_type), None) => {
                 db::claim_next_scheduler_task_of_type(
                     &self.pool,
                     &self.worker_id,
@@ -141,7 +170,7 @@ impl SchedulerWorker {
                 )
                 .await?
             }
-            None => {
+            (None, None) => {
                 db::claim_next_scheduler_task(&self.pool, &self.worker_id, self.lease_seconds)
                     .await?
             }

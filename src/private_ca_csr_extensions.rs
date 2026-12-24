@@ -11,6 +11,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
 };
 
+use serde::{Deserialize, Serialize};
 use url::Url;
 use x509_parser::{
     asn1_rs::{Any, FromDer, Oid, Tag},
@@ -25,7 +26,8 @@ use x509_parser::{
 use crate::private_ca_csr::{verify_csr, CsrError, VerifiedCertificateRequest};
 
 /// One extension declaration retained from a CSR's ExtensionRequest.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct CsrRequestedExtension {
     pub oid: String,
     pub critical: bool,
@@ -42,7 +44,8 @@ impl CsrRequestedExtension {
 }
 
 /// Basic Constraints requested by a CSR.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct VerifiedCsrBasicConstraints {
     pub is_ca: bool,
     pub path_len_constraint: Option<u32>,
@@ -59,7 +62,8 @@ impl VerifiedCsrBasicConstraints {
 }
 
 /// Normalized, owned extension declarations carried by a verified CSR.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct VerifiedCsrExtensions {
     /// Extension OIDs and critical flags in the order used by the CSR.
     pub extensions: Vec<CsrRequestedExtension>,

@@ -47,10 +47,17 @@ pub struct RenewalCsrSourceResponse {
 }
 
 /// Verified metadata returned to the caller after local policy checks.
-#[derive(Debug)]
 pub struct VerifiedRenewalCsr {
     pub request: VerifiedCertificateRequest,
     pub extensions: CsrRequestedExtensions,
+    der: Vec<u8>,
+}
+
+impl VerifiedRenewalCsr {
+    /// Return the verified public CSR for the issuer request. It is never logged.
+    pub fn der(&self) -> &[u8] {
+        &self.der
+    }
 }
 
 /// Failures at the read-only renewal source boundary.
@@ -168,5 +175,6 @@ fn verify_response(
     Ok(VerifiedRenewalCsr {
         request,
         extensions,
+        der,
     })
 }

@@ -284,6 +284,12 @@ async fn main() -> Result<(), anyhow::Error> {
             #[cfg(not(unix))]
             anyhow::bail!("private CA CRL worker process requires Unix");
         }
+        Some(argument) if argument == "private-ca-renewal-worker" => {
+            #[cfg(unix)]
+            return keylo::private_ca_renewal_worker_process::run_from_environment().await;
+            #[cfg(not(unix))]
+            anyhow::bail!("private CA renewal worker process requires Unix");
+        }
         Some(argument) if argument == "--version" => {
             println!("keylo {}", env!("CARGO_PKG_VERSION"));
             return Ok(());

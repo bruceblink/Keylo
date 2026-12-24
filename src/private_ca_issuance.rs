@@ -252,27 +252,61 @@ pub async fn submit_verified_certificate_issuance(
     pool: &PgPool,
     issuance: &VerifiedCertificateIssuance<'_>,
 ) -> Result<IssuedCertificate, CertificateIssuanceError> {
+    submit_verified_issuance_with_source(pool, issuance, None).await
+}
+
+/// Submit a renewal only while its source remains eligible in the same transaction.
+pub async fn submit_verified_renewal_certificate_issuance(
+    pool: &PgPool,
+    issuance: &VerifiedCertificateIssuance<'_>,
+    source_certificate_id: &str,
+    as_of: NaiveDateTime,
+) -> Result<IssuedCertificate, CertificateIssuanceError> {
+    submit_verified_issuance_with_source(pool, issuance, Some((source_certificate_id, as_of))).await
+}
+
+async fn submit_verified_issuance_with_source(
+    pool: &PgPool,
+    issuance: &VerifiedCertificateIssuance<'_>,
+    source: Option<(&str, NaiveDateTime)>,
+) -> Result<IssuedCertificate, CertificateIssuanceError> {
     validate_verified_certificate_issuance(issuance)?;
     let issuing_ca_sha256 = {
         use sha2::{Digest, Sha256};
         hex::encode(Sha256::digest(&issuance.artifact.chain_der()[1]))
     };
-    db::record_verified_issued_certificate(
-        pool,
-        issuance.sign_request,
-        issuance.verified_request,
-        db::IssuanceValues {
-            serial_number: issuance.signed.serial_number(),
-            certificate_sha256: issuance.signed.certificate_sha256(),
-            not_before: issuance.not_before,
-            not_after: issuance.not_after,
-            expected_profile_type: Some(issuance.policy.profile_type.as_str()),
-            root_sha256: Some(issuance.artifact.metadata().root_sha256()),
-            issuing_ca_sha256: Some(&issuing_ca_sha256),
-        },
-    )
-    .await
-    .map_err(CertificateIssuanceError::Database)
+    let values = db::IssuanceValues {
+        serial_number: issuance.signed.serial_number(),
+        certificate_sha256: issuance.signed.certificate_sha256(),
+        not_before: issuance.not_before,
+        not_after: issuance.not_after,
+        expected_profile_type: Some(issuance.policy.profile_type.as_str()),
+        root_sha256: Some(issuance.artifact.metadata().root_sha256()),
+        issuing_ca_sha256: Some(&issuing_ca_sha256),
+    };
+    let result = match source {
+        Some((id, at)) => {
+            db::private_ca_issuance::record_verified_renewal_issued_certificate(
+                pool,
+                issuance.sign_request,
+                issuance.verified_request,
+                values,
+                id,
+                at,
+            )
+            .await
+        }
+        None => {
+            db::record_verified_issued_certificate(
+                pool,
+                issuance.sign_request,
+                issuance.verified_request,
+                values,
+            )
+            .await
+        }
+    };
+    result.map_err(CertificateIssuanceError::Database)
 }
 
 fn validate_external_request_policy(

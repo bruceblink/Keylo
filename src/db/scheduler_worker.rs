@@ -16,7 +16,7 @@ pub async fn claim_next_scheduler_task(
     worker_id: &str,
     lease_seconds: i64,
 ) -> Result<Option<(SchedulerTaskExecution, SchedulerClaim)>> {
-    claim_next_scheduler_task_filtered(pool, worker_id, lease_seconds, None).await
+    claim_next_scheduler_task_filtered(pool, worker_id, lease_seconds, None, None).await
 }
 
 /// Atomically claim the oldest queued task for one exact task type.
@@ -31,7 +31,30 @@ pub async fn claim_next_scheduler_task_of_type(
     task_type: &str,
 ) -> Result<Option<(SchedulerTaskExecution, SchedulerClaim)>> {
     validate_task_type(task_type)?;
-    claim_next_scheduler_task_filtered(pool, worker_id, lease_seconds, Some(task_type)).await
+    claim_next_scheduler_task_filtered(pool, worker_id, lease_seconds, Some(task_type), None).await
+}
+
+/// Claim a renewal only when its source belongs to one of the configured
+/// issuer/profile/subject bindings. Filtering precedes row locking and claim creation.
+pub async fn claim_next_scheduler_renewal_task(
+    pool: &PgPool,
+    worker_id: &str,
+    lease_seconds: i64,
+    issuers: &[String],
+    profiles: &[String],
+    subjects: &[String],
+) -> Result<Option<(SchedulerTaskExecution, SchedulerClaim)>> {
+    if issuers.len() != profiles.len() || issuers.len() != subjects.len() || issuers.is_empty() {
+        bail!("scheduler_renewal_scope_invalid");
+    }
+    claim_next_scheduler_task_filtered(
+        pool,
+        worker_id,
+        lease_seconds,
+        Some(crate::private_ca_renewal_scheduler::PRIVATE_CA_RENEWAL_TASK_TYPE),
+        Some((issuers, profiles, subjects)),
+    )
+    .await
 }
 
 fn validate_task_type(task_type: &str) -> Result<()> {
@@ -53,6 +76,7 @@ async fn claim_next_scheduler_task_filtered(
     worker_id: &str,
     lease_seconds: i64,
     task_type: Option<&str>,
+    renewal_scopes: Option<(&[String], &[String], &[String])>,
 ) -> Result<Option<(SchedulerTaskExecution, SchedulerClaim)>> {
     if worker_id.trim().is_empty()
         || worker_id.len() > 255
@@ -75,6 +99,14 @@ async fn claim_next_scheduler_task_filtered(
          LEFT JOIN scheduler_claims claim ON claim.task_id = task.id
          WHERE catalog.enabled = TRUE
            AND ($1::text IS NULL OR task.task_type = $1)
+           AND ($2::text[] IS NULL OR EXISTS (
+             SELECT 1 FROM issued_certificates AS cert
+             JOIN certificate_orders AS original ON original.id = cert.order_id
+             JOIN unnest($2::text[], $3::text[], $4::text[]) AS scope(issuer, profile, subject)
+               ON scope.issuer = original.issuer_provider_id AND scope.profile = cert.profile_id
+                 AND scope.subject = cert.subject
+             WHERE cert.id = task.input ->> 'certificate_id'
+           ))
            AND (
              (task.status = 'queued' AND task.available_at <= clock_timestamp() AND
                 (claim.task_id IS NULL OR claim.state IN ('succeeded', 'failed', 'cancelled')
@@ -89,6 +121,9 @@ async fn claim_next_scheduler_task_filtered(
          LIMIT 1",
     )
     .bind(task_type)
+    .bind(renewal_scopes.map(|scope| scope.0))
+    .bind(renewal_scopes.map(|scope| scope.1))
+    .bind(renewal_scopes.map(|scope| scope.2))
     .fetch_optional(&mut *transaction)
     .await?;
     let Some(candidate) = candidate else {

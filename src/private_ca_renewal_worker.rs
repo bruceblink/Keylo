@@ -368,7 +368,7 @@ fn map_renewal_preparation_failure(
 }
 
 #[cfg(unix)]
-fn map_renewal_issuance_failure(error: CertificateIssuanceError) -> ExecutionFailure {
+pub(crate) fn map_renewal_issuance_failure(error: CertificateIssuanceError) -> ExecutionFailure {
     let retryable = match &error {
         CertificateIssuanceError::Database(error) => is_retryable_database_error(error),
         CertificateIssuanceError::SubjectMismatch
@@ -395,7 +395,10 @@ fn map_renewal_issuance_failure(error: CertificateIssuanceError) -> ExecutionFai
 }
 
 #[cfg(unix)]
-fn map_renewal_database_failure(code: &'static str, error: anyhow::Error) -> ExecutionFailure {
+pub(crate) fn map_renewal_database_failure(
+    code: &'static str,
+    error: anyhow::Error,
+) -> ExecutionFailure {
     if is_retryable_database_error(&error) {
         ExecutionFailure::retryable(code, error.to_string())
     } else {
@@ -423,9 +426,14 @@ fn is_retryable_sqlx_error(error: &sqlx::Error) -> bool {
         | sqlx::Error::WorkerCrashed => true,
         sqlx::Error::Database(error) => error
             .code()
-            .is_some_and(|code| code.starts_with("08") || code == "40001" || code == "40P01"),
+            .is_some_and(|code| is_retryable_sqlstate(&code)),
         _ => false,
     }
+}
+
+#[cfg(unix)]
+fn is_retryable_sqlstate(code: &str) -> bool {
+    code.starts_with("08") || matches!(code, "40001" | "40P01")
 }
 
 #[cfg(test)]
@@ -465,6 +473,17 @@ mod tests {
             anyhow::anyhow!("private_ca_renewal_source_revoked"),
         );
         assert!(!stable.retryable);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn renewal_database_sqlstates_classify_transaction_retries() {
+        for code in ["40001", "40P01", "08006"] {
+            assert!(is_retryable_sqlstate(code), "{code}");
+        }
+        for code in ["23505", "55000", "42501"] {
+            assert!(!is_retryable_sqlstate(code), "{code}");
+        }
     }
 
     #[cfg(unix)]

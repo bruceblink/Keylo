@@ -18,6 +18,9 @@ use crate::{
     private_ca_signer::CertificateSignRequest,
 };
 
+#[path = "private_ca_issuance_renewal.rs"]
+mod renewal;
+
 const CERTIFICATE_COLUMNS: &str = "id, tenant_id, organization_id, order_id, trust_domain_id, profile_id, serial_number, certificate_sha256, subject, status, not_before, not_after, created_at, updated_at";
 const EXTERNAL_ISSUANCE_AUDIT_EVENT: &str = "private_ca.certificate.issued";
 const EXTERNAL_ISSUANCE_AUDIT_ACTOR: &str = "private_ca.external_issuer";
@@ -52,6 +55,7 @@ pub async fn record_synthetic_issued_certificate(
             issuing_ca_sha256: None,
         },
         "synthetic",
+        None,
     )
     .await
 }
@@ -68,8 +72,34 @@ pub(crate) async fn record_verified_issued_certificate(
     verified_request: &VerifiedCertificateRequest,
     values: IssuanceValues<'_>,
 ) -> Result<IssuedCertificate> {
-    record_issued_certificate_for_provider(pool, sign_request, verified_request, values, "external")
-        .await
+    record_issued_certificate_for_provider(
+        pool,
+        sign_request,
+        verified_request,
+        values,
+        "external",
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn record_verified_renewal_issued_certificate(
+    pool: &PgPool,
+    sign_request: &CertificateSignRequest,
+    verified_request: &VerifiedCertificateRequest,
+    values: IssuanceValues<'_>,
+    source_certificate_id: &str,
+    as_of: NaiveDateTime,
+) -> Result<IssuedCertificate> {
+    record_issued_certificate_for_provider(
+        pool,
+        sign_request,
+        verified_request,
+        values,
+        "external",
+        Some((source_certificate_id, as_of)),
+    )
+    .await
 }
 
 async fn record_issued_certificate_for_provider(
@@ -78,6 +108,7 @@ async fn record_issued_certificate_for_provider(
     verified_request: &VerifiedCertificateRequest,
     values: IssuanceValues<'_>,
     expected_provider_type: &str,
+    renewal_source: Option<(&str, NaiveDateTime)>,
 ) -> Result<IssuedCertificate> {
     let mut input = IssuanceInput::new(
         sign_request,
@@ -92,7 +123,14 @@ async fn record_issued_certificate_for_provider(
     let mut transaction = pool.begin().await?;
     crate::db::set_global_scope(&mut transaction).await?;
 
+    let source = match renewal_source {
+        Some((id, at)) => Some(renewal::lock_source(&mut transaction, id, at).await?),
+        None => None,
+    };
     let order = load_order(&mut transaction, &input.order_id).await?;
+    if let Some(source) = &source {
+        renewal::validate_target(&mut transaction, source, &order, &input.subject).await?;
+    }
     validate_order_request(&order, &input)?;
     if order.status == "issued" {
         validate_issued_replay_context(
