@@ -541,3 +541,23 @@ cargo test --locked --test private_ca_backup_restore_acceptance -- --ignored --n
 ```
 
 首次测试因临时 CA 默认禁止同主体重复签发而失败。将临时 CA 的 `unique_subject` 设为 `no` 后测试通过。结果只覆盖快照时已提交的数据。外部备份、跨集群和生产恢复，以及快照后的数据仍需独立验收。
+
+### 7.38 本机短时负载与恢复测量
+
+候选 [`206d5a6`](https://github.com/bruceblink/Keylo/commit/206d5a664e63dd7d0bc2c8b474a193d3150b1699) 于 2026-12-25（UTC+08）使用独立 Git 归档和构建目录。环境为 Rust 1.100.1、OpenSSL 3.5.9、PostgreSQL 17.12 和 Redis 8.6.2。专属 Compose 项目 `keylo-load-3fe12d83aff0cfef` 的数据库、Redis 和 Standalone Admin 服务使用回环端口 `61642`、`61639` 和 `61640`。
+
+先运行 `scripts/check_runtime_candidate.py`，100 次健康请求和安全检查通过。此前两轮使用 Standalone PKI 时，通用探针因该模式未开放 `/metrics` 而失败。改用支持该探针的 Standalone Admin 后，探针与负载测量通过。健康请求的 p50、p95 和最大耗时分别为 5.740、6.055 和 15.828 ms。
+
+负载使用 8 个线程，每线程每秒最多 10 次请求。各线程按固定顺序访问三个路径，每次新建 HTTP TCP 连接。实际运行 30.63 秒，共 2263 次请求，平均每秒 73.89 次。各路径均返回预期状态。
+
+| 路径 | 状态码 | 数量 | p50 / p95 / p99 / 最大值（ms） |
+| --- | --- | ---: | --- |
+| `/readyz` | 200 | 754 | 8.944 / 14.578 / 20.097 / 36.172 |
+| `/v1/platform/mode` | 200 | 755 | 6.467 / 11.359 / 12.734 / 25.428 |
+| `/protected` | 401 | 754 | 0.680 / 5.726 / 7.077 / 10.756 |
+
+约每秒采集一次 Keylo 的 `ps` CPU 百分比、RSS 和数据库连接与锁等待数。采样间隔包含命令执行时间。CPU 是 `ps` 的进程统计值。CPU 采样最大值为 62.4%，RSS 为 38000 KiB。数据库连接基线为 2，采样峰值为 3，锁等待采样峰值为 0。采样可能遗漏短时等待，未测量连接池获取耗时。
+
+暂停专属 PostgreSQL 容器后，`/readyz` 返回 503。恢复容器后返回 200。恢复操作和探测共 91.876 ms。暂停专属 Redis 后，PING 失败。恢复后 PING 成功。恢复操作和 PING 共 163.649 ms。Redis 测试只验证服务连接，未验证 Keylo 业务恢复或撤销事件传播。专属容器、卷、网络和进程已清理。
+
+本次短时 HTTP 测量未覆盖 TLS 握手、签发、续期、撤销、持续运行或生产 RPO/RTO。结果不定义产品 SLA。

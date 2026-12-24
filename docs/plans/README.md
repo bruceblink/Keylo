@@ -2,6 +2,8 @@
 
 ## 当前执行状态（源码 `9569286`）
 
+候选 `206d5a6` 的本机短时负载和 PostgreSQL 恢复测量见[验收矩阵 §7.38](07-t7-product-acceptance-matrix.md#738-本机短时负载与恢复测量)。Redis 测试仅验证 PING 恢复。生产目标和持续运行仍需验收。
+
 提交 [`9569286`](https://github.com/bruceblink/Keylo/commit/9569286fde0224848ee9f4474b480891f95d92a9) 的私有 CA 同集群快照恢复演练通过 1/1。恢复后停用的 issuer 被拒绝，替代 issuer 可以签发和撤销。结果只覆盖快照时已提交的数据。详见[验收矩阵 §7.37](07-t7-product-acceptance-matrix.md#737-私有-ca-快照恢复演练)。
 
 提交 [`0a1fad4`](https://github.com/bruceblink/Keylo/commit/0a1fad4e324c2ac574d4033c1b8e6c15afe9857b) 的证书与 CRL 时间边界测试 17 项通过，1 项 ignored 未执行。跨主机时钟偏差仍需验收。详见[验收矩阵 §7.36](07-t7-product-acceptance-matrix.md#736-证书与-crl-时间边界测试)。
