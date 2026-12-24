@@ -20,6 +20,24 @@ use super::{order_support, test_ca::TestCa};
 mod client_certificate_verification;
 use client_certificate_verification::verify_client_certificate;
 
+pub(super) fn verify_certificate_for_client(
+    test_root: &Path,
+    chain_pem: &str,
+    client_key: &Path,
+    dns_name: &str,
+) -> Result<()> {
+    verify_client_certificate(test_root, chain_pem, client_key, dns_name)
+}
+
+pub(crate) struct IssuedCertificateEvidence {
+    pub(crate) order_id: String,
+    pub(crate) certificate_pem: String,
+    pub(crate) certificate_sha256: String,
+    pub(crate) public_key_sha256: String,
+    pub(crate) serial_number: String,
+    pub(crate) client_key: PathBuf,
+}
+
 pub(crate) struct RealIssuanceContext<'a> {
     pub(crate) admin_pool: &'a PgPool,
     pub(crate) runtime_pool: &'a PgPool,
@@ -34,7 +52,18 @@ pub(crate) struct RealIssuanceContext<'a> {
     pub(crate) signing_ca: &'a TestCa,
 }
 
-pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<()> {
+pub(super) struct SignerProcessConfig<'a> {
+    pub(super) socket_path: &'a Path,
+    pub(super) policy_json: &'a str,
+    pub(super) issuer_provider_id: &'a str,
+    pub(super) root_sha256: &'a str,
+    pub(super) signing_ca: &'a TestCa,
+    pub(super) issuer_certificate: &'a Path,
+    pub(super) issuer_key: &'a Path,
+    pub(super) issue_response_delay_ms: u64,
+}
+
+pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<IssuedCertificateEvidence> {
     let RealIssuanceContext {
         admin_pool,
         runtime_pool,
@@ -52,7 +81,8 @@ pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<()> {
         .url()
         .rsplit('/')
         .next()
-        .context("order URL has no ID")?;
+        .context("order URL has no ID")?
+        .to_owned();
     let account_id = account
         .id()
         .rsplit('/')
@@ -64,7 +94,7 @@ pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<()> {
         runtime_pool,
         &setup.trust_domain_id,
         account_id,
-        order_id,
+        &order_id,
         &verified_csr,
     )
     .await?;
@@ -72,22 +102,25 @@ pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<()> {
         runtime_pool,
         &setup.trust_domain_id,
         account_id,
-        order_id,
+        &order_id,
         &verified_csr,
     )
     .await?;
     let socket_path = signing_ca.socket_path().clone();
     let (_root_der, _issuer_der, issuer_certificate, issuer_key) =
         signing_ca.issuer_provider_files();
-    let signer_process = start_signer_process(
-        &socket_path,
-        &policy.to_config_json()?,
-        &setup.issuer_provider_id,
-        &signing_ca.root_sha256()?,
+    let policy_json = policy.to_config_json()?;
+    let root_sha256 = signing_ca.root_sha256()?;
+    let signer_process = start_signer_process(SignerProcessConfig {
+        socket_path: &socket_path,
+        policy_json: &policy_json,
+        issuer_provider_id: &setup.issuer_provider_id,
+        root_sha256: &root_sha256,
         signing_ca,
-        &issuer_certificate,
-        &issuer_key,
-    )
+        issuer_certificate: &issuer_certificate,
+        issuer_key: &issuer_key,
+        issue_response_delay_ms: 11_000,
+    })
     .await?;
     verify_wrong_csr_rejected(
         client,
@@ -154,18 +187,34 @@ pub(crate) async fn run(context: RealIssuanceContext<'_>) -> Result<()> {
         account_id,
         root_sha256: &signing_ca.root_sha256()?,
     })
-    .await
+    .await?;
+    let certificate =
+        db::get_private_acme_certificate(admin_pool, &setup.trust_domain_id, account_id, &order_id)
+            .await?
+            .context("first issued ACME certificate was not persisted")?;
+    Ok(IssuedCertificateEvidence {
+        order_id,
+        certificate_pem,
+        certificate_sha256: certificate.certificate_sha256,
+        public_key_sha256: certificate.public_key_sha256,
+        serial_number: certificate.serial_number,
+        client_key,
+    })
 }
 
-async fn start_signer_process(
-    socket_path: &Path,
-    policy_json: &str,
-    issuer_provider_id: &str,
-    root_sha256: &str,
-    signing_ca: &TestCa,
-    issuer_certificate: &Path,
-    issuer_key: &Path,
+pub(super) async fn start_signer_process(
+    config: SignerProcessConfig<'_>,
 ) -> Result<RunningSignerProcess> {
+    let SignerProcessConfig {
+        socket_path,
+        policy_json,
+        issuer_provider_id,
+        root_sha256,
+        signing_ca,
+        issuer_certificate,
+        issuer_key,
+        issue_response_delay_ms,
+    } = config;
     let (root_der, issuer_der, _, _) = signing_ca.issuer_provider_files();
     let child =
         std::process::Command::new(env!("CARGO_BIN_EXE_private_acme_openssl_signer_process"))
@@ -179,7 +228,7 @@ async fn start_signer_process(
             .arg(issuer_certificate)
             .arg(issuer_key)
             .arg(signing_ca.path("private-artifacts"))
-            .arg("11000")
+            .arg(issue_response_delay_ms.to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .spawn()?;
@@ -197,7 +246,7 @@ async fn start_signer_process(
     Ok(child)
 }
 
-struct RunningSignerProcess {
+pub(super) struct RunningSignerProcess {
     child: Option<Child>,
 }
 
@@ -209,7 +258,7 @@ impl RunningSignerProcess {
             .try_wait()
     }
 
-    async fn wait(mut self) -> Result<ExitStatus> {
+    pub(super) async fn wait(mut self) -> Result<ExitStatus> {
         let mut child = self
             .child
             .take()
@@ -446,7 +495,7 @@ async fn verify_certificate_response(
     Ok(())
 }
 
-fn create_client_csr(test_root: &Path, dns_name: &str) -> Result<(Vec<u8>, PathBuf)> {
+pub(super) fn create_client_csr(test_root: &Path, dns_name: &str) -> Result<(Vec<u8>, PathBuf)> {
     let directory = test_root.parent().context("TLS root has no directory")?;
     let suffix = Uuid::new_v4().simple().to_string();
     let key_path = directory.join(format!("acme-client-{suffix}.key.pem"));

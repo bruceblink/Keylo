@@ -30,6 +30,8 @@ use test_ca::TestCa;
 mod real_issuance;
 #[path = "private_acme_staged_http_rejections.rs"]
 mod rejection_cases;
+#[path = "private_acme_renewal_acceptance.rs"]
+mod renewal_acceptance;
 
 const ACME_TEST_TIMEOUT: Duration = Duration::from_secs(45);
 
@@ -226,7 +228,7 @@ async fn exercise_staged_client_flow(context: StagedFlowContext<'_>) -> Result<(
     let mut order = account.new_order(&NewOrder::new(&identifiers)).await?;
     ensure!(order.url() == order_url);
     verify_client_order(&mut order, &dns, &good_name).await?;
-    real_issuance::run(real_issuance::RealIssuanceContext {
+    let first_certificate = real_issuance::run(real_issuance::RealIssuanceContext {
         admin_pool,
         runtime_pool,
         setup,
@@ -238,6 +240,19 @@ async fn exercise_staged_client_flow(context: StagedFlowContext<'_>) -> Result<(
         dns_name: &good_name,
         test_root,
         signing_ca,
+    })
+    .await?;
+    renewal_acceptance::run(renewal_acceptance::Context {
+        admin_pool,
+        runtime_pool,
+        setup,
+        account: &account,
+        previous_order: &mut order,
+        dns: &dns,
+        dns_name: &good_name,
+        test_root,
+        signing_ca,
+        first_certificate: &first_certificate,
     })
     .await?;
 

@@ -162,7 +162,8 @@ impl OpenSslAcmeSigner {
         fs::write(&extensions_path, extensions).map_err(|_| SignerBoundaryError::Unavailable)?;
         fs::set_permissions(&extensions_path, fs::Permissions::from_mode(0o600))
             .map_err(|_| SignerBoundaryError::Unavailable)?;
-        let serial = (10_000_i64 + attempt).to_string();
+        let serial_digest = hex::encode(Sha256::digest(policy.admission_id().as_bytes()));
+        let serial = format!("0x{}", &serial_digest[..32]);
         let output = Command::new("openssl")
             .args([
                 "x509",
@@ -367,20 +368,25 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let signer = Arc::new(OpenSslAcmeSigner::new(&arguments)?);
     let listener = bind_private_socket(&arguments.socket)?;
     let result = async {
-        let _lost_issue_ack = serve_acme_certificate_request_one_for_user(
+        let issue_result = serve_acme_certificate_request_one_for_user(
             &listener,
             &arguments.policy,
             signer.clone(),
             arguments.expected_uid,
         )
         .await;
-        serve_acme_certificate_request_one_for_user(
-            &listener,
-            &arguments.policy,
-            signer.clone(),
-            arguments.expected_uid,
-        )
-        .await?;
+        if arguments.issue_response_delay_ms > 0 {
+            let _lost_issue_ack = issue_result;
+            serve_acme_certificate_request_one_for_user(
+                &listener,
+                &arguments.policy,
+                signer.clone(),
+                arguments.expected_uid,
+            )
+            .await?;
+        } else {
+            issue_result?;
+        }
         serve_acme_certificate_request_one_for_user(
             &listener,
             &arguments.policy,
