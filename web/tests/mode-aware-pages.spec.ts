@@ -5,7 +5,7 @@ const modes = [
     mode: 'standalone-admin',
     label: 'Standalone Admin',
     unavailable: '租户自助',
-    reason: 'Not part of this standalone mode'
+    reason: 'Not a standard module in this mode; compatibility API routes require an active organization context and authorization'
   },
   {
     mode: 'standalone-iam',
@@ -82,7 +82,11 @@ for (const mode of modes) {
     await expect(page.getByRole('heading', { name: '管理控制台' })).toBeVisible();
     await expect(page.getByLabel('当前运行模式')).toHaveText(mode.label);
     await expect(page.getByRole('button', { name: `${mode.unavailable}模块不可用` })).toBeDisabled();
-    expect(await page.getByTitle(mode.reason).count()).toBeGreaterThan(0);
+    if (mode.mode === 'standalone-admin') {
+      await expect(page.getByText('租户自助请求需有效组织范围和成员身份')).toBeVisible();
+    } else {
+      await expect(page.getByRole('button', { name: `${mode.unavailable}模块不可用` })).toHaveAttribute('title', mode.reason);
+    }
   });
 
   test(`account center displays ${mode.mode} boundaries`, async ({ page }) => {
@@ -92,7 +96,46 @@ for (const mode of modes) {
     await expect(page.getByRole('heading', { name: '账户中心' })).toBeVisible();
     await expect(page.getByLabel('当前运行模式')).toHaveText(mode.label);
     await expect(page.getByRole('button', { name: `${mode.unavailable}模块不可用` })).toBeDisabled();
-    expect(await page.getByTitle(mode.reason).count()).toBeGreaterThan(0);
+    if (mode.mode === 'standalone-admin') {
+      await expect(page.getByText('租户自助请求需有效组织范围和成员身份')).toBeVisible();
+    } else {
+      await expect(page.getByRole('button', { name: `${mode.unavailable}模块不可用` })).toHaveAttribute('title', mode.reason);
+    }
+  });
+}
+
+for (const mode of ['standalone-admin', 'standalone-iam', 'standalone-pki', 'saas-platform']) {
+  test(`mode guidance distinguishes compatibility APIs in ${mode}`, async ({ page }) => {
+    await page.route('**/v1/platform/mode', async (route) => {
+      const response = manifest(mode, 'Not part of this standalone mode');
+      if (mode === 'saas-platform') {
+        for (const module of response.modules) {
+          if (['tenant-self-service', 'scheduler', 'entitlements', 'quota'].includes(module.key)) {
+            module.enabled = true;
+            module.state = 'enabled';
+          }
+        }
+      }
+      await route.fulfill({ json: response });
+    });
+    await page.goto('/setup/admin/');
+    const compatibility = mode === 'standalone-admin' || mode === 'standalone-iam';
+    for (const label of ['租户自助', '持久任务', '产品权益', '用量配额']) {
+      const row = page.getByRole('listitem').filter({ has: page.getByText(label, { exact: true }) });
+      if (mode === 'saas-platform') {
+        await expect(row.getByLabel(`${label}状态`)).toHaveText('已启用');
+      } else {
+        await expect(row.getByRole('button', { name: `${label}模块不可用` })).toBeDisabled();
+      }
+      if (compatibility) {
+        await expect(row.getByText('兼容 API 仍按身份和权限处理请求。')).toBeVisible();
+        if (label === '租户自助') {
+          await expect(row.getByText('租户自助请求需有效组织范围和成员身份')).toBeVisible();
+        }
+      } else {
+        await expect(row.getByText('兼容 API 仍按身份和权限处理请求。')).toHaveCount(0);
+      }
+    }
   });
 }
 

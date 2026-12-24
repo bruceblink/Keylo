@@ -157,7 +157,13 @@ test('shared frontend shell continues to render the setup status page', async ({
               key: 'scheduler',
               state: 'unavailable',
               enabled: false,
-              message: 'distributed scheduler catalog is not implemented'
+              message: 'Not a standard module in this mode; compatibility API routes remain subject to authorization'
+            },
+            {
+              key: 'tenant-self-service',
+              state: 'unavailable',
+              enabled: false,
+              message: 'Not a standard module in this mode; compatibility API routes require an active organization context and authorization'
             }
           ],
           dependencies: [
@@ -169,7 +175,7 @@ test('shared frontend shell continues to render the setup status page', async ({
             {
               key: 'scheduler-catalog',
               available: false,
-              message: 'distributed scheduler catalog is not implemented'
+              message: 'Not a standard module dependency; compatibility API routes remain subject to authorization'
             }
           ]
         },
@@ -190,6 +196,9 @@ test('shared frontend shell continues to render the setup status page', async ({
   await expect(page.getByText('持久任务', { exact: true })).toBeVisible();
   await expect(page.getByLabel('认证与登录状态')).toHaveText('已启用');
   await expect(page.getByLabel('持久任务状态')).toHaveText('不可用');
+  await expect(page.getByText(/Not a standard module in this mode; compatibility API routes/)).toHaveCount(2);
+  await expect(page.getByText(/compatibility API routes require an active organization context/)).toBeVisible();
+  await expect(page.getByText(/Not a standard module dependency; compatibility API routes/)).toBeVisible();
   await expect(page.getByLabel('PostgreSQL状态')).toHaveText('可用');
   await expect(page.getByLabel('任务目录状态')).toHaveText('不可用');
 });

@@ -172,6 +172,15 @@ async fn tenant_self_service_derives_scope_and_limits_updates() -> Result<()> {
             .await;
         assert_eq!(invalid_fields.status_code(), 422);
 
+        verify_standalone_compatibility(
+            &database_url,
+            &owner_a_token,
+            &member_a_token,
+            &platform_token,
+            &tenant_a,
+        )
+        .await?;
+
         let mut audit = pool.begin().await?;
         db::set_global_scope(&mut audit).await?;
         let details: Vec<String> = sqlx::query_scalar(
@@ -195,6 +204,70 @@ async fn tenant_self_service_derives_scope_and_limits_updates() -> Result<()> {
     role_cleanup?;
     database_cleanup?;
     result
+}
+
+async fn verify_standalone_compatibility(
+    database_url: &str,
+    owner_token: &str,
+    member_token: &str,
+    platform_token: &str,
+    tenant_id: &str,
+) -> Result<()> {
+    use keylo::{config::KeyloMode, startup};
+
+    for mode in [KeyloMode::StandaloneAdmin, KeyloMode::StandaloneIam] {
+        let mut config = support::test_config(database_url);
+        config.mode = mode;
+        let app = startup::init_app_router_with_db_and_admin(
+            config,
+            database_url,
+            support::ADMIN_CLIENT_ID,
+            support::ADMIN_CLIENT_SECRET,
+        )
+        .await?;
+        let server = axum_test::TestServer::new(app);
+        for path in [
+            "/v1/admin/scheduler/catalog",
+            "/v1/admin/entitlements",
+            "/v1/admin/quotas",
+        ] {
+            assert_eq!(server.get(path).await.status_code(), 401);
+            let response = server
+                .get(path)
+                .add_header("Authorization", format!("Bearer {platform_token}"))
+                .await;
+            assert_eq!(response.status_code(), 200);
+        }
+        assert_eq!(server.get("/v1/tenant/self").await.status_code(), 401);
+        for (token, expected) in [
+            (owner_token, 200),
+            (member_token, 200),
+            (platform_token, 403),
+        ] {
+            let response = server
+                .get("/v1/tenant/self")
+                .add_header("Authorization", format!("Bearer {token}"))
+                .await;
+            assert_eq!(response.status_code(), expected);
+            if expected == 200 {
+                assert_eq!(response.json::<Value>()["data"]["id"], tenant_id);
+            }
+        }
+        let denied = server
+            .patch("/v1/tenant/self")
+            .add_header("Authorization", format!("Bearer {member_token}"))
+            .json(&json!({"name": "member cannot update"}))
+            .await;
+        assert_eq!(denied.status_code(), 403);
+        let updated = server
+            .patch("/v1/tenant/self")
+            .add_header("Authorization", format!("Bearer {owner_token}"))
+            .json(&json!({"name": "Standalone compatibility"}))
+            .await;
+        assert_eq!(updated.status_code(), 200);
+        assert_eq!(updated.json::<Value>()["data"]["id"], tenant_id);
+    }
+    Ok(())
 }
 
 async fn tenant_count_with_scope(

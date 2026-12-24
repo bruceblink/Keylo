@@ -42,7 +42,12 @@ test('Standalone PKI console completes a live configuration and certificate-stat
     await expect(page.getByRole('heading', { name: '私有 CA 控制台' })).toBeVisible();
     await expect(page.getByLabel('Admin Client ID')).toHaveCount(0);
     await expect(page.getByLabel('当前运行模式')).toHaveText('Standalone PKI');
+    await expect(page.getByText('兼容 API 仍按身份和权限处理请求。')).toHaveCount(0);
     await assertPageFitsViewport(page);
+
+    for (const path of ['/v1/admin/scheduler/catalog', '/v1/admin/entitlements', '/v1/admin/quotas', '/v1/tenant/self']) {
+      expect((await request.get(path)).status()).toBe(404);
+    }
 
     stage = 'reject_unauthenticated_private_ca_write';
     const unauthenticated = await request.post('/v1/admin/private-ca/trust-domains', {

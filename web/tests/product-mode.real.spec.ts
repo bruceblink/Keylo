@@ -44,6 +44,12 @@ test('Product mode console enforces live module boundaries', async ({ page, requ
       if (iam) await expect(page.getByRole('button', { name: `${label}模块不可用` })).toBeDisabled();
       else await expect(page.getByLabel(`${label}状态`)).toHaveText('已启用');
     }
+    if (iam) {
+      for (const label of ['租户自助', '持久任务', '产品权益', '用量配额']) {
+        const row = page.getByRole('listitem').filter({ has: page.getByText(label, { exact: true }) });
+        await expect(row.getByText('兼容 API 仍按身份和权限处理请求。')).toBeVisible();
+      }
+    }
     const dimensions = await page.evaluate(() => ({
       width: document.documentElement.clientWidth,
       content: document.documentElement.scrollWidth
@@ -83,12 +89,16 @@ test('Product mode console enforces live module boundaries', async ({ page, requ
       expect(response.status()).toBe(iam ? 404 : 200);
       if (!iam) expect((await response.json()).success).toBe(true);
     }
+    for (const path of ['/v1/admin/scheduler/catalog', '/v1/admin/entitlements', '/v1/admin/quotas']) {
+      const anonymous = await request.get(path);
+      expect(anonymous.status()).toBe(401);
+      const response = await request.get(path, { headers });
+      expect(response.status()).toBe(200);
+      expect((await response.json()).success).toBe(true);
+    }
+    expect((await request.get('/v1/tenant/self')).status()).toBe(401);
+    expect((await request.get('/v1/tenant/self', { headers })).status()).toBe(403);
     if (!iam) {
-      for (const path of ['/v1/admin/scheduler/catalog', '/v1/admin/entitlements', '/v1/admin/quotas']) {
-        const response = await request.get(path, { headers });
-        expect(response.status()).toBe(200);
-        expect((await response.json()).success).toBe(true);
-      }
       // Platform identity has no signed tenant context for tenant-local data.
       const tenant = await request.get('/v1/tenant/quotas', { headers });
       expect(tenant.status()).toBe(403);

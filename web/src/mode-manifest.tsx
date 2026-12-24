@@ -136,6 +136,31 @@ function modeModuleStatus(module: SetupModeModule): string {
   return module.enabled ? '已启用' : '不可用';
 }
 
+// These modes retain authorized compatibility routes for these modules.
+function hasCompatibilityRoutes(mode: string, key: string): boolean {
+  return (mode === 'standalone-admin' || mode === 'standalone-iam')
+    && ['tenant-self-service', 'scheduler', 'entitlements', 'quota'].includes(key);
+}
+
+export function setupModeModuleMessage(mode: string, module: SetupModeModule): string {
+  if (module.enabled || !hasCompatibilityRoutes(mode, module.key)) return module.message;
+  const guidance = '此模式未将该功能列为标准模块。兼容 API 仍按身份和权限处理请求。';
+  return module.key === 'tenant-self-service'
+    ? `${guidance} 租户自助请求需有效组织范围和成员身份，修改还需委派管理权限及适用的 MFA 验证。`
+    : guidance;
+}
+
+function hasCompatibilityDependency(mode: string, key: string): boolean {
+  return (mode === 'standalone-admin' || mode === 'standalone-iam')
+    && ['scheduler-catalog', 'entitlement-engine', 'quota-store'].includes(key);
+}
+
+export function setupModeDependencyMessage(mode: string, dependency: SetupModeDependency): string {
+  return !dependency.available && hasCompatibilityDependency(mode, dependency.key)
+    ? '此模式未将其列为标准模块依赖。相关兼容 API 仍按身份和权限处理请求。'
+    : dependency.message;
+}
+
 export function RuntimeModePanel({ state }: { state: RuntimeModeState }) {
   const { manifest, loading, error, reload } = state;
   const modeName = setupModeLabel(manifest?.mode);
@@ -188,11 +213,12 @@ export function RuntimeModePanel({ state }: { state: RuntimeModeState }) {
             <ul className="runtime-mode-list">
               {manifest.modules.map((module) => {
                 const label = setupModeModuleLabel(module.key);
+                const compatibility = !module.enabled && hasCompatibilityRoutes(manifest.mode, module.key);
                 return (
                   <li key={module.key} className={module.enabled ? '' : 'runtime-mode-unavailable'}>
                     <div>
                       <strong>{label}</strong>
-                      <span>{module.message}</span>
+                      <span>{setupModeModuleMessage(manifest.mode, module)}</span>
                     </div>
                     {module.enabled ? (
                       <span
@@ -206,7 +232,7 @@ export function RuntimeModePanel({ state }: { state: RuntimeModeState }) {
                         type="button"
                         className="secondary runtime-mode-disabled-entry"
                         disabled
-                        title={module.message}
+                        title={compatibility ? '兼容 API 仍按身份和权限处理请求。' : module.message}
                         aria-label={`${label}模块不可用`}
                       >
                         {label}（不可用）
@@ -226,7 +252,7 @@ export function RuntimeModePanel({ state }: { state: RuntimeModeState }) {
                   <li key={dependency.key} className={dependency.available ? '' : 'runtime-mode-unavailable'}>
                     <div>
                       <strong>{label}</strong>
-                      <span>{dependency.message}</span>
+                      <span>{setupModeDependencyMessage(manifest.mode, dependency)}</span>
                     </div>
                     <span
                       className={`badge ${dependency.available ? 'setup-mode-enabled' : 'setup-mode-unavailable'}`}
