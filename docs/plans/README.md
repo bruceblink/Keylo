@@ -1,10 +1,10 @@
 # 开发计划入口
 
-## 最新执行状态（截至 2026-12-24，已提交源码基线 `7ff34aa`）
+## 最新执行状态（截至 2026-12-24，已提交源码基线 `e95ff32`）
 
-`7ff34aa` 已提交并推送 D3-A。独立本机验收通过。真实 ACME 目录仍只公布账户能力。签发、续期和撤销尚未实现。D3-B 的独立切片已开始。当前先在同一事务内复核授权并写入订单绑定的 CSR 摘要。完全相同的 CSR 重试返回原记录。不同 CSR 被拒绝。当前步骤不调用 signer，也不增加 HTTP 路由。
+`7ff34aa` 已提交并推送 D3-A。独立本机验收通过。`e95ff32` 已提交并推送 D3-B 首步。它在同一事务内复核准入并写入订单绑定的 CSR 摘要。相同 CSR 重试返回原记录，不同 CSR 被拒绝。首步不调用 signer，也不增加 HTTP 路由。下一项是绑定到该准入记录的受限 ACME signer 边界和可恢复调用。真实 ACME 目录仍只公布账户能力。签发、续期和撤销尚未实现。
 
-`cc7e497` 打包 CI 和 `f4ea1a0` 原生 Linux AMD64 主 CI 均通过。`7ff34aa` 的原生 Linux 主 CI run [51490405029](https://github.com/bruceblink/Keylo/actions/runs/51490405029) 在本记录时仍在运行。Production Compose job [159124765151](https://github.com/bruceblink/Keylo/actions/runs/51490405029/job/159124765151) 于 02:29:06 UTC 通过。Security Audit 也已通过。独立 K1.1 run [51490405006](https://github.com/bruceblink/Keylo/actions/runs/51490405006) 已于 02:22:55 UTC 通过。后续顺序、验收命令、拒绝条件和回退范围见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。T7 和 K11 的外部证据边界也在该计划中单列。
+`cc7e497` 打包 CI 和 `f4ea1a0` 原生 Linux AMD64 主 CI 均通过。`e95ff32` 主 CI run [51494089533](https://github.com/bruceblink/Keylo/actions/runs/51494089533) 在本记录时仍在运行，Security Audit 已通过。独立 K1.1 run [51494089677](https://github.com/bruceblink/Keylo/actions/runs/51494089677) 于 02:46:56 UTC 通过。后续顺序、验收命令、拒绝条件和回退范围见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。T7 和 K11 的外部证据边界也在该计划中单列。
 
 下方固定日期的审查基线和旧标题属于历史快照，不表示当前源码基线或阶段状态。
 

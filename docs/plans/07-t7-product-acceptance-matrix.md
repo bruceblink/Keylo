@@ -248,3 +248,12 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 - 提交 [`7ff34aa`](https://github.com/bruceblink/Keylo/commit/7ff34aaccb8e5268de4e5251cc3dcbf0093baf1e) 已推送。`cargo test --locked --test private_acme_finalize_csr` 为 5/5。[预检验收脚本](../../scripts/private_acme_finalize_preflight_acceptance.sh)运行[PostgreSQL 验收测试](../../tests/private_acme_finalize_preflight_acceptance.rs)，使用 PostgreSQL 17.12（端口 `61555`）通过 1/1。
 - 同一 11 文件隔离归档还通过 D2-C 回归：HTTPS 测试 2/2、Keylo 正常进程测试 1/1，PostgreSQL 端口 `61572`。D2-B 回归 1/1，PostgreSQL 端口 `61655`。`cargo fmt --all -- --check`、严格 Clippy、workspace 全目标检查、全目标 build 和安全审计通过。审计保留既有 `chrono` 维护提示。清理检查通过。
 - `7ff34aa` 的主 Linux CI run [51490405029](https://github.com/bruceblink/Keylo/actions/runs/51490405029) 在本记录时仍在运行。Production Compose job [159124765151](https://github.com/bruceblink/Keylo/actions/runs/51490405029/job/159124765151) 于 02:29:06 UTC 通过。rootfs 检查、两种打包镜像核验以及 Compose 启动和重启均通过。Security Audit job 已成功。独立 K1.1 run [51490405006](https://github.com/bruceblink/Keylo/actions/runs/51490405006) 于 02:22:55 UTC 成功。主 CI 尚无终态。上述本机验收不启用签名，不增加 ACME HTTP 路由，也不代表证书签发或交付已完成。
+
+### 7.14 D3-B 订单绑定 CSR 摘要（提交 `e95ff32`）
+
+- 提交 [`e95ff321b64534c9c6a1b52ca40ee09a5aabdfaa`](https://github.com/bruceblink/Keylo/commit/e95ff321b64534c9c6a1b52ca40ee09a5aabdfaa) 已提交并推送。`main` 与 `origin/main` 均指向该提交，没有领先或落后提交。`scripts/private_acme_finalize_record_acceptance.sh` 使用 PostgreSQL 17.12（端口 `63476`）运行[`private_acme_finalize_record_acceptance`](../../tests/private_acme_finalize_record_acceptance.rs)，结果为 1/1。
+- 验收覆盖相同 CSR 重试返回原记录、相同 CSR 并发和不同 CSR 并发、数据库真实提交点被测试触发器拒绝后重试、无 scope 的非 superuser 运行角色隐藏、拒绝旧版非协议订单、过期和停用状态、迁移重复执行两次以及没有新增签发记录或审计记录。测试清理通过。本切片只完成准入记录和订单绑定 CSR 摘要，不调用 signer，也不增加 HTTP 路由。
+- 同一独立复核归档还通过 D3-A PostgreSQL 17.12（端口 `63378`）1/1 和 CSR 单测 5/5。D2-C PostgreSQL 17.12（端口 `63400`）HTTPS 测试 2/2、正常 Keylo 进程测试 1/1。D2-B PostgreSQL 17.12（端口 `63390`）1/1。格式、严格 Clippy、全目标检查、全目标构建和 `cargo audit` 均通过。审计仅保留现有 `chrono 0.4.44` unmaintained 提示。没有新增依赖。
+- `e95ff32` 主 CI run [51494089533](https://github.com/bruceblink/Keylo/actions/runs/51494089533) 在本记录时仍在运行，Security Audit 已成功。独立 K1.1 run [51494089677](https://github.com/bruceblink/Keylo/actions/runs/51494089677) 于 02:46:56 UTC 成功。CI 验收结果待终态。
+
+后续监测确认旧 `7ff34aa` 主 CI run [51490405029](https://github.com/bruceblink/Keylo/actions/runs/51490405029) 于 02:44:29 UTC 终态为 cancelled。Run Tests 步骤 12 取消，步骤 13–22 未执行。Production Compose、Security Audit、Integration Examples 和独立 K1.1 均成功。该终态补充旧快照状态，不改写第 7.13 节记录时的状态。
