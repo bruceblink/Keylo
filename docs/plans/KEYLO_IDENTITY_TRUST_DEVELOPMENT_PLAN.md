@@ -6,6 +6,8 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
+提交 [`69458a4`](https://github.com/bruceblink/Keylo/commit/69458a4d70d2b7be98d6f9c986610e3f9ae5455a) 已完成外部 ACME 客户端 HTTP-01 本机切片。独立 `keylo external-acme` 命令支持显式目录和信任配置、外部 CSR、公开链输出、持久订单恢复与续期。默认关闭。真实测试 CA 的签发、恢复和续期通过。详见[验收矩阵 §7.42](07-t7-product-acceptance-matrix.md#742-外部-acme-客户端本机验收)和[操作说明](../operations/EXTERNAL_ACME_CLIENT.md)。生产 CA、公网域名、DNS-01 与证书自动部署仍需验收。
+
 提交 [`9569286`](https://github.com/bruceblink/Keylo/commit/9569286fde0224848ee9f4474b480891f95d92a9) 的私有 CA 同集群快照恢复演练通过 1/1。结果只覆盖快照时已提交的数据。详见[验收矩阵 §7.37](07-t7-product-acceptance-matrix.md#737-私有-ca-快照恢复演练)。
 
 提交 [`0a1fad4`](https://github.com/bruceblink/Keylo/commit/0a1fad4e324c2ac574d4033c1b8e6c15afe9857b) 的证书与 CRL 时间边界测试 17 项通过，1 项 ignored 未执行。跨主机时钟偏差仍需验收。详见[验收矩阵 §7.36](07-t7-product-acceptance-matrix.md#736-证书与-crl-时间边界测试)。
@@ -463,7 +465,7 @@ IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙�
 | T5 worker 进程 | **CRL 进程切片完成本机验收** | 独立 CLI 默认关闭，显式启用后复用 CRL signer-client worker。进程验收 2/2，详见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)。 | T5.46 可信根绑定和 CSR 来源预检已分别验收。完整来源与签发接线、结果查询及 renewal 进程仍未完成。运行时公开 CRL 交付与发布仍未验收。 |
 | T6.0 | **前置评审完成** | 已选定 SPIRE 1.17.0 官方 GHCR images `ghcr.io/spiffe/spire-server:1.17.0` 和 `ghcr.io/spiffe/spire-agent:1.17.0`，并提交隔离 fixture；能力限定为消费外部 X.509-SVID 和 trust bundle，不提供原生 Workload API | T6.1 完整阶段退出仍未满足 |
 | T6.1 | **A/B-A/B-B/C/D 本机切片已完成，完整阶段未退出** | A/B 验证单 workload、双 workload mTLS 和 PostgreSQL scope。C 在 `0b5ccaf` 验证流恢复、SVID 和信任包轮换。D 在 `bd5624b` 验证双域显式授权、错误对端拒绝和信任撤销。详见[开发计划入口](README.md)与[验收矩阵](07-t7-product-acceptance-matrix.md) | 跨进程 binding event、跨主机、双 OS 和真实传播 SLA 未验证 |
-| T6.2 | **本机授权路径切片验收完成** | D3-C、T6.2-A/B、C1、C2a、C2b 均已通过独立本机验收。三个撤销授权路径分别覆盖签发账户 `kid`、目标证书私钥 JWK、其他账户对全部 DNS identifier 的有效授权。详见[验收矩阵 §7.24](07-t7-product-acceptance-matrix.md#724-t62-c2b-acme-revokecert-其他账户全量授权)。 | 以上限于已验收的本机 profile，不代表整体 RFC 8555 完全合规。 |
+| T6.2 | **私有服务端授权路径与外部客户端 HTTP-01 本机切片已验收** | D3-C、T6.2-A/B、C1、C2a、C2b 已完成本机验收。外部客户端在 `69458a4` 完成测试 CA 签发、订单恢复和续期。详见[验收矩阵 §7.24](07-t7-product-acceptance-matrix.md#724-t62-c2b-acme-revokecert-其他账户全量授权)和[§7.42](07-t7-product-acceptance-matrix.md#742-外部-acme-客户端本机验收)。 | 本机 profile 不代表整体 RFC 8555 完全合规。生产 CA、公网域名、DNS-01 和证书自动部署仍需独立验收。 |
 | T7 | **实施中，尚未进行单 SHA 总体验收** | 四模式、真实浏览器/客户端、双实例、备份恢复和发布验证按总体计划验收 | T5 续期来源与签发接线、签发结果查询、renewal 进程和运行时 CRL 发布等依赖仍未完成。生产 TLS、CA/KMS、HA 和正式 Release 仍未验收 |
 | K11 | 保持未启动 | 迁移计划与消费者矩阵仍为 defer/manual-review | 需要单独授权、真实消费者证据、回滚和旧入口退役；本机 Docker 不足以完成生产迁移 |
 

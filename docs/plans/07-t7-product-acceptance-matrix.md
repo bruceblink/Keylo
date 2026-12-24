@@ -589,3 +589,13 @@ IAM 使用 PostgreSQL 端口 `55292` 和 Keylo 端口 `55298`。PKI 分别使用
 同一候选的 Linux ARM64 默认后端镜像为 `sha256:7b30b556c6e1baba2d726e878d2dff935fe2654cbda27ee71eb9251dd72a1817`。前后端合包镜像为 `sha256:e625011fb7ac172024a67e5bb91116326f3bd65a13c8b47f13b95c55f16ec979`。两种镜像的 `verify_package_mode`、`docker save` 和 `docker load`、`check_production_compose` 检查均通过。合包浏览器测试通过 12/12。首次 Python 检查因缺少 `cryptography` 失败，使用临时虚拟环境后通过。专属资源和镜像已清理。
 
 原生 AMD64、镜像仓库、签名和正式 Release 仍需独立验收。以上结果不代表完整 T7 已完成。
+
+### 7.42 外部 ACME 客户端本机验收
+
+提交 [`69458a4`](https://github.com/bruceblink/Keylo/commit/69458a4d70d2b7be98d6f9c986610e3f9ae5455a) 提供默认关闭的 `external-acme` 构建选项和独立 `keylo external-acme` 命令。命令通过 HTTP-01 webroot 使用显式目录与信任配置。操作员提供 CSR，命令核验并输出公开证书链。订单状态持久保存，支持恢复与续期。普通 Keylo 服务不加载 ACME 账户密钥。配置与操作见[外部 ACME 客户端说明](../operations/EXTERNAL_ACME_CLIENT.md)。
+
+`scripts/external_acme_client_acceptance.sh` 使用独立 Pebble、DNS 和 Nginx。Nginx 从实际 webroot 提供验证文件。测试通过首次签发、同订单恢复和 CSR 公钥匹配。90 秒短证书在等待 65 秒后进入续期窗口，客户端完成新订单。错误信任根、凭据目录、未知状态和冲突等负例通过。专属资源已清理。
+
+候选树 `ecfb533` 的默认与启用功能两组 Rust 全目标检查、严格 Clippy、构建及格式检查通过。单测 3/3、打包测试 6/6 通过。两个 Dockerfile 的 Linux ARM64 功能镜像构建、命令帮助和静态 ELF 检查通过。镜像分别为 `sha256:0f017470e7fc47b2ed9ad2bf3af0cd4017cf6dbfb40191a656c442a0f760742f` 和 `sha256:f5b4b3784b2af9f2855818db7e32eaa33da541d1ce39a94e41f127aa40b45c56`。专属构建资源已清理。
+
+本机测试范围为 HTTP-01、非通配 DNS 名称、操作员提供 CSR 和 webroot，以及受控运行文件系统。生产 CA、公网域名、DNS-01 和证书自动部署仍需独立验收。该结果不代表 T6.2 或 T7 完整阶段已完成。

@@ -19,13 +19,15 @@
 
 本文顶部状态和第 2.1 节路线属于 `117f756` 的历史设计快照。当前阶段和下一步见[线性阶段验收状态](../plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
+提交 [`69458a4`](https://github.com/bruceblink/Keylo/commit/69458a4d70d2b7be98d6f9c986610e3f9ae5455a) 已提供独立的外部 ACME 客户端。构建选项 `external-acme` 默认关闭。操作员通过 `keylo external-acme` 使用显式目录和信任配置，读取外部 CSR，通过 HTTP-01 webroot 申请证书并输出公开链。命令保存订单状态以支持恢复和续期。普通 Keylo 服务不加载 ACME 账户密钥。该实现支持非通配 DNS 名称。生产 CA、公网域名、DNS-01 和证书自动部署仍需独立验收。操作方式见[外部 ACME 客户端说明](../operations/EXTERNAL_ACME_CLIENT.md)，本机证据见[验收矩阵 §7.42](../plans/07-t7-product-acceptance-matrix.md#742-外部-acme-客户端本机验收)。
+
 ## 1. 产品定位和非目标
 
 Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与信任平台）。从产品能力出发重新设计，不以 Keystone 的路由、请求格式、数据库结构或管理界面作为兼容目标。继承有价值的管理能力和安全不变量，而不是旧接口。现有 Keylo 标准协议、已发布版本的安全接口约定和可恢复性仍须受版本治理保护；必要的破坏性演进通过独立版本约定和验收完成。
 
 产品由三个协作能力组成：人类与机器 IAM、统一访问策略、私有 PKI（Public Key Infrastructure，公钥基础设施）与证书生命周期管理。IAM 和 PKI 可以分别启用，也可以共享身份目录、授权、审计和租户基础。Keylo 可以成为内部 CA（Certificate Authority，证书颁发机构）及证书管理控制中心，不要求用户采用 Keylo CA 才能使用 mTLS。
 
-非目标：成为浏览器默认信任的公有 CA；默认在线保存根 CA 私钥；通用密钥/秘密保险库；自研密码算法或 TLS 协议；强制接管业务流量、替代服务网格或 API 网关；承诺所有企业 PKI 协议；为旧 Keystone 接口构建服务端兼容层。公网 HTTPS 证书由受信任外部 CA 签发，Keylo 将来可通过 ACME 客户端管理其生命周期，不能自行授予公有信任。
+非目标包括成为浏览器默认信任的公有 CA、默认在线保存根 CA 私钥、通用密钥或秘密保险库、自研密码算法或 TLS 协议。Keylo 不强制接管业务流量，不替代服务网格或 API 网关，不承诺支持所有企业 PKI 协议，也不为旧 Keystone 接口构建服务端兼容层。公网 HTTPS 证书由受信任外部 CA 签发。Keylo 提供可选的外部 ACME 客户端，不能自行授予公有信任。
 
 ## 2. 当前事实与设计边界
 
@@ -68,7 +70,7 @@ T5.40 当前状态是“实现与验收完成”，T5.41 已完成验收。`test
 
 T5.42 核心失败/事务矩阵已完成本机验收，commit outcome failure 与完整 adapter I/O 组合仍是收口边界。T5.43 当前为设计阻塞：`CertificateRenewalCandidate`/renewal task 只有 `trust_domain_id`、`profile_id`、`order_id`、subject、serial、`certificate_sha256` 和 validity（另有候选 ID/租户组织范围），没有 TrustDomain 名称、SPKI `public_key_sha256`、CSR `request_sha256`、批准的 CSR extensions 或可核验 public certificate artifact。`certificate_sha256` 只表示 leaf certificate digest，禁止把它当作或替代 SPKI digest；原 renewal order 已是 `issued`，禁止直接复用 `record_verified_issued_certificate`。必须先完成 renewal signer input contract、新 renewal order/persistence API 和确定性的 replay identity，再接 worker signer client。T5.44、T6、T7 和 K11 未开始。任何拒绝改变 order/issued 状态、replay 产生重复记录、错误分类允许不安全重试、peer UID/owner-only socket 未通过、敏感材料进入结果或日志，均停止当前切片。不得把 test-only OpenSSL、Unix socket 或本机 Docker 证据写成生产 signer/CA/KMS/HSM 能力。
 
-T6.1 SPIRE 和 T6.2 ACME 仅在 T5.41/T5.42 收口后进入隔离 fixture 设计；先验证实际协议、Discovery/endpoint 和能力等级，再决定是否提供原生 Workload API 或私有 ACME server。T7 依赖 T5 收口和至少一个标准接入路径，必须冻结四种运行模式矩阵，并分别记录本机 Docker/PostgreSQL 17、真实浏览器/客户端、双实例/HA、发布产物和生产边界。K11 依赖 T7 核心验收、消费者清单和单独迁移授权；ForgeLab 继续 defer，未知消费者继续 manual-review。上述路线不授予生产访问、生产密钥、CA 信任修改或消费者迁移权限。
+T6.1 已有外部 SPIRE 的本机身份与信任包轮换证据。T6.2 私有 ACME 服务端和外部 ACME 客户端分别配置和验收。外部客户端的当前范围见本节开头。T7 依赖 T5 收口和至少一个标准接入路径，需按四种运行模式分别记录本机 Docker/PostgreSQL 17、真实浏览器和客户端、双实例与高可用、发布产物和生产环境证据。K11 依赖 T7 核心验收、消费者清单和单独迁移授权。ForgeLab 继续延期，未知消费者继续人工评审。上述路线不授予生产访问、生产密钥、CA 信任修改或消费者迁移权限。
 
 ## 3. 体系结构与信任边界
 
@@ -196,7 +198,7 @@ Signer 具独立进程身份、私有访问通道、最小限度 profile、签�
 ## 8. 互操作与用户体验
 
 - 标准私有 PKI 支持 Keylo 管理的 issuer、已授权的外部中间 CA、外部 CA provider 管理模式。SPIFFE/SPIRE 首期可作为外部工作负载 attestation/issuer 来源，验证真实互操作后再提供 Keylo 原生 SPIFFE Workload API；本地 Workload API 通过受保护的 Unix socket 或经证明的等价边界授权工作负载，不将其暴露为普通公开网关。Trust domain federation 需显式对端锚与范围审批。
-- ACME（Automatic Certificate Management Environment）：先实现受控私有 TLS server profile 的 ACME server，限制可签发名称、challenge 和账户权限；对公网页面使用外部 ACME CA 的客户端集成。两者分开配置和审计。不使用域名控制证明作为一般 workload 身份证明。
+- ACME（Automatic Certificate Management Environment）：私有 ACME 服务端限制可签发名称、验证请求和账户权限。公网网页通过独立的外部 ACME 客户端申请证书。两者分开配置和审计。不使用域名控制证明作为一般 workload 身份证明。
 - 管理 UI 按身份、应用、策略、信任、证书和审计组织。支持签发/续期/吊销、证书链和到期告警、issuer 与 bundle 状态、操作审批、只读盘点及可追踪故障。导入外部证书仅记录实际所有权与到期证据，不能绕过授权或宣称能够撤销未知外部证书；默认不收集 leaf 私钥。安全相关操作具有正式 API、operation_id、错误模型和完整 PEP。
 - Go、Rust、Java 参考客户端验证 TLS/mTLS、JWT/内省、轮换、错误证书与代理拒绝，不通过硬编码共享 secret 模拟身份。SDK 在业务服务建立安全连接和执行 PEP，不能借此绕过标准库验证。ForgeLab 仍 defer，采用独立合成应用验证，不切换任何生产消费者。
 

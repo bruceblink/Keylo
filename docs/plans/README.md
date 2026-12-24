@@ -1,6 +1,8 @@
 # 开发计划入口
 
-## 当前执行状态（候选 `799eebf`）
+## 当前执行状态（源码 `69458a4`）
+
+提交 [`69458a4`](https://github.com/bruceblink/Keylo/commit/69458a4d70d2b7be98d6f9c986610e3f9ae5455a) 新增可选外部 ACME 客户端。默认构建关闭该功能。独立命令通过 HTTP-01 webroot 使用显式目录与信任配置，读取外部 CSR，保存公开证书链并恢复原订单。真实测试 CA 的首次签发、订单恢复与续期已通过本机验收。双包装的可选客户端构建也已通过。详见[验收矩阵 §7.42](07-t7-product-acceptance-matrix.md#742-外部-acme-客户端本机验收)和[操作说明](../operations/EXTERNAL_ACME_CLIENT.md)。生产 CA、公网域名、DNS-01 和证书自动部署仍需独立验收。
 
 候选 [`799eebf`](https://github.com/bruceblink/Keylo/commit/799eebf1abb05395ffc1090d552464f8ee2f2388) 的 ACME 本机专项通过。Pebble 测试客户端通过 HTTP-01 签发与错误 TLS 根拒绝测试。Keylo HTTPS 测试覆盖 DNS-01、证书领取、续期和撤销。双包装镜像检查及合包浏览器测试也通过。方向、环境和限制见[验收矩阵 §7.41](07-t7-product-acceptance-matrix.md#741-acme-互操作与双包装本机验收)。生产 CA、原生 AMD64、签名和发布仍需验收。
 
