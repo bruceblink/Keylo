@@ -14,6 +14,7 @@ use crate::{
         PRIVATE_ACME_AUTHORIZATION_STATUS_VALID, PRIVATE_ACME_ORDER_STATUS_READY,
     },
     private_acme_finalize::VerifiedAcmeFinalizeCsr,
+    private_acme_signer::AcmeFinalizeSignerPolicy,
 };
 
 use super::{
@@ -88,6 +89,40 @@ pub async fn record_private_acme_finalize_request(
     let admission = insert_admission(&mut transaction, &preflight).await?;
     transaction.commit().await?;
     Ok(admission)
+}
+
+/// Prepare a signer policy from a fresh live preflight and one persisted
+/// admission. The returned policy cannot be built by callers from separate
+/// public order/admission structures.
+pub async fn prepare_private_acme_signer_policy(
+    pool: &PgPool,
+    trust_domain_id: &str,
+    account_id: &str,
+    order_id: &str,
+    csr: &VerifiedAcmeFinalizeCsr,
+) -> Result<AcmeFinalizeSignerPolicy> {
+    let mut transaction = private_ca::global_transaction(pool).await?;
+    let preflight = validate_live_preflight_in_transaction(
+        &mut transaction,
+        trust_domain_id,
+        account_id,
+        order_id,
+        csr,
+    )
+    .await?;
+    let admission = find_admission(&mut transaction, &preflight.order.id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("private_acme_finalize_admission_not_found"))?;
+    validate_replay(&admission, &preflight)?;
+    ensure_write_window(&mut transaction, &preflight.order).await?;
+    let policy = AcmeFinalizeSignerPolicy::from_verified_admission(
+        &admission,
+        &preflight.order,
+        &preflight.names,
+        &preflight.csr,
+    )?;
+    transaction.commit().await?;
+    Ok(policy)
 }
 
 async fn validate_live_preflight_in_transaction(

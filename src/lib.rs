@@ -39,6 +39,11 @@ pub mod mtls_trust_bundle_server;
 pub mod operation_pdp;
 pub mod private_acme;
 pub mod private_acme_finalize;
+pub mod private_acme_signer;
+#[cfg(unix)]
+pub mod private_acme_signer_execution;
+#[cfg(unix)]
+pub mod private_acme_signer_ipc;
 pub mod private_ca_certificate_delivery;
 pub mod private_ca_certificate_http;
 pub mod private_ca_certificate_pem;
@@ -72,6 +77,8 @@ pub mod private_ca_signer;
 pub mod private_ca_signer_client;
 #[cfg(unix)]
 pub mod private_ca_signer_execution;
+#[cfg(unix)]
+pub(crate) mod private_ca_signer_frame;
 #[cfg(unix)]
 pub mod private_ca_signer_ipc;
 #[cfg(unix)]

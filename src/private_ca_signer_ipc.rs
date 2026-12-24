@@ -13,7 +13,6 @@ use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 
 use serde::{Deserialize, Serialize};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     net::{UnixListener, UnixStream},
     sync::watch,
     time::timeout,
@@ -22,9 +21,10 @@ use tokio::{
 use crate::private_ca_signer::{
     CertificateSignRequest, CertificateSignResult, RestrictedCertificateSigner, SignerBoundaryError,
 };
+use crate::private_ca_signer_frame::{read_json_frame, write_json_frame};
 
 /// Maximum JSON payload size for one request or response frame.
-pub const MAX_FRAME_BYTES: usize = 16 * 1024;
+pub const MAX_FRAME_BYTES: usize = crate::private_ca_signer_frame::DEFAULT_SIGNER_FRAME_BYTES;
 
 /// Errors returned by the metadata-only signer IPC boundary.
 ///
@@ -566,63 +566,4 @@ async fn write_result(
 ) -> Result<(), SignerIpcError> {
     let wire_result = CertificateSignResultWire::from_result(result);
     write_json_frame(stream, &wire_result).await
-}
-
-async fn read_json_frame<T>(stream: &mut UnixStream) -> Result<T, SignerIpcError>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    let payload = read_frame(stream).await?;
-    serde_json::from_slice(&payload).map_err(SignerIpcError::Decode)
-}
-
-async fn write_json_frame<T>(stream: &mut UnixStream, value: &T) -> Result<(), SignerIpcError>
-where
-    T: Serialize,
-{
-    let payload = serde_json::to_vec(value).map_err(SignerIpcError::Encode)?;
-    write_frame(stream, &payload).await
-}
-
-async fn read_frame(stream: &mut (impl AsyncRead + Unpin)) -> Result<Vec<u8>, SignerIpcError> {
-    let mut header = [0_u8; 4];
-    stream
-        .read_exact(&mut header)
-        .await
-        .map_err(SignerIpcError::Read)?;
-    let length = u32::from_be_bytes(header) as usize;
-    if length == 0 {
-        return Err(SignerIpcError::FrameLengthInvalid);
-    }
-    if length > MAX_FRAME_BYTES {
-        return Err(SignerIpcError::FrameTooLarge);
-    }
-
-    let mut payload = vec![0_u8; length];
-    stream
-        .read_exact(&mut payload)
-        .await
-        .map_err(SignerIpcError::Read)?;
-    Ok(payload)
-}
-
-async fn write_frame(
-    stream: &mut (impl AsyncWrite + Unpin),
-    payload: &[u8],
-) -> Result<(), SignerIpcError> {
-    if payload.is_empty() {
-        return Err(SignerIpcError::FrameLengthInvalid);
-    }
-    if payload.len() > MAX_FRAME_BYTES {
-        return Err(SignerIpcError::FrameTooLarge);
-    }
-    let length = u32::try_from(payload.len()).expect("MAX_FRAME_BYTES fits in u32");
-    stream
-        .write_all(&length.to_be_bytes())
-        .await
-        .map_err(SignerIpcError::Write)?;
-    stream
-        .write_all(payload)
-        .await
-        .map_err(SignerIpcError::Write)
 }

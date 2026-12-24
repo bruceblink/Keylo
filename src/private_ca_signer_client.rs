@@ -12,6 +12,9 @@ use std::{
     time::Duration,
 };
 
+use crate::private_acme_signer::{AcmeFinalizeSignerPolicy, AcmeFinalizeSignerResponse};
+#[cfg(unix)]
+use crate::private_acme_signer_ipc;
 use crate::private_ca_signer::{
     CertificateSignRequest, CertificateSignResult, SignerBoundaryError,
 };
@@ -168,6 +171,26 @@ impl PrivateCaSignerClient {
         request: &CertificateSignRequest,
     ) -> Result<CertificateSignResult, PrivateCaSignerClientError> {
         self.sign(request).await
+    }
+
+    /// Send one ACME-specific admission request. This method requires an
+    /// explicit configured peer UID and does not use the generic signer wire.
+    #[cfg(unix)]
+    pub(crate) async fn sign_acme_finalize(
+        &self,
+        policy: &AcmeFinalizeSignerPolicy,
+    ) -> Result<AcmeFinalizeSignerResponse, PrivateCaSignerClientError> {
+        let expected_uid = self.peer_uid.ok_or(PrivateCaSignerClientError::Protocol(
+            SignerIpcError::PeerIdentityAllowlistEmpty,
+        ))?;
+        private_acme_signer_ipc::sign_acme_finalize_once_with_timeout_for_user(
+            &self.socket_path,
+            policy,
+            expected_uid,
+            self.timeout,
+        )
+        .await
+        .map_err(classify_ipc_error)
     }
 
     /// Alias that makes the one-shot behavior explicit at call sites.

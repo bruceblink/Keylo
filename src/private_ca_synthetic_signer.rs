@@ -9,6 +9,7 @@
 
 use sha2::{Digest, Sha256};
 
+use crate::private_acme_signer::{AcmeFinalizeSignerRequest, RestrictedAcmeFinalizeSigner};
 use crate::private_ca_signer::{
     CertificateSignRequest, CertificateSignResult, RestrictedCertificateSigner, SignerBoundaryError,
 };
@@ -67,6 +68,25 @@ impl RestrictedCertificateSigner for SyntheticCertificateSigner {
     }
 }
 
+impl RestrictedAcmeFinalizeSigner for SyntheticCertificateSigner {
+    fn sign_acme_finalize(
+        &self,
+        request: &AcmeFinalizeSignerRequest,
+    ) -> Result<CertificateSignResult, SignerBoundaryError> {
+        let serial_number = derive_acme_hex(
+            b"keylo.private-acme.synthetic.serial.v1",
+            &self.issuer_namespace,
+            request,
+        );
+        let certificate_sha256 = derive_acme_hex(
+            b"keylo.private-acme.synthetic.certificate.v1",
+            &self.issuer_namespace,
+            request,
+        );
+        CertificateSignResult::new(&serial_number, &certificate_sha256)
+    }
+}
+
 fn validate_namespace(value: &str) -> Result<(), SignerBoundaryError> {
     if value.trim() != value
         || value.is_empty()
@@ -115,6 +135,49 @@ fn derive_hex(domain: &[u8], issuer_namespace: &str, request: &CertificateSignRe
     for field in fields {
         hasher.update((field.len() as u64).to_be_bytes());
         hasher.update(field);
+    }
+    hex::encode(hasher.finalize())
+}
+
+fn derive_acme_hex(
+    domain: &[u8],
+    issuer_namespace: &str,
+    request: &AcmeFinalizeSignerRequest,
+) -> String {
+    let profile_version = request.profile_version().to_be_bytes();
+    let dns_critical = [u8::from(request.dns_san_critical())];
+    let mut hasher = Sha256::new();
+    for field in [
+        domain,
+        issuer_namespace.as_bytes(),
+        request.admission_id().as_bytes(),
+        request.trust_domain_id().as_bytes(),
+        request.account_id().as_bytes(),
+        request.order_id().as_bytes(),
+        request.profile_id().as_bytes(),
+        profile_version.as_slice(),
+        request.issuer_provider_id().as_bytes(),
+        request.request_sha256().as_bytes(),
+        request.public_key_sha256().as_bytes(),
+        request.subject().as_bytes(),
+        &dns_critical,
+    ] {
+        hasher.update((field.len() as u64).to_be_bytes());
+        hasher.update(field);
+    }
+    for name in request.names() {
+        for field in [name.dns_name().as_bytes(), name.grant_id().as_bytes()] {
+            hasher.update((field.len() as u64).to_be_bytes());
+            hasher.update(field);
+        }
+    }
+    for value in request
+        .effective_eku()
+        .iter()
+        .chain(request.effective_key_usage())
+    {
+        hasher.update((value.len() as u64).to_be_bytes());
+        hasher.update(value.as_bytes());
     }
     hex::encode(hasher.finalize())
 }
