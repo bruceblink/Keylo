@@ -385,4 +385,12 @@ PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_signer_result_re
 - 提交 [`32898efd`](https://github.com/bruceblink/Keylo/commit/32898efd4d20e05cdc00df9075bf509ade035b7b) 为 external issuer 注册增加可选的 `trusted_root_sha256`。数据库禁止修改根摘要。旧记录保持未绑定，续期时拒绝使用。根轮换需新 issuer 或单独批准的迁移。现有续期回调在创建订单和调用 signer 前核验数据库范围、根摘要、主体、策略和公开证书链。
 - 在 macOS ARM64、Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17.12 上，端口 `61485` 的 `cargo test --locked --test private_ca_http_acceptance -- --ignored --test-threads=1 --nocapture` 通过 3/3，`cargo test --locked --test private_ca_renewal_worker_signer_acceptance -- --ignored --test-threads=1 --nocapture` 通过 5/5。迁移重跑、旧 issuer 未绑定、根不可变、错误根和范围拒绝均有测试。正向续期测试使用固定公开测试证书链与受保护的 metadata signer。
 - `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo build --locked --workspace --all-targets` 均通过。使用 OpenSSL 3.5.9 运行 `scripts/private_acme_http_acceptance.sh`，PostgreSQL 端口为 `61489`，结果为 13/13。两个 PostgreSQL Compose 测试项目均已清理。
-- 来源测试和根绑定测试分别执行。真实来源进程与独立测试 CA 组成的完整续期验收仍待执行。错误 CSR、根或范围不得产生成功签发记录。结果查询与 renewal 独立进程尚未接线。下一步建立通用续期请求的持久标识、范围绑定和领取状态，再实现版本化签发结果查询与未知结果恢复。签名服务需保存可查询的持久记录。运行时公开 CRL 交付与发布、T7 总体验收和生产 CA 仍未验收。
+- 来源测试和根绑定测试分别执行。真实来源进程与独立测试 CA 组成的完整续期验收仍待执行。错误 CSR、根或范围不得产生成功签发记录。结果查询与 renewal 独立进程尚未接线。本节记录当时的后续计划。持久标识、范围绑定和领取状态的后续验收见 §7.27。签名服务需保存可查询的持久记录。运行时公开 CRL 交付与发布、T7 总体验收和生产 CA 仍未验收。
+
+### 7.27 T5.46 续期签发请求单次领取
+
+- 提交 [`e6c1092f`](https://github.com/bruceblink/Keylo/commit/e6c1092f48dafa12ce17a798ce0c06c9bb6ed2ab) 增加持久领取记录。每个源证书只允许一个领取记录。记录绑定续期订单、源证书、租户、组织、域、profile、issuer、可信根及请求和策略摘要。数据库拒绝修改、删除和错误绑定。记录按现有租户范围隔离。
+- 领取前核验源证书和关联记录的当前状态、有效期、撤销状态及 issuer 根绑定。并发调用只有一个返回 Start。重新连接数据库后，同一绑定返回 Existing。Existing 不授予再次签发的权限。取消订单后不能领取。测试覆盖错误范围、摘要、替代订单、直接写入拒绝和租户可见性。
+- macOS ARM64 上使用 PostgreSQL 17.12，端口 `62319`。以下目标均使用 `cargo test --locked --test <目标> -- --ignored --test-threads=1 --nocapture`。结果为 `private_ca_http_acceptance` 3/3、`private_ca_renewal_order` 1/1、`private_ca_renewal_signer_call` 1/1、`private_ca_renewal_worker_signer_acceptance` 5/5，共 10/10。测试资源已清理。
+- `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked --workspace --all-targets` 均通过。
+- 领取 API 尚未接入实际签发。下一步实现版本化签发与只读结果查询，要求 signer 持久保存与请求精确绑定的结果。未知结果需要查询原请求。随后验收真实来源与独立测试 CA 的恢复流程及 renewal 进程。当前领取记录不提供结果查询或重发许可。
