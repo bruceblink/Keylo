@@ -1,6 +1,8 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（源码 `d394196`）
+## 当前执行状态（源码 `5d46aa1`）
+
+提交 [`5d46aa1`](https://github.com/bruceblink/Keylo/commit/5d46aa1a5f13438e05beca31ab81ee7925d922e0) 的续期告警真实权限与会话测试通过。只读管理员提交恢复请求时，403 不清除已读取的列表。读取权限撤销后，403 清除列表。令牌自然到期时显示会话失效提示。真实任务入队和 UUID 幂等重试仍需验收。详见[验收矩阵 §7.49](07-t7-product-acceptance-matrix.md#749-续期告警权限与会话验收)。
 
 提交 [`d394196`](https://github.com/bruceblink/Keylo/commit/d394196a06fbfc8ad1ef429da59e41f0919f3e19) 修复续期告警范围变更后的分页、会话失效提示和恢复请求的 403 处理。真实浏览器与模拟回归通过，证据见[验收矩阵 §7.48](07-t7-product-acceptance-matrix.md#748-续期告警交互修复)。
 

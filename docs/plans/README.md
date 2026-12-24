@@ -1,6 +1,8 @@
 # 开发计划入口
 
-## 当前执行状态（源码 `d394196`）
+## 当前执行状态（源码 `5d46aa1`）
+
+提交 [`5d46aa1`](https://github.com/bruceblink/Keylo/commit/5d46aa1a5f13438e05beca31ab81ee7925d922e0) 补充续期告警的真实权限与会话验收。只读管理员可读取告警。恢复请求返回 403 后保留列表，撤销读取权限后清除列表。令牌过期时页面显示会话失效提示。真实任务成功入队和 UUID 幂等重试仍未验收。详见[验收矩阵 §7.49](07-t7-product-acceptance-matrix.md#749-续期告警权限与会话验收)。
 
 提交 [`d394196`](https://github.com/bruceblink/Keylo/commit/d394196a06fbfc8ad1ef429da59e41f0919f3e19) 修复续期告警的范围切换、会话过期提示和恢复请求权限错误处理。页面显示已应用范围，范围变更后需刷新才能分页。详情见[验收矩阵 §7.48](07-t7-product-acceptance-matrix.md#748-续期告警交互修复)。
 

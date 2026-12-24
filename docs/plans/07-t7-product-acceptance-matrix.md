@@ -666,3 +666,13 @@ PostgreSQL 17.12 主备切换专项通过 1/1。主库、备库与代理端口�
 组合树 `53f08b4` 的 Web 构建通过，目标模拟测试 9/9、全套模拟测试 73/73 通过。标准浏览器与 Chrome 有窗口自动化在真实 Keylo 和 PostgreSQL 17 的 PKI 模式下，桌面和移动端各通过 2/2。PostgreSQL 故障测试确认 `/readyz` 从 200 变为 503，恢复后返回 200。专属测试资源已清理。此次有窗口测试使用自动化执行，未保留截图。
 
 真实测试验证过期与临期告警、未登录和无领取记录的响应。恢复任务成功和写权限变更仍仅有模拟测试证据。真实 CA 签发由独立专项验证。
+
+### 7.49 续期告警权限与会话验收
+
+提交 [`5d46aa1`](https://github.com/bruceblink/Keylo/commit/5d46aa1a5f13438e05beca31ab81ee7925d922e0) 的隔离树 `f94f8d2` 使用专属 PostgreSQL 17 和 Mailpit。只读内部管理员通过真实 Keylo 登录并完成 TOTP 验证。告警 GET 返回 200，恢复 POST 返回 403 后列表保留。撤销读取权限后，告警 GET 返回 403，页面清除列表。桌面令牌使用 `TOKEN_EXPIRY_SECONDS=90` 测试配置，等待令牌到期及库的 60 秒容差后，测试验证 401 和会话失效提示。移动端验证退出后会话失效。
+
+真实 `--grep=renewal` 测试在标准浏览器和本机可见 Chrome 的桌面、移动端各通过 2/2。默认 PKI 和反选 PKI 各通过 2/2，默认管理通过 12/12。首次移动测试复用了 TOTP 时间步而失败。错开时间步后通过。专属资源已清理。
+
+Web 构建、模拟浏览器 73/73、Node 选择器测试 2/2、`node --check`、Rust 格式、workspace 全目标检查和严格 Clippy 均通过。完整源码树 `f94f8d2` 在独立归档中执行 `cargo build --locked --workspace --all-targets`，退出码为 0。临时资源已清理。构建日志保存在本机 `/tmp/keylo-pki-reader-check.zLwAuE/accepted-all-target-build.log`。选择器测试对照 Playwright 的 10 组筛选。运行器按职责拆分以满足文件行数要求，清理范围和参数保持不变。
+
+本项验证真实权限和会话行为。真实恢复任务成功入队及 UUID 幂等重试仍需具备签发领取记录的测试环境。相关成功和重试行为目前有模拟测试证据。
