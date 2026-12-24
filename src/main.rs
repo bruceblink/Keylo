@@ -278,12 +278,22 @@ async fn main() -> Result<(), anyhow::Error> {
         Some(argument) if argument == "seed-admin" => {
             return startup::run_admin_client_seed().await
         }
+        Some(argument) if argument == "private-ca-crl-worker" => {
+            #[cfg(unix)]
+            return keylo::private_ca_crl_worker_process::run_from_environment().await;
+            #[cfg(not(unix))]
+            anyhow::bail!("private CA CRL worker process requires Unix");
+        }
         Some(argument) if argument == "--version" => {
             println!("keylo {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         _ => {}
     }
+    run_service().await
+}
+
+async fn run_service() -> Result<(), anyhow::Error> {
     keylo::config::load_dotenv();
 
     // Load configuration

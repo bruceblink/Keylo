@@ -19,6 +19,10 @@ use anyhow::{ensure, Context, Result};
 #[cfg(unix)]
 use keylo::db;
 #[cfg(unix)]
+use keylo::{
+    models::EnqueueSchedulerTaskRequest, private_ca_crl_scheduler::PRIVATE_CA_CRL_REFRESH_TASK_TYPE,
+};
+#[cfg(unix)]
 use reqwest::{Certificate, Client, StatusCode};
 #[cfg(unix)]
 use serde_json::Value;
@@ -188,13 +192,29 @@ async fn normal_keylo_process_gates_private_acme_on_mode_and_tls() -> Result<()>
 #[cfg(unix)]
 async fn run_process_acceptance(database_url: &str, pool: &sqlx::PgPool) -> Result<()> {
     db::run_migrations(pool).await?;
+    let queued_crl_task = db::enqueue_scheduler_task(
+        pool,
+        &EnqueueSchedulerTaskRequest {
+            task_type: PRIVATE_CA_CRL_REFRESH_TASK_TYPE.to_owned(),
+            input: serde_json::json!({}),
+            idempotency_key: Some("normal-http-process-crl-worker-stays-off".to_owned()),
+        },
+        "process-acceptance",
+    )
+    .await?;
     let setup =
         private_acme_dns_grants::create_domain_setup(pool, &Uuid::new_v4().simple().to_string())
             .await?;
     let runtime = RuntimeDirectory::new(database_url)?;
 
     verify_mode_and_tls_rejections(&runtime, &setup.trust_domain_id)?;
-    verify_default_off_process(&runtime, &setup.trust_domain_id).await?;
+    verify_default_off_process(
+        &runtime,
+        &setup.trust_domain_id,
+        pool,
+        &queued_crl_task.task.id,
+    )
+    .await?;
     verify_enabled_tls_process(&runtime, &setup).await
 }
 
@@ -238,6 +258,8 @@ fn verify_mode_and_tls_rejections(runtime: &RuntimeDirectory, trust_domain_id: &
 async fn verify_default_off_process(
     runtime: &RuntimeDirectory,
     trust_domain_id: &str,
+    pool: &sqlx::PgPool,
+    queued_crl_task_id: &str,
 ) -> Result<()> {
     let port = reserve_port()?;
     let mut process = spawn_keylo(
@@ -274,6 +296,13 @@ async fn verify_default_off_process(
     .await?;
     eprintln!("Normal Keylo default-off directory check: route denied before ACME response.");
     process.stop()?;
+    let (status, attempts): (String, i32) =
+        sqlx::query_as("SELECT status, attempts FROM scheduler_tasks WHERE id = $1")
+            .bind(queued_crl_task_id)
+            .fetch_one(pool)
+            .await?;
+    ensure!(status == "queued" && attempts == 0);
+    eprintln!("Normal Keylo HTTP process did not start the CRL worker.");
     Ok(())
 }
 
@@ -376,6 +405,9 @@ fn spawn_keylo(
         .env("JWT_PUBLIC_KEY_PATH", runtime.path.join("jwt-public.pem"))
         .env("LOG_TO_FILE", "false")
         .env("MAIL_PROVIDER", "disabled")
+        // The worker process has a separate subcommand. Normal HTTP startup
+        // must leave queued CRL work untouched even when this variable exists.
+        .env("KEYLO_PRIVATE_CA_CRL_WORKER_ENABLED", "true")
         .env("RUN_DATABASE_MIGRATIONS", "true")
         .env("RUST_LOG", "error")
         .env("TLS_ENABLED", tls_enabled.to_string());

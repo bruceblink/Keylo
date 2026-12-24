@@ -66,6 +66,8 @@ pub mod private_ca_crl_signer_execution;
 #[cfg(unix)]
 pub mod private_ca_crl_signer_ipc;
 pub mod private_ca_crl_worker;
+#[cfg(unix)]
+pub mod private_ca_crl_worker_process;
 pub mod private_ca_csr;
 pub mod private_ca_csr_extensions;
 pub mod private_ca_external_issuance;
