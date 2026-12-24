@@ -73,6 +73,8 @@ pub mod private_ca_csr_extensions;
 pub mod private_ca_external_issuance;
 pub mod private_ca_issuance;
 pub mod private_ca_policy;
+#[cfg(unix)]
+pub mod private_ca_renewal_csr_source;
 pub mod private_ca_renewal_executor;
 pub mod private_ca_renewal_scheduler;
 pub mod private_ca_renewal_signer;
