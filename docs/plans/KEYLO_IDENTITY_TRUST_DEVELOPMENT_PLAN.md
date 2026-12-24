@@ -6,6 +6,10 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
+提交 [`0a1fad4`](https://github.com/bruceblink/Keylo/commit/0a1fad4e324c2ac574d4033c1b8e6c15afe9857b) 的证书与 CRL 时间边界测试 17 项通过，1 项 ignored 未执行。跨主机时钟偏差仍需验收。详见[验收矩阵 §7.36](07-t7-product-acceptance-matrix.md#736-证书与-crl-时间边界测试)。
+
+候选 `90b4350` 的 PostgreSQL 备份恢复、迁移和升级回滚专项各通过 1/1。测试使用合成数据与同集群模板快照。生产灾备仍需独立验收。详见[验收矩阵 §7.35](07-t7-product-acceptance-matrix.md#735-postgresql-备份恢复与升级回滚专项)。
+
 提交 [`cfa70e8`](https://github.com/bruceblink/Keylo/commit/cfa70e8a0848f70fa731c699c5163268559fc663) 的签发机构停用与信任更新演练已通过本机验收。详见[验收矩阵 §7.34](07-t7-product-acceptance-matrix.md#734-签发机构停用与信任更新演练)。
 
 提交 [`810d013`](https://github.com/bruceblink/Keylo/commit/810d013d95c6d800830452afd135dabca220b8b2) 已修复无 Tokio runtime 时的机器连接排空期限。目标测试 6/6 和该候选的 workspace 全量测试通过。全量结果为 1045 项通过、0 项失败、306 项 ignored 未执行。数据库切换与跨语言 TLS 的候选证据见[验收矩阵 §7.33](07-t7-product-acceptance-matrix.md#733-连接排空修复与-t7-候选专项)。全量结果不包含后续 `cfa70e8`。

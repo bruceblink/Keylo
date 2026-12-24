@@ -1,6 +1,10 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（源码 `cfa70e8`）
+## 当前执行状态（源码 `0a1fad4`）
+
+提交 [`0a1fad4`](https://github.com/bruceblink/Keylo/commit/0a1fad4e324c2ac574d4033c1b8e6c15afe9857b) 的证书与 CRL 时间边界测试 17 项通过，1 项 ignored 未执行。跨主机时钟偏差仍需验收。详见[验收矩阵 §7.36](07-t7-product-acceptance-matrix.md#736-证书与-crl-时间边界测试)。
+
+候选 `90b4350` 的 PostgreSQL 备份恢复、迁移和升级回滚专项各通过 1/1。测试使用合成数据与同集群模板快照。生产灾备仍需独立验收。详见[验收矩阵 §7.35](07-t7-product-acceptance-matrix.md#735-postgresql-备份恢复与升级回滚专项)。
 
 提交 [`cfa70e8`](https://github.com/bruceblink/Keylo/commit/cfa70e8a0848f70fa731c699c5163268559fc663) 已完成签发机构停用与信任更新的本机演练。旧链在原根受信时仍可握手。显式替换信任锚后旧链被拒绝。详见[验收矩阵 §7.34](07-t7-product-acceptance-matrix.md#734-签发机构停用与信任更新演练)。
 

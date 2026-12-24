@@ -22,6 +22,10 @@ SPIRE 监听器信任包刷新和机器证书撤销传播已分别完成本机�
 
 签发机构停用与信任更新演练见 §7.34。
 
+PostgreSQL 备份恢复、迁移和升级回滚专项见 §7.35。
+
+证书与 CRL 时间边界测试见 §7.36。
+
 现有模式的源代码见 [KeyloMode](../../src/config.rs#L85)、[模式路由过滤](../../src/middleware/mode.rs#L11)、[模块清单](../../src/mode_manifest.rs#L118)、[任务清单](../../src/task_catalog.rs#L1)、[private CA 路由](../../src/routes/private_ca.rs#L12)和[服务路由组装](../../src/startup.rs#L1016)。
 
 ## 2. 四模式范围矩阵
@@ -505,3 +509,21 @@ Redis 必须持久保存已确认的 stream。Redis 丢失已确认数据时需�
 提交 [`cfa70e8a0848f70fa731c699c5163268559fc663`](https://github.com/bruceblink/Keylo/commit/cfa70e8a0848f70fa731c699c5163268559fc663) 的真实签发机构演练通过 1/1。停用前的 pending 订单不能完成，停用后的新 enrollment 被拒绝。替代签发机构 B 签发成功。原根仍受信时，旧 A 链仍可完成 TLS 握手。显式将信任锚替换为 B 中间证书后，A 链被拒绝，B 链成功。
 
 组合树 `7e321d7` 的格式、workspace 全目标检查、严格 Clippy 和全目标构建通过。专项使用 PostgreSQL 17.12（端口 `54722`）和 OpenSSL 3.5.9，资源清理通过。停用不会自动停止外部 CA 签名，也不会自动移除旧链信任。生产签发服务和信任分发需单独验证。
+
+### 7.35 PostgreSQL 备份恢复与升级回滚专项
+
+候选 [`90b43502b854109828fb6b9851ccaab061b4f74c`](https://github.com/bruceblink/Keylo/commit/90b43502b854109828fb6b9851ccaab061b4f74c) 使用 Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17.12（端口 `58061`）。备份恢复、迁移演练和升级回滚演练各通过 1/1。专属 Compose 资源清理通过。日志保存在本机 `/tmp/keylo-backup-recovery-log-qmp0kmwg.log`。
+
+验证命令如下。
+
+```sh
+cargo test --locked --test backup_restore_acceptance --test release_migration_rehearsal --test upgrade_rollback_rehearsal -- --ignored --nocapture --test-threads=1
+```
+
+测试使用合成数据和同一 PostgreSQL 集群内的数据库模板快照。回滚可能丢失备份后写入的数据。生产灾备的恢复目标、跨集群恢复和实际数据完整性仍需独立验收。
+
+### 7.36 证书与 CRL 时间边界测试
+
+提交 [`0a1fad4e324c2ac574d4033c1b8e6c15afe9857b`](https://github.com/bruceblink/Keylo/commit/0a1fad4e324c2ac574d4033c1b8e6c15afe9857b) 增加真实签名 DER 的时间边界测试。测试覆盖证书有效期端点及前后 1 秒和 60 秒、CRL 验签、`thisUpdate`、`nextUpdate` 与陈旧上限。组合树 `844c190` 的格式、workspace 全目标检查、严格 Clippy 和全目标构建通过。
+
+`cargo test --locked --test private_ca_chain --test private_ca_crl_artifact -- --test-threads=1` 中 17 项通过，0 项失败，1 项 ignored 未执行。测试在本机显式指定验证时间，跨主机系统时钟偏差仍需独立验收。
