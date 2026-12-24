@@ -271,3 +271,11 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 - Run Tests 步骤 12–22 的 action 状态均为成功。步骤 21 使用 `postgres:17-alpine`、Mailpit v1.21.8 和真实 Rust Keylo 进程完成停止恢复。Playwright 为 12/12。容器、匿名卷和临时密钥配置已清理。步骤 16 生成的 LLVM 行覆盖率为 63.75%（49,775/78,082），覆盖率报告和行覆盖率检查通过。
 - 步骤 22 找到 7 份覆盖率文件。Codecov CLI 报错 `Token required - not valid tokenless upload`，因此 Codecov 没有收到报告。`fail_ci_if_error: false` 使 action 不阻断 CI。仓库级 `CODECOV_TOKEN` 未配置，本次只检查变量是否存在，没有读取变量值。没有调整权限或外部配置。
 - 同一精确 `ff9dab5` 归档的 PostgreSQL 17.12 本机 signer 回归使用端口 `52439`。`private_ca_issuance_concurrency` 为 1/1。`private_ca_openssl_signer_postgres_acceptance` 为 1/1。`private_ca_signer_crash_acceptance` 为 1/1。`private_ca_signer_failure_db_acceptance` 为 2/2，包含 lost COMMIT ACK 结果未知用例。共 5/5，服务清理通过。该项扩展本机签发一致性和失败恢复证据，不代表生产 HA 或外部签名发布。
+
+### 7.17 D3-B signer 调用状态持久化（提交 `6ccd1f8`）
+
+- 提交 [`6ccd1f8a22a5adca51f40edfe4eadd4f88f8a336`](https://github.com/bruceblink/Keylo/commit/6ccd1f8a22a5adca51f40edfe4eadd4f88f8a336) 的代码和 SQL 已推送。readback 结果为 0/0。共享迁移 `20261226010000` 不回改或删除。`scripts/private_acme_signer_call_state_acceptance.sh` 使用 PostgreSQL 17.12（端口 `53325`）通过 1/1，测试为 `acme_signer_call_state_prevents_unsafe_replay`。
+- 验收覆盖并发请求只领取一次、已知结果重放不连接 signer socket、可证明请求未发送时允许重试、发送后中止或超时以及写库失败时不重发。还覆盖无 scope 运行角色隔离、错误账户和不同 CSR 拒绝、迁移重复执行两次。ACME signer 单测为 3/3。
+- 同一精确归档的 signer boundary PostgreSQL 验收为 1/1（端口 `53438`）。D3-B order record 验收 1/1（`53447`）。D3-A 预检 1/1（`53508`）。D2-C HTTPS 2/2，真实 Keylo 主程序 1/1（`53607`）。常规 signer 数据库、OpenSSL 和提交 ACK 回归共 5/5（`53692`），包含 lost COMMIT ACK 结果未知用例。相关 PostgreSQL 服务清理通过。格式、全目标检查与构建、严格 Clippy、安全审计通过。审计只保留既有 `chrono` 维护提示。
+- 回退时保留迁移和账本。运行旧二进制时，需同时恢复与该版本匹配的备份数据库。旧二进制不得访问新的 SQLx schema。真实证书尚未签发或交付。下一独立切片已开始按稳定 ID 从受限 signer 只读查询可核验结果。
+- `6ccd1f8` 主 CI run [51506797674](https://github.com/bruceblink/Keylo/actions/runs/51506797674) 在本记录时仍在运行，Security Audit 已成功。独立 K1.1 run [51506797596](https://github.com/bruceblink/Keylo/actions/runs/51506797596) 于 04:13:45 UTC 成功，两组 Rust contract 测试各为 3/3。
