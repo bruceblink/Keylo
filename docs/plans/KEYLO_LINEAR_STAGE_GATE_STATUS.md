@@ -4,7 +4,9 @@
 
 下表是当前阶段和已验证边界的唯一摘要。详细证据仍按提交和环境记录在各计划中。
 
-`e95ff32` 主 CI run [51494089533](https://github.com/bruceblink/Keylo/actions/runs/51494089533) 的 Run Tests 步骤 12–20 通过。步骤 21 账户恢复为 12/12，清理完成后 run 被取消。步骤 22 未执行。`1bc0e41` 主 CI run [51499365916](https://github.com/bruceblink/Keylo/actions/runs/51499365916) 终态为 cancelled。Run Tests 步骤 12 被取消，步骤 13–22 未执行。其余三个 job，包括双打包和 Compose，均成功。`ff9dab5` 主 CI run [51501820008](https://github.com/bruceblink/Keylo/actions/runs/51501820008) 在本记录时仍在运行，Security Audit 和 Integration Examples 已通过。独立 K1.1 run [51501820062](https://github.com/bruceblink/Keylo/actions/runs/51501820062) 于 03:39:23 UTC 通过。
+`ff9dab5` 原生 Linux AMD64 主 CI run [51501820008](https://github.com/bruceblink/Keylo/actions/runs/51501820008) 于 04:02:06 UTC 成功，四个 job 均成功。Ubuntu 26.04.1 LTS runner 使用 Docker Engine 29.4.2。Production Compose job [159162297598](https://github.com/bruceblink/Keylo/actions/runs/51501820008/job/159162297598) 的 rootfs、两种打包内容、启动和重启检查通过。Run Tests 步骤 12–22 均为成功状态。步骤 21 用 PostgreSQL 17、Mailpit 1.21.8 和真实 Rust Keylo 进程完成停止恢复与 Playwright 12/12。容器、匿名卷和临时密钥配置已清理。独立 K1.1 run [51501820062](https://github.com/bruceblink/Keylo/actions/runs/51501820062) 成功，两组各 3 项通过。
+
+步骤 16 的 LLVM 行覆盖率为 63.75%（49,775/78,082）。覆盖率报告和行覆盖率检查通过。步骤 22 找到 7 份覆盖率文件，但 Codecov CLI 因缺少有效上传令牌而拒绝上传。`fail_ci_if_error: false` 使该 action 不阻断 CI。Codecov 没有收到报告。仓库级 `CODECOV_TOKEN` 未配置，本次只检查变量是否存在。
 
 | 范围 | 当前状态 | 已有证据和未完成边界 |
 | --- | --- | --- |
@@ -17,7 +19,7 @@
 
 ## 当前验证顺序
 
-每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。D3-A、D3-B 订单摘要和 signer 元数据边界已通过本机验收。D3-B signer 调用状态持久化已开始。`ff9dab5` 主 CI 仍在运行，Security Audit 和 Integration Examples 已通过。独立 K1.1 已于 03:39:23 UTC 通过。后续阶段代码不提前开始。
+每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。D3-A、D3-B 订单摘要和 signer 元数据边界已通过本机验收。D3-B signer 调用状态持久化已开始。`ff9dab5` 原生 Linux AMD64 主 CI 于 04:02:06 UTC 成功，独立 K1.1 也已成功。Run Tests 步骤 12–22 的 action 状态为成功。Codecov 上传未成功，具体结果见本节上方。后续阶段代码不提前开始。
 
 1. **D3-A PKCS#10 只读预检。提交 `7ff34aa`，本机验收完成。**
    - **进入依赖**：D2-C 订单 ready、DNS-01 结果持久化和 TLS 路径已通过隔离验收。

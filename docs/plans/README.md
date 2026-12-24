@@ -6,7 +6,9 @@
 
 本机 PostgreSQL 17.12 signer 边界验收为 1/1（端口 `51583`）。ACME signer 单测 3/3，通用 signer 测试 37/37，OpenSSL 实际子进程 3/3。D3-B、D3-A 和 D2-C 回归通过。格式、严格 Clippy、全目标检查与构建、安全审计和清理通过。审计保留现有 `chrono 0.4.44` unmaintained 提示。没有新增依赖或迁移。下一独立切片已开始持久化 signer 调用状态，确保并发只领取一次。已知结果可重放。结果未知时先取得证据，不自动重发。
 
-`e95ff32` 主 CI 的 Run Tests 步骤 12–20 通过。步骤 21 账户恢复为 12/12，清理完成后 run 被取消。步骤 22 未执行。`1bc0e41` 主 CI 终态为 cancelled。Run Tests 步骤 12 被取消，步骤 13–22 未执行。其他三个 job，包括双打包和 Compose，均成功。`ff9dab5` 主 CI run [51501820008](https://github.com/bruceblink/Keylo/actions/runs/51501820008) 在本记录时仍在运行，Security Audit 和 Integration Examples 已通过。独立 K1.1 run [51501820062](https://github.com/bruceblink/Keylo/actions/runs/51501820062) 于 03:39:23 UTC 通过。后续顺序、验收命令、拒绝条件和回退范围见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。T7 和 K11 的外部证据边界也在该计划中单列。
+`ff9dab5` 原生 Linux AMD64 主 CI run [51501820008](https://github.com/bruceblink/Keylo/actions/runs/51501820008) 于 04:02:06 UTC 成功，四个 job 均成功。runner 为 Ubuntu 26.04.1 LTS，Docker Engine 29.4.2。Production Compose job [159162297598](https://github.com/bruceblink/Keylo/actions/runs/51501820008/job/159162297598) 的 rootfs、两种打包内容、启动和重启检查通过。Run Tests 步骤 12–22 均为成功状态。步骤 21 使用 PostgreSQL 17、Mailpit 1.21.8 和真实 Rust Keylo 进程完成停止恢复与 Playwright 12/12，清理了容器、匿名卷和临时密钥配置。独立 K1.1 run [51501820062](https://github.com/bruceblink/Keylo/actions/runs/51501820062) 成功，两组各 3 项通过。
+
+步骤 16 的 LLVM 行覆盖率为 63.75%（49,775/78,082）。覆盖率报告和行覆盖率检查通过。步骤 22 找到 7 份覆盖率文件，但 Codecov CLI 因缺少有效上传令牌而拒绝上传。`fail_ci_if_error: false` 使该 action 不阻断 CI。Codecov 没有收到报告。仓库级 `CODECOV_TOKEN` 未配置，本次只检查变量是否存在。后续顺序、验收命令、拒绝条件和回退范围见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。T7 和 K11 的外部证据边界也在该计划中单列。
 
 下方固定日期的审查基线和旧标题属于历史快照，不表示当前源码基线或阶段状态。
 
