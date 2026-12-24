@@ -93,7 +93,7 @@ pub fn encode_verified_certificate_artifact_pem(
     })
 }
 
-fn append_certificate_pem(output: &mut Vec<u8>, der: &[u8]) {
+pub(crate) fn append_certificate_pem(output: &mut Vec<u8>, der: &[u8]) {
     output.extend_from_slice(b"-----BEGIN CERTIFICATE-----\n");
     let encoded = STANDARD.encode(der);
     for chunk in encoded.as_bytes().chunks(64) {

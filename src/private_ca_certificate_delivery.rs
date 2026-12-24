@@ -535,7 +535,7 @@ fn ip_address(value: &[u8]) -> Result<String, CertificateDeliveryError> {
     }
 }
 
-fn key_usage_values(usage: &x509_parser::extensions::KeyUsage) -> Vec<String> {
+pub(crate) fn key_usage_values(usage: &x509_parser::extensions::KeyUsage) -> Vec<String> {
     [
         (usage.digital_signature(), "digitalsignature"),
         (usage.non_repudiation(), "nonrepudiation"),

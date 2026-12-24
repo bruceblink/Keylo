@@ -28,6 +28,7 @@ const BASIC_CONSTRAINTS_OID: &str = "2.5.29.19";
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerifiedAcmeFinalizeCsr {
     request: VerifiedCertificateRequest,
+    subject_der: Vec<u8>,
     requested_extensions: VerifiedCsrExtensions,
     dns_common_name: Option<String>,
     effective_eku: Vec<String>,
@@ -35,6 +36,10 @@ pub struct VerifiedAcmeFinalizeCsr {
 }
 
 impl VerifiedAcmeFinalizeCsr {
+    pub(crate) fn subject_der(&self) -> &[u8] {
+        &self.subject_der
+    }
+
     pub fn request(&self) -> &VerifiedCertificateRequest {
         &self.request
     }
@@ -75,12 +80,13 @@ pub fn verify_acme_finalize_csr(der: &[u8]) -> Result<VerifiedAcmeFinalizeCsr> {
     let (request, requested_extensions) =
         verify_csr_and_extract_extensions(der).context("private_acme_finalize_csr_invalid")?;
     validate_acme_extensions(&requested_extensions)?;
-    let dns_common_name = extract_dns_common_name(der)?;
+    let (dns_common_name, subject_der) = extract_subject(der)?;
     let effective_eku = effective_value(&requested_extensions.eku, "serverauth");
     let effective_key_usage = effective_value(&requested_extensions.key_usage, "digitalsignature");
 
     Ok(VerifiedAcmeFinalizeCsr {
         request,
+        subject_der,
         requested_extensions,
         dns_common_name,
         effective_eku,
@@ -134,16 +140,18 @@ fn effective_value(values: &[String], default: &str) -> Vec<String> {
     }
 }
 
-fn extract_dns_common_name(der: &[u8]) -> Result<Option<String>> {
+fn extract_subject(der: &[u8]) -> Result<(Option<String>, Vec<u8>)> {
     let (remaining, csr) = X509CertificationRequest::from_der(der)
         .map_err(|_| anyhow::anyhow!("private_acme_finalize_csr_subject_invalid"))?;
     ensure!(
         remaining.is_empty(),
         "private_acme_finalize_csr_trailing_bytes"
     );
-    let common_names = common_names(&csr.certification_request_info.subject)?;
+    let subject = &csr.certification_request_info.subject;
+    let subject_der = subject.as_raw().to_vec();
+    let common_names = common_names(subject)?;
     let Some(common_name) = common_names.first() else {
-        return Ok(None);
+        return Ok((None, subject_der));
     };
     ensure!(
         common_names.len() == 1,
@@ -152,7 +160,7 @@ fn extract_dns_common_name(der: &[u8]) -> Result<Option<String>> {
     if common_name.contains('*') || common_name.parse::<IpAddr>().is_ok() {
         anyhow::bail!("private_acme_finalize_csr_common_name_unsupported");
     }
-    Ok(canonical_dns_candidate(common_name))
+    Ok((canonical_dns_candidate(common_name), subject_der))
 }
 
 fn common_names(subject: &X509Name<'_>) -> Result<Vec<String>> {
