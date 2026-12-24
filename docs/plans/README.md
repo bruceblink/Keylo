@@ -1,14 +1,14 @@
 # 开发计划入口
 
-## 最新执行状态（截至 2026-12-24，已推送源码基线 `a4735a76`）
+## 最新执行状态（截至 2026-12-24，已推送源码基线 `bdc56e28`）
 
-源码提交 [`a4735a76ccb1bb3a67fa646e9ecb07533e61cfde`](https://github.com/bruceblink/Keylo/commit/a4735a76ccb1bb3a67fa646e9ecb07533e61cfde) 已推送到 `main`。D3-C、T6.2-A、T6.2-B、T6.2-C1 和 T6.2-C2a 已完成本机切片验收。C2a 在 `revokeCert` 中支持目标证书私钥对应的 JWK 签名，并核验 JWK 公钥与证书 SPKI 精确匹配。覆盖范围是 EC P-256/ES256、EC P-384/ES384 和 RSA 2048–8192 bit/RS256、RS384、RS512。账户 `kid` 请求继续使用 P-256/ES256 路径。
+源码提交 [`bdc56e28feaa07176b11f38ebbf4aac74d37aace`](https://github.com/bruceblink/Keylo/commit/bdc56e28feaa07176b11f38ebbf4aac74d37aace) 已推送到 `main`。D3-C、T6.2-A、T6.2-B、T6.2-C1、T6.2-C2a 和 T6.2-C2b 已完成本机切片验收。C1 验证签发账户 `kid`，C2a 验证证书私钥 JWK，C2b 验证其他账户对目标证书全部 DNS identifier 的有效授权。C2a 覆盖 P-256/ES256、P-384/ES384 和 RSA 2048–8192 bit/RS256、RS384、RS512。三个路径都只接受省略 `reason` 的请求。
 
-真实 TLS 验收由 `instant-acme 0.8.6` 通过 Keylo TLS 完成签发流程。独立 OpenSSL CA 子进程签发第二张 P-384 证书。测试随后用该证书私钥生成 ES384 JWS，并向 Keylo TLS 的 `revokeCert` 路由发送撤销请求。真实 signer 返回的 CRL 与 snapshot 绑定。snapshot 和签名 CRL 包含两张已撤销证书的 serial，reasonCode 为 `unspecified`。C2a 请求增加一条撤销记录和一条审计记录。证书私钥不写入日志、数据库或响应。
+真实 C2b 验收用独立 OpenSSL CA 子进程签发含两个 DNS 名称的 P-384 证书。第二个 `instant-acme 0.8.6` 账户通过 Keylo TLS 完成两个名称的 DNS-01，再用 `kid` JWS 撤销证书。CRL signer 结果与包含 C1、C2a 和 C2b 三条撤销记录的 snapshot 绑定。撤销记录绑定签发账户，审计 actor 记录请求账户。
 
-独立归档验收运行 `PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_http_acceptance.sh`，PostgreSQL 17 动态端口为 `50252`，目标结果共 11/11，Docker 测试环境、容器、数据卷和网络清理通过。JWS 五种算法组合测试为 4/4，K4 四个测试目标共 59/59，ACME route unit test 为 1/1。Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17 是验收环境。格式、workspace all-target check、严格 Clippy、all-target build 和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。完整 workspace 测试套件未运行，没有记录 GitHub Actions 结果。Windows GNU target 检查因本机缺少 `x86_64-w64-mingw32-gcc` 在 `ring` build script 处停止，尚未编译 Keylo 源码，Windows 未验收。OpenSSL 4.1.0 的既有 C1 测试根签名问题仍未解决。
+独立归档验收运行 `PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_http_acceptance.sh`，PostgreSQL 17 动态端口为 `54157`，11/11 个 HTTP、进程、CRL 和 worker 目标通过。Docker 测试环境、容器、数据卷和网络清理通过。JWS 测试 4/4，K4 四个目标共 59/59，ACME route unit test 1/1。Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17 是验收环境。格式、workspace all-target check、严格 Clippy、all-target build 和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。未运行 workspace 全量测试，没有记录 GitHub Actions 结果。Windows GNU 检查因缺少 `x86_64-w64-mingw32-gcc` 在 `ring` build script 停止，Windows 未验收。OpenSSL 4.1.0 的既有 C1 测试根签名问题仍未解决。
 
-下一步为 T6.2-C2b。它需要验证其他 ACME 账户只有在持有目标证书全部 identifier 的有效授权时才能撤销，并拒绝只有部分授权的账户。C2a 与 C2b 均通过前，不声明完整 RFC 8555 §7.6 授权覆盖。T5 worker 运行时 CRL 发布、T7 单 SHA 验收、生产 CA 和 K11 消费者迁移仍未完成。详细证据见[验收矩阵 §7.23](07-t7-product-acceptance-matrix.md#723-t62-c2a-acme-revokecert-证书私钥-jwk)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+T6.2 当前三种授权路径已分别取得本机切片证据。这不是整体 RFC 8555 完全合规结论。下一步先做 T5 CRL worker 进程切片。renewal worker 进程接线仍需 runtime provider 提供已验证的 `RenewalSignerRequestContext` 和公开 CSR/artifact 输入，不能从已有 metadata 重建。T5 运行时 CRL 发布、T6.1-C/D、T6.1 完整阶段、T7 单 SHA 产品验收、生产 CA/KMS 和 K11 消费者迁移仍未完成。详细 C2b 证据见[验收矩阵 §7.24](07-t7-product-acceptance-matrix.md#724-t62-c2b-acme-revokecert-其他账户全量授权)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
 下方固定日期的审查基线和旧标题属于历史快照，不表示当前源码基线或阶段状态。第 7.8 节保留旧计划对数据库状态切片的“T6.2-C”命名。当前 T6.2-C1、T6.2-C2a 和 T6.2-C2b 指 ACME `revokeCert` 实现与授权验收。
 
@@ -223,7 +223,7 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 - 历史快照（不覆盖 2026-12-23 审查基线）— K3 Rust 全量验收（2026-12-20 UTC）：`rustup run stable rustc -Vv` 为 Rust `1.100.1`，目标为 `aarch64-apple-darwin`。`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `scripts/run_tests.sh` 均通过，脚本退出码为 0。结果为 lib `249 passed / 13 ignored`、load `3/3`、HTTP `12/12`、integration `98 passed / 1 ignored`、customer-support `1/1`、database `32/32`、K1 manifest `3`、OAuth `4`、RBAC `12`、SMTP `4`、user `15`；K4 default role `1`、registry lookup `2`、registry validation `2`、role graph `5`、route inventory `2`。K1/K3 专用 PostgreSQL 测试按设计使用独立验收流程，并在 workspace 全量脚本中保持 ignored 标记。K3 Rust 收口完成，线性主线进入 K4。K4 当前仅表示阶段开始，尚未完成 K4 功能验收。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的当前决策与待决事项；不代表 K3 已实现。
-- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：历史 K0–K11 阶段证据和未完成项保留。T5.42 核心验收以及 T5.43、T5.44 和 T5.45 本机证据已分别记录。D3-C、T6.2-A、T6.2-B、T6.2-C1 和 T6.2-C2a 已有本机验收证据。当前下一步为 T6.2-C2b。其他账户的全部 identifier 授权与部分授权拒绝尚未验收，因此完整 RFC 8555 §7.6 授权覆盖尚未完成。T6.1 完整阶段、T5 worker 运行时 CRL 发布、T7 和 K11 尚未完成。
+- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：T6.2-C1、C2a 和 C2b 已有本机验收证据。当前三条授权路径只适用于已验收的本机 profile。C2b 正例覆盖第二账户对多名称证书的全部授权，pending、invalid、expired、无授权和错误 trust-domain 负例被拒绝。下一项先做 T5 CRL worker 进程切片。renewal worker 进程接线仍缺 runtime input provider，T5 worker、T6.1 完整阶段、T7 和 K11 仍未完成。
 - [K4 API 路由注册表基线（候选）](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：记录当前路由挂载、访问检查和注册表缺口；不代表 K4 已实现。
 - [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)：历史交付、现有能力及未决安全证据；不作为并行新增路线。
 

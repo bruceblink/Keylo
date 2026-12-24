@@ -1,27 +1,27 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（已推送源码基线 `a4735a7`，截至 2026-12-24）
+## 当前执行状态（已推送源码基线 `bdc56e2`，截至 2026-12-24）
 
 下表是当前阶段和已验证边界的唯一摘要。详细证据仍按提交和环境记录在各计划中。
 
-源码提交 [`a4735a76ccb1bb3a67fa646e9ecb07533e61cfde`](https://github.com/bruceblink/Keylo/commit/a4735a76ccb1bb3a67fa646e9ecb07533e61cfde) 已推送。D3-C、T6.2-A、T6.2-B、T6.2-C1 和 T6.2-C2a 已通过本机切片验收。C2a 支持目标证书私钥 JWK，并核验公钥与目标证书 SPKI 精确匹配。账户 `kid` 路径仍使用 P-256/ES256。T6.2-C2b 其他账户授权路径仍未完成。T5 worker 运行时 CRL 发布、生产 issuer/CA、T7 和 K11 消费者迁移仍未完成。
+源码提交 [`bdc56e28feaa07176b11f38ebbf4aac74d37aace`](https://github.com/bruceblink/Keylo/commit/bdc56e28feaa07176b11f38ebbf4aac74d37aace) 已推送。D3-C、T6.2-A、T6.2-B、T6.2-C1、T6.2-C2a 和 T6.2-C2b 已通过本机切片验收。C1、C2a、C2b 分别验证签发账户 `kid`、目标证书私钥 JWK、以及对目标证书全部 identifier 均有有效授权的其他账户。C2b 保留证书 owner 与请求账户的区别。以上是当前 profile 的本机证据，不代表整体 RFC 8555 完全合规。下一项先做 T5 CRL worker 进程切片。renewal worker 进程接线仍缺少 runtime `RenewalSignerRequestContext` provider，不能从 metadata 重建。T5 worker、T6.1-C/D、T6.1 完整阶段、T7 和 K11 仍未完成。
 
-验收使用 Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17。真实 `instant-acme 0.8.6` 通过 Keylo TLS 完成签发流程。独立 OpenSSL CA 进程签发第二张 P-384 证书，测试使用证书私钥向 Keylo TLS 发送 ES384 `revokeCert` JWS。完整 HTTP 验收 PostgreSQL 17 动态端口为 `50252`，HTTP 2/2、process 1/1、CRL 1/1、CRL revalidation 1/1、worker 2/2、OpenSSL signer 1/1、refresh execution 1/1、refresh executor 1/1、scheduler 1/1，总计 11/11，Docker 测试环境、容器、数据卷和网络清理通过。JWS 五种算法组合 4/4，K4 四项 59/59，ACME route unit 1/1。格式、workspace all-target check、严格 Clippy、all-target build 和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。
+验收使用 Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17。C2b 完整 HTTP 脚本在动态端口 `54157` 退出 0，11/11 目标通过，测试资源清理通过。真实正例为第二账户完成两个 DNS 名称的 DNS-01 后撤销多名称证书。pending、invalid、expired、无授权和错误 trust-domain 请求均被拒绝。成功 audit actor 是请求账户，撤销行 owner 仍是证书签发账户。JWS 测试 4/4、K4 四项 59/59、ACME route unit 1/1。格式、workspace all-target check、严格 Clippy、all-target build 通过。Audit 仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。
 
 本机默认 OpenSSL 4.1.0 执行 C1 证书产物测试时，两项正例返回 `private_acme_certificate_root_signature`。C1 最终通过结果绑定 OpenSSL 3.5.9。OpenSSL 4.1.0 测试根证书兼容问题仍未解决。本次没有记录 GitHub Actions 结果，也未运行 workspace 全量测试。Windows GNU target 检查因缺少 `x86_64-w64-mingw32-gcc` 在 `ring` build script 阶段停止，未进入 Keylo 源码编译。Windows 未验收。
 
 | 范围 | 当前状态 | 已有证据和未完成边界 |
 | --- | --- | --- |
 | K0–K10 | rc.2 全新安装验收按历史结果记录 | 这些结果属于既有发布历史。本表不据此声明新版本或新发布。 |
-| T0–T5 | 已有本机证据，部分后续边界仍在实施 | Rust、PostgreSQL、Redis、HTTP、OpenSSL 和私有 CA worker 的本机证据已分开记录。private CA renewal/CRL worker 的实际启动接线仍未完成。 |
+| T0–T5 | 已有本机证据，部分后续边界仍在实施 | Rust、PostgreSQL、Redis、HTTP、OpenSSL 和 worker 核心边界已有证据。当前先做 CRL worker 进程切片。renewal worker 进程接线仍缺 runtime provider，无法提供已验证的 `RenewalSignerRequestContext` 和 public artifact 输入。生产 CA 和运行时 CRL 发布仍未验收。
 | T6.1 | 本机切片已验收，完整阶段未退出 | C/D 覆盖 SVID 与信任包轮换、stream 重连、TLS 拒绝例和联邦撤除。跨主机信任分发、传播 SLA 和生产环境尚未验收。 |
-| T6.2 | D3-C、T6.2-A、T6.2-B、T6.2-C1 和 T6.2-C2a 已通过本机切片验收，下一步为 T6.2-C2b | C2a 为 `revokeCert` 增加证书私钥 JWK 路径，覆盖 P-256/ES256、P-384/ES384 和 RSA 2048–8192 bit/RS256、RS384、RS512，并核验 JWK 与目标证书 SPKI 精确匹配。真实 P-384/ES384 请求经 Keylo TLS 成功撤销证书。证书私钥 JWK 路径不改变 account `kid` parser。显式 `reason` 仍返回 `badRevocationReason`。C2b 验收其他账户对目标证书全部 identifiers 的有效授权，并拒绝部分授权。只有 C2a、C2b 都完成后才声明完整 RFC 8555 §7.6 授权覆盖。T5 worker 运行时 CRL 发布仍未完成，完整证据见验收矩阵 §7.23。
+| T6.2 | D3-C、T6.2-A/B、C1、C2a、C2b 已完成本机授权路径切片验收 | C1 验证签发账户 `kid`，C2a 验证目标证书私钥 JWK，C2b 验证其他账户持有目标证书全部 identifier 的未过期 valid authorization。真实 C2b 正例使用 P-384 多名称证书和第二账户的双 DNS-01。partial valid+pending、valid+invalid、全 expired、无授权及错误 trust-domain 情况均拒绝，且不增加撤销或 audit。owner 和请求账户分开记录。CRL snapshot 含三条 ACME 撤销记录并保持跨来源 duplicate serial 拒绝。显式 `reason` 仍返回 `badRevocationReason`。以上限于本机测试 profile。下一项先做 T5 CRL worker 进程切片。
 | T7 | 核心产品验收进行中 | 四模式、真实浏览器和客户端、两 Keylo 实例共享数据库、本机 PostgreSQL 手动切换以及 Linux ARM64/AMD64 容器证据已分别记录。Passkey 桌面和移动自动化验收已通过 2/2，使用虚拟 CTAP2 认证器。真实 Chrome 窗口检查了登录、界面和键盘焦点，没有使用虚拟认证器，也没有进行硬件 Passkey 操作。默认后端包和可选前后端合包的本机 Linux ARM64 验收及 `cc7e497`、`f4ea1a0` 主 CI 均通过。生产 TLS 与 RFC 9440 可信代理、生产 CA/KMS、生产 HA/RPO/RTO、可信签名、registry 和正式 Release 尚未验收。 |
 | K11 | 未启动 | 需要单独授权和真实消费者验收。 |
 
 ## 当前验证顺序
 
-每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。D3-C、T6.2-A、T6.2-B、T6.2-C1 和 T6.2-C2a 已通过本机验收并推送。当前源码为 `a4735a76ccb1bb3a67fa646e9ecb07533e61cfde`。下一切片是 T6.2-C2b，验收其他账户对全部 identifiers 的有效授权及部分授权拒绝。只有 C2a、C2b 都完成后才声明覆盖 RFC 8555 §7.6 的完整授权模型。T5 worker 运行时 CRL 发布仍未接线。
+每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。D3-C、T6.2-A/B、C1、C2a 和 C2b 已通过本机验收并推送。当前源码为 `bdc56e28feaa07176b11f38ebbf4aac74d37aace`。T6.2 三种授权路径均有当前 profile 的本机切片证据。下一步先接入 CRL worker 进程。renewal worker 进程接线仍需要 runtime provider 提供 `RenewalSignerRequestContext` 和已验证 public artifact 输入。T6.1-C/D、T6.1 完整阶段、T7 和 K11 仍未完成。
 
 1. **D3-A PKCS#10 只读预检。提交 `7ff34aa`，本机验收完成。**
    - **进入依赖**：D2-C 订单 ready、DNS-01 结果持久化和 TLS 路径已通过隔离验收。
@@ -46,16 +46,17 @@
    - 本机默认 OpenSSL 4.1.0 的 C1 artifact test 两个根签名正例失败，错误为 `private_acme_certificate_root_signature`。同一候选使用 `/opt/homebrew/opt/openssl@3/bin/openssl` 3.5.9 时通过 3/3，并通过上述 ACME E2E。因此本计划不记录 OpenSSL 4.1.0 验收通过。该本机测试生成根证书的兼容问题仍待单独核查。
    - 本次只验收本机测试 CA、测试根证书、PostgreSQL 17 和同机 Unix socket。生产 issuer/CA、根密钥服务、KMS/HSM、跨主机 CA 认证、部署服务账户、生产 TLS、公共浏览器信任和生产证书交付未验收。签发 opt-in 默认关闭。共享迁移 `20261226030000` 不回改或删除。回退时保留订单、公开证书链、审计和迁移账本，并使用与旧二进制匹配的备份数据库。详细证据见[验收矩阵 §7.19](07-t7-product-acceptance-matrix.md#719-d3-c-acme-真实签发与证书领取)。
 
-4. **T6.2 ACME 续期和吊销生命周期。T6.2-A、T6.2-B、T6.2-C1 和 T6.2-C2a 已完成，进入 T6.2-C2b。**
+4. **T6.2 ACME 续期和吊销生命周期。D3-C、T6.2-A、T6.2-B、T6.2-C1、T6.2-C2a 和 T6.2-C2b 已完成本机切片验收。**
    - T6.2-A 使用真实 `instant-acme 0.8.6`，以同一账户和 DNS 名称创建第二个订单，完成 DNS-01、finalize 和证书领取。ACME 客户端按 [RFC 8555 §7.4](https://www.rfc-editor.org/rfc/rfc8555#section-7.4) 建立新订单，并按 [§7.4.2](https://www.rfc-editor.org/rfc/rfc8555#section-7.4.2) 的 certificate POST-as-GET 领取证书。该切片复用 D3-C 签发链，不接入或宣称 renewal worker 自动运行。新旧订单和证书公钥、叶证书摘要、序列号均不同。两个订单均为 `valid`，数据库保留两条证书记录和每订单一条签发审计。旧证书在第二订单完成后仍返回原 PEM。真实 HTTP 脚本、K4 回归、all-target 检查、严格 Clippy、build、audit 通过。完整结果见验收矩阵 §7.20。
    - **T6.2-B 已完成**：迁移 `20261226040000_add_private_acme_certificate_revocations.sql` 保存绑定到 ACME certificate/order/account/provider/root/digest/serial 的撤销 metadata。`list_certificate_revocation_list_snapshot` 纳入 ACME 撤销 metadata。model 和数据库 API 均拒绝 PKI/ACME 来源间重复 serial，稳定错误码为 `private_ca_crl_snapshot_duplicate_serial`。同原因重放返回已保存记录，原因不一致被拒绝。完整证据见验收矩阵 §7.21。该切片没有 HTTP `revokeCert` route，没有真实 ACME revoke 请求、撤销审计或签名 CRL 发布。
    - **T6.2-C1 已完成**：签发 opt-in、TLS 和 Unix CRL signer 配置同时满足时，Keylo 会在目录公布 `revokeCert`，并挂载 `/acme/revoke-cert`。该路径验证 active issuing account 的 `kid` JWS、一次性 nonce 和目标证书 DER digest/serial。handler 先在撤销事务外消费请求 nonce。事务写入撤销状态和一条审计记录，生成包含目标 serial 的 CRL snapshot，调用受限 signer，核验返回 DER 与 snapshot 完全绑定，最后插入成功响应 nonce。任一事务内步骤失败都会回滚撤销记录和审计且不返回成功响应。请求 nonce 不会因回滚而恢复，客户端需要取得新 nonce 后重试。签名 DER 不保存、不发布。负向验收覆盖错误账户、错误证书、无效签名、unknown/reused nonce、无效 DER、尾随 DER、非 canonical base64url、重复撤销和 signer failure rollback。真实 `instant-acme 0.8.6` 通过 Keylo TLS 完成撤销。当前 CRL signer IPC 仅传输 serial，因此 C1 只接受省略 `reason` 的请求。任何显式 `reason` 都返回 `badRevocationReason`。C1 只证明 issuing-account 路径，不代表完整 RFC 8555 §7.6 授权覆盖。详细证据见验收矩阵 §7.22。
    - **T6.2-C2a 已完成本机验收**：允许目标证书私钥对应的 JWK 对 `revokeCert` 签名。范围是 P-256/ES256、P-384/ES384 和 RSA 2048–8192 bit/RS256、RS384、RS512。算法测试 4/4 覆盖五种签名组合及 SPKI 精确匹配。真实 TLS 验收用 P-384/ES384 证书完成撤销，并验证 CRL signer 结果和 snapshot 绑定。拒绝错误公钥或目标证书、错误算法、错误签名、未知/不支持 JWK、显式 reason、未知 nonce 和重放。失败请求没有新增撤销或审计记录。成功请求只增加一条目标撤销记录和一条审计记录。完整证据见验收矩阵 §7.23。
-   - **T6.2-C2b 退出条件**：允许另一个 ACME 账户在其对目标证书全部 identifiers 均有有效授权时撤销证书。拒绝只持有部分 identifier 有效授权的账户。验收多名称证书、每个 authorization 状态和账户边界。C2a、C2b 均通过后，才声明覆盖 RFC 8555 §7.6 的完整授权模型。
+   - **T6.2-C2b 已完成本机验收**：真实第二账户对两个 DNS identifier 完成 DNS-01 后成功撤销 P-384 multi-SAN 证书。partial valid+pending、valid+invalid、全 expired、无授权和错误 trust-domain 请求被拒绝。失败账户请求不新增撤销或 audit。成功撤销行绑定证书 owner，audit actor 记录请求账户。CRL snapshot 绑定验收覆盖 PKI baseline 与 C1/C2a/C2b 三条 ACME 记录，并保留跨来源 duplicate serial 拒绝。完整证据见验收矩阵 §7.24。
    - 真实目录只有在 D3-C 签发 opt-in 和 lifecycle 依赖通过后才公布相关能力。失效时保留订单、证书、撤销记录和审计。不得删除已共享 migration。旧二进制恢复需要匹配的数据库备份。
 
 5. **T5 renewal 和 CRL worker 进程接线。**
-   - **进入依赖**：现有 renewal 和 CRL worker 定向验收已通过。该进程接线可独立实施，不依赖完整 ACME 生命周期。它仍按当前线性顺序在 T7 汇合前完成。
+   - **当前切片顺序**：先做 CRL worker 进程切片。renewal worker 进程接线仍需 runtime provider 提供 `RenewalSignerRequestContext` 和公开 CSR/artifact 输入，不能从已存 metadata 重建。该前置项未完成前，renewal process wiring 保持阻塞。
+   - **进入依赖**：现有 renewal 和 CRL worker 定向验收已通过。
    - **最小交付**：复用 `run_private_ca_renewal_once_with_signer_client` 和 `run_private_ca_crl_refresh_once_with_signer_client_with_freshness`。默认不启动。只有显式配置才启动独立进程。配置名在代码切片内确定。不得重写 T5 已验 worker。
    - **验证入口**：在 `private_ca_renewal_worker_signer_acceptance` 和 `private_ca_crl_worker` 现有目标中增加进程生命周期验收，然后运行 `cargo test --locked --test private_ca_renewal_worker_signer_acceptance -- --ignored --nocapture` 与 `cargo test --locked --test private_ca_crl_worker -- --ignored --nocapture`。当前仓库没有这项进程接线的专用脚本。
    - **拒绝例与回退**：默认配置下不能启动 worker。验证两个进程竞争时同一任务只领取一次。检查处理超时后恢复、进程正常关闭、audit 状态和未完成任务保留。接线失败时关闭配置并停止进程，不删除队列任务或审计。

@@ -12,7 +12,7 @@
 >
 > 本文原计划将自身作为维护中的开发计划。自 2026-12-21 起已调整为历史功能清单；当前计划入口和文档职责见[开发计划入口](README.md)。主线设计描述产品边界和技术规则，接口、使用、运维和历史发布文档分别承担各自职责；`docs/archive/` 不作为开发依据。
 
-> 当前开发状态截至 2026-12-24，源码基线为 `a4735a76ccb1bb3a67fa646e9ecb07533e61cfde`。D3-C、T6.2-A、T6.2-B、T6.2-C1 和 T6.2-C2a 已通过本机切片验收。C2a 为 `revokeCert` 增加证书私钥 JWK 路径，支持 P-256/ES256、P-384/ES384、RSA 2048–8192 bit/RS256、RS384、RS512，并核验 JWK 与目标证书 SPKI 精确匹配。真实 TLS 验收使用独立 OpenSSL CA 进程签发 P-384 证书，再用证书私钥提交 ES384 撤销 JWS。C2b 下一步验收其他账户的全部 identifier 授权和部分授权拒绝。两项都通过前，不声明完整 RFC 8555 §7.6 授权覆盖。T5 worker 运行时 CRL 发布、T7 单 SHA 验收和 K11 仍未完成。请以[开发计划入口](README.md)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)为当前状态来源。
+> 当前开发状态截至 2026-12-24，源码基线为 `bdc56e28feaa07176b11f38ebbf4aac74d37aace`。D3-C、T6.2-A/B、T6.2-C1、T6.2-C2a 和 T6.2-C2b 已通过本机切片验收。C1 验证签发账户 `kid`，C2a 验证证书私钥 JWK，C2b 验证其他账户对目标证书全部 identifier 的有效授权。C2b 使用真实 P-384 多名称证书和第二账户的双 DNS-01。pending、invalid、expired、无授权和错误 trust-domain 均拒绝。以上证据只适用于已验收的本机 profile，不代表整体 RFC 8555 完全合规。下一步先做 T5 CRL worker 进程切片。renewal process wiring 仍缺 runtime provider 提供 `RenewalSignerRequestContext` 与已验证 public artifact 输入。T5 runtime CRL 发布、T6.1-C/D、T6.1 完整阶段、T7 单 SHA 验收和 K11 仍未完成。请以[开发计划入口](README.md)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)为当前状态来源。
 
 ## 历史 K3 执行记录（2026-12-19）
 

@@ -153,7 +153,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ## 7. 本机实际验收证据
 
-本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节保留旧计划对 T6.2-C 数据状态切片的历史命名。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。第 7.21 节记录 T6.2-B 撤销 metadata 与 CRL snapshot 绑定。第 7.22 节记录 T6.2-C1 签发账户撤销。第 7.23 节记录 T6.2-C2a 证书私钥 JWK 撤销。每节结果只适用于对应提交和环境。
+本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节保留旧计划对 T6.2-C 数据状态切片的历史命名。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。第 7.21 节记录 T6.2-B 撤销 metadata 与 CRL snapshot 绑定。第 7.22 节记录 T6.2-C1 签发账户撤销。第 7.23 节记录 T6.2-C2a 证书私钥 JWK 撤销。第 7.24 节记录 T6.2-C2b 其他账户全部 identifier 授权撤销。每节结果只适用于对应提交和环境。
 
 ### 7.1 ACME、四模式和共享状态
 
@@ -358,3 +358,13 @@ PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_signer_result_re
 - K4 method/path 5/5、policy 3/3、registry 49/49、source inventory 2/2，总计 59/59。ACME route unit test 1/1。格式、workspace all-target check、严格 Clippy、all-target build 和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。Audit 仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 unmaintained warning，目前没有修复版本。
 - 本机 Unix/macOS 范围通过。Windows GNU target 检查因缺少 `x86_64-w64-mingw32-gcc` 在 `ring` build script 阶段停止，未进入 Keylo 源码编译。Windows 未验收。workspace 全量测试套件未运行，未记录 GitHub Actions 结果。OpenSSL 4.1.0 的既有 C1 测试根签名问题仍未解决。
 - C2a 的授权范围是证书私钥签名路径。C2b 将验收其他账户对目标证书所有 identifiers 的有效授权，并拒绝部分授权。C2a 和 C2b 均通过前，不声明完整 RFC 8555 §7.6 授权覆盖。T5 worker 运行时 CRL 发布、生产 CA 和 K11 仍未验收。
+
+### 7.24 T6.2-C2b ACME revokeCert 其他账户全量授权
+
+- 提交 [`bdc56e28feaa07176b11f38ebbf4aac74d37aace`](https://github.com/bruceblink/Keylo/commit/bdc56e28feaa07176b11f38ebbf4aac74d37aace) 已推送。`revokeCert` 账户签名路径允许证书签发账户，或同一 trust domain、tenant 和 organization 中对目标证书全部 DNS identifier 持有未过期有效 authorization 的其他账户。撤销记录继续绑定证书 owner，审计 actor 记录真实请求账户。授权状态在撤销事务中核验。
+- 真实正例使用独立 OpenSSL CA 子进程签发含两个 DNS 名称的 P-384 证书。第二个真实 `instant-acme 0.8.6` account 通过 Keylo TLS 创建两个名称的订单并分别完成 DNS-01，再用 `kid` `revokeCert` JWS 撤销证书。请求成功。CRL signer 结果与包含 C1、C2a、C2b 三条 ACME 撤销记录的 snapshot 绑定。撤销行属于签发账户，审计 actor 属于第二账户。
+- 负例覆盖 partial valid+pending、valid+invalid、全 expired 和无授权账户。它们均被拒绝且未新增目标撤销或 audit。错误 trust-domain 负例在同一 tenant/organization 下以数据库状态构造另一 trust domain 的两条有效 authorization，再向原 trust-domain endpoint 提交 account JWS，返回 `accountDoesNotExist`。此负例没有真实执行 DNS-01 HTTP 流程。
+- 完整验收命令为 `PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_http_acceptance.sh`。共享 checkout PostgreSQL 17 动态端口为 `54446`，脚本退出码为 0。HTTP 2/2、process 1/1、CRL 1/1、CRL revalidation 1/1、worker 2/2、OpenSSL signer 1/1、refresh execution 1/1、refresh executor 1/1、scheduler 1/1，共 11/11。Docker 测试环境、容器、数据卷和网络清理通过。C2b staged flow 约 24 秒。
+- JWS tests 4/4、K4 method/path 5/5、policy 3/3、registry 49/49、source inventory 2/2，总计 59/59。ACME route unit 1/1。`cargo +1.100.1 fmt --all -- --check`、`cargo +1.100.1 check --locked --workspace --all-targets`、严格 Clippy、all-target build 和 `cargo +1.100.1 audit --ignore RUSTSEC-2023-0071` 通过。Audit 仍报告 chrono 0.4.44 的 `RUSTSEC-2026-0543` unmaintained warning，目前没有修复版本。
+- 本机范围是 Rust 1.100.1、OpenSSL 3.5.9、PostgreSQL 17 和本机 Unix。workspace 全量测试、Windows acceptance、公有 DNS、生产 CA/KMS 和 GitHub Actions 结果未执行或未记录。Windows GNU 检查因缺少 `x86_64-w64-mingw32-gcc` 在 `ring` build script 停止，未进入 Keylo 源码编译。OpenSSL 4.1.0 的既有 C1 root-signature 问题仍未解决。
+- C1 issuer-account、C2a certificate-key JWK 和 C2b all-identifier account authorization 三条路径均有已验收 profile 的本机切片证据。这不是整体 RFC 8555 完全合规结论。C1、C2a、C2b 只接受省略 `reason` 的请求。signer DER 不保存或发布。下一项按线性顺序先做 T5 CRL worker 进程切片。renewal worker process wiring 仍缺 runtime provider，不能从已存 metadata 重建 `RenewalSignerRequestContext` 或 public artifact。T5 runtime CRL 发布、T6.1-C/D、T6.1 完整阶段、T7、生产 CA/KMS 和 K11 仍未完成。
