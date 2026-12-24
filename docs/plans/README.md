@@ -1,6 +1,20 @@
 # 开发计划入口
 
-## 最新执行状态（已推送源码基线 `e6c1092f`）
+## 当前执行状态（源码基线 `4d0150cc`）
+
+当前源码基线 [`4d0150cc8a2c56f819f4878b71275a26940ebf58`](https://github.com/bruceblink/Keylo/commit/4d0150cc8a2c56f819f4878b71275a26940ebf58) 已推送。可信机器代理已完成本机双向 TLS 和身份验证验收。隔离归档的格式、全目标检查、严格 Clippy 和构建通过。真实 TLS 代理与客户端测试 2/2 通过。生产 Nginx 和 Envoy 部署尚未验收。
+
+CRL 发布与 HTTP 读取已在提交 [`3786abef`](https://github.com/bruceblink/Keylo/commit/3786abefc8e27d620caeb467063d2fdcf247e32b) 独立验收并推送。隔离归档的格式、全目标检查、严格 Clippy 和构建通过。K4 为 62/62，PostgreSQL 17 CRL 验收为 1/1，ACME/CRL 回归为 13/13。详见[验收矩阵 §7.28](07-t7-product-acceptance-matrix.md#728-续期与发布本机验收)。
+
+T5.46 续期签发、结果查询和独立进程已在提交 [`75003198`](https://github.com/bruceblink/Keylo/commit/75003198e90b056e5101f9d4e12a605acec278b6) 独立完成本机验收并推送。真实签发测试使用独立 OpenSSL 测试 CA。issuer 代码提供库接口和持久结果边界，生产 CA 与密钥服务仍需单独接入和验收。详见 §7.28。
+
+可信代理可以代表信任范围内不同组织的已核验客户端。部署者必须清除外部证书头，并根据实际核验的客户端证书重建请求头。详细结果见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)和验收矩阵。
+
+续期来源必须为同一任务稳定返回相同的 CSR 字节。签发请求发送后结果不明时，Keylo 只查询原请求。查询不能确认结果时，操作员需要核查签发服务记录，不能直接重发。当前真实签发测试使用独立测试 CA 进程。生产 CA、密钥服务和部署仍需单独验收。配置和处理步骤见[私有 CA 与可信机器代理运维说明](../operations/PRIVATE_CA_RENEWAL_CRL_PROXY.md)。
+
+以上结果仅确认各本机切片。T5、T6 和 T7 的完整阶段验收仍未结束。T7 的候选级浏览器、容器、数据库切换和其他产品证据需要绑定同一提交。K11 仍需单独授权。生产环境和跨主机验收仍保持独立边界。
+
+## 历史记录：源码基线 `e6c1092f`
 
 源码提交 [`e6c1092f48dafa12ce17a798ce0c06c9bb6ed2ab`](https://github.com/bruceblink/Keylo/commit/e6c1092f48dafa12ce17a798ce0c06c9bb6ed2ab) 已推送到 `main`。T5.46 的 CSR 来源预检、issuer 根绑定和续期签发请求的单次领取分别已有本机验收证据。
 

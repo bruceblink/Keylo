@@ -10,6 +10,8 @@ T6.1-D 已在提交 `bd5624b` 完成本机双信任域联邦授权和撤销验�
 
 这些结果来自本机 ARM64 Docker、SPIRE 1.17.0 和测试信任域。T7 的模式和生产证据仍需分别记录。
 
+CRL 发布已在提交 `3786abef` 完成本机验收。续期签发和结果查询已在提交 `75003198` 完成本机验收。可信代理已在当前源码基线 `4d0150cc` 完成本机验收。范围和证据见 §7.28。历史测试结果不能替代新候选的验收。
+
 现有模式的源代码见 [KeyloMode](../../src/config.rs#L85)、[模式路由过滤](../../src/middleware/mode.rs#L11)、[模块清单](../../src/mode_manifest.rs#L118)、[任务清单](../../src/task_catalog.rs#L1)、[private CA 路由](../../src/routes/private_ca.rs#L12)和[服务路由组装](../../src/startup.rs#L1016)。
 
 ## 2. 四模式范围矩阵
@@ -394,3 +396,37 @@ PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_signer_result_re
 - macOS ARM64 上使用 PostgreSQL 17.12，端口 `62319`。以下目标均使用 `cargo test --locked --test <目标> -- --ignored --test-threads=1 --nocapture`。结果为 `private_ca_http_acceptance` 3/3、`private_ca_renewal_order` 1/1、`private_ca_renewal_signer_call` 1/1、`private_ca_renewal_worker_signer_acceptance` 5/5，共 10/10。测试资源已清理。
 - `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked --workspace --all-targets` 均通过。
 - 领取 API 尚未接入实际签发。下一步实现版本化签发与只读结果查询，要求 signer 持久保存与请求精确绑定的结果。未知结果需要查询原请求。随后验收真实来源与独立测试 CA 的恢复流程及 renewal 进程。当前领取记录不提供结果查询或重发许可。
+
+### 7.28 续期与发布本机验收
+
+下表列出已验收范围和待补证据。本节记录各独立提交的本机结果。T7 完整验收仍需绑定同一候选。
+
+| 范围 | 验收条件 | 当前记录 |
+| --- | --- | --- |
+| T5.46 续期 | 独立来源稳定返回原 CSR。受保护的 Unix 签发接口核验身份、策略和根。签发结果持久保存。超时或进程重启后只查询原请求，未知状态不再次签发。 | 提交 `75003198` 已完成本机验收。 |
+| T5 CRL 发布 | 独立 worker 发布已核验的 CRL。按域和 issuer 返回有效公开 DER。错误根、签发 CA、过期或变更的记录不得作为当前 CRL 返回。 | 提交 `3786abef` 已完成本机验收。 |
+| 可信机器代理 | 代理与 Keylo 双向 TLS，核验代理证书摘要和有效绑定。Keylo 独立核验转发的客户端证书。代理清除外部证书头，再写入已核验值。 | 提交 `4d0150cc` 已完成本机验收。 |
+| T7 产品验收 | 对同一提交核验浏览器桌面和移动、虚拟 Passkey、Standalone PKI、容器打包、数据库切换及其他适用产品条件。 | 待绑定同一提交并汇总证据。 |
+
+续期 issuer 提供库接口和持久结果存储。测试使用独立 OpenSSL 测试 CA 进程。测试不覆盖生产 CA、KMS 或 HSM。代理在配置的信任范围内可代表不同组织的客户端。部署者必须保护代理私钥并正确清除外来证书头。当前续期链核验限定根、签发 CA、叶证书三级。配置见[运维说明](../operations/PRIVATE_CA_RENEWAL_CRL_PROXY.md)。
+
+T7 浏览器运行器在提交 `1f7d2b1` 增加真实合并镜像模式。开发测试使用既有镜像 `keylo-plan-check-bundled:4a0c16a`。桌面和移动 12/12、虚拟 Passkey 2/2、Standalone PKI 2/2 通过，测试资源已清理。原生 Standalone PKI 回归 2/2。该镜像不是当前候选，不能作为当前候选的浏览器证据。提交 `47c1e7e` 修正数据库切换脚本，使其从显式完整 SHA 读取隔离归档。脚本语法和错误参数检查通过。数据库切换实测需绑定候选 SHA。
+
+**CRL 发布已验收。** 提交 [`3786abefc8e27d620caeb467063d2fdcf247e32b`](https://github.com/bruceblink/Keylo/commit/3786abefc8e27d620caeb467063d2fdcf247e32b) 已推送。隔离归档通过 `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked --workspace --all-targets`。K4 四个目标合计 62/62。PostgreSQL 17 的 `private_ca_crl_publication` ignored 测试通过 1/1。运行 `scripts/private_acme_http_acceptance.sh` 后，ACME/CRL 回归通过 13/13。
+
+**T5.46 续期已验收。** 提交 [`75003198e90b056e5101f9d4e12a605acec278b6`](https://github.com/bruceblink/Keylo/commit/75003198e90b056e5101f9d4e12a605acec278b6) 已推送。隔离归档树 `dded774` 的格式、全目标检查、严格 Clippy 和构建通过。PostgreSQL 17.12 使用动态端口 `53283`。issuer 测试 8/8、续期订单 1/1、运行进程 5/5、signer call 1/1、worker signer 5/5、scheduler 领取 1/1、scheduler worker 1/1、worker 单元测试 4/4 均通过，测试资源清理通过。
+
+续期测试覆盖签发超时后的结果查询、签发服务重启、单次签名、CSR 变化拒绝，以及获取数据库锁后重新核验过期和撤销状态。测试中的独立 CA 进程不代表生产 CA 已部署。生产签发服务需要实现库接口并独立验收密钥保护和恢复流程。
+
+续期主要验证入口如下。数据库测试使用隔离 PostgreSQL 17，并通过 `TEST_DATABASE_URL` 提供连接。测试需要 OpenSSL 和已构建的 Keylo 可执行文件。
+
+```sh
+cargo test --locked --test private_ca_renewal_issuer
+cargo test --locked --test private_ca_renewal_runtime_acceptance -- --include-ignored --test-threads=1
+cargo test --locked --test private_ca_renewal_order -- --ignored --test-threads=1
+cargo test --locked --test private_ca_renewal_signer_call -- --ignored --test-threads=1
+```
+
+**可信代理已完成本机验收。** 提交 [`4d0150cc8a2c56f819f4878b71275a26940ebf58`](https://github.com/bruceblink/Keylo/commit/4d0150cc8a2c56f819f4878b71275a26940ebf58) 已推送。隔离归档树 `bf756c` 的格式、全目标检查、严格 Clippy 和构建通过。PostgreSQL 17.12 使用动态端口 `53963`。真实 Python TLS 代理和客户端的测试通过 2/2，覆盖外部证书头清洗、错误 CA、身份撤销、连接存续时撤销，以及原生 mTLS 忽略伪造头。原生 mTLS 相关回归 5/5、11/11、1/1、1/1、1/1 通过，测试资源已清理。
+
+代理拥有配置的全局代表权限，可代表信任范围内不同组织的已核验客户端。生产 Nginx 或 Envoy 的头清洗、证书分发和私钥保护尚未实际部署验收。T6.1 跨主机和生产信任分发、T7 生产条件及 K11 迁移仍需独立验收或授权。

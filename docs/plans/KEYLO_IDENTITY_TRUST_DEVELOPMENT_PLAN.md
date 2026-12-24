@@ -6,7 +6,9 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
-当前源码基线为 `e6c1092f48dafa12ce17a798ce0c06c9bb6ed2ab`。T5.46 可信根绑定、CSR 来源预检和单次领取记录已分别通过本机验收，详见[验收矩阵 §7.26](07-t7-product-acceptance-matrix.md#726-t546-续期可信根与-csr-来源预检)和[§7.27](07-t7-product-acceptance-matrix.md#727-t546-续期签发请求单次领取)。版本化签发与结果查询、真实来源与 CA 恢复及 renewal 进程仍需验收。T5 运行时 CRL 交付与发布、T6.1 完整阶段、T7 和 K11 仍未完成。
+上次已推送源码基线为 `e6c1092f48dafa12ce17a798ce0c06c9bb6ed2ab`。T5.46 可信根绑定、CSR 来源预检和单次领取记录已分别通过本机验收，详见[验收矩阵 §7.26](07-t7-product-acceptance-matrix.md#726-t546-续期可信根与-csr-来源预检)和[§7.27](07-t7-product-acceptance-matrix.md#727-t546-续期签发请求单次领取)。
+
+运行时 CRL 发布与读取已在提交 [`3786abef`](https://github.com/bruceblink/Keylo/commit/3786abefc8e27d620caeb467063d2fdcf247e32b) 完成本机验收并推送。版本化续期签发、只读结果查询和独立续期进程已在提交 [`75003198`](https://github.com/bruceblink/Keylo/commit/75003198e90b056e5101f9d4e12a605acec278b6) 完成本机验收并推送。可信机器代理已在源码基线 [`4d0150cc`](https://github.com/bruceblink/Keylo/commit/4d0150cc8a2c56f819f4878b71275a26940ebf58) 完成本机验收并推送。证据见[§7.28](07-t7-product-acceptance-matrix.md#728-续期与发布本机验收)。同一续期任务必须复用原始 CSR 字节。签发结果不明时只查询原请求，无法确认时由操作员核查签发服务记录。issuer 提供库接口和持久结果边界。测试 CA 不代表生产 CA 或密钥服务已验收。T6.1 完整阶段、T7 同一候选验收和 K11 仍未完成。运维配置见[私有 CA 与可信机器代理运维说明](../operations/PRIVATE_CA_RENEWAL_CRL_PROXY.md)。
 
 ## 1. 基线与调度
 
@@ -464,15 +466,15 @@ IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙�
 
 提交 `32898efd` 在注册 external issuer 时保存独立配置的 `trusted_root_sha256`。数据库禁止修改该值。旧 issuer 保持未绑定状态，续期检查会拒绝缺少根摘要的记录。根轮换需注册新 issuer 或执行单独批准的迁移。现有续期回调在创建订单和调用 signer 前核验 issuer、域、组织、profile、证书主体、根摘要和公开证书产物。
 
-CSR 和根绑定切片的证据见[验收矩阵 §7.26](07-t7-product-acceptance-matrix.md#726-t546-续期可信根与-csr-来源预检)。CSR 测试使用真实来源子进程和 OpenSSL 生成的 CSR。根绑定测试使用固定公开测试证书链和受保护的 metadata signer。单次领取记录见 §7.27。完整续期签发链仍待验收。生产根配置、密钥保管和 CA 运行环境仍需单独验收。
+CSR 和根绑定切片的证据见[验收矩阵 §7.26](07-t7-product-acceptance-matrix.md#726-t546-续期可信根与-csr-来源预检)。CSR 测试使用真实来源子进程和 OpenSSL 生成的 CSR。根绑定测试使用固定公开测试证书链和受保护的 metadata signer。单次领取记录见 §7.27。完整续期签发链的本机验收见 §7.28。生产根配置、密钥保管和 CA 运行环境仍需单独验收。
 
-后续单次领取前置切片已在 §7.27 完成本机验收。每个源证书只允许一个不可变记录，首次提交返回 Start，已有记录返回 Existing。领取 API 尚未接入签发。下一步实现版本化签发与只读结果查询，signer 需持久保存精确绑定的结果。签发结果未知时查询原请求。通用 `issued_certificates` 当前没有根摘要或完整链，需设计结果持久化和查询边界。
+单次领取前置切片已在 §7.27 完成本机验收。每个源证书只允许一个不可变记录，首次提交返回 Start，已有记录返回 Existing。签发与只读结果查询的接线及验收见 §7.28。签发结果未知时查询原请求。签发服务保存与请求精确绑定的结果。
 
-### 后续签发结果查询与 renewal 进程（计划中）
+### T5.46 签发结果查询与 renewal 进程
 
-后续版本化协议复用已保存的请求标识，实现 signer 侧结果持久化和公开证书产物查询。签发结果未知时查询原请求，确认结果后再更新状态，不得直接重复签发。验证丢失确认、重复请求和错误绑定均不会产生重复签发。通用 `issued_certificates` 当前没有根摘要或完整链，需设计持久化和查询边界。
+版本化协议复用已保存的请求标识。签发服务在独立目录保存领取记录和公开证书产物。签发结果未知时查询原请求，确认结果后再更新状态。无法确认时，操作员需要核查签发服务记录，不得直接重复签发。来源必须稳定返回原始 CSR 字节。签名算法可能使重新生成的 CSR 字节发生变化。
 
-上述切片通过后再接入 renewal worker 独立进程。验收默认关闭、显式启用、来源身份、竞争、处理超时恢复、正常关停和审计。T5 退出需分别取得可信根与 CSR 来源、签发结果查询、renewal 进程和运行时公开 CRL HTTP 交付与发布的验收证据。已验收的 CRL worker 进程不提供公开交付与发布。生产 CA、密钥保管、T7 和 K11 保持各自的授权和验收边界。
+提交 `75003198` 已接入独立 renewal worker，并完成本机验收。签发接口提供库边界和持久结果存储。测试使用独立 OpenSSL CA 进程。运行时 CRL 发布核验根、签发 CA、撤销记录和时效，并验证公开 HTTP 读取。该切片已在提交 `3786abef` 完成本机验收。当前续期链限定根、签发 CA、叶证书三级。具体结果见[验收矩阵 §7.28](07-t7-product-acceptance-matrix.md#728-续期与发布本机验收)。生产 CA、密钥保管、T7 和 K11 保持各自的授权和验收边界。
 
 **T5 停止条件**：缺少 fresh PostgreSQL 17、测试 signer 未通过 peer UID/owner-only socket、拒绝路径改变数据库状态、replay 产生重复 issued row、错误分类允许不安全重试、敏感材料进入日志/结果、或任何测试只能通过 no-run/模拟数据时，保持当前切片未完成。
 
@@ -482,7 +484,7 @@ CSR 和根绑定切片的证据见[验收矩阵 §7.26](07-t7-product-acceptance
 - **T6.1 SPIRE（当前实施中）**：T6.1-A 已完成自动化单 workload smoke，T6.1-B-A 已完成双 workload mTLS 验收，T6.1-B-B 已完成 PostgreSQL metadata scope 验收。T6.1-B-A 通过真实 `MachineMtlsListener` 验证两个 SPIRE SVID 的 TLS 1.3 双向握手、双向读写、URI SAN 身份区分、无关 CA 拒绝和非法 URI SAN 拒绝，并清理临时资源。T6.1-B-B 使用同一 fresh PostgreSQL 17 数据库连续两次通过 1/1，验证 platform/Organization scope、错误 domain/organization/version fail closed、runtime snapshot 保持和临时 OpenSSL bundle 清理。T6.1-C/D 已分别通过本机轮换和双域联邦验收。
   - **C/D 本机证据**：C 验证流恢复、SVID 和信任包轮换及旧根撤销后的拒绝。D 验证双域显式授权和撤销。提交与命令见[开发计划入口](README.md)。跨进程 binding event、跨主机、双 OS 和真实传播 SLA 仍未验证。
 - **T6.1 阶段退出要求**：上述 T6.1-A 至 T6.1-D 及计划原有的真实工具/协议互操作、Docker service health、PostgreSQL 17 metadata scope 和清理记录均需有证据；任何一项缺失时 T6.1 保持实施中。
-- **T6.2 ACME（当前授权路径的本机切片验收完成）**：D3-C、T6.2-A/B、C1、C2a、C2b 均有独立本机验收。C1 验证签发账户 `kid`，C2a 验证证书私钥 JWK，C2b 验证其他账户对多名称证书全部 identifier 的有效授权。三条路径仅适用于已验收的本机 profile。T5 CRL worker 进程切片已完成本机验收。T5.46 可信根绑定、CSR 来源预检和单次领取已有本机证据。完整来源与签发接线、结果查询和 renewal 进程仍需分别验收。T5 运行时 CRL 交付与发布、T6.1 完整阶段、T7 和 K11 仍未完成。完整证据见验收矩阵 §7.24 至 §7.27。
+- **T6.2 ACME（当前授权路径的本机切片验收完成）**：D3-C、T6.2-A/B、C1、C2a、C2b 均有独立本机验收。C1 验证签发账户 `kid`，C2a 验证证书私钥 JWK，C2b 验证其他账户对多名称证书全部 identifier 的有效授权。三条路径仅适用于已验收的本机 profile。T5 CRL worker、T5.46 签发结果查询、renewal 进程和运行时 CRL 发布均有本机证据。可信代理也已完成本机验证。T6.1 完整阶段、T7 和 K11 仍需分别验收或授权。证据见验收矩阵 §7.24 至 §7.28。
 - **T6 退出**：真实工具/协议客户端互操作、错误域授权拒绝、任务中断/重试、配置和运维说明均有证据；外部网络和生产 CA 缺失时标记未验证。
 
 ## 13. T7 路线：产品整体验收与运维
