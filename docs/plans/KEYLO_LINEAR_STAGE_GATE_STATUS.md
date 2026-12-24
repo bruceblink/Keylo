@@ -1,6 +1,8 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（源码 `0a1fad4`）
+## 当前执行状态（源码 `9569286`）
+
+提交 [`9569286`](https://github.com/bruceblink/Keylo/commit/9569286fde0224848ee9f4474b480891f95d92a9) 的私有 CA 同集群快照恢复演练通过 1/1。外部备份、跨集群和生产恢复仍需验收。详见[验收矩阵 §7.37](07-t7-product-acceptance-matrix.md#737-私有-ca-快照恢复演练)。
 
 提交 [`0a1fad4`](https://github.com/bruceblink/Keylo/commit/0a1fad4e324c2ac574d4033c1b8e6c15afe9857b) 的证书与 CRL 时间边界测试 17 项通过，1 项 ignored 未执行。跨主机时钟偏差仍需验收。详见[验收矩阵 §7.36](07-t7-product-acceptance-matrix.md#736-证书与-crl-时间边界测试)。
 

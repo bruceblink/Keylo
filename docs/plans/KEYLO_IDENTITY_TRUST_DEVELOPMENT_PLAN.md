@@ -6,6 +6,8 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
+提交 [`9569286`](https://github.com/bruceblink/Keylo/commit/9569286fde0224848ee9f4474b480891f95d92a9) 的私有 CA 同集群快照恢复演练通过 1/1。结果只覆盖快照时已提交的数据。详见[验收矩阵 §7.37](07-t7-product-acceptance-matrix.md#737-私有-ca-快照恢复演练)。
+
 提交 [`0a1fad4`](https://github.com/bruceblink/Keylo/commit/0a1fad4e324c2ac574d4033c1b8e6c15afe9857b) 的证书与 CRL 时间边界测试 17 项通过，1 项 ignored 未执行。跨主机时钟偏差仍需验收。详见[验收矩阵 §7.36](07-t7-product-acceptance-matrix.md#736-证书与-crl-时间边界测试)。
 
 候选 `90b4350` 的 PostgreSQL 备份恢复、迁移和升级回滚专项各通过 1/1。测试使用合成数据与同集群模板快照。生产灾备仍需独立验收。详见[验收矩阵 §7.35](07-t7-product-acceptance-matrix.md#735-postgresql-备份恢复与升级回滚专项)。

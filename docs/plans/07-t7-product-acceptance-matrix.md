@@ -26,6 +26,8 @@ PostgreSQL 备份恢复、迁移和升级回滚专项见 §7.35。
 
 证书与 CRL 时间边界测试见 §7.36。
 
+私有 CA 快照恢复演练见 §7.37。
+
 现有模式的源代码见 [KeyloMode](../../src/config.rs#L85)、[模式路由过滤](../../src/middleware/mode.rs#L11)、[模块清单](../../src/mode_manifest.rs#L118)、[任务清单](../../src/task_catalog.rs#L1)、[private CA 路由](../../src/routes/private_ca.rs#L12)和[服务路由组装](../../src/startup.rs#L1016)。
 
 ## 2. 四模式范围矩阵
@@ -527,3 +529,15 @@ cargo test --locked --test backup_restore_acceptance --test release_migration_re
 提交 [`0a1fad4e324c2ac574d4033c1b8e6c15afe9857b`](https://github.com/bruceblink/Keylo/commit/0a1fad4e324c2ac574d4033c1b8e6c15afe9857b) 增加真实签名 DER 的时间边界测试。测试覆盖证书有效期端点及前后 1 秒和 60 秒、CRL 验签、`thisUpdate`、`nextUpdate` 与陈旧上限。组合树 `844c190` 的格式、workspace 全目标检查、严格 Clippy 和全目标构建通过。
 
 `cargo test --locked --test private_ca_chain --test private_ca_crl_artifact -- --test-threads=1` 中 17 项通过，0 项失败，1 项 ignored 未执行。测试在本机显式指定验证时间，跨主机系统时钟偏差仍需独立验收。
+
+### 7.37 私有 CA 快照恢复演练
+
+提交 [`9569286fde0224848ee9f4474b480891f95d92a9`](https://github.com/bruceblink/Keylo/commit/9569286fde0224848ee9f4474b480891f95d92a9) 的私有 CA 恢复专项通过 1/1。测试使用真实 CA、签名 CRL 和持久化的签发与撤销记录。通过同一集群内的 `CREATE DATABASE ... TEMPLATE` 创建快照后，核对根与 issuer 指纹、状态、订单、签发、撤销及 CRL 源记录。恢复后，停用的 issuer 被拒绝，替代 issuer 可以签发和撤销。
+
+组合树 `2f54aec` 的格式、workspace 全目标检查、严格 Clippy 和全目标构建通过。环境为 Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17.12（端口 `59081`）。专属 Compose 资源清理通过。
+
+```sh
+cargo test --locked --test private_ca_backup_restore_acceptance -- --ignored --nocapture --test-threads=1
+```
+
+首次测试因临时 CA 默认禁止同主体重复签发而失败。将临时 CA 的 `unique_subject` 设为 `no` 后测试通过。结果只覆盖快照时已提交的数据。外部备份、跨集群和生产恢复，以及快照后的数据仍需独立验收。
