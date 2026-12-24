@@ -5,7 +5,7 @@
 
 ## 1. 产品与约束
 
-Keylo 是唯一长期产品研发主线：Unified Identity, Access and Trust Platform（统一身份、访问与信任平台）。以全新产品设计为基线，吸收有价值的企业管理能力，不兼容 Keystone 历史接口或界面。标准 IAM 协议独立演进；新增 TLS/mTLS、工作负载身份和私有 PKI 作为原生能力，允许独立启用或使用外部 CA。单应用、单镜像、模块化单体；Rust/Axum/Tokio/Tower/SQLx、PostgreSQL、React/TypeScript/Vite、Governor、Moka、Tracing/Prometheus。前端构建产物随服务端发布，生产不依赖 Node.js 或独立前端服务。PostgreSQL 是唯一强制外部应用依赖；不使用 Redis，迁移期间旧版仍按既有部署规范运行。默认单实例，支持同一镜像多实例；不要求会话黏性。部署复杂度、可靠性和可维护性优先于未经验证的吞吐量目标。
+Keylo 是唯一长期产品研发主线：Unified Identity, Access and Trust Platform（统一身份、访问与信任平台）。以全新产品设计为基线，吸收有价值的企业管理能力，不兼容 Keystone 历史接口或界面。标准 IAM 协议独立演进；新增 TLS/mTLS、工作负载身份和私有 PKI 作为原生能力，允许独立启用或使用外部 CA。单应用、单镜像、模块化单体；Rust/Axum/Tokio/Tower/SQLx、PostgreSQL、React/TypeScript/Vite、Governor、Moka、Tracing/Prometheus。默认 `backend` 单镜像只含后端，可选 `bundled` 单镜像包含前端静态资源，生产运行时不依赖 Node.js 或独立前端服务。详细部署方式见[部署手册](../operations/DEPLOYMENT.md)。PostgreSQL 是唯一强制外部应用依赖；不使用 Redis，迁移期间旧版仍按既有部署规范运行。默认单实例，支持同一镜像多实例；不要求会话黏性。部署复杂度、可靠性和可维护性优先于未经验证的吞吐量目标。
 
 ### 1.1 功能模式与部署拓扑
 

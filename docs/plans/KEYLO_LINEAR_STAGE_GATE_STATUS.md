@@ -1,36 +1,37 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（已提交源码基线 `67a234a`，截至 2026-12-24）
+## 当前执行状态（已提交源码基线 `7ff34aa`，截至 2026-12-24）
 
 下表是当前阶段和已验证边界的唯一摘要。详细证据仍按提交和环境记录在各计划中。
 
-`cc7e497` 主 CI run [51478144736](https://github.com/bruceblink/Keylo/actions/runs/51478144736) 于 01:24:46 UTC 总体通过，四个 job 均通过。`f4ea1a0` 的原生 Linux AMD64 主 CI run [51484959932](https://github.com/bruceblink/Keylo/actions/runs/51484959932) 于 02:08:49 UTC 总体通过，四个 job 均通过。Run Tests 步骤 12–22 和独立 K1.1 run [51484959827](https://github.com/bruceblink/Keylo/actions/runs/51484959827) 均通过。
+`cc7e497` 主 CI run [51478144736](https://github.com/bruceblink/Keylo/actions/runs/51478144736) 于 01:24:46 UTC 总体通过，四个 job 均通过。`f4ea1a0` 的原生 Linux AMD64 主 CI run [51484959932](https://github.com/bruceblink/Keylo/actions/runs/51484959932) 于 02:08:49 UTC 总体通过，四个 job 均通过。`7ff34aa` 主 CI run [51490405029](https://github.com/bruceblink/Keylo/actions/runs/51490405029) 在本记录时仍在运行。Production Compose job [159124765151](https://github.com/bruceblink/Keylo/actions/runs/51490405029/job/159124765151) 于 02:29:06 UTC 通过，Security Audit 已通过。独立 K1.1 run [51490405006](https://github.com/bruceblink/Keylo/actions/runs/51490405006) 于 02:22:55 UTC 通过。
 
 | 范围 | 当前状态 | 已有证据和未完成边界 |
 | --- | --- | --- |
 | K0–K10 | rc.2 全新安装验收按历史结果记录 | 这些结果属于既有发布历史。本表不据此声明新版本或新发布。 |
 | T0–T5 | 已有本机证据，部分后续边界仍在实施 | Rust、PostgreSQL、Redis、HTTP、OpenSSL 和私有 CA worker 的本机证据已分开记录。private CA renewal/CRL worker 的实际启动接线仍未完成。 |
 | T6.1 | 本机切片已验收，完整阶段未退出 | C/D 覆盖 SVID 与信任包轮换、stream 重连、TLS 拒绝例和联邦撤除。跨主机信任分发、传播 SLA 和生产环境尚未验收。 |
-| T6.2 | 部分完成，D3-A 收口后进入 D3-B | B 已验原生 TLS 与 ACME account/nonce。C 已验 DNS grant 和 order 持久状态。D1 已验具名管理员近期 MFA grant 路由。D2-A 已验授权状态持久化。D2-B 已验 DNS-01 查询与结果持久化。D2-C 已通过隔离 instant-acme 0.8.6、真实 TLS、回环 DNS 与 PostgreSQL 17 的订单 ready 验收。真实目录仍只公布账户能力。签发、续期和撤销尚未实现。D3-A 的 11 文件隔离归档独立验收已通过。5 项 CSR 单测为 5/5，PostgreSQL 17 验收为 1/1（端口 `61555`），D2-C 回归 3/3，D2-B 回归 1/1。格式、严格 Clippy、安全审计和清理通过。D3-A 提交仍待核对，未写为已推送。 |
+| T6.2 | 部分完成，D3-B 进行中 | B 已验原生 TLS 与 ACME account/nonce。C 已验 DNS grant 和 order 持久状态。D1 已验具名管理员近期 MFA grant 路由。D2-A 已验授权状态持久化。D2-B 已验 DNS-01 查询与结果持久化。D2-C 已通过隔离 instant-acme 0.8.6、真实 TLS、回环 DNS 与 PostgreSQL 17 的订单 ready 验收。D3-A 已由 `7ff34aa` 提交并推送。独立验收通过：CSR 单测 5/5、PostgreSQL 17 1/1（端口 `61555`）、D2-C 回归 3/3、D2-B 回归 1/1，以及格式、严格 Clippy、workspace 全目标检查和 build。安全审计通过，保留现有 `chrono` 维护提示。真实目录仍只公布账户能力。D3-B 先在同一事务中复核授权并持久化订单绑定 CSR 摘要。完全相同的 CSR 重试返回原记录，不同 CSR 被拒绝。当前无 signer 调用或新增 HTTP 路由。签发、续期和撤销尚未实现。 |
 | T7 | 核心产品验收进行中 | 四模式、真实浏览器和客户端、两 Keylo 实例共享数据库、本机 PostgreSQL 手动切换以及 Linux ARM64/AMD64 容器证据已分别记录。Passkey 桌面和移动自动化验收已通过 2/2，使用虚拟 CTAP2 认证器。真实 Chrome 窗口检查了登录、界面和键盘焦点，没有使用虚拟认证器，也没有进行硬件 Passkey 操作。默认后端包和可选前后端合包的本机 Linux ARM64 验收及 `cc7e497`、`f4ea1a0` 主 CI 均通过。生产 TLS 与 RFC 9440 可信代理、生产 CA/KMS、生产 HA/RPO/RTO、可信签名、registry 和正式 Release 尚未验收。 |
 | K11 | 未启动 | 需要单独授权和真实消费者验收。 |
 
 ## 当前验证顺序
 
-每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。以下命令均为仓库现有测试或脚本入口。D3-A 尚在收口。后续阶段代码不提前开始。
+每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。以下命令均为仓库现有测试或脚本入口。D3-A 已通过本机验收。D3-B 当前只实现同一事务内的准入绑定核验，后续阶段代码不提前开始。
 
-1. **D3-A PKCS#10 只读预检。当前切片收口中。**
+1. **D3-A PKCS#10 只读预检。提交 `7ff34aa`，本机验收完成。**
    - **进入依赖**：D2-C 订单 ready、DNS-01 结果持久化和 TLS 路径已通过隔离验收。
    - **最小交付**：验证 PKCS#10 持钥签名。验证请求中的完整 DNS SAN 集合与已批准名称完全相同。每次 finalize 都实时检查 ready order、account、TrustDomain、grant、profile 和 issuer 的状态。预检不写入签发结果。
    - **正例与拒绝例**：保留 `instant-acme` 0.8.6 的 P-384、空 subject 和 critical DNS SAN 正例。拒绝未知 critical extension、额外 DNS 名称、wildcard、IP SAN、URI SAN、CA 请求、过期或停用的父级状态。拒绝后订单和授权业务状态不变。
-   - **验证入口**：D3-A 提交后运行 `cargo test --locked --test private_acme_finalize_csr` 和 `scripts/private_acme_finalize_preflight_acceptance.sh`。通用 CSR 回归运行 `cargo test --locked --test private_ca_csr -- --nocapture` 和 `cargo test --locked --test private_ca_csr_extensions -- --nocapture`。现有 D2-C/D2-B 回归入口为 `scripts/private_acme_http_acceptance.sh` 和 `scripts/private_acme_dns_proof_acceptance.sh`。最新 D3-A 11 文件隔离归档的独立验收已通过：CSR 单测 5/5，PostgreSQL 17 为 1/1（端口 `61555`），D2-C 回归 3/3，D2-B 回归 1/1，格式、严格 Clippy、安全审计和清理通过。提交仍待核对。
+   - **验证入口**：运行 `cargo test --locked --test private_acme_finalize_csr` 和 `scripts/private_acme_finalize_preflight_acceptance.sh`。通用 CSR 回归运行 `cargo test --locked --test private_ca_csr -- --nocapture` 和 `cargo test --locked --test private_ca_csr_extensions -- --nocapture`。现有 D2-C/D2-B 回归入口为 `scripts/private_acme_http_acceptance.sh` 和 `scripts/private_acme_dns_proof_acceptance.sh`。`7ff34aa` 的 11 文件隔离归档验收结果为 CSR 单测 5/5、PostgreSQL 17 为 1/1（端口 `61555`）、D2-C HTTP 测试 2/2 加 Keylo 进程测试 1/1（PostgreSQL 端口 `61572`）、D2-B 回归 1/1（端口 `61655`）。格式、严格 Clippy、workspace 全目标检查、build 和清理通过。安全审计只保留既有 `chrono` 维护提示。
    - **停止与回退**：任何授权名称不匹配、状态过期或禁用时 fail closed。该预检失败只回退本切片代码，不修改 D2-C 已验状态或共享迁移。
 
-2. **D3-B finalize 状态和受限 signer 接线。**
-   - **进入依赖**：D3-A 通过并完成提交核对。
-   - **最小交付**：先独立实现可安全重试的 finalize 状态。相同 order ID 与 CSR digest 幂等。并发 finalize 只能触发一次签名请求。失败和未知提交结果可以恢复。明确审计字段和保留规则。只保存必要的 CSR digest、订单状态、证书公共元数据和审计记录。不得持久化私钥或 signer payload。随后再用现有或显式受限 signer 接口接入签名。每个子切片独立验收和提交。
-   - **验证入口**：使用 fresh PostgreSQL 17 运行 `cargo test --locked --test private_ca_issuance_concurrency -- --ignored --nocapture`、`cargo test --locked --test private_ca_signer_failure_db_acceptance -- --ignored --nocapture`、`cargo test --locked --test private_ca_signer_crash_acceptance -- --ignored --nocapture` 和 `cargo test --locked --test private_ca_openssl_signer_postgres_acceptance -- --ignored --nocapture`。另运行 `cargo test --locked --test private_ca_signer_process_acceptance -- --nocapture` 检查独立进程边界。
-   - **拒绝例与回退**：覆盖 CSR digest 不同的同订单重试、并发 finalize、signer 中止、数据库提交结果未知和审计写入失败。失败不得产生 issued row 或重复审计。回退只停用或回退本代码切片。保留既有 pending 订单、签发记录和审计。
+2. **D3-B 订单绑定 CSR 摘要。当前独立切片进行中。**
+   - **进入依赖**：D3-A 已由 `7ff34aa` 提交、推送并通过本机验收。
+   - **当前最小交付**：在同一数据库事务中重新核验准入，并持久化一个订单绑定的 CSR 摘要。完全相同的 CSR 重试返回原记录。不同 CSR 被拒绝。覆盖并发请求、事务拦截后重试、旧订单和迁移重跑。当前不调用 signer，不增加 HTTP 路由。
+   - **验证入口**：当前切片新增的 `private_acme_finalize_record_acceptance` PostgreSQL 定向测试和隔离 runner 随 D3-B 提交交付。另运行已通过的 D3-A 预检和 D2-C/D2-B 回归入口。现阶段不引用尚未交付的测试脚本。
+   - **后续交付**：当前事务绑定切片通过后，再独立实现可安全重试的 finalize 状态、受限 signer 调用层恢复和审计。保留现有 `private_ca_issuance_concurrency`、`private_ca_signer_failure_db_acceptance`、`private_ca_signer_crash_acceptance` 和 `private_ca_openssl_signer_postgres_acceptance` 定向目标。
+   - **拒绝例与回退**：准入状态失效、不同 CSR 重试或并发冲突必须 fail closed，且不得改动订单和授权业务状态。签名阶段失败不得产生 issued row 或重复审计。回退只停用或回退本代码切片。保留既有 pending 订单、签发记录和审计。
 
 3. **D3-C 证书签发和可验证交付。**
    - **进入依赖**：D3-A 和 D3-B 都通过。生产目录仍只公布账户能力，直到整条签发链通过并落实产品 opt-in 边界。

@@ -4,6 +4,8 @@
 
 当前 HEAD `e189ee8` 的状态同步：T5.42 核心失败/事务矩阵验收完成。read fault 目标测试为 7/7，映射为 `private_ca_signer_client_read` 且可重试；COMMIT ACK unknown outcome 的 fresh PostgreSQL 17 ignored acceptance 为 1/1，已验证数据库错误分类和 bounded recovery；write probe 100/100 均映射为 read，未形成独立 write fault 注入代码，该结果属于本机 Unix 注入限制，不外推为所有 OS 注入等价。T5.43/T5.44 已完成本机验收。T6.0 前置评审、T6.1-A 自动化单 workload smoke、T6.1-B-A 双 workload mTLS 和 T6.1-B-B PostgreSQL metadata scope 验收已通过。T6.1-C/D、T6.1 完整阶段验收、T6.2、T7 和 K11 未完成。
 
+上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+
 ## 1. 基线与调度
 
 本次全新安装的 T1.2 验收边界已收敛到本机 Docker、Rust 和 HTTP API。人类管理员边界、近期 MFA、操作授权、审计 actor、operation registry/PDP 和 fresh PostgreSQL 17 + Mailpit 专项均有实际证据。真实浏览器/硬件 Passkey、生产部署、历史数据迁移、外部 CA/TLS 运维和真实消费者迁移未执行，不标记为通过，也不阻塞本次全新安装验收。
