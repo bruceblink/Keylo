@@ -78,6 +78,16 @@ pub(crate) async fn revalidation_context(
     as_of: NaiveDateTime,
     not_after: NaiveDateTime,
 ) -> anyhow::Result<keylo::models::IssuedCertificate> {
+    revalidation_context_with_root(pool, suffix, as_of, not_after, None).await
+}
+
+pub(crate) async fn revalidation_context_with_root(
+    pool: &PgPool,
+    suffix: &str,
+    as_of: NaiveDateTime,
+    not_after: NaiveDateTime,
+    root: Option<&str>,
+) -> anyhow::Result<keylo::models::IssuedCertificate> {
     let tenant_id = format!("renewal-live-tenant-{suffix}");
     let organization_id = format!("renewal-live-org-{suffix}");
     sqlx::query(
@@ -120,7 +130,7 @@ pub(crate) async fn revalidation_context(
     db::activate_certificate_profile(pool, &profile.id)
         .await?
         .expect("profile must exist");
-    let provider = db::register_issuer_provider(
+    let provider = db::register_issuer_provider_with_trusted_root(
         pool,
         RegisterIssuerProviderParams {
             trust_domain_id: &domain.id,
@@ -128,6 +138,7 @@ pub(crate) async fn revalidation_context(
             provider_type: "external",
             endpoint: None,
         },
+        root,
     )
     .await?;
     let subject = format!("spiffe://{suffix}.test/workload/renewal");
