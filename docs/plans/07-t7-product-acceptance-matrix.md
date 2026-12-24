@@ -279,3 +279,12 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 - 同一精确归档的 signer boundary PostgreSQL 验收为 1/1（端口 `53438`）。D3-B order record 验收 1/1（`53447`）。D3-A 预检 1/1（`53508`）。D2-C HTTPS 2/2，真实 Keylo 主程序 1/1（`53607`）。常规 signer 数据库、OpenSSL 和提交 ACK 回归共 5/5（`53692`），包含 lost COMMIT ACK 结果未知用例。相关 PostgreSQL 服务清理通过。格式、全目标检查与构建、严格 Clippy、安全审计通过。审计只保留既有 `chrono` 维护提示。
 - 回退时保留迁移和账本。运行旧二进制时，需同时恢复与该版本匹配的备份数据库。旧二进制不得访问新的 SQLx schema。真实证书尚未签发或交付。下一独立切片已开始按稳定 ID 从受限 signer 只读查询可核验结果。
 - `6ccd1f8` 主 CI run [51506797674](https://github.com/bruceblink/Keylo/actions/runs/51506797674) 在本记录时仍在运行，Security Audit 已成功。独立 K1.1 run [51506797596](https://github.com/bruceblink/Keylo/actions/runs/51506797596) 于 04:13:45 UTC 成功，两组 Rust contract 测试各为 3/3。
+
+### 7.18 D3-B signer 结果恢复（提交 `34b2786`）
+
+- 提交 [`34b278631d7ead7cc68b0a4262d783eaa45741b9`](https://github.com/bruceblink/Keylo/commit/34b278631d7ead7cc68b0a4262d783eaa45741b9) 已推送。迁移 `20261226020000` 已共享。恢复查询核验可信 UID、确切策略摘要、原准入记录和调用代次。测试 signer 持久化公开测试结果后重启。Keylo 按稳定 ID 只读查询并核验结果。错误绑定和未知状态不触发重发。
+- `scripts/private_acme_signer_result_recovery_acceptance.sh` 使用 PostgreSQL 17.12（端口 `56843`）和真实 Unix 进程通过 1/1。B3 调用状态 `56475`、B2 边界 `56485`、准入记录 `56502` 和 D3-A 预检 `56520` 各通过 1/1。D2-C HTTPS 2/2，真实 Keylo 主程序 1/1（`56538`）。
+- 通用 signer 测试 37/37。PostgreSQL 签发与失败回归 5/5（端口 `56613`），包含 lost COMMIT ACK。ACME signer 单测 3/3。格式、严格 Clippy、全目标检查与构建、安全审计和环境清理通过。审计只保留既有 `chrono` 维护提示。
+- 真实证书签发和交付尚未完成。D3-C 首步使用真实 CA 测试签发的证书核验公开链，并按叶证书优先顺序输出。可信根、叶证书 SAN 和 PEM 响应要求见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+- `6ccd1f8` 主 CI run [51506797674](https://github.com/bruceblink/Keylo/actions/runs/51506797674) 于 04:41:03 UTC 成功，四个主 job、双模式打包和 Compose 均通过。隔离浏览器测试 12/12。LLVM 行覆盖率为 63.48%（49,775/78,406）。Codecov action 未阻断 CI，实际上传因缺少认证失败。独立 K1.1 成功。
+- `34b2786` 主 CI run [51512204551](https://github.com/bruceblink/Keylo/actions/runs/51512204551) 的 Run Tests 步骤 12 在本记录时正在执行。独立 K1.1 run [51512204587](https://github.com/bruceblink/Keylo/actions/runs/51512204587) 已成功，两个 Rust contract 目标各为 3/3。

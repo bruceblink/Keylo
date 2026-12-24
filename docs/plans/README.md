@@ -1,14 +1,14 @@
 # 开发计划入口
 
-## 最新执行状态（截至 2026-12-24，已提交源码基线 `6ccd1f8`）
+## 最新执行状态（截至 2026-12-24，已提交源码基线 `34b2786`）
 
-`6ccd1f8` 已提交并推送 signer 调用状态持久化。代码和 SQL 推送后 readback 结果为 0/0。迁移 `20261226010000` 已共享，不回改或删除。验收覆盖并发只领取一次、已知结果重放时不连接 socket、可证明请求未发送时允许重试，以及发送后中止、超时或写库失败时不重发。还覆盖无 scope 角色隔离、错误账户和不同 CSR 拒绝、迁移重复执行两次。回退时保留迁移和账本。运行旧二进制时，需同时恢复与该版本匹配的备份数据库。
+`34b2786` 已提交并推送 D3-B signer 结果恢复。查询校验可信 UID、确切策略摘要、原准入记录和调用代次。测试 signer 将公开测试结果持久化后重启，结果可按稳定 ID 只读查询。错误绑定和未知状态不会触发重发。共享迁移 `20261226020000` 不回改或删除。回退时保留迁移和账本。运行旧二进制时，需同时恢复与该版本匹配的备份数据库。
 
-本机 PostgreSQL 17.12 call-state 验收为 1/1（端口 `53325`）。ACME signer 单测 3/3。既有 signer boundary、订单记录和 D3-A 回归分别为 1/1、1/1、1/1。D2-C HTTPS 为 2/2，真实主程序为 1/1。常规 signer 数据库、OpenSSL 和提交 ACK 回归共 5/5（端口 `53692`），清理通过。格式、全目标检查与构建、严格 Clippy 和安全审计通过。审计仅保留现有 `chrono` 维护提示。
+本机 PostgreSQL 17.12 和真实 Unix 进程的恢复验收为 1/1（端口 `56843`）。B3、B2、准入记录和 D3-A 回归各为 1/1。D2-C HTTPS 为 2/2，真实主程序为 1/1。通用 signer 测试 37/37，PostgreSQL 签发与失败回归共 5/5（端口 `56613`），包含 lost COMMIT ACK。格式、全目标检查与构建、严格 Clippy、安全审计和环境清理通过。审计仅保留现有 `chrono` 维护提示。
 
-`6ccd1f8` 主 CI run [51506797674](https://github.com/bruceblink/Keylo/actions/runs/51506797674) 在本记录时仍在运行，Security Audit 已成功。独立 K1.1 run [51506797596](https://github.com/bruceblink/Keylo/actions/runs/51506797596) 于 04:13:45 UTC 成功，两组 Rust contract 测试各为 3/3。`ff9dab5` 的原生 Linux CI 已完成，详细结果和 Codecov 上传边界见[验收矩阵](07-t7-product-acceptance-matrix.md)。下一独立切片已开始按稳定 ID 从受限 signer 只读查询可核验结果。真实证书签发和交付尚未实现。
+`6ccd1f8` 主 CI run [51506797674](https://github.com/bruceblink/Keylo/actions/runs/51506797674) 于 04:41:03 UTC 成功，四个主 job 均成功。隔离浏览器测试 12/12，LLVM 行覆盖率 63.48%。Codecov action 未阻断 CI，实际上传因缺少认证失败。`34b2786` 主 CI run [51512204551](https://github.com/bruceblink/Keylo/actions/runs/51512204551) 的 Run Tests 步骤 12 正在执行。独立 K1.1 run [51512204587](https://github.com/bruceblink/Keylo/actions/runs/51512204587) 已成功，两个 Rust contract 目标各为 3/3。详细证据见[验收矩阵](07-t7-product-acceptance-matrix.md)。
 
-下一步的 ACME 证书链、叶证书 SAN 和 PEM 响应要求见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。T7 和 K11 的外部证据边界也在该计划中单列。
+当前进入 D3-C 首步，使用真实 CA 测试签发的证书核验公开链，并按叶证书优先顺序输出。可信根、叶证书 SAN 和 PEM 响应要求见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。真实证书签发和交付尚未完成。T7 和 K11 的外部证据边界也在该计划中单列。
 
 下方固定日期的审查基线和旧标题属于历史快照，不表示当前源码基线或阶段状态。
 
