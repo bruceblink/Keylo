@@ -599,3 +599,15 @@ IAM 使用 PostgreSQL 端口 `55292` 和 Keylo 端口 `55298`。PKI 分别使用
 候选树 `ecfb533` 的默认与启用功能两组 Rust 全目标检查、严格 Clippy、构建及格式检查通过。单测 3/3、打包测试 6/6 通过。两个 Dockerfile 的 Linux ARM64 功能镜像构建、命令帮助和静态 ELF 检查通过。镜像分别为 `sha256:0f017470e7fc47b2ed9ad2bf3af0cd4017cf6dbfb40191a656c442a0f760742f` 和 `sha256:f5b4b3784b2af9f2855818db7e32eaa33da541d1ce39a94e41f127aa40b45c56`。专属构建资源已清理。
 
 本机测试范围为 HTTP-01、非通配 DNS 名称、操作员提供 CSR 和 webroot，以及受控运行文件系统。生产 CA、公网域名、DNS-01 和证书自动部署仍需独立验收。该结果不代表 T6.2 或 T7 完整阶段已完成。
+
+### 7.43 候选 ce24d74 本机验收
+
+隔离归档的 `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo build --locked --workspace --all-targets` 和 `cargo test --locked --workspace --all-targets -- --test-threads=1` 均通过。全量共 289 套件，1048 项通过，0 项失败，308 项 ignored 未执行。环境为 Rust 1.100.1、OpenSSL 3.5.9、Compose 5.8.1、PostgreSQL 17.12 和 Mailpit 1.21.8。数据库、SMTP 和 Mailpit API 端口分别为 `59944`、`59945`、`59946`。首次准备时 Compose 项目名包含点，修正后完整测试通过。专属资源已清理。日志保存在本机 `/tmp/keylo-full-ce24d74.tvnb3o.log`。
+
+候选 [`ce24d74`](https://github.com/bruceblink/Keylo/commit/ce24d74099d31f3893095aa504153938f6b25c04) 的 Linux ARM64 默认后端镜像为 `sha256:5be8ec41def5ad0e0a4c46bfe8631b2a72c645f3371b5b9188280789c48a3f03`，前后端合包镜像为 `sha256:d6f81d8ac1e843918c5f5ff8de1a20f3641702308a39cddadf761a767a420d1e`。两者的 `verify_package_mode` 和 `check_production_compose` 均通过。合包真实浏览器测试通过 12/12。首次系统 Python 检查因缺少 `cryptography` 失败，使用临时虚拟环境后通过。
+
+启用 `external-acme` 的镜像 `sha256:046f56d05a25853c68fa25ef37a9877b82bfe3bd7939117448ef254b431db31f` 通过命令帮助检查。默认镜像拒绝该命令，包装测试通过 6/6。外部 ACME 功能的格式、全目标检查、严格 Clippy 和单测 3/3 通过。独立 Pebble 和 Nginx 使用实际 webroot 完成首次签发、原订单恢复和 65 秒后的续期测试。相关负例通过。测试范围限 HTTP-01 和操作员提供的 CSR。
+
+PostgreSQL 17.12 主备切换专项通过 1/1。主库、备库与代理端口为 `62774`、`62775`、`63895`。`/readyz` 从 503 恢复至 200 用时 206 ms。1 条已确认样本保留，丢失 0 条。独立 PostgreSQL 17 双进程测试使用端口 `63865`，通过 1/1，状态与审计记录保留。专属测试资源已清理。
+
+以上结果适用于本机测试。原生 AMD64、生产环境、镜像仓库、签名和正式发布仍需独立验收。单次切换耗时不代表生产 RPO 或 RTO。

@@ -1,6 +1,8 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（源码 `69458a4`）
+## 当前执行状态（候选 `ce24d74`）
+
+候选 [`ce24d74`](https://github.com/bruceblink/Keylo/commit/ce24d74099d31f3893095aa504153938f6b25c04) 的 workspace 全量测试通过 1048 项，0 项失败，308 项 ignored 未执行。本机 ARM64 双包装、外部 ACME 客户端、PostgreSQL 主备切换和双进程专项通过。各项证据与边界见[验收矩阵 §7.43](07-t7-product-acceptance-matrix.md#743-候选-ce24d74-本机验收)。完整 T6.2 与 T7 阶段仍未退出。原生 AMD64、生产环境、镜像仓库、签名和正式发布仍需验收。
 
 提交 [`69458a4`](https://github.com/bruceblink/Keylo/commit/69458a4d70d2b7be98d6f9c986610e3f9ae5455a) 的外部 ACME 客户端通过本机 HTTP-01 签发、订单恢复和续期验收。功能需通过 `external-acme` 构建选项启用。普通 Keylo 服务不加载账户密钥。默认和启用功能的构建及两种 ARM64 镜像检查已通过。此切片限非通配 DNS、操作员提供 CSR 与 webroot。生产 CA、公网域名、DNS-01 和证书自动部署仍需验收。T6.2 完整阶段仍未退出。详见[验收矩阵 §7.42](07-t7-product-acceptance-matrix.md#742-外部-acme-客户端本机验收)。
 

@@ -1,6 +1,8 @@
 # 开发计划入口
 
-## 当前执行状态（源码 `69458a4`）
+## 当前执行状态（候选 `ce24d74`）
+
+候选 [`ce24d74`](https://github.com/bruceblink/Keylo/commit/ce24d74099d31f3893095aa504153938f6b25c04) 的 workspace 全量测试通过 1048 项，0 项失败，308 项 ignored 未执行。本机双包装、外部 ACME 客户端、PostgreSQL 主备切换和双进程专项也已通过。结果与限制见[验收矩阵 §7.43](07-t7-product-acceptance-matrix.md#743-候选-ce24d74-本机验收)。原生 AMD64、生产环境、镜像仓库、签名和正式发布仍需独立验收。
 
 提交 [`69458a4`](https://github.com/bruceblink/Keylo/commit/69458a4d70d2b7be98d6f9c986610e3f9ae5455a) 新增可选外部 ACME 客户端。默认构建关闭该功能。独立命令通过 HTTP-01 webroot 使用显式目录与信任配置，读取外部 CSR，保存公开证书链并恢复原订单。真实测试 CA 的首次签发、订单恢复与续期已通过本机验收。双包装的可选客户端构建也已通过。详见[验收矩阵 §7.42](07-t7-product-acceptance-matrix.md#742-外部-acme-客户端本机验收)和[操作说明](../operations/EXTERNAL_ACME_CLIENT.md)。生产 CA、公网域名、DNS-01 和证书自动部署仍需独立验收。
 
