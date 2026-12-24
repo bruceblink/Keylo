@@ -42,6 +42,7 @@ export function PrivateCaRenewalAlerts({ token, onSessionExpired }: {
 }) {
   const alerts = useRenewalAlerts(token, onSessionExpired);
   const [windowSeconds, setWindowSeconds] = useState('86400');
+  const rangeChanged = Number(windowSeconds) !== alerts.windowSeconds;
   return (
     <section className="panel private-ca-panel" aria-labelledby="private-ca-renewal-heading" aria-busy={alerts.busy}>
       <h2 id="private-ca-renewal-heading">证书续期告警</h2>
@@ -68,6 +69,9 @@ export function PrivateCaRenewalAlerts({ token, onSessionExpired }: {
           <button type="button" className="secondary" disabled={alerts.busy} onClick={() => void alerts.first(Number(windowSeconds))}>刷新告警</button>
         )}
       </div>
+      {alerts.page && (
+        <p>当前显示范围：未来 {alerts.windowSeconds / 86400} 天。{rangeChanged && ' 请刷新以应用新范围。'}</p>
+      )}
       {alerts.page && (alerts.page.items.length ? (
         <ul className="private-ca-alert-list" role="list">
           {alerts.page.items.map((alert) => (
@@ -79,9 +83,9 @@ export function PrivateCaRenewalAlerts({ token, onSessionExpired }: {
       ) : <p>当前范围内没有续期告警。</p>)}
       {alerts.page && (alerts.history.length > 1 || alerts.page.next_cursor) && (
         <nav className="private-ca-actions" aria-label="续期告警分页">
-          <button type="button" className="secondary" disabled={alerts.busy || alerts.history.length <= 1}
+          <button type="button" className="secondary" disabled={alerts.busy || rangeChanged || alerts.history.length <= 1}
             onClick={() => void alerts.previous()}>上一页</button>
-          <button type="button" className="secondary" disabled={alerts.busy || !alerts.page.next_cursor}
+          <button type="button" className="secondary" disabled={alerts.busy || rangeChanged || !alerts.page.next_cursor}
             onClick={() => void alerts.next()}>下一页</button>
         </nav>
       )}

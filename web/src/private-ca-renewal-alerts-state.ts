@@ -61,7 +61,7 @@ export function useRenewalAlerts(token: string, onSessionExpired: () => void) {
       });
       if (!response.ok) {
         if (response.status === 401) onSessionExpired();
-        if (response.status === 403) setPage(null);
+        if (response.status === 403 && body === undefined) setPage(null);
         setError(responseError(response.status, body !== undefined));
         setFailedAction(body === undefined ? 'query' : 'recovery');
         return null;
@@ -139,7 +139,7 @@ export function useRenewalAlerts(token: string, onSessionExpired: () => void) {
       : `已查询到恢复任务。任务 ID ${result.task.id}，状态 ${taskStatus(result.task.status)}。`);
   }
 
-  return { page, history, busy, error, notice, failedAction, failedTask, load, recover,
+  return { page, history, windowSeconds, busy, error, notice, failedAction, failedTask, load, recover,
     first: (window: number) => load([null], window),
     refresh: () => load(history),
     previous: () => load(history.slice(0, -1)),

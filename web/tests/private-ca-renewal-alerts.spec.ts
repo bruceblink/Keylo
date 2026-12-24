@@ -121,8 +121,64 @@ test('recovery status and permission errors do not imply issuance', async ({ pag
   await expect(panel.getByRole('button', { name: '查询恢复结果' })).toHaveCount(1);
   await panel.getByRole('button', { name: '查询恢复结果' }).click();
   await expect(panel.getByRole('alert')).toContainText('没有提交恢复请求的权限');
-  await expect(panel.getByText('service.example.test')).toHaveCount(0);
+  await expect(panel.getByText('service.example.test').first()).toBeVisible();
   await expect(panel.getByText(/证书已签发/)).toHaveCount(0);
+});
+
+test('changing the range requires applying it before paging', async ({ page }) => {
+  const queries: URL[] = [];
+  await page.route(`**${alertsPath}*`, async (route) => {
+    const url = new URL(route.request().url());
+    queries.push(url);
+    await route.fulfill({ json: { success: true, data: {
+      items: [alert], next_cursor: { not_after: alert.not_after, id: alert.certificate_id }
+    } } });
+  });
+  await login(page);
+  const panel = page.getByRole('region', { name: '证书续期告警' });
+  await panel.getByRole('button', { name: '查询续期告警' }).click();
+  await expect(panel.getByText('已过期')).toBeVisible();
+  await panel.getByLabel('告警时间范围').selectOption('31536000');
+  await expect(panel.getByText('当前显示范围：未来 1 天')).toBeVisible();
+  await expect(panel.getByRole('button', { name: '下一页' })).toBeDisabled();
+  await panel.getByRole('button', { name: '刷新告警' }).click();
+  await expect(panel.getByText('当前显示范围：未来 365 天')).toBeVisible();
+  await panel.getByRole('button', { name: '下一页' }).click();
+  await expect.poll(() => queries.length).toBe(3);
+  expect(queries[1].searchParams.get('within_seconds')).toBe('31536000');
+  expect(queries[1].searchParams.has('after_id')).toBe(false);
+  expect(queries[2].searchParams.get('within_seconds')).toBe('31536000');
+  expect(queries[2].searchParams.get('after_id')).toBe(alert.certificate_id);
+});
+
+test('expired session explains the return to login', async ({ page }) => {
+  await page.route(`**${alertsPath}*`, (route) => route.fulfill({ status: 401 }));
+  await login(page);
+  await page.getByRole('button', { name: '查询续期告警' }).click();
+  await expect(page.getByLabel('具名管理员用户名')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('登录会话已失效');
+});
+
+test('read permission loss clears previously visible alerts', async ({ page }) => {
+  let permitted = true;
+  await page.route(`**${alertsPath}*`, (route) => permitted
+    ? route.fulfill({ json: { success: true, data: { items: [alert], next_cursor: null } } })
+    : route.fulfill({ status: 403 }));
+  await login(page);
+  const panel = page.getByRole('region', { name: '证书续期告警' });
+  await panel.getByRole('button', { name: '查询续期告警' }).click();
+  await expect(panel.getByText('service.example.test')).toBeVisible();
+  permitted = false;
+  await panel.getByRole('button', { name: '刷新告警' }).click();
+  await expect(panel.getByRole('alert')).toContainText('没有读取告警的权限');
+  await expect(panel.getByText('service.example.test')).toHaveCount(0);
+});
+
+test('manual logout shows a different notice from session expiry', async ({ page }) => {
+  await login(page);
+  await page.getByRole('button', { name: '退出', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('已退出 PKI 控制台');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('recovery without secure UUID support sends no request', async ({ page }) => {
