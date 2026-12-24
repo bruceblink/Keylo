@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { createBundledService } from './real-service-bundled.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const WEB_ROOT = path.join(REPO_ROOT, 'web');
@@ -25,6 +26,10 @@ const SAFE_TEST_TITLES = new Set([
 ]);
 const PKI_REAL_TEST_TITLE = 'Standalone PKI console completes a live configuration and certificate-state flow';
 const PASSKEY_REAL_TEST_TITLE = 'Passkey management uses a real local virtual authenticator';
+const bundledService = createBundledService({
+  dockerCommand, createContainer, startContainer, waitFor, fail, writeStatus,
+  ownerLabel: CONTAINER_OWNER_LABEL, readinessTimeout: SERVICE_READINESS_TIMEOUT_MS
+});
 
 class RunnerFailure extends Error {
   constructor(stage, exitCode = 1) {
@@ -48,7 +53,7 @@ function fail(stage, exitCode = 1) {
 }
 
 function parseArguments(argv) {
-  const options = { serve: false, skipBuild: false, passkey: false, help: false, mode: 'standalone-admin', playwrightArgs: [] };
+  const options = { serve: false, skipBuild: false, passkey: false, help: false, mode: 'standalone-admin', bundledImage: undefined, playwrightArgs: [] };
   let forwarding = false;
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -80,6 +85,13 @@ function parseArguments(argv) {
       index += 1;
       continue;
     }
+    if (argument === '--bundled-image') {
+      const image = argv[index + 1];
+      if (!image || !/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$/.test(image)) fail('invalid_bundled_image', 64);
+      options.bundledImage = image;
+      index += 1;
+      continue;
+    }
     if (argument === '--help' || argument === '-h') {
       options.help = true;
       continue;
@@ -103,13 +115,14 @@ function parseArguments(argv) {
   if (options.serve && options.playwrightArgs.length > 0) {
     fail('serve_does_not_accept_playwright_arguments', 64);
   }
+  if (options.skipBuild && options.bundledImage) fail('skip_build_conflicts_with_bundled_image', 64);
   if (options.passkey && options.mode !== 'standalone-admin') fail('passkey_mode_conflicts_with_product_mode', 64);
   if (options.passkey && options.serve) fail('passkey_mode_does_not_support_serve', 64);
   return options;
 }
 
 function printUsage() {
-  writeStatus('Usage: node tests/real-service-runner.mjs [--skip-build] [--serve] [--passkey | --mode standalone-pki] [-- PLAYWRIGHT_ARGS...]');
+  writeStatus('Usage: node tests/real-service-runner.mjs [--skip-build | --bundled-image IMAGE] [--serve] [--passkey | --mode standalone-pki] [-- PLAYWRIGHT_ARGS...]');
 }
 
 // Pass only platform runtime paths and the explicit local test inputs to child processes.
@@ -341,9 +354,9 @@ async function prepareTemporaryKeyloConfig(tempRoot, values) {
 
   const entries = {
     ENVIRONMENT: 'development',
-    SERVER_ADDR: '127.0.0.1',
-    SERVER_PORT: String(values.keyloPort),
-    DATABASE_URL: `postgres://postgres@127.0.0.1:${values.databasePort}/keylo_test`,
+    SERVER_ADDR: values.bundled ? '0.0.0.0' : '127.0.0.1',
+    SERVER_PORT: values.bundled ? '2345' : String(values.keyloPort),
+    DATABASE_URL: values.bundled ? 'postgres://postgres@postgres:5432/keylo_test' : `postgres://postgres@127.0.0.1:${values.databasePort}/keylo_test`,
     DATABASE_PASSWORD_ENC_FILE: './.secrets/database_password.enc',
     DATABASE_PASSWORD_KEY_FILE: './.secrets/database_password.key',
     JWT_PRIVATE_KEY_PATH: './keys/private.pem',
@@ -353,8 +366,8 @@ async function prepareTemporaryKeyloConfig(tempRoot, values) {
     ALLOW_INSECURE_INTERNAL_HTTP: 'true',
     CORS_ALLOWED_ORIGINS: values.baseURL,
     MAIL_PROVIDER: 'smtp',
-    SMTP_HOST: '127.0.0.1',
-    SMTP_PORT: String(values.smtpPort),
+    SMTP_HOST: values.bundled ? 'mailpit' : '127.0.0.1',
+    SMTP_PORT: values.bundled ? '1025' : String(values.smtpPort),
     SMTP_TLS_MODE: 'plain',
     SMTP_FROM: 'no-reply@example.test',
     SMTP_TIMEOUT_SECONDS: '5',
@@ -396,14 +409,16 @@ function isRustKeyloBinary(binary) {
 }
 
 async function verifyRustStaticHosting(state) {
-  if (!state.service || !state.serviceBinaryPath || !isRustKeyloBinary(state.serviceBinaryPath)) {
-    fail('rust_service_binary_verification_failed');
+  if (state.options.bundledImage) {
+    await bundledService.verifyImage(state);
+  } else {
+    if (!state.service || !state.serviceBinaryPath || !isRustKeyloBinary(state.serviceBinaryPath)) {
+      fail('rust_service_binary_verification_failed');
+    }
+    if (!isChildRunning(state.service)) fail('rust_service_not_running');
   }
-  if (!isChildRunning(state.service)) fail('rust_service_not_running');
 
-  // The runner builds web/dist once, then starts only the Rust binary. At this
-  // boundary the active child set must contain the service and no Vite/Node
-  // frontend server. The runner's own Node process is intentionally excluded.
+  // Only the service may be active here. The runner starts no frontend server.
   const unexpectedChildren = [...activeChildren].filter((child) => child !== state.service);
   if (unexpectedChildren.length > 0) fail('independent_frontend_process_detected');
 
@@ -426,7 +441,8 @@ async function verifyRustStaticHosting(state) {
     if (asset.byteLength === 0) fail('rust_frontend_asset_empty');
   }
 
-  writeStatus(`Rust service hosting check: ${path.basename(state.serviceBinaryPath)} served shell and ${assetPaths.length} web assets; no independent Vite frontend process started.`);
+  const service = state.options.bundledImage ? `bundled image ${state.bundledImageId}` : path.basename(state.serviceBinaryPath);
+  writeStatus(`Rust service hosting check: ${service} served shell and ${assetPaths.length} web assets; no independent Vite frontend process started.`);
 }
 
 async function cargoTargetDirectory() {
@@ -453,6 +469,10 @@ async function cargoTargetDirectory() {
 }
 
 async function buildArtifacts(options) {
+  if (options.bundledImage) {
+    writeStatus('Build: using the explicitly selected local bundled image.');
+    return;
+  }
   if (options.skipBuild) {
     writeStatus('Build: skipped by --skip-build.');
     return;
@@ -577,6 +597,7 @@ async function provisionPostgres(state) {
   state.postgresContainer = container;
   const passwordPath = state.databaseCredentials.postgresPasswordFile;
   await createContainer(container, [
+    ...bundledService.networkArgs(state, 'postgres'),
     '--env', 'POSTGRES_USER=postgres',
     '--env', 'POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password',
     '--env', 'POSTGRES_DB=keylo_test',
@@ -605,6 +626,7 @@ async function provisionMailpit(state) {
   };
   state.containers.push(container);
   await createContainer(container, [
+    ...bundledService.networkArgs(state, 'mailpit'),
     '--publish', '127.0.0.1::1025',
     '--publish', '127.0.0.1::8025',
     MAILPIT_IMAGE
@@ -621,6 +643,10 @@ async function provisionMailpit(state) {
 }
 
 async function startKeylo(state) {
+  if (state.options.bundledImage) {
+    await bundledService.start(state);
+    return;
+  }
   const binary = path.join(await cargoTargetDirectory(), 'debug', process.platform === 'win32' ? 'keylo.exe' : 'keylo');
   try {
     await fs.access(binary);
@@ -983,6 +1009,16 @@ async function cleanup(state) {
     }
   }
 
+  if (state.network) {
+    if (containersRemoved && await bundledService.cleanupNetwork(state.network, state.runId)) {
+      writeStatus('Isolated Docker network: removed.');
+    } else {
+      complete = false;
+      containersRemoved = false;
+      writeStatus('Docker network cleanup: incomplete; check the local Docker daemon.');
+    }
+  }
+
   if (state.tempRoot) {
     const resolvedTempRoot = path.resolve(tmpdir());
     const resolvedTarget = path.resolve(state.tempRoot);
@@ -1046,6 +1082,7 @@ async function main() {
 
     await buildArtifacts(options);
     await ensureLocalDocker();
+    if (options.bundledImage) await bundledService.prepareNetwork(state);
 
     state.tempRoot = await createTemporaryDirectory();
     state.databaseCredentials = await prepareDatabaseCredentials(state.tempRoot);
@@ -1060,6 +1097,7 @@ async function main() {
     await prepareTemporaryKeyloConfig(state.tempRoot, {
       runId: state.runId,
         mode: options.mode,
+      bundled: Boolean(options.bundledImage),
       keyloPort: state.keyloPort,
       databasePort: state.databasePort,
       smtpPort: state.smtpPort,
@@ -1071,7 +1109,7 @@ async function main() {
       humanAdminPassword: state.humanAdminPassword,
       mfaSecretKey: state.mfaSecretKey
     });
-    await prepareTemporaryWebAssets(state.tempRoot);
+    if (!options.bundledImage) await prepareTemporaryWebAssets(state.tempRoot);
 
     await startKeylo(state);
     await verifyRustStaticHosting(state);
