@@ -2174,6 +2174,7 @@ dependencies = [
  "mime",
  "openidconnect",
  "parking_lot",
+ "rcgen",
  "redis",
  "reqwest",
  "rsa 0.9.10",

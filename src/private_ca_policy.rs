@@ -502,7 +502,7 @@ fn valid_dns_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'-'
 }
 
-fn validate_profile_extensions(
+pub(crate) fn validate_profile_extensions(
     profile: ProfileType,
     is_ca: bool,
     eku: &[String],

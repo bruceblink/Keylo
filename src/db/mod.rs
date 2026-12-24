@@ -38,6 +38,7 @@ pub mod private_acme;
 mod private_acme_dns_challenge_support;
 pub mod private_acme_dns_challenges;
 pub mod private_acme_dns_grants;
+pub mod private_acme_finalize;
 #[path = "private_acme_order_validation.rs"]
 pub(crate) mod private_acme_order_validation;
 pub mod private_acme_orders;
