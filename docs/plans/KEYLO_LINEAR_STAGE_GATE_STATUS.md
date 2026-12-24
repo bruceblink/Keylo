@@ -1,27 +1,69 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（候选基线 `f4ea1a0`，截至 2026-12-24）
+## 当前执行状态（已提交源码基线 `67a234a`，截至 2026-12-24）
 
 下表是当前阶段和已验证边界的唯一摘要。详细证据仍按提交和环境记录在各计划中。
 
-`cc7e497` 主 CI run [51478144736](https://github.com/bruceblink/Keylo/actions/runs/51478144736) 于 01:24:46 UTC 总体通过，四个 job 均通过。`f4ea1a0` 的 CI 结果尚未确认。
+`cc7e497` 主 CI run [51478144736](https://github.com/bruceblink/Keylo/actions/runs/51478144736) 于 01:24:46 UTC 总体通过，四个 job 均通过。`f4ea1a0` 的原生 Linux AMD64 主 CI run [51484959932](https://github.com/bruceblink/Keylo/actions/runs/51484959932) 于 02:08:49 UTC 总体通过，四个 job 均通过。Run Tests 步骤 12–22 和独立 K1.1 run [51484959827](https://github.com/bruceblink/Keylo/actions/runs/51484959827) 均通过。
 
 | 范围 | 当前状态 | 已有证据和未完成边界 |
 | --- | --- | --- |
 | K0–K10 | rc.2 全新安装验收按历史结果记录 | 这些结果属于既有发布历史。本表不据此声明新版本或新发布。 |
 | T0–T5 | 已有本机证据，部分后续边界仍在实施 | Rust、PostgreSQL、Redis、HTTP、OpenSSL 和私有 CA worker 的本机证据已分开记录。private CA renewal/CRL worker 的实际启动接线仍未完成。 |
 | T6.1 | 本机切片已验收，完整阶段未退出 | C/D 覆盖 SVID 与信任包轮换、stream 重连、TLS 拒绝例和联邦撤除。跨主机信任分发、传播 SLA 和生产环境尚未验收。 |
-| T6.2 | 部分完成，D3-A 是下一项 | B 已验原生 TLS 与 ACME account/nonce。C 已验 DNS grant 和 order 持久状态。D1 已验具名管理员近期 MFA grant 路由。D2-A 已验授权状态持久化。D2-B 已验 DNS-01 查询与结果持久化。D2-C 已通过隔离 instant-acme 0.8.6、真实 TLS、回环 DNS 与 PostgreSQL 17 的订单 ready 验收，支持真正空 payload POST-as-GET 和 `{}` DNS 激活。负例覆盖错误 account/name、nonce 重放、错误 TXT、CNAME、过期、resolver 中止后恢复和部分初始化重试幂等。真实目录仍只公布账户能力。签发、续期和撤销尚未实现。D3-A 临时归档预检正在进行，结果待确认。 |
-| T7 | 核心产品验收进行中 | 四模式、真实浏览器和客户端、两 Keylo 实例共享数据库、本机 PostgreSQL 手动切换以及 Linux ARM64/AMD64 容器证据已分别记录。Passkey 桌面和移动自动化验收已通过 2/2，使用虚拟 CTAP2 认证器。真实 Chrome 窗口检查了登录、界面和键盘焦点，没有使用虚拟认证器，也没有进行硬件 Passkey 操作。默认后端包和可选前后端合包的本机 Linux ARM64 验收及 `cc7e497` 主 CI 均通过。生产 TLS 与 RFC 9440 可信代理、生产 CA/KMS、生产 HA/RPO/RTO、可信签名、registry 和正式 Release 尚未验收。 |
+| T6.2 | 部分完成，D3-A 收口后进入 D3-B | B 已验原生 TLS 与 ACME account/nonce。C 已验 DNS grant 和 order 持久状态。D1 已验具名管理员近期 MFA grant 路由。D2-A 已验授权状态持久化。D2-B 已验 DNS-01 查询与结果持久化。D2-C 已通过隔离 instant-acme 0.8.6、真实 TLS、回环 DNS 与 PostgreSQL 17 的订单 ready 验收。真实目录仍只公布账户能力。签发、续期和撤销尚未实现。D3-A 的 11 文件隔离归档独立验收已通过。5 项 CSR 单测为 5/5，PostgreSQL 17 验收为 1/1（端口 `61555`），D2-C 回归 3/3，D2-B 回归 1/1。格式、严格 Clippy、安全审计和清理通过。D3-A 提交仍待核对，未写为已推送。 |
+| T7 | 核心产品验收进行中 | 四模式、真实浏览器和客户端、两 Keylo 实例共享数据库、本机 PostgreSQL 手动切换以及 Linux ARM64/AMD64 容器证据已分别记录。Passkey 桌面和移动自动化验收已通过 2/2，使用虚拟 CTAP2 认证器。真实 Chrome 窗口检查了登录、界面和键盘焦点，没有使用虚拟认证器，也没有进行硬件 Passkey 操作。默认后端包和可选前后端合包的本机 Linux ARM64 验收及 `cc7e497`、`f4ea1a0` 主 CI 均通过。生产 TLS 与 RFC 9440 可信代理、生产 CA/KMS、生产 HA/RPO/RTO、可信签名、registry 和正式 Release 尚未验收。 |
 | K11 | 未启动 | 需要单独授权和真实消费者验收。 |
 
 ## 当前验证顺序
 
-1. 完成 D3-A 临时归档预检并记录结果。当前预检正在进行，尚无验收结论。
-2. 实现并验收 D3 的 CSR/SAN 校验、受限签发和可验证证书交付。检查成功、拒绝和审计状态。
-3. 依序完成 renewal、revocation 和真实 ACME client 的完整生命周期验收。覆盖建单、授权、签发、重放、续期、撤销和错误根拒绝。
-4. 完成 T7 核心产品验收。现有四模式、浏览器/客户端、双实例和 PostgreSQL 切换证据可以并行整理。它们不单独代表 T7 完成。Passkey 本机验收已记录，硬件操作和其余未验项目需要各自通过退出条件。生产和 K11 证据按单独授权和实际环境记录。
-5. 本机打包验收和 `cc7e497` 主 CI 均已通过。默认产物只含后端服务，可选产物包含前端和后端。后续需要单独核验可信签名、registry 和正式 Release。该项本机结果不代表线上发布。
+每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。以下命令均为仓库现有测试或脚本入口。D3-A 尚在收口。后续阶段代码不提前开始。
+
+1. **D3-A PKCS#10 只读预检。当前切片收口中。**
+   - **进入依赖**：D2-C 订单 ready、DNS-01 结果持久化和 TLS 路径已通过隔离验收。
+   - **最小交付**：验证 PKCS#10 持钥签名。验证请求中的完整 DNS SAN 集合与已批准名称完全相同。每次 finalize 都实时检查 ready order、account、TrustDomain、grant、profile 和 issuer 的状态。预检不写入签发结果。
+   - **正例与拒绝例**：保留 `instant-acme` 0.8.6 的 P-384、空 subject 和 critical DNS SAN 正例。拒绝未知 critical extension、额外 DNS 名称、wildcard、IP SAN、URI SAN、CA 请求、过期或停用的父级状态。拒绝后订单和授权业务状态不变。
+   - **验证入口**：D3-A 提交后运行 `cargo test --locked --test private_acme_finalize_csr` 和 `scripts/private_acme_finalize_preflight_acceptance.sh`。通用 CSR 回归运行 `cargo test --locked --test private_ca_csr -- --nocapture` 和 `cargo test --locked --test private_ca_csr_extensions -- --nocapture`。现有 D2-C/D2-B 回归入口为 `scripts/private_acme_http_acceptance.sh` 和 `scripts/private_acme_dns_proof_acceptance.sh`。最新 D3-A 11 文件隔离归档的独立验收已通过：CSR 单测 5/5，PostgreSQL 17 为 1/1（端口 `61555`），D2-C 回归 3/3，D2-B 回归 1/1，格式、严格 Clippy、安全审计和清理通过。提交仍待核对。
+   - **停止与回退**：任何授权名称不匹配、状态过期或禁用时 fail closed。该预检失败只回退本切片代码，不修改 D2-C 已验状态或共享迁移。
+
+2. **D3-B finalize 状态和受限 signer 接线。**
+   - **进入依赖**：D3-A 通过并完成提交核对。
+   - **最小交付**：先独立实现可安全重试的 finalize 状态。相同 order ID 与 CSR digest 幂等。并发 finalize 只能触发一次签名请求。失败和未知提交结果可以恢复。明确审计字段和保留规则。只保存必要的 CSR digest、订单状态、证书公共元数据和审计记录。不得持久化私钥或 signer payload。随后再用现有或显式受限 signer 接口接入签名。每个子切片独立验收和提交。
+   - **验证入口**：使用 fresh PostgreSQL 17 运行 `cargo test --locked --test private_ca_issuance_concurrency -- --ignored --nocapture`、`cargo test --locked --test private_ca_signer_failure_db_acceptance -- --ignored --nocapture`、`cargo test --locked --test private_ca_signer_crash_acceptance -- --ignored --nocapture` 和 `cargo test --locked --test private_ca_openssl_signer_postgres_acceptance -- --ignored --nocapture`。另运行 `cargo test --locked --test private_ca_signer_process_acceptance -- --nocapture` 检查独立进程边界。
+   - **拒绝例与回退**：覆盖 CSR digest 不同的同订单重试、并发 finalize、signer 中止、数据库提交结果未知和审计写入失败。失败不得产生 issued row 或重复审计。回退只停用或回退本代码切片。保留既有 pending 订单、签发记录和审计。
+
+3. **D3-C 证书签发和可验证交付。**
+   - **进入依赖**：D3-A 和 D3-B 都通过。生产目录仍只公布账户能力，直到整条签发链通过并落实产品 opt-in 边界。
+   - **最小交付**：用本机独立测试签名进程签发。比较 CSR 与证书的 SPKI 和 DNS SAN。验证证书链、有效期和公共交付响应。实际 ACME client 必须通过 Keylo TLS 连接领取证书。响应不得包含 signer 私钥或内部凭据。
+   - **验证入口**：运行 `cargo test --locked --test private_ca_certificate_delivery -- --nocapture`、`cargo test --locked --test private_ca_openssl_signer_process_acceptance -- --ignored --nocapture` 和 `scripts/private_acme_http_acceptance.sh`。把实际 finalize 与证书领取用例加到现有 private ACME HTTP 验收目标。当前 `acme_client_interop_acceptance.sh` 只验证 Pebble 客户端互操作，不替代 Keylo 签发交付验收。
+   - **拒绝例与回退**：覆盖错误 SPKI、额外或错误 SAN、无效链、过期证书和未 ready 订单。失败不得交付证书。回退时继续保持账户能力可用，并保留已写入的订单和审计记录。
+
+4. **T6.2 ACME 续期和吊销生命周期。**
+   - **进入依赖**：D3-C 已通过真实 Keylo TLS 和实际客户端交付验收。
+   - **最小交付**：用一次性 nonce 和真实 ACME client 验证建单、授权、签发、续期、撤销及 CRL 可见性。复用现有 private CA renewal 和 CRL 能力。真实目录仅在完整签发链和 opt-in 条件满足后公布对应能力。
+   - **验证入口**：运行 `scripts/private_acme_http_acceptance.sh`、`scripts/private_acme_dns_proof_acceptance.sh` 和 `scripts/private_acme_dns_grant_http_acceptance.sh`。运行 `cargo test --locked --test private_ca_crl_http_acceptance -- --ignored --nocapture` 和 `cargo test --locked --test private_ca_renewal_worker_signer_acceptance -- --ignored --nocapture`。扩展现有 ACME HTTP 验收目标覆盖真实 client 的续期和撤销。
+   - **拒绝例与回退**：覆盖 nonce 重放、错误账户、错误名称或 TXT、过期授权、错误 TLS 信任根、重复撤销和 signer/CRL 暂不可用。失败不得改变未授权订单或伪造已签发状态。回退时恢复目录能力开关，保留既有订单、证书、撤销记录和审计。
+
+5. **T5 renewal 和 CRL worker 进程接线。**
+   - **进入依赖**：现有 renewal 和 CRL worker 定向验收已通过。该进程接线可独立实施，不依赖完整 ACME 生命周期。它仍按当前线性顺序在 T7 汇合前完成。
+   - **最小交付**：复用 `run_private_ca_renewal_once_with_signer_client` 和 `run_private_ca_crl_refresh_once_with_signer_client_with_freshness`。默认不启动。只有显式配置才启动独立进程。配置名在代码切片内确定。不得重写 T5 已验 worker。
+   - **验证入口**：在 `private_ca_renewal_worker_signer_acceptance` 和 `private_ca_crl_worker` 现有目标中增加进程生命周期验收，然后运行 `cargo test --locked --test private_ca_renewal_worker_signer_acceptance -- --ignored --nocapture` 与 `cargo test --locked --test private_ca_crl_worker -- --ignored --nocapture`。当前仓库没有这项进程接线的专用脚本。
+   - **拒绝例与回退**：默认配置下不能启动 worker。验证两个进程竞争时同一任务只领取一次。检查处理超时后恢复、进程正常关闭、audit 状态和未完成任务保留。接线失败时关闭配置并停止进程，不删除队列任务或审计。
+
+6. **T7 单 SHA 最终候选。**
+   - **进入依赖**：T6.2 核心链和 T5 worker 接线各自有结论。冻结一个完整源码 SHA 后再汇总验收。
+   - **最小交付**：在一个候选上串联四模式、原生 TLS/mTLS、真实浏览器、双 Keylo 实例、PostgreSQL 手动切换、备份恢复、迁移和升级回滚。验证默认后端包与可选 bundled 包。前端 UI 验收必须对 bundled 镜像执行。当前 `web/tests/real-service-runner.mjs` 会编译并启动本机 Keylo 二进制。它不能单独证明 bundled 镜像。应扩展现有 runner，让现有 Playwright 用例访问 bundled Compose 服务。未接通前，不能把该 UI 结果计入 bundle 验收。
+   - **验证入口**：运行 `./scripts/run_tests.sh`、`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked --workspace --all-targets`。运行 `scripts/t7_tls_client_acceptance.sh`、`scripts/t7_dual_process_acceptance.sh` 和 `scripts/t7_postgres_failover_acceptance.sh`。运行 `cargo test --locked --test backup_restore_acceptance -- --ignored --nocapture`、`cargo test --locked --test release_migration_rehearsal -- --ignored --nocapture` 和 `cargo test --locked --test upgrade_rollback_rehearsal -- --ignored --nocapture`。运行 `npm --prefix web ci`、`npm --prefix web run build` 和 `npm --prefix web run test:e2e`。扩展现有真实服务 runner 后，运行 `npm --prefix web run test:e2e:real` 并把真实 Playwright 请求指向 bundled Compose 服务。运行 `python3 scripts/test_package_mode.py`，分别用 `scripts/verify_package_mode.py --image <image> --mode backend` 与 `scripts/verify_package_mode.py --image <image> --mode bundled` 检查镜像。对两个模式分别运行 `scripts/check_production_compose.py --image <image>`。依赖检查运行 `cargo audit --ignore RUSTSEC-2023-0071`、`npm --prefix web audit` 和 `npm --prefix web audit --omit=dev`。
+   - **拒绝例与回退**：记录默认镜像不能含 `web/dist`，bundled 镜像必须含真实 index 和 hash 资源。错误模式和缺 PostgreSQL 必须按既有 fail-closed 行为拒绝。候选不通过时不标记 T7 完成。代码回退保留数据和审计，已共享 migration 不回改。
+
+### 外部证据与回退边界
+
+- 用户和运维需提供真实兼容硬件 Passkey 与操作人员，才能验硬件和真实用户交互。
+- 受控预生产或生产环境、信任分发、生产 TLS/RFC 9440 代理、CA/KMS、跨主机 HA 需要独立的对应运行结果。缺环境时只报告缺少该范围。
+- RPO/RTO 数值由用户和运维确认后再测。此计划不设目标值。
+- 受信签名发布必须有远端签名验证和 Release 资产证据。本机镜像和 CI 通过不能替代它。
+- K11 保持未启动。只有单独授权并取得真实消费者和回滚证据后才开始。
+- 已共享的 Flyway SQL 不修改。需要 schema 变更时新增更高版本迁移。已应用迁移的修正用更高版本补偿或既定备份恢复。不得删除订单、证书或审计来回退代码。
 
 下方 `2026-12-23` 状态段落和带“当前”字样的旧章节标题属于历史快照。当前状态以本表和以上顺序为准。
 

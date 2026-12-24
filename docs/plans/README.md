@@ -1,10 +1,10 @@
 # 开发计划入口
 
-## 最新执行状态（截至 2026-12-24，候选基线 `f4ea1a0`）
+## 最新执行状态（截至 2026-12-24，已提交源码基线 `67a234a`）
 
-当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。`2ad8935` 增加了 Passkey 注册开始与完成校验。已启用 MFA 的用户需要提交与同一 access token JTI 绑定的近期证明。首次注册仍可用。`496d617` 的桌面和移动自动化验收通过 2/2，使用虚拟 CTAP2 认证器。另在真实 Chrome 窗口检查登录、界面和键盘焦点。该窗口检查没有使用虚拟认证器，也没有进行硬件 Passkey 操作。`523875d` 完成了 T6.2-D2-B 的 DNS-01 查询与结果持久化验收。`f4ea1a0` 完成 D2-C 订单进入 ready 状态的本机验收，支持空载荷 POST-as-GET 和 `{}` DNS 激活。
+`f4ea1a0` 的 D2-C 本机订单 ready 验收已通过。基于 `67a234a` 的 D3-A 11 文件隔离归档独立验收也已通过。5 项 CSR 单测为 5/5。PostgreSQL 17 验收为 1/1。D2-C 回归为 3/3，D2-B 回归为 1/1。格式、严格 Clippy、安全审计和清理通过。D3-A 提交仍待核对，尚未标为已推送。真实 ACME 目录仍只公布账户能力。签发、续期和撤销尚未实现。
 
-真实 ACME 目录仍只公布账户能力。签发、续期和撤销尚未实现。下一项为 D3-A，临时归档预检正在进行，验收结果待确认。D3、ACME 完整生命周期和 T7 完整验收仍未完成。`cc7e497` 已通过本机默认后端包和可选前后端合包验收。其主 CI run [51478144736](https://github.com/bruceblink/Keylo/actions/runs/51478144736) 于 01:24:46 UTC 总体通过，四个 job 均成功。本机和 CI 结果未覆盖可信签名、registry、正式 Release 或线上环境。`f4ea1a0` 的 CI 结果尚未确认。K11 继续保持未启动，需另行授权。下方固定于 2026-12-23 的审查基线和后续历史记录保留原样，不表示当前代码基线或当前阶段状态。
+`cc7e497` 打包 CI 和 `f4ea1a0` 原生 Linux AMD64 主 CI 均通过。[f4ea1a0 主 CI run 51484959932](https://github.com/bruceblink/Keylo/actions/runs/51484959932) 于 02:08:49 UTC 以四个成功 job 结束。Run Tests 步骤 12–22、两种打包模式、Compose 和独立 K1.1 run [51484959827](https://github.com/bruceblink/Keylo/actions/runs/51484959827) 均通过。后续顺序、验收命令、拒绝条件和回退范围见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。T7 和 K11 的外部证据边界也在该计划中单列。
 
 ## 当前审查基线（2026-12-23，当前 HEAD `e189ee8`）
 
