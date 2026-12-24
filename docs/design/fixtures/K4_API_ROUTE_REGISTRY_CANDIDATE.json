@@ -5017,7 +5017,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/trust-domains",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.trust_domains.write"],
+      "required_permissions": [
+        "platform.private_ca.trust_domains.write"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5032,7 +5034,9 @@
       "method": "GET",
       "path_template": "/v1/admin/private-ca/trust-domains/{trust_domain_id}",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.trust_domains.read"],
+      "required_permissions": [
+        "platform.private_ca.trust_domains.read"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5047,7 +5051,9 @@
       "method": "GET",
       "path_template": "/v1/admin/private-ca/trust-domains/{trust_domain_id}/crl",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.trust_domains.read"],
+      "required_permissions": [
+        "platform.private_ca.trust_domains.read"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5062,7 +5068,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/trust-domains/{trust_domain_id}/crl/delivery",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.trust_domains.read"],
+      "required_permissions": [
+        "platform.private_ca.trust_domains.read"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5077,7 +5085,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/trust-domains/{trust_domain_id}/disable",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.trust_domains.write"],
+      "required_permissions": [
+        "platform.private_ca.trust_domains.write"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5092,7 +5102,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/trust-domains/{trust_domain_id}/acme/dns-grants",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.trust_domains.write"],
+      "required_permissions": [
+        "platform.private_ca.trust_domains.write"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_acme_admin.rs",
@@ -5107,7 +5119,9 @@
       "method": "GET",
       "path_template": "/v1/admin/private-ca/trust-domains/{trust_domain_id}/acme/dns-grants/{grant_id}",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.trust_domains.read"],
+      "required_permissions": [
+        "platform.private_ca.trust_domains.read"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_acme_admin.rs",
@@ -5122,7 +5136,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/profiles",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.profiles.write"],
+      "required_permissions": [
+        "platform.private_ca.profiles.write"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5137,7 +5153,9 @@
       "method": "GET",
       "path_template": "/v1/admin/private-ca/profiles/{profile_id}",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.profiles.read"],
+      "required_permissions": [
+        "platform.private_ca.profiles.read"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5152,7 +5170,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/profiles/{profile_id}/activate",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.profiles.write"],
+      "required_permissions": [
+        "platform.private_ca.profiles.write"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5167,7 +5187,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/issuers",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.issuers.write"],
+      "required_permissions": [
+        "platform.private_ca.issuers.write"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5182,7 +5204,9 @@
       "method": "GET",
       "path_template": "/v1/admin/private-ca/issuers/{issuer_id}",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.issuers.read"],
+      "required_permissions": [
+        "platform.private_ca.issuers.read"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5197,7 +5221,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/enrollments",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.enrollments.write"],
+      "required_permissions": [
+        "platform.private_ca.enrollments.write"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5212,7 +5238,9 @@
       "method": "GET",
       "path_template": "/v1/admin/private-ca/enrollments/{enrollment_id}",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.enrollments.read"],
+      "required_permissions": [
+        "platform.private_ca.enrollments.read"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5227,7 +5255,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/orders",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.orders.write"],
+      "required_permissions": [
+        "platform.private_ca.orders.write"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5242,7 +5272,9 @@
       "method": "GET",
       "path_template": "/v1/admin/private-ca/orders/{order_id}",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.orders.read"],
+      "required_permissions": [
+        "platform.private_ca.orders.read"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5257,7 +5289,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/certificates",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.certificates.write"],
+      "required_permissions": [
+        "platform.private_ca.certificates.write"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5272,7 +5306,9 @@
       "method": "GET",
       "path_template": "/v1/admin/private-ca/certificates/{certificate_id}",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.certificates.read"],
+      "required_permissions": [
+        "platform.private_ca.certificates.read"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5287,7 +5323,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/certificates/{certificate_id}/revoke",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.certificates.write"],
+      "required_permissions": [
+        "platform.private_ca.certificates.write"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5302,7 +5340,9 @@
       "method": "POST",
       "path_template": "/v1/admin/private-ca/certificates/{certificate_id}/delivery",
       "access_type": "admin",
-      "required_permissions": ["platform.private_ca.certificates.write"],
+      "required_permissions": [
+        "platform.private_ca.certificates.write"
+      ],
       "organization_scope": "none",
       "application_scope": "admin",
       "handler_module": "src/handlers/private_ca.rs",
@@ -5473,6 +5513,21 @@
       "handler_module": "src/handlers/private_acme.rs",
       "mount_constructor": "private_acme_routes",
       "route_declaration": "get(private_acme::new_nonce_get).head(private_acme::new_nonce_head)",
+      "source_path": "src/routes/private_acme.rs",
+      "status": "active",
+      "runtime_policy": "public_protocol_handler_check"
+    },
+    {
+      "operation_id": "private_acme.certificate.revoke",
+      "method": "POST",
+      "path_template": "/acme/revoke-cert",
+      "access_type": "public",
+      "required_permissions": [],
+      "organization_scope": "none",
+      "application_scope": "none",
+      "handler_module": "src/handlers/private_acme_revocation.rs",
+      "mount_constructor": "private_acme_routes",
+      "route_declaration": "post(private_acme_revocation::revoke_certificate)",
       "source_path": "src/routes/private_acme.rs",
       "status": "active",
       "runtime_policy": "public_protocol_handler_check"

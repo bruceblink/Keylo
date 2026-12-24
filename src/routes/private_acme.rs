@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use crate::handlers::private_acme_revocation;
 use crate::{
     handlers::{private_acme, private_acme_finalize_order, private_acme_order},
     private_acme::PrivateAcmeServiceConfig,
@@ -45,6 +47,13 @@ pub fn private_acme_routes(config: PrivateAcmeServiceConfig) -> Router<AppState>
                 post(private_acme_finalize_order::certificate),
             )
             .layer(Extension(issuance.dns_verifier()));
+        #[cfg(unix)]
+        if issuance.crl_signer().is_some() {
+            routes = routes.route(
+                "/acme/revoke-cert",
+                post(private_acme_revocation::revoke_certificate),
+            );
+        }
     }
     routes.layer(Extension(config))
 }
@@ -80,7 +89,7 @@ mod tests {
             "127.0.0.1:53".parse().expect("resolver address must parse"),
         )
         .expect("explicit issuance configuration must validate");
-        let issuance_enabled = account_only.clone().with_issuance(issuance);
+        let issuance_enabled = account_only.clone().with_issuance(issuance.clone());
         let opt_in_paths = [
             "/acme/new-order",
             "/acme/order/order-test",
@@ -108,6 +117,36 @@ mod tests {
                 enabled.headers()[header::CONTENT_TYPE],
                 "application/problem+json",
                 "enabled route must reach its ACME account and TLS checks"
+            );
+        }
+
+        #[cfg(unix)]
+        {
+            let disabled = private_acme_routes(issuance_enabled.clone())
+                .with_state(state.clone())
+                .oneshot(acme_post("/acme/revoke-cert"))
+                .await
+                .expect("unconfigured revokeCert response must be available");
+            assert_eq!(disabled.status(), StatusCode::NOT_FOUND);
+
+            let revocation_enabled = issuance_enabled.clone().with_issuance(
+                issuance.clone().with_crl_signer(
+                    crate::private_acme::PrivateAcmeCrlSignerConfig::new(
+                        PathBuf::from("/private/tmp/acme-test/crl-signer.sock"),
+                        1,
+                    )
+                    .expect("CRL signer configuration must validate"),
+                ),
+            );
+            let enabled = private_acme_routes(revocation_enabled)
+                .with_state(state.clone())
+                .oneshot(acme_post("/acme/revoke-cert"))
+                .await
+                .expect("configured revokeCert response must be available");
+            assert_eq!(enabled.status(), StatusCode::UNAUTHORIZED);
+            assert_eq!(
+                enabled.headers()[header::CONTENT_TYPE],
+                "application/problem+json"
             );
         }
     }

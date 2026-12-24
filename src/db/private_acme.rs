@@ -26,6 +26,10 @@ pub use certificates::{get_private_acme_certificate, record_private_acme_certifi
 #[path = "private_acme_certificate_revocations.rs"]
 mod certificate_revocations;
 pub use certificate_revocations::record_private_acme_certificate_revocation;
+#[cfg(unix)]
+pub(crate) use certificate_revocations::{
+    revoke_private_acme_certificate_with_crl_signer, PrivateAcmeCertificateRevocationOutcome,
+};
 
 const PRIVATE_ACME_ACCOUNT_COLUMNS: &str =
     "id, tenant_id, organization_id, trust_domain_id, key_thumbprint, public_jwk, contacts, \
@@ -207,15 +211,27 @@ pub async fn issue_private_acme_nonce(
     trust_domain_id: &str,
     ttl_seconds: i64,
 ) -> Result<String> {
+    let mut transaction = super::private_ca::global_transaction(pool).await?;
+    let nonce =
+        issue_private_acme_nonce_in_transaction(&mut transaction, trust_domain_id, ttl_seconds)
+            .await?;
+    transaction.commit().await?;
+    Ok(nonce)
+}
+
+pub(crate) async fn issue_private_acme_nonce_in_transaction(
+    transaction: &mut Transaction<'_, sqlx::Postgres>,
+    trust_domain_id: &str,
+    ttl_seconds: i64,
+) -> Result<String> {
     ensure!(
         (1..=MAX_PRIVATE_ACME_NONCE_TTL_SECONDS).contains(&ttl_seconds),
         "private_acme_nonce_ttl_invalid"
     );
     let trust_domain_id = required_identifier(trust_domain_id, "trust_domain_id")?;
     let nonce = new_nonce();
-    let mut transaction = super::private_ca::global_transaction(pool).await?;
     let (tenant_id, organization_id) =
-        active_trust_domain_scope(&mut transaction, &trust_domain_id).await?;
+        active_trust_domain_scope(transaction, &trust_domain_id).await?;
     sqlx::query(
         "INSERT INTO private_acme_nonces
             (nonce, tenant_id, organization_id, trust_domain_id, expires_at)
@@ -227,9 +243,8 @@ pub async fn issue_private_acme_nonce(
     .bind(organization_id)
     .bind(trust_domain_id)
     .bind(ttl_seconds)
-    .execute(&mut *transaction)
+    .execute(&mut **transaction)
     .await?;
-    transaction.commit().await?;
     Ok(nonce)
 }
 

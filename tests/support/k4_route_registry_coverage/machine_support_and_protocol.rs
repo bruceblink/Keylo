@@ -78,19 +78,17 @@ fn customer_support_context_and_access_routes_have_explicit_policy_metadata() {
         ),
     ];
 
-    let entries = registry
+    let matching_entry_count = registry
         .entries
         .iter()
         .filter(|entry| {
-            entry.operation_id == "customer_support.context.issue"
-                || entry.operation_id.starts_with("customer_support.")
+            (entry.operation_id == "customer_support.context.issue"
+                || entry.operation_id.starts_with("customer_support."))
+                && (entry.mount_constructor == "customer_support_context_routes"
+                    || entry.mount_constructor == "customer_support_access_routes")
         })
-        .filter(|entry| {
-            entry.mount_constructor == "customer_support_context_routes"
-                || entry.mount_constructor == "customer_support_access_routes"
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(entries.len(), expected.len());
+        .count();
+    assert_eq!(matching_entry_count, expected.len());
 
     for (
         operation_id,
@@ -122,7 +120,10 @@ fn customer_support_context_and_access_routes_have_explicit_policy_metadata() {
         assert_eq!(entry.runtime_policy, runtime_policy);
         assert_eq!(entry.status, RegistryStatus::Active);
     }
+}
 
+#[test]
+fn customer_support_context_and_access_routes_enforce_registered_boundaries() {
     let context_permissions = ["user.self"];
     let context = evaluate_registered_boundary(OperationRequest {
         method: HttpMethod::Post,
@@ -211,7 +212,7 @@ fn scheduler_mutations_have_human_admin_metadata() {
 fn every_active_entry_has_runtime_policy_evidence() {
     let registry = candidate_registry().expect("candidate registry must validate");
     assert_eq!(registry.status, RegistryStatus::Active);
-    assert_eq!(registry.entries.len(), 327);
+    assert_eq!(registry.entries.len(), 328);
     for entry in &registry.entries {
         assert_eq!(entry.status, RegistryStatus::Active);
         let expected_policy = match entry.operation_id.as_str() {
@@ -265,7 +266,7 @@ fn all_registered_admin_and_platform_routes_have_runtime_permission_mapping() {
 #[test]
 fn every_active_registry_entry_resolves_through_operation_pdp() {
     let registry = candidate_registry().expect("candidate registry must validate");
-    assert_eq!(registry.entries.len(), 327);
+    assert_eq!(registry.entries.len(), 328);
 
     for entry in &registry.entries {
         let path = entry
@@ -525,6 +526,12 @@ fn private_acme_protocol_registry_covers_head_and_rejects_unknown_head_paths() {
             HttpMethod::Post,
             "/acme/order/{order_id}/certificate",
             "src/handlers/private_acme_finalize_order.rs",
+        ),
+        (
+            "private_acme.certificate.revoke",
+            HttpMethod::Post,
+            "/acme/revoke-cert",
+            "src/handlers/private_acme_revocation.rs",
         ),
     ];
     for (operation_id, method, path, handler_module) in expected {

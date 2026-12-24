@@ -340,6 +340,12 @@ impl TestCa {
 impl Drop for TestCa {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.socket_path);
+        let crl_signer_socket = self.socket_directory.join("crl-signer.sock");
+        let crl_signer_pem = crl_signer_socket.with_extension("crl.pem");
+        let crl_signer_der = crl_signer_socket.with_extension("crl.der");
+        let _ = fs::remove_file(crl_signer_socket);
+        let _ = fs::remove_file(crl_signer_pem);
+        let _ = fs::remove_file(crl_signer_der);
         let _ = fs::remove_dir(&self.socket_directory);
         let _ = fs::remove_dir_all(&self.directory);
     }

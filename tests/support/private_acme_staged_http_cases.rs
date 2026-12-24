@@ -4,6 +4,8 @@ use axum::middleware;
 use chrono::{Duration as ChronoDuration, Utc};
 use instant_acme::{Account, ChallengeType, Identifier, NewOrder, OrderStatus};
 use jsonwebtoken::{jws, Algorithm, EncodingKey, Header};
+#[cfg(unix)]
+use keylo::private_acme::PrivateAcmeCrlSignerConfig;
 use keylo::{
     config::Config,
     db,
@@ -32,6 +34,9 @@ mod real_issuance;
 mod rejection_cases;
 #[path = "private_acme_renewal_acceptance.rs"]
 mod renewal_acceptance;
+#[cfg(unix)]
+#[path = "private_acme_revoke_cert_acceptance.rs"]
+mod revoke_cert_acceptance;
 
 const ACME_TEST_TIMEOUT: Duration = Duration::from_secs(45);
 
@@ -184,26 +189,17 @@ async fn exercise_staged_client_flow(context: StagedFlowContext<'_>) -> Result<(
     let new_order_url = directory["newOrder"]
         .as_str()
         .context("newOrder URL missing")?;
+    #[cfg(unix)]
+    let revoke_cert_url = directory["revokeCert"]
+        .as_str()
+        .context("revokeCert URL missing")?;
+    #[cfg(unix)]
+    ensure!(directory["meta"]["keyloPhase"] == "dns01-issuance-and-revocation-enabled");
+    #[cfg(not(unix))]
     ensure!(directory["meta"]["keyloPhase"] == "dns01-issuance-enabled");
 
     let (account, encoding_key) = create_account(directory_url, test_root).await?;
-    let account_id = account
-        .id()
-        .rsplit('/')
-        .next()
-        .context("instant-acme account URL has no identifier")?
-        .to_owned();
     let good_name = format!("good-{suffix}.test");
-    order_support::create_grant(
-        runtime_pool,
-        setup,
-        &account_id,
-        &good_name,
-        "approval-staged-good",
-        Utc::now().naive_utc() + ChronoDuration::minutes(10),
-    )
-    .await?;
-
     let staged_client = StagedClient {
         client: &client,
         directory_url,
@@ -214,15 +210,8 @@ async fn exercise_staged_client_flow(context: StagedFlowContext<'_>) -> Result<(
         test_root,
     };
     rejection_cases::verify_rejected_names(&staged_client, &good_name, suffix).await?;
-    let (order_url, order_response) = create_and_replay_order(
-        &client,
-        new_nonce_url,
-        new_order_url,
-        &account,
-        &encoding_key,
-        &good_name,
-    )
-    .await?;
+    let (order_url, order_response) =
+        create_granted_staged_order(runtime_pool, setup, &staged_client, &good_name).await?;
     ensure!(order_response.status() == StatusCode::CREATED);
     let identifiers = [Identifier::Dns(good_name.clone())];
     let mut order = account.new_order(&NewOrder::new(&identifiers)).await?;
@@ -242,6 +231,21 @@ async fn exercise_staged_client_flow(context: StagedFlowContext<'_>) -> Result<(
         signing_ca,
     })
     .await?;
+    #[cfg(unix)]
+    revoke_cert_acceptance::run(revoke_cert_acceptance::RevokeAcceptanceContext {
+        admin_pool,
+        client: &client,
+        directory_url,
+        new_nonce_url,
+        revoke_cert_url,
+        trust_domain_id: &setup.trust_domain_id,
+        account: &account,
+        encoding_key: &encoding_key,
+        test_root,
+        signing_ca,
+        first_certificate: &first_certificate,
+    })
+    .await?;
     renewal_acceptance::run(renewal_acceptance::Context {
         admin_pool,
         runtime_pool,
@@ -256,20 +260,90 @@ async fn exercise_staged_client_flow(context: StagedFlowContext<'_>) -> Result<(
     })
     .await?;
 
-    rejection_cases::verify_wrong_proof(runtime_pool, setup, &account, &dns, suffix).await?;
+    verify_final_staged_rejections(StagedRejectionContext {
+        admin_pool,
+        runtime_pool,
+        setup,
+        account: &account,
+        dns,
+        resolver_address,
+        suffix,
+        staged_client: &staged_client,
+        identifiers: &identifiers,
+    })
+    .await?;
+    Ok(())
+}
+
+async fn create_granted_staged_order(
+    runtime_pool: &PgPool,
+    setup: &order_support::DomainSetup,
+    client: &StagedClient<'_>,
+    good_name: &str,
+) -> Result<(String, reqwest::Response)> {
+    let account_id = client
+        .account
+        .id()
+        .rsplit('/')
+        .next()
+        .context("instant-acme account URL has no identifier")?;
+    order_support::create_grant(
+        runtime_pool,
+        setup,
+        account_id,
+        good_name,
+        "approval-staged-good",
+        Utc::now().naive_utc() + ChronoDuration::minutes(10),
+    )
+    .await?;
+    create_and_replay_order(
+        client.client,
+        client.new_nonce_url,
+        client.new_order_url,
+        client.account,
+        client.encoding_key,
+        good_name,
+    )
+    .await
+}
+
+struct StagedRejectionContext<'a> {
+    admin_pool: &'a PgPool,
+    runtime_pool: &'a PgPool,
+    setup: &'a order_support::DomainSetup,
+    account: &'a Account,
+    dns: LocalDnsService,
+    resolver_address: std::net::SocketAddr,
+    suffix: &'a str,
+    staged_client: &'a StagedClient<'a>,
+    identifiers: &'a [Identifier],
+}
+
+async fn verify_final_staged_rejections(context: StagedRejectionContext<'_>) -> Result<()> {
+    let StagedRejectionContext {
+        admin_pool,
+        runtime_pool,
+        setup,
+        account,
+        dns,
+        resolver_address,
+        suffix,
+        staged_client,
+        identifiers,
+    } = context;
+    rejection_cases::verify_wrong_proof(runtime_pool, setup, account, &dns, suffix).await?;
     drop(dns);
     tokio::time::sleep(Duration::from_millis(20)).await;
     let dns = LocalDnsService::start_at(resolver_address).await?;
-    rejection_cases::verify_cname_is_not_followed(runtime_pool, setup, &account, &dns, suffix)
+    rejection_cases::verify_cname_is_not_followed(runtime_pool, setup, account, &dns, suffix)
         .await?;
-    rejection_cases::verify_expired_proof(runtime_pool, setup, &account, &dns, suffix).await?;
-    rejection_cases::verify_partial_order_retry(runtime_pool, setup, &staged_client, suffix)
-        .await?;
+    rejection_cases::verify_expired_proof(runtime_pool, setup, account, &dns, suffix).await?;
+    rejection_cases::verify_partial_order_retry(runtime_pool, setup, staged_client, suffix).await?;
     db::disable_trust_domain(admin_pool, &setup.trust_domain_id)
         .await?
         .context("staged ACME test trust domain should disable")?;
     ensure!(account
-        .new_order(&NewOrder::new(&identifiers))
+        .new_order(&NewOrder::new(identifiers))
         .await
         .is_err());
     Ok(())
@@ -299,6 +373,11 @@ async fn start_staged_server(
         &signing_ca.root_sha256()?,
         resolver_address,
     )?;
+    #[cfg(unix)]
+    let issuance = issuance.with_crl_signer(PrivateAcmeCrlSignerConfig::new(
+        signing_ca.socket_path().with_file_name("crl-signer.sock"),
+        unsafe { libc::geteuid() },
+    )?);
     let service_config = PrivateAcmeServiceConfig::new(&directory_url, &setup.trust_domain_id)?
         .with_issuance(issuance);
     let state = AppState::new(Config::default(), Some(Arc::new(runtime_pool.clone())))?;

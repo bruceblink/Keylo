@@ -7,6 +7,8 @@
 use crate::config::KeyloMode;
 use anyhow::{bail, ensure, Result};
 use http::{HeaderMap, Uri};
+#[cfg(unix)]
+use std::time::Duration;
 use std::{env, fmt, path::PathBuf, sync::Arc};
 use url::Url;
 
@@ -22,6 +24,7 @@ pub const PRIVATE_ACME_NEW_ORDER_PATH: &str = "/acme/new-order";
 pub const PRIVATE_ACME_ORDER_PATH: &str = "/acme/order/";
 pub const PRIVATE_ACME_AUTHORIZATION_PATH: &str = "/acme/authorization/";
 pub const PRIVATE_ACME_CHALLENGE_PATH: &str = "/acme/challenge/";
+pub const PRIVATE_ACME_REVOKE_CERT_PATH: &str = "/acme/revoke-cert";
 const PRIVATE_ACME_ENABLED_ENV: &str = "KEYLO_PRIVATE_ACME_ENABLED";
 const PRIVATE_ACME_DIRECTORY_ENV: &str = "KEYLO_PRIVATE_ACME_DIRECTORY_URL";
 const PRIVATE_ACME_TRUST_DOMAIN_ENV: &str = "KEYLO_PRIVATE_ACME_TRUST_DOMAIN_ID";
@@ -43,6 +46,37 @@ pub struct PrivateAcmeIssuanceConfig {
     issuer_provider_id: String,
     issuer_root_sha256: String,
     dns_verifier: dns01::Dns01Verifier,
+    #[cfg(unix)]
+    crl_signer: Option<PrivateAcmeCrlSignerConfig>,
+}
+
+/// One protected CRL signer used by the ACME certificate revocation route.
+#[cfg(unix)]
+#[derive(Clone, Debug)]
+pub struct PrivateAcmeCrlSignerConfig {
+    client: crate::private_ca_crl_signer_client::PrivateCaCrlSignerClient,
+}
+
+#[cfg(unix)]
+impl PrivateAcmeCrlSignerConfig {
+    pub fn new(socket: PathBuf, peer_uid: u32) -> Result<Self> {
+        ensure!(
+            socket.is_absolute() && !socket.as_os_str().is_empty(),
+            "private_acme_crl_signer_socket_invalid"
+        );
+        Ok(Self {
+            client:
+                crate::private_ca_crl_signer_client::PrivateCaCrlSignerClient::new_with_peer_uid(
+                    socket,
+                    Duration::from_secs(10),
+                    peer_uid,
+                ),
+        })
+    }
+
+    pub(crate) fn client(&self) -> &crate::private_ca_crl_signer_client::PrivateCaCrlSignerClient {
+        &self.client
+    }
 }
 
 impl PrivateAcmeIssuanceConfig {
@@ -79,7 +113,15 @@ impl PrivateAcmeIssuanceConfig {
             issuer_provider_id: issuer_provider_id.to_owned(),
             issuer_root_sha256: issuer_root_sha256.to_owned(),
             dns_verifier,
+            #[cfg(unix)]
+            crl_signer: None,
         })
+    }
+
+    #[cfg(unix)]
+    pub fn with_crl_signer(mut self, signer: PrivateAcmeCrlSignerConfig) -> Self {
+        self.crl_signer = Some(signer);
+        self
     }
 
     pub fn signer_socket(&self) -> &std::path::Path {
@@ -100,6 +142,11 @@ impl PrivateAcmeIssuanceConfig {
 
     pub(crate) const fn dns_verifier(&self) -> dns01::Dns01Verifier {
         self.dns_verifier
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn crl_signer(&self) -> Option<&PrivateAcmeCrlSignerConfig> {
+        self.crl_signer.as_ref()
     }
 }
 
@@ -132,7 +179,24 @@ impl PrivateAcmeServiceConfig {
             let service = config
                 .as_mut()
                 .ok_or_else(|| anyhow::anyhow!("KEYLO_PRIVATE_ACME_ENABLED is required"))?;
-            service.issuance = Some(Arc::new(issuance_config_from_environment()?));
+            let mut issuance = issuance_config_from_environment()?;
+            #[cfg(unix)]
+            if let Some(crl_signer) = crl_signer_config_from_environment()? {
+                issuance = issuance.with_crl_signer(crl_signer);
+            }
+            #[cfg(not(unix))]
+            ensure!(
+                env::var_os("KEYLO_PRIVATE_ACME_CRL_SIGNER_SOCKET").is_none()
+                    && env::var_os("KEYLO_PRIVATE_ACME_CRL_SIGNER_UID").is_none(),
+                "KEYLO_PRIVATE_ACME_CRL_SIGNER_REQUIRES_UNIX"
+            );
+            service.issuance = Some(Arc::new(issuance));
+        } else {
+            ensure!(
+                env::var_os("KEYLO_PRIVATE_ACME_CRL_SIGNER_SOCKET").is_none()
+                    && env::var_os("KEYLO_PRIVATE_ACME_CRL_SIGNER_UID").is_none(),
+                "KEYLO_PRIVATE_ACME_CRL_SIGNER_REQUIRES_ISSUANCE"
+            );
         }
         Ok(config)
     }
@@ -276,6 +340,10 @@ impl PrivateAcmeServiceConfig {
         format!("{}{PRIVATE_ACME_CHALLENGE_PATH}{challenge_id}", self.origin)
     }
 
+    pub(crate) fn revoke_cert_url(&self) -> String {
+        format!("{}{PRIVATE_ACME_REVOKE_CERT_PATH}", self.origin)
+    }
+
     pub(crate) fn request_uses_configured_host(&self, headers: &HeaderMap) -> bool {
         if headers.get_all(http::header::HOST).iter().count() != 1 {
             return false;
@@ -315,6 +383,22 @@ fn issuance_config_from_environment() -> Result<PrivateAcmeIssuanceConfig> {
         &issuer_root_sha256,
         dns_resolver,
     )
+}
+
+#[cfg(unix)]
+fn crl_signer_config_from_environment() -> Result<Option<PrivateAcmeCrlSignerConfig>> {
+    let socket = env::var_os("KEYLO_PRIVATE_ACME_CRL_SIGNER_SOCKET");
+    let peer_uid = env::var("KEYLO_PRIVATE_ACME_CRL_SIGNER_UID");
+    match (socket, peer_uid) {
+        (None, Err(env::VarError::NotPresent)) => Ok(None),
+        (Some(socket), Ok(peer_uid)) => {
+            let peer_uid = peer_uid
+                .parse::<u32>()
+                .map_err(|_| anyhow::anyhow!("KEYLO_PRIVATE_ACME_CRL_SIGNER_UID is invalid"))?;
+            PrivateAcmeCrlSignerConfig::new(PathBuf::from(socket), peer_uid).map(Some)
+        }
+        _ => bail!("KEYLO_PRIVATE_ACME_CRL_SIGNER_SOCKET and UID must be set together"),
+    }
 }
 
 impl fmt::Debug for PrivateAcmeServiceConfig {

@@ -85,15 +85,20 @@ fn responder_unavailable() -> CrlSignerIpcError {
 }
 
 fn run_openssl(arguments: &[&str]) -> Result<(), CrlSignerIpcError> {
-    let status = Command::new("openssl")
+    let output = Command::new("openssl")
         .args(arguments)
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
+        .output()
         .map_err(|_| responder_unavailable())?;
-    if status.success() {
+    if output.status.success() {
         Ok(())
     } else {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        eprintln!(
+            "OpenSSL CRL signer command {} failed: {}",
+            arguments.first().copied().unwrap_or("unknown"),
+            detail.trim()
+        );
         Err(responder_unavailable())
     }
 }

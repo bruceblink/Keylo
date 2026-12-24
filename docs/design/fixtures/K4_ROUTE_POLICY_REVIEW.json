@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 314,
+  "entry_count": 315,
   "entries": [
     {
       "operation_id": "route.src.routes.abac.rs.40.get",
@@ -2464,124 +2464,124 @@
       "line": 74
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.14.post",
+      "operation_id": "route.src.routes.private_acme.rs.16.post",
       "method": "GET",
-      "path_template": "/review-required/14",
+      "path_template": "/review-required/16",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
-      "line": 14
+      "line": 16
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.15.post",
+      "operation_id": "route.src.routes.private_acme.rs.17.post",
       "method": "GET",
-      "path_template": "/review-required/15",
+      "path_template": "/review-required/17",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
-      "line": 15
+      "line": 17
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.19.post",
+      "operation_id": "route.src.routes.private_acme.rs.21.post",
       "method": "POST",
-      "path_template": "/review-required/19",
+      "path_template": "/review-required/21",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
-      "line": 19
+      "line": 21
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.20.post",
+      "operation_id": "route.src.routes.private_acme.rs.22.post",
       "method": "POST",
-      "path_template": "/review-required/20",
+      "path_template": "/review-required/22",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
-      "line": 20
+      "line": 22
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.26.post",
+      "operation_id": "route.src.routes.private_acme.rs.28.post",
       "method": "POST",
-      "path_template": "/review-required/26",
+      "path_template": "/review-required/28",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
-      "line": 26
+      "line": 28
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.27.post",
+      "operation_id": "route.src.routes.private_acme.rs.29.post",
       "method": "POST",
-      "path_template": "/review-required/27",
+      "path_template": "/review-required/29",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
-      "line": 27
+      "line": 29
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.31.post",
+      "operation_id": "route.src.routes.private_acme.rs.33.post",
       "method": "POST",
-      "path_template": "/review-required/31",
+      "path_template": "/review-required/33",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
-      "line": 31
+      "line": 33
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.35.post",
+      "operation_id": "route.src.routes.private_acme.rs.37.post",
       "method": "POST",
-      "path_template": "/review-required/35",
+      "path_template": "/review-required/37",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
-      "line": 35
+      "line": 37
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.39.post",
+      "operation_id": "route.src.routes.private_acme.rs.41.post",
       "method": "POST",
-      "path_template": "/review-required/39",
+      "path_template": "/review-required/41",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
-      "line": 39
+      "line": 41
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.43.post",
+      "operation_id": "route.src.routes.private_acme.rs.45.post",
       "method": "POST",
-      "path_template": "/review-required/43",
+      "path_template": "/review-required/45",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/private_acme.rs",
-      "line": 43
+      "line": 45
     },
     {
       "operation_id": "route.src.routes.private_acme_admin.rs.11.post",
@@ -3770,6 +3770,18 @@
       "status": "review_required",
       "source_path": "src/startup.rs",
       "line": 396
+    },
+    {
+      "operation_id": "route.src.routes.private_acme.rs.52.post",
+      "method": "POST",
+      "path_template": "/review-required/52",
+      "access_type": "authenticated",
+      "organization_scope": "none",
+      "application_scope": "unknown",
+      "required_permissions": [],
+      "status": "review_required",
+      "source_path": "src/routes/private_acme.rs",
+      "line": 52
     }
   ]
 }

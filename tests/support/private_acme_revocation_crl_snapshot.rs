@@ -23,7 +23,7 @@ pub(super) async fn run(
         load_real_certificates(pool, setup, account_id, first_order_id, second_order_id).await?;
     certificate_identity::verify(pool, &first, &second).await?;
     verify_invalid_bindings(pool, setup, account_id, &first, second_order_id).await?;
-    let pki_baseline = create_and_compare_pki_only_baseline(pool, setup).await?;
+    let pki_baseline = create_and_compare_pki_only_baseline(pool, setup, &first).await?;
     verify_unmatched_requests(pool, setup, account_id, &first).await?;
     let first_revocation = record_concurrent_revocation(pool, setup, account_id, &first).await?;
     let second_revocation =
@@ -108,17 +108,58 @@ async fn load_certificate_metadata(
 async fn create_and_compare_pki_only_baseline(
     pool: &PgPool,
     setup: &DomainSetup,
+    first_certificate: &PrivateAcmeCertificateMetadata,
 ) -> Result<keylo::models::CertificateRevocationListSnapshot> {
     let baseline = pki_baseline::create_and_read(pool, &setup.trust_domain_id).await?;
     let current =
         db::list_certificate_revocation_list_snapshot(pool, &setup.trust_domain_id).await?;
     ensure!(
-        baseline == current,
-        "PKI-only snapshot changed from its legacy baseline"
+        current.entries.len() == baseline.entries.len() + 1,
+        "snapshot must retain the PKI baseline and one C1 ACME revocation"
+    );
+    for entry in &baseline.entries {
+        ensure!(
+            current.entries.contains(entry),
+            "C1 revocation changed a PKI baseline entry"
+        );
+    }
+    let current_pki_entries = current
+        .entries
+        .iter()
+        .filter(|entry| !entry.id.starts_with("private-acme-revocation:"))
+        .cloned()
+        .collect();
+    let current_pki_only = keylo::models::CertificateRevocationListSnapshot::new(
+        current.trust_domain_id.clone(),
+        current.trust_domain.clone(),
+        current.tenant_id.clone(),
+        current.organization_id.clone(),
+        current_pki_entries,
     );
     ensure!(
-        baseline.canonical_sha256()? == current.canonical_sha256()?,
-        "PKI-only canonical snapshot digest changed"
+        current_pki_only.canonical_sha256()? == baseline.canonical_sha256()?,
+        "C1 revocation changed the PKI-only canonical snapshot digest"
+    );
+    ensure!(
+        current.canonical_sha256()? != baseline.canonical_sha256()?,
+        "C1 revocation must change the combined snapshot digest"
+    );
+    let acme_entry = current
+        .entries
+        .iter()
+        .find(|entry| {
+            entry.certificate_id
+                == format!(
+                    "private-acme-certificate:{}",
+                    first_certificate.admission_id
+                )
+        })
+        .context("C1 ACME revocation is missing from the current snapshot")?;
+    ensure!(
+        acme_entry.serial_number == first_certificate.serial_number
+            && acme_entry.certificate_sha256 == first_certificate.certificate_sha256
+            && acme_entry.reason == "unspecified",
+        "C1 ACME revocation does not match the first issued certificate"
     );
     Ok(baseline)
 }
@@ -204,7 +245,7 @@ async fn record_concurrent_revocation(
         &setup.trust_domain_id,
         account_id,
         certificate,
-        "keyCompromise",
+        "unspecified",
     );
     let (left, right) = tokio::join!(
         db::record_private_acme_certificate_revocation(pool, params),

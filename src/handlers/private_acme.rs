@@ -70,6 +70,14 @@ pub async fn directory(
         directory["newOrder"] = json!(config.new_order_url());
         directory["meta"]["keyloPhase"] = json!("dns01-issuance-enabled");
     }
+    #[cfg(unix)]
+    if config
+        .issuance()
+        .is_some_and(|issuance| issuance.crl_signer().is_some())
+    {
+        directory["revokeCert"] = json!(config.revoke_cert_url());
+        directory["meta"]["keyloPhase"] = json!("dns01-issuance-and-revocation-enabled");
+    }
     Json(directory).into_response()
 }
 

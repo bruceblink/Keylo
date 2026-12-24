@@ -40,8 +40,19 @@ pub async fn list_certificate_revocation_list_snapshot(
     pool: &PgPool,
     trust_domain_id: &str,
 ) -> Result<CertificateRevocationListSnapshot> {
-    let trust_domain_id = required(trust_domain_id, "trust_domain_id", 255)?;
     let mut transaction = global_transaction(pool).await?;
+    let snapshot =
+        list_certificate_revocation_list_snapshot_in_transaction(&mut transaction, trust_domain_id)
+            .await?;
+    transaction.commit().await?;
+    Ok(snapshot)
+}
+
+pub(crate) async fn list_certificate_revocation_list_snapshot_in_transaction(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    trust_domain_id: &str,
+) -> Result<CertificateRevocationListSnapshot> {
+    let trust_domain_id = required(trust_domain_id, "trust_domain_id", 255)?;
     let domain = sqlx::query_as::<_, TrustDomain>(sqlx::AssertSqlSafe(format!(
         "SELECT {TRUST_DOMAIN_COLUMNS}
          FROM trust_domains
@@ -49,7 +60,7 @@ pub async fn list_certificate_revocation_list_snapshot(
     )))
     .bind(&trust_domain_id)
     .bind(TRUST_DOMAIN_STATUS_ACTIVE)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await?
     .ok_or_else(|| anyhow::anyhow!("private_ca_trust_domain_not_active"))?;
 
@@ -109,9 +120,8 @@ pub async fn list_certificate_revocation_list_snapshot(
         .bind(&domain.id)
         .bind(TRUST_DOMAIN_STATUS_ACTIVE)
         .bind(CERTIFICATE_STATUS_REVOKED)
-        .fetch_all(&mut *transaction)
+        .fetch_all(&mut **transaction)
         .await?;
-    transaction.commit().await?;
     let snapshot = CertificateRevocationListSnapshot::new(
         domain.id,
         domain.name,

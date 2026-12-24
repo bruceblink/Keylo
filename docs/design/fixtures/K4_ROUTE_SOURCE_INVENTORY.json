@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 314,
+  "route_declaration_count": 315,
   "entries": [
     {
       "source_path": "src/routes/abac.rs",
@@ -1030,52 +1030,52 @@
     },
     {
       "source_path": "src/routes/private_acme.rs",
-      "line_number": 14,
+      "line_number": 16,
       "declaration_text": ".route(\"/acme/directory\", get(private_acme::directory))"
     },
     {
       "source_path": "src/routes/private_acme.rs",
-      "line_number": 15,
+      "line_number": 17,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/private_acme.rs",
-      "line_number": 19,
+      "line_number": 21,
       "declaration_text": ".route(\"/acme/new-account\", post(private_acme::new_account))"
     },
     {
       "source_path": "src/routes/private_acme.rs",
-      "line_number": 20,
+      "line_number": 22,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/private_acme.rs",
-      "line_number": 26,
+      "line_number": 28,
       "declaration_text": ".route(\"/acme/new-order\", post(private_acme_order::new_order))"
     },
     {
       "source_path": "src/routes/private_acme.rs",
-      "line_number": 27,
+      "line_number": 29,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/private_acme.rs",
-      "line_number": 31,
+      "line_number": 33,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/private_acme.rs",
-      "line_number": 35,
+      "line_number": 37,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/private_acme.rs",
-      "line_number": 39,
+      "line_number": 41,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/private_acme.rs",
-      "line_number": 43,
+      "line_number": 45,
       "declaration_text": ".route("
     },
     {
@@ -1572,6 +1572,11 @@
       "source_path": "src/startup.rs",
       "line_number": 396,
       "declaration_text": ".route(\"/protected\", get(protected))"
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 52,
+      "declaration_text": "routes = routes.route("
     }
   ]
 }

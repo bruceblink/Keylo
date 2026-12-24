@@ -22,6 +22,8 @@ mod private_acme_finalize_signing;
 pub mod private_acme_order;
 mod private_acme_order_auth;
 mod private_acme_order_responses;
+#[cfg(unix)]
+pub mod private_acme_revocation;
 mod private_acme_support;
 pub mod private_ca;
 pub mod scheduler;
