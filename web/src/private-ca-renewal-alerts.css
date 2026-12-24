@@ -1,0 +1,21 @@
+.private-ca-alert-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+
+.private-ca-alert-list > li {
+  min-width: 0;
+}
+
+.private-ca-alert-list h3 {
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+.private-ca-alert-list button {
+  margin-top: 12px;
+}

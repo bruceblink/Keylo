@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { HumanAdminSession } from './human-admin-session';
 import { RuntimeModePanel, type RuntimeModeState } from './mode-manifest';
 import { PrivateCaWorkflow } from './private-ca-workflow';
+import { PrivateCaRenewalAlerts } from './private-ca-renewal-alerts';
 
 type PrivateCaIdentity = {
   sub?: string;
@@ -49,10 +50,11 @@ export function PrivateCaConsole({ modeState }: { modeState: RuntimeModeState })
             <p>{sessionNotice}</p>
           </section>
           <p className="private-ca-scope-note">
-            当前 API 没有资源列表接口。创建后会自动填入资源 ID，也可以输入已有 ID 读取。
+            信任域、证书配置和签发方通过 ID 读取。创建后会自动填入 ID，也可以输入已有 ID。
             证书签发由外部流程完成。本页管理和读取证书元数据与撤销状态，不生成证书或私钥。
           </p>
           <PrivateCaWorkflow token={token} onSessionExpired={logout} />
+          <PrivateCaRenewalAlerts token={token} onSessionExpired={logout} />
           <RuntimeModePanel state={modeState} />
         </>
       ) : (

@@ -17,7 +17,12 @@ type Requester = <T>(
 ) => Promise<T | null>;
 
 function newIdempotencyKey(prefix: string): string {
-  return `${prefix}-${crypto.randomUUID()}`;
+  try {
+    const id = globalThis.crypto?.randomUUID?.();
+    return id ? `${prefix}-${id}` : '';
+  } catch {
+    return '';
+  }
 }
 
 function responseError(status: number, body: ApiErrorBody | null): string {
