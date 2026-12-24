@@ -23,6 +23,10 @@ use crate::models::{
 mod certificates;
 pub use certificates::{get_private_acme_certificate, record_private_acme_certificate};
 
+#[path = "private_acme_certificate_revocations.rs"]
+mod certificate_revocations;
+pub use certificate_revocations::record_private_acme_certificate_revocation;
+
 const PRIVATE_ACME_ACCOUNT_COLUMNS: &str =
     "id, tenant_id, organization_id, trust_domain_id, key_thumbprint, public_jwk, contacts, \
      terms_of_service_agreed, status, created_at, updated_at";

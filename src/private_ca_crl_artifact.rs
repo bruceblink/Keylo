@@ -232,9 +232,12 @@ fn verify_private_ca_crl_artifact_internal(
     expected_metadata: Option<&CrlArtifactMetadata>,
     issuer_der: Option<&[u8]>,
 ) -> Result<VerifiedCrlArtifact, PrivateCaCrlArtifactError> {
-    snapshot
-        .validate()
-        .map_err(PrivateCaCrlArtifactError::SnapshotInvalid)?;
+    snapshot.validate().map_err(|error| match error {
+        CertificateRevocationListSnapshotError::DuplicateSerial => {
+            PrivateCaCrlArtifactError::DuplicateSerial
+        }
+        error => PrivateCaCrlArtifactError::SnapshotInvalid(error),
+    })?;
     let snapshot_sha256 = snapshot
         .canonical_sha256()
         .map_err(PrivateCaCrlArtifactError::SnapshotInvalid)?;

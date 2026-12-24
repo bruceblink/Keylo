@@ -188,6 +188,45 @@ fn crl_snapshot_validation_rejects_scope_digest_order_and_required_field_errors(
     );
 }
 
+#[test]
+fn crl_snapshot_validation_rejects_duplicate_serials_across_sources() {
+    let revoked_at = fixed_time("2026-12-25T17:30:00");
+    let entry = |id: &str, certificate_id: &str| CertificateRevocationListEntry {
+        id: id.to_owned(),
+        tenant_id: Some("tenant-1".to_owned()),
+        organization_id: Some("organization-1".to_owned()),
+        trust_domain_id: "domain-1".to_owned(),
+        trust_domain: "example.test".to_owned(),
+        certificate_id: certificate_id.to_owned(),
+        serial_number: "01".to_owned(),
+        certificate_sha256: "a".repeat(64),
+        revoked_at,
+        reason: "keyCompromise".to_owned(),
+    };
+    let snapshot = CertificateRevocationListSnapshot::new(
+        "domain-1".to_owned(),
+        "example.test".to_owned(),
+        Some("tenant-1".to_owned()),
+        Some("organization-1".to_owned()),
+        vec![
+            entry("private-ca-revocation:one", "private-ca-certificate:one"),
+            entry(
+                "private-acme-revocation:two",
+                "private-acme-certificate:two",
+            ),
+        ],
+    );
+
+    assert_eq!(
+        snapshot.validate(),
+        Err(CertificateRevocationListSnapshotError::DuplicateSerial)
+    );
+    assert_eq!(
+        snapshot.canonical_sha256(),
+        Err(CertificateRevocationListSnapshotError::DuplicateSerial)
+    );
+}
+
 async fn organization(pool: &PgPool, suffix: &str) -> anyhow::Result<(String, String)> {
     let tenant_id = format!("crl-tenant-{suffix}");
     let organization_id = format!("crl-organization-{suffix}");

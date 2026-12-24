@@ -242,6 +242,7 @@ pub enum CertificateRevocationListSnapshotError {
     DigestInvalid,
     EntryOrderInvalid,
     DuplicateEntryId,
+    DuplicateSerial,
     Serialization,
 }
 
@@ -272,6 +273,9 @@ impl fmt::Display for CertificateRevocationListSnapshotError {
             }
             Self::DuplicateEntryId => {
                 formatter.write_str("private_ca_crl_snapshot_duplicate_entry_id")
+            }
+            Self::DuplicateSerial => {
+                formatter.write_str("private_ca_crl_snapshot_duplicate_serial")
             }
             Self::Serialization => {
                 formatter.write_str("private_ca_crl_snapshot_serialization_failed")
@@ -351,6 +355,7 @@ impl CertificateRevocationListSnapshot {
 
         let mut previous = None;
         let mut ids = std::collections::BTreeSet::new();
+        let mut serial_numbers = std::collections::BTreeSet::new();
         for entry in &self.entries {
             validate_entry_field(&entry.id, "id")?;
             validate_entry_field(&entry.certificate_id, "certificate_id")?;
@@ -396,6 +401,9 @@ impl CertificateRevocationListSnapshot {
             }
             if !ids.insert(entry.id.as_str()) {
                 return Err(CertificateRevocationListSnapshotError::DuplicateEntryId);
+            }
+            if !serial_numbers.insert(entry.serial_number.as_str()) {
+                return Err(CertificateRevocationListSnapshotError::DuplicateSerial);
             }
             if previous.is_some_and(|previous: &CertificateRevocationListEntry| {
                 previous

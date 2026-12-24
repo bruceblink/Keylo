@@ -66,4 +66,11 @@ TEST_DATABASE_URL="postgresql://keylo_acme:$KEYLO_PRIVATE_ACME_TEST_DB_PASSWORD@
   cargo test --locked \
     --test private_acme_http_acceptance \
     --test private_acme_process_acceptance \
+    --test private_ca_crl \
+    --test private_ca_crl_revalidation \
+    --test private_ca_crl_worker \
+    --test private_ca_crl_openssl_worker_acceptance \
+    --test private_ca_crl_refresh_execution \
+    --test private_ca_crl_refresh_executor \
+    --test private_ca_crl_scheduler \
     -- --ignored --test-threads=1 --nocapture

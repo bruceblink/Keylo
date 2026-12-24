@@ -31,10 +31,11 @@ const CRL_ENTRY_COLUMNS: &str = "revocation.id,
 ///
 /// The function uses an explicit Global transaction because a CRL producer
 /// must inspect rows across tenant scopes. It validates the requested domain
-/// before reading entries, then joins each revocation to its issued
-/// certificate and domain with matching tenant/organization scope. Only
-/// revoked certificates are returned, in `(revoked_at, revocation_id)` order.
-/// No certificate bytes, PEM, CSR or private key material is selected.
+/// before reading entries. It joins PKI revocations to issued certificates
+/// and ACME revocations to immutable ACME certificate/order metadata, with
+/// matching tenant/organization scope. Entries are ordered by
+/// `(revoked_at, source id)`. No certificate bytes, PEM, CSR or private key
+/// material is selected.
 pub async fn list_certificate_revocation_list_snapshot(
     pool: &PgPool,
     trust_domain_id: &str,
@@ -54,7 +55,8 @@ pub async fn list_certificate_revocation_list_snapshot(
 
     let entries =
         sqlx::query_as::<_, CertificateRevocationListEntry>(sqlx::AssertSqlSafe(format!(
-            "SELECT {CRL_ENTRY_COLUMNS}
+            "SELECT * FROM (
+             SELECT {CRL_ENTRY_COLUMNS}
              FROM certificate_revocations AS revocation
              INNER JOIN issued_certificates AS certificate
                  ON certificate.id = revocation.certificate_id
@@ -68,7 +70,41 @@ pub async fn list_certificate_revocation_list_snapshot(
                AND certificate.organization_id IS NOT DISTINCT FROM domain.organization_id
                AND revocation.tenant_id IS NOT DISTINCT FROM certificate.tenant_id
                AND revocation.organization_id IS NOT DISTINCT FROM certificate.organization_id
-             ORDER BY revocation.revoked_at ASC, revocation.id ASC"
+             UNION ALL
+             SELECT
+                 'private-acme-revocation:' || revocation.id AS id,
+                 revocation.tenant_id,
+                 revocation.organization_id,
+                 domain.id AS trust_domain_id,
+                 domain.name AS trust_domain,
+                 'private-acme-certificate:' || revocation.admission_id AS certificate_id,
+                 revocation.serial_number,
+                 revocation.certificate_sha256,
+                 revocation.revoked_at,
+                 revocation.reason
+             FROM private_acme_certificate_revocations AS revocation
+             INNER JOIN private_acme_certificates AS certificate
+                 ON certificate.admission_id = revocation.admission_id
+                AND certificate.order_id = revocation.order_id
+             INNER JOIN private_acme_orders AS order_row
+                 ON order_row.id = certificate.order_id
+             INNER JOIN trust_domains AS domain
+                 ON domain.id = certificate.trust_domain_id
+             WHERE domain.id = $1
+               AND domain.status = $2
+               AND order_row.status = 'valid'
+               AND certificate.tenant_id IS NOT DISTINCT FROM domain.tenant_id
+               AND certificate.organization_id IS NOT DISTINCT FROM domain.organization_id
+               AND revocation.tenant_id IS NOT DISTINCT FROM certificate.tenant_id
+               AND revocation.organization_id IS NOT DISTINCT FROM certificate.organization_id
+               AND revocation.trust_domain_id = certificate.trust_domain_id
+               AND revocation.account_id = certificate.account_id
+               AND revocation.issuer_provider_id = certificate.issuer_provider_id
+               AND revocation.issuer_root_sha256 = certificate.issuer_root_sha256
+               AND revocation.certificate_sha256 = certificate.certificate_sha256
+               AND revocation.serial_number = certificate.serial_number
+         ) AS snapshot_entries
+         ORDER BY revoked_at ASC, id ASC"
         )))
         .bind(&domain.id)
         .bind(TRUST_DOMAIN_STATUS_ACTIVE)
@@ -76,13 +112,15 @@ pub async fn list_certificate_revocation_list_snapshot(
         .fetch_all(&mut *transaction)
         .await?;
     transaction.commit().await?;
-    Ok(CertificateRevocationListSnapshot::new(
+    let snapshot = CertificateRevocationListSnapshot::new(
         domain.id,
         domain.name,
         domain.tenant_id,
         domain.organization_id,
         entries,
-    ))
+    );
+    snapshot.validate()?;
+    Ok(snapshot)
 }
 
 pub async fn revoke_certificate(

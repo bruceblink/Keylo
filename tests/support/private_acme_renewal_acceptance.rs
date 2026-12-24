@@ -9,6 +9,9 @@ use std::path::Path;
 
 use real_issuance::IssuedCertificateEvidence;
 
+#[path = "private_acme_revocation_crl_snapshot.rs"]
+mod revocation_crl_snapshot;
+
 pub(super) struct Context<'a> {
     pub(super) admin_pool: &'a PgPool,
     pub(super) runtime_pool: &'a PgPool,
@@ -137,6 +140,14 @@ pub(super) async fn run(context: Context<'_>) -> Result<()> {
         updated_pem: &updated_pem,
         issuer_root_sha256: &issuer_root_sha256,
     })
+    .await?;
+    revocation_crl_snapshot::run(
+        admin_pool,
+        setup,
+        account_id,
+        previous_order_id,
+        &updated_order_id,
+    )
     .await?;
     previous_order.refresh().await?;
     updated_order.refresh().await?;

@@ -129,6 +129,25 @@ pub struct PrivateAcmeCertificate {
     pub created_at: NaiveDateTime,
 }
 
+/// Durable revocation metadata bound to one verified ACME certificate.
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct PrivateAcmeCertificateRevocation {
+    pub id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub trust_domain_id: String,
+    pub account_id: String,
+    pub order_id: String,
+    pub admission_id: String,
+    pub issuer_provider_id: String,
+    pub issuer_root_sha256: String,
+    pub certificate_sha256: String,
+    pub serial_number: String,
+    pub reason: String,
+    pub revoked_at: NaiveDateTime,
+    pub created_at: NaiveDateTime,
+}
+
 /// Server-derived metadata for one verified ACME certificate artifact.
 #[derive(Clone, Copy)]
 pub struct RecordPrivateAcmeCertificateParams<'a> {
@@ -147,6 +166,15 @@ pub struct RecordPrivateAcmeCertificateParams<'a> {
     pub chain_pem: &'a str,
     pub not_before: NaiveDateTime,
     pub not_after: NaiveDateTime,
+}
+
+#[derive(Clone, Copy)]
+pub struct RecordPrivateAcmeCertificateRevocationParams<'a> {
+    pub trust_domain_id: &'a str,
+    pub account_id: &'a str,
+    pub certificate_sha256: &'a str,
+    pub serial_number: &'a str,
+    pub reason: &'a str,
 }
 
 #[derive(Clone, Copy)]
