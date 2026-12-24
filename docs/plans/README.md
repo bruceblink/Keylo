@@ -1,10 +1,12 @@
 # 开发计划入口
 
-## 最新执行状态（截至 2026-12-24，已提交源码基线 `e95ff32`）
+## 最新执行状态（截至 2026-12-24，已提交源码基线 `ff9dab5`）
 
-`7ff34aa` 已提交并推送 D3-A。独立本机验收通过。`e95ff32` 已提交并推送 D3-B 首步。它在同一事务内复核准入并写入订单绑定的 CSR 摘要。相同 CSR 重试返回原记录，不同 CSR 被拒绝。首步不调用 signer，也不增加 HTTP 路由。下一项是绑定到该准入记录的受限 ACME signer 边界和可恢复调用。真实 ACME 目录仍只公布账户能力。签发、续期和撤销尚未实现。
+`ff9dab5` 已提交并推送 D3-B 受限 ACME signer 元数据边界。该边界在 PostgreSQL 事务中复核持久准入并绑定 signer 元数据。Unix 子进程调用检查 peer UID。测试覆盖空 subject、critical DNS SAN、“尚未发送”和“结果未知”分类。该切片没有签发或交付证书。真实 ACME 目录仍只公布账户能力。D3-C 负责实际签发和客户端领取。
 
-`cc7e497` 打包 CI 和 `f4ea1a0` 原生 Linux AMD64 主 CI 均通过。`e95ff32` 主 CI run [51494089533](https://github.com/bruceblink/Keylo/actions/runs/51494089533) 在本记录时仍在运行，Security Audit 已通过。独立 K1.1 run [51494089677](https://github.com/bruceblink/Keylo/actions/runs/51494089677) 于 02:46:56 UTC 通过。后续顺序、验收命令、拒绝条件和回退范围见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。T7 和 K11 的外部证据边界也在该计划中单列。
+本机 PostgreSQL 17.12 signer 边界验收为 1/1（端口 `51583`）。ACME signer 单测 3/3，通用 signer 测试 37/37，OpenSSL 实际子进程 3/3。D3-B、D3-A 和 D2-C 回归通过。格式、严格 Clippy、全目标检查与构建、安全审计和清理通过。审计保留现有 `chrono 0.4.44` unmaintained 提示。没有新增依赖或迁移。下一独立切片已开始持久化 signer 调用状态，确保并发只领取一次。已知结果可重放。结果未知时先取得证据，不自动重发。
+
+`e95ff32` 主 CI 的 Run Tests 步骤 12–20 通过。步骤 21 账户恢复为 12/12，清理完成后 run 被取消。步骤 22 未执行。`1bc0e41` 主 CI 终态为 cancelled。Run Tests 步骤 12 被取消，步骤 13–22 未执行。其他三个 job，包括双打包和 Compose，均成功。`ff9dab5` 主 CI run [51501820008](https://github.com/bruceblink/Keylo/actions/runs/51501820008) 在本记录时仍在运行，Security Audit 和 Integration Examples 已通过。独立 K1.1 run [51501820062](https://github.com/bruceblink/Keylo/actions/runs/51501820062) 于 03:39:23 UTC 通过。后续顺序、验收命令、拒绝条件和回退范围见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。T7 和 K11 的外部证据边界也在该计划中单列。
 
 下方固定日期的审查基线和旧标题属于历史快照，不表示当前源码基线或阶段状态。
 

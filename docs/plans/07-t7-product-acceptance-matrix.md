@@ -257,3 +257,10 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 - `e95ff32` 主 CI run [51494089533](https://github.com/bruceblink/Keylo/actions/runs/51494089533) 在本记录时仍在运行，Security Audit 已成功。独立 K1.1 run [51494089677](https://github.com/bruceblink/Keylo/actions/runs/51494089677) 于 02:46:56 UTC 成功。CI 验收结果待终态。
 
 后续监测确认旧 `7ff34aa` 主 CI run [51490405029](https://github.com/bruceblink/Keylo/actions/runs/51490405029) 于 02:44:29 UTC 终态为 cancelled。Run Tests 步骤 12 取消，步骤 13–22 未执行。Production Compose、Security Audit、Integration Examples 和独立 K1.1 均成功。该终态补充旧快照状态，不改写第 7.13 节记录时的状态。
+
+### 7.15 D3-B 受限 ACME signer 元数据边界（提交 `ff9dab5`）
+
+- 提交 [`ff9dab55a495ad0a77d2df6f93638dfa087399c3`](https://github.com/bruceblink/Keylo/commit/ff9dab55a495ad0a77d2df6f93638dfa087399c3) 已提交并推送。`scripts/private_acme_signer_boundary_acceptance.sh` 使用 PostgreSQL 17.12（端口 `51583`）和独立 Unix 子进程通过 1/1。它在数据库事务中复核持久准入并绑定 signer 元数据。边界检查 Unix peer UID。测试接受空 subject 和 critical DNS SAN，并区分“尚未发送”和“结果未知”。
+- `cargo test --locked --lib private_acme_signer` 为 3/3。通用 signer 目标测试共 37/37。真实 OpenSSL signer 子进程测试 3/3。D3-B 订单记录验收 1/1（PostgreSQL 端口 `51438`）。D3-A 预检验收 1/1（端口 `51448`）。D2-C HTTPS 测试 2/2，正常 Keylo 进程测试 1/1（PostgreSQL 端口 `51461`）。格式、严格 Clippy、全目标检查与构建、安全审计和服务清理通过。审计保留既有 `chrono 0.4.44` unmaintained 提示。验收归档共 13 个文件，没有新增依赖或迁移。
+- 该切片只覆盖 signer IPC 和元数据边界，没有签发或交付证书。D3-C 继续负责实际签发和客户端领取。下一独立切片已开始持久化调用状态，确保并发只领取一次。已知结果可重放。结果未知时先核验 signer 证据，不直接重发。
+- `e95ff32` 主 CI run [51494089533](https://github.com/bruceblink/Keylo/actions/runs/51494089533) 的 Run Tests 步骤 12–20 通过。步骤 21 账户恢复为 12/12，清理完成后 run 被取消。步骤 22 未执行。`1bc0e41` 主 CI run [51499365916](https://github.com/bruceblink/Keylo/actions/runs/51499365916) 终态为 cancelled。Run Tests 步骤 12 被取消，步骤 13–22 未执行。其余三个 job，包括双打包和 Compose，均成功。`ff9dab5` 主 CI run [51501820008](https://github.com/bruceblink/Keylo/actions/runs/51501820008) 在本记录时仍在运行，Security Audit 和 Integration Examples 已通过。独立 K1.1 run [51501820062](https://github.com/bruceblink/Keylo/actions/runs/51501820062) 于 03:39:23 UTC 通过。
