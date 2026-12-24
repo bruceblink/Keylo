@@ -619,3 +619,21 @@ PostgreSQL 17.12 主备切换专项通过 1/1。主库、备库与代理端口�
 标准浏览器和 Chrome 有窗口测试的桌面与移动端各通过 2/2。Web 构建、`cargo build --locked --bin keylo`、Rust 格式、全目标检查和严格 Clippy 均通过。首次有窗口移动测试因多个测试复用合成 serial 和 digest 触发唯一键冲突。改为每次生成唯一值后测试通过。专属资源已清理。
 
 候选 [`f15777e`](https://github.com/bruceblink/Keylo/commit/f15777e633db5bca99def42780168175a36e0b98) 的 IAM、SaaS 和 PKI 真实模式测试各通过 2/2。PostgreSQL 故障测试确认 `/readyz` 从 200 变为 503，恢复后返回 200。专属资源已清理。上述测试仅证明各候选的本机行为。生产 CA 和完整 T7 仍需独立验收。
+
+### 7.45 跨集群恢复与 TLS 专项
+
+提交 [`ddeb6cd`](https://github.com/bruceblink/Keylo/commit/ddeb6cdd6b6de72706f1d095d82c99a5660f2d51) 使用两个独立 PostgreSQL 17 集群，端口为 `56265` 和 `56276`。隔离树 `0c26cd2` 的 seed、after_snapshot 和 verify 测试各通过 1/1。测试使用 `pg_dump -Fc` 和 `pg_restore --exit-on-error`，核对迁移校验和、用户与角色、审计记录，以及非 bypass 角色在无范围和各租户范围下的读写与跨租户拒绝。恢复库可以继续写入。源库在快照后的写入不在恢复库中。
+
+恢复使用 `--no-owner --no-acl`。测试在目标集群重建角色并授予所需权限。测试不覆盖自动备份、集群角色备份或生产恢复目标。格式、全目标检查、严格 Clippy、全目标构建和资源清理均通过。首次两轮因测试数据不符合账号类别和审计租户唯一性限制而失败。修正测试数据后通过。
+
+候选 [`46601bf`](https://github.com/bruceblink/Keylo/commit/46601bf584ce05b45c9fe959fe3d1f57f016b0fd) 的 `scripts/t7_tls_client_acceptance.sh` 通过 1/1。Rust、Go 和 Java 客户端连接真实 Keylo TLS 与 mTLS，验证可信和错误根、名称及客户端证书。环境为 Rust 1.100.1、Go 1.27.5、Java 25.0.5、OpenSSL 3.5.9 和 PostgreSQL 17.12，数据库回环端口为 `54473`。Go 官方版本列表将 1.27.5 标记为稳定版。
+
+同一候选的 `scripts/t7_proxy_tls_acceptance.sh 46601bf584ce05b45c9fe959fe3d1f57f016b0fd` 通过。Nginx 代理使用回环端口 `55726`。测试验证 TLS 1.3 双跳、错误根拒绝、上游恢复后返回 200，以及普通证书头不能授权请求。两个专项的专属容器、卷、网络、镜像和临时归档已清理。结果仅覆盖本机环境，跨主机和生产代理仍需独立验收。
+
+### 7.46 外部 ACME 过期与恢复修复
+
+在 `46601bf` 的独立 Pebble 和 Nginx 环境中，公开链缺失且证书过期后，两次 `run` 均停留在旧订单。提交 [`1a3233b`](https://github.com/bruceblink/Keylo/commit/1a3233b6272d90fd66370e7b3dda9e92c26cc82c) 修复此路径。客户端持久保存经核验的到期时间。旧状态只查询原订单，按原 `issued_at` 核验证书并取得到期时间。客户端不会输出过期证书链。
+
+组合树 `8aead5e` 的真实 Pebble 测试覆盖有效期内恢复原链、续期窗口、过期且缺链后的新订单、旧状态迁移和损坏状态拒绝。错误信任根时保留旧链。修正信任后，客户端恢复同一订单。
+
+格式、默认与 `external-acme` 配置的 workspace 全目标检查和严格 Clippy、启用功能的 workspace 构建、功能单测 3/3 和真实验收脚本均通过。专属测试资源已清理。生产 CA 和公网域名仍需独立验收。

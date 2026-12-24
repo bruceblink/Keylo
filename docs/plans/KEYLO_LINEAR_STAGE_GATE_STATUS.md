@@ -1,6 +1,10 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（源码 `11884c5`）
+## 当前执行状态（源码 `1a3233b`）
+
+提交 [`1a3233b`](https://github.com/bruceblink/Keylo/commit/1a3233b6272d90fd66370e7b3dda9e92c26cc82c) 修复外部 ACME 证书过期且公开链缺失时的恢复流程。客户端根据已核验的到期时间发起续期。Pebble 签发、恢复和负例通过本机验收。证据见[验收矩阵 §7.46](07-t7-product-acceptance-matrix.md#746-外部-acme-过期与恢复修复)。生产 CA 和公网域名仍需验收。
+
+提交 [`ddeb6cd`](https://github.com/bruceblink/Keylo/commit/ddeb6cdd6b6de72706f1d095d82c99a5660f2d51) 已通过本机 PostgreSQL 跨集群备份恢复测试。测试验证恢复后的迁移状态、身份与审计记录、租户隔离和写入。候选 `46601bf` 的跨语言 TLS 和 Nginx 双跳代理专项也通过。结果和边界见[验收矩阵 §7.45](07-t7-product-acceptance-matrix.md#745-跨集群恢复与-tls-专项)。完整 T7 和生产灾备仍需独立验收。
 
 提交 [`11884c5`](https://github.com/bruceblink/Keylo/commit/11884c5375ffc220436d8b03890cc17b633ba555) 的 PKI 生命周期真实浏览器测试通过。测试覆盖具名管理员、签发机构、订单及合成证书元数据的撤销。真实 CA 签名仍需独立验收。候选 `f15777e` 的 IAM、SaaS、PKI 模式测试与 PostgreSQL readiness 恢复专项通过。详见[验收矩阵 §7.44](07-t7-product-acceptance-matrix.md#744-pki-生命周期与模式浏览器验收)。
 
