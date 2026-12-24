@@ -23,6 +23,51 @@ const SIGNED_CRL_DER: &[u8] = include_bytes!("fixtures/private_ca_crl_signed.der
 const SIGNED_CRL_ISSUER_DER: &[u8] = include_bytes!("fixtures/private_ca_crl_issuer.der");
 const OTHER_ISSUER_DER: &[u8] = include_bytes!("fixtures/root.der");
 
+#[test]
+fn signed_crl_rejects_verifier_clock_outside_freshness_window() {
+    use keylo::private_ca_crl_freshness::{
+        validate_verified_crl_freshness, CrlFreshnessError, CrlFreshnessPolicy,
+    };
+
+    let snapshot = snapshot_with_serials(&["01"]);
+    let artifact = verify_private_ca_crl_artifact_with_issuer(
+        SIGNED_CRL_DER,
+        SIGNED_CRL_ISSUER_DER,
+        &snapshot,
+    )
+    .expect("OpenSSL-signed CRL must verify against its issuer");
+    let start = artifact.metadata().this_update;
+    let end = artifact.metadata().next_update.expect("CRL has nextUpdate");
+    let policy = CrlFreshnessPolicy::new(end - start, end - start).unwrap();
+    for time in [start, start + 60, end - 1] {
+        assert_eq!(
+            validate_verified_crl_freshness(&artifact, time, policy),
+            Ok(())
+        );
+    }
+    for time in [start - 60, start - 1] {
+        assert_eq!(
+            validate_verified_crl_freshness(&artifact, time, policy),
+            Err(CrlFreshnessError::NotYetValid)
+        );
+    }
+    for time in [end, end + 1, end + 60] {
+        assert_eq!(
+            validate_verified_crl_freshness(&artifact, time, policy),
+            Err(CrlFreshnessError::Expired)
+        );
+    }
+    let short_policy = CrlFreshnessPolicy::new(60, end - start).unwrap();
+    assert_eq!(
+        validate_verified_crl_freshness(&artifact, start + 60, short_policy),
+        Ok(())
+    );
+    assert_eq!(
+        validate_verified_crl_freshness(&artifact, start + 61, short_policy),
+        Err(CrlFreshnessError::Stale)
+    );
+}
+
 fn snapshot_with_serials(serials: &[&str]) -> CertificateRevocationListSnapshot {
     CertificateRevocationListSnapshot::new(
         "crl-domain".to_owned(),

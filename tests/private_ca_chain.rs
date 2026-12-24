@@ -40,6 +40,32 @@ fn valid_chain_returns_only_length_and_root_leaf_digests() {
 }
 
 #[test]
+fn verifier_clock_skew_at_leaf_validity_boundaries() {
+    // The leaf is the narrowest validity interval in this signed chain.
+    let (_, leaf) = x509_parser::parse_x509_certificate(LEAF_DER).unwrap();
+    let start = leaf.validity.not_before.timestamp();
+    let end = leaf.validity.not_after.timestamp();
+    let chain = valid_chain();
+    for timestamp in [start, start + 60, end - 60, end] {
+        assert!(
+            verify_certificate_chain_at(&chain, ASN1Time::from_timestamp(timestamp).unwrap())
+                .is_ok()
+        );
+    }
+    for (timestamp, error) in [
+        (start - 60, CertificateChainError::NotYetValid),
+        (start - 1, CertificateChainError::NotYetValid),
+        (end + 1, CertificateChainError::Expired),
+        (end + 60, CertificateChainError::Expired),
+    ] {
+        assert_eq!(
+            verify_certificate_chain_at(&chain, ASN1Time::from_timestamp(timestamp).unwrap()),
+            Err(error)
+        );
+    }
+}
+
+#[test]
 fn wrong_order_is_rejected() {
     let chain = [LEAF_DER, INTERMEDIATE_DER, ROOT_DER];
     assert_eq!(
