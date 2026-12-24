@@ -98,6 +98,9 @@ pub async fn start_passkey_registration(
     State(state): State<AppState>,
 ) -> Result<Json<Value>, AuthError> {
     let id = user_id(&claims)?;
+    crate::routes::mfa::require_recent_mfa_for_enabled_user(&state, &id, &claims.jti)
+        .await
+        .map_err(|_| AuthError::Forbidden)?;
     let uuid = Uuid::parse_str(&id)
         .map_err(|_| AuthError::InvalidRequest("passkey_user_id_invalid".to_string()))?;
     let db_pool = state.db.as_deref().ok_or(AuthError::Unauthorized)?;
@@ -140,6 +143,9 @@ pub async fn complete_passkey_registration(
     AxumJson(request): AxumJson<CompletePasskeyRegistrationRequest>,
 ) -> Result<Json<Value>, AuthError> {
     let id = user_id(&claims)?;
+    crate::routes::mfa::require_recent_mfa_for_enabled_user(&state, &id, &claims.jti)
+        .await
+        .map_err(|_| AuthError::Forbidden)?;
     let db_pool = state.db.as_deref().ok_or(AuthError::Unauthorized)?;
     let state_value =
         db::consume_passkey_challenge(db_pool, &id, &request.challenge_id, "registration")
