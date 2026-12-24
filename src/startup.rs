@@ -1077,6 +1077,7 @@ pub struct RuntimeRouters {
     pub public: Router,
     pub machine: Router,
     pub machine_runtime: MachineConnectionRuntime,
+    pub machine_db: Option<std::sync::Arc<sqlx::PgPool>>,
 }
 
 fn machine_router(app_state: AppState, connection_runtime: MachineConnectionRuntime) -> Router {
@@ -1095,10 +1096,12 @@ fn runtime_routers(
     private_acme: Option<PrivateAcmeServiceConfig>,
 ) -> RuntimeRouters {
     let machine_runtime = MachineConnectionRuntime::new();
+    let machine_db = app_state.db.clone();
     RuntimeRouters {
         public: database_router(app_state.clone(), cors_allowed_origins, private_acme),
         machine: machine_router(app_state, machine_runtime.clone()),
         machine_runtime,
+        machine_db,
     }
 }
 

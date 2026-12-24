@@ -261,6 +261,7 @@ pub struct VerifiedPeerContext {
     leaf_certificate_sha256: String,
     certificate_chain_len: usize,
     client_certificate_verified: bool,
+    forwarded_by: Option<String>,
 }
 
 impl VerifiedPeerContext {
@@ -284,7 +285,31 @@ impl VerifiedPeerContext {
             leaf_certificate_sha256: hex::encode(Sha256::digest(leaf.as_ref())),
             certificate_chain_len: certificates.len(),
             client_certificate_verified: true,
+            forwarded_by: None,
         })
+    }
+
+    /// Record a chain verified by the origin after an authenticated proxy
+    /// attested possession of the forwarded client key.
+    pub(crate) fn from_verified_forwarded(
+        leaf: &[u8],
+        chain_len: usize,
+        proxy_sha256: &str,
+        remote_addr: SocketAddr,
+        _verified: rustls::server::danger::ClientCertVerified,
+    ) -> Self {
+        Self {
+            remote_addr,
+            leaf_certificate_sha256: hex::encode(Sha256::digest(leaf)),
+            certificate_chain_len: chain_len,
+            client_certificate_verified: true,
+            forwarded_by: Some(proxy_sha256.to_owned()),
+        }
+    }
+
+    /// Return the authenticated proxy fingerprint for forwarded evidence.
+    pub fn forwarded_by(&self) -> Option<&str> {
+        self.forwarded_by.as_deref()
     }
 
     /// Extract verified transport evidence from a completed mTLS stream.

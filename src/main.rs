@@ -222,6 +222,27 @@ async fn serve_machine_app(
     .map_err(|error| anyhow::anyhow!("Machine mTLS server error: {}", error))
 }
 
+async fn serve_trusted_machine_proxy(
+    config: keylo::machine_trusted_proxy::TrustedMachineProxyConfig,
+    machine_router: Router,
+    runtime: MachineConnectionRuntime,
+    database: std::sync::Arc<sqlx::PgPool>,
+) -> Result<(), anyhow::Error> {
+    let address = config.listen_addr();
+    // The physical connection authenticates the proxy. Request identities get
+    // independent lifetimes after the forwarded certificate is verified.
+    let listener = MachineMtlsListener::bind(address, config.server_config()).await?;
+    let router = config.wrap(machine_router, runtime, database);
+    tracing::info!(%address, "Trusted machine proxy listener started");
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<MachineMtlsRemoteAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
+    Ok(())
+}
+
 async fn serve_app(
     config: &Config,
     tls_config: TlsConfig,
@@ -229,8 +250,14 @@ async fn serve_app(
     app: Router,
     machine_router: Option<Router>,
     machine_runtime: Option<MachineConnectionRuntime>,
+    machine_db: Option<std::sync::Arc<sqlx::PgPool>>,
 ) -> Result<(), anyhow::Error> {
-    if machine_listener_enabled(&mtls_config, machine_router.is_some()) {
+    let proxy_config = keylo::machine_trusted_proxy::TrustedMachineProxyConfig::from_env()?;
+    if proxy_config.is_some() && machine_router.is_none() {
+        anyhow::bail!("Trusted machine proxy requires the database-backed machine router");
+    }
+    let native_enabled = machine_listener_enabled(&mtls_config, machine_router.is_some());
+    if native_enabled || proxy_config.is_some() {
         let machine_router = machine_router.expect("machine router was checked as present");
         let machine_runtime = machine_runtime.expect("machine runtime was checked as present");
         let stream_runtime = if keylo::machine_revocation_stream_runtime::should_start(
@@ -249,10 +276,29 @@ async fn serve_app(
         } else {
             None
         };
-        let result = tokio::try_join!(
-            serve_public_app(config, tls_config, app),
-            serve_machine_app(mtls_config, machine_router, machine_runtime),
-        );
+        let native_router = machine_router.clone();
+        let native_runtime = machine_runtime.clone();
+        let native = async move {
+            if native_enabled {
+                serve_machine_app(mtls_config, native_router, native_runtime).await?;
+            }
+            Ok::<(), anyhow::Error>(())
+        };
+        let proxy = async move {
+            if let Some(proxy_config) = proxy_config {
+                let database = machine_db
+                    .ok_or_else(|| anyhow::anyhow!("Trusted machine proxy requires PostgreSQL"))?;
+                serve_trusted_machine_proxy(
+                    proxy_config,
+                    machine_router,
+                    machine_runtime,
+                    database,
+                )
+                .await?;
+            }
+            Ok::<(), anyhow::Error>(())
+        };
+        let result = tokio::try_join!(serve_public_app(config, tls_config, app), native, proxy);
         if let Some(mut stream_runtime) = stream_runtime {
             stream_runtime.shutdown().await;
         }
@@ -370,7 +416,7 @@ async fn run_service() -> Result<(), anyhow::Error> {
 
     // Try to initialize the app with database. In development we can fall back to in-memory mode,
     // but production must fail fast if startup requirements are not satisfied.
-    let (app, machine_router, machine_runtime) =
+    let (app, machine_router, machine_runtime, machine_db) =
         match startup::init_runtime_routers_with_db(config.clone(), &config.database_url).await {
             Ok(routers) => {
                 tracing::info!("Database initialized successfully");
@@ -378,6 +424,7 @@ async fn run_service() -> Result<(), anyhow::Error> {
                     routers.public,
                     Some(routers.machine),
                     Some(routers.machine_runtime),
+                    routers.machine_db,
                 )
             }
             Err(e) => {
@@ -399,6 +446,7 @@ async fn run_service() -> Result<(), anyhow::Error> {
                     startup::init_app_router_with_config(config.clone()),
                     None,
                     None,
+                    None,
                 )
             }
         };
@@ -410,6 +458,7 @@ async fn run_service() -> Result<(), anyhow::Error> {
         app,
         machine_router,
         machine_runtime,
+        machine_db,
     )
     .await
 }

@@ -83,7 +83,7 @@ impl fmt::Debug for MachineMtlsRemoteAddr {
 }
 
 impl MachineMtlsRemoteAddr {
-    fn accepted(
+    pub(crate) fn accepted(
         socket_addr: SocketAddr,
         connection_info: MachineMtlsConnectionInfo,
         runtime: Option<MachineConnectionRuntime>,

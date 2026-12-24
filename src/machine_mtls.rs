@@ -24,6 +24,28 @@ pub struct MachineMtlsConnectionInfo {
 }
 
 impl MachineMtlsConnectionInfo {
+    /// Build request evidence after the proxy boundary verifies the client chain.
+    pub(crate) fn from_verified_forwarded(
+        leaf: &[u8],
+        chain_len: usize,
+        proxy_sha256: &str,
+        remote_addr: SocketAddr,
+        verified: rustls::server::danger::ClientCertVerified,
+    ) -> Result<Self, MachineMtlsConnectionError> {
+        let candidate =
+            parse_leaf_uri_san(leaf).map_err(MachineMtlsConnectionError::InvalidUriSan)?;
+        let peer_context = VerifiedPeerContext::from_verified_forwarded(
+            leaf,
+            chain_len,
+            proxy_sha256,
+            remote_addr,
+            verified,
+        );
+        Ok(Self {
+            peer_context,
+            candidate,
+        })
+    }
     /// Build machine connection evidence from a completed mTLS server stream.
     pub fn from_stream(
         stream: &TlsStream<TcpStream>,

@@ -23,6 +23,7 @@ pub mod machine_mtls_listener;
 pub mod machine_revocation_bus;
 pub mod machine_revocation_stream;
 pub mod machine_revocation_stream_runtime;
+pub mod machine_trusted_proxy;
 pub mod mail;
 pub mod middleware;
 pub mod mode_manifest;
