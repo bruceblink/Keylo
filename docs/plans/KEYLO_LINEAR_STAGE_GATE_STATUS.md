@@ -1,27 +1,27 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（已推送源码基线 `bdc56e2`，截至 2026-12-24）
+## 当前执行状态（已推送源码基线 `4532bfd`，截至 2026-12-24）
 
 下表是当前阶段和已验证边界的唯一摘要。详细证据仍按提交和环境记录在各计划中。
 
-源码提交 [`bdc56e28feaa07176b11f38ebbf4aac74d37aace`](https://github.com/bruceblink/Keylo/commit/bdc56e28feaa07176b11f38ebbf4aac74d37aace) 已推送。D3-C、T6.2-A、T6.2-B、T6.2-C1、T6.2-C2a 和 T6.2-C2b 已通过本机切片验收。C1、C2a、C2b 分别验证签发账户 `kid`、目标证书私钥 JWK、以及对目标证书全部 identifier 均有有效授权的其他账户。C2b 保留证书 owner 与请求账户的区别。以上是当前 profile 的本机证据，不代表整体 RFC 8555 完全合规。下一项先做 T5 CRL worker 进程切片。renewal worker 进程接线仍缺少 runtime `RenewalSignerRequestContext` provider，不能从 metadata 重建。T5 worker、T6.1-C/D、T6.1 完整阶段、T7 和 K11 仍未完成。
+源码提交 [`4532bfdd4c8f3a6c24b9c163d74296a6a252c940`](https://github.com/bruceblink/Keylo/commit/4532bfdd4c8f3a6c24b9c163d74296a6a252c940) 已推送。D3-C、T6.2-A/B、C1、C2a 和 C2b 已通过本机切片验收。T5 CRL worker 独立进程已通过本机验收。renewal worker 仍缺运行时输入提供器。T5 运行时 CRL 发布、T6.1-C/D、T6.1 完整阶段、T7 和 K11 仍未完成。
 
-验收使用 Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17。C2b 完整 HTTP 脚本在动态端口 `54157` 退出 0，11/11 目标通过，测试资源清理通过。真实正例为第二账户完成两个 DNS 名称的 DNS-01 后撤销多名称证书。pending、invalid、expired、无授权和错误 trust-domain 请求均被拒绝。成功 audit actor 是请求账户，撤销行 owner 仍是证书签发账户。JWS 测试 4/4、K4 四项 59/59、ACME route unit 1/1。格式、workspace all-target check、严格 Clippy、all-target build 通过。Audit 仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。
+验收使用 Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17。完整 HTTP 脚本在动态端口 `58318` 退出 0，13/13 项测试及测试资源清理通过。新增 CRL worker 进程测试 2/2 覆盖默认关闭、普通 HTTP 不启动 worker、独立进程关停、竞争和处理超时恢复。JWS 4/4、K4 59/59、ACME route 1/1、格式、workspace all-target check、严格 Clippy 和 all-target build 通过。Audit 仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。完整证据见验收矩阵 §7.25。
 
 本机默认 OpenSSL 4.1.0 执行 C1 证书产物测试时，两项正例返回 `private_acme_certificate_root_signature`。C1 最终通过结果绑定 OpenSSL 3.5.9。OpenSSL 4.1.0 测试根证书兼容问题仍未解决。本次没有记录 GitHub Actions 结果，也未运行 workspace 全量测试。Windows GNU target 检查因缺少 `x86_64-w64-mingw32-gcc` 在 `ring` build script 阶段停止，未进入 Keylo 源码编译。Windows 未验收。
 
 | 范围 | 当前状态 | 已有证据和未完成边界 |
 | --- | --- | --- |
 | K0–K10 | rc.2 全新安装验收按历史结果记录 | 这些结果属于既有发布历史。本表不据此声明新版本或新发布。 |
-| T0–T5 | 已有本机证据，部分后续边界仍在实施 | Rust、PostgreSQL、Redis、HTTP、OpenSSL 和 worker 核心边界已有证据。当前先做 CRL worker 进程切片。renewal worker 进程接线仍缺 runtime provider，无法提供已验证的 `RenewalSignerRequestContext` 和 public artifact 输入。生产 CA 和运行时 CRL 发布仍未验收。
+| T0–T5 | 已有本机证据，部分后续边界仍在实施 | CRL worker 独立进程已通过本机验收。renewal worker 进程接线仍缺运行时输入提供器，现有 metadata 不能重建所需的 CSR 持钥证明和公开 artifact。生产 CA 和运行时 CRL 发布仍未验收。 |
 | T6.1 | 本机切片已验收，完整阶段未退出 | C/D 覆盖 SVID 与信任包轮换、stream 重连、TLS 拒绝例和联邦撤除。跨主机信任分发、传播 SLA 和生产环境尚未验收。 |
-| T6.2 | D3-C、T6.2-A/B、C1、C2a、C2b 已完成本机授权路径切片验收 | C1 验证签发账户 `kid`，C2a 验证目标证书私钥 JWK，C2b 验证其他账户持有目标证书全部 identifier 的未过期 valid authorization。真实 C2b 正例使用 P-384 多名称证书和第二账户的双 DNS-01。partial valid+pending、valid+invalid、全 expired、无授权及错误 trust-domain 情况均拒绝，且不增加撤销或 audit。owner 和请求账户分开记录。CRL snapshot 含三条 ACME 撤销记录并保持跨来源 duplicate serial 拒绝。显式 `reason` 仍返回 `badRevocationReason`。以上限于本机测试 profile。下一项先做 T5 CRL worker 进程切片。
+| T6.2 | D3-C、T6.2-A/B、C1、C2a、C2b 已完成本机授权路径切片验收 | C1 验证签发账户 `kid`，C2a 验证目标证书私钥 JWK，C2b 验证其他账户对全部 DNS identifier 的有效授权。三条路径只覆盖已验收的本机 profile，不代表整体 RFC 8555 完全合规。详见验收矩阵 §7.24。 |
 | T7 | 核心产品验收进行中 | 四模式、真实浏览器和客户端、两 Keylo 实例共享数据库、本机 PostgreSQL 手动切换以及 Linux ARM64/AMD64 容器证据已分别记录。Passkey 桌面和移动自动化验收已通过 2/2，使用虚拟 CTAP2 认证器。真实 Chrome 窗口检查了登录、界面和键盘焦点，没有使用虚拟认证器，也没有进行硬件 Passkey 操作。默认后端包和可选前后端合包的本机 Linux ARM64 验收及 `cc7e497`、`f4ea1a0` 主 CI 均通过。生产 TLS 与 RFC 9440 可信代理、生产 CA/KMS、生产 HA/RPO/RTO、可信签名、registry 和正式 Release 尚未验收。 |
 | K11 | 未启动 | 需要单独授权和真实消费者验收。 |
 
 ## 当前验证顺序
 
-每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。D3-C、T6.2-A/B、C1、C2a 和 C2b 已通过本机验收并推送。当前源码为 `bdc56e28feaa07176b11f38ebbf4aac74d37aace`。T6.2 三种授权路径均有当前 profile 的本机切片证据。下一步先接入 CRL worker 进程。renewal worker 进程接线仍需要 runtime provider 提供 `RenewalSignerRequestContext` 和已验证 public artifact 输入。T6.1-C/D、T6.1 完整阶段、T7 和 K11 仍未完成。
+每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。D3-C、T6.2-A/B、C1、C2a、C2b 和 T5 CRL worker 进程切片已通过本机验收并推送。当前源码为 `4532bfdd4c8f3a6c24b9c163d74296a6a252c940`。下一步先补 renewal 运行时输入提供器，再接入 renewal worker 进程。T5 运行时 CRL 发布、T6.1-C/D、T6.1 完整阶段、T7 和 K11 仍未完成。
 
 1. **D3-A PKCS#10 只读预检。提交 `7ff34aa`，本机验收完成。**
    - **进入依赖**：D2-C 订单 ready、DNS-01 结果持久化和 TLS 路径已通过隔离验收。
@@ -55,11 +55,9 @@
    - 真实目录只有在 D3-C 签发 opt-in 和 lifecycle 依赖通过后才公布相关能力。失效时保留订单、证书、撤销记录和审计。不得删除已共享 migration。旧二进制恢复需要匹配的数据库备份。
 
 5. **T5 renewal 和 CRL worker 进程接线。**
-   - **当前切片顺序**：先做 CRL worker 进程切片。renewal worker 进程接线仍需 runtime provider 提供 `RenewalSignerRequestContext` 和公开 CSR/artifact 输入，不能从已存 metadata 重建。该前置项未完成前，renewal process wiring 保持阻塞。
-   - **进入依赖**：现有 renewal 和 CRL worker 定向验收已通过。
-   - **最小交付**：复用 `run_private_ca_renewal_once_with_signer_client` 和 `run_private_ca_crl_refresh_once_with_signer_client_with_freshness`。默认不启动。只有显式配置才启动独立进程。配置名在代码切片内确定。不得重写 T5 已验 worker。
-   - **验证入口**：在 `private_ca_renewal_worker_signer_acceptance` 和 `private_ca_crl_worker` 现有目标中增加进程生命周期验收，然后运行 `cargo test --locked --test private_ca_renewal_worker_signer_acceptance -- --ignored --nocapture` 与 `cargo test --locked --test private_ca_crl_worker -- --ignored --nocapture`。当前仓库没有这项进程接线的专用脚本。
-   - **拒绝例与回退**：默认配置下不能启动 worker。验证两个进程竞争时同一任务只领取一次。检查处理超时后恢复、进程正常关闭、audit 状态和未完成任务保留。接线失败时关闭配置并停止进程，不删除队列任务或审计。
+   - **CRL 进程切片已完成本机验收**：`keylo private-ca-crl-worker` 需要显式设置 `KEYLO_PRIVATE_CA_CRL_WORKER_ENABLED=true`。普通 HTTP 服务不会启动 worker。进程复用已有 signer-client 和 freshness 检查，处理 SIGINT/SIGTERM 后在规定时间内关停。真实 PostgreSQL 17 进程测试 2/2 覆盖默认关闭、独立启动、竞争、超时重试和审计。详细证据见验收矩阵 §7.25。
+   - **下一步**：先设计并实现 renewal 运行时输入提供器。它要为 `run_private_ca_renewal_once_with_signer_client` 提供已验证的 `RenewalSignerRequestContext`，并核对 CSR 主体、公钥、扩展、关联证书和策略、公开 artifact、有效期及幂等语义。数据库现有摘要和公开元数据无法重建 CSR 持钥证明或私钥。
+   - **后续验收**：输入提供器通过验收后再接入 renewal 进程。验证默认关闭、竞争、处理超时恢复、正常关停和审计。失败时停止进程，保留任务和审计。CRL 进程接线不提供运行时公开 CRL HTTP 交付或发布。
 
 6. **T7 单 SHA 最终候选。**
    - **进入依赖**：T6.2 核心链和 T5 worker 接线各自有结论。冻结一个完整源码 SHA 后再汇总验收。
@@ -94,7 +92,7 @@
 2. Rust 测试、格式检查和 Clippy 只能证明它们覆盖的范围。它们不能替代生产或外部证据。
 3. 阶段存在未完成项时，继续修复当前阶段或等待证据，不用下一阶段的代码掩盖缺口。
 4. 计划需要修改时，先核实当前事实和退出条件，再更新计划。计划更新不能自动授予生产切换权限。
-5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足。T5.40/T5.41 已完成，T5.42 核心验收完成，T5.43/T5.44 已完成实现与本机验收，T6.0、T6.1-A、T6.1-B-A 和 T6.1-B-B 已完成本机验收。T6.1-C/D 和 T6.1 完整阶段退出条件仍未通过。D3-C、T6.2-A、T6.2-B、T6.2-C1 和 T6.2-C2a 已通过本机切片验收。当前下一切片为 T6.2-C2b，验收其他账户对所有 identifier 的有效授权及部分授权拒绝。完整 RFC 8555 §7.6 授权覆盖仍未完成。T5 worker 进程接线、T7、生产 CA 与 K11 仍未完成。
+5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足。T5.40–T5.45 和 CRL worker 进程切片已有本机证据。renewal 运行时输入提供器、renewal 进程接线和运行时 CRL 发布仍未完成。T6.0、T6.1-A/B-A/B-B 和 T6.2 当前授权路径已有本机切片证据。T6.1-C/D、T6.1 完整阶段、T7 和 K11 仍未完成。
 
 ## 历史快照：线性位置（2026-12-23）
 
