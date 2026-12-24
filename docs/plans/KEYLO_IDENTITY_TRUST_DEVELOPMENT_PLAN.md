@@ -6,9 +6,17 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
-当前候选为 [`39460c690680fbef419409420d4bedac0a45de7d`](https://github.com/bruceblink/Keylo/commit/39460c690680fbef419409420d4bedac0a45de7d)。T7 的镜像、真实浏览器、备份恢复、升级回滚、跨语言 TLS、代理 TLS、双进程和 PostgreSQL 手动切换已有同候选本机证据。workspace 测试通过 1043 项，299 项 ignored 未执行。详见[验收矩阵 §7.29](07-t7-product-acceptance-matrix.md#729-t7-候选-39460c6-本机验收)。
+提交 [`e7dc681`](https://github.com/bruceblink/Keylo/commit/e7dc681cea3b0d0b3a97392ba647d0df928d3f6f) 已完成双实例管理员初始化并发修复的本机验收。组合树 `8a3a431` 的验证见[验收矩阵 §7.32](07-t7-product-acceptance-matrix.md#732-双实例管理员初始化并发修复)。
 
-上次已推送源码基线 `e6c1092f48dafa12ce17a798ce0c06c9bb6ed2ab` 中的 T5.46 可信根绑定、CSR 来源预检和单次领取记录已分别通过本机验收，详见[验收矩阵 §7.26](07-t7-product-acceptance-matrix.md#726-t546-续期可信根与-csr-来源预检)和[§7.27](07-t7-product-acceptance-matrix.md#727-t546-续期签发请求单次领取)。
+提交 [`bc71227`](https://github.com/bruceblink/Keylo/commit/bc71227c3ae4241fd2357d057b22371c83f4f77e) 已完成续期告警与只查询恢复入口的本机验收。恢复只查询原签发记录。unknown 或 notfound 结果仍需操作员核查。组合树 `53b929c` 的回归见[验收矩阵 §7.31](07-t7-product-acceptance-matrix.md#731-续期告警与只查询恢复组合验收)。
+
+提交 [`bc08222`](https://github.com/bruceblink/Keylo/commit/bc08222cc5149160d9b5d389ec8c4efb79655f08) 已完成 SPIRE 信任包刷新与原生监听器的本机验收。提交 [`05458fe`](https://github.com/bruceblink/Keylo/commit/05458fe780674e1169241af53d1d47b75c2417bc) 已完成机器证书撤销事件的双进程验收。两个提交均已推送。Redis 需持久保存已确认的事件。跨主机传播和生产环境仍需单独验收。详见[验收矩阵 §7.30](07-t7-product-acceptance-matrix.md#730-spire-信任刷新与机器撤销传播本机验收)。
+
+候选 `39460c6` 的 CRL、续期和可信代理补充专项通过 39/39，ACME/CRL 回归通过 13/13。T7 整体测试仍绑定 `39460c6`。后续提交各自记录验收范围。
+
+T7 候选 [`39460c690680fbef419409420d4bedac0a45de7d`](https://github.com/bruceblink/Keylo/commit/39460c690680fbef419409420d4bedac0a45de7d) 的镜像、真实浏览器、备份恢复、升级回滚、跨语言 TLS、代理 TLS、双进程和 PostgreSQL 手动切换已有同候选本机证据。workspace 测试通过 1043 项，299 项 ignored 未执行。详见[验收矩阵 §7.29](07-t7-product-acceptance-matrix.md#729-t7-候选-39460c6-本机验收)。
+
+源码基线 `e6c1092f48dafa12ce17a798ce0c06c9bb6ed2ab` 中的 T5.46 可信根绑定、CSR 来源预检和单次领取记录已分别通过本机验收，详见[验收矩阵 §7.26](07-t7-product-acceptance-matrix.md#726-t546-续期可信根与-csr-来源预检)和[§7.27](07-t7-product-acceptance-matrix.md#727-t546-续期签发请求单次领取)。
 
 运行时 CRL 发布与读取已在提交 [`3786abef`](https://github.com/bruceblink/Keylo/commit/3786abefc8e27d620caeb467063d2fdcf247e32b) 完成本机验收并推送。版本化续期签发、只读结果查询和独立续期进程已在提交 [`75003198`](https://github.com/bruceblink/Keylo/commit/75003198e90b056e5101f9d4e12a605acec278b6) 完成本机验收并推送。可信机器代理已在源码基线 [`4d0150cc`](https://github.com/bruceblink/Keylo/commit/4d0150cc8a2c56f819f4878b71275a26940ebf58) 完成本机验收并推送。证据见[§7.28](07-t7-product-acceptance-matrix.md#728-续期与发布本机验收)。同一续期任务必须复用原始 CSR 字节。签发结果不明时只查询原请求，无法确认时由操作员核查签发服务记录。issuer 提供库接口和持久结果边界。测试 CA 不代表生产 CA 或密钥服务已验收。T6.1 完整阶段、T7 同一候选验收和 K11 仍未完成。运维配置见[私有 CA 与可信机器代理运维说明](../operations/PRIVATE_CA_RENEWAL_CRL_PROXY.md)。
 

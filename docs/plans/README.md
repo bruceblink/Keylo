@@ -1,8 +1,18 @@
 # 开发计划入口
 
-## 当前执行状态（候选 `39460c6`）
+## 当前执行状态（源码 `e7dc681`）
 
-当前候选为 [`39460c690680fbef419409420d4bedac0a45de7d`](https://github.com/bruceblink/Keylo/commit/39460c690680fbef419409420d4bedac0a45de7d)。隔离归档的格式、全目标检查、严格 Clippy、构建和 workspace 测试通过。Linux ARM64 后端和合并镜像、真实浏览器、备份恢复、升级回滚、跨语言 TLS、代理 TLS、双进程及 PostgreSQL 手动切换已完成本机验收。结果见[验收矩阵 §7.29](07-t7-product-acceptance-matrix.md#729-t7-候选-39460c6-本机验收)。
+提交 [`e7dc681`](https://github.com/bruceblink/Keylo/commit/e7dc681cea3b0d0b3a97392ba647d0df928d3f6f) 已修复两个 Keylo 实例同时初始化超级管理员时的唯一键冲突。PostgreSQL 17.12 双进程专项通过。证据见[验收矩阵 §7.32](07-t7-product-acceptance-matrix.md#732-双实例管理员初始化并发修复)。
+
+提交 [`bc71227`](https://github.com/bruceblink/Keylo/commit/bc71227c3ae4241fd2357d057b22371c83f4f77e) 已完成续期告警和只查询恢复入口的本机验收并推送。恢复只查询原签发记录。unknown 或 notfound 结果仍需操作员核查。组合候选的测试和限制见[验收矩阵 §7.31](07-t7-product-acceptance-matrix.md#731-续期告警与只查询恢复组合验收)。
+
+SPIRE 信任包自动刷新和机器证书撤销传播已分别在提交 [`bc08222`](https://github.com/bruceblink/Keylo/commit/bc08222cc5149160d9b5d389ec8c4efb79655f08) 和 [`05458fe`](https://github.com/bruceblink/Keylo/commit/05458fe780674e1169241af53d1d47b75c2417bc) 完成本机验收并推送。真实 SPIRE 流和 Keylo TLS 测试覆盖信任包更新与旧根撤除。双进程测试覆盖 Redis 故障恢复、重复事件和空闲 TLS 关闭。证据及限制见[验收矩阵 §7.30](07-t7-product-acceptance-matrix.md#730-spire-信任刷新与机器撤销传播本机验收)。
+
+候选 `39460c6` 的 CRL、续期和可信代理专项共通过 39/39，ACME/CRL 回归通过 13/13。原 workspace 测试的 299 项 ignored 不计入通过数。专项结果见 §7.30。
+
+以下 T7 全量和产品测试结果绑定候选 `39460c6`。后续源码提交的证据各自独立记录。
+
+候选 [`39460c690680fbef419409420d4bedac0a45de7d`](https://github.com/bruceblink/Keylo/commit/39460c690680fbef419409420d4bedac0a45de7d) 的隔离归档格式、全目标检查、严格 Clippy、构建和 workspace 测试通过。Linux ARM64 后端和合并镜像、真实浏览器、备份恢复、升级回滚、跨语言 TLS、代理 TLS、双进程及 PostgreSQL 手动切换已完成本机验收。结果见[验收矩阵 §7.29](07-t7-product-acceptance-matrix.md#729-t7-候选-39460c6-本机验收)。
 
 workspace 测试通过 1043 项，299 项标记为 ignored，未执行。生产 HA、生产 TLS、硬件 Passkey、远端签名与 Release 尚未验收。可信机器代理的本机双向 TLS 和身份验证见 §7.28。生产 Nginx 和 Envoy 部署尚未验收。
 

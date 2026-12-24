@@ -12,6 +12,12 @@ T6.1-D 已在提交 `bd5624b` 完成本机双信任域联邦授权和撤销验�
 
 CRL 发布已在提交 `3786abef` 完成本机验收。续期签发和结果查询已在提交 `75003198` 完成本机验收。可信代理已在提交 `4d0150cc` 完成本机验收。范围和证据见 §7.28。T7 候选 `39460c6` 的本机证据见 §7.29。
 
+SPIRE 监听器信任包刷新和机器证书撤销传播已分别完成本机验收。提交与边界见 §7.30。
+
+续期告警与只查询恢复已在提交 `bc71227` 完成本机验收。组合候选的专项结果见 §7.31。
+
+双实例同时启动的管理员初始化修复已在提交 `e7dc681` 完成本机验收。详见 §7.32。
+
 现有模式的源代码见 [KeyloMode](../../src/config.rs#L85)、[模式路由过滤](../../src/middleware/mode.rs#L11)、[模块清单](../../src/mode_manifest.rs#L118)、[任务清单](../../src/task_catalog.rs#L1)、[private CA 路由](../../src/routes/private_ca.rs#L12)和[服务路由组装](../../src/startup.rs#L1016)。
 
 ## 2. 四模式范围矩阵
@@ -455,3 +461,27 @@ cargo test --locked --test private_ca_renewal_signer_call -- --ignored --test-th
 workspace 测试退出码为 0。PostgreSQL、SMTP 和 Mailpit API 分别使用回环端口 `59944`、`59945`、`59946`。运行耗时 1008.72 秒。专用容器、数据卷和网络已清理。此前动态端口导致 SMTP 重启失败，共享构建目录中的旧归档产物导致清单文件缺失。隔离归档和构建目录后重新执行通过。此前两次环境失败不计为通过。
 
 **仍待核验。** T5 需继续核对生产 CA 和密钥服务、跨主机撤销传播、旧锚移除、信任恢复与时钟偏差的完整证据。T6 需核对跨主机、双 OS、传播时限、标准接入范围和外部协议互操作。T7 需核对 ignored 项的专项证据、第二套独立运行环境、冻结的负载与恢复目标、安全评审、硬件 Passkey、生产 TLS 与 HA，以及远端签名、SBOM、provenance 和 Release 证据。K11 的真实消费者迁移仍需单独授权。T5、T6 和 T7 均未完成完整阶段验收。
+
+### 7.30 SPIRE 信任刷新与机器撤销传播本机验收
+
+提交 [`bc08222cc5149160d9b5d389ec8c4efb79655f08`](https://github.com/bruceblink/Keylo/commit/bc08222cc5149160d9b5d389ec8c4efb79655f08) 增加原生机器监听器的可选信任包文件刷新。启动时核验 PEM 和版本清单。后续文件无效时保留上次有效配置。默认不启用文件监听。隔离归档的 Rust 格式、全目标检查、严格 Clippy 和构建通过。`scripts/spire_rotation_stream_acceptance.sh` 使用真实 SPIRE 1.17 流、文件监听和 Keylo TLS，覆盖非法快照保留、agent 重连、新旧根重叠及旧根撤除后的拒绝。测试资源清理通过。该结果不证明跨主机生产信任分发或传播时限已验收。
+
+提交 [`05458fe780674e1169241af53d1d47b75c2417bc`](https://github.com/bruceblink/Keylo/commit/05458fe780674e1169241af53d1d47b75c2417bc) 在机器证书绑定进入终态的数据库事务中记录撤销事件。发布器将事件写入 Redis。各实例消费事件并关闭对应的空闲 TLS 连接。隔离树 `e1f627b` 的 `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked` 均通过。`scripts/machine_revocation_outbox_acceptance.sh` 通过 2/2，使用 PostgreSQL 17.12 端口 `50695`、Redis 端口 `50693`，清理通过。测试覆盖 Redis 断连恢复、XADD 成功但数据库确认失败后的同序号重发、同一证书的双应用权限隔离，以及两个进程关闭空闲 TLS 连接。
+
+Redis 必须持久保存已确认的 stream。Redis 丢失已确认数据时需恢复 stream 或重新发布数据库记录。故障期间的传播时间没有固定上界。两项提交的本机证据不能替代跨主机和生产环境验收。
+
+**候选 `39460c6` 补充专项。** 在隔离归档和独立构建目录中，13 个 CRL、续期和可信代理测试目标共通过 39/39，包含显式执行的 24 项 ignored 测试和 15 项普通测试。PostgreSQL 17.12 使用端口 `63043`。`scripts/private_acme_http_acceptance.sh` 的 ACME/CRL 回归通过 13/13。测试资源清理通过。原 workspace 测试的 299 项 ignored 仍保持原统计，专项结果仅覆盖实际执行的项目。日志分别保存在本机 `/tmp/keylo-trust-special-412a58a0dd0e.log` 和 `/tmp/keylo-acme-crl-special-054dfc2c4579.log`。
+
+### 7.31 续期告警与只查询恢复组合验收
+
+提交 [`bc71227c3ae4241fd2357d057b22371c83f4f77e`](https://github.com/bruceblink/Keylo/commit/bc71227c3ae4241fd2357d057b22371c83f4f77e) 增加管理员续期告警查询和恢复入口。告警按证书到期时间和 ID 分页。恢复任务查询原有签发记录，核验原请求和证书后才尝试保存结果。恢复不会重新发起签发。结果为 unknown 或 notfound 时，操作员仍需核查签发服务的记录。
+
+组合树 `53b929c` 的 `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked --workspace --all-targets` 均通过。K4 59/59、模式检查 6/6、权限检查 1/1 通过。PostgreSQL 17.12 端口 `52138` 上，续期、CRL、RFC 9440 和 Standalone PKI 的 HTTP 与进程专项共通过 35/35。机器撤销组合复验 2/2 通过，PostgreSQL 和 Redis 分别使用端口 `52416` 和 `52414`。测试资源清理通过。
+
+首次数据库测试因 `TEST_DATABASE_URL` 包含不支持的 query 参数而失败。移除该参数后，组合候选的专项测试通过。此结果仅覆盖上述本机测试，生产 CA、跨主机传播和完整 T7 验收仍需独立证据。
+
+### 7.32 双实例管理员初始化并发修复
+
+提交 [`e7dc681cea3b0d0b3a97392ba647d0df928d3f6f`](https://github.com/bruceblink/Keylo/commit/e7dc681cea3b0d0b3a97392ba647d0df928d3f6f) 使用 PostgreSQL 事务级锁串行执行可选的超级管理员初始化。修复前，真实两个 Keylo 进程同时初始化可稳定触发 `roles_name_key` 唯一键冲突。修复后，PostgreSQL 17.12 上的双进程测试通过 1/1，角色、用户和绑定各保留一条记录。
+
+组合树 `8a3a431` 的 `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked --workspace --all-targets` 均通过。专项命令 `cargo test --locked --test super_admin_bootstrap_concurrency -- --ignored --nocapture --test-threads=1` 通过。该结果验证本机共享数据库的同时启动，不覆盖生产 HA 或数据库故障切换。
