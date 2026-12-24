@@ -1,16 +1,16 @@
 # 开发计划入口
 
-## 最新执行状态（截至 2026-12-24，已推送源码基线 `fc3c2f3`）
+## 最新执行状态（截至 2026-12-24，已推送源码基线 `555ceca`）
 
-源码提交 `fc3c2f3b0c7f29b23baf397b4f4ffaeef4f7fd7e` 已推送到 `main`。D3-C 真实签发和证书领取已完成本机验收。T6.2-A 已通过真实 ACME 客户端新订单验收。相同账户和 DNS 名称得到两个独立订单。两个证书使用不同 CSR 公钥、叶证书摘要和序列号。数据库保留两条有效订单、两条证书记录和两条签发审计。
+源码提交 `555cecafac5af1ba3763b436012efac338144748` 已推送到 `main`。D3-C 真实签发和证书领取、T6.2-A 同名新订单、T6.2-B ACME 撤销状态到 CRL snapshot 的绑定均已完成本机验收。T6.2-B 新增迁移 `20261226040000_add_private_acme_certificate_revocations.sql`，保存与已签发 ACME 证书绑定的不可变撤销 metadata。CRL snapshot 现在包含该 metadata。snapshot API 拒绝 PKI 与 ACME 来源间的重复 serial，错误码为 `private_ca_crl_snapshot_duplicate_serial`。相同撤销原因的重放返回同一记录，不同原因被拒绝。
 
-真实 `instant-acme 0.8.6` 通过 Keylo TLS 完成两轮 DNS-01、finalize 和证书领取。旧订单重读后仍返回原有 PEM，新订单返回新 PEM。两笔 CA 进程分别完成签发和链读取。完整验收为 ACME HTTP 2/2、Keylo 进程 1/1。PostgreSQL 17 动态端口为 `52991`。D3-C 和 T6.2-A 证据分别见[验收矩阵 7.19](07-t7-product-acceptance-matrix.md#719-d3-c-acme-真实签发与证书领取)和[验收矩阵 7.20](07-t7-product-acceptance-matrix.md#720-t62-a-acme-同名新订单证书更新)。
+独立归档验收的 `scripts/private_acme_http_acceptance.sh` 使用 PostgreSQL 17 动态端口 `56686`，ACME HTTP 为 2/2，Keylo 进程为 1/1。验收覆盖 D3-C lost acknowledgment 恢复、T6.2-A 第二个同名订单，以及 T6.2-B 的双证书撤销 metadata、CRL snapshot 和跨来源重复 serial 拒绝。独立模型重复 serial 测试为 1/1，CRL snapshot 测试为 4/4，CRL artifact 测试为 5/5。详细证据见[验收矩阵 7.19](07-t7-product-acceptance-matrix.md#719-d3-c-acme-真实签发与证书领取)、[7.20](07-t7-product-acceptance-matrix.md#720-t62-a-acme-同名新订单证书更新)和[7.21](07-t7-product-acceptance-matrix.md#721-t62-b-acme-撤销状态与-crl-snapshot-绑定)。
 
-本机验收使用 Rust 1.100.1、PostgreSQL 17 和 OpenSSL 3.5.9。格式、全目标检查、严格 Clippy、全目标构建和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。本机默认 OpenSSL 4.1.0 生成的测试根证书未通过根签名核验，因此不记录 OpenSSL 4.1.0 验收通过。
+本机验收使用 Rust 1.100.1、PostgreSQL 17 和 OpenSSL 3.5.9。格式、全目标检查、严格 Clippy、全目标构建和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。本机默认 OpenSSL 4.1.0 生成的测试根证书未通过根签名核验，因此不记录 OpenSSL 4.1.0 验收通过。本提交没有记录 GitHub Actions 验收结果。
 
-下一步为 T6.2-B。该步骤先建立 ACME 证书与撤销状态、CRL snapshot 的持久绑定。现有 CRL 查询不读取 `private_acme_certificates`。绑定通过后再实现 `revokeCert` 和 CRL 端到端验收。T5 renewal/CRL worker 进程接线和 T7 单 SHA 最终验收仍未完成。详细顺序见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+下一步为 T6.2-C1。该步骤实现 `revokeCert` 路由、签发账户 JWS 验证、一次性 nonce、撤销审计、重复和错误请求拒绝，以及真实 ACME client 和 CRL serial 验收。路由在同一数据库事务中写撤销状态和审计、校验包含目标 serial 的 CRL snapshot，再调用受限 CRL signer 并核验返回的 DER。任何数据库、snapshot 或 signer 失败都回滚事务，不返回撤销成功。签名 DER 只用于本次 snapshot 绑定核验，不保存或发布。该验收不证明运行时已经发布签名 CRL。T6.2-C2 再覆盖 RFC 8555 §7.6 的其他授权方式。T5 worker 进程接线负责后续签名 CRL 发布，仍未完成。详细顺序见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
-下方固定日期的审查基线和旧标题属于历史快照，不表示当前源码基线或阶段状态。
+下方固定日期的审查基线和旧标题属于历史快照，不表示当前源码基线或阶段状态。第 7.8 节保留旧计划对数据库状态切片的“T6.2-C”命名。当前 T6.2-C1 和 T6.2-C2 指 ACME `revokeCert` 实现与授权验收。
 
 ## 历史审查基线（2026-12-23，源码基线 `0869b28`）
 
@@ -45,7 +45,7 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 
 当前入口是本 README 顶部的最新执行状态和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。[Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)保留历史功能清单。[Keylo 统一身份、访问与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)记录设计和开发顺序。[T7 四运行模式产品验收矩阵](07-t7-product-acceptance-matrix.md)记录实际验收证据。系统设计依据[总体架构](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)和[身份与信任架构规范](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)。[Keylo Keystone 迁移计划](KEYLO_KEYSTONE_MIGRATION_PLAN.md)只在 K11 获得单独授权后使用。历史记录文档用于保存已完成证据，不作为并行开发路线，也不创建重复排期。
 
-## 当前主线和下一步
+## 已有阶段验收证据（包括历史状态快照）
 
 ### T6.1-C 本机验收（提交 `0b5ccaf`，旧基线 `0869b28`）
 
@@ -71,12 +71,12 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 
 ### T7 本机候选证据（基线 `1aabd48`）
 
-- `2f145ae` 的私有 ACME 仅在单独启用原生 TLS 后提供目录、一次性 nonce GET/HEAD、账户创建/更新/停用和 ES256 JWS。HTTP 下单、授权、签发和撤销尚未验收。T6.2-C 的数据库状态验收见下方 `e94521e` 记录。`0e72ef0` 的 PKI 管理页面只完成人工 Chrome 首屏和键盘检查。真实后端 Playwright 桌面/移动生命周期为 2/2，默认 real suite 为 12/12，mock 为 58/58。
+- `2f145ae` 的私有 ACME 仅在单独启用原生 TLS 后提供目录、一次性 nonce GET/HEAD、账户创建/更新/停用和 ES256 JWS。HTTP 建单、授权、签发和撤销尚未验收。旧计划编号下的 T6.2-C 数据库状态验收见下方 `e94521e` 历史记录。`0e72ef0` 的 PKI 管理页面只完成人工 Chrome 首屏和键盘检查。真实后端 Playwright 桌面/移动生命周期为 2/2，默认 real suite 为 12/12，mock 为 58/58。
 - `3472f3e` 的 macOS ARM64 Rust/PostgreSQL 17.12/Mailpit 普通 suite 为 1001 passed、0 failed、273 ignored、258 targets。PKI HTTP/signer/CRL/续期专项为 15/15。备份/迁移/回滚专项为 3/3。双进程测试先因数据库账号前提不符在启动前退出。随后按仓库脚本使用独立 PostgreSQL 17.12 重跑为 1/1。`0525f74`/`1aabd48` 的 Rust、Go 和 Java 客户端原生 HTTPS/mTLS 六项检查均完成。
 - `a36dec9` 的 Vite/semver 审计、Web build、mock/real Playwright 和 Linux ARM64 runtime Compose 检查均通过。`eea4cf8` 将 K1 清理测试隔离到独立 UUID 数据库后，本机 PostgreSQL 17.12 目标检查通过。较早的 Linux AMD64 CI 镜像和 Compose 工作成功。同次 CI 的旧 K1 清理测试对整表执行维护并实际删除 11 行。严格断言只允许删除 2 行，因此整体 CI 失败。三个 Python 离线测试各为 11/11、13/13、5/5。它们只检查本机脚本和合成产物清单规则。它们没有验证正式签名发布。K11 仍未启动，需另行授权。
 - 逐项环境、命令和限制见[T7 四运行模式产品验收矩阵](07-t7-product-acceptance-matrix.md)。提交 `1aabd48` 的 Production Compose job、Security Audit job 和 Integration Examples job 已通过。Run Tests 的全量 Rust/coverage 步骤因后续候选自动取消。整次 run 最终取消。整套 CI 未通过。[Actions run 51444031269](https://github.com/bruceblink/Keylo/actions/runs/51444031269)
 
-### T6.2-C 私有 ACME 数据状态（提交 `e94521e`）
+### 历史 T6.2-C 私有 ACME 数据状态（旧计划编号，提交 `e94521e`）
 
 - 在 clean `1aabd48` 基础上加入 C 切片后，`scripts/private_acme_order_state_acceptance.sh` 使用隔离 PostgreSQL 17（loopback 端口 `65084`）退出 0，数据库验收为 1/1。三项 DNS 名称规范化与排序单测通过。`cargo fmt --all -- --check`、`cargo check --locked --workspace`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 workspace build 均通过。
 - 验收覆盖 FORCE RLS 与 `NOBYPASSRLS`、迁移重复应用、DNS 名称规范化、账户名/信任域/server profile version/issuer approval 核验、幂等与过期、同名后续重新申请、账户和信任域停用及清理。这一切片只保存 pending order 与名称授权数据库状态。HTTP 建单、控制证明、签发、交付和撤销尚未上线。下一项是具名管理员名称授权入口。详细范围见[T7 四运行模式产品验收矩阵](07-t7-product-acceptance-matrix.md)。
@@ -223,7 +223,7 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 - 历史快照（不覆盖 2026-12-23 审查基线）— K3 Rust 全量验收（2026-12-20 UTC）：`rustup run stable rustc -Vv` 为 Rust `1.100.1`，目标为 `aarch64-apple-darwin`。`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `scripts/run_tests.sh` 均通过，脚本退出码为 0。结果为 lib `249 passed / 13 ignored`、load `3/3`、HTTP `12/12`、integration `98 passed / 1 ignored`、customer-support `1/1`、database `32/32`、K1 manifest `3`、OAuth `4`、RBAC `12`、SMTP `4`、user `15`；K4 default role `1`、registry lookup `2`、registry validation `2`、role graph `5`、route inventory `2`。K1/K3 专用 PostgreSQL 测试按设计使用独立验收流程，并在 workspace 全量脚本中保持 ignored 标记。K3 Rust 收口完成，线性主线进入 K4。K4 当前仅表示阶段开始，尚未完成 K4 功能验收。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的当前决策与待决事项；不代表 K3 已实现。
-- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：历史 K0–K11 阶段证据和未完成项保留；当前审查基线有 T5.42 核心验收以及 T5.43、T5.44 和 T5.45 本机验收证据。T5.42 的 read fault 7/7、COMMIT ACK unknown outcome 的 fresh PostgreSQL 17 acceptance 1/1 已验证；write fault probe 100/100 仍映射为 read，未形成独立 write fault 注入代码，该结果属于本机 Unix 注入限制，不外推为所有 OS 注入等价。T6.0 前置评审、T6.1-A 自动化单 workload smoke、T6.1-B-A 双 workload mTLS 和 T6.1-B-B PostgreSQL metadata scope 验收已完成。Rust runtime test 仍为 `#[ignore]` scaffold，本次未执行；T6.1-C/D、T6.1 完整阶段验收、T6.2、T7 和 K11 尚未完成。
+- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：历史 K0–K11 阶段证据和未完成项保留；当前审查基线有 T5.42 核心验收以及 T5.43、T5.44 和 T5.45 本机验收证据。T5.42 的 read fault 7/7、COMMIT ACK unknown outcome 的 fresh PostgreSQL 17 acceptance 1/1 已验证；write fault probe 100/100 仍映射为 read，未形成独立 write fault 注入代码，该结果属于本机 Unix 注入限制，不外推为所有 OS 注入等价。T6.0 前置评审、T6.1-A 自动化单 workload smoke、T6.1-B-A 双 workload mTLS 和 T6.1-B-B PostgreSQL metadata scope 验收已完成。D3-C、T6.2-A 和 T6.2-B 已有本机验收证据。当前下一步为 T6.2-C1 签发账户撤销路径，T6.2-C2 完整 RFC 授权方式、T6.1 完整阶段、T5 worker 进程接线、T7 和 K11 尚未完成。
 - [K4 API 路由注册表基线（候选）](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：记录当前路由挂载、访问检查和注册表缺口；不代表 K4 已实现。
 - [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)：历史交付、现有能力及未决安全证据；不作为并行新增路线。
 

@@ -153,7 +153,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ## 7. 本机实际验收证据
 
-本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节补充 `e94521e` 的 T6.2-C 结果。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。每节结果只适用于对应提交和环境。
+本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节保留旧计划对 T6.2-C 数据状态切片的历史命名。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。第 7.21 节记录 T6.2-B 撤销 metadata 与 CRL snapshot 绑定。每节结果只适用于对应提交和环境。
 
 ### 7.1 ACME、四模式和共享状态
 
@@ -296,7 +296,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 - 独立 OpenSSL CA 进程先签发并持久保存 DER 链，再将 issue response 延迟 11 秒，超过 Keylo 的 10 秒等待时间。Keylo 使用同一 UID 校验 Unix socket 的只读 result query 恢复。进程计数是 issue 1 次、result query 1 次、artifact read 1 次，证书没有重复签发。测试同时验证并行 finalize、并行 certificate POST-as-GET、签发结果回放、错误 CSR 拒绝、证书行数 1、订单状态 `valid` 和签发审计行数 1。测试 CA 私钥和证书只在 0700 临时目录中，socket、进程和 PostgreSQL 17 Docker 项目清理通过。
 - C1 证书产物 3/3、D3-A finalize CSR 5/5、证书交付 12/12、PEM 2/2、证书链 10/10、CSR 10/10、CSR extensions 9/9，共 51/51。K4 method/path 5/5、registry 48/48、source inventory 2/2、policy review 3/3。D3-B signer result recovery 使用 fresh PostgreSQL 17 动态端口 `50670`，通过 1/1。`cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、`cargo build --locked --workspace --all-targets` 和 `cargo audit --ignore RUSTSEC-2023-0071` 均退出 0。依赖审计保留 chrono 0.4.44 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。
 - 本机默认 OpenSSL 4.1.0 执行 C1 artifact test 时，两项根签名正例失败，错误为 `private_acme_certificate_root_signature`。最终通过结果明确绑定 OpenSSL 3.5.9。OpenSSL 4.1.0 测试生成根证书的兼容问题未解决，不记录为该版本通过。
-- D3-C 不代表生产 CA 已部署。生产 issuer、根密钥服务、KMS/HSM、跨主机认证、生产 TLS 和公网浏览器信任未验收。`KEYLO_PRIVATE_ACME_ISSUANCE_ENABLED` 默认关闭。迁移 `20261226030000` 已推送，不回改。T6.2-A 新订单验收见 §7.20。T6.2-B 下一步建立 ACME 证书到撤销/CRL 数据源的持久绑定，随后 T6.2-C 实现 `revokeCert`。当前 CRL snapshot 只从 `issued_certificates` 和 `certificate_revocations` 读取。
+- D3-C 不代表生产 CA 已部署。生产 issuer、根密钥服务、KMS/HSM、跨主机认证、生产 TLS 和公网浏览器信任未验收。`KEYLO_PRIVATE_ACME_ISSUANCE_ENABLED` 默认关闭。迁移 `20261226030000` 和 `20261226040000` 已推送，不回改。T6.2-A 新订单验收见 §7.20。当前 T6.2-B 绑定证据见 §7.21。`revokeCert` route、真实 ACME revoke 请求、撤销审计和签名 CRL 发布仍未完成。
 
 独立复验的选定命令如下。
 
@@ -325,4 +325,14 @@ PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_signer_result_re
 - 真实 `instant-acme 0.8.6` 使用同一账户和 DNS 名称创建第二个独立订单，完成第二轮 DNS-01、finalize 和 certificate POST-as-GET。新旧 CSR 公钥、叶证书摘要和序列号均不同。两个订单均为 `valid`，数据库有 2 条证书记录，每个订单各有 1 条签发审计。
 - 第二个订单完成后，旧订单 refresh 和 certificate POST-as-GET 仍返回原 PEM，新订单返回独立新 PEM。新 CA 进程计数为 issue 1 次、result query 0 次、artifact read 1 次。首订单 D3-C 的 lost-ACK 恢复仍计 issue 1 次、result query 1 次、artifact read 1 次。
 - K4 method/path 5/5、registry 48/48、source inventory 2/2、policy review 3/3。`cargo fmt --all -- --check`、`cargo +1.100.1 check --locked --workspace --all-targets`、`cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings`、`cargo +1.100.1 build --locked --workspace --all-targets` 和 `cargo audit --ignore RUSTSEC-2023-0071` 均通过。审计保留 chrono 0.4.44 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。
-- T6.2-A 只验证 ACME client 通过新订单领取更新证书。它不接入续期 worker。当前 CRL snapshot 不读取 `private_acme_certificates`。T6.2-B 撤销/CRL 持久绑定和 T6.2-C `revokeCert` 均未实现。OpenSSL 4.1.0 测试根签名问题见 §7.19。
+- T6.2-A 只验证 ACME client 通过新订单领取更新证书。它不接入续期 worker。T6.2-B 数据绑定和 CRL snapshot 证据见 §7.21。当前下一步是 T6.2-C1 签发账户 `revokeCert` 请求和 CRL 端到端验收，之后 T6.2-C2 补齐 RFC 8555 §7.6 的其他授权方式。OpenSSL 4.1.0 测试根签名问题见 §7.19。
+
+### 7.21 T6.2-B ACME 撤销状态与 CRL snapshot 绑定
+
+- 提交 [`555cecafac5af1ba3763b436012efac338144748`](https://github.com/bruceblink/Keylo/commit/555cecafac5af1ba3763b436012efac338144748) 已推送。迁移 `20261226040000_add_private_acme_certificate_revocations.sql` 新增不可变 ACME 撤销 metadata，并以外键和数据库触发器绑定证书、订单、账户、issuer provider、批准根、证书摘要和 serial。已共享迁移没有回改。
+- `list_certificate_revocation_list_snapshot` 加入 `private_acme_certificate_revocations`，只读取撤销 metadata。snapshot model 和数据库 snapshot API 都拒绝跨 PKI/ACME 来源的重复 serial，稳定错误码为 `private_ca_crl_snapshot_duplicate_serial`。旧 PKI-only snapshot 的 canonical digest 保持不变。相同撤销原因重放保留一条记录；原因不一致会失败。
+- PostgreSQL 17 验收脚本通过迁移重跑、真实 D3-C 两张 ACME 证书的撤销 metadata 记录、正确绑定和 snapshot 读取、错误绑定拒绝、相同原因重放、原因不一致拒绝，以及跨来源重复 serial 拒绝。重复 serial 负例为同一 `issuer_provider_id` 和 serial 写入一条 PKI 测试撤销记录及一条 ACME 撤销记录，snapshot API 按稳定错误码失败。该 PKI 行由 `record_issued_certificate` 测试路径创建，没有经过真实 PKI signer。
+- 主会话在基于提交 `555ceca` 的干净归档运行 `PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_http_acceptance.sh`，退出码为 0。PostgreSQL 17 动态端口 `56686`。ACME HTTP 2/2，Keylo 进程 1/1。脚本还通过 D3-C 签发结果超时恢复、T6.2-A 同名第二订单、T6.2-B snapshot、PKI CRL signer worker、CRL 刷新执行、执行器重验、scheduler 和 worker 回归。Docker 容器、数据卷、网络和验收密钥清理通过。
+- `cargo +1.100.1 test --locked --test private_ca_crl crl_snapshot_validation_rejects_duplicate_serials_across_sources -- --exact --nocapture` 通过 1/1。`cargo +1.100.1 test --locked --test private_ca_crl --test private_ca_crl_artifact -- --nocapture` 的 snapshot model 测试为 4/4，artifact 测试为 5/5。两个目标各有一个需要环境的测试保持 ignored。
+- `cargo +1.100.1 fmt --all -- --check`、`cargo +1.100.1 check --locked --workspace --all-targets`、`cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo +1.100.1 build --locked --workspace --all-targets` 均通过。`cargo audit --ignore RUSTSEC-2023-0071` 退出 0，仍报告 chrono 0.4.44 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17 是本机验收环境。本提交未记录 GitHub Actions 验收结果。
+- T6.2-B 不提供 `revokeCert` HTTP 路由，不接收真实 ACME 撤销请求，不写撤销审计，也不证明签名 CRL 已生成或发布。现有 signer worker 回归使用其独立测试输入，没有证明 ACME 撤销记录已包含在签名 CRL 产物中。T6.2-C1 仍需完成签发账户路由、JWS、nonce、撤销审计、重复和错误请求拒绝、真实 ACME client 和 snapshot serial 验收。路由需在提交事务前调用真实 CRL signer，并核验返回 DER 与 snapshot 的绑定。验收不保存或发布 DER，也不证明运行时已发布 CRL。T6.2-C2 仍需验收 RFC 8555 §7.6 中的证书私钥签名路径和持有全部标识符授权的其他账户路径。T5 worker 进程接线负责后续签名 CRL 发布，T7 和 K11 仍未完成。

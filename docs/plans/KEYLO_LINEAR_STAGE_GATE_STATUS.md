@@ -1,27 +1,27 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（已推送源码基线 `fc3c2f3`，截至 2026-12-24）
+## 当前执行状态（已推送源码基线 `555ceca`，截至 2026-12-24）
 
 下表是当前阶段和已验证边界的唯一摘要。详细证据仍按提交和环境记录在各计划中。
 
-源码提交 [`fc3c2f3b0c7f29b23baf397b4f4ffaeef4f7fd7e`](https://github.com/bruceblink/Keylo/commit/fc3c2f3b0c7f29b23baf397b4f4ffaeef4f7fd7e) 已推送。D3-C 真实签发和证书领取已验收。T6.2-A 已通过真实 ACME 客户端新订单验收。相同账户和 DNS 名称创建两个不同订单，并分别完成签发和证书领取。两个订单均为 `valid`，两条证书记录和每订单一条签发审计均保留。新旧证书使用不同的 CSR 公钥、叶证书摘要和序列号。D3-C 签发 opt-in 仍默认关闭，生产 issuer/CA 未配置。
+源码提交 [`555cecafac5af1ba3763b436012efac338144748`](https://github.com/bruceblink/Keylo/commit/555cecafac5af1ba3763b436012efac338144748) 已推送。D3-C、T6.2-A 和 T6.2-B 已通过本机验收。T6.2-B 将持久 ACME 撤销 metadata 纳入 CRL snapshot，并在 snapshot model 和数据库 API 拒绝 PKI/ACME 来源间重复 serial。撤销路由、真实 ACME revoke 请求、撤销审计和签名 CRL 发布仍未验收。D3-C 签发 opt-in 仍默认关闭，生产 issuer/CA 未配置。
 
-验收使用 Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17。真实 `instant-acme 0.8.6` 通过 Keylo TLS 完成两轮 DNS-01、finalize 和 `Order::certificate()`。第一轮 CA 在保存签发结果后延迟 11 秒，Keylo 超时 10 秒后用同一 socket 的只读结果查询恢复。两轮证书均独立持久化。HTTP 2/2，Keylo 进程 1/1，PostgreSQL 动态端口为 `52991`。K4 method/path 5/5、registry 48/48、source inventory 2/2、policy review 3/3。格式、all-target 检查、严格 Clippy、all-target build 和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计保留 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。
+验收使用 Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17。真实 `instant-acme 0.8.6` 通过 Keylo TLS 完成两轮 DNS-01、finalize 和 `Order::certificate()`。第一轮 CA 在保存签发结果后延迟 11 秒，Keylo 超时 10 秒后用同一 socket 的只读结果查询恢复。两轮证书均独立持久化。T6.2-B 独立归档验收使用 PostgreSQL 动态端口 `56686`。ACME HTTP 2/2，Keylo 进程 1/1。重复 serial model 测试 1/1，CRL snapshot 测试 4/4，CRL artifact 测试 5/5。格式、all-target 检查、严格 Clippy、all-target build 和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计保留 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。
 
-本机默认 OpenSSL 4.1.0 运行 C1 证书产物测试时，两项正例返回 `private_acme_certificate_root_signature`。最终记录使用 `/opt/homebrew/opt/openssl@3/bin/openssl` 的 OpenSSL 3.5.9。OpenSSL 4.1.0 测试生成的根证书兼容性问题未解决，不能记为通过。此前 `6ccd1f8`、`34b2786` 的 CI 结果只适用于各自源码 SHA，详见验收矩阵 §7.16–§7.19。D3-C 的 `25ff6e9` 和本次 `fc3c2f3` 未记录 GitHub CI 结果。
+本机默认 OpenSSL 4.1.0 运行 C1 证书产物测试时，两项正例返回 `private_acme_certificate_root_signature`。最终记录使用 `/opt/homebrew/opt/openssl@3/bin/openssl` 的 OpenSSL 3.5.9。OpenSSL 4.1.0 测试生成的根证书兼容性问题未解决，不能记为通过。此前 `6ccd1f8`、`34b2786` 的 CI 结果只适用于各自源码 SHA，详见验收矩阵 §7.16–§7.19。D3-C 的 `25ff6e9`、T6.2-A 的 `fc3c2f3` 和 T6.2-B 的 `555ceca` 未记录 GitHub CI 结果。
 
 | 范围 | 当前状态 | 已有证据和未完成边界 |
 | --- | --- | --- |
 | K0–K10 | rc.2 全新安装验收按历史结果记录 | 这些结果属于既有发布历史。本表不据此声明新版本或新发布。 |
 | T0–T5 | 已有本机证据，部分后续边界仍在实施 | Rust、PostgreSQL、Redis、HTTP、OpenSSL 和私有 CA worker 的本机证据已分开记录。private CA renewal/CRL worker 的实际启动接线仍未完成。 |
 | T6.1 | 本机切片已验收，完整阶段未退出 | C/D 覆盖 SVID 与信任包轮换、stream 重连、TLS 拒绝例和联邦撤除。跨主机信任分发、传播 SLA 和生产环境尚未验收。 |
-| T6.2 | D3-C 和 T6.2-A 已通过本机验收，进入 T6.2-B | D3-C 已由 `25ff6e9` 完成独立 CA 签发和 ACME 证书领取。T6.2-A 已由 `fc3c2f3` 验证真实 ACME client 使用同一账户和 DNS 名称建立第二个订单、签发新证书并领取。新旧订单、CSR 公钥、叶证书摘要和序列号不同。旧证书仍返回原 PEM。两订单均为 `valid`，证书记录 2 条，每订单签发审计 1 条。该验收不代表自动续期 worker。下一步 T6.2-B 绑定 `private_acme_certificates` 与持久撤销状态、CRL snapshot。当前 CRL snapshot 只查询 `issued_certificates` 与 `certificate_revocations`，不会自动读取 ACME 证书。T6.2-C 的 `revokeCert` 和 CRL 端到端验收尚未开始。 |
+| T6.2 | D3-C、T6.2-A 和 T6.2-B 已通过本机切片验收，进入 T6.2-C1 | 提交 `555ceca` 将 ACME 撤销 metadata 保存到新迁移创建的表，并让 `list_certificate_revocation_list_snapshot` 同时读取 PKI 与 ACME metadata。相同 serial 在跨来源 snapshot 中触发 `private_ca_crl_snapshot_duplicate_serial` 并拒绝返回。T6.2-B 未实现 `revokeCert`、撤销审计或签名 CRL 发布。T6.2-C1 实现签发账户签名的 `revokeCert` 路径。T6.2-C2 再覆盖 RFC 8555 §7.6 的其他有效授权方式。 |
 | T7 | 核心产品验收进行中 | 四模式、真实浏览器和客户端、两 Keylo 实例共享数据库、本机 PostgreSQL 手动切换以及 Linux ARM64/AMD64 容器证据已分别记录。Passkey 桌面和移动自动化验收已通过 2/2，使用虚拟 CTAP2 认证器。真实 Chrome 窗口检查了登录、界面和键盘焦点，没有使用虚拟认证器，也没有进行硬件 Passkey 操作。默认后端包和可选前后端合包的本机 Linux ARM64 验收及 `cc7e497`、`f4ea1a0` 主 CI 均通过。生产 TLS 与 RFC 9440 可信代理、生产 CA/KMS、生产 HA/RPO/RTO、可信签名、registry 和正式 Release 尚未验收。 |
 | K11 | 未启动 | 需要单独授权和真实消费者验收。 |
 
 ## 当前验证顺序
 
-每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。D3-C 和 T6.2-A 已通过本机验收并推送。当前源码为 `fc3c2f3b0c7f29b23baf397b4f4ffaeef4f7fd7e`。下一切片是 T6.2-B，先将 ACME 证书持久记录绑定到撤销状态和 CRL snapshot。当前没有已验收的 ACME `revokeCert` 入口。
+每个代码切片都按独立范围验收、单独提交和推送。验证结果绑定实际完整 SHA。失败切片保持未完成。D3-C、T6.2-A 和 T6.2-B 已通过本机验收并推送。当前源码为 `555cecafac5af1ba3763b436012efac338144748`。下一切片是 T6.2-C1 签发账户撤销路径和 CRL 端到端验收。当前没有 ACME `revokeCert` 入口，也没有撤销审计。
 
 1. **D3-A PKCS#10 只读预检。提交 `7ff34aa`，本机验收完成。**
    - **进入依赖**：D2-C 订单 ready、DNS-01 结果持久化和 TLS 路径已通过隔离验收。
@@ -46,11 +46,12 @@
    - 本机默认 OpenSSL 4.1.0 的 C1 artifact test 两个根签名正例失败，错误为 `private_acme_certificate_root_signature`。同一候选使用 `/opt/homebrew/opt/openssl@3/bin/openssl` 3.5.9 时通过 3/3，并通过上述 ACME E2E。因此本计划不记录 OpenSSL 4.1.0 验收通过。该本机测试生成根证书的兼容问题仍待单独核查。
    - 本次只验收本机测试 CA、测试根证书、PostgreSQL 17 和同机 Unix socket。生产 issuer/CA、根密钥服务、KMS/HSM、跨主机 CA 认证、部署服务账户、生产 TLS、公共浏览器信任和生产证书交付未验收。签发 opt-in 默认关闭。共享迁移 `20261226030000` 不回改或删除。回退时保留订单、公开证书链、审计和迁移账本，并使用与旧二进制匹配的备份数据库。详细证据见[验收矩阵 §7.19](07-t7-product-acceptance-matrix.md#719-d3-c-acme-真实签发与证书领取)。
 
-4. **T6.2 ACME 续期和吊销生命周期。T6.2-A 已完成，进入 T6.2-B。**
+4. **T6.2 ACME 续期和吊销生命周期。T6.2-A、T6.2-B 已完成，进入 T6.2-C1。**
    - T6.2-A 使用真实 `instant-acme 0.8.6`，以同一账户和 DNS 名称创建第二个订单，完成 DNS-01、finalize 和证书领取。ACME 客户端按 [RFC 8555 §7.4](https://www.rfc-editor.org/rfc/rfc8555#section-7.4) 建立新订单，并按 [§7.4.2](https://www.rfc-editor.org/rfc/rfc8555#section-7.4.2) 的 certificate POST-as-GET 领取证书。该切片复用 D3-C 签发链，不接入或宣称 renewal worker 自动运行。新旧订单和证书公钥、叶证书摘要、序列号均不同。两个订单均为 `valid`，数据库保留两条证书记录和每订单一条签发审计。旧证书在第二订单完成后仍返回原 PEM。真实 HTTP 脚本、K4 回归、all-target 检查、严格 Clippy、build、audit 通过。完整结果见验收矩阵 §7.20。
-   - T6.2-B 先定义并实现 `private_acme_certificates` 与持久撤销状态、CRL snapshot 的映射。当前 `list_certificate_revocation_list_snapshot` 只读取 `issued_certificates` 与 `certificate_revocations`。D3-C 的 `private_acme_certificates` 不会自动进入 CRL。数据绑定完成前，不公布 `revokeCert` route，也不宣称 ACME 撤销已可见。
-   - T6.2-C 在数据绑定验收通过后，实现并验收真实 ACME client 的 `revokeCert` 请求授权、幂等状态变化和审计，并验证 CRL 返回对应 serial。使用一次性 nonce，拒绝错误账户/证书绑定、重复或不合法请求。CRL 暂不可用时不得伪造撤销成功。
-   - 真实目录只有在 D3-C 签发 opt-in 和生命周期依赖通过后才公布相关能力。失效时保留订单、证书、撤销记录和审计。不得删除已共享 migration。旧二进制恢复需要匹配的数据库备份。
+   - **T6.2-B 已完成**：迁移 `20261226040000_add_private_acme_certificate_revocations.sql` 保存绑定到 ACME certificate/order/account/provider/root/digest/serial 的撤销 metadata。`list_certificate_revocation_list_snapshot` 纳入 ACME 撤销 metadata。model 和数据库 API 均拒绝 PKI/ACME 来源间重复 serial，稳定错误码为 `private_ca_crl_snapshot_duplicate_serial`。同原因重放返回已保存记录，原因不一致被拒绝。完整证据见验收矩阵 §7.21。该切片没有 HTTP `revokeCert` route，没有真实 ACME revoke 请求、撤销审计或签名 CRL 发布。
+   - **T6.2-C1** 按 [RFC 8555 §7.6](https://www.rfc-editor.org/rfc/rfc8555#section-7.6) 实现本地 profile 的 `revokeCert` POST。路由只在签发 opt-in 和 HTTPS 条件满足时挂载，目录只在同一条件下发布 `revokeCert` URL。C1 使用账户密钥、`kid` JWS 和一次性 nonce，只接受签发目标证书的 ACME 账户密钥。将签发账户与目标 ACME certificate 的 `certificate_sha256` 和 `serial_number` 精确绑定。在一个数据库事务中保存撤销状态和审计，并在提交前生成、校验包含该 serial 的 CRL snapshot。之后调用受限 Unix socket CRL signer client，并验证返回 DER 与该 snapshot 完全绑定。必须配置 signer socket 路径和预期 peer UID。缺少配置、snapshot 失败或 signer 失败时回滚撤销状态和审计，不返回成功。签名 DER 只用于本次绑定核验，不保存或发布。重复、错误账户、错误证书、重放 nonce、非法 reason 和无效 JWS 均拒绝。真实 `instant-acme` 客户端通过 Keylo TLS 撤销此前领取的证书，并核验验收 signer 产物中的目标 serial。该验收不证明运行时已发布 CRL。T5 worker 进程接线负责后续签名 CRL 发布。C1 只证明签发账户路径，不代表完整符合 RFC 8555 §7.6 的授权要求。
+   - **T6.2-C2** 继续完成 RFC 8555 §7.6 的另外两类授权。验收一个持有目标证书所有 identifiers 有效授权的其他 ACME 账户，并拒绝只持有部分 identifier 授权的账户。验收使用证书私钥对应的 JWK 进行签名并核对其公钥与目标证书 SPKI。C2 完成前，不得声称已覆盖 RFC 8555 §7.6 的完整授权模型。
+   - 真实目录只有在 D3-C 签发 opt-in 和 lifecycle 依赖通过后才公布相关能力。失效时保留订单、证书、撤销记录和审计。不得删除已共享 migration。旧二进制恢复需要匹配的数据库备份。
 
 5. **T5 renewal 和 CRL worker 进程接线。**
    - **进入依赖**：现有 renewal 和 CRL worker 定向验收已通过。该进程接线可独立实施，不依赖完整 ACME 生命周期。它仍按当前线性顺序在 T7 汇合前完成。
@@ -91,7 +92,7 @@
 2. Rust 测试、格式检查和 Clippy 只能证明它们覆盖的范围。它们不能替代生产或外部证据。
 3. 阶段存在未完成项时，继续修复当前阶段或等待证据，不用下一阶段的代码掩盖缺口。
 4. 计划需要修改时，先核实当前事实和退出条件，再更新计划。计划更新不能自动授予生产切换权限。
-5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足。T5.40/T5.41 已完成，T5.42 核心验收完成，T5.43/T5.44 已完成实现与本机验收，T6.0、T6.1-A、T6.1-B-A 和 T6.1-B-B 已完成本机验收。T6.1-C/D 和 T6.1 完整阶段退出条件仍未通过。D3-C 和 T6.2-A 已通过本机验收。当前下一切片为 T6.2-B ACME 证书撤销/CRL 数据绑定。T6.2-C `revokeCert` 尚未实施。T5 worker 进程接线、T7、生产 CA 与 K11 仍未完成。
+5. K4 的角色继承、逐 operation PDP 和全量授权回归已按历史提交记录核对。K8、K9 和 K10 核心退出条件已满足。T5.40/T5.41 已完成，T5.42 核心验收完成，T5.43/T5.44 已完成实现与本机验收，T6.0、T6.1-A、T6.1-B-A 和 T6.1-B-B 已完成本机验收。T6.1-C/D 和 T6.1 完整阶段退出条件仍未通过。D3-C、T6.2-A 和 T6.2-B 已通过本机切片验收。当前下一切片为 T6.2-C1 `revokeCert` 签发账户路径，随后由 T6.2-C2 补齐完整 RFC 授权方式。T5 worker 进程接线、T7、生产 CA 与 K11 仍未完成。
 
 ## 历史快照：线性位置（2026-12-23）
 

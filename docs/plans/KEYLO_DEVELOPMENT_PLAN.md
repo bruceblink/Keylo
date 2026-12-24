@@ -12,7 +12,7 @@
 >
 > 本文原计划将自身作为维护中的开发计划。自 2026-12-21 起已调整为历史功能清单；当前计划入口和文档职责见[开发计划入口](README.md)。主线设计描述产品边界和技术规则，接口、使用、运维和历史发布文档分别承担各自职责；`docs/archive/` 不作为开发依据。
 
-> 当前开发状态截至 2026-12-24，源码基线为 `fc3c2f3b0c7f29b23baf397b4f4ffaeef4f7fd7e`。D3-C 真实签发和证书领取已验收。T6.2-A 已验证真实客户端通过同名新订单领取独立更新证书。下一步为 T6.2-B，建立 ACME 证书与撤销状态、CRL snapshot 的数据绑定。`revokeCert`、T5 worker 进程接线和 T7 单 SHA 验收仍未完成。请以[开发计划入口](README.md)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)为当前状态来源。
+> 当前开发状态截至 2026-12-24，源码基线为 `555cecafac5af1ba3763b436012efac338144748`。D3-C 真实签发和证书领取、T6.2-A 同名新订单和 T6.2-B ACME 撤销 metadata 到 CRL snapshot 的绑定已通过本机验收。跨 PKI/ACME 重复 serial 会在 snapshot API fail closed。下一步为 T6.2-C1 签发账户撤销路径，随后由 T6.2-C2 补齐 RFC 授权方式。T5 worker 进程接线、T7 单 SHA 验收和 K11 仍未完成。请以[开发计划入口](README.md)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)为当前状态来源。
 
 ## 历史 K3 执行记录（2026-12-19）
 
