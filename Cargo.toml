@@ -72,6 +72,8 @@ x509-parser = { version = "=0.18.1", default-features = false, features = ["veri
 bcrypt = "0.19"
 sha2 = "0.10"
 hex = "0.4"
+hickory-net = { version = "=0.26.4", default-features = false, features = ["tokio"] }
+hickory-proto = { version = "=0.26.4", default-features = false, features = ["std"] }
 http-body-util = "0.1.0"
 hyper-util = { version = "0.1", features = ["client", "http1", "client-legacy"] }
 lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
@@ -95,4 +97,5 @@ hyper-util = { version = "0.1", features = ["client", "http1", "client-legacy"] 
 openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls"] }
 # Pebble interoperability tests only; keep the ACME client out of production dependencies.
 instant-acme = { version = "=0.8.6", default-features = false, features = ["hyper-rustls", "ring", "rcgen"] }
+hickory-server = { version = "=0.26.4", default-features = false }
 parking_lot = "0.12"

@@ -35,6 +35,8 @@ pub mod password_reset;
 pub mod post;
 pub mod principal;
 pub mod private_acme;
+mod private_acme_dns_challenge_support;
+pub mod private_acme_dns_challenges;
 pub mod private_acme_dns_grants;
 #[path = "private_acme_order_validation.rs"]
 pub(crate) mod private_acme_order_validation;
@@ -89,6 +91,7 @@ pub use password_reset::*;
 pub use post::*;
 pub use principal::*;
 pub use private_acme::*;
+pub use private_acme_dns_challenges::*;
 pub use private_acme_dns_grants::{
     create_private_acme_dns_grant_with_audit, get_private_acme_dns_grant,
 };

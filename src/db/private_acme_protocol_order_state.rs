@@ -34,23 +34,40 @@ pub async fn record_private_acme_authorization_outcome(
     let order_id = super::private_acme_order_validation::required_text(order_id, "order_id", 255)?;
     let dns_name = super::private_acme_order_validation::canonical_dns_name(dns_name)?;
     let mut transaction = super::private_ca::global_transaction(pool).await?;
-    active_domain_account_scope(&mut transaction, &trust_domain_id, &account_id).await?;
-    let order =
-        lock_protocol_order(&mut transaction, &trust_domain_id, &account_id, &order_id).await?;
-    let now = database_clock(&mut transaction).await?;
+    let snapshot = record_private_acme_authorization_outcome_in_transaction(
+        &mut transaction,
+        &trust_domain_id,
+        &account_id,
+        &order_id,
+        &dns_name,
+        outcome,
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(snapshot)
+}
+
+/// Apply a proof outcome within a caller-owned transaction.
+pub(super) async fn record_private_acme_authorization_outcome_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    trust_domain_id: &str,
+    account_id: &str,
+    order_id: &str,
+    dns_name: &str,
+    outcome: PrivateAcmeAuthorizationOutcome,
+) -> Result<PrivateAcmeOrderSnapshot> {
+    active_domain_account_scope(transaction, trust_domain_id, account_id).await?;
+    let order = lock_protocol_order(transaction, trust_domain_id, account_id, order_id).await?;
+    let now = database_clock(transaction).await?;
     if order.expires_at <= now {
-        expire_order_names(&mut transaction, &order.id).await?;
-        let snapshot = load_snapshot(&mut transaction, &order.id).await?;
-        transaction.commit().await?;
-        return Ok(snapshot);
+        expire_order_names(transaction, &order.id).await?;
+        return load_snapshot(transaction, &order.id).await;
     }
 
-    let current = current_authorization_status(&mut transaction, &order.id, &dns_name).await?;
+    let current = current_authorization_status(transaction, &order.id, dns_name).await?;
     let target = outcome_status(outcome);
     if current == target {
-        let snapshot = load_snapshot(&mut transaction, &order.id).await?;
-        transaction.commit().await?;
-        return Ok(snapshot);
+        return load_snapshot(transaction, &order.id).await;
     }
     ensure!(
         current == PRIVATE_ACME_AUTHORIZATION_STATUS_PENDING,
@@ -61,15 +78,13 @@ pub async fn record_private_acme_authorization_outcome(
          WHERE order_id = $1 AND trust_domain_id = $2 AND account_id = $3 AND dns_name = $5",
     )
     .bind(&order.id)
-    .bind(&trust_domain_id)
-    .bind(&account_id)
+    .bind(trust_domain_id)
+    .bind(account_id)
     .bind(target)
-    .bind(&dns_name)
-    .execute(&mut *transaction)
+    .bind(dns_name)
+    .execute(&mut **transaction)
     .await?;
-    let snapshot = load_snapshot(&mut transaction, &order.id).await?;
-    transaction.commit().await?;
-    Ok(snapshot)
+    load_snapshot(transaction, &order.id).await
 }
 
 pub(super) async fn expire_due_orders(
@@ -78,6 +93,18 @@ pub(super) async fn expire_due_orders(
     account_id: &str,
     now: NaiveDateTime,
 ) -> Result<()> {
+    sqlx::query(
+        "SELECT id FROM private_acme_orders
+         WHERE trust_domain_id = $1 AND account_id = $2
+           AND protocol_request_digest IS NOT NULL
+           AND status IN ('pending', 'ready', 'invalid') AND expires_at <= $3
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(trust_domain_id)
+    .bind(account_id)
+    .bind(now)
+    .fetch_all(&mut **transaction)
+    .await?;
     sqlx::query(
         "UPDATE private_acme_order_names AS order_name
          SET authorization_status = $4

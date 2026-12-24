@@ -10,6 +10,8 @@ use http::{HeaderMap, Uri};
 use std::{env, fmt};
 use url::Url;
 
+#[doc(hidden)]
+pub mod dns01;
 pub(crate) mod jws;
 
 pub const PRIVATE_ACME_DIRECTORY_PATH: &str = "/acme/directory";
