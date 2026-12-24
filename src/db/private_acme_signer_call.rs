@@ -9,6 +9,9 @@ use crate::{
 use anyhow::{ensure, Result};
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
 
+#[cfg(unix)]
+use crate::private_acme_signer_ipc::VerifiedAcmeFinalizeSignerResult;
+
 use super::{
     private_acme_finalize::{
         ensure_write_window, find_admission, validate_live_preflight_in_transaction,
@@ -24,6 +27,17 @@ const CALL_COLUMNS: &str = "admission_id, tenant_id, organization_id, trust_doma
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum PrivateAcmeSignerCallClaim {
     Start {
+        policy: Box<AcmeFinalizeSignerPolicy>,
+        attempt: i64,
+    },
+    Existing(PrivateAcmeSignerCallState),
+}
+
+/// A committed snapshot for a read-only signer result query.
+#[cfg(unix)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum PrivateAcmeSignerRecoveryClaim {
+    Query {
         policy: Box<AcmeFinalizeSignerPolicy>,
         attempt: i64,
     },
@@ -110,6 +124,52 @@ pub(crate) async fn claim_private_acme_signer_call(
     let claim = match existing {
         Some(row) => claim_existing(&mut transaction, row, &admission, &preflight).await?,
         None => claim_new(&mut transaction, &admission, &preflight).await?,
+    };
+    transaction.commit().await?;
+    Ok(claim)
+}
+
+/// Recheck the live order and admission, then release all locks before querying
+/// the signer. This operation never creates or reclaims a signing attempt.
+#[cfg(unix)]
+pub(crate) async fn prepare_private_acme_signer_result_query(
+    pool: &PgPool,
+    trust_domain_id: &str,
+    account_id: &str,
+    order_id: &str,
+    csr: &VerifiedAcmeFinalizeCsr,
+) -> Result<PrivateAcmeSignerRecoveryClaim> {
+    let mut transaction = private_ca::global_transaction(pool).await?;
+    let preflight = validate_live_preflight_in_transaction(
+        &mut transaction,
+        trust_domain_id,
+        account_id,
+        order_id,
+        csr,
+    )
+    .await?;
+    let admission = find_admission(&mut transaction, &preflight.order.id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("private_acme_finalize_admission_not_found"))?;
+    validate_replay(&admission, &preflight)?;
+    ensure_write_window(&mut transaction, &preflight.order).await?;
+    let row = find_call_for_update(&mut transaction, &admission.id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("private_acme_signer_call_not_found"))?;
+    ensure_call_scope(&row, &admission, &preflight.order)?;
+    let claim = if matches!(row.status.as_str(), "in_flight" | "outcome_unknown") {
+        let policy = AcmeFinalizeSignerPolicy::from_verified_admission(
+            &admission,
+            &preflight.order,
+            &preflight.names,
+            &preflight.csr,
+        )?;
+        PrivateAcmeSignerRecoveryClaim::Query {
+            policy: Box::new(policy),
+            attempt: row.attempt,
+        }
+    } else {
+        PrivateAcmeSignerRecoveryClaim::Existing(row.into_state()?)
     };
     transaction.commit().await?;
     Ok(claim)
@@ -249,6 +309,100 @@ pub(crate) async fn finish_private_acme_signer_call(
     let result = row.into_state()?;
     transaction.commit().await?;
     Ok(result)
+}
+
+/// Save a verified lookup result only if the same attempt is still unresolved.
+/// Concurrent recovery may already have saved the identical result.
+#[cfg(unix)]
+pub(crate) async fn record_private_acme_signer_recovery(
+    pool: &PgPool,
+    policy: &AcmeFinalizeSignerPolicy,
+    attempt: i64,
+    verified: VerifiedAcmeFinalizeSignerResult,
+) -> Result<PrivateAcmeSignerCallState> {
+    let admission_id = policy.admission_id();
+    let response = verified.into_response_for(policy, attempt)?;
+    ensure!(
+        response.admission_id() == admission_id,
+        "signer response admission mismatch"
+    );
+    let (status, code, serial, digest) = match &response {
+        AcmeFinalizeSignerResponse::Completed { result, .. } => (
+            "completed",
+            None,
+            Some(result.serial_number()),
+            Some(result.certificate_sha256()),
+        ),
+        AcmeFinalizeSignerResponse::Rejected { code, .. } => {
+            ("rejected", Some(code.as_str()), None, None)
+        }
+    };
+    let mut transaction = private_ca::global_transaction(pool).await?;
+    let query = format!(
+        "UPDATE private_acme_signer_calls
+         SET status = $3, error_code = $4, serial_number = $5, certificate_sha256 = $6,
+             updated_at = clock_timestamp() AT TIME ZONE 'UTC'
+         WHERE admission_id = $1 AND attempt = $2 AND status IN ('in_flight', 'outcome_unknown')
+         RETURNING {CALL_COLUMNS}"
+    );
+    let updated = sqlx::query_as::<_, CallStateRow>(sqlx::AssertSqlSafe(query))
+        .bind(admission_id)
+        .bind(attempt)
+        .bind(status)
+        .bind(code)
+        .bind(serial)
+        .bind(digest)
+        .fetch_optional(&mut *transaction)
+        .await?;
+    let state = match updated {
+        Some(row) => row.into_state()?,
+        None => {
+            let row = find_call_for_update(&mut transaction, admission_id)
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("private_acme_signer_call_not_found"))?;
+            let state = row.into_state()?;
+            ensure!(
+                state_matches_response(&state, attempt, &response),
+                "private_acme_signer_recovery_state_conflict"
+            );
+            state
+        }
+    };
+    transaction.commit().await?;
+    Ok(state)
+}
+
+#[cfg(unix)]
+fn state_matches_response(
+    state: &PrivateAcmeSignerCallState,
+    attempt: i64,
+    response: &AcmeFinalizeSignerResponse,
+) -> bool {
+    match (state, response) {
+        (
+            PrivateAcmeSignerCallState::Completed {
+                admission_id,
+                attempt: saved_attempt,
+                result,
+            },
+            AcmeFinalizeSignerResponse::Completed {
+                admission_id: response_id,
+                result: response_result,
+            },
+        ) => admission_id == response_id && *saved_attempt == attempt && result == response_result,
+        (
+            PrivateAcmeSignerCallState::Rejected {
+                admission_id,
+                attempt: saved_attempt,
+                code,
+            },
+            AcmeFinalizeSignerResponse::Rejected {
+                admission_id: response_id,
+                code: response_code,
+            },
+        ) => admission_id == response_id && *saved_attempt == attempt && code == response_code,
+        _ => false,
+    }
 }
 
 async fn find_call_for_update(

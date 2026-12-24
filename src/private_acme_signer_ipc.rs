@@ -10,12 +10,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     private_acme_signer::{
-        AcmeFinalizeSignerPolicy, AcmeFinalizeSignerRequestWire, AcmeFinalizeSignerResponse,
-        RestrictedAcmeFinalizeSigner,
+        valid_result_code, AcmeFinalizeSignerPolicy, AcmeFinalizeSignerRequestWire,
+        AcmeFinalizeSignerResponse, RestrictedAcmeFinalizeSigner,
     },
     private_ca_signer::{CertificateSignResult, SignerBoundaryError},
     private_ca_signer_frame::{read_json_frame_with_limit, write_json_frame_with_limit},
     private_ca_signer_ipc::{verify_peer_uid, SignerIpcError},
+};
+
+#[path = "private_acme_signer_result_ipc.rs"]
+mod result_query;
+pub use result_query::serve_acme_finalize_result_query_one_for_user;
+pub(crate) use result_query::{
+    query_acme_finalize_result_once_for_user, AcmeFinalizeSignerResultLookup,
+    VerifiedAcmeFinalizeSignerResult,
 };
 
 /// The largest serialized admission request allowed by the order schema.
@@ -127,7 +135,7 @@ impl AcmeFinalizeSignerResponseWire {
             }
             Self::Rejected { admission_id, code } => {
                 validate_response_id(&admission_id, expected_admission_id)?;
-                if !valid_response_code(&code) {
+                if !valid_result_code(&code) {
                     return Err(SignerIpcError::InvalidResult(
                         SignerBoundaryError::InvalidField("response_code"),
                     ));
@@ -145,14 +153,6 @@ fn validate_response_id(admission_id: &str, expected: &str) -> Result<(), Signer
         ));
     }
     Ok(())
-}
-
-fn valid_response_code(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'-'
-        })
 }
 
 #[cfg(test)]

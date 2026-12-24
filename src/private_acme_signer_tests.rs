@@ -39,6 +39,12 @@ fn maximum_schema_bounded_policy_config_round_trips_under_acme_limit() {
             .expect("maximum policy config must parse"),
         policy
     );
+    #[cfg(unix)]
+    {
+        let mut changed_scope = policy.clone();
+        changed_scope.expected.profile_version += 1;
+        assert_ne!(policy.policy_sha256(), changed_scope.policy_sha256());
+    }
 }
 
 fn padded_identifier(prefix: u8) -> String {

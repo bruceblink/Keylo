@@ -14,6 +14,13 @@ use crate::{
     private_ca_signer_ipc::SignerIpcError,
 };
 
+#[path = "private_acme_signer_recovery.rs"]
+mod recovery;
+pub use recovery::{
+    recover_acme_finalize_signer_result, AcmeFinalizeSignerRecoveryResult,
+    PrivateAcmeSignerRecoveryError,
+};
+
 /// Errors for one ACME signer call. The stable admission ID remains available
 /// when the caller cannot prove whether the signer completed the operation.
 #[derive(Debug)]

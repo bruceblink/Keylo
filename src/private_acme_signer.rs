@@ -16,6 +16,17 @@ use crate::{
     private_ca_signer::{CertificateSignResult, SignerBoundaryError},
 };
 
+#[cfg(unix)]
+#[path = "private_acme_signer_result.rs"]
+mod result;
+#[cfg(unix)]
+pub(crate) use result::valid_result_code;
+#[cfg(unix)]
+pub use result::{
+    AcmeFinalizeSignerStoredOutcome, AcmeFinalizeSignerStoredResult,
+    RestrictedAcmeFinalizeSignerResultReader,
+};
+
 const MAX_DNS_NAMES: usize = 100;
 const MAX_CONFIG_JSON_BYTES: usize = 128 * 1024;
 
@@ -296,6 +307,14 @@ impl AcmeFinalizeSignerPolicy {
 
     pub fn admission_id(&self) -> &str {
         self.expected.admission_id()
+    }
+
+    pub fn request_sha256(&self) -> &str {
+        self.expected.request_sha256()
+    }
+
+    pub fn public_key_sha256(&self) -> &str {
+        self.expected.public_key_sha256()
     }
 
     pub fn subject(&self) -> &str {

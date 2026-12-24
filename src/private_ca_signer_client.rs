@@ -14,7 +14,7 @@ use std::{
 
 use crate::private_acme_signer::{AcmeFinalizeSignerPolicy, AcmeFinalizeSignerResponse};
 #[cfg(unix)]
-use crate::private_acme_signer_ipc;
+use crate::private_acme_signer_ipc::{self, AcmeFinalizeSignerResultLookup};
 use crate::private_ca_signer::{
     CertificateSignRequest, CertificateSignResult, SignerBoundaryError,
 };
@@ -186,6 +186,27 @@ impl PrivateCaSignerClient {
         private_acme_signer_ipc::sign_acme_finalize_once_with_timeout_for_user(
             &self.socket_path,
             policy,
+            expected_uid,
+            self.timeout,
+        )
+        .await
+        .map_err(classify_ipc_error)
+    }
+
+    /// Read a previously persisted ACME result without sending a signing request.
+    #[cfg(unix)]
+    pub(crate) async fn query_acme_finalize_result(
+        &self,
+        policy: &AcmeFinalizeSignerPolicy,
+        attempt: i64,
+    ) -> Result<AcmeFinalizeSignerResultLookup, PrivateCaSignerClientError> {
+        let expected_uid = self.peer_uid.ok_or(PrivateCaSignerClientError::Protocol(
+            SignerIpcError::PeerIdentityAllowlistEmpty,
+        ))?;
+        private_acme_signer_ipc::query_acme_finalize_result_once_for_user(
+            &self.socket_path,
+            policy,
+            attempt,
             expected_uid,
             self.timeout,
         )

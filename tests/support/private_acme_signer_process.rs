@@ -1,6 +1,12 @@
 use anyhow::{ensure, Result};
 use keylo::private_ca_signer_client::PrivateCaSignerClient;
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Stdio, time::Duration};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
 use tokio::{
     process::{Child, Command},
     time::{sleep, timeout, Instant},
@@ -18,15 +24,29 @@ pub(crate) async fn start_signer_process(
     mode: &str,
     client_uid: u32,
 ) -> Result<SignerProcess> {
+    start_signer_process_with_state(expected_config, mode, client_uid, None).await
+}
+
+pub(crate) async fn start_signer_process_with_state(
+    expected_config: &str,
+    mode: &str,
+    client_uid: u32,
+    result_store: Option<(i64, &Path)>,
+) -> Result<SignerProcess> {
     let directory = short_socket_path();
     fs::create_dir(&directory)?;
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
     let socket_path = directory.join("s.sock");
-    let child = Command::new(env!("CARGO_BIN_EXE_private_ca_signer_process"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_private_ca_signer_process"));
+    command
         .arg(&socket_path)
         .arg(mode)
         .arg(expected_config)
-        .arg(client_uid.to_string())
+        .arg(client_uid.to_string());
+    if let Some((attempt, path)) = result_store {
+        command.arg(attempt.to_string()).arg(path);
+    }
+    let child = command
         .kill_on_drop(true)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
