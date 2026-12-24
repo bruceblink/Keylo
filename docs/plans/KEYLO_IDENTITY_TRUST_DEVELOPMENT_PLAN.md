@@ -6,7 +6,9 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
-上次已推送源码基线为 `e6c1092f48dafa12ce17a798ce0c06c9bb6ed2ab`。T5.46 可信根绑定、CSR 来源预检和单次领取记录已分别通过本机验收，详见[验收矩阵 §7.26](07-t7-product-acceptance-matrix.md#726-t546-续期可信根与-csr-来源预检)和[§7.27](07-t7-product-acceptance-matrix.md#727-t546-续期签发请求单次领取)。
+当前候选为 [`39460c690680fbef419409420d4bedac0a45de7d`](https://github.com/bruceblink/Keylo/commit/39460c690680fbef419409420d4bedac0a45de7d)。T7 的镜像、真实浏览器、备份恢复、升级回滚、跨语言 TLS、代理 TLS、双进程和 PostgreSQL 手动切换已有同候选本机证据。workspace 测试通过 1043 项，299 项 ignored 未执行。详见[验收矩阵 §7.29](07-t7-product-acceptance-matrix.md#729-t7-候选-39460c6-本机验收)。
+
+上次已推送源码基线 `e6c1092f48dafa12ce17a798ce0c06c9bb6ed2ab` 中的 T5.46 可信根绑定、CSR 来源预检和单次领取记录已分别通过本机验收，详见[验收矩阵 §7.26](07-t7-product-acceptance-matrix.md#726-t546-续期可信根与-csr-来源预检)和[§7.27](07-t7-product-acceptance-matrix.md#727-t546-续期签发请求单次领取)。
 
 运行时 CRL 发布与读取已在提交 [`3786abef`](https://github.com/bruceblink/Keylo/commit/3786abefc8e27d620caeb467063d2fdcf247e32b) 完成本机验收并推送。版本化续期签发、只读结果查询和独立续期进程已在提交 [`75003198`](https://github.com/bruceblink/Keylo/commit/75003198e90b056e5101f9d4e12a605acec278b6) 完成本机验收并推送。可信机器代理已在源码基线 [`4d0150cc`](https://github.com/bruceblink/Keylo/commit/4d0150cc8a2c56f819f4878b71275a26940ebf58) 完成本机验收并推送。证据见[§7.28](07-t7-product-acceptance-matrix.md#728-续期与发布本机验收)。同一续期任务必须复用原始 CSR 字节。签发结果不明时只查询原请求，无法确认时由操作员核查签发服务记录。issuer 提供库接口和持久结果边界。测试 CA 不代表生产 CA 或密钥服务已验收。T6.1 完整阶段、T7 同一候选验收和 K11 仍未完成。运维配置见[私有 CA 与可信机器代理运维说明](../operations/PRIVATE_CA_RENEWAL_CRL_PROXY.md)。
 
@@ -488,6 +490,8 @@ CSR 和根绑定切片的证据见[验收矩阵 §7.26](07-t7-product-acceptance
 - **T6 退出**：真实工具/协议客户端互操作、错误域授权拒绝、任务中断/重试、配置和运维说明均有证据；外部网络和生产 CA 缺失时标记未验证。
 
 ## 13. T7 路线：产品整体验收与运维
+
+候选 `39460c6` 的本机验收进度和剩余项目见[验收矩阵 §7.29](07-t7-product-acceptance-matrix.md#729-t7-候选-39460c6-本机验收)。T5、T6 和 T7 均未完成完整阶段验收。生产环境和第二套运行环境需要各自的证据。
 
 - **依赖和交付物**：T5 收口，T6 至少一个标准接入路径完成选择和隔离验收；冻结 Standalone Admin、Standalone IAM、SaaS Platform、Standalone PKI 四种模式矩阵，提交启动/依赖/禁用路由与任务、单/双实例、备份恢复、故障注入、UI、性能和发布产物证据。
 - **本机验收**：使用本机 Docker、PostgreSQL 17、Mailpit，必要时 Redis 8；运行 `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、目标 Rust/HTTP/ignored 集成测试和文档引用检查。每个命令记录版本、端口、退出码和清理结果。

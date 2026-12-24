@@ -10,7 +10,7 @@ T6.1-D 已在提交 `bd5624b` 完成本机双信任域联邦授权和撤销验�
 
 这些结果来自本机 ARM64 Docker、SPIRE 1.17.0 和测试信任域。T7 的模式和生产证据仍需分别记录。
 
-CRL 发布已在提交 `3786abef` 完成本机验收。续期签发和结果查询已在提交 `75003198` 完成本机验收。可信代理已在当前源码基线 `4d0150cc` 完成本机验收。范围和证据见 §7.28。历史测试结果不能替代新候选的验收。
+CRL 发布已在提交 `3786abef` 完成本机验收。续期签发和结果查询已在提交 `75003198` 完成本机验收。可信代理已在提交 `4d0150cc` 完成本机验收。范围和证据见 §7.28。T7 候选 `39460c6` 的本机证据见 §7.29。
 
 现有模式的源代码见 [KeyloMode](../../src/config.rs#L85)、[模式路由过滤](../../src/middleware/mode.rs#L11)、[模块清单](../../src/mode_manifest.rs#L118)、[任务清单](../../src/task_catalog.rs#L1)、[private CA 路由](../../src/routes/private_ca.rs#L12)和[服务路由组装](../../src/startup.rs#L1016)。
 
@@ -430,3 +430,28 @@ cargo test --locked --test private_ca_renewal_signer_call -- --ignored --test-th
 **可信代理已完成本机验收。** 提交 [`4d0150cc8a2c56f819f4878b71275a26940ebf58`](https://github.com/bruceblink/Keylo/commit/4d0150cc8a2c56f819f4878b71275a26940ebf58) 已推送。隔离归档树 `bf756c` 的格式、全目标检查、严格 Clippy 和构建通过。PostgreSQL 17.12 使用动态端口 `53963`。真实 Python TLS 代理和客户端的测试通过 2/2，覆盖外部证书头清洗、错误 CA、身份撤销、连接存续时撤销，以及原生 mTLS 忽略伪造头。原生 mTLS 相关回归 5/5、11/11、1/1、1/1、1/1 通过，测试资源已清理。
 
 代理拥有配置的全局代表权限，可代表信任范围内不同组织的已核验客户端。生产 Nginx 或 Envoy 的头清洗、证书分发和私钥保护尚未实际部署验收。T6.1 跨主机和生产信任分发、T7 生产条件及 K11 迁移仍需独立验收或授权。
+
+### 7.29 T7 候选 39460c6 本机验收
+
+本节将本机结果绑定候选 [`39460c690680fbef419409420d4bedac0a45de7d`](https://github.com/bruceblink/Keylo/commit/39460c690680fbef419409420d4bedac0a45de7d)，归档树为 `a3826a8f33627c2e45cf785e32f2c8e3ec703a12`。各项使用该提交的隔离归档或等同内容。格式、workspace 全目标检查、严格 Clippy 和全目标构建通过。以下结果只覆盖本机隔离环境。
+
+| 范围 | 运行结果 | 边界 |
+| --- | --- | --- |
+| Linux ARM64 镜像 | 默认 backend 与可选 bundled 构建及 rootfs 核验均通过 | backend 本地镜像 ID 为 `sha256:9978c7a1c3ea860c08875bc99049e5bd7979acc54ea551e9b4fdff4cc97dc18a`。bundled 本地镜像 ID 为 `sha256:866e2af2d209cfa1d5b59be8c560737704febe1eb7b1fe1723838bbda1716a24`。未推送 registry。 |
+| 真实浏览器 | 桌面和移动 12/12，虚拟 Passkey 2/2，Standalone PKI 2/2 | bundled 提供页面和两个静态资产，未启动独立 Vite。PostgreSQL 停止和恢复时 readiness 正确变化。虚拟认证器不覆盖硬件 Passkey。 |
+| 数据库恢复与迁移 | `backup_restore_acceptance`、`release_migration_rehearsal`、`upgrade_rollback_rehearsal` 各 1/1 | PostgreSQL 17.12，动态端口 `54788`。隔离归档测试及资源清理通过。 |
+| 跨语言 TLS | Go、Rust、Java 对真实服务的测试 1/1 | PostgreSQL 17，动态端口 `54821`。只覆盖本机测试证书和 TLS。 |
+| 代理 TLS | Nginx 外部与上游 TLS、错误根拒绝和恢复通过。普通 `Client-Cert` 无授权时返回 401。 | Nginx 1.31.9、OpenSSL 3.5.9、PostgreSQL 17.12，代理地址 `127.0.0.1:55617`。该测试与 §7.28 的 RFC 9440 机器身份测试分别记录。 |
+| workspace 测试 | 285 套件，1043 通过，0 失败，299 项 ignored | ignored 项未执行，不计为通过。独立归档和独立构建目录使用 PostgreSQL 17.12、Mailpit 1.21.8。 |
+| 双进程 | `t7_dual_process_acceptance` 1/1 | PostgreSQL 17，动态端口 `55304`。两个 Keylo 进程使用同一数据库。 |
+| PostgreSQL 手动切换 | `t7_postgres_failover_acceptance` 1/1 | 主库、备库和代理端口为 `54515`、`54516`、`55113`。已确认的任务保留 1 条，测试数据丢失 0 条。readiness 从 503 恢复至 200 用时 205 ms。该值仅为本次本机测量。 |
+
+镜像使用 `docker build --platform linux/arm64` 和 `--target bundled` 构建。使用 `scripts/verify_package_mode.py` 分别核验 backend 和 bundled。浏览器通过 `npm --prefix web run test:e2e:real -- --bundled-image <镜像>` 运行，并分别追加 `--passkey` 和 `--mode standalone-pki`。浏览器、数据库和进程测试的隔离资源已清理。镜像标签和归档已移除，保留本地验收日志。
+
+跨语言、双进程和手动切换的验证入口分别为 [TLS 客户端脚本](../../scripts/t7_tls_client_acceptance.sh)、[双进程脚本](../../scripts/t7_dual_process_acceptance.sh)和[数据库切换脚本](../../scripts/t7_postgres_failover_acceptance.sh)。数据库恢复和迁移使用隔离 PostgreSQL，连接通过测试环境提供。
+
+代理 TLS 使用 [验收脚本](../../scripts/t7_proxy_tls_acceptance.sh)固定候选 `39460c6`。归档 SHA-256 为 `a9c7d0df763d42791fa1d252a009739e8e324c6294da286495b99de2511d55a8`。Linux ARM64 测试镜像本地 ID 为 `sha256:59c90fd6136ee75a96e53b069fcc8702e7a5c5bd16218d7cd35c234abc80798d`。测试资源已清理。该结果不证明生产代理配置已验收。
+
+workspace 测试退出码为 0。PostgreSQL、SMTP 和 Mailpit API 分别使用回环端口 `59944`、`59945`、`59946`。运行耗时 1008.72 秒。专用容器、数据卷和网络已清理。此前动态端口导致 SMTP 重启失败，共享构建目录中的旧归档产物导致清单文件缺失。隔离归档和构建目录后重新执行通过。此前两次环境失败不计为通过。
+
+**仍待核验。** T5 需继续核对生产 CA 和密钥服务、跨主机撤销传播、旧锚移除、信任恢复与时钟偏差的完整证据。T6 需核对跨主机、双 OS、传播时限、标准接入范围和外部协议互操作。T7 需核对 ignored 项的专项证据、第二套独立运行环境、冻结的负载与恢复目标、安全评审、硬件 Passkey、生产 TLS 与 HA，以及远端签名、SBOM、provenance 和 Release 证据。K11 的真实消费者迁移仍需单独授权。T5、T6 和 T7 均未完成完整阶段验收。

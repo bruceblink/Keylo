@@ -1,8 +1,10 @@
 # 开发计划入口
 
-## 当前执行状态（源码基线 `4d0150cc`）
+## 当前执行状态（候选 `39460c6`）
 
-当前源码基线 [`4d0150cc8a2c56f819f4878b71275a26940ebf58`](https://github.com/bruceblink/Keylo/commit/4d0150cc8a2c56f819f4878b71275a26940ebf58) 已推送。可信机器代理已完成本机双向 TLS 和身份验证验收。隔离归档的格式、全目标检查、严格 Clippy 和构建通过。真实 TLS 代理与客户端测试 2/2 通过。生产 Nginx 和 Envoy 部署尚未验收。
+当前候选为 [`39460c690680fbef419409420d4bedac0a45de7d`](https://github.com/bruceblink/Keylo/commit/39460c690680fbef419409420d4bedac0a45de7d)。隔离归档的格式、全目标检查、严格 Clippy、构建和 workspace 测试通过。Linux ARM64 后端和合并镜像、真实浏览器、备份恢复、升级回滚、跨语言 TLS、代理 TLS、双进程及 PostgreSQL 手动切换已完成本机验收。结果见[验收矩阵 §7.29](07-t7-product-acceptance-matrix.md#729-t7-候选-39460c6-本机验收)。
+
+workspace 测试通过 1043 项，299 项标记为 ignored，未执行。生产 HA、生产 TLS、硬件 Passkey、远端签名与 Release 尚未验收。可信机器代理的本机双向 TLS 和身份验证见 §7.28。生产 Nginx 和 Envoy 部署尚未验收。
 
 CRL 发布与 HTTP 读取已在提交 [`3786abef`](https://github.com/bruceblink/Keylo/commit/3786abefc8e27d620caeb467063d2fdcf247e32b) 独立验收并推送。隔离归档的格式、全目标检查、严格 Clippy 和构建通过。K4 为 62/62，PostgreSQL 17 CRL 验收为 1/1，ACME/CRL 回归为 13/13。详见[验收矩阵 §7.28](07-t7-product-acceptance-matrix.md#728-续期与发布本机验收)。
 
@@ -12,7 +14,7 @@ T5.46 续期签发、结果查询和独立进程已在提交 [`75003198`](https:
 
 续期来源必须为同一任务稳定返回相同的 CSR 字节。签发请求发送后结果不明时，Keylo 只查询原请求。查询不能确认结果时，操作员需要核查签发服务记录，不能直接重发。当前真实签发测试使用独立测试 CA 进程。生产 CA、密钥服务和部署仍需单独验收。配置和处理步骤见[私有 CA 与可信机器代理运维说明](../operations/PRIVATE_CA_RENEWAL_CRL_PROXY.md)。
 
-以上结果仅确认各本机切片。T5、T6 和 T7 的完整阶段验收仍未结束。T7 的候选级浏览器、容器、数据库切换和其他产品证据需要绑定同一提交。K11 仍需单独授权。生产环境和跨主机验收仍保持独立边界。
+以上结果仅确认本机切片。T5、T6 和 T7 的完整阶段验收仍未结束。T7 已取得 `39460c6` 的部分同候选证据，剩余项目见 §7.29。K11 仍需单独授权。生产环境和跨主机验收仍保持独立边界。
 
 ## 历史记录：源码基线 `e6c1092f`
 
