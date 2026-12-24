@@ -239,10 +239,11 @@ impl MachineConnectionRuntime {
                 let _ = registry.expire_draining(Instant::now());
             });
         } else {
+            // Without a Tokio runtime, close any transports immediately.
+            // Registry state still expires at its actual deadline on access.
             for token in draining {
                 token.cancel();
             }
-            let _ = registry.expire_draining(Instant::now() + drain_timeout);
         }
     }
 
@@ -403,6 +404,21 @@ mod tests {
                 state: MachineConnectionState::Revoked
             })
         ));
+    }
+
+    #[test]
+    fn revocation_without_runtime_expires_at_the_actual_deadline() {
+        let runtime = MachineConnectionRuntime::new();
+        let handle = runtime.admit_or_get("connection-1", identity('a')).unwrap();
+        let _lease = handle.begin_request().unwrap();
+        runtime
+            .revoke_certificate(&"a".repeat(64), Duration::from_millis(20))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+        assert_eq!(
+            runtime.state("connection-1").unwrap(),
+            MachineConnectionState::Revoked
+        );
     }
 
     #[test]
