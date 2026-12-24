@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PasskeyAccountPanel, type PasskeySummary } from './passkey-account-panel';
 
 type ApiError = { message?: string; error?: string };
 type Notice = { id: string; title: string; content?: string; status?: string; publish_at?: string | null; version?: number };
@@ -6,7 +7,6 @@ type PlatformFile = { id: string; file_name: string; content_type: string; size_
 type MonitoringSummary = { database?: { audit_events_24h?: number; authorization_events_24h?: number }; runtime_metrics?: Record<string, number> };
 type MenuNode = { resource?: { id?: string; code?: string; name?: string; active?: boolean }; children?: MenuNode[] };
 type Notification = { notice_id: string; title: string; content?: string; read_at?: string | null; status?: string };
-type Passkey = { id: string; name: string; enabled: boolean; created_at?: string; last_used_at?: string | null };
 
 type ListResponse<T> = { data?: T[] };
 
@@ -112,7 +112,7 @@ export function EnterpriseAdminPanel({ token }: { token: string }) {
 export function EnterpriseUserPanel({ token }: { token: string }) {
   const [menus, setMenus] = useState<MenuNode[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [passkeys, setPasskeys] = useState<Passkey[]>([]);
+  const [passkeys, setPasskeys] = useState<PasskeySummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -124,7 +124,7 @@ export function EnterpriseUserPanel({ token }: { token: string }) {
       const [menuResponse, notificationResponse, passkeyResponse] = await Promise.all([
         getJson<ListResponse<MenuNode>>(token, '/v1/user/menus'),
         getJson<ListResponse<Notification>>(token, '/v1/user/notifications?limit=20'),
-        getJson<ListResponse<Passkey>>(token, '/v1/user/passkeys')
+        getJson<ListResponse<PasskeySummary>>(token, '/v1/user/passkeys')
       ]);
       setMenus(menuResponse.data ?? []);
       setNotifications(notificationResponse.data ?? []);
@@ -163,10 +163,7 @@ export function EnterpriseUserPanel({ token }: { token: string }) {
           <DataTable title={`通知 (${notifications.length})`} empty={notifications.length === 0}>
             <ul className="compact-list">{notifications.map((notification) => <li key={notification.notice_id}><strong>{notification.title}</strong><span>{notification.read_at ? '已读' : '未读'}{!notification.read_at ? <button type="button" className="secondary compact-button" onClick={() => void markRead(notification)}>标记已读</button> : null}</span></li>)}</ul>
           </DataTable>
-          <DataTable title={`Passkey (${passkeys.length})`} empty={passkeys.length === 0}>
-            <p className="hint">Passkey 注册与认证需要真实浏览器和硬件凭据；当前页面只读取状态，不伪造硬件验收。</p>
-            <ul className="compact-list">{passkeys.map((passkey) => <li key={passkey.id}><strong>{passkey.name}</strong><span>{passkey.enabled ? '已启用' : '已停用'}</span></li>)}</ul>
-          </DataTable>
+          <PasskeyAccountPanel token={token} passkeys={passkeys} onPasskeysChange={setPasskeys} />
         </>
       ) : <p className="empty-state">点击“读取自助数据”后加载菜单、通知和 Passkey 状态。</p>}
     </section>

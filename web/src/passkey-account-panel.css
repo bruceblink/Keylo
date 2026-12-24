@@ -1,0 +1,131 @@
+.passkey-panel {
+  min-width: 0;
+}
+
+.passkey-heading,
+.passkey-actions,
+.passkey-row,
+.passkey-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.passkey-heading > div,
+.passkey-details {
+  min-width: 0;
+}
+
+.passkey-heading h3,
+.passkey-heading p,
+.passkey-verification h4,
+.passkey-verification p {
+  margin: 0;
+}
+
+.passkey-heading p,
+.passkey-actions span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.passkey-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.passkey-row {
+  align-items: flex-start;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.passkey-name {
+  justify-content: flex-start;
+}
+
+.passkey-name span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.passkey-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 18px;
+  margin: 8px 0 0;
+}
+
+.passkey-dates dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.passkey-dates dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.passkey-verification {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f8f9fc;
+}
+
+.passkey-verification h4 {
+  font-size: 16px;
+}
+
+.passkey-verification p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.passkey-mfa-form {
+  display: grid;
+  gap: 4px;
+}
+
+.passkey-mfa-form label {
+  margin-top: 8px;
+}
+
+.passkey-mfa-form input,
+.passkey-mfa-form select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: max(1rem, 1em);
+}
+
+.passkey-mfa-form button {
+  justify-self: start;
+  margin-top: 8px;
+}
+
+@media (max-width: 800px) {
+  .passkey-dates {
+    grid-template-columns: 1fr;
+  }
+
+  .passkey-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

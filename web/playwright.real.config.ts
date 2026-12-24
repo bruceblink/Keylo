@@ -2,8 +2,15 @@ import { defineConfig, devices } from '@playwright/test';
 
 // Only the isolated Docker runner supplies endpoints. No Vite proxy or API stubs.
 const baseURL = process.env.KEYLO_REAL_BASE_URL;
+const passkeyBaseURL = process.env.KEYLO_REAL_PASSKEY_BASE_URL;
 const outputDir = process.env.KEYLO_REAL_OUTPUT_DIR;
-if (!baseURL || new URL(baseURL).hostname !== '127.0.0.1' || !outputDir) {
+if (
+  !baseURL
+  || new URL(baseURL).hostname !== '127.0.0.1'
+  || !passkeyBaseURL
+  || new URL(passkeyBaseURL).hostname !== 'localhost'
+  || !outputDir
+) {
   throw new Error('Start the isolated local services with npm run test:e2e:real.');
 }
 
@@ -25,7 +32,25 @@ export default defineConfig({
   // Do not persist traces, screenshots, videos or attached DOM snapshots.
   use: { baseURL, actionTimeout: 10_000, navigationTimeout: 10_000, trace: 'off', screenshot: 'off', video: 'off' },
   projects: [
-    { name: 'real-desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 720 } } },
-    { name: 'real-mobile', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } } }
+    {
+      name: 'real-desktop',
+      testIgnore: '**/passkey-account.real.spec.ts',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 720 } }
+    },
+    {
+      name: 'real-mobile',
+      testIgnore: '**/passkey-account.real.spec.ts',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 } }
+    },
+    {
+      name: 'passkey-desktop',
+      testMatch: '**/passkey-account.real.spec.ts',
+      use: { ...devices['Desktop Chrome'], baseURL: passkeyBaseURL, viewport: { width: 1280, height: 720 } }
+    },
+    {
+      name: 'passkey-mobile',
+      testMatch: '**/passkey-account.real.spec.ts',
+      use: { ...devices['Desktop Chrome'], baseURL: passkeyBaseURL, viewport: { width: 390, height: 844 } }
+    }
   ]
 });

@@ -20,9 +20,11 @@ const SAFE_TEST_TITLES = new Set([
   'real SMTP links verify email and reset a password exactly once',
   'Admin console loads against the Rust service',
   'Enterprise panels load against the Rust service',
+  'Passkey management uses a real local virtual authenticator',
   'Standalone PKI console completes a live configuration and certificate-state flow'
 ]);
 const PKI_REAL_TEST_TITLE = 'Standalone PKI console completes a live configuration and certificate-state flow';
+const PASSKEY_REAL_TEST_TITLE = 'Passkey management uses a real local virtual authenticator';
 
 class RunnerFailure extends Error {
   constructor(stage, exitCode = 1) {
@@ -46,7 +48,7 @@ function fail(stage, exitCode = 1) {
 }
 
 function parseArguments(argv) {
-  const options = { serve: false, skipBuild: false, help: false, mode: 'standalone-admin', playwrightArgs: [] };
+  const options = { serve: false, skipBuild: false, passkey: false, help: false, mode: 'standalone-admin', playwrightArgs: [] };
   let forwarding = false;
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -61,6 +63,10 @@ function parseArguments(argv) {
     }
     if (argument === '--skip-build') {
       options.skipBuild = true;
+      continue;
+    }
+    if (argument === '--passkey') {
+      options.passkey = true;
       continue;
     }
     if (argument === '--serve') {
@@ -97,11 +103,13 @@ function parseArguments(argv) {
   if (options.serve && options.playwrightArgs.length > 0) {
     fail('serve_does_not_accept_playwright_arguments', 64);
   }
+  if (options.passkey && options.mode !== 'standalone-admin') fail('passkey_mode_conflicts_with_product_mode', 64);
+  if (options.passkey && options.serve) fail('passkey_mode_does_not_support_serve', 64);
   return options;
 }
 
 function printUsage() {
-  writeStatus('Usage: node tests/real-service-runner.mjs [--skip-build] [--serve] [--mode standalone-pki] [-- PLAYWRIGHT_ARGS...]');
+  writeStatus('Usage: node tests/real-service-runner.mjs [--skip-build] [--serve] [--passkey | --mode standalone-pki] [-- PLAYWRIGHT_ARGS...]');
 }
 
 // Pass only platform runtime paths and the explicit local test inputs to child processes.
@@ -1020,10 +1028,12 @@ async function main() {
     state.options = options;
     if (!options.serve) {
       const hasGrep = options.playwrightArgs.some((argument) => argument === '--grep' || argument.startsWith('--grep='));
-      if (options.mode === 'standalone-pki') {
+      if (options.passkey) {
+        if (!hasGrep) options.playwrightArgs.push('--grep', PASSKEY_REAL_TEST_TITLE);
+      } else if (options.mode === 'standalone-pki') {
         if (!hasGrep) options.playwrightArgs.push('--grep', PKI_REAL_TEST_TITLE);
       } else {
-        options.playwrightArgs.push('--grep-invert', PKI_REAL_TEST_TITLE);
+        options.playwrightArgs.push('--grep-invert', `${PKI_REAL_TEST_TITLE}|${PASSKEY_REAL_TEST_TITLE}`);
       }
     }
     state.runId = randomUUID().replaceAll('-', '');
@@ -1045,6 +1055,7 @@ async function main() {
 
     state.keyloPort = await getFreeLoopbackPort();
     state.keyloURL = `http://127.0.0.1:${state.keyloPort}`;
+    state.passkeyURL = `http://localhost:${state.keyloPort}`;
     state.baseURL = state.keyloURL;
     await prepareTemporaryKeyloConfig(state.tempRoot, {
       runId: state.runId,
@@ -1052,7 +1063,7 @@ async function main() {
       keyloPort: state.keyloPort,
       databasePort: state.databasePort,
       smtpPort: state.smtpPort,
-      baseURL: state.baseURL,
+      baseURL: options.passkey ? state.passkeyURL : state.baseURL,
       adminId: state.adminId,
       adminSecret: state.adminSecret,
       humanAdminUsername: state.humanAdminUsername,
@@ -1103,6 +1114,7 @@ async function main() {
       await fs.mkdir(outputDirectory, { recursive: true, mode: 0o700 });
       const testEnv = sanitizedEnvironment({
         KEYLO_REAL_BASE_URL: state.baseURL,
+        KEYLO_REAL_PASSKEY_BASE_URL: state.passkeyURL,
         KEYLO_REAL_MAILPIT_URL: mailpitURL,
         KEYLO_REAL_ADMIN_ID: state.adminId,
         KEYLO_REAL_ADMIN_SECRET: state.adminSecret,
