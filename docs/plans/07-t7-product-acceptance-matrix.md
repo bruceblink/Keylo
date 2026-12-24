@@ -4,9 +4,9 @@
 
 本文按[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)第 9、13 节和[身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)定义 T7 范围。第 2–6 节的 Standalone PKI 第一实现切片范围在提交 `ecf2f35` 冻结。第 7 节追加后续本机实测结果，不扩大冻结范围，也不把本机证据列为生产验收。
 
-T6.1-C 已在提交 `0b5ccaf` 完成本机 SPIRE 流更新、SVID 轮换、信任包更新和 `spire-agent` 重启恢复验收。[计划记录](README.md#L38)列出运行环境、结果、[验收脚本](../../scripts/spire_rotation_stream_acceptance.sh)和[Rust 验收测试](../../tests/spire_rotation_acceptance.rs)。标记为 `#[ignore]` 的 Rust 验收测试通过 1/1。
+T6.1-C 已在提交 `0b5ccaf` 完成本机 SPIRE 流更新、SVID 轮换、信任包更新和 `spire-agent` 重启恢复验收。[本机验收记录](README.md#t61-c-本机验收提交-0b5ccaf旧基线-0869b28)列出运行环境、结果、[验收脚本](../../scripts/spire_rotation_stream_acceptance.sh)和[Rust 验收测试](../../tests/spire_rotation_acceptance.rs)。标记为 `#[ignore]` 的 Rust 验收测试通过 1/1。
 
-T6.1-D 已在提交 `bd5624b` 完成本机双信任域联邦授权和撤销验收。[计划记录](README.md#L45)列出运行结果、[验收脚本](../../scripts/spire_federation_acceptance.sh)和[Rust 验收测试](../../tests/spire_federation_acceptance.rs)。撤销前后测试各通过 1/1。提交 `c61614b` 将 C、D 结果写入[开发计划入口](README.md)。
+T6.1-D 已在提交 `bd5624b` 完成本机双信任域联邦授权和撤销验收。[本机验收记录](README.md#t61-d-双域联邦本机验收提交-bd5624b旧基线-0869b28)列出运行结果、[验收脚本](../../scripts/spire_federation_acceptance.sh)和[Rust 验收测试](../../tests/spire_federation_acceptance.rs)。撤销前后测试各通过 1/1。提交 `c61614b` 将 C、D 结果写入[开发计划入口](README.md)。
 
 这些结果来自本机 ARM64 Docker、SPIRE 1.17.0 和测试信任域。T7 的模式和生产证据仍需分别记录。
 

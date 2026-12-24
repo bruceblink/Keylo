@@ -8,7 +8,7 @@
 
 CRL worker 通过 `keylo private-ca-crl-worker` 启动，进程还需设置 `KEYLO_PRIVATE_CA_CRL_WORKER_ENABLED=true`。普通 HTTP 服务不会启动该 worker。完整 PostgreSQL 17 验收通过 13/13 项测试，包含默认关闭、进程关停、竞争和处理超时恢复。格式、workspace all-target check、严格 Clippy、all-target build 和 audit 均通过。审计仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。详细结果见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)。
 
-T6.2 三种授权路径已有当前 profile 的本机证据。该结果不代表整体 RFC 8555 完全合规。下一步为 T5.46，先设计并验收每个 issuer 的可信根绑定和外部 CSR 来源约定。之后才实现可查询的签发结果和 renewal worker 进程。数据库摘要与公开元数据不能重建 CSR 持钥证明。T5 运行时 CRL 交付与发布、T6.1-C/D、T6.1 完整阶段、T7 单 SHA 产品验收、生产 CA 和 K11 消费者迁移仍未完成。详见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+T6.2 三种授权路径已有当前 profile 的本机证据。该结果不代表整体 RFC 8555 完全合规。T6.1-C/D 已分别在 `0b5ccaf` 和 `bd5624b` 完成本机轮换与双域联邦验收。跨主机、双 OS 和真实传播 SLA 仍未验证。下一步为 T5.46，先设计并验收每个 issuer 的可信根绑定和外部 CSR 来源约定。之后才实现可查询的签发结果和 renewal worker 进程。数据库摘要与公开元数据不能重建 CSR 持钥证明。T5 运行时 CRL 交付与发布、T6.1 完整阶段、T7 单 SHA 产品验收、生产 CA 和 K11 消费者迁移仍未完成。详见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
 下方固定日期的审查基线和旧标题属于历史快照，不表示当前源码基线或阶段状态。第 7.8 节保留旧计划对数据库状态切片的“T6.2-C”命名。当前 T6.2-C1、T6.2-C2a 和 T6.2-C2b 指 ACME `revokeCert` 实现与授权验收。
 

@@ -6,7 +6,7 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
-当前源码基线为 `4532bfdd4c8f3a6c24b9c163d74296a6a252c940`。D3-C、T6.2-A/B、C1、C2a 和 C2b 已通过本机切片验收。T5 CRL worker 独立进程已通过本机验收，详见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)。下一步为 T5.46，先设计并验收每个 issuer 的可信根绑定和外部 CSR 来源约定。签发结果查询和 renewal 进程仍需单独验收。T5 运行时 CRL 交付与发布、T6.1-C/D、T6.1 完整阶段、T7 和 K11 仍未完成。
+当前源码基线为 `4532bfdd4c8f3a6c24b9c163d74296a6a252c940`。D3-C、T6.2-A/B、C1、C2a 和 C2b 已通过本机切片验收。T5 CRL worker 独立进程已通过本机验收，详见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)。下一步为 T5.46，先设计并验收每个 issuer 的可信根绑定和外部 CSR 来源约定。签发结果查询和 renewal 进程仍需单独验收。T6.1-C/D 已完成本机切片验收。T5 运行时 CRL 交付与发布、T6.1 完整阶段、T7 和 K11 仍未完成。
 
 ## 1. 基线与调度
 
@@ -440,9 +440,9 @@ IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙�
 | T5.44 | **实现与本机组合验收完成** | `tests/mtls_trust_bundle_listener_runtime.rs::trust_rotation_and_revocation_drain_keep_connection_boundaries` 目标测试 3/3，覆盖 trust bundle v1→v2、旧连接继续读写、新 CA 握手、旧证书 `Draining → Revoked`、新证书 `Active` 和排空耗时 | 跨进程 binding event、跨主机/双 OS 和真实 SLA 未验证 |
 | T5 worker 进程 | **CRL 进程切片完成本机验收** | 独立 CLI 默认关闭，显式启用后复用 CRL signer-client worker。进程验收 2/2，详见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)。 | T5.46 可信根和 CSR 来源、签发结果查询及 renewal 进程接线仍未完成。运行时公开 CRL 交付与发布仍未验收。 |
 | T6.0 | **前置评审完成** | 已选定 SPIRE 1.17.0 官方 GHCR images `ghcr.io/spiffe/spire-server:1.17.0` 和 `ghcr.io/spiffe/spire-agent:1.17.0`，并提交隔离 fixture；能力限定为消费外部 X.509-SVID 和 trust bundle，不提供原生 Workload API | T6.1 完整阶段退出仍未满足 |
-| T6.1 | **实施中：T6.1-A/B-A/B-B 已完成** | T6.1-A 和 T6.1-B-A 脚本均通过语法、Rust 目标检查和完整本机 Docker 验收。T6.1-B-B 使用同一 fresh PostgreSQL 17 数据库连续两次通过 1/1，验证 platform/Organization scope、错误 domain/organization/version fail closed、runtime snapshot 保持和临时 OpenSSL bundle 清理 | T6.1-C rotation/stream、T6.1-D federation 和完整阶段退出条件仍未验证 |
+| T6.1 | **A/B-A/B-B/C/D 本机切片已完成，完整阶段未退出** | A/B 验证单 workload、双 workload mTLS 和 PostgreSQL scope。C 在 `0b5ccaf` 验证流恢复、SVID 和信任包轮换。D 在 `bd5624b` 验证双域显式授权、错误对端拒绝和信任撤销。详见[开发计划入口](README.md)与[验收矩阵](07-t7-product-acceptance-matrix.md) | 跨进程 binding event、跨主机、双 OS 和真实传播 SLA 未验证 |
 | T6.2 | **本机授权路径切片验收完成** | D3-C、T6.2-A/B、C1、C2a、C2b 均已通过独立本机验收。三个撤销授权路径分别覆盖签发账户 `kid`、目标证书私钥 JWK、其他账户对全部 DNS identifier 的有效授权。详见[验收矩阵 §7.24](07-t7-product-acceptance-matrix.md#724-t62-c2b-acme-revokecert-其他账户全量授权)。 | 以上限于已验收的本机 profile，不代表整体 RFC 8555 完全合规。 |
-| T7 | **实施中，尚未进行单 SHA 总体验收** | 四模式、真实浏览器/客户端、双实例、备份恢复和发布验证按总体计划验收 | T5 续期来源、签发结果查询、renewal 进程和运行时 CRL 发布，以及 T6.1-C/D 等依赖仍未完成。生产 TLS、CA/KMS、HA 和正式 Release 仍未验收 |
+| T7 | **实施中，尚未进行单 SHA 总体验收** | 四模式、真实浏览器/客户端、双实例、备份恢复和发布验证按总体计划验收 | T5 续期来源、签发结果查询、renewal 进程和运行时 CRL 发布等依赖仍未完成。生产 TLS、CA/KMS、HA 和正式 Release 仍未验收 |
 | K11 | 保持未启动 | 迁移计划与消费者矩阵仍为 defer/manual-review | 需要单独授权、真实消费者证据、回滚和旧入口退役；本机 Docker 不足以完成生产迁移 |
 
 ### 11.2 T5.42–T6.1 交付顺序
@@ -455,8 +455,8 @@ IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙�
 6. **T6.1-A 自动化单 workload smoke 已完成**（依赖 T6.0 和已提交 fixture）：`bash -n scripts/spire_fixture_acceptance.sh`、`docker compose -f tests/fixtures/spire/compose.yaml config --quiet` 和 `scripts/spire_fixture_acceptance.sh` 均已通过。脚本实际编排临时 CA/join token、Compose server/agent 启动和 health、registration、agent join、Workload API `fetch x509`、严格 SPIFFE URI SAN、trust bundle/OpenSSL 链验证，并在成功或失败后清理 runtime secrets、容器、Compose volumes 和 runtime link。Rust runtime acceptance scaffold 仍为 `#[ignore]`，本次未执行。该切片消费外部 SPIRE 身份，不提供原生 Workload API。
 7. **T6.1-B-A 双 workload mTLS 已完成**（依赖 T6.1-A）：`bash -n scripts/spire_mtls_multi_workload_acceptance.sh`、`cargo fmt --all -- --check`、`cargo check --locked --test spire_mtls_multi_workload_acceptance`、目标普通测试、严格 Clippy 和完整 Docker 脚本均已通过，Docker 脚本结果为 1 passed。脚本注册两个 workload，按 URI SAN 选择对应 SVID，使用真实 `MachineMtlsListener` 验证 TLS 1.3 双向握手、双向读写、两个 URI 身份区分、无关 CA 拒绝和非法 URI SAN 拒绝，并清理临时资源。该切片不包含 PostgreSQL metadata scope、rotation/stream 或 federation。
 8. **T6.1-B-B PostgreSQL metadata scope 已完成**（依赖 T6.1-B-A）：`tests/spire_metadata_scope_acceptance.rs` 使用 fresh PostgreSQL 17 和临时 OpenSSL trust bundles，验证 platform 与两个 Organization scope 的 exact selection、正确 `trust_domain`/organization/version 选择、错误 domain/organization/version fail closed，以及失败选择不会替换现有 runtime snapshot。`cargo fmt --all -- --check`、目标 `cargo check`、普通目标测试和严格 Clippy 已通过。使用同一隔离 PostgreSQL 17 数据库连续两次执行 `cargo test --locked --test spire_metadata_scope_acceptance -- --ignored --nocapture`，两次结果均为 1/1；临时 OpenSSL bundles 在测试结束后清理。
-9. **T6.1-C rotation/stream（后续独立切片）**（依赖 T6.1-B-B）：验证 Workload API 流更新、SVID 轮换、bundle 更新和旧凭据失效边界；必须记录中断、重试和清理结果。
-10. **T6.1-D federation 显式授权（后续独立切片）**（依赖 T6.1-C）：使用第二 trust domain 和明确的 federation endpoint/bundle，验证授权范围、错误对端拒绝和信任撤销；没有独立对端证据时停止。
+9. **T6.1-C rotation/stream 已完成本机验收**（提交 `0b5ccaf`）：验证 Workload API 流恢复、SVID 和信任包轮换，以及旧信任锚移除后的 TLS 拒绝。验收结果见[开发计划入口](README.md)。
+10. **T6.1-D federation 已完成本机验收**（提交 `bd5624b`）：验证双域显式授权、错误对端拒绝和信任撤销后的 mTLS 拒绝。验收结果见[开发计划入口](README.md)。
 
 ### T5.46 续期可信根与 CSR 来源约定（计划中）
 
@@ -481,10 +481,10 @@ T5.46 先设计独立的外部来源接口。来源返回原始 CSR DER 和公�
 ## 12. T6 路线：标准接入与自动化
 
 - **T6.0 前置评审**：T5.41/T5.42 已完成；已选定并提交隔离 fixture，使用 SPIRE 1.17.0 official GHCR images `ghcr.io/spiffe/spire-server:1.17.0` 和 `ghcr.io/spiffe/spire-agent:1.17.0`。能力限定为消费 X.509-SVID 与 bundle，不提供原生 Workload API；在未取得对应证据前，不写成“提供 SPIFFE Workload API”。
-- **T6.1 SPIRE（当前实施中）**：T6.1-A 已完成自动化单 workload smoke，T6.1-B-A 已完成双 workload mTLS 验收，T6.1-B-B 已完成 PostgreSQL metadata scope 验收。T6.1-B-A 通过真实 `MachineMtlsListener` 验证两个 SPIRE SVID 的 TLS 1.3 双向握手、双向读写、URI SAN 身份区分、无关 CA 拒绝和非法 URI SAN 拒绝，并清理临时资源。T6.1-B-B 使用同一 fresh PostgreSQL 17 数据库连续两次通过 1/1，验证 platform/Organization scope、错误 domain/organization/version fail closed、runtime snapshot 保持和临时 OpenSSL bundle 清理。Rust runtime acceptance scaffold 仍为 `#[ignore]`，本次未执行，因此 T6.1 完整阶段仍未验收。
-  - **后续独立切片**：T6.1-C 验证 Workload API stream、SVID/bundle rotation 和中断重试；T6.1-D 验证第二 trust domain 的 federation 显式授权。每个切片单独验收，未取得证据时保持未完成。
+- **T6.1 SPIRE（当前实施中）**：T6.1-A 已完成自动化单 workload smoke，T6.1-B-A 已完成双 workload mTLS 验收，T6.1-B-B 已完成 PostgreSQL metadata scope 验收。T6.1-B-A 通过真实 `MachineMtlsListener` 验证两个 SPIRE SVID 的 TLS 1.3 双向握手、双向读写、URI SAN 身份区分、无关 CA 拒绝和非法 URI SAN 拒绝，并清理临时资源。T6.1-B-B 使用同一 fresh PostgreSQL 17 数据库连续两次通过 1/1，验证 platform/Organization scope、错误 domain/organization/version fail closed、runtime snapshot 保持和临时 OpenSSL bundle 清理。T6.1-C/D 已分别通过本机轮换和双域联邦验收。
+  - **C/D 本机证据**：C 验证流恢复、SVID 和信任包轮换及旧根撤销后的拒绝。D 验证双域显式授权和撤销。提交与命令见[开发计划入口](README.md)。跨进程 binding event、跨主机、双 OS 和真实传播 SLA 仍未验证。
 - **T6.1 阶段退出要求**：上述 T6.1-A 至 T6.1-D 及计划原有的真实工具/协议互操作、Docker service health、PostgreSQL 17 metadata scope 和清理记录均需有证据；任何一项缺失时 T6.1 保持实施中。
-- **T6.2 ACME（当前授权路径的本机切片验收完成）**：D3-C、T6.2-A/B、C1、C2a、C2b 均有独立本机验收。C1 验证签发账户 `kid`，C2a 验证证书私钥 JWK，C2b 验证其他账户对多名称证书全部 identifier 的有效授权。三条路径仅适用于已验收的本机 profile。T5 CRL worker 进程切片已完成本机验收。T5.46 可信根与 CSR 来源、签发结果查询和 renewal 进程仍需分别验收。T5 运行时 CRL 交付与发布、T6.1-C/D、T6.1 完整阶段、T7 和 K11 仍未完成。完整证据见验收矩阵 §7.24 和 §7.25。
+- **T6.2 ACME（当前授权路径的本机切片验收完成）**：D3-C、T6.2-A/B、C1、C2a、C2b 均有独立本机验收。C1 验证签发账户 `kid`，C2a 验证证书私钥 JWK，C2b 验证其他账户对多名称证书全部 identifier 的有效授权。三条路径仅适用于已验收的本机 profile。T5 CRL worker 进程切片已完成本机验收。T5.46 可信根与 CSR 来源、签发结果查询和 renewal 进程仍需分别验收。T5 运行时 CRL 交付与发布、T6.1 完整阶段、T7 和 K11 仍未完成。完整证据见验收矩阵 §7.24 和 §7.25。
 - **T6 退出**：真实工具/协议客户端互操作、错误域授权拒绝、任务中断/重试、配置和运维说明均有证据；外部网络和生产 CA 缺失时标记未验证。
 
 ## 13. T7 路线：产品整体验收与运维
