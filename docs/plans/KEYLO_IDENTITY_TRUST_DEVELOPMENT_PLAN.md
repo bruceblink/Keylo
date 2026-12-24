@@ -6,7 +6,7 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
-当前源码基线为 `9898e893c46271b7c85341d64d8d77de9e1ddd7b`。D3-C、T6.2-A、T6.2-B 和 T6.2-C1 已通过本机切片验收。真实 ACME client 通过 Keylo TLS 完成同名证书签发、领取和签发账户撤销。CRL snapshot 与临时 signer DER 成功绑定。C1 仅支持签发账户 `kid` JWS，并只接受省略 `reason` 的请求。下一步为 T6.2-C2a。按当前 CSR 公钥允许范围，C2a 要覆盖 RSA 2048–8192 bit 与 RS256/384/512、EC P-256 与 ES256、EC P-384 与 ES384，并验证 JWK 公钥与目标证书 SPKI 精确匹配。现有 P-384/ES384 E2E 只是一个正例。C2b 继续验收其他账户持有目标证书全部 identifier 有效授权的路径，并拒绝部分授权。两项完成前不声明完整 RFC 8555 §7.6 授权覆盖。运行时 CRL worker 发布、T7 单 SHA 验收和 K11 仍未完成。
+当前源码基线为 `a4735a76ccb1bb3a67fa646e9ecb07533e61cfde`。D3-C、T6.2-A、T6.2-B、T6.2-C1 和 T6.2-C2a 已通过本机切片验收。C2a 使用目标证书私钥对应的 JWK 签名处理 `revokeCert`，覆盖 P-256/ES256、P-384/ES384 及 RSA 2048–8192 bit 的 RS256/384/512，并核验 JWK 公钥与目标证书 SPKI 精确匹配。真实 P-384/ES384 TLS 验收使用独立 OpenSSL CA 进程签发证书，再由测试向 Keylo TLS 发送证书私钥签名的撤销 JWS。下一步为 T6.2-C2b，验收其他账户持有全部 identifier 的有效授权和部分授权拒绝。两项都完成前，不声明完整 RFC 8555 §7.6 授权覆盖。运行时 CRL worker 发布、T7 单 SHA 验收、生产 CA 和 K11 仍未完成。详细证据见[验收矩阵 §7.23](07-t7-product-acceptance-matrix.md#723-t62-c2a-acme-revokecert-证书私钥-jwk)。
 
 ## 1. 基线与调度
 
@@ -464,7 +464,7 @@ IPC framing/API 不负责父目录、服务账户、父目录 ACL 或进程沙�
 - **T6.1 SPIRE（当前实施中）**：T6.1-A 已完成自动化单 workload smoke，T6.1-B-A 已完成双 workload mTLS 验收，T6.1-B-B 已完成 PostgreSQL metadata scope 验收。T6.1-B-A 通过真实 `MachineMtlsListener` 验证两个 SPIRE SVID 的 TLS 1.3 双向握手、双向读写、URI SAN 身份区分、无关 CA 拒绝和非法 URI SAN 拒绝，并清理临时资源。T6.1-B-B 使用同一 fresh PostgreSQL 17 数据库连续两次通过 1/1，验证 platform/Organization scope、错误 domain/organization/version fail closed、runtime snapshot 保持和临时 OpenSSL bundle 清理。Rust runtime acceptance scaffold 仍为 `#[ignore]`，本次未执行，因此 T6.1 完整阶段仍未验收。
   - **后续独立切片**：T6.1-C 验证 Workload API stream、SVID/bundle rotation 和中断重试；T6.1-D 验证第二 trust domain 的 federation 显式授权。每个切片单独验收，未取得证据时保持未完成。
 - **T6.1 阶段退出要求**：上述 T6.1-A 至 T6.1-D 及计划原有的真实工具/协议互操作、Docker service health、PostgreSQL 17 metadata scope 和清理记录均需有证据；任何一项缺失时 T6.1 保持实施中。
-- **T6.2 ACME**：私有 ACME server 与外部 client 分开测试，覆盖 account、一次性 nonce/challenge、名称/SAN 授权、续期、吊销、重放和 TLS 信任拒绝。先用隔离 ACME fixture 或测试 CA；不访问公有 CA、域名或生产凭据。Discovery、协议版本或 challenge 主体不一致时停止并修订设计。
+- **T6.2 ACME（当前实施中）**：D3-C 真实签发与证书领取、T6.2-A 同名新订单、T6.2-B 撤销 metadata 与 snapshot、T6.2-C1 签发账户路径和 T6.2-C2a 证书私钥 JWK 路径已完成本机切片验收。下一步为 C2b，验收其他账户对全部 identifier 的有效授权并拒绝部分授权。只有 C2a、C2b 均通过后才可声明完整 RFC 8555 §7.6 授权覆盖。T5 worker 运行时 CRL 发布和 T7 仍未完成。
 - **T6 退出**：真实工具/协议客户端互操作、错误域授权拒绝、任务中断/重试、配置和运维说明均有证据；外部网络和生产 CA 缺失时标记未验证。
 
 ## 13. T7 路线：产品整体验收与运维

@@ -153,7 +153,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ## 7. 本机实际验收证据
 
-本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节保留旧计划对 T6.2-C 数据状态切片的历史命名。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。第 7.21 节记录 T6.2-B 撤销 metadata 与 CRL snapshot 绑定。每节结果只适用于对应提交和环境。
+本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节保留旧计划对 T6.2-C 数据状态切片的历史命名。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。第 7.21 节记录 T6.2-B 撤销 metadata 与 CRL snapshot 绑定。第 7.22 节记录 T6.2-C1 签发账户撤销。第 7.23 节记录 T6.2-C2a 证书私钥 JWK 撤销。每节结果只适用于对应提交和环境。
 
 ### 7.1 ACME、四模式和共享状态
 
@@ -325,7 +325,7 @@ PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_signer_result_re
 - 真实 `instant-acme 0.8.6` 使用同一账户和 DNS 名称创建第二个独立订单，完成第二轮 DNS-01、finalize 和 certificate POST-as-GET。新旧 CSR 公钥、叶证书摘要和序列号均不同。两个订单均为 `valid`，数据库有 2 条证书记录，每个订单各有 1 条签发审计。
 - 第二个订单完成后，旧订单 refresh 和 certificate POST-as-GET 仍返回原 PEM，新订单返回独立新 PEM。新 CA 进程计数为 issue 1 次、result query 0 次、artifact read 1 次。首订单 D3-C 的 lost-ACK 恢复仍计 issue 1 次、result query 1 次、artifact read 1 次。
 - K4 method/path 5/5、registry 48/48、source inventory 2/2、policy review 3/3。`cargo fmt --all -- --check`、`cargo +1.100.1 check --locked --workspace --all-targets`、`cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings`、`cargo +1.100.1 build --locked --workspace --all-targets` 和 `cargo audit --ignore RUSTSEC-2023-0071` 均通过。审计保留 chrono 0.4.44 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。
-- T6.2-A 只验证 ACME client 通过新订单领取更新证书。它不接入续期 worker。T6.2-B 数据绑定和 CRL snapshot 证据见 §7.21。T6.2-C1 验收见 §7.22。下一步为 T6.2-C2a。C2a 按当前允许的目标证书密钥覆盖 RSA 2048–8192 bit 与 RS256/384/512、EC P-256 与 ES256、EC P-384 与 ES384，并验证 JWK 与目标证书 SPKI 精确匹配。现有 P-384/ES384 ACME E2E 是其中一个正例。然后由 C2b 验收持有全部 identifier 有效授权的其他账户和部分授权拒绝。两项都完成前，不声明覆盖 RFC 8555 §7.6 的完整授权模型。OpenSSL 4.1.0 测试根签名问题见 §7.19。
+- T6.2-A 只验证 ACME client 通过新订单领取更新证书。它不接入续期 worker。T6.2-B 数据绑定和 CRL snapshot 证据见 §7.21。T6.2-C1 验收见 §7.22，T6.2-C2a 证书私钥 JWK 验收见 §7.23。下一步为 T6.2-C2b，验收持有目标证书全部 identifier 有效授权的其他账户和部分授权拒绝。两项都完成前，不声明覆盖 RFC 8555 §7.6 的完整授权模型。OpenSSL 4.1.0 测试根签名问题见 §7.19。
 
 ### 7.21 T6.2-B ACME 撤销状态与 CRL snapshot 绑定
 
@@ -335,7 +335,7 @@ PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_signer_result_re
 - 主会话在基于提交 `555ceca` 的干净归档运行 `PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_http_acceptance.sh`，退出码为 0。PostgreSQL 17 动态端口 `56686`。ACME HTTP 2/2，Keylo 进程 1/1。脚本还通过 D3-C 签发结果超时恢复、T6.2-A 同名第二订单、T6.2-B snapshot、PKI CRL signer worker、CRL 刷新执行、执行器重验、scheduler 和 worker 回归。Docker 容器、数据卷、网络和验收密钥清理通过。
 - `cargo +1.100.1 test --locked --test private_ca_crl crl_snapshot_validation_rejects_duplicate_serials_across_sources -- --exact --nocapture` 通过 1/1。`cargo +1.100.1 test --locked --test private_ca_crl --test private_ca_crl_artifact -- --nocapture` 的 snapshot model 测试为 4/4，artifact 测试为 5/5。两个目标各有一个需要环境的测试保持 ignored。
 - `cargo +1.100.1 fmt --all -- --check`、`cargo +1.100.1 check --locked --workspace --all-targets`、`cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo +1.100.1 build --locked --workspace --all-targets` 均通过。`cargo audit --ignore RUSTSEC-2023-0071` 退出 0，仍报告 chrono 0.4.44 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17 是本机验收环境。本提交未记录 GitHub Actions 验收结果。
-- T6.2-B 不提供 `revokeCert` HTTP 路由，不接收真实 ACME 撤销请求，也不写撤销审计。T6.2-C1 已实现签发账户 `kid` 路径。事务在提交前调用真实 Unix CRL signer，并核验 DER 与当前 snapshot 绑定。验收没有保存或发布 DER，因此不证明运行时 CRL 已发布。C1 只接受省略 `reason` 的请求。由于现有 signer IPC 不传递 reason code，任何显式 reason 都返回 `badRevocationReason`。T6.2-C2a 仍需覆盖 RSA 2048–8192 bit 与 RS256/384/512、EC P-256 与 ES256、EC P-384 与 ES384，并核验每种允许密钥的 JWK/SPKI 精确匹配。T6.2-C2b 仍需验收持有目标证书所有 identifiers 有效授权的其他账户及部分授权拒绝。T5 worker 进程接线负责后续运行时 CRL 发布。T7 和 K11 仍未完成。
+- T6.2-B 不提供 `revokeCert` HTTP 路由，不接收真实 ACME 撤销请求，也不写撤销审计。T6.2-C1 已实现签发账户 `kid` 路径。事务在提交前调用真实 Unix CRL signer，并核验 DER 与当前 snapshot 绑定。验收没有保存或发布 DER，因此不证明运行时 CRL 已发布。C1 和 C2a 均只接受省略 `reason` 的请求。由于现有 signer IPC 不传递 reason code，任何显式 reason 都返回 `badRevocationReason`。T6.2-C2a 的证书私钥 JWK 验收见 §7.23。下一步是 T6.2-C2b，验收持有目标证书全部 identifiers 有效授权的其他账户和部分授权拒绝。T5 worker 进程接线负责后续运行时 CRL 发布。T7 和 K11 仍未完成。
 
 ### 7.22 T6.2-C1 ACME revokeCert 签发账户路径
 
@@ -346,4 +346,15 @@ PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_signer_result_re
 - 负向验收包括 signer 不可用时撤销与 audit 回滚、错误账户、错误证书、无效签名、unknown/reused nonce、显式 reason、非法 DER、尾随 DER、非 canonical padded base64url 和重复撤销。失败请求没有新增撤销或审计。signer 失败不会恢复已消费的请求 nonce；客户端需要取得新 nonce 后重试。成功后撤销行和 audit 各 1 条。重复请求返回 `alreadyRevoked`。
 - K4 method/path 5/5、policy 3/3、registry 49/49、source inventory 2/2，总计 59/59。`cargo +1.100.1 test --locked --lib routes::private_acme::tests::issuance_routes_are_hidden_without_opt_in_and_mounted_with_opt_in -- --exact --nocapture` 为 1/1。`cargo +1.100.1 fmt --all -- --check`、workspace all-target check、严格 Clippy、all-target build 和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。Audit 仍报告 chrono 0.4.44 `RUSTSEC-2026-0543` 未维护警告，目前没有修复版本。
 - 本机验收使用 Rust 1.100.1、PostgreSQL 17 和 OpenSSL 3.5.9。OpenSSL 4.1.0 的既有 C1 root-signature fixture 问题仍未解决。Windows GNU target 因本机缺 `x86_64-w64-mingw32-gcc` 在 `ring` build script 处停止，未到 Keylo 源码编译阶段。Windows 目标未验证。未运行 workspace 全量测试，也未记录 GitHub Actions 结果。
-- C1 只验证 issuing-account 授权，不代表完整 RFC 8555 §7.6 授权覆盖。C2a 仍需覆盖当前允许的 RSA 2048–8192 bit（RS256/384/512）、EC P-256（ES256）和 EC P-384（ES384），并验证证书私钥 JWK 与目标证书 SPKI 精确匹配。P-384/ES384 是现有 E2E 样例，不能代表其余允许密钥类型。C2b 仍需允许持有目标证书全部 identifiers 有效授权的其他账户，并拒绝授权不完整的账户。只有 C2a 和 C2b 都完成后才可以声明完整 RFC 8555 §7.6 授权覆盖。生产 CA、生产 signer、运行时 CRL worker 发布和 K11 消费者迁移仍未验收。
+- C1 只验证 issuing-account 授权。T6.2-C2a 已在 `revokeCert` 中实现目标证书私钥 JWK 路径，完整证据见 §7.23。C2a 验收覆盖 P-256/ES256、P-384/ES384 和 RSA 2048–8192 bit/RS256、RS384、RS512，并核验每个 JWK 与目标证书 SPKI 精确匹配。C2a 使用真实签发的 P-384 证书和 Keylo TLS 撤销请求。C2b 仍需验收持有目标证书全部 identifiers 有效授权的其他账户，并拒绝授权不完整的账户。只有 C2a 和 C2b 都完成后才可以声明完整 RFC 8555 §7.6 授权覆盖。生产 CA、生产 signer、运行时 CRL worker 发布、T7 和 K11 仍未验收。
+
+### 7.23 T6.2-C2a ACME revokeCert 证书私钥 JWK
+
+- 提交 [`a4735a76ccb1bb3a67fa646e9ecb07533e61cfde`](https://github.com/bruceblink/Keylo/commit/a4735a76ccb1bb3a67fa646e9ecb07533e61cfde) 已推送。账户 `kid` 请求仍使用现有 P-256/ES256 验证路径。证书私钥 JWK 使用独立的 revokeCert parser，支持 EC P-256/ES256、EC P-384/ES384 和 RSA 2048–8192 bit/RS256、RS384、RS512。每个 JWK 都与请求中的目标证书 SPKI 精确匹配。使用证书私钥的请求，其审计主体记录为证书 SHA-256。系统不会把证书持有人账户记为请求者。
+- 正向算法测试生成 P-256、P-384 和 RSA-2048 公私钥及测试证书，覆盖 ES256、ES384、RS256、RS384 和 RS512 的签名验证与 SPKI 比对。目标测试 `cargo +1.100.1 test --locked --lib private_acme::jws::tests -- --nocapture` 通过 4/4。其他 JWS 路径仍只接受现有账户算法。
+- 真实 HTTP 验收在第二张证书上进行。真实 `instant-acme 0.8.6` 通过 Keylo TLS 完成 ACME 签发流程。独立 OpenSSL CA 子进程签发 P-384 证书后，测试使用该证书私钥生成 ES384 `revokeCert` JWS 并经 Keylo TLS 提交。该撤销请求由测试用证书私钥自行签名。真实 `instant-acme` 客户端负责前序证书签发流程。
+- C2a 负向验收覆盖错误 JWK/目标证书组合、错误算法、错误签名、未知或不支持的 JWK 类型、未识别 nonce 和显式 reason。显式 reason 返回 `badRevocationReason`。成功撤销后，带新 nonce 的重复请求返回 `alreadyRevoked`，同一 JWS 再次发送返回 `badNonce`。失败请求不增加撤销或审计记录。成功后只增加一条目标撤销和一条审计记录。真实 CRL signer 结果的 serial 集合与 snapshot 完全匹配，两个 CRL reasonCode 都是 `unspecified`。
+- 独立归档验收使用 Rust 1.100.1、OpenSSL 3.5.9 和 PostgreSQL 17。命令为 `PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_http_acceptance.sh`。PostgreSQL 动态端口是 `50252`，脚本退出码为 0。HTTP acceptance 2/2、process 1/1、CRL 1/1、CRL revalidation 1/1、worker 2/2、OpenSSL signer 1/1、refresh execution 1/1、refresh executor 1/1、scheduler 1/1，共 11/11。Docker 测试环境、容器、数据卷和网络清理通过。
+- K4 method/path 5/5、policy 3/3、registry 49/49、source inventory 2/2，总计 59/59。ACME route unit test 1/1。格式、workspace all-target check、严格 Clippy、all-target build 和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。Audit 仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 unmaintained warning，目前没有修复版本。
+- 本机 Unix/macOS 范围通过。Windows GNU target 检查因缺少 `x86_64-w64-mingw32-gcc` 在 `ring` build script 阶段停止，未进入 Keylo 源码编译。Windows 未验收。workspace 全量测试套件未运行，未记录 GitHub Actions 结果。OpenSSL 4.1.0 的既有 C1 测试根签名问题仍未解决。
+- C2a 的授权范围是证书私钥签名路径。C2b 将验收其他账户对目标证书所有 identifiers 的有效授权，并拒绝部分授权。C2a 和 C2b 均通过前，不声明完整 RFC 8555 §7.6 授权覆盖。T5 worker 运行时 CRL 发布、生产 CA 和 K11 仍未验收。
