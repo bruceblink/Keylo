@@ -569,3 +569,11 @@ cargo test --locked --test private_ca_backup_restore_acceptance -- --ignored --n
 本机合包镜像为 Linux ARM64，镜像 ID 为 `sha256:c9afddfd4f1eb6688567e7483206cc0e83ca2778733c0557b396923cfe362e27`。镜像文件系统的 `verify_package_mode bundled` 检查通过。使用该镜像时 IAM 和 SaaS 各通过 2/2。`npm --prefix web run build`、两个运行脚本的 `node --check` 通过。`CI=1 npm --prefix web run test:e2e -- --workers=4` 通过 60/60。真实服务上的虚拟 Passkey 测试通过 2/2。
 
 Chrome 窗口检查了 IAM 页面模式和禁用控件。浏览器专项覆盖模块可用性、具名管理员 TOTP、API 授权与租户上下文。虚拟认证器不证明硬件 Passkey 可用。上述结果不覆盖四模式全部功能或生产环境。
+
+### 7.40 独立模式兼容接口说明与验证
+
+提交 [`ccafbf3`](https://github.com/bruceblink/Keylo/commit/ccafbf34847cb00714e5690f69b493c30d035969) 澄清 Standalone Admin 和 IAM 的 `tenant-self-service`、`scheduler`、`entitlements`、`quota` 不属于标准模块。原有兼容 API 仍执行授权检查。租户自助要求有效组织成员身份。修改操作还要求委派管理权限和适用的 MFA 验证。原路由和模块启用状态保持不变。Standalone PKI 仍拒绝这些接口。
+
+隔离树 `0407011` 的 Web 构建和模拟浏览器测试通过 64/64。Rust 同源树 `68613c2` 的格式、workspace 全目标检查、严格 Clippy 和 workspace 构建通过。模式单测通过 1/1，真实 PostgreSQL 租户自助测试通过 1/1，IAM 和 PKI 真实浏览器各通过 2/2。两树的差异仅为模拟测试断言。全目标构建已中止，未记为通过。
+
+IAM 使用 PostgreSQL 端口 `55292` 和 Keylo 端口 `55298`。PKI 分别使用 `55933` 和 `55938`。专属测试资源清理通过。Chrome 窗口检查了 IAM 页面，截图保存在本机 `/tmp/keylo-mode-compat-9Jgfh1/iam-chrome.png`。结果覆盖兼容路由的权限与租户上下文，以及页面模块说明。生产环境仍需独立验收。

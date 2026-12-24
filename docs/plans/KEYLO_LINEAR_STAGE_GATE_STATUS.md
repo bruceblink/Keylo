@@ -1,6 +1,8 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（源码 `ea90b0e`）
+## 当前执行状态（源码 `ccafbf3`）
+
+提交 [`ccafbf3`](https://github.com/bruceblink/Keylo/commit/ccafbf34847cb00714e5690f69b493c30d035969) 已澄清 Admin 和 IAM 的兼容 API 与标准模块边界。真实租户自助与浏览器专项通过。全目标构建中止，完整 T7 验收仍未完成。详见[验收矩阵 §7.40](07-t7-product-acceptance-matrix.md#740-独立模式兼容接口说明与验证)。
 
 提交 [`ea90b0e`](https://github.com/bruceblink/Keylo/commit/ea90b0eabb3d46ed1cefd11e04b9a432a384c574) 的 IAM 和 SaaS 真实浏览器测试各通过 2/2。默认管理和 PKI 回归通过。该测试覆盖模块可用性、具名管理员验证和 API 边界。完整 T7 验收仍未完成。详见[验收矩阵 §7.39](07-t7-product-acceptance-matrix.md#739-产品模式真实浏览器验收)。
 

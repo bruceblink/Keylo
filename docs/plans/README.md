@@ -1,6 +1,8 @@
 # 开发计划入口
 
-## 当前执行状态（源码 `ea90b0e`）
+## 当前执行状态（源码 `ccafbf3`）
+
+提交 [`ccafbf3`](https://github.com/bruceblink/Keylo/commit/ccafbf34847cb00714e5690f69b493c30d035969) 澄清 Admin 和 IAM 的非标准模块与兼容 API。兼容接口仍执行权限和租户检查，PKI 继续拒绝。相关浏览器和数据库专项已通过。全目标构建中止，完整验收仍未完成。详见[验收矩阵 §7.40](07-t7-product-acceptance-matrix.md#740-独立模式兼容接口说明与验证)。
 
 提交 [`ea90b0e`](https://github.com/bruceblink/Keylo/commit/ea90b0eabb3d46ed1cefd11e04b9a432a384c574) 补充 IAM 和 SaaS 真实浏览器测试。默认管理和 PKI 也通过对应回归。测试覆盖模块可用性、具名管理员验证、API 授权和租户上下文。完整产品与生产验收仍未完成。详见[验收矩阵 §7.39](07-t7-product-acceptance-matrix.md#739-产品模式真实浏览器验收)。
 
