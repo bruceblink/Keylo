@@ -125,7 +125,7 @@ pub async fn prepare_private_acme_signer_policy(
     Ok(policy)
 }
 
-async fn validate_live_preflight_in_transaction(
+pub(super) async fn validate_live_preflight_in_transaction(
     transaction: &mut Transaction<'_, Postgres>,
     trust_domain_id: &str,
     account_id: &str,
@@ -150,7 +150,7 @@ async fn validate_live_preflight_in_transaction(
     })
 }
 
-async fn ensure_write_window(
+pub(super) async fn ensure_write_window(
     transaction: &mut Transaction<'_, Postgres>,
     order: &PrivateAcmeOrder,
 ) -> Result<()> {
@@ -162,7 +162,7 @@ async fn ensure_write_window(
     Ok(())
 }
 
-async fn find_admission(
+pub(super) async fn find_admission(
     transaction: &mut Transaction<'_, Postgres>,
     order_id: &str,
 ) -> Result<Option<PrivateAcmeFinalizeAdmission>> {
@@ -213,7 +213,7 @@ async fn insert_admission(
     Ok(existing)
 }
 
-fn validate_replay(
+pub(super) fn validate_replay(
     admission: &PrivateAcmeFinalizeAdmission,
     preflight: &PrivateAcmeFinalizePreflight,
 ) -> Result<()> {

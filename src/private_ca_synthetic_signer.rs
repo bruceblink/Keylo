@@ -73,11 +73,12 @@ impl RestrictedAcmeFinalizeSigner for SyntheticCertificateSigner {
         &self,
         request: &AcmeFinalizeSignerRequest,
     ) -> Result<CertificateSignResult, SignerBoundaryError> {
-        let serial_number = derive_acme_hex(
+        let mut serial_number = derive_acme_hex(
             b"keylo.private-acme.synthetic.serial.v1",
             &self.issuer_namespace,
             request,
         );
+        serial_number.truncate(40);
         let certificate_sha256 = derive_acme_hex(
             b"keylo.private-acme.synthetic.certificate.v1",
             &self.issuer_namespace,

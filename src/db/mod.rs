@@ -44,6 +44,7 @@ pub(crate) mod private_acme_order_validation;
 pub mod private_acme_orders;
 pub mod private_acme_protocol_order_state;
 pub mod private_acme_protocol_orders;
+pub mod private_acme_signer_call;
 pub mod private_ca;
 pub mod private_ca_issuance;
 pub mod private_ca_renewal;

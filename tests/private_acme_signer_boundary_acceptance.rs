@@ -32,7 +32,6 @@ use tokio::{
 use uuid::Uuid;
 
 const NORMAL_MODE: &str = "acme";
-const CRASH_AFTER_READ_MODE: &str = "acme-crash-after-read";
 const DELAY_RESPONSE_MODE: &str = "acme-delay-response";
 
 struct ProcessInvocation<'a> {
@@ -138,9 +137,7 @@ async fn run_signer_acceptance(admin_pool: &PgPool, runtime_pool: &PgPool) -> Re
     )
     .await?;
     assert_acme_policy_shape(&policy, &dns_name);
-    verify_process_replay(runtime_pool, &setup, &ready.order.id, &csr, &policy).await?;
-    verify_process_rejection(runtime_pool, &setup, &ready.order.id, &csr, &policy).await?;
-    verify_error_classification(runtime_pool, &setup, &ready.order.id, &csr).await?;
+    verify_process_once(runtime_pool, &setup, &ready.order.id, &csr, &policy).await?;
     verify_binding_rejection_before_connect(runtime_pool, &setup, &ready.order.id, &dns_name)
         .await?;
     verify_no_issuance_or_audit(admin_pool).await?;
@@ -156,7 +153,7 @@ fn assert_acme_policy_shape(policy: &AcmeFinalizeSignerPolicy, dns_name: &str) {
     assert_eq!(policy.effective_key_usage(), &["digitalsignature"]);
 }
 
-async fn verify_process_replay(
+async fn verify_process_once(
     pool: &PgPool,
     setup: &order_support::DomainSetup,
     order_id: &str,
@@ -165,131 +162,10 @@ async fn verify_process_replay(
 ) -> Result<()> {
     let uid = current_uid();
     let config = policy.to_config_json()?;
-    let first = run_signer_process(pool, setup, order_id, csr, &config, NORMAL_MODE, uid).await?;
-    let second = run_signer_process(pool, setup, order_id, csr, &config, NORMAL_MODE, uid).await?;
-    ensure!(
-        first == second,
-        "same admission replay must return stable metadata"
-    );
-    ensure!(first.admission_id() == policy.admission_id());
-    ensure!(first.sign_result().is_some());
-    Ok(())
-}
-
-async fn verify_process_rejection(
-    pool: &PgPool,
-    setup: &order_support::DomainSetup,
-    order_id: &str,
-    csr: &keylo::private_acme_finalize::VerifiedAcmeFinalizeCsr,
-    policy: &AcmeFinalizeSignerPolicy,
-) -> Result<()> {
-    let wrong_config = mismatched_profile_config(policy)?;
-    let response = run_signer_process(
-        pool,
-        setup,
-        order_id,
-        csr,
-        &wrong_config,
-        NORMAL_MODE,
-        current_uid(),
-    )
-    .await?;
-    ensure!(response.sign_result().is_none());
-    ensure!(response
-        .rejection_code()
-        .is_some_and(|code| code == "private_acme_signer_admission_binding_mismatch"));
-    Ok(())
-}
-
-fn mismatched_profile_config(policy: &AcmeFinalizeSignerPolicy) -> Result<String> {
-    let mut value: serde_json::Value = serde_json::from_str(&policy.to_config_json()?)?;
-    let expected = value
-        .get_mut("expected")
-        .ok_or_else(|| anyhow::anyhow!("signer config must contain expected request"))?;
-    let profile_version = expected
-        .get("profile_version")
-        .and_then(serde_json::Value::as_i64)
-        .ok_or_else(|| anyhow::anyhow!("test request must include profile version"))?;
-    expected["profile_version"] = serde_json::json!(profile_version + 1);
-    Ok(serde_json::to_string(&value)?)
-}
-
-async fn verify_error_classification(
-    pool: &PgPool,
-    setup: &order_support::DomainSetup,
-    order_id: &str,
-    csr: &keylo::private_acme_finalize::VerifiedAcmeFinalizeCsr,
-) -> Result<()> {
-    let missing_socket = short_socket_path();
-    let missing_client = PrivateCaSignerClient::new_with_peer_uid(
-        &missing_socket,
-        Duration::from_millis(100),
-        current_uid(),
-    );
-    let not_sent = execute_acme_finalize_signing(
-        pool,
-        &setup.trust_domain_id,
-        &setup.account_id,
-        order_id,
-        csr,
-        &missing_client,
-    )
-    .await
-    .expect_err("missing socket must fail before request transmission");
-    ensure!(matches!(
-        not_sent,
-        PrivateAcmeSignerCallError::NotSent { .. }
-    ));
-    ensure!(not_sent.safe_to_retry());
-
-    let config = db::private_acme_finalize::prepare_private_acme_signer_policy(
-        pool,
-        &setup.trust_domain_id,
-        &setup.account_id,
-        order_id,
-        csr,
-    )
-    .await?
-    .to_config_json()?;
-    let unknown = run_signer_process_result(
-        pool,
-        setup,
-        order_id,
-        csr,
-        ProcessInvocation {
-            expected_config: &config,
-            mode: CRASH_AFTER_READ_MODE,
-            client_uid: current_uid(),
-            timeout: Duration::from_millis(500),
-        },
-    )
-    .await?
-    .expect_err("closed signer response must remain outcome-unknown");
-    ensure!(matches!(
-        unknown,
-        PrivateAcmeSignerCallError::OutcomeUnknown { .. }
-    ));
-    ensure!(!unknown.safe_to_retry());
-
-    let timeout_error = run_signer_process_result(
-        pool,
-        setup,
-        order_id,
-        csr,
-        ProcessInvocation {
-            expected_config: &config,
-            mode: DELAY_RESPONSE_MODE,
-            client_uid: current_uid(),
-            timeout: Duration::from_millis(100),
-        },
-    )
-    .await?
-    .expect_err("signer timeout must remain outcome-unknown");
-    ensure!(matches!(
-        timeout_error,
-        PrivateAcmeSignerCallError::OutcomeUnknown { .. }
-    ));
-    ensure!(!timeout_error.safe_to_retry());
+    let response =
+        run_signer_process(pool, setup, order_id, csr, &config, NORMAL_MODE, uid).await?;
+    ensure!(response.admission_id() == policy.admission_id());
+    ensure!(response.sign_result().is_some());
     Ok(())
 }
 

@@ -5,6 +5,9 @@ use std::{error::Error, fmt};
 use sqlx::PgPool;
 
 use crate::{
+    db::private_acme_signer_call::{
+        self, PrivateAcmeSignerCallClaim, PrivateAcmeSignerCallOutcome, PrivateAcmeSignerCallState,
+    },
     private_acme_finalize::VerifiedAcmeFinalizeCsr,
     private_acme_signer::AcmeFinalizeSignerResponse,
     private_ca_signer_client::{PrivateCaSignerClient, PrivateCaSignerClientError},
@@ -24,6 +27,12 @@ pub enum PrivateAcmeSignerCallError {
         admission_id: String,
         source: PrivateCaSignerClientError,
     },
+    PersistedUnresolved {
+        admission_id: String,
+        attempt: i64,
+        state: &'static str,
+        source: Option<anyhow::Error>,
+    },
 }
 
 impl PrivateAcmeSignerCallError {
@@ -31,7 +40,9 @@ impl PrivateAcmeSignerCallError {
         match self {
             Self::Admission(_) => "private_acme_signer_admission_preflight",
             Self::NotSent { .. } => "private_acme_signer_request_not_sent",
-            Self::OutcomeUnknown { .. } => "private_acme_signer_outcome_unknown",
+            Self::OutcomeUnknown { .. } | Self::PersistedUnresolved { .. } => {
+                "private_acme_signer_outcome_unknown"
+            }
         }
     }
 
@@ -44,9 +55,9 @@ impl PrivateAcmeSignerCallError {
     pub fn admission_id(&self) -> Option<&str> {
         match self {
             Self::Admission(_) => None,
-            Self::NotSent { admission_id, .. } | Self::OutcomeUnknown { admission_id, .. } => {
-                Some(admission_id)
-            }
+            Self::NotSent { admission_id, .. }
+            | Self::OutcomeUnknown { admission_id, .. }
+            | Self::PersistedUnresolved { admission_id, .. } => Some(admission_id),
         }
     }
 }
@@ -62,12 +73,15 @@ impl Error for PrivateAcmeSignerCallError {
         match self {
             Self::Admission(error) => Some(error.as_ref()),
             Self::NotSent { source, .. } | Self::OutcomeUnknown { source, .. } => Some(source),
+            Self::PersistedUnresolved { source, .. } => source
+                .as_ref()
+                .map(|error| error.as_ref() as &(dyn Error + 'static)),
         }
     }
 }
 
-/// Reload and validate live admission state before opening the protected
-/// signer socket. A timeout or interrupted response remains outcome-unknown.
+/// Commit a call claim before opening the signer socket. Saved results replay
+/// from PostgreSQL; ambiguous outcomes never cause an automatic resend.
 pub async fn execute_acme_finalize_signing(
     pool: &PgPool,
     trust_domain_id: &str,
@@ -76,7 +90,7 @@ pub async fn execute_acme_finalize_signing(
     csr: &VerifiedAcmeFinalizeCsr,
     client: &PrivateCaSignerClient,
 ) -> Result<AcmeFinalizeSignerResponse, PrivateAcmeSignerCallError> {
-    let policy = crate::db::private_acme_finalize::prepare_private_acme_signer_policy(
+    let claim = private_acme_signer_call::claim_private_acme_signer_call(
         pool,
         trust_domain_id,
         account_id,
@@ -85,17 +99,191 @@ pub async fn execute_acme_finalize_signing(
     )
     .await
     .map_err(PrivateAcmeSignerCallError::Admission)?;
+    match claim {
+        PrivateAcmeSignerCallClaim::Existing(state) => replay_saved_state(state),
+        PrivateAcmeSignerCallClaim::Start { policy, attempt } => {
+            sign_claimed_call(pool, client, *policy, attempt).await
+        }
+    }
+}
+
+async fn sign_claimed_call(
+    pool: &PgPool,
+    client: &PrivateCaSignerClient,
+    policy: crate::private_acme_signer::AcmeFinalizeSignerPolicy,
+    attempt: i64,
+) -> Result<AcmeFinalizeSignerResponse, PrivateAcmeSignerCallError> {
     let admission_id = policy.admission_id().to_owned();
     match client.sign_acme_finalize(&policy).await {
-        Ok(response) => Ok(response),
-        Err(source) if definitely_not_sent(&source) => Err(PrivateAcmeSignerCallError::NotSent {
-            admission_id,
-            source,
+        Ok(response) => persist_response(pool, &admission_id, attempt, response).await,
+        Err(source) if definitely_not_sent(&source) => {
+            persist_not_sent(pool, &admission_id, attempt, source).await
+        }
+        Err(source) => persist_unknown(pool, &admission_id, attempt, source).await,
+    }
+}
+
+async fn persist_response(
+    pool: &PgPool,
+    admission_id: &str,
+    attempt: i64,
+    response: AcmeFinalizeSignerResponse,
+) -> Result<AcmeFinalizeSignerResponse, PrivateAcmeSignerCallError> {
+    let stored = private_acme_signer_call::finish_private_acme_signer_call(
+        pool,
+        admission_id,
+        attempt,
+        PrivateAcmeSignerCallOutcome::Response(response.clone()),
+    )
+    .await;
+    match stored {
+        Ok(
+            PrivateAcmeSignerCallState::Completed { .. }
+            | PrivateAcmeSignerCallState::Rejected { .. },
+        ) => Ok(response),
+        Ok(state) => Err(persisted_unresolved(state, None)),
+        Err(source) => Err(PrivateAcmeSignerCallError::PersistedUnresolved {
+            admission_id: admission_id.to_owned(),
+            attempt,
+            state: "persistence_unknown",
+            source: Some(source),
         }),
-        Err(source) => Err(PrivateAcmeSignerCallError::OutcomeUnknown {
-            admission_id,
-            source,
+    }
+}
+
+async fn persist_not_sent(
+    pool: &PgPool,
+    admission_id: &str,
+    attempt: i64,
+    source: PrivateCaSignerClientError,
+) -> Result<AcmeFinalizeSignerResponse, PrivateAcmeSignerCallError> {
+    match private_acme_signer_call::finish_private_acme_signer_call(
+        pool,
+        admission_id,
+        attempt,
+        PrivateAcmeSignerCallOutcome::NotSent(source.code().to_owned()),
+    )
+    .await
+    {
+        Ok(PrivateAcmeSignerCallState::NotSent { .. }) => {
+            Err(PrivateAcmeSignerCallError::NotSent {
+                admission_id: admission_id.to_owned(),
+                source,
+            })
+        }
+        Ok(state) => Err(persisted_unresolved(state, None)),
+        Err(error) => Err(PrivateAcmeSignerCallError::PersistedUnresolved {
+            admission_id: admission_id.to_owned(),
+            attempt,
+            state: "persistence_unknown",
+            source: Some(error),
         }),
+    }
+}
+
+async fn persist_unknown(
+    pool: &PgPool,
+    admission_id: &str,
+    attempt: i64,
+    source: PrivateCaSignerClientError,
+) -> Result<AcmeFinalizeSignerResponse, PrivateAcmeSignerCallError> {
+    match private_acme_signer_call::finish_private_acme_signer_call(
+        pool,
+        admission_id,
+        attempt,
+        PrivateAcmeSignerCallOutcome::OutcomeUnknown(source.code().to_owned()),
+    )
+    .await
+    {
+        Ok(PrivateAcmeSignerCallState::OutcomeUnknown { .. }) => {
+            Err(PrivateAcmeSignerCallError::OutcomeUnknown {
+                admission_id: admission_id.to_owned(),
+                source,
+            })
+        }
+        Ok(state) => Err(persisted_unresolved(state, None)),
+        Err(error) => Err(PrivateAcmeSignerCallError::PersistedUnresolved {
+            admission_id: admission_id.to_owned(),
+            attempt,
+            state: "persistence_unknown",
+            source: Some(error),
+        }),
+    }
+}
+
+fn replay_saved_state(
+    state: PrivateAcmeSignerCallState,
+) -> Result<AcmeFinalizeSignerResponse, PrivateAcmeSignerCallError> {
+    match state {
+        PrivateAcmeSignerCallState::Completed {
+            admission_id,
+            result,
+            ..
+        } => Ok(AcmeFinalizeSignerResponse::Completed {
+            admission_id,
+            result,
+        }),
+        PrivateAcmeSignerCallState::Rejected {
+            admission_id, code, ..
+        } => Ok(AcmeFinalizeSignerResponse::Rejected { admission_id, code }),
+        unresolved => Err(persisted_unresolved(unresolved, None)),
+    }
+}
+
+fn persisted_unresolved(
+    state: PrivateAcmeSignerCallState,
+    source: Option<anyhow::Error>,
+) -> PrivateAcmeSignerCallError {
+    match state {
+        PrivateAcmeSignerCallState::InFlight {
+            admission_id,
+            attempt,
+        } => PrivateAcmeSignerCallError::PersistedUnresolved {
+            admission_id,
+            attempt,
+            state: "in_flight",
+            source,
+        },
+        PrivateAcmeSignerCallState::NotSent {
+            admission_id,
+            attempt,
+            ..
+        } => PrivateAcmeSignerCallError::PersistedUnresolved {
+            admission_id,
+            attempt,
+            state: "not_sent",
+            source,
+        },
+        PrivateAcmeSignerCallState::OutcomeUnknown {
+            admission_id,
+            attempt,
+            ..
+        } => PrivateAcmeSignerCallError::PersistedUnresolved {
+            admission_id,
+            attempt,
+            state: "outcome_unknown",
+            source,
+        },
+        PrivateAcmeSignerCallState::Completed {
+            admission_id,
+            attempt,
+            ..
+        } => PrivateAcmeSignerCallError::PersistedUnresolved {
+            admission_id,
+            attempt,
+            state: "completed",
+            source,
+        },
+        PrivateAcmeSignerCallState::Rejected {
+            admission_id,
+            attempt,
+            ..
+        } => PrivateAcmeSignerCallError::PersistedUnresolved {
+            admission_id,
+            attempt,
+            state: "rejected",
+            source,
+        },
     }
 }
 
