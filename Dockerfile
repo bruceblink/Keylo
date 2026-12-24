@@ -63,11 +63,10 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-# ---------- Empty runtime image ----------
-FROM scratch AS runtime
+# ---------- Backend-only runtime image ----------
+FROM scratch AS backend
 WORKDIR /app
 COPY --from=builder /runtime/ /
-COPY --from=web-builder /app/web/dist /app/web/dist
 ENV APP_ENV=production \
     ENVIRONMENT=production \
     SERVER_ADDR=0.0.0.0 \
@@ -77,3 +76,10 @@ ENV APP_ENV=production \
 EXPOSE 2345
 HEALTHCHECK --interval=10s --timeout=5s --retries=12 --start-period=20s CMD ["/app/keylo", "healthcheck"]
 ENTRYPOINT ["/app/keylo"]
+
+# Opt in to packaging the hosted browser pages and their static assets.
+FROM backend AS bundled
+COPY --from=web-builder /app/web/dist /app/web/dist
+
+# Keep existing --target runtime callers on the backend-only package.
+FROM backend AS runtime

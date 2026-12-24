@@ -1,6 +1,14 @@
 # Keylo 生产部署手册
 
-适用范围：单实例 Keylo、PostgreSQL、Redis，linux/amd64 scratch 镜像。本次 3.0 全新安装交付以本机 Docker Compose 验收为部署边界，不要求生产部署或历史数据迁移。当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)，已验收预发布版本为 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2)。rc.2 的已验收镜像 digest 为 `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`，Tag、GHCR、SBOM、provenance、Cosign、GitHub Release 和本机 Docker 全矩阵已有证据。原 `v3.0.0-rc.1` 发布准备已解除冻结、未发布；不得按原准备说明直接部署或创建 Tag。参见 [原候选版升级说明](UPGRADE_3_0_0_RC_1.md)，仅保留历史范围，新的版本须重新准备及验收。历史版本没有新规范的 Cosign 签名证据；新版本必须满足 [Release 规范](RELEASE_POLICY.md)。不承诺多实例滚动升级、arm64 或跨区域高可用。需要部署时先运行[生产部署前检查](DEPLOYMENT_PREFLIGHT.md)。
+适用范围是单实例 Keylo、PostgreSQL、Redis 和 linux/amd64 scratch 镜像。本次 3.0 全新安装以本机 Docker Compose 验收为部署边界。该交付不要求生产部署或历史数据迁移。
+
+当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。已验收的预发布版本为 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2)。rc.2 的已验收镜像 digest 为 `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`。Tag、GHCR、SBOM、provenance、Cosign、GitHub Release 和本机 Docker 验收均有记录。
+
+原 `v3.0.0-rc.1` 发布准备已解除冻结，且未发布。不要按原准备说明部署或创建 Tag。请参见[原候选版升级说明](UPGRADE_3_0_0_RC_1.md)。该说明只记录历史准备范围。新版本需要重新准备和验收。历史版本没有新规范的 Cosign 签名证据。新版本必须满足 [Release 规范](RELEASE_POLICY.md)。
+
+新镜像提供 `backend` 和 `bundled` 两种模式。默认的 `backend` 模式提供后端服务和 API。`bundled` 模式可选将 `/setup`、`/setup/admin` 和 `/setup/account` 所需的浏览器资源与后端一起打包。生产 Compose 使用已验收的镜像 digest，不在目标主机重新构建。
+
+本手册不承诺多实例滚动升级、arm64 或跨区域高可用。部署前请运行[生产部署前检查](DEPLOYMENT_PREFLIGHT.md)。
 
 ## 1. 选择发布产物
 
@@ -55,6 +63,10 @@ docker compose -f docker-compose.yml -f compose.release.yml up -d --no-build --w
 docker compose -f docker-compose.yml -f compose.release.yml ps
 docker compose -f docker-compose.yml -f compose.release.yml logs --tail=100 keylo
 ```
+
+基础 Compose 的 `keylo` 和 `keylo-migrate` 服务都读取 `KEYLO_PACKAGE_MODE`。未设置时，两者都使用 `backend`。设置为 `bundled` 时，两者都会使用包含前端页面的 `bundled` 目标。
+
+Release 工作流默认构建 `backend`。维护者可设置仓库变量 `KEYLO_PACKAGE_MODE=bundled`，也可在手动运行时选择 `bundled`。工作流会导出候选镜像 rootfs，并核对实际内容是否符合所选模式。Release 记录该模式。生产覆盖配置会移除 `build`，部署已有 digest 时不需要设置此变量。
 
 启动顺序由 Compose 固定。`postgres` 首次初始化时创建 `keylo_migrator` 和非管理性的 `keylo_runtime`。`keylo-migrate` 使用 `keylo_migrator` 执行 SQLx 迁移、初始化数据并授予运行身份的当前 DML 权限。`keylo` 设置 `RUN_DATABASE_MIGRATIONS=false`，只用 `keylo_runtime` 检查迁移账本并运行服务。不要单独启动 `keylo`，也不要把运行服务改回迁移身份。
 

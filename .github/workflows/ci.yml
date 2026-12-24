@@ -292,17 +292,37 @@ jobs:
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3
 
-    - name: Validate production Compose and image
+    - name: Test package mode rootfs verifier
+      run: python3 scripts/test_package_mode.py
+
+    - name: Build default backend image
       uses: docker/build-push-action@v6
       with:
         context: .
-        target: runtime
         platforms: linux/amd64
         tags: keylo-ci:compose-check
         load: true
         push: false
         cache-from: type=gha,scope=keylo-runtime-amd64
         cache-to: type=gha,scope=keylo-runtime-amd64,mode=max,ignore-error=true
+
+    - name: Verify default backend image contents
+      run: python3 scripts/verify_package_mode.py --image keylo-ci:compose-check --mode backend
+
+    - name: Build optional bundled image
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        target: bundled
+        platforms: linux/amd64
+        tags: keylo-ci:bundled-check
+        load: true
+        push: false
+        cache-from: type=gha,scope=keylo-runtime-amd64
+        cache-to: type=gha,scope=keylo-bundled-amd64,mode=max,ignore-error=true
+
+    - name: Verify bundled image contents
+      run: python3 scripts/verify_package_mode.py --image keylo-ci:bundled-check --mode bundled
 
     - name: Verify production Compose startup and restart
       timeout-minutes: 15

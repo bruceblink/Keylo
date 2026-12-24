@@ -539,12 +539,32 @@ docker pull ghcr.io/bruceblink/keylo:v2.2.0
 ### 本地构建镜像
 
 ```bash
-docker build -t keylo:latest .
+docker build -t keylo:backend .
+docker build --target bundled -t keylo:bundled .
 ```
 
-Rust 1.100.1 和 Node.js 24 构建阶段统一使用 Debian 13（Trixie）稳定版。Rust 按容器原生架构编译为 musl 静态可执行文件；镜像构建检查编译器版本与 ELF 动态依赖。当前 Release 工作流与 CI 镜像验收目标均为 linux/amd64；arm64 构建路径不等于已验收的发布支持。
+默认目标是 `backend`。该模式只构建 Keylo 后端，不运行 npm，也不把 `web/dist` 放入镜像。`bundled` 是可选目标，会把前端页面和静态资源放入同一个镜像。`--target runtime` 仍然可用，并指向 `backend`。
 
-运行阶段使用 `scratch`，仅复制 Keylo 可执行文件、CA 信任根、UTC 时区信息、必需目录和 `web/dist` 前端资源。不安装 Shell、OpenSSL、curl 或包管理器。容器内健康检查执行 `/app/keylo healthcheck`，以本机 `/readyz` 返回 HTTP 200 为成功条件。排障使用宿主机的 `docker compose logs keylo`、`docker inspect` 与 HTTP 探针，不依赖进入容器执行 Shell。
+Rust 1.100.1 构建阶段使用 Debian 13（Trixie）稳定版。Node.js 24 只用于 `bundled` 目标。`Dockerfile-local` 提供相同的 `backend`、`bundled` 和 `runtime` 目标。Rust 按容器原生架构编译为 musl 静态可执行文件。镜像构建会检查编译器版本和 ELF 动态依赖。当前 Release 工作流和 CI 镜像验收目标均为 linux/amd64。arm64 构建不代表已验收的发布支持。
+
+默认的 `backend` 镜像提供 Keylo 后端服务和 API。它还会处理 `/setup`、`/setup/admin` 和 `/setup/account` 请求。这些页面会显示前端未构建提示。需要浏览器页面和静态资源时，可选 `bundled` 模式，将它们与后端一起打包。
+
+Docker Compose 的本地构建默认使用 `backend`。要构建合并镜像，请设置同一个模式变量，让 `keylo` 和 `keylo-migrate` 使用同一目标：
+
+```bash
+KEYLO_PACKAGE_MODE=bundled docker compose up -d --build
+```
+
+Buildx 可导出根文件系统 tar 或 Docker 镜像 tar。根文件系统 tar 可用于检查、传输或归档。Docker 镜像 tar 可通过 `docker load` 导入本机镜像库：
+
+```bash
+docker buildx build --target backend --output type=tar,dest=keylo-backend-rootfs.tar .
+docker buildx build --target bundled --output type=tar,dest=keylo-bundled-rootfs.tar .
+docker buildx build --target backend -t keylo:backend --output type=docker,dest=keylo-backend-image.tar .
+docker buildx build --target bundled -t keylo:bundled --output type=docker,dest=keylo-bundled-image.tar .
+```
+
+运行阶段使用 `scratch`，不安装 Shell、OpenSSL、curl 或包管理器。容器内健康检查执行 `/app/keylo healthcheck`，以本机 `/readyz` 返回 HTTP 200 为成功条件。排障使用宿主机的 `docker compose logs keylo`、`docker inspect` 与 HTTP 探针，不依赖进入容器执行 Shell。
 
 JWT 密钥、加密凭据、数据库及日志仍通过原有挂载和服务提供，不写入运行镜像。完整生产 Compose 启动及重启测试由 CI 验收。
 

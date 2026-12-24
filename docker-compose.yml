@@ -60,6 +60,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: ${KEYLO_PACKAGE_MODE:-backend}
     image: keylo-local:dev
     container_name: keylo-service
     restart: unless-stopped
@@ -125,6 +126,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: ${KEYLO_PACKAGE_MODE:-backend}
     image: keylo-local:dev
     container_name: keylo-migrate
     restart: "no"

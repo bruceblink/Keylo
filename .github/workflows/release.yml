@@ -14,6 +14,14 @@ on:
         description: Existing candidate image tag to verify and recover without rebuilding
         required: false
         type: string
+      package_mode:
+        description: Package mode to build or verify for this release
+        required: false
+        type: choice
+        options:
+          - backend
+          - bundled
+        default: backend
 
 concurrency:
   group: keylo-release
@@ -54,6 +62,18 @@ jobs:
           else
             python3 scripts/release_gate.py "$RELEASE_TAG"
           fi
+
+      - name: Select and validate package mode
+        id: package
+        env:
+          PACKAGE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.package_mode || vars.KEYLO_PACKAGE_MODE || 'backend' }}
+        run: |
+          set -euo pipefail
+          case "$PACKAGE_MODE" in
+            backend|bundled) ;;
+            *) echo "::error::KEYLO_PACKAGE_MODE must be backend or bundled"; exit 1 ;;
+          esac
+          echo "mode=$PACKAGE_MODE" >> "$GITHUB_OUTPUT"
 
       - name: Derive image coordinates
         id: image
@@ -102,7 +122,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
-          target: runtime
+          target: ${{ steps.package.outputs.mode }}
           push: true
           platforms: linux/amd64
           tags: ${{ steps.image.outputs.candidate }}
@@ -139,17 +159,30 @@ jobs:
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
+      - name: Select package mode verifier
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            git show "$GITHUB_SHA:scripts/verify_package_mode.py" > "$RUNNER_TEMP/verify_package_mode.py"
+          else
+            cp scripts/verify_package_mode.py "$RUNNER_TEMP/verify_package_mode.py"
+          fi
+
       - name: Verify exact candidate digest and production Compose
         timeout-minutes: 20
         env:
           IMAGE: ${{ steps.image.outputs.image }}
           DIGEST: ${{ steps.candidate.outputs.digest }}
           VERSION: ${{ steps.version.outputs.version }}
+          PACKAGE_MODE: ${{ steps.package.outputs.mode }}
         run: |
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           ref="$IMAGE@$DIGEST"
           docker pull --platform linux/amd64 "$ref"
+          python3 "$RUNNER_TEMP/verify_package_mode.py" --image "$ref" --mode "$PACKAGE_MODE"
           test "$(docker run --rm "$ref" --version)" = "keylo $VERSION"
           docker buildx imagetools inspect --raw "$ref" | jq -e '.manifests | map(select(.platform.os == "linux" and .platform.architecture == "amd64")) | length == 1'
           docker buildx imagetools inspect --format '{{json .SBOM}}' "$ref" > "$RUNNER_TEMP/keylo-sbom.json"
@@ -253,6 +286,7 @@ jobs:
           CI_RUN: ${{ steps.version.outputs.ci_run }}
           IMAGE: ${{ steps.image.outputs.image }}
           DIGEST: ${{ steps.candidate.outputs.digest }}
+          PACKAGE_MODE: ${{ steps.package.outputs.mode }}
         run: |
           set -euo pipefail
           python3 .github/scripts/generate_release_notes.py --tag "$TAG" --output release-notes.md
@@ -264,6 +298,7 @@ jobs:
             printf -- '- Main CI: https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$CI_RUN"
             printf -- '- Release run: https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
             printf -- '- Image: %s@%s (linux/amd64)\n' "$IMAGE" "$DIGEST"
+            printf -- '- Package mode: %s\n' "$PACKAGE_MODE"
             printf -- '- Git tag signature status: %s\n' "$git_tag_signature"
             printf -- '- Cosign identity: https://github.com/%s/.github/workflows/release.yml@refs/tags/%s\n' "$GITHUB_REPOSITORY" "$TAG"
             printf -- '- Artifact manifest asset: keylo-artifact-manifest.json\n'
@@ -289,11 +324,12 @@ jobs:
           IMAGE: ${{ steps.image.outputs.image }}
           DIGEST: ${{ steps.candidate.outputs.digest }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          PACKAGE_MODE: ${{ steps.package.outputs.mode }}
         run: |
           set -euo pipefail
-          gh release view "$TAG" --json tagName,isDraft,isPrerelease,body,assets,url | jq -e --arg tag "$TAG" --arg sha "$SHA" --arg image "$IMAGE@$DIGEST" --argjson pre "$PRERELEASE" '
+          gh release view "$TAG" --json tagName,isDraft,isPrerelease,body,assets,url | jq -e --arg tag "$TAG" --arg sha "$SHA" --arg image "$IMAGE@$DIGEST" --arg package "$PACKAGE_MODE" --argjson pre "$PRERELEASE" '
             .tagName == $tag and .isDraft == false and .isPrerelease == $pre and
-            (.body | contains($sha) and contains($image)) and
+            (.body | contains($sha) and contains($image) and contains("Package mode: " + $package)) and
             ([.assets[].name] | sort == ["keylo-artifact-manifest.json","keylo-provenance.json","keylo-sbom.json","keylo-signature.json"])'
           actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$TAG" | jq -er '.digest')
           test "$actual" = "$DIGEST"
