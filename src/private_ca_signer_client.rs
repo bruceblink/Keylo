@@ -1,9 +1,9 @@
-//! Typed client boundary for the metadata-only private CA signer IPC.
+//! Typed client boundary for the private CA signer IPC.
 //!
-//! The client delegates the Unix socket exchange and timeout to
-//! [`private_ca_signer_ipc::sign_once_with_timeout`]. It only accepts the
-//! already validated metadata request/result types, and never reads, stores or
-//! forwards CSR, certificate, PEM, private-key or credential material.
+//! The legacy signer path exchanges bounded certificate metadata. The D3-C
+//! path sends verified CSR DER only to the UID-checked independent CA process
+//! and reads back bound receipt and public certificate data. Keylo does not
+//! persist CSR bytes or CA private keys.
 
 use std::{
     error::Error,
@@ -12,6 +12,8 @@ use std::{
     time::Duration,
 };
 
+#[cfg(unix)]
+use crate::private_acme_certificate_signer::AcmeFinalizeSignedArtifact;
 use crate::private_acme_signer::{AcmeFinalizeSignerPolicy, AcmeFinalizeSignerResponse};
 #[cfg(unix)]
 use crate::private_acme_signer_ipc::{self, AcmeFinalizeSignerResultLookup};
@@ -85,7 +87,7 @@ impl Error for PrivateCaSignerClientError {
     }
 }
 
-/// A configured, metadata-only signer IPC client.
+/// A configured client for the legacy and D3-C restricted signer protocols.
 #[derive(Clone, Debug)]
 pub struct PrivateCaSignerClient {
     socket_path: PathBuf,
@@ -207,6 +209,73 @@ impl PrivateCaSignerClient {
             &self.socket_path,
             policy,
             attempt,
+            expected_uid,
+            self.timeout,
+        )
+        .await
+        .map_err(classify_ipc_error)
+    }
+
+    /// Read the D3-C CA process receipt after an uncertain issue response.
+    #[cfg(unix)]
+    pub(crate) async fn query_acme_certificate_result(
+        &self,
+        policy: &AcmeFinalizeSignerPolicy,
+        attempt: i64,
+    ) -> Result<AcmeFinalizeSignerResultLookup, PrivateCaSignerClientError> {
+        let expected_uid = self.peer_uid.ok_or(PrivateCaSignerClientError::Protocol(
+            SignerIpcError::PeerIdentityAllowlistEmpty,
+        ))?;
+        crate::private_acme_certificate_signer_ipc::query_acme_certificate_result_once_for_user(
+            &self.socket_path,
+            policy,
+            attempt,
+            expected_uid,
+            self.timeout,
+        )
+        .await
+        .map_err(classify_ipc_error)
+    }
+
+    /// Issue one admission-bound ACME CSR in the D3-C restricted operation.
+    #[cfg(unix)]
+    pub(crate) async fn issue_acme_certificate(
+        &self,
+        policy: &AcmeFinalizeSignerPolicy,
+        attempt: i64,
+        csr_der: &[u8],
+    ) -> Result<AcmeFinalizeSignerResponse, PrivateCaSignerClientError> {
+        let expected_uid = self.peer_uid.ok_or(PrivateCaSignerClientError::Protocol(
+            SignerIpcError::PeerIdentityAllowlistEmpty,
+        ))?;
+        crate::private_acme_certificate_signer_ipc::issue_acme_certificate_once_for_user(
+            &self.socket_path,
+            policy,
+            attempt,
+            csr_der,
+            expected_uid,
+            self.timeout,
+        )
+        .await
+        .map_err(classify_ipc_error)
+    }
+
+    /// Retrieve only the public certificate artifact bound to a saved receipt.
+    #[cfg(unix)]
+    pub(crate) async fn query_acme_certificate_artifact(
+        &self,
+        policy: &AcmeFinalizeSignerPolicy,
+        attempt: i64,
+        receipt_leaf_sha256: &str,
+    ) -> Result<Option<AcmeFinalizeSignedArtifact>, PrivateCaSignerClientError> {
+        let expected_uid = self.peer_uid.ok_or(PrivateCaSignerClientError::Protocol(
+            SignerIpcError::PeerIdentityAllowlistEmpty,
+        ))?;
+        crate::private_acme_certificate_signer_ipc::query_acme_certificate_artifact_once_for_user(
+            &self.socket_path,
+            policy,
+            attempt,
+            receipt_leaf_sha256,
             expected_uid,
             self.timeout,
         )

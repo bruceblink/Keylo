@@ -39,6 +39,8 @@ pub mod mtls_trust_bundle_server;
 pub mod operation_pdp;
 pub mod private_acme;
 pub mod private_acme_certificate;
+pub mod private_acme_certificate_signer;
+pub mod private_acme_certificate_signer_ipc;
 pub mod private_acme_finalize;
 pub mod private_acme_signer;
 #[cfg(unix)]

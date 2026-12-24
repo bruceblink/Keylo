@@ -58,15 +58,19 @@ pub async fn directory(
         )
         .await;
     }
-    Json(json!({
+    let mut directory = json!({
         "newNonce": config.new_nonce_url(),
         "newAccount": config.new_account_url(),
         "meta": {
             "externalAccountRequired": false,
             "keyloPhase": "account-nonce-only"
         }
-    }))
-    .into_response()
+    });
+    if config.issuance().is_some() {
+        directory["newOrder"] = json!(config.new_order_url());
+        directory["meta"]["keyloPhase"] = json!("dns01-issuance-enabled");
+    }
+    Json(directory).into_response()
 }
 
 pub async fn new_nonce_get(

@@ -19,6 +19,10 @@ use crate::models::{
     UpdatePrivateAcmeAccountParams,
 };
 
+#[path = "private_acme_certificates.rs"]
+mod certificates;
+pub use certificates::{get_private_acme_certificate, record_private_acme_certificate};
+
 const PRIVATE_ACME_ACCOUNT_COLUMNS: &str =
     "id, tenant_id, organization_id, trust_domain_id, key_thumbprint, public_jwk, contacts, \
      terms_of_service_agreed, status, created_at, updated_at";

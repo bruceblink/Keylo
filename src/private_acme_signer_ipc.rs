@@ -22,8 +22,8 @@ use crate::{
 mod result_query;
 pub use result_query::serve_acme_finalize_result_query_one_for_user;
 pub(crate) use result_query::{
-    query_acme_finalize_result_once_for_user, AcmeFinalizeSignerResultLookup,
-    VerifiedAcmeFinalizeSignerResult,
+    certificate_result_lookup, query_acme_finalize_result_once_for_user,
+    AcmeFinalizeSignerResultLookup, VerifiedAcmeFinalizeSignerResult,
 };
 
 /// The largest serialized admission request allowed by the order schema.

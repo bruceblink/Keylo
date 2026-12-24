@@ -7,7 +7,7 @@
 use crate::config::KeyloMode;
 use anyhow::{bail, ensure, Result};
 use http::{HeaderMap, Uri};
-use std::{env, fmt};
+use std::{env, fmt, path::PathBuf, sync::Arc};
 use url::Url;
 
 #[doc(hidden)]
@@ -25,12 +25,82 @@ pub const PRIVATE_ACME_CHALLENGE_PATH: &str = "/acme/challenge/";
 const PRIVATE_ACME_ENABLED_ENV: &str = "KEYLO_PRIVATE_ACME_ENABLED";
 const PRIVATE_ACME_DIRECTORY_ENV: &str = "KEYLO_PRIVATE_ACME_DIRECTORY_URL";
 const PRIVATE_ACME_TRUST_DOMAIN_ENV: &str = "KEYLO_PRIVATE_ACME_TRUST_DOMAIN_ID";
+const PRIVATE_ACME_ISSUANCE_ENABLED_ENV: &str = "KEYLO_PRIVATE_ACME_ISSUANCE_ENABLED";
 
 #[derive(Clone)]
 pub struct PrivateAcmeServiceConfig {
     directory_url: String,
     origin: String,
     trust_domain_id: String,
+    issuance: Option<Arc<PrivateAcmeIssuanceConfig>>,
+}
+
+/// One server-selected issuer and protected CA process for ACME issuance.
+#[derive(Clone, Debug)]
+pub struct PrivateAcmeIssuanceConfig {
+    signer_socket: PathBuf,
+    signer_uid: u32,
+    issuer_provider_id: String,
+    issuer_root_sha256: String,
+    dns_verifier: dns01::Dns01Verifier,
+}
+
+impl PrivateAcmeIssuanceConfig {
+    pub fn new(
+        signer_socket: PathBuf,
+        signer_uid: u32,
+        issuer_provider_id: &str,
+        issuer_root_sha256: &str,
+        dns_resolver: std::net::SocketAddr,
+    ) -> Result<Self> {
+        let issuer_provider_id = issuer_provider_id.trim();
+        ensure!(
+            !signer_socket.as_os_str().is_empty() && signer_socket.is_absolute(),
+            "private_acme_signer_socket_invalid"
+        );
+        ensure!(
+            !issuer_provider_id.is_empty()
+                && issuer_provider_id.len() <= 255
+                && !issuer_provider_id.chars().any(char::is_control),
+            "private_acme_issuer_provider_invalid"
+        );
+        ensure!(
+            issuer_root_sha256.len() == 64
+                && issuer_root_sha256
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()),
+            "private_acme_issuer_root_digest_invalid"
+        );
+        let dns_verifier = dns01::Dns01Verifier::new(dns_resolver)
+            .map_err(|_| anyhow::anyhow!("private_acme_dns_resolver_invalid"))?;
+        Ok(Self {
+            signer_socket,
+            signer_uid,
+            issuer_provider_id: issuer_provider_id.to_owned(),
+            issuer_root_sha256: issuer_root_sha256.to_owned(),
+            dns_verifier,
+        })
+    }
+
+    pub fn signer_socket(&self) -> &std::path::Path {
+        &self.signer_socket
+    }
+
+    pub const fn signer_uid(&self) -> u32 {
+        self.signer_uid
+    }
+
+    pub fn issuer_provider_id(&self) -> &str {
+        &self.issuer_provider_id
+    }
+
+    pub fn issuer_root_sha256(&self) -> &str {
+        &self.issuer_root_sha256
+    }
+
+    pub(crate) const fn dns_verifier(&self) -> dns01::Dns01Verifier {
+        self.dns_verifier
+    }
 }
 
 impl PrivateAcmeServiceConfig {
@@ -43,12 +113,28 @@ impl PrivateAcmeServiceConfig {
         };
         let directory_url = env::var(PRIVATE_ACME_DIRECTORY_ENV).ok();
         let trust_domain_id = env::var(PRIVATE_ACME_TRUST_DOMAIN_ENV).ok();
-        Self::from_values(
+        let mut config = Self::from_values(
             enabled,
             mode,
             directory_url.as_deref(),
             trust_domain_id.as_deref(),
-        )
+        )?;
+        let issuance_enabled = match env::var(PRIVATE_ACME_ISSUANCE_ENABLED_ENV) {
+            Ok(value) => parse_enabled_value(Some(&value))?,
+            Err(env::VarError::NotPresent) => false,
+            Err(_) => bail!("KEYLO_PRIVATE_ACME_ISSUANCE_ENABLED must be valid UTF-8"),
+        };
+        if issuance_enabled {
+            ensure!(
+                matches!(mode, KeyloMode::StandalonePki),
+                "KEYLO_PRIVATE_ACME_ISSUANCE_ENABLED requires KEYLO_MODE=standalone-pki"
+            );
+            let service = config
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("KEYLO_PRIVATE_ACME_ENABLED is required"))?;
+            service.issuance = Some(Arc::new(issuance_config_from_environment()?));
+        }
+        Ok(config)
     }
 
     /// Reject enabling the ACME service when the public listener is plaintext.
@@ -92,6 +178,7 @@ impl PrivateAcmeServiceConfig {
             directory_url: directory.as_str().to_owned(),
             origin: directory.origin().ascii_serialization(),
             trust_domain_id: trust_domain_id.to_owned(),
+            issuance: None,
         })
     }
 
@@ -125,6 +212,15 @@ impl PrivateAcmeServiceConfig {
         &self.trust_domain_id
     }
 
+    pub fn with_issuance(mut self, issuance: PrivateAcmeIssuanceConfig) -> Self {
+        self.issuance = Some(Arc::new(issuance));
+        self
+    }
+
+    pub(crate) fn issuance(&self) -> Option<&PrivateAcmeIssuanceConfig> {
+        self.issuance.as_deref()
+    }
+
     pub(crate) fn new_nonce_url(&self) -> String {
         format!("{}{}", self.origin, PRIVATE_ACME_NEW_NONCE_PATH)
     }
@@ -155,6 +251,20 @@ impl PrivateAcmeServiceConfig {
         format!("{}{PRIVATE_ACME_ORDER_PATH}{order_id}", self.origin)
     }
 
+    pub(crate) fn finalize_url(&self, order_id: &str) -> String {
+        format!(
+            "{}{PRIVATE_ACME_ORDER_PATH}{order_id}/finalize",
+            self.origin
+        )
+    }
+
+    pub(crate) fn certificate_url(&self, order_id: &str) -> String {
+        format!(
+            "{}{PRIVATE_ACME_ORDER_PATH}{order_id}/certificate",
+            self.origin
+        )
+    }
+
     pub(crate) fn authorization_url(&self, order_id: &str, dns_name: &str) -> String {
         format!(
             "{}{PRIVATE_ACME_AUTHORIZATION_PATH}{order_id}/{dns_name}",
@@ -183,6 +293,28 @@ impl PrivateAcmeServiceConfig {
     pub(crate) fn request_path_matches(uri: &Uri, path: &str) -> bool {
         uri.path() == path && uri.query().is_none()
     }
+}
+
+fn issuance_config_from_environment() -> Result<PrivateAcmeIssuanceConfig> {
+    let required = |name: &str| -> Result<String> {
+        env::var(name).map_err(|_| anyhow::anyhow!("{name} is required for ACME issuance"))
+    };
+    let signer_socket = PathBuf::from(required("KEYLO_PRIVATE_ACME_SIGNER_SOCKET")?);
+    let signer_uid = required("KEYLO_PRIVATE_ACME_SIGNER_UID")?
+        .parse::<u32>()
+        .map_err(|_| anyhow::anyhow!("KEYLO_PRIVATE_ACME_SIGNER_UID is invalid"))?;
+    let issuer_provider_id = required("KEYLO_PRIVATE_ACME_ISSUER_PROVIDER_ID")?;
+    let issuer_root_sha256 = required("KEYLO_PRIVATE_ACME_ISSUER_ROOT_SHA256")?;
+    let dns_resolver = required("KEYLO_PRIVATE_ACME_DNS_RESOLVER")?
+        .parse::<std::net::SocketAddr>()
+        .map_err(|_| anyhow::anyhow!("KEYLO_PRIVATE_ACME_DNS_RESOLVER is invalid"))?;
+    PrivateAcmeIssuanceConfig::new(
+        signer_socket,
+        signer_uid,
+        &issuer_provider_id,
+        &issuer_root_sha256,
+        dns_resolver,
+    )
 }
 
 impl fmt::Debug for PrivateAcmeServiceConfig {

@@ -17,6 +17,8 @@ pub mod post;
 pub mod private_acme;
 pub mod private_acme_admin;
 mod private_acme_auth;
+pub mod private_acme_finalize_order;
+mod private_acme_finalize_signing;
 pub mod private_acme_order;
 mod private_acme_order_auth;
 mod private_acme_order_responses;

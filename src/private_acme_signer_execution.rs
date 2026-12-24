@@ -14,11 +14,14 @@ use crate::{
     private_ca_signer_ipc::SignerIpcError,
 };
 
+#[cfg(unix)]
+use crate::private_acme_signer::AcmeFinalizeSignerPolicy;
+
 #[path = "private_acme_signer_recovery.rs"]
 mod recovery;
 pub use recovery::{
-    recover_acme_finalize_signer_result, AcmeFinalizeSignerRecoveryResult,
-    PrivateAcmeSignerRecoveryError,
+    recover_acme_finalize_certificate_result, recover_acme_finalize_signer_result,
+    AcmeFinalizeSignerRecoveryResult, PrivateAcmeSignerRecoveryError,
 };
 
 /// Errors for one ACME signer call. The stable admission ID remains available
@@ -32,6 +35,7 @@ pub enum PrivateAcmeSignerCallError {
     },
     OutcomeUnknown {
         admission_id: String,
+        attempt: i64,
         source: PrivateCaSignerClientError,
     },
     PersistedUnresolved {
@@ -40,6 +44,14 @@ pub enum PrivateAcmeSignerCallError {
         state: &'static str,
         source: Option<anyhow::Error>,
     },
+}
+
+/// A receipt returned only after the durable call state accepted the signer result.
+#[cfg(unix)]
+pub(crate) struct PrivateAcmeCertificateIssue {
+    pub(crate) policy: AcmeFinalizeSignerPolicy,
+    pub(crate) attempt: i64,
+    pub(crate) response: AcmeFinalizeSignerResponse,
 }
 
 impl PrivateAcmeSignerCallError {
@@ -65,6 +77,15 @@ impl PrivateAcmeSignerCallError {
             Self::NotSent { admission_id, .. }
             | Self::OutcomeUnknown { admission_id, .. }
             | Self::PersistedUnresolved { admission_id, .. } => Some(admission_id),
+        }
+    }
+
+    pub fn attempt(&self) -> Option<i64> {
+        match self {
+            Self::OutcomeUnknown { attempt, .. } | Self::PersistedUnresolved { attempt, .. } => {
+                Some(*attempt)
+            }
+            _ => None,
         }
     }
 }
@@ -111,6 +132,116 @@ pub async fn execute_acme_finalize_signing(
         PrivateAcmeSignerCallClaim::Start { policy, attempt } => {
             sign_claimed_call(pool, client, *policy, attempt).await
         }
+    }
+}
+
+/// Run one D3-C issue operation through the same durable call slot as D3-B.
+#[cfg(unix)]
+pub(crate) async fn execute_acme_finalize_certificate_issuance(
+    pool: &PgPool,
+    trust_domain_id: &str,
+    account_id: &str,
+    order_id: &str,
+    csr: &VerifiedAcmeFinalizeCsr,
+    csr_der: &[u8],
+    client: &PrivateCaSignerClient,
+) -> Result<PrivateAcmeCertificateIssue, PrivateAcmeSignerCallError> {
+    let claim = private_acme_signer_call::claim_private_acme_signer_call(
+        pool,
+        trust_domain_id,
+        account_id,
+        order_id,
+        csr,
+    )
+    .await
+    .map_err(PrivateAcmeSignerCallError::Admission)?;
+    match claim {
+        PrivateAcmeSignerCallClaim::Start { policy, attempt } => {
+            issue_claimed_certificate(pool, client, *policy, attempt, csr_der).await
+        }
+        PrivateAcmeSignerCallClaim::Existing(state) => {
+            let (admission_id, attempt, response) = match state {
+                PrivateAcmeSignerCallState::Completed {
+                    admission_id,
+                    attempt,
+                    result,
+                } => (
+                    admission_id.clone(),
+                    attempt,
+                    AcmeFinalizeSignerResponse::Completed {
+                        admission_id,
+                        result,
+                    },
+                ),
+                PrivateAcmeSignerCallState::Rejected {
+                    admission_id,
+                    attempt,
+                    code,
+                } => (
+                    admission_id.clone(),
+                    attempt,
+                    AcmeFinalizeSignerResponse::Rejected { admission_id, code },
+                ),
+                unresolved => return Err(persisted_unresolved(unresolved, None)),
+            };
+            let policy = crate::db::private_acme_finalize::prepare_private_acme_signer_policy(
+                pool,
+                trust_domain_id,
+                account_id,
+                order_id,
+                csr,
+            )
+            .await
+            .map_err(PrivateAcmeSignerCallError::Admission)?;
+            if policy.admission_id() != admission_id {
+                return Err(PrivateAcmeSignerCallError::Admission(anyhow::anyhow!(
+                    "private_acme_signer_replay_admission_mismatch"
+                )));
+            }
+            Ok(PrivateAcmeCertificateIssue {
+                policy,
+                attempt,
+                response,
+            })
+        }
+    }
+}
+
+#[cfg(unix)]
+async fn issue_claimed_certificate(
+    pool: &PgPool,
+    client: &PrivateCaSignerClient,
+    policy: crate::private_acme_signer::AcmeFinalizeSignerPolicy,
+    attempt: i64,
+    csr_der: &[u8],
+) -> Result<PrivateAcmeCertificateIssue, PrivateAcmeSignerCallError> {
+    let admission_id = policy.admission_id().to_owned();
+    match client
+        .issue_acme_certificate(&policy, attempt, csr_der)
+        .await
+    {
+        Ok(response) => {
+            let response = persist_response(pool, &admission_id, attempt, response).await?;
+            Ok(PrivateAcmeCertificateIssue {
+                policy,
+                attempt,
+                response,
+            })
+        }
+        Err(source) if definitely_not_sent(&source) => {
+            match persist_not_sent(pool, &admission_id, attempt, source).await {
+                Err(error) => Err(error),
+                Ok(_) => Err(PrivateAcmeSignerCallError::Admission(anyhow::anyhow!(
+                    "private_acme_signer_retry_state_invalid"
+                ))),
+            }
+        }
+        Err(source) => match persist_unknown(pool, &admission_id, attempt, source).await {
+            Err(error) => Err(error),
+            Ok(_) => Err(PrivateAcmeSignerCallError::Admission(anyhow::anyhow!(
+                "private_acme_signer_unknown_state_invalid"
+            ))),
+        },
     }
 }
 
@@ -205,6 +336,7 @@ async fn persist_unknown(
         Ok(PrivateAcmeSignerCallState::OutcomeUnknown { .. }) => {
             Err(PrivateAcmeSignerCallError::OutcomeUnknown {
                 admission_id: admission_id.to_owned(),
+                attempt,
                 source,
             })
         }

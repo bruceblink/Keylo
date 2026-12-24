@@ -33,6 +33,11 @@ pub const ACME_CERTIFICATE_CHAIN_MEDIA_TYPE: &str = "application/pem-certificate
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerifiedAcmeCertificateArtifact {
     chain_pem: Vec<u8>,
+    root_sha256: String,
+    leaf_sha256: String,
+    leaf_serial_number: String,
+    leaf_not_before: chrono::NaiveDateTime,
+    leaf_not_after: chrono::NaiveDateTime,
 }
 
 impl VerifiedAcmeCertificateArtifact {
@@ -44,6 +49,26 @@ impl VerifiedAcmeCertificateArtifact {
     /// Return the media type for this response body.
     pub fn content_type(&self) -> &'static str {
         ACME_CERTIFICATE_CHAIN_MEDIA_TYPE
+    }
+
+    pub fn root_sha256(&self) -> &str {
+        &self.root_sha256
+    }
+
+    pub fn leaf_sha256(&self) -> &str {
+        &self.leaf_sha256
+    }
+
+    pub fn leaf_serial_number(&self) -> &str {
+        &self.leaf_serial_number
+    }
+
+    pub fn leaf_not_before(&self) -> chrono::NaiveDateTime {
+        self.leaf_not_before
+    }
+
+    pub fn leaf_not_after(&self) -> chrono::NaiveDateTime {
+        self.leaf_not_after
     }
 }
 
@@ -83,11 +108,27 @@ pub fn verify_acme_certificate_artifact(
     validate_leaf_usages(leaf, csr)?;
     verify_server_path(chain, &order_names[0])?;
 
+    let leaf = certificates.last().expect("chain length checked");
+    let leaf_not_before = as_naive_utc(leaf.validity.not_before.timestamp())?;
+    let leaf_not_after = as_naive_utc(leaf.validity.not_after.timestamp())?;
     let mut chain_pem = Vec::new();
     for der in chain.iter().rev() {
         append_certificate_pem(&mut chain_pem, der);
     }
-    Ok(VerifiedAcmeCertificateArtifact { chain_pem })
+    Ok(VerifiedAcmeCertificateArtifact {
+        chain_pem,
+        root_sha256: digest(chain[0]),
+        leaf_sha256: digest(chain[chain.len() - 1]),
+        leaf_serial_number: leaf.tbs_certificate.raw_serial_as_string(),
+        leaf_not_before,
+        leaf_not_after,
+    })
+}
+
+fn as_naive_utc(timestamp: i64) -> Result<chrono::NaiveDateTime> {
+    chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0)
+        .map(|value| value.naive_utc())
+        .context("private_acme_certificate_validity")
 }
 
 fn digest(der: &[u8]) -> String {

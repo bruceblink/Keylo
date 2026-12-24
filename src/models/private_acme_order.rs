@@ -6,6 +6,7 @@ use sqlx::FromRow;
 pub const PRIVATE_ACME_ORDER_STATUS_PENDING: &str = "pending";
 pub const PRIVATE_ACME_ORDER_STATUS_READY: &str = "ready";
 pub const PRIVATE_ACME_ORDER_STATUS_INVALID: &str = "invalid";
+pub const PRIVATE_ACME_ORDER_STATUS_VALID: &str = "valid";
 pub const PRIVATE_ACME_AUTHORIZATION_STATUS_PENDING: &str = "pending";
 pub const PRIVATE_ACME_AUTHORIZATION_STATUS_VALID: &str = "valid";
 pub const PRIVATE_ACME_AUTHORIZATION_STATUS_INVALID: &str = "invalid";
@@ -103,6 +104,49 @@ pub struct PrivateAcmeFinalizeAdmission {
     pub request_sha256: String,
     pub public_key_sha256: String,
     pub created_at: NaiveDateTime,
+}
+
+/// Public certificate chain committed after issuer, CSR and signer receipt checks.
+#[derive(Debug, Clone, sqlx::FromRow, PartialEq, Eq)]
+pub struct PrivateAcmeCertificate {
+    pub admission_id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub trust_domain_id: String,
+    pub account_id: String,
+    pub order_id: String,
+    pub issuer_provider_id: String,
+    pub attempt: i64,
+    pub request_sha256: String,
+    pub public_key_sha256: String,
+    pub policy_sha256: String,
+    pub issuer_root_sha256: String,
+    pub certificate_sha256: String,
+    pub serial_number: String,
+    pub chain_pem: String,
+    pub not_before: NaiveDateTime,
+    pub not_after: NaiveDateTime,
+    pub created_at: NaiveDateTime,
+}
+
+/// Server-derived metadata for one verified ACME certificate artifact.
+#[derive(Clone, Copy)]
+pub struct RecordPrivateAcmeCertificateParams<'a> {
+    pub trust_domain_id: &'a str,
+    pub account_id: &'a str,
+    pub order_id: &'a str,
+    pub admission_id: &'a str,
+    pub attempt: i64,
+    pub issuer_provider_id: &'a str,
+    pub request_sha256: &'a str,
+    pub public_key_sha256: &'a str,
+    pub policy_sha256: &'a str,
+    pub issuer_root_sha256: &'a str,
+    pub certificate_sha256: &'a str,
+    pub serial_number: &'a str,
+    pub chain_pem: &'a str,
+    pub not_before: NaiveDateTime,
+    pub not_after: NaiveDateTime,
 }
 
 #[derive(Clone, Copy)]

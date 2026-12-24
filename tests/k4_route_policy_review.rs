@@ -57,7 +57,7 @@ fn route_policy_review_has_expected_metadata_and_count() {
 
     assert_eq!(policy.schema_version, 1);
     assert_eq!(policy.status, "review_required");
-    assert_eq!(policy.entry_count, 308);
+    assert_eq!(policy.entry_count, 314);
     assert_eq!(policy.entries.len(), policy.entry_count);
 }
 
@@ -65,7 +65,7 @@ fn route_policy_review_has_expected_metadata_and_count() {
 fn route_policy_review_covers_every_source_identity_once() {
     let inventory = inventory();
     let policy = policy_review();
-    assert_eq!(inventory.entries.len(), 308);
+    assert_eq!(inventory.entries.len(), 314);
 
     let expected = inventory
         .entries
@@ -109,7 +109,7 @@ fn route_policy_review_entries_are_explicit_review_placeholders() {
             | ("src/routes/private_ca.rs", 14 | 26 | 30 | 34 | 42 | 46 | 54 | 62 | 70 | 78 | 82) => {
                 "POST"
             }
-            ("src/routes/private_acme.rs", 15 | 16) => "POST",
+            ("src/routes/private_acme.rs", 19 | 20 | 26 | 27 | 31 | 35 | 39 | 43) => "POST",
             ("src/routes/private_acme_admin.rs", 11) => "POST",
             ("src/routes/private_acme_admin.rs", 15) => "GET",
             ("src/routes/private_ca.rs", 18 | 22 | 38 | 50 | 58 | 66 | 74) => "GET",

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 308,
+  "route_declaration_count": 314,
   "entries": [
     {
       "source_path": "src/routes/abac.rs",
@@ -564,6 +564,31 @@
       "declaration_text": ".route("
     },
     {
+      "source_path": "src/routes/machine_workload.rs",
+      "line_number": 51,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine_workload.rs",
+      "line_number": 55,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine_workload.rs",
+      "line_number": 59,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine_workload.rs",
+      "line_number": 63,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/machine_workload.rs",
+      "line_number": 67,
+      "declaration_text": ".route(\"/v1/machine/bound-resource\", get(machine_bound_resource))"
+    },
+    {
       "source_path": "src/routes/menu.rs",
       "line_number": 8,
       "declaration_text": "Router::new().route(\"/v1/user/menus\", get(list_my_menus))"
@@ -1004,6 +1029,156 @@
       "declaration_text": ".route("
     },
     {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 14,
+      "declaration_text": ".route(\"/acme/directory\", get(private_acme::directory))"
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 15,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 19,
+      "declaration_text": ".route(\"/acme/new-account\", post(private_acme::new_account))"
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 20,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 26,
+      "declaration_text": ".route(\"/acme/new-order\", post(private_acme_order::new_order))"
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 27,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 31,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 35,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 39,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 43,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme_admin.rs",
+      "line_number": 11,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme_admin.rs",
+      "line_number": 15,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 14,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 18,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 22,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 26,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 30,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 34,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 38,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 42,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 46,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 50,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 54,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 58,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 62,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 66,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 70,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 74,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 78,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_ca.rs",
+      "line_number": 82,
+      "declaration_text": ".route("
+    },
+    {
       "source_path": "src/routes/quota.rs",
       "line_number": 20,
       "declaration_text": ".route(\"/v1/admin/quotas\", get(list_quotas))"
@@ -1397,151 +1572,6 @@
       "source_path": "src/startup.rs",
       "line_number": 396,
       "declaration_text": ".route(\"/protected\", get(protected))"
-    },
-    {
-      "source_path": "src/routes/machine_workload.rs",
-      "line_number": 51,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/machine_workload.rs",
-      "line_number": 55,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/machine_workload.rs",
-      "line_number": 59,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/machine_workload.rs",
-      "line_number": 63,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/machine_workload.rs",
-      "line_number": 67,
-      "declaration_text": ".route(\"/v1/machine/bound-resource\", get(machine_bound_resource))"
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 14,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 18,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 22,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 26,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 30,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 34,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 38,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 42,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 46,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 50,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 54,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 58,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 62,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 66,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 70,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 74,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 78,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_ca.rs",
-      "line_number": 82,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_acme.rs",
-      "line_number": 10,
-      "declaration_text": ".route(\"/acme/directory\", get(private_acme::directory))"
-    },
-    {
-      "source_path": "src/routes/private_acme.rs",
-      "line_number": 11,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_acme.rs",
-      "line_number": 15,
-      "declaration_text": ".route(\"/acme/new-account\", post(private_acme::new_account))"
-    },
-    {
-      "source_path": "src/routes/private_acme.rs",
-      "line_number": 16,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_acme_admin.rs",
-      "line_number": 11,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/private_acme_admin.rs",
-      "line_number": 15,
-      "declaration_text": ".route("
     }
   ]
 }

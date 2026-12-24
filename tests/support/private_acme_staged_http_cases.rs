@@ -1,19 +1,15 @@
 use super::{order_support, RunningServer};
 use anyhow::{ensure, Context, Result};
-use axum::{
-    middleware,
-    routing::{get, post},
-    Extension, Router,
-};
+use axum::middleware;
 use chrono::{Duration as ChronoDuration, Utc};
 use instant_acme::{Account, ChallengeType, Identifier, NewOrder, OrderStatus};
 use jsonwebtoken::{jws, Algorithm, EncodingKey, Header};
 use keylo::{
     config::Config,
     db,
-    handlers::{private_acme, private_acme_order},
     middleware::http_log::request_response_logging_middleware,
-    private_acme::{dns01::Dns01Verifier, PrivateAcmeServiceConfig},
+    private_acme::{PrivateAcmeIssuanceConfig, PrivateAcmeServiceConfig},
+    routes::private_acme::private_acme_routes,
     state::AppState,
     tls::{TlsConfig, TlsListener, TlsRemoteAddr, TlsSettings},
 };
@@ -27,6 +23,11 @@ use std::{path::Path, str::FromStr, sync::Arc, time::Duration};
 use uuid::Uuid;
 
 use super::dns_support::{LocalDnsService, SilentDnsService};
+#[path = "private_acme_certificate_openssl.rs"]
+mod test_ca;
+use test_ca::TestCa;
+#[path = "private_acme_real_issuance.rs"]
+mod real_issuance;
 #[path = "private_acme_staged_http_rejections.rs"]
 mod rejection_cases;
 
@@ -112,6 +113,7 @@ async fn run_with_runtime_role(
         131,
     )
     .await?;
+    let signing_ca = TestCa::new()?;
     order_support::verify_unscoped_rows_are_hidden(&runtime_pool).await?;
     ensure!(!setup.account_id.is_empty());
     let silent_probe = SilentDnsService::start().await?;
@@ -119,43 +121,56 @@ async fn run_with_runtime_role(
     drop(silent_probe);
     let dns = LocalDnsService::start().await?;
     let resolver_address = dns.address();
-    let verifier = Dns01Verifier::new(resolver_address)
-        .map_err(|_| anyhow::anyhow!("local DNS verifier address was rejected"))?;
     let (server, directory_url) = start_staged_server(
         &runtime_pool,
-        &setup.trust_domain_id,
+        &setup,
         certificate,
         private_key,
-        verifier,
+        resolver_address,
+        &signing_ca,
     )
     .await?;
     println!(
         "Staged private ACME HTTPS listener port: {}.",
         server.address.port()
     );
-    exercise_staged_client_flow(
+    exercise_staged_client_flow(StagedFlowContext {
         admin_pool,
-        &runtime_pool,
-        &setup,
+        runtime_pool: &runtime_pool,
+        setup: &setup,
         dns,
-        &directory_url,
+        directory_url: &directory_url,
         test_root,
-        &suffix,
-    )
+        suffix: &suffix,
+        signing_ca: &signing_ca,
+    })
     .await?;
     runtime_pool.close().await;
     Ok(())
 }
 
-async fn exercise_staged_client_flow(
-    admin_pool: &PgPool,
-    runtime_pool: &PgPool,
-    setup: &order_support::DomainSetup,
+struct StagedFlowContext<'a> {
+    admin_pool: &'a PgPool,
+    runtime_pool: &'a PgPool,
+    setup: &'a order_support::DomainSetup,
     dns: LocalDnsService,
-    directory_url: &str,
-    test_root: &Path,
-    suffix: &str,
-) -> Result<()> {
+    directory_url: &'a str,
+    test_root: &'a Path,
+    suffix: &'a str,
+    signing_ca: &'a TestCa,
+}
+
+async fn exercise_staged_client_flow(context: StagedFlowContext<'_>) -> Result<()> {
+    let StagedFlowContext {
+        admin_pool,
+        runtime_pool,
+        setup,
+        dns,
+        directory_url,
+        test_root,
+        suffix,
+        signing_ca,
+    } = context;
     let resolver_address = dns.address();
     let client = super::trusted_client(test_root)?;
     let directory_response = client.get(directory_url).send().await?;
@@ -167,7 +182,7 @@ async fn exercise_staged_client_flow(
     let new_order_url = directory["newOrder"]
         .as_str()
         .context("newOrder URL missing")?;
-    ensure!(directory["meta"]["keyloPhase"] == "staged-order-dns-validation");
+    ensure!(directory["meta"]["keyloPhase"] == "dns01-issuance-enabled");
 
     let (account, encoding_key) = create_account(directory_url, test_root).await?;
     let account_id = account
@@ -211,6 +226,20 @@ async fn exercise_staged_client_flow(
     let mut order = account.new_order(&NewOrder::new(&identifiers)).await?;
     ensure!(order.url() == order_url);
     verify_client_order(&mut order, &dns, &good_name).await?;
+    real_issuance::run(real_issuance::RealIssuanceContext {
+        admin_pool,
+        runtime_pool,
+        setup,
+        client: &client,
+        new_nonce_url,
+        account: &account,
+        encoding_key: &encoding_key,
+        order: &mut order,
+        dns_name: &good_name,
+        test_root,
+        signing_ca,
+    })
+    .await?;
 
     rejection_cases::verify_wrong_proof(runtime_pool, setup, &account, &dns, suffix).await?;
     drop(dns);
@@ -233,10 +262,11 @@ async fn exercise_staged_client_flow(
 
 async fn start_staged_server(
     runtime_pool: &PgPool,
-    trust_domain_id: &str,
+    setup: &order_support::DomainSetup,
     certificate: &Path,
     private_key: &Path,
-    verifier: Dns01Verifier,
+    resolver_address: std::net::SocketAddr,
+    signing_ca: &TestCa,
 ) -> Result<(RunningServer, String)> {
     let tls = TlsConfig::from_settings(TlsSettings::enabled(certificate, private_key))?;
     let listener = TlsListener::bind(
@@ -247,34 +277,17 @@ async fn start_staged_server(
     .await?;
     let address = listener.local_addr()?;
     let directory_url = format!("https://localhost:{}/acme/directory", address.port());
-    let service_config = PrivateAcmeServiceConfig::new(&directory_url, trust_domain_id)?;
+    let issuance = PrivateAcmeIssuanceConfig::new(
+        signing_ca.socket_path().clone(),
+        unsafe { libc::geteuid() },
+        &setup.issuer_provider_id,
+        &signing_ca.root_sha256()?,
+        resolver_address,
+    )?;
+    let service_config = PrivateAcmeServiceConfig::new(&directory_url, &setup.trust_domain_id)?
+        .with_issuance(issuance);
     let state = AppState::new(Config::default(), Some(Arc::new(runtime_pool.clone())))?;
-    let router = Router::new()
-        .route("/acme/directory", get(private_acme_order::staged_directory))
-        .route(
-            "/acme/new-nonce",
-            get(private_acme::new_nonce_get).head(private_acme::new_nonce_head),
-        )
-        .route("/acme/new-account", post(private_acme::new_account))
-        .route(
-            "/acme/account/{account_id}",
-            post(private_acme::update_account),
-        )
-        .route("/acme/new-order", post(private_acme_order::new_order))
-        .route(
-            "/acme/order/{order_id}",
-            post(private_acme_order::get_order),
-        )
-        .route(
-            "/acme/authorization/{order_id}/{dns_name}",
-            post(private_acme_order::get_authorization),
-        )
-        .route(
-            "/acme/challenge/{challenge_id}",
-            post(private_acme_order::challenge),
-        )
-        .layer(Extension(service_config.clone()))
-        .layer(Extension(verifier))
+    let router = private_acme_routes(service_config.clone())
         .layer(middleware::from_fn_with_state(
             state.clone(),
             request_response_logging_middleware,

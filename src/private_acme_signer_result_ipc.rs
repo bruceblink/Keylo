@@ -79,6 +79,36 @@ impl VerifiedAcmeFinalizeSignerResult {
     }
 }
 
+/// Build a recovery lookup after another restricted CA protocol validates the
+/// same full policy binding on its wire response.
+pub(crate) fn certificate_result_lookup(
+    policy: &AcmeFinalizeSignerPolicy,
+    attempt: i64,
+    result: Option<CertificateSignResult>,
+) -> Result<AcmeFinalizeSignerResultLookup, SignerBoundaryError> {
+    if attempt <= 0 {
+        return Err(SignerBoundaryError::InvalidField(
+            "acme_result_query_attempt",
+        ));
+    }
+    let binding = ResultBinding::for_policy(policy, attempt);
+    Ok(match result {
+        None => AcmeFinalizeSignerResultLookup::NotFound {
+            admission_id: binding.admission_id,
+            attempt: binding.attempt,
+        },
+        Some(result) => {
+            AcmeFinalizeSignerResultLookup::Response(VerifiedAcmeFinalizeSignerResult {
+                response: AcmeFinalizeSignerResponse::Completed {
+                    admission_id: binding.admission_id.clone(),
+                    result,
+                },
+                binding,
+            })
+        }
+    })
+}
+
 /// Serve one result query. This entry point has no signing interface.
 pub async fn serve_acme_finalize_result_query_one_for_user(
     listener: &UnixListener,

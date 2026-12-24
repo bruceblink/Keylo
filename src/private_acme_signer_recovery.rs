@@ -99,6 +99,41 @@ pub async fn recover_acme_finalize_signer_result(
     }
 }
 
+/// Recover a D3-C issue receipt through the certificate signer protocol.
+pub async fn recover_acme_finalize_certificate_result(
+    pool: &PgPool,
+    trust_domain_id: &str,
+    account_id: &str,
+    order_id: &str,
+    csr: &VerifiedAcmeFinalizeCsr,
+    client: &PrivateCaSignerClient,
+) -> Result<AcmeFinalizeSignerRecoveryResult, PrivateAcmeSignerRecoveryError> {
+    let claim = private_acme_signer_call::prepare_private_acme_signer_result_query(
+        pool,
+        trust_domain_id,
+        account_id,
+        order_id,
+        csr,
+    )
+    .await
+    .map_err(PrivateAcmeSignerRecoveryError::Admission)?;
+    match claim {
+        PrivateAcmeSignerRecoveryClaim::Existing(state) => existing_result(state),
+        PrivateAcmeSignerRecoveryClaim::Query { policy, attempt } => {
+            let admission_id = policy.admission_id().to_owned();
+            let lookup = client
+                .query_acme_certificate_result(&policy, attempt)
+                .await
+                .map_err(|source| PrivateAcmeSignerRecoveryError::Query {
+                    admission_id,
+                    attempt,
+                    source,
+                })?;
+            store_lookup(pool, &policy, attempt, lookup).await
+        }
+    }
+}
+
 async fn query_and_store(
     pool: &PgPool,
     client: &PrivateCaSignerClient,
@@ -114,6 +149,16 @@ async fn query_and_store(
             attempt,
             source,
         })?;
+    store_lookup(pool, &policy, attempt, lookup).await
+}
+
+async fn store_lookup(
+    pool: &PgPool,
+    policy: &crate::private_acme_signer::AcmeFinalizeSignerPolicy,
+    attempt: i64,
+    lookup: AcmeFinalizeSignerResultLookup,
+) -> Result<AcmeFinalizeSignerRecoveryResult, PrivateAcmeSignerRecoveryError> {
+    let admission_id = policy.admission_id().to_owned();
     match lookup {
         AcmeFinalizeSignerResultLookup::NotFound {
             admission_id,
@@ -131,7 +176,7 @@ async fn query_and_store(
         }),
         AcmeFinalizeSignerResultLookup::Response(verified) => {
             let state = private_acme_signer_call::record_private_acme_signer_recovery(
-                pool, &policy, attempt, verified,
+                pool, policy, attempt, verified,
             )
             .await
             .map_err(|source| PrivateAcmeSignerRecoveryError::Persistence {

@@ -32,6 +32,12 @@ test = false
 bench = false
 
 [[bin]]
+path = "tests/fixtures/private_acme_openssl_signer_process.rs"
+name = "private_acme_openssl_signer_process"
+test = false
+bench = false
+
+[[bin]]
 path = "tests/fixtures/private_ca_openssl_crl_signer_process.rs"
 name = "private_ca_openssl_crl_signer_process"
 test = false

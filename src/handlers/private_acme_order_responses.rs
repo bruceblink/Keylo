@@ -35,7 +35,7 @@ pub(super) fn order_value(
     } else {
         &snapshot.order.status
     };
-    json!({
+    let mut value = json!({
         "status": status,
         "expires": expiry_text(snapshot.order.expires_at),
         "identifiers": snapshot.names.iter().map(|name| json!({
@@ -46,7 +46,11 @@ pub(super) fn order_value(
             config.authorization_url(&snapshot.order.id, &name.dns_name)
         }).collect::<Vec<_>>(),
         "finalize": format!("{}/finalize", config.order_url(&snapshot.order.id))
-    })
+    });
+    if status == "valid" {
+        value["certificate"] = json!(config.certificate_url(&snapshot.order.id));
+    }
+    value
 }
 
 pub(super) fn authorization_value(

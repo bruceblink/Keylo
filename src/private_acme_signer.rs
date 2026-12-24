@@ -317,6 +317,10 @@ impl AcmeFinalizeSignerPolicy {
         self.expected.public_key_sha256()
     }
 
+    pub fn issuer_provider_id(&self) -> &str {
+        self.expected.issuer_provider_id()
+    }
+
     pub fn subject(&self) -> &str {
         self.expected.subject()
     }

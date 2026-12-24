@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 const INVENTORY_JSON: &str = include_str!("../docs/design/fixtures/K4_ROUTE_SOURCE_INVENTORY.json");
-const EXPECTED_ROUTE_DECLARATIONS: usize = 308;
-const EXPECTED_METHOD_DECLARATIONS: usize = 336;
-const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 334;
+const EXPECTED_ROUTE_DECLARATIONS: usize = 314;
+const EXPECTED_METHOD_DECLARATIONS: usize = 342;
+const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 340;
 const MAX_LINES_AFTER_DECLARATION: usize = 8;
 
 const AXUM_METHODS: [(&str, &str); 6] = [
@@ -344,7 +344,7 @@ fn private_acme_routes_match_registered_operations_including_explicit_head() {
         .iter()
         .filter(|entry| entry.source_path == "src/routes/private_acme.rs")
         .collect::<Vec<_>>();
-    assert_eq!(acme_routes.len(), 5);
+    assert_eq!(acme_routes.len(), 11);
     assert_eq!(acme_entries.len(), acme_routes.len());
 
     let source_pairs = acme_routes
