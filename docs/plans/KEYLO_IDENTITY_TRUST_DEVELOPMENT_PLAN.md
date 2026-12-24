@@ -6,7 +6,7 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
-当前源码基线为 `25ff6e92d8883f5f83c8b97f502175c74708c604`。D3-C 已通过本机真实 ACME 签发与证书领取验收。T6.2-A 先验证真实 ACME client 通过新订单领取同名证书。ACME 证书与撤销/CRL 数据源的持久绑定，以及 `revokeCert` 端到端验收仍未完成。T5 worker 进程接线和 T7 单 SHA 最终验收仍未完成。
+当前源码基线为 `fc3c2f3b0c7f29b23baf397b4f4ffaeef4f7fd7e`。D3-C 和 T6.2-A 已通过本机验收。真实 ACME client 使用同一账户和 DNS 名称创建第二个订单并领取新证书。下一步为 T6.2-B，建立 ACME 证书与撤销/CRL 数据源的持久绑定。`revokeCert` 端到端验收、T5 worker 进程接线和 T7 单 SHA 最终验收仍未完成。
 
 ## 1. 基线与调度
 

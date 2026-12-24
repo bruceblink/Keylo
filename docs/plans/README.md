@@ -1,14 +1,14 @@
 # 开发计划入口
 
-## 最新执行状态（截至 2026-12-24，已推送源码基线 `25ff6e9`）
+## 最新执行状态（截至 2026-12-24，已推送源码基线 `fc3c2f3`）
 
-源码提交 `25ff6e92d8883f5f83c8b97f502175c74708c604` 已推送到 `main`。D3-C 真实签发和证书交付已完成本机验收。独立 OpenSSL CA 进程实际签发证书。Keylo 校验批准根、证书链、有效期、CSR 公钥、完整 DNS SAN 和用途，再将叶证书优先链写入 PostgreSQL，并通过 ACME certificate POST-as-GET 返回。生产 CA 和生产 issuer 未配置，签发 opt-in 默认关闭。
+源码提交 `fc3c2f3b0c7f29b23baf397b4f4ffaeef4f7fd7e` 已推送到 `main`。D3-C 真实签发和证书领取已完成本机验收。T6.2-A 已通过真实 ACME 客户端新订单验收。相同账户和 DNS 名称得到两个独立订单。两个证书使用不同 CSR 公钥、叶证书摘要和序列号。数据库保留两条有效订单、两条证书记录和两条签发审计。
 
-真实 `instant-acme 0.8.6` 通过 Keylo TLS 完成 DNS-01、finalize 和证书领取。独立 CA 在保存签发结果后延迟 11 秒，超过 Keylo 10 秒等待时间。Keylo 通过同一 Unix socket 的只读结果查询恢复。签发、结果查询和链读取计数分别为 1。ACME HTTP 验收 2/2，Keylo 进程验收 1/1。D3-B PostgreSQL 结果恢复验收 1/1。完整证据见[验收矩阵 7.19](07-t7-product-acceptance-matrix.md#719-d3-c-acme-真实签发与证书领取)。
+真实 `instant-acme 0.8.6` 通过 Keylo TLS 完成两轮 DNS-01、finalize 和证书领取。旧订单重读后仍返回原有 PEM，新订单返回新 PEM。两笔 CA 进程分别完成签发和链读取。完整验收为 ACME HTTP 2/2、Keylo 进程 1/1。PostgreSQL 17 动态端口为 `52991`。D3-C 和 T6.2-A 证据分别见[验收矩阵 7.19](07-t7-product-acceptance-matrix.md#719-d3-c-acme-真实签发与证书领取)和[验收矩阵 7.20](07-t7-product-acceptance-matrix.md#720-t62-a-acme-同名新订单证书更新)。
 
-本机验收使用 Rust 1.100.1、PostgreSQL 17 和 OpenSSL 3.5.9。格式、全目标检查、严格 Clippy、全目标构建和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。本机默认 OpenSSL 4.1.0 生成的两条测试根链未通过根签名核验，因此不记录 OpenSSL 4.1.0 验收通过。
+本机验收使用 Rust 1.100.1、PostgreSQL 17 和 OpenSSL 3.5.9。格式、全目标检查、严格 Clippy、全目标构建和 `cargo audit --ignore RUSTSEC-2023-0071` 通过。审计仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。本机默认 OpenSSL 4.1.0 生成的测试根证书未通过根签名核验，因此不记录 OpenSSL 4.1.0 验收通过。
 
-下一步为 T6.2-A。真实 ACME client 通过新订单领取同名更新证书，复用 D3-C 已验签发链。该步骤不代表续期 worker 已接入。随后先建立 ACME 证书与撤销/CRL 数据源的持久绑定，再实现 `revokeCert` 和 CRL 端到端验收。现有 CRL 查询没有读取 `private_acme_certificates`。T5 renewal/CRL worker 进程接线和 T7 单 SHA 最终验收仍未完成。详细顺序见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+下一步为 T6.2-B。该步骤先建立 ACME 证书与撤销状态、CRL snapshot 的持久绑定。现有 CRL 查询不读取 `private_acme_certificates`。绑定通过后再实现 `revokeCert` 和 CRL 端到端验收。T5 renewal/CRL worker 进程接线和 T7 单 SHA 最终验收仍未完成。详细顺序见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
 下方固定日期的审查基线和旧标题属于历史快照，不表示当前源码基线或阶段状态。
 
