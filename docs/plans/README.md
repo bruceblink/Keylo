@@ -8,7 +8,7 @@
 
 CRL worker 通过 `keylo private-ca-crl-worker` 启动，进程还需设置 `KEYLO_PRIVATE_CA_CRL_WORKER_ENABLED=true`。普通 HTTP 服务不会启动该 worker。完整 PostgreSQL 17 验收通过 13/13 项测试，包含默认关闭、进程关停、竞争和处理超时恢复。格式、workspace all-target check、严格 Clippy、all-target build 和 audit 均通过。审计仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。详细结果见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)。
 
-T6.2 三种授权路径已有当前 profile 的本机证据。这不代表整体 RFC 8555 完全合规。下一步先设计并实现 renewal 的运行时输入提供器，再接入 renewal worker 进程。提供器需交付已验证的 `RenewalSignerRequestContext` 和公开 artifact 输入。已有数据库摘要与公开元数据不能重建 CSR 持钥证明。T5 运行时 CRL 发布、T6.1-C/D、T6.1 完整阶段、T7 单 SHA 产品验收、生产 CA/KMS 和 K11 消费者迁移仍未完成。详细证据见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+T6.2 三种授权路径已有当前 profile 的本机证据。该结果不代表整体 RFC 8555 完全合规。下一步为 T5.46，先设计并验收每个 issuer 的可信根绑定和外部 CSR 来源约定。之后才实现可查询的签发结果和 renewal worker 进程。数据库摘要与公开元数据不能重建 CSR 持钥证明。T5 运行时 CRL 交付与发布、T6.1-C/D、T6.1 完整阶段、T7 单 SHA 产品验收、生产 CA 和 K11 消费者迁移仍未完成。详见[验收矩阵 §7.25](07-t7-product-acceptance-matrix.md#725-t5-crl-worker-独立进程)和[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
 下方固定日期的审查基线和旧标题属于历史快照，不表示当前源码基线或阶段状态。第 7.8 节保留旧计划对数据库状态切片的“T6.2-C”命名。当前 T6.2-C1、T6.2-C2a 和 T6.2-C2b 指 ACME `revokeCert` 实现与授权验收。
 
@@ -223,7 +223,7 @@ T5.39 已新增 Unix-only CRL signer client worker freshness integration：新�
 - 历史快照（不覆盖 2026-12-23 审查基线）— K3 Rust 全量验收（2026-12-20 UTC）：`rustup run stable rustc -Vv` 为 Rust `1.100.1`，目标为 `aarch64-apple-darwin`。`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `scripts/run_tests.sh` 均通过，脚本退出码为 0。结果为 lib `249 passed / 13 ignored`、load `3/3`、HTTP `12/12`、integration `98 passed / 1 ignored`、customer-support `1/1`、database `32/32`、K1 manifest `3`、OAuth `4`、RBAC `12`、SMTP `4`、user `15`；K4 default role `1`、registry lookup `2`、registry validation `2`、role graph `5`、route inventory `2`。K1/K3 专用 PostgreSQL 测试按设计使用独立验收流程，并在 workspace 全量脚本中保持 ignored 标记。K3 Rust 收口完成，线性主线进入 K4。K4 当前仅表示阶段开始，尚未完成 K4 功能验收。
 - K0/K1 的消费者兼容矩阵和生产数据迁移属于 K11/K10 后续范围，不阻塞 3.0 全新安装核心。
 - [K3 Tenant 基础决策矩阵](../design/KEYLO_K3_TENANT_DECISION_MATRIX.md)：记录 Tenant 映射、平台对象范围、RLS 和事务租户上下文的当前决策与待决事项；不代表 K3 已实现。
-- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：C1、C2a、C2b 的三种授权路径和 T5 CRL worker 进程切片已有本机证据。下一步先补 renewal 运行时输入提供器，再接入 renewal worker 进程。T5 运行时 CRL 发布、T6.1 完整阶段、T7 和 K11 仍未完成。
+- [线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)：C1、C2a、C2b 的三种授权路径和 T5 CRL worker 进程切片已有本机证据。下一步为 T5.46 续期可信根与 CSR 来源约定。签发结果查询、renewal 进程、运行时 CRL 发布、T6.1 完整阶段、T7 和 K11 仍未完成。
 - [K4 API 路由注册表基线（候选）](../design/KEYLO_K4_API_REGISTRY_BASELINE.md)：记录当前路由挂载、访问检查和注册表缺口；不代表 K4 已实现。
 - [Keylo 线性开发主线与功能清单](KEYLO_DEVELOPMENT_PLAN.md)：历史交付、现有能力及未决安全证据；不作为并行新增路线。
 

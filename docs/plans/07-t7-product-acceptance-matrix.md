@@ -153,7 +153,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ## 7. 本机实际验收证据
 
-本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节保留旧计划对 T6.2-C 数据状态切片的历史命名。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。第 7.21 节记录 T6.2-B 撤销 metadata 与 CRL snapshot 绑定。第 7.22 节记录 T6.2-C1 签发账户撤销。第 7.23 节记录 T6.2-C2a 证书私钥 JWK 撤销。第 7.24 节记录 T6.2-C2b 其他账户全部 identifier 授权撤销。第 7.25 节记录 T5 CRL worker 独立进程。每节结果只适用于对应提交和环境。
+本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节保留旧计划对 T6.2-C 数据状态切片的历史命名。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。第 7.21 节记录 T6.2-B 撤销 metadata 与 CRL snapshot 绑定。第 7.22 节记录 T6.2-C1 签发账户撤销。第 7.23 节记录 T6.2-C2a 证书私钥 JWK 撤销。第 7.24 节记录 T6.2-C2b 其他账户全部 identifier 授权撤销。第 7.25 节记录 T5 CRL worker 独立进程。每节结果只适用于对应提交和环境。T5.46 及后续 renewal 进程尚无验收记录。
 
 ### 7.1 ACME、四模式和共享状态
 
@@ -376,4 +376,4 @@ PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_signer_result_re
 - 真实进程测试覆盖默认关闭、无 Web 配置启动、普通 HTTP 的任务领取次数保持 0、SIGINT 后未完成任务保留并在领取期限到期后恢复。两个 worker 竞争同一任务时只签名一次，成功审计只有一条。实际处理超时后任务回到 queued，首次尝试记录 `scheduler_timeout`、失败领取记录和一条重试审计。恢复配置后第二次尝试成功，完成审计只有一条。两个进程测试均通过。
 - `PATH=/opt/homebrew/opt/openssl@3/bin:$PATH scripts/private_acme_http_acceptance.sh` 在 PostgreSQL 17.12、动态端口 `58318` 和 OpenSSL 3.5.9 下退出 0。ACME HTTP 2/2、Keylo process 1/1、CRL 1/1、OpenSSL signer 1/1、refresh execution 1/1、refresh executor 1/1、revalidation 1/1、scheduler 1/1、worker 2/2、worker process 2/2，共 13/13。Docker 测试环境、容器、数据卷和网络清理通过。C1、C2a 和 C2b 的本机回归也通过。
 - Rust 1.100.1 的 JWS 测试 4/4、K4 四目标 59/59、ACME route unit 1/1、格式、workspace all-target check、严格 Clippy 和 all-target build 均通过。`cargo +1.100.1 audit --ignore RUSTSEC-2023-0071` 退出 0。Audit 仍报告 chrono 0.4.44 的 RUSTSEC-2026-0543 未维护警告，目前没有修复版本。未运行 workspace 全量测试，没有记录 GitHub Actions 结果。Windows GNU 检查曾因缺少 `x86_64-w64-mingw32-gcc` 在 `ring` build script 停止。OpenSSL 4.1.0 的既有 C1 测试根签名问题仍未解决。
-- 本切片没有接入运行时公开 CRL 的 HTTP 交付或发布。renewal worker 进程仍缺运行时输入提供器。提供器需交付已验证的 `RenewalSignerRequestContext`、CSR 元数据、关联证书与策略、公开 artifact、有效期和幂等信息。现有数据库摘要和公开元数据不能重建 CSR 持钥证明或私钥。先完成输入提供器，再接入 renewal 进程。生产 CA/KMS、T6.1-C/D、T6.1 完整阶段、T7 和 K11 仍未验收。
+- 本切片没有接入运行时公开 CRL 的 HTTP 交付或发布。renewal worker 进程仍缺可信输入来源。下一步 T5.46 先设计每个 issuer 的可信根绑定和外部 CSR 来源约定。Keylo 需自行验证原始 CSR 和策略，可信根须独立配置。后续签发结果查询需处理未知结果并防止重复签发，之后才接入 renewal 进程。以上为计划，尚无本切片验收证据。生产 CA、T6.1-C/D、T6.1 完整阶段、T7 和 K11 仍未验收。
