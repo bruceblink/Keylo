@@ -22,10 +22,13 @@ const SAFE_TEST_TITLES = new Set([
   'Admin console loads against the Rust service',
   'Enterprise panels load against the Rust service',
   'Passkey management uses a real local virtual authenticator',
-  'Standalone PKI console completes a live configuration and certificate-state flow'
+  'Standalone PKI console completes a live configuration and certificate-state flow',
+  'Product mode console enforces live module boundaries'
 ]);
 const PKI_REAL_TEST_TITLE = 'Standalone PKI console completes a live configuration and certificate-state flow';
 const PASSKEY_REAL_TEST_TITLE = 'Passkey management uses a real local virtual authenticator';
+const PRODUCT_MODE_REAL_TEST_TITLE = 'Product mode console enforces live module boundaries';
+const PRODUCT_MODES = ['standalone-admin', 'standalone-iam', 'saas-platform', 'standalone-pki'];
 const bundledService = createBundledService({
   dockerCommand, createContainer, startContainer, waitFor, fail, writeStatus,
   ownerLabel: CONTAINER_OWNER_LABEL, readinessTimeout: SERVICE_READINESS_TIMEOUT_MS
@@ -80,7 +83,7 @@ function parseArguments(argv) {
     }
     if (argument === '--mode') {
       const mode = argv[index + 1];
-      if (mode !== 'standalone-pki') fail('unsupported_mode', 64);
+      if (!PRODUCT_MODES.includes(mode)) fail('unsupported_mode', 64);
       options.mode = mode;
       index += 1;
       continue;
@@ -122,7 +125,7 @@ function parseArguments(argv) {
 }
 
 function printUsage() {
-  writeStatus('Usage: node tests/real-service-runner.mjs [--skip-build | --bundled-image IMAGE] [--serve] [--passkey | --mode standalone-pki] [-- PLAYWRIGHT_ARGS...]');
+  writeStatus('Usage: node tests/real-service-runner.mjs [--skip-build | --bundled-image IMAGE] [--serve] [--passkey | --mode standalone-admin|standalone-iam|saas-platform|standalone-pki] [-- PLAYWRIGHT_ARGS...]');
 }
 
 // Pass only platform runtime paths and the explicit local test inputs to child processes.
@@ -383,7 +386,7 @@ async function prepareTemporaryKeyloConfig(tempRoot, values) {
     ENABLE_SETUP_WIZARD: 'true',
     ALLOW_IN_MEMORY_FALLBACK: 'false'
   };
-  if (values.mode === 'standalone-pki') entries.KEYLO_MODE = values.mode;
+  entries.KEYLO_MODE = values.mode;
 
   const dotenv = `${Object.entries(entries).map(([key, value]) => `${key}=${value}`).join('\n')}\n`;
   await fs.writeFile(path.join(tempRoot, '.env'), dotenv, { mode: 0o600 });
@@ -1068,8 +1071,10 @@ async function main() {
         if (!hasGrep) options.playwrightArgs.push('--grep', PASSKEY_REAL_TEST_TITLE);
       } else if (options.mode === 'standalone-pki') {
         if (!hasGrep) options.playwrightArgs.push('--grep', PKI_REAL_TEST_TITLE);
+      } else if (options.mode !== 'standalone-admin') {
+        if (!hasGrep) options.playwrightArgs.push('--grep', PRODUCT_MODE_REAL_TEST_TITLE);
       } else {
-        options.playwrightArgs.push('--grep-invert', `${PKI_REAL_TEST_TITLE}|${PASSKEY_REAL_TEST_TITLE}`);
+        options.playwrightArgs.push('--grep-invert', `${PKI_REAL_TEST_TITLE}|${PASSKEY_REAL_TEST_TITLE}|${PRODUCT_MODE_REAL_TEST_TITLE}`);
       }
     }
     state.runId = randomUUID().replaceAll('-', '');
@@ -1154,6 +1159,7 @@ async function main() {
         KEYLO_REAL_BASE_URL: state.baseURL,
         KEYLO_REAL_PASSKEY_BASE_URL: state.passkeyURL,
         KEYLO_REAL_MAILPIT_URL: mailpitURL,
+        KEYLO_REAL_PRODUCT_MODE: options.mode,
         KEYLO_REAL_ADMIN_ID: state.adminId,
         KEYLO_REAL_ADMIN_SECRET: state.adminSecret,
         KEYLO_REAL_HUMAN_ADMIN_USERNAME: state.humanAdminUsername,
