@@ -18,6 +18,10 @@ SPIRE 监听器信任包刷新和机器证书撤销传播已分别完成本机�
 
 双实例同时启动的管理员初始化修复已在提交 `e7dc681` 完成本机验收。详见 §7.32。
 
+机器连接排空期限修复、数据库切换和跨语言 TLS 的候选证据见 §7.33。完整 T7 验收仍未完成。
+
+签发机构停用与信任更新演练见 §7.34。
+
 现有模式的源代码见 [KeyloMode](../../src/config.rs#L85)、[模式路由过滤](../../src/middleware/mode.rs#L11)、[模块清单](../../src/mode_manifest.rs#L118)、[任务清单](../../src/task_catalog.rs#L1)、[private CA 路由](../../src/routes/private_ca.rs#L12)和[服务路由组装](../../src/startup.rs#L1016)。
 
 ## 2. 四模式范围矩阵
@@ -485,3 +489,19 @@ Redis 必须持久保存已确认的 stream。Redis 丢失已确认数据时需�
 提交 [`e7dc681cea3b0d0b3a97392ba647d0df928d3f6f`](https://github.com/bruceblink/Keylo/commit/e7dc681cea3b0d0b3a97392ba647d0df928d3f6f) 使用 PostgreSQL 事务级锁串行执行可选的超级管理员初始化。修复前，真实两个 Keylo 进程同时初始化可稳定触发 `roles_name_key` 唯一键冲突。修复后，PostgreSQL 17.12 上的双进程测试通过 1/1，角色、用户和绑定各保留一条记录。
 
 组合树 `8a3a431` 的 `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked --workspace --all-targets` 均通过。专项命令 `cargo test --locked --test super_admin_bootstrap_concurrency -- --ignored --nocapture --test-threads=1` 通过。该结果验证本机共享数据库的同时启动，不覆盖生产 HA 或数据库故障切换。
+
+### 7.33 连接排空修复与 T7 候选专项
+
+提交 [`810d013`](https://github.com/bruceblink/Keylo/commit/810d013d95c6d800830452afd135dabca220b8b2) 修复无 Tokio runtime 时过早结束机器连接排空的问题。候选 `9fd7460` 的首次 workspace 测试中，两项 lib 测试失败，预期为 `Draining`，实际为 `Revoked`。原因是无 runtime 分支按未来时间提前执行过期处理。修复后树 `8946a06` 的格式、workspace 全目标检查、严格 Clippy、全目标构建和目标测试 6/6 均通过。
+
+候选 `9fd7460` 的 PostgreSQL 17.12 真实切换测试通过 1/1。主库、备库和代理分别使用端口 `52687`、`52688`、`52920`。readiness 从 503 恢复到 200 用时 200 ms。1 条已确认样本保留，丢失 0 条。测试资源清理通过。该耗时仅代表本次本机测量。
+
+候选 `810d013` 的跨语言 TLS 测试通过 1/1，使用 Rust 1.100.1、Go 1.27.5、Java 25.0.5 和 PostgreSQL 17.12（端口 `54585`）。测试资源清理通过。两项测试分别绑定各自候选，不代表完整 T7 已验收。
+
+候选 `810d013` 的隔离归档和全新构建目录执行 `cargo test --locked --workspace --all-targets -- --test-threads=1`。287 套件中 1045 项通过，0 项失败，306 项 ignored 未执行。环境为 Rust 1.100.1、OpenSSL 3.5.9、PostgreSQL 17.12 和 Mailpit 1.21.8。数据库、SMTP 和 Mailpit API 使用端口 `59944`、`59945`、`59946`。专用 Compose 容器、卷和网络清理通过。日志保存在本机 `/tmp/keylo-machine-drain-acceptance-wh89nn.log`。此全量结果不包含后续 `cfa70e8`。
+
+### 7.34 签发机构停用与信任更新演练
+
+提交 [`cfa70e8a0848f70fa731c699c5163268559fc663`](https://github.com/bruceblink/Keylo/commit/cfa70e8a0848f70fa731c699c5163268559fc663) 的真实签发机构演练通过 1/1。停用前的 pending 订单不能完成，停用后的新 enrollment 被拒绝。替代签发机构 B 签发成功。原根仍受信时，旧 A 链仍可完成 TLS 握手。显式将信任锚替换为 B 中间证书后，A 链被拒绝，B 链成功。
+
+组合树 `7e321d7` 的格式、workspace 全目标检查、严格 Clippy 和全目标构建通过。专项使用 PostgreSQL 17.12（端口 `54722`）和 OpenSSL 3.5.9，资源清理通过。停用不会自动停止外部 CA 签名，也不会自动移除旧链信任。生产签发服务和信任分发需单独验证。

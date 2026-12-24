@@ -1,6 +1,10 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（源码 `e7dc681`）
+## 当前执行状态（源码 `cfa70e8`）
+
+提交 [`cfa70e8`](https://github.com/bruceblink/Keylo/commit/cfa70e8a0848f70fa731c699c5163268559fc663) 已完成签发机构停用与信任更新的本机演练。旧链在原根受信时仍可握手。显式替换信任锚后旧链被拒绝。详见[验收矩阵 §7.34](07-t7-product-acceptance-matrix.md#734-签发机构停用与信任更新演练)。
+
+提交 [`810d013`](https://github.com/bruceblink/Keylo/commit/810d013d95c6d800830452afd135dabca220b8b2) 修复无 Tokio runtime 时的机器连接排空期限。目标测试 6/6 通过。该候选的 workspace 全量测试 1045 项通过、0 项失败、306 项 ignored 未执行。候选 `9fd7460` 的 PostgreSQL 切换和 `810d013` 的跨语言 TLS 各通过 1/1。全量结果不包含后续 `cfa70e8`。完整 T7 仍未验收。详见[验收矩阵 §7.33](07-t7-product-acceptance-matrix.md#733-连接排空修复与-t7-候选专项)。
 
 提交 [`e7dc681`](https://github.com/bruceblink/Keylo/commit/e7dc681cea3b0d0b3a97392ba647d0df928d3f6f) 已修复双实例同时初始化超级管理员时的唯一键冲突。PostgreSQL 17.12 双进程专项通过。证据见[验收矩阵 §7.32](07-t7-product-acceptance-matrix.md#732-双实例管理员初始化并发修复)。
 
