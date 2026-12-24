@@ -85,6 +85,26 @@ pub struct PrivateAcmeOrderSnapshot {
     pub names: Vec<PrivateAcmeOrderName>,
 }
 
+/// Durable admission metadata for one ACME finalize request.
+///
+/// This record contains hashes and scope identifiers only. It does not prove
+/// that a signer ran or that a certificate was issued.
+#[derive(Debug, Clone, Serialize, FromRow, PartialEq, Eq)]
+pub struct PrivateAcmeFinalizeAdmission {
+    pub id: String,
+    pub tenant_id: Option<String>,
+    pub organization_id: Option<String>,
+    pub trust_domain_id: String,
+    pub account_id: String,
+    pub order_id: String,
+    pub profile_id: String,
+    pub profile_version: i64,
+    pub issuer_provider_id: String,
+    pub request_sha256: String,
+    pub public_key_sha256: String,
+    pub created_at: NaiveDateTime,
+}
+
 #[derive(Clone, Copy)]
 pub struct PrivateAcmeRequestedName<'a> {
     pub dns_name: &'a str,
