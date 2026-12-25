@@ -167,10 +167,14 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
+        python3 -m unittest discover -s .github/scripts -p test_coverage_profile_snapshot.py
         cargo llvm-cov show-env --sh --no-cfg-coverage > "$RUNNER_TEMP/keylo-coverage-env.sh"
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
+        printf 'LLVM_PROFILE_FILE=%s\n' "$LLVM_PROFILE_FILE"
         cargo llvm-cov clean --workspace
+        python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-clean
         time cargo clippy --locked --workspace --all-targets -- -D warnings
+        python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-clippy
 
     # The service container health check already waits for PostgreSQL.
     # Verify the actual version and connection without an unbounded wait loop.
@@ -194,9 +198,11 @@ jobs:
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
         # Keep serial execution: several suites share and reset the same DB.
         time cargo test --locked --lib --tests -- --test-threads=1
+        python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-rust-tests
         # Reuse the just-built instrumented integration test; the opt-in
         # Redis baseline requires a disposable authenticated server.
         time bash scripts/check_k1_redis_rate_baseline.sh
+        python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-redis-baseline
 
     - name: Record disk usage after coverage tests
       if: always()
@@ -210,6 +216,7 @@ jobs:
         set -euo pipefail
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
         time cargo test --locked --test k1_postgres_security_state -- --ignored --test-threads=1 --nocapture
+        python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-k1_postgres_security_state
 
     - name: Run K1.2 independent process competition acceptance
       shell: bash
@@ -217,6 +224,7 @@ jobs:
         set -euo pipefail
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
         time cargo test --locked --test k1_postgres_process_competition -- --ignored --test-threads=1 --nocapture
+        python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-k1_postgres_process_competition
 
     - name: Run K1.2 restricted role boundary acceptance
       shell: bash
@@ -224,12 +232,14 @@ jobs:
         set -euo pipefail
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
         time cargo test --locked --test k1_postgres_role_boundary -- --ignored --test-threads=1 --nocapture
+        python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-k1_postgres_role_boundary
 
     - name: Code Coverage
       shell: bash
       run: |
         set -euo pipefail
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
+        python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" before-report
         time cargo llvm-cov report --lcov --output-path lcov.info
         # Require real, nonempty line coverage; never reuse a cached report.
         awk -F: '/^LF:/ { total += $2 } /^LH:/ { hit += $2 } END {
