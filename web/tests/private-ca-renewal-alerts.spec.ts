@@ -55,7 +55,7 @@ test('renewal alerts paginate and retry the same recovery request', async ({ pag
   expect(requestIds[0]).toMatch(/^[0-9a-f-]{36}$/);
   expect(requestIds[1]).toBe(requestIds[0]);
   await panel.getByRole('button', { name: '下一页' }).click();
-  await expect(panel.getByText('即将到期')).toBeVisible();
+  await expect(panel.getByText('即将到期', { exact: true })).toBeVisible();
   expect(queries[1].searchParams.get('after_id')).toBe('cert-1');
   expect(queries[1].searchParams.get('after_not_after')).toBe(alert.not_after);
   expect(queries[0].searchParams.get('within_seconds')).toBe('604800');
