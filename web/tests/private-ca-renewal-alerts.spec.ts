@@ -46,7 +46,7 @@ test('renewal alerts paginate and retry the same recovery request', async ({ pag
   const panel = page.getByRole('region', { name: '证书续期告警' });
   await panel.getByLabel('告警时间范围').selectOption('604800');
   await panel.getByRole('button', { name: '查询续期告警' }).click();
-  await expect(panel.getByText('已过期')).toBeVisible();
+  await expect(panel.getByText('已过期', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: '查询恢复结果' }).click();
   await expect(panel.getByRole('alert')).toContainText('连接服务失败');
   await panel.getByRole('button', { name: '重试恢复请求' }).click();
@@ -62,7 +62,7 @@ test('renewal alerts paginate and retry the same recovery request', async ({ pag
   expect(queries[1].searchParams.get('within_seconds')).toBe('604800');
   await expect(panel.getByRole('button', { name: '查询恢复结果' })).toHaveCount(0);
   await panel.getByRole('button', { name: '上一页' }).click();
-  await expect(panel.getByText('已过期')).toBeVisible();
+  await expect(panel.getByText('已过期', { exact: true })).toBeVisible();
 });
 
 test('renewal alerts distinguish empty, conflict and access errors', async ({ page }) => {
@@ -137,7 +137,7 @@ test('changing the range requires applying it before paging', async ({ page }) =
   await login(page);
   const panel = page.getByRole('region', { name: '证书续期告警' });
   await panel.getByRole('button', { name: '查询续期告警' }).click();
-  await expect(panel.getByText('已过期')).toBeVisible();
+  await expect(panel.getByText('已过期', { exact: true })).toBeVisible();
   await panel.getByLabel('告警时间范围').selectOption('31536000');
   await expect(panel.getByText('当前显示范围：未来 1 天')).toBeVisible();
   await expect(panel.getByRole('button', { name: '下一页' })).toBeDisabled();
