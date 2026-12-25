@@ -76,13 +76,39 @@ struct SourceProcess {
 
 impl Drop for SourceProcess {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
         let _ = fs::remove_dir_all(&self.directory);
     }
 }
 
 impl SourceProcess {
+    // The fixture has a finite response (including the deliberate 500 ms
+    // timeout case). Let it exit normally so the instrumented child can flush
+    // its raw LLVM profile; killing a child during that write corrupts it.
+    // Keep Drop as the emergency kill/reap path when a test panics or hangs.
+    fn wait_for_success(&mut self, mode: &str) {
+        let pid = self.child.id();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(status) = self.child.try_wait().expect("poll CSR source fixture") {
+                assert!(
+                    status.success(),
+                    "CSR source fixture {mode} ({pid}) exited: {status}"
+                );
+                eprintln!("CSR source fixture {mode} ({pid}) exited: {status}");
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "CSR source fixture {mode} ({pid}) did not exit"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn start(csr: &[u8], mode: &str) -> (Self, PathBuf) {
         let directory = Path::new("/tmp").join(format!("keylo-csr-{}", Uuid::new_v4()));
         fs::create_dir(&directory).unwrap();
@@ -160,7 +186,7 @@ async fn source_process_requires_uid_binding_signature_policy_and_bounded_io() {
     for mode in [
         "valid", "uid", "binding", "invalid", "oversize", "timeout", "policy", "profile",
     ] {
-        let (_process, socket) = SourceProcess::start(&csr, mode);
+        let (mut process, socket) = SourceProcess::start(&csr, mode);
         let client = RenewalCsrSourceClient::new(
             socket,
             if mode == "uid" {
@@ -201,5 +227,6 @@ async fn source_process_requires_uid_binding_signature_policy_and_bounded_io() {
             "timeout" => assert!(matches!(result, Err(RenewalCsrSourceError::Timeout))),
             _ => unreachable!(),
         }
+        process.wait_for_success(mode);
     }
 }
