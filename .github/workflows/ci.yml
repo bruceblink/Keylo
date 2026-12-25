@@ -95,6 +95,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      # Coverage keeps instrumentation and line tables without full variable/type debug data.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
       DATABASE_URL: postgres://postgres:password@localhost:5432/keylo_test
       TEST_DATABASE_URL: postgres://postgres:password@localhost:5432/keylo_test
       SMTP_TEST_HOST: 127.0.0.1
@@ -136,7 +139,7 @@ jobs:
     - name: Restore Rust compilation cache
       uses: Swatinem/rust-cache@v2.9.3
       with:
-        key: keylo-llvm-cov-0.9.2
+        key: keylo-llvm-cov-0.9.2-line-tables-v1
         workspaces: ". -> target"
         cache-bin: false
 
@@ -177,6 +180,11 @@ jobs:
       run: |
         psql -h localhost -U postgres -d keylo_test -v ON_ERROR_STOP=1 -c "SHOW server_version;"
 
+    - name: Record disk usage before coverage tests
+      run: |
+        df -h "$GITHUB_WORKSPACE"
+        du -sh target || true
+
     - name: Run all Rust tests and collect coverage
       shell: bash
       env:
@@ -189,6 +197,12 @@ jobs:
         # Reuse the just-built instrumented integration test; the opt-in
         # Redis baseline requires a disposable authenticated server.
         time bash scripts/check_k1_redis_rate_baseline.sh
+
+    - name: Record disk usage after coverage tests
+      if: always()
+      run: |
+        df -h "$GITHUB_WORKSPACE"
+        du -sh target || true
 
     - name: Run K1.2 PostgreSQL security state acceptance
       shell: bash
