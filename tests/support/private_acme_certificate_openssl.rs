@@ -20,14 +20,18 @@ impl TestCa {
     pub(crate) fn new() -> Result<Self> {
         let id = Uuid::new_v4().simple().to_string();
         let directory = std::env::temp_dir().join(format!("klo-acme-cert-{id}"));
-        fs::DirBuilder::new().mode(0o700).create(&directory)?;
+        // Use a short canonical temp root on both Linux and macOS.
         let socket_directory =
-            PathBuf::from("/private/tmp").join(format!("ka-{}-{id}", std::process::id()));
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&socket_directory)?;
+            fs::canonicalize("/tmp")?.join(format!("ka-{}-{id}", std::process::id()));
         let socket_path = socket_directory.join("signer.sock");
+        let crl_signer_socket = socket_directory.join("crl-signer.sock");
         ensure!(socket_path.as_os_str().len() < 100);
+        ensure!(crl_signer_socket.as_os_str().len() < 100);
+        fs::DirBuilder::new().mode(0o700).create(&directory)?;
+        if let Err(error) = fs::DirBuilder::new().mode(0o700).create(&socket_directory) {
+            let _ = fs::remove_dir(&directory);
+            return Err(error).context("create private signer socket directory");
+        }
         let ca = Self {
             directory,
             socket_directory,
