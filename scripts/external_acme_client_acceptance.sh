@@ -191,7 +191,87 @@ PY
 if "$KEYLO" external-acme run "$RUNTIME/wrong-root.json" >/dev/null 2>&1; then exit 1; fi
 if "$KEYLO" external-acme run "$RUNTIME/long-window.json" >/dev/null 2>&1; then exit 1; fi
 cmp "$RUNTIME/output/chain.pem" "$RUNTIME/chain-backup.pem"
-sleep 65
+# A newly issued certificate with an excessive renewal window must not
+# trigger another order on this or the next invocation.
+mkdir -m 700 "$RUNTIME/fresh-window-state"
+cp "$RUNTIME/state/account.json" "$RUNTIME/fresh-window-state/account.json"
+cp "$RUNTIME/chain-backup.pem" "$RUNTIME/output/fresh-window.pem"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+config = json.loads((root / 'long-window.json').read_text())
+config['state_dir'] = str(root / 'fresh-window-state')
+config['chain_pem'] = str(root / 'output/fresh-window.pem')
+(root / 'fresh-window.json').write_text(json.dumps(config))
+config['renew_before_seconds'] = 30
+(root / 'corrected-window.json').write_text(json.dumps(config))
+PY
+if "$KEYLO" external-acme run "$RUNTIME/fresh-window.json" >/dev/null 2>&1; then exit 1; fi
+cp "$RUNTIME/fresh-window-state/order.json" "$RUNTIME/rejected-order.json"
+if "$KEYLO" external-acme run "$RUNTIME/fresh-window.json" >/dev/null 2>&1; then exit 1; fi
+cmp "$RUNTIME/fresh-window-state/order.json" "$RUNTIME/rejected-order.json"
+cmp "$RUNTIME/output/fresh-window.pem" "$RUNTIME/chain-backup.pem"
+"$KEYLO" external-acme run "$RUNTIME/corrected-window.json"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+rejected = json.loads((root / 'rejected-order.json').read_text())
+corrected = json.loads((root / 'fresh-window-state/order.json').read_text())
+assert rejected['phase'] == 'rejected' and corrected['phase'] == 'complete'
+assert rejected['order_url'] == corrected['order_url']
+assert (root / 'output/fresh-window.pem').read_bytes() != (root / 'chain-backup.pem').read_bytes()
+PY
+# Enter the original certificate's renewal window while it is still valid.
+WAIT=$(python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys, time
+state = json.loads((pathlib.Path(sys.argv[1]) / 'order-backup.json').read_text())
+print(max(0, state['not_after'] - int(time.time()) - 20))
+PY
+)
+sleep "$WAIT"
+# A CA may have issued the certificate before the local process saved its
+# completion. Preserve two copies of that interrupted state for window/expiry
+# recovery checks using the actual original Pebble order.
+cp -R "$RUNTIME/state" "$RUNTIME/interrupted-window-state"
+cp -R "$RUNTIME/state" "$RUNTIME/interrupted-expired-state"
+cp "$RUNTIME/chain-backup.pem" "$RUNTIME/output/interrupted-window.pem"
+cp "$RUNTIME/chain-backup.pem" "$RUNTIME/output/interrupted-expired.pem"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+for case in ('window', 'expired'):
+    state_dir = root / f'interrupted-{case}-state'
+    path = state_dir / 'order.json'
+    state = json.loads(path.read_text())
+    state.update(phase='finalizing', issued_at=None, not_after=None)
+    if case == 'window':
+        import time
+        original = json.loads((root / 'order-backup.json').read_text())
+        assert int(time.time()) < original['not_after'] <= int(time.time()) + 30
+        # Older state files did not record when finalization was sent.
+        state.pop('finalizing_at', None)
+    path.write_text(json.dumps(state))
+    config = json.loads((root / 'config.json').read_text())
+    config.update(state_dir=str(state_dir), chain_pem=str(root / f'output/interrupted-{case}.pem'))
+    (root / f'interrupted-{case}.json').write_text(json.dumps(config))
+    if case == 'window':
+        config['issuer_ca_pem'] = str(root / 'directory-root.pem')
+        (root / 'interrupted-wrong-root.json').write_text(json.dumps(config))
+PY
+cp "$RUNTIME/interrupted-window-state/order.json" "$RUNTIME/interrupted-original.json"
+if "$KEYLO" external-acme run "$RUNTIME/interrupted-wrong-root.json" >/dev/null 2>&1; then exit 1; fi
+cmp "$RUNTIME/interrupted-window-state/order.json" "$RUNTIME/interrupted-original.json"
+cmp "$RUNTIME/output/interrupted-window.pem" "$RUNTIME/chain-backup.pem"
+"$KEYLO" external-acme run "$RUNTIME/interrupted-window.json"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+old = json.loads((root / 'interrupted-original.json').read_text())
+new = json.loads((root / 'interrupted-window-state/order.json').read_text())
+assert new['phase'] == 'complete' and new['account_id'] == old['account_id']
+assert new['order_url'] != old['order_url'] and new['not_after'] > 0
+assert (root / 'output/interrupted-window.pem').read_bytes() != (root / 'chain-backup.pem').read_bytes()
+PY
 # A failed renewal must leave the existing public chain in place. Use a
 # separate copy of the completed state so the missing-output case can run too.
 cp -R "$RUNTIME/state" "$RUNTIME/failure-state"
@@ -267,6 +347,18 @@ config['chain_pem'] = str(root / 'output/legacy-chain.pem')
 (root / 'legacy-config.json').write_text(json.dumps(config))
 PY
 sleep 95
+# The original interrupted order has now expired. Its chain must only be
+# checked historically; the output must be a new, currently valid chain.
+"$KEYLO" external-acme run "$RUNTIME/interrupted-expired.json"
+python3 - "$RUNTIME" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+old = json.loads((root / 'interrupted-original.json').read_text())
+new = json.loads((root / 'interrupted-expired-state/order.json').read_text())
+assert new['phase'] == 'complete' and new['account_id'] == old['account_id']
+assert new['order_url'] != old['order_url'] and new['not_after'] > 0
+assert (root / 'output/interrupted-expired.pem').read_bytes() != (root / 'chain-backup.pem').read_bytes()
+PY
 rm -- "$RUNTIME/output/chain.pem"
 "$KEYLO" external-acme run "$RUNTIME/config.json"
 # Historical verification failure must preserve both the legacy state and the

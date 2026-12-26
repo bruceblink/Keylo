@@ -19,6 +19,8 @@ use url::Url;
 
 use super::{config::Config, store, verify};
 
+mod completion;
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AccountFile {
@@ -43,6 +45,9 @@ struct OrderFile {
     phase: Phase,
     order_url: Option<String>,
     issued_at: Option<i64>,
+    /// Time the finalization request was sent, when available.
+    #[serde(default)]
+    finalizing_at: Option<i64>,
     /// Absent in older completed states until the original chain is checked.
     #[serde(default)]
     not_after: Option<i64>,
@@ -55,7 +60,14 @@ enum Phase {
     Creating,
     Ordered,
     Finalizing,
+    Rejected,
     Complete,
+}
+
+#[derive(PartialEq)]
+enum Finish {
+    Complete,
+    Renew,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -215,7 +227,11 @@ pub(super) async fn run(config: &Config) -> Result<()> {
                     if !config.chain_pem.exists() {
                         // Recover only a chain that is still outside the renewal window.
                         let account = account(config).await?;
-                        return finish(config, &account, &request, saved).await;
+                        ensure!(
+                            finish(config, &account, &request, saved).await? == Finish::Complete,
+                            "completed ACME order unexpectedly requires renewal"
+                        );
+                        return Ok(());
                     }
                     let pem =
                         String::from_utf8(store::read_bounded(&config.chain_pem, 1024 * 1024)?)?;
@@ -244,7 +260,17 @@ pub(super) async fn run(config: &Config) -> Result<()> {
         state.phase != Phase::Creating,
         "ACME order creation outcome is unknown; review the CA account before clearing state"
     );
-    finish(config, &account, &request, state).await
+    if finish(config, &account, &request, state).await? == Finish::Renew {
+        if !state.challenges.is_empty() {
+            cleanup_challenges(config, state)?;
+        }
+        let mut renewed = create_order(config, &account, &request).await?;
+        ensure!(
+            finish(config, &account, &request, &mut renewed).await? == Finish::Complete,
+            "newly issued ACME certificate already requires renewal"
+        );
+    }
+    Ok(())
 }
 
 fn validate_completed_order(state: &OrderFile) -> Result<()> {
@@ -329,6 +355,7 @@ async fn create_order(
         phase: Phase::Creating,
         order_url: None,
         issued_at: None,
+        finalizing_at: None,
         not_after: None,
         challenges: Vec::new(),
     };
@@ -367,7 +394,10 @@ async fn finish(
     account: &Account,
     request: &verify::Request,
     state: &mut OrderFile,
-) -> Result<()> {
+) -> Result<Finish> {
+    // Only a finalization saved before this invocation can be recovered
+    // into a replacement order.
+    let recovering = state.phase == Phase::Finalizing;
     ensure!(
         state.account_id == account.id(),
         "saved ACME order belongs to a different account"
@@ -380,6 +410,12 @@ async fn finish(
     let mut order = bounded(account.order(url))
         .await
         .context("cannot retrieve the existing ACME order")?;
+    if state.phase == Phase::Rejected {
+        ensure!(
+            order.state().status == OrderStatus::Valid,
+            "rejected ACME order is not valid; inspect the CA account"
+        );
+    }
     match order.state().status {
         OrderStatus::Pending if state.phase == Phase::Ordered => {
             let mut authorizations = order.authorizations();
@@ -443,6 +479,7 @@ async fn finish(
             "ACME finalization outcome is unknown; inspect the existing order"
         );
         state.phase = Phase::Finalizing;
+        state.finalizing_at = Some(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64);
         store::save_state(&config.state_dir, state)?;
         bounded(order.finalize_csr(&request.der))
             .await
@@ -455,28 +492,11 @@ async fn finish(
     .await
     .context("ACME certificate retrieval timed out")?
     .context("cannot retrieve certificate for the existing ACME order")?;
-    let expiry = verify::chain(config, request, &pem)?;
-    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
-    if state.phase == Phase::Complete {
-        ensure!(
-            state.not_after == Some(expiry),
-            "completed ACME order expiry changed"
-        );
-    } else {
-        ensure!(
-            expiry.saturating_sub(now) > config.renew_before_seconds as i64,
-            "renewal window must be shorter than the issued certificate lifetime"
-        );
-        state.issued_at = Some(now);
-        state.not_after = Some(expiry);
-    }
-    let public_pem = verify::public_pem(&pem)?;
-    store::write_atomic(&config.chain_pem, public_pem.as_bytes(), 0o644)?;
-    state.phase = Phase::Complete;
-    store::save_state(&config.state_dir, state)?;
-    cleanup_challenges(config, state)?;
-    println!("external ACME certificate chain verified and written");
-    Ok(())
+    ensure!(
+        order.state().status == OrderStatus::Valid,
+        "ACME order is not valid"
+    );
+    completion::accept_certificate(config, request, state, &pem, recovering)
 }
 
 fn cleanup_challenges(config: &Config, state: &mut OrderFile) -> Result<()> {

@@ -1,5 +1,7 @@
 //! Bind the operator's CSR and the returned public chain to the configured DNS names.
 
+use std::time::Duration;
+
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rustls::{
@@ -67,6 +69,38 @@ pub(super) fn request(config: &Config) -> Result<Request> {
 /// root. The leaf must have exactly the requested DNS SANs and CSR public key.
 pub(super) fn chain(config: &Config, request: &Request, pem: &str) -> Result<i64> {
     chain_at(config, request, pem, UnixTime::now())
+}
+
+/// Verify a recovered order at a time when its certificate was valid. An
+/// expired chain is suitable only for identifying that order, never for output.
+pub(super) fn recovered_chain(
+    config: &Config,
+    request: &Request,
+    pem: &str,
+    now: i64,
+) -> Result<(i64, i64)> {
+    ensure!(
+        pem.len() <= 1024 * 1024,
+        "ACME certificate chain exceeds size limit"
+    );
+    let leaf = CertificateDer::pem_slice_iter(pem.as_bytes())
+        .next()
+        .context("ACME certificate chain is empty")??;
+    let (_, cert) = X509Certificate::from_der(leaf.as_ref()).context("invalid ACME leaf")?;
+    let start = cert.validity().not_before.timestamp();
+    let end = cert.validity().not_after.timestamp();
+    ensure!(
+        start > 0 && start <= now && end > start + 1,
+        "invalid ACME leaf validity"
+    );
+    let checked_at = if now >= end { start + 1 } else { now };
+    let expiry = chain_at(
+        config,
+        request,
+        pem,
+        UnixTime::since_unix_epoch(Duration::from_secs(checked_at as u64)),
+    )?;
+    Ok((expiry, start))
 }
 
 /// Check a previously issued chain at its recorded validation time when
