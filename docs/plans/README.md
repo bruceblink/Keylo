@@ -1,6 +1,7 @@
 # 开发计划入口
 
 - [Keylo Console 统一开发计划](08-keylo-console-integration.md)记录双仓接口、实施顺序与验收范围。
+- [Keylo Console 产品化后端实施附录](09-keylo-console-productization.md)细化阶段 06，固定 Verluma 与两仓源码证据，明确功能差异、实施顺序及验收。
 
 ## 当前执行状态（源码 `2d35ade`）
 
