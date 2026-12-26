@@ -1,0 +1,31 @@
+/* 共享页头使用同一标志，保留现有标题和操作按钮布局。 */
+.page .header {
+  position: relative;
+  padding-inline-start: 56px;
+}
+
+.page .header::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel) url('./assets/keylo-mark.png') center / 36px 36px no-repeat;
+  pointer-events: none;
+}
+
+@media (max-width: 480px) {
+  .page .header {
+    padding-inline-start: 40px;
+  }
+
+  .page .header::before {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background-size: 28px 28px;
+  }
+}
