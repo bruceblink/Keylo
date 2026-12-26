@@ -3,6 +3,7 @@ import { HumanAdminSession } from './human-admin-session';
 import { RuntimeModePanel, type RuntimeModeState } from './mode-manifest';
 import { PrivateCaWorkflow } from './private-ca-workflow';
 import { PrivateCaRenewalAlerts } from './private-ca-renewal-alerts';
+import { PrivateCaCertificateInventory } from './private-ca-certificate-inventory';
 
 type PrivateCaIdentity = {
   sub?: string;
@@ -64,6 +65,7 @@ export function PrivateCaConsole({ modeState }: { modeState: RuntimeModeState })
             证书签发由外部流程完成。本页管理和读取证书元数据与撤销状态，不生成证书或私钥。
           </p>
           <PrivateCaWorkflow token={token} onSessionExpired={expireSession} />
+          <PrivateCaCertificateInventory token={token} onSessionExpired={expireSession} />
           <PrivateCaRenewalAlerts token={token} onSessionExpired={expireSession} />
           <RuntimeModePanel state={modeState} />
         </>

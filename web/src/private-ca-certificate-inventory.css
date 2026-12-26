@@ -1,0 +1,37 @@
+.certificate-inventory .inventory-table {
+  overflow-x: auto;
+  max-width: 100%;
+  margin-block: 1rem;
+}
+
+.certificate-inventory table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.certificate-inventory th,
+.certificate-inventory td {
+  padding: 0.65rem;
+  border-bottom: 1px solid var(--border, #d6dce4);
+  text-align: start;
+  vertical-align: top;
+}
+
+.certificate-inventory th,
+.certificate-inventory .inventory-detail dd {
+  overflow-wrap: anywhere;
+}
+
+.certificate-inventory td time {
+  white-space: nowrap;
+}
+
+.certificate-inventory .inventory-detail {
+  margin-block: 1rem;
+}
+
+.certificate-inventory :focus-visible {
+  outline: 2px solid #3977c5;
+  outline-offset: 2px;
+}

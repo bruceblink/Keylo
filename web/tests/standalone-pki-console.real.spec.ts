@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { nextUnusedTotp } from './support/totp';
 import { exercisePrivateCaLifecycle } from './support/private-ca-browser-lifecycle';
 import { exerciseRenewalAlerts } from './support/private-ca-renewal-alerts';
+import { exerciseCertificateInventory } from './support/private-ca-certificate-inventory';
 
 const humanAdminUsername = process.env.KEYLO_REAL_HUMAN_ADMIN_USERNAME;
 const humanAdminPassword = process.env.KEYLO_REAL_HUMAN_ADMIN_PASSWORD;
@@ -144,6 +145,10 @@ test('Standalone PKI console completes a live configuration and certificate-stat
     await exercisePrivateCaLifecycle(page, suffix, (next) => { stage = next; });
     stage = 'renewal_alerts';
     await exerciseRenewalAlerts(page, request, { domainId: domain.id, profileId: profile.id, suffix, token });
+    stage = 'certificate_inventory';
+    await exerciseCertificateInventory(
+      page, request, { domainId: domain.id, profileId: profile.id, suffix, token }, (next) => { stage = next; }
+    );
     await assertPageFitsViewport(page);
 
     stage = 'check_no_general_admin_probes';

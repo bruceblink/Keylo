@@ -84,6 +84,13 @@ test('Standalone PKI renewal permissions use live authorization', async ({ page,
     await panel.getByRole('button', { name: '查询续期告警' }).click();
     expect((await read).status()).toBe(200);
     await expect(panel.getByRole('heading', { name: subject })).toBeVisible();
+    stage = 'read_certificate_inventory';
+    const inventory = page.getByRole('region', { name: '证书库存' });
+    await inventory.getByLabel('信任域筛选 ID').fill(domainId);
+    const inventoryRead = page.waitForResponse((r) => new URL(r.url()).pathname === '/v1/admin/private-ca/certificates');
+    await inventory.getByRole('button', { name: '查询证书' }).click();
+    expect((await inventoryRead).status()).toBe(200);
+    await expect(inventory.getByText(subject)).toBeVisible();
     const card = panel.getByRole('listitem').filter({ has: page.getByRole('heading', { name: subject, exact: true }) });
     stage = 'reject_recovery_write';
     const write = page.waitForResponse((r) => /\/v1\/admin\/private-ca\/renewals\/[^/]+\/recover$/.test(new URL(r.url()).pathname));
@@ -93,6 +100,11 @@ test('Standalone PKI renewal permissions use live authorization', async ({ page,
     await expect(panel.getByRole('heading', { name: subject })).toBeVisible();
     stage = 'revoke_reader';
     await pkiReaderFixture('revoke_reader', { KEYLO_REAL_FIXTURE_USERNAME: reader });
+    const inventoryDenied = page.waitForResponse((r) => new URL(r.url()).pathname === '/v1/admin/private-ca/certificates');
+    await inventory.getByRole('button', { name: '查询证书' }).click();
+    expect((await inventoryDenied).status()).toBe(403);
+    await expect(inventory.getByRole('alert')).toContainText('没有读取证书的权限');
+    await expect(inventory.getByText(subject)).toHaveCount(0);
     const denied = page.waitForResponse((r) => new URL(r.url()).pathname === '/v1/admin/private-ca/renewals/alerts');
     await panel.getByRole('button', { name: '刷新告警' }).click();
     expect((await denied).status()).toBe(403);
