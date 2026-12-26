@@ -2,7 +2,7 @@
 
 use super::{business::BusinessFixture, http, jobs as j};
 use anyhow::{ensure, Context, Result};
-use keylo::keylo_console::export_job_worker;
+use keylo::keylo_console::dictionary_job_worker;
 use sqlx::{PgPool, Postgres, Transaction};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::watch;
@@ -31,7 +31,10 @@ async fn enqueue(f: &BusinessFixture, version: &str) -> Result<String> {
 async fn automatic(f: &BusinessFixture, runtime: &PgPool, version: &str) -> Result<()> {
     let id = enqueue(f, version).await?;
     let (stop, shutdown) = watch::channel(false);
-    let worker = tokio::spawn(export_job_worker::run(Arc::new(runtime.clone()), shutdown));
+    let worker = tokio::spawn(dictionary_job_worker::run(
+        Arc::new(runtime.clone()),
+        shutdown,
+    ));
     let path = format!("{}/{id}", j::base(f));
     let completed = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -58,7 +61,7 @@ async fn wait_attempt(admin: &PgPool, id: &str, attempt: i32) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let state: (String, i32) = sqlx::query_as(
-                "SELECT status, attempt_count FROM console_export_jobs WHERE id = $1",
+                "SELECT status, attempt_count FROM console_dictionary_jobs WHERE id = $1",
             )
             .bind(id)
             .fetch_one(admin)
@@ -76,7 +79,7 @@ async fn wait_attempt(admin: &PgPool, id: &str, attempt: i32) -> Result<()> {
 
 async fn expire(admin: &PgPool, id: &str) -> Result<()> {
     let changed = sqlx::query(
-        "UPDATE console_export_jobs SET processing_until = clock_timestamp() - interval '1 second'
+        "UPDATE console_dictionary_jobs SET processing_until = clock_timestamp() - interval '1 second'
          WHERE id = $1 AND status = 'running'",
     )
     .bind(id)
@@ -110,7 +113,7 @@ async fn expired_without_replacement(
     let id = enqueue(f, version).await?;
     let lock = lock_organization(admin, &f.org.organization).await?;
     let pool = runtime.clone();
-    let worker = tokio::spawn(async move { export_job_worker::run_once(&pool).await });
+    let worker = tokio::spawn(async move { dictionary_job_worker::run_once(&pool).await });
     wait_attempt(admin, &id, 1).await?;
     expire(admin, &id).await?;
     lock.commit().await?;
@@ -131,7 +134,7 @@ async fn expired_without_replacement(
         Some("job_result_unavailable"),
     )?;
     ensure!(
-        export_job_worker::run_once(runtime).await?,
+        dictionary_job_worker::run_once(runtime).await?,
         "replacement did not publish"
     );
     Ok(())
@@ -146,12 +149,12 @@ async fn competing(
     let id = enqueue(f, version).await?;
     let lock = lock_organization(admin, &f.org.organization).await?;
     let pool = runtime.clone();
-    let first = tokio::spawn(async move { export_job_worker::run_once(&pool).await });
+    let first = tokio::spawn(async move { dictionary_job_worker::run_once(&pool).await });
     wait_attempt(admin, &id, 1).await?;
     // Expire on a separate connection while the first worker waits for the organization lock.
     expire(admin, &id).await?;
     let pool = runtime.clone();
-    let second = tokio::spawn(async move { export_job_worker::run_once(&pool).await });
+    let second = tokio::spawn(async move { dictionary_job_worker::run_once(&pool).await });
     wait_attempt(admin, &id, 2).await?;
     lock.commit().await?;
     let first_published = tokio::time::timeout(Duration::from_secs(5), first).await???;
@@ -177,7 +180,7 @@ async fn exhausted(
 ) -> Result<()> {
     let id = enqueue(f, version).await?;
     let changed = sqlx::query(
-        "UPDATE console_export_jobs SET status = 'running', attempt_count = 3,
+        "UPDATE console_dictionary_jobs SET status = 'running', attempt_count = 3,
          processing_until = clock_timestamp() - interval '1 second' WHERE id = $1 AND status = 'queued'"
     ).bind(&id).execute(admin).await?.rows_affected();
     ensure!(changed == 1, "failed to prepare exhausted claim");
@@ -188,7 +191,7 @@ async fn exhausted(
         Some("job_not_cancellable"),
     )?;
     ensure!(
-        export_job_worker::run_once(runtime).await?,
+        dictionary_job_worker::run_once(runtime).await?,
         "exhausted claim was not handled"
     );
     let failed = j::read(f, &f.org.browser, &path).await?;

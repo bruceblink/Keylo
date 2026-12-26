@@ -1,16 +1,39 @@
-//! Store owner-scoped export jobs. File bytes are returned only by the download query.
+//! Store owner-scoped dictionary jobs. Export bytes are returned only on download.
 
 use super::organization_pagination::{Page, PageResult};
 use anyhow::Result;
 use serde::Serialize;
 use sqlx::{Postgres, Transaction};
 
-const VIEW: &str = "id, 'dictionary_csv_export'::text AS kind, dictionary_code, status,
-    attempt_count, error_code,
+const VIEW: &str =
+    "id, kind, dictionary_code, status, attempt_count, error_code, file_id, applied_version,
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS created_at,
     to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS updated_at";
 const OWNER: &str = "tenant_id = current_setting('keylo.tenant_id')
     AND organization_id = $1 AND actor_id = $2";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum JobKind {
+    Export,
+    Import,
+}
+
+impl JobKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Export => "dictionary_csv_export",
+            Self::Import => "dictionary_csv_import",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "dictionary_csv_export" => Some(Self::Export),
+            "dictionary_csv_import" => Some(Self::Import),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone, Serialize, sqlx::FromRow)]
 pub(super) struct JobView {
@@ -21,31 +44,43 @@ pub(super) struct JobView {
     pub attempt_count: i32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applied_version: Option<i64>,
     pub created_at: String,
     pub updated_at: String,
 }
 
+pub(super) struct NewJob<'a> {
+    pub organization: &'a str,
+    pub actor: &'a str,
+    pub principal: &'a str,
+    pub id: &'a str,
+    pub code: &'a str,
+    pub source_version: i64,
+    pub kind: JobKind,
+    pub file_id: Option<&'a str>,
+}
+
 pub(super) async fn enqueue(
     tx: &mut Transaction<'_, Postgres>,
-    org: &str,
-    actor: &str,
-    principal: &str,
-    id: &str,
-    code: &str,
-    source_version: i64,
+    job: NewJob<'_>,
 ) -> Result<JobView> {
     let query = format!(
-        "INSERT INTO console_export_jobs
-         (id, tenant_id, organization_id, actor_id, principal_id, dictionary_code, source_version)
-         VALUES ($1, current_setting('keylo.tenant_id'), $2, $3, $4, $5, $6) RETURNING {VIEW}"
+        "INSERT INTO console_dictionary_jobs
+         (id, tenant_id, organization_id, actor_id, principal_id, dictionary_code, source_version, kind, file_id)
+         VALUES ($1, current_setting('keylo.tenant_id'), $2, $3, $4, $5, $6, $7, $8) RETURNING {VIEW}"
     );
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
-        .bind(id)
-        .bind(org)
-        .bind(actor)
-        .bind(principal)
-        .bind(code)
-        .bind(source_version)
+        .bind(job.id)
+        .bind(job.organization)
+        .bind(job.actor)
+        .bind(job.principal)
+        .bind(job.code)
+        .bind(job.source_version)
+        .bind(job.kind.as_str())
+        .bind(job.file_id)
         .fetch_one(&mut **tx)
         .await?)
 }
@@ -55,12 +90,17 @@ pub(super) async fn get(
     org: &str,
     actor: &str,
     id: &str,
+    kinds: &[JobKind],
 ) -> Result<Option<JobView>> {
-    let query = format!("SELECT {VIEW} FROM console_export_jobs WHERE {OWNER} AND id = $3");
+    let query = format!(
+        "SELECT {VIEW} FROM console_dictionary_jobs WHERE {OWNER} AND id = $3 AND kind = ANY($4)"
+    );
+    let kinds: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(org)
         .bind(actor)
         .bind(id)
+        .bind(kinds)
         .fetch_optional(&mut **tx)
         .await?)
 }
@@ -70,22 +110,27 @@ pub(super) async fn list(
     org: &str,
     actor: &str,
     page: Page,
+    kinds: &[JobKind],
 ) -> Result<PageResult<JobView>> {
     let query = format!(
-        "SELECT {VIEW} FROM console_export_jobs WHERE {OWNER}
-         ORDER BY console_export_jobs.created_at DESC, id DESC LIMIT $3 OFFSET $4"
+        "SELECT {VIEW} FROM console_dictionary_jobs WHERE {OWNER} AND kind = ANY($3)
+         ORDER BY console_dictionary_jobs.created_at DESC, id DESC LIMIT $4 OFFSET $5"
     );
+    let kinds: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
     let items = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(org)
         .bind(actor)
+        .bind(&kinds)
         .bind(i64::from(page.size))
         .bind(page.offset())
         .fetch_all(&mut **tx)
         .await?;
-    let count = format!("SELECT count(*) FROM console_export_jobs WHERE {OWNER}");
+    let count =
+        format!("SELECT count(*) FROM console_dictionary_jobs WHERE {OWNER} AND kind = ANY($3)");
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
         .bind(org)
         .bind(actor)
+        .bind(kinds)
         .fetch_one(&mut **tx)
         .await?;
     Ok(PageResult {
@@ -100,15 +145,17 @@ pub(super) async fn cancel(
     org: &str,
     actor: &str,
     id: &str,
+    kind: JobKind,
 ) -> Result<Option<JobView>> {
     let query = format!(
-        "UPDATE console_export_jobs SET status = 'cancelled', updated_at = clock_timestamp()
-         WHERE {OWNER} AND id = $3 AND status = 'queued' RETURNING {VIEW}"
+        "UPDATE console_dictionary_jobs SET status = 'cancelled', updated_at = clock_timestamp()
+         WHERE {OWNER} AND id = $3 AND kind = $4 AND status = 'queued' RETURNING {VIEW}"
     );
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(org)
         .bind(actor)
         .bind(id)
+        .bind(kind.as_str())
         .fetch_optional(&mut **tx)
         .await?)
 }
@@ -127,8 +174,8 @@ pub(super) async fn content(
     id: &str,
 ) -> Result<Option<(JobView, Vec<u8>)>> {
     let query = format!(
-        "SELECT {VIEW}, content FROM console_export_jobs
-         WHERE {OWNER} AND id = $3 AND status = 'succeeded'"
+        "SELECT {VIEW}, content FROM console_dictionary_jobs
+         WHERE {OWNER} AND id = $3 AND kind = 'dictionary_csv_export' AND status = 'succeeded'"
     );
     let row: Option<JobContent> = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(org)

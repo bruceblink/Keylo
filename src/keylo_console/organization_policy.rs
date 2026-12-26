@@ -15,6 +15,7 @@ pub(super) const PRODUCT_PERMISSIONS: &[&str] = &[
     "organization.dictionaries.read",
     "organization.dictionaries.write",
     "organization.dictionaries.export",
+    "organization.dictionaries.import",
     "organization.parameters.read",
     "organization.parameters.write",
     "organization.announcements.read",

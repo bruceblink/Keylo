@@ -4,7 +4,17 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台、组织文件和字典导出任务。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.3.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台、组织文件和字典导入导出任务。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.4.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+
+## 组织字典导入任务
+
+管理员先上传 UTF-8 `text/csv` 组织文件，读取目标字典详情，再通过 `POST /organizations/{organization_id}/jobs/import-preview` 提交 `file_id` 和 `dictionary_code`。预检须携带目标字典的强 `If-Match`、来源和防伪令牌。预检只返回当前和导入后的字典摘要、增删改项数量及共有项顺序是否变化。预检不写入数据。
+
+确认后向 `POST /organizations/{organization_id}/jobs` 提交 `kind` 为 `dictionary_csv_import` 的请求，包含 `dictionary_code`、`file_id` 和 `confirmed: true`。请求须携带目标字典版本、操作 ID 和防伪令牌。需要二次验证时，证明绑定文件、字典、版本、主体及操作 ID。版本变化返回 412，用户须重新读取和预检。相同操作 ID 重试返回首次提交结果。导入任务成功后返回 `applied_version`。
+
+预检和提交需要 `organization.dictionaries.import`、`organization.dictionaries.read`、`organization.dictionaries.write`、`organization.files.read` 和 `organization.files.download`。文件须属于当前组织。查询和取消任务按任务类型检查导出或导入权限，并限制为本人任务。后台执行前重新检查权限、文件和目标版本。无效文件返回 422 `invalid_import_file`，诊断仅包含固定错误信息及可用的记录号。
+
+导入只接受本产品导出的九列 CSV 格式。文本列按导出规则移除一层 `text:` 前缀，并核对规范编码。记录须使用相同字典元数据，项序号从 1 连续递增，值不得重复。空字典仅允许一行元数据，其余五列为空。整份文件校验通过后才可替换目标字典。后台在同一事务中更新字典、记录 `dictionary.import` 审计并完成任务。权限或版本变化、领取到期及审计失败均不得留下部分写入。
 
 ## 组织字典导出任务
 

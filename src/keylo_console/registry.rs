@@ -57,6 +57,7 @@ pub enum BrowserBoundary {
 pub enum BusinessBoundary {
     OrganizationJobList,
     OrganizationJobCreate,
+    OrganizationJobImportPreview,
     OrganizationJobGet,
     OrganizationJobCancel,
     OrganizationJobResult,
@@ -122,6 +123,12 @@ pub struct ProductRoute {
 }
 
 pub const PRODUCT_ROUTES: &[ProductRoute] = &[
+    ProductRoute {
+        id: "previewOrganizationDictionaryImport",
+        path: "/api/v1/organizations/{organization_id}/jobs/import-preview",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationJobImportPreview),
+    },
     ProductRoute {
         id: "listOrganizationJobs",
         path: "/api/v1/organizations/{organization_id}/jobs",

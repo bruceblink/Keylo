@@ -200,7 +200,7 @@ pub(super) async fn insert(
 }
 
 /// Increase the version on every replacement, even when the content is identical.
-pub(super) async fn replace(
+pub(crate) async fn replace(
     tx: &mut Transaction<'_, Postgres>,
     scope: DictionaryScope<'_>,
     data: &Dictionary,

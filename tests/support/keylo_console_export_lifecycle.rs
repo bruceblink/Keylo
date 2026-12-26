@@ -3,7 +3,7 @@
 use super::{business::BusinessFixture, business_mfa, http, jobs as j};
 use anyhow::{ensure, Context, Result};
 use axum::http::{header, Method};
-use keylo::keylo_console::export_job_worker;
+use keylo::keylo_console::dictionary_job_worker;
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -73,7 +73,7 @@ pub(crate) async fn check(f: &BusinessFixture, runtime: &PgPool) -> Result<()> {
     http::expect(&created, 202, None)?;
     let id = j::id(&created)?;
     ensure!(
-        export_job_worker::run_once(runtime).await?,
+        dictionary_job_worker::run_once(runtime).await?,
         "worker did not claim job"
     );
     let path = format!("{}/{id}", j::base(f));

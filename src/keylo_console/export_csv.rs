@@ -2,10 +2,21 @@
 
 use super::dictionary::Dictionary;
 
-const HEADER: &str = "dictionary_code,dictionary_name,dictionary_enabled,dictionary_public,position,value,label,enabled,is_public\r\n";
+pub(super) const COLUMNS: [&str; 9] = [
+    "dictionary_code",
+    "dictionary_name",
+    "dictionary_enabled",
+    "dictionary_public",
+    "position",
+    "value",
+    "label",
+    "enabled",
+    "is_public",
+];
 
 pub(super) fn encode(dictionary: &Dictionary) -> Vec<u8> {
-    let mut csv = String::from(HEADER);
+    let mut csv = COLUMNS.join(",");
+    csv.push_str("\r\n");
     if dictionary.items.is_empty() {
         row(&mut csv, dictionary, None);
     } else {
@@ -48,15 +59,20 @@ fn row(csv: &mut String, dictionary: &Dictionary, item: Option<(usize, &str, &st
 
 /// Prefix formula-like values and existing prefixes so decoding can remove one layer.
 fn text_cell(value: &str) -> String {
+    let value = protected_text(value);
+    format!("\"{}\"", value.replace('"', "\"\""))
+}
+
+/// Add a reversible prefix to text that could be interpreted as a formula.
+pub(super) fn protected_text(value: &str) -> String {
     let trimmed = value.trim_start();
     let protect = value.starts_with("text:")
         || trimmed.starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠']);
-    let value = if protect {
+    if protect {
         format!("text:{value}")
     } else {
         value.to_owned()
-    };
-    format!("\"{}\"", value.replace('"', "\"\""))
+    }
 }
 
 #[cfg(test)]
@@ -90,7 +106,10 @@ mod tests {
             is_public: false,
             items: Vec::new(),
         };
-        let expected = format!("{HEADER}\"colors\",\"Colors\",true,false,,,,,\r\n");
+        let expected = format!(
+            "{}\r\n\"colors\",\"Colors\",true,false,,,,,\r\n",
+            COLUMNS.join(",")
+        );
         assert_eq!(encode(&dictionary), expected.as_bytes());
     }
 }

@@ -16,18 +16,59 @@ fn job_routes_require_owner_scope_permissions_and_write_headers() {
         cancel,
         result,
     ] {
-        assert_eq!(
-            operation["x-required-permission"],
-            "organization.dictionaries.export"
-        );
+        if operation["operationId"] == "downloadOrganizationJobResult" {
+            assert_eq!(
+                operation["x-required-permission"],
+                "organization.dictionaries.export"
+            );
+        } else {
+            if operation["operationId"] == "createOrganizationJob" {
+                assert!(
+                    operation["x-required-permissions-by-kind"]["dictionary_csv_export"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!("organization.dictionaries.export"))
+                );
+                assert!(
+                    operation["x-required-permissions-by-kind"]["dictionary_csv_import"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!("organization.dictionaries.import"))
+                );
+            } else {
+                assert_eq!(
+                    operation["x-required-permissions-by-kind"]["dictionary_csv_export"],
+                    json!(["organization.dictionaries.export"])
+                );
+                assert_eq!(
+                    operation["x-required-permissions-by-kind"]["dictionary_csv_import"],
+                    json!(["organization.dictionaries.import"])
+                );
+            }
+        }
         assert_eq!(operation["x-access-scope"], "organization");
     }
-    for operation in [create, result] {
-        assert_eq!(
-            operation["x-additional-permissions"],
-            json!(["organization.dictionaries.read"])
-        );
-    }
+    assert_eq!(
+        result["x-additional-permissions"],
+        json!(["organization.dictionaries.read"])
+    );
+    assert_eq!(
+        create["x-required-permissions-by-kind"]["dictionary_csv_import"],
+        json!([
+            "organization.dictionaries.import",
+            "organization.dictionaries.read",
+            "organization.dictionaries.write",
+            "organization.files.read",
+            "organization.files.download"
+        ])
+    );
+    assert_eq!(
+        create["x-required-permissions-by-kind"]["dictionary_csv_export"],
+        json!([
+            "organization.dictionaries.export",
+            "organization.dictionaries.read"
+        ])
+    );
     let headers = |operation: &serde_json::Value| -> Vec<String> {
         operation["parameters"]
             .as_array()
@@ -114,4 +155,67 @@ fn job_schemas_reject_extra_fields_and_bound_attempts() {
         .as_array()
         .unwrap()
         .contains(&json!("organization.dictionaries.export")));
+    assert!(permissions
+        .as_array()
+        .unwrap()
+        .contains(&json!("organization.dictionaries.import")));
+}
+
+#[test]
+fn import_preview_and_confirmation_require_exact_inputs() {
+    let spec = specification();
+    let schemas = &spec["components"]["schemas"];
+    let preview = &spec["paths"]["/organizations/{organization_id}/jobs/import-preview"]["post"];
+    assert_eq!(
+        preview["operationId"],
+        "previewOrganizationDictionaryImport"
+    );
+    assert_eq!(
+        preview["x-required-permission"],
+        "organization.dictionaries.import"
+    );
+    assert_eq!(
+        preview["x-additional-permissions"],
+        json!([
+            "organization.dictionaries.read",
+            "organization.dictionaries.write",
+            "organization.files.read",
+            "organization.files.download"
+        ])
+    );
+    let headers: Vec<_> = preview["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|header| resolve(&spec, header)["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(headers, ["Origin", "If-Match"]);
+    for status in ["200", "400", "401", "403", "404", "412", "422", "428"] {
+        assert!(preview["responses"].get(status).is_some(), "{status}");
+    }
+    let file = "00000000-0000-4000-8000-000000000001";
+    let request = json!({"file_id":file,"dictionary_code":"ticket_type"});
+    let preview_schema = &schemas["OrganizationDictionaryImportPreviewRequest"];
+    assert!(matches_schema(&spec, preview_schema, &request));
+    let mut invalid = request.clone();
+    invalid["confirmed"] = json!(true);
+    assert!(!matches_schema(&spec, preview_schema, &invalid));
+    let create = &schemas["OrganizationJobCreate"];
+    let confirmed = json!({"kind":"dictionary_csv_import","dictionary_code":"ticket_type",
+        "file_id":file,"confirmed":true});
+    assert!(matches_schema(&spec, create, &confirmed));
+    let mut invalid = confirmed.clone();
+    invalid["confirmed"] = json!(false);
+    assert!(!matches_schema(&spec, create, &invalid));
+    let mut invalid = confirmed;
+    invalid.as_object_mut().unwrap().remove("file_id");
+    assert!(!matches_schema(&spec, create, &invalid));
+    let summary = &schemas["OrganizationDictionaryImportSummary"];
+    assert!(!matches_schema(
+        &spec,
+        summary,
+        &json!({
+            "name":"Name","enabled":true,"is_public":false,"item_count":101
+        })
+    ));
 }

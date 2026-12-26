@@ -3,7 +3,7 @@
 use super::{business::BusinessFixture, http, jobs as j};
 use anyhow::{ensure, Context, Result};
 use axum::http::Method;
-use keylo::{db, keylo_console::export_job_worker};
+use keylo::{db, keylo_console::dictionary_job_worker};
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -45,7 +45,7 @@ pub(crate) async fn check(f: &BusinessFixture, runtime: &PgPool) -> Result<()> {
         .await
         .context("verify revoked export permissions")?;
     ensure!(
-        export_job_worker::run_once(runtime).await?,
+        dictionary_job_worker::run_once(runtime).await?,
         "no job to recover"
     );
     let failed = j::read(f, &f.org.browser, &path).await?;
@@ -168,7 +168,7 @@ async fn check_owner(f: &BusinessFixture, path: &str) -> Result<()> {
 async fn check_rls(f: &BusinessFixture, runtime: &PgPool) -> Result<()> {
     let mut tx = runtime.begin().await?;
     db::set_global_scope(&mut tx).await?;
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM console_export_jobs")
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM console_dictionary_jobs")
         .fetch_one(&mut *tx)
         .await?;
     db::set_tenant_context_for_organization(&mut tx, &f.org.actor, &f.org.same_tenant).await?;
@@ -176,7 +176,7 @@ async fn check_rls(f: &BusinessFixture, runtime: &PgPool) -> Result<()> {
         .bind(&f.org.same_tenant)
         .execute(&mut *tx)
         .await?;
-    let other: i64 = sqlx::query_scalar("SELECT count(*) FROM console_export_jobs")
+    let other: i64 = sqlx::query_scalar("SELECT count(*) FROM console_dictionary_jobs")
         .fetch_one(&mut *tx)
         .await?;
     tx.rollback().await?;
@@ -198,10 +198,40 @@ async fn check_revocation(f: &BusinessFixture, path: &str) -> Result<()> {
     set_permission(f, role, "organization.dictionaries.export", false).await?;
     http::expect(
         &j::read(f, &f.org.browser, path).await?,
+        404,
+        Some("not_found"),
+    )
+    .context("export job is invisible with import permission only")?;
+    let id = path.rsplit('/').next().context("missing job ID")?;
+    http::expect(
+        &j::cancel(f, &f.org.browser, id, &j::key()).await?,
+        404,
+        Some("not_found"),
+    )
+    .context("cannot cancel an invisible export job")?;
+    let page = j::read(f, &f.org.browser, &j::base(f)).await?;
+    http::expect(&page, 200, None)?;
+    ensure!(
+        !page.body["items"]
+            .as_array()
+            .context("missing job items")?
+            .iter()
+            .any(|job| job["id"] == id),
+        "unauthorized export job was listed"
+    );
+    set_permission(f, role, "organization.dictionaries.import", false).await?;
+    http::expect(
+        &j::read(f, &f.org.browser, path).await?,
         403,
         Some("permission_denied"),
     )
-    .context("job metadata requires export permission")?;
+    .context("job metadata requires at least one job permission")?;
+    http::expect(
+        &j::cancel(f, &f.org.browser, id, &j::key()).await?,
+        403,
+        Some("permission_denied"),
+    )?;
+    set_permission(f, role, "organization.dictionaries.import", true).await?;
     set_permission(f, role, "organization.dictionaries.export", true).await?;
     // Leave read revoked until after the worker has observed the new permission state.
     Ok(())
@@ -233,7 +263,7 @@ async fn check_source_change(f: &BusinessFixture, old: &str, runtime: &PgPool) -
     let stale = j::submit(f, &f.org.browser, &body, &j::key(), old).await?;
     http::expect(&stale, 412, Some("version_conflict"))?;
     ensure!(
-        export_job_worker::run_once(runtime).await?,
+        dictionary_job_worker::run_once(runtime).await?,
         "no changed-source job"
     );
     let failed = j::read(f, &f.org.browser, &path).await?;

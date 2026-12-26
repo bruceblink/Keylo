@@ -8,6 +8,6 @@ mod store;
 mod write;
 
 pub(super) use super::business_write::BusinessScope as DictionaryScope;
-pub(super) use input::{valid_code, Dictionary};
-pub(super) use store::{count, etag, list, load, public_view};
+pub(super) use input::{valid_code, Dictionary, DictionaryItem};
+pub(super) use store::{count, etag, list, load, public_view, replace};
 pub(super) use write::{change, ChangeInput};

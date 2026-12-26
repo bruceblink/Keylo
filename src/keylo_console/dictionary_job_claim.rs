@@ -14,18 +14,20 @@ pub(super) struct JobClaim {
     pub code: String,
     pub version: i64,
     pub attempt: i32,
+    pub kind: String,
+    pub file_id: Option<String>,
 }
 
 pub(super) enum Claim {
-    Work(JobClaim),
+    Work(Box<JobClaim>),
     Exhausted,
 }
 
-/// Global access to export jobs exists only in this transaction-local worker scope.
+/// Global access to dictionary jobs exists only in this transaction-local worker scope.
 pub(super) async fn worker_scope(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
     db::set_global_scope(tx).await?;
     sqlx::query(
-        "SELECT set_config('keylo.console_export_worker', 'on', true),
+        "SELECT set_config('keylo.console_dictionary_worker', 'on', true),
         set_config('keylo.console_organization_id', '', true)",
     )
     .execute(&mut **tx)
@@ -39,8 +41,8 @@ pub(super) async fn claim(pool: &PgPool) -> Result<Option<Claim>> {
     let row: Option<JobClaim> = sqlx::query_as(
         "SELECT id, tenant_id AS tenant, organization_id AS organization,
                 actor_id AS actor, principal_id AS principal, dictionary_code AS code,
-                source_version AS version, attempt_count AS attempt
-         FROM console_export_jobs
+                source_version AS version, attempt_count AS attempt, kind, file_id
+         FROM console_dictionary_jobs
          WHERE status = 'queued' OR (status = 'running' AND processing_until <= clock_timestamp())
          ORDER BY created_at, id FOR UPDATE SKIP LOCKED LIMIT 1",
     )
@@ -52,7 +54,7 @@ pub(super) async fn claim(pool: &PgPool) -> Result<Option<Claim>> {
     };
     if claim.attempt == 3 {
         sqlx::query(
-            "UPDATE console_export_jobs SET status = 'failed', error_code = 'attempts_exhausted',
+            "UPDATE console_dictionary_jobs SET status = 'failed', error_code = 'attempts_exhausted',
              processing_until = NULL, updated_at = clock_timestamp() WHERE id = $1",
         )
         .bind(&claim.id)
@@ -62,7 +64,7 @@ pub(super) async fn claim(pool: &PgPool) -> Result<Option<Claim>> {
         return Ok(Some(Claim::Exhausted));
     }
     sqlx::query(
-        "UPDATE console_export_jobs SET status = 'running', attempt_count = attempt_count + 1,
+        "UPDATE console_dictionary_jobs SET status = 'running', attempt_count = attempt_count + 1,
          processing_until = clock_timestamp() + interval '30 seconds', updated_at = clock_timestamp()
          WHERE id = $1",
     )
@@ -71,7 +73,7 @@ pub(super) async fn claim(pool: &PgPool) -> Result<Option<Claim>> {
     .await?;
     tx.commit().await?;
     claim.attempt += 1;
-    Ok(Some(Claim::Work(claim)))
+    Ok(Some(Claim::Work(Box::new(claim))))
 }
 
 /// A worker whose deadline expired or whose claim was replaced cannot publish.
@@ -80,6 +82,7 @@ pub(super) async fn finish(
     claim: &JobClaim,
     content: Option<&[u8]>,
     error: Option<&str>,
+    applied_version: Option<i64>,
 ) -> Result<bool> {
     let status = if error.is_some() {
         "failed"
@@ -87,7 +90,7 @@ pub(super) async fn finish(
         "succeeded"
     };
     let changed = sqlx::query(
-        "UPDATE console_export_jobs SET status = $3, content = $4, error_code = $5,
+        "UPDATE console_dictionary_jobs SET status = $3, content = $4, error_code = $5, applied_version = $6,
          processing_until = NULL, updated_at = clock_timestamp()
          WHERE id = $1 AND attempt_count = $2 AND status = 'running'
            AND processing_until > clock_timestamp()",
@@ -97,6 +100,7 @@ pub(super) async fn finish(
     .bind(status)
     .bind(content)
     .bind(error)
+    .bind(applied_version)
     .execute(&mut **tx)
     .await?
     .rows_affected();

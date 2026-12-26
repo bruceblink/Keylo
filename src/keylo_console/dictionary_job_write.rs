@@ -1,9 +1,12 @@
-//! Enqueue and cancel owned export jobs with receipts in the same transaction.
+//! Submit and cancel owned dictionary jobs with transactional receipts.
 
 use super::{
     business_request::WriteDecision,
     business_write::{self, BusinessBinding, BusinessEvent, BusinessScope, StepUpDecision},
-    dictionary, export_job_store,
+    dictionary,
+    dictionary_job_import::{self, ImportProblem},
+    dictionary_job_routes::{EXPORT, FILE_DOWNLOAD, FILE_READ, IMPORT, READ, WRITE},
+    dictionary_job_store::{self, JobKind, NewJob},
     operations::{self, Claim, OperationContext, StoredResponse},
     sessions,
     step_up::StepUpBinding,
@@ -15,6 +18,7 @@ use uuid::Uuid;
 
 pub(super) enum JobDecision {
     Write(WriteDecision),
+    Import(ImportProblem),
     VersionConflict,
     NotCancellable,
 }
@@ -22,6 +26,8 @@ pub(super) enum JobDecision {
 pub(super) struct CreateJob<'a> {
     pub organization: &'a str,
     pub code: &'a str,
+    pub kind: JobKind,
+    pub file: Option<&'a str>,
     pub version: &'a str,
     pub operation: &'a str,
     pub request_id: &'a str,
@@ -30,7 +36,18 @@ pub(super) struct CreateJob<'a> {
 
 impl CreateJob<'_> {
     fn fingerprint(&self) -> String {
-        digest(&("job.create", self.organization, self.code, self.version))
+        match self.kind {
+            // Keep the original export fingerprint for existing receipts.
+            JobKind::Export => digest(&("job.create", self.organization, self.code, self.version)),
+            JobKind::Import => digest(&(
+                "job.create",
+                self.kind.as_str(),
+                self.organization,
+                self.code,
+                self.file,
+                self.version,
+            )),
+        }
     }
 
     pub fn binding(&self) -> BusinessBinding {
@@ -48,6 +65,7 @@ impl CreateJob<'_> {
 pub(super) struct CancelJob<'a> {
     pub organization: &'a str,
     pub job_id: &'a str,
+    pub kind: JobKind,
     pub operation: &'a str,
     pub request_id: &'a str,
 }
@@ -74,17 +92,25 @@ fn digest(value: &impl serde::Serialize) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
+fn permission(kind: JobKind) -> &'static str {
+    match kind {
+        JobKind::Export => EXPORT,
+        JobKind::Import => IMPORT,
+    }
+}
+
 async fn authorize<'a>(
     pool: &'a PgPool,
     token: &str,
     organization: &str,
+    kind: JobKind,
 ) -> Result<std::result::Result<business_write::BusinessAccess<'a>, WriteDecision>> {
     Ok(
         match business_write::authorize(
             pool,
             token,
             BusinessScope::Organization(organization),
-            "organization.dictionaries.export",
+            permission(kind),
         )
         .await?
         {
@@ -103,7 +129,7 @@ pub(super) async fn create(
     token: &str,
     input: &CreateJob<'_>,
 ) -> Result<JobDecision> {
-    let mut access = match authorize(pool, token, input.organization).await? {
+    let mut access = match authorize(pool, token, input.organization, input.kind).await? {
         Ok(access) => access,
         Err(error) => return Ok(JobDecision::Write(error)),
     };
@@ -113,9 +139,13 @@ pub(super) async fn create(
         input.organization,
     )
     .await?;
-    if !permissions
+    let required: &[&str] = match input.kind {
+        JobKind::Export => &[READ],
+        JobKind::Import => &[READ, WRITE, FILE_READ, FILE_DOWNLOAD],
+    };
+    if !required
         .iter()
-        .any(|p| p == "organization.dictionaries.read")
+        .all(|required| permissions.iter().any(|p| p == required))
     {
         return Ok(JobDecision::Write(WriteDecision::Forbidden));
     }
@@ -125,7 +155,7 @@ pub(super) async fn create(
         operation_id: input.operation,
         organization_id: Some(input.organization),
         actor_id: &actor,
-        permission: "organization.dictionaries.export",
+        permission: permission(input.kind),
         fingerprint: &fingerprint,
     };
     let decision = create_in_transaction(&mut access, token, input, &context).await?;
@@ -152,13 +182,33 @@ async fn create_in_transaction(
         Claim::Expired => return Ok(JobDecision::Write(WriteDecision::Expired)),
         Claim::New => {}
     }
-    let scope = BusinessScope::Organization(input.organization);
-    let Some(source) = dictionary::load(&mut access.tx, scope, input.code).await? else {
-        return Ok(JobDecision::Write(WriteDecision::NotFound));
+    let version = match input.kind {
+        JobKind::Export => {
+            let scope = BusinessScope::Organization(input.organization);
+            let Some(source) = dictionary::load(&mut access.tx, scope, input.code).await? else {
+                return Ok(JobDecision::Write(WriteDecision::NotFound));
+            };
+            if dictionary::etag(scope, input.code, source.version) != input.version {
+                return Ok(JobDecision::VersionConflict);
+            }
+            source.version
+        }
+        JobKind::Import => {
+            let file = input.file.expect("validated import file");
+            match dictionary_job_import::load(
+                &mut access.tx,
+                input.organization,
+                input.code,
+                file,
+                input.version,
+            )
+            .await?
+            {
+                Ok(source) => source.version,
+                Err(problem) => return Ok(JobDecision::Import(problem)),
+            }
+        }
     };
-    if dictionary::etag(scope, input.code, source.version) != input.version {
-        return Ok(JobDecision::VersionConflict);
-    }
     match business_write::check_step_up(access, token, &input.binding(), input.proof).await? {
         StepUpDecision::Ready => {}
         StepUpDecision::Required => return Ok(JobDecision::Write(WriteDecision::StepUp)),
@@ -166,14 +216,18 @@ async fn create_in_transaction(
         StepUpDecision::Unavailable => return Ok(JobDecision::Write(WriteDecision::Unavailable)),
     }
     let id = Uuid::new_v4().to_string();
-    let job = export_job_store::enqueue(
+    let job = dictionary_job_store::enqueue(
         &mut access.tx,
-        input.organization,
-        context.actor_id,
-        &access.session.principal_id,
-        &id,
-        input.code,
-        source.version,
+        NewJob {
+            organization: input.organization,
+            actor: context.actor_id,
+            principal: &access.session.principal_id,
+            id: &id,
+            code: input.code,
+            source_version: version,
+            kind: input.kind,
+            file_id: input.file,
+        },
     )
     .await?;
     let response = StoredResponse {
@@ -196,17 +250,28 @@ pub(super) async fn cancel(
     token: &str,
     input: &CancelJob<'_>,
 ) -> Result<JobDecision> {
-    let mut access = match authorize(pool, token, input.organization).await? {
+    let mut access = match authorize(pool, token, input.organization, input.kind).await? {
         Ok(access) => access,
         Err(error) => return Ok(JobDecision::Write(error)),
     };
     let actor = access.session.user_id.clone();
+    let visible = dictionary_job_store::get(
+        &mut access.tx,
+        input.organization,
+        &actor,
+        input.job_id,
+        &[input.kind],
+    )
+    .await?;
+    if visible.is_none() {
+        return Ok(JobDecision::Write(WriteDecision::NotFound));
+    }
     let fingerprint = input.fingerprint();
     let context = OperationContext {
         operation_id: input.operation,
         organization_id: Some(input.organization),
         actor_id: &actor,
-        permission: "organization.dictionaries.export",
+        permission: permission(input.kind),
         fingerprint: &fingerprint,
     };
     let decision = cancel_in_transaction(&mut access, input, &context).await?;
@@ -232,21 +297,12 @@ async fn cancel_in_transaction(
         Claim::Expired => return Ok(JobDecision::Write(WriteDecision::Expired)),
         Claim::New => {}
     }
-    let Some(_) = export_job_store::get(
+    let Some(job) = dictionary_job_store::cancel(
         &mut access.tx,
         input.organization,
         context.actor_id,
         input.job_id,
-    )
-    .await?
-    else {
-        return Ok(JobDecision::Write(WriteDecision::NotFound));
-    };
-    let Some(job) = export_job_store::cancel(
-        &mut access.tx,
-        input.organization,
-        context.actor_id,
-        input.job_id,
+        input.kind,
     )
     .await?
     else {

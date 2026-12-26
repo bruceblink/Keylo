@@ -98,6 +98,7 @@ totp-rs = { version = "5.7.2", features = ["gen_secret", "otpauth"] }
 webauthn-rs = { version = "0.6.3", default-features = false, features = ["danger-allow-state-serialisation"] }
 instant-acme = { version = "=0.8.6", default-features = false, features = ["hyper-rustls", "ring"], optional = true }
 webpki-roots = { version = "=1.0.10", optional = true }
+csv = "1.4.0"
 
 [target.'cfg(unix)'.dependencies]
 # Descriptor-relative no-follow keyring file loading; already locked transitively.

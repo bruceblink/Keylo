@@ -538,7 +538,7 @@ async fn run_service() -> Result<(), anyhow::Error> {
             Some(pool),
         ) => {
             let (stop, shutdown) = tokio::sync::watch::channel(false);
-            let task = tokio::spawn(keylo::keylo_console::export_job_worker::run(
+            let task = tokio::spawn(keylo::keylo_console::dictionary_job_worker::run(
                 std::sync::Arc::clone(pool),
                 shutdown,
             ));
