@@ -106,9 +106,11 @@ fn validate_name(name: &str) -> Result<()> {
 
 async fn drop_database(maintenance: &PgPool, name: &str) -> Result<()> {
     validate_name(name)?;
+    // Close only this account's client connections; PostgreSQL manages its own workers.
     sqlx::query(
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-         WHERE datname = $1 AND pid <> pg_backend_pid()",
+         WHERE datname = $1 AND pid <> pg_backend_pid()
+           AND backend_type = 'client backend' AND usename = session_user",
     )
     .bind(name)
     .execute(maintenance)
