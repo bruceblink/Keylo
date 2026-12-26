@@ -315,7 +315,7 @@ async fn record_acceptance(
     let fingerprint = browser::token_digest(invitation_id);
     let ctx = OperationContext {
         operation_id: &operation_id,
-        organization_id: &accepted.organization_id,
+        organization_id: Some(&accepted.organization_id),
         actor_id: &accepted.user_id,
         permission: PERMISSION,
         fingerprint: &fingerprint,

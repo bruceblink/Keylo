@@ -249,7 +249,7 @@ async fn decide(
     let actor_id = access.session.user_id.clone();
     let ctx = OperationContext {
         operation_id: input.operation,
-        organization_id: input.organization,
+        organization_id: Some(input.organization),
         actor_id: &actor_id,
         permission: PERMISSION,
         fingerprint: &digest,

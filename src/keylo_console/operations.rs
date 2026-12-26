@@ -9,7 +9,7 @@ use sqlx::{FromRow, Postgres, Transaction};
 
 pub(super) struct OperationContext<'a> {
     pub operation_id: &'a str,
-    pub organization_id: &'a str,
+    pub organization_id: Option<&'a str>,
     pub actor_id: &'a str,
     pub permission: &'a str,
     pub fingerprint: &'a str,
@@ -44,6 +44,29 @@ pub(super) struct OperationRow {
     pub expired: bool,
 }
 
+#[derive(FromRow)]
+pub(super) struct OperationLocation {
+    pub organization_id: Option<String>,
+    pub permission: String,
+}
+
+/// Locate only the current actor's key under global scope. The caller must
+/// reauthorize the returned scope before reading the receipt.
+pub(super) async fn locate(
+    tx: &mut Transaction<'_, Postgres>,
+    operation_id: &str,
+    actor_id: &str,
+) -> Result<Option<OperationLocation>> {
+    Ok(sqlx::query_as(
+        "SELECT organization_id, permission FROM console_organization_operations
+         WHERE operation_id = $1 AND actor_id = $2 AND current_setting('keylo.scope', true) = 'global'",
+    )
+    .bind(operation_id)
+    .bind(actor_id)
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
 pub(super) fn valid_operation_key(key: &str) -> bool {
     (16..=64).contains(&key.len())
         && key
@@ -51,11 +74,11 @@ pub(super) fn valid_operation_key(key: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Read only an actor's operation in the selected organization and tenant.
+/// Read only an actor's operation in the authorized scope.
 pub(super) async fn read(
     tx: &mut Transaction<'_, Postgres>,
     operation_id: &str,
-    organization_id: &str,
+    organization_id: Option<&str>,
     actor_id: &str,
 ) -> Result<Option<OperationRow>> {
     Ok(sqlx::query_as(
@@ -63,8 +86,10 @@ pub(super) async fn read(
                 response_body, response_etag, resource_id, audit_event_id,
                 expires_at <= clock_timestamp() AS expired
          FROM console_organization_operations
-         WHERE operation_id = $1 AND organization_id = $2 AND actor_id = $3
-           AND tenant_id = current_setting('keylo.tenant_id', true)",
+         WHERE operation_id = $1 AND organization_id IS NOT DISTINCT FROM $2 AND actor_id = $3
+           AND (tenant_id = current_setting('keylo.tenant_id', true)
+                OR (organization_id IS NULL AND tenant_id IS NULL
+                    AND current_setting('keylo.scope', true) = 'global'))",
     )
     .bind(operation_id)
     .bind(organization_id)
@@ -82,7 +107,8 @@ pub(super) async fn claim(
     let inserted = sqlx::query(
         "INSERT INTO console_organization_operations
             (operation_id, tenant_id, organization_id, actor_id, permission, fingerprint)
-         VALUES ($1, current_setting('keylo.tenant_id'), $2, $3, $4, $5)
+         VALUES ($1, CASE WHEN $2::text IS NULL THEN NULL ELSE current_setting('keylo.tenant_id') END,
+                 $2, $3, $4, $5)
          ON CONFLICT (operation_id) DO NOTHING",
     )
     .bind(ctx.operation_id)
@@ -131,9 +157,11 @@ pub(super) async fn complete(
         "UPDATE console_organization_operations
          SET status = 'completed', resource_id = $5, audit_event_id = $6,
              response_status = $7, response_body = $8, response_etag = $9
-         WHERE operation_id = $1 AND organization_id = $2 AND actor_id = $3
+         WHERE operation_id = $1 AND organization_id IS NOT DISTINCT FROM $2 AND actor_id = $3
            AND fingerprint = $4 AND status = 'processing'
-           AND tenant_id = current_setting('keylo.tenant_id', true)",
+           AND (tenant_id = current_setting('keylo.tenant_id', true)
+                OR (organization_id IS NULL AND tenant_id IS NULL
+                    AND current_setting('keylo.scope', true) = 'global'))",
     )
     .bind(ctx.operation_id)
     .bind(ctx.organization_id)
@@ -162,9 +190,11 @@ pub(super) async fn fail(
         "UPDATE console_organization_operations
          SET status = 'failed', audit_event_id = $5, response_status = $6,
              response_body = $7, response_etag = $8
-         WHERE operation_id = $1 AND organization_id = $2 AND actor_id = $3
+         WHERE operation_id = $1 AND organization_id IS NOT DISTINCT FROM $2 AND actor_id = $3
            AND fingerprint = $4 AND status = 'processing'
-           AND tenant_id = current_setting('keylo.tenant_id', true)",
+           AND (tenant_id = current_setting('keylo.tenant_id', true)
+                OR (organization_id IS NULL AND tenant_id IS NULL
+                    AND current_setting('keylo.scope', true) = 'global'))",
     )
     .bind(ctx.operation_id)
     .bind(ctx.organization_id)

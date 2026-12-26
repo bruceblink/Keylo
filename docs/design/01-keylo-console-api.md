@@ -4,7 +4,7 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。首批流程为初始化、登录与验证、选择组织、邀请成员、查看成员和角色、安全修改角色、查询结果和审计、退出。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 的 `x-status=implemented` 表示规格中的 16 个操作已挂载。`x-implemented-operations` 列出对应的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.1.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
 
 ## 入口与安装
 
@@ -49,6 +49,30 @@ Keylo 后端负责身份验证、授权、组织数据、审计和操作结果�
 登录错误返回 401 `invalid_credentials`。验证接口返回同一代码时，验证码错误。验证请求仍有效且未达到失败次数上限时，可以重新输入验证码。401 `unauthenticated` 表示会话或验证请求失效。会话失效后管理台清除业务数据，重新登录并核验组织权限。来源、权限或强制改密限制返回 403 `permission_denied`。429 `rate_limited` 时按 `Retry-After` 等待。503 `unavailable` 时停止提交并恢复服务。退出结果未知时先读取会话状态。令牌、验证码和密码不得写入日志、URL 或浏览器持久存储。
 
 运行模式说明产品部署能力，模块说明当前启用能力。两者均不授予权限。后端按当前主体、组织成员关系和操作权限检查每次请求。前端隐藏或禁用无权操作只用于改善体验。跨组织资源不可见时返回 404，明确无操作权时返回 403。权限撤销后后端立即拒绝后续请求，前端清除对应数据。
+
+## 平台权限与字典
+
+`GET /session`、登录成功和组织切换响应都包含 `platform_permissions`。该数组只列出当前用户的平台权限。`permissions` 只列出当前选中组织的权限。用户没有选中组织时，组织权限为空。平台独立身份可以没有组织。组织管理员角色不会授予平台权限。
+
+平台字典和平台审计仅在 `standalone-admin` 或 `saas-platform` 模式且启用 `organization-management` 和 `resources` 模块时提供。内置角色 `keylo-console-platform-admin` 仅适用于内部员工身份。角色存在不表示用户已获得该角色。后端每次请求检查当前平台权限。
+
+| 请求 | 权限和结果 |
+| --- | --- |
+| `GET /platform/audit-events` | 需要 `platform.audit.read`。只返回平台事件，分页和筛选与组织审计相同。平台事件不含 `organization_id`。 |
+| `GET /platform/dictionaries` 和 `GET /platform/dictionaries/{code}` | 需要 `platform.dictionaries.read`。列表按 `code` 稳定排序。详情返回完整管理数据和强 `ETag`。 |
+| `POST /platform/dictionaries` 和 `PUT /platform/dictionaries/{code}` | 需要 `platform.dictionaries.write`。创建返回 201，替换返回 200。两者返回完整管理详情和强 `ETag`。 |
+| `GET /organizations/{organization_id}/dictionaries` 和 `GET /organizations/{organization_id}/dictionaries/{code}` | 需要 `organization.dictionaries.read`。组织必须是会话当前选中的有效组织。列表和详情格式与平台相同。 |
+| `POST /organizations/{organization_id}/dictionaries` 和 `PUT /organizations/{organization_id}/dictionaries/{code}` | 需要 `organization.dictionaries.write`。只修改当前组织的数据。成功响应与平台写入相同。 |
+| `GET /public/dictionaries/{code}` | 匿名读取已启用且公开的平台字典。只返回已启用且公开的项。 |
+| `GET /organizations/{organization_id}/published-dictionaries/{code}` | 只允许当前选中组织的有效成员读取已启用且公开的字典和项。不要求字典管理权限。 |
+
+管理数据包含 `code`、`name`、`enabled`、`is_public` 和有序 `items`。每项仅包含 `value`、`label`、`enabled` 和 `is_public`。公开响应仅包含 `code`、`name` 和 `items`，每项仅包含 `value` 和 `label`。公开响应保留原项顺序。字典不存在或不可见时返回 404。
+
+创建和替换提交完整管理数据，原请求体最多 16 KiB。后端拒绝未知字段。`code` 匹配 `^[a-z][a-z0-9_]{0,47}$`，创建后不可修改。替换时正文 `code` 必须与路径一致。`name` 和 `label` 为 1 至 80 个字符，`value` 为 1 至 64 个字符。三者不得为空，不得含首尾空白或控制字符。最多 100 项，同一字典内的 `value` 必须唯一。
+
+写入须携带 `Origin`、`X-CSRF-Token` 和 `Idempotency-Key`。替换还须通过 `If-Match` 提交原强 `ETag`。创建动作是 `dictionary.create`，替换动作是 `dictionary.replace`。需要二次验证时返回 428。证明绑定当前主体、范围、目标、正文、版本和操作 ID。相同操作 ID、正文和版本重放原结果。操作 ID 用于不同内容时返回 409 `idempotency_conflict`。重复编码返回 409 `duplicate_code`。版本变化返回 412 `version_conflict`，须重新读取并由用户确认。
+
+后端在同一事务内保存字典、操作回执和对应范围的审计。平台和组织审计分别授权。结果未知时使用原操作 ID 查询 `GET /operations/{operation_id}`。查询时后端重新检查当前权限。回执过期或结果仍不明确时，先核查字典和对应审计，不自动生成新操作 ID。
 
 ## 邀请新成员
 

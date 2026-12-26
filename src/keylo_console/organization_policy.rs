@@ -12,6 +12,14 @@ pub(super) const PRODUCT_PERMISSIONS: &[&str] = &[
     "organization.members.roles.read",
     "organization.members.roles.write",
     "organization.audit.read",
+    "organization.dictionaries.read",
+    "organization.dictionaries.write",
+];
+
+pub(super) const PLATFORM_PERMISSIONS: &[&str] = &[
+    "platform.audit.read",
+    "platform.dictionaries.read",
+    "platform.dictionaries.write",
 ];
 
 #[derive(Clone, FromRow, Serialize)]

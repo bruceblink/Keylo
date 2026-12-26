@@ -21,7 +21,7 @@ pub struct StepUpBinding {
 }
 
 impl StepUpBinding {
-    fn digest(&self) -> Option<String> {
+    pub(super) fn digest(&self) -> Option<String> {
         if self.organization_id.is_empty()
             || self.operation.is_empty()
             || self.target.is_empty()
@@ -40,6 +40,34 @@ impl StepUpBinding {
     }
 }
 
+/// Platform operations have a separate binding domain and need no organization.
+#[derive(Serialize)]
+pub struct PlatformStepUpBinding {
+    pub operation: String,
+    pub target: String,
+    pub content_digest: String,
+    pub version: String,
+    pub idempotency_key: String,
+}
+
+impl PlatformStepUpBinding {
+    pub(super) fn digest(&self) -> Option<String> {
+        if self.operation.is_empty()
+            || self.target.is_empty()
+            || self.idempotency_key.is_empty()
+            || self.content_digest.len() != 64
+            || !self
+                .content_digest
+                .bytes()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        {
+            return None;
+        }
+        let encoded = serde_json::to_string(&("platform", self)).expect("string fields serialize");
+        Some(token_digest(&encoded))
+    }
+}
+
 /// Create a verification request only for a live, selected organization session.
 /// The client can redeem the returned ID but cannot choose the binding.
 pub async fn issue(
@@ -50,17 +78,41 @@ pub async fn issue(
     let Some(binding_hash) = binding.digest() else {
         return Ok(None);
     };
+    issue_bound(
+        pool,
+        session_token,
+        Some(&binding.organization_id),
+        &binding_hash,
+    )
+    .await
+}
+
+/// Create a platform request for a live session, including one without an organization.
+pub async fn issue_platform(
+    pool: &PgPool,
+    session_token: &str,
+    binding: &PlatformStepUpBinding,
+) -> Result<Option<String>> {
+    let Some(hash) = binding.digest() else {
+        return Ok(None);
+    };
+    issue_bound(pool, session_token, None, &hash).await
+}
+
+async fn issue_bound(
+    pool: &PgPool,
+    session_token: &str,
+    organization: Option<&str>,
+    binding_hash: &str,
+) -> Result<Option<String>> {
     let mut tx = pool.begin().await?;
     db::set_global_scope(&mut tx).await?;
     let Some(session) = sessions::lookup_session(&mut tx, session_token, true).await? else {
         return Ok(None);
     };
-    if session.organization_id.as_deref() != Some(&binding.organization_id) {
+    if organization.is_some_and(|org| session.organization_id.as_deref() != Some(org)) {
         return Ok(None);
     }
-    let Some(tenant_id) = session.tenant_id.as_deref() else {
-        return Ok(None);
-    };
     let Some(account) = sessions::lock_account(&mut tx, &session.user_id).await? else {
         return Ok(None);
     };
@@ -73,7 +125,7 @@ pub async fn issue(
         &mut tx,
         &account,
         token_digest(session_token),
-        Some((&session.id, tenant_id, &binding_hash)),
+        Some((&session.id, session.tenant_id.as_deref(), binding_hash)),
     )
     .await?;
     tx.commit().await?;
@@ -106,24 +158,50 @@ pub async fn consume_in_transaction(
     let Some(binding_hash) = binding.digest() else {
         return Ok(false);
     };
+    consume_bound(
+        tx,
+        session_token,
+        Some(&binding.organization_id),
+        &binding_hash,
+        proof,
+    )
+    .await
+}
+
+pub(super) async fn consume_platform_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    session_token: &str,
+    binding: &PlatformStepUpBinding,
+    proof: &str,
+) -> Result<bool> {
+    let Some(hash) = binding.digest() else {
+        return Ok(false);
+    };
+    consume_bound(tx, session_token, None, &hash, proof).await
+}
+
+async fn consume_bound(
+    tx: &mut Transaction<'_, Postgres>,
+    session_token: &str,
+    organization: Option<&str>,
+    binding_hash: &str,
+    proof: &str,
+) -> Result<bool> {
     let Some(session) = sessions::lookup_session(tx, session_token, true).await? else {
         return Ok(false);
     };
-    if session.organization_id.as_deref() != Some(&binding.organization_id) {
+    if organization.is_some_and(|org| session.organization_id.as_deref() != Some(org)) {
         return Ok(false);
     }
-    let Some(tenant_id) = session.tenant_id.as_deref() else {
-        return Ok(false);
-    };
     let consumed = sqlx::query(
         "DELETE FROM console_step_up_proofs
-        WHERE proof_hash = $1 AND session_id = $2 AND user_id = $3 AND tenant_id = $4
+        WHERE proof_hash = $1 AND session_id = $2 AND user_id = $3 AND tenant_id IS NOT DISTINCT FROM $4
           AND binding_hash = $5 AND expires_at > NOW()",
     )
     .bind(token_digest(proof))
     .bind(session.id)
     .bind(session.user_id)
-    .bind(tenant_id)
+    .bind(session.tenant_id)
     .bind(binding_hash)
     .execute(&mut **tx)
     .await?

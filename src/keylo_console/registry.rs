@@ -50,6 +50,22 @@ pub enum BrowserBoundary {
     ReplaceMemberRoles,
     OrganizationAuditEvents,
     OperationReceipt,
+    Business(BusinessBoundary),
+}
+
+#[derive(Clone, Copy)]
+pub enum BusinessBoundary {
+    PlatformAuditEvents,
+    PlatformDictionaryList,
+    PlatformDictionaryGet,
+    PlatformDictionaryCreate,
+    PlatformDictionaryReplace,
+    OrganizationDictionaryList,
+    OrganizationDictionaryGet,
+    OrganizationDictionaryCreate,
+    OrganizationDictionaryReplace,
+    PublicDictionaryGet,
+    PublishedOrganizationDictionaryGet,
 }
 
 impl BrowserBoundary {
@@ -64,6 +80,7 @@ impl BrowserBoundary {
                 | Self::ReplaceMemberRoles
                 | Self::OrganizationAuditEvents
                 | Self::OperationReceipt
+                | Self::Business(_)
         )
     }
 }
@@ -76,6 +93,72 @@ pub struct ProductRoute {
 }
 
 pub const PRODUCT_ROUTES: &[ProductRoute] = &[
+    ProductRoute {
+        id: "listPlatformAuditEvents",
+        path: "/api/v1/platform/audit-events",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformAuditEvents),
+    },
+    ProductRoute {
+        id: "listPlatformDictionaries",
+        path: "/api/v1/platform/dictionaries",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformDictionaryList),
+    },
+    ProductRoute {
+        id: "createPlatformDictionary",
+        path: "/api/v1/platform/dictionaries",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformDictionaryCreate),
+    },
+    ProductRoute {
+        id: "getPlatformDictionary",
+        path: "/api/v1/platform/dictionaries/{code}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformDictionaryGet),
+    },
+    ProductRoute {
+        id: "replacePlatformDictionary",
+        path: "/api/v1/platform/dictionaries/{code}",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformDictionaryReplace),
+    },
+    ProductRoute {
+        id: "listOrganizationDictionaries",
+        path: "/api/v1/organizations/{organization_id}/dictionaries",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationDictionaryList),
+    },
+    ProductRoute {
+        id: "createOrganizationDictionary",
+        path: "/api/v1/organizations/{organization_id}/dictionaries",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationDictionaryCreate),
+    },
+    ProductRoute {
+        id: "getOrganizationDictionary",
+        path: "/api/v1/organizations/{organization_id}/dictionaries/{code}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationDictionaryGet),
+    },
+    ProductRoute {
+        id: "replaceOrganizationDictionary",
+        path: "/api/v1/organizations/{organization_id}/dictionaries/{code}",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationDictionaryReplace),
+    },
+    ProductRoute {
+        id: "getPublicDictionary",
+        path: "/api/v1/public/dictionaries/{code}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PublicDictionaryGet),
+    },
+    ProductRoute {
+        id: "getPublishedOrganizationDictionary",
+        path: "/api/v1/organizations/{organization_id}/published-dictionaries/{code}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PublishedOrganizationDictionaryGet),
+    },
     ProductRoute {
         id: "getBootstrap",
         path: "/api/v1/bootstrap",

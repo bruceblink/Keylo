@@ -114,6 +114,13 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
                         .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
             }
             "^[0-9]{6}$" => text.len() == 6 && text.bytes().all(|byte| byte.is_ascii_digit()),
+            "^[a-z][a-z0-9_]{0,47}$" => {
+                (1..=48).contains(&text.len())
+                    && text.as_bytes()[0].is_ascii_lowercase()
+                    && text.bytes().all(|byte| {
+                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
+                    })
+            }
             "^\"[0-9a-f]{64}\"$" => {
                 text.len() == 66
                     && text.starts_with('"')
@@ -157,6 +164,23 @@ fn matches_array_items(spec: &Value, schema: &Value, value: &Value) -> bool {
         return true;
     };
     value.as_array().is_some_and(|values| {
+        if schema["maxItems"]
+            .as_u64()
+            .is_some_and(|limit| values.len() > limit as usize)
+        {
+            return false;
+        }
+        if let Some(key) = schema["x-unique-by"].as_str() {
+            if !values.iter().enumerate().all(|(index, item)| {
+                item.get(key).is_some_and(|field| {
+                    values[..index]
+                        .iter()
+                        .all(|prior| prior.get(key) != Some(field))
+                })
+            }) {
+                return false;
+            }
+        }
         let unique = schema["uniqueItems"] != true
             || values
                 .iter()
@@ -171,6 +195,8 @@ fn specification() -> Value {
         .expect("valid OpenAPI JSON")
 }
 
+#[path = "support/keylo_console_spec/dictionary_contract.rs"]
+mod dictionary_contract;
 #[path = "support/keylo_console_spec/invitation_contract.rs"]
 mod invitation_contract;
 #[path = "support/keylo_console_spec/operations.rs"]
@@ -185,7 +211,7 @@ use operations::OPERATIONS;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.0.0");
+    assert_eq!(spec["info"]["version"], "1.1.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -205,7 +231,18 @@ fn product_operations_have_one_route_and_explicit_access() {
             "getMemberRoles",
             "replaceMemberRoles",
             "listOrganizationAuditEvents",
-            "getOperation"
+            "getOperation",
+            "listPlatformAuditEvents",
+            "listPlatformDictionaries",
+            "createPlatformDictionary",
+            "getPlatformDictionary",
+            "replacePlatformDictionary",
+            "listOrganizationDictionaries",
+            "createOrganizationDictionary",
+            "getOrganizationDictionary",
+            "replaceOrganizationDictionary",
+            "getPublicDictionary",
+            "getPublishedOrganizationDictionary"
         ])
     );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));

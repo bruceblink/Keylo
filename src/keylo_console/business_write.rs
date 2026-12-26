@@ -1,0 +1,281 @@
+//! Shared scope, authorization and step-up checks for product business resources.
+
+use super::{
+    browser,
+    organization_write::{self, WriteAccessError},
+    routes::{self, RequestId},
+    session_routes, sessions,
+    step_up::{self, PlatformStepUpBinding, StepUpBinding},
+};
+use crate::{db, mode_manifest::ModeModuleState, state::AppState};
+use anyhow::Result;
+use axum::{http::HeaderMap, response::Response};
+use sqlx::{PgPool, Postgres, Transaction};
+
+pub(super) use super::organization_write::WriteAccessError as BusinessAccessError;
+
+#[derive(Clone, Copy)]
+pub(super) enum BusinessScope<'a> {
+    Platform,
+    Organization(&'a str),
+}
+
+impl<'a> BusinessScope<'a> {
+    pub fn organization_id(self) -> Option<&'a str> {
+        match self {
+            Self::Platform => None,
+            Self::Organization(id) => Some(id),
+        }
+    }
+}
+
+pub(super) enum BusinessBinding {
+    Platform(PlatformStepUpBinding),
+    Organization(StepUpBinding),
+}
+
+#[cfg(test)]
+impl BusinessBinding {
+    fn digest(&self) -> Option<String> {
+        match self {
+            Self::Platform(binding) => binding.digest(),
+            Self::Organization(binding) => binding.digest(),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "business_write_tests.rs"]
+mod tests;
+
+pub(super) struct BusinessAccess<'a> {
+    pub tx: Transaction<'a, Postgres>,
+    pub session: sessions::LiveSession,
+    pub totp_enabled: bool,
+    pub unsupported_factor: bool,
+}
+
+pub(super) fn enabled(state: &AppState) -> bool {
+    let manifest = state.config.mode.mode_manifest();
+    ["resources", "organization-management"].iter().all(|name| {
+        manifest
+            .module(name)
+            .is_some_and(|m| m.state == ModeModuleState::Enabled)
+    })
+}
+
+pub(super) async fn browser_token(
+    state: &AppState,
+    id: &RequestId,
+    headers: &HeaderMap,
+    permission: &str,
+) -> Result<String, Box<Response>> {
+    if !enabled(state) {
+        return Err(Box::new(routes::error(
+            id,
+            axum::http::StatusCode::NOT_FOUND,
+            "not_found",
+            "资源不存在或不可见。",
+        )));
+    }
+    organization_write::browser_token(state, id, headers, permission).await
+}
+
+/// Check the browser boundary before reading a business resource.
+pub(super) async fn read_access<'a>(
+    state: &'a AppState,
+    id: &RequestId,
+    headers: &HeaderMap,
+    scope: BusinessScope<'_>,
+    permission: Option<&str>,
+) -> Result<BusinessAccess<'a>, Box<Response>> {
+    if !enabled(state) {
+        return Err(Box::new(super::organization_routes::not_found(id)));
+    }
+    if !browser::read_origin_allowed(headers, &state.config.cors_allowed_origins) {
+        return Err(Box::new(routes::forbidden(id)));
+    }
+    if let Some(response) = routes::rate_failure(
+        state,
+        id,
+        permission.unwrap_or("console.business.read"),
+        true,
+    )
+    .await
+    {
+        return Err(Box::new(response));
+    }
+    let Some(browser) = session_routes::browser_state(state, headers) else {
+        return Err(Box::new(session_routes::unauthenticated(id)));
+    };
+    let Some(token) = browser.session_token() else {
+        return Err(Box::new(session_routes::unauthenticated(id)));
+    };
+    let Some(pool) = state.db.as_deref() else {
+        return Err(Box::new(routes::unavailable(id)));
+    };
+    match read_authorize(pool, token, scope, permission).await {
+        Ok(Ok(access)) => Ok(access),
+        Ok(Err(error)) => Err(Box::new(access_error(id, error))),
+        Err(_) => Err(Box::new(routes::unavailable(id))),
+    }
+}
+
+/// Organization writes use the existing organization lock and membership checks.
+/// Platform writes serialize with a transaction lock independent of any organization.
+pub(super) async fn authorize<'a>(
+    pool: &'a PgPool,
+    token: &str,
+    scope: BusinessScope<'_>,
+    permission: &str,
+) -> Result<Result<BusinessAccess<'a>, WriteAccessError>> {
+    if let BusinessScope::Organization(org) = scope {
+        let access = match organization_write::authorize(pool, token, org, permission).await? {
+            Ok(access) => access,
+            Err(error) => return Ok(Err(error)),
+        };
+        let mut access = BusinessAccess {
+            tx: access.tx,
+            session: access.session,
+            totp_enabled: access.totp_enabled,
+            unsupported_factor: access.unsupported_factor,
+        };
+        set_business_organization(&mut access.tx, org).await?;
+        return Ok(Ok(access));
+    }
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        .execute(&mut *tx)
+        .await?;
+    db::set_global_scope(&mut tx).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(1902471184)")
+        .execute(&mut *tx)
+        .await?;
+    let Some(session) = sessions::lookup_session(&mut tx, token, true).await? else {
+        return Ok(Err(WriteAccessError::Unauthenticated));
+    };
+    if !sessions::platform_permissions(&mut tx, &session.user_id)
+        .await?
+        .iter()
+        .any(|p| p == permission)
+    {
+        return Ok(Err(WriteAccessError::Forbidden));
+    }
+    let Some(account) = sessions::lock_account(&mut tx, &session.user_id).await? else {
+        return Ok(Err(WriteAccessError::Unauthenticated));
+    };
+    let (totp_enabled, passkey, _) = sessions::factor_policy(&mut tx, &account).await?;
+    Ok(Ok(BusinessAccess {
+        tx,
+        session,
+        totp_enabled,
+        unsupported_factor: passkey && !totp_enabled,
+    }))
+}
+
+/// Read authorization and pagination share a consistent snapshot.
+pub(super) async fn read_authorize<'a>(
+    pool: &'a PgPool,
+    token: &str,
+    scope: BusinessScope<'_>,
+    permission: Option<&str>,
+) -> Result<Result<BusinessAccess<'a>, WriteAccessError>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await?;
+    db::set_global_scope(&mut tx).await?;
+    let Some(session) = sessions::lookup_session(&mut tx, token, false).await? else {
+        return Ok(Err(WriteAccessError::Unauthenticated));
+    };
+    let permissions = match scope {
+        BusinessScope::Platform => {
+            sessions::platform_permissions(&mut tx, &session.user_id).await?
+        }
+        BusinessScope::Organization(org) => {
+            if session.organization_id.as_deref() != Some(org) {
+                return Ok(Err(WriteAccessError::NotFound));
+            }
+            db::set_tenant_context_for_organization(&mut tx, &session.principal_id, org).await?;
+            set_business_organization(&mut tx, org).await?;
+            sessions::organization_permissions(&mut tx, &session.principal_id, org).await?
+        }
+    };
+    if permission.is_some_and(|p| !permissions.iter().any(|allowed| allowed == p)) {
+        return Ok(Err(WriteAccessError::Forbidden));
+    }
+    Ok(Ok(BusinessAccess {
+        tx,
+        session,
+        totp_enabled: false,
+        unsupported_factor: false,
+    }))
+}
+
+/// Restrict business tables to the verified organization within the tenant.
+async fn set_business_organization(tx: &mut Transaction<'_, Postgres>, org: &str) -> Result<()> {
+    sqlx::query("SELECT set_config('keylo.console_organization_id', $1, true)")
+        .bind(org)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+pub(super) enum StepUpDecision {
+    Ready,
+    Required,
+    Forbidden,
+    Unavailable,
+}
+
+/// Call only after checking business conflicts and immediately before writing.
+pub(super) async fn check_step_up(
+    access: &mut BusinessAccess<'_>,
+    token: &str,
+    binding: &BusinessBinding,
+    proof: Option<&str>,
+) -> Result<StepUpDecision> {
+    if access.unsupported_factor {
+        return Ok(StepUpDecision::Unavailable);
+    }
+    match (access.totp_enabled, proof) {
+        (false, None) => Ok(StepUpDecision::Ready),
+        (true, None) => Ok(StepUpDecision::Required),
+        (false, Some(_)) => Ok(StepUpDecision::Forbidden),
+        (true, Some(proof)) => {
+            let valid = match binding {
+                BusinessBinding::Platform(b) => {
+                    step_up::consume_platform_in_transaction(&mut access.tx, token, b, proof)
+                        .await?
+                }
+                BusinessBinding::Organization(b) => {
+                    step_up::consume_in_transaction(&mut access.tx, token, b, proof).await?
+                }
+            };
+            Ok(if valid {
+                StepUpDecision::Ready
+            } else {
+                StepUpDecision::Forbidden
+            })
+        }
+    }
+}
+
+pub(super) async fn binding_issue(
+    pool: &PgPool,
+    token: &str,
+    binding: &BusinessBinding,
+) -> Result<Option<String>> {
+    match binding {
+        BusinessBinding::Platform(b) => step_up::issue_platform(pool, token, b).await,
+        BusinessBinding::Organization(b) => step_up::issue(pool, token, b).await,
+    }
+}
+
+pub(super) fn access_error(id: &RequestId, error: WriteAccessError) -> Response {
+    match error {
+        WriteAccessError::Unauthenticated => session_routes::unauthenticated(id),
+        WriteAccessError::NotFound => super::organization_routes::not_found(id),
+        WriteAccessError::Forbidden => routes::forbidden(id),
+    }
+}

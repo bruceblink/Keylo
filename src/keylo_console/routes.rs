@@ -1,9 +1,9 @@
 //! Product API routes. Browser credentials and request bodies are never logged.
 
 use super::{
-    browser, installation, invitation_accept_routes, invitation_routes,
+    browser, dictionary_routes, installation, invitation_accept_routes, invitation_routes,
     organization_receipt_routes, organization_role_routes, organization_routes,
-    registry::{BrowserBoundary, PRODUCT_ROUTES},
+    registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions,
 };
 use crate::{config::KeyloMode, state::AppState};
@@ -12,7 +12,7 @@ use axum::{
     http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::on,
+    routing::{on, MethodRouter},
     Json, Router,
 };
 use serde::Serialize;
@@ -27,78 +27,70 @@ pub(super) struct RequestId(pub(super) String);
 pub fn routes() -> Router<AppState> {
     let mut router = Router::new();
     for route in PRODUCT_ROUTES {
-        router = match route.boundary {
-            BrowserBoundary::Bootstrap => {
-                router.route(route.path, on(route.method.filter(), bootstrap))
-            }
-            BrowserBoundary::Installation => {
-                router.route(route.path, on(route.method.filter(), install))
-            }
-            BrowserBoundary::SessionRead => {
-                router.route(route.path, on(route.method.filter(), session_routes::read))
-            }
-            BrowserBoundary::Login => {
-                router.route(route.path, on(route.method.filter(), session_routes::login))
-            }
-            BrowserBoundary::Logout => router.route(
-                route.path,
-                on(route.method.filter(), session_routes::logout),
-            ),
-            BrowserBoundary::LoginVerification => router.route(
-                route.path,
-                on(route.method.filter(), session_routes::verify_login),
-            ),
-            BrowserBoundary::StepUp => router.route(
-                route.path,
-                on(route.method.filter(), session_routes::verify_step_up),
-            ),
-            BrowserBoundary::OrganizationSelection => router.route(
-                route.path,
-                on(route.method.filter(), session_routes::select_organization),
-            ),
-            BrowserBoundary::InviteMember => router.route(
-                route.path,
-                on(route.method.filter(), invitation_routes::create),
-            ),
-            BrowserBoundary::AcceptInvitation => router.route(
-                route.path,
-                on(route.method.filter(), invitation_accept_routes::accept),
-            ),
-            BrowserBoundary::OrganizationMembers => router.route(
-                route.path,
-                on(route.method.filter(), organization_routes::members),
-            ),
-            BrowserBoundary::OrganizationRoles => router.route(
-                route.path,
-                on(route.method.filter(), organization_routes::roles),
-            ),
-            BrowserBoundary::MemberRoles => router.route(
-                route.path,
-                on(route.method.filter(), organization_routes::member_roles),
-            ),
-            BrowserBoundary::ReplaceMemberRoles => router.route(
-                route.path,
-                on(route.method.filter(), organization_role_routes::replace),
-            ),
-            BrowserBoundary::OrganizationAuditEvents => router.route(
-                route.path,
-                on(
-                    route.method.filter(),
-                    organization_receipt_routes::audit_events,
-                ),
-            ),
-            BrowserBoundary::OperationReceipt => router.route(
-                route.path,
-                on(
-                    route.method.filter(),
-                    organization_receipt_routes::operation,
-                ),
-            ),
-        };
+        router = router.route(route.path, handler(route.boundary, route.method));
     }
     router
         .layer(DefaultBodyLimit::max(16 * 1024))
         .layer(middleware::from_fn(request_metadata))
+}
+
+fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<AppState> {
+    let filter = method.filter();
+    match boundary {
+        BrowserBoundary::Bootstrap => on(filter, bootstrap),
+        BrowserBoundary::Installation => on(filter, install),
+        BrowserBoundary::SessionRead => on(filter, session_routes::read),
+        BrowserBoundary::Login => on(filter, session_routes::login),
+        BrowserBoundary::Logout => on(filter, session_routes::logout),
+        BrowserBoundary::LoginVerification => on(filter, session_routes::verify_login),
+        BrowserBoundary::StepUp => on(filter, session_routes::verify_step_up),
+        BrowserBoundary::OrganizationSelection => on(filter, session_routes::select_organization),
+        BrowserBoundary::InviteMember => on(filter, invitation_routes::create),
+        BrowserBoundary::AcceptInvitation => on(filter, invitation_accept_routes::accept),
+        BrowserBoundary::OrganizationMembers => on(filter, organization_routes::members),
+        BrowserBoundary::OrganizationRoles => on(filter, organization_routes::roles),
+        BrowserBoundary::MemberRoles => on(filter, organization_routes::member_roles),
+        BrowserBoundary::ReplaceMemberRoles => on(filter, organization_role_routes::replace),
+        BrowserBoundary::OrganizationAuditEvents => {
+            on(filter, organization_receipt_routes::audit_events)
+        }
+        BrowserBoundary::OperationReceipt => on(filter, organization_receipt_routes::operation),
+        BrowserBoundary::Business(boundary) => business_handler(boundary, method),
+    }
+}
+
+/// Each business boundary has an explicit handler.
+fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> MethodRouter<AppState> {
+    let filter = method.filter();
+    match boundary {
+        BusinessBoundary::PlatformAuditEvents => {
+            on(filter, organization_receipt_routes::platform_audit_events)
+        }
+        BusinessBoundary::PlatformDictionaryList => on(filter, dictionary_routes::platform_list),
+        BusinessBoundary::PlatformDictionaryGet => on(filter, dictionary_routes::platform_get),
+        BusinessBoundary::PlatformDictionaryCreate => {
+            on(filter, dictionary_routes::platform_create)
+        }
+        BusinessBoundary::PlatformDictionaryReplace => {
+            on(filter, dictionary_routes::platform_replace)
+        }
+        BusinessBoundary::OrganizationDictionaryList => {
+            on(filter, dictionary_routes::organization_list)
+        }
+        BusinessBoundary::OrganizationDictionaryGet => {
+            on(filter, dictionary_routes::organization_get)
+        }
+        BusinessBoundary::OrganizationDictionaryCreate => {
+            on(filter, dictionary_routes::organization_create)
+        }
+        BusinessBoundary::OrganizationDictionaryReplace => {
+            on(filter, dictionary_routes::organization_replace)
+        }
+        BusinessBoundary::PublicDictionaryGet => on(filter, dictionary_routes::public_get),
+        BusinessBoundary::PublishedOrganizationDictionaryGet => {
+            on(filter, dictionary_routes::published_get)
+        }
+    }
 }
 
 async fn request_metadata(mut request: Request<axum::body::Body>, next: Next) -> Response {

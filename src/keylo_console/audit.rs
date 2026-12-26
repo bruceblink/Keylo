@@ -5,12 +5,61 @@ use super::{
     organization_pagination::{Page, PageResult},
     organization_policy::RolePolicy,
 };
-use anyhow::Result;
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::{FromRow, Postgres, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
+
+/// Store business outcomes without request bodies or configuration values.
+pub(super) async fn record_business(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &OperationContext<'_>,
+    action: &str,
+    target_type: &str,
+    target_id: &str,
+    request_id: &str,
+    result: &str,
+) -> Result<String> {
+    let id = Uuid::new_v4().to_string();
+    if let Some(org) = ctx.organization_id {
+        sqlx::query(
+            "INSERT INTO console_organization_audit_events
+            (id, tenant_id, organization_id, actor_id, action, target_type, target_id,
+             result, request_id, operation_id)
+            VALUES ($1, current_setting('keylo.tenant_id'), $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(&id)
+        .bind(org)
+        .bind(ctx.actor_id)
+        .bind(action)
+        .bind(target_type)
+        .bind(target_id)
+        .bind(result)
+        .bind(request_id)
+        .bind(ctx.operation_id)
+        .execute(&mut **tx)
+        .await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO console_platform_audit_events
+            (id, actor_id, action, target_type, target_id, result, request_id, operation_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(&id)
+        .bind(ctx.actor_id)
+        .bind(action)
+        .bind(target_type)
+        .bind(target_id)
+        .bind(result)
+        .bind(request_id)
+        .bind(ctx.operation_id)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(id)
+}
 
 /// Record an invitation outcome without recipient, credential or role details.
 pub(super) async fn record_invitation(
@@ -34,7 +83,10 @@ pub(super) async fn record_invitation(
          VALUES ($1, current_setting('keylo.tenant_id'), $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(&id)
-    .bind(ctx.organization_id)
+    .bind(
+        ctx.organization_id
+            .context("organization audit requires an organization")?,
+    )
     .bind(ctx.actor_id)
     .bind(action)
     .bind(target_type)
@@ -96,7 +148,10 @@ async fn record_role_event(
                  'member', $4, $5, $6, $7, $8, $9)",
     )
     .bind(&id)
-    .bind(ctx.organization_id)
+    .bind(
+        ctx.organization_id
+            .context("organization audit requires an organization")?,
+    )
     .bind(ctx.actor_id)
     .bind(target_id)
     .bind(result)
@@ -243,6 +298,64 @@ pub(super) struct AuditEvent {
     operation_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     role_change: Option<RoleChange>,
+}
+
+#[derive(FromRow, Serialize)]
+pub(super) struct PlatformAuditEvent {
+    id: String,
+    actor_id: String,
+    action: String,
+    target_type: String,
+    target_id: String,
+    result: String,
+    occurred_at: DateTime<Utc>,
+    request_id: String,
+    operation_id: String,
+}
+
+const PLATFORM_FILTER: &str = "FROM console_platform_audit_events
+    WHERE current_setting('keylo.scope', true) = 'global'
+      AND ($1::text IS NULL OR operation_id = $1)
+      AND ($2::text IS NULL OR request_id = $2)
+      AND ($3::text IS NULL OR actor_id = $3)
+      AND ($4::text IS NULL OR target_id = $4)
+      AND ($5::timestamptz IS NULL OR occurred_at >= $5)
+      AND ($6::timestamptz IS NULL OR occurred_at < $6)";
+
+pub(super) async fn platform_events(
+    tx: &mut Transaction<'_, Postgres>,
+    filter: AuditFilter,
+) -> Result<PageResult<PlatformAuditEvent>> {
+    let count = format!("SELECT COUNT(*) {PLATFORM_FILTER}");
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
+        .bind(&filter.operation_id)
+        .bind(&filter.request_id)
+        .bind(&filter.actor_id)
+        .bind(&filter.target_id)
+        .bind(filter.from)
+        .bind(filter.to)
+        .fetch_one(&mut **tx)
+        .await?;
+    let query = format!(
+        "SELECT id, actor_id, action, target_type, target_id, result,
+        occurred_at, request_id, operation_id {PLATFORM_FILTER}
+        ORDER BY occurred_at DESC, id DESC LIMIT $7 OFFSET $8"
+    );
+    let items = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(&filter.operation_id)
+        .bind(&filter.request_id)
+        .bind(&filter.actor_id)
+        .bind(&filter.target_id)
+        .bind(filter.from)
+        .bind(filter.to)
+        .bind(i64::from(filter.page.size))
+        .bind(filter.page.offset())
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(PageResult {
+        items,
+        pagination: filter.page.pagination(total as u64),
+    })
 }
 
 impl AuditRow {

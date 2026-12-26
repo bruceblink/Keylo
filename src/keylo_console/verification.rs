@@ -75,11 +75,11 @@ pub(super) async fn create(
     tx: &mut Transaction<'_, Postgres>,
     account: &sessions::Account,
     browser_hash: String,
-    step: Option<(&str, &str, &str)>,
+    step: Option<(&str, Option<&str>, &str)>,
 ) -> Result<String> {
     let id = random_token();
     let (purpose, session_id, tenant_id, binding_hash) = match step {
-        Some((session, tenant, binding)) => ("step_up", Some(session), Some(tenant), Some(binding)),
+        Some((session, tenant, binding)) => ("step_up", Some(session), tenant, Some(binding)),
         None => ("login", None, None, None),
     };
     sqlx::query("INSERT INTO console_browser_verifications
@@ -229,13 +229,12 @@ pub(super) async fn redeem(
         .bind(&id_hash)
         .execute(&mut *tx)
         .await?;
-    let result = if let (Some(session), Some(tenant), Some(binding)) =
-        (request.session_id, request.tenant_id, request.binding_hash)
+    let result = if let (Some(session), Some(binding)) = (request.session_id, request.binding_hash)
     {
         let proof = random_token();
         sqlx::query("INSERT INTO console_step_up_proofs (proof_hash, session_id, tenant_id, user_id, binding_hash, expires_at)
             VALUES ($1, $2, $3, $4, $5, NOW() + INTERVAL '5 minutes')")
-            .bind(token_digest(&proof)).bind(session).bind(tenant).bind(&account.id).bind(binding)
+            .bind(token_digest(&proof)).bind(session).bind(request.tenant_id).bind(&account.id).bind(binding)
             .execute(&mut *tx).await?;
         Redemption::Proof(proof)
     } else {

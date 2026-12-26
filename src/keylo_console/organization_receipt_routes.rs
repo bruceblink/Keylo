@@ -2,11 +2,14 @@
 
 use super::{
     audit::{self, AuditFilter},
+    browser,
+    business_write::{self, BusinessScope},
     operations,
     organization_routes::{access, database_failure, not_found},
     routes::{self, RequestId},
+    session_routes, sessions,
 };
-use crate::state::AppState;
+use crate::{db, state::AppState};
 use axum::{
     extract::{rejection::PathRejection, Extension, Path, RawQuery, State},
     http::{HeaderMap, StatusCode},
@@ -27,23 +30,63 @@ pub(super) async fn operation(
     if !operations::valid_operation_key(&operation_id) {
         return routes::invalid(&id, Some("operation_id"));
     }
-    let mut access = match access(&state, &id, &headers, None, None).await {
-        Ok(access) => access,
-        Err(response) => return *response,
-    };
     if query.as_deref().is_some_and(|query| !query.is_empty()) {
         return routes::invalid(&id, Some("query"));
     }
+    if !browser::read_origin_allowed(&headers, &state.config.cors_allowed_origins) {
+        return routes::forbidden(&id);
+    }
+    if let Some(response) = routes::rate_failure(&state, &id, "console.operation.read", true).await
+    {
+        return response;
+    }
+    if !session_routes::organization_management(&state) {
+        return not_found(&id);
+    }
+    let Some(browser) = session_routes::browser_state(&state, &headers) else {
+        return session_routes::unauthenticated(&id);
+    };
+    let Some(token) = browser.session_token() else {
+        return session_routes::unauthenticated(&id);
+    };
+    let Some(pool) = state.db.as_deref() else {
+        return routes::unavailable(&id);
+    };
+    let location = match locate_operation(pool, token, &operation_id).await {
+        Ok(Some(location)) => location,
+        Ok(None) => return session_routes::unauthenticated(&id),
+        Err(_) => return database_failure(&id),
+    };
+    let Some(location) = location else {
+        return not_found(&id);
+    };
+    let scope = match location.organization_id.as_deref() {
+        Some(org) => BusinessScope::Organization(org),
+        None if business_write::enabled(&state) => BusinessScope::Platform,
+        None => return not_found(&id),
+    };
+    let mut access = match business_write::read_authorize(
+        pool,
+        token,
+        scope,
+        Some(&location.permission),
+    )
+    .await
+    {
+        Ok(Ok(access)) => access,
+        Ok(Err(error)) => return business_write::access_error(&id, error),
+        Err(_) => return database_failure(&id),
+    };
     match operations::read(
         &mut access.tx,
         &operation_id,
-        &access.organization,
-        &access.actor,
+        scope.organization_id(),
+        &access.session.user_id,
     )
     .await
     {
         Ok(Some(row)) => {
-            if !access.policy.allows(&row.permission) {
+            if row.permission != location.permission {
                 return routes::forbidden(&id);
             }
             if row.expired {
@@ -60,6 +103,50 @@ pub(super) async fn operation(
             }
         }
         Ok(None) => not_found(&id),
+        Err(_) => database_failure(&id),
+    }
+}
+
+// A nested option distinguishes an invalid session from an invisible key.
+async fn locate_operation(
+    pool: &sqlx::PgPool,
+    token: &str,
+    operation_id: &str,
+) -> anyhow::Result<Option<Option<operations::OperationLocation>>> {
+    let mut tx = pool.begin().await?;
+    db::set_global_scope(&mut tx).await?;
+    let Some(session) = sessions::lookup_session(&mut tx, token, false).await? else {
+        return Ok(None);
+    };
+    let location = operations::locate(&mut tx, operation_id, &session.user_id).await?;
+    tx.commit().await?;
+    Ok(Some(location))
+}
+
+pub(super) async fn platform_audit_events(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let mut access = match business_write::read_access(
+        &state,
+        &id,
+        &headers,
+        BusinessScope::Platform,
+        Some("platform.audit.read"),
+    )
+    .await
+    {
+        Ok(access) => access,
+        Err(response) => return *response,
+    };
+    let filter = match AuditFilter::parse(query.as_deref()) {
+        Ok(filter) => filter,
+        Err(field) => return routes::invalid(&id, Some(field)),
+    };
+    match audit::platform_events(&mut access.tx, filter).await {
+        Ok(events) => Json(events).into_response(),
         Err(_) => database_failure(&id),
     }
 }

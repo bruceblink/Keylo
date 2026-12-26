@@ -1,7 +1,7 @@
 //! Browser sessions use native accounts and current organization memberships.
 
 use super::browser::{random_token, token_digest, BrowserState};
-use super::organization_policy::PRODUCT_PERMISSIONS;
+use super::organization_policy::{PLATFORM_PERMISSIONS, PRODUCT_PERMISSIONS};
 use crate::db;
 use anyhow::Result;
 use serde::Serialize;
@@ -123,6 +123,7 @@ pub struct SessionView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_organization_id: Option<String>,
     pub permissions: Vec<String>,
+    pub platform_permissions: Vec<String>,
 }
 
 #[derive(FromRow)]
@@ -216,6 +217,11 @@ pub(super) async fn view(
             name: m.name,
         })
         .collect();
+    let platform_permissions = if organization_management {
+        platform_permissions(tx, user_id).await?
+    } else {
+        Vec::new()
+    };
     let permissions = if let Some(org) = selected.filter(|_| organization_management) {
         db::set_tenant_context_for_organization(tx, principal, org).await?;
         organization_permissions(tx, principal, org).await?
@@ -230,7 +236,33 @@ pub(super) async fn view(
         organizations,
         active_organization_id: selected.map(str::to_owned),
         permissions,
+        platform_permissions,
     })
+}
+
+/// Resolve only platform permissions for active internal employees, including inherited roles.
+pub(super) async fn platform_permissions(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE effective_roles(id) AS (
+            SELECT role_id FROM user_roles WHERE user_id = $1
+            UNION SELECT i.parent_role_id FROM role_inheritances i
+            JOIN effective_roles e ON e.id = i.child_role_id WHERE i.scope = 'platform'
+         ) SELECT permission FROM unnest($2::text[]) AS permission
+         WHERE EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND u.active AND u.user_class = 'internal_employee')
+           AND EXISTS (SELECT 1 FROM effective_roles e JOIN roles r ON r.id = e.id
+             LEFT JOIN role_permissions rp ON rp.role_id = r.id
+             LEFT JOIN permissions p ON p.id = rp.permission_id
+             WHERE r.scope = 'platform' AND (r.name = 'super_admin'
+                OR p.name IN (permission, '*:*:*', 'admin.full')))
+         ORDER BY permission",
+    )
+    .bind(user_id)
+    .bind(PLATFORM_PERMISSIONS)
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 /// Read current product permissions only after selecting a verified tenant context.

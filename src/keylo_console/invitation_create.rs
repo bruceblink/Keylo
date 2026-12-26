@@ -112,7 +112,7 @@ async fn prepare(
     let digest = fingerprint(input.organization, input.recipient);
     let ctx = OperationContext {
         operation_id: input.operation,
-        organization_id: input.organization,
+        organization_id: Some(input.organization),
         actor_id: &access.session.user_id,
         permission: PERMISSION,
         fingerprint: &digest,
@@ -236,7 +236,7 @@ pub(super) async fn finish(
     ensure!(updated == 1, "invitation was not pending");
     let ctx = OperationContext {
         operation_id: &pending.operation,
-        organization_id: &pending.organization,
+        organization_id: Some(&pending.organization),
         actor_id: &pending.actor,
         permission: PERMISSION,
         fingerprint: &pending.fingerprint,
