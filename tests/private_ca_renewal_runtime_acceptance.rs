@@ -35,6 +35,8 @@ use uuid::Uuid;
 
 #[path = "support/renewal_runtime_failure_cases.rs"]
 mod failure_cases;
+#[path = "support/renewal_issuer_pin_case.rs"]
+mod issuer_pin_case;
 #[path = "support/renewal_operations_cases.rs"]
 mod operations_cases;
 #[path = "support/renewal_issuer_process.rs"]
@@ -163,6 +165,16 @@ async fn seed_fixture_with_expiry(
     root: &str,
     remaining: ChronoDuration,
 ) -> Result<Fixture> {
+    seed_fixture_with_ca_pins(pool, csr, root, remaining, None).await
+}
+
+async fn seed_fixture_with_ca_pins(
+    pool: &sqlx::PgPool,
+    csr: &[u8],
+    root: &str,
+    remaining: ChronoDuration,
+    issuing_ca_sha256: Option<&str>,
+) -> Result<Fixture> {
     db::run_migrations(pool).await?;
     let (request, extensions) = verify_csr_and_extract_extensions(csr)?;
     let domain = db::create_trust_domain(
@@ -186,7 +198,7 @@ async fn seed_fixture_with_expiry(
     db::activate_certificate_profile(pool, &profile.id)
         .await?
         .context("profile")?;
-    let issuer = db::register_issuer_provider_with_trusted_root(
+    let issuer = db::register_issuer_provider_with_ca_pins(
         pool,
         RegisterIssuerProviderParams {
             trust_domain_id: &domain.id,
@@ -195,6 +207,7 @@ async fn seed_fixture_with_expiry(
             endpoint: None,
         },
         Some(root),
+        issuing_ca_sha256,
     )
     .await?;
     let enrollment = db::create_enrollment(
