@@ -4,7 +4,7 @@
 
 ## 当前主线
 
-- [Keylo Console 后端接口设计](design/01-keylo-console-api.md)与[产品 API OpenAPI](design/keylo.openapi.json)记录尚未挂载的目标接口。
+- [Keylo Console 后端接口设计](design/01-keylo-console-api.md)与[产品 API OpenAPI](design/keylo.openapi.json)记录产品接口定义。实际实现与验收状态见统一开发计划。
 - [Keylo 产品领域设计](design/02-keylo-product-domains.md)说明管理任务和权限边界。
 - [Keylo Console 统一开发计划](plans/08-keylo-console-integration.md)
 
@@ -31,6 +31,8 @@
 ### 使用与运维指南
 
 - [端到端快速开始](guides/END_TO_END_QUICKSTART.md)
+- [开发测试指南](guides/DEVELOPMENT_TESTING.md)
+- [环境变量参考](reference/ENVIRONMENT_VARIABLES.md)
 - [密文配置](operations/SECRET_ENCRYPTION.md)
 - [JWT 密钥轮换](operations/KEY_ROTATION.md)
 - [生产部署手册](operations/DEPLOYMENT.md)
