@@ -15,6 +15,7 @@ pub(crate) const ADMIN_ROLE: &str = "keylo-console-org-admin";
 pub(crate) const MEMBER_ROLE: &str = "keylo-console-org-member";
 pub(crate) const CUSTOM_ROLE: &str = "org-acceptance-custom";
 pub(crate) const HIDDEN_ROLE: &str = "org-acceptance-service";
+pub(crate) const MFA_KEY: [u8; 32] = [42; 32];
 
 pub(crate) struct OrganizationFixture {
     pub(crate) admin: PgPool,
@@ -36,6 +37,8 @@ impl OrganizationFixture {
         let credential = Uuid::new_v4().to_string();
         let password = format!("Aa1!{}", Uuid::new_v4());
         let mut config = config::configuration(&credential, http::ORIGIN)?;
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        config.mfa_secret_key = Some(STANDARD.encode(MFA_KEY));
         config.auth_rate_limit_max_requests = 1000;
         config.auth_global_rate_limit_max_requests = 5000;
         let router = app(config, runtime)?;

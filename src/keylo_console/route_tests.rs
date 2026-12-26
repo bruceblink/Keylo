@@ -154,19 +154,25 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
             let path = route
                 .path
                 .replace("{organization_id}", "org-1")
-                .replace("{member_id}", "principal-1");
-            let organization_read = matches!(
+                .replace("{member_id}", "principal-1")
+                .replace("{operation_id}", "0195b4e2-0000-7000-8000-000000000001");
+            let organization_route = matches!(
                 route.id,
-                "listOrganizationMembers" | "listOrganizationRoles" | "getMemberRoles"
+                "listOrganizationMembers"
+                    | "listOrganizationRoles"
+                    | "getMemberRoles"
+                    | "replaceMemberRoles"
+                    | "listOrganizationAuditEvents"
+                    | "getOperation"
             );
-            let expected = !organization_read
+            let expected = !organization_route
                 || matches!(mode, KeyloMode::StandaloneAdmin | KeyloMode::SaasPlatform);
             assert_eq!(
                 route_enabled_for_method(&mode, &method, &path),
                 expected,
                 "{mode:?}: {path}"
             );
-            if organization_read && matches!(mode, KeyloMode::StandalonePki) {
+            if organization_route && matches!(mode, KeyloMode::StandalonePki) {
                 assert!(!route_enabled_for_method(
                     &mode,
                     &method,
@@ -300,6 +306,8 @@ async fn organization_reads_require_a_browser_session() {
         "/api/v1/organizations/org-1/members",
         "/api/v1/organizations/org-1/roles",
         "/api/v1/organizations/org-1/members/principal-1/roles",
+        "/api/v1/organizations/org-1/audit-events",
+        "/api/v1/operations/0195b4e2-0000-7000-8000-000000000001",
     ] {
         let response = router()
             .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())

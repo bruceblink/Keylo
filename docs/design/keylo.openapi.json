@@ -6,7 +6,7 @@
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。其余操作仍为设计。挂载不代表完成环境验收。"
   },
   "x-status": "partial",
-  "x-implemented-operations": ["getBootstrap", "install", "getSession", "login", "logout", "verifyLogin", "verifyStepUp", "selectOrganization", "listOrganizationMembers", "listOrganizationRoles", "getMemberRoles"],
+  "x-implemented-operations": ["getBootstrap", "install", "getSession", "login", "logout", "verifyLogin", "verifyStepUp", "selectOrganization", "listOrganizationMembers", "listOrganizationRoles", "getMemberRoles", "replaceMemberRoles", "listOrganizationAuditEvents", "getOperation"],
   "servers": [{ "url": "/api/v1" }],
   "paths": {
     "/bootstrap": {
@@ -173,14 +173,15 @@
       },
       "put": {
         "operationId": "replaceMemberRoles", "summary": "更新成员角色", "tags": ["组织角色"], "x-access-scope": "organization", "x-required-permission": "organization.members.roles.write", "security": [{ "sessionCookie": [], "csrfToken": [] }],
-        "parameters": [{ "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/StepUpProof" }],
+        "description": "提交前核验当前组织、角色分配写权限以及 organization.roles.read 和 organization.members.roles.read。使用强 If-Match 和唯一操作 ID。已启用 TOTP 时需提供绑定本次请求的一次性证明。相同内容重放返回原结果。操作过期返回 410。版本冲突或最后有效管理员保护失败时，后端保存失败回执和审计，不变更角色。",
+        "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/StepUpProof" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReplaceRolesRequest" }, "example": { "role_ids": ["keylo-console-org-admin", "keylo-console-org-member"] } } } },
         "responses": {
           "200": { "description": "角色变更完成", "headers": { "ETag": { "required": true, "schema": { "type": "string", "pattern": "^\"[0-9a-f]{64}\"$" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberRoles" }, "example": { "member_id": "principal-1", "role_ids": ["keylo-console-org-admin", "keylo-console-org-member"], "has_protected_roles": false, "protected_roles": [] } } } }, "400": { "$ref": "#/components/responses/InvalidInput" },
           "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" }, "409": { "$ref": "#/components/responses/Conflict" },
           "412": { "$ref": "#/components/responses/PreconditionFailed" }, "428": { "$ref": "#/components/responses/PreconditionRequired" },
-          "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
+          "410": { "$ref": "#/components/responses/Expired" }, "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
         }
       }
     },

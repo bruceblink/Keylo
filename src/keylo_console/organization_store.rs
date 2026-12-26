@@ -19,8 +19,9 @@ pub(super) enum AccessError {
 }
 
 pub(super) struct OrganizationAccess<'a> {
-    tx: Transaction<'a, Postgres>,
-    organization: String,
+    pub tx: Transaction<'a, Postgres>,
+    pub organization: String,
+    pub actor: String,
     pub policy: RolePolicy,
 }
 
@@ -29,8 +30,8 @@ pub(super) struct OrganizationAccess<'a> {
 pub(super) async fn authorize<'a>(
     pool: &'a PgPool,
     token: &str,
-    organization: &str,
-    permission: &str,
+    requested_organization: Option<&str>,
+    permission: Option<&str>,
 ) -> Result<Result<OrganizationAccess<'a>, AccessError>> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
@@ -40,19 +41,23 @@ pub(super) async fn authorize<'a>(
     let Some(session) = sessions::lookup_session(&mut tx, token, false).await? else {
         return Ok(Err(AccessError::Unauthenticated));
     };
-    if session.organization_id.as_deref() != Some(organization) {
+    let Some(organization) = session.organization_id else {
+        return Ok(Err(AccessError::NotFound));
+    };
+    if requested_organization.is_some_and(|requested| requested != organization) {
         return Ok(Err(AccessError::NotFound));
     }
-    db::set_tenant_context_for_organization(&mut tx, &session.principal_id, organization).await?;
+    db::set_tenant_context_for_organization(&mut tx, &session.principal_id, &organization).await?;
     let permissions =
-        sessions::organization_permissions(&mut tx, &session.principal_id, organization).await?;
+        sessions::organization_permissions(&mut tx, &session.principal_id, &organization).await?;
     let policy = RolePolicy::new(permissions.into_iter().collect());
-    if !policy.allows(permission) {
+    if permission.is_some_and(|permission| !policy.allows(permission)) {
         return Ok(Err(AccessError::Forbidden));
     }
     Ok(Ok(OrganizationAccess {
         tx,
-        organization: organization.into(),
+        organization,
+        actor: session.user_id,
         policy,
     }))
 }
@@ -138,27 +143,10 @@ impl OrganizationAccess<'_> {
     }
 
     pub async fn member_roles(&mut self, member: &str) -> Result<Option<AssignmentView>> {
-        let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "SELECT EXISTS (SELECT 1 {MEMBERS_FROM} AND p.id = $2)"
-        )))
-        .bind(&self.organization)
-        .bind(member)
-        .fetch_one(&mut *self.tx)
-        .await?;
-        if !exists {
+        let Some(roles) = member_role_records(&mut self.tx, &self.organization, member).await?
+        else {
             return Ok(None);
-        }
-        // Read all bindings, including roles hidden from this caller, for the ETag.
-        let query = format!(
-            "SELECT {ROLE_FIELDS} FROM organization_role_bindings b
-            JOIN roles r ON r.id = b.role_id AND r.scope = b.scope
-            WHERE b.organization_id = $1 AND b.principal_id = $2 ORDER BY r.id"
-        );
-        let roles: Vec<RoleRecord> = sqlx::query_as(sqlx::AssertSqlSafe(query))
-            .bind(&self.organization)
-            .bind(member)
-            .fetch_all(&mut *self.tx)
-            .await?;
+        };
         Ok(Some(assignment_view(
             &self.organization,
             member,
@@ -166,4 +154,48 @@ impl OrganizationAccess<'_> {
             &self.policy,
         )))
     }
+}
+
+/// Read every binding, including hidden roles, for both version checks and views.
+pub(super) async fn member_role_records(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: &str,
+    member: &str,
+) -> Result<Option<Vec<RoleRecord>>> {
+    let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS (SELECT 1 {MEMBERS_FROM} AND p.id = $2)"
+    )))
+    .bind(organization)
+    .bind(member)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !exists {
+        return Ok(None);
+    }
+    let query = format!(
+        "SELECT {ROLE_FIELDS} FROM organization_role_bindings b
+         JOIN roles r ON r.id = b.role_id AND r.scope = b.scope
+         WHERE b.organization_id = $1 AND b.principal_id = $2 ORDER BY r.id"
+    );
+    Ok(Some(
+        sqlx::query_as(sqlx::AssertSqlSafe(query))
+            .bind(organization)
+            .bind(member)
+            .fetch_all(&mut **tx)
+            .await?,
+    ))
+}
+
+/// Only organization-scoped roles can be considered for a product assignment.
+pub(super) async fn organization_role_records(
+    tx: &mut Transaction<'_, Postgres>,
+    ids: &[String],
+) -> Result<Vec<RoleRecord>> {
+    let query = format!(
+        "SELECT {ROLE_FIELDS} FROM roles r WHERE r.scope = 'organization' AND r.id = ANY($1) ORDER BY r.id"
+    );
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(ids)
+        .fetch_all(&mut **tx)
+        .await?)
 }

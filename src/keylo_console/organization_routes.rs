@@ -15,7 +15,7 @@ use axum::{
     Json,
 };
 
-fn not_found(id: &RequestId) -> Response {
+pub(super) fn not_found(id: &RequestId) -> Response {
     routes::error(
         id,
         StatusCode::NOT_FOUND,
@@ -24,23 +24,30 @@ fn not_found(id: &RequestId) -> Response {
     )
 }
 
-fn database_failure(id: &RequestId) -> Response {
+pub(super) fn database_failure(id: &RequestId) -> Response {
     tracing::warn!(request_id = %id.0, "Console organization read unavailable");
     routes::unavailable(id)
 }
 
 /// Check browser origin, live session, selected organization and current permission.
-async fn access<'a>(
+pub(super) async fn access<'a>(
     state: &'a AppState,
     id: &RequestId,
     headers: &HeaderMap,
-    organization: &str,
-    permission: &str,
+    organization: Option<&str>,
+    permission: Option<&str>,
 ) -> Result<OrganizationAccess<'a>, Box<Response>> {
     if !browser::read_origin_allowed(headers, &state.config.cors_allowed_origins) {
         return Err(Box::new(routes::forbidden(id)));
     }
-    if let Some(response) = routes::rate_failure(state, id, permission, true).await {
+    if let Some(response) = routes::rate_failure(
+        state,
+        id,
+        permission.unwrap_or("console.operation.read"),
+        true,
+    )
+    .await
+    {
         return Err(Box::new(response));
     }
     let Some(browser) = session_routes::browser_state(state, headers) else {
@@ -78,8 +85,8 @@ pub(super) async fn members(
         &state,
         &id,
         &headers,
-        &organization,
-        "organization.members.read",
+        Some(&organization),
+        Some("organization.members.read"),
     )
     .await
     {
@@ -110,8 +117,8 @@ pub(super) async fn roles(
         &state,
         &id,
         &headers,
-        &organization,
-        "organization.roles.read",
+        Some(&organization),
+        Some("organization.roles.read"),
     )
     .await
     {
@@ -142,8 +149,8 @@ pub(super) async fn member_roles(
         &state,
         &id,
         &headers,
-        &organization,
-        "organization.members.roles.read",
+        Some(&organization),
+        Some("organization.members.roles.read"),
     )
     .await
     {

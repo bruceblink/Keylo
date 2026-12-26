@@ -1,9 +1,16 @@
+mod audit;
 pub mod browser;
 pub mod installation;
+mod operations;
 mod organization_pagination;
 mod organization_policy;
+mod organization_receipt_routes;
+mod organization_role_changes;
+mod organization_role_input;
+mod organization_role_routes;
 mod organization_routes;
 mod organization_store;
+mod organization_write;
 pub mod registry;
 mod routes;
 mod session_routes;
@@ -20,5 +27,9 @@ mod installation_tests;
 mod organization_pagination_tests;
 #[cfg(test)]
 mod organization_policy_tests;
+#[cfg(test)]
+mod organization_role_changes_tests;
+#[cfg(test)]
+mod organization_role_input_tests;
 #[cfg(test)]
 mod route_tests;

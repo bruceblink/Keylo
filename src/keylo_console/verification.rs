@@ -50,13 +50,16 @@ pub(super) async fn start_login(
         return Ok(Err(FlowError::Forbidden));
     }
     let (totp, passkey, admin) = sessions::factor_policy(&mut tx, &account).await?;
-    let result = if totp && !mfa_key_available {
+    let login = sessions::LoginPolicy {
+        require_admin_mfa,
+        totp_available: mfa_key_available,
+    };
+    if !login.allows(totp, passkey, admin) {
         return Ok(Err(FlowError::Unavailable));
-    } else if totp {
+    }
+    let result = if totp {
         sessions::cleanup(&mut tx, &account.id).await?;
         LoginResult::Pending(create(&mut tx, &account, browser_hash, None).await?)
-    } else if passkey || (require_admin_mfa && admin) {
-        return Ok(Err(FlowError::Unavailable));
     } else {
         LoginResult::Session(
             sessions::create_session(&mut tx, &account, policy, organization_management).await?,

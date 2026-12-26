@@ -19,6 +19,7 @@ pub(crate) struct Reply {
     pub(crate) body: Value,
 }
 
+#[derive(Clone)]
 pub(crate) struct Browser {
     cookie: String,
     csrf: String,
@@ -73,14 +74,29 @@ impl Browser {
         path: &str,
         body: &Value,
     ) -> Result<Reply> {
-        let request = Request::builder()
+        self.write_with_headers(router, method, path, body, &[])
+            .await
+    }
+
+    pub(crate) async fn write_with_headers(
+        &self,
+        router: &Router,
+        method: Method,
+        path: &str,
+        body: &Value,
+        headers: &[(&str, &str)],
+    ) -> Result<Reply> {
+        let mut request = Request::builder()
             .method(method)
             .uri(path)
             .header(header::COOKIE, &self.cookie)
             .header(header::ORIGIN, ORIGIN)
             .header("x-csrf-token", &self.csrf)
-            .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(body.to_string()))?;
+            .header(header::CONTENT_TYPE, "application/json");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let request = request.body(Body::from(body.to_string()))?;
         send(router, request).await
     }
 }

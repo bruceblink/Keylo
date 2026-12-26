@@ -45,13 +45,21 @@ pub enum BrowserBoundary {
     OrganizationMembers,
     OrganizationRoles,
     MemberRoles,
+    ReplaceMemberRoles,
+    OrganizationAuditEvents,
+    OperationReceipt,
 }
 
 impl BrowserBoundary {
     pub fn requires_organization_management(self) -> bool {
         matches!(
             self,
-            Self::OrganizationMembers | Self::OrganizationRoles | Self::MemberRoles
+            Self::OrganizationMembers
+                | Self::OrganizationRoles
+                | Self::MemberRoles
+                | Self::ReplaceMemberRoles
+                | Self::OrganizationAuditEvents
+                | Self::OperationReceipt
         )
     }
 }
@@ -129,5 +137,23 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         path: "/api/v1/organizations/{organization_id}/members/{member_id}/roles",
         method: ProductMethod::Get,
         boundary: BrowserBoundary::MemberRoles,
+    },
+    ProductRoute {
+        id: "replaceMemberRoles",
+        path: "/api/v1/organizations/{organization_id}/members/{member_id}/roles",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::ReplaceMemberRoles,
+    },
+    ProductRoute {
+        id: "listOrganizationAuditEvents",
+        path: "/api/v1/organizations/{organization_id}/audit-events",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::OrganizationAuditEvents,
+    },
+    ProductRoute {
+        id: "getOperation",
+        path: "/api/v1/operations/{operation_id}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::OperationReceipt,
     },
 ];

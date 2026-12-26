@@ -8,6 +8,10 @@ use serde::Serialize;
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+#[cfg(test)]
+#[path = "sessions_factor_tests.rs"]
+mod factor_tests;
+
 #[derive(FromRow)]
 pub(super) struct Account {
     pub id: String,
@@ -53,19 +57,57 @@ pub(super) async fn factor_policy(
     tx: &mut Transaction<'_, Postgres>,
     account: &Account,
 ) -> Result<(bool, bool, bool)> {
-    let factors: (bool, bool, bool) = sqlx::query_as(
-        "WITH RECURSIVE platform_roles(id) AS (
-            SELECT role_id FROM user_roles WHERE user_id = $1
-            UNION SELECT i.parent_role_id FROM role_inheritances i
+    let factors = factor_policies(tx, std::slice::from_ref(&account.id)).await?;
+    let Some(factor) = factors.first() else {
+        anyhow::bail!("account missing during factor lookup");
+    };
+    Ok((factor.totp, factor.passkey, factor.admin))
+}
+
+#[derive(FromRow)]
+pub(super) struct FactorPolicy {
+    pub user_id: String,
+    pub totp: bool,
+    pub passkey: bool,
+    pub admin: bool,
+}
+
+/// Read factors for known account IDs in global scope. The same role inheritance
+/// rules apply to login and to checks for usable organization administrators.
+pub(super) async fn factor_policies(
+    tx: &mut Transaction<'_, Postgres>,
+    user_ids: &[String],
+) -> Result<Vec<FactorPolicy>> {
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE platform_roles(user_id, id) AS (
+            SELECT user_id, role_id FROM user_roles WHERE user_id = ANY($1)
+            UNION SELECT r.user_id, i.parent_role_id FROM role_inheritances i
             JOIN platform_roles r ON r.id = i.child_role_id WHERE i.scope = 'platform'
-         ) SELECT
-            EXISTS (SELECT 1 FROM mfa_totp_credentials WHERE user_id = $1 AND enabled_at IS NOT NULL),
-            EXISTS (SELECT 1 FROM passkey_credentials WHERE user_id = $1 AND enabled AND revoked_at IS NULL),
+         ) SELECT a.id AS user_id,
+            EXISTS (SELECT 1 FROM mfa_totp_credentials WHERE user_id = a.id AND enabled_at IS NOT NULL) AS totp,
+            EXISTS (SELECT 1 FROM passkey_credentials WHERE user_id = a.id AND enabled AND revoked_at IS NULL) AS passkey,
             EXISTS (SELECT 1 FROM platform_roles p JOIN roles r ON r.id = p.id
-                    JOIN users a ON a.id = $1 WHERE a.user_class = 'internal_employee'
-                    AND r.scope = 'platform' AND r.name IN ('super_admin', 'admin'))"
-    ).bind(&account.id).fetch_one(&mut **tx).await?;
-    Ok(factors)
+                    WHERE p.user_id = a.id AND a.user_class = 'internal_employee'
+                    AND r.scope = 'platform' AND r.name IN ('super_admin', 'admin')) AS admin
+           FROM users a WHERE a.id = ANY($1)"
+    ).bind(user_ids).fetch_all(&mut **tx).await?)
+}
+
+/// Password login accepts only factors supported by the current console.
+#[derive(Clone, Copy)]
+pub(super) struct LoginPolicy {
+    pub require_admin_mfa: bool,
+    pub totp_available: bool,
+}
+
+impl LoginPolicy {
+    pub fn allows(self, totp: bool, passkey: bool, admin: bool) -> bool {
+        if totp {
+            self.totp_available
+        } else {
+            !passkey && !(self.require_admin_mfa && admin)
+        }
+    }
 }
 
 #[derive(Serialize)]

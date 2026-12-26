@@ -197,7 +197,10 @@ fn product_operations_have_one_route_and_explicit_access() {
             "selectOrganization",
             "listOrganizationMembers",
             "listOrganizationRoles",
-            "getMemberRoles"
+            "getMemberRoles",
+            "replaceMemberRoles",
+            "listOrganizationAuditEvents",
+            "getOperation"
         ])
     );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));
@@ -487,7 +490,7 @@ fn role_change_requires_version_idempotency_and_current_authorization() {
     let operation =
         &spec["paths"]["/organizations/{organization_id}/members/{member_id}/roles"]["put"];
     let parameters = operation["parameters"].as_array().unwrap();
-    for name in ["If-Match", "Idempotency-Key", "X-Step-Up-Proof"] {
+    for name in ["Origin", "If-Match", "Idempotency-Key", "X-Step-Up-Proof"] {
         let parameter = parameters
             .iter()
             .map(|item| resolve(&spec, item))
@@ -497,7 +500,7 @@ fn role_change_requires_version_idempotency_and_current_authorization() {
         assert_eq!(parameter["required"], name != "X-Step-Up-Proof");
     }
     for code in [
-        "400", "401", "403", "404", "409", "412", "428", "429", "503",
+        "400", "401", "403", "404", "409", "410", "412", "428", "429", "503",
     ] {
         assert!(operation["responses"].get(code).is_some(), "missing {code}");
     }

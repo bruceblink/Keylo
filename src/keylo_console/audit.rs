@@ -1,0 +1,328 @@
+//! Public organization events contain only structured business data.
+
+use super::{
+    operations::{valid_operation_key, OperationContext},
+    organization_pagination::{Page, PageResult},
+    organization_policy::RolePolicy,
+};
+use anyhow::Result;
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use sqlx::{FromRow, Postgres, Transaction};
+use std::collections::{BTreeMap, BTreeSet};
+use uuid::Uuid;
+
+/// Record complete assignments in the caller's business transaction.
+pub(super) async fn record_role_change(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &OperationContext<'_>,
+    target_id: &str,
+    request_id: &str,
+    before: &[String],
+    after: &[String],
+) -> Result<String> {
+    record_role_event(
+        tx,
+        ctx,
+        target_id,
+        request_id,
+        "success",
+        Some(before),
+        Some(after),
+    )
+    .await
+}
+
+/// Record a rejected business change without publishing unmodified role details.
+pub(super) async fn record_role_failure(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &OperationContext<'_>,
+    target_id: &str,
+    request_id: &str,
+) -> Result<String> {
+    record_role_event(tx, ctx, target_id, request_id, "failed", None, None).await
+}
+
+async fn record_role_event(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &OperationContext<'_>,
+    target_id: &str,
+    request_id: &str,
+    result: &str,
+    before: Option<&[String]>,
+    after: Option<&[String]>,
+) -> Result<String> {
+    let id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO console_organization_audit_events
+            (id, tenant_id, organization_id, actor_id, action, target_type, target_id,
+             result, request_id, operation_id, roles_before, roles_after)
+         VALUES ($1, current_setting('keylo.tenant_id'), $2, $3, 'member.roles.replace',
+                 'member', $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(&id)
+    .bind(ctx.organization_id)
+    .bind(ctx.actor_id)
+    .bind(target_id)
+    .bind(result)
+    .bind(request_id)
+    .bind(ctx.operation_id)
+    .bind(before)
+    .bind(after)
+    .execute(&mut **tx)
+    .await?;
+    Ok(id)
+}
+
+pub(super) struct AuditFilter {
+    pub page: Page,
+    operation_id: Option<String>,
+    request_id: Option<String>,
+    actor_id: Option<String>,
+    target_id: Option<String>,
+    from: Option<DateTime<Utc>>,
+    to: Option<DateTime<Utc>>,
+}
+
+impl AuditFilter {
+    pub fn parse(query: Option<&str>) -> Result<Self, &'static str> {
+        let query = query.unwrap_or_default();
+        if !valid_query_encoding(query) {
+            return Err("query");
+        }
+        let mut fields = BTreeMap::new();
+        let mut page_query = url::form_urlencoded::Serializer::new(String::new());
+        for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+            if !matches!(
+                key.as_ref(),
+                "page"
+                    | "page_size"
+                    | "operation_id"
+                    | "request_id"
+                    | "actor_id"
+                    | "target_id"
+                    | "from"
+                    | "to"
+            ) || value.is_empty()
+                || value.chars().any(char::is_control)
+                || fields.insert(key.to_string(), value.to_string()).is_some()
+            {
+                return Err("query");
+            }
+            if matches!(key.as_ref(), "page" | "page_size") {
+                page_query.append_pair(&key, &value);
+            }
+        }
+        let page = Page::parse(Some(&page_query.finish()))?;
+        let operation_id = fields.remove("operation_id");
+        if operation_id
+            .as_deref()
+            .is_some_and(|id| !valid_operation_key(id))
+        {
+            return Err("operation_id");
+        }
+        let from = parse_time(fields.remove("from"), "from")?;
+        let to = parse_time(fields.remove("to"), "to")?;
+        if matches!((from, to), (Some(start), Some(end)) if start >= end) {
+            return Err("to");
+        }
+        Ok(Self {
+            page,
+            operation_id,
+            request_id: fields.remove("request_id"),
+            actor_id: fields.remove("actor_id"),
+            target_id: fields.remove("target_id"),
+            from,
+            to,
+        })
+    }
+}
+
+// The form parser replaces invalid UTF-8, which would make distinct inputs
+// indistinguishable. Reject malformed escapes before parsing the query.
+fn valid_query_encoding(query: &str) -> bool {
+    let mut decoded = Vec::with_capacity(query.len());
+    let mut bytes = query.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte != b'%' {
+            decoded.push(byte);
+            continue;
+        }
+        let Some(high) = bytes.next().and_then(|b| (b as char).to_digit(16)) else {
+            return false;
+        };
+        let Some(low) = bytes.next().and_then(|b| (b as char).to_digit(16)) else {
+            return false;
+        };
+        decoded.push((high * 16 + low) as u8);
+    }
+    std::str::from_utf8(&decoded).is_ok()
+}
+
+fn parse_time(
+    value: Option<String>,
+    field: &'static str,
+) -> Result<Option<DateTime<Utc>>, &'static str> {
+    value
+        .map(|value| {
+            DateTime::parse_from_rfc3339(&value)
+                .map(|time| time.with_timezone(&Utc))
+                .map_err(|_| field)
+        })
+        .transpose()
+}
+
+#[derive(FromRow)]
+struct AuditRow {
+    id: String,
+    organization_id: String,
+    actor_id: String,
+    action: String,
+    target_type: String,
+    target_id: String,
+    result: String,
+    occurred_at: DateTime<Utc>,
+    request_id: String,
+    operation_id: String,
+    roles_before: Option<Vec<String>>,
+    roles_after: Option<Vec<String>>,
+}
+
+#[derive(Serialize)]
+struct RoleChange {
+    before: Vec<String>,
+    after: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub(super) struct AuditEvent {
+    id: String,
+    organization_id: String,
+    actor_id: String,
+    action: String,
+    target_type: String,
+    target_id: String,
+    result: String,
+    occurred_at: DateTime<Utc>,
+    request_id: String,
+    operation_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    role_change: Option<RoleChange>,
+}
+
+impl AuditRow {
+    fn into_event(self, visible: Option<&BTreeSet<String>>) -> AuditEvent {
+        let role_change =
+            visible
+                .zip(self.roles_before.zip(self.roles_after))
+                .map(|(ids, (before, after))| RoleChange {
+                    before: before.into_iter().filter(|id| ids.contains(id)).collect(),
+                    after: after.into_iter().filter(|id| ids.contains(id)).collect(),
+                });
+        AuditEvent {
+            id: self.id,
+            organization_id: self.organization_id,
+            actor_id: self.actor_id,
+            action: self.action,
+            target_type: self.target_type,
+            target_id: self.target_id,
+            result: self.result,
+            occurred_at: self.occurred_at,
+            request_id: self.request_id,
+            operation_id: self.operation_id,
+            role_change,
+        }
+    }
+}
+
+// The count and page use the identical filters within one repeatable-read transaction.
+const FILTER: &str = "FROM console_organization_audit_events
+    WHERE tenant_id = current_setting('keylo.tenant_id', true) AND organization_id = $1
+      AND ($2::text IS NULL OR operation_id = $2)
+      AND ($3::text IS NULL OR request_id = $3)
+      AND ($4::text IS NULL OR actor_id = $4)
+      AND ($5::text IS NULL OR target_id = $5)
+      AND ($6::timestamptz IS NULL OR occurred_at >= $6)
+      AND ($7::timestamptz IS NULL OR occurred_at < $7)";
+
+pub(super) async fn events(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: &str,
+    policy: &RolePolicy,
+    filter: AuditFilter,
+) -> Result<PageResult<AuditEvent>> {
+    let count = format!("SELECT COUNT(*) {FILTER}");
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
+        .bind(organization)
+        .bind(&filter.operation_id)
+        .bind(&filter.request_id)
+        .bind(&filter.actor_id)
+        .bind(&filter.target_id)
+        .bind(filter.from)
+        .bind(filter.to)
+        .fetch_one(&mut **tx)
+        .await?;
+    let query = format!(
+        "SELECT id, organization_id, actor_id, action, target_type, target_id, result,
+                occurred_at, request_id, operation_id, roles_before, roles_after
+         {FILTER} ORDER BY occurred_at DESC, id DESC LIMIT $8 OFFSET $9"
+    );
+    let rows: Vec<AuditRow> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(organization)
+        .bind(&filter.operation_id)
+        .bind(&filter.request_id)
+        .bind(&filter.actor_id)
+        .bind(&filter.target_id)
+        .bind(filter.from)
+        .bind(filter.to)
+        .bind(i64::from(filter.page.size))
+        .bind(filter.page.offset())
+        .fetch_all(&mut **tx)
+        .await?;
+    let visible = if policy.allows("organization.roles.read")
+        && policy.allows("organization.members.roles.read")
+    {
+        Some(visible_roles(tx, organization, &rows).await?)
+    } else {
+        None
+    };
+    let items = rows
+        .into_iter()
+        .map(|row| row.into_event(visible.as_ref()))
+        .collect();
+    Ok(PageResult {
+        items,
+        pagination: filter.page.pagination(total as u64),
+    })
+}
+
+/// Historical role IDs are exposed only while they remain visible to the reader.
+async fn visible_roles(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: &str,
+    rows: &[AuditRow],
+) -> Result<BTreeSet<String>> {
+    let ids: Vec<String> = rows
+        .iter()
+        .flat_map(|row| row.roles_before.iter().chain(&row.roles_after).flatten())
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let visible: Vec<String> = sqlx::query_scalar(
+        "SELECT r.id FROM roles r
+         WHERE r.id = ANY($2) AND r.scope = 'organization' AND r.assignable_to IN ('user', 'all')
+           AND (r.id IN ('keylo-console-org-admin', 'keylo-console-org-member')
+                OR EXISTS (SELECT 1 FROM organization_role_bindings b
+                           WHERE b.organization_id = $1 AND b.role_id = r.id))",
+    )
+    .bind(organization)
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(visible.into_iter().collect())
+}
+
+#[cfg(test)]
+#[path = "audit_tests.rs"]
+mod tests;

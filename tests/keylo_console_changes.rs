@@ -1,0 +1,83 @@
+//! Role changes, receipts and audit use the real router and restricted SQLx pool.
+//! The ignored test creates and removes an isolated database through TEST_DATABASE_URL.
+
+#[path = "support/keylo_console_config.rs"]
+mod config;
+#[path = "support/keylo_console_database.rs"]
+mod database;
+#[path = "support/keylo_console_changes_eligibility.rs"]
+mod eligibility;
+#[path = "support/keylo_console_changes_events.rs"]
+mod events;
+#[path = "support/keylo_console_org_fixture.rs"]
+mod fixture;
+#[path = "support/keylo_console_org_http.rs"]
+mod http;
+#[path = "support/keylo_console_changes_mfa.rs"]
+mod mfa;
+#[path = "support/keylo_console_changes_roles.rs"]
+mod roles;
+#[path = "support/keylo_console_changes_support.rs"]
+mod support;
+
+use anyhow::{Context, Result};
+use axum::Router;
+use keylo::{config::Config, keylo_console, state::AppState};
+use sqlx::PgPool;
+use std::sync::Arc;
+
+fn app(config: Config, pool: &PgPool) -> Result<Router> {
+    let state = AppState::new(config, Some(Arc::new(pool.clone())))?;
+    Ok(keylo_console::routes().with_state(state))
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn organization_changes_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime)
+            .await
+            .context("create organization fixture")?;
+        roles::check_input_and_boundaries(&fixture)
+            .await
+            .context("input and boundaries")?;
+        roles::check_last_admin(&fixture)
+            .await
+            .context("last administrator")?;
+        eligibility::check_login_eligibility(&fixture, &runtime)
+            .await
+            .context("last administrator login eligibility")?;
+        warm_connections(&runtime).await?;
+        let (operation, original_version) = roles::check_replay_and_atomicity(&fixture)
+            .await
+            .context("role change and replay")?;
+        warm_connections(&runtime).await?;
+        roles::check_concurrent_admin_removal(&fixture)
+            .await
+            .context("concurrent administrator removal")?;
+        roles::check_self_demotion(&fixture)
+            .await
+            .context("self-demotion response permissions")?;
+        events::check_receipts_and_audit(&fixture, &operation)
+            .await
+            .context("receipts and audit")?;
+        events::check_expiry(&fixture, &operation, &original_version)
+            .await
+            .context("operation expiry")?;
+        mfa::check_step_up(&fixture, &runtime)
+            .await
+            .context("role change step-up")?;
+        events::check_revocation(&fixture, &operation)
+            .await
+            .context("permission revocation")
+    })
+    .await
+}
+
+// Reserve both existing connections before concurrent requests start.
+async fn warm_connections(pool: &PgPool) -> Result<()> {
+    let first = pool.acquire().await?;
+    let second = pool.acquire().await?;
+    drop((first, second));
+    Ok(())
+}

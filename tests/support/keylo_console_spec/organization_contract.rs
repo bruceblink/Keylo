@@ -98,3 +98,39 @@ fn member_roles_require_a_strong_etag_in_the_read_response() {
         assert!(!matches_schema(&spec, &if_match["schema"], &json!(invalid)));
     }
 }
+
+#[test]
+fn audit_and_receipt_document_current_access_and_filters() {
+    let spec = specification();
+    let audit = &spec["paths"]["/organizations/{organization_id}/audit-events"]["get"];
+    assert_eq!(audit["x-required-permission"], "organization.audit.read");
+    assert_eq!(audit["security"], json!([{"sessionCookie": []}]));
+    let parameters: Vec<_> = audit["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| resolve(&spec, parameter)["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        parameters,
+        [
+            "page",
+            "page_size",
+            "operation_id",
+            "request_id",
+            "actor_id",
+            "target_id",
+            "from",
+            "to"
+        ]
+    );
+    for status in ["200", "400", "401", "403", "404", "429", "503"] {
+        assert!(audit["responses"].get(status).is_some());
+    }
+    let receipt = &spec["paths"]["/operations/{operation_id}"]["get"];
+    assert_eq!(receipt["x-access-scope"], "operation");
+    assert_eq!(receipt["security"], json!([{"sessionCookie": []}]));
+    for status in ["200", "400", "401", "403", "404", "410", "429", "503"] {
+        assert!(receipt["responses"].get(status).is_some());
+    }
+}
