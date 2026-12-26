@@ -184,7 +184,28 @@ Console 的 `pnpm test --maxWorkers=4` 通过 1897 项，跳过 77 项。管理�
 
 本人活动最多返回 5 条，按时间和 ID 倒序。关闭活动显示时返回空数组。活动须符合当前范围和资源读取权限。成员角色变动和邀请创建分别检查对应权限。邀请接受、安装和他人事件不返回。
 
-验收须验证无组织的平台身份、组织切换、权限撤销、计数省略、活动和公告上限、空数据和依赖失败时的响应。执行 `cargo test --locked --test keylo_console_api_spec`、工作台定向测试、真实数据库测试，以及 04A 的格式、Clippy、检查和构建命令。记录实际命令与结果。04D 尚未完成验收。
+验收须验证无组织的平台身份、组织切换、权限撤销、计数省略、活动和公告上限、空数据和依赖失败时的响应。执行 `cargo test --locked --test keylo_console_api_spec`、工作台定向测试、真实数据库测试，以及 04A 的格式、Clippy、检查和构建命令。记录实际命令与结果。
+
+04D 已完成本机 Rust 验收。API 功能提交为 `992f0219253b909890aebf5db899378768d4693b`。被测提交为 `04024d2450db3abb6068e13edc85c828b2d02bfb`。两个提交的运行时代码相同，后者增加浏览器合成账号辅助。
+
+本机使用 macOS arm64、Rust 1.100.1 和 Docker PostgreSQL 17.12。数据库监听 `127.0.0.1:55432`。Mailpit 的 SMTP 和 HTTP 端口分别为 11026 和 18026。OpenAPI 版本为 `1.1.0`，包含 47 个操作和 79 个数据结构。文件 SHA-256 为 `90750db11afaa4a6794a661d1f4e47985390ce27fd5614c6ea8364d161a8dc80`。
+
+以下检查通过。
+
+- `cargo fmt --all -- --check`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo check --locked --workspace --all-targets` 和 `cargo build --locked`
+- `cargo test --locked --lib -- --test-threads=1`，463 项通过，13 项忽略
+- `cargo test --locked --test keylo_console_api_spec`，37 项通过。路由相关检查 66 项通过
+- 浏览器合成账号辅助的守卫检查 2 项和 3 项分别通过
+
+在本机 Docker 服务上执行下列 SQLx 集成测试。10 组测试实际通过。清理后临时数据库和角色的残留数均为 0。
+
+```bash
+cargo test --offline --locked --test keylo_console_announcements --test keylo_console_changes --test keylo_console_dictionaries --test keylo_console_installation --test keylo_console_invitations --test keylo_console_organization --test keylo_console_parameters --test keylo_console_pool_recovery --test keylo_console_session --test keylo_console_workbench -- --ignored --test-threads=1
+```
+
+此记录仅覆盖 04D 的本机 Rust 验收。04E 的 Console 配对验收、CI 和部署结果须单独记录。
 
 回退时停止启用未验收的工作台入口。保留各业务资源原有权限和数据。依赖失败时不得使用跨组织缓存补齐响应。
 
