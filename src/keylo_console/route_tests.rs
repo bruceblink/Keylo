@@ -158,7 +158,9 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                 .replace("{operation_id}", "0195b4e2-0000-7000-8000-000000000001");
             let organization_route = matches!(
                 route.id,
-                "listOrganizationMembers"
+                "inviteMember"
+                    | "acceptInvitation"
+                    | "listOrganizationMembers"
                     | "listOrganizationRoles"
                     | "getMemberRoles"
                     | "replaceMemberRoles"
@@ -316,5 +318,30 @@ async fn organization_reads_require_a_browser_session() {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
         assert_eq!(response.headers()["cache-control"], "no-store");
         assert!(response.headers().contains_key("x-request-id"));
+    }
+}
+
+#[tokio::test]
+async fn invitation_routes_require_browser_state() {
+    for (path, status) in [
+        (
+            "/api/v1/organizations/org-1/invitations",
+            StatusCode::UNAUTHORIZED,
+        ),
+        ("/api/v1/invitations/accept", StatusCode::FORBIDDEN),
+    ] {
+        let response = router()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status, "{path}");
+        assert_eq!(response.headers()["cache-control"], "no-store");
     }
 }

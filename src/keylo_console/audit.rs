@@ -12,6 +12,41 @@ use sqlx::{FromRow, Postgres, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
+/// Record an invitation outcome without recipient, credential or role details.
+pub(super) async fn record_invitation(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &OperationContext<'_>,
+    target_id: &str,
+    request_id: &str,
+    action: &str,
+    result: &str,
+) -> Result<String> {
+    let target_type = match action {
+        "invitation.create" => "invitation",
+        "invitation.accept" => "member",
+        _ => anyhow::bail!("unknown invitation audit action"),
+    };
+    let id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO console_organization_audit_events
+            (id, tenant_id, organization_id, actor_id, action, target_type, target_id,
+             result, request_id, operation_id)
+         VALUES ($1, current_setting('keylo.tenant_id'), $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(&id)
+    .bind(ctx.organization_id)
+    .bind(ctx.actor_id)
+    .bind(action)
+    .bind(target_type)
+    .bind(target_id)
+    .bind(result)
+    .bind(request_id)
+    .bind(ctx.operation_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(id)
+}
+
 /// Record complete assignments in the caller's business transaction.
 pub(super) async fn record_role_change(
     tx: &mut Transaction<'_, Postgres>,

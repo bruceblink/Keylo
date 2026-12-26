@@ -2,11 +2,11 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Keylo 产品管理 API",
-    "version": "1.0.0-partial",
-    "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。其余操作仍为设计。挂载不代表完成环境验收。"
+    "version": "1.0.0",
+    "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
-  "x-status": "partial",
-  "x-implemented-operations": ["getBootstrap", "install", "getSession", "login", "logout", "verifyLogin", "verifyStepUp", "selectOrganization", "listOrganizationMembers", "listOrganizationRoles", "getMemberRoles", "replaceMemberRoles", "listOrganizationAuditEvents", "getOperation"],
+  "x-status": "implemented",
+  "x-implemented-operations": ["getBootstrap", "install", "getSession", "login", "logout", "verifyLogin", "verifyStepUp", "selectOrganization", "inviteMember", "acceptInvitation", "listOrganizationMembers", "listOrganizationRoles", "getMemberRoles", "replaceMemberRoles", "listOrganizationAuditEvents", "getOperation"],
   "servers": [{ "url": "/api/v1" }],
   "paths": {
     "/bootstrap": {
@@ -108,14 +108,14 @@
       "post": {
         "operationId": "inviteMember", "summary": "邀请新成员", "tags": ["组织成员"], "x-access-scope": "organization", "x-required-permission": "organization.invitations.create",
         "security": [{ "sessionCookie": [], "csrfToken": [] }],
-        "parameters": [{ "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/StepUpProof" }],
-        "description": "为新用户创建限时邀请。后端通过部署配置的受信交付渠道发送一次性凭证，不在响应中返回凭证。邀请不授予管理权限。",
+        "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/StepUpProof" }],
+        "description": "为新用户创建 24 小时邀请。后端通过配置的邮件服务发送一次性凭证，不在响应中返回凭证。重新邀请同一组织内的相同规范邮箱会撤销旧邀请。交付失败时凭证不可用。相同操作 ID 和内容重放不重复发送。内容变化返回 409，回执过期返回 410。启用 TOTP 的账号须完成绑定组织、规范邮箱和操作 ID 的二次验证。",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InvitationRequest" }, "example": { "recipient": "member@example.com" } } } },
         "responses": {
           "201": { "description": "邀请已创建，交付状态见响应", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Invitation" }, "example": { "id": "invitation-1", "recipient": "member@example.com", "expires_at": "2026-12-27T12:00:00Z", "delivery_status": "sent" } } } },
           "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" },
           "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "$ref": "#/components/responses/InvitationConflict" }, "428": { "$ref": "#/components/responses/StepUpRequired" },
+          "409": { "$ref": "#/components/responses/InvitationConflict" }, "410": { "$ref": "#/components/responses/Expired" }, "428": { "$ref": "#/components/responses/StepUpRequired" },
           "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
         }
       }
@@ -123,8 +123,9 @@
     "/invitations/accept": {
       "post": {
         "operationId": "acceptInvitation", "summary": "接受新用户邀请", "tags": ["组织成员"], "x-access-scope": "preauth", "security": [{ "preauthCookie": [], "csrfToken": [] }],
-        "description": "受邀人提交一次性凭证和新用户资料。凭证绑定收件人。仅支持新用户，不合并已有账号，不自动登录。",
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AcceptInvitation" }, "example": { "invitation_credential": "example-invitation-credential", "username": "member", "password": "example-password" } } } },
+        "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }],
+        "description": "受邀人提交一次性凭证和新用户资料。凭证绑定收件人。成功后邮箱标记为已验证，只分配普通成员角色。仅支持新用户，不合并已有账号，不自动登录。来源或防伪检查失败返回 403 permission_denied。凭证不可用返回 403 invitation_unavailable。",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AcceptInvitation" }, "example": { "invitation_credential": "example-invitation-credential", "username": "member", "password": "Example1!password" } } } },
         "responses": {
           "201": { "description": "新用户已加入组织，请登录", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AcceptedInvitation" }, "example": { "organization_id": "org-1", "member_id": "principal-1", "user_id": "user-2" } } } },
           "400": { "$ref": "#/components/responses/InvalidInput" }, "403": { "$ref": "#/components/responses/InvalidInvitation" },
@@ -289,17 +290,18 @@
         "organization_id": { "type": "string", "minLength": 1 }, "administrator_id": { "type": "string", "minLength": 1 }
       } },
       "InvitationRequest": { "type": "object", "additionalProperties": false, "required": ["recipient"], "properties": {
-        "recipient": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 }
+        "recipient": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254, "description": "去除首尾空白并将 ASCII 字母转为小写。仅接受 ASCII 邮箱，域名至少包含两段。规范后最多 254 字节，本地部分最多 64 字节。" }
       } },
-      "Invitation": { "type": "object", "required": ["id", "recipient", "expires_at", "delivery_status"], "properties": {
+      "Invitation": { "type": "object", "additionalProperties": false, "required": ["id", "recipient", "expires_at", "delivery_status"], "properties": {
         "id": { "type": "string", "minLength": 1 }, "recipient": { "type": "string", "format": "email" },
         "expires_at": { "type": "string", "format": "date-time" }, "delivery_status": { "type": "string", "enum": ["sent", "failed"] }
       } },
       "AcceptInvitation": { "type": "object", "additionalProperties": false, "required": ["invitation_credential", "username", "password"], "properties": {
         "invitation_credential": { "type": "string", "minLength": 1, "writeOnly": true },
-        "username": { "type": "string", "minLength": 1 }, "password": { "type": "string", "minLength": 1, "writeOnly": true }
+        "username": { "type": "string", "minLength": 1, "x-utf8-byte-length": { "max": 255 }, "x-no-surrounding-whitespace": true, "x-no-control-characters": true },
+        "password": { "type": "string", "minLength": 1, "writeOnly": true, "x-utf8-byte-length": { "min": 8, "max": 72 }, "x-required-character-classes": ["ascii-uppercase", "ascii-lowercase", "ascii-digit", "password-special"] }
       } },
-      "AcceptedInvitation": { "type": "object", "required": ["organization_id", "member_id", "user_id"], "properties": {
+      "AcceptedInvitation": { "type": "object", "additionalProperties": false, "required": ["organization_id", "member_id", "user_id"], "properties": {
         "organization_id": { "type": "string", "minLength": 1 }, "member_id": { "type": "string", "minLength": 1 }, "user_id": { "type": "string", "minLength": 1 }
       } },
       "LoginRequest": { "type": "object", "additionalProperties": false, "required": ["username", "password"], "properties": {
@@ -388,7 +390,8 @@
       } },
       "OperationCompleted": { "type": "object", "additionalProperties": false, "required": ["operation_id", "status", "resource_id", "audit_event_id"], "properties": {
         "operation_id": { "$ref": "#/components/schemas/OperationKey" }, "status": { "type": "string", "const": "completed" },
-        "resource_id": { "type": "string", "minLength": 1 }, "audit_event_id": { "type": "string", "minLength": 1 }
+        "resource_id": { "type": "string", "minLength": 1 }, "audit_event_id": { "type": "string", "minLength": 1 },
+        "delivery_status": { "type": "string", "enum": ["sent", "failed"], "description": "仅邀请完成回执包含该字段。回执不包含收件人或凭证。" }
       } },
       "OperationFailed": { "type": "object", "additionalProperties": false, "required": ["operation_id", "status", "error"], "properties": {
         "operation_id": { "$ref": "#/components/schemas/OperationKey" }, "status": { "type": "string", "const": "failed" },

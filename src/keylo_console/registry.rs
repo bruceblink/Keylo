@@ -42,6 +42,8 @@ pub enum BrowserBoundary {
     LoginVerification,
     StepUp,
     OrganizationSelection,
+    InviteMember,
+    AcceptInvitation,
     OrganizationMembers,
     OrganizationRoles,
     MemberRoles,
@@ -55,6 +57,8 @@ impl BrowserBoundary {
         matches!(
             self,
             Self::OrganizationMembers
+                | Self::InviteMember
+                | Self::AcceptInvitation
                 | Self::OrganizationRoles
                 | Self::MemberRoles
                 | Self::ReplaceMemberRoles
@@ -119,6 +123,18 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         path: "/api/v1/session/organization",
         method: ProductMethod::Put,
         boundary: BrowserBoundary::OrganizationSelection,
+    },
+    ProductRoute {
+        id: "inviteMember",
+        path: "/api/v1/organizations/{organization_id}/invitations",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::InviteMember,
+    },
+    ProductRoute {
+        id: "acceptInvitation",
+        path: "/api/v1/invitations/accept",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::AcceptInvitation,
     },
     ProductRoute {
         id: "listOrganizationMembers",

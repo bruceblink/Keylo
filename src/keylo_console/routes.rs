@@ -1,8 +1,8 @@
 //! Product API routes. Browser credentials and request bodies are never logged.
 
 use super::{
-    browser, installation, organization_receipt_routes, organization_role_routes,
-    organization_routes,
+    browser, installation, invitation_accept_routes, invitation_routes,
+    organization_receipt_routes, organization_role_routes, organization_routes,
     registry::{BrowserBoundary, PRODUCT_ROUTES},
     session_routes, sessions,
 };
@@ -54,6 +54,14 @@ pub fn routes() -> Router<AppState> {
             BrowserBoundary::OrganizationSelection => router.route(
                 route.path,
                 on(route.method.filter(), session_routes::select_organization),
+            ),
+            BrowserBoundary::InviteMember => router.route(
+                route.path,
+                on(route.method.filter(), invitation_routes::create),
+            ),
+            BrowserBoundary::AcceptInvitation => router.route(
+                route.path,
+                on(route.method.filter(), invitation_accept_routes::accept),
             ),
             BrowserBoundary::OrganizationMembers => router.route(
                 route.path,

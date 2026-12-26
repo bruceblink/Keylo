@@ -43,20 +43,28 @@ impl InstallationRequest {
         {
             return Err("organization_name");
         }
-        let username = &self.administrator.username;
-        if username.is_empty()
-            || username != username.trim()
-            || username.len() > 255
-            || username.chars().any(char::is_control)
-        {
-            return Err("administrator.username");
-        }
-        let password = &self.administrator.password;
-        if password.len() > 72 || validate_password_complexity(password).is_err() {
-            return Err("administrator.password");
-        }
-        Ok(())
+        validate_new_account(&self.administrator.username, &self.administrator.password).map_err(
+            |field| match field {
+                "username" => "administrator.username",
+                _ => "administrator.password",
+            },
+        )
     }
+}
+
+/// Apply the same new-account policy to installation and invitation acceptance.
+pub(super) fn validate_new_account(username: &str, password: &str) -> Result<(), &'static str> {
+    if username.is_empty()
+        || username != username.trim()
+        || username.len() > 255
+        || username.chars().any(char::is_control)
+    {
+        return Err("username");
+    }
+    if password.len() > 72 || validate_password_complexity(password).is_err() {
+        return Err("password");
+    }
+    Ok(())
 }
 
 pub enum InstallError {

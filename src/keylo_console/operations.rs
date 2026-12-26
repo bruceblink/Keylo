@@ -205,7 +205,20 @@ fn receipt(
 
 impl OperationRow {
     pub fn receipt(self) -> Result<Value> {
-        receipt(
+        let delivery =
+            if self.status == "completed" && self.permission == "organization.invitations.create" {
+                let status = self
+                    .response_body
+                    .as_ref()
+                    .and_then(|body| body["delivery_status"].as_str());
+                Some(match status {
+                    Some(value @ ("sent" | "failed")) => value.to_owned(),
+                    _ => anyhow::bail!("invitation delivery status missing"),
+                })
+            } else {
+                None
+            };
+        let mut result = receipt(
             &self.operation_id,
             &self.status,
             self.resource_id.as_deref(),
@@ -215,7 +228,11 @@ impl OperationRow {
             } else {
                 None
             },
-        )
+        )?;
+        if let Some(delivery) = delivery {
+            result["delivery_status"] = Value::String(delivery);
+        }
+        Ok(result)
     }
 }
 

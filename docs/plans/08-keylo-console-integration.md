@@ -86,3 +86,5 @@ Console 独立测试提交 `ee228d6d802903288344f12d993dfd17a388279d` 仅补强�
 规格检查使用 `cargo test --locked --test keylo_console_api_spec`。检查通过只证明规格文件和示例满足本地断言。真实接口、浏览器与联合部署须在对应阶段另外验收。OpenAPI 的 `x-implemented-operations` 列出已挂载操作；该列表不表示验收通过。
 
 03B 的隔离数据库测试使用 `cargo test --locked --test keylo_console_changes organization_changes_acceptance -- --ignored --exact`。测试通过受限运行角色调用产品路由，检查角色版本、最后有效管理员、并发、二次验证、幂等、回执、审计及权限撤销。运行前须由授权环境提供 `TEST_DATABASE_URL`。测试结果须绑定本阶段候选版本记录，数据库验收完成前不得进入 03C。
+
+03C 使用 `cargo test --locked --test keylo_console_invitations organization_invitations_acceptance -- --ignored --exact`。运行前由授权环境提供 `TEST_DATABASE_URL`、`KEYLO_CONSOLE_TEST_SMTP_PORT` 和 `KEYLO_CONSOLE_TEST_MAILPIT_URL`。邮件服务须位于本机回环地址。测试只使用随机生成的 `example.test` 收件人，按收件人核对并删除本次邮件。测试覆盖交付、重放、过期、撤销、账号冲突、并发消费、权限和审计。03C 的环境结果由实际运行后另行记录。

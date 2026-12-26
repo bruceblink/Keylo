@@ -171,6 +171,8 @@ fn specification() -> Value {
         .expect("valid OpenAPI JSON")
 }
 
+#[path = "support/keylo_console_spec/invitation_contract.rs"]
+mod invitation_contract;
 #[path = "support/keylo_console_spec/operations.rs"]
 mod operations;
 #[path = "support/keylo_console_spec/organization_contract.rs"]
@@ -183,7 +185,8 @@ use operations::OPERATIONS;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["x-status"], "partial");
+    assert_eq!(spec["info"]["version"], "1.0.0");
+    assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
         serde_json::json!([
@@ -195,6 +198,8 @@ fn product_operations_have_one_route_and_explicit_access() {
             "verifyLogin",
             "verifyStepUp",
             "selectOrganization",
+            "inviteMember",
+            "acceptInvitation",
             "listOrganizationMembers",
             "listOrganizationRoles",
             "getMemberRoles",

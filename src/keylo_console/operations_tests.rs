@@ -45,3 +45,35 @@ fn receipt_exposes_only_the_contract_fields() {
     assert!(failed.get("resource_id").is_none());
     assert!(receipt("operation-key-01", "completed", None, None, None).is_err());
 }
+
+#[test]
+fn only_completed_invitation_receipts_include_delivery_status() {
+    let row = |permission: &str, status: &str| OperationRow {
+        operation_id: "operation-key-01".into(),
+        permission: permission.into(),
+        fingerprint: "a".repeat(64),
+        status: status.into(),
+        response_status: Some(201),
+        response_body: Some(json!({"id":"inv","recipient":"private@example.com",
+            "delivery_status":"failed"})),
+        response_etag: None,
+        resource_id: Some("inv".into()),
+        audit_event_id: Some("event".into()),
+        expired: false,
+    };
+    let invitation = row("organization.invitations.create", "completed")
+        .receipt()
+        .unwrap();
+    assert_eq!(invitation["delivery_status"], "failed");
+    assert!(invitation.get("recipient").is_none());
+    assert!(row("organization.members.roles.write", "completed")
+        .receipt()
+        .unwrap()
+        .get("delivery_status")
+        .is_none());
+    assert!(row("organization.invitations.create", "processing")
+        .receipt()
+        .unwrap()
+        .get("delivery_status")
+        .is_none());
+}
