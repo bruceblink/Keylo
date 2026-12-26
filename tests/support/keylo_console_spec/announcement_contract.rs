@@ -200,3 +200,37 @@ fn published_announcement_lists_are_scoped_and_do_not_return_management_fields()
         );
     }
 }
+
+#[test]
+fn announcement_management_examples_match_scope_and_status_requests() {
+    let spec = specification();
+    for scope in ["platform", "organization"] {
+        let base = if scope == "platform" {
+            "/platform/announcements"
+        } else {
+            "/organizations/{organization_id}/announcements"
+        };
+        let detail = format!("{base}/{{announcement_id}}");
+        let status = format!("{detail}/status");
+        for (path, method, code, expected_status) in [
+            (base, "post", "201", "draft"),
+            (detail.as_str(), "get", "200", "draft"),
+            (detail.as_str(), "put", "200", "draft"),
+            (status.as_str(), "put", "200", "published"),
+        ] {
+            let op = &spec["paths"][path][method];
+            let response = resolve(&spec, &op["responses"][code]);
+            let example = &response["content"]["application/json"]["example"];
+            assert_eq!(example["scope"], scope, "{path}");
+            assert_eq!(example["status"], expected_status, "{path}");
+            assert_eq!(
+                example["published_at"].is_null(),
+                expected_status == "draft"
+            );
+            if path == status {
+                let request = &op["requestBody"]["content"]["application/json"]["example"];
+                assert_eq!(request["status"], example["status"]);
+            }
+        }
+    }
+}

@@ -112,6 +112,9 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
     if !schema_time::matches_time_constraints(schema, value) {
         return false;
     }
+    if !schema_workbench::matches_workbench_limits(schema, value) {
+        return false;
+    }
     if let Some(pattern) = schema["pattern"].as_str() {
         if !schema_pattern::matches_pattern(pattern, value) {
             return false;
@@ -193,8 +196,12 @@ mod parameter_contract;
 mod schema_pattern;
 #[path = "support/keylo_console_spec/schema_time.rs"]
 mod schema_time;
+#[path = "support/keylo_console_spec/schema_workbench.rs"]
+mod schema_workbench;
 #[path = "support/keylo_console_spec/session_contract.rs"]
 mod session_contract;
+#[path = "support/keylo_console_spec/workbench_contract.rs"]
+mod workbench_contract;
 
 #[test]
 fn product_operations_have_one_route_and_explicit_access() {
@@ -250,6 +257,8 @@ fn product_operations_have_one_route_and_explicit_access() {
             "setOrganizationAnnouncementStatus",
             "listPublishedAnnouncements",
             "listPublishedOrganizationAnnouncements",
+            "getWorkbench",
+            "getOrganizationWorkbench",
         ])
     );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));

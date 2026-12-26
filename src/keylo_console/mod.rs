@@ -35,6 +35,8 @@ mod session_routes;
 pub mod sessions;
 pub mod step_up;
 mod verification;
+mod workbench;
+mod workbench_activity;
 pub use routes::routes;
 
 #[cfg(test)]

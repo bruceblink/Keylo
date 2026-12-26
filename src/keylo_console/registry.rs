@@ -55,6 +55,8 @@ pub enum BrowserBoundary {
 
 #[derive(Clone, Copy)]
 pub enum BusinessBoundary {
+    PlatformWorkbench,
+    OrganizationWorkbench,
     PlatformAnnouncementList,
     PlatformAnnouncementGet,
     PlatformAnnouncementCreate,
@@ -111,6 +113,18 @@ pub struct ProductRoute {
 }
 
 pub const PRODUCT_ROUTES: &[ProductRoute] = &[
+    ProductRoute {
+        id: "getWorkbench",
+        path: "/api/v1/workbench",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformWorkbench),
+    },
+    ProductRoute {
+        id: "getOrganizationWorkbench",
+        path: "/api/v1/organizations/{organization_id}/workbench",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationWorkbench),
+    },
     ProductRoute {
         id: "listPlatformAnnouncements",
         path: "/api/v1/platform/announcements",

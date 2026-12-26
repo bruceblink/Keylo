@@ -169,6 +169,8 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                     | "replaceMemberRoles"
                     | "listOrganizationAuditEvents"
                     | "getOperation"
+                    | "getWorkbench"
+                    | "getOrganizationWorkbench"
                     | "listPlatformAuditEvents"
                     | "listPlatformDictionaries"
                     | "createPlatformDictionary"

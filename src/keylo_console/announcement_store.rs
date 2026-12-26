@@ -2,8 +2,9 @@
 
 use super::{
     announcement_input::{AnnouncementStatus, AnnouncementWrite},
-    business_write::BusinessScope,
+    business_write::{BusinessReadAccess, BusinessScope},
     organization_pagination::{Page, PageResult},
+    sessions,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -76,6 +77,28 @@ pub(super) fn scope_name(scope: BusinessScope<'_>) -> &'static str {
 
 const FIELDS: &str =
     "id, title, body, audience, status, starts_at, ends_at, published_at, updated_at, version";
+
+pub(super) async fn count(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: BusinessScope<'_>,
+) -> Result<i64> {
+    Ok(match scope {
+        BusinessScope::Platform => {
+            sqlx::query_scalar("SELECT count(*) FROM console_platform_announcements")
+                .fetch_one(&mut **tx)
+                .await?
+        }
+        BusinessScope::Organization(org) => {
+            sqlx::query_scalar(
+                "SELECT count(*) FROM console_organization_announcements
+            WHERE organization_id = $1 AND tenant_id = current_setting('keylo.tenant_id')",
+            )
+            .bind(org)
+            .fetch_one(&mut **tx)
+            .await?
+        }
+    })
+}
 
 /// Check the database clock after the caller has acquired the row lock.
 pub(super) async fn expired(
@@ -247,6 +270,25 @@ pub(super) struct PublishedAnnouncement {
     ends_at: Option<DateTime<Utc>>,
 }
 
+/// Resolve each audience against permissions for its own scope.
+pub(super) async fn reader_managers(
+    access: &mut BusinessReadAccess<'_>,
+    scope: BusinessScope<'_>,
+) -> Result<(bool, bool)> {
+    let has = |permission: &str| access.permissions.iter().any(|p| p == permission);
+    match scope {
+        BusinessScope::Platform => Ok((has("platform.announcements.publish"), false)),
+        BusinessScope::Organization(_) => {
+            let organization = has("organization.announcements.publish");
+            let platform = sessions::platform_permissions(&mut access.tx, &access.session.user_id)
+                .await?
+                .iter()
+                .any(|p| p == "platform.announcements.publish");
+            Ok((platform, organization))
+        }
+    }
+}
+
 // The same predicate drives both the count and page. Each scope uses its own
 // publishing permission for the managers audience.
 const VISIBLE: &str = "WITH visible AS (
@@ -271,11 +313,7 @@ pub(super) async fn published_list(
     organization_manager: bool,
     page: Page,
 ) -> Result<PageResult<PublishedAnnouncement>> {
-    // Only the verified platform permission can expose the platform managers audience.
-    sqlx::query("SELECT set_config('keylo.console_platform_publisher', $1, true)")
-        .bind(if platform_manager { "true" } else { "false" })
-        .execute(&mut **tx)
-        .await?;
+    set_publisher(tx, platform_manager).await?;
     let count = format!("{VISIBLE} SELECT count(*) FROM visible");
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
         .bind(organization)
@@ -283,20 +321,65 @@ pub(super) async fn published_list(
         .bind(organization_manager)
         .fetch_one(&mut **tx)
         .await?;
+    let items = visible_items(
+        tx,
+        organization,
+        platform_manager,
+        organization_manager,
+        page,
+    )
+    .await?;
+    Ok(PageResult {
+        items,
+        pagination: page.pagination(total as u64),
+    })
+}
+
+/// Read only the requested page for workbench use.
+pub(super) async fn published_items(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: Option<&str>,
+    platform_manager: bool,
+    organization_manager: bool,
+    page: Page,
+) -> Result<Vec<PublishedAnnouncement>> {
+    set_publisher(tx, platform_manager).await?;
+    visible_items(
+        tx,
+        organization,
+        platform_manager,
+        organization_manager,
+        page,
+    )
+    .await
+}
+
+async fn set_publisher(tx: &mut Transaction<'_, Postgres>, platform_manager: bool) -> Result<()> {
+    // Only the verified platform permission can expose the platform managers audience.
+    sqlx::query("SELECT set_config('keylo.console_platform_publisher', $1, true)")
+        .bind(if platform_manager { "true" } else { "false" })
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn visible_items(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: Option<&str>,
+    platform_manager: bool,
+    organization_manager: bool,
+    page: Page,
+) -> Result<Vec<PublishedAnnouncement>> {
     let sql = format!(
         "{VISIBLE} SELECT id, scope, title, body, published_at, starts_at, ends_at
         FROM visible ORDER BY published_at DESC, id DESC, scope DESC LIMIT $4 OFFSET $5"
     );
-    let items = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(organization)
         .bind(platform_manager)
         .bind(organization_manager)
         .bind(i64::from(page.size))
         .bind(page.offset())
         .fetch_all(&mut **tx)
-        .await?;
-    Ok(PageResult {
-        items,
-        pagination: page.pagination(total as u64),
-    })
+        .await?)
 }

@@ -5,7 +5,7 @@ use super::{
     invitation_routes, organization_receipt_routes, organization_role_routes, organization_routes,
     parameter_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
-    session_routes, sessions,
+    session_routes, sessions, workbench,
 };
 use crate::{config::KeyloMode, state::AppState};
 use axum::{
@@ -64,6 +64,8 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
 fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> MethodRouter<AppState> {
     let filter = method.filter();
     match boundary {
+        BusinessBoundary::PlatformWorkbench => on(filter, workbench::platform),
+        BusinessBoundary::OrganizationWorkbench => on(filter, workbench::organization),
         BusinessBoundary::PlatformAnnouncementList => {
             on(filter, announcement_routes::platform_list)
         }

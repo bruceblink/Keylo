@@ -1,0 +1,21 @@
+use super::{allowed_actions, BusinessScope};
+
+#[test]
+fn activity_requires_current_read_permission_for_each_scope() {
+    let permissions = vec![
+        "organization.members.roles.read".into(),
+        "organization.invitations.create".into(),
+        "organization.dictionaries.read".into(),
+        "platform.announcements.read".into(),
+    ];
+    let actions = allowed_actions(BusinessScope::Organization("org"), &permissions);
+    assert!(actions.contains(&"member.roles.replace"));
+    assert!(actions.contains(&"invitation.create"));
+    assert!(actions.contains(&"dictionary.create"));
+    assert!(!actions.contains(&"announcement.publish"));
+    assert!(!actions.contains(&"invitation.accept"));
+    let platform = allowed_actions(BusinessScope::Platform, &permissions);
+    assert!(platform.contains(&"announcement.publish"));
+    assert!(!platform.contains(&"member.roles.replace"));
+    assert!(!platform.contains(&"dictionary.create"));
+}

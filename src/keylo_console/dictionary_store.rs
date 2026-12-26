@@ -6,6 +6,28 @@ use anyhow::Result;
 use sha2::{Digest, Sha256};
 use sqlx::{types::Json, FromRow, Postgres, Transaction};
 
+pub(crate) async fn count(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: DictionaryScope<'_>,
+) -> Result<i64> {
+    Ok(match scope {
+        DictionaryScope::Platform => {
+            sqlx::query_scalar("SELECT count(*) FROM console_platform_dictionaries")
+                .fetch_one(&mut **tx)
+                .await?
+        }
+        DictionaryScope::Organization(org) => {
+            sqlx::query_scalar(
+                "SELECT count(*) FROM console_organization_dictionaries
+            WHERE organization_id = $1 AND tenant_id = current_setting('keylo.tenant_id')",
+            )
+            .bind(org)
+            .fetch_one(&mut **tx)
+            .await?
+        }
+    })
+}
+
 pub(crate) fn etag(scope: DictionaryScope<'_>, code: &str, version: i64) -> String {
     let bytes = serde_json::to_vec(&("dictionary", scope.organization_id(), code, version))
         .expect("dictionary identity serializes");

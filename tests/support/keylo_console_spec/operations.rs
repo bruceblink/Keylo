@@ -1,4 +1,12 @@
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
+    ("/workbench", "get", "getWorkbench", "session", ""),
+    (
+        "/organizations/{organization_id}/workbench",
+        "get",
+        "getOrganizationWorkbench",
+        "organization",
+        "",
+    ),
     (
         "/platform/announcements",
         "get",

@@ -56,6 +56,13 @@ pub(super) struct BusinessAccess<'a> {
     pub unsupported_factor: bool,
 }
 
+/// Read access retains the permissions checked in the same snapshot.
+pub(super) struct BusinessReadAccess<'a> {
+    pub tx: Transaction<'a, Postgres>,
+    pub session: sessions::LiveSession,
+    pub permissions: Vec<String>,
+}
+
 pub(super) fn enabled(state: &AppState) -> bool {
     let manifest = state.config.mode.mode_manifest();
     ["resources", "organization-management"].iter().all(|name| {
@@ -89,7 +96,7 @@ pub(super) async fn read_access<'a>(
     headers: &HeaderMap,
     scope: BusinessScope<'_>,
     permission: Option<&str>,
-) -> Result<BusinessAccess<'a>, Box<Response>> {
+) -> Result<BusinessReadAccess<'a>, Box<Response>> {
     if !enabled(state) {
         return Err(Box::new(super::organization_routes::not_found(id)));
     }
@@ -180,7 +187,7 @@ pub(super) async fn read_authorize<'a>(
     token: &str,
     scope: BusinessScope<'_>,
     permission: Option<&str>,
-) -> Result<Result<BusinessAccess<'a>, WriteAccessError>> {
+) -> Result<Result<BusinessReadAccess<'a>, WriteAccessError>> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
@@ -205,11 +212,10 @@ pub(super) async fn read_authorize<'a>(
     if permission.is_some_and(|p| !permissions.iter().any(|allowed| allowed == p)) {
         return Ok(Err(WriteAccessError::Forbidden));
     }
-    Ok(Ok(BusinessAccess {
+    Ok(Ok(BusinessReadAccess {
         tx,
         session,
-        totp_enabled: false,
-        unsupported_factor: false,
+        permissions,
     }))
 }
 

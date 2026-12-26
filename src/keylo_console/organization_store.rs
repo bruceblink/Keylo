@@ -75,6 +75,20 @@ const MEMBERS_FROM: &str = "FROM organization_memberships m
     JOIN users a ON a.id = p.ref_id
     WHERE m.organization_id = $1 AND m.status <> 'removed'";
 
+const ACTIVE_MEMBER: &str = "m.status = 'active' AND p.active AND a.active
+    AND (a.user_class = 'internal_employee' OR (a.user_class = 'external_customer' AND o.kind = 'customer'))";
+
+pub(super) async fn active_member_count(
+    tx: &mut Transaction<'_, Postgres>,
+    org: &str,
+) -> Result<i64> {
+    let query = format!("SELECT count(*) {MEMBERS_FROM} AND {ACTIVE_MEMBER}");
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+        .bind(org)
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
 const ROLE_FIELDS: &str = "r.id, r.name, r.assignable_to, r.system, r.version,
     ARRAY(SELECT p.name FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
           WHERE rp.role_id = r.id ORDER BY p.name) AS permissions";
@@ -96,9 +110,7 @@ impl OrganizationAccess<'_> {
             .await?;
         let query = format!(
             "SELECT p.id, a.id AS user_id, a.username AS name,
-            CASE WHEN m.status = 'active' AND p.active AND a.active
-                  AND (a.user_class = 'internal_employee'
-                       OR (a.user_class = 'external_customer' AND o.kind = 'customer'))
+            CASE WHEN {ACTIVE_MEMBER}
                  THEN 'active' ELSE 'disabled' END AS status
             {MEMBERS_FROM} ORDER BY p.id LIMIT $3 OFFSET $2"
         );

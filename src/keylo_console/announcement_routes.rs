@@ -8,7 +8,6 @@ use super::{
     business_write::{self, BusinessScope},
     organization_pagination::Page,
     routes::{self, RequestId},
-    sessions,
 };
 use crate::state::AppState;
 use axum::{
@@ -171,21 +170,11 @@ async fn published(
         Ok(p) => p,
         Err(e) => return routes::invalid(id, Some(e)),
     };
-    let platform_manager =
-        match sessions::platform_permissions(&mut access.tx, &access.session.user_id).await {
-            Ok(p) => p.iter().any(|p| p == "platform.announcements.publish"),
+    let (platform_manager, organization_manager) =
+        match announcement_store::reader_managers(&mut access, scope).await {
+            Ok(managers) => managers,
             Err(_) => return routes::unavailable(id),
         };
-    let organization_manager = if let BusinessScope::Organization(org) = scope {
-        match sessions::organization_permissions(&mut access.tx, &access.session.principal_id, org)
-            .await
-        {
-            Ok(p) => p.iter().any(|p| p == "organization.announcements.publish"),
-            Err(_) => return routes::unavailable(id),
-        }
-    } else {
-        false
-    };
     match announcement_store::published_list(
         &mut access.tx,
         scope.organization_id(),

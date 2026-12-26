@@ -4,7 +4,7 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数和公告。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.1.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告和工作台。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.1.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
 
 ## 入口与安装
 
@@ -125,6 +125,27 @@ Keylo 后端负责身份验证、授权、组织数据、审计和操作结果�
 管理详情和成功写入返回强 `ETag`。更新内容和状态时须提交 `If-Match`。所有写入须携带操作 ID、来源和防伪令牌，并按要求完成二次验证。状态变化无效返回 409 `invalid_transition`。过期发布返回 409 `announcement_expired`。版本变化返回 412，须重新读取并由用户确认。结果未知时按原操作 ID 查询回执。
 
 审计目标类型为 `announcement`，目标标识为公告 ID。动作包括 `announcement.create`、`announcement.replace`、`announcement.publish`、`announcement.withdraw`、`announcement.reopen` 和 `announcement.archive`。审计不保存标题或正文。
+
+## 工作台
+
+`GET /workbench` 返回登录人平台工作台。用户无需组织或平台管理权限。`GET /organizations/{organization_id}/workbench` 返回当前选中组织的工作台。用户须是该组织的有效成员。路径组织不符或不可见时返回 404。两种接口均要求启用 `resources` 和 `organization-management`。
+
+请求须通过会话、来源和限流检查。两个接口均不接受查询参数。未知或重复参数返回 400。后端在一次 REPEATABLE READ 事务内读取当前授权、参数、可见公告、计数和本人活动。任一依赖不可用时，整个请求返回 503。后端不使用上次结果或其它组织的数据补齐响应。
+
+响应包含 `scope`、`welcome_message`、`announcement_limit`、`show_activity`、`counts`、`announcements` 和 `recent_activity`。组织响应还必须包含 `organization_id`。平台响应不得包含该字段。三个工作台参数按当前生效规则返回。欢迎消息为空时由界面本地化。公告列表按数量上限截取当前用户可见的已发布公告。
+
+`counts` 仅返回当前范围内有读取权限的计数。没有权限的字段省略，全部省略时返回空对象。所有计数均为非负整数。
+
+| 字段 | 读取权限和计数范围 |
+| --- | --- |
+| `members` | 仅组织提供。需要 `organization.members.read`，统计有效成员。 |
+| `dictionaries` | 需要对应范围的 `dictionaries.read`，统计管理字典，包含已禁用字典。 |
+| `parameters` | 需要对应范围的 `parameters.read`，统计参数目录。 |
+| `announcements` | 需要对应范围的 `announcements.read`，统计管理公告，包含草稿和归档。 |
+
+`show_activity` 为 false 时，`recent_activity` 返回空数组。为 true 时，后端返回本人在当前范围内最近最多 5 条管理活动。活动按发生时间倒序和 ID 倒序排列。字典、参数和公告活动分别检查对应资源的读取权限。成员角色变动须有 `organization.members.roles.read`。邀请创建须有 `organization.invitations.create`。邀请接受、安装、他人事件和不可见资源不返回。
+
+活动仅包含 `id`、`action`、`result`、`target_type`、`target_id`、`occurred_at` 和 `operation_id`。结果为 `success` 或 `failed`。时间使用公告接口规定的 UTC 格式。响应不包含请求 ID、角色明细或业务正文。
 
 ## 邀请新成员
 
