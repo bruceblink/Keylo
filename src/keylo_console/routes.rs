@@ -17,6 +17,7 @@ use axum::{
 };
 use serde::Serialize;
 use serde_json::json;
+use std::time::Duration;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -136,6 +137,9 @@ async fn bootstrap(
     if !browser::read_origin_allowed(&headers, &state.config.cors_allowed_origins) {
         return forbidden(&id);
     }
+    if !prepare_empty_bootstrap_pool(&state).await {
+        return unavailable(&id);
+    }
     if let Some(response) = rate_failure(&state, &id, "console:bootstrap", true).await {
         return response;
     }
@@ -186,6 +190,52 @@ async fn bootstrap(
     .into_response();
     response.headers_mut().insert(header::SET_COOKIE, cookie);
     response
+}
+
+/// Prepare an empty PostgreSQL pool before the bounded security transaction.
+/// The bootstrap route has already checked the browser origin.
+async fn prepare_empty_bootstrap_pool(state: &AppState) -> bool {
+    if state.config.security_state_backend != "postgres" {
+        return true;
+    }
+    let Some(pool) = state.db.as_deref() else {
+        return true;
+    };
+    if pool.size() != 0 {
+        return true;
+    }
+
+    // One deadline covers connection setup and its return to the pool.
+    let result = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut connection = pool.acquire().await.map_err(|error| match error {
+            sqlx::Error::PoolClosed => "pool_closed",
+            sqlx::Error::PoolTimedOut => "pool_timeout",
+            _ => "connection",
+        })?;
+        return_bootstrap_connection(&mut connection).await;
+        if pool.is_closed() {
+            return Err("pool_closed");
+        }
+        if pool.size() == 0 {
+            return Err("return_failed");
+        }
+        Ok(())
+    })
+    .await;
+    let failure = match result {
+        Ok(Ok(())) => return true,
+        Ok(Err(failure)) => failure,
+        Err(_) => "timeout",
+    };
+    tracing::warn!(failure, "Console bootstrap connection preparation failed");
+    false
+}
+
+/// SQLx 0.9.1 exposes this hidden API to await the return to the pool.
+/// Dropping the connection schedules its return, which can race the next acquire.
+/// Recheck this behavior when upgrading SQLx.
+async fn return_bootstrap_connection(connection: &mut sqlx::pool::PoolConnection<sqlx::Postgres>) {
+    connection.return_to_pool().await;
 }
 
 async fn restore_browser(
