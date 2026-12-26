@@ -114,3 +114,7 @@ instant-acme = { version = "=0.8.6", default-features = false, features = ["hype
 rcgen = { version = "=0.14.12", default-features = false, features = ["ring"] }
 hickory-server = { version = "=0.26.4", default-features = false }
 parking_lot = "0.12"
+
+# 优化 bcrypt 使用的 Blowfish 运算，缩短开发环境的密码验证时间。
+[profile.dev.package.blowfish]
+opt-level = 3
