@@ -114,7 +114,7 @@ git push origin feature/your-feature-name
 
 ### 运行所有测试
 
-真实数据库和邮件依赖必须可用。优先使用前面的隔离测试脚本；手动执行前按 [README 的测试配置](README.md#手动运行测试) 设置环境变量。仅运行无外部依赖的测试时，可以使用 `cargo test --locked --lib`。
+真实数据库和邮件依赖必须可用。优先使用前面的隔离测试脚本；手动执行前按 [手动测试配置](docs/guides/DEVELOPMENT_TESTING.md#手动运行测试) 设置环境变量。仅运行无外部依赖的测试时，可以使用 `cargo test --locked --lib`。
 
 ### 运行特定测试
 
