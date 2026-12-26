@@ -46,7 +46,14 @@ while [[ "$T7_BACKUP_SOURCE_PORT" == "$T7_BACKUP_TARGET_PORT" ]]; do
 done
 export T7_BACKUP_PASSWORD_FILE="$TMP_ROOT/postgres-password"
 export T7_BACKUP_MANIFEST="$TMP_ROOT/manifest.json"
+export T7_BACKUP_RUNTIME_DIR="$TMP_ROOT/runtime"
+mkdir -m 700 "$T7_BACKUP_RUNTIME_DIR"
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 \
+    -out "$T7_BACKUP_RUNTIME_DIR/jwt-private.pem" 2>/dev/null
+openssl pkey -in "$T7_BACKUP_RUNTIME_DIR/jwt-private.pem" -pubout \
+    -out "$T7_BACKUP_RUNTIME_DIR/jwt-public.pem" 2>/dev/null
 PASSWORD="$(openssl rand -hex 32)"
+export T7_BACKUP_TEST_PASSWORD="$(openssl rand -hex 24)"
 printf '%s\n' "$PASSWORD" > "$T7_BACKUP_PASSWORD_FILE"
 compose config --quiet
 STARTED=1
@@ -75,4 +82,5 @@ run_stage after_snapshot "$T7_BACKUP_SOURCE_PORT"
 compose exec -T target pg_restore -U postgres -d keylo_test --exit-on-error --no-owner --no-acl < "$TMP_ROOT/snapshot.dump"
 run_stage verify "$T7_BACKUP_TARGET_PORT"
 unset PASSWORD
+unset T7_BACKUP_TEST_PASSWORD
 printf 'Cross-cluster logical backup and restore acceptance passed.\n'

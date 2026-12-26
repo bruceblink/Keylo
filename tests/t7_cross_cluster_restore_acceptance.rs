@@ -8,11 +8,16 @@ use anyhow::{ensure, Context, Result};
 use keylo::db;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
+use url::Url;
 use uuid::Uuid;
+
+#[path = "support/t7_restored_application.rs"]
+mod application;
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
     user_id: String,
+    username: String,
     principals: [String; 2],
     role_id: String,
     tenants: [String; 2],
@@ -26,9 +31,33 @@ fn manifest_path() -> Result<std::path::PathBuf> {
         .into())
 }
 
-async fn pool() -> Result<PgPool> {
+fn isolated_database_url(stage: &str) -> Result<String> {
     let url = std::env::var("TEST_DATABASE_URL").context("TEST_DATABASE_URL is required")?;
-    db::init_db_pool(&url).await
+    let parsed = Url::parse(&url).context("invalid test database URL")?;
+    let port_variable = match stage {
+        "seed" | "after_snapshot" => "T7_BACKUP_SOURCE_PORT",
+        "verify" => "T7_BACKUP_TARGET_PORT",
+        _ => anyhow::bail!("unknown backup acceptance phase"),
+    };
+    let port: u16 = std::env::var(port_variable)
+        .context("isolated database port required")?
+        .parse()
+        .context("invalid isolated database port")?;
+    ensure!(
+        matches!(parsed.scheme(), "postgres" | "postgresql")
+            && parsed.host_str() == Some("127.0.0.1")
+            && parsed.port() == Some(port)
+            && parsed.path() == "/keylo_test"
+            && parsed.username() == "postgres"
+            && parsed.query().is_none()
+            && parsed.fragment().is_none(),
+        "expected isolated PostgreSQL test database"
+    );
+    Ok(url)
+}
+
+fn test_password() -> Result<String> {
+    std::env::var("T7_BACKUP_TEST_PASSWORD").context("test password required")
 }
 
 async fn global(pool: &PgPool) -> Result<Transaction<'_, Postgres>> {
@@ -40,11 +69,13 @@ async fn global(pool: &PgPool) -> Result<Transaction<'_, Postgres>> {
 async fn seed(pool: &PgPool) -> Result<()> {
     db::run_migrations(pool).await?;
     let suffix = Uuid::new_v4().simple().to_string();
+    let username = format!("restore-user-{suffix}");
+    let password = test_password()?;
     let user = db::create_user_with_email_verified_as_class(
         pool,
-        &format!("restore-user-{suffix}"),
+        &username,
         &format!("restore-{suffix}@example.test"),
-        None,
+        Some(&password),
         false,
         keylo::models::USER_CLASS_INTERNAL_EMPLOYEE,
     )
@@ -66,6 +97,7 @@ async fn seed(pool: &PgPool) -> Result<()> {
     db::assign_role_to_user(pool, &user.id, &role.id).await?;
     let manifest = Manifest {
         user_id: user.id,
+        username,
         principals: [principal.id, second_principal.id],
         role_id: role.id,
         tenants: [format!("restore-a-{suffix}"), format!("restore-b-{suffix}")],
@@ -94,7 +126,7 @@ async fn seed(pool: &PgPool) -> Result<()> {
             &manifest.principals[i],
             "active",
             None,
-            None,
+            (i == 0).then_some("owner"),
         )
         .await?;
         let mut tx = pool.begin().await?;
@@ -230,7 +262,20 @@ async fn verify(pool: &PgPool) -> Result<()> {
         written == 1,
         "restored database did not retain the new write"
     );
+    application::verify(pool, &manifest).await?;
     Ok(())
+}
+
+async fn after_snapshot(pool: &PgPool) -> Result<()> {
+    let manifest: Manifest = serde_json::from_slice(&std::fs::read(manifest_path()?)?)?;
+    db::create_user(
+        pool,
+        &format!("after-{}", manifest.username),
+        &format!("after-{}@example.test", manifest.username),
+        None,
+    )
+    .await?;
+    db::create_audit_log_in_global_scope(pool, "restore.after_snapshot", None, None).await
 }
 
 async fn role_name(pool: &PgPool, id: &str) -> Result<String> {
@@ -243,13 +288,11 @@ async fn role_name(pool: &PgPool, id: &str) -> Result<String> {
 #[tokio::test]
 #[ignore = "run scripts/t7_cross_cluster_restore_acceptance.sh"]
 async fn cross_cluster_restore() -> Result<()> {
-    let pool = pool().await?;
     let stage = std::env::var("T7_BACKUP_STAGE").context("T7_BACKUP_STAGE is required")?;
+    let pool = db::init_db_pool(&isolated_database_url(&stage)?).await?;
     let result = match stage.as_str() {
         "seed" => seed(&pool).await,
-        "after_snapshot" => {
-            db::create_audit_log_in_global_scope(&pool, "restore.after_snapshot", None, None).await
-        }
+        "after_snapshot" => after_snapshot(&pool).await,
         "verify" => verify(&pool).await,
         _ => anyhow::bail!("unknown backup acceptance phase"),
     };
