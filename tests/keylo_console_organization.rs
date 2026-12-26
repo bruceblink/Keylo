@@ -35,15 +35,16 @@ async fn organization_reads_acceptance() -> Result<()> {
         checks::check_shapes_and_pagination(&fixture)
             .await
             .context("response shapes and pagination")?;
+        // The boundary suite consumes the unselected token when switching organizations.
+        dashboard::check(&fixture)
+            .await
+            .context("dashboard audit metrics")?;
         checks::check_boundaries(&fixture)
             .await
             .context("organization and source boundaries")?;
         checks::check_role_visibility(&fixture)
             .await
             .context("role visibility and complete ETag")?;
-        dashboard::check(&fixture)
-            .await
-            .context("dashboard audit metrics")?;
         checks::check_permissions(&fixture)
             .await
             .context("current permissions and revocation")
