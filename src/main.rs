@@ -68,6 +68,8 @@
 //!   http://localhost:2345/v1/service/introspect
 //! ```
 
+mod console_workers;
+
 use anyhow::Context;
 use axum::{
     extract::{ConnectInfo, Request},
@@ -532,20 +534,7 @@ async fn run_service() -> Result<(), anyhow::Error> {
         ),
         _ => None,
     };
-    let export_worker = match (&config.mode, machine_db.as_ref()) {
-        (
-            keylo::config::KeyloMode::StandaloneAdmin | keylo::config::KeyloMode::SaasPlatform,
-            Some(pool),
-        ) => {
-            let (stop, shutdown) = tokio::sync::watch::channel(false);
-            let task = tokio::spawn(keylo::keylo_console::dictionary_job_worker::run(
-                std::sync::Arc::clone(pool),
-                shutdown,
-            ));
-            Some((stop, task))
-        }
-        _ => None,
-    };
+    let workers = console_workers::ConsoleWorkers::start(&config.mode, machine_db.as_ref());
     let result = serve_app(
         &config,
         tls_config,
@@ -559,11 +548,8 @@ async fn run_service() -> Result<(), anyhow::Error> {
         machine_db,
     )
     .await;
-    if let Some((stop, task)) = export_worker {
-        let _ = stop.send(true);
-        if let Err(error) = task.await {
-            tracing::warn!(%error, "Console export worker stopped unexpectedly");
-        }
+    if let Some(workers) = workers {
+        workers.stop().await;
     }
     if let Some(publisher) = publisher {
         publisher.shutdown().await;

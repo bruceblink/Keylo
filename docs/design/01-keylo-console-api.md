@@ -4,7 +4,7 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台、组织文件和字典导入导出任务。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.4.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台、组织文件、字典导入导出和组织公告审批。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.5.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
 
 ## 组织字典导入任务
 
@@ -53,6 +53,17 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 
 上传须携带来源、防伪令牌和 `Idempotency-Key`。需要二次验证时返回 428。重试须使用原操作 ID 和正文。相同 ID 用于不同内容或文件名时返回 409 `idempotency_conflict`。后端在同一事务内写入文件、回执和 `file.create` 审计。审计和回执只包含文件标识或元数据，正文不进入审计和回执。结果未知时查询原操作 ID。
 
+## 组织公告发布审批
+
+组织管理员使用 `/organizations/{organization_id}/approval-workflows/announcement-publication` 读取流程。使用其下的 `PUT /draft` 保存指定审批人，使用 `POST /publication` 发布版本，使用 `POST /deactivation` 停用。流程初始未启用，读取返回 revision 0。写入需要 `organization.approvals.manage`、强 ETag、操作 ID 和浏览器来源及防伪校验。按账户设置完成二次验证。
+
+指定审批人须为当前组织的有效成员，并持有 `organization.approvals.review` 和 `organization.announcements.read`。每次发布保存不可变的流程版本。停用后不再接收新申请，已有申请仍使用原版本。
+
+申请人通过 `POST /organizations/{organization_id}/approvals` 提交 `announcement_publish` 和公告 ID。请求携带公告的强 ETag，需有公告读取和发布权限。申请有效期为提交后 24 小时，公告提前结束时以结束时间为准。申请人不能审批本人申请。列表的 `view=requested` 返回本人各状态申请，`view=assigned` 仅返回尚未超时的本人待办。详情向申请人和仍有权限的指定审批人展示提交时的公告快照。
+
+审批人通过 `POST /organizations/{organization_id}/approvals/{approval_id}/decision` 提交 `approve` 或 `reject`。驳回须提供说明。说明去除首尾空白后最多 500 个字符，不允许控制字符。说明仅在授权详情中返回。申请人可以通过 `POST .../withdrawal` 撤回待审批申请，或通过 `POST .../execution` 执行已批准的发布。后两项请求正文为空对象。
+
+各写入使用原操作 ID、强 ETag 和浏览器校验。提交、决定和执行按要求完成二次验证。执行时重新检查申请人权限、公告版本、状态和期限。发布与审批执行结果及审计在同一事务保存。公告变化或过期时保留执行失败原因。审批期限到达后不能执行。启用流程，或同版本公告仍有未过期的待审批或已批准未执行申请时，直接发布返回 409 `approval_required`。
 ## 入口与安装
 
 1. 部署端通过 `KEYLO_INSTALLATION_CREDENTIAL` 或 `KEYLO_INSTALLATION_CREDENTIAL_FILE` 提供安装凭据。非空环境变量优先。否则读取指定文件。后端去除凭据首尾空白。指定文件不可读或内容为空时，数据库启动检查失败。没有配置凭据时，空库不开放安装。此配置与 `ENABLE_SUPER_ADMIN_BOOTSTRAP=true` 互斥；同时启用时数据库启动检查失败。配置 Console 凭据后，旧 `/setup/initialize` 不再接受初始化；Console 完成安装后，该旧入口也保持关闭。仅向获授权的部署人员交付凭据。不要将凭据写入仓库、日志、命令参数或浏览器持久存储。

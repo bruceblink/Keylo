@@ -55,6 +55,16 @@ pub enum BrowserBoundary {
 
 #[derive(Clone, Copy)]
 pub enum BusinessBoundary {
+    AnnouncementApprovalWorkflowGet,
+    AnnouncementApprovalDraft,
+    AnnouncementApprovalPublish,
+    AnnouncementApprovalDeactivate,
+    OrganizationApprovalList,
+    OrganizationApprovalSubmit,
+    OrganizationApprovalGet,
+    OrganizationApprovalDecision,
+    OrganizationApprovalWithdrawal,
+    OrganizationApprovalExecution,
     OrganizationJobList,
     OrganizationJobCreate,
     OrganizationJobImportPreview,
@@ -123,6 +133,16 @@ pub struct ProductRoute {
 }
 
 pub const PRODUCT_ROUTES: &[ProductRoute] = &[
+    ProductRoute { id: "getAnnouncementApprovalWorkflow", path: "/api/v1/organizations/{organization_id}/approval-workflows/announcement-publication", method: ProductMethod::Get, boundary: BrowserBoundary::Business(BusinessBoundary::AnnouncementApprovalWorkflowGet) },
+    ProductRoute { id: "replaceAnnouncementApprovalDraft", path: "/api/v1/organizations/{organization_id}/approval-workflows/announcement-publication/draft", method: ProductMethod::Put, boundary: BrowserBoundary::Business(BusinessBoundary::AnnouncementApprovalDraft) },
+    ProductRoute { id: "publishAnnouncementApprovalWorkflow", path: "/api/v1/organizations/{organization_id}/approval-workflows/announcement-publication/publication", method: ProductMethod::Post, boundary: BrowserBoundary::Business(BusinessBoundary::AnnouncementApprovalPublish) },
+    ProductRoute { id: "deactivateAnnouncementApprovalWorkflow", path: "/api/v1/organizations/{organization_id}/approval-workflows/announcement-publication/deactivation", method: ProductMethod::Post, boundary: BrowserBoundary::Business(BusinessBoundary::AnnouncementApprovalDeactivate) },
+    ProductRoute { id: "listOrganizationApprovals", path: "/api/v1/organizations/{organization_id}/approvals", method: ProductMethod::Get, boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationApprovalList) },
+    ProductRoute { id: "submitOrganizationApproval", path: "/api/v1/organizations/{organization_id}/approvals", method: ProductMethod::Post, boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationApprovalSubmit) },
+    ProductRoute { id: "getOrganizationApproval", path: "/api/v1/organizations/{organization_id}/approvals/{approval_id}", method: ProductMethod::Get, boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationApprovalGet) },
+    ProductRoute { id: "decideOrganizationApproval", path: "/api/v1/organizations/{organization_id}/approvals/{approval_id}/decision", method: ProductMethod::Post, boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationApprovalDecision) },
+    ProductRoute { id: "withdrawOrganizationApproval", path: "/api/v1/organizations/{organization_id}/approvals/{approval_id}/withdrawal", method: ProductMethod::Post, boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationApprovalWithdrawal) },
+    ProductRoute { id: "executeOrganizationApproval", path: "/api/v1/organizations/{organization_id}/approvals/{approval_id}/execution", method: ProductMethod::Post, boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationApprovalExecution) },
     ProductRoute {
         id: "previewOrganizationDictionaryImport",
         path: "/api/v1/organizations/{organization_id}/jobs/import-preview",

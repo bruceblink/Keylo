@@ -1,9 +1,9 @@
 //! Product API routes. Browser credentials and request bodies are never logged.
 
 use super::{
-    announcement_routes, browser, dictionary_job_routes, dictionary_routes, file_routes,
-    installation, invitation_accept_routes, invitation_routes, organization_receipt_routes,
-    organization_role_routes, organization_routes, parameter_routes,
+    announcement_routes, approval_routes, approval_workflow_routes, browser, dictionary_job_routes,
+    dictionary_routes, file_routes, installation, invitation_accept_routes, invitation_routes,
+    organization_receipt_routes, organization_role_routes, organization_routes, parameter_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench,
 };
@@ -64,6 +64,22 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
 fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> MethodRouter<AppState> {
     let filter = method.filter();
     match boundary {
+        BusinessBoundary::AnnouncementApprovalWorkflowGet => {
+            on(filter, approval_workflow_routes::get)
+        }
+        BusinessBoundary::AnnouncementApprovalDraft => on(filter, approval_workflow_routes::draft),
+        BusinessBoundary::AnnouncementApprovalPublish => {
+            on(filter, approval_workflow_routes::publish)
+        }
+        BusinessBoundary::AnnouncementApprovalDeactivate => {
+            on(filter, approval_workflow_routes::deactivate)
+        }
+        BusinessBoundary::OrganizationApprovalList => on(filter, approval_routes::list),
+        BusinessBoundary::OrganizationApprovalSubmit => on(filter, approval_routes::submit),
+        BusinessBoundary::OrganizationApprovalGet => on(filter, approval_routes::get),
+        BusinessBoundary::OrganizationApprovalDecision => on(filter, approval_routes::decide),
+        BusinessBoundary::OrganizationApprovalWithdrawal => on(filter, approval_routes::withdraw),
+        BusinessBoundary::OrganizationApprovalExecution => on(filter, approval_routes::execute),
         BusinessBoundary::OrganizationJobList => on(filter, dictionary_job_routes::list),
         BusinessBoundary::OrganizationJobCreate => on(filter, dictionary_job_routes::create),
         BusinessBoundary::OrganizationJobImportPreview => {

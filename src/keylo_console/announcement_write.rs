@@ -12,7 +12,7 @@ use super::{
 use anyhow::Result;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 pub(super) enum AnnouncementMutation<'a> {
@@ -225,6 +225,18 @@ async fn decide(
             )
             .await;
         }
+        if requires_approval(&mut access.tx, input, row.version).await? {
+            return failure(
+                access,
+                ctx,
+                input,
+                target,
+                409,
+                "approval_required",
+                "请先提交公告发布审批。",
+            )
+            .await;
+        }
     }
     match business_write::check_step_up(access, token, binding, input.proof).await? {
         StepUpDecision::Ready => {}
@@ -262,6 +274,21 @@ async fn decide(
     };
     finish(access, ctx, input, &id, &response).await?;
     Ok(Decision::Response(response))
+}
+
+/// Check the workflow and outstanding requests while holding the organization lock.
+async fn requires_approval(
+    tx: &mut Transaction<'_, Postgres>,
+    input: &AnnouncementChange<'_>,
+    version: i64,
+) -> anyhow::Result<bool> {
+    match (input.scope, &input.mutation) {
+        (
+            BusinessScope::Organization(org),
+            AnnouncementMutation::Status(target, _, AnnouncementStatus::Published),
+        ) => super::approval_store::requires_approval(tx, org, target, version).await,
+        _ => Ok(false),
+    }
 }
 
 async fn finish(

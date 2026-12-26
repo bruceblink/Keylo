@@ -160,10 +160,21 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                 .replace("{announcement_id}", "announcement-1")
                 .replace("{file_id}", "0195b4e2-0000-7000-8000-000000000001")
                 .replace("{job_id}", "0195b4e2-0000-7000-8000-000000000001")
+                .replace("{approval_id}", "0195b4e2-0000-7000-8000-000000000001")
                 .replace("{operation_id}", "0195b4e2-0000-7000-8000-000000000001");
             let organization_route = matches!(
                 route.id,
                 "inviteMember"
+                    | "getAnnouncementApprovalWorkflow"
+                    | "replaceAnnouncementApprovalDraft"
+                    | "publishAnnouncementApprovalWorkflow"
+                    | "deactivateAnnouncementApprovalWorkflow"
+                    | "listOrganizationApprovals"
+                    | "submitOrganizationApproval"
+                    | "getOrganizationApproval"
+                    | "decideOrganizationApproval"
+                    | "withdrawOrganizationApproval"
+                    | "executeOrganizationApproval"
                     | "previewOrganizationDictionaryImport"
                     | "listOrganizationJobs"
                     | "createOrganizationJob"

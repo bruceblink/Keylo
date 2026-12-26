@@ -24,6 +24,8 @@ pub(super) const PRODUCT_PERMISSIONS: &[&str] = &[
     "organization.files.read",
     "organization.files.write",
     "organization.files.download",
+    "organization.approvals.manage",
+    "organization.approvals.review",
 ];
 
 pub(super) const PLATFORM_PERMISSIONS: &[&str] = &[

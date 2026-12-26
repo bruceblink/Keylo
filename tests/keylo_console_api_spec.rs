@@ -182,6 +182,8 @@ fn specification() -> Value {
 
 #[path = "support/keylo_console_spec/announcement_contract.rs"]
 mod announcement_contract;
+#[path = "support/keylo_console_spec/approval_contract.rs"]
+mod approval_contract;
 #[path = "support/keylo_console_spec/dictionary_contract.rs"]
 mod dictionary_contract;
 #[path = "support/keylo_console_spec/file_contract.rs"]
@@ -213,7 +215,7 @@ mod workbench_contract;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.4.0");
+    assert_eq!(spec["info"]["version"], "1.5.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -275,6 +277,16 @@ fn product_operations_have_one_route_and_explicit_access() {
             "cancelOrganizationJob",
             "downloadOrganizationJobResult",
             "previewOrganizationDictionaryImport",
+            "getAnnouncementApprovalWorkflow",
+            "replaceAnnouncementApprovalDraft",
+            "publishAnnouncementApprovalWorkflow",
+            "deactivateAnnouncementApprovalWorkflow",
+            "listOrganizationApprovals",
+            "submitOrganizationApproval",
+            "getOrganizationApproval",
+            "decideOrganizationApproval",
+            "withdrawOrganizationApproval",
+            "executeOrganizationApproval",
         ])
     );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));
