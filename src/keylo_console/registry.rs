@@ -6,6 +6,8 @@ use axum::routing::MethodFilter;
 pub enum ProductMethod {
     Get,
     Post,
+    Put,
+    Delete,
 }
 
 impl ProductMethod {
@@ -13,6 +15,8 @@ impl ProductMethod {
         match self {
             Self::Get => "get",
             Self::Post => "post",
+            Self::Put => "put",
+            Self::Delete => "delete",
         }
     }
 
@@ -20,6 +24,8 @@ impl ProductMethod {
         match self {
             Self::Get => MethodFilter::GET,
             Self::Post => MethodFilter::POST,
+            Self::Put => MethodFilter::PUT,
+            Self::Delete => MethodFilter::DELETE,
         }
     }
 }
@@ -30,6 +36,12 @@ pub enum BrowserBoundary {
     Bootstrap,
     /// Anonymous cookie, exact origin, CSRF and deployment credential.
     Installation,
+    SessionRead,
+    Login,
+    Logout,
+    LoginVerification,
+    StepUp,
+    OrganizationSelection,
 }
 
 pub struct ProductRoute {
@@ -51,5 +63,41 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         path: "/api/v1/installation",
         method: ProductMethod::Post,
         boundary: BrowserBoundary::Installation,
+    },
+    ProductRoute {
+        id: "getSession",
+        path: "/api/v1/session",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::SessionRead,
+    },
+    ProductRoute {
+        id: "login",
+        path: "/api/v1/session",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Login,
+    },
+    ProductRoute {
+        id: "logout",
+        path: "/api/v1/session",
+        method: ProductMethod::Delete,
+        boundary: BrowserBoundary::Logout,
+    },
+    ProductRoute {
+        id: "verifyLogin",
+        path: "/api/v1/session/verification",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::LoginVerification,
+    },
+    ProductRoute {
+        id: "verifyStepUp",
+        path: "/api/v1/session/step-up",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::StepUp,
+    },
+    ProductRoute {
+        id: "selectOrganization",
+        path: "/api/v1/session/organization",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::OrganizationSelection,
     },
 ];

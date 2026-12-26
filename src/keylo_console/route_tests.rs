@@ -137,11 +137,55 @@ fn product_registry_matches_every_implemented_openapi_operation() {
     );
 }
 
+#[test]
+fn product_methods_are_available_in_each_valid_mode() {
+    use crate::{config::KeyloMode, middleware::mode::route_enabled_for_method};
+    use axum::http::Method;
+
+    for mode in [
+        KeyloMode::StandaloneAdmin,
+        KeyloMode::StandaloneIam,
+        KeyloMode::SaasPlatform,
+        KeyloMode::StandalonePki,
+    ] {
+        for route in PRODUCT_ROUTES {
+            let method =
+                Method::from_bytes(route.method.as_str().to_uppercase().as_bytes()).unwrap();
+            assert!(route_enabled_for_method(&mode, &method, route.path));
+        }
+    }
+    assert!(!route_enabled_for_method(
+        &KeyloMode::StandalonePki,
+        &Method::PATCH,
+        "/api/v1/session"
+    ));
+    assert!(!route_enabled_for_method(
+        &KeyloMode::Invalid("invalid".into()),
+        &Method::GET,
+        "/api/v1/session"
+    ));
+}
+
 #[tokio::test]
 async fn unclassified_operations_and_methods_are_not_mounted() {
     for (method, path, status) in [
-        ("GET", "/api/v1/session", StatusCode::NOT_FOUND),
-        ("POST", "/api/v1/session", StatusCode::NOT_FOUND),
+        ("PATCH", "/api/v1/session", StatusCode::METHOD_NOT_ALLOWED),
+        (
+            "GET",
+            "/api/v1/session/verification",
+            StatusCode::METHOD_NOT_ALLOWED,
+        ),
+        (
+            "GET",
+            "/api/v1/session/step-up",
+            StatusCode::METHOD_NOT_ALLOWED,
+        ),
+        (
+            "POST",
+            "/api/v1/session/organization",
+            StatusCode::METHOD_NOT_ALLOWED,
+        ),
+        ("GET", "/api/v1/organizations", StatusCode::NOT_FOUND),
         ("GET", "/api/v1/unknown", StatusCode::NOT_FOUND),
         ("POST", "/api/v1/bootstrap", StatusCode::METHOD_NOT_ALLOWED),
         ("HEAD", "/api/v1/bootstrap", StatusCode::METHOD_NOT_ALLOWED),
@@ -162,5 +206,40 @@ async fn unclassified_operations_and_methods_are_not_mounted() {
             .await
             .unwrap();
         assert_eq!(response.status(), status, "{method} {path}");
+    }
+}
+
+#[tokio::test]
+async fn session_routes_reject_missing_browser_credentials() {
+    for (method, path, expected) in [
+        ("GET", "/api/v1/session", StatusCode::UNAUTHORIZED),
+        ("POST", "/api/v1/session", StatusCode::FORBIDDEN),
+        ("DELETE", "/api/v1/session", StatusCode::UNAUTHORIZED),
+        (
+            "POST",
+            "/api/v1/session/verification",
+            StatusCode::FORBIDDEN,
+        ),
+        ("POST", "/api/v1/session/step-up", StatusCode::UNAUTHORIZED),
+        (
+            "PUT",
+            "/api/v1/session/organization",
+            StatusCode::UNAUTHORIZED,
+        ),
+    ] {
+        let response = router()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected, "{method} {path}");
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert!(response.headers().contains_key("x-request-id"));
     }
 }

@@ -106,13 +106,17 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
         }
     }
     if let Some(pattern) = schema["pattern"].as_str() {
-        assert_eq!(pattern, "^[A-Za-z0-9_-]{16,64}$");
-        if value.as_str().is_none_or(|text| {
-            !(16..=64).contains(&text.len())
-                || !text
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-        }) {
+        let matches = value.as_str().is_some_and(|text| match pattern {
+            "^[A-Za-z0-9_-]{16,64}$" => {
+                (16..=64).contains(&text.len())
+                    && text
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+            }
+            "^[0-9]{6}$" => text.len() == 6 && text.bytes().all(|byte| byte.is_ascii_digit()),
+            _ => panic!("unsupported schema pattern {pattern}"),
+        });
+        if !matches {
             return false;
         }
     }
@@ -154,84 +158,11 @@ fn specification() -> Value {
         .expect("valid OpenAPI JSON")
 }
 
-const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
-    ("/bootstrap", "get", "getBootstrap", "public", ""),
-    ("/installation", "post", "install", "installation", ""),
-    (
-        "/organizations/{organization_id}/invitations",
-        "post",
-        "inviteMember",
-        "organization",
-        "organization.invitations.create",
-    ),
-    (
-        "/invitations/accept",
-        "post",
-        "acceptInvitation",
-        "preauth",
-        "",
-    ),
-    ("/session", "get", "getSession", "session", ""),
-    ("/session", "post", "login", "preauth", ""),
-    ("/session", "delete", "logout", "session", ""),
-    (
-        "/session/verification",
-        "post",
-        "verifyLogin",
-        "preauth",
-        "",
-    ),
-    ("/session/step-up", "post", "verifyStepUp", "session", ""),
-    (
-        "/session/organization",
-        "put",
-        "selectOrganization",
-        "session",
-        "",
-    ),
-    (
-        "/organizations/{organization_id}/members",
-        "get",
-        "listOrganizationMembers",
-        "organization",
-        "organization.members.read",
-    ),
-    (
-        "/organizations/{organization_id}/roles",
-        "get",
-        "listOrganizationRoles",
-        "organization",
-        "organization.roles.read",
-    ),
-    (
-        "/organizations/{organization_id}/members/{member_id}/roles",
-        "get",
-        "getMemberRoles",
-        "organization",
-        "organization.members.roles.read",
-    ),
-    (
-        "/organizations/{organization_id}/members/{member_id}/roles",
-        "put",
-        "replaceMemberRoles",
-        "organization",
-        "organization.members.roles.write",
-    ),
-    (
-        "/organizations/{organization_id}/audit-events",
-        "get",
-        "listOrganizationAuditEvents",
-        "organization",
-        "organization.audit.read",
-    ),
-    (
-        "/operations/{operation_id}",
-        "get",
-        "getOperation",
-        "operation",
-        "",
-    ),
-];
+#[path = "support/keylo_console_spec/operations.rs"]
+mod operations;
+#[path = "support/keylo_console_spec/session_contract.rs"]
+mod session_contract;
+use operations::OPERATIONS;
 
 #[test]
 fn product_operations_have_one_route_and_explicit_access() {
@@ -240,7 +171,16 @@ fn product_operations_have_one_route_and_explicit_access() {
     assert_eq!(spec["x-status"], "partial");
     assert_eq!(
         spec["x-implemented-operations"],
-        serde_json::json!(["getBootstrap", "install"])
+        serde_json::json!([
+            "getBootstrap",
+            "install",
+            "getSession",
+            "login",
+            "logout",
+            "verifyLogin",
+            "verifyStepUp",
+            "selectOrganization"
+        ])
     );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));
     check_references(&spec, &spec);
@@ -281,6 +221,24 @@ fn product_operations_have_one_route_and_explicit_access() {
         })
         .sum();
     assert_eq!(count, ids.len());
+}
+
+#[test]
+fn implemented_operations_match_the_mounted_route_registry() {
+    let spec = specification();
+    let declared = spec["x-implemented-operations"].as_array().unwrap();
+    let declared_ids: BTreeSet<_> = declared.iter().map(|id| id.as_str().unwrap()).collect();
+    let routes = keylo::keylo_console::registry::PRODUCT_ROUTES;
+    let route_ids: BTreeSet<_> = routes.iter().map(|route| route.id).collect();
+    assert_eq!(declared_ids.len(), declared.len());
+    assert_eq!(declared_ids, route_ids);
+    for route in routes {
+        let path = route.path.strip_prefix("/api/v1").expect("product prefix");
+        assert_eq!(
+            spec["paths"][path][route.method.as_str()]["operationId"],
+            route.id
+        );
+    }
 }
 
 #[test]

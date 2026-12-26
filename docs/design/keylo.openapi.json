@@ -3,10 +3,10 @@
   "info": {
     "title": "Keylo 产品管理 API",
     "version": "1.0.0-partial",
-    "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作；其余操作仍为设计。挂载不代表完成环境验收。"
+    "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。其余操作仍为设计。挂载不代表完成环境验收。"
   },
   "x-status": "partial",
-  "x-implemented-operations": ["getBootstrap", "install"],
+  "x-implemented-operations": ["getBootstrap", "install", "getSession", "login", "logout", "verifyLogin", "verifyStepUp", "selectOrganization"],
   "servers": [{ "url": "/api/v1" }],
   "paths": {
     "/bootstrap": {
@@ -36,13 +36,16 @@
     "/session": {
       "get": {
         "operationId": "getSession", "summary": "读取当前会话", "tags": ["会话"], "x-access-scope": "session", "security": [{ "sessionCookie": [] }],
+        "description": "核验当前会话和账号状态，返回可访问组织、当前组织及权限。单组织登录默认选择该组织。多组织登录须选择组织。响应禁止缓存。",
         "responses": {
-          "200": { "$ref": "#/components/responses/Session" }, "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "200": { "$ref": "#/components/responses/Session" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" },
           "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
         }
       },
       "post": {
         "operationId": "login", "summary": "登录", "tags": ["会话"], "x-access-scope": "preauth", "security": [{ "preauthCookie": [], "csrfToken": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }],
+        "description": "先读取入口取得匿名 Cookie 和防伪令牌。验证账号密码后建立会话。需要 TOTP 时返回 202，尚未建立登录会话。",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" }, "example": { "username": "example-user", "password": "example-password" } } } },
         "responses": {
           "200": { "$ref": "#/components/responses/Session" },
@@ -53,6 +56,8 @@
       },
       "delete": {
         "operationId": "logout", "summary": "撤销当前会话", "tags": ["会话"], "x-access-scope": "session", "security": [{ "sessionCookie": [], "csrfToken": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }],
+        "description": "撤销当前会话及其复验凭据。成功后清除浏览器 Cookie。",
         "responses": {
           "204": { "description": "当前会话已撤销，清除 Cookie" }, "401": { "$ref": "#/components/responses/Unauthenticated" },
           "403": { "$ref": "#/components/responses/Forbidden" }, "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
@@ -62,10 +67,12 @@
     "/session/verification": {
       "post": {
         "operationId": "verifyLogin", "summary": "完成登录验证", "tags": ["会话"], "x-access-scope": "preauth", "security": [{ "preauthCookie": [], "csrfToken": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }],
+        "description": "提交绑定本次登录的验证请求 ID 和 TOTP。验证成功后建立会话。过期、已使用或不匹配时须重新登录。",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginVerification" }, "example": { "verification_id": "verification-1", "code": "123456" } } } },
         "responses": {
           "200": { "$ref": "#/components/responses/Session" }, "400": { "$ref": "#/components/responses/InvalidInput" },
-          "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" },
+          "401": { "$ref": "#/components/responses/VerificationFailed" }, "403": { "$ref": "#/components/responses/Forbidden" },
           "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
         }
       }
@@ -73,10 +80,12 @@
     "/session/step-up": {
       "post": {
         "operationId": "verifyStepUp", "summary": "完成敏感操作二次验证", "tags": ["会话"], "x-access-scope": "session", "security": [{ "sessionCookie": [], "csrfToken": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }],
+        "description": "仅核验服务端为具体操作签发的复验请求。成功返回短时一次性证明。证明绑定当前会话和原操作，消费时重新核验绑定内容。",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StepUpRequest" }, "example": { "verification_id": "verification-2", "code": "123456" } } } },
         "responses": {
           "200": { "description": "短时复验证明", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StepUp" }, "example": { "proof": "example-proof", "expires_in": 300 } } } },
-          "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/VerificationFailed" },
           "403": { "$ref": "#/components/responses/Forbidden" }, "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
         }
       }
@@ -84,6 +93,8 @@
     "/session/organization": {
       "put": {
         "operationId": "selectOrganization", "summary": "选择当前组织", "tags": ["会话"], "x-access-scope": "session", "security": [{ "sessionCookie": [], "csrfToken": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }],
+        "description": "核验当前组织成员关系。成功后轮换会话 Cookie 和防伪令牌，并撤销旧会话。失败时保留原会话。",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrganizationSelection" }, "example": { "organization_id": "org-1" } } } },
         "responses": {
           "200": { "$ref": "#/components/responses/SelectedSession" }, "400": { "$ref": "#/components/responses/InvalidInput" },
@@ -224,12 +235,16 @@
       "StepUpProof": { "name": "X-Step-Up-Proof", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1 } }
     },
     "responses": {
-      "Session": { "description": "已验证的会话和当前组织权限", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" }, "example": { "user": { "id": "user-1", "name": "管理员" }, "organizations": [{ "id": "org-1", "name": "组织一" }], "permissions": [], "csrf_token": "example-csrf" } } } },
+      "Session": { "description": "已验证的会话和当前组织权限。多组织尚未选择时不返回 active_organization_id。", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" }, "example": { "user": { "id": "user-1", "name": "管理员" }, "organizations": [{ "id": "org-1", "name": "组织一" }], "active_organization_id": "org-1", "permissions": [], "csrf_token": "<browser-csrf-token>" } } } },
       "SelectedSession": { "description": "组织已切换，返回该组织的当前权限和新防伪令牌", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SelectedSession" }, "example": { "user": { "id": "user-1", "name": "管理员" }, "organizations": [{ "id": "org-1", "name": "组织一" }], "active_organization_id": "org-1", "permissions": ["organization.members.read"], "csrf_token": "example-new-csrf" } } } },
       "MemberRoles": { "description": "仅返回可见角色。role_ids 为当前主体可管理的已分配角色。不可管理的已有角色由服务端保留。ETag 覆盖完整角色集合。", "headers": { "ETag": { "required": true, "schema": { "type": "string" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberRoles" }, "example": { "member_id": "member-1", "role_ids": ["role-member"], "has_protected_roles": false, "protected_roles": [] } } } },
       "InvalidInput": { "description": "输入无效", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "validation_failed", "message": "请检查输入。", "request_id": "req-1", "issues": [{ "path": ["role_ids"], "code": "invalid", "message": "角色无效。" }] } } } },
-      "Unauthenticated": { "description": "会话失效", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "session_expired", "message": "请重新登录。", "request_id": "req-2" } } } },
+      "Unauthenticated": { "description": "会话或登录验证请求无效，请重新登录。", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "unauthenticated", "message": "请重新登录。", "request_id": "req-2" } } } },
       "InvalidCredentials": { "description": "账号或密码验证失败", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "invalid_credentials", "message": "账号或密码错误。", "request_id": "req-2" } } } },
+      "VerificationFailed": { "description": "invalid_credentials 表示验证码错误。验证请求仍有效时可按剩余次数重新输入。unauthenticated 表示会话或验证请求失效。重新登录以获取新请求。", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "examples": {
+        "invalidCode": { "value": { "code": "invalid_credentials", "message": "验证码错误。", "request_id": "req-2" } },
+        "expired": { "value": { "code": "unauthenticated", "message": "验证请求已失效。", "request_id": "req-3" } }
+      } } } },
       "InvalidInvitation": { "description": "邀请凭证无效、已使用或已过期", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "invitation_unavailable", "message": "邀请不可用，请联系组织管理员。", "request_id": "req-7" } } } },
       "Forbidden": { "description": "权限或防伪检查失败", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "permission_denied", "message": "无权执行此操作。", "request_id": "req-3" } } } },
       "NotFound": { "description": "资源不存在或不可见", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -284,19 +299,21 @@
         "organization_id": { "type": "string", "minLength": 1 }, "member_id": { "type": "string", "minLength": 1 }, "user_id": { "type": "string", "minLength": 1 }
       } },
       "LoginRequest": { "type": "object", "additionalProperties": false, "required": ["username", "password"], "properties": {
-        "username": { "type": "string", "minLength": 1 }, "password": { "type": "string", "minLength": 1, "writeOnly": true }
+        "username": { "type": "string", "minLength": 1, "x-utf8-byte-length": { "max": 255 }, "x-no-surrounding-whitespace": true, "x-no-control-characters": true },
+        "password": { "type": "string", "minLength": 1, "x-utf8-byte-length": { "max": 72 }, "writeOnly": true }
       } },
       "PendingVerification": { "type": "object", "required": ["verification_id", "method"], "properties": {
         "verification_id": { "type": "string", "minLength": 1 }, "method": { "type": "string", "const": "totp" }
       } },
+      "TotpCode": { "type": "string", "pattern": "^[0-9]{6}$", "minLength": 6, "maxLength": 6, "writeOnly": true },
       "LoginVerification": { "type": "object", "additionalProperties": false, "required": ["verification_id", "code"], "properties": {
-        "verification_id": { "type": "string", "minLength": 1 }, "code": { "type": "string", "minLength": 1, "writeOnly": true }
+        "verification_id": { "type": "string", "minLength": 1, "x-utf8-byte-length": { "max": 128 } }, "code": { "$ref": "#/components/schemas/TotpCode" }
       } },
-      "StepUpRequest": { "type": "object", "description": "验证请求绑定主体、组织、操作、目标、请求内容、可用的版本和操作 ID。", "additionalProperties": false, "required": ["verification_id", "code"], "properties": {
-        "verification_id": { "type": "string", "minLength": 1 }, "code": { "type": "string", "minLength": 1, "writeOnly": true }
+      "StepUpRequest": { "type": "object", "description": "仅兑换服务端签发的复验请求。请求绑定会话、主体、组织、操作、目标、内容摘要、版本和幂等键。", "additionalProperties": false, "required": ["verification_id", "code"], "properties": {
+        "verification_id": { "type": "string", "minLength": 1, "x-utf8-byte-length": { "max": 128 } }, "code": { "$ref": "#/components/schemas/TotpCode" }
       } },
       "StepUp": { "type": "object", "required": ["proof", "expires_in"], "properties": {
-        "proof": { "type": "string", "minLength": 1 }, "expires_in": { "type": "integer", "minimum": 1 }
+        "proof": { "type": "string", "minLength": 1 }, "expires_in": { "type": "integer", "const": 300 }
       } },
       "Organization": { "type": "object", "required": ["id", "name"], "properties": {
         "id": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1 }
@@ -305,7 +322,7 @@
         "id": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1 }
       } },
       "OrganizationSelection": { "type": "object", "additionalProperties": false, "required": ["organization_id"], "properties": {
-        "organization_id": { "type": "string", "minLength": 1 }
+        "organization_id": { "type": "string", "minLength": 1, "x-utf8-byte-length": { "max": 255 }, "x-no-surrounding-whitespace": true }
       } },
       "Session": { "type": "object", "required": ["user", "organizations", "permissions", "csrf_token"], "properties": {
         "user": { "$ref": "#/components/schemas/User" },

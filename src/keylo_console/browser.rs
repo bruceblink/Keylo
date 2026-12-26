@@ -38,16 +38,21 @@ impl BrowserState {
         }
     }
 
+    /// Rotate a session without extending its original expiry.
+    pub fn for_session_until(token: &str, expires_at: i64) -> Self {
+        Self {
+            csrf: random_token(),
+            expires_at,
+            session_token: Some(token.to_owned()),
+        }
+    }
+
     pub fn session_token(&self) -> Option<&str> {
         self.session_token.as_deref()
     }
 
     pub fn max_age(&self) -> i64 {
-        if self.session_token.is_some() {
-            Self::SESSION_TTL_SECONDS
-        } else {
-            Self::TTL_SECONDS
-        }
+        (self.expires_at - chrono::Utc::now().timestamp()).max(0)
     }
 }
 

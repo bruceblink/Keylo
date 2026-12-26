@@ -4,12 +4,12 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。首批流程为初始化、登录与验证、选择组织、查看成员和角色、安全修改角色、查询结果和审计、退出。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 的 `x-status=partial` 表示部分操作已挂载。`x-implemented-operations` 列出对应的操作 ID。当前挂载入口和安装接口。其余操作仍为设计。挂载不代表已完成数据库或浏览器验收。其他领域按[统一开发计划](../plans/08-keylo-console-integration.md)逐步实现和验收。
+本设计使用唯一的产品接口前缀 `/api/v1`。首批流程为初始化、登录与验证、选择组织、查看成员和角色、安全修改角色、查询结果和审计、退出。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 的 `x-status=partial` 表示部分操作已挂载。`x-implemented-operations` 列出对应的操作 ID。当前范围包括入口、安装和六个会话操作。组织业务接口仍为设计。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
 
 ## 入口与安装
 
 1. 部署端通过 `KEYLO_INSTALLATION_CREDENTIAL` 或 `KEYLO_INSTALLATION_CREDENTIAL_FILE` 提供安装凭据。非空环境变量优先。否则读取指定文件。后端去除凭据首尾空白。指定文件不可读或内容为空时，数据库启动检查失败。没有配置凭据时，空库不开放安装。此配置与 `ENABLE_SUPER_ADMIN_BOOTSTRAP=true` 互斥；同时启用时数据库启动检查失败。配置 Console 凭据后，旧 `/setup/initialize` 不再接受初始化；Console 完成安装后，该旧入口也保持关闭。仅向获授权的部署人员交付凭据。不要将凭据写入仓库、日志、命令参数或浏览器持久存储。
-2. 管理台调用 `GET /api/v1/bootstrap`。响应包含 `installation`、`mode`、`site_name`、`modules`、`login_methods`、`api_version` 和 `csrf_token`。`modules` 使用当前 `KEYLO_MODE` 的启用模块键，例如 `standalone-admin` 包含 `organization-management`。这些键描述模式声明的能力，不授予权限，也不表示产品操作已通过验收。`login_methods` 当前声明 `password`，登录接口仍待实现。已有用户或已完成旧 setup 时返回 `ready`。空库且配置凭据时返回 `setup_required`。缺少数据库或安装凭据时返回 `unavailable`。数据库查询失败时返回 503。响应包含 `Cache-Control: no-store` 和 `X-Request-ID`。
+2. 管理台调用 `GET /api/v1/bootstrap`。响应包含 `installation`、`mode`、`site_name`、`modules`、`login_methods`、`api_version` 和 `csrf_token`。`modules` 使用当前 `KEYLO_MODE` 的启用模块键，例如 `standalone-admin` 包含 `organization-management`。这些键描述模式声明的能力。实际访问仍需检查权限。`login_methods` 当前声明 `password`。已有用户或已完成旧 setup 时返回 `ready`。空库且配置凭据时返回 `setup_required`。缺少数据库或安装凭据时返回 `unavailable`。数据库查询失败时返回 503。响应包含 `Cache-Control: no-store` 和 `X-Request-ID`。
 3. 浏览器通过安全连接保存 `__Host-keylo-session` Cookie。该 Cookie 使用 `Secure`、`HttpOnly`、`SameSite=Strict` 和 `Path=/`，匿名状态有效期为 15 分钟。读取入口时保留有效状态。无有效状态时建立匿名状态。浏览器须允许携带 Cookie。跨站请求会被拒绝，跨源部署还须满足 Cookie 的同站限制。
 4. 安装提交 `installation_credential`、`organization_name` 和 `administrator`（含 `username`、`password`）。请求须携带匿名 Cookie、一个 `Origin` 和一个 `X-CSRF-Token`。Origin 必须与 `CORS_ALLOWED_ORIGINS` 中的一项完全相同。防伪令牌须与入口状态匹配。后端拒绝重复的 Cookie 或防伪请求头，也拒绝 `Sec-Fetch-Site: cross-site`。已登录状态不能提交安装。
 5. 组织名称去除首尾空白后须非空。原值最多 200 个 Unicode 字符，且不得包含控制字符。用户名须非空，不得有首尾空白或控制字符，最多 255 个 UTF-8 字节。密码须为 8 至 72 个 UTF-8 字节，并包含 ASCII 大写字母、小写字母、数字和允许的特殊字符。允许的特殊字符见 OpenAPI 的 `InstallationAdministrator`。
@@ -19,7 +19,7 @@ Keylo 后端负责身份验证、授权、组织数据、审计和操作结果�
 
 超时或结果未知时，先重新读取入口。`ready` 时进入登录。`setup_required` 时核查后再提交。`unavailable` 时停止提交并恢复服务。已写入的数据不得通过重新开放安装入口来覆盖。
 
-## 首次进入和会话
+## 会话
 
 | 请求 | 处理与结果 |
 | --- | --- |
@@ -32,7 +32,21 @@ Keylo 后端负责身份验证、授权、组织数据、审计和操作结果�
 | `POST /session/step-up` | 提交写入失败响应中的 `verification_id` 和验证码。后端核验主体与原请求绑定，返回短时一次性证明。 |
 | `DELETE /session` | 后端撤销当前会话及其复验证明并清除 Cookie。前端清除用户、组织、权限和业务缓存，返回登录页。 |
 
-会话接口的下列行为仍为设计。接口使用安全且禁止脚本读取的会话 Cookie。写请求通过 `X-CSRF-Token` 提交入口或会话返回的令牌。后端校验来源与防伪令牌。令牌和密码不得写入日志、URL 或持久化浏览器存储。登录页只接受站内安全返回地址。会话过期后清除业务数据，重新登录并重新核验组织权限，再返回原页面。初始化凭据只由部署端提供，不从公开入口返回。
+读取请求可以不带 `Origin`。提供时必须与允许列表中的一项完全相同。写请求必须带一个允许的 `Origin` 和一个匹配 Cookie 状态的 `X-CSRF-Token`。后端拒绝跨站请求。会话 Cookie 使用与入口相同的名称和安全属性。登录会话固定有效 8 小时。浏览器须保存响应中的新 Cookie，并使用新返回的防伪令牌。
+
+登录提交 `username` 和 `password`。用户名须非空，最多 255 个 UTF-8 字节，不能含首尾空白或控制字符。密码须非空，最多 72 个 UTF-8 字节。登录不要求已有密码符合新建账号的复杂度规则。
+
+单组织用户登录后默认选择该组织。多组织用户须先选择组织。选择时后端重新检查有效成员关系。成功后撤销原会话，返回新会话和防伪令牌。新会话保留原到期时间。失败时原会话仍有效。每次读取受保护资源时，后端检查账号、会话期限和当前组织成员状态。账号或成员关系失效后，原会话不能继续访问。
+
+`SESSION_POLICY` 在浏览器会话范围内单独执行。默认值为 `multi_session`。设置为 `single_user_session` 或 `single_principal_session` 时，新登录撤销该用户的旧浏览器会话及关联证明。强制改密或已启用的 TOTP、Passkey 发生变更时，数据库推进浏览器身份版本。旧会话和关联证明随后失效。
+
+已启用 TOTP 的账号登录时，后端签发有效期 5 分钟的验证请求。每个请求最多允许 5 次失败。登录验证和复验还共用该账号的失败次数限制。达到 `MAX_FAILED_LOGIN_ATTEMPTS` 后返回 429。账号锁定时，`Retry-After` 使用 `LOGIN_LOCKOUT_SECONDS`。验证码为 6 位 ASCII 数字。后端使用 30 秒时间步长，允许前后各 1 步，并记录已核验的步长以防重用。验证成功后请求失效。强制改密的账号不能通过此入口取得会话。
+
+`MFA_REQUIRE_FOR_ADMINS` 默认关闭。启用后，原系统的平台管理员规则要求内部员工类平台管理员使用多因素认证。首装组织管理员可按账号配置使用密码登录。账号需要认证因素但缺少可用的 TOTP 或密钥时，服务返回 503。仅配置 Passkey 的账号不能通过此产品入口降级为密码登录。
+
+敏感操作的服务端先签发绑定请求。请求包含当前会话、主体、组织、操作、目标、内容摘要、版本和幂等键。管理台通过 `POST /session/step-up` 提交 `verification_id` 和验证码。请求有效期 5 分钟，最多允许 5 次失败。成功返回有效期 300 秒的一次性证明。消费证明时服务端重新核验绑定内容，并原子标记证明已使用。原操作变化、证明过期或已消费时必须重新发起验证。组织业务接口触发复验的流程仍待阶段 03 实现。
+
+登录错误返回 401 `invalid_credentials`。验证接口返回同一代码时，验证码错误。验证请求仍有效且未达到失败次数上限时，可以重新输入验证码。401 `unauthenticated` 表示会话或验证请求失效。会话失效后管理台清除业务数据，重新登录并核验组织权限。来源、权限或强制改密限制返回 403 `permission_denied`。429 `rate_limited` 时按 `Retry-After` 等待。503 `unavailable` 时停止提交并恢复服务。退出结果未知时先读取会话状态。令牌、验证码和密码不得写入日志、URL 或浏览器持久存储。
 
 运行模式说明产品部署能力，模块说明当前启用能力。两者均不授予权限。后端按当前主体、组织成员关系和操作权限检查每次请求。前端隐藏或禁用无权操作只用于改善体验。跨组织资源不可见时返回 404，明确无操作权时返回 403。权限撤销后后端立即拒绝后续请求，前端清除对应数据。
 

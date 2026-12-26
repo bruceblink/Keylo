@@ -1,44 +1,393 @@
-//! Read the product browser session against current native Keylo account state.
+//! Browser sessions use native accounts and current organization memberships.
 
-use super::browser::token_digest;
+use super::browser::{random_token, token_digest, BrowserState};
+use crate::db;
 use anyhow::Result;
-use sqlx::PgPool;
+use serde::Serialize;
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use uuid::Uuid;
 
-pub struct LiveSession {
-    pub user_id: String,
-    pub organization_id: Option<String>,
+#[derive(FromRow)]
+pub(super) struct Account {
+    pub id: String,
+    pub username: String,
+    pub principal_id: String,
+    pub password_hash: Option<String>,
+    pub password_change_required: bool,
+    pub browser_auth_version: i64,
 }
 
-/// A token alone never grants access after expiry, account changes, or loss of
-/// the selected organization. Global lookup is limited to the token digest;
-/// subsequent organization operations must establish verified tenant scope.
+const ACCOUNT_QUERY: &str = "SELECT a.id, a.username, p.id AS principal_id, a.password_hash,
+    a.password_change_required, a.browser_auth_version FROM users a
+    JOIN principals p ON p.ref_id = a.id AND p.principal_type = 'user'
+    WHERE a.active AND p.active";
+
+/// Fetch a password snapshot; the caller must recheck it under a row lock after hashing.
+pub(super) async fn password_account(pool: &PgPool, username: &str) -> Result<Option<Account>> {
+    let mut tx = pool.begin().await?;
+    db::set_global_scope(&mut tx).await?;
+    let query = format!("{ACCOUNT_QUERY} AND a.username = $1");
+    let account = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(username)
+        .fetch_optional(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(account)
+}
+
+/// Lock the current account before creating or verifying a browser credential.
+pub(super) async fn lock_account(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<Option<Account>> {
+    let query = format!("{ACCOUNT_QUERY} AND a.id = $1 FOR UPDATE OF a, p");
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(user_id)
+        .fetch_optional(&mut **tx)
+        .await?)
+}
+
+/// Check enrolled factors and the same platform administrator condition used by Keylo.
+pub(super) async fn factor_policy(
+    tx: &mut Transaction<'_, Postgres>,
+    account: &Account,
+) -> Result<(bool, bool, bool)> {
+    let factors: (bool, bool, bool) = sqlx::query_as(
+        "WITH RECURSIVE platform_roles(id) AS (
+            SELECT role_id FROM user_roles WHERE user_id = $1
+            UNION SELECT i.parent_role_id FROM role_inheritances i
+            JOIN platform_roles r ON r.id = i.child_role_id WHERE i.scope = 'platform'
+         ) SELECT
+            EXISTS (SELECT 1 FROM mfa_totp_credentials WHERE user_id = $1 AND enabled_at IS NOT NULL),
+            EXISTS (SELECT 1 FROM passkey_credentials WHERE user_id = $1 AND enabled AND revoked_at IS NULL),
+            EXISTS (SELECT 1 FROM platform_roles p JOIN roles r ON r.id = p.id
+                    JOIN users a ON a.id = $1 WHERE a.user_class = 'internal_employee'
+                    AND r.scope = 'platform' AND r.name IN ('super_admin', 'admin'))"
+    ).bind(&account.id).fetch_one(&mut **tx).await?;
+    Ok(factors)
+}
+
+#[derive(Serialize)]
+pub struct NamedResource {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Serialize)]
+pub struct SessionView {
+    pub user: NamedResource,
+    pub organizations: Vec<NamedResource>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_organization_id: Option<String>,
+    pub permissions: Vec<String>,
+}
+
+#[derive(FromRow)]
+pub struct LiveSession {
+    pub id: String,
+    pub user_id: String,
+    pub principal_id: String,
+    pub username: String,
+    pub organization_id: Option<String>,
+    pub tenant_id: Option<String>,
+    pub browser_auth_version: i64,
+    pub expires_at: i64,
+}
+
+const LIVE_QUERY: &str = "SELECT s.id, s.user_id, p.id AS principal_id, a.username,
+    s.organization_id, s.tenant_id, s.browser_auth_version,
+    EXTRACT(EPOCH FROM s.expires_at)::bigint AS expires_at
+    FROM console_browser_sessions s JOIN users a ON a.id = s.user_id
+    JOIN principals p ON p.ref_id = a.id AND p.principal_type = 'user'
+    LEFT JOIN organizations o ON o.id = s.organization_id AND o.tenant_id = s.tenant_id
+    LEFT JOIN tenants t ON t.id = s.tenant_id
+    LEFT JOIN organization_memberships m ON m.organization_id = o.id AND m.principal_id = p.id
+    WHERE s.token_hash = $1 AND s.expires_at > NOW() AND a.active AND p.active
+      AND NOT a.password_change_required AND a.browser_auth_version = s.browser_auth_version
+      AND (s.organization_id IS NULL OR (o.status = 'active' AND t.status = 'active'
+           AND m.status = 'active' AND (a.user_class = 'internal_employee'
+                OR (a.user_class = 'external_customer' AND o.kind = 'customer'))))";
+
+/// The global lookup is limited to a token digest; subsequent permission reads use tenant scope.
+pub(super) async fn lookup_session(
+    tx: &mut Transaction<'_, Postgres>,
+    token: &str,
+    lock: bool,
+) -> Result<Option<LiveSession>> {
+    let query = if lock {
+        format!("{LIVE_QUERY} FOR UPDATE OF s, a, p")
+    } else {
+        LIVE_QUERY.to_owned()
+    };
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(token_digest(token))
+        .fetch_optional(&mut **tx)
+        .await?)
+}
+
+/// Used by bootstrap to preserve a valid browser session.
 pub async fn live_session(pool: &PgPool, token: &str) -> Result<Option<LiveSession>> {
     let mut tx = pool.begin().await?;
-    crate::db::set_global_scope(&mut tx).await?;
-    let row: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT session.user_id, session.organization_id
-         FROM console_browser_sessions AS session
-         INNER JOIN users AS account ON account.id = session.user_id
-         INNER JOIN principals AS principal
-             ON principal.principal_type = 'user' AND principal.ref_id = account.id
-         LEFT JOIN organizations AS organization ON organization.id = session.organization_id
-         LEFT JOIN tenants AS tenant ON tenant.id = session.tenant_id
-         LEFT JOIN organization_memberships AS membership
-             ON membership.organization_id = session.organization_id
-            AND membership.principal_id = principal.id
-         WHERE session.token_hash = $1 AND session.expires_at > NOW()
-           AND account.active AND principal.active
-           AND account.browser_auth_version = session.browser_auth_version
-           AND (session.organization_id IS NULL OR
-                (organization.status = 'active' AND tenant.status = 'active'
-                 AND membership.status = 'active'))",
+    db::set_global_scope(&mut tx).await?;
+    let session = lookup_session(&mut tx, token, false).await?;
+    tx.commit().await?;
+    Ok(session)
+}
+
+#[derive(FromRow)]
+pub(super) struct Membership {
+    pub id: String,
+    pub name: String,
+    pub tenant_id: String,
+}
+
+pub(super) async fn memberships(
+    tx: &mut Transaction<'_, Postgres>,
+    principal: &str,
+) -> Result<Vec<Membership>> {
+    Ok(sqlx::query_as(
+        "SELECT o.id, o.name, o.tenant_id FROM organization_memberships m
+         JOIN organizations o ON o.id = m.organization_id JOIN tenants t ON t.id = o.tenant_id
+         JOIN principals p ON p.id = m.principal_id JOIN users a ON a.id = p.ref_id
+         WHERE m.principal_id = $1 AND m.status = 'active' AND o.status = 'active'
+           AND t.status = 'active' AND p.active AND p.principal_type = 'user' AND a.active
+           AND (a.user_class = 'internal_employee' OR (a.user_class = 'external_customer' AND o.kind = 'customer'))
+         ORDER BY o.id"
+    ).bind(principal).fetch_all(&mut **tx).await?)
+}
+
+/// Recompute organization permissions for every response under a verified tenant scope.
+pub(super) async fn view(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    username: &str,
+    principal: &str,
+    selected: Option<&str>,
+    memberships: Vec<Membership>,
+    organization_management: bool,
+) -> Result<SessionView> {
+    let organizations = memberships
+        .into_iter()
+        .map(|m| NamedResource {
+            id: m.id,
+            name: m.name,
+        })
+        .collect();
+    let permissions = if let Some(org) = selected.filter(|_| organization_management) {
+        db::set_tenant_context_for_organization(tx, principal, org).await?;
+        sqlx::query_scalar::<_, String>(
+            "SELECT DISTINCT p.name FROM organization_role_bindings b
+             JOIN roles r ON r.id = b.role_id AND r.scope = b.scope
+             JOIN role_permissions rp ON rp.role_id = r.id JOIN permissions p ON p.id = rp.permission_id
+             JOIN organization_memberships m ON m.organization_id = b.organization_id AND m.principal_id = b.principal_id
+             JOIN organizations o ON o.id = b.organization_id JOIN tenants t ON t.id = o.tenant_id
+             JOIN principals principal ON principal.id = b.principal_id JOIN users a ON a.id = principal.ref_id
+             WHERE b.principal_id = $1 AND b.organization_id = $2 AND r.scope = 'organization'
+               AND m.status = 'active' AND o.status = 'active' AND t.status = 'active'
+               AND principal.active AND principal.principal_type = 'user' AND a.active
+               AND (a.user_class = 'internal_employee' OR (a.user_class = 'external_customer' AND o.kind = 'customer'))
+               AND p.name IN ('organization.invitations.create', 'organization.members.read',
+                 'organization.roles.read', 'organization.members.roles.read',
+                 'organization.members.roles.write', 'organization.audit.read') ORDER BY p.name"
+        ).bind(principal).bind(org).fetch_all(&mut **tx).await?
+    } else {
+        Vec::new()
+    };
+    Ok(SessionView {
+        user: NamedResource {
+            id: user_id.to_owned(),
+            name: username.to_owned(),
+        },
+        organizations,
+        active_organization_id: selected.map(str::to_owned),
+        permissions,
+    })
+}
+
+pub(super) struct IssuedSession {
+    pub token: String,
+    pub expires_at: i64,
+    pub view: SessionView,
+}
+
+/// Bound cleanup to one user's expired rows on writes; active rows are untouched.
+pub(super) async fn cleanup(tx: &mut Transaction<'_, Postgres>, user_id: &str) -> Result<()> {
+    sqlx::query(
+        "DELETE FROM console_browser_verifications WHERE id_hash IN (
+        SELECT id_hash FROM console_browser_verifications WHERE user_id = $1 AND expires_at <= NOW()
+        ORDER BY expires_at LIMIT 100)",
     )
-    .bind(token_digest(token))
-    .fetch_optional(&mut *tx)
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "DELETE FROM console_step_up_proofs WHERE proof_hash IN (
+        SELECT proof_hash FROM console_step_up_proofs WHERE user_id = $1 AND expires_at <= NOW()
+        ORDER BY expires_at LIMIT 100)",
+    )
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "DELETE FROM console_browser_sessions WHERE id IN (
+        SELECT id FROM console_browser_sessions WHERE user_id = $1 AND expires_at <= NOW()
+        ORDER BY expires_at LIMIT 100)",
+    )
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Insert a new token digest; rotation calls this before revoking the old session in the same transaction.
+pub(super) async fn insert_session(
+    tx: &mut Transaction<'_, Postgres>,
+    account: &Account,
+    selected: Option<&Membership>,
+    expires_at: i64,
+) -> Result<String> {
+    let token = random_token();
+    sqlx::query(
+        "INSERT INTO console_browser_sessions
+        (id, token_hash, user_id, browser_auth_version, organization_id, tenant_id, expires_at)
+        VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7))",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(token_digest(&token))
+    .bind(&account.id)
+    .bind(account.browser_auth_version)
+    .bind(selected.map(|m| &m.id))
+    .bind(selected.map(|m| &m.tenant_id))
+    .bind(expires_at)
+    .execute(&mut **tx)
+    .await?;
+    Ok(token)
+}
+
+/// Complete an authenticated login. Single-session policies apply only to browser sessions.
+pub(super) async fn create_session(
+    tx: &mut Transaction<'_, Postgres>,
+    account: &Account,
+    policy: &str,
+    organization_management: bool,
+) -> Result<IssuedSession> {
+    cleanup(tx, &account.id).await?;
+    if matches!(policy, "single_user_session" | "single_principal_session") {
+        sqlx::query("DELETE FROM console_browser_sessions WHERE user_id = $1")
+            .bind(&account.id)
+            .execute(&mut **tx)
+            .await?;
+    }
+    let memberships = memberships(tx, &account.principal_id).await?;
+    let selected = (memberships.len() == 1).then(|| &memberships[0]);
+    let expires_at: i64 = sqlx::query_scalar("SELECT EXTRACT(EPOCH FROM NOW())::bigint + $1")
+        .bind(BrowserState::SESSION_TTL_SECONDS)
+        .fetch_one(&mut **tx)
+        .await?;
+    let token = insert_session(tx, account, selected, expires_at).await?;
+    let selected_id = selected.map(|m| m.id.clone());
+    let view = view(
+        tx,
+        &account.id,
+        &account.username,
+        &account.principal_id,
+        selected_id.as_deref(),
+        memberships,
+        organization_management,
+    )
+    .await?;
+    Ok(IssuedSession {
+        token,
+        expires_at,
+        view,
+    })
+}
+
+pub(super) async fn read(
+    pool: &PgPool,
+    token: &str,
+    organization_management: bool,
+) -> Result<Option<SessionView>> {
+    let mut tx = pool.begin().await?;
+    db::set_global_scope(&mut tx).await?;
+    let Some(session) = lookup_session(&mut tx, token, false).await? else {
+        return Ok(None);
+    };
+    let memberships = memberships(&mut tx, &session.principal_id).await?;
+    let result = view(
+        &mut tx,
+        &session.user_id,
+        &session.username,
+        &session.principal_id,
+        session.organization_id.as_deref(),
+        memberships,
+        organization_management,
+    )
     .await?;
     tx.commit().await?;
-    Ok(row.map(|(user_id, organization_id)| LiveSession {
-        user_id,
-        organization_id,
+    Ok(Some(result))
+}
+
+pub(super) enum Selection {
+    InvalidSession,
+    Forbidden,
+    Issued(IssuedSession),
+}
+
+/// Check the destination before rotating. Every failure rolls back the old session intact.
+pub(super) async fn select(
+    pool: &PgPool,
+    token: &str,
+    organization: &str,
+    organization_management: bool,
+) -> Result<Selection> {
+    let mut tx = pool.begin().await?;
+    db::set_global_scope(&mut tx).await?;
+    let Some(session) = lookup_session(&mut tx, token, true).await? else {
+        return Ok(Selection::InvalidSession);
+    };
+    let memberships = memberships(&mut tx, &session.principal_id).await?;
+    let Some(selected) = memberships.iter().find(|m| m.id == organization) else {
+        return Ok(Selection::Forbidden);
+    };
+    let Some(account) = lock_account(&mut tx, &session.user_id).await? else {
+        return Ok(Selection::InvalidSession);
+    };
+    let new_token = insert_session(&mut tx, &account, Some(selected), session.expires_at).await?;
+    sqlx::query("DELETE FROM console_browser_sessions WHERE id = $1")
+        .bind(&session.id)
+        .execute(&mut *tx)
+        .await?;
+    cleanup(&mut tx, &session.user_id).await?;
+    let view = view(
+        &mut tx,
+        &session.user_id,
+        &session.username,
+        &session.principal_id,
+        Some(organization),
+        memberships,
+        organization_management,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Selection::Issued(IssuedSession {
+        token: new_token,
+        expires_at: session.expires_at,
+        view,
     }))
+}
+
+/// Session deletion cascades to outstanding step-up requests and proofs.
+pub(super) async fn revoke(pool: &PgPool, token: &str) -> Result<bool> {
+    let mut tx = pool.begin().await?;
+    db::set_global_scope(&mut tx).await?;
+    let Some(session) = lookup_session(&mut tx, token, true).await? else {
+        return Ok(false);
+    };
+    sqlx::query("DELETE FROM console_browser_sessions WHERE id = $1")
+        .bind(session.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
 }

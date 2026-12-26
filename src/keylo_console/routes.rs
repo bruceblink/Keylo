@@ -3,7 +3,7 @@
 use super::{
     browser, installation,
     registry::{BrowserBoundary, PRODUCT_ROUTES},
-    sessions,
+    session_routes, sessions,
 };
 use crate::{config::KeyloMode, state::AppState};
 use axum::{
@@ -19,7 +19,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 #[derive(Clone)]
-struct RequestId(String);
+pub(super) struct RequestId(pub(super) String);
 
 /// Mount the product paths independently of legacy management routes.
 pub fn routes() -> Router<AppState> {
@@ -32,6 +32,28 @@ pub fn routes() -> Router<AppState> {
             BrowserBoundary::Installation => {
                 router.route(route.path, on(route.method.filter(), install))
             }
+            BrowserBoundary::SessionRead => {
+                router.route(route.path, on(route.method.filter(), session_routes::read))
+            }
+            BrowserBoundary::Login => {
+                router.route(route.path, on(route.method.filter(), session_routes::login))
+            }
+            BrowserBoundary::Logout => router.route(
+                route.path,
+                on(route.method.filter(), session_routes::logout),
+            ),
+            BrowserBoundary::LoginVerification => router.route(
+                route.path,
+                on(route.method.filter(), session_routes::verify_login),
+            ),
+            BrowserBoundary::StepUp => router.route(
+                route.path,
+                on(route.method.filter(), session_routes::verify_step_up),
+            ),
+            BrowserBoundary::OrganizationSelection => router.route(
+                route.path,
+                on(route.method.filter(), session_routes::select_organization),
+            ),
         };
     }
     router
@@ -209,7 +231,7 @@ pub(super) fn rate_status(decision: crate::db::RateDecision) -> Option<StatusCod
     }
 }
 
-async fn rate_failure(
+pub(super) async fn rate_failure(
     state: &AppState,
     id: &RequestId,
     key: &str,
@@ -231,7 +253,7 @@ async fn rate_failure(
     }
 }
 
-fn error(id: &RequestId, status: StatusCode, code: &str, message: &str) -> Response {
+pub(super) fn error(id: &RequestId, status: StatusCode, code: &str, message: &str) -> Response {
     (
         status,
         Json(json!({"code": code, "message": message, "request_id": id.0})),
@@ -239,7 +261,7 @@ fn error(id: &RequestId, status: StatusCode, code: &str, message: &str) -> Respo
         .into_response()
 }
 
-fn forbidden(id: &RequestId) -> Response {
+pub(super) fn forbidden(id: &RequestId) -> Response {
     error(
         id,
         StatusCode::FORBIDDEN,
@@ -248,7 +270,7 @@ fn forbidden(id: &RequestId) -> Response {
     )
 }
 
-fn unavailable(id: &RequestId) -> Response {
+pub(super) fn unavailable(id: &RequestId) -> Response {
     error(
         id,
         StatusCode::SERVICE_UNAVAILABLE,
@@ -257,7 +279,7 @@ fn unavailable(id: &RequestId) -> Response {
     )
 }
 
-fn invalid(id: &RequestId, field: Option<&str>) -> Response {
+pub(super) fn invalid(id: &RequestId, field: Option<&str>) -> Response {
     let mut body =
         json!({"code": "validation_failed", "message": "请检查输入。", "request_id": id.0});
     if let Some(field) = field {
@@ -267,7 +289,7 @@ fn invalid(id: &RequestId, field: Option<&str>) -> Response {
     (StatusCode::BAD_REQUEST, Json(body)).into_response()
 }
 
-fn rate_limited(id: &RequestId, state: &AppState) -> Response {
+pub(super) fn rate_limited(id: &RequestId, state: &AppState) -> Response {
     let mut response = error(
         id,
         StatusCode::TOO_MANY_REQUESTS,

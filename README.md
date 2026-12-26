@@ -7,7 +7,7 @@
 快速上手建议：
 
 * 文档导航见 [docs/README.md](docs/README.md)
-* Keylo Console 管理台接入见[统一开发计划](docs/plans/08-keylo-console-integration.md)、[后端接口设计](docs/design/01-keylo-console-api.md)和 [OpenAPI](docs/design/keylo.openapi.json)。入口和安装接口已挂载；登录和会话接口仍为设计。环境验收按计划记录。
+* Keylo Console 管理台接入见[统一开发计划](docs/plans/08-keylo-console-integration.md)、[后端接口设计](docs/design/01-keylo-console-api.md)和 [OpenAPI](docs/design/keylo.openapi.json)。入口、安装和会话接口按阶段 02 实现。各阶段的挂载状态和验收结果见计划及规格。
 * 完整使用步骤见 [docs/guides/END_TO_END_QUICKSTART.md](docs/guides/END_TO_END_QUICKSTART.md)
 * 完整接口定义见 [docs/reference/API_REFERENCE.md](docs/reference/API_REFERENCE.md)
 * 主线设计与能力边界见 [docs/design/KEYLO_DEVELOPMENT_BLUEPRINT.md](docs/design/KEYLO_DEVELOPMENT_BLUEPRINT.md)
@@ -413,6 +413,8 @@ Cargo.toml           # 项目依赖配置
 | `AUTH_RATE_LIMIT_WINDOW_SECONDS` | `60` | 登录限流窗口（秒） |
 | `AUTH_RATE_LIMIT_MAX_REQUESTS` | `30` | 限流窗口内单主体最大请求数 |
 | `AUTH_GLOBAL_RATE_LIMIT_MAX_REQUESTS` | `300` | 限流窗口内全局最大请求数 |
+| `SESSION_POLICY` | `multi_session` | 浏览器会话独立执行此策略。两种单会话模式撤销该用户的旧浏览器会话 |
+| `MFA_REQUIRE_FOR_ADMINS` | `false` | 是否对内部员工类平台管理员要求多因素认证。已启用 TOTP 的用户仍须验证 |
 | `TRUST_PROXY_HEADERS` | `false` | 是否信任 `X-Forwarded-For` / `X-Real-IP`；关闭时使用连接 peer IP |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173` | 允许浏览器跨域携带凭证访问的 Origin 白名单，逗号分隔 |
 | `KEYLO_INSTALLATION_CREDENTIAL` | 空 | Console 首次安装凭据。非空时优先于文件配置。与 `ENABLE_SUPER_ADMIN_BOOTSTRAP=true` 互斥。仅通过安全的部署环境提供 |

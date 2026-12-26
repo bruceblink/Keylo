@@ -114,7 +114,7 @@ pub(crate) async fn bootstrap_from(router: &Router, origin: Option<&str>) -> Res
     send(router, request).await
 }
 
-async fn send(router: &Router, request: Request<Body>) -> Result<Reply> {
+pub(crate) async fn send(router: &Router, request: Request<Body>) -> Result<Reply> {
     let response = router
         .clone()
         .oneshot(request)

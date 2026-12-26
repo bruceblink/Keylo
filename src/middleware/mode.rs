@@ -318,6 +318,9 @@ fn standalone_pki_path_enabled(path: &str) -> bool {
     STANDALONE_PKI_ROUTE_METHODS
         .iter()
         .any(|route| path_matches_pattern(path, route.path))
+        || crate::keylo_console::registry::PRODUCT_ROUTES
+            .iter()
+            .any(|route| route.path == path)
 }
 
 /// Return whether the selected functional mode exposes a registered path.
@@ -350,7 +353,13 @@ pub fn route_enabled_for_method(mode: &KeyloMode, method: &Method, path: &str) -
             && (method == Method::OPTIONS
                 || route.method == method.as_str()
                 || (route.method == "GET" && method == Method::HEAD))
-    })
+    }) || crate::keylo_console::registry::PRODUCT_ROUTES
+        .iter()
+        .any(|route| {
+            route.path == path
+                && (method == Method::OPTIONS
+                    || route.method.as_str().eq_ignore_ascii_case(method.as_str()))
+        })
 }
 
 /// Reject a route before authentication or a domain handler executes when the

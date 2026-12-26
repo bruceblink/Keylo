@@ -2,13 +2,17 @@
 
 ## 范围和验收
 
-Keylo 后端负责 API、授权、数据和审计。Keylo Console 管理台负责浏览器交互。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。两仓使用同一份[产品 API 设计](../design/01-keylo-console-api.md)和 [OpenAPI](../design/keylo.openapi.json)。当前按 02A、02B、02C 顺序推进阶段 02。后端已挂载入口和安装接口。其余接口仍为设计。各项验收结果须按实际运行证据记录。
+Keylo 后端负责 API、授权、数据和审计。Keylo Console 管理台负责浏览器交互。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。两仓使用同一份[产品 API 设计](../design/01-keylo-console-api.md)和 [OpenAPI](../design/keylo.openapi.json)。当前按 02A、02B、02C 顺序推进阶段 02。各项验收结果须按实际运行证据记录。
 
 | 阶段 | 范围 | 退出条件 |
 | --- | --- | --- |
 | 02A Rust 启动检查与安装 | 后端实现 `GET /api/v1/bootstrap` 和 `POST /api/v1/installation`。检查启动条件并关闭重复安装入口。 | 规格、真实隔离数据库、端到端 HTTP 和安全测试通过。验证来源检查、重复提交和结果未知时的恢复。 |
 | 02B Rust 登录与会话 | 后端实现登录、验证、组织选择和退出。 | 真实隔离数据库、端到端 HTTP 和安全测试通过。验证会话撤销、过期、来源检查和失败恢复。 |
 | 02C Console 直连及联合验收 | 管理台直接使用已实现的 API。固定两仓候选版本，核查浏览器和后端的完整流程。 | 验证安装、会话、页面失败恢复和版本记录。记录实际命令、结果、运行环境和回退版本。失败时停止阶段退出。 |
+
+02A 已在 Keylo 提交 `1d8ab07` 完成本机验收。环境使用 Rust 1.100.1 和 PostgreSQL 19 专用分支中的独立数据库。SQLx 101 至 102 迁移、全新安装、受限身份并发与回滚均已通过。重启后的 `/readyz`、旧向导互斥和限流 429/503 检查均已通过。此记录不覆盖 CI、部署或两仓联合验收。
+
+02B 本地规格检查 `cargo test --locked --test keylo_console_api_spec` 的 13 项测试已通过。真实数据库和端到端 HTTP 的验收结果须在对应测试完成后记录。02C 尚未验收。
 
 安装超时后先读取入口。若已为 `ready`，进入登录。若仍为 `setup_required`，核查后再提交。若为 `unavailable`，停止提交并恢复服务。安装数据已写入时不重新开放安装入口。回退服务前核查数据库迁移和已提交数据，按部署恢复流程处理。
 
