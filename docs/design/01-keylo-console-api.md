@@ -4,7 +4,7 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。首批流程为初始化、登录与验证、选择组织、查看成员和角色、安全修改角色、查询结果和审计、退出。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 的 `x-status=partial` 表示部分操作已挂载。`x-implemented-operations` 列出对应的操作 ID。当前范围包括入口、安装和六个会话操作。组织业务接口仍为设计。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+本设计使用唯一的产品接口前缀 `/api/v1`。首批流程为初始化、登录与验证、选择组织、查看成员和角色、安全修改角色、查询结果和审计、退出。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 的 `x-status=partial` 表示部分操作已挂载。`x-implemented-operations` 列出对应的操作 ID。当前已挂载入口、安装、六个会话操作和三个组织只读操作，共 11 个。组织写入、回执和审计查询仍为设计。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
 
 ## 入口与安装
 
@@ -59,6 +59,12 @@ Keylo 后端负责身份验证、授权、组织数据、审计和操作结果�
 受邀人在匿名浏览器会话中取得防伪令牌，使用 `POST /invitations/accept` 提交凭证、新用户名和密码。凭证绑定收件人。后端只为新用户创建账号和普通成员关系。已有账号不合并。凭证过期、已使用或无效时要求联系管理员。成功后受邀人自行登录。
 
 ## 成员角色变更
+
+组织只读接口仅在启用 `organization-management` 的模式提供。管理台通过同源 `/api/v1` 读取接口和响应中的 `ETag`。组织路径必须与会话当前选中的组织一致。未选中、跨组织或成员不可见时返回 404。会话无效时返回 401。缺少操作权限时返回 403。每次请求重新检查成员关系和当前权限。
+
+成员列表需要 `organization.members.read`。响应的 `id` 为本组织成员的 `principal_id`，`user_id` 为用户标识，`name` 为用户名。有效成员显示 `active`，暂停或待处理成员显示 `disabled`。已移除成员不返回。角色列表需要 `organization.roles.read`。`permissions` 按名称列出该角色包含的当前产品可执行组织权限。其它权限不显示，含其它权限的角色不可委派。内置组织管理员和普通成员角色仅在主体具备 `organization.members.roles.write` 且拥有角色的全部权限时可管理。其它可见角色只读。
+
+成员角色读取需要 `organization.members.roles.read`。没有角色查看权限时不返回角色标识。`has_protected_roles` 表示存在受保护分配，`protected_roles` 仅列出可见的受保护角色。强 `ETag` 使用带双引号的小写 SHA-256 十六进制值，覆盖组织、成员和完整角色分配状态。读取列表仅接受 `page` 和 `page_size`。重复或未知参数返回 400。页码范围为 1 至 1000000，每页范围为 1 至 100。空列表的 `total_pages` 为 0。
 
 1. 前端读取组织成员和角色列表。角色包含 `grantable`、`removable`，可选的 `restriction_reason` 供页面解释限制。可见角色不一定可授予或撤销。
 2. 读取成员角色，保存响应中的强 `ETag`。响应的 `role_ids` 仅包含当前主体可管理的已分配角色。可见且受保护的角色放在 `protected_roles`。存在不可见的受保护角色时只返回 `has_protected_roles`，不暴露其标识。

@@ -1,12 +1,18 @@
 use axum::{
     body::Body,
     extract::State,
-    http::{Method, Request, StatusCode},
+    http::{header, HeaderValue, Method, Request, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
+    Json,
 };
 
-use crate::{config::KeyloMode, state::AppState};
+use crate::{
+    config::KeyloMode,
+    keylo_console::registry::{ProductRoute, PRODUCT_ROUTES},
+    mode_manifest::ModeModuleState,
+    state::AppState,
+};
 
 /// Prefixes for business administration surfaces that Standalone IAM does not expose.
 ///
@@ -318,9 +324,23 @@ fn standalone_pki_path_enabled(path: &str) -> bool {
     STANDALONE_PKI_ROUTE_METHODS
         .iter()
         .any(|route| path_matches_pattern(path, route.path))
-        || crate::keylo_console::registry::PRODUCT_ROUTES
-            .iter()
-            .any(|route| route.path == path)
+}
+
+fn product_path(path: &str) -> Option<&'static ProductRoute> {
+    PRODUCT_ROUTES
+        .iter()
+        .find(|route| path_matches_pattern(path, route.path))
+}
+
+fn product_route_enabled(mode: &KeyloMode, route: &ProductRoute) -> bool {
+    if matches!(mode, KeyloMode::Invalid(_)) {
+        return false;
+    }
+    !route.boundary.requires_organization_management()
+        || mode
+            .mode_manifest()
+            .module("organization-management")
+            .is_some_and(|module| module.state == ModeModuleState::Enabled)
 }
 
 /// Return whether the selected functional mode exposes a registered path.
@@ -331,6 +351,9 @@ fn standalone_pki_path_enabled(path: &str) -> bool {
 /// Invalid configuration fails closed even when a router is assembled directly
 /// by a test without running startup validation.
 pub fn route_enabled(mode: &KeyloMode, path: &str) -> bool {
+    if let Some(route) = product_path(path) {
+        return product_route_enabled(mode, route);
+    }
     match mode {
         KeyloMode::StandaloneAdmin | KeyloMode::SaasPlatform => true,
         KeyloMode::StandaloneIam => !STANDALONE_IAM_DISABLED_PREFIXES
@@ -342,7 +365,7 @@ pub fn route_enabled(mode: &KeyloMode, path: &str) -> bool {
 }
 
 /// Check a method and path together for modes with a narrow HTTP surface.
-/// Existing modes keep their previous path-only gate.
+/// Other routes keep their existing mode-specific path checks.
 pub fn route_enabled_for_method(mode: &KeyloMode, method: &Method, path: &str) -> bool {
     if !matches!(mode, KeyloMode::StandalonePki) {
         return route_enabled(mode, path);
@@ -353,13 +376,29 @@ pub fn route_enabled_for_method(mode: &KeyloMode, method: &Method, path: &str) -
             && (method == Method::OPTIONS
                 || route.method == method.as_str()
                 || (route.method == "GET" && method == Method::HEAD))
-    }) || crate::keylo_console::registry::PRODUCT_ROUTES
-        .iter()
-        .any(|route| {
-            route.path == path
-                && (method == Method::OPTIONS
-                    || route.method.as_str().eq_ignore_ascii_case(method.as_str()))
-        })
+    }) || PRODUCT_ROUTES.iter().any(|route| {
+        path_matches_pattern(path, route.path)
+            && product_route_enabled(mode, route)
+            && (method == Method::OPTIONS
+                || route.method.as_str().eq_ignore_ascii_case(method.as_str()))
+    })
+}
+
+fn product_not_found() -> Response {
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut response = (
+        StatusCode::NOT_FOUND,
+        Json(serde_json::json!({"code":"not_found", "message":"资源不存在或不可见。", "request_id":id})),
+    )
+        .into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response.headers_mut().insert(
+        "x-request-id",
+        HeaderValue::from_str(&id).expect("UUID is a valid header"),
+    );
+    response
 }
 
 /// Reject a route before authentication or a domain handler executes when the
@@ -372,6 +411,8 @@ pub async fn mode_route_middleware(
 ) -> Response {
     if route_enabled_for_method(&state.config.mode, request.method(), request.uri().path()) {
         next.run(request).await
+    } else if product_path(request.uri().path()).is_some() {
+        product_not_found()
     } else {
         StatusCode::NOT_FOUND.into_response()
     }
@@ -467,6 +508,19 @@ mod tests {
             &Method::GET,
             "/setup/assets/admin/main.js"
         ));
+    }
+
+    #[test]
+    fn product_path_matching_requires_complete_segments() {
+        let path = "/api/v1/organizations/org-1/members/principal-1/roles";
+        assert_eq!(product_path(path).unwrap().id, "getMemberRoles");
+        for invalid in [
+            "/api/v1/organizations//members/principal-1/roles",
+            "/api/v1/organizations/org-1/members/principal-1/roles/extra",
+            "/api/v1/organizations/org-1/members/principal-1/roles-extra",
+        ] {
+            assert!(product_path(invalid).is_none(), "{invalid}");
+        }
     }
 
     #[test]

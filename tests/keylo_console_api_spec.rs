@@ -114,6 +114,14 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
                         .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
             }
             "^[0-9]{6}$" => text.len() == 6 && text.bytes().all(|byte| byte.is_ascii_digit()),
+            "^\"[0-9a-f]{64}\"$" => {
+                text.len() == 66
+                    && text.starts_with('"')
+                    && text.ends_with('"')
+                    && text.as_bytes()[1..65]
+                        .iter()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+            }
             _ => panic!("unsupported schema pattern {pattern}"),
         });
         if !matches {
@@ -128,29 +136,34 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
             return false;
         }
     }
-    if let Some(properties) = schema["properties"].as_object() {
-        let Some(fields) = value.as_object() else {
-            return false;
-        };
-        for (key, item) in fields {
-            match properties.get(key) {
-                Some(property) if !matches_schema(spec, property, item) => return false,
-                None if schema["additionalProperties"] == false => return false,
-                _ => (),
-            }
-        }
-    }
-    if let Some(items) = schema.get("items") {
-        return value.as_array().is_some_and(|values| {
-            let unique = schema["uniqueItems"] != true
-                || values
-                    .iter()
-                    .enumerate()
-                    .all(|(index, item)| !values[..index].contains(item));
-            unique && values.iter().all(|item| matches_schema(spec, items, item))
-        });
-    }
-    true
+    matches_object_fields(spec, schema, value) && matches_array_items(spec, schema, value)
+}
+
+fn matches_object_fields(spec: &Value, schema: &Value, value: &Value) -> bool {
+    let Some(properties) = schema["properties"].as_object() else {
+        return true;
+    };
+    let Some(fields) = value.as_object() else {
+        return false;
+    };
+    fields.iter().all(|(key, item)| match properties.get(key) {
+        Some(property) => matches_schema(spec, property, item),
+        None => schema["additionalProperties"] != false,
+    })
+}
+
+fn matches_array_items(spec: &Value, schema: &Value, value: &Value) -> bool {
+    let Some(items) = schema.get("items") else {
+        return true;
+    };
+    value.as_array().is_some_and(|values| {
+        let unique = schema["uniqueItems"] != true
+            || values
+                .iter()
+                .enumerate()
+                .all(|(index, item)| !values[..index].contains(item));
+        unique && values.iter().all(|item| matches_schema(spec, items, item))
+    })
 }
 
 fn specification() -> Value {
@@ -160,6 +173,8 @@ fn specification() -> Value {
 
 #[path = "support/keylo_console_spec/operations.rs"]
 mod operations;
+#[path = "support/keylo_console_spec/organization_contract.rs"]
+mod organization_contract;
 #[path = "support/keylo_console_spec/session_contract.rs"]
 mod session_contract;
 use operations::OPERATIONS;
@@ -179,7 +194,10 @@ fn product_operations_have_one_route_and_explicit_access() {
             "logout",
             "verifyLogin",
             "verifyStepUp",
-            "selectOrganization"
+            "selectOrganization",
+            "listOrganizationMembers",
+            "listOrganizationRoles",
+            "getMemberRoles"
         ])
     );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));

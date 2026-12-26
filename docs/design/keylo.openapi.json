@@ -6,7 +6,7 @@
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。其余操作仍为设计。挂载不代表完成环境验收。"
   },
   "x-status": "partial",
-  "x-implemented-operations": ["getBootstrap", "install", "getSession", "login", "logout", "verifyLogin", "verifyStepUp", "selectOrganization"],
+  "x-implemented-operations": ["getBootstrap", "install", "getSession", "login", "logout", "verifyLogin", "verifyStepUp", "selectOrganization", "listOrganizationMembers", "listOrganizationRoles", "getMemberRoles"],
   "servers": [{ "url": "/api/v1" }],
   "paths": {
     "/bootstrap": {
@@ -126,7 +126,7 @@
         "description": "受邀人提交一次性凭证和新用户资料。凭证绑定收件人。仅支持新用户，不合并已有账号，不自动登录。",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AcceptInvitation" }, "example": { "invitation_credential": "example-invitation-credential", "username": "member", "password": "example-password" } } } },
         "responses": {
-          "201": { "description": "新用户已加入组织，请登录", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AcceptedInvitation" }, "example": { "organization_id": "org-1", "member_id": "member-1", "user_id": "user-2" } } } },
+          "201": { "description": "新用户已加入组织，请登录", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AcceptedInvitation" }, "example": { "organization_id": "org-1", "member_id": "principal-1", "user_id": "user-2" } } } },
           "400": { "$ref": "#/components/responses/InvalidInput" }, "403": { "$ref": "#/components/responses/InvalidInvitation" },
           "409": { "$ref": "#/components/responses/InvitationAccountConflict" }, "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
         }
@@ -136,9 +136,10 @@
       "parameters": [{ "$ref": "#/components/parameters/OrganizationId" }],
       "get": {
         "operationId": "listOrganizationMembers", "summary": "查询组织成员", "tags": ["组织成员"], "x-access-scope": "organization", "x-required-permission": "organization.members.read", "security": [{ "sessionCookie": [] }],
+        "description": "只读取当前选中组织的成员。id 为该组织成员的 principal_id，user_id 为用户标识，name 为用户名。已移除的成员不返回。组织未选中、路径组织与会话组织不一致或资源不可见时返回 404。缺少权限时返回 403。分页使用稳定排序。只接受 page 和 page_size，重复或未知参数返回 400。",
         "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PageSize" }],
         "responses": {
-          "200": { "description": "组织成员分页", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberPage" }, "example": { "items": [{ "id": "member-1", "user_id": "user-2", "name": "成员", "status": "active" }], "pagination": { "page": 1, "page_size": 20, "total": 1, "total_pages": 1 } } } } },
+          "200": { "description": "组织成员分页", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberPage" }, "example": { "items": [{ "id": "principal-1", "user_id": "user-2", "name": "example-member", "status": "active" }], "pagination": { "page": 1, "page_size": 20, "total": 1, "total_pages": 1 } } } } },
           "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" },
           "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" },
           "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
@@ -149,9 +150,10 @@
       "parameters": [{ "$ref": "#/components/parameters/OrganizationId" }],
       "get": {
         "operationId": "listOrganizationRoles", "summary": "查询组织角色", "tags": ["组织角色"], "x-access-scope": "organization", "x-required-permission": "organization.roles.read", "security": [{ "sessionCookie": [] }],
+        "description": "返回当前组织可见的内置角色和已分配的组织角色。permissions 按名称列出该角色包含的当前产品可执行权限。只有内置组织管理员和普通成员角色可管理。主体须具有角色分配写权限，并拥有角色的全部权限。角色含当前产品不支持的权限时不可委派。其它可见角色只读。分页使用稳定排序，只接受 page 和 page_size，重复或未知参数返回 400。组织未选中或与路径不一致时返回 404。",
         "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PageSize" }],
         "responses": {
-          "200": { "description": "组织角色分页", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RolePage" }, "example": { "items": [{ "id": "role-member", "name": "普通成员", "grantable": true, "removable": true }, { "id": "role-admin", "name": "组织管理员", "grantable": true, "removable": true }], "pagination": { "page": 1, "page_size": 20, "total": 2, "total_pages": 1 } } } } },
+          "200": { "description": "组织角色分页", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RolePage" }, "example": { "items": [{ "id": "keylo-console-org-admin", "name": "organization_admin", "permissions": ["organization.audit.read", "organization.invitations.create", "organization.members.read", "organization.members.roles.read", "organization.members.roles.write", "organization.roles.read"], "grantable": true, "removable": true }, { "id": "keylo-console-org-member", "name": "organization_member", "permissions": [], "grantable": true, "removable": true }], "pagination": { "page": 1, "page_size": 20, "total": 2, "total_pages": 1 } } } } },
           "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" },
           "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" },
           "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
@@ -162,8 +164,9 @@
       "parameters": [{ "$ref": "#/components/parameters/OrganizationId" }, { "$ref": "#/components/parameters/MemberId" }],
       "get": {
         "operationId": "getMemberRoles", "summary": "读取成员角色和版本", "tags": ["组织角色"], "x-access-scope": "organization", "x-required-permission": "organization.members.roles.read", "security": [{ "sessionCookie": [] }],
+        "description": "核验当前组织、成员和读取权限。role_ids 仅包含可管理的已分配角色。protected_roles 包含当前主体可查看的受保护角色。has_protected_roles 表示存在任意受保护分配，隐藏角色不返回标识。强 ETag 绑定组织、成员和完整分配状态。不接受查询参数，未知参数返回 400。",
         "responses": {
-          "200": { "$ref": "#/components/responses/MemberRoles" }, "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "200": { "$ref": "#/components/responses/MemberRoles" }, "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" },
           "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" },
           "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
         }
@@ -171,9 +174,9 @@
       "put": {
         "operationId": "replaceMemberRoles", "summary": "更新成员角色", "tags": ["组织角色"], "x-access-scope": "organization", "x-required-permission": "organization.members.roles.write", "security": [{ "sessionCookie": [], "csrfToken": [] }],
         "parameters": [{ "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/StepUpProof" }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReplaceRolesRequest" }, "example": { "role_ids": ["role-member", "role-admin"] } } } },
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReplaceRolesRequest" }, "example": { "role_ids": ["keylo-console-org-admin", "keylo-console-org-member"] } } } },
         "responses": {
-          "200": { "description": "角色变更完成", "headers": { "ETag": { "required": true, "schema": { "type": "string" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberRoles" }, "example": { "member_id": "member-1", "role_ids": ["role-member", "role-admin"], "has_protected_roles": false, "protected_roles": [] } } } }, "400": { "$ref": "#/components/responses/InvalidInput" },
+          "200": { "description": "角色变更完成", "headers": { "ETag": { "required": true, "schema": { "type": "string", "pattern": "^\"[0-9a-f]{64}\"$" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberRoles" }, "example": { "member_id": "principal-1", "role_ids": ["keylo-console-org-admin", "keylo-console-org-member"], "has_protected_roles": false, "protected_roles": [] } } } }, "400": { "$ref": "#/components/responses/InvalidInput" },
           "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/NotFound" }, "409": { "$ref": "#/components/responses/Conflict" },
           "412": { "$ref": "#/components/responses/PreconditionFailed" }, "428": { "$ref": "#/components/responses/PreconditionRequired" },
@@ -230,14 +233,14 @@
       "TargetId": { "name": "target_id", "in": "query", "schema": { "type": "string", "minLength": 1 } },
       "From": { "name": "from", "in": "query", "description": "包含起始时间，使用 UTC。", "schema": { "type": "string", "format": "date-time" } },
       "To": { "name": "to", "in": "query", "description": "不包含结束时间，使用 UTC。", "schema": { "type": "string", "format": "date-time" } },
-      "IfMatch": { "name": "If-Match", "in": "header", "required": true, "description": "读取成员角色时返回的强 ETag。", "schema": { "type": "string", "minLength": 1 } },
+      "IfMatch": { "name": "If-Match", "in": "header", "required": true, "description": "读取成员角色时返回的单个强 ETag。不接受弱 ETag 或通配符。", "schema": { "type": "string", "pattern": "^\"[0-9a-f]{64}\"$" } },
       "IdempotencyKey": { "name": "Idempotency-Key", "in": "header", "required": true, "description": "客户端生成的业务操作 ID，重试时复用。", "schema": { "$ref": "#/components/schemas/OperationKey" } },
       "StepUpProof": { "name": "X-Step-Up-Proof", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1 } }
     },
     "responses": {
       "Session": { "description": "已验证的会话和当前组织权限。多组织尚未选择时不返回 active_organization_id。", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" }, "example": { "user": { "id": "user-1", "name": "管理员" }, "organizations": [{ "id": "org-1", "name": "组织一" }], "active_organization_id": "org-1", "permissions": [], "csrf_token": "<browser-csrf-token>" } } } },
       "SelectedSession": { "description": "组织已切换，返回该组织的当前权限和新防伪令牌", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SelectedSession" }, "example": { "user": { "id": "user-1", "name": "管理员" }, "organizations": [{ "id": "org-1", "name": "组织一" }], "active_organization_id": "org-1", "permissions": ["organization.members.read"], "csrf_token": "example-new-csrf" } } } },
-      "MemberRoles": { "description": "仅返回可见角色。role_ids 为当前主体可管理的已分配角色。不可管理的已有角色由服务端保留。ETag 覆盖完整角色集合。", "headers": { "ETag": { "required": true, "schema": { "type": "string" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberRoles" }, "example": { "member_id": "member-1", "role_ids": ["role-member"], "has_protected_roles": false, "protected_roles": [] } } } },
+      "MemberRoles": { "description": "仅返回可见角色。role_ids 为当前主体可管理的已分配角色。protected_roles 列出可见的受保护角色。has_protected_roles 表示存在任意受保护分配。不可管理的已有角色由服务端保留。强 ETag 覆盖组织、成员和完整分配状态。", "headers": { "ETag": { "required": true, "schema": { "type": "string", "pattern": "^\"[0-9a-f]{64}\"$" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberRoles" }, "example": { "member_id": "principal-1", "role_ids": ["keylo-console-org-member"], "has_protected_roles": false, "protected_roles": [] } } } },
       "InvalidInput": { "description": "输入无效", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "validation_failed", "message": "请检查输入。", "request_id": "req-1", "issues": [{ "path": ["role_ids"], "code": "invalid", "message": "角色无效。" }] } } } },
       "Unauthenticated": { "description": "会话或登录验证请求无效，请重新登录。", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "unauthenticated", "message": "请重新登录。", "request_id": "req-2" } } } },
       "InvalidCredentials": { "description": "账号或密码验证失败", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "invalid_credentials", "message": "账号或密码错误。", "request_id": "req-2" } } } },
@@ -342,11 +345,12 @@
         "page": { "type": "integer", "minimum": 1 }, "page_size": { "type": "integer", "minimum": 1, "maximum": 100 },
         "total": { "type": "integer", "minimum": 0 }, "total_pages": { "type": "integer", "minimum": 0 }
       } },
-      "Member": { "type": "object", "required": ["id", "user_id", "name", "status"], "properties": {
-        "id": { "type": "string" }, "user_id": { "type": "string" }, "name": { "type": "string" }, "status": { "type": "string", "enum": ["active", "disabled"] }
+      "Member": { "type": "object", "additionalProperties": false, "required": ["id", "user_id", "name", "status"], "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "本组织成员的 principal_id。" }, "user_id": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1, "description": "用户的 username。" }, "status": { "type": "string", "enum": ["active", "disabled"] }
       } },
-      "Role": { "type": "object", "required": ["id", "name", "grantable", "removable"], "properties": {
+      "Role": { "type": "object", "additionalProperties": false, "required": ["id", "name", "permissions", "grantable", "removable"], "properties": {
         "id": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1 },
+        "permissions": { "type": "array", "description": "该角色包含的当前产品可执行组织权限，按名称排序。其它权限不显示，含其它权限的角色不可委派。", "items": { "type": "string", "enum": ["organization.audit.read", "organization.invitations.create", "organization.members.read", "organization.members.roles.read", "organization.members.roles.write", "organization.roles.read"] }, "uniqueItems": true },
         "grantable": { "type": "boolean" }, "removable": { "type": "boolean" },
         "restriction_reason": { "type": "string", "minLength": 1 }
       } },
@@ -356,7 +360,7 @@
       "RolePage": { "type": "object", "required": ["items", "pagination"], "properties": {
         "items": { "type": "array", "items": { "$ref": "#/components/schemas/Role" } }, "pagination": { "$ref": "#/components/schemas/Pagination" }
       } },
-      "MemberRoles": { "type": "object", "required": ["member_id", "role_ids", "has_protected_roles", "protected_roles"], "properties": {
+      "MemberRoles": { "type": "object", "additionalProperties": false, "required": ["member_id", "role_ids", "has_protected_roles", "protected_roles"], "properties": {
         "member_id": { "type": "string" }, "role_ids": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
         "has_protected_roles": { "type": "boolean" }, "protected_roles": { "type": "array", "items": { "$ref": "#/components/schemas/Role" } }
       } },

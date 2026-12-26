@@ -68,4 +68,19 @@ Console 独立测试提交 `ee228d6d802903288344f12d993dfd17a388279d` 仅补强�
 
 此计划独立于[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)。T7 完整验收、K11 消费者迁移和生产部署仍按各自的验收条件及授权执行。四种运行模式描述能力配置。模块启用和主体授权必须分别检查。
 
+## 阶段 03 执行顺序
+
+先完成 Rust 的独立阶段，再开始 Console。新接口直接使用 `/api/v1`，不增加旧接口映射。各阶段完成验证后单独提交并推送。阶段 03 整体验收须另行记录两仓配对版本。
+
+| 阶段 | 范围和验收条件 |
+| --- | --- |
+| 03A | 实现成员列表、角色列表、成员角色三个只读接口。验证组织隔离、当前权限、分页、受保护分配和强 `ETag`。Console 使用同源 `/api/v1` 读取响应头。 |
+| 03B | 实现角色变更、操作回执和组织审计查询。验证最后管理员保护、复验、并发版本、幂等和审计原子写入。 |
+| 03C | 实现邀请和接受邀请。验证凭据交付、过期、重用、重复邀请和已有账号处理。 |
+| 03D | Console 直接接入上述接口。验证页面权限、组织切换、提交和结果未知时的恢复，并完成浏览器配对验收。 |
+
+03A 起先执行 `cargo test --locked --test keylo_console_api_spec` 和组织读取定向测试，再执行 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo check --locked --workspace --all-targets` 和 `cargo build --locked`。真实组织隔离与授权须在授权的隔离数据库中验证。未执行的环境检查须单独记录。后续阶段按新增行为补充测试和验收命令。
+
+阶段前回退基线为 Keylo `1680b39` 和 Console `1f82cb6`。失败时停止进入下一阶段，保留已提交数据和审计。回退前核查迁移与数据状态。新接口不转发至旧服务。
+
 规格检查使用 `cargo test --locked --test keylo_console_api_spec`。检查通过只证明规格文件和示例满足本地断言。真实接口、浏览器与联合部署须在对应阶段另外验收。OpenAPI 的 `x-implemented-operations` 列出已挂载操作；该列表不表示验收通过。

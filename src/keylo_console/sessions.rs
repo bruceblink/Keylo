@@ -1,6 +1,7 @@
 //! Browser sessions use native accounts and current organization memberships.
 
 use super::browser::{random_token, token_digest, BrowserState};
+use super::organization_policy::PRODUCT_PERMISSIONS;
 use crate::db;
 use anyhow::Result;
 use serde::Serialize;
@@ -175,21 +176,7 @@ pub(super) async fn view(
         .collect();
     let permissions = if let Some(org) = selected.filter(|_| organization_management) {
         db::set_tenant_context_for_organization(tx, principal, org).await?;
-        sqlx::query_scalar::<_, String>(
-            "SELECT DISTINCT p.name FROM organization_role_bindings b
-             JOIN roles r ON r.id = b.role_id AND r.scope = b.scope
-             JOIN role_permissions rp ON rp.role_id = r.id JOIN permissions p ON p.id = rp.permission_id
-             JOIN organization_memberships m ON m.organization_id = b.organization_id AND m.principal_id = b.principal_id
-             JOIN organizations o ON o.id = b.organization_id JOIN tenants t ON t.id = o.tenant_id
-             JOIN principals principal ON principal.id = b.principal_id JOIN users a ON a.id = principal.ref_id
-             WHERE b.principal_id = $1 AND b.organization_id = $2 AND r.scope = 'organization'
-               AND m.status = 'active' AND o.status = 'active' AND t.status = 'active'
-               AND principal.active AND principal.principal_type = 'user' AND a.active
-               AND (a.user_class = 'internal_employee' OR (a.user_class = 'external_customer' AND o.kind = 'customer'))
-               AND p.name IN ('organization.invitations.create', 'organization.members.read',
-                 'organization.roles.read', 'organization.members.roles.read',
-                 'organization.members.roles.write', 'organization.audit.read') ORDER BY p.name"
-        ).bind(principal).bind(org).fetch_all(&mut **tx).await?
+        organization_permissions(tx, principal, org).await?
     } else {
         Vec::new()
     };
@@ -202,6 +189,28 @@ pub(super) async fn view(
         active_organization_id: selected.map(str::to_owned),
         permissions,
     })
+}
+
+/// Read current product permissions only after selecting a verified tenant context.
+pub(super) async fn organization_permissions(
+    tx: &mut Transaction<'_, Postgres>,
+    principal: &str,
+    org: &str,
+) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar::<_, String>(
+            "SELECT DISTINCT p.name FROM organization_role_bindings b
+             JOIN roles r ON r.id = b.role_id AND r.scope = b.scope
+             JOIN role_permissions rp ON rp.role_id = r.id JOIN permissions p ON p.id = rp.permission_id
+             JOIN organization_memberships m ON m.organization_id = b.organization_id AND m.principal_id = b.principal_id
+             JOIN organizations o ON o.id = b.organization_id JOIN tenants t ON t.id = o.tenant_id
+             JOIN principals principal ON principal.id = b.principal_id JOIN users a ON a.id = principal.ref_id
+             WHERE b.principal_id = $1 AND b.organization_id = $2 AND r.scope = 'organization'
+               AND r.assignable_to IN ('user', 'all')
+               AND m.status = 'active' AND o.status = 'active' AND t.status = 'active'
+               AND principal.active AND principal.principal_type = 'user' AND a.active
+               AND (a.user_class = 'internal_employee' OR (a.user_class = 'external_customer' AND o.kind = 'customer'))
+               AND p.name = ANY($3) ORDER BY p.name"
+        ).bind(principal).bind(org).bind(PRODUCT_PERMISSIONS).fetch_all(&mut **tx).await?)
 }
 
 pub(super) struct IssuedSession {

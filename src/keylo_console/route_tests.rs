@@ -138,7 +138,7 @@ fn product_registry_matches_every_implemented_openapi_operation() {
 }
 
 #[test]
-fn product_methods_are_available_in_each_valid_mode() {
+fn product_routes_follow_mode_and_use_real_path_segments() {
     use crate::{config::KeyloMode, middleware::mode::route_enabled_for_method};
     use axum::http::Method;
 
@@ -151,7 +151,28 @@ fn product_methods_are_available_in_each_valid_mode() {
         for route in PRODUCT_ROUTES {
             let method =
                 Method::from_bytes(route.method.as_str().to_uppercase().as_bytes()).unwrap();
-            assert!(route_enabled_for_method(&mode, &method, route.path));
+            let path = route
+                .path
+                .replace("{organization_id}", "org-1")
+                .replace("{member_id}", "principal-1");
+            let organization_read = matches!(
+                route.id,
+                "listOrganizationMembers" | "listOrganizationRoles" | "getMemberRoles"
+            );
+            let expected = !organization_read
+                || matches!(mode, KeyloMode::StandaloneAdmin | KeyloMode::SaasPlatform);
+            assert_eq!(
+                route_enabled_for_method(&mode, &method, &path),
+                expected,
+                "{mode:?}: {path}"
+            );
+            if organization_read && matches!(mode, KeyloMode::StandalonePki) {
+                assert!(!route_enabled_for_method(
+                    &mode,
+                    &method,
+                    &format!("{path}/extra")
+                ));
+            }
         }
     }
     assert!(!route_enabled_for_method(
@@ -164,6 +185,35 @@ fn product_methods_are_available_in_each_valid_mode() {
         &Method::GET,
         "/api/v1/session"
     ));
+}
+
+#[tokio::test]
+async fn disabled_organization_routes_return_product_error() {
+    use crate::config::KeyloMode;
+    for mode in [KeyloMode::StandaloneIam, KeyloMode::StandalonePki] {
+        let mut config = crate::startup::tests::test_config();
+        config.mode = mode;
+        let app = crate::startup::init_app_router_with_config(config);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/organizations/org-1/members/principal-1/roles")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let request_id = response.headers()["x-request-id"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let error: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(error["code"], "not_found");
+        assert_eq!(error["request_id"], request_id);
+    }
 }
 
 #[tokio::test]
@@ -239,6 +289,23 @@ async fn session_routes_reject_missing_browser_credentials() {
             .await
             .unwrap();
         assert_eq!(response.status(), expected, "{method} {path}");
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert!(response.headers().contains_key("x-request-id"));
+    }
+}
+
+#[tokio::test]
+async fn organization_reads_require_a_browser_session() {
+    for path in [
+        "/api/v1/organizations/org-1/members",
+        "/api/v1/organizations/org-1/roles",
+        "/api/v1/organizations/org-1/members/principal-1/roles",
+    ] {
+        let response = router()
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
         assert_eq!(response.headers()["cache-control"], "no-store");
         assert!(response.headers().contains_key("x-request-id"));
     }

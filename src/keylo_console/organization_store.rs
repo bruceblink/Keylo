@@ -1,0 +1,169 @@
+//! Organization reads share one authenticated, tenant-scoped transaction.
+
+use super::{
+    organization_pagination::{Page, PageResult},
+    organization_policy::{
+        assignment_view, role_view, AssignmentView, RolePolicy, RoleRecord, RoleView,
+    },
+    sessions,
+};
+use crate::db;
+use anyhow::Result;
+use serde::Serialize;
+use sqlx::{PgPool, Postgres, Transaction};
+
+pub(super) enum AccessError {
+    Unauthenticated,
+    NotFound,
+    Forbidden,
+}
+
+pub(super) struct OrganizationAccess<'a> {
+    tx: Transaction<'a, Postgres>,
+    organization: String,
+    pub policy: RolePolicy,
+}
+
+/// Verify the live session and selected organization before selecting tenant scope.
+/// Repeatable reads keep each page's count, rows and permissions consistent.
+pub(super) async fn authorize<'a>(
+    pool: &'a PgPool,
+    token: &str,
+    organization: &str,
+    permission: &str,
+) -> Result<Result<OrganizationAccess<'a>, AccessError>> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await?;
+    db::set_global_scope(&mut tx).await?;
+    let Some(session) = sessions::lookup_session(&mut tx, token, false).await? else {
+        return Ok(Err(AccessError::Unauthenticated));
+    };
+    if session.organization_id.as_deref() != Some(organization) {
+        return Ok(Err(AccessError::NotFound));
+    }
+    db::set_tenant_context_for_organization(&mut tx, &session.principal_id, organization).await?;
+    let permissions =
+        sessions::organization_permissions(&mut tx, &session.principal_id, organization).await?;
+    let policy = RolePolicy::new(permissions.into_iter().collect());
+    if !policy.allows(permission) {
+        return Ok(Err(AccessError::Forbidden));
+    }
+    Ok(Ok(OrganizationAccess {
+        tx,
+        organization: organization.into(),
+        policy,
+    }))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub(super) struct MemberView {
+    id: String,
+    user_id: String,
+    name: String,
+    status: String,
+}
+
+// Members are human accounts. Removed memberships are no longer visible.
+const MEMBERS_FROM: &str = "FROM organization_memberships m
+    JOIN organizations o ON o.id = m.organization_id
+    JOIN principals p ON p.id = m.principal_id AND p.principal_type = 'user'
+    JOIN users a ON a.id = p.ref_id
+    WHERE m.organization_id = $1 AND m.status <> 'removed'";
+
+const ROLE_FIELDS: &str = "r.id, r.name, r.assignable_to, r.system, r.version,
+    ARRAY(SELECT p.name FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+          WHERE rp.role_id = r.id ORDER BY p.name) AS permissions";
+
+// Role definitions are global. Only built-ins and roles bound in this organization
+// can be shown, and only human-applicable roles appear in the role list.
+const VISIBLE_ROLES_FROM: &str = "FROM roles r WHERE r.scope = 'organization'
+    AND r.assignable_to IN ('user', 'all')
+    AND (r.id IN ('keylo-console-org-admin', 'keylo-console-org-member')
+         OR EXISTS (SELECT 1 FROM organization_role_bindings b
+                    WHERE b.organization_id = $1 AND b.role_id = r.id))";
+
+impl OrganizationAccess<'_> {
+    pub async fn members(&mut self, page: Page) -> Result<PageResult<MemberView>> {
+        let count_query = format!("SELECT COUNT(*) {MEMBERS_FROM}");
+        let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count_query))
+            .bind(&self.organization)
+            .fetch_one(&mut *self.tx)
+            .await?;
+        let query = format!(
+            "SELECT p.id, a.id AS user_id, a.username AS name,
+            CASE WHEN m.status = 'active' AND p.active AND a.active
+                  AND (a.user_class = 'internal_employee'
+                       OR (a.user_class = 'external_customer' AND o.kind = 'customer'))
+                 THEN 'active' ELSE 'disabled' END AS status
+            {MEMBERS_FROM} ORDER BY p.id LIMIT $3 OFFSET $2"
+        );
+        let items = sqlx::query_as(sqlx::AssertSqlSafe(query))
+            .bind(&self.organization)
+            .bind(page.offset())
+            .bind(i64::from(page.size))
+            .fetch_all(&mut *self.tx)
+            .await?;
+        Ok(PageResult {
+            items,
+            pagination: page.pagination(total as u64),
+        })
+    }
+
+    pub async fn roles(&mut self, page: Page) -> Result<PageResult<RoleView>> {
+        let count_query = format!("SELECT COUNT(*) {VISIBLE_ROLES_FROM}");
+        let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count_query))
+            .bind(&self.organization)
+            .fetch_one(&mut *self.tx)
+            .await?;
+        let query = format!(
+            "SELECT {ROLE_FIELDS} {VISIBLE_ROLES_FROM}
+            ORDER BY r.name, r.id LIMIT $3 OFFSET $2"
+        );
+        let records: Vec<RoleRecord> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+            .bind(&self.organization)
+            .bind(page.offset())
+            .bind(i64::from(page.size))
+            .fetch_all(&mut *self.tx)
+            .await?;
+        let items = records
+            .iter()
+            .filter_map(|role| role_view(role, &self.policy))
+            .collect();
+        Ok(PageResult {
+            items,
+            pagination: page.pagination(total as u64),
+        })
+    }
+
+    pub async fn member_roles(&mut self, member: &str) -> Result<Option<AssignmentView>> {
+        let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT EXISTS (SELECT 1 {MEMBERS_FROM} AND p.id = $2)"
+        )))
+        .bind(&self.organization)
+        .bind(member)
+        .fetch_one(&mut *self.tx)
+        .await?;
+        if !exists {
+            return Ok(None);
+        }
+        // Read all bindings, including roles hidden from this caller, for the ETag.
+        let query = format!(
+            "SELECT {ROLE_FIELDS} FROM organization_role_bindings b
+            JOIN roles r ON r.id = b.role_id AND r.scope = b.scope
+            WHERE b.organization_id = $1 AND b.principal_id = $2 ORDER BY r.id"
+        );
+        let roles: Vec<RoleRecord> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+            .bind(&self.organization)
+            .bind(member)
+            .fetch_all(&mut *self.tx)
+            .await?;
+        Ok(Some(assignment_view(
+            &self.organization,
+            member,
+            &roles,
+            &self.policy,
+        )))
+    }
+}

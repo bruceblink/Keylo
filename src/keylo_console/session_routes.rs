@@ -43,7 +43,7 @@ struct SessionResponse {
     csrf_token: String,
 }
 
-fn organization_management(state: &AppState) -> bool {
+pub(super) fn organization_management(state: &AppState) -> bool {
     state
         .config
         .mode
@@ -52,7 +52,7 @@ fn organization_management(state: &AppState) -> bool {
         .is_some_and(|module| module.state == ModeModuleState::Enabled)
 }
 
-fn browser_state(state: &AppState, headers: &HeaderMap) -> Option<BrowserState> {
+pub(super) fn browser_state(state: &AppState, headers: &HeaderMap) -> Option<BrowserState> {
     let encoded = browser::cookie(headers, browser::SESSION_COOKIE)
         .ok()
         .flatten()?;
@@ -60,7 +60,7 @@ fn browser_state(state: &AppState, headers: &HeaderMap) -> Option<BrowserState> 
         .open(encoded, chrono::Utc::now().timestamp())
 }
 
-fn unauthenticated(id: &RequestId) -> Response {
+pub(super) fn unauthenticated(id: &RequestId) -> Response {
     routes::error(
         id,
         StatusCode::UNAUTHORIZED,

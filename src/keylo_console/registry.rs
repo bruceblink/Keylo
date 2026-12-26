@@ -42,6 +42,18 @@ pub enum BrowserBoundary {
     LoginVerification,
     StepUp,
     OrganizationSelection,
+    OrganizationMembers,
+    OrganizationRoles,
+    MemberRoles,
+}
+
+impl BrowserBoundary {
+    pub fn requires_organization_management(self) -> bool {
+        matches!(
+            self,
+            Self::OrganizationMembers | Self::OrganizationRoles | Self::MemberRoles
+        )
+    }
 }
 
 pub struct ProductRoute {
@@ -99,5 +111,23 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         path: "/api/v1/session/organization",
         method: ProductMethod::Put,
         boundary: BrowserBoundary::OrganizationSelection,
+    },
+    ProductRoute {
+        id: "listOrganizationMembers",
+        path: "/api/v1/organizations/{organization_id}/members",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::OrganizationMembers,
+    },
+    ProductRoute {
+        id: "listOrganizationRoles",
+        path: "/api/v1/organizations/{organization_id}/roles",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::OrganizationRoles,
+    },
+    ProductRoute {
+        id: "getMemberRoles",
+        path: "/api/v1/organizations/{organization_id}/members/{member_id}/roles",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::MemberRoles,
     },
 ];
