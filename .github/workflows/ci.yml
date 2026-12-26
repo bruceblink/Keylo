@@ -355,6 +355,30 @@ jobs:
         "$RUNNER_TEMP/keylo-compose-venv/bin/python" -m pip install cryptography
         "$RUNNER_TEMP/keylo-compose-venv/bin/python" scripts/check_production_compose.py --image keylo-ci:compose-check
 
+    - name: Set up Node.js for bundled browser checks
+      uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+
+    - name: Install bundled browser check dependencies
+      working-directory: web
+      timeout-minutes: 5
+      run: |
+        npm ci
+        npx playwright install --with-deps chromium
+
+    - name: Test real browsers against the bundled image
+      timeout-minutes: 15
+      shell: bash
+      run: |
+        set -euo pipefail
+        for mode in standalone-admin standalone-iam saas-platform standalone-pki; do
+          npm --prefix web run test:e2e:real -- --bundled-image keylo-ci:bundled-check --mode "$mode"
+        done
+        npm --prefix web run test:e2e:real -- --bundled-image keylo-ci:bundled-check --passkey
+
   security-audit:
     name: Security Audit
     outputs:
