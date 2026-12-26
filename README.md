@@ -1,4 +1,4 @@
-# Keylo
+# <img src="web/src/assets/keylo-mark.png" width="48" height="48" alt="Keylo"> Keylo
 
 > **Platform 3.0 研发方向（2026-12-21）：** Keylo 是全新设计的统一身份、访问与信任平台，目标包括标准 IAM、RBAC + ABAC、SaaS 多租户、逐 API 授权、TLS/mTLS、工作负载身份和可独立启用的私有 PKI/CA 管理；可接入外部 CA。不实现 Keystone 历史接口兼容层。v3.0.0-rc.2 已通过预发布验收，新增信任能力仍是设计目标；ForgeLab 接入延后。[总体架构](docs/design/KEYLO_PLATFORM_3_ARCHITECTURE.md) · [身份与信任架构](docs/design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md) · [新增研发计划](docs/plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md) · [历史迁移计划](docs/plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)。以下功能及部署说明须按实际版本核对。
 
@@ -7,6 +7,7 @@
 快速上手建议：
 
 * 文档导航见 [docs/README.md](docs/README.md)
+* Keylo Console 管理台接入见[统一开发计划](docs/plans/08-keylo-console-integration.md)、[后端接口设计](docs/design/01-keylo-console-api.md)和 [OpenAPI](docs/design/keylo.openapi.json)。目标接口尚未挂载。
 * 完整使用步骤见 [docs/guides/END_TO_END_QUICKSTART.md](docs/guides/END_TO_END_QUICKSTART.md)
 * 完整接口定义见 [docs/reference/API_REFERENCE.md](docs/reference/API_REFERENCE.md)
 * 主线设计与能力边界见 [docs/design/KEYLO_DEVELOPMENT_BLUEPRINT.md](docs/design/KEYLO_DEVELOPMENT_BLUEPRINT.md)

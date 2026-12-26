@@ -1,5 +1,7 @@
 # 开发计划入口
 
+- [Keylo Console 统一开发计划](08-keylo-console-integration.md)记录双仓接口、实施顺序与验收范围。
+
 ## 当前执行状态（源码 `23ae3c6`）
 
 提交 [`7b6aaee`](https://github.com/bruceblink/Keylo/commit/7b6aaee960128c91f2d3478cd0ba881e7ce01d57) 的跨集群恢复后真实 Keylo 登录、组织隔离、写入审计和重启持久化通过本机验收。提交 [`87cfe5a`](https://github.com/bruceblink/Keylo/commit/87cfe5a7799d839861913e9eb2c25c795fee82e2) 增加私有 CA 证书库存接口。提交 [`1adc678`](https://github.com/bruceblink/Keylo/commit/1adc67885f7809e66ed57a6e23166327cba7459e) 修复外部 ACME 签发结果恢复。提交 [`23ae3c6`](https://github.com/bruceblink/Keylo/commit/23ae3c6ec53e366aacbcece982133b8537528233) 的证书库存界面和真实权限专项通过。证据与限制见[验收矩阵 §7.50–7.54](07-t7-product-acceptance-matrix.md#750-跨集群恢复后的真实应用验收)。完整 T7 和生产验收仍未完成。

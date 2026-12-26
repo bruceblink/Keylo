@@ -4,14 +4,18 @@
 
 ## 当前主线
 
+- [Keylo Console 后端接口设计](design/01-keylo-console-api.md)与[产品 API OpenAPI](design/keylo.openapi.json)记录尚未挂载的目标接口。
+- [Keylo 产品领域设计](design/02-keylo-product-domains.md)说明管理任务和权限边界。
+- [Keylo Console 统一开发计划](plans/08-keylo-console-integration.md)
+
 - [Keylo Platform 3.0 总体架构设计规范](design/KEYLO_PLATFORM_3_ARCHITECTURE.md)
 - [Keylo 统一身份、访问与信任架构规范](design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)
 - [Keylo T0 安全架构与可复现基线](design/KEYLO_T0_BASELINE.md)：源码盘点、威胁模型和 T0 退出条件；不代表新功能已实现。
 - [Keylo T0 依赖候选审查矩阵](design/KEYLO_T0_DEPENDENCY_REVIEW.md)：锁定依赖、许可证字段和 TLS/PKI 候选边界；不代表候选已选择。
-- [Keylo 统一身份、访问与信任开发计划](plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)：T0–T7 后续设计路线，当前全部待开始。
+- [Keylo 统一身份、访问与信任开发计划](plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)：T0–T7 研发路线，阶段状态见[线性阶段验收状态](plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 - [Keylo 与 Keystone Phoenix 合并迁移开发计划](plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)：历史 K0–K11 验收与独立迁移边界。
 
-后续研发设计以总体架构、身份与信任架构及 T0–T7 为准；当前线性阶段仍为 K10，须先完成 K10 退出审计。既有主线文件保留已实现能力和验收记录，现行部署文档继续适用。
+身份与信任研发进度见[线性阶段验收状态](plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md)。当前 T7 完整验收及生产部署仍待完成，K11 需独立授权。Keylo Console 接入按独立计划推进。既有主线文件保留已实现能力和验收记录，现行部署文档继续适用。
 
 ### 设计与开发计划
 

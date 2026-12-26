@@ -5,6 +5,8 @@
 
 ## 1. 产品与约束
 
+Keylo Console 管理台通过 `/api/v1` 产品 API 操作业务数据。接口设计覆盖初始化、会话、组织成员角色和审计。目标接口尚未挂载。接口约定见[管理 API 设计](01-keylo-console-api.md)与 [OpenAPI](keylo.openapi.json)，分阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+
 Keylo 是唯一长期产品研发主线：Unified Identity, Access and Trust Platform（统一身份、访问与信任平台）。以全新产品设计为基线，吸收有价值的企业管理能力，不兼容 Keystone 历史接口或界面。标准 IAM 协议独立演进；新增 TLS/mTLS、工作负载身份和私有 PKI 作为原生能力，允许独立启用或使用外部 CA。单应用、单镜像、模块化单体；Rust/Axum/Tokio/Tower/SQLx、PostgreSQL、React/TypeScript/Vite、Governor、Moka、Tracing/Prometheus。默认 `backend` 单镜像只含后端，可选 `bundled` 单镜像包含前端静态资源，生产运行时不依赖 Node.js 或独立前端服务。详细部署方式见[部署手册](../operations/DEPLOYMENT.md)。PostgreSQL 是唯一强制外部应用依赖；不使用 Redis，迁移期间旧版仍按既有部署规范运行。默认单实例，支持同一镜像多实例；不要求会话黏性。部署复杂度、可靠性和可维护性优先于未经验证的吞吐量目标。
 
 ### 1.1 功能模式与部署拓扑
@@ -65,6 +67,6 @@ TLS 保护每个网络 hop；严格 mTLS 验证客户端持钥身份及服务端
 
 单实例无 Redis 真实生产 Compose；双实例跨节点登录/刷新/注销、OAuth 竞争、MFA 限流、撤销、密钥轮换、通知丢失和崩溃恢复；多租户/RLS 对抗；真实 OIDC 浏览器与 SDK；角色/ABAC 固定向量；API 目录全覆盖；任务故障；备份还原、升级/回滚。性能使用相同资源、数据和负载对照现有基线，报告 p50/p95/p99、吞吐、连接池等待、数据库锁/写入、CPU/内存、故障拒绝率；阈值在实现前冻结，不将设计目标当测试结果。
 遵循现行 Release 门禁，准备提交通过 CI 后才创建 Tag；核验镜像 digest、烟测、签名、SBOM、provenance 与 GitHub Release。历史候选 3.0.0-rc.1 不构成发布授权。规范优先于旧路线的新增功能安排，现有安全承诺和已发行运维文档继续有效直至替代验收。
-2026-12-21：K10 的 rc.2 发布验收作为历史基线；唯一新增研发顺序为[身份与信任开发计划](../plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md) T0–T7。K11 真实消费者迁移保持未启动及独立授权，ForgeLab defer，不阻塞新增产品研发。
+2026-12-21：K10 的 rc.2 发布验收作为历史基线。身份与信任研发按[身份与信任开发计划](../plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md) T0–T7 推进，当前状态见[线性阶段验收状态](../plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md)。K11 真实消费者迁移保持未启动及独立授权，ForgeLab defer。Keylo Console 接入使用独立的[七阶段计划](../plans/08-keylo-console-integration.md)，不改变 T7 或 K11 的验收与授权要求。
 
 关联：[合并迁移开发计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)、[既有能力边界](KEYLO_DEVELOPMENT_BLUEPRINT.md)、[现行 API](../reference/API_REFERENCE.md)、[Release 规范](../operations/RELEASE_POLICY.md)。
