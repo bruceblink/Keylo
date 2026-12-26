@@ -13,6 +13,7 @@ mod audit;
 pub mod browser;
 mod business_request;
 mod business_write;
+mod dashboard;
 mod dictionary;
 mod dictionary_job_claim;
 mod dictionary_job_import;

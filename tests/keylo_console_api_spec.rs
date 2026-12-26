@@ -212,10 +212,36 @@ mod session_contract;
 mod workbench_contract;
 
 #[test]
+fn dashboard_contract_has_bounded_ranges_and_no_user_details() {
+    let spec = specification();
+    let operation = &spec["paths"]["/organizations/{organization_id}/dashboard/metrics"]["get"];
+    assert_eq!(
+        operation["x-required-permission"],
+        "organization.audit.read"
+    );
+    assert_eq!(
+        operation["parameters"][0]["schema"]["enum"],
+        serde_json::json!(["7d", "30d", "13w"])
+    );
+    assert_eq!(operation["parameters"][0]["schema"]["default"], "30d");
+    let schema = &operation["responses"]["200"]["content"]["application/json"]["schema"];
+    assert_eq!(
+        schema["$ref"],
+        "#/components/schemas/OrganizationDashboardMetrics"
+    );
+    let counts = &spec["components"]["schemas"]["DashboardAuditCounts"];
+    let mut value =
+        serde_json::json!({"total": 0, "success": 0, "failed": 0, "denied": 0, "system": 0});
+    assert!(matches_schema(&spec, counts, &value));
+    value["actor_id"] = serde_json::json!("private");
+    assert!(!matches_schema(&spec, counts, &value));
+}
+
+#[test]
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.6.0");
+    assert_eq!(spec["info"]["version"], "1.7.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -268,6 +294,7 @@ fn product_operations_have_one_route_and_explicit_access() {
             "listPublishedOrganizationAnnouncements",
             "getWorkbench",
             "getOrganizationWorkbench",
+            "getOrganizationDashboardMetrics",
             "listOrganizationFiles",
             "createOrganizationFile",
             "getOrganizationFile",

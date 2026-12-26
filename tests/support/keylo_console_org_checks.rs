@@ -429,7 +429,21 @@ pub(crate) async fn check_permissions(f: &OrganizationFixture) -> Result<()> {
             && item_by_id(items, MEMBER_ROLE)?["grantable"] == true,
         "delegation exceeds actor permissions"
     );
+    let dashboard = super::dashboard::path(&f.organization);
+    set_permissions(f, &["organization.members.read"]).await?;
+    http::expect(
+        &f.browser.get(&f.router, &dashboard).await?,
+        403,
+        Some("permission_denied"),
+    )?;
+    set_permissions(f, &["organization.audit.read"]).await?;
+    http::expect(&f.browser.get(&f.router, &dashboard).await?, 200, None)?;
     set_permissions(f, &[]).await?;
+    http::expect(
+        &f.browser.get(&f.router, &dashboard).await?,
+        403,
+        Some("permission_denied"),
+    )?;
     for path in &paths {
         http::expect(
             &f.browser.get(&f.router, path).await?,

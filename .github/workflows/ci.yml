@@ -234,6 +234,17 @@ jobs:
         time cargo test --locked --test k1_postgres_role_boundary -- --ignored --test-threads=1 --nocapture
         python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-k1_postgres_role_boundary
 
+    - name: Run Console organization PostgreSQL acceptance
+      shell: bash
+      run: |
+        set -euo pipefail
+        source "$RUNNER_TEMP/keylo-coverage-env.sh"
+        # The existing fixture creates disposable databases and restricted RLS roles.
+        cargo test --locked --test keylo_console_organization organization_reads_acceptance \
+          -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-organization.log"
+        grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-organization.log"
+        python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-console-organization
+
     - name: Code Coverage
       shell: bash
       run: |

@@ -195,6 +195,7 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                     | "getOperation"
                     | "getWorkbench"
                     | "getOrganizationWorkbench"
+                    | "getOrganizationDashboardMetrics"
                     | "listPlatformAuditEvents"
                     | "listPlatformDictionaries"
                     | "createPlatformDictionary"
