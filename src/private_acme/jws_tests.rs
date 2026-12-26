@@ -319,3 +319,102 @@ impl Drop for TestKeyDirectory {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+// RFC 7518 section 6.2.1 requires full-length EC coordinates, including
+// significant leading zero octets. Fixed synthetic scalars produce those
+// points deterministically; they are never used outside this test.
+#[cfg(unix)]
+#[test]
+fn revoke_cert_accepts_fixed_width_ec_coordinates_with_leading_zero() {
+    use p256::pkcs8::EncodePrivateKey;
+
+    for (algorithm, scalar, width, field) in [
+        (Algorithm::ES256, 43u16, 32, "y"),
+        (Algorithm::ES256, 379u16, 32, "x"),
+        (Algorithm::ES384, 176u16, 48, "y"),
+        (Algorithm::ES384, 197u16, 48, "x"),
+    ] {
+        let der = match algorithm {
+            Algorithm::ES256 => {
+                let mut bytes = [0; 32];
+                bytes[30..].copy_from_slice(&scalar.to_be_bytes());
+                p256::SecretKey::from_slice(&bytes)
+                    .unwrap()
+                    .to_pkcs8_der()
+                    .unwrap()
+            }
+            Algorithm::ES384 => {
+                let mut bytes = [0; 48];
+                bytes[46..].copy_from_slice(&scalar.to_be_bytes());
+                p384::SecretKey::from_slice(&bytes)
+                    .unwrap()
+                    .to_pkcs8_der()
+                    .unwrap()
+            }
+            _ => unreachable!(),
+        };
+        let der = der.as_bytes();
+        let private = EncodingKey::from_ec_der(der);
+        let public = Jwk::from_encoding_key(&private, algorithm).unwrap();
+        let json = serde_json::to_value(&public).unwrap();
+        let coordinate = URL_SAFE_NO_PAD
+            .decode(json[field].as_str().unwrap())
+            .unwrap();
+        assert_eq!(coordinate.len(), width);
+        assert_eq!(coordinate[0], 0);
+        let header = |jwk| json!({"alg": format!("{algorithm:?}"),"jwk":jwk,"nonce":"fixed","url":"https://localhost/acme/revoke-cert"});
+        let body = signed_jws(&private, &header(json.clone()), b"{}", algorithm);
+        let parsed = parse_acme_revoke_cert_jws(&body).expect("valid fixed-width EC coordinates");
+        assert_eq!(verify_acme_jws_payload(&parsed, &public).unwrap(), b"{}");
+        let certificate_der = fixed_ec_certificate(der);
+        let (_, certificate) =
+            x509_parser::certificate::X509Certificate::from_der(&certificate_der).unwrap();
+        verify_certificate_jwk_matches_spki(&public, &certificate)
+            .expect("same fixed-width EC point");
+        let mut truncated = json.clone();
+        truncated[field] = json!(URL_SAFE_NO_PAD.encode(&coordinate[1..]));
+        assert!(matches!(
+            parse_acme_revoke_cert_jws(&signed_jws(&private, &header(truncated), b"{}", algorithm)),
+            Err(AcmeJwsError::BadPublicKey)
+        ));
+        let mut padded = json;
+        padded[field] = json!(URL_SAFE_NO_PAD.encode([&[0], &coordinate[..]].concat()));
+        assert!(matches!(
+            parse_acme_revoke_cert_jws(&signed_jws(&private, &header(padded), b"{}", algorithm)),
+            Err(AcmeJwsError::BadPublicKey)
+        ));
+    }
+}
+
+#[cfg(unix)]
+fn fixed_ec_certificate(der: &[u8]) -> Vec<u8> {
+    use std::{fs::OpenOptions, io::Write, os::unix::fs::OpenOptionsExt, process::Command};
+    let directory = TestKeyDirectory::new();
+    let path = directory.0.join("fixed-test-key.der");
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .unwrap()
+        .write_all(der)
+        .unwrap();
+    let certificate = Command::new("openssl")
+        .args(["req", "-x509", "-new", "-keyform", "DER", "-key"])
+        .arg(&path)
+        .args([
+            "-outform",
+            "DER",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=Keylo fixed EC coordinate test",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        certificate.status.success(),
+        "synthetic certificate generation failed"
+    );
+    certificate.stdout
+}
