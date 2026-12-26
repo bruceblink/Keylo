@@ -187,6 +187,7 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                     | "downloadOrganizationFile"
                     | "acceptInvitation"
                     | "listOrganizationMembers"
+                    | "getOrganizationMember"
                     | "listOrganizationRoles"
                     | "getMemberRoles"
                     | "replaceMemberRoles"

@@ -78,6 +78,11 @@ const MEMBERS_FROM: &str = "FROM organization_memberships m
 const ACTIVE_MEMBER: &str = "m.status = 'active' AND p.active AND a.active
     AND (a.user_class = 'internal_employee' OR (a.user_class = 'external_customer' AND o.kind = 'customer'))";
 
+/// Keep list and detail projections identical; never select the account record.
+fn member_fields() -> String {
+    format!("p.id, a.id AS user_id, a.username AS name, CASE WHEN {ACTIVE_MEMBER} THEN 'active' ELSE 'disabled' END AS status")
+}
+
 pub(super) async fn active_member_count(
     tx: &mut Transaction<'_, Postgres>,
     org: &str,
@@ -109,10 +114,8 @@ impl OrganizationAccess<'_> {
             .fetch_one(&mut *self.tx)
             .await?;
         let query = format!(
-            "SELECT p.id, a.id AS user_id, a.username AS name,
-            CASE WHEN {ACTIVE_MEMBER}
-                 THEN 'active' ELSE 'disabled' END AS status
-            {MEMBERS_FROM} ORDER BY p.id LIMIT $3 OFFSET $2"
+            "SELECT {} {MEMBERS_FROM} ORDER BY p.id LIMIT $3 OFFSET $2",
+            member_fields()
         );
         let items = sqlx::query_as(sqlx::AssertSqlSafe(query))
             .bind(&self.organization)
@@ -124,6 +127,15 @@ impl OrganizationAccess<'_> {
             items,
             pagination: page.pagination(total as u64),
         })
+    }
+
+    pub async fn member(&mut self, member: &str) -> Result<Option<MemberView>> {
+        let query = format!("SELECT {} {MEMBERS_FROM} AND p.id = $2", member_fields());
+        Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
+            .bind(&self.organization)
+            .bind(member)
+            .fetch_optional(&mut *self.tx)
+            .await?)
     }
 
     pub async fn roles(&mut self, page: Page) -> Result<PageResult<RoleView>> {

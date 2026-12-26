@@ -34,6 +34,7 @@ pub(crate) async fn check_shapes_and_pagination(f: &OrganizationFixture) -> Resu
         item_by_id(items, &f.disabled)?["status"] == "disabled",
         "suspended member is not disabled"
     );
+    check_member_detail(f, items).await?;
     let roles = f.browser.get(&f.router, &f.roles_path()).await?;
     http::expect(&roles, 200, None)?;
     let items = array(&roles.body["items"])?;
@@ -133,8 +134,72 @@ async fn check_pagination(f: &OrganizationFixture, path: &str, full: &Value) -> 
     Ok(())
 }
 
+fn member_path(f: &OrganizationFixture) -> String {
+    format!("{}/{}", f.members_path(), f.target)
+}
+
+/// Detail must be the exact same safe projection and scope as the list.
+async fn check_member_detail(f: &OrganizationFixture, items: &[Value]) -> Result<()> {
+    for member in [&f.target, &f.disabled] {
+        let reply = f
+            .browser
+            .get(&f.router, &format!("{}/{}", f.members_path(), member))
+            .await?;
+        http::expect(&reply, 200, None)?;
+        ensure!(
+            reply.body == *item_by_id(items, member)?,
+            "member detail must equal the visible list projection"
+        );
+        ensure!(
+            reply.body.as_object().is_some_and(|o| o.len() == 4),
+            "unexpected member fields"
+        );
+    }
+    for member in [
+        &f.foreign_member,
+        &f.target_user,
+        &String::from("no-such-member"),
+    ] {
+        http::expect(
+            &f.browser
+                .get(&f.router, &format!("{}/{}", f.members_path(), member))
+                .await?,
+            404,
+            Some("not_found"),
+        )?;
+    }
+    http::expect(
+        &f.browser
+            .get(&f.router, &format!("{}?unknown=1", member_path(f)))
+            .await?,
+        400,
+        Some("validation_failed"),
+    )?;
+    sqlx::query("UPDATE organization_memberships SET status = 'removed' WHERE organization_id = $1 AND principal_id = $2")
+        .bind(&f.organization).bind(&f.target).execute(&f.admin).await?;
+    http::expect(
+        &f.browser.get(&f.router, &member_path(f)).await?,
+        404,
+        Some("not_found"),
+    )?;
+    let list = f.browser.get(&f.router, &f.members_path()).await?;
+    http::expect(&list, 200, None)?;
+    ensure!(
+        list.body["pagination"]["total"] == 2 && array(&list.body["items"])?.len() == 2,
+        "removed member remains in the list or total"
+    );
+    sqlx::query("UPDATE organization_memberships SET status = 'active' WHERE organization_id = $1 AND principal_id = $2")
+        .bind(&f.organization).bind(&f.target).execute(&f.admin).await?;
+    Ok(())
+}
+
 pub(crate) async fn check_boundaries(f: &OrganizationFixture) -> Result<()> {
-    let paths = [f.members_path(), f.roles_path(), f.member_roles_path()];
+    let paths = [
+        f.members_path(),
+        f.roles_path(),
+        f.member_roles_path(),
+        member_path(f),
+    ];
     for path in &paths {
         http::expect(
             &http::anonymous_get(&f.router, path).await?,
@@ -170,6 +235,7 @@ pub(crate) async fn check_boundaries(f: &OrganizationFixture) -> Result<()> {
             "members".to_owned(),
             "roles".to_owned(),
             format!("members/{}/roles", f.target),
+            format!("members/{}", f.target),
         ] {
             let path = format!("/api/v1/organizations/{org}/{suffix}");
             http::expect(
@@ -321,12 +387,17 @@ pub(crate) async fn check_permissions(f: &OrganizationFixture) -> Result<()> {
     let removed = sqlx::query("DELETE FROM organization_role_bindings WHERE organization_id = $1 AND principal_id = $2 AND role_id = $3")
         .bind(&f.organization).bind(&f.actor).bind(ADMIN_ROLE).execute(&f.admin).await?.rows_affected();
     ensure!(removed == 1, "could not revoke administrator role");
-    let paths = [f.members_path(), f.roles_path(), f.member_roles_path()];
+    let paths = [
+        f.members_path(),
+        f.roles_path(),
+        f.member_roles_path(),
+        member_path(f),
+    ];
     for (index, permission) in READ_PERMISSIONS.iter().enumerate() {
         set_permissions(f, &[*permission]).await?;
         for (path_index, path) in paths.iter().enumerate() {
             let reply = f.browser.get(&f.router, path).await?;
-            if index == path_index {
+            if index == path_index || (index == 0 && path_index == 3) {
                 http::expect(&reply, 200, None)?;
                 if index == 2 {
                     ensure!(

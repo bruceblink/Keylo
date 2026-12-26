@@ -2,11 +2,36 @@ use super::{matches_schema, resolve, specification};
 use serde_json::json;
 
 #[test]
+fn member_detail_uses_the_strict_list_projection_without_query_parameters() {
+    let spec = specification();
+    let path = &spec["paths"]["/organizations/{organization_id}/members/{member_id}"];
+    let operation = &path["get"];
+    assert_eq!(
+        path["parameters"],
+        json!([
+            {"$ref":"#/components/parameters/OrganizationId"},
+            {"$ref":"#/components/parameters/MemberId"}
+        ])
+    );
+    assert!(operation.get("parameters").is_none());
+    let schema = &operation["responses"]["200"]["content"]["application/json"]["schema"];
+    assert_eq!(schema["$ref"], "#/components/schemas/Member");
+    let mut body = json!({"id":"principal-1","user_id":"user-2","name":"member","status":"active"});
+    assert!(matches_schema(&spec, schema, &body));
+    body["password_hash"] = json!("not-permitted");
+    assert!(!matches_schema(&spec, schema, &body));
+}
+
+#[test]
 fn organization_reads_declare_scoped_permissions_and_pagination() {
     let spec = specification();
     for (path, permission) in [
         (
             "/organizations/{organization_id}/members",
+            "organization.members.read",
+        ),
+        (
+            "/organizations/{organization_id}/members/{member_id}",
             "organization.members.read",
         ),
         (
@@ -27,7 +52,7 @@ fn organization_reads_declare_scoped_permissions_and_pagination() {
                 "{path}: {status}"
             );
         }
-        if !path.ends_with("{member_id}/roles") {
+        if !path.contains("{member_id}") {
             let parameters: Vec<_> = operation["parameters"]
                 .as_array()
                 .unwrap()

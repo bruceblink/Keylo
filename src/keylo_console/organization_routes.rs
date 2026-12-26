@@ -103,6 +103,39 @@ pub(super) async fn members(
     }
 }
 
+/// Read a single visible organization member, using the list permission and safe projection.
+pub(super) async fn member(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    path: Result<Path<(String, String)>, PathRejection>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let Ok(Path((organization, member))) = path else {
+        return routes::invalid(&id, Some("path"));
+    };
+    let mut access = match access(
+        &state,
+        &id,
+        &headers,
+        Some(&organization),
+        Some("organization.members.read"),
+    )
+    .await
+    {
+        Ok(access) => access,
+        Err(response) => return *response,
+    };
+    if query.as_deref().is_some_and(|query| !query.is_empty()) {
+        return routes::invalid(&id, Some("query"));
+    }
+    match access.member(&member).await {
+        Ok(Some(member)) => Json(member).into_response(),
+        Ok(None) => not_found(&id),
+        Err(_) => database_failure(&id),
+    }
+}
+
 pub(super) async fn roles(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
