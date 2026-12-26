@@ -2,7 +2,7 @@
 
 ## 范围和验收
 
-Keylo 后端负责 API、授权、数据和审计。Keylo Console 管理台负责浏览器交互。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。两仓使用同一份[产品 API 设计](../design/01-keylo-console-api.md)和 [OpenAPI](../design/keylo.openapi.json)。当前按 02A、02B、02C 顺序推进阶段 02。各项验收结果须按实际运行证据记录。
+Keylo 后端负责 API、授权、数据和审计。Keylo Console 管理台负责浏览器交互。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。两仓使用同一份[产品 API 设计](../design/01-keylo-console-api.md)和 [OpenAPI](../design/keylo.openapi.json)。阶段 02 和 03 已完成本机单实例配对验收。各项版本和检查范围见对应记录。
 
 | 阶段 | 范围 | 退出条件 |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Keylo 后端负责 API、授权、数据和审计。Keylo Console 管理台负�
 
 ## 阶段 02 配对验收记录
 
-2026-12-26 的单实例本机验收通过。环境为 macOS arm64、Rust 1.100.1、Node.js 26.15.1 和 pnpm 12.30.1。配对版本如下。
+阶段 02 当时的单实例本机验收于 2026-12-26 通过。环境为 macOS arm64、Rust 1.100.1、Node.js 26.15.1 和 pnpm 12.30.1。配对版本如下。
 
 | 项目 | 版本 |
 | --- | --- |
@@ -35,7 +35,7 @@ Keylo 执行以下检查并通过。
 - `cargo test --locked --test keylo_console_api_spec`，13 项通过
 - 在 Neon Free 专用测试分支的隔离 PostgreSQL 19 数据库中，通过 SQLx/TCP 运行 `keylo_console_installation` 和 `keylo_console_session` 的忽略测试。两个测试守卫和浏览器测试数据准备也已通过
 
-Rust HTTP 测试验证全新安装、冲突、重启、凭据和来源检查、防伪拒绝、会话撤销与过期、限流、二次验证、组织切换和复验证明。阶段 03 的业务写入接口仍未挂载，尚未验证其触发复验的完整业务流程。
+阶段 02 的 Rust HTTP 测试验证全新安装、冲突、重启、凭据和来源检查、防伪拒绝、会话撤销与过期、限流、二次验证、组织切换和复验证明。当时尚未挂载阶段 03 的业务写入接口。
 
 最终隔离库的只读事务使用受限运行角色核查。库中有 1 条 `console.installation` 审计、1 名合成用户、2 条有效成员关系和 0 项平台角色授权。退出后，`console_browser_sessions`、`console_browser_verifications` 和 `console_step_up_proofs` 均为 0 条。
 
@@ -70,7 +70,7 @@ Console 独立测试提交 `ee228d6d802903288344f12d993dfd17a388279d` 仅补强�
 
 ## 阶段 03 执行顺序
 
-先完成 Rust 的独立阶段，再开始 Console。新接口直接使用 `/api/v1`，不增加旧接口映射。各阶段完成验证后单独提交并推送。阶段 03 整体验收须另行记录两仓配对版本。
+先完成 Rust 的独立阶段，再开始 Console。新接口直接使用 `/api/v1`，不增加旧接口映射。各阶段完成验证后单独提交并推送。阶段 03 的本机配对版本和结果见下方记录。
 
 | 阶段 | 范围和验收条件 |
 | --- | --- |
@@ -87,4 +87,55 @@ Console 独立测试提交 `ee228d6d802903288344f12d993dfd17a388279d` 仅补强�
 
 03B 的隔离数据库测试使用 `cargo test --locked --test keylo_console_changes organization_changes_acceptance -- --ignored --exact`。测试通过受限运行角色调用产品路由，检查角色版本、最后有效管理员、并发、二次验证、幂等、回执、审计及权限撤销。运行前须由授权环境提供 `TEST_DATABASE_URL`。测试结果须绑定本阶段候选版本记录，数据库验收完成前不得进入 03C。
 
-03C 使用 `cargo test --locked --test keylo_console_invitations organization_invitations_acceptance -- --ignored --exact`。运行前由授权环境提供 `TEST_DATABASE_URL`、`KEYLO_CONSOLE_TEST_SMTP_PORT` 和 `KEYLO_CONSOLE_TEST_MAILPIT_URL`。邮件服务须位于本机回环地址。测试只使用随机生成的 `example.test` 收件人，按收件人核对并删除本次邮件。测试覆盖交付、重放、过期、撤销、账号冲突、并发消费、权限和审计。03C 的环境结果由实际运行后另行记录。
+03C 使用 `cargo test --locked --test keylo_console_invitations organization_invitations_acceptance -- --ignored --exact`。运行前由授权环境提供 `TEST_DATABASE_URL`、`KEYLO_CONSOLE_TEST_SMTP_PORT` 和 `KEYLO_CONSOLE_TEST_MAILPIT_URL`。邮件服务须位于本机回环地址。测试只使用随机生成的 `example.test` 收件人，按收件人核对并删除本次邮件。测试覆盖交付、重放、过期、撤销、账号冲突、并发消费、权限和审计。
+
+## 阶段 03 配对验收记录
+
+阶段 03 本机单实例配对通过。Keylo 提交为 `4007002cd5562cefb1037de3dcd9803461707502`。03A 为 `3e25d1e`，03B 为 `b6a12a5`，03C 为 `c0a8b3d`。提交 `ee08a7e` 补充安装失败诊断。提交 `35c8486` 和 `19ed53d` 处理连接准备。最后的配置变更只调整开发构建中 Blowfish 依赖的编译优化。bcrypt 成本保持原值。
+
+Console 配对提交为 `6b379d8ce4e4bf5cf13d26114e7eb6d41cf729c6`。组织客户端为 `253209a`，页面为 `e806e6c`，主题为 `b4d4c6a`。客户端按 OpenAPI 直接访问同源 `/api/v1`。Keylo 负责组织权限、数据隔离、复验、回执、审计和邀请交付。Console 负责表单、状态显示和恢复操作。
+
+03D 页面覆盖成员与角色、本人权限、邀请和审计。`/` 和 `/sign-in` 可先输入登录信息。启动检查完成后才允许提交。其他需要等待的认证页在表单区域居中显示提示。管理概览、账户和登录页支持一键切换主题。
+
+OpenAPI 版本为 `1.0.0`。16 个操作均已挂载。规格包含 37 个数据结构。解析共享响应引用后完成 76 次示例校验。文件 SHA-256 为 `bbda4299d84fa7547afa0b3082e665c997bcbe71908f7d34422340029559c112`。当前共有 105 个 SQL 迁移文件，最新版本为 `20261227100000`。合成数据从 103 升级至 104 和 105 已通过。104 和 105 各自的重复执行与事务回滚检查均通过。
+
+本机使用 macOS Apple Silicon 和 Rust stable 1.100.1。Keylo `4007002` 的格式、严格 Clippy、检查和构建通过。可按下列命令复核。
+
+- `cargo fmt --all -- --check`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo check --locked --workspace --all-targets` 和 `cargo build --locked`
+- `cargo test --locked --lib -- --test-threads=1`，453 项通过，13 项忽略
+- `cargo test --locked --test keylo_console_api_spec`，19 项通过。路由检查 66 项通过
+
+本轮使用本机 Docker PostgreSQL。macOS 单实例访问 `localhost:5173`，代理转发到 Rust `127.0.0.1:2345`。数据库使用 `postgres:17-alpine` 17.12，监听 `127.0.0.1:55432`。测试使用非所有者的受限运行角色 `keylo_runtime`。105 个迁移已成功执行。六组 SQLx 限权集成测试均已通过。没有残留的临时数据库和角色。此前 Neon PostgreSQL 19 的结果仅作历史记录。可按下列命令复核，使用 `--ignored --test-threads=1` 执行默认忽略的测试。
+
+- `cargo test --locked --test keylo_console_installation -- --ignored --test-threads=1`
+- `cargo test --locked --test keylo_console_session -- --ignored --test-threads=1`
+- `cargo test --locked --test keylo_console_organization -- --ignored --test-threads=1`
+- `cargo test --locked --test keylo_console_changes -- --ignored --test-threads=1`
+- `cargo test --locked --test keylo_console_invitations -- --ignored --test-threads=1`
+- `cargo test --locked --test keylo_console_pool_recovery -- --ignored --test-threads=1`
+
+并发安装曾一次返回 201 和 503。预期为 201 和 409。补充脱敏诊断后，保留原断言复跑两次均通过。首次失败原因尚未确定。
+
+邀请测试使用本机 Docker Mailpit 镜像 `axllent/mailpit:v1.21.8`。回环 SMTP 端口为 11026，HTTP 端口为 18026。测试使用合成收件人。测试邮件已清理。
+
+Console 的 `pnpm test --maxWorkers=4` 通过 1897 项，跳过 77 项。管理台的 `pnpm --filter @likanug-console/admin test:browser` 通过 68 项，`pnpm --filter @likanug-console/admin test:e2e:keylo` 通过 63 项模拟场景。`pnpm build` 通过。静态包 `apps/admin/dist` 共 28 个文件，含 13 个脚本。14 个本地引用有效。按相对路径排序的文件 SHA-256 清单摘要为 `af49a06cfc66eb2883ccc98b309f946d797c7c5586af689a8d57bfc08e7624ca`。清单格式沿用阶段 02 的规则。
+
+七条真实浏览器场景在本机通过。Keylo `19ed53d` 已验证首次安装、登录退出、多组织切换和邀请加入。Keylo `4007002` 重新构建后验证正常授权和撤权。最后管理员变更返回 409，未修改角色绑定，未发起复验，保存失败回执和审计。邮件失败处理通过。浏览器丢弃真实邀请响应后，只按原操作 ID 查询回执。Mailpit 已恢复。未完成操作、缺失审计、残余会话、临时数据库和角色均为 0。合成联调库保留。
+
+在 Keylo 根目录可用 `cargo test --locked --test real_keylo_console_browser_fixture -- --test-threads=1` 复核测试数据准备检查。2 项通过，1 项默认忽略。首次安装后，使用 `cargo test --locked --test real_keylo_console_browser_fixture prepare_keylo_console_browser_fixture -- --ignored --exact --test-threads=1` 设置独立测试账号。需要管理员和成员合成身份及独立 TOTP。等待新验证码窗口的时间不计入登录请求耗时。不要记录凭据。
+
+在 Console 的 `apps/admin` 内，使用已提供合成数据、`KEYLO_E2E_REAL=1` 和本机地址的专用环境。按顺序用 `--grep` 选择 `real installation and session`、`real multi-organization verification`、`real organization`、`real grant`、`real revoke`、`real failure`、`real audit`。首次安装后先准备上述测试账号，再运行其余场景。最后两项仅停止专用 Mailpit，结束后务必恢复。
+
+`pnpm exec playwright test --config playwright.keylo.config.ts --project=real --grep 'real organization' --workers=1 --retries=0 --trace=off`
+
+本机同一账号的登录请求 `POST /api/v1/session` 返回 202。单次耗时由 676 毫秒降至 211 至 223 毫秒。该记录不代表压测结果或 P95。
+
+`35c8486` 修复空池连接准备后，浏览器联调曾在邀请返回 201 后整页重载时遇到入口 GET 返回 503。此前受限运行身份的 PostgreSQL 19 测试复现了唯一连接被借用、连接池仍有扩容余量、第二个连接初始化需要 1.1 秒的情况。修复前测试失败。通过来源检查且使用 PostgreSQL 的入口请求在无空闲连接、连接池仍有容量时，使用原有的 5 秒预算准备连接。测试重跑通过。现有证据不能确定该次 503 的唯一原因。
+
+连接池测试覆盖空池、部分占用、满池、关闭连接池、来源拒绝和 429 的实际计数。允许来源的首次入口请求返回 200，第二次请求返回 429。来源被拒绝时不准备连接。满池或关闭时仍返回 503。本轮结果不代表所有 503 都由连接准备引起。
+
+空池准备连接最多等待 5 秒。安全限流事务获取连接的 1 秒限制独立执行。SQLx 0.9.1 使用隐藏的 `return_to_pool` 方法。升级 SQLx 时须重新验证连接归还和冷启动行为。本次结果不保证所有运行环境均可用。
+
+阶段 03D 失败时保留已提交的数据和审计。写入结果未知时按原操作 ID 查询回执。428 要求复验时，使用原操作 ID、正文和版本重试。412 表示版本变化，需重新读取并由用户确认。409 须区分最后管理员保护和操作 ID 冲突。410 表示回执过期，先核查状态和审计，停止自动重试。回退前核对迁移和备份。新接口不转发到旧服务。未发布、未部署，未运行 CI 或压测。模式组合与联合包验收不在本轮范围。

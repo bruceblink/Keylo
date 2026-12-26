@@ -7,7 +7,7 @@
 快速上手建议：
 
 * 文档导航见 [docs/README.md](docs/README.md)
-* Keylo Console 管理台接入见[统一开发计划](docs/plans/08-keylo-console-integration.md)、[后端接口设计](docs/design/01-keylo-console-api.md)和 [OpenAPI](docs/design/keylo.openapi.json)。入口、安装和会话接口按阶段 02 实现。各阶段的挂载状态和验收结果见计划及规格。
+* Keylo Console 管理台接入见[统一开发计划](docs/plans/08-keylo-console-integration.md)、[后端接口设计](docs/design/01-keylo-console-api.md)和 [OpenAPI](docs/design/keylo.openapi.json)。阶段 03 已通过本机单实例配对验收。版本和验收范围见计划。
 * 完整使用步骤见 [docs/guides/END_TO_END_QUICKSTART.md](docs/guides/END_TO_END_QUICKSTART.md)
 * 完整接口定义见 [docs/reference/API_REFERENCE.md](docs/reference/API_REFERENCE.md)
 * 主线设计与能力边界见 [docs/design/KEYLO_DEVELOPMENT_BLUEPRINT.md](docs/design/KEYLO_DEVELOPMENT_BLUEPRINT.md)
