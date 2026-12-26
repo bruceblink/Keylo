@@ -61,7 +61,7 @@ Console 独立测试提交 `ee228d6d802903288344f12d993dfd17a388279d` 仅补强�
 | 01 统一设计和品牌 | 确认产品术语、导航、视觉规范、首批 API 和安全规则。规格检查通过，两仓评审一致。 | 修订设计和示例，暂不启用业务页面。 |
 | 02 安装与会话 | 实现初始化、登录、验证、组织选择和退出。验证一次性凭证、会话撤销、来源检查及超时恢复。 | 初始化结果未知时重新读取入口。登录失败时保持未登录。回退至未启用新入口的版本。 |
 | 03 组织成员、角色与审计 | 实现邀请、接受邀请、角色读取与变更、回执和审计查询。验证组织隔离、最后管理员保护、复验、重复提交和权限撤销。 | 保留已提交审计，按原操作 ID 查询。角色冲突时刷新并重新确认。暂停写入后修复。 |
-| 04 平台配置与业务 | 按产品任务定义配置和业务能力，完成权限、输入校验、变更审计与页面验收。 | 禁用未验收入口，保留已提交数据和审计，按变更记录恢复。 |
+| 04 平台配置与业务 | 04A 至 04D 的 Rust 验收及 04E 的本机配对验收已完成。字典、参数、公告和工作台的验证见下方记录。 | 禁用未验收入口，保留已提交数据和审计，按变更记录恢复。 |
 | 05 文件任务审批 | 定义文件访问、任务状态和审批流程。验证权限、超时、重试与恢复。 | 暂停新任务，核查在途任务，再恢复服务。 |
 | 06 信任和扩展 | 按已启用模块设计信任管理和扩展入口。验证敏感操作授权、审计和模块不可用状态。 | 关闭未验收模块入口，按各模块恢复流程处理在途操作。 |
 | 07 联合交付验收 | 固定两仓版本，验证打包启动、浏览器流程、权限和故障恢复。记录运行环境与证据。 | 停止联合发布，恢复经过验收的配对版本。数据变更须先核查恢复方案。 |
@@ -142,7 +142,7 @@ Console 的 `pnpm test --maxWorkers=4` 通过 1897 项，跳过 77 项。管理�
 
 ## 阶段 04 执行顺序
 
-阶段 04 先完成 Rust API，再由 Console 直接接入。产品接口统一使用 `/api/v1`，不提供旧接口映射。04A 使用 OpenAPI `1.1.0`。后续阶段先补充规格和正反例，再实现接口。每步通过对应验收后才进入下一步。当前阶段 04 尚未完成本机配对验收。
+阶段 04 先完成 Rust API，再由 Console 直接接入。产品接口统一使用 `/api/v1`，不提供旧接口映射。04A 使用 OpenAPI `1.1.0`。各步先补充规格和正反例，再实现接口。阶段 04 的本机配对结果见 04E。
 
 ### 04A 字典和公共权限
 
@@ -213,6 +213,24 @@ cargo test --offline --locked --test keylo_console_announcements --test keylo_co
 
 Console 按同一份 OpenAPI 直接接入字典、参数、公告和工作台。使用本机 Docker 数据库和真实 Rust 服务。固定两仓候选提交，记录数据库版本、端口、运行角色和浏览器环境。
 
-验收须验证平台和组织页面权限、组织切换、完整表单、二次验证、版本冲突、操作回执和结果未知时的恢复。检查 Docker 服务状态、健康、监听端口和实际数据库连接。Keylo 执行 04A 的命令及各阶段真实数据库测试。Console 执行 `pnpm run verify --changed --plan`、`pnpm build`，按计划执行定向检查和真实浏览器测试。浏览器测试可用 `pnpm exec playwright test --config playwright.keylo.config.ts --project=real --workers=1 --retries=0 --trace=off`。记录两仓提交、实际结果和未验证环境。
+验收须验证平台和组织页面权限、组织切换、完整表单、二次验证、版本冲突、操作回执和结果未知时的恢复。检查 Docker 服务状态、健康、监听端口和实际数据库连接。Keylo 执行 04A 的命令及各阶段真实数据库测试。Console 执行静态检查、构建、定向测试和真实浏览器测试。下方记录两仓提交、实际结果和未验证环境。
+
+04E 本机配对验收通过。Console 代码提交为 `e47bd65ece1edb9507952d2bcc2fc5fff3df149d`。Keylo 被测提交为 `04024d2450db3abb6068e13edc85c828b2d02bfb`，运行实现为 `992f0219253b909890aebf5db899378768d4693b`。Console 新接入 31 个操作。OpenAPI `1.1.0` 含 47 个操作和 79 个数据结构，SHA-256 为 `90750db11afaa4a6794a661d1f4e47985390ce27fd5614c6ea8364d161a8dc80`。
+
+本机使用 macOS arm64、Rust 1.100.1、Node.js 26.15.1、pnpm 12.30.1、Playwright 1.66.1 和 Chromium 161.0.8219.4。浏览器访问 `localhost:5173`，Console 将请求转发到 `127.0.0.1:2345`。Rust 使用 Docker `postgres:17-alpine` 17.12，监听 `127.0.0.1:55432`。SQLx 通过 TCP 使用非属主且无 `BYPASSRLS` 的运行角色。数据库执行 109 个迁移，最新版本为 `20261227130000`。Mailpit v1.21.8 的 SMTP 和 HTTP 端口分别为 11026 和 18026。
+
+Console 的 `pnpm run check:static`、`pnpm run agent:check` 和 `pnpm build` 通过。1,952 项单测、63 项接口约定 E2E 和 68 项浏览器组件测试通过。Lint 仅报告已有的 `admin-components.browser.test.tsx:262` 一条警告。
+
+静态产物 `apps/admin/dist` 共 38 个文件。按相对 POSIX 路径排序，每行写入文件 SHA-256、两个空格、路径和 LF。对完整清单计算 SHA-256，结果为 `264c6917a8883e2707c4e0c453b6c315d62d466871a2d61f3587036c92272879`。
+
+真实安装与登录 1 项通过。真实浏览器的 platform、organization、member、mfa 四项分别运行并通过。最终合成测试数据覆盖字典、参数、公告、工作台、平台与组织权限、组织切换、`ETag` 冲突 412、写入响应丢失后的回执查询、TOTP、移动端和语言切换。数据准备使用独立数据库和 [浏览器业务测试辅助](../../tests/real_keylo_console_business_fixture.rs)中的 `prepare_keylo_console_business_fixture`。该测试须显式启用。
+
+在 Console 的 `apps/admin` 目录可按以下命令选择四项业务测试。原验收逐项执行。
+
+```bash
+KEYLO_E2E_REAL=1 KEYLO_E2E_BASE_URL=http://localhost:5173 PLAYWRIGHT_CHANNEL=chromium pnpm exec playwright test --config playwright.keylo.config.ts --project=real --grep 'real business (platform|organization|member|mfa)' --workers=1 --retries=0 --trace=off --headed --reporter=line
+```
+
+[04D Rust 验收记录](#04d-工作台)列出 10 组已通过的 Docker SQLx 集成测试及命令。此次结果覆盖上述配对版本。生产部署、CI 和人工桌面操作尚未验证。本轮未进行压测。
 
 回退时停止联合发布，恢复上一组已验收的配对版本。先核查数据库迁移、在途写入和备份。保留已提交的数据与审计。未通过时不将模拟数据或仅启动成功记为配对验收通过。
