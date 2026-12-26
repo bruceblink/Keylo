@@ -349,3 +349,39 @@ cargo test --offline --locked --test keylo_console_approvals -- --ignored --test
 本机迁移核查将隔离数据库从 112 项升级至 113 项，最新版本为 `20261227170000`。迁移事务回滚和两次重复执行均通过，已有记录保留。
 
 现有 04E 配对实例继续使用 5173 连接 2345，状态探针返回 200。05D 尚未切换到新增审批接口和页面。此次验收未覆盖 CI、生产环境或 05D 的浏览器配对。
+
+### 2026-12-26：阶段 05D 最新版本有界面浏览器复验
+
+本次复验独立于先前无界面浏览器记录。实际被测 Keylo 提交为 [`8fd2ee418f3b1b395feb1dc4011f6df0e3d109ea`](https://github.com/bruceblink/Keylo/commit/8fd2ee418f3b1b395feb1dc4011f6df0e3d109ea)，Keylo Console 提交为 [`43352fa7f1225579b82b85afe6c9956de5df61e0`](https://github.com/bruceblink/keylo-console/commit/43352fa7f1225579b82b85afe6c9956de5df61e0)。OpenAPI 1.5.0，文件 SHA-256 为 `fb318f8ee506463158afc63f6b7a24b92d95502850218105e8607f960f58c42c`，67 个操作、103 个数据结构。实际解析产品路由注册表与 OpenAPI 的操作 ID、方法和路径，67/67 完全一致。
+
+前端使用 macOS ARM64、Node.js 26.15.1、pnpm 12.30.1、Playwright 1.66.1 和**真实有界面 Chromium 161.0.8219.4**。独立工作副本执行 `pnpm install --frozen-lockfile` 通过。后端在 Linux ARM64 隔离构建容器中使用 Rust 1.100.1 执行 release 构建，通过仓库固定 Cargo.lock，不复用旧目标二进制。实际后端二进制 SHA-256 为 `00b64f72c9086bc0015d90f99e809847fbae092e022ad01aea213a51312fe49a`；业务准备测试二进制 SHA-256 为 `f697805ca85771c83e69ea2a288f104131ea1fffb0ff3a03fe1ae235bed79d7f`。
+
+数据库使用独立 Docker `postgres:17-alpine` 17.12 新实例，随机合成库名遵循 `keylo04_` 加 32 位十六进制规则。PostgreSQL、后端及业务准备程序共享专用 Docker 网络命名空间，数据库只监听该命名空间内的 `127.0.0.1:55432`，原测试地址和库名校验未修改。宿主只映射一个新分配的回环端口供独立 Vite 代理使用；Vite 使用另一新回环端口，通过 `KEYLO_API_ORIGIN` 和 `KEYLO_E2E_BASE_URL` 固定配对地址。没有使用已有宿主服务、数据库或真实账号。
+
+迁移身份按仓库 Compose 的初始化定义使用专用数据库超级用户，仅执行迁移；运行身份不使用该权限。实际 SQLx 连接和迁移记录核对通过，113 项成功，最高版本 `20261227170000`。运行角色为非数据库属主、`NOSUPERUSER`、`NOBYPASSRLS`。安装前使用健康与初始化接口检查，安装完成后真实 readiness 返回成功。全部凭据与多因素种子仅为专用合成数据，在测试进程内提供。
+
+Keylo 构建及业务准备命令如下。业务准备必须在真实浏览器安装成功后执行，不复用失败数据库。
+
+```bash
+cargo build --release --locked --bin keylo
+cargo test --release --locked --test real_keylo_console_business_fixture --no-run
+cargo test --release --locked --test real_keylo_console_business_fixture \
+  prepare_keylo_console_business_fixture -- --ignored --exact
+```
+
+本次第三条命令由已编译的对应测试二进制直接执行，结果 1 项通过（0.54 秒）。Console 在 `apps/admin` 下使用 `KEYLO_E2E_REAL=1`、`PLAYWRIGHT_CHANNEL=chromium` 和对应合成账号，按顺序运行以下三项，均退出 0，无重试或跳过：
+
+```bash
+pnpm exec playwright test -c playwright.keylo.config.ts --project=real \
+  --grep 'real installation and session' --headed --workers=1 --retries=0 --trace=off
+pnpm exec playwright test -c playwright.keylo.config.ts --project=real \
+  --grep 'real business approvals' --headed --workers=1 --retries=0 --trace=off
+pnpm exec playwright test -c playwright.keylo.config.ts --project=real \
+  --grep 'real business files and jobs' --headed --workers=1 --retries=0 --trace=off
+```
+
+- 安装与会话 1/1 通过，测试耗时 1.4 秒；覆盖安装、登录、会话刷新、个人账户、窄屏导航及退出。
+- 审批 1/1 通过，测试耗时约 1.1 分钟；覆盖指定审批人、草稿保存、流程发布、直接发布拒绝、提交、真实多因素验证、审批人批准、申请人执行以及流程停用。
+- 文件与任务 1/1 通过，测试耗时 10.2 秒；覆盖 CSV 文件上传、字典导入预检、确认、结果核对、导出下载和普通成员访问拒绝。
+
+最终单次配对中三项真实有界面测试全部通过。早期准备尝试分别因容器临时目录不可执行、迁移身份误用、安装前 readiness 尚未完成及组织名称未满足原测试程序的固定前置条件而停止；均未通过修改业务测试或放宽断言处理，失败库全部弃用。本次最终测试结束后专用容器和网络清理核查均为零残留。此次只覆盖上述本机隔离配对范围，不等同完整 Compose 部署、生产、发布、全量 CI 或性能压测，不包括阶段 06 功能实现。
