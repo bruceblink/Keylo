@@ -184,6 +184,8 @@ fn specification() -> Value {
 mod announcement_contract;
 #[path = "support/keylo_console_spec/dictionary_contract.rs"]
 mod dictionary_contract;
+#[path = "support/keylo_console_spec/file_contract.rs"]
+mod file_contract;
 #[path = "support/keylo_console_spec/invitation_contract.rs"]
 mod invitation_contract;
 #[path = "support/keylo_console_spec/operations.rs"]
@@ -207,7 +209,7 @@ mod workbench_contract;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.1.0");
+    assert_eq!(spec["info"]["version"], "1.2.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -259,6 +261,10 @@ fn product_operations_have_one_route_and_explicit_access() {
             "listPublishedOrganizationAnnouncements",
             "getWorkbench",
             "getOrganizationWorkbench",
+            "listOrganizationFiles",
+            "createOrganizationFile",
+            "getOrganizationFile",
+            "downloadOrganizationFile",
         ])
     );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));
@@ -417,13 +423,16 @@ fn check_examples(spec: &Value, operation: &Value) {
             "invalid request example"
         );
     }
-    for response in operation["responses"]
-        .as_object()
-        .expect("responses")
-        .values()
-    {
+    for (status, response) in operation["responses"].as_object().expect("responses") {
         let response = resolve(spec, response);
         if let Some(content) = response.get("content") {
+            if operation["operationId"] == "downloadOrganizationFile" && status == "200" {
+                let media = &content["application/octet-stream"];
+                assert_eq!(content.as_object().unwrap().len(), 1);
+                assert_eq!(media["schema"]["type"], "string");
+                assert_eq!(media["schema"]["format"], "binary");
+                continue;
+            }
             let json = &content["application/json"];
             assert!(!json["schema"].is_null());
             if let Some(example) = json.get("example") {

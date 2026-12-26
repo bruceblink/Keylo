@@ -234,3 +234,37 @@ KEYLO_E2E_REAL=1 KEYLO_E2E_BASE_URL=http://localhost:5173 PLAYWRIGHT_CHANNEL=chr
 [04D Rust 验收记录](#04d-工作台)列出 10 组已通过的 Docker SQLx 集成测试及命令。此次结果覆盖上述配对版本。生产部署、CI 和人工桌面操作尚未验证。本轮未进行压测。
 
 回退时停止联合发布，恢复上一组已验收的配对版本。先核查数据库迁移、在途写入和备份。保留已提交的数据与审计。未通过时不将模拟数据或仅启动成功记为配对验收通过。
+
+## 阶段 05 执行顺序
+
+先完成每一步的 Rust 验收，再进入下一步。组织任务须独立检查当前组织、申请人和业务权限，并隔离任务及结果文件。Console 在 05D 直接接入 `/api/v1`，不映射旧接口。
+
+| 步骤 | 范围与验收条件 |
+| --- | --- |
+| 05A 组织文件 | 实现上传、列表、详情和下载四个接口。分别使用 `organization.files.read`、`organization.files.write` 和 `organization.files.download`。仅接受不超过 1 MiB 的 UTF-8 `.txt` 和 `.csv`。浏览器写入检查来源与防伪令牌，敏感操作按要求完成二次验证。文件、操作回执与审计在同一事务保存。下载重新检查权限，以附件返回原始字节。CSV 的业务字段由导入层校验。文件保留、清理和个人文件留待后续定义。 |
+| 05B 组织任务与导入导出 | 先用组织单字典 CSV 导出验证任务状态、领取、取消、权限、结果文件和失败恢复。再实现导入等后续业务。创建、执行、查询和下载分别核验当前权限。任务处理须防止过期领取者发布结果。 |
+| 05C 审批 | 定义审批流程、申请、待办和决定。验证职责分离、版本变化、超时和执行失败。执行前重新检查业务权限与资源状态。 |
+| 05D Console 配对 | Console 直接接入文件、任务和审批接口。使用本机 Docker PostgreSQL 和单一 Console 实例完成真实浏览器测试，记录配对提交、结果和未验证项。 |
+
+### 05A 验收与回退
+
+执行以下检查。数据库集成测试须使用隔离的本机 PostgreSQL 和受限运行角色。
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --offline --locked --workspace --all-targets -- -D warnings
+cargo check --offline --locked --workspace --all-targets
+cargo build --offline --locked
+cargo test --offline --locked --test keylo_console_api_spec
+cargo test --offline --locked --test keylo_console_files -- --ignored --test-threads=1
+```
+
+05A 的 Rust 本机验收已通过。环境为 macOS arm64、Rust 1.100.1 和 Docker `postgres:17-alpine` 17.12。PostgreSQL 监听 `127.0.0.1:55432`。SQLx 使用非属主、无 `superuser` 和 `BYPASSRLS` 权限的运行角色。Mailpit 的 SMTP 和 HTTP 端口分别为 11026 和 18026。OpenAPI `1.2.0` 含 51 个操作和 85 个数据结构，文件 SHA-256 为 `46b513e2304f5db86fb788452b18c447db5119d48587f28b2973bf4b71f912d0`。
+
+上方格式、检查、严格 Clippy 和 API 规格测试均通过。最终候选的构建通过。`cargo test --offline --locked --lib -- --test-threads=1` 有 466 项通过，13 项忽略。API 规格测试有 39 项通过。文件及公告、操作回执、字典、安装、邀请、组织、参数、连接池恢复、会话和工作台共 11 组 SQLx 集成测试均已显式运行并通过。隔离数据库和角色的残留数为 0。
+
+迁移已在本机数据库完成单独核查。使用 `04024d2` 对应的旧二进制建立 109 个迁移的数据库，再升级至 110 个迁移，最新版本为 `20261227140000`。该迁移的事务回滚和两次重复执行均通过。旧字典、审计和回执均保留，临时数据库与角色已清理。
+
+本次验收覆盖 05A Rust 接口及数据库。生产环境和 05D Console 配对尚未验收。现有 04E 配对实例继续使用 5173 连接 2345。新增权限与页面在 05D 同步后再切换运行实例。
+
+回退时先停止新文件写入，保留已存文件、回执和审计。切换前核查旧运行版本能否读取迁移后的数据库。需要恢复备份时先在独立环境验证数据恢复范围。

@@ -1,9 +1,9 @@
 //! Product API routes. Browser credentials and request bodies are never logged.
 
 use super::{
-    announcement_routes, browser, dictionary_routes, installation, invitation_accept_routes,
-    invitation_routes, organization_receipt_routes, organization_role_routes, organization_routes,
-    parameter_routes,
+    announcement_routes, browser, dictionary_routes, file_routes, installation,
+    invitation_accept_routes, invitation_routes, organization_receipt_routes,
+    organization_role_routes, organization_routes, parameter_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench,
 };
@@ -64,6 +64,10 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
 fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> MethodRouter<AppState> {
     let filter = method.filter();
     match boundary {
+        BusinessBoundary::OrganizationFileList => on(filter, file_routes::list),
+        BusinessBoundary::OrganizationFileCreate => on(filter, file_routes::create),
+        BusinessBoundary::OrganizationFileGet => on(filter, file_routes::get),
+        BusinessBoundary::OrganizationFileDownload => on(filter, file_routes::download),
         BusinessBoundary::PlatformWorkbench => on(filter, workbench::platform),
         BusinessBoundary::OrganizationWorkbench => on(filter, workbench::organization),
         BusinessBoundary::PlatformAnnouncementList => {

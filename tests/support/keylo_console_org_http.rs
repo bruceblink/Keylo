@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result};
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     http::{header, HeaderMap, Method, Request, StatusCode},
     Router,
 };
@@ -54,13 +54,23 @@ impl Browser {
         path: &str,
         headers: &[(&str, &str)],
     ) -> Result<Reply> {
+        decode(self.get_raw(router, path, headers).await?)
+    }
+
+    /// Preserve binary response bytes for download tests.
+    pub(crate) async fn get_raw(
+        &self,
+        router: &Router,
+        path: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(StatusCode, HeaderMap, Bytes)> {
         let mut request = Request::builder()
             .uri(path)
             .header(header::COOKIE, &self.cookie);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        send(router, request.body(Body::empty())?).await
+        send_raw(router, request.body(Body::empty())?).await
     }
 
     pub(crate) async fn post(&self, router: &Router, path: &str, body: &Value) -> Result<Reply> {
@@ -86,18 +96,41 @@ impl Browser {
         body: &Value,
         headers: &[(&str, &str)],
     ) -> Result<Reply> {
+        decode(
+            self.write_raw(
+                router,
+                method,
+                path,
+                body.to_string(),
+                "application/json",
+                headers,
+            )
+            .await?,
+        )
+    }
+
+    /// Submit malformed media types and bounded request bodies to the real router.
+    pub(crate) async fn write_raw(
+        &self,
+        router: &Router,
+        method: Method,
+        path: &str,
+        body: String,
+        content_type: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(StatusCode, HeaderMap, Bytes)> {
         let mut request = Request::builder()
             .method(method)
             .uri(path)
             .header(header::COOKIE, &self.cookie)
             .header(header::ORIGIN, ORIGIN)
             .header("x-csrf-token", &self.csrf)
-            .header(header::CONTENT_TYPE, "application/json");
+            .header(header::CONTENT_TYPE, content_type);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        let request = request.body(Body::from(body.to_string()))?;
-        send(router, request).await
+        let request = request.body(Body::from(body))?;
+        send_raw(router, request).await
     }
 }
 
@@ -115,6 +148,13 @@ pub(crate) async fn anonymous_get(router: &Router, path: &str) -> Result<Reply> 
 }
 
 async fn send(router: &Router, request: Request<Body>) -> Result<Reply> {
+    decode(send_raw(router, request).await?)
+}
+
+async fn send_raw(
+    router: &Router,
+    request: Request<Body>,
+) -> Result<(StatusCode, HeaderMap, Bytes)> {
     let response = router
         .clone()
         .oneshot(request)
@@ -126,10 +166,14 @@ async fn send(router: &Router, request: Request<Body>) -> Result<Reply> {
         .await
         .map_err(|_| anyhow::anyhow!("response body failed"))?
         .to_bytes();
+    Ok((parts.status, parts.headers, bytes))
+}
+
+fn decode((status, headers, bytes): (StatusCode, HeaderMap, Bytes)) -> Result<Reply> {
     let body = serde_json::from_slice(&bytes).context("response is not JSON")?;
     Ok(Reply {
-        status: parts.status,
-        headers: parts.headers,
+        status,
+        headers,
         body,
     })
 }

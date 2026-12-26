@@ -55,6 +55,10 @@ pub enum BrowserBoundary {
 
 #[derive(Clone, Copy)]
 pub enum BusinessBoundary {
+    OrganizationFileList,
+    OrganizationFileCreate,
+    OrganizationFileGet,
+    OrganizationFileDownload,
     PlatformWorkbench,
     OrganizationWorkbench,
     PlatformAnnouncementList,
@@ -113,6 +117,30 @@ pub struct ProductRoute {
 }
 
 pub const PRODUCT_ROUTES: &[ProductRoute] = &[
+    ProductRoute {
+        id: "listOrganizationFiles",
+        path: "/api/v1/organizations/{organization_id}/files",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationFileList),
+    },
+    ProductRoute {
+        id: "createOrganizationFile",
+        path: "/api/v1/organizations/{organization_id}/files",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationFileCreate),
+    },
+    ProductRoute {
+        id: "getOrganizationFile",
+        path: "/api/v1/organizations/{organization_id}/files/{file_id}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationFileGet),
+    },
+    ProductRoute {
+        id: "downloadOrganizationFile",
+        path: "/api/v1/organizations/{organization_id}/files/{file_id}/content",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationFileDownload),
+    },
     ProductRoute {
         id: "getWorkbench",
         path: "/api/v1/workbench",

@@ -4,7 +4,24 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告和工作台。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.1.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台和组织文件。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.2.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+
+## 组织文件
+
+文件只属于会话当前选中的组织。读取元数据需要 `organization.files.read`，上传需要 `organization.files.write`，下载同时需要 `organization.files.read` 和 `organization.files.download`。内置组织管理员默认获得这些权限。权限撤销后，后端会拒绝后续请求和回执查询。
+
+| 请求 | 处理与结果 |
+| --- | --- |
+| `GET /organizations/{organization_id}/files` | 按创建时间和 ID 倒序分页返回元数据。 |
+| `POST /organizations/{organization_id}/files` | 提交 `name`、`media_type` 和 `content_base64`，成功返回 201 和元数据。 |
+| `GET /organizations/{organization_id}/files/{file_id}` | 返回元数据，不返回文件正文。 |
+| `GET /organizations/{organization_id}/files/{file_id}/content` | 返回 `application/octet-stream` 附件。响应禁止缓存和内容类型嗅探。 |
+
+仅接受 UTF-8 文本和 CSV。文件名最多 255 个 Unicode 字符和 255 个 UTF-8 字节。文件名不得含路径分隔符、控制字符或首尾空白。主干不能为空，扩展名 `.txt` 或 `.csv` 须分别匹配 `text/plain` 或 `text/csv`。扩展名不区分大小写。
+
+解码后的正文为 1 至 1048576 字节。文本允许 TAB、CR 和 LF，拒绝其它控制字符。CSV 字段和业务含义在导入时检查。JSON 请求最多 1468000 字节，超限返回 413 `payload_too_large`。请求类型错误返回 415 `unsupported_media_type`。
+
+上传须携带来源、防伪令牌和 `Idempotency-Key`。需要二次验证时返回 428。重试须使用原操作 ID 和正文。相同 ID 用于不同内容或文件名时返回 409 `idempotency_conflict`。后端在同一事务内写入文件、回执和 `file.create` 审计。审计和回执只包含文件标识或元数据，正文不进入审计和回执。结果未知时查询原操作 ID。
 
 ## 入口与安装
 

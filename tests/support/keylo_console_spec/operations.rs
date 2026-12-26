@@ -286,4 +286,32 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
         "organization",
         "",
     ),
+    (
+        "/organizations/{organization_id}/files",
+        "get",
+        "listOrganizationFiles",
+        "organization",
+        "organization.files.read",
+    ),
+    (
+        "/organizations/{organization_id}/files",
+        "post",
+        "createOrganizationFile",
+        "organization",
+        "organization.files.write",
+    ),
+    (
+        "/organizations/{organization_id}/files/{file_id}",
+        "get",
+        "getOrganizationFile",
+        "organization",
+        "organization.files.read",
+    ),
+    (
+        "/organizations/{organization_id}/files/{file_id}/content",
+        "get",
+        "downloadOrganizationFile",
+        "organization",
+        "organization.files.download",
+    ),
 ];
