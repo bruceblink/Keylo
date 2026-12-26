@@ -1,10 +1,13 @@
 //! Prepare or revoke a synthetic reader in the isolated real-browser database.
-//! This fixture never creates a signing claim or invokes a CA.
+//! Recovery tests may prepare a synthetic claim. This fixture never invokes a CA.
 
 use anyhow::{ensure, Context, Result};
 use chrono::{Duration, Utc};
 use keylo::{db, models::USER_CLASS_INTERNAL_EMPLOYEE, private_ca_renewal_scheduler};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+#[path = "support/pki_browser_recovery.rs"]
+mod recovery;
 
 fn required(name: &str) -> Result<String> {
     std::env::var(name).with_context(|| format!("{name} is required"))
@@ -111,6 +114,18 @@ async fn seed_failed_task(pool: &sqlx::PgPool, certificate_id: &str) -> Result<(
 async fn prepare_pki_browser_permission_fixture() -> Result<()> {
     let pool = fixture_pool().await?;
     match required("KEYLO_REAL_FIXTURE_ACTION")?.as_str() {
+        "seed_recovery" => {
+            recovery::seed_recovery(&pool, &required("KEYLO_REAL_FIXTURE_SUFFIX")?).await?
+        }
+        "assert_recovery" => {
+            recovery::assert_recovery(
+                &pool,
+                &required("KEYLO_REAL_FIXTURE_ORIGINAL_ID")?,
+                &required("KEYLO_REAL_FIXTURE_REQUEST_ID")?,
+                &required("KEYLO_REAL_FIXTURE_RECOVERY_ID")?,
+            )
+            .await?
+        }
         "create_reader" => create_reader(&pool, &required("KEYLO_REAL_FIXTURE_USERNAME")?).await?,
         "fail_task" => {
             seed_failed_task(&pool, &required("KEYLO_REAL_FIXTURE_CERTIFICATE_ID")?).await?

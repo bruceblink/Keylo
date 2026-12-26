@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { pkiReaderFixture } from './support/pki-reader-fixture';
 import { exerciseRenewalAlerts } from './support/private-ca-renewal-alerts';
+import { exerciseRecoveryRetry } from './support/private-ca-recovery-retry';
 import { nextUnusedTotp } from './support/totp';
 
 async function login(page: Page, username: string, password: string, seed: string, lastStep: number) {
@@ -70,6 +71,8 @@ test('Standalone PKI renewal permissions use live authorization', async ({ page,
       domainId, profileId, suffix, token: adminToken
     });
     await pkiReaderFixture('fail_task', { KEYLO_REAL_FIXTURE_CERTIFICATE_ID: certificateId });
+    stage = 'recover_with_lost_response';
+    await exerciseRecoveryRetry(page, suffix);
     stage = 'create_reader';
     await pkiReaderFixture('create_reader', {
       KEYLO_REAL_FIXTURE_USERNAME: reader, KEYLO_REAL_FIXTURE_USER_PASSWORD: readerPassword
