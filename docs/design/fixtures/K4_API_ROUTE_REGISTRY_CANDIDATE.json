@@ -5330,6 +5330,23 @@
       "runtime_policy": "admin_permission_middleware"
     },
     {
+      "operation_id": "platform.private_ca.certificates.list",
+      "method": "GET",
+      "path_template": "/v1/admin/private-ca/certificates",
+      "access_type": "admin",
+      "required_permissions": [
+        "platform.private_ca.certificates.read"
+      ],
+      "organization_scope": "none",
+      "application_scope": "admin",
+      "handler_module": "src/handlers/private_ca_certificate_inventory.rs",
+      "mount_constructor": "human_admin_private_ca_routes",
+      "route_declaration": "get(list_certificates)",
+      "source_path": "src/routes/private_ca.rs",
+      "status": "active",
+      "runtime_policy": "admin_permission_middleware"
+    },
+    {
       "operation_id": "platform.private_ca.certificates.create",
       "method": "POST",
       "path_template": "/v1/admin/private-ca/certificates",

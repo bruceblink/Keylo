@@ -11,6 +11,8 @@ use crate::models::{
     CERTIFICATE_PROFILE_STATUS_ACTIVE, TRUST_DOMAIN_STATUS_DISABLED,
 };
 
+pub mod inventory;
+
 pub use super::private_ca_revocation::revoke_certificate;
 pub(crate) use super::private_ca_revocation::{
     revalidate_certificate_renewal_candidate, CertificateRenewalRevalidationParams,

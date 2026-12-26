@@ -11,8 +11,8 @@ use std::fs;
 
 const INVENTORY_JSON: &str = include_str!("../docs/design/fixtures/K4_ROUTE_SOURCE_INVENTORY.json");
 const EXPECTED_ROUTE_DECLARATIONS: usize = 318;
-const EXPECTED_METHOD_DECLARATIONS: usize = 346;
-const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 344;
+const EXPECTED_METHOD_DECLARATIONS: usize = 347;
+const EXPECTED_UNIQUE_METHOD_PATH_PAIRS: usize = 345;
 const MAX_LINES_AFTER_DECLARATION: usize = 8;
 
 const AXUM_METHODS: [(&str, &str); 6] = [
@@ -296,7 +296,7 @@ fn private_ca_routes_match_registered_operations() {
         .iter()
         .filter(|entry| entry.source_path == "src/routes/private_ca.rs")
         .collect::<Vec<_>>();
-    assert_eq!(private_ca_routes.len(), 18);
+    assert_eq!(private_ca_routes.len(), 19);
     assert_eq!(private_ca_entries.len(), private_ca_routes.len());
 
     let source_pairs = private_ca_routes

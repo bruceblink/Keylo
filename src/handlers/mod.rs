@@ -26,6 +26,7 @@ mod private_acme_order_responses;
 pub mod private_acme_revocation;
 mod private_acme_support;
 pub mod private_ca;
+pub mod private_ca_certificate_inventory;
 pub mod private_ca_renewal_operations;
 pub mod scheduler;
 pub mod service;

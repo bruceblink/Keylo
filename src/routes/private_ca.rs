@@ -1,4 +1,4 @@
-use crate::handlers::private_ca;
+use crate::handlers::{private_ca, private_ca_certificate_inventory::list_certificates};
 use crate::state::AppState;
 use axum::routing::{get, post};
 use axum::Router;
@@ -69,7 +69,7 @@ pub fn human_admin_private_ca_routes() -> Router<AppState> {
         )
         .route(
             "/v1/admin/private-ca/certificates",
-            post(private_ca::record_issued_certificate),
+            post(private_ca::record_issued_certificate).get(list_certificates),
         )
         .route(
             "/v1/admin/private-ca/certificates/{certificate_id}",

@@ -242,6 +242,10 @@ const STANDALONE_PKI_ROUTE_METHODS: &[ModeRouteMethod] = &[
     },
     ModeRouteMethod {
         method: "GET",
+        path: "/v1/admin/private-ca/certificates",
+    },
+    ModeRouteMethod {
+        method: "GET",
         path: "/v1/admin/private-ca/certificates/{certificate_id}",
     },
     ModeRouteMethod {
