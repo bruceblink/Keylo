@@ -12,7 +12,45 @@ Keylo 后端负责 API、授权、数据和审计。Keylo Console 管理台负�
 
 02A 已在 Keylo 提交 `1d8ab07` 完成本机验收。环境使用 Rust 1.100.1 和 PostgreSQL 19 专用分支中的独立数据库。SQLx 101 至 102 迁移、全新安装、受限身份并发与回滚均已通过。重启后的 `/readyz`、旧向导互斥和限流 429/503 检查均已通过。此记录不覆盖 CI、部署或两仓联合验收。
 
-02B 本地规格检查 `cargo test --locked --test keylo_console_api_spec` 的 13 项测试已通过。真实数据库和端到端 HTTP 的验收结果须在对应测试完成后记录。02C 尚未验收。
+## 阶段 02 配对验收记录
+
+2026-12-26 的单实例本机验收通过。环境为 macOS arm64、Rust 1.100.1、Node.js 26.15.1 和 pnpm 12.30.1。配对版本如下。
+
+| 项目 | 版本 |
+| --- | --- |
+| Keylo | `c1ad9c3af45de927ce986bed9549d4e10aadd423`，包含安装 `1d8ab07`、会话 `d1d493d` 和隔离测试数据准备 `c1ad9c3` |
+| Keylo Console | `bcd108c5518aa9f4b1c573c7597a483d0990ccda` |
+| OpenAPI | `1.0.0-partial`，16 个操作中已挂载 8 个。文件 SHA-256 为 `73b3198f24ae00053c97a95178db4024d3b903d75b8692248fb3fabe63483e31` |
+| 数据库 | 最新迁移 `20261227080000`。空库安装和 101 至 102 至 103 升级均通过 |
+| Console 静态包 | `pnpm build` 生成 `apps/admin/dist`，共 20 个文件。目录 SHA-256 为 `a7fa7c927e18ecad2ca4c7c3458d7ee36ca81e3d45e5f32e3da540dc6545b43c` |
+
+目录摘要按相对路径升序生成。每行包含文件 SHA-256 的小写十六进制值、两个空格、相对路径和 LF。对完整 UTF-8 清单计算 SHA-256。
+
+Keylo 执行以下检查并通过。
+
+- `cargo fmt --all -- --check`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo check --locked --workspace --all-targets` 和 `cargo build --locked`
+- `cargo test --locked --lib -- --test-threads=1`，427 项通过，13 项忽略
+- `cargo test --locked --test keylo_console_api_spec`，13 项通过
+- 在 Neon Free 专用测试分支的隔离 PostgreSQL 19 数据库中，通过 SQLx/TCP 运行 `keylo_console_installation` 和 `keylo_console_session` 的忽略测试。两个测试守卫和浏览器测试数据准备也已通过
+
+Rust HTTP 测试验证全新安装、冲突、重启、凭据和来源检查、防伪拒绝、会话撤销与过期、限流、二次验证、组织切换和复验证明。阶段 03 的业务写入接口仍未挂载，尚未验证其触发复验的完整业务流程。
+
+最终隔离库的只读事务使用受限运行角色核查。库中有 1 条 `console.installation` 审计、1 名合成用户、2 条有效成员关系和 0 项平台角色授权。退出后，`console_browser_sessions`、`console_browser_verifications` 和 `console_step_up_proofs` 均为 0 条。
+
+Console 使用已有的 5173 产品服务。前台 `pnpm dev` 和后台 `pnpm dev up` 默认使用该端口。端口被占用时启动失败。代理按原路径将 `/api/v1` 转发至 `127.0.0.1:2345`。核查 `pnpm run verify --changed --plan` 后，按单实例拆分执行以下检查。
+
+- `agent:check`、`check:static` 和定向 `pnpm run verify --scripts` 通过。旧文件 `admin-components.browser.test.tsx:262` 有 1 条既有警告
+- `pnpm test` 通过 1850 项，77 项按条件跳过。开发配置 6 项、OpenAPI 对照 4 项、指定浏览器组件 10 项和模拟 E2E 18 项通过
+- 真实 Playwright Chromium 无头测试 2 项通过。5173、Rust 和 PostgreSQL 19 联合验证首次安装、登录、刷新、375 像素账户操作、退出、TOTP、多组织最小权限、切换后刷新与重载，以及退出重定向
+- 真实 Chrome 窗口验证中英文、键盘、桌面和 375/390 像素移动宽度，以及初始页和登录页
+
+Console 独立测试提交 `ee228d6d802903288344f12d993dfd17a388279d` 仅补强真实浏览器用例。产品代码配对仍为 Keylo `c1ad9c3` 和 Console `bcd108c`。未登录访问 `/setup/account` 后进入 `/sign-in`，仅保留站内返回地址。密码通过后，页面要求输入验证码。TOTP 验证成功后，页面才返回个人账户。随后进入 `/setup/admin`，完成原组织与退出验证。真实用例仍为 2 项。
+
+本轮未启动 4173 旧参考管理台，未运行其 E2E，也未运行完整的 `verify --changed`。旧 Node 服务仅供显式参考。CI、线上部署和发布尚未验收。本轮未进行压测。
+
+阶段前回退基线为 Keylo `4cdd1f1` 和 Console `47cb227`。该组合不提供新接口。回退前核对迁移和备份，保留已提交的安装数据与审计记录。不要重新开放初始化，也不要将新接口映射到旧服务。
 
 安装超时后先读取入口。若已为 `ready`，进入登录。若仍为 `setup_required`，核查后再提交。若为 `unavailable`，停止提交并恢复服务。安装数据已写入时不重新开放安装入口。回退服务前核查数据库迁移和已提交数据，按部署恢复流程处理。
 
