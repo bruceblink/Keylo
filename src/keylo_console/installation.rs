@@ -3,7 +3,7 @@
 use super::browser::constant_time_equal;
 use crate::db;
 use crate::utils::validate_password_complexity;
-use anyhow::Result;
+use anyhow::{Error, Result};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -91,10 +91,10 @@ pub async fn install(
     request: InstallationRequest,
     request_id: &str,
 ) -> Result<InstallationResult, InstallError> {
-    if is_installed(pool)
-        .await
-        .map_err(|_| InstallError::Unavailable)?
-    {
+    if is_installed(pool).await.map_err(|error| {
+        log_database_failure(request_id, "preflight", &error);
+        InstallError::Unavailable
+    })? {
         return Err(InstallError::AlreadyInstalled);
     }
     let expected = expected_credential
@@ -120,8 +120,8 @@ pub async fn install(
     match result {
         Ok(result) => Ok(result),
         Err(TransactionError::AlreadyInstalled) => Err(InstallError::AlreadyInstalled),
-        Err(TransactionError::Database) => {
-            tracing::warn!(request_id, "Console installation transaction failed");
+        Err(TransactionError::Database { stage, error }) => {
+            log_database_failure(request_id, stage, &error);
             Err(InstallError::Unavailable)
         }
     }
@@ -129,19 +129,50 @@ pub async fn install(
 
 enum TransactionError {
     AlreadyInstalled,
-    Database,
+    Database { stage: &'static str, error: Error },
+}
+
+fn database_error(stage: &'static str, error: impl Into<Error>) -> TransactionError {
+    TransactionError::Database {
+        stage,
+        error: error.into(),
+    }
 }
 
 impl From<anyhow::Error> for TransactionError {
-    fn from(_: anyhow::Error) -> Self {
-        Self::Database
+    fn from(error: anyhow::Error) -> Self {
+        database_error("transaction", error)
     }
 }
 
 impl From<sqlx::Error> for TransactionError {
-    fn from(_: sqlx::Error) -> Self {
-        Self::Database
+    fn from(error: sqlx::Error) -> Self {
+        database_error("transaction", error)
     }
+}
+
+/// Report only fixed stages, error classes and SQLSTATE. Error text may contain data.
+fn log_database_failure(request_id: &str, stage: &'static str, error: &Error) {
+    let sql_error = error.downcast_ref::<sqlx::Error>();
+    let failure = match sql_error {
+        Some(sqlx::Error::PoolTimedOut) => "acquire_timeout",
+        Some(sqlx::Error::PoolClosed) => "pool_closed",
+        Some(sqlx::Error::Io(_)) => "connection",
+        Some(sqlx::Error::Database(_)) => "database",
+        Some(_) => "driver",
+        None => "internal",
+    };
+    let sqlstate = sql_error
+        .and_then(|error| error.as_database_error())
+        .and_then(|error| error.code())
+        .filter(|code| code.len() == 5 && code.bytes().all(|byte| byte.is_ascii_alphanumeric()));
+    tracing::warn!(
+        request_id,
+        stage,
+        failure,
+        sqlstate = sqlstate.as_deref().unwrap_or("none"),
+        "Console installation database operation failed"
+    );
 }
 
 async fn install_transaction(
@@ -159,7 +190,8 @@ async fn install_transaction(
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(db::SETUP_INITIALIZATION_LOCK_ID)
         .execute(&mut *tx)
-        .await?;
+        .await
+        .map_err(|e| database_error("installation_lock", e))?;
     if installed_in_transaction(&mut tx).await? {
         return Err(TransactionError::AlreadyInstalled);
     }

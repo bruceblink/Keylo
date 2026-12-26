@@ -4,7 +4,24 @@ use super::{app, check_error, http, safe_error_code};
 use anyhow::{ensure, Context, Result};
 use keylo::config::Config;
 use sqlx::PgPool;
+use tracing_subscriber::{filter::filter_fn, prelude::*};
 use uuid::Uuid;
+
+/// Capture only the product's redacted rate and installation warnings in this test.
+pub(crate) fn installation_diagnostics() -> tracing::subscriber::DefaultGuard {
+    let filter = filter_fn(|metadata| {
+        *metadata.level() <= tracing::Level::WARN
+            && matches!(
+                metadata.target(),
+                "keylo::db::security_state::rate" | "keylo::keylo_console::installation"
+            )
+    });
+    let layer = tracing_subscriber::fmt::layer()
+        .with_test_writer()
+        .with_ansi(false)
+        .with_filter(filter);
+    tracing::subscriber::set_default(tracing_subscriber::registry().with(layer))
+}
 
 pub(crate) async fn check_rate_limits(
     admin: &PgPool,

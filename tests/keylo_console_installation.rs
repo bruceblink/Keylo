@@ -159,6 +159,7 @@ fn check_bootstrap(reply: &Reply, installation: &str, credential: &str) -> Resul
 #[tokio::test]
 #[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
 async fn installation_browser_and_database_acceptance() -> Result<()> {
+    let _diagnostics = limits::installation_diagnostics();
     let credential = secret();
     let password = format!("Aa1!{}", secret());
     let config = config::configuration(&credential, ORIGIN)?;
