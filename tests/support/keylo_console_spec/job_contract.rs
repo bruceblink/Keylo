@@ -1,0 +1,117 @@
+use super::{matches_schema, resolve, specification};
+use serde_json::json;
+
+#[test]
+fn job_routes_require_owner_scope_permissions_and_write_headers() {
+    let spec = specification();
+    let paths = &spec["paths"];
+    let base = "/organizations/{organization_id}/jobs";
+    let create = &paths[base]["post"];
+    let cancel = &paths[format!("{base}/{{job_id}}/cancellation")]["post"];
+    let result = &paths[format!("{base}/{{job_id}}/result")]["get"];
+    for operation in [
+        &paths[base]["get"],
+        create,
+        &paths[format!("{base}/{{job_id}}")]["get"],
+        cancel,
+        result,
+    ] {
+        assert_eq!(
+            operation["x-required-permission"],
+            "organization.dictionaries.export"
+        );
+        assert_eq!(operation["x-access-scope"], "organization");
+    }
+    for operation in [create, result] {
+        assert_eq!(
+            operation["x-additional-permissions"],
+            json!(["organization.dictionaries.read"])
+        );
+    }
+    let headers = |operation: &serde_json::Value| -> Vec<String> {
+        operation["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|parameter| {
+                resolve(&spec, parameter)["name"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect()
+    };
+    let create_headers = headers(create);
+    for name in ["Origin", "Idempotency-Key", "If-Match", "X-Step-Up-Proof"] {
+        assert!(create_headers.iter().any(|header| header == name));
+    }
+    let cancel_headers = headers(cancel);
+    assert!(cancel_headers
+        .iter()
+        .any(|header| header == "Idempotency-Key"));
+    assert!(!cancel_headers.iter().any(|header| header == "If-Match"));
+    for status in ["202", "409", "410", "412", "428"] {
+        assert!(create["responses"].get(status).is_some());
+    }
+    assert!(cancel["responses"].get("409").is_some());
+    let content = resolve(&spec, &result["responses"]["200"]);
+    assert_eq!(
+        content["content"]["application/octet-stream"]["schema"]["format"],
+        "binary"
+    );
+    assert_eq!(
+        content["headers"]["Cache-Control"]["schema"]["const"],
+        "no-store"
+    );
+    assert_eq!(
+        content["headers"]["X-Content-Type-Options"]["schema"]["const"],
+        "nosniff"
+    );
+    assert!(content["headers"].get("Content-Disposition").is_some());
+}
+
+#[test]
+fn job_schemas_reject_extra_fields_and_bound_attempts() {
+    let spec = specification();
+    let schemas = &spec["components"]["schemas"];
+    let create = &schemas["OrganizationJobCreate"];
+    let request = json!({"kind":"dictionary_csv_export","dictionary_code":"ticket_type"});
+    assert!(matches_schema(&spec, create, &request));
+    for (field, value) in [
+        ("kind", json!("other")),
+        ("dictionary_code", json!("Bad")),
+        ("extra", json!(true)),
+    ] {
+        let mut invalid = request.clone();
+        invalid[field] = value;
+        assert!(!matches_schema(&spec, create, &invalid));
+    }
+    let cancel = &schemas["OrganizationJobCancellation"];
+    assert!(matches_schema(&spec, cancel, &json!({})));
+    assert!(!matches_schema(
+        &spec,
+        cancel,
+        &json!({"status":"cancelled"})
+    ));
+    let job = json!({
+        "id":"00000000-0000-4000-8000-000000000001", "kind":"dictionary_csv_export",
+        "dictionary_code":"ticket_type", "status":"queued", "attempt_count":0,
+        "created_at":"2026-12-26T12:00:00Z", "updated_at":"2026-12-26T12:00:00Z"
+    });
+    assert!(matches_schema(&spec, &schemas["OrganizationJob"], &job));
+    let mut invalid = job.clone();
+    invalid["attempt_count"] = json!(4);
+    assert!(!matches_schema(
+        &spec,
+        &schemas["OrganizationJob"],
+        &invalid
+    ));
+    let mut leaked = job;
+    leaked["content_base64"] = json!("YSxiCg==");
+    assert!(!matches_schema(&spec, &schemas["OrganizationJob"], &leaked));
+    let permissions = &schemas["Role"]["properties"]["permissions"]["items"]["enum"];
+    assert!(permissions
+        .as_array()
+        .unwrap()
+        .contains(&json!("organization.dictionaries.export")));
+}

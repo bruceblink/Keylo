@@ -55,6 +55,11 @@ pub enum BrowserBoundary {
 
 #[derive(Clone, Copy)]
 pub enum BusinessBoundary {
+    OrganizationJobList,
+    OrganizationJobCreate,
+    OrganizationJobGet,
+    OrganizationJobCancel,
+    OrganizationJobResult,
     OrganizationFileList,
     OrganizationFileCreate,
     OrganizationFileGet,
@@ -117,6 +122,36 @@ pub struct ProductRoute {
 }
 
 pub const PRODUCT_ROUTES: &[ProductRoute] = &[
+    ProductRoute {
+        id: "listOrganizationJobs",
+        path: "/api/v1/organizations/{organization_id}/jobs",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationJobList),
+    },
+    ProductRoute {
+        id: "createOrganizationJob",
+        path: "/api/v1/organizations/{organization_id}/jobs",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationJobCreate),
+    },
+    ProductRoute {
+        id: "getOrganizationJob",
+        path: "/api/v1/organizations/{organization_id}/jobs/{job_id}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationJobGet),
+    },
+    ProductRoute {
+        id: "cancelOrganizationJob",
+        path: "/api/v1/organizations/{organization_id}/jobs/{job_id}/cancellation",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationJobCancel),
+    },
+    ProductRoute {
+        id: "downloadOrganizationJobResult",
+        path: "/api/v1/organizations/{organization_id}/jobs/{job_id}/result",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationJobResult),
+    },
     ProductRoute {
         id: "listOrganizationFiles",
         path: "/api/v1/organizations/{organization_id}/files",

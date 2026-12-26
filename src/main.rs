@@ -405,28 +405,13 @@ async fn main() -> Result<(), anyhow::Error> {
     run_service().await
 }
 
-async fn run_service() -> Result<(), anyhow::Error> {
-    keylo::config::load_dotenv();
-
-    // Load configuration
-    let config = Config::from_env_checked()?;
-    let tls_config = TlsConfig::from_env()?;
-    let trust_watch = MachineTrustBundleWatchConfig::from_env()?;
-    let mtls_settings = MtlsSettings::from_env_with_client_ca(
-        trust_watch.as_ref().map(|watch| watch.bundle_path()),
-    )?;
-    let mtls_config = MtlsConfig::from_settings(mtls_settings)?;
-    if trust_watch.is_some() && !mtls_config.is_enabled() {
-        anyhow::bail!("Trust bundle watcher requires native machine mTLS");
-    }
-    let private_acme_enabled = PrivateAcmeServiceConfig::from_environment(&config.mode)?.is_some();
-    PrivateAcmeServiceConfig::validate_tls_enabled(private_acme_enabled, tls_config.is_enabled())?;
-
-    // Initialize logging
+fn initialize_service_logging(
+    config: &Config,
+) -> Result<Option<tracing_appender::non_blocking::WorkerGuard>, anyhow::Error> {
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| "keylo=debug,axum=info,tower_http=info".into());
 
-    let _log_guard = if config.log_to_file {
+    let guard = if config.log_to_file {
         std::fs::create_dir_all(&config.log_dir).map_err(|e| {
             anyhow::anyhow!("Failed to create log directory '{}': {}", config.log_dir, e)
         })?;
@@ -469,6 +454,26 @@ async fn run_service() -> Result<(), anyhow::Error> {
         in_memory_fallback_allowed = config.allow_in_memory_fallback,
         "Runtime dependency configuration loaded"
     );
+    Ok(guard)
+}
+
+async fn run_service() -> Result<(), anyhow::Error> {
+    keylo::config::load_dotenv();
+
+    let config = Config::from_env_checked()?;
+    let tls_config = TlsConfig::from_env()?;
+    let trust_watch = MachineTrustBundleWatchConfig::from_env()?;
+    let mtls_settings = MtlsSettings::from_env_with_client_ca(
+        trust_watch.as_ref().map(|watch| watch.bundle_path()),
+    )?;
+    let mtls_config = MtlsConfig::from_settings(mtls_settings)?;
+    if trust_watch.is_some() && !mtls_config.is_enabled() {
+        anyhow::bail!("Trust bundle watcher requires native machine mTLS");
+    }
+    let private_acme_enabled = PrivateAcmeServiceConfig::from_environment(&config.mode)?.is_some();
+    PrivateAcmeServiceConfig::validate_tls_enabled(private_acme_enabled, tls_config.is_enabled())?;
+
+    let _log_guard = initialize_service_logging(&config)?;
 
     if config.allow_in_memory_fallback {
         config
@@ -527,6 +532,20 @@ async fn run_service() -> Result<(), anyhow::Error> {
         ),
         _ => None,
     };
+    let export_worker = match (&config.mode, machine_db.as_ref()) {
+        (
+            keylo::config::KeyloMode::StandaloneAdmin | keylo::config::KeyloMode::SaasPlatform,
+            Some(pool),
+        ) => {
+            let (stop, shutdown) = tokio::sync::watch::channel(false);
+            let task = tokio::spawn(keylo::keylo_console::export_job_worker::run(
+                std::sync::Arc::clone(pool),
+                shutdown,
+            ));
+            Some((stop, task))
+        }
+        _ => None,
+    };
     let result = serve_app(
         &config,
         tls_config,
@@ -540,6 +559,12 @@ async fn run_service() -> Result<(), anyhow::Error> {
         machine_db,
     )
     .await;
+    if let Some((stop, task)) = export_worker {
+        let _ = stop.send(true);
+        if let Err(error) = task.await {
+            tracing::warn!(%error, "Console export worker stopped unexpectedly");
+        }
+    }
     if let Some(publisher) = publisher {
         publisher.shutdown().await;
     }

@@ -123,7 +123,7 @@ pub(super) async fn download(
     }
 }
 
-fn attachment(name: &str, content: Vec<u8>) -> Response {
+pub(super) fn attachment(name: &str, content: Vec<u8>) -> Response {
     let length = content.len();
     let encoded = urlencoding::encode(name);
     let mut response = Body::from(content).into_response();

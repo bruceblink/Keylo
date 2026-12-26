@@ -4,7 +4,27 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台和组织文件。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.2.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台、组织文件和字典导出任务。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.3.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+
+## 组织字典导出任务
+
+任务属于提交者和当前组织。查询、取消和下载均检查当前的 `organization.dictionaries.export` 权限。提交、后台执行和下载还检查 `organization.dictionaries.read`。其他主体或组织的任务返回 404。结果保存在任务中，组织文件列表不包含该结果。
+
+| 请求 | 处理与结果 |
+| --- | --- |
+| `GET /organizations/{organization_id}/jobs` | 分页查询本人任务。 |
+| `POST /organizations/{organization_id}/jobs` | 提交 `kind` 和 `dictionary_code`，返回 202 和排队状态。 |
+| `GET /organizations/{organization_id}/jobs/{job_id}` | 查询任务的当前状态。 |
+| `POST /organizations/{organization_id}/jobs/{job_id}/cancellation` | 使用空 JSON 对象取消排队中的本人任务。 |
+| `GET /organizations/{organization_id}/jobs/{job_id}/result` | 下载成功任务的 CSV 附件。 |
+
+提交须携带组织字典详情返回的强 `If-Match`、`Idempotency-Key`、允许的来源和防伪令牌。缺少版本返回 428。版本变化返回 412，调用方须重新读取并确认。需要二次验证时，验证请求绑定字典、版本、主体和操作 ID。提交重放返回首次提交的结果。查询接口返回最新状态。
+
+取消须携带操作 ID、来源和防伪令牌。取消不接受 `If-Match`。仅排队任务可取消。处理中的任务和终态任务返回 409 `job_not_cancellable`。未成功的任务返回 409 `job_result_unavailable`。提交和取消的审计动作分别为 `job.create` 和 `job.cancel`。审计和回执不包含 CSV 正文。
+
+后台任务保存提交时的字典版本。执行前重新检查账号、组织和权限。版本变化时任务失败并返回 `source_changed`。权限撤销时返回 `permission_denied`。处理超时后可重新领取。三次处理机会用尽时返回 `attempts_exhausted`。
+
+CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_code,dictionary_name,dictionary_enabled,dictionary_public,position,value,label,enabled,is_public`。项从 1 开始编号并保留原顺序。无字典项时输出一行字典元数据。所有文本列都用双引号包裹，内部双引号加倍。文本以 `text:` 开头，或去除前导空白后以 `= + - @ ＝ ＋ － ＠` 之一开头时，导出值前增加一层 `text:`。读取该格式时可去掉一层前缀以恢复原值。数据库中的原值保持不变。该格式用于减少电子表格将文本当成公式的风险。详见 [OWASP CSV Injection](https://community.owasp.org/attacks/CSV_Injection)。
 
 ## 组织文件
 

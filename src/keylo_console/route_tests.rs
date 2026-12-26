@@ -159,10 +159,16 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                 .replace("{key}", "workbench.show_activity")
                 .replace("{announcement_id}", "announcement-1")
                 .replace("{file_id}", "0195b4e2-0000-7000-8000-000000000001")
+                .replace("{job_id}", "0195b4e2-0000-7000-8000-000000000001")
                 .replace("{operation_id}", "0195b4e2-0000-7000-8000-000000000001");
             let organization_route = matches!(
                 route.id,
                 "inviteMember"
+                    | "listOrganizationJobs"
+                    | "createOrganizationJob"
+                    | "getOrganizationJob"
+                    | "cancelOrganizationJob"
+                    | "downloadOrganizationJobResult"
                     | "listOrganizationFiles"
                     | "createOrganizationFile"
                     | "getOrganizationFile"

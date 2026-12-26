@@ -268,3 +268,28 @@ cargo test --offline --locked --test keylo_console_files -- --ignored --test-thr
 本次验收覆盖 05A Rust 接口及数据库。生产环境和 05D Console 配对尚未验收。现有 04E 配对实例继续使用 5173 连接 2345。新增权限与页面在 05D 同步后再切换运行实例。
 
 回退时先停止新文件写入，保留已存文件、回执和审计。切换前核查旧运行版本能否读取迁移后的数据库。需要恢复备份时先在独立环境验证数据恢复范围。
+
+### 05B.1 组织字典 CSV 导出
+
+先实现单个组织字典的导出任务。申请人读取字典后，使用该版本的 ETag 提交任务。后台领取排队任务，重新检查申请人、组织和字典权限及版本。成功时保存 CSV 和任务状态。取消仅适用于排队中的任务。处理超时后可重新领取，三次机会用尽时记录失败原因。结果下载须检查当前组织、申请人和权限。
+
+验收覆盖提交重放、版本变化、权限撤销、二次验证、取消与领取竞争、过期处理者和新处理者的结果隔离、下载头和 CSV 内容。结果不出现在组织文件列表。CSV 文本格式见[组织字典导出任务](../design/01-keylo-console-api.md#组织字典导出任务)。
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --offline --locked --workspace --all-targets -- -D warnings
+cargo check --offline --locked --workspace --all-targets
+cargo build --offline --locked
+cargo test --offline --locked --test keylo_console_api_spec
+cargo test --offline --locked --test keylo_console_export_jobs -- --ignored --test-threads=1
+```
+
+05B.1 的 Rust 本机验收已通过。环境为 macOS arm64、Rust 1.100.1 和 Docker `postgres:17-alpine` 17.12。PostgreSQL 监听 `127.0.0.1:55432`。Mailpit 的 SMTP 和 HTTP 端口分别为 11026 和 18026。SQLx 使用非属主、`NOSUPERUSER` 和 `NOBYPASSRLS` 的运行角色。OpenAPI `1.3.0` 含 56 个操作和 90 个数据结构，文件 SHA-256 为 `61a17b12038bf62ea55a59ba709496c352277b60986cd105a0cdfc9d104d4a54`。
+
+上方格式、全目标检查、严格 Clippy 和构建均通过。库单测 468 项通过，13 项忽略。API 规格检查 41 项通过。最终候选的导出专项与原有 11 组接口测试，同一轮共 12 组通过。导出专项覆盖后台启停、过期处理者无法发布、两个处理者竞争领取、次数用尽、权限和组织范围、版本变化、二次验证、取消、幂等、CSV 内容及下载响应。
+
+使用 `18b7f92` 对应二进制建立 110 项迁移的数据库，最终候选升级至 111 项，最新版本为 `20261227150000`。新迁移的事务回滚和两次重复执行均通过。旧字典、回执、审计和组织文件均保留。临时数据库与角色的残留数为 0。
+
+现有 04E 配对实例继续使用 5173 连接 2345。05B.2 的 CSV 导入和 05D 的 Console 页面配对尚未完成。CI 和生产环境尚未验收。
+
+回退时先停止新任务提交并等待后台处理结束。保留任务、结果和审计。切换前检查旧运行版本能否读取迁移后的数据库。恢复备份前先在独立环境核查恢复范围。

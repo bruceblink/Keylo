@@ -188,6 +188,10 @@ mod dictionary_contract;
 mod file_contract;
 #[path = "support/keylo_console_spec/invitation_contract.rs"]
 mod invitation_contract;
+#[path = "support/keylo_console_spec/job_contract.rs"]
+mod job_contract;
+#[path = "support/keylo_console_spec/operation_examples.rs"]
+mod operation_examples;
 #[path = "support/keylo_console_spec/operations.rs"]
 mod operations;
 #[path = "support/keylo_console_spec/organization_contract.rs"]
@@ -209,7 +213,7 @@ mod workbench_contract;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.2.0");
+    assert_eq!(spec["info"]["version"], "1.3.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -265,6 +269,11 @@ fn product_operations_have_one_route_and_explicit_access() {
             "createOrganizationFile",
             "getOrganizationFile",
             "downloadOrganizationFile",
+            "listOrganizationJobs",
+            "createOrganizationJob",
+            "getOrganizationJob",
+            "cancelOrganizationJob",
+            "downloadOrganizationJobResult",
         ])
     );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));
@@ -291,7 +300,7 @@ fn product_operations_have_one_route_and_explicit_access() {
             _ => serde_json::json!([{"sessionCookie":[]}]),
         };
         assert_eq!(operation["security"], security);
-        check_examples(&spec, operation);
+        operation_examples::check_examples(&spec, operation);
     }
     let count: usize = spec["paths"]
         .as_object()
@@ -413,41 +422,6 @@ fn installation_contract_requires_origin_and_excludes_credentials_from_results()
             "organization_id":"org-1", "administrator_id":"user-1", "password":"unexpected"
         })
     ));
-}
-
-fn check_examples(spec: &Value, operation: &Value) {
-    if let Some(body) = operation.get("requestBody") {
-        let content = &body["content"]["application/json"];
-        assert!(
-            matches_schema(spec, &content["schema"], &content["example"]),
-            "invalid request example"
-        );
-    }
-    for (status, response) in operation["responses"].as_object().expect("responses") {
-        let response = resolve(spec, response);
-        if let Some(content) = response.get("content") {
-            if operation["operationId"] == "downloadOrganizationFile" && status == "200" {
-                let media = &content["application/octet-stream"];
-                assert_eq!(content.as_object().unwrap().len(), 1);
-                assert_eq!(media["schema"]["type"], "string");
-                assert_eq!(media["schema"]["format"], "binary");
-                continue;
-            }
-            let json = &content["application/json"];
-            assert!(!json["schema"].is_null());
-            if let Some(example) = json.get("example") {
-                assert!(
-                    matches_schema(spec, &json["schema"], example),
-                    "invalid response example {example}"
-                );
-            }
-            if let Some(examples) = json["examples"].as_object() {
-                for example in examples.values() {
-                    assert!(matches_schema(spec, &json["schema"], &example["value"]));
-                }
-            }
-        }
-    }
 }
 
 #[test]
