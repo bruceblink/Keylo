@@ -1,6 +1,10 @@
 # Keylo 线性阶段验收状态
 
-## 当前执行状态（源码 `23ae3c6`）
+## 当前执行状态（源码 `2d35ade`）
+
+`449bd1c` 的独立归档已通过本机双进程、跨集群恢复、备份与迁移回滚、PostgreSQL 手动切换和 TLS 专项。`23ae3c6` 至 `449bd1c` 仅变更 5 个 Markdown 文件。GitHub 托管 Linux AMD64 的四项作业均通过，覆盖镜像构建、默认 Compose、集成示例和 Rust 测试。证据见[验收矩阵 §7.55–7.56](07-t7-product-acceptance-matrix.md#755-当前源码的本机数据库与-tls-专项)。
+
+提交 [`2d35ade`](https://github.com/bruceblink/Keylo/commit/2d35ade6e839143b601b3bc83217d08747931c2a) 的续期恢复真实入队和同 UUID 重试通过桌面与移动测试。测试使用合成的前置领取记录。见[§7.57](07-t7-product-acceptance-matrix.md#757-续期恢复真实入队与幂等重试)。
 
 提交 [`7b6aaee`](https://github.com/bruceblink/Keylo/commit/7b6aaee960128c91f2d3478cd0ba881e7ce01d57) 完成本机跨集群恢复后的真实应用验收。恢复库支持原账户登录、组织 A 访问、审计写入和重启后读取。组织 B 的登录和读写被拒绝。提交 [`87cfe5a`](https://github.com/bruceblink/Keylo/commit/87cfe5a7799d839861913e9eb2c25c795fee82e2) 增加证书库存接口，提交 [`23ae3c6`](https://github.com/bruceblink/Keylo/commit/23ae3c6ec53e366aacbcece982133b8537528233) 增加库存界面并通过真实权限测试。提交 [`1adc678`](https://github.com/bruceblink/Keylo/commit/1adc67885f7809e66ed57a6e23166327cba7459e) 修复外部 ACME 中断后的原订单恢复。详见[验收矩阵 §7.50–7.54](07-t7-product-acceptance-matrix.md#750-跨集群恢复后的真实应用验收)。
 
@@ -12,7 +16,7 @@
 2. 核对 T7 剩余退出条件。第二套独立运行环境、硬件 Passkey、跨主机和生产部署需要各自的实际证据。正式签名和发布需独立授权与验收。
 3. 记录未通过项和对应候选。满足阶段退出条件后，再评审 K11 的独立授权。
 
-提交 [`5d46aa1`](https://github.com/bruceblink/Keylo/commit/5d46aa1a5f13438e05beca31ab81ee7925d922e0) 的续期告警真实权限与会话测试通过。只读管理员提交恢复请求时，403 不清除已读取的列表。读取权限撤销后，403 清除列表。令牌自然到期时显示会话失效提示。真实任务入队和 UUID 幂等重试仍需验收。详见[验收矩阵 §7.49](07-t7-product-acceptance-matrix.md#749-续期告警权限与会话验收)。
+提交 [`5d46aa1`](https://github.com/bruceblink/Keylo/commit/5d46aa1a5f13438e05beca31ab81ee7925d922e0) 的续期告警真实权限与会话测试通过。只读管理员提交恢复请求时，403 不清除已读取的列表。读取权限撤销后，403 清除列表。令牌自然到期时显示会话失效提示。当时真实任务入队和 UUID 幂等重试尚未验收，后续真实测试见[§7.57](07-t7-product-acceptance-matrix.md#757-续期恢复真实入队与幂等重试)。详见[验收矩阵 §7.49](07-t7-product-acceptance-matrix.md#749-续期告警权限与会话验收)。
 
 提交 [`d394196`](https://github.com/bruceblink/Keylo/commit/d394196a06fbfc8ad1ef429da59e41f0919f3e19) 修复续期告警范围变更后的分页、会话失效提示和恢复请求的 403 处理。真实浏览器与模拟回归通过，证据见[验收矩阵 §7.48](07-t7-product-acceptance-matrix.md#748-续期告警交互修复)。
 

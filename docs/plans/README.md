@@ -2,11 +2,15 @@
 
 - [Keylo Console 统一开发计划](08-keylo-console-integration.md)记录双仓接口、实施顺序与验收范围。
 
-## 当前执行状态（源码 `23ae3c6`）
+## 当前执行状态（源码 `2d35ade`）
+
+本机 T7 数据库、双进程和 TLS 专项已在 `449bd1c` 的独立归档中通过。源码与 `23ae3c6` 相同，两个提交之间仅有 5 个 Markdown 文件变化。GitHub 托管 Linux AMD64 的四项作业均通过，覆盖镜像构建、默认 Compose、集成示例和 Rust 测试。该独立环境的真实合包浏览器、硬件与生产验收仍需验证。详见[验收矩阵 §7.55–7.56](07-t7-product-acceptance-matrix.md#755-当前源码的本机数据库与-tls-专项)。
+
+提交 [`2d35ade`](https://github.com/bruceblink/Keylo/commit/2d35ade6e839143b601b3bc83217d08747931c2a) 的续期恢复真实入队和同 UUID 重试通过桌面与移动测试。测试使用合成的前置领取记录。详见[§7.57](07-t7-product-acceptance-matrix.md#757-续期恢复真实入队与幂等重试)。
 
 提交 [`7b6aaee`](https://github.com/bruceblink/Keylo/commit/7b6aaee960128c91f2d3478cd0ba881e7ce01d57) 的跨集群恢复后真实 Keylo 登录、组织隔离、写入审计和重启持久化通过本机验收。提交 [`87cfe5a`](https://github.com/bruceblink/Keylo/commit/87cfe5a7799d839861913e9eb2c25c795fee82e2) 增加私有 CA 证书库存接口。提交 [`1adc678`](https://github.com/bruceblink/Keylo/commit/1adc67885f7809e66ed57a6e23166327cba7459e) 修复外部 ACME 签发结果恢复。提交 [`23ae3c6`](https://github.com/bruceblink/Keylo/commit/23ae3c6ec53e366aacbcece982133b8537528233) 的证书库存界面和真实权限专项通过。证据与限制见[验收矩阵 §7.50–7.54](07-t7-product-acceptance-matrix.md#750-跨集群恢复后的真实应用验收)。完整 T7 和生产验收仍未完成。
 
-提交 [`5d46aa1`](https://github.com/bruceblink/Keylo/commit/5d46aa1a5f13438e05beca31ab81ee7925d922e0) 补充续期告警的真实权限与会话验收。只读管理员可读取告警。恢复请求返回 403 后保留列表，撤销读取权限后清除列表。令牌过期时页面显示会话失效提示。真实任务成功入队和 UUID 幂等重试仍未验收。详见[验收矩阵 §7.49](07-t7-product-acceptance-matrix.md#749-续期告警权限与会话验收)。
+提交 [`5d46aa1`](https://github.com/bruceblink/Keylo/commit/5d46aa1a5f13438e05beca31ab81ee7925d922e0) 补充续期告警的真实权限与会话验收。只读管理员可读取告警。恢复请求返回 403 后保留列表，撤销读取权限后清除列表。令牌过期时页面显示会话失效提示。当时真实任务入队和 UUID 幂等重试尚未验收，后续真实测试见[§7.57](07-t7-product-acceptance-matrix.md#757-续期恢复真实入队与幂等重试)。详见[验收矩阵 §7.49](07-t7-product-acceptance-matrix.md#749-续期告警权限与会话验收)。
 
 提交 [`d394196`](https://github.com/bruceblink/Keylo/commit/d394196a06fbfc8ad1ef429da59e41f0919f3e19) 修复续期告警的范围切换、会话过期提示和恢复请求权限错误处理。页面显示已应用范围，范围变更后需刷新才能分页。详情见[验收矩阵 §7.48](07-t7-product-acceptance-matrix.md#748-续期告警交互修复)。
 

@@ -171,7 +171,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ## 7. 本机实际验收证据
 
-本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节保留旧计划对 T6.2-C 数据状态切片的历史命名。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。第 7.21 节记录 T6.2-B 撤销 metadata 与 CRL snapshot 绑定。第 7.22 节记录 T6.2-C1 签发账户撤销。第 7.23 节记录 T6.2-C2a 证书私钥 JWK 撤销。第 7.24 节记录 T6.2-C2b 其他账户全部 identifier 授权撤销。第 7.25 节记录 T5 CRL worker 独立进程。每节结果只适用于对应提交和环境。T5.46 及后续 renewal 进程尚无验收记录。
+本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节保留旧计划对 T6.2-C 数据状态切片的历史命名。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。第 7.21 节记录 T6.2-B 撤销 metadata 与 CRL snapshot 绑定。第 7.22 节记录 T6.2-C1 签发账户撤销。第 7.23 节记录 T6.2-C2a 证书私钥 JWK 撤销。第 7.24 节记录 T6.2-C2b 其他账户全部 identifier 授权撤销。第 7.25 节记录 T5 CRL worker 独立进程。每节结果只适用于对应提交和环境。T5.46 可信根与 CSR 前置验收见 §7.26，单次领取见 §7.27，续期进程和结果查询见 §7.28。完整阶段状态见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
 ### 7.1 ACME、四模式和共享状态
 
@@ -724,3 +724,35 @@ Web 构建、模拟浏览器 73/73、Node 选择器测试 2/2、`node --check`�
 Rust 全量测试绑定源码 `1adc678` 的树 `6f9a48c`。`cargo test --locked --workspace --all-targets -- --test-threads=1` 退出 0。294 套件共 1049 项通过、0 项失败、312 项 ignored 未执行。环境为 PostgreSQL 17.12（`59944`）和 Mailpit 1.21.8（SMTP `59945`、HTTP `59946`）。专属 Compose 容器、卷和网络已清理。
 
 本节镜像和浏览器绑定 `23ae3c6` 的树 `6458518`。两树之间仅有 8 个 Web 文件变化。上述 Rust 全量结果不包含这 8 个文件的浏览器检查。各自的 Web 和镜像结果见本节前述记录。第二套独立运行环境、硬件 Passkey、跨主机和正式签名发布仍需独立验收。
+
+### 7.55 当前源码的本机数据库与 TLS 专项
+
+源码 `449bd1c367430214164d975ed760f24e18441636` 的独立 Git 归档中，`bash scripts/t7_dual_process_acceptance.sh` 通过 1/1（PostgreSQL 端口 `53829`，21.57 秒）。`bash scripts/t7_cross_cluster_restore_acceptance.sh` 的 seed、after_snapshot、verify 各通过 1/1，两个独立数据库端口为 `54043` 和 `54044`。真实恢复服务验证见 §7.50。
+
+`cargo test --locked --test backup_restore_acceptance --test release_migration_rehearsal --test upgrade_rollback_rehearsal -- --ignored --nocapture --test-threads=1` 通过 3/3。PostgreSQL 17.12 使用端口 `54074`。测试使用合成数据，核验 ACL、旧记录、累计迁移和快照点回退边界。专属依赖已清理。
+
+`bash scripts/t7_postgres_failover_acceptance.sh 449bd1c367430214164d975ed760f24e18441636` 通过 1/1。PostgreSQL 17.12 主库、备库和代理端口分别为 `53770`、`53771` 和 `54194`。停止至 503 为 637 ms，观测 503 至 200 为 242 ms，提升至 200 探测为 38 ms。唯一已确认的合成任务保留，已确认任务丢失 0 条，切换后写入和审计写入各 1 条，旧审计保留。该测量仅代表本机一次人工切换。格式、全目标检查、严格 Clippy 和全目标构建均通过。
+
+`bash scripts/t7_proxy_tls_acceptance.sh 449bd1c367430214164d975ed760f24e18441636` 退出 0。Linux ARM64 镜像为 `sha256:e83a44d692eaf1422d74145b34cbb670dba98077601da87473d752c8b97ed279`，代理端口为 `55834`。Nginx 双跳 TLS 1.3 测试覆盖客户端和上游拒绝错误根、恢复信任后返回 200，以及公开入口未获得机器身份时返回 401。两组候选归档 SHA-256 为 `5d223f9270651f20d6f8fdc7547f1ef5c2f19d1f845e34a66ef85c68e387485c`，专属环境已清理。
+
+`bash scripts/t7_tls_client_acceptance.sh 449bd1c367430214164d975ed760f24e18441636` 通过 1/1（8.38 秒）。PostgreSQL 17.12 使用端口 `54089`。Rust 1.100.1、Go 1.27.5 和 OpenJDK 25.0.5.0.3 客户端连接真实 Keylo 原生 TLS 与机器 mTLS，负例通过。workspace 全目标检查、严格 Clippy 和 workspace 构建通过。脚本核验专属容器、卷和网络均已清除。
+
+`23ae3c6` 到 `449bd1c` 仅变更 5 个 Markdown 文件，源码和测试入口相同。以上结果绑定 `449bd1c` 的归档，覆盖本机测试环境。生产 TLS、跨主机切换和生产恢复目标仍需单独验收。
+
+### 7.56 独立 Linux AMD64 环境的部分验收
+
+[GitHub Actions run 51872337542](https://github.com/bruceblink/Keylo/actions/runs/51872337542) 使用 GitHub 托管 Ubuntu 26.04.1 LTS、x86_64。准确源码为 [`23ae3c6`](https://github.com/bruceblink/Keylo/commit/23ae3c6ec53e366aacbcece982133b8537528233)。
+
+[Production Compose](https://github.com/bruceblink/Keylo/actions/runs/51872337542/job/160372530896) 已通过默认后端和合包 AMD64 镜像构建及根文件系统核验。默认镜像的 Compose 启动、初始化和重启检查通过。[Integration Examples](https://github.com/bruceblink/Keylo/actions/runs/51872337542/job/160372530915) 使用 Go 1.27.3 和 Rust 1.100.1 的 x86_64 Linux 工具链，OIDC 示例与 Spring Boot resource server 验证通过。
+
+[Run Tests](https://github.com/bruceblink/Keylo/actions/runs/51872337542/job/160372530920) 在 Ubuntu 26.04.1 LTS、Rust `x86_64-unknown-linux-gnu` 和 PostgreSQL 17.12 上通过格式、严格 Clippy、全量 Rust、K1.2 三个专项、OAuth 升级与恢复，以及账号恢复真实 Docker 浏览器测试。LLVM 行覆盖为 59.83%（51190/85562）。本次 run 的四项作业均通过。
+
+独立环境的真实合包浏览器、硬件 Passkey、PostgreSQL 主备切换及生产部署仍需独立验收。上述结果不代表完整 T7 或正式 Release 通过。
+
+各隔离归档只使用对应提交的内容。被拦截的签发机构绑定工作区改动未进入候选。已提交的续期测试原版仍保留，未提交的绑定测试支持文件不在候选树中。
+
+### 7.57 续期恢复真实入队与幂等重试
+
+提交 [`2d35ade`](https://github.com/bruceblink/Keylo/commit/2d35ade6e839143b601b3bc83217d08747931c2a) 的树 `fa603daaa8e03ed51a84ae9b8c2528856c052c0b` 的真实浏览器桌面和移动端权限与恢复专项通过 2/2。测试建立合成的前置领取记录，不调用 signer。恢复请求成功入队后模拟响应丢失，客户端用同一 UUID 重试。两个真实响应返回相同任务 ID，数据库仅有一条排队记录。
+
+标准真实组合测试 2/2、原 PKI 测试 2/2、Web 测试 76/76 和选择逻辑测试 2/2 通过。格式、Rust 全目标检查、严格 workspace Clippy、all-target build 和项目 `npm run build` 通过。额外单独对项目 `tsconfig` 未包含的测试入口执行 `tsc` 时缺少 `@types/node`，该检查未通过。真实 CA 签发由独立专项验证。
