@@ -217,18 +217,20 @@ fn verify_ec_jwk_matches_spki(
     certificate_curve: jsonwebtoken::jwk::EllipticCurve,
     certificate_point: x509_parser::public_key::ECPoint<'_>,
 ) -> Result<(), AcmeJwsError> {
-    let x = decode_canonical_uint(&jwk.x)?;
-    let y = decode_canonical_uint(&jwk.y)?;
+    let coordinate_length = match jwk.curve {
+        jsonwebtoken::jwk::EllipticCurve::P256 => 32,
+        jsonwebtoken::jwk::EllipticCurve::P384 => 48,
+        _ => return Err(AcmeJwsError::BadPublicKey),
+    };
+    let x = decode_ec_coordinate(&jwk.x, coordinate_length)?;
+    let y = decode_ec_coordinate(&jwk.y, coordinate_length)?;
     let mut uncompressed = Vec::with_capacity(1 + x.len() + y.len());
     uncompressed.push(4);
     uncompressed.extend_from_slice(&x);
     uncompressed.extend_from_slice(&y);
     let canonical_point = match jwk.curve {
         jsonwebtoken::jwk::EllipticCurve::P256 => {
-            if certificate_curve != jsonwebtoken::jwk::EllipticCurve::P256
-                || x.len() != 32
-                || y.len() != 32
-            {
+            if certificate_curve != jsonwebtoken::jwk::EllipticCurve::P256 {
                 return Err(AcmeJwsError::BadPublicKey);
             }
             use p256::elliptic_curve::sec1::ToSec1Point;
@@ -237,10 +239,7 @@ fn verify_ec_jwk_matches_spki(
             key.to_sec1_point(false).as_bytes().to_vec()
         }
         jsonwebtoken::jwk::EllipticCurve::P384 => {
-            if certificate_curve != jsonwebtoken::jwk::EllipticCurve::P384
-                || x.len() != 48
-                || y.len() != 48
-            {
+            if certificate_curve != jsonwebtoken::jwk::EllipticCurve::P384 {
                 return Err(AcmeJwsError::BadPublicKey);
             }
             use p384::elliptic_curve::sec1::ToSec1Point;
@@ -394,12 +393,21 @@ fn validate_ec_jwk(
     parameters: &jsonwebtoken::jwk::EllipticCurveKeyParameters,
     coordinate_length: usize,
 ) -> Result<(), AcmeJwsError> {
-    if decode_canonical_uint(&parameters.x)?.len() != coordinate_length
-        || decode_canonical_uint(&parameters.y)?.len() != coordinate_length
-    {
+    decode_ec_coordinate(&parameters.x, coordinate_length)?;
+    decode_ec_coordinate(&parameters.y, coordinate_length)?;
+    Ok(())
+}
+
+// RFC 7518 sections 6.2.1.2 and 6.2.1.3 specify fixed-width octet
+// strings for EC coordinates, unlike RSA Base64urlUInt (section 6.3).
+fn decode_ec_coordinate(encoded: &str, coordinate_length: usize) -> Result<Vec<u8>, AcmeJwsError> {
+    let decoded = URL_SAFE_NO_PAD
+        .decode(encoded)
+        .map_err(|_| AcmeJwsError::BadPublicKey)?;
+    if decoded.len() != coordinate_length || URL_SAFE_NO_PAD.encode(&decoded) != encoded {
         return Err(AcmeJwsError::BadPublicKey);
     }
-    Ok(())
+    Ok(decoded)
 }
 
 fn key_algorithm_for(algorithm: Algorithm) -> jsonwebtoken::jwk::KeyAlgorithm {
