@@ -14,7 +14,7 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::watch;
 use uuid::Uuid;
 
-const SYSTEM_ACTOR: &str = "keylo-console-approval-expiry";
+pub(super) const SYSTEM_ACTOR: &str = "keylo-console-approval-expiry";
 
 /// Process at most one pending request. Concurrent workers skip locked rows.
 pub async fn run_once(pool: &PgPool) -> Result<bool> {

@@ -78,6 +78,7 @@ pub enum BusinessBoundary {
     OrganizationFileDownload,
     PlatformWorkbench,
     OrganizationWorkbench,
+    OrganizationDashboardMetrics,
     PlatformAnnouncementList,
     PlatformAnnouncementGet,
     PlatformAnnouncementCreate,
@@ -210,6 +211,12 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         path: "/api/v1/workbench",
         method: ProductMethod::Get,
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformWorkbench),
+    },
+    ProductRoute {
+        id: "getOrganizationDashboardMetrics",
+        path: "/api/v1/organizations/{organization_id}/dashboard/metrics",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationDashboardMetrics),
     },
     ProductRoute {
         id: "getOrganizationWorkbench",

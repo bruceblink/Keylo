@@ -5,6 +5,8 @@
 mod checks;
 #[path = "support/keylo_console_config.rs"]
 mod config;
+#[path = "support/keylo_console_dashboard.rs"]
+mod dashboard;
 #[path = "support/keylo_console_database.rs"]
 mod database;
 #[path = "support/keylo_console_org_fixture.rs"]
@@ -39,6 +41,9 @@ async fn organization_reads_acceptance() -> Result<()> {
         checks::check_role_visibility(&fixture)
             .await
             .context("role visibility and complete ETag")?;
+        dashboard::check(&fixture)
+            .await
+            .context("dashboard audit metrics")?;
         checks::check_permissions(&fixture)
             .await
             .context("current permissions and revocation")

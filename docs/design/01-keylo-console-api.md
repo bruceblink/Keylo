@@ -4,7 +4,7 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台、组织文件、字典导入导出和组织公告审批。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.6.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台、组织文件、字典导入导出和组织公告审批。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.7.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
 
 ## 组织字典导入任务
 
@@ -238,3 +238,10 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 - 错误返回 `code`、`message`、`request_id`，字段错误通过 `issues` 返回路径、代码和说明。请求 ID 标识一次 HTTP 请求。操作 ID 标识可重试的业务操作。两者均不作为凭据。
 - 400 要求修正输入。401 要求重新登录。403 禁止继续操作。412 表示 ETag 已变化，前端刷新并让用户重新确认。428 缺少版本或需要二次验证。429 按 `Retry-After` 等待。写入结果未知时先查询回执。
 - 后端负责权限复验、数据隔离、并发控制、审计和幂等记录。前端负责显示可用操作、确认变更和恢复状态。两个仓库按同一规格验收，发布时记录各自提交和规格版本。
+
+
+## 组织审计看板统计（D1 第一增量）
+
+`GET /organizations/{organization_id}/dashboard/metrics` 需要 `organization.audit.read`，沿用产品浏览器来源、实时会话、当前组织、模块、事务内权限以及租户/组织 RLS。只允许 `range=7d|30d|13w`（默认 30d），未知或重复参数返回 400。13w 为 91 天。后端按同一数据库事务观测时刻定义本期 `[window_start, observed_at)` 和同长度上期 `[previous_start, window_start)`，按日或周分桶；不读取分页样本。
+
+结果的 `basis=recorded_audit_events`、`coverage=unknown` 说明这是已记录审计事件计数，历史覆盖未经确认。已允许且查询成功时，零表示该范围内实际记录数为零；缺权限返回 403，未选中或不可见范围返回 404，依赖失败返回 503，不替换为零值。计数 `total = success + failed + denied`；`system` 为其中实际审批到期后台事件数，不是额外计数或用户。只返回汇总、UTC 时间和组织身份，不返回操作者、目标、载荷或访问凭据。暂不实现平台聚合、活跃用户、登录、任务健康和未记录指标，不改变原工作台接口。

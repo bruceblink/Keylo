@@ -1,9 +1,10 @@
 //! Product API routes. Browser credentials and request bodies are never logged.
 
 use super::{
-    announcement_routes, approval_routes, approval_workflow_routes, browser, dictionary_job_routes,
-    dictionary_routes, file_routes, installation, invitation_accept_routes, invitation_routes,
-    organization_receipt_routes, organization_role_routes, organization_routes, parameter_routes,
+    announcement_routes, approval_routes, approval_workflow_routes, browser, dashboard,
+    dictionary_job_routes, dictionary_routes, file_routes, installation, invitation_accept_routes,
+    invitation_routes, organization_receipt_routes, organization_role_routes, organization_routes,
+    parameter_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench,
 };
@@ -95,6 +96,7 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         BusinessBoundary::OrganizationFileDownload => on(filter, file_routes::download),
         BusinessBoundary::PlatformWorkbench => on(filter, workbench::platform),
         BusinessBoundary::OrganizationWorkbench => on(filter, workbench::organization),
+        BusinessBoundary::OrganizationDashboardMetrics => on(filter, dashboard::organization),
         BusinessBoundary::PlatformAnnouncementList => {
             on(filter, announcement_routes::platform_list)
         }
