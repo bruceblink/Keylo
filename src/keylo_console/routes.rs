@@ -1,8 +1,9 @@
 //! Product API routes. Browser credentials and request bodies are never logged.
 
 use super::{
-    browser, dictionary_routes, installation, invitation_accept_routes, invitation_routes,
-    organization_receipt_routes, organization_role_routes, organization_routes, parameter_routes,
+    announcement_routes, browser, dictionary_routes, installation, invitation_accept_routes,
+    invitation_routes, organization_receipt_routes, organization_role_routes, organization_routes,
+    parameter_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions,
 };
@@ -63,6 +64,40 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
 fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> MethodRouter<AppState> {
     let filter = method.filter();
     match boundary {
+        BusinessBoundary::PlatformAnnouncementList => {
+            on(filter, announcement_routes::platform_list)
+        }
+        BusinessBoundary::PlatformAnnouncementCreate => {
+            on(filter, announcement_routes::platform_create)
+        }
+        BusinessBoundary::PlatformAnnouncementGet => on(filter, announcement_routes::platform_get),
+        BusinessBoundary::PlatformAnnouncementReplace => {
+            on(filter, announcement_routes::platform_replace)
+        }
+        BusinessBoundary::PlatformAnnouncementStatus => {
+            on(filter, announcement_routes::platform_status)
+        }
+        BusinessBoundary::OrganizationAnnouncementList => {
+            on(filter, announcement_routes::organization_list)
+        }
+        BusinessBoundary::OrganizationAnnouncementCreate => {
+            on(filter, announcement_routes::organization_create)
+        }
+        BusinessBoundary::OrganizationAnnouncementGet => {
+            on(filter, announcement_routes::organization_get)
+        }
+        BusinessBoundary::OrganizationAnnouncementReplace => {
+            on(filter, announcement_routes::organization_replace)
+        }
+        BusinessBoundary::OrganizationAnnouncementStatus => {
+            on(filter, announcement_routes::organization_status)
+        }
+        BusinessBoundary::PlatformPublishedAnnouncements => {
+            on(filter, announcement_routes::platform_published)
+        }
+        BusinessBoundary::OrganizationPublishedAnnouncements => {
+            on(filter, announcement_routes::organization_published)
+        }
         BusinessBoundary::PlatformParameterList => on(filter, parameter_routes::platform_list),
         BusinessBoundary::PlatformParameterGet => on(filter, parameter_routes::platform_get),
         BusinessBoundary::PlatformParameterReplace => {

@@ -4,7 +4,7 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.1.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数和公告。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.1.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
 
 ## 入口与安装
 
@@ -98,6 +98,33 @@ Keylo 后端负责身份验证、授权、组织数据、审计和操作结果�
 详情和成功写入返回强 `ETag`，覆盖范围、key、平台版本和适用的组织版本。写入使用 `If-Match`、`Idempotency-Key`、来源和防伪令牌。需要二次验证时使用原请求和证明重试。旧版本返回 412，须重新读取并由用户确认。相同操作 ID 和内容及版本重放原结果。结果未知时查询原操作回执。
 
 审计记录的目标类型为 `parameter`，目标标识为 key。平台和组织更新使用 `parameter.replace`。仅组织清除使用 `parameter.reset`。审计不保存参数值。
+
+## 平台与组织公告
+
+公告接口要求启用 `resources` 和 `organization-management`。平台和组织分别检查权限。管理读取需要对应范围的 `announcements.read`。创建和修改草稿还需要 `announcements.write`。状态变化还需要 `announcements.publish`。权限分别使用 `platform.` 或 `organization.` 前缀。组织请求须与会话当前组织一致。
+
+| 请求 | 结果 |
+| --- | --- |
+| `GET /platform/announcements` 和 `POST /platform/announcements` | 查询管理列表或创建草稿。创建成功返回 201。 |
+| `GET /platform/announcements/{announcement_id}` 和 `PUT /platform/announcements/{announcement_id}` | 读取详情或替换草稿。成功返回 200。 |
+| `PUT /platform/announcements/{announcement_id}/status` | 提交目标 `status`。成功返回 200。 |
+| 组织管理请求 | 将上述路径的 `/platform` 换成 `/organizations/{organization_id}`。 |
+| `GET /published-announcements` | 返回当前登录人可见的平台公告。 |
+| `GET /organizations/{organization_id}/published-announcements` | 仅允许当前选中组织的有效成员访问。合并该组织和平台对该成员可见的公告。 |
+
+创建和替换须提交 `title`、`body`、`audience`、`starts_at` 和 `ends_at`。标题为 1 至 120 个 Unicode 字符。正文为 1 至 3000 个 Unicode 字符，使用纯文本。标题和正文均不得包含首尾空白或控制字符。正文内部允许 LF 换行。
+
+时间使用 UTC RFC 3339，使用 `Z` 或 `+00:00`，小数秒最多 6 位。开始时间为 null 时立即开始。截止时间为 null 时不设截止时间。两者都有值时，截止必须晚于开始。
+
+`all` 表示平台全部已登录用户或当前组织的有效成员。`managers` 仅表示持有对应范围公告发布权限的用户。读者只看到已发布、已到开始时间且尚未到截止时间的公告。读者响应仅含 `id`、`scope`、`title`、`body`、`published_at`、`starts_at` 和 `ends_at`。
+
+管理列表按更新时间倒序和 ID 稳定排序。读者列表按发布时间倒序和 ID 稳定排序。列表使用 `page` 和 `page_size`，返回 `items` 和 `pagination`。管理详情额外包含受众、状态和更新时间。
+
+草稿可发布或归档。已发布公告可撤回。撤回后可转为草稿或归档。归档后不能再变更。只有草稿可修改内容。撤回保留最近发布时间，转回草稿时清空该时间。已过期公告不能发布。
+
+管理详情和成功写入返回强 `ETag`。更新内容和状态时须提交 `If-Match`。所有写入须携带操作 ID、来源和防伪令牌，并按要求完成二次验证。状态变化无效返回 409 `invalid_transition`。过期发布返回 409 `announcement_expired`。版本变化返回 412，须重新读取并由用户确认。结果未知时按原操作 ID 查询回执。
+
+审计目标类型为 `announcement`，目标标识为公告 ID。动作包括 `announcement.create`、`announcement.replace`、`announcement.publish`、`announcement.withdraw`、`announcement.reopen` 和 `announcement.archive`。审计不保存标题或正文。
 
 ## 邀请新成员
 

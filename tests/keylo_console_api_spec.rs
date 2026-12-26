@@ -101,38 +101,19 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
     if let Some(text) = value.as_str() {
         if (schema["x-non-blank"] == true && text.trim().is_empty())
             || (schema["x-no-surrounding-whitespace"] == true && text.trim() != text)
-            || (schema["x-no-control-characters"] == true && text.chars().any(char::is_control))
+            || (schema["x-no-control-characters"] == true
+                && text
+                    .chars()
+                    .any(|c| c.is_control() && !(c == '\n' && schema["x-allow-line-feed"] == true)))
         {
             return false;
         }
     }
+    if !schema_time::matches_time_constraints(schema, value) {
+        return false;
+    }
     if let Some(pattern) = schema["pattern"].as_str() {
-        let matches = value.as_str().is_some_and(|text| match pattern {
-            "^[A-Za-z0-9_-]{16,64}$" => {
-                (16..=64).contains(&text.len())
-                    && text
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-            }
-            "^[0-9]{6}$" => text.len() == 6 && text.bytes().all(|byte| byte.is_ascii_digit()),
-            "^[a-z][a-z0-9_]{0,47}$" => {
-                (1..=48).contains(&text.len())
-                    && text.as_bytes()[0].is_ascii_lowercase()
-                    && text.bytes().all(|byte| {
-                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'
-                    })
-            }
-            "^\"[0-9a-f]{64}\"$" => {
-                text.len() == 66
-                    && text.starts_with('"')
-                    && text.ends_with('"')
-                    && text.as_bytes()[1..65]
-                        .iter()
-                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
-            }
-            _ => panic!("unsupported schema pattern {pattern}"),
-        });
-        if !matches {
+        if !schema_pattern::matches_pattern(pattern, value) {
             return false;
         }
     }
@@ -196,6 +177,8 @@ fn specification() -> Value {
         .expect("valid OpenAPI JSON")
 }
 
+#[path = "support/keylo_console_spec/announcement_contract.rs"]
+mod announcement_contract;
 #[path = "support/keylo_console_spec/dictionary_contract.rs"]
 mod dictionary_contract;
 #[path = "support/keylo_console_spec/invitation_contract.rs"]
@@ -206,9 +189,12 @@ mod operations;
 mod organization_contract;
 #[path = "support/keylo_console_spec/parameter_contract.rs"]
 mod parameter_contract;
+#[path = "support/keylo_console_spec/schema_pattern.rs"]
+mod schema_pattern;
+#[path = "support/keylo_console_spec/schema_time.rs"]
+mod schema_time;
 #[path = "support/keylo_console_spec/session_contract.rs"]
 mod session_contract;
-use operations::OPERATIONS;
 
 #[test]
 fn product_operations_have_one_route_and_explicit_access() {
@@ -251,13 +237,25 @@ fn product_operations_have_one_route_and_explicit_access() {
             "replacePlatformParameter",
             "listOrganizationParameters",
             "getOrganizationParameter",
-            "replaceOrganizationParameter"
+            "replaceOrganizationParameter",
+            "listPlatformAnnouncements",
+            "createPlatformAnnouncement",
+            "getPlatformAnnouncement",
+            "replacePlatformAnnouncement",
+            "setPlatformAnnouncementStatus",
+            "listOrganizationAnnouncements",
+            "createOrganizationAnnouncement",
+            "getOrganizationAnnouncement",
+            "replaceOrganizationAnnouncement",
+            "setOrganizationAnnouncementStatus",
+            "listPublishedAnnouncements",
+            "listPublishedOrganizationAnnouncements",
         ])
     );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));
     check_references(&spec, &spec);
     let mut ids = BTreeSet::new();
-    for &(path, method, id, scope, permission) in OPERATIONS {
+    for &(path, method, id, scope, permission) in operations::OPERATIONS {
         let operation = &spec["paths"][path][method];
         assert_eq!(operation["operationId"], id);
         assert!(ids.insert(id));

@@ -52,6 +52,9 @@ pub(super) async fn check_identity(admin: &PgPool, result: &Value, password: &st
     ensure!(
         permissions
             == [
+                "organization.announcements.publish",
+                "organization.announcements.read",
+                "organization.announcements.write",
                 "organization.audit.read",
                 "organization.dictionaries.read",
                 "organization.dictionaries.write",

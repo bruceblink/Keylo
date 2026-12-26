@@ -1,3 +1,7 @@
+mod announcement_input;
+mod announcement_routes;
+mod announcement_store;
+mod announcement_write;
 mod audit;
 pub mod browser;
 mod business_request;

@@ -55,6 +55,18 @@ pub enum BrowserBoundary {
 
 #[derive(Clone, Copy)]
 pub enum BusinessBoundary {
+    PlatformAnnouncementList,
+    PlatformAnnouncementGet,
+    PlatformAnnouncementCreate,
+    PlatformAnnouncementReplace,
+    PlatformAnnouncementStatus,
+    OrganizationAnnouncementList,
+    OrganizationAnnouncementGet,
+    OrganizationAnnouncementCreate,
+    OrganizationAnnouncementReplace,
+    OrganizationAnnouncementStatus,
+    PlatformPublishedAnnouncements,
+    OrganizationPublishedAnnouncements,
     PlatformParameterList,
     PlatformParameterGet,
     PlatformParameterReplace,
@@ -99,6 +111,78 @@ pub struct ProductRoute {
 }
 
 pub const PRODUCT_ROUTES: &[ProductRoute] = &[
+    ProductRoute {
+        id: "listPlatformAnnouncements",
+        path: "/api/v1/platform/announcements",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformAnnouncementList),
+    },
+    ProductRoute {
+        id: "createPlatformAnnouncement",
+        path: "/api/v1/platform/announcements",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformAnnouncementCreate),
+    },
+    ProductRoute {
+        id: "getPlatformAnnouncement",
+        path: "/api/v1/platform/announcements/{announcement_id}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformAnnouncementGet),
+    },
+    ProductRoute {
+        id: "replacePlatformAnnouncement",
+        path: "/api/v1/platform/announcements/{announcement_id}",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformAnnouncementReplace),
+    },
+    ProductRoute {
+        id: "setPlatformAnnouncementStatus",
+        path: "/api/v1/platform/announcements/{announcement_id}/status",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformAnnouncementStatus),
+    },
+    ProductRoute {
+        id: "listOrganizationAnnouncements",
+        path: "/api/v1/organizations/{organization_id}/announcements",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationAnnouncementList),
+    },
+    ProductRoute {
+        id: "createOrganizationAnnouncement",
+        path: "/api/v1/organizations/{organization_id}/announcements",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationAnnouncementCreate),
+    },
+    ProductRoute {
+        id: "getOrganizationAnnouncement",
+        path: "/api/v1/organizations/{organization_id}/announcements/{announcement_id}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationAnnouncementGet),
+    },
+    ProductRoute {
+        id: "replaceOrganizationAnnouncement",
+        path: "/api/v1/organizations/{organization_id}/announcements/{announcement_id}",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationAnnouncementReplace),
+    },
+    ProductRoute {
+        id: "setOrganizationAnnouncementStatus",
+        path: "/api/v1/organizations/{organization_id}/announcements/{announcement_id}/status",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationAnnouncementStatus),
+    },
+    ProductRoute {
+        id: "listPublishedAnnouncements",
+        path: "/api/v1/published-announcements",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformPublishedAnnouncements),
+    },
+    ProductRoute {
+        id: "listPublishedOrganizationAnnouncements",
+        path: "/api/v1/organizations/{organization_id}/published-announcements",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationPublishedAnnouncements),
+    },
     ProductRoute {
         id: "listPlatformParameters",
         path: "/api/v1/platform/parameters",
