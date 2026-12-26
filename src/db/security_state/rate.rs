@@ -28,15 +28,31 @@ impl<'a> PostgresSecurityStateStore<'a> {
         }
         let mut transaction = match begin_security_transaction(self.pool, self.fixed_now).await {
             Ok(transaction) => transaction,
-            Err(_) => return RateDecision::Unavailable,
+            Err(error) => {
+                rate_failure("begin", &error);
+                return RateDecision::Unavailable;
+            }
         };
         let result =
             consume_rate_in_transaction_typed(&mut transaction, scope, key, window_seconds, limit)
                 .await;
-        let Some((count, allowed)) = result.ok().flatten() else {
-            return RateDecision::Unavailable;
+        let (count, allowed) = match result {
+            Ok(Some(result)) => result,
+            Ok(None) => {
+                tracing::warn!(
+                    stage = "consume",
+                    failure = "metadata_mismatch",
+                    "PostgreSQL rate decision unavailable"
+                );
+                return RateDecision::Unavailable;
+            }
+            Err(error) => {
+                rate_failure("consume", &error);
+                return RateDecision::Unavailable;
+            }
         };
-        if transaction.commit().await.is_err() {
+        if let Err(error) = transaction.commit().await {
+            rate_failure("commit", &error);
             return RateDecision::Unavailable;
         }
         if allowed {
@@ -362,6 +378,24 @@ impl<'a> PostgresSecurityStateStore<'a> {
             }
         }
     }
+}
+
+/// Report only the failure stage and SQLSTATE, never SQL, keys or connection data.
+fn rate_failure(stage: &'static str, error: &sqlx::Error) {
+    let failure = match error {
+        sqlx::Error::PoolTimedOut => "acquire_timeout",
+        sqlx::Error::PoolClosed => "pool_closed",
+        sqlx::Error::Io(_) => "connection",
+        sqlx::Error::Database(_) => "database",
+        _ => "driver",
+    };
+    let sqlstate = error.as_database_error().and_then(|error| error.code());
+    tracing::warn!(
+        stage,
+        failure,
+        sqlstate = sqlstate.as_deref().unwrap_or("none"),
+        "PostgreSQL rate decision unavailable"
+    );
 }
 
 async fn consume_rate_in_transaction(

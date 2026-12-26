@@ -83,6 +83,28 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
             return false;
         }
     }
+    if let Some(limits) = schema.get("x-utf8-byte-length") {
+        let Some(text) = value.as_str() else {
+            return false;
+        };
+        if limits["min"]
+            .as_u64()
+            .is_some_and(|min| text.len() < min as usize)
+            || limits["max"]
+                .as_u64()
+                .is_some_and(|max| text.len() > max as usize)
+        {
+            return false;
+        }
+    }
+    if let Some(text) = value.as_str() {
+        if (schema["x-non-blank"] == true && text.trim().is_empty())
+            || (schema["x-no-surrounding-whitespace"] == true && text.trim() != text)
+            || (schema["x-no-control-characters"] == true && text.chars().any(char::is_control))
+        {
+            return false;
+        }
+    }
     if let Some(pattern) = schema["pattern"].as_str() {
         assert_eq!(pattern, "^[A-Za-z0-9_-]{16,64}$");
         if value.as_str().is_none_or(|text| {
@@ -215,7 +237,11 @@ const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["x-status"], "design");
+    assert_eq!(spec["x-status"], "partial");
+    assert_eq!(
+        spec["x-implemented-operations"],
+        serde_json::json!(["getBootstrap", "install"])
+    );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));
     check_references(&spec, &spec);
     let mut ids = BTreeSet::new();
@@ -255,6 +281,95 @@ fn product_operations_have_one_route_and_explicit_access() {
         })
         .sum();
     assert_eq!(count, ids.len());
+}
+
+#[test]
+fn installation_schema_is_separate_from_login_and_documents_input_limits() {
+    let spec = specification();
+    let schemas = &spec["components"]["schemas"];
+    let install = &schemas["InstallationRequest"];
+    let administrator = resolve(&spec, &install["properties"]["administrator"]);
+    assert_ne!(administrator, &schemas["LoginRequest"]);
+    let fields = &administrator["properties"];
+    assert_eq!(
+        fields["username"]["x-utf8-byte-length"],
+        serde_json::json!({"max":255})
+    );
+    assert_eq!(
+        fields["password"]["x-utf8-byte-length"],
+        serde_json::json!({"min":8,"max":72})
+    );
+    assert_eq!(
+        fields["password"]["x-required-character-classes"],
+        serde_json::json!([
+            "ascii-uppercase",
+            "ascii-lowercase",
+            "ascii-digit",
+            "password-special"
+        ])
+    );
+    assert_eq!(fields["username"]["x-no-surrounding-whitespace"], true);
+    assert_eq!(fields["username"]["x-no-control-characters"], true);
+    let name = &install["properties"]["organization_name"];
+    assert_eq!(name["x-non-blank"], true);
+    assert_eq!(name["x-no-control-characters"], true);
+    assert_eq!(name["maxLength"], 200);
+    let example = &spec["paths"]["/installation"]["post"]["requestBody"]["content"]
+        ["application/json"]["example"];
+    assert!(matches_schema(&spec, install, example));
+    for (field, value) in [
+        ("organization_name", serde_json::json!("  ")),
+        ("organization_name", serde_json::json!("org\nname")),
+    ] {
+        let mut invalid = example.clone();
+        invalid[field] = value;
+        assert!(!matches_schema(&spec, install, &invalid));
+    }
+    for username in [" admin".to_owned(), "a".repeat(256), "用".repeat(86)] {
+        let mut invalid = example.clone();
+        invalid["administrator"]["username"] = serde_json::json!(username);
+        assert!(!matches_schema(&spec, install, &invalid));
+    }
+    let mut invalid = example.clone();
+    invalid["administrator"]["password"] = serde_json::json!("用".repeat(25));
+    assert!(!matches_schema(&spec, install, &invalid));
+}
+
+#[test]
+fn bootstrap_example_uses_enabled_mode_manifest_keys() {
+    let spec = specification();
+    let example = &spec["paths"]["/bootstrap"]["get"]["responses"]["200"]["content"]
+        ["application/json"]["example"];
+    let manifest = keylo::config::KeyloMode::StandaloneAdmin.mode_manifest();
+    let modules: Vec<_> = manifest
+        .modules
+        .iter()
+        .filter(|module| module.state == keylo::mode_manifest::ModeModuleState::Enabled)
+        .map(|module| module.key)
+        .collect();
+    assert_eq!(example["mode"], manifest.mode);
+    assert_eq!(example["modules"], serde_json::json!(modules));
+}
+
+#[test]
+fn installation_contract_requires_origin_and_excludes_credentials_from_results() {
+    let spec = specification();
+    let operation = &spec["paths"]["/installation"]["post"];
+    let origin = resolve(&spec, &operation["parameters"][0]);
+    assert_eq!(origin["name"], "Origin");
+    assert_eq!(origin["in"], "header");
+    assert_eq!(origin["required"], true);
+    for status in ["201", "400", "403", "409", "429", "503"] {
+        assert!(operation["responses"].get(status).is_some());
+    }
+    let result = &spec["components"]["schemas"]["InstallationResult"];
+    assert!(!matches_schema(
+        &spec,
+        result,
+        &serde_json::json!({
+            "organization_id":"org-1", "administrator_id":"user-1", "password":"unexpected"
+        })
+    ));
 }
 
 fn check_examples(spec: &Value, operation: &Value) {

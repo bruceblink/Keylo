@@ -24,7 +24,7 @@ async fn setup_status_value(state: &AppState) -> Value {
     let completed = match &state.db {
         Some(db) => tokio::time::timeout(
             READINESS_PROBE_TIMEOUT,
-            crate::db::setup_completed(db.as_ref()),
+            crate::db::installation_completed(db.as_ref()),
         )
         .await
         .ok()
@@ -43,7 +43,7 @@ async fn setup_status_value(state: &AppState) -> Value {
 pub async fn index(State(state): State<AppState>) -> Response {
     if state.config.enable_setup_wizard {
         let setup_completed = match &state.db {
-            Some(db) => crate::db::setup_completed(db.as_ref())
+            Some(db) => crate::db::installation_completed(db.as_ref())
                 .await
                 .unwrap_or(false),
             None => false,

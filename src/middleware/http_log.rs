@@ -34,13 +34,16 @@ pub async fn request_response_logging_middleware(
     let max_body_bytes = state.config.http_log_body_max_bytes;
     let oauth_transaction = is_oauth_transaction_path(uri.path());
     let acme_transaction = is_private_acme_transaction_path(uri.path());
-    let sensitive_transaction = oauth_transaction || acme_transaction;
+    let console_transaction = uri.path().starts_with("/api/v1/");
+    let sensitive_transaction = oauth_transaction || acme_transaction || console_transaction;
 
     let (parts, body) = request.into_parts();
     let captured = if sensitive_transaction {
         BodyLogResult::Skipped {
             body,
-            log: if oauth_transaction {
+            log: if console_transaction {
+                "[request body omitted: product API]".to_owned()
+            } else if oauth_transaction {
                 "[request body omitted: OAuth transaction]".to_owned()
             } else {
                 "[request body omitted: ACME protocol]".to_owned()
@@ -75,7 +78,9 @@ pub async fn request_response_logging_middleware(
             return StatusCode::BAD_REQUEST.into_response();
         }
     };
-    let request_headers = if acme_transaction {
+    let request_headers = if console_transaction {
+        "[headers omitted: product API]".to_owned()
+    } else if acme_transaction {
         "[headers omitted: ACME protocol]".to_owned()
     } else {
         format_transaction_headers_for_log(&headers, oauth_transaction)
@@ -84,6 +89,15 @@ pub async fn request_response_logging_middleware(
     let response = next.run(request).await;
     let status = response.status();
     let response_headers = response.headers().clone();
+    let request_id = console_transaction
+        .then(|| {
+            response_headers
+                .get("x-request-id")
+                .and_then(|value| value.to_str().ok())
+        })
+        .flatten()
+        .unwrap_or("-")
+        .to_owned();
     let response_body_logging_allowed =
         !sensitive_transaction && should_log_response_body(&uri, &response_headers);
     let (response_parts, response_body) = response.into_parts();
@@ -121,7 +135,9 @@ pub async fn request_response_logging_middleware(
     } else {
         (
             Response::from_parts(response_parts, response_body),
-            if oauth_transaction {
+            if console_transaction {
+                "[response body omitted: product API]".to_owned()
+            } else if oauth_transaction {
                 "[response body omitted: OAuth transaction]".to_owned()
             } else if acme_transaction {
                 "[response body omitted: ACME protocol]".to_owned()
@@ -130,7 +146,9 @@ pub async fn request_response_logging_middleware(
             },
         )
     };
-    let response_headers = if acme_transaction {
+    let response_headers = if console_transaction {
+        "[headers omitted: product API]".to_owned()
+    } else if acme_transaction {
         "[headers omitted: ACME protocol]".to_owned()
     } else {
         format_transaction_headers_for_log(&response_headers, oauth_transaction)
@@ -150,6 +168,7 @@ pub async fn request_response_logging_middleware(
         version = ?version,
         status = status.as_u16(),
         duration_ms = duration_ms,
+        request_id = %request_id,
         request_headers = %request_headers,
         request_body = %request_body,
         response_headers = %response_headers,
@@ -272,7 +291,10 @@ fn redact_uri(uri: &Uri) -> String {
         return uri.path().to_string();
     };
 
-    if is_oauth_transaction_path(uri.path()) || is_private_acme_transaction_path(uri.path()) {
+    if is_oauth_transaction_path(uri.path())
+        || is_private_acme_transaction_path(uri.path())
+        || uri.path().starts_with("/api/v1/")
+    {
         return format!("{}?{}", uri.path(), REDACTED);
     }
 

@@ -1126,28 +1126,41 @@ impl AppState {
         window_seconds: i64,
         max_requests: u32,
     ) -> bool {
+        matches!(
+            self.auth_rate_decision(principal, window_seconds, max_requests)
+                .await,
+            crate::db::RateDecision::Allowed { .. }
+        )
+    }
+
+    /// Preserve the distinction between an exhausted quota and an unconfirmed
+    /// store decision. Each call consumes at most one quota entry.
+    pub async fn auth_rate_decision(
+        &self,
+        principal: &str,
+        window_seconds: i64,
+        max_requests: u32,
+    ) -> crate::db::RateDecision {
+        use crate::db::RateDecision;
         if self.uses_postgres_security() {
             let Ok(key) = SecurityStateKey::rate(&self.config.redis_key_prefix, principal) else {
-                return false;
+                return RateDecision::Unavailable;
             };
             let Ok(store) = self.security_state_store() else {
-                return false;
+                return RateDecision::Unavailable;
             };
-            return matches!(
-                store
-                    .consume_rate_typed(
-                        Self::security_rate_scope(principal),
-                        &key,
-                        window_seconds,
-                        i64::from(max_requests),
-                    )
-                    .await,
-                crate::db::RateDecision::Allowed { .. }
-            );
+            return store
+                .consume_rate_typed(
+                    Self::security_rate_scope(principal),
+                    &key,
+                    window_seconds,
+                    i64::from(max_requests),
+                )
+                .await;
         }
         if matches!(self.security_backend.as_ref(), SecurityStateBackend::Redis) {
             let Some(redis_client) = &self.redis_client else {
-                return false;
+                return RateDecision::Unavailable;
             };
             if let Ok(Ok(mut conn)) = tokio::time::timeout(
                 REDIS_RATE_LIMIT_TIMEOUT,
@@ -1159,20 +1172,25 @@ impl AppState {
                 let bucket = now / window_seconds.max(1);
                 let key = format!("auth:rate:{}:{}", principal, bucket);
                 let namespaced_key = self.redis_key(&key);
-                return redis_auth_rate_count(&mut conn, &namespaced_key, window_seconds)
-                    .await
-                    .is_some_and(|count| count <= i64::from(max_requests));
+                return match redis_auth_rate_count(&mut conn, &namespaced_key, window_seconds).await
+                {
+                    Some(count) if count <= i64::from(max_requests) => {
+                        RateDecision::Allowed { count }
+                    }
+                    Some(count) => RateDecision::Exhausted { count },
+                    None => RateDecision::Unavailable,
+                };
             }
 
             // Local development may retain its connection-failure fallback.
             // Never grant quota via a production Redis connection failure.
             if self.config.is_production() {
                 tracing::warn!("Redis rate limit connection failed; denying request in production");
-                return false;
+                return RateDecision::Unavailable;
             }
         } else if self.config.is_production() {
             tracing::warn!("Rate limiting has no Redis in production; denying request");
-            return false;
+            return RateDecision::Unavailable;
         }
 
         let now = chrono::Utc::now().timestamp();
@@ -1183,11 +1201,15 @@ impl AppState {
         entries.retain(|ts| *ts > threshold);
 
         if entries.len() as u32 >= max_requests {
-            return false;
+            return RateDecision::Exhausted {
+                count: entries.len() as i64,
+            };
         }
 
         entries.push(now);
-        true
+        RateDecision::Allowed {
+            count: entries.len() as i64,
+        }
     }
 
     pub async fn allow_auth_request_pair(

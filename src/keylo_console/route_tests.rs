@@ -1,0 +1,166 @@
+use super::registry::PRODUCT_ROUTES;
+use super::routes;
+use crate::db::RateDecision;
+use crate::state::AppState;
+use axum::{
+    body::Body,
+    http::{Request, StatusCode},
+};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use tower::ServiceExt;
+
+#[test]
+fn rate_store_failure_is_not_reported_as_exhaustion() {
+    use super::routes::rate_status;
+    assert_eq!(rate_status(RateDecision::Allowed { count: 1 }), None);
+    assert_eq!(
+        rate_status(RateDecision::Exhausted { count: 2 }),
+        Some(StatusCode::TOO_MANY_REQUESTS)
+    );
+    assert_eq!(
+        rate_status(RateDecision::Unavailable),
+        Some(StatusCode::SERVICE_UNAVAILABLE)
+    );
+}
+
+#[tokio::test]
+async fn local_rate_decision_consumes_each_request_once() {
+    let mut config = crate::startup::tests::test_config();
+    config.security_state_backend = "local".into();
+    let state = AppState::new(config, None).unwrap();
+    assert_eq!(
+        state.auth_rate_decision("console:test", 60, 1).await,
+        RateDecision::Allowed { count: 1 }
+    );
+    assert_eq!(
+        state.auth_rate_decision("console:test", 60, 1).await,
+        RateDecision::Exhausted { count: 1 }
+    );
+}
+
+fn router() -> axum::Router {
+    let state = AppState::new(crate::startup::tests::test_config(), None).unwrap();
+    routes().with_state(state)
+}
+
+#[tokio::test]
+async fn bootstrap_without_database_is_unavailable_and_uncacheable() {
+    let response = router()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/bootstrap")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert!(response.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .contains("__Host-keylo-session="));
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let json: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["installation"], "unavailable");
+    assert!(json["csrf_token"]
+        .as_str()
+        .is_some_and(|token| !token.is_empty()));
+}
+
+#[tokio::test]
+async fn installation_without_browser_state_is_forbidden() {
+    let response = router()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/installation")
+                .header("content-type", "application/json")
+                .body(Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let id = response.headers()["x-request-id"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let json: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["code"], "permission_denied");
+    assert_eq!(json["request_id"], id);
+}
+
+#[test]
+fn product_registry_matches_every_implemented_openapi_operation() {
+    let spec: Value =
+        serde_json::from_str(include_str!("../../docs/design/keylo.openapi.json")).unwrap();
+    assert_eq!(spec["servers"][0]["url"], "/api/v1");
+    let implemented = spec["x-implemented-operations"].as_array().unwrap();
+    let ids: BTreeSet<_> = implemented.iter().map(|id| id.as_str().unwrap()).collect();
+    assert_eq!(ids.len(), implemented.len());
+    let mut declared = BTreeMap::new();
+    for (path, methods) in spec["paths"].as_object().unwrap() {
+        for (method, operation) in methods.as_object().unwrap() {
+            if method == "parameters" {
+                assert!(operation.is_array());
+                continue;
+            }
+            assert!(matches!(
+                method.as_str(),
+                "get" | "post" | "put" | "delete" | "patch" | "head" | "options" | "trace"
+            ));
+            let id = operation["operationId"].as_str().unwrap();
+            assert!(declared
+                .insert(id, (format!("/api/v1{path}"), method.as_str()))
+                .is_none());
+        }
+    }
+    let mut mounted_ids = BTreeSet::new();
+    let mut mounted_paths = BTreeSet::new();
+    for route in PRODUCT_ROUTES {
+        assert!(mounted_ids.insert(route.id));
+        assert!(mounted_paths.insert((route.path, route.method.as_str())));
+        let (path, method) = declared
+            .get(route.id)
+            .expect("registered operation exists in OpenAPI");
+        assert_eq!(path, route.path);
+        assert_eq!(*method, route.method.as_str());
+    }
+    assert_eq!(
+        mounted_ids, ids,
+        "implemented operations must match the mounted router"
+    );
+}
+
+#[tokio::test]
+async fn unclassified_operations_and_methods_are_not_mounted() {
+    for (method, path, status) in [
+        ("GET", "/api/v1/session", StatusCode::NOT_FOUND),
+        ("POST", "/api/v1/session", StatusCode::NOT_FOUND),
+        ("GET", "/api/v1/unknown", StatusCode::NOT_FOUND),
+        ("POST", "/api/v1/bootstrap", StatusCode::METHOD_NOT_ALLOWED),
+        ("HEAD", "/api/v1/bootstrap", StatusCode::METHOD_NOT_ALLOWED),
+        (
+            "GET",
+            "/api/v1/installation",
+            StatusCode::METHOD_NOT_ALLOWED,
+        ),
+    ] {
+        let response = router()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(path)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status, "{method} {path}");
+    }
+}

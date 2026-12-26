@@ -1,0 +1,283 @@
+//! Product API routes. Browser credentials and request bodies are never logged.
+
+use super::{
+    browser, installation,
+    registry::{BrowserBoundary, PRODUCT_ROUTES},
+    sessions,
+};
+use crate::{config::KeyloMode, state::AppState};
+use axum::{
+    extract::{rejection::JsonRejection, DefaultBodyLimit, Extension, State},
+    http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::on,
+    Json, Router,
+};
+use serde::Serialize;
+use serde_json::json;
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct RequestId(String);
+
+/// Mount the product paths independently of legacy management routes.
+pub fn routes() -> Router<AppState> {
+    let mut router = Router::new();
+    for route in PRODUCT_ROUTES {
+        router = match route.boundary {
+            BrowserBoundary::Bootstrap => {
+                router.route(route.path, on(route.method.filter(), bootstrap))
+            }
+            BrowserBoundary::Installation => {
+                router.route(route.path, on(route.method.filter(), install))
+            }
+        };
+    }
+    router
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn(request_metadata))
+}
+
+async fn request_metadata(mut request: Request<axum::body::Body>, next: Next) -> Response {
+    let id = RequestId(Uuid::new_v4().to_string());
+    let header_id = HeaderValue::from_str(&id.0).expect("UUID is a valid header");
+    request.extensions_mut().insert(id);
+    // Axum dispatches HEAD to GET by default; product operations are explicit.
+    let mut response = if request.method() == Method::HEAD {
+        StatusCode::METHOD_NOT_ALLOWED.into_response()
+    } else {
+        next.run(request).await
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response.headers_mut().insert("x-request-id", header_id);
+    response
+}
+
+#[derive(Serialize)]
+struct Bootstrap {
+    installation: &'static str,
+    mode: String,
+    site_name: &'static str,
+    modules: Vec<&'static str>,
+    login_methods: Vec<&'static str>,
+    api_version: &'static str,
+    csrf_token: String,
+}
+
+async fn bootstrap(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    headers: HeaderMap,
+) -> Response {
+    if !browser::read_origin_allowed(&headers, &state.config.cors_allowed_origins) {
+        return forbidden(&id);
+    }
+    if let Some(response) = rate_failure(&state, &id, "console:bootstrap", true).await {
+        return response;
+    }
+    let cookies = browser::BrowserCookies::new(state.config.jwt_private_key_pem.as_bytes());
+    let encoded = match browser::cookie(&headers, browser::SESSION_COOKIE) {
+        Ok(value) => value,
+        Err(_) => return forbidden(&id),
+    };
+    let now = chrono::Utc::now().timestamp();
+    let previous = encoded.and_then(|value| cookies.open(value, now));
+    let browser_state = match restore_browser(&state, previous, now).await {
+        Ok(browser_state) => browser_state,
+        Err(()) => return unavailable(&id),
+    };
+    let installation = match state.db.as_deref() {
+        Some(pool) => match installation::is_installed(pool).await {
+            Ok(true) => "ready",
+            Ok(false) if state.config.installation_credential.is_some() => "setup_required",
+            Ok(false) => "unavailable",
+            Err(_) => return unavailable(&id),
+        },
+        None => "unavailable",
+    };
+    if matches!(state.config.mode, KeyloMode::Invalid(_)) {
+        return unavailable(&id);
+    }
+    let manifest = state.config.mode.mode_manifest();
+    let Some(cookie) = cookies
+        .seal(&browser_state)
+        .and_then(|value| browser::browser_cookie(&value, &browser_state))
+    else {
+        return unavailable(&id);
+    };
+    let mut response = Json(Bootstrap {
+        installation,
+        mode: manifest.mode,
+        site_name: "Keylo",
+        modules: manifest
+            .modules
+            .into_iter()
+            .filter(|module| module.state == crate::mode_manifest::ModeModuleState::Enabled)
+            .map(|module| module.key)
+            .collect(),
+        login_methods: vec!["password"],
+        api_version: "1",
+        csrf_token: browser_state.csrf,
+    })
+    .into_response();
+    response.headers_mut().insert(header::SET_COOKIE, cookie);
+    response
+}
+
+async fn restore_browser(
+    state: &AppState,
+    previous: Option<browser::BrowserState>,
+    now: i64,
+) -> Result<browser::BrowserState, ()> {
+    let Some(previous) = previous else {
+        return Ok(browser::BrowserState::anonymous(now));
+    };
+    let Some(token) = previous.session_token() else {
+        return Ok(previous);
+    };
+    let pool = state.db.as_deref().ok_or(())?;
+    if sessions::live_session(pool, token)
+        .await
+        .map_err(|_| ())?
+        .is_some()
+    {
+        Ok(previous)
+    } else {
+        Ok(browser::BrowserState::anonymous(now))
+    }
+}
+
+async fn install(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    headers: HeaderMap,
+    payload: Result<Json<installation::InstallationRequest>, JsonRejection>,
+) -> Response {
+    if let Some(response) = rate_failure(&state, &id, "console:installation", false).await {
+        return response;
+    }
+    let cookies = browser::BrowserCookies::new(state.config.jwt_private_key_pem.as_bytes());
+    let browser_state = browser::cookie(&headers, browser::SESSION_COOKIE)
+        .ok()
+        .flatten()
+        .and_then(|value| cookies.open(value, chrono::Utc::now().timestamp()));
+    let Some(browser_state) = browser_state else {
+        return forbidden(&id);
+    };
+    if browser_state.session_token().is_some()
+        || !browser::valid_write(&headers, &state.config.cors_allowed_origins, &browser_state)
+    {
+        return forbidden(&id);
+    }
+    let Ok(Json(payload)) = payload else {
+        return invalid(&id, None);
+    };
+    if let Err(field) = payload.validate() {
+        return invalid(&id, Some(field));
+    }
+    let Some(pool) = state.db.as_deref() else {
+        return unavailable(&id);
+    };
+    match installation::install(
+        pool,
+        state.config.installation_credential.as_deref(),
+        payload,
+        &id.0,
+    )
+    .await
+    {
+        Ok(result) => (StatusCode::CREATED, Json(result)).into_response(),
+        Err(installation::InstallError::AlreadyInstalled) => error(
+            &id,
+            StatusCode::CONFLICT,
+            "already_installed",
+            "系统已完成初始化，请登录。",
+        ),
+        Err(installation::InstallError::Forbidden) => forbidden(&id),
+        Err(installation::InstallError::Unavailable) => unavailable(&id),
+    }
+}
+
+pub(super) fn rate_status(decision: crate::db::RateDecision) -> Option<StatusCode> {
+    match decision {
+        crate::db::RateDecision::Allowed { .. } => None,
+        crate::db::RateDecision::Exhausted { .. } => Some(StatusCode::TOO_MANY_REQUESTS),
+        crate::db::RateDecision::Unavailable => Some(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+async fn rate_failure(
+    state: &AppState,
+    id: &RequestId,
+    key: &str,
+    public: bool,
+) -> Option<Response> {
+    let config = &state.config;
+    let max = if public {
+        config.auth_global_rate_limit_max_requests
+    } else {
+        config.auth_rate_limit_max_requests
+    };
+    let decision = state
+        .auth_rate_decision(key, config.auth_rate_limit_window_seconds, max)
+        .await;
+    match rate_status(decision) {
+        None => None,
+        Some(StatusCode::TOO_MANY_REQUESTS) => Some(rate_limited(id, state)),
+        Some(_) => Some(unavailable(id)),
+    }
+}
+
+fn error(id: &RequestId, status: StatusCode, code: &str, message: &str) -> Response {
+    (
+        status,
+        Json(json!({"code": code, "message": message, "request_id": id.0})),
+    )
+        .into_response()
+}
+
+fn forbidden(id: &RequestId) -> Response {
+    error(
+        id,
+        StatusCode::FORBIDDEN,
+        "permission_denied",
+        "无权执行此操作。",
+    )
+}
+
+fn unavailable(id: &RequestId) -> Response {
+    error(
+        id,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "unavailable",
+        "服务暂不可用，请稍后重试。",
+    )
+}
+
+fn invalid(id: &RequestId, field: Option<&str>) -> Response {
+    let mut body =
+        json!({"code": "validation_failed", "message": "请检查输入。", "request_id": id.0});
+    if let Some(field) = field {
+        body["issues"] = json!([{"path": field.split('.').collect::<Vec<_>>(),
+            "code": "invalid", "message": "输入无效。"}]);
+    }
+    (StatusCode::BAD_REQUEST, Json(body)).into_response()
+}
+
+fn rate_limited(id: &RequestId, state: &AppState) -> Response {
+    let mut response = error(
+        id,
+        StatusCode::TOO_MANY_REQUESTS,
+        "rate_limited",
+        "请求过于频繁。",
+    );
+    if let Ok(value) =
+        HeaderValue::from_str(&state.config.auth_rate_limit_window_seconds.to_string())
+    {
+        response.headers_mut().insert(header::RETRY_AFTER, value);
+    }
+    response
+}

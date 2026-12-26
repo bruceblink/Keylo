@@ -16,6 +16,7 @@ pub mod errors;
 pub mod external_acme;
 pub mod handlers;
 mod jwt_key_storage;
+pub mod keylo_console;
 pub mod keystone_conversion;
 pub mod keystone_mapping;
 pub mod machine_connection;

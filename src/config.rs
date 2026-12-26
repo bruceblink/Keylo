@@ -782,6 +782,8 @@ pub struct Config {
     pub trust_proxy_headers: bool,
     /// Allowed browser origins for credentialed CORS requests.
     pub cors_allowed_origins: Vec<String>,
+    /// Deployment supplied one-time product installation credential. Never log it.
+    pub installation_credential: Option<String>,
     /// Admin client ID seeded at startup when both ID and secret are configured.
     pub admin_client_id: Option<String>,
     /// Admin client secret seeded at startup when both ID and secret are configured.
@@ -1025,6 +1027,14 @@ impl Config {
             |_| default_cors_allowed_origins(),
             |value| parse_cors_origins(&value),
         );
+        let installation_credential = read_env_or_file(
+            "KEYLO_INSTALLATION_CREDENTIAL",
+            "KEYLO_INSTALLATION_CREDENTIAL_FILE",
+        )
+        .map(|value| value.trim().to_owned())
+        // A configured but unreadable file must fail startup, not enable the
+        // legacy bootstrap as if no product credential had been configured.
+        .or_else(|| env_value_is_non_empty("KEYLO_INSTALLATION_CREDENTIAL_FILE").then(String::new));
 
         let admin_client_id =
             env_non_empty_or_dotenv("ADMIN_CLIENT_ID").or_else(|| Some(default_admin_client_id()));
@@ -1108,6 +1118,7 @@ impl Config {
             smtp_timeout_seconds,
             trust_proxy_headers,
             cors_allowed_origins,
+            installation_credential,
             admin_client_id,
             admin_client_secret,
             redis_url,
@@ -1165,6 +1176,21 @@ impl Config {
         let mut errors = Vec::new();
 
         self.validate_common(&mut errors);
+        if self
+            .installation_credential
+            .as_ref()
+            .is_some_and(|value| value.trim().is_empty())
+        {
+            errors.push(
+                "KEYLO_INSTALLATION_CREDENTIAL_FILE must contain a readable, nonempty credential"
+                    .to_string(),
+            );
+        }
+        if !option_is_blank(self.installation_credential.as_deref())
+            && self.enable_super_admin_bootstrap
+        {
+            errors.push("KEYLO_INSTALLATION_CREDENTIAL and ENABLE_SUPER_ADMIN_BOOTSTRAP cannot be enabled together".to_string());
+        }
         if self.oidc_metadata_cache_capacity == 0 {
             errors.push("OIDC_METADATA_CACHE_CAPACITY must be greater than zero".to_string());
         }
@@ -1688,6 +1714,7 @@ mod tests {
             smtp_timeout_seconds: 10,
             trust_proxy_headers: false,
             cors_allowed_origins: default_cors_allowed_origins(),
+            installation_credential: None,
             admin_client_id: Some("cli-admin-root".to_string()),
             admin_client_secret: Some("strong-admin-secret".to_string()),
             redis_url: None,
@@ -1708,6 +1735,28 @@ mod tests {
             enable_setup_wizard: true,
             setup_keys_dir: "./keys".to_string(),
         }
+    }
+
+    #[test]
+    fn product_and_super_admin_bootstrap_are_mutually_exclusive() {
+        let mut config = valid_config();
+        assert!(!config.enable_super_admin_bootstrap);
+        assert!(config.installation_credential.is_none());
+        assert!(config.validate_for_database_startup().is_ok());
+        config.installation_credential = Some(String::new());
+        assert!(config
+            .validate_for_database_startup()
+            .unwrap_err()
+            .contains("KEYLO_INSTALLATION_CREDENTIAL_FILE"));
+        config.installation_credential = Some("synthetic-installation-credential".into());
+        assert!(config.validate_for_database_startup().is_ok());
+        config.enable_super_admin_bootstrap = true;
+        config.super_admin_username = Some("test-admin".into());
+        config.super_admin_email = Some("test@example.invalid".into());
+        config.super_admin_password = Some("synthetic-test-password".into());
+        let error = config.validate_for_database_startup().unwrap_err();
+        assert!(error.contains("cannot be enabled together"));
+        assert!(!error.contains("synthetic-installation-credential"));
     }
 
     #[test]
@@ -2224,6 +2273,7 @@ mod tests {
         config.database_url = "postgres://user:database-secret@example.test/keylo".to_string();
         config.smtp_password = Some("smtp-secret".to_string());
         config.admin_client_secret = Some("admin-secret".to_string());
+        config.installation_credential = Some("installation-secret".to_string());
         config.jwt_private_key_pem = "private-key-material".to_string();
 
         let rendered = format!("{config:?}");
@@ -2233,6 +2283,7 @@ mod tests {
         assert!(!rendered.contains("database-secret"));
         assert!(!rendered.contains("smtp-secret"));
         assert!(!rendered.contains("admin-secret"));
+        assert!(!rendered.contains("installation-secret"));
         assert!(!rendered.contains("private-key-material"));
     }
 

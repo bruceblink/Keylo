@@ -1040,6 +1040,7 @@ fn database_router(
 ) -> Router {
     let router = Router::new()
         .merge(base_public_routes(true))
+        .merge(crate::keylo_console::routes())
         .merge(routes::private_ca_crl_publication::private_ca_crl_publication_routes())
         .merge(
             routes::setup::setup_routes()
@@ -1112,6 +1113,7 @@ pub fn init_app_router() -> Router {
         AppState::new(config, None).expect("Default Config must always produce valid JWT keys");
     Router::new()
         .merge(base_public_routes(false))
+        .merge(crate::keylo_console::routes())
         .merge(in_memory_protected_routes())
         .merge(
             routes::setup::setup_routes()
@@ -1135,6 +1137,7 @@ pub fn init_app_router_with_config(config: Config) -> Router {
         .expect("Failed to initialize AppState: invalid JWT key configuration");
     Router::new()
         .merge(base_public_routes(true))
+        .merge(crate::keylo_console::routes())
         .merge(in_memory_protected_routes())
         .merge(
             routes::setup::setup_routes()
@@ -1254,7 +1257,7 @@ fn validate_test_database_startup_config(config: &Config) -> Result<(), anyhow::
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::config::default_cors_allowed_origins;
     use axum::extract::connect_info::MockConnectInfo;
@@ -1306,7 +1309,7 @@ hTqy0z7yJ7nMrODYl2Nt3t1PjomeoUqVsDEsveR0DpFaN+ChhVldGYGgbyu/QIMr
 wwIDAQAB
 -----END PUBLIC KEY-----"#;
 
-    fn test_config() -> Config {
+    pub(crate) fn test_config() -> Config {
         Config {
             jwt_issuer: "keylo".to_string(),
             jwt_key_id: "keylo-rs256-1".to_string(),
@@ -1357,6 +1360,7 @@ wwIDAQAB
             smtp_timeout_seconds: 10,
             trust_proxy_headers: false,
             cors_allowed_origins: default_cors_allowed_origins(),
+            installation_credential: None,
             admin_client_id: Some("cli-admin-root".to_string()),
             admin_client_secret: Some("test-admin-secret".to_string()),
             redis_url: None,

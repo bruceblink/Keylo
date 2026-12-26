@@ -2,7 +2,15 @@
 
 ## 范围和验收
 
-Keylo 后端负责 API、授权、数据和审计。Keylo Console 管理台负责浏览器交互。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。两仓使用同一份[产品 API 设计](../design/01-keylo-console-api.md)和 [OpenAPI](../design/keylo.openapi.json)。当前交付为设计文件和规格检查。目标接口尚未挂载。
+Keylo 后端负责 API、授权、数据和审计。Keylo Console 管理台负责浏览器交互。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。两仓使用同一份[产品 API 设计](../design/01-keylo-console-api.md)和 [OpenAPI](../design/keylo.openapi.json)。当前按 02A、02B、02C 顺序推进阶段 02。后端已挂载入口和安装接口。其余接口仍为设计。各项验收结果须按实际运行证据记录。
+
+| 阶段 | 范围 | 退出条件 |
+| --- | --- | --- |
+| 02A Rust 启动检查与安装 | 后端实现 `GET /api/v1/bootstrap` 和 `POST /api/v1/installation`。检查启动条件并关闭重复安装入口。 | 规格、真实隔离数据库、端到端 HTTP 和安全测试通过。验证来源检查、重复提交和结果未知时的恢复。 |
+| 02B Rust 登录与会话 | 后端实现登录、验证、组织选择和退出。 | 真实隔离数据库、端到端 HTTP 和安全测试通过。验证会话撤销、过期、来源检查和失败恢复。 |
+| 02C Console 直连及联合验收 | 管理台直接使用已实现的 API。固定两仓候选版本，核查浏览器和后端的完整流程。 | 验证安装、会话、页面失败恢复和版本记录。记录实际命令、结果、运行环境和回退版本。失败时停止阶段退出。 |
+
+安装超时后先读取入口。若已为 `ready`，进入登录。若仍为 `setup_required`，核查后再提交。若为 `unavailable`，停止提交并恢复服务。安装数据已写入时不重新开放安装入口。回退服务前核查数据库迁移和已提交数据，按部署恢复流程处理。
 
 各阶段按顺序完成。后端提供真实接口和隔离测试，前端提供对应页面与失败恢复。阶段退出需记录两仓提交、规格版本、测试结果和未验证环境。未满足退出条件时保留上一阶段可用版本，停止依赖该能力的页面发布。禁止通过前端模拟数据宣称后端验收通过。
 
@@ -18,4 +26,4 @@ Keylo 后端负责 API、授权、数据和审计。Keylo Console 管理台负�
 
 此计划独立于[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)。T7 完整验收、K11 消费者迁移和生产部署仍按各自的验收条件及授权执行。四种运行模式描述能力配置。模块启用和主体授权必须分别检查。
 
-规格检查使用 `cargo test --locked --test keylo_console_api_spec`。检查通过只证明设计文件和示例满足本地断言。真实接口、浏览器与联合部署须在对应阶段另外验收。
+规格检查使用 `cargo test --locked --test keylo_console_api_spec`。检查通过只证明规格文件和示例满足本地断言。真实接口、浏览器与联合部署须在对应阶段另外验收。OpenAPI 的 `x-implemented-operations` 列出已挂载操作；该列表不表示验收通过。

@@ -269,7 +269,7 @@ async fn setup_completed(state: &AppState) -> bool {
         return false;
     };
 
-    db::setup_completed(&pool).await.unwrap_or(false)
+    db::installation_completed(&pool).await.unwrap_or(false)
 }
 
 fn setup_page_html() -> Response {
@@ -417,7 +417,7 @@ pub async fn setup_status(
                     "No active admin client exists yet"
                 },
             ));
-            completed = db::setup_completed(&pool).await.unwrap_or(false);
+            completed = db::installation_completed(&pool).await.unwrap_or(false);
         }
         Ok(None) => checks.push(check(
             "database_connection",
@@ -479,11 +479,48 @@ fn first_non_blank(primary: Option<String>, fallback: Option<&str>) -> Option<St
         })
 }
 
+/// Check both installation markers while holding the shared setup lock.
+async fn ensure_setup_still_open(pool: &sqlx::PgPool) -> Result<(), AuthError> {
+    if db::installation_completed(pool)
+        .await
+        .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+    {
+        return Err(AuthError::Forbidden);
+    }
+    if db::get_setting(pool, "console.installation.completed")
+        .await
+        .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+        .is_some()
+    {
+        return Err(AuthError::Forbidden);
+    }
+    Ok(())
+}
+
+/// Persist the existing setup client's configuration before marking setup complete.
+async fn initialize_setup_client(
+    pool: &sqlx::PgPool,
+    id: &str,
+    secret: &str,
+) -> Result<(), AuthError> {
+    db::seed_default_clients_with_admin(pool, Some(id), Some(secret))
+        .await
+        .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
+    db::mark_setup_completed(pool)
+        .await
+        .map_err(|error| AuthError::DatabaseError(error.to_string()))
+}
+
 pub async fn setup_initialize(
     State(state): State<AppState>,
     Json(payload): Json<SetupInitializeRequest>,
 ) -> Result<Json<SetupInitializeResponse>, AuthError> {
     require_setup_enabled(&state)?;
+
+    // Product installation owns first-run access whenever it is configured.
+    if state.config.installation_credential.is_some() {
+        return Err(AuthError::Forbidden);
+    }
 
     if setup_completed(&state).await {
         return Err(AuthError::Forbidden);
@@ -556,42 +593,17 @@ pub async fn setup_initialize(
             AuthError::Conflict("Setup initialization is already running".to_string())
         })?;
 
-    match db::setup_completed(&pool).await {
-        Ok(true) => {
-            setup_lock
-                .release()
-                .await
-                .map_err(|err| AuthError::DatabaseError(err.to_string()))?;
-            return Err(AuthError::Forbidden);
+    if let Err(error) = ensure_setup_still_open(&pool).await {
+        if let Err(release_error) = setup_lock.release().await {
+            tracing::error!(diagnostic = %release_error, "Failed to release setup lock");
         }
-        Ok(false) => {}
-        Err(error) => {
-            if let Err(release_error) = setup_lock.release().await {
-                tracing::error!(
-                    diagnostic = %release_error,
-                    "Failed to release setup initialization lock after status check failure"
-                );
-            }
-            return Err(AuthError::DatabaseError(error.to_string()));
-        }
+        return Err(error);
     }
 
     // Always attempt to release the session-scoped lock, including when seeding or
     // marking setup complete fails, so a later retry is not permanently blocked.
-    let initialization_result = async {
-        db::seed_default_clients_with_admin(
-            &pool,
-            Some(admin_client_id.as_str()),
-            Some(admin_client_secret.as_str()),
-        )
-        .await
-        .map_err(|err| AuthError::DatabaseError(err.to_string()))?;
-        db::mark_setup_completed(&pool)
-            .await
-            .map_err(|err| AuthError::DatabaseError(err.to_string()))?;
-        Ok::<(), AuthError>(())
-    }
-    .await;
+    let initialization_result =
+        initialize_setup_client(&pool, &admin_client_id, &admin_client_secret).await;
     let release_result = setup_lock
         .release()
         .await

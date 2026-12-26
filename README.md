@@ -7,7 +7,7 @@
 快速上手建议：
 
 * 文档导航见 [docs/README.md](docs/README.md)
-* Keylo Console 管理台接入见[统一开发计划](docs/plans/08-keylo-console-integration.md)、[后端接口设计](docs/design/01-keylo-console-api.md)和 [OpenAPI](docs/design/keylo.openapi.json)。目标接口尚未挂载。
+* Keylo Console 管理台接入见[统一开发计划](docs/plans/08-keylo-console-integration.md)、[后端接口设计](docs/design/01-keylo-console-api.md)和 [OpenAPI](docs/design/keylo.openapi.json)。入口和安装接口已挂载；登录和会话接口仍为设计。环境验收按计划记录。
 * 完整使用步骤见 [docs/guides/END_TO_END_QUICKSTART.md](docs/guides/END_TO_END_QUICKSTART.md)
 * 完整接口定义见 [docs/reference/API_REFERENCE.md](docs/reference/API_REFERENCE.md)
 * 主线设计与能力边界见 [docs/design/KEYLO_DEVELOPMENT_BLUEPRINT.md](docs/design/KEYLO_DEVELOPMENT_BLUEPRINT.md)
@@ -415,6 +415,8 @@ Cargo.toml           # 项目依赖配置
 | `AUTH_GLOBAL_RATE_LIMIT_MAX_REQUESTS` | `300` | 限流窗口内全局最大请求数 |
 | `TRUST_PROXY_HEADERS` | `false` | 是否信任 `X-Forwarded-For` / `X-Real-IP`；关闭时使用连接 peer IP |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173` | 允许浏览器跨域携带凭证访问的 Origin 白名单，逗号分隔 |
+| `KEYLO_INSTALLATION_CREDENTIAL` | 空 | Console 首次安装凭据。非空时优先于文件配置。与 `ENABLE_SUPER_ADMIN_BOOTSTRAP=true` 互斥。仅通过安全的部署环境提供 |
+| `KEYLO_INSTALLATION_CREDENTIAL_FILE` | 空 | 安装凭据文件路径。环境变量未提供非空值时读取。文件不可读或内容为空时数据库启动检查失败。文件应仅允许服务账号读取 |
 | `ADMIN_CLIENT_ID` | `cli-admin-root` | 管理员客户端 ID |
 | `REDIS_HOST` | `redis` | Redis 主机名或 IP |
 | `REDIS_PORT` | `6379` | Redis 端口 |
@@ -431,7 +433,7 @@ Cargo.toml           # 项目依赖配置
 | `ALLOW_IN_MEMORY_FALLBACK` | `false` | 非生产环境是否允许数据库初始化失败后启动无数据库路由；默认关闭 |
 | `AUDIT_LOG_RETENTION_DAYS` | `30` | 审计日志保留天数 |
 | `SERVICE_TOKEN_EXPIRY_SECONDS` | `3600` | 服务 Token 过期时间（秒） |
-| `ENABLE_SUPER_ADMIN_BOOTSTRAP` | `false` | 是否启用超级管理员首启引导 |
+| `ENABLE_SUPER_ADMIN_BOOTSTRAP` | `false` | 是否启用超级管理员首启引导。不能与 Console 安装凭据同时启用 |
 | `SUPER_ADMIN_USERNAME` | `` | 超级管理员用户名（引导启用时） |
 | `SUPER_ADMIN_EMAIL` | `` | 超级管理员邮箱（引导启用时） |
 | `SUPER_ADMIN_PASSWORD` | `` | 超级管理员初始密码（引导启用时） |
