@@ -1,4 +1,46 @@
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
+    (
+        "/platform/parameters",
+        "get",
+        "listPlatformParameters",
+        "platform",
+        "platform.parameters.read",
+    ),
+    (
+        "/platform/parameters/{key}",
+        "get",
+        "getPlatformParameter",
+        "platform",
+        "platform.parameters.read",
+    ),
+    (
+        "/platform/parameters/{key}",
+        "put",
+        "replacePlatformParameter",
+        "platform",
+        "platform.parameters.write",
+    ),
+    (
+        "/organizations/{organization_id}/parameters",
+        "get",
+        "listOrganizationParameters",
+        "organization",
+        "organization.parameters.read",
+    ),
+    (
+        "/organizations/{organization_id}/parameters/{key}",
+        "get",
+        "getOrganizationParameter",
+        "organization",
+        "organization.parameters.read",
+    ),
+    (
+        "/organizations/{organization_id}/parameters/{key}",
+        "put",
+        "replaceOrganizationParameter",
+        "organization",
+        "organization.parameters.write",
+    ),
     ("/bootstrap", "get", "getBootstrap", "public", ""),
     ("/installation", "post", "install", "installation", ""),
     (

@@ -2,7 +2,7 @@
 
 use super::{
     browser, dictionary_routes, installation, invitation_accept_routes, invitation_routes,
-    organization_receipt_routes, organization_role_routes, organization_routes,
+    organization_receipt_routes, organization_role_routes, organization_routes, parameter_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions,
 };
@@ -63,6 +63,20 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
 fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> MethodRouter<AppState> {
     let filter = method.filter();
     match boundary {
+        BusinessBoundary::PlatformParameterList => on(filter, parameter_routes::platform_list),
+        BusinessBoundary::PlatformParameterGet => on(filter, parameter_routes::platform_get),
+        BusinessBoundary::PlatformParameterReplace => {
+            on(filter, parameter_routes::platform_replace)
+        }
+        BusinessBoundary::OrganizationParameterList => {
+            on(filter, parameter_routes::organization_list)
+        }
+        BusinessBoundary::OrganizationParameterGet => {
+            on(filter, parameter_routes::organization_get)
+        }
+        BusinessBoundary::OrganizationParameterReplace => {
+            on(filter, parameter_routes::organization_replace)
+        }
         BusinessBoundary::PlatformAuditEvents => {
             on(filter, organization_receipt_routes::platform_audit_events)
         }

@@ -41,6 +41,7 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
         Some("string") => value.is_string(),
         Some("integer") => value.is_i64() || value.is_u64(),
         Some("boolean") => value.is_boolean(),
+        Some("null") => value.is_null(),
         None => true,
         other => panic!("unsupported type {other:?}"),
     };
@@ -203,6 +204,8 @@ mod invitation_contract;
 mod operations;
 #[path = "support/keylo_console_spec/organization_contract.rs"]
 mod organization_contract;
+#[path = "support/keylo_console_spec/parameter_contract.rs"]
+mod parameter_contract;
 #[path = "support/keylo_console_spec/session_contract.rs"]
 mod session_contract;
 use operations::OPERATIONS;
@@ -242,7 +245,13 @@ fn product_operations_have_one_route_and_explicit_access() {
             "getOrganizationDictionary",
             "replaceOrganizationDictionary",
             "getPublicDictionary",
-            "getPublishedOrganizationDictionary"
+            "getPublishedOrganizationDictionary",
+            "listPlatformParameters",
+            "getPlatformParameter",
+            "replacePlatformParameter",
+            "listOrganizationParameters",
+            "getOrganizationParameter",
+            "replaceOrganizationParameter"
         ])
     );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));

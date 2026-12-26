@@ -55,6 +55,12 @@ pub enum BrowserBoundary {
 
 #[derive(Clone, Copy)]
 pub enum BusinessBoundary {
+    PlatformParameterList,
+    PlatformParameterGet,
+    PlatformParameterReplace,
+    OrganizationParameterList,
+    OrganizationParameterGet,
+    OrganizationParameterReplace,
     PlatformAuditEvents,
     PlatformDictionaryList,
     PlatformDictionaryGet,
@@ -93,6 +99,42 @@ pub struct ProductRoute {
 }
 
 pub const PRODUCT_ROUTES: &[ProductRoute] = &[
+    ProductRoute {
+        id: "listPlatformParameters",
+        path: "/api/v1/platform/parameters",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformParameterList),
+    },
+    ProductRoute {
+        id: "getPlatformParameter",
+        path: "/api/v1/platform/parameters/{key}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformParameterGet),
+    },
+    ProductRoute {
+        id: "replacePlatformParameter",
+        path: "/api/v1/platform/parameters/{key}",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformParameterReplace),
+    },
+    ProductRoute {
+        id: "listOrganizationParameters",
+        path: "/api/v1/organizations/{organization_id}/parameters",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationParameterList),
+    },
+    ProductRoute {
+        id: "getOrganizationParameter",
+        path: "/api/v1/organizations/{organization_id}/parameters/{key}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationParameterGet),
+    },
+    ProductRoute {
+        id: "replaceOrganizationParameter",
+        path: "/api/v1/organizations/{organization_id}/parameters/{key}",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationParameterReplace),
+    },
     ProductRoute {
         id: "listPlatformAuditEvents",
         path: "/api/v1/platform/audit-events",

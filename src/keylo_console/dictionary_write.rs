@@ -2,9 +2,8 @@
 
 use super::{input::Dictionary, store, DictionaryScope};
 use crate::keylo_console::{
-    audit,
     business_request::WriteDecision as Decision,
-    business_write::{self, BusinessBinding, StepUpDecision},
+    business_write::{self, BusinessBinding, BusinessEvent, StepUpDecision},
     operations::{self, Claim, OperationContext, StoredResponse},
     step_up::{PlatformStepUpBinding, StepUpBinding},
 };
@@ -181,17 +180,13 @@ async fn decide(
         body: serde_json::to_value(input.dictionary)?,
         etag: Some(store::etag(input.scope, code, version)),
     };
-    let event = audit::record_business(
-        &mut access.tx,
-        ctx,
-        input.action(),
-        "dictionary",
-        code,
-        input.request_id,
-        "success",
-    )
-    .await?;
-    operations::complete(&mut access.tx, ctx, code, &event, &response).await?;
+    let event = BusinessEvent {
+        action: input.action(),
+        target_type: "dictionary",
+        target_id: code,
+        request_id: input.request_id,
+    };
+    business_write::finish(&mut access.tx, ctx, &event, &response).await?;
     Ok(Decision::Response(response))
 }
 
@@ -208,16 +203,12 @@ async fn failure(
         body: json!({"code":code, "message":message, "request_id":input.request_id}),
         etag: None,
     };
-    let event = audit::record_business(
-        tx,
-        ctx,
-        input.action(),
-        "dictionary",
-        &input.dictionary.code,
-        input.request_id,
-        "failed",
-    )
-    .await?;
-    operations::fail(tx, ctx, &event, &response).await?;
+    let event = BusinessEvent {
+        action: input.action(),
+        target_type: "dictionary",
+        target_id: &input.dictionary.code,
+        request_id: input.request_id,
+    };
+    business_write::finish(tx, ctx, &event, &response).await?;
     Ok(Decision::Response(response))
 }

@@ -14,12 +14,16 @@ pub(super) const PRODUCT_PERMISSIONS: &[&str] = &[
     "organization.audit.read",
     "organization.dictionaries.read",
     "organization.dictionaries.write",
+    "organization.parameters.read",
+    "organization.parameters.write",
 ];
 
 pub(super) const PLATFORM_PERMISSIONS: &[&str] = &[
     "platform.audit.read",
     "platform.dictionaries.read",
     "platform.dictionaries.write",
+    "platform.parameters.read",
+    "platform.parameters.write",
 ];
 
 #[derive(Clone, FromRow, Serialize)]

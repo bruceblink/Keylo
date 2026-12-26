@@ -156,6 +156,7 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                 .replace("{organization_id}", "org-1")
                 .replace("{member_id}", "principal-1")
                 .replace("{code}", "colors")
+                .replace("{key}", "workbench.show_activity")
                 .replace("{operation_id}", "0195b4e2-0000-7000-8000-000000000001");
             let organization_route = matches!(
                 route.id,
@@ -178,6 +179,12 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                     | "replaceOrganizationDictionary"
                     | "getPublicDictionary"
                     | "getPublishedOrganizationDictionary"
+                    | "listPlatformParameters"
+                    | "getPlatformParameter"
+                    | "replacePlatformParameter"
+                    | "listOrganizationParameters"
+                    | "getOrganizationParameter"
+                    | "replaceOrganizationParameter"
             );
             let expected = !organization_route
                 || matches!(mode, KeyloMode::StandaloneAdmin | KeyloMode::SaasPlatform);

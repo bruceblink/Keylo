@@ -2,6 +2,8 @@
 
 #[path = "support/keylo_console_business_fixture.rs"]
 mod business;
+#[path = "support/keylo_console_business_mfa.rs"]
+mod business_mfa;
 #[path = "support/keylo_console_dictionary_cases.rs"]
 mod cases;
 #[path = "support/keylo_console_dictionary_checks.rs"]

@@ -74,6 +74,31 @@ Keylo 后端负责身份验证、授权、组织数据、审计和操作结果�
 
 后端在同一事务内保存字典、操作回执和对应范围的审计。平台和组织审计分别授权。结果未知时使用原操作 ID 查询 `GET /operations/{operation_id}`。查询时后端重新检查当前权限。回执过期或结果仍不明确时，先核查字典和对应审计，不自动生成新操作 ID。
 
+## 平台与组织参数
+
+参数仅包括下表中的三个工作台配置。平台保存默认值，并决定组织是否可以覆盖。初始状态均允许组织覆盖。部署密钥和原始安全配置不通过这些接口读取。
+
+| key | 类型和初始值 | 输入限制 |
+| --- | --- | --- |
+| `workbench.welcome_message` | string，空串 | 0 至 120 个 Unicode 字符。禁止首尾空白和控制字符。空串由界面本地化。 |
+| `workbench.announcement_limit` | integer，5 | JSON 整数，范围为 1 至 10。 |
+| `workbench.show_activity` | boolean，true | 仅接受 JSON 布尔值。 |
+
+| 请求 | 权限和结果 |
+| --- | --- |
+| `GET /platform/parameters` 和 `GET /platform/parameters/{key}` | 需要 `platform.parameters.read`。平台的 `value` 等于 `default_value`，`overridden` 为 false。 |
+| `PUT /platform/parameters/{key}` | 需要 `platform.parameters.write`。正文包含 `value` 和 `overridable`。 |
+| `GET /organizations/{organization_id}/parameters` 和 `GET /organizations/{organization_id}/parameters/{key}` | 需要 `organization.parameters.read`。只返回当前选中组织的数据。 |
+| `PUT /organizations/{organization_id}/parameters/{key}` | 需要 `organization.parameters.write`。正文必须包含 `value`。使用 null 清除本组织覆盖并恢复继承。 |
+
+列表按 key 稳定排序，使用 `page` 和 `page_size`。列表项和详情均包含 `key`、`value_type`、`value`、`default_value`、`overridable` 和 `overridden`。值使用对应的原生 JSON 类型。组织的 `default_value` 始终反映当前平台默认值。仅当平台允许覆盖且组织有有效覆盖值时，`overridden` 为 true。
+
+平台禁用组织覆盖时，后端保留组织原值，但不使用该值。重新允许覆盖后，原值恢复生效。禁用期间，组织写入或清除均返回 409 `override_disabled`。未知 key 返回 404。类型、范围或字段无效返回 400。权限不足返回 403。跨组织访问返回 404。
+
+详情和成功写入返回强 `ETag`，覆盖范围、key、平台版本和适用的组织版本。写入使用 `If-Match`、`Idempotency-Key`、来源和防伪令牌。需要二次验证时使用原请求和证明重试。旧版本返回 412，须重新读取并由用户确认。相同操作 ID 和内容及版本重放原结果。结果未知时查询原操作回执。
+
+审计记录的目标类型为 `parameter`，目标标识为 key。平台和组织更新使用 `parameter.replace`。仅组织清除使用 `parameter.reset`。审计不保存参数值。
+
 ## 邀请新成员
 
 首个组织包含组织管理员角色和可授予的普通成员角色。管理员使用 `POST /organizations/{organization_id}/invitations` 提交收件人邮箱。请求携带单个允许的 `Origin`、防伪令牌和长度为 16 至 64 的 `Idempotency-Key`。后端去除邮箱首尾空白，将 ASCII 字母转为小写，再检查邮箱格式。邮箱仅接受 ASCII，最多 254 字节。本地部分最多 64 字节，域名至少包含两段。后端核验 `organization.invitations.create`，创建有效期为 24 小时的一次性凭证，并通过部署配置的邮件服务交付。响应包含邀请标识、规范邮箱、到期时间和 `sent` 或 `failed` 交付状态。交付失败时凭证不可用。

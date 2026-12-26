@@ -1,7 +1,8 @@
 //! Shared scope, authorization and step-up checks for product business resources.
 
 use super::{
-    browser,
+    audit, browser,
+    operations::{self, OperationContext, StoredResponse},
     organization_write::{self, WriteAccessError},
     routes::{self, RequestId},
     session_routes, sessions,
@@ -226,6 +227,42 @@ pub(super) enum StepUpDecision {
     Required,
     Forbidden,
     Unavailable,
+}
+
+pub(super) struct BusinessEvent<'a> {
+    pub action: &'a str,
+    pub target_type: &'a str,
+    pub target_id: &'a str,
+    pub request_id: &'a str,
+}
+
+/// Save the audit event and receipt in the same transaction as the change.
+pub(super) async fn finish(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &OperationContext<'_>,
+    event: &BusinessEvent<'_>,
+    response: &StoredResponse,
+) -> Result<()> {
+    let result = if response.status < 300 {
+        "success"
+    } else {
+        "failed"
+    };
+    let id = audit::record_business(
+        tx,
+        ctx,
+        event.action,
+        event.target_type,
+        event.target_id,
+        event.request_id,
+        result,
+    )
+    .await?;
+    if result == "success" {
+        operations::complete(tx, ctx, event.target_id, &id, response).await
+    } else {
+        operations::fail(tx, ctx, &id, response).await
+    }
 }
 
 /// Call only after checking business conflicts and immediately before writing.

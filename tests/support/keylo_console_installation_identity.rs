@@ -59,6 +59,8 @@ pub(super) async fn check_identity(admin: &PgPool, result: &Value, password: &st
                 "organization.members.read",
                 "organization.members.roles.read",
                 "organization.members.roles.write",
+                "organization.parameters.read",
+                "organization.parameters.write",
                 "organization.roles.read",
             ],
         "organization administrator permissions do not match the API design"
