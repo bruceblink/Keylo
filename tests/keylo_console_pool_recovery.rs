@@ -123,7 +123,46 @@ async fn check_recovery(admin: &PgPool, runtime: &PgPool, config: Config) -> Res
         bootstrap(&router, ORIGIN).await? == StatusCode::SERVICE_UNAVAILABLE,
         "closed pool did not fail closed"
     );
+    check_partial_pool(admin, runtime, config.clone()).await?;
     check_full_pool(runtime, config).await
+}
+
+async fn check_partial_pool(admin: &PgPool, runtime: &PgPool, mut config: Config) -> Result<()> {
+    config.redis_key_prefix = format!("console-partial-{}", Uuid::new_v4().simple());
+    let opened = Arc::new(AtomicUsize::new(0));
+    let pool = slow_pool(runtime, opened.clone()).await?;
+    // Keep the first connection in use while a second connection can be opened.
+    let first = pool.acquire().await?;
+    ensure!(
+        pool.size() == 1 && pool.num_idle() == 0 && opened.load(Ordering::SeqCst) == 1,
+        "partial pool did not hold exactly one connection"
+    );
+    let router = app(config.clone(), &pool)?;
+    ensure!(
+        bootstrap(&router, "https://untrusted.example.test").await? == StatusCode::FORBIDDEN,
+        "untrusted origin was not rejected for the partial pool"
+    );
+    ensure!(
+        pool.size() == 1 && pool.num_idle() == 0 && opened.load(Ordering::SeqCst) == 1,
+        "untrusted origin opened an additional connection"
+    );
+    ensure!(
+        bootstrap(&router, ORIGIN).await? == StatusCode::OK,
+        "bootstrap did not recover the slow partial pool"
+    );
+    ensure!(
+        opened.load(Ordering::SeqCst) == 2,
+        "expected a second connection"
+    );
+    check_count(admin, &config.redis_key_prefix, 1).await?;
+    ensure!(
+        bootstrap(&router, ORIGIN).await? == StatusCode::TOO_MANY_REQUESTS,
+        "second bootstrap did not enforce the rate limit for the partial pool"
+    );
+    check_count(admin, &config.redis_key_prefix, 2).await?;
+    drop(first);
+    pool.close().await;
+    Ok(())
 }
 
 async fn check_count(admin: &PgPool, namespace: &str, expected: i64) -> Result<()> {

@@ -137,7 +137,7 @@ async fn bootstrap(
     if !browser::read_origin_allowed(&headers, &state.config.cors_allowed_origins) {
         return forbidden(&id);
     }
-    if !prepare_empty_bootstrap_pool(&state).await {
+    if !prepare_bootstrap_connection_if_capacity(&state).await {
         return unavailable(&id);
     }
     if let Some(response) = rate_failure(&state, &id, "console:bootstrap", true).await {
@@ -192,16 +192,18 @@ async fn bootstrap(
     response
 }
 
-/// Prepare an empty PostgreSQL pool before the bounded security transaction.
+/// Prepare an available PostgreSQL connection before the bounded security transaction.
 /// The bootstrap route has already checked the browser origin.
-async fn prepare_empty_bootstrap_pool(state: &AppState) -> bool {
+async fn prepare_bootstrap_connection_if_capacity(state: &AppState) -> bool {
     if state.config.security_state_backend != "postgres" {
         return true;
     }
     let Some(pool) = state.db.as_deref() else {
         return true;
     };
-    if pool.size() != 0 {
+    // A nonzero size can consist entirely of checked-out connections. Prepare
+    // one only when the pool has no idle connection and can still grow.
+    if pool.num_idle() > 0 || pool.size() >= pool.options().get_max_connections() {
         return true;
     }
 
