@@ -215,7 +215,7 @@ mod workbench_contract;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.5.0");
+    assert_eq!(spec["info"]["version"], "1.6.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -231,6 +231,7 @@ fn product_operations_have_one_route_and_explicit_access() {
             "inviteMember",
             "acceptInvitation",
             "listOrganizationMembers",
+            "getOrganizationMember",
             "listOrganizationRoles",
             "getMemberRoles",
             "replaceMemberRoles",

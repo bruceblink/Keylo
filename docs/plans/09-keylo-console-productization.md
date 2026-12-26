@@ -122,3 +122,23 @@ Keylo Rust 后端是身份、权限、业务数据、审计、后台任务和执
 ## 5. 当前可执行下一步
 
 优先 06A.1 用户/成员只读清单。后端先提交总体规格和正反例，核对旧身份/成员模型可复用的查询职责和最小权限，确认账号全局字段与组织成员字段的不同归属；不先写新前端模拟数据。06A.1 实际源码和验收通过后，才继续 06A.2 写入及后续切片。普通管理台不等待可选 Webhook、AI 或 PKI 专业能力即可形成完整的常用流程；可选模块只在有实际需求与验收时开启。
+
+### 06A.1 独立增量：组织成员详情（本机隔离后端验收通过，2026-12-26）
+
+本次从 Keylo 主线 `ad43ddec9c27df65d88c73f388b80e48707322bf` 开发。新增 `GET /api/v1/organizations/{organization_id}/members/{member_id}`。使用既有 `organization.members.read`、当前选中组织、浏览器会话与来源验证、限流及租户事务。成员详情与原列表共用 SQL 过滤和四字段白名单（id、user_id、name、status），路径只接受 principal_id；不暴露角色绑定、凭据、密码哈希、邮箱或其他全局账号信息。不新增权限、迁移和写入接口。不接受查询参数；未知、移除及其他组织的成员返回 404，暂停成员保持可见且状态为 disabled。
+
+OpenAPI 更新为 1.6.0，文件 SHA-256 为 `36b3dfe7bb4deb12aed6716556f29d3c122830cfc0bb1483aa2800c1bafaf5ff`，68 个操作、52 个路径、103 个数据结构。实际结构化比较全部已挂载路由与 OpenAPI 一致。原 67 个操作所在路径定义和全部旧 Components 完整保留，无破坏性协议变更。
+
+最终代码使用 Rust 1.100.1 在专用 Linux ARM64 构建容器中验收；使用现行 Cargo.lock、release 无调试信息、独立临时依赖和构建目录。真实 PostgreSQL 17.12 仅在本次新建网络命名空间内监听回环地址，没有宿主端口映射。测试程序创建独立数据库和非属主、无超级用户及 BYPASSRLS 权限的运行角色，用实际 SQLx/TCP 和产品 HTTP 路由验证。实际命令：
+
+```bash
+cargo fmt --all -- --check
+cargo check --release --locked --workspace --all-targets --jobs 4
+cargo clippy --release --locked --workspace --all-targets --jobs 4 -- -D warnings
+cargo test --release --locked --test keylo_console_api_spec --jobs 4
+cargo test --release --locked --test keylo_console_organization --jobs 4 -- --ignored --test-threads=1
+```
+
+全部命令最终退出 0。规格测试 45 项通过；组织数据库及 HTTP 验收 1 项通过（1.13 秒），覆盖列表/详情完全一致、正常和暂停成员、错误用户标识、其他组织、不存在和移除成员、移除后分页总数一致、未知查询、浏览器来源、未登录及权限撤销。原受保护角色和权限检查回归仍在同一验收中运行。最初检查发现新增测试 helper 在其他共享夹具中未使用，已按职责移动至测试专用文件；最终重新独立检查和严格 Clippy 均通过，未降低 lint。数据库与运行角色残留 0|0，专用容器、网络清理。
+
+该增量只完成组织成员详情的后端实现和本机隔离验收，平台用户列表/详情仍待实施；实际 Console 接入、准确远端 CI、联合浏览器验收、发布及生产环境尚未完成。06A.1 保持进行中，不提前进入 06A.2。

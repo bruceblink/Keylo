@@ -45,6 +45,7 @@ pub enum BrowserBoundary {
     InviteMember,
     AcceptInvitation,
     OrganizationMembers,
+    OrganizationMember,
     OrganizationRoles,
     MemberRoles,
     ReplaceMemberRoles,
@@ -113,6 +114,7 @@ impl BrowserBoundary {
         matches!(
             self,
             Self::OrganizationMembers
+                | Self::OrganizationMember
                 | Self::InviteMember
                 | Self::AcceptInvitation
                 | Self::OrganizationRoles
@@ -454,6 +456,12 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         path: "/api/v1/organizations/{organization_id}/members",
         method: ProductMethod::Get,
         boundary: BrowserBoundary::OrganizationMembers,
+    },
+    ProductRoute {
+        id: "getOrganizationMember",
+        path: "/api/v1/organizations/{organization_id}/members/{member_id}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::OrganizationMember,
     },
     ProductRoute {
         id: "listOrganizationRoles",

@@ -245,6 +245,13 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
         "organization.members.read",
     ),
     (
+        "/organizations/{organization_id}/members/{member_id}",
+        "get",
+        "getOrganizationMember",
+        "organization",
+        "organization.members.read",
+    ),
+    (
         "/organizations/{organization_id}/roles",
         "get",
         "listOrganizationRoles",

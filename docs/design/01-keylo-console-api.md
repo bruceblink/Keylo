@@ -4,7 +4,7 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台、组织文件、字典导入导出和组织公告审批。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.5.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台、组织文件、字典导入导出和组织公告审批。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.6.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
 
 ## 组织字典导入任务
 
@@ -219,7 +219,7 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 
 组织只读接口仅在启用 `organization-management` 的模式提供。管理台通过同源 `/api/v1` 读取接口和响应中的 `ETag`。组织路径必须与会话当前选中的组织一致。未选中、跨组织或成员不可见时返回 404。会话无效时返回 401。缺少操作权限时返回 403。每次请求重新检查成员关系和当前权限。
 
-成员列表需要 `organization.members.read`。响应的 `id` 为本组织成员的 `principal_id`，`user_id` 为用户标识，`name` 为用户名。有效成员显示 `active`，暂停或待处理成员显示 `disabled`。已移除成员不返回。角色列表需要 `organization.roles.read`。`permissions` 按名称列出该角色包含的当前产品可执行组织权限。其它权限不显示，含其它权限的角色不可委派。内置组织管理员和普通成员角色仅在主体具备 `organization.members.roles.write` 且拥有角色的全部权限时可管理。其它可见角色只读。
+成员列表需要 `organization.members.read`。响应的 `id` 为本组织成员的 `principal_id`，`user_id` 为用户标识，`name` 为用户名。有效成员显示 `active`，暂停或待处理成员显示 `disabled`。已移除成员不返回。成员详情使用 `GET /organizations/{organization_id}/members/{member_id}`，需要同一 `organization.members.read` 权限，路径使用 principal_id。响应严格复用列表的四个字段，不包含角色分配、安全因子、密码或全局账号数据；未知查询参数返回 400，已移除或其他组织的成员返回 404。角色列表需要 `organization.roles.read`。`permissions` 按名称列出该角色包含的当前产品可执行组织权限。其它权限不显示，含其它权限的角色不可委派。内置组织管理员和普通成员角色仅在主体具备 `organization.members.roles.write` 且拥有角色的全部权限时可管理。其它可见角色只读。
 
 成员角色读取需要 `organization.members.roles.read`。没有角色查看权限时不返回角色标识。`has_protected_roles` 表示存在受保护分配，`protected_roles` 仅列出可见的受保护角色。强 `ETag` 使用带双引号的小写 SHA-256 十六进制值，覆盖组织、成员和完整角色分配状态。读取列表仅接受 `page` 和 `page_size`。重复或未知参数返回 400。页码范围为 1 至 1000000，每页范围为 1 至 100。空列表的 `total_pages` 为 0。
 

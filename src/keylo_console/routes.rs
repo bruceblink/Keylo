@@ -49,6 +49,7 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
         BrowserBoundary::InviteMember => on(filter, invitation_routes::create),
         BrowserBoundary::AcceptInvitation => on(filter, invitation_accept_routes::accept),
         BrowserBoundary::OrganizationMembers => on(filter, organization_routes::members),
+        BrowserBoundary::OrganizationMember => on(filter, organization_routes::member),
         BrowserBoundary::OrganizationRoles => on(filter, organization_routes::roles),
         BrowserBoundary::MemberRoles => on(filter, organization_routes::member_roles),
         BrowserBoundary::ReplaceMemberRoles => on(filter, organization_role_routes::replace),
