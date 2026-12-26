@@ -19,6 +19,8 @@
 
 本文顶部状态和第 2.1 节路线属于 `117f756` 的历史设计快照。当前阶段和下一步见[线性阶段验收状态](../plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
+私有 CA 证书库存列表复用具名管理员的 `platform.private_ca.certificates.read` 权限，只返回公开证书元数据。分页与筛选的本机证据见[验收矩阵 §7.51](../plans/07-t7-product-acceptance-matrix.md#751-私有-ca-证书库存接口验收)。外部 ACME 客户端恢复原订单前核验公开链、CSR 和名称，过期链不会输出。相关证据见[§7.52](../plans/07-t7-product-acceptance-matrix.md#752-外部-acme-签发结果恢复修复)。
+
 提交 [`69458a4`](https://github.com/bruceblink/Keylo/commit/69458a4d70d2b7be98d6f9c986610e3f9ae5455a) 已提供独立的外部 ACME 客户端。构建选项 `external-acme` 默认关闭。操作员通过 `keylo external-acme` 使用显式目录和信任配置，读取外部 CSR，通过 HTTP-01 webroot 申请证书并输出公开链。命令保存订单状态以支持恢复和续期。普通 Keylo 服务不加载 ACME 账户密钥。该实现支持非通配 DNS 名称。生产 CA、公网域名、DNS-01 和证书自动部署仍需独立验收。操作方式见[外部 ACME 客户端说明](../operations/EXTERNAL_ACME_CLIENT.md)，本机证据见[验收矩阵 §7.42](../plans/07-t7-product-acceptance-matrix.md#742-外部-acme-客户端本机验收)。
 
 ## 1. 产品定位和非目标

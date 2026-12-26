@@ -676,3 +676,51 @@ PostgreSQL 17.12 主备切换专项通过 1/1。主库、备库与代理端口�
 Web 构建、模拟浏览器 73/73、Node 选择器测试 2/2、`node --check`、Rust 格式、workspace 全目标检查和严格 Clippy 均通过。完整源码树 `f94f8d2` 在独立归档中执行 `cargo build --locked --workspace --all-targets`，退出码为 0。临时资源已清理。构建日志保存在本机 `/tmp/keylo-pki-reader-check.zLwAuE/accepted-all-target-build.log`。选择器测试对照 Playwright 的 10 组筛选。运行器按职责拆分以满足文件行数要求，清理范围和参数保持不变。
 
 本项验证真实权限和会话行为。真实恢复任务成功入队及 UUID 幂等重试仍需具备签发领取记录的测试环境。相关成功和重试行为目前有模拟测试证据。
+
+### 7.50 跨集群恢复后的真实应用验收
+
+提交 [`7b6aaee`](https://github.com/bruceblink/Keylo/commit/7b6aaee960128c91f2d3478cd0ba881e7ce01d57) 的隔离树 `38998b4` 使用两个独立 PostgreSQL 17 集群，回环端口为 `57379` 和 `57380`。`scripts/t7_cross_cluster_restore_acceptance.sh` 的 seed、after_snapshot 和 verify 各通过 1/1。
+
+测试用 `pg_dump` 和 `pg_restore` 生成并恢复逻辑备份。恢复使用 `--no-owner --no-acl`，在目标集群重建运行角色并授予所需权限。真实 Keylo 进程以非超级用户、无 `BYPASSRLS` 的角色连接恢复库。原账户登录后可访问组织 A，组织 B 的登录、读取和写入均被拒绝。新应用写入产生审计记录，重启后仍可读取。快照后写入源库的账户和审计记录未出现在恢复库中。
+
+隔离归档的 `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked --workspace` 均通过。专属容器、卷、网络、归档和构建目录已清理。测试仅覆盖本机逻辑备份恢复，未验证生产备份调度、WAL 恢复或生产恢复时间。
+
+### 7.51 私有 CA 证书库存接口验收
+
+提交 [`87cfe5a`](https://github.com/bruceblink/Keylo/commit/87cfe5a7799d839861913e9eb2c25c795fee82e2) 的隔离树 `af0d7a5` 增加 `GET /v1/admin/private-ca/certificates`。接口只返回公开证书元数据，按 `created_at` 和 `id` 稳定倒序分页，支持状态与信任域筛选。读取要求已有的 `platform.private_ca.certificates.read` 权限，默认角色未增加权限。
+
+真实 PostgreSQL 17.12 在回环端口 `57344` 上通过库存专项 1/1。测试覆盖跨范围列表、分页、筛选、无效参数和具名管理员权限。未登录与机器凭据被拒绝，撤销读取权限后请求被拒绝。K4 路由、模式和策略相关测试共通过 66/66。创建两个索引的迁移连续执行两次成功。格式、workspace 全目标检查、严格 Clippy 和 workspace 构建均通过，专属资源已清理。
+
+本项仅验收后端公开元数据接口。界面交互和真实浏览器验收另行记录。生产部署与完整 T7 阶段仍需独立验收。
+
+### 7.52 外部 ACME 签发结果恢复修复
+
+提交 [`1adc678`](https://github.com/bruceblink/Keylo/commit/1adc67885f7809e66ed57a6e23166327cba7459e) 的隔离树 `6f9a48c` 修复远端订单为 `Valid`、本地状态仍为 `Finalizing` 时的恢复问题。原证书已进入续期窗口或已过期时，旧流程会停留在原订单。客户端先核验原订单、公开证书链、CSR 和名称。历史核验仅确认原订单，过期链不会输出。
+
+刚收到的新证书已进入续期窗口时，客户端记录 `rejected`。重复运行不会再次签发。修正窗口配置且证书仍有效时，客户端可以恢复同一订单。
+
+真实 Pebble HTTP-01 测试覆盖签发、恢复、续期窗口、过期、拒绝和配置修正。专属容器、网络和卷已清理。格式、`bash -n`、默认与 `external-acme` 功能配置的 workspace 全目标检查和严格 Clippy、workspace 构建及功能单测 3/3 均通过。首次组合验证中，并行默认构建覆盖了功能测试所用的二进制。改为串行运行后通过。
+
+测试仅覆盖本机测试 CA 和 HTTP-01。公网域名与生产 CA 仍需独立验收。
+
+### 7.53 私有 CA 证书库存界面验收
+
+提交 [`23ae3c6`](https://github.com/bruceblink/Keylo/commit/23ae3c6ec53e366aacbcece982133b8537528233) 的隔离树 `6458518cffdc17cea707c1d5c489238e66690554` 的证书库存界面在桌面和移动端真实浏览器测试中通过 2/2。独立 Chrome 窗口人工复核了信任域筛选、详情与有效期显示及返回列表，主会话核对截图。
+
+真实权限专项复跑通过 2/2。撤销读取权限后，接口返回 403，页面清除结果。桌面测试验证令牌实际过期，移动端测试验证退出后返回登录页。首次隔离运行 1 项通过、1 项超时，首次编译和等待令牌到期超过 240 秒。缓存就绪后按原条件复跑通过。
+
+`npm --prefix web run test:e2e -- --workers=2` 通过 76/76，选择逻辑测试通过 2/2。Web 构建和独立索引的差异格式检查通过。后端接口与权限证据见 §7.51。
+
+### 7.54 候选综合验收
+
+提交 [`23ae3c6`](https://github.com/bruceblink/Keylo/commit/23ae3c6ec53e366aacbcece982133b8537528233) 的隔离树 `6458518cffdc17cea707c1d5c489238e66690554` 完成 Linux ARM64 默认后端与可选前后端合包镜像构建。镜像分别为 `sha256:d48a2d91f8f77e867914ae6a40903d8e9f04a4be4ba6400166c6b916eb5ae282` 和 `sha256:9bcab942771a389534f5370af9c68c5c8996c82427785eb542310c2dea7cd7aa`。两种镜像的根文件系统检查通过，打包检查单测通过 6/6。两种镜像经 `docker save` 和 `docker load` 后，镜像 ID 保持一致，`verify_package_mode.py` 再次通过。验收用 tar 已清理。
+
+合包镜像上的 `npm --prefix web run test:e2e:real -- --bundled-image <image> --mode standalone-pki` 通过桌面和移动端 2/2。镜像自行提供页面和两个静态资源，无独立 Vite 服务。PostgreSQL 17 正常时 readiness 返回 200，暂停后返回 503，恢复后返回 200。专属资源和临时凭据已清理。
+
+同一合包镜像的真实浏览器测试通过默认管理 12/12、独立 IAM 2/2、SaaS 2/2、独立 PKI 2/2。`--passkey` 的桌面和移动端虚拟认证器测试通过 2/2，共 20/20。虚拟认证器测试不能证明硬件 Passkey 可用。浏览器运行器已清理专属依赖和合成凭据。
+
+两种镜像的 `scripts/check_production_compose.py --image <image>` 均退出 0。检查覆盖真实启动、初始化、重启后的状态保持、Redis 错误时拒绝和恢复。专属镜像标签已删除。
+
+Rust 全量测试绑定源码 `1adc678` 的树 `6f9a48c`。`cargo test --locked --workspace --all-targets -- --test-threads=1` 退出 0。294 套件共 1049 项通过、0 项失败、312 项 ignored 未执行。环境为 PostgreSQL 17.12（`59944`）和 Mailpit 1.21.8（SMTP `59945`、HTTP `59946`）。专属 Compose 容器、卷和网络已清理。
+
+本节镜像和浏览器绑定 `23ae3c6` 的树 `6458518`。两树之间仅有 8 个 Web 文件变化。上述 Rust 全量结果不包含这 8 个文件的浏览器检查。各自的 Web 和镜像结果见本节前述记录。第二套独立运行环境、硬件 Passkey、跨主机和正式签名发布仍需独立验收。

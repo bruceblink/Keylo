@@ -6,6 +6,8 @@
 
 上方日期、提交和状态内容是历史审查快照。当前阶段和下一步见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 
+后续本机证据包括跨集群恢复后的真实应用、私有 CA 证书库存接口与界面、外部 ACME 原订单恢复修复，以及综合验收进展。详见[验收矩阵 §7.50–7.54](07-t7-product-acceptance-matrix.md#750-跨集群恢复后的真实应用验收)。
+
 提交 [`69458a4`](https://github.com/bruceblink/Keylo/commit/69458a4d70d2b7be98d6f9c986610e3f9ae5455a) 已完成外部 ACME 客户端 HTTP-01 本机切片。独立 `keylo external-acme` 命令支持显式目录和信任配置、外部 CSR、公开链输出、持久订单恢复与续期。默认关闭。真实测试 CA 的签发、恢复和续期通过。详见[验收矩阵 §7.42](07-t7-product-acceptance-matrix.md#742-外部-acme-客户端本机验收)和[操作说明](../operations/EXTERNAL_ACME_CLIENT.md)。生产 CA、公网域名、DNS-01 与证书自动部署仍需验收。
 
 提交 [`9569286`](https://github.com/bruceblink/Keylo/commit/9569286fde0224848ee9f4474b480891f95d92a9) 的私有 CA 同集群快照恢复演练通过 1/1。结果只覆盖快照时已提交的数据。详见[验收矩阵 §7.37](07-t7-product-acceptance-matrix.md#737-私有-ca-快照恢复演练)。
