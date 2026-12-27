@@ -211,70 +211,14 @@ mod session_contract;
 #[path = "support/keylo_console_spec/workbench_contract.rs"]
 mod workbench_contract;
 
-#[test]
-fn dashboard_contract_has_bounded_ranges_and_no_user_details() {
-    let spec = specification();
-    let operation = &spec["paths"]["/organizations/{organization_id}/dashboard/metrics"]["get"];
-    assert_eq!(
-        operation["x-required-permission"],
-        "organization.audit.read"
-    );
-    assert_eq!(
-        operation["parameters"][0]["schema"]["enum"],
-        serde_json::json!(["7d", "30d", "13w"])
-    );
-    assert_eq!(operation["parameters"][0]["schema"]["default"], "30d");
-    let schema = &operation["responses"]["200"]["content"]["application/json"]["schema"];
-    assert_eq!(
-        schema["$ref"],
-        "#/components/schemas/OrganizationDashboardMetrics"
-    );
-    let counts = &spec["components"]["schemas"]["DashboardAuditCounts"];
-    let mut value =
-        serde_json::json!({"total": 0, "success": 0, "failed": 0, "denied": 0, "system": 0});
-    assert!(matches_schema(&spec, counts, &value));
-    value["actor_id"] = serde_json::json!("private");
-    assert!(!matches_schema(&spec, counts, &value));
-}
-
-#[test]
-fn platform_dashboard_contract_excludes_organization_and_actor_details() {
-    let spec = specification();
-    let operation = &spec["paths"]["/platform/dashboard/metrics"]["get"];
-    assert_eq!(operation["x-required-permission"], "platform.audit.read");
-    assert_eq!(operation["x-access-scope"], "platform");
-    assert_eq!(
-        operation["parameters"][0]["schema"]["enum"],
-        serde_json::json!(["7d", "30d", "13w"])
-    );
-    assert_eq!(
-        operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
-        "#/components/schemas/PlatformDashboardMetrics"
-    );
-    let schema = &spec["components"]["schemas"]["PlatformDashboardMetrics"];
-    let mut value = serde_json::json!({
-        "scope": "platform", "range": "7d", "status": "available",
-        "basis": "recorded_audit_events", "coverage": "unknown",
-        "observed_at": "2026-12-27T12:00:00Z", "window_start": "2026-12-20T12:00:00Z",
-        "previous_start": "2026-12-13T12:00:00Z",
-        "current": {"total": 0, "success": 0, "failed": 0, "denied": 0, "system": 0},
-        "previous": {"total": 0, "success": 0, "failed": 0, "denied": 0, "system": 0},
-        "buckets": (0..7).map(|_| serde_json::json!({
-            "start": "2026-12-20T12:00:00Z", "end": "2026-12-21T12:00:00Z",
-            "current": {"total": 0, "success": 0, "failed": 0, "denied": 0, "system": 0},
-            "previous": {"total": 0, "success": 0, "failed": 0, "denied": 0, "system": 0}
-        })).collect::<Vec<_>>()
-    });
-    assert!(matches_schema(&spec, schema, &value));
-    value["organization_id"] = serde_json::json!("private");
-    assert!(!matches_schema(&spec, schema, &value));
-}
+#[path = "support/keylo_console_spec/dashboard_contract.rs"]
+mod dashboard_contract;
 
 #[test]
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.8.0");
+    assert_eq!(spec["info"]["version"], "1.9.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -329,6 +273,8 @@ fn product_operations_have_one_route_and_explicit_access() {
             "getOrganizationWorkbench",
             "getOrganizationDashboardMetrics",
             "getPlatformDashboardMetrics",
+            "getPlatformDashboardInsights",
+            "getOrganizationDashboardInsights",
             "listOrganizationFiles",
             "createOrganizationFile",
             "getOrganizationFile",
