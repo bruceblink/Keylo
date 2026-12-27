@@ -31,8 +31,14 @@
   [`66e77fe0154491b4ad26531148802084aa0b62f9`](https://github.com/bruceblink/Keylo/commit/66e77fe0154491b4ad26531148802084aa0b62f9)。
   产品 OpenAPI 版本为 `1.10.0`，共 97 个操作，原始文件 SHA-256 为
   `5934925aea7133245b36675ef1a5fdbd1766ee00833dbb5d2f871aff6a1a3290`。
-  配套 Console 提交为
+  消息中心配对 Console 提交为
   [`703f80d372bcd450efc61de9e0c4b5aebc5838f1`](https://github.com/bruceblink/keylo-console/commit/703f80d372bcd450efc61de9e0c4b5aebc5838f1)。
+  独立 [Console v0.1.0-rc.1](https://github.com/bruceblink/Keylo-console/releases/tag/v0.1.0-rc.1)
+  于 2026-12-27 发布，最终提交为
+  [`47bbd0b1e21578b5812015177e014ae547af0143`](https://github.com/bruceblink/Keylo-console/commit/47bbd0b1e21578b5812015177e014ae547af0143)，
+  与 Keylo `v3.0.0-rc.3` 配套。源码和许可入口指向对应版本。
+  后台无头模拟页面测试 143/143，真实接口和解压静态包验收通过。
+  三个附件回读一致，两个压缩包的 SHA-256 校验通过。未部署。
 - 06.1 个人账户资料的配对提交为 Keylo
   [`9ea7cd655104099563caad38b332fff285b8cfc2`](https://github.com/bruceblink/Keylo/commit/9ea7cd655104099563caad38b332fff285b8cfc2)
   和 Console
