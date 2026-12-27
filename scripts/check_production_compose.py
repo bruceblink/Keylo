@@ -831,8 +831,9 @@ def check_login_lockout(base, redis_command, postgres_query, session_gate, admin
             principal = "service-token:failure:" + hashlib.sha256(principal.encode()).hexdigest()
         lock_key = "keylo:auth:lock:" + principal
         fail_key = "keylo:auth:fail:" + principal
-        wrong_status = 200 if endpoint == "/v1/oidc/login" else 401
-        wrong_error = None if endpoint == "/v1/oidc/login" else "wrong_credentials"
+        # All password entry points now return the backend JSON error contract.
+        wrong_status = 401
+        wrong_error = "wrong_credentials"
 
         def control():
             login(endpoint, credentials, False, wrong_status, wrong_error)
@@ -904,7 +905,7 @@ def check_login_lockout(base, redis_command, postgres_query, session_gate, admin
         for _ in range(3):
             login("/v1/auth/token", user_credentials, False, 401, "wrong_credentials")
         for _ in range(2):
-            login("/v1/oidc/login", user_credentials, False, 200)
+            login("/v1/oidc/login", user_credentials, False, 401, "wrong_credentials")
         login("/v1/auth/token", user_credentials, True, 429, "too_many_requests")
         login("/v1/oidc/login", user_credentials, True, 429, "too_many_requests")
         # Shorten only this synthetic lock's TTL to exercise actual expiry
