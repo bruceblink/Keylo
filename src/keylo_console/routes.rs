@@ -3,7 +3,7 @@
 use super::{
     announcement_routes, approval_routes, approval_workflow_routes, browser, dashboard,
     dashboard_insights, dictionary_job_routes, dictionary_routes, file_routes, installation,
-    invitation_accept_routes, invitation_routes, organization_receipt_routes,
+    invitation_accept_routes, invitation_routes, login_statistics, organization_receipt_routes,
     organization_role_routes, organization_routes, parameter_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench,
@@ -101,6 +101,12 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         BusinessBoundary::PlatformDashboardInsights => on(filter, dashboard_insights::platform),
         BusinessBoundary::OrganizationDashboardInsights => {
             on(filter, dashboard_insights::organization)
+        }
+        BusinessBoundary::PlatformDashboardLoginStatistics => {
+            on(filter, login_statistics::platform)
+        }
+        BusinessBoundary::OrganizationDashboardLoginStatistics => {
+            on(filter, login_statistics::organization)
         }
         BusinessBoundary::PlatformAnnouncementList => {
             on(filter, announcement_routes::platform_list)

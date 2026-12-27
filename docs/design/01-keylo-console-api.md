@@ -247,3 +247,18 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 结果的 `basis=recorded_audit_events`、`coverage=unknown` 说明这是已记录审计事件计数，历史覆盖未经确认。已允许且查询成功时，零表示该范围内实际记录数为零；缺权限返回 403，未选中或不可见范围返回 404，依赖失败返回 503，不替换为零值。计数 `total = success + failed + denied`；`system` 为其中实际审批到期后台事件数，不是额外计数或用户。只返回汇总、UTC 时间和组织身份，不返回操作者、目标、载荷或访问凭据。暂不实现平台聚合、活跃用户、登录、任务健康和未记录指标，不改变原工作台接口。
 
 `GET /platform/dashboard/metrics` 需要 `platform.audit.read`，使用相同的 UTC 时间窗、周期和分桶。仅统计 `console_platform_audit_events`，响应的 `scope` 为 `platform`，不含 `organization_id`。平台审计当前只记录成功和失败，`denied` 和 `system` 为零。授权拒绝次数和后台活动总量无法由这些字段推断。平台读取使用平台会话权限和全局 RLS，不读取组织审计。历史覆盖未知时 `coverage` 保持 `unknown`。
+
+## 登录统计（D2）
+
+| 请求 | 权限和数据范围 |
+| --- | --- |
+| `GET /platform/dashboard/login-statistics` | 需要 `platform.login_statistics.read`。统计整个 Console 已记录的登录终态，包含已归属组织的成功登录。 |
+| `GET /organizations/{organization_id}/dashboard/login-statistics` | 需要 `organization.login_statistics.read`。只统计会话当前选中组织及其租户内已归属该组织的成功登录。未归属组织的失败记录不计入。 |
+
+每次请求使用当前数据库事务的 UTC 观测时刻。只接受 `range=7d|30d|13w`，默认 30d。13w 为 91 天。本期为 `[window_start, observed_at)`，上期为同长度的 `[previous_start, window_start)`。按登录结束时间统计。未知、重复或无效参数返回 400。
+
+平台统计包含 `success`、`failed`、`locked` 和 `unavailable` 四类终态。成功率等于成功次数除以四类终态总数，取值为 0 至 1。待验证和处理中记录不计入。去重用户数和设备数量只统计成功登录。组织响应仅提供成功次数、去重用户数和设备数量，不提供组织失败率。设备按桌面、手机、平板和未知分类。无样本的周期返回 `null`，有终态但无成功登录的平台周期返回成功率 0。
+
+`basis=recorded_console_login_attempts` 表示只统计已保存的 Console 登录尝试。`coverage=unknown` 表示历史覆盖未经确认。迁移前不补造记录。当前没有自动清理登录记录的策略，查询时间窗不代表数据保留期限。账号删除后，记录中的用户 ID 可为空，去重用户数不包含这些记录。接口不返回账号、设备标识或凭据。
+
+后端在同一个 `REPEATABLE READ` 事务内检查有效会话、当前权限并读取统计。组织请求还检查当前选中组织和租户范围。权限不足返回 403，组织不匹配或不可见返回 404。撤权在下一次请求生效，已通过授权的在途请求按原事务快照完成。聚合查询设置 3 秒数据库语句超时，超时或数据库读取失败返回 503，不返回零值。该超时不包含连接获取和授权检查。

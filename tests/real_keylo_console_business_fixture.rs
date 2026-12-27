@@ -59,6 +59,14 @@ fn platform_audit_opt_in() -> Result<bool> {
     }
 }
 
+fn login_reader_opt_in() -> Result<bool> {
+    match std::env::var_os("KEYLO_E2E_LOGIN_READER") {
+        None => Ok(false),
+        Some(value) if value == "1" => Ok(true),
+        _ => Err(anyhow!("KEYLO_E2E_LOGIN_READER must be unset or 1")),
+    }
+}
+
 fn valid_suffix(value: &str) -> bool {
     value.len() == 32
         && value
@@ -360,13 +368,13 @@ async fn create_actors(
     Ok(())
 }
 
-/// Grant only audit reading to the fixture's ordinary member role. The role
+/// Grant one read permission to the fixture's ordinary member role. The role
 /// remains manageable through the product API, allowing revoke and restore.
-async fn enable_audit_reader(pool: &PgPool) -> Result<()> {
+async fn enable_member_reader(pool: &PgPool, name: &str) -> Result<()> {
     let mut tx = pool
         .begin()
         .await
-        .map_err(|_| anyhow!("cannot start audit reader setup"))?;
+        .map_err(|_| anyhow!("cannot start member reader setup"))?;
     db::set_global_scope(&mut tx)
         .await
         .map_err(|_| anyhow!("cannot set fixture scope"))?;
@@ -378,22 +386,27 @@ async fn enable_audit_reader(pool: &PgPool) -> Result<()> {
             .map_err(|_| anyhow!("cannot check fixture member permissions"))?;
     ensure!(empty, "fixture member role must have no permissions");
     let permission: String = sqlx::query_scalar("SELECT id FROM permissions WHERE name = $1")
-        .bind(ORG_AUDIT_READ)
+        .bind(name)
         .fetch_one(&mut *tx)
         .await
-        .map_err(|_| anyhow!("organization audit permission is unavailable"))?;
+        .map_err(|_| anyhow!("organization reader permission is unavailable"))?;
     tx.commit()
         .await
         .map_err(|_| anyhow!("cannot finish audit reader check"))?;
     db::assign_permission_to_role(pool, ORG_MEMBER, &permission)
         .await
-        .map_err(|_| anyhow!("cannot grant fixture audit reading"))
+        .map_err(|_| anyhow!("cannot grant fixture member reading"))
 }
 
 async fn prepare() -> Result<()> {
     let url = required("TEST_DATABASE_URL")?;
     let database = isolated_database(&url)?;
     let audit_reader = audit_reader_opt_in()?;
+    let login_reader = login_reader_opt_in()?;
+    ensure!(
+        !(audit_reader && login_reader),
+        "select only one member reader scenario"
+    );
     let platform_audit = platform_audit_opt_in()?;
     let username = required("KEYLO_E2E_USERNAME")?;
     validate_username(&username, "keylo-e2e-")?;
@@ -437,7 +450,10 @@ async fn prepare() -> Result<()> {
     let installed = installed_account(&mut lock, &username).await?;
     create_actors(&pool, &installed, &actors, &encrypted, platform_audit).await?;
     if audit_reader {
-        enable_audit_reader(&pool).await?;
+        enable_member_reader(&pool, ORG_AUDIT_READ).await?;
+    }
+    if login_reader {
+        enable_member_reader(&pool, "organization.login_statistics.read").await?;
     }
     lock.commit()
         .await

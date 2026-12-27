@@ -40,6 +40,7 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
         Some("array") => value.is_array(),
         Some("string") => value.is_string(),
         Some("integer") => value.is_i64() || value.is_u64(),
+        Some("number") => value.is_number(),
         Some("boolean") => value.is_boolean(),
         Some("null") => value.is_null(),
         None => true,
@@ -58,13 +59,13 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
     {
         return false;
     }
-    if let Some(minimum) = schema["minimum"].as_i64() {
-        if value.as_i64().is_none_or(|number| number < minimum) {
+    if let Some(minimum) = schema["minimum"].as_f64() {
+        if value.as_f64().is_none_or(|number| number < minimum) {
             return false;
         }
     }
-    if let Some(maximum) = schema["maximum"].as_i64() {
-        if value.as_i64().is_none_or(|number| number > maximum) {
+    if let Some(maximum) = schema["maximum"].as_f64() {
+        if value.as_f64().is_none_or(|number| number > maximum) {
             return false;
         }
     }
@@ -213,12 +214,14 @@ mod workbench_contract;
 
 #[path = "support/keylo_console_spec/dashboard_contract.rs"]
 mod dashboard_contract;
+#[path = "support/keylo_console_spec/login_statistics_contract.rs"]
+mod login_statistics_contract;
 
 #[test]
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.9.0");
+    assert_eq!(spec["info"]["version"], "1.10.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -275,6 +278,8 @@ fn product_operations_have_one_route_and_explicit_access() {
             "getPlatformDashboardMetrics",
             "getPlatformDashboardInsights",
             "getOrganizationDashboardInsights",
+            "getPlatformDashboardLoginStatistics",
+            "getOrganizationDashboardLoginStatistics",
             "listOrganizationFiles",
             "createOrganizationFile",
             "getOrganizationFile",

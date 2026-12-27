@@ -82,6 +82,8 @@ pub enum BusinessBoundary {
     OrganizationDashboardMetrics,
     PlatformDashboardInsights,
     OrganizationDashboardInsights,
+    PlatformDashboardLoginStatistics,
+    OrganizationDashboardLoginStatistics,
     PlatformAnnouncementList,
     PlatformAnnouncementGet,
     PlatformAnnouncementCreate,
@@ -238,6 +240,18 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         path: "/api/v1/organizations/{organization_id}/dashboard/insights",
         method: ProductMethod::Get,
         boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationDashboardInsights),
+    },
+    ProductRoute {
+        id: "getPlatformDashboardLoginStatistics",
+        path: "/api/v1/platform/dashboard/login-statistics",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformDashboardLoginStatistics),
+    },
+    ProductRoute {
+        id: "getOrganizationDashboardLoginStatistics",
+        path: "/api/v1/organizations/{organization_id}/dashboard/login-statistics",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationDashboardLoginStatistics),
     },
     ProductRoute {
         id: "getOrganizationWorkbench",

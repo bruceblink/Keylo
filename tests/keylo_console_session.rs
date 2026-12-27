@@ -15,6 +15,10 @@ mod http;
 mod login;
 #[path = "support/keylo_console_session_login_attempts.rs"]
 mod login_attempts;
+#[path = "support/keylo_console_login_statistics.rs"]
+mod login_statistics;
+#[path = "support/keylo_console_login_statistics_budget.rs"]
+mod login_statistics_budget;
 #[path = "support/keylo_console_session_organization.rs"]
 mod organization;
 #[path = "support/keylo_console_session_step_up.rs"]
@@ -135,6 +139,28 @@ async fn browser_login_attempt_storage_failure() -> Result<()> {
             .await
             .context("create session fixture")?;
         login_attempts::check_storage_failure(&fixture).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn browser_login_statistics_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::SessionFixture::create(&admin, &runtime)
+            .await
+            .context("create session fixture")?;
+        login_statistics::check(&fixture).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn browser_login_statistics_query_budget() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::SessionFixture::create(&admin, &runtime).await?;
+        login_statistics_budget::check(&fixture).await
     })
     .await
 }

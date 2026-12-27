@@ -37,6 +37,7 @@ mod invitation_create_input;
 mod invitation_delivery;
 mod invitation_routes;
 mod login_attempts;
+mod login_statistics;
 mod operations;
 mod organization_pagination;
 mod organization_policy;
