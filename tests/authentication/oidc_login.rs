@@ -276,19 +276,18 @@ fn assert_api_wrong_credentials(response: TestResponse) {
 }
 
 fn assert_oidc_retry(response: TestResponse, username: &str, password: &str) -> String {
-    assert_eq!(response.status_code(), StatusCode::OK);
+    assert_eq!(response.status_code(), StatusCode::UNAUTHORIZED);
     assert!(response.maybe_header("set-cookie").is_none());
-    assert!(response
-        .header("content-type")
-        .to_str()
-        .expect("OIDC retry content type must be valid")
-        .starts_with("text/html"));
-    let page = response.text();
-    assert!(page.contains("role=\"alert\">Incorrect username or password. Please try again."));
-    assert!(page.contains(&format!("value=\"{username}\"")));
-    assert!(page.contains("name=\"password\" type=\"password\""));
-    assert!(!page.contains(password));
-    page.replace(&format!("value=\"{username}\""), "value=\"USERNAME\"")
+    assert_eq!(response.header("content-type"), "application/json");
+    assert_eq!(response.header("cache-control"), "no-store");
+    assert_eq!(response.header("referrer-policy"), "no-referrer");
+    let body = response.text();
+    let error: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(error["error"], "wrong_credentials");
+    assert_eq!(error["code"], 1001);
+    assert!(!body.contains(username));
+    assert!(!body.contains(password));
+    body
 }
 
 #[tokio::test]

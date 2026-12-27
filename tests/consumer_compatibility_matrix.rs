@@ -8,13 +8,13 @@ fn matrix_covers_tracked_consumers_and_pins_external_refs() {
     let matrix = load_matrix().expect("compatibility matrix must validate");
     assert_eq!(matrix.schema_version, 1);
     assert_eq!(matrix.kind, "consumer_compatibility_matrix");
-    assert_eq!(matrix.entries.len(), 6);
+    assert_eq!(matrix.entries.len(), 5);
     let ids: BTreeSet<&str> = matrix
         .entries
         .iter()
         .map(|entry| entry.consumer.as_str())
         .collect();
-    assert_eq!(ids.len(), 6);
+    assert_eq!(ids.len(), 5);
     assert!(ids.contains("unknown-production-consumers"));
     for entry in &matrix.entries {
         if entry.consumer != "unknown-production-consumers" {

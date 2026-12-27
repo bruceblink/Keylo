@@ -103,17 +103,17 @@ class ReleaseArtifactGateTests(unittest.TestCase):
         self.assertIn('Resolve candidate digest', workflow)
         self.assertIn('docker buildx imagetools inspect --format', workflow)
         self.assertIn('Existing candidate tag must begin with candidate-$SOURCE_SHA-', workflow)
-        self.assertIn('package_mode:', workflow)
-        self.assertIn('target: ${{ steps.package.outputs.mode }}', workflow)
+        self.assertNotIn('package_mode:', workflow)
+        self.assertNotIn('KEYLO_PACKAGE_MODE', workflow)
         self.assertIn(
             'git show "$GITHUB_SHA:scripts/verify_package_mode.py" > "$RUNNER_TEMP/verify_package_mode.py"',
             workflow,
         )
         self.assertIn(
-            '"$RUNNER_TEMP/verify_package_mode.py" --image "$ref" --mode "$PACKAGE_MODE"',
+            '"$RUNNER_TEMP/verify_package_mode.py" --image "$ref"',
             workflow,
         )
-        self.assertIn("Package mode: %s\\n", workflow)
+        self.assertNotIn("Package mode:", workflow)
         self.assertIn('if [[ -z "$EXISTING_CANDIDATE_TAG" ]]; then', workflow)
         self.assertIn('git show "$GITHUB_SHA:scripts/release_artifact_gate.py"', workflow)
         self.assertIn('python3 "$RUNNER_TEMP/release_artifact_gate.py" build', workflow)

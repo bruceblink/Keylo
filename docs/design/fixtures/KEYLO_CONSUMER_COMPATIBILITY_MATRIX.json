@@ -3,16 +3,6 @@
   "kind": "consumer_compatibility_matrix",
   "entries": [
     {
-      "consumer": "keylo-setup-web",
-      "repository": "bruceblink/Keylo",
-      "source_commit": "ee6a832497b8e2eab6a613b30b427ce152bebe04",
-      "contracts": ["/setup/status", "/setup/initialize", "/readyz"],
-      "evidence_level": "source_static_and_local_runtime",
-      "decision": "continue",
-      "required_adapters": [],
-      "unverified_boundaries": ["真实生产反向代理和浏览器环境", "移动端交互"]
-    },
-    {
       "consumer": "keylo-oidc-samples",
       "repository": "bruceblink/Keylo",
       "source_commit": "ee6a832497b8e2eab6a613b30b427ce152bebe04",

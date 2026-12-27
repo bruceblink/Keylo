@@ -1,5 +1,7 @@
 # Keylo 安装向导设计说明
 
+本文保留旧管理客户端初始化接口的设计记录。Keylo 当前只提供 Rust API。产品安装页面和管理台由独立 Keylo Console 提供，使用 `/api/v1/bootstrap` 和 `/api/v1/installation`。配置产品安装凭据后，旧 `/setup/initialize` 接口返回 403。下文涉及 Keylo 托管页面、自动跳转和页面状态的描述属于历史设计。
+
 ## 1. 背景
 
 Keylo 当前采用 API-first 的轻量统一认证与授权中心定位，核心能力通过 HTTP API 暴露。用户管理、应用管理、品牌配置、登录体验、密钥轮换、多租户和审计可视化等业务管理能力并非所有系统都需要，且 Keylo 已提供接口供接入方按需开发。
@@ -41,10 +43,9 @@ Keylo 当前采用 API-first 的轻量统一认证与授权中心定位，核心
 
 ## 3. 安全原则
 
-- 安装向导默认启用；首次未完成 setup 时访问 `/` 会进入 `/setup`。
+- 旧管理客户端初始化接口由 `ENABLE_SETUP_WIZARD` 控制。页面路径 `/setup` 由独立 Console 提供。
 - 不需要安装向导时，可以显式设置 `ENABLE_SETUP_WIZARD=false`。
-- 首次 setup 未完成时可以通过 `/setup` 执行初始化；初始化完成后接口返回 403，页面只显示只读状态。
-- 初始化完成后，setup API 返回 403，setup 页面显示已完成状态，不再执行初始化动作。
+- 旧初始化未完成时可调用 `POST /setup/initialize`。初始化完成或配置产品安装凭据后，该接口返回 403。
 - 安装向导不能绕过生产安全基线：生产环境仍要求 Redis 和固定 RSA 密钥。
 - 页面不展示已存在的密钥明文，也不回显管理客户端密钥；只有用户提交或生成时由用户自行保存。
 - 非生产环境自动生成的 RSA 公钥会通过 `/.well-known/jwks.json` 正常发布；生产环境不会接受本次启动自动生成的密钥，避免未经管理的密钥进入正式流量。
@@ -60,12 +61,7 @@ Keylo 当前采用 API-first 的轻量统一认证与授权中心定位，核心
 | `ENABLE_SETUP_WIZARD` | `true` | 是否启用安装向导路由 |
 | `SETUP_KEYS_DIR` | `./keys` | 生成 RSA 密钥文件的目录 |
 
-前端工程：
-
-- 安装向导 UI 位于 `web/`。
-- 技术栈为 React + TypeScript + Vite。
-- 开发时运行 `cd web && npm run dev`，通过 Vite proxy 调用 Keylo 后端 setup API。
-- 发布时运行 `cd web && npm run build`，Keylo 后端从 `web/dist` 托管 `/setup` 页面与 `/setup/assets/*` 静态资源。
+安装页面由独立的 [Keylo Console](https://github.com/bruceblink/keylo-console) 提供。Console 通过同源代理调用 Keylo 的安装 API。Keylo 镜像只包含后端运行文件。
 
 已有配置仍作为运行基线：
 
@@ -75,14 +71,12 @@ Keylo 当前采用 API-first 的轻量统一认证与授权中心定位，核心
 - `JWT_KEY_ID`
 - `JWT_PRIVATE_KEY_PATH` / `JWT_PUBLIC_KEY_PATH`
 - `ADMIN_CLIENT_ID`
-- `ADMIN_CLIENT_SECRET` 可在环境配置中提供；未配置时在 setup 页面录入
+- `ADMIN_CLIENT_SECRET` 可在环境配置中提供。旧初始化接口也接受 `admin_client_secret` JSON 字段。
 
 ## 5. 路由设计
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| `GET` | `/setup` | 安装向导页面 |
-| `GET` | `/setup/assets/*` | React 构建产物 |
 | `GET` | `/setup/status` | 返回安装诊断状态 |
 | `POST` | `/setup/initialize` | 执行初始化 |
 

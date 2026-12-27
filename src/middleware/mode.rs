@@ -72,39 +72,11 @@ const STANDALONE_PKI_ROUTE_METHODS: &[ModeRouteMethod] = &[
     },
     ModeRouteMethod {
         method: "GET",
-        path: "/setup",
-    },
-    ModeRouteMethod {
-        method: "GET",
-        path: "/setup/status-page",
-    },
-    ModeRouteMethod {
-        method: "GET",
-        path: "/setup/assets/{*path}",
-    },
-    ModeRouteMethod {
-        method: "GET",
         path: "/setup/status",
     },
     ModeRouteMethod {
         method: "POST",
         path: "/setup/initialize",
-    },
-    ModeRouteMethod {
-        method: "GET",
-        path: "/setup/admin",
-    },
-    ModeRouteMethod {
-        method: "GET",
-        path: "/setup/admin/",
-    },
-    ModeRouteMethod {
-        method: "GET",
-        path: "/setup/account",
-    },
-    ModeRouteMethod {
-        method: "GET",
-        path: "/setup/account/",
     },
     ModeRouteMethod {
         method: "POST",
@@ -503,7 +475,7 @@ mod tests {
             &Method::POST,
             "/v1/admin/private-ca/profiles/profile-1/activate/extra"
         ));
-        assert!(route_enabled_for_method(
+        assert!(!route_enabled_for_method(
             &mode,
             &Method::GET,
             "/setup/assets/admin/main.js"

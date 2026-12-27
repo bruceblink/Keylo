@@ -17,7 +17,7 @@ fn manifest_keeps_known_consumers_and_unknown_production_boundary() {
     assert_eq!(data["repository"], "bruceblink/Keylo");
 
     let consumers = data["consumers"].as_array().expect("consumer array");
-    assert!(consumers.len() >= 6);
+    assert!(consumers.len() >= 5);
 
     let ids: HashSet<&str> = consumers
         .iter()
@@ -25,7 +25,6 @@ fn manifest_keeps_known_consumers_and_unknown_production_boundary() {
         .collect();
     assert_eq!(ids.len(), consumers.len(), "consumer ids must be unique");
     for required in [
-        "keylo-setup-web",
         "keylo-oidc-samples",
         "keystone-admin-web",
         "keystone-native",
@@ -34,6 +33,7 @@ fn manifest_keeps_known_consumers_and_unknown_production_boundary() {
     ] {
         assert!(ids.contains(required), "missing consumer {required}");
     }
+    assert!(!ids.contains("keylo-setup-web"));
 
     let unknown = consumers
         .iter()

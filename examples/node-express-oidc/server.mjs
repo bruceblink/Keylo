@@ -109,11 +109,11 @@ app.get("/oidc/callback", async (request, response, next) => {
   clearLoginTransaction(request);
 
   if (!transaction) {
-    return response.status(400).send("OIDC login transaction is missing or expired.");
+    return response.status(400).json({ error: "OIDC login transaction is missing or expired." });
   }
 
   if (!hasExpectedIssuer(request)) {
-    return response.status(400).send("OIDC callback issuer is missing or invalid.");
+    return response.status(400).json({ error: "OIDC callback issuer is missing or invalid." });
   }
 
   try {
@@ -148,7 +148,7 @@ app.get("/oidc/callback", async (request, response, next) => {
 });
 
 app.get("/", requireUser, (request, response) => {
-  response.type("html").send(`<!doctype html><title>Keylo OIDC example</title><h1>Signed in</h1><pre>${escapeHtml(JSON.stringify(request.session.user, null, 2))}</pre><a href="/logout">Sign out</a>`);
+  response.json({ user: request.session.user, logout: "/logout" });
 });
 
 app.get("/logout", (request, response, next) => {
@@ -162,20 +162,9 @@ app.get("/logout", (request, response, next) => {
   });
 });
 
-/** Escape profile text before embedding it in the tiny demonstration HTML page. */
-function escapeHtml(value) {
-  return value.replace(/[&<>'"]/g, (character) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    "'": "&#39;",
-    '"': "&quot;",
-  })[character]);
-}
-
 app.use((error, _request, response, _next) => {
   console.error("OIDC request failed", error);
-  response.status(500).send("OIDC login failed.");
+  response.status(500).json({ error: "OIDC login failed." });
 });
 
 app.listen(port, "127.0.0.1", () => {

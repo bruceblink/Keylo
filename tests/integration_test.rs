@@ -462,7 +462,22 @@ mod tests {
                 .send()
                 .await
                 .unwrap();
-            assert_eq!(login_page.status(), reqwest::StatusCode::OK);
+            assert_eq!(login_page.status(), reqwest::StatusCode::SEE_OTHER);
+            assert!(login_page.headers()[reqwest::header::LOCATION]
+                .to_str()
+                .unwrap()
+                .starts_with("/oidc/authorize#"));
+            let step = browser
+                .get(authorization_url.as_str())
+                .header(reqwest::header::ACCEPT, "application/json")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(step.status(), reqwest::StatusCode::OK);
+            assert_eq!(
+                step.json::<serde_json::Value>().await.unwrap()["step"],
+                "login"
+            );
             let login = browser
                 .post(format!("{issuer}/v1/oidc/login"))
                 .form(&[
@@ -491,6 +506,18 @@ mod tests {
                 .next()
                 .unwrap()
                 .to_string();
+            let step = browser
+                .get(authorization_url.as_str())
+                .header(reqwest::header::ACCEPT, "application/json")
+                .header(reqwest::header::COOKIE, &browser_cookie)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(step.status(), reqwest::StatusCode::OK);
+            assert_eq!(
+                step.json::<serde_json::Value>().await.unwrap()["step"],
+                "consent"
+            );
             let consent = browser
                 .post(format!("{issuer}/v1/oidc/consent"))
                 .header(reqwest::header::COOKIE, browser_cookie)
@@ -1871,7 +1898,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_oidc_authorize_without_session_renders_standard_browser_login_form() {
+    async fn test_oidc_authorize_validates_before_redirect_and_returns_private_step() {
         let server = setup_database_test_server().await;
         let admin_login = self::admin_login(&server).await;
         admin_login.assert_status_ok();
@@ -1892,42 +1919,52 @@ mod tests {
             .await;
         create.assert_status_ok();
 
-        let response = server
-            .get(&format!(
-                "/v1/oidc/authorize?response_type=code&client_id={client_id}&redirect_uri=https%3A%2F%2Fclient.example.test%2Fcallback&scope=openid%20profile&state=client-state&nonce=test-nonce&code_challenge={}&code_challenge_method=S256",
-                "a".repeat(43)
-            ))
-            .await;
-        assert_eq!(response.status_code(), StatusCode::OK);
-        assert_eq!(response.header("cache-control"), "no-store");
-        assert!(response
-            .header("content-security-policy")
-            .to_str()
-            .unwrap()
-            .contains("form-action 'self'"));
-        let page = response.text();
-        assert!(page.contains("<form method=\"post\" action=\"/v1/oidc/login\">"));
-        assert!(page.contains("name=\"username\""));
-        assert!(page.contains("name=\"password\""));
-        assert!(page.contains(&format!("name=\"client_id\" value=\"{client_id}\"")));
-        assert!(page.contains("name=\"state\" value=\"client-state\""));
-        assert!(page.contains("name=\"nonce\" value=\"test-nonce\""));
-        assert!(page.contains(&format!(
-            "name=\"code_challenge\" value=\"{}\"",
+        let path = format!(
+            "/v1/oidc/authorize?response_type=code&client_id={client_id}&redirect_uri=https%3A%2F%2Fclient.example.test%2Fcallback&scope=openid%20profile&state=client-state&nonce=test-nonce&code_challenge={}&code_challenge_method=S256",
             "a".repeat(43)
-        )));
-        let (_, after_form) = page.split_once("</form>").unwrap();
-        assert!(after_form.contains(
-            "<a href=\"/account/password-reset\" target=\"_blank\" rel=\"noopener noreferrer\">Forgot your password?</a>"
-        ));
-        assert!(!after_form.contains("client-state"));
-        assert!(!after_form.contains("test-nonce"));
-        assert!(!after_form.contains("redirect_uri"));
+        );
+        let navigation = server.get(&path).await;
+        assert_eq!(navigation.status_code(), StatusCode::SEE_OTHER);
+        assert_eq!(navigation.header("cache-control"), "no-store");
+        assert_eq!(navigation.header("referrer-policy"), "no-referrer");
+        assert_eq!(navigation.header("vary"), "Accept");
+        let location = navigation.header("location").to_str().unwrap().to_owned();
+        let fragment = location.strip_prefix("/oidc/authorize#").unwrap();
+        let fields: std::collections::HashMap<_, _> =
+            url::form_urlencoded::parse(fragment.as_bytes())
+                .into_owned()
+                .collect();
+        assert_eq!(fields["client_id"], client_id);
+        assert_eq!(
+            fields["redirect_uri"],
+            "https://client.example.test/callback"
+        );
+        assert_eq!(fields["state"], "client-state");
+        assert_eq!(fields["nonce"], "test-nonce");
+        assert_eq!(fields["code_challenge"], "a".repeat(43));
+        assert!(!fields.contains_key("username"));
+        assert!(!fields.contains_key("password"));
 
-        let recovery = server.get("/account/password-reset").await;
-        recovery.assert_status_ok();
-        assert_eq!(recovery.header("referrer-policy"), "no-referrer");
-        assert!(recovery.text().contains("<div id=\"root\"></div>"));
+        let step = server
+            .get(&path)
+            .add_header("accept", "application/json")
+            .await;
+        assert_eq!(step.status_code(), StatusCode::OK);
+        assert_eq!(step.header("cache-control"), "no-store");
+        assert_eq!(step.header("referrer-policy"), "no-referrer");
+        assert_eq!(step.header("vary"), "Accept");
+        assert_eq!(
+            step.json::<serde_json::Value>(),
+            json!({
+                "step": "login", "client_name": "OIDC browser login test", "scope": "openid profile"
+            })
+        );
+
+        let invalid = server
+            .get(&path.replace("client.example.test", "evil.example.test"))
+            .await;
+        assert_eq!(invalid.status_code(), StatusCode::BAD_REQUEST);
+        assert!(invalid.maybe_header("location").is_none());
     }
 
     #[tokio::test]
@@ -1965,18 +2002,15 @@ mod tests {
         let wrong_password =
             post_oidc_browser_login(&server, &client_id, &username, "WrongBrowserPassword#123")
                 .await;
-        assert_eq!(wrong_password.status_code(), StatusCode::OK);
+        assert_eq!(wrong_password.status_code(), StatusCode::UNAUTHORIZED);
         assert!(wrong_password.maybe_header("set-cookie").is_none());
         assert_eq!(wrong_password.header("cache-control"), "no-store");
-        let wrong_page = wrong_password.text();
-        assert!(
-            wrong_page.contains("role=\"alert\">Incorrect username or password. Please try again.")
-        );
-        assert!(wrong_page.contains(&format!("value=\"{username}\"")));
-        assert!(wrong_page.contains("name=\"state\" value=\"synthetic-state\""));
-        assert!(wrong_page.contains("name=\"nonce\" value=\"synthetic-nonce\""));
-        assert!(wrong_page.contains("name=\"password\" type=\"password\""));
-        assert!(!wrong_page.contains("value=\"WrongBrowserPassword#123\""));
+        assert_eq!(wrong_password.header("referrer-policy"), "no-referrer");
+        let failure: serde_json::Value = wrong_password.json();
+        assert_eq!(failure["error"], "wrong_credentials");
+        assert_eq!(failure["code"], 1001);
+        assert!(!failure.to_string().contains(&username));
+        assert!(!failure.to_string().contains("WrongBrowserPassword#123"));
         let session_count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM oidc_browser_sessions WHERE user_id = $1")
                 .bind(&user.id)
@@ -2002,9 +2036,12 @@ mod tests {
             .to_str()
             .unwrap()
             .contains("keylo_oidc_session="));
-        let consent_page = retry.text();
-        assert!(consent_page.contains("Authorize OIDC browser retry test"));
-        assert!(!consent_page.contains("login-error"));
+        assert_eq!(
+            retry.json::<serde_json::Value>(),
+            json!({
+                "step": "consent", "client_name": "OIDC browser retry test", "scope": "openid profile"
+            })
+        );
         let session_count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM oidc_browser_sessions WHERE user_id = $1")
                 .bind(&user.id)
@@ -2027,11 +2064,12 @@ mod tests {
             .unwrap();
         let inactive =
             post_oidc_browser_login(&server, &client_id, &inactive_username, password).await;
-        assert_eq!(inactive.status_code(), StatusCode::OK);
+        assert_eq!(inactive.status_code(), StatusCode::UNAUTHORIZED);
         assert!(inactive.maybe_header("set-cookie").is_none());
-        assert!(inactive
-            .text()
-            .contains("role=\"alert\">Incorrect username or password."));
+        assert_eq!(
+            inactive.json::<serde_json::Value>()["error"],
+            "wrong_credentials"
+        );
 
         let external_username = format!("oidc-external-login-{suffix}");
         let external_user = db::create_user(
@@ -2053,11 +2091,12 @@ mod tests {
         .unwrap();
         let external =
             post_oidc_browser_login(&server, &client_id, &external_username, password).await;
-        assert_eq!(external.status_code(), StatusCode::OK);
+        assert_eq!(external.status_code(), StatusCode::UNAUTHORIZED);
         assert!(external.maybe_header("set-cookie").is_none());
-        assert!(external
-            .text()
-            .contains("role=\"alert\">Incorrect username or password."));
+        assert_eq!(
+            external.json::<serde_json::Value>()["error"],
+            "wrong_credentials"
+        );
 
         let forced_username = format!("oidc-forced-change-{suffix}");
         let forced_user = db::create_user(
@@ -2161,11 +2200,12 @@ mod tests {
         .unwrap();
 
         let suspended = post_oidc_browser_login(&server, &client_id, &username, password).await;
-        assert_eq!(suspended.status_code(), StatusCode::OK);
+        assert_eq!(suspended.status_code(), StatusCode::UNAUTHORIZED);
         assert!(suspended.maybe_header("set-cookie").is_none());
-        assert!(suspended
-            .text()
-            .contains("role=\"alert\">Incorrect username or password."));
+        assert_eq!(
+            suspended.json::<serde_json::Value>()["error"],
+            "wrong_credentials"
+        );
         let session_count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM oidc_browser_sessions WHERE user_id = $1")
                 .bind(&member.id)
@@ -8225,7 +8265,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_completed_setup_redirects_to_status_and_rejects_reinitialize() {
+    async fn test_completed_setup_exposes_status_and_rejects_reinitialize() {
         let mut config = test_config();
         config.enable_setup_wizard = true;
 
@@ -8245,12 +8285,23 @@ mod tests {
             complete_resp.status_code()
         );
 
-        let setup_resp = server.get("/setup").await;
-        assert_eq!(setup_resp.status_code(), StatusCode::SEE_OTHER);
-        assert_eq!(
-            setup_resp.headers()["location"].to_str().unwrap(),
-            "/setup/status-page"
-        );
+        let unknown = server.get("/unregistered-route-test").await;
+        for path in [
+            "/setup",
+            "/setup/status-page",
+            "/setup/assets/app.js",
+            "/setup/admin",
+            "/setup/admin/",
+            "/setup/account",
+            "/setup/account/",
+            "/account/password-reset",
+            "/account/email-verification",
+        ] {
+            let response = server.get(path).await;
+            assert_eq!(response.status_code(), unknown.status_code());
+            assert!(response.headers().get("location").is_none());
+            assert!(!response.text().to_ascii_lowercase().contains("<html"));
+        }
 
         let status_resp = server.get("/setup/status").await;
         status_resp.assert_status_ok();
@@ -9223,27 +9274,13 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn test_account_recovery_page_sets_token_safe_browser_headers() {
+        async fn test_recovery_pages_are_not_served() {
             let server = setup_memory_test_server().await;
-
-            let response = server.get("/account/password-reset").await;
-            response.assert_status_ok();
-            assert_eq!(response.header("cache-control"), "no-store");
-            assert_eq!(response.header("referrer-policy"), "no-referrer");
-            assert_eq!(response.header("x-content-type-options"), "nosniff");
-            assert_eq!(response.header("x-frame-options"), "DENY");
-            assert!(response
-                .header("content-security-policy")
-                .to_str()
-                .unwrap()
-                .contains("default-src 'self'"));
-            assert!(response.text().contains("<div id=\"root\"></div>"));
-
-            let response = server.get("/account/email-verification").await;
-            response.assert_status_ok();
-            assert_eq!(response.header("cache-control"), "no-store");
-            assert_eq!(response.header("referrer-policy"), "no-referrer");
-            assert!(response.text().contains("<div id=\"root\"></div>"));
+            for path in ["/account/password-reset", "/account/email-verification"] {
+                assert_eq!(server.get(path).await.status_code(), StatusCode::NOT_FOUND);
+            }
+            let response = server.get("/v1/auth/me").await;
+            assert_eq!(response.status_code(), StatusCode::UNAUTHORIZED);
         }
 
         #[tokio::test]
@@ -9361,40 +9398,39 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn test_admin_and_account_center_shell_routes_are_public_and_safe() {
+        async fn test_admin_and_account_shells_are_not_served() {
             let server = setup_memory_test_server().await;
-
             for path in [
                 "/setup/admin",
                 "/setup/admin/",
                 "/setup/account",
                 "/setup/account/",
             ] {
-                let response = server.get(path).await;
-                response.assert_status_ok();
-                assert_eq!(response.header("cache-control"), "no-store");
-                assert_eq!(response.header("referrer-policy"), "no-referrer");
-                assert_eq!(response.header("x-content-type-options"), "nosniff");
-                assert_eq!(response.header("x-frame-options"), "DENY");
-                assert!(response
-                    .header("content-security-policy")
-                    .to_str()
-                    .unwrap()
-                    .contains("default-src 'self'"));
-                assert!(response.text().contains("<div id=\"root\"></div>"));
+                assert_eq!(server.get(path).await.status_code(), StatusCode::NOT_FOUND);
             }
+            server.get("/v1/platform/mode").await.assert_status_ok();
         }
 
         #[tokio::test]
-        async fn test_index_redirects_to_setup_when_wizard_enabled_and_incomplete() {
+        async fn test_index_returns_json_when_setup_is_incomplete() {
             let mut config = test_config();
             config.enable_setup_wizard = true;
-
+            config.database_url.clear();
             let server = setup_memory_test_server_with_config(config).await;
-
             let response = server.get("/").await;
-            assert_eq!(response.status_code(), StatusCode::SEE_OTHER);
-            assert_eq!(response.headers()["location"].to_str().unwrap(), "/setup");
+            response.assert_status_ok();
+            let body: serde_json::Value = response.json();
+            assert_eq!(body["service"], "keylo");
+            assert_eq!(body["setup"]["state"], "pending");
+            assert!(response.headers().get("location").is_none());
+            for path in ["/setup", "/setup/status-page", "/setup/assets/app.js"] {
+                assert_eq!(server.get(path).await.status_code(), StatusCode::NOT_FOUND);
+            }
+            let status = server.get("/setup/status").await;
+            status.assert_status_ok();
+            let status_body: serde_json::Value = status.json();
+            assert_eq!(status_body["enabled"], true);
+            assert_eq!(status_body["completed"], false);
         }
 
         #[tokio::test]

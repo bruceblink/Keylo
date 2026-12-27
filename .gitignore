@@ -12,11 +12,6 @@
 /artifacts/
 /secrets/
 /.secrets/
-/web/node_modules/
-/web/dist/
-/web/test-results/
-/web/playwright-report/
-/web/*.tsbuildinfo
 /examples/node-express-oidc/node_modules/
 /examples/go-net-http-oidc/.env
 /examples/rust-axum-oidc/target/
@@ -25,7 +20,5 @@
 /examples/spring-boot-oidc/bin/
 /examples/spring-boot-resource-server/.gradle
 /examples/spring-boot-resource-server/build/
-/web/vite.config.js
-/web/vite.config.d.ts
 __pycache__/
 *.pyc

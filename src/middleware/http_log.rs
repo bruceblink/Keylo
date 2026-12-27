@@ -99,7 +99,7 @@ pub async fn request_response_logging_middleware(
         .unwrap_or("-")
         .to_owned();
     let response_body_logging_allowed =
-        !sensitive_transaction && should_log_response_body(&uri, &response_headers);
+        !sensitive_transaction && should_log_response_body(&response_headers);
     let (response_parts, response_body) = response.into_parts();
     let (response, response_body) = if response_body_logging_allowed {
         match collect_body_for_logging(
@@ -375,11 +375,7 @@ fn format_body_for_log(
     truncate_for_log(&formatted, max_body_bytes)
 }
 
-fn should_log_response_body(uri: &Uri, headers: &HeaderMap) -> bool {
-    if uri.path().starts_with("/setup/assets/") {
-        return false;
-    }
-
+fn should_log_response_body(headers: &HeaderMap) -> bool {
     let content_type = headers
         .get("content-type")
         .and_then(|value| value.to_str().ok())
@@ -619,9 +615,7 @@ mod tests {
             "content-type",
             HeaderValue::from_static("text/javascript; charset=utf-8"),
         );
-        let uri = "/setup/assets/index.js".parse::<Uri>().unwrap();
-
-        assert!(!should_log_response_body(&uri, &headers));
+        assert!(!should_log_response_body(&headers));
     }
 
     #[test]

@@ -1,4 +1,3 @@
-pub mod account;
 mod auth;
 mod common;
 pub mod config_entry;
@@ -35,7 +34,6 @@ pub mod setup;
 pub mod tabular;
 pub mod user;
 
-pub use account::*;
 pub use auth::*;
 pub use common::*;
 pub use config_entry::*;

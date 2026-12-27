@@ -55,7 +55,7 @@ JWT_PRIVATE_KEY_PATH=./keys/private.pem
 JWT_PUBLIC_KEY_PATH=./keys/public.pem
 ALLOW_IN_MEMORY_FALLBACK=false
 
-# 管理客户端 ID。ADMIN_CLIENT_SECRET 可选；未配置时在首次 setup 页面录入。
+# 管理客户端 ID。需要自动创建管理客户端时，安全配置 ADMIN_CLIENT_SECRET。
 ADMIN_CLIENT_ID=cli-admin-root
 ```
 
@@ -149,7 +149,7 @@ Keylo 会在启动早期校验数据库 URL、Token 时长等关键配置；缺�
 
 `/readyz` 返回 `503` 时优先查看 `error_code` 和 `next_action`：它们会说明是数据库未配置、数据库/Redis 未就绪还是首次 setup 未完成；底层连接错误仍只记录在服务日志中。
 
-首次未完成 setup 时，访问 `http://127.0.0.1:2345/setup` 完成初始化。若 `.env` 已配置 `ADMIN_CLIENT_SECRET`，页面可直接使用配置值初始化；若未配置，则需要在页面输入新的 `Admin Client Secret`。密钥只会以哈希形式写入数据库。
+访问 `GET http://127.0.0.1:2345/setup/status` 查看旧管理客户端初始化状态。未配置产品安装凭据时，`POST /setup/initialize` 接收 JSON 字段 `admin_client_id` 和 `admin_client_secret`，也可使用环境配置值。产品安装请启动独立 Keylo Console，访问其 `/setup` 页面。Console 使用 `/api/v1/installation`，安装凭据启用后旧初始化接口返回 403。不要把密钥写入命令历史或日志。
 
 ### 1.6 读取轻量发现配置
 
@@ -210,7 +210,7 @@ curl -s -X POST http://127.0.0.1:2345/v1/auth/refresh \
 
 ## 3. 管理客户端的维护方式
 
-首次 setup 初始化会根据页面提交或 `.env` 配置的 `ADMIN_CLIENT_ID` / `Admin Client Secret` 创建一个管理客户端。
+旧管理客户端初始化接口 `POST /setup/initialize` 使用 JSON 中的 `admin_client_id`、`admin_client_secret`，或使用对应环境配置。产品安装通过 Console 的 `/setup` 页面调用 `/api/v1/installation`。
 
 如果需要给其他后台系统单独分配管理客户端，可以继续通过管理接口维护。
 
@@ -390,7 +390,7 @@ curl -s -X POST http://127.0.0.1:2345/v1/user/change-password \
   }'
 ```
 
-### 6.4 使用托管账户恢复页面
+### 6.4 使用 Console 账户恢复页面
 
 启用 SMTP 后，邮箱验证和密码恢复邮件会包含同源的一次性链接：
 
@@ -401,31 +401,9 @@ curl -s -X POST http://127.0.0.1:2345/v1/user/change-password \
 
 通过标准 OIDC 客户端登录时，可以点击 Keylo 登录页的 `Forgot your password?`。恢复页在独立标签打开，不接收原授权请求参数；恢复完成后返回原登录标签，使用新密码登录，再确认客户端授权。不要把授权 URL、账号或 token 追加到恢复链接中。
 
-页面需要 `web` 前端构建产物；开发期可以运行：
-
-```powershell
-cd web
-npm ci
-npm run build
-```
-
 密码恢复成功后，首次登录 token 可能带有 `password_change_required=true`；按下节的自助改密流程完成首次改密。
 
-开发者可以从 `web` 运行两组独立的浏览器回归：
-
-```powershell
-cd web
-npm ci
-npx playwright install chromium
-npm run test:e2e
-npm run test:e2e:real
-```
-
-`test:e2e` 使用受控 API 响应检查页面交互。`test:e2e:real` 需要本机 Docker、Node.js 和 Rust 工具链；它构建前端及 Keylo，在随机 loopback 端口启动独立 `postgres:17-alpine` 和 `axllent/mailpit:v1.21.8`，通过真实 HTTP、SMTP 和 Chromium 检查邮箱验证、密码恢复、重复使用拒绝、新密码登录和 OIDC 恢复入口。测试只创建合成账户，不读取当前部署的数据或配置。
-
-启动、readiness 和测试均有超时。成功或失败后，入口停止本轮 Keylo 进程、移除本轮容器及匿名卷，并删除临时密钥。失败输出只报告固定阶段；真实链路测试不保存 trace、视频、截图或敏感页面内容。不要为此测试开启含密码或 token 的产物。Mailpit 结果不代表外部 SMTP 服务验证。
-
-需要可见浏览器验收时运行 `npm run test:e2e:real -- --serve`，按输出的本机地址打开页面；完成后按 Ctrl+C 清理。该模式只启动服务，不运行回归，不作为测试通过证据。
+页面由独立的 [Keylo Console](https://github.com/bruceblink/keylo-console) 提供。按 Console 的本机开发指南启动页面，并将指定接口同源转发至 Keylo。浏览器回归从 Console 的[测试指南](https://github.com/bruceblink/keylo-console/blob/main/docs/testing.md)执行，默认使用后台无头浏览器。Keylo 仓库运行 Rust 接口测试，邮件测试使用隔离的测试依赖。不要保存密码、token 或包含敏感页面的测试产物。Mailpit 结果不代表外部 SMTP 服务验证。
 
 ### 6.5 访问受保护示例
 
@@ -544,7 +522,7 @@ curl -s -X POST http://127.0.0.1:2345/v1/service/introspect \
    - 处理：改用 `/v1/admin/token`。
 
 2. 启动告警 `No active admin client found ...`
-   - 检查是否已经完成 `/setup` 初始化。
+   - 通过 `GET /setup/status` 检查旧管理客户端初始化状态。产品安装状态通过 `/api/v1/bootstrap` 检查。
    - 检查 `clients` 表里目标客户端是否 `active=true` 且 `is_admin_client=true`。
 
 3. migration 校验失败（`previously applied but has been modified`）
@@ -560,4 +538,4 @@ curl -s -X POST http://127.0.0.1:2345/v1/service/introspect \
 
 6. 容器启动后 `skipping automatic admin client seed`
    - 这是未在环境变量中提供自动 seed 凭据时的预期提示。
-   - 首次部署请进入 `/setup` 初始化管理客户端。
+   - 产品安装请访问独立 Console 的 `/setup` 页面。旧管理客户端初始化方式见本指南第 1.5 节。

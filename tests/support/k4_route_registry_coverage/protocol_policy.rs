@@ -402,24 +402,6 @@ fn setup_routes_have_explicit_state_policy_metadata() {
     let registry = candidate_registry().expect("candidate registry must validate");
     let expected = [
         (
-            "setup.page.read",
-            HttpMethod::Get,
-            "/setup",
-            "get(setup_page)",
-        ),
-        (
-            "setup.status_page.read",
-            HttpMethod::Get,
-            "/setup/status-page",
-            "get(setup_status_page)",
-        ),
-        (
-            "setup.asset.read",
-            HttpMethod::Get,
-            "/setup/assets/{*path}",
-            "get(setup_asset)",
-        ),
-        (
             "setup.status.read",
             HttpMethod::Get,
             "/setup/status",

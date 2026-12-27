@@ -21,7 +21,6 @@ on:
       - 'docker-compose.yml'
       - '.env.example'
       - 'scripts/**'
-      - 'web/**'
       - 'examples/**'
       - '!scripts/install-hooks.sh'
       - '!scripts/install-hooks.ps1'
@@ -57,7 +56,6 @@ on:
       - 'docker-compose.yml'
       - '.env.example'
       - 'scripts/**'
-      - 'web/**'
       - 'examples/**'
       - '!scripts/install-hooks.sh'
       - '!scripts/install-hooks.ps1'
@@ -147,19 +145,6 @@ jobs:
       uses: taiki-e/install-action@v2.90.8
       with:
         tool: cargo-llvm-cov@0.9.2
-
-    - name: Set up Node.js
-      uses: actions/setup-node@v7
-      with:
-        node-version: 24
-        cache: npm
-        cache-dependency-path: web/package-lock.json
-
-    - name: Build setup web UI once
-      working-directory: web
-      run: |
-        npm ci
-        npm run build
 
     # Compile the same instrumented test artifacts once. Keep the dependency
     # cache, but remove workspace artifacts/profile data from prior runs.
@@ -294,24 +279,6 @@ jobs:
         cargo test --locked --test oauth_provider_migration_test unix::native_ \
           -- --ignored --test-threads=1 --nocapture
 
-    - name: Test account recovery UI with controlled responses
-      working-directory: web
-      run: |
-        npx playwright install --with-deps chromium
-        npm run test:e2e
-
-    - name: Test account recovery against isolated Docker services
-      shell: bash
-      timeout-minutes: 15
-      run: |
-        set -euo pipefail
-        source "$RUNNER_TEMP/keylo-coverage-env.sh"
-        # Cargo builds the Keylo binary for integration tests. Require the
-        # same current build and frontend output instead of rebuilding both.
-        test -x target/debug/keylo
-        test -s web/dist/index.html
-        npm --prefix web run test:e2e:real -- --skip-build
-
     - name: Upload coverage to Codecov
       if: github.event_name == 'push'
       uses: codecov/codecov-action@v7
@@ -333,7 +300,7 @@ jobs:
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v3
 
-    - name: Test package mode rootfs verifier
+    - name: Test runtime rootfs verifier
       run: python3 scripts/test_package_mode.py
 
     - name: Build default backend image
@@ -348,22 +315,7 @@ jobs:
         cache-to: type=gha,scope=keylo-runtime-amd64,mode=max,ignore-error=true
 
     - name: Verify default backend image contents
-      run: python3 scripts/verify_package_mode.py --image keylo-ci:compose-check --mode backend
-
-    - name: Build optional bundled image
-      uses: docker/build-push-action@v6
-      with:
-        context: .
-        target: bundled
-        platforms: linux/amd64
-        tags: keylo-ci:bundled-check
-        load: true
-        push: false
-        cache-from: type=gha,scope=keylo-runtime-amd64
-        cache-to: type=gha,scope=keylo-bundled-amd64,mode=max,ignore-error=true
-
-    - name: Verify bundled image contents
-      run: python3 scripts/verify_package_mode.py --image keylo-ci:bundled-check --mode bundled
+      run: python3 scripts/verify_package_mode.py --image keylo-ci:compose-check
 
     - name: Verify production Compose startup and restart
       timeout-minutes: 15
@@ -371,30 +323,6 @@ jobs:
         python3 -m venv "$RUNNER_TEMP/keylo-compose-venv"
         "$RUNNER_TEMP/keylo-compose-venv/bin/python" -m pip install cryptography
         "$RUNNER_TEMP/keylo-compose-venv/bin/python" scripts/check_production_compose.py --image keylo-ci:compose-check
-
-    - name: Set up Node.js for bundled browser checks
-      uses: actions/setup-node@v7
-      with:
-        node-version: 24
-        cache: npm
-        cache-dependency-path: web/package-lock.json
-
-    - name: Install bundled browser check dependencies
-      working-directory: web
-      timeout-minutes: 5
-      run: |
-        npm ci
-        npx playwright install --with-deps chromium
-
-    - name: Test real browsers against the bundled image
-      timeout-minutes: 15
-      shell: bash
-      run: |
-        set -euo pipefail
-        for mode in standalone-admin standalone-iam saas-platform standalone-pki; do
-          npm --prefix web run test:e2e:real -- --bundled-image keylo-ci:bundled-check --mode "$mode"
-        done
-        npm --prefix web run test:e2e:real -- --bundled-image keylo-ci:bundled-check --passkey
 
   security-audit:
     name: Security Audit

@@ -6,7 +6,7 @@
 
 原 `v3.0.0-rc.1` 发布准备已解除冻结，且未发布。不要按原准备说明部署或创建 Tag。请参见[原候选版升级说明](UPGRADE_3_0_0_RC_1.md)。该说明只记录历史准备范围。新版本需要重新准备和验收。历史版本没有新规范的 Cosign 签名证据。新版本必须满足 [Release 规范](RELEASE_POLICY.md)。
 
-新镜像提供 `backend` 和 `bundled` 两种模式。默认的 `backend` 模式提供后端服务和 API。`bundled` 模式可选将 `/setup`、`/setup/admin` 和 `/setup/account` 所需的浏览器资源与后端一起打包。生产 Compose 使用已验收的镜像 digest，不在目标主机重新构建。
+Keylo 镜像只提供 Rust 后端服务和 API。管理台和账户页面由独立的 [Keylo Console](https://github.com/bruceblink/keylo-console) 提供。生产 Compose 使用已验收的镜像 digest，不在目标主机重新构建。
 
 本手册不承诺多实例滚动升级、arm64 或跨区域高可用。部署前请运行[生产部署前检查](DEPLOYMENT_PREFLIGHT.md)。
 
@@ -64,9 +64,9 @@ docker compose -f docker-compose.yml -f compose.release.yml ps
 docker compose -f docker-compose.yml -f compose.release.yml logs --tail=100 keylo
 ```
 
-基础 Compose 的 `keylo` 和 `keylo-migrate` 服务都读取 `KEYLO_PACKAGE_MODE`。未设置时，两者都使用 `backend`。设置为 `bundled` 时，两者都会使用包含前端页面的 `bundled` 目标。
+基础 Compose 的 `keylo` 和 `keylo-migrate` 使用相同的 `backend` 目标。Release 工作流导出候选镜像 rootfs，检查 Rust 可执行文件、运行依赖和前端资源缺失情况。生产覆盖配置移除 `build`，部署已验收的 digest。
 
-Release 工作流默认构建 `backend`。维护者可设置仓库变量 `KEYLO_PACKAGE_MODE=bundled`，也可在手动运行时选择 `bundled`。工作流会导出候选镜像 rootfs，并核对实际内容是否符合所选模式。Release 记录该模式。生产覆盖配置会移除 `build`，部署已有 digest 时不需要设置此变量。
+需要浏览器页面时，单独构建并部署 Keylo Console。由同一 HTTPS 来源提供 Console 静态资源，并将 `/api/v1/`、`/setup/status`、`/setup/initialize` 及 Console 使用的指定 OIDC 和账户恢复接口转发至 Keylo。代理保留请求方法、路径、查询、Cookie 和响应头。静态页面回退规则不得接管 API 或协议请求。授权回调和邮件链接使用公开的 Console 来源，具体路由见 Console 部署指南。
 
 启动顺序由 Compose 固定。`postgres` 首次初始化时创建 `keylo_migrator` 和非管理性的 `keylo_runtime`。`keylo-migrate` 使用 `keylo_migrator` 执行 SQLx 迁移、初始化数据并授予运行身份的当前 DML 权限。`keylo` 设置 `RUN_DATABASE_MIGRATIONS=false`，只用 `keylo_runtime` 检查迁移账本并运行服务。不要单独启动 `keylo`，也不要把运行服务改回迁移身份。
 
@@ -127,28 +127,18 @@ Redis 状态迁移、回滚或多实例高可用保证。
 
 ```bash
 docker build -t keylo:backend .
-docker build --target bundled -t keylo:bundled .
+python3 scripts/verify_package_mode.py --image keylo:backend
 ```
 
-默认目标是 `backend`。该模式只构建 Keylo 后端，不运行 npm，也不把 `web/dist` 放入镜像。`bundled` 是可选目标，会把前端页面和静态资源放入同一个镜像。`--target runtime` 仍然可用，并指向 `backend`。
+默认目标是 `runtime`，与 `backend` 使用相同的运行文件。镜像不包含浏览器资源。`/setup/status` 和 `/setup/initialize` 仍为后端接口。安装页面由 Console 提供。
 
-Rust 1.100.1 构建阶段使用 Debian 13（Trixie）稳定版。Node.js 24 只用于 `bundled` 目标。`Dockerfile-local` 提供相同的 `backend`、`bundled` 和 `runtime` 目标。Rust 按容器原生架构编译为 musl 静态可执行文件。镜像构建会检查编译器版本和 ELF 动态依赖。当前 Release 工作流和 CI 镜像验收目标均为 linux/amd64。arm64 构建不代表已验收的发布支持。
-
-默认的 `backend` 镜像提供 Keylo 后端服务和 API。它还会处理 `/setup`、`/setup/admin` 和 `/setup/account` 请求。这些页面会显示前端未构建提示。需要浏览器页面和静态资源时，可选 `bundled` 模式，将它们与后端一起打包。
-
-Docker Compose 的本地构建默认使用 `backend`。要构建合并镜像，请设置同一个模式变量，让 `keylo` 和 `keylo-migrate` 使用同一目标：
-
-```bash
-KEYLO_PACKAGE_MODE=bundled docker compose up -d --build
-```
+Rust 1.100.1 构建阶段使用 Debian 13（Trixie）稳定版。`Dockerfile-local` 提供相同的 `backend` 和 `runtime` 目标。Rust 按容器原生架构编译为 musl 静态可执行文件。镜像构建会检查编译器版本和 ELF 动态依赖。当前 Release 工作流和 CI 镜像验收目标均为 linux/amd64。arm64 构建不代表已验收的发布支持。
 
 Buildx 可导出根文件系统 tar 或 Docker 镜像 tar。根文件系统 tar 可用于检查、传输或归档。Docker 镜像 tar 可通过 `docker load` 导入本机镜像库：
 
 ```bash
 docker buildx build --target backend --output type=tar,dest=keylo-backend-rootfs.tar .
-docker buildx build --target bundled --output type=tar,dest=keylo-bundled-rootfs.tar .
 docker buildx build --target backend -t keylo:backend --output type=docker,dest=keylo-backend-image.tar .
-docker buildx build --target bundled -t keylo:bundled --output type=docker,dest=keylo-bundled-image.tar .
 ```
 
 运行阶段使用 `scratch`，不安装 Shell、OpenSSL、curl 或包管理器。容器内健康检查执行 `/app/keylo healthcheck`，以本机 `/readyz` 返回 HTTP 200 为成功条件。排障使用宿主机的 `docker compose logs keylo`、`docker inspect` 与 HTTP 探针，不依赖进入容器执行 Shell。

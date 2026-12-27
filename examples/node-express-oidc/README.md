@@ -23,6 +23,8 @@ npm start
 
 `/login` 会保存一次性的 `state`、`nonce` 与 PKCE verifier 后跳转到 authorization endpoint；`/oidc/callback` 显式校验回调 `iss`，并通过库校验 state、PKCE、ID Token 签名、issuer、audience、expiry 与 nonce，随后立即清除一次性材料。应用会话只保存已验证的最小 profile。
 
+登录后，`GET /` 以 JSON 返回已验证的用户信息及 `/logout` 路径。访问 `/logout` 会销毁本地会话。
+
 ## 验证
 
 ```powershell

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "status": "review_required",
-  "entry_count": 318,
+  "entry_count": 309,
   "entries": [
     {
       "operation_id": "route.src.routes.abac.rs.40.get",
@@ -74,90 +74,6 @@
       "status": "review_required",
       "source_path": "src/routes/abac.rs",
       "line": 60
-    },
-    {
-      "operation_id": "route.src.routes.account.rs.13.get",
-      "method": "GET",
-      "path_template": "/review-required/13",
-      "access_type": "authenticated",
-      "organization_scope": "none",
-      "application_scope": "unknown",
-      "required_permissions": [],
-      "status": "review_required",
-      "source_path": "src/routes/account.rs",
-      "line": 13
-    },
-    {
-      "operation_id": "route.src.routes.account.rs.14.get",
-      "method": "GET",
-      "path_template": "/review-required/14",
-      "access_type": "authenticated",
-      "organization_scope": "none",
-      "application_scope": "unknown",
-      "required_permissions": [],
-      "status": "review_required",
-      "source_path": "src/routes/account.rs",
-      "line": 14
-    },
-    {
-      "operation_id": "route.src.routes.account.rs.15.get",
-      "method": "GET",
-      "path_template": "/review-required/15",
-      "access_type": "authenticated",
-      "organization_scope": "none",
-      "application_scope": "unknown",
-      "required_permissions": [],
-      "status": "review_required",
-      "source_path": "src/routes/account.rs",
-      "line": 15
-    },
-    {
-      "operation_id": "route.src.routes.account.rs.16.get",
-      "method": "GET",
-      "path_template": "/review-required/16",
-      "access_type": "authenticated",
-      "organization_scope": "none",
-      "application_scope": "unknown",
-      "required_permissions": [],
-      "status": "review_required",
-      "source_path": "src/routes/account.rs",
-      "line": 16
-    },
-    {
-      "operation_id": "route.src.routes.account.rs.17.get",
-      "method": "GET",
-      "path_template": "/review-required/17",
-      "access_type": "authenticated",
-      "organization_scope": "none",
-      "application_scope": "unknown",
-      "required_permissions": [],
-      "status": "review_required",
-      "source_path": "src/routes/account.rs",
-      "line": 17
-    },
-    {
-      "operation_id": "route.src.routes.account.rs.18.get",
-      "method": "GET",
-      "path_template": "/review-required/18",
-      "access_type": "authenticated",
-      "organization_scope": "none",
-      "application_scope": "unknown",
-      "required_permissions": [],
-      "status": "review_required",
-      "source_path": "src/routes/account.rs",
-      "line": 18
-    },
-    {
-      "operation_id": "route.src.routes.account.rs.19.get",
-      "method": "GET",
-      "path_template": "/review-required/19",
-      "access_type": "authenticated",
-      "organization_scope": "none",
-      "application_scope": "unknown",
-      "required_permissions": [],
-      "status": "review_required",
-      "source_path": "src/routes/account.rs",
-      "line": 19
     },
     {
       "operation_id": "route.src.routes.application.rs.17.get",
@@ -2464,7 +2380,7 @@
       "line": 74
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.16.post",
+      "operation_id": "route.src.routes.private_acme.rs.16.get",
       "method": "GET",
       "path_template": "/review-required/16",
       "access_type": "authenticated",
@@ -2476,7 +2392,7 @@
       "line": 16
     },
     {
-      "operation_id": "route.src.routes.private_acme.rs.17.post",
+      "operation_id": "route.src.routes.private_acme.rs.17.get",
       "method": "GET",
       "path_template": "/review-required/17",
       "access_type": "authenticated",
@@ -3412,40 +3328,28 @@
       "line": 38
     },
     {
-      "operation_id": "route.src.routes.setup.rs.10.get",
+      "operation_id": "route.src.routes.setup.rs.8.get",
       "method": "GET",
-      "path_template": "/review-required/10",
+      "path_template": "/review-required/8",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/setup.rs",
-      "line": 10
+      "line": 8
     },
     {
-      "operation_id": "route.src.routes.setup.rs.11.get",
-      "method": "GET",
-      "path_template": "/review-required/11",
+      "operation_id": "route.src.routes.setup.rs.9.post",
+      "method": "POST",
+      "path_template": "/review-required/9",
       "access_type": "authenticated",
       "organization_scope": "none",
       "application_scope": "unknown",
       "required_permissions": [],
       "status": "review_required",
       "source_path": "src/routes/setup.rs",
-      "line": 11
-    },
-    {
-      "operation_id": "route.src.routes.setup.rs.12.get",
-      "method": "GET",
-      "path_template": "/review-required/12",
-      "access_type": "authenticated",
-      "organization_scope": "none",
-      "application_scope": "unknown",
-      "required_permissions": [],
-      "status": "review_required",
-      "source_path": "src/routes/setup.rs",
-      "line": 12
+      "line": 9
     },
     {
       "operation_id": "route.src.routes.setup.rs.13.get",
@@ -3458,18 +3362,6 @@
       "status": "review_required",
       "source_path": "src/routes/setup.rs",
       "line": 13
-    },
-    {
-      "operation_id": "route.src.routes.setup.rs.14.get",
-      "method": "GET",
-      "path_template": "/review-required/14",
-      "access_type": "authenticated",
-      "organization_scope": "none",
-      "application_scope": "unknown",
-      "required_permissions": [],
-      "status": "review_required",
-      "source_path": "src/routes/setup.rs",
-      "line": 14
     },
     {
       "operation_id": "route.src.routes.tabular.rs.15.get",

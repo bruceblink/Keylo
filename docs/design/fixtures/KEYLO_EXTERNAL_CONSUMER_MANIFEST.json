@@ -4,25 +4,6 @@
   "scope": "repository-tracked consumer references and approved external inventory boundaries",
   "consumers": [
     {
-      "id": "keylo-setup-web",
-      "kind": "first_party_web",
-      "stage": ["K1.4"],
-      "status": "tracked_source_reviewed",
-      "evidence_level": "source_static_and_local_runtime",
-      "source_paths": [
-        "web/src/main.tsx",
-        "web/tests/real-service-runner.mjs",
-        "src/handlers/setup.rs",
-        "src/models/setup.rs"
-      ],
-      "contracts": ["/setup/status", "/setup/initialize", "/readyz"],
-      "unverified_boundaries": [
-        "真实生产反向代理和浏览器环境",
-        "PostgreSQL-only 运行时的完整移动端交互"
-      ],
-      "requires_approval": false
-    },
-    {
       "id": "keylo-oidc-samples",
       "kind": "reference_external_rp",
       "stage": ["K2", "K4", "K10"],

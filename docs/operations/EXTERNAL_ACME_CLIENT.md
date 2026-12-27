@@ -4,7 +4,7 @@
 
 Keylo 提供独立运行的 `external-acme` 命令。命令使用 HTTP-01 向配置的 ACME 目录申请和续期公网网页证书。部署者负责 DNS、端口 80 和网页服务的 HTTP-01 文件路径。命令只输出经过验证的公开证书链。网页 TLS 私钥由原 TLS 服务管理，命令读取该服务提供的 DER CSR。
 
-该命令默认不编译进 Keylo。Unix 部署可使用 `cargo build --locked --release --features external-acme --bin keylo`。构建镜像时传入 `--build-arg KEYLO_EXTERNAL_ACME=1`。`backend` 和 `bundled` 镜像均支持该参数。两个目标原有的前端打包方式保持不变。`Dockerfile-local` 使用相同参数。
+该命令默认不编译进 Keylo。Unix 部署可使用 `cargo build --locked --release --features external-acme --bin keylo`。构建镜像时传入 `--build-arg KEYLO_EXTERNAL_ACME=1`。`Dockerfile-local` 使用相同参数。
 
 普通 Keylo HTTP 服务不会读取 ACME 账户凭据或自动执行该命令。部署者使用独立服务账户运行命令，并由现有调度系统定期调用 `run`。账户目录、CSR 和证书输出目录应按职责分别授权。TLS 服务在确认新证书和私钥匹配后执行自己的加载流程。
 

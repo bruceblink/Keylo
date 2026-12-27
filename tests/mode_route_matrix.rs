@@ -211,7 +211,7 @@ fn mode_route_server(mode: KeyloMode) -> TestServer {
             auth::auth_middleware,
         ));
     let app = Router::new()
-        .merge(routes::account::account_routes())
+        .merge(routes::setup::platform_mode_routes())
         .merge(protected)
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -291,13 +291,8 @@ fn standalone_pki_mode_has_only_the_minimum_mode_route_surface() {
         "/healthz",
         "/readyz",
         "/v1/platform/mode",
-        "/setup",
-        "/setup/status-page",
         "/setup/status",
         "/setup/initialize",
-        "/setup/assets/admin.js",
-        "/setup/admin",
-        "/setup/account",
         "/v1/auth/token",
         "/v1/auth/me",
         "/v1/auth/logout",
@@ -342,6 +337,15 @@ fn standalone_pki_mode_has_only_the_minimum_mode_route_surface() {
         );
     }
     for path in [
+        "/setup",
+        "/setup/status-page",
+        "/setup/assets/admin.js",
+        "/setup/admin",
+        "/setup/admin/",
+        "/setup/account",
+        "/setup/account/",
+        "/account/password-reset",
+        "/account/email-verification",
         "/v1/admin/users",
         "/v1/admin/organizations/org-1",
         "/v1/organizations/org-1/services",

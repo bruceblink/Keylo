@@ -142,3 +142,24 @@ async fn readiness_fault_matrix_reports_healthy_postgresql_17() {
     assert_eq!(dependency(&body, "postgresql")["ready"], true);
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires a fresh isolated PostgreSQL 17 database in TEST_DATABASE_URL"]
+async fn readiness_requires_console_installation_on_a_fresh_database() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
+    let pool = db::init_db_pool(&url)
+        .await
+        .expect("connect to isolated PostgreSQL");
+    db::run_migrations(&pool)
+        .await
+        .expect("migrate isolated database");
+    let mut config = readiness_config(KeyloMode::StandaloneAdmin, &url, false);
+    config.enable_setup_wizard = true;
+    let (status, body) = probe(config, Some(pool.clone())).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error_code"], "setup_incomplete");
+    let action = body["next_action"].as_str().expect("setup guidance");
+    assert!(action.contains("Keylo Console /setup"));
+    assert!(action.contains("POST /api/v1/installation"));
+    pool.close().await;
+}

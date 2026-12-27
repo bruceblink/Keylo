@@ -182,7 +182,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ### 7.2 浏览器、OIDC 客户端和授权
 
-- 提交 `ceabc02` 修复 OIDC 回跳 CSP。真实后端 Playwright 套件为 12/12，包含 desktop 和 mobile consent；mock 测试为 55/55。Playwright 用例见[OIDC consent 测试](../../web/tests/oidc-consent.real.spec.ts)，真实服务入口见[runner](../../web/tests/real-service-runner.mjs)。12/12 是自动化后端测试结果，不是人工真实窗口验收。
+- 提交 `ceabc02` 修复 OIDC 回跳 CSP。真实后端 Playwright 套件为 12/12，包含 desktop 和 mobile consent；mock 测试为 55/55。Playwright 用例见[OIDC consent 测试](https://github.com/bruceblink/Keylo/blob/85ddd858dabf7ee5309d571ea1a214e77fdd123e/web/tests/oidc-consent.real.spec.ts)，真实服务入口见[runner](https://github.com/bruceblink/Keylo/blob/85ddd858dabf7ee5309d571ea1a214e77fdd123e/web/tests/real-service-runner.mjs)。12/12 是自动化后端测试结果，不是人工真实窗口验收。
 - 提交 `05f91f3` 修复 Go 示例的 OIDC profile session 持久化。Go 1.27.5、Rust 1.100.1 和 Java 25/Spring 三个客户端实例均连接真实 Keylo，完成 OIDC 授权、身份验证和拒绝回调重放。本机服务使用 localhost HTTP；该结果只覆盖 OIDC。[Go 示例](../../examples/go-net-http-oidc/README.md)、[Rust 示例](../../examples/rust-axum-oidc/README.md)和[Spring Boot 示例](../../examples/spring-boot-oidc/README.md)可查看客户端入口和本地运行说明。
 - 提交 `01f2a0c` 将运行时授权切换为内嵌注册表。该提交的干净 `git archive` 使用隔离 PostgreSQL 17.12 和 Mailpit，实际运行 `cargo test --locked --lib --tests --no-fail-fast -- --test-threads=1`，结果为 994 passed、0 failed、271 ignored，覆盖 256 个测试目标。另有 private CA 与 CRL HTTP 专项结果 4/4。测试入口见[全套本机测试脚本](../../scripts/run_tests.sh)、[private CA HTTP 测试](../../tests/private_ca_http_acceptance.rs)和[CRL HTTP 测试](../../tests/private_ca_crl_http_acceptance.rs)。这些是隔离候选结果，不代表生产环境验收。
 - 提交 `c758564` 更新 8 项 Rust 依赖。锁定依赖树下 389 项测试通过、13 项 ignored；安全审计发现从 9 项降为 1 项。剩余 `chrono` 项当时没有可用修复版本，因此保留既有 CI 规则。Windows 只检查锁定依赖树，没有 Windows 构建或运行证据。[依赖锁文件](../../Cargo.lock)
@@ -203,7 +203,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 ### 7.5 Private ACME 与 PKI 界面
 
 - 提交 `2f145ae` 的 private ACME 只在单独启用原生 TLS 后接收请求。本机验收覆盖 directory、一次性 nonce 的 GET/HEAD、账户创建/更新/停用和 ES256 JWS。[HTTP 验收脚本](../../scripts/private_acme_http_acceptance.sh)运行[HTTP 测试](../../tests/private_acme_http_acceptance.rs)。HTTP 建单、控制证明、签发、交付和撤销尚未上线。T6.2-C 的数据库状态验收见第 7.8 节。
-- 提交 `0e72ef0` 新增 Standalone PKI 管理界面。人工 Chrome 窗口只检查首屏显示和键盘操作。其他界面流程没有人工窗口证据。真实后端 Playwright 桌面与移动界面生命周期为 2/2。默认真实后端套件为 12/12，mock 套件为 58/58。[PKI Playwright 测试](../../web/tests/standalone-pki-console.real.spec.ts)、[mock 测试](../../web/tests/standalone-pki-console.spec.ts)和[真实服务 runner](../../web/tests/real-service-runner.mjs)记录自动化范围。
+- 提交 `0e72ef0` 新增 Standalone PKI 管理界面。人工 Chrome 窗口只检查首屏显示和键盘操作。其他界面流程没有人工窗口证据。真实后端 Playwright 桌面与移动界面生命周期为 2/2。默认真实后端套件为 12/12，mock 套件为 58/58。[PKI Playwright 测试](https://github.com/bruceblink/Keylo/blob/85ddd858dabf7ee5309d571ea1a214e77fdd123e/web/tests/standalone-pki-console.real.spec.ts)、[mock 测试](https://github.com/bruceblink/Keylo/blob/85ddd858dabf7ee5309d571ea1a214e77fdd123e/web/tests/standalone-pki-console.spec.ts)和[真实服务 runner](https://github.com/bruceblink/Keylo/blob/85ddd858dabf7ee5309d571ea1a214e77fdd123e/web/tests/real-service-runner.mjs)记录自动化范围。
 
 ### 7.6 Rust、数据库、客户端和负载
 
@@ -214,7 +214,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ### 7.7 Web 工具链、Linux ARM64 Compose 与 CI
 
-- 提交 `a36dec9` 使用 Vite 7.3.8 和 semver 6.3.2 执行 `npm ci`、依赖版本检查、完整 `npm audit`、`npm audit --omit=dev` 和生产构建，命令均退出 0。mock 58/58、默认真实后端 12/12、PKI 真实后端 2/2 通过。对应文件见 [web package.json](../../web/package.json)和[lockfile](../../web/package-lock.json)。
+- 提交 `a36dec9` 使用 Vite 7.3.8 和 semver 6.3.2 执行 `npm ci`、依赖版本检查、完整 `npm audit`、`npm audit --omit=dev` 和生产构建，命令均退出 0。mock 58/58、默认真实后端 12/12、PKI 真实后端 2/2 通过。对应文件见 [web package.json](https://github.com/bruceblink/Keylo/blob/85ddd858dabf7ee5309d571ea1a214e77fdd123e/web/package.json)和[lockfile](https://github.com/bruceblink/Keylo/blob/85ddd858dabf7ee5309d571ea1a214e77fdd123e/web/package-lock.json)。
 - 同一提交的本机原生 Linux ARM64 runtime image 与 Compose 验收退出码为 0。运行使用 Docker 29.10.1、Compose v5.8.1、内部 PostgreSQL 17.12/Redis 8.6.2 和回环 HTTP 端口 `55286`。它验证启动、重启、JWT 与 MFA 恢复、Redis 故障恢复和 OAuth。之后清理临时镜像标签、卷、网络和容器。Docker 镜像配置摘要为 `sha256:09b51e0b202887a05faf68f6f5e1aa495784c138824ae6dfa748a7d4e7a8e5dd`。这是本机 Linux ARM64 结果，不是生产部署。
 - Linux AMD64 的 [GitHub Actions run 51416214352](https://github.com/bruceblink/Keylo/actions/runs/51416214352) 使用 Ubuntu 26.04.1 runner 2.338.2。实际镜像与 Compose job [158875043909](https://github.com/bruceblink/Keylo/actions/runs/51416214352/job/158875043909)、普通 Rust 测试、安全审计和 Integration Examples 均通过。整体 CI 因 K1 job [158875043823](https://github.com/bruceblink/Keylo/actions/runs/51416214352/job/158875043823) 中旧清理测试对整表执行维护而失败。该测试实际删除 11 行。严格断言只允许删除 2 行。该 run 中 AMD64 镜像与 Compose job 通过。整套 CI 未通过。
 - 提交 `eea4cf8` 将两个清理测试改为使用独立 UUID 数据库，并保留原有严格断言。在 PostgreSQL 17.12（端口 `62647`）上的 K1.2 结果为 29/29。竞争测试为 1/1，角色测试为 1/1。旁路检查确认 rate 和 login 两类既有记录各保留 2 条。临时数据库与服务清理通过。[修复提交](https://github.com/bruceblink/Keylo/commit/eea4cf8)。

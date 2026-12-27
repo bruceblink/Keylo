@@ -14,8 +14,7 @@ const EXTERNAL_MANIFEST_JSON: &str =
     include_str!("../docs/design/fixtures/KEYLO_EXTERNAL_CONSUMER_MANIFEST.json");
 const KEYLO_REPOSITORY: &str = "bruceblink/Keylo";
 const KEYLO_SOURCE_COMMIT: &str = "ee6a832497b8e2eab6a613b30b427ce152bebe04";
-const REQUIRED_CONSUMERS: [&str; 6] = [
-    "keylo-setup-web",
+const REQUIRED_CONSUMERS: [&str; 5] = [
     "keylo-oidc-samples",
     "keystone-admin-web",
     "keystone-native",

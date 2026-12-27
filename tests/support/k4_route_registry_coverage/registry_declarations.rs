@@ -119,8 +119,8 @@ fn platform_mode_route_has_explicit_protocol_policy() {
     assert!(entry.required_permissions.is_empty());
     assert_eq!(entry.organization_scope.as_str(), "none");
     assert_eq!(entry.application_scope, "none");
-    assert_eq!(entry.handler_module, "src/routes/account.rs");
-    assert_eq!(entry.mount_constructor, "account_routes");
+    assert_eq!(entry.handler_module, "src/routes/setup.rs");
+    assert_eq!(entry.mount_constructor, "platform_mode_routes");
     assert_eq!(entry.route_declaration, "get(platform_mode)");
     assert_eq!(entry.runtime_policy, "public_protocol_handler_check");
     assert_eq!(entry.status, RegistryStatus::Active);

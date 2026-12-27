@@ -7,16 +7,11 @@ use crate::models::{
     SetupModeDependency, SetupModeManifest, SetupModeModule, SetupStatusResponse,
 };
 use crate::state::AppState;
-use axum::extract::{Path as AxumPath, State};
-use axum::http::header::CONTENT_TYPE;
-use axum::http::HeaderValue;
-use axum::response::{Html, IntoResponse, Redirect, Response};
+use axum::extract::State;
 use axum::Json;
 use redis::AsyncCommands;
-use std::path::Path;
 use std::time::Duration;
 
-const SETUP_DIST_DIR: &str = "web/dist";
 const DATABASE_CONNECTION_RETRY_MESSAGE: &str =
     "Database connection failed. Verify DATABASE_URL and database connectivity, then retry.";
 const REDIS_CONNECTION_RETRY_MESSAGE: &str =
@@ -270,77 +265,6 @@ async fn setup_completed(state: &AppState) -> bool {
     };
 
     db::installation_completed(&pool).await.unwrap_or(false)
-}
-
-fn setup_page_html() -> Response {
-    match std::fs::read_to_string(Path::new(SETUP_DIST_DIR).join("index.html")) {
-        Ok(html) => Html(html).into_response(),
-        Err(_) => Html(
-            r#"<!doctype html><html><head><meta charset="utf-8"><title>Keylo Setup</title></head>
-<body><h1>Keylo Setup UI is not built</h1><p>Run <code>cd web && npm install && npm run build</code>, or use <code>npm run dev</code> during frontend development.</p></body></html>"#,
-        )
-        .into_response(),
-    }
-}
-
-pub async fn setup_page(State(state): State<AppState>) -> impl IntoResponse {
-    if !state.config.enable_setup_wizard {
-        return AuthError::NotFound.into_response();
-    }
-
-    if setup_completed(&state).await {
-        return Redirect::to("/setup/status-page").into_response();
-    }
-
-    setup_page_html()
-}
-
-pub async fn setup_status_page(State(state): State<AppState>) -> impl IntoResponse {
-    if !state.config.enable_setup_wizard {
-        return AuthError::NotFound.into_response();
-    }
-
-    if !setup_completed(&state).await {
-        return Redirect::to("/setup").into_response();
-    }
-
-    setup_page_html()
-}
-
-pub async fn setup_asset(
-    State(state): State<AppState>,
-    AxumPath(path): AxumPath<String>,
-) -> Response {
-    if let Err(error) = require_setup_enabled(&state) {
-        return error.into_response();
-    }
-
-    if path.contains("..") || path.starts_with('/') || path.starts_with('\\') {
-        return AuthError::NotFound.into_response();
-    }
-
-    let asset_path = Path::new(SETUP_DIST_DIR).join("assets").join(&path);
-    let Ok(bytes) = std::fs::read(&asset_path) else {
-        return AuthError::NotFound.into_response();
-    };
-
-    let content_type = match asset_path.extension().and_then(|ext| ext.to_str()) {
-        Some("css") => "text/css; charset=utf-8",
-        Some("js") => "text/javascript; charset=utf-8",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("jpg") | Some("jpeg") => "image/jpeg",
-        Some("webp") => "image/webp",
-        Some("ico") => "image/x-icon",
-        Some("woff2") => "font/woff2",
-        _ => "application/octet-stream",
-    };
-
-    let mut response = bytes.into_response();
-    response
-        .headers_mut()
-        .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
-    response
 }
 
 pub async fn setup_status(

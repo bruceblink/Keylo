@@ -68,14 +68,6 @@ RUN set -eu; \
     if [ "$KEYLO_EXTERNAL_ACME" = 1 ]; then /runtime/app/keylo external-acme --help; fi; \
     echo "Verified static Keylo ELF: no interpreter or shared libraries"
 
-# ---------- Debian stable frontend build ----------
-FROM node:24-trixie-slim AS web-builder
-WORKDIR /app/web
-COPY web/package.json web/package-lock.json ./
-RUN npm config set registry https://registry.npmmirror.com && npm ci
-COPY web/ ./
-RUN npm run build
-
 # ---------- Backend-only runtime image ----------
 FROM scratch AS backend
 WORKDIR /app
@@ -89,10 +81,6 @@ ENV APP_ENV=production \
 EXPOSE 2345
 HEALTHCHECK --interval=10s --timeout=5s --retries=12 --start-period=20s CMD ["/app/keylo", "healthcheck"]
 ENTRYPOINT ["/app/keylo"]
-
-# Opt in to packaging the hosted browser pages and their static assets.
-FROM backend AS bundled
-COPY --from=web-builder /app/web/dist /app/web/dist
 
 # Keep existing --target runtime callers on the backend-only package.
 FROM backend AS runtime

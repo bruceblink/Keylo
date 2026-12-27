@@ -237,22 +237,22 @@ mod tests {
 
     #[test]
     fn catch_all_template_requires_a_resource_segment() {
-        let template = "/setup/assets/{*path}";
+        let template = "/test/assets/{*path}";
 
-        assert!(!path_matches_template(template, "/setup"));
-        assert!(!path_matches_template(template, "/setup/assets"));
-        assert!(path_matches_template(template, "/setup/assets/app.js"));
+        assert!(!path_matches_template(template, "/test"));
+        assert!(!path_matches_template(template, "/test/assets"));
+        assert!(path_matches_template(template, "/test/assets/app.js"));
         assert!(path_matches_template(
             template,
-            "/setup/assets/admin/main.js"
+            "/test/assets/admin/main.js"
         ));
     }
 
     #[test]
     fn exact_template_still_requires_the_same_path() {
-        assert!(path_matches_template("/setup", "/setup"));
-        assert!(!path_matches_template("/setup", "/setup/assets"));
-        assert!(!path_matches_template("/setup/assets", "/setup"));
+        assert!(path_matches_template("/test", "/test"));
+        assert!(!path_matches_template("/test", "/test/assets"));
+        assert!(!path_matches_template("/test/assets", "/test"));
     }
 
     #[test]

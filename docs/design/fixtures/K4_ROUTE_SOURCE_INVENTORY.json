@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "source_route_declarations",
-  "route_declaration_count": 318,
+  "route_declaration_count": 309,
   "entries": [
     {
       "source_path": "src/routes/abac.rs",
@@ -32,41 +32,6 @@
       "source_path": "src/routes/abac.rs",
       "line_number": 60,
       "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/account.rs",
-      "line_number": 13,
-      "declaration_text": ".route(\"/account/password-reset\", get(password_reset_page))"
-    },
-    {
-      "source_path": "src/routes/account.rs",
-      "line_number": 14,
-      "declaration_text": ".route(\"/account/email-verification\", get(email_verification_page))"
-    },
-    {
-      "source_path": "src/routes/account.rs",
-      "line_number": 15,
-      "declaration_text": ".route(\"/setup/admin\", get(admin_console_page))"
-    },
-    {
-      "source_path": "src/routes/account.rs",
-      "line_number": 16,
-      "declaration_text": ".route(\"/setup/admin/\", get(admin_console_page))"
-    },
-    {
-      "source_path": "src/routes/account.rs",
-      "line_number": 17,
-      "declaration_text": ".route(\"/setup/account\", get(account_center_page))"
-    },
-    {
-      "source_path": "src/routes/account.rs",
-      "line_number": 18,
-      "declaration_text": ".route(\"/setup/account/\", get(account_center_page))"
-    },
-    {
-      "source_path": "src/routes/account.rs",
-      "line_number": 19,
-      "declaration_text": ".route(\"/v1/platform/mode\", get(platform_mode))"
     },
     {
       "source_path": "src/routes/application.rs",
@@ -1425,28 +1390,18 @@
     },
     {
       "source_path": "src/routes/setup.rs",
-      "line_number": 10,
-      "declaration_text": ".route(\"/setup\", get(setup_page))"
-    },
-    {
-      "source_path": "src/routes/setup.rs",
-      "line_number": 11,
-      "declaration_text": ".route(\"/setup/status-page\", get(setup_status_page))"
-    },
-    {
-      "source_path": "src/routes/setup.rs",
-      "line_number": 12,
-      "declaration_text": ".route(\"/setup/assets/{*path}\", get(setup_asset))"
-    },
-    {
-      "source_path": "src/routes/setup.rs",
-      "line_number": 13,
+      "line_number": 8,
       "declaration_text": ".route(\"/setup/status\", get(setup_status))"
     },
     {
       "source_path": "src/routes/setup.rs",
-      "line_number": 14,
+      "line_number": 9,
       "declaration_text": ".route(\"/setup/initialize\", post(setup_initialize))"
+    },
+    {
+      "source_path": "src/routes/setup.rs",
+      "line_number": 13,
+      "declaration_text": "Router::new().route(\"/v1/platform/mode\", get(platform_mode))"
     },
     {
       "source_path": "src/routes/tabular.rs",

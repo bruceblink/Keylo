@@ -3,13 +3,8 @@
 .github
 .gitignore
 
-# 忽略 node_modules
+# 示例项目的依赖不进入构建上下文
 node_modules
-web/node_modules
-web/dist
-web/*.tsbuildinfo
-web/vite.config.js
-web/vite.config.d.ts
 npm-debug.log
 yarn.lock
 pnpm-lock.yaml

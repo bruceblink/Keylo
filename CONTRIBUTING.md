@@ -8,7 +8,7 @@
 
 - Rust 1.100.1（安装 [Rustup](https://rustup.rs/)，由仓库根目录的 `rust-toolchain.toml` 选择开发基线）。
 - Rustfmt、Clippy；执行覆盖率时安装 `llvm-tools-preview`。
-- PostgreSQL 17 和 Docker（完整真实依赖测试），Node.js 24（托管 Web UI）。
+- PostgreSQL 17 和 Docker（完整真实依赖测试）。
 - Git；Go 1.27.3 与 JDK 21 仅在验证对应接入样例时需要。
 
 ### 本地开发
@@ -39,10 +39,10 @@ rustup component add rustfmt clippy
 4. **构建和运行**
 
 ```bash
-npm --prefix web ci
-npm --prefix web run build
 cargo run --locked
 ```
+
+Keylo 只构建 Rust 后端。页面由独立的 [Keylo Console](https://github.com/bruceblink/keylo-console) 提供，按其开发指南连接本机 Keylo。
 
 5. **运行测试**
 

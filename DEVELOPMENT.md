@@ -46,6 +46,8 @@ RUST_LOG=keylo=debug,axum=info,tower_http=info cargo run
 
 服务默认监听 [http://127.0.0.1:2345](http://127.0.0.1:2345)。
 
+Keylo 只运行 Rust 服务。需要页面时，按 [Keylo Console 本机开发指南](https://github.com/bruceblink/keylo-console/blob/main/docs/local-development.md)启动独立 Console。浏览器访问 Console 地址，开发代理将 API 和指定协议路径转发至 Keylo。`/setup/status` 和 `/setup/initialize` 仍为后端接口。
+
 建议启动后先确认以下日志：
 
 - `Database migrations completed`
@@ -108,7 +110,7 @@ REDIS_URL_ENC_FILE=./.secrets/.redis_url.enc
 REDIS_URL_KEY_FILE=./.secrets/.redis_url.key
 ADMIN_CLIENT_ID=cli-admin-root
 # Optional: only set this when you want automatic admin client seed at startup.
-# Otherwise complete /setup and enter the admin client secret there.
+# Otherwise use Keylo Console to initialize the admin client.
 # ADMIN_CLIENT_SECRET=replace-with-strong-admin-secret
 TOKEN_EXPIRY_SECONDS=900
 DB_POOL_SIZE=20
@@ -181,7 +183,7 @@ export DATABASE_PASSWORD_KEY_FILE="./.secrets/.database_password.key"
 
 ### 5.2 `No active admin client found ...`
 
-- `ADMIN_CLIENT_ID` 可以保留默认值；`ADMIN_CLIENT_SECRET` 默认不写入 `.env`，首次启动后通过 `/setup` 录入
+- `ADMIN_CLIENT_ID` 可以保留默认值。需要自动初始化管理客户端时，通过受保护的环境配置提供 `ADMIN_CLIENT_SECRET`。旧管理客户端初始化接口为 `POST /setup/initialize`，接收 JSON 字段 `admin_client_id` 和 `admin_client_secret`。产品安装使用独立 Console 的 `/setup` 页面和 `/api/v1/installation`，受安装凭据保护时旧接口返回 403。
 - Keylo 启动时会先加载 `.env` 到 `Config`，再用 `Config.admin_client_id` / `Config.admin_client_secret` 初始化管理客户端
 - 检查 `clients` 表中目标客户端是否 `active=true` 且 `is_admin_client=true`
 

@@ -4,7 +4,7 @@ use crate::models::Claims;
 use crate::state::AppState;
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Redirect, Response};
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use redis::AsyncCommands;
 use serde_json::{json, Value};
@@ -58,19 +58,6 @@ async fn setup_status_value(state: &AppState) -> Value {
 }
 
 pub async fn index(State(state): State<AppState>) -> Response {
-    if state.config.enable_setup_wizard {
-        let setup_completed = match &state.db {
-            Some(db) => crate::db::installation_completed(db.as_ref())
-                .await
-                .unwrap_or(false),
-            None => false,
-        };
-
-        if !setup_completed {
-            return Redirect::to("/setup").into_response();
-        }
-    }
-
     Json(json!({
         "service": "keylo",
         "status": "ok",
@@ -289,7 +276,7 @@ pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
             checks,
             "setup_incomplete",
             "setup is not completed",
-            "Open /setup and complete first-run initialization, then retry readiness.",
+            "Open the Keylo Console /setup page and complete installation via POST /api/v1/installation, then retry readiness.",
             "setup is not completed",
         );
     }

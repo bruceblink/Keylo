@@ -22,11 +22,8 @@ def jobs_for_paths(paths):
             selected.add("examples")
         elif path == "audit.toml":
             selected.add("security-audit")
-        elif (path.startswith(("tests/", "web/tests/"))
-              or path in {"web/playwright.config.ts", "web/playwright.real.config.ts"}):
+        elif path.startswith("tests/"):
             selected.add("test")
-        elif path.startswith("web/"):
-            selected.update(("test", "production"))
         elif path.startswith(("src/", "migrations/")):
             selected.update(("test", "production", "examples"))
         else:
