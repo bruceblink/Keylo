@@ -393,7 +393,7 @@ const FILTER: &str = "FROM console_organization_audit_events
       AND ($5::text IS NULL OR target_id = $5)
       AND ($6::timestamptz IS NULL OR occurred_at >= $6)
       AND ($7::timestamptz IS NULL OR occurred_at < $7)
-      AND (action <> 'role.create' OR $8::boolean)";
+      AND (action NOT IN ('role.create', 'role.replace') OR $8::boolean)";
 
 pub(super) async fn events(
     tx: &mut Transaction<'_, Postgres>,

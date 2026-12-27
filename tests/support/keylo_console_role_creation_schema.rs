@@ -106,6 +106,7 @@ pub(super) async fn check(pool: &PgPool) -> Result<()> {
     }
 
     for permission in [
+        "organization.roles.write",
         "organization.roles.create",
         "organization.members.roles.write",
         "platform.accounts.read",

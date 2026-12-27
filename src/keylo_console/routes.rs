@@ -5,8 +5,8 @@ use super::{
     dashboard_health, dashboard_insights, dictionary_job_health, dictionary_job_routes,
     dictionary_routes, file_routes, installation, invitation_accept_routes, invitation_routes,
     login_statistics, organization_receipt_routes, organization_role_create_routes,
-    organization_role_read, organization_role_routes, organization_routes, parameter_routes,
-    platform_account_routes,
+    organization_role_edit_routes, organization_role_read, organization_role_routes,
+    organization_routes, parameter_routes, platform_account_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench,
 };
@@ -61,6 +61,12 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
             on(filter, organization_role_create_routes::create)
         }
         BrowserBoundary::OrganizationRole => on(filter, organization_role_read::role),
+        BrowserBoundary::OrganizationRoleEditContext => {
+            on(filter, organization_role_edit_routes::context)
+        }
+        BrowserBoundary::ReplaceOrganizationRole => {
+            on(filter, organization_role_edit_routes::replace)
+        }
         BrowserBoundary::OrganizationRoleMembers => on(filter, organization_role_read::members),
         BrowserBoundary::MemberRoles => on(filter, organization_routes::member_roles),
         BrowserBoundary::ReplaceMemberRoles => on(filter, organization_role_routes::replace),

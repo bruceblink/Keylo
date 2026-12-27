@@ -257,6 +257,8 @@ mod login_statistics_contract;
 mod role_create_contract;
 #[path = "support/keylo_console_spec/role_detail_contract.rs"]
 mod role_detail_contract;
+#[path = "support/keylo_console_spec/role_edit_contract.rs"]
+mod role_edit_contract;
 
 #[test]
 fn product_operations_have_one_route_and_explicit_access() {
@@ -276,6 +278,7 @@ fn product_operations_have_one_route_and_explicit_access() {
         .chain(accounts_status_contract::OPERATIONS)
         .chain(role_detail_contract::OPERATIONS)
         .chain(role_create_contract::OPERATIONS)
+        .chain(role_edit_contract::OPERATIONS)
     {
         let operation = &spec["paths"][path][method];
         assert_eq!(operation["operationId"], id);

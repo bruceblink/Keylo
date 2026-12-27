@@ -135,6 +135,24 @@ fn owned_roles_cannot_delegate_empty_unknown_or_role_management_permissions() {
 }
 
 #[test]
+fn owned_roles_cannot_delegate_role_edit_permission() {
+    let mut custom = role("custom", "user", &["organization.roles.write"]);
+    custom.system = false;
+    custom.owner_organization_id = Some("org".into());
+    custom.organization_role_name = Some("Editor".into());
+    let writer = policy(&[
+        "organization.roles.read",
+        "organization.roles.write",
+        "organization.members.roles.write",
+    ]);
+    let view = role_view(&custom, &writer, "org").unwrap();
+    assert!(!view.grantable && !view.removable);
+    assert!(!super::organization_policy::delegable_permission(
+        "organization.roles.write"
+    ));
+}
+
+#[test]
 fn protected_assignments_hide_unreadable_and_nonhuman_roles() {
     let roles = vec![
         role("keylo-console-org-member", "user", &[]),

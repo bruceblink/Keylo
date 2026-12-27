@@ -49,6 +49,8 @@ pub enum BrowserBoundary {
     OrganizationRoles,
     OrganizationRolePermissions,
     CreateOrganizationRole,
+    OrganizationRoleEditContext,
+    ReplaceOrganizationRole,
     OrganizationRole,
     OrganizationRoleMembers,
     MemberRoles,
@@ -136,6 +138,8 @@ impl BrowserBoundary {
                 | Self::OrganizationRoles
                 | Self::OrganizationRolePermissions
                 | Self::CreateOrganizationRole
+                | Self::OrganizationRoleEditContext
+                | Self::ReplaceOrganizationRole
                 | Self::OrganizationRole
                 | Self::OrganizationRoleMembers
                 | Self::MemberRoles
@@ -566,6 +570,8 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
     ProductRoute { id: "listOrganizationRolePermissions", path: "/api/v1/organizations/{organization_id}/role-permissions", method: ProductMethod::Get, boundary: BrowserBoundary::OrganizationRolePermissions },
     ProductRoute { id: "createOrganizationRole", path: "/api/v1/organizations/{organization_id}/roles", method: ProductMethod::Post, boundary: BrowserBoundary::CreateOrganizationRole },
     ProductRoute { id: "getOrganizationRole", path: "/api/v1/organizations/{organization_id}/roles/{role_id}", method: ProductMethod::Get, boundary: BrowserBoundary::OrganizationRole },
+    ProductRoute { id: "getOrganizationRoleEditContext", path: "/api/v1/organizations/{organization_id}/roles/{role_id}/edit-context", method: ProductMethod::Get, boundary: BrowserBoundary::OrganizationRoleEditContext },
+    ProductRoute { id: "replaceOrganizationRole", path: "/api/v1/organizations/{organization_id}/roles/{role_id}", method: ProductMethod::Put, boundary: BrowserBoundary::ReplaceOrganizationRole },
     ProductRoute { id: "listOrganizationRoleMembers", path: "/api/v1/organizations/{organization_id}/roles/{role_id}/members", method: ProductMethod::Get, boundary: BrowserBoundary::OrganizationRoleMembers },
     ProductRoute {
         id: "getMemberRoles",

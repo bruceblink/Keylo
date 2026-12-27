@@ -4,6 +4,8 @@
 mod creation_schema;
 #[path = "support/keylo_console_database.rs"]
 mod database;
+#[path = "support/keylo_console_role_edit_schema.rs"]
+mod edit_schema;
 
 use anyhow::{ensure, Context, Result};
 use sqlx::{PgConnection, PgPool, Postgres};
@@ -12,6 +14,8 @@ const MIGRATION: &str =
     include_str!("../migrations/20261227230000_add_console_owned_organization_roles.sql");
 const CREATION_MIGRATION: &str =
     include_str!("../migrations/20261228000000_add_console_role_creation.sql");
+const EDIT_MIGRATION: &str =
+    include_str!("../migrations/20261228010000_add_console_role_editing.sql");
 
 async fn execute(connection: &mut PgConnection, sql: &str) -> Result<()> {
     sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
@@ -336,11 +340,17 @@ async fn owned_organization_role_schema_acceptance() -> Result<()> {
         creation_schema::check(&runtime)
             .await
             .context("runtime role creation")?;
+        edit_schema::check(&runtime)
+            .await
+            .context("runtime role editing")?;
         // Reapplying after data exists must preserve both owned and shared roles.
         execute(&mut connection, MIGRATION).await.context("rerun")?;
         execute(&mut connection, CREATION_MIGRATION)
             .await
             .context("rerun role creation migration")?;
+        execute(&mut connection, EDIT_MIGRATION)
+            .await
+            .context("rerun role editing migration")?;
         let count: i64 = sqlx::query_scalar::<Postgres, _>(
             "SELECT count(*) FROM roles WHERE id IN ('owned-test-role-a', 'owned-test-role-b')
              AND organization_role_name = 'Editor'",

@@ -92,6 +92,7 @@ async fn invalid_inputs(f: &OrganizationFixture) -> Result<()> {
         json!({"name":"Support", "permissions":["platform.accounts.read"]}),
         json!({"name":"Support", "permissions":[CREATE]}),
         json!({"name":"Support", "permissions":[MEMBER_WRITE]}),
+        json!({"name":"Support", "permissions":["organization.roles.write"]}),
         json!({"name":"Support", "permissions":[READ], "system":true}),
     ] {
         let operation = key();

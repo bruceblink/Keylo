@@ -11,6 +11,10 @@ mod creation_access;
 mod creation_mfa;
 #[path = "support/keylo_console_database.rs"]
 mod database;
+#[path = "support/keylo_console_role_edit_access.rs"]
+mod edit_access;
+#[path = "support/keylo_console_role_edit_mfa.rs"]
+mod edit_mfa;
 #[path = "support/keylo_console_changes_eligibility.rs"]
 mod eligibility;
 #[path = "support/keylo_console_changes_events.rs"]
@@ -23,6 +27,8 @@ mod http;
 mod mfa;
 #[path = "support/keylo_console_changes_owned.rs"]
 mod owned;
+#[path = "support/keylo_console_role_edit.rs"]
+mod role_edit;
 #[path = "support/keylo_console_changes_roles.rs"]
 mod roles;
 #[path = "support/keylo_console_changes_support.rs"]
@@ -106,6 +112,20 @@ async fn organization_role_creation_acceptance() -> Result<()> {
         creation::check(&fixture)
             .await
             .context("organization role creation")
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn organization_role_edit_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime)
+            .await
+            .context("create organization fixture")?;
+        role_edit::check(&fixture)
+            .await
+            .context("organization role editing")
     })
     .await
 }

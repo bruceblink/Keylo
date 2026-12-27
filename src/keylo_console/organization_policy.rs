@@ -10,6 +10,7 @@ pub(super) const PRODUCT_PERMISSIONS: &[&str] = &[
     "organization.members.read",
     "organization.roles.read",
     "organization.roles.create",
+    "organization.roles.write",
     "organization.members.roles.read",
     "organization.members.roles.write",
     "organization.audit.read",
@@ -170,7 +171,9 @@ pub(super) fn delegable_permission(permission: &str) -> bool {
     known_permission(permission)
         && !matches!(
             permission,
-            "organization.roles.create" | "organization.members.roles.write"
+            "organization.roles.create"
+                | "organization.roles.write"
+                | "organization.members.roles.write"
         )
 }
 

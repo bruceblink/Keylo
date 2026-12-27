@@ -280,7 +280,7 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 ### 创建组织自定义角色
 
 以下两个接口同时要求 `organization.roles.create` 和 `organization.roles.read`。
-新权限默认仅授予内置组织管理员。组织自定义角色不能授予或获得角色创建和成员角色写权限。
+新权限默认仅授予内置组织管理员。组织自定义角色不能授予或获得角色创建、角色写入和成员角色写权限。
 
 `GET /organizations/{organization_id}/role-permissions` 返回当前组织主体持有的可委派权限。
 响应为 `{"permissions":["organization.members.read"]}`，权限按名称排序。接口不接受查询参数。
@@ -297,6 +297,27 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 正文提交 `X-Step-Up-Proof`。角色、权限、审计与回执在同一事务提交。结果未知时使用原操作 ID
 查询回执。读取创建回执需要 `organization.roles.create` 和 `organization.roles.read`。
 读取创建事件需要 `organization.audit.read` 和 `organization.roles.read`。回执和审计均限定当前组织。
+
+### 编辑组织自定义角色
+
+使用 `GET /organizations/{organization_id}/roles/{role_id}/edit-context` 读取角色、
+当前主体可委派的权限目录和直接关联成员数量。响应字段为 `role`、
+`delegable_permissions` 和 `direct_member_count`。强 `ETag` 覆盖角色定义、可委派目录
+以及直接成员身份和状态。即使成员数量不变，成员身份变化也会使版本失效。
+
+读取编辑信息和更新角色均需 `organization.roles.write`、`organization.roles.read`、
+`organization.members.read`、`organization.members.roles.read` 和
+`organization.members.roles.write`。角色写权限默认仅授予内置组织管理员。
+自定义角色不能获得或委派该权限。内置、共享和其他组织的角色返回 404。
+主体须持有原有和新角色的全部可委派权限，否则返回 403。两个接口均不接受查询参数。
+
+使用 `PUT /organizations/{organization_id}/roles/{role_id}` 提交完整的 `name` 和
+`permissions`。输入规则与创建角色相同。使用读取时的强 `ETag` 作为 `If-Match`，
+并携带浏览器来源、防伪令牌和 `Idempotency-Key`。缺少版本返回 428，版本变化返回 412，
+名称重复或操作 ID 用于不同内容返回 409。启用 TOTP 时按要求完成二次验证，再使用原操作 ID、
+版本和正文提交证明。成功返回角色和新的强 `ETag`。更新不改变成员绑定。
+角色、权限、`role.replace` 审计和回执在同一事务提交。该事件在工作台和看板中归入成员管理。
+结果未知时按原操作 ID 查询回执。
 
 1. 前端读取组织成员和角色列表。角色包含 `grantable`、`removable`，可选的 `restriction_reason` 供页面解释限制。可见角色不一定可授予或撤销。
 2. 读取成员角色，保存响应中的强 `ETag`。响应的 `role_ids` 仅包含当前主体可管理的已分配角色。可见且受保护的角色放在 `protected_roles`。存在不可见的受保护角色时只返回 `has_protected_roles`，不暴露其标识。
