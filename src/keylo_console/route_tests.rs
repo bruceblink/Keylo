@@ -166,6 +166,8 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "listOrganizationMembers"
             | "getOrganizationMember"
             | "listOrganizationRoles"
+            | "getOrganizationRole"
+            | "listOrganizationRoleMembers"
             | "getMemberRoles"
             | "replaceMemberRoles"
             | "listOrganizationAuditEvents"
@@ -234,6 +236,7 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                 .path
                 .replace("{organization_id}", "org-1")
                 .replace("{member_id}", "principal-1")
+                .replace("{role_id}", "role-1")
                 .replace("{user_id}", "user-1")
                 .replace("{code}", "colors")
                 .replace("{key}", "workbench.show_activity")
@@ -383,6 +386,8 @@ async fn organization_reads_require_a_browser_session() {
     for path in [
         "/api/v1/organizations/org-1/members",
         "/api/v1/organizations/org-1/roles",
+        "/api/v1/organizations/org-1/roles/role-1",
+        "/api/v1/organizations/org-1/roles/role-1/members",
         "/api/v1/organizations/org-1/members/principal-1/roles",
         "/api/v1/organizations/org-1/audit-events",
         "/api/v1/operations/0195b4e2-0000-7000-8000-000000000001",

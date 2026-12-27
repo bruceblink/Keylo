@@ -13,6 +13,8 @@ mod database;
 mod fixture;
 #[path = "support/keylo_console_org_http.rs"]
 mod http;
+#[path = "support/keylo_console_org_role_details.rs"]
+mod role_details;
 
 use anyhow::{Context, Result};
 use axum::Router;
@@ -48,6 +50,20 @@ async fn organization_reads_acceptance() -> Result<()> {
         checks::check_permissions(&fixture)
             .await
             .context("current permissions and revocation")
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn organization_role_details_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime)
+            .await
+            .context("create organization fixture")?;
+        role_details::check(&fixture)
+            .await
+            .context("organization role details and direct members")
     })
     .await
 }

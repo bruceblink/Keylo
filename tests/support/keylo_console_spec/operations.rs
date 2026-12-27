@@ -13,6 +13,8 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "listOrganizationMembers",
     "getOrganizationMember",
     "listOrganizationRoles",
+    "getOrganizationRole",
+    "listOrganizationRoleMembers",
     "getMemberRoles",
     "replaceMemberRoles",
     "listOrganizationAuditEvents",

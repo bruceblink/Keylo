@@ -6,7 +6,7 @@
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
   "x-status": "implemented",
-  "x-implemented-operations": ["getBootstrap","install","getSession","login","logout","verifyLogin","verifyStepUp","selectOrganization","inviteMember","acceptInvitation","listOrganizationMembers","getOrganizationMember","listOrganizationRoles","getMemberRoles","replaceMemberRoles","listOrganizationAuditEvents","getOperation","listPlatformAuditEvents","listPlatformDictionaries","createPlatformDictionary","getPlatformDictionary","replacePlatformDictionary","listOrganizationDictionaries","createOrganizationDictionary","getOrganizationDictionary","replaceOrganizationDictionary","getPublicDictionary","getPublishedOrganizationDictionary","listPlatformParameters","getPlatformParameter","replacePlatformParameter","listOrganizationParameters","getOrganizationParameter","replaceOrganizationParameter","listPlatformAnnouncements","createPlatformAnnouncement","getPlatformAnnouncement","replacePlatformAnnouncement","setPlatformAnnouncementStatus","listOrganizationAnnouncements","createOrganizationAnnouncement","getOrganizationAnnouncement","replaceOrganizationAnnouncement","setOrganizationAnnouncementStatus","listPublishedAnnouncements","listPublishedOrganizationAnnouncements","getWorkbench","getOrganizationWorkbench","getOrganizationDashboardMetrics","getPlatformDashboardMetrics","getPlatformDashboardInsights","getOrganizationDashboardInsights","getPlatformDashboardLoginStatistics","getOrganizationDashboardLoginStatistics","getOrganizationDashboardDictionaryJobHealth","getOrganizationDashboardHealth","getPlatformDashboardHealth","listOrganizationFiles","createOrganizationFile","getOrganizationFile","downloadOrganizationFile","listOrganizationJobs","createOrganizationJob","getOrganizationJob","cancelOrganizationJob","downloadOrganizationJobResult","previewOrganizationDictionaryImport","getAnnouncementApprovalWorkflow","replaceAnnouncementApprovalDraft","publishAnnouncementApprovalWorkflow","deactivateAnnouncementApprovalWorkflow","listOrganizationApprovals","submitOrganizationApproval","getOrganizationApproval","decideOrganizationApproval","withdrawOrganizationApproval","executeOrganizationApproval","listPlatformAccounts","getPlatformAccount","replacePlatformAccountStatus"],
+"x-implemented-operations": ["getBootstrap","install","getSession","login","logout","verifyLogin","verifyStepUp","selectOrganization","inviteMember","acceptInvitation","listOrganizationMembers","getOrganizationMember","listOrganizationRoles","getOrganizationRole","listOrganizationRoleMembers","getMemberRoles","replaceMemberRoles","listOrganizationAuditEvents","getOperation","listPlatformAuditEvents","listPlatformDictionaries","createPlatformDictionary","getPlatformDictionary","replacePlatformDictionary","listOrganizationDictionaries","createOrganizationDictionary","getOrganizationDictionary","replaceOrganizationDictionary","getPublicDictionary","getPublishedOrganizationDictionary","listPlatformParameters","getPlatformParameter","replacePlatformParameter","listOrganizationParameters","getOrganizationParameter","replaceOrganizationParameter","listPlatformAnnouncements","createPlatformAnnouncement","getPlatformAnnouncement","replacePlatformAnnouncement","setPlatformAnnouncementStatus","listOrganizationAnnouncements","createOrganizationAnnouncement","getOrganizationAnnouncement","replaceOrganizationAnnouncement","setOrganizationAnnouncementStatus","listPublishedAnnouncements","listPublishedOrganizationAnnouncements","getWorkbench","getOrganizationWorkbench","getOrganizationDashboardMetrics","getPlatformDashboardMetrics","getPlatformDashboardInsights","getOrganizationDashboardInsights","getPlatformDashboardLoginStatistics","getOrganizationDashboardLoginStatistics","getOrganizationDashboardDictionaryJobHealth","getOrganizationDashboardHealth","getPlatformDashboardHealth","listOrganizationFiles","createOrganizationFile","getOrganizationFile","downloadOrganizationFile","listOrganizationJobs","createOrganizationJob","getOrganizationJob","cancelOrganizationJob","downloadOrganizationJobResult","previewOrganizationDictionaryImport","getAnnouncementApprovalWorkflow","replaceAnnouncementApprovalDraft","publishAnnouncementApprovalWorkflow","deactivateAnnouncementApprovalWorkflow","listOrganizationApprovals","submitOrganizationApproval","getOrganizationApproval","decideOrganizationApproval","withdrawOrganizationApproval","executeOrganizationApproval","listPlatformAccounts","getPlatformAccount","replacePlatformAccountStatus"],
   "servers": [{ "url": "/api/v1" }],
   "paths": {
     "/organizations/{organization_id}/approval-workflows/announcement-publication":{"parameters":[{"$ref":"#/components/parameters/OrganizationId"}],"get":{"operationId":"getAnnouncementApprovalWorkflow","summary":"读取组织公告审批流程","tags":["审批"],"x-access-scope":"organization","x-required-permission":"organization.approvals.manage","security":[{"sessionCookie":[]}],"description":"","responses":{"200":{"description":"操作结果","headers":{"ETag":{"required":true,"schema":{"type":"string","pattern":"^\"[0-9a-f]{64}\"$"}}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApprovalWorkflow"},"example":{"revision":0}}}},"400":{"$ref":"#/components/responses/InvalidInput"},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/Unavailable"}}}},
@@ -136,6 +136,38 @@
           "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
         }
       } },
+    "/organizations/{organization_id}/roles/{role_id}": {
+      "parameters": [
+        { "name": "organization_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "x-no-control-characters": true } },
+        { "name": "role_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "x-no-control-characters": true } }
+      ],
+      "get": {
+        "operationId": "getOrganizationRole", "summary": "读取组织角色详情", "tags": ["组织角色"], "x-access-scope": "organization", "x-required-permission": "organization.roles.read", "security": [{ "sessionCookie": [] }],
+        "description": "返回当前组织可见的用户角色，字段和角色列表一致。不可委派的可见角色仍可读取。不可见、其他组织、平台或机器角色返回 404。不接受查询参数。",
+        "responses": {
+          "200": { "description": "组织角色详情", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Role" }, "example": { "id": "keylo-console-org-member", "name": "organization_member", "permissions": [], "grantable": false, "removable": false, "restriction_reason": "permission_denied" } } } },
+          "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/organizations/{organization_id}/roles/{role_id}/members": {
+      "parameters": [
+        { "name": "organization_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "x-no-control-characters": true } },
+        { "name": "role_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "x-no-control-characters": true } }
+      ],
+      "get": {
+        "operationId": "listOrganizationRoleMembers", "summary": "查询角色关联成员", "tags": ["组织角色"], "x-access-scope": "organization", "x-required-permission": "organization.roles.read",
+        "x-additional-required-permissions": ["organization.members.read", "organization.members.roles.read"], "security": [{ "sessionCookie": [] }],
+        "description": "需要同时持有角色读取、成员读取和成员角色读取权限。仅返回当前组织中直接绑定此角色的可见用户成员，字段、排序和分页与成员列表一致。已移除成员不返回，暂停或待处理成员仍返回 disabled。可见角色没有关联成员时返回空页。不可见、其他组织、平台或机器角色返回 404。仅接受 page 和 page_size，重复或未知参数返回 400。",
+        "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PageSize" }],
+        "responses": {
+          "200": { "description": "角色关联成员分页", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MemberPage" }, "example": { "items": [{ "id": "principal-1", "user_id": "user-2", "name": "example-member", "status": "active" }], "pagination": { "page": 1, "page_size": 20, "total": 1, "total_pages": 1 } } } } },
+          "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
     "/organizations/{organization_id}/members/{member_id}/roles": {
       "parameters": [{ "$ref": "#/components/parameters/OrganizationId" }, { "$ref": "#/components/parameters/MemberId" }],
       "get": {
@@ -905,7 +937,7 @@
         "id": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1 },
         "permissions": { "type": "array", "description": "该角色包含的当前产品可执行组织权限，按名称排序。其它权限不显示，含其它权限的角色不可委派。", "items": { "type": "string", "enum": ["organization.announcements.publish", "organization.announcements.read", "organization.announcements.write", "organization.approvals.manage", "organization.approvals.review", "organization.audit.read", "organization.dictionaries.export", "organization.dictionaries.import", "organization.dictionaries.read", "organization.dictionaries.write","organization.dictionary_job_statistics.read", "organization.files.download", "organization.files.read", "organization.files.write", "organization.invitations.create", "organization.login_statistics.read", "organization.members.read", "organization.members.roles.read", "organization.members.roles.write", "organization.parameters.read", "organization.parameters.write", "organization.roles.read"] }, "uniqueItems": true },
         "grantable": { "type": "boolean" }, "removable": { "type": "boolean" },
-        "restriction_reason": { "type": "string", "minLength": 1 }
+        "restriction_reason": { "type": "string", "enum": ["role_not_managed", "permission_denied", "delegation_scope"] }
       } },
       "MemberPage": { "type": "object", "required": ["items", "pagination"], "properties": {
         "items": { "type": "array", "items": { "$ref": "#/components/schemas/Member" } }, "pagination": { "$ref": "#/components/schemas/Pagination" }

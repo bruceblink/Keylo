@@ -261,6 +261,18 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 
 成员角色读取需要 `organization.members.roles.read`。没有角色查看权限时不返回角色标识。`has_protected_roles` 表示存在受保护分配，`protected_roles` 仅列出可见的受保护角色。强 `ETag` 使用带双引号的小写 SHA-256 十六进制值，覆盖组织、成员和完整角色分配状态。读取列表仅接受 `page` 和 `page_size`。重复或未知参数返回 400。页码范围为 1 至 1000000，每页范围为 1 至 100。空列表的 `total_pages` 为 0。
 
+`GET /organizations/{organization_id}/roles/{role_id}` 使用
+`organization.roles.read` 读取角色详情。响应与角色列表中的单个角色一致，保留可见的只读角色。
+接口不接受查询参数。未知权限不返回。不可见、其他组织、平台或机器角色返回 404。
+
+`GET /organizations/{organization_id}/roles/{role_id}/members` 要求同时持有
+`organization.roles.read`、`organization.members.read` 和 `organization.members.roles.read`。
+接口只返回当前组织直接绑定此角色的用户成员，字段和排序与成员列表一致。已移除成员不返回，
+暂停或待处理成员显示 `disabled`。可见角色没有关联成员时返回空页。仅接受
+`page` 和 `page_size`，重复或未知参数返回 400。两个接口都检查当前会话、选中组织和角色可见范围。
+缺少权限返回 403，会话失效返回 401，组织不匹配返回 404，路径含控制字符返回 400。
+修改成员角色仍使用成员角色接口，并按当前权限重新核验。
+
 1. 前端读取组织成员和角色列表。角色包含 `grantable`、`removable`，可选的 `restriction_reason` 供页面解释限制。可见角色不一定可授予或撤销。
 2. 读取成员角色，保存响应中的强 `ETag`。响应的 `role_ids` 仅包含当前主体可管理的已分配角色。可见且受保护的角色放在 `protected_roles`。存在不可见的受保护角色时只返回 `has_protected_roles`，不暴露其标识。
 3. 前端生成 URL 安全的业务操作 ID，放入 `Idempotency-Key`。提交 `PUT /organizations/{organization_id}/members/{member_id}/roles`，使用 `If-Match` 携带原 ETag，正文例如 `{"role_ids":["role-member","role-admin"]}`。提交集合只替换可管理的角色。后端保留不可管理角色，拒绝越权授予、撤销和跨组织角色。

@@ -69,7 +69,7 @@ pub(super) struct MemberView {
 }
 
 // Members are human accounts. Removed memberships are no longer visible.
-const MEMBERS_FROM: &str = "FROM organization_memberships m
+pub(super) const MEMBERS_FROM: &str = "FROM organization_memberships m
     JOIN organizations o ON o.id = m.organization_id
     JOIN principals p ON p.id = m.principal_id AND p.principal_type = 'user'
     JOIN users a ON a.id = p.ref_id
@@ -79,7 +79,7 @@ const ACTIVE_MEMBER: &str = "m.status = 'active' AND p.active AND a.active
     AND (a.user_class = 'internal_employee' OR (a.user_class = 'external_customer' AND o.kind = 'customer'))";
 
 /// Keep list and detail projections identical; never select the account record.
-fn member_fields() -> String {
+pub(super) fn member_fields() -> String {
     format!("p.id, a.id AS user_id, a.username AS name, CASE WHEN {ACTIVE_MEMBER} THEN 'active' ELSE 'disabled' END AS status")
 }
 
@@ -106,13 +106,13 @@ pub(super) async fn member_activation_counts(
         .await?)
 }
 
-const ROLE_FIELDS: &str = "r.id, r.name, r.assignable_to, r.system, r.version,
+pub(super) const ROLE_FIELDS: &str = "r.id, r.name, r.assignable_to, r.system, r.version,
     ARRAY(SELECT p.name FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
           WHERE rp.role_id = r.id ORDER BY p.name) AS permissions";
 
 // Role definitions are global. Only built-ins and roles bound in this organization
 // can be shown, and only human-applicable roles appear in the role list.
-const VISIBLE_ROLES_FROM: &str = "FROM roles r WHERE r.scope = 'organization'
+pub(super) const VISIBLE_ROLES_FROM: &str = "FROM roles r WHERE r.scope = 'organization'
     AND r.assignable_to IN ('user', 'all')
     AND (r.id IN ('keylo-console-org-admin', 'keylo-console-org-member')
          OR EXISTS (SELECT 1 FROM organization_role_bindings b

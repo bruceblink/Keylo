@@ -47,6 +47,7 @@ mod organization_policy;
 mod organization_receipt_routes;
 mod organization_role_changes;
 mod organization_role_input;
+mod organization_role_read;
 mod organization_role_routes;
 mod organization_routes;
 mod organization_store;
