@@ -37,12 +37,17 @@
 - 06.1 组织成员只读详情的 Console 配对提交为
   [`db580d67f852d576881327ecf05725859cf0902a`](https://github.com/bruceblink/Keylo-console/commit/db580d67f852d576881327ecf05725859cf0902a)。
   当时 Keylo 运行时代码和 OpenAPI 固定在 D4 的 `36c59b797f39cca26eb279b7a023eff2bc2af9fb`。
-- 06.1 全局账号只读列表和详情的当前配对提交为 Keylo
+- 06.1 全局账号只读列表和详情的配对提交为 Keylo
   [`4364cbf525f92fb49b67dc82d0ba393f42ecf913`](https://github.com/bruceblink/Keylo/commit/4364cbf525f92fb49b67dc82d0ba393f42ecf913)
   和 Console
   [`b6bd058802b2a01237ed73dfa459ba291274c5a6`](https://github.com/bruceblink/Keylo-console/commit/b6bd058802b2a01237ed73dfa459ba291274c5a6)。
-- 产品 OpenAPI `info.version` 固定为 `1.10.0`，规范版本为 `3.1.0`，共 79 个操作。
-  当前配对原始文件 SHA-256 为 `f20d5ad73d63d59827a128da4d85e316b8a6f31b1e5bddbd35240019ea07c59e`。
+- 06.1 全局账号启停的当前配对提交为 Keylo
+  [`82b7f4c5a9f0d00842623df412e944f69cbf4a4f`](https://github.com/bruceblink/Keylo/commit/82b7f4c5a9f0d00842623df412e944f69cbf4a4f)
+  和 Console
+  [`31752ffee58f60158de5f62961d35614dfa0acd7`](https://github.com/bruceblink/Keylo-console/commit/31752ffee58f60158de5f62961d35614dfa0acd7)。
+- 产品 OpenAPI `info.version` 固定为 `1.10.0`，规范版本为 `3.1.0`，共 80 个操作。
+  当前配对原始文件 SHA-256 为 `73e80cfcacc0fd6621ed98830ddf754f0e4f24105e52e395bcb9ca26d7bb6676`。
+  全局账号只读配对原始文件 SHA-256 为 `f20d5ad73d63d59827a128da4d85e316b8a6f31b1e5bddbd35240019ea07c59e`。
   D4 配对原始文件 SHA-256 为 `08e61b09bf86e634e85a3bd6ecfadcc487f40f250146ae8c8325c1a80c358b55`。
   D3 配对原始文件 SHA-256 为 `e24dc3565569357aa7619853ae7d8c517566e9cb758621747e914e73be9671f7`。
   后续保持版本号，每次验收后同步双仓提交和原始文件摘要。Console 直接使用 Rust API，不做旧接口映射。
@@ -52,9 +57,9 @@
 - D1 已验证平台和组织审计看板的计数、趋势、管理用户、模块排行及关键动态。
   同会话撤权、恢复和长组织名已有本机真实浏览器证据。
 - D2 已验证登录尝试采集、迁移、故障处理、真实登录及统计读取页面。
-- D3、D4 和 06.1 组织成员及全局账号只读详情已完成本机配对验收。
-  下一步继续 06.1，先厘清账号状态写入权限、强 ETag、最后管理员保护、
-  跨租户限制和审计要求，再实现并验收写入。
+- D3、D4 和 06.1 组织成员详情、全局账号查询及启停已完成本机配对验收。
+  下一步继续 06.1 角色，先核查现有组织角色和成员角色能力，明确范围与缺口，
+  再补齐详情和管理。部门与个人账户随后推进。
 
 ## 3. 线性实施顺序
 
@@ -184,7 +189,26 @@ Console 静态检查和构建通过，保留一条既有警告。单测 2029 通
 本机未安装 Gitleaks。
 
 新增权限迁移不可改写。回退须协调 Keylo 和 Console 两仓版本，并保留已落库的迁移。
-账号状态写入、角色、部门和个人账户仍待后续逐项实现与验收。
+
+#### 06.1 全局账号启用与停用
+
+写入要求当前有效内部员工同时持有 `platform.accounts.read` 和
+`platform.accounts.write`。后端检查强 ETag，保护最后一名平台或组织管理员，拒绝自停用。
+需要时完成二次验证，使用原操作 ID 重试。状态变更、审计和回执在同一事务提交。
+停用撤销旧会话和验证请求。重新启用后旧会话仍然失效。
+回退须协调两仓版本，保留已执行的迁移。回退不会恢复旧会话，也不会自动启用账号。
+新增权限迁移为 `20261227220000_add_console_platform_accounts_write.sql`。
+
+Rust 格式、严格 Clippy 和构建通过。库测试 482 通过、13 忽略，规格测试 59/59，
+浏览器测试准备的常规测试 6 通过、3 忽略。Docker PostgreSQL 17.12 的 55432
+和 Redis 8.6.2 的 56380 用于本机验收。账号状态集成测试 1/1，相关回归 13/13，
+覆盖并发、审计失败回滚、TOTP、锁冲突重试、跨租户拒绝和迁移重跑。
+
+Console 静态检查、构建和两项 E2E 入口的严格 TypeScript 检查通过，保留一条既有警告。
+单测 2035 通过、77 跳过，远端配对 89/89，组件测试 18/18，模拟请求 E2E 106/106。
+修正测试辅助类型后，账号相关 E2E 复验 7/7。真实 Chromium 安装、账号启停和目录撤权恢复
+3/3 通过，核验旧会话两次返回 401、新登录正常，以及回执和审计。1647 和 320 像素截图已核验。
+生产环境和 GitHub CI 未验收，本机未安装 Gitleaks。
 
 ### 07：联合交付
 
