@@ -212,6 +212,8 @@ mod session_contract;
 #[path = "support/keylo_console_spec/workbench_contract.rs"]
 mod workbench_contract;
 
+#[path = "support/keylo_console_spec/accounts_contract.rs"]
+mod accounts_contract;
 #[path = "support/keylo_console_spec/dashboard_contract.rs"]
 mod dashboard_contract;
 #[path = "support/keylo_console_spec/dashboard_health_contract.rs"]

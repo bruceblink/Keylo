@@ -1,3 +1,4 @@
+mod account_query;
 mod announcement_input;
 mod announcement_routes;
 mod announcement_store;
@@ -54,6 +55,8 @@ mod parameter_input;
 mod parameter_routes;
 mod parameter_store;
 mod parameter_write;
+mod platform_account_routes;
+mod platform_accounts;
 pub mod registry;
 mod routes;
 mod session_routes;

@@ -5,7 +5,7 @@ use super::{
     dashboard_health, dashboard_insights, dictionary_job_health, dictionary_job_routes,
     dictionary_routes, file_routes, installation, invitation_accept_routes, invitation_routes,
     login_statistics, organization_receipt_routes, organization_role_routes, organization_routes,
-    parameter_routes,
+    parameter_routes, platform_account_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench,
 };
@@ -165,6 +165,8 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         BusinessBoundary::PlatformAuditEvents => {
             on(filter, organization_receipt_routes::platform_audit_events)
         }
+        BusinessBoundary::PlatformAccountList => on(filter, platform_account_routes::list),
+        BusinessBoundary::PlatformAccountGet => on(filter, platform_account_routes::get),
         BusinessBoundary::PlatformDictionaryList => on(filter, dictionary_routes::platform_list),
         BusinessBoundary::PlatformDictionaryGet => on(filter, dictionary_routes::platform_get),
         BusinessBoundary::PlatformDictionaryCreate => {

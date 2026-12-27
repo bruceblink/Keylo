@@ -182,6 +182,8 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "getPlatformDashboardHealth"
             | "getOrganizationDashboardHealth"
             | "listPlatformAuditEvents"
+            | "listPlatformAccounts"
+            | "getPlatformAccount"
             | "listPlatformDictionaries"
             | "createPlatformDictionary"
             | "getPlatformDictionary"
@@ -231,6 +233,7 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                 .path
                 .replace("{organization_id}", "org-1")
                 .replace("{member_id}", "principal-1")
+                .replace("{user_id}", "user-1")
                 .replace("{code}", "colors")
                 .replace("{key}", "workbench.show_activity")
                 .replace("{announcement_id}", "announcement-1")

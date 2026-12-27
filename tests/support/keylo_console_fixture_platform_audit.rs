@@ -1,15 +1,62 @@
 //! Toggle one permission in an installed, isolated browser test database.
 
-use super::{
-    isolated_database, platform_audit_opt_in, required, validate_username, FIXTURE_LOCK,
-    PLATFORM_ADMIN,
-};
+use super::{isolated_database, required, validate_username, FIXTURE_LOCK, PLATFORM_ADMIN};
 use anyhow::{anyhow, ensure, Result};
 use keylo::db;
 use sqlx::{Postgres, Transaction};
 
-const PERMISSION_ID: &str = "keylo-console-platform-audit-read";
-const PERMISSION: &str = "platform.audit.read";
+#[derive(Clone, Copy)]
+enum Permission {
+    Audit,
+    Accounts,
+}
+
+impl Permission {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Audit => "keylo-console-platform-audit-read",
+            Self::Accounts => "keylo-console-platform-accounts-read",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Audit => "platform.audit.read",
+            Self::Accounts => "platform.accounts.read",
+        }
+    }
+
+    fn action_variable(self) -> &'static str {
+        match self {
+            Self::Audit => "KEYLO_E2E_PLATFORM_AUDIT_ACTION",
+            Self::Accounts => "KEYLO_E2E_PLATFORM_ACCOUNTS_ACTION",
+        }
+    }
+}
+
+fn opt_in(name: &str) -> Result<bool> {
+    match std::env::var_os(name) {
+        None => Ok(false),
+        Some(value) if value == "1" => Ok(true),
+        _ => Err(anyhow!("{name} must be unset or 1")),
+    }
+}
+
+fn permission() -> Result<Option<Permission>> {
+    match (
+        opt_in("KEYLO_E2E_PLATFORM_AUDIT")?,
+        opt_in("KEYLO_E2E_PLATFORM_ACCOUNTS")?,
+    ) {
+        (true, true) => Err(anyhow!("select only one platform permission scenario")),
+        (true, false) => Ok(Some(Permission::Audit)),
+        (false, true) => Ok(Some(Permission::Accounts)),
+        (false, false) => Ok(None),
+    }
+}
+
+pub(super) fn enabled() -> Result<bool> {
+    Ok(permission()?.is_some())
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Action {
@@ -28,7 +75,7 @@ impl Action {
 
 // Do not include connection options or query values in test diagnostics.
 fn checked<T>(result: std::result::Result<T, sqlx::Error>) -> Result<T> {
-    result.map_err(|_| anyhow!("isolated platform audit fixture database operation failed"))
+    result.map_err(|_| anyhow!("isolated platform permission fixture database operation failed"))
 }
 
 /// Check the installed administrator and synthetic platform identity before
@@ -105,6 +152,7 @@ async fn verify_role(
     tx: &mut Transaction<'_, Postgres>,
     user: &str,
     principal: &str,
+    target: Permission,
 ) -> Result<()> {
     let role: Option<String> = checked(
         sqlx::query_scalar(
@@ -118,8 +166,8 @@ async fn verify_role(
     ensure!(role.is_some(), "platform fixture role does not match");
     let permission: Option<String> = checked(
         sqlx::query_scalar("SELECT id FROM permissions WHERE id = $1 AND name = $2 FOR UPDATE")
-            .bind(PERMISSION_ID)
-            .bind(PERMISSION)
+            .bind(target.id())
+            .bind(target.name())
             .fetch_optional(&mut **tx)
             .await,
     )?;
@@ -151,31 +199,35 @@ async fn verify_role(
     Ok(())
 }
 
-async fn set_permission(tx: &mut Transaction<'_, Postgres>, action: Action) -> Result<()> {
+async fn set_permission(
+    tx: &mut Transaction<'_, Postgres>,
+    action: Action,
+    target: Permission,
+) -> Result<()> {
     let present: bool = checked(
         sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM role_permissions WHERE role_id = $1 AND permission_id = $2)",
         )
         .bind(PLATFORM_ADMIN)
-        .bind(PERMISSION_ID)
+        .bind(target.id())
         .fetch_one(&mut **tx)
         .await,
     )?;
     match action {
         Action::Revoke => {
-            ensure!(present, "platform audit permission was not bound");
+            ensure!(present, "platform permission was not bound");
             let result = checked(
                 sqlx::query(
                     "DELETE FROM role_permissions WHERE role_id = $1 AND permission_id = $2",
                 )
                 .bind(PLATFORM_ADMIN)
-                .bind(PERMISSION_ID)
+                .bind(target.id())
                 .execute(&mut **tx)
                 .await,
             )?;
             ensure!(
                 result.rows_affected() == 1,
-                "platform audit permission was not revoked"
+                "platform permission was not revoked"
             );
         }
         Action::Restore if !present => {
@@ -184,7 +236,7 @@ async fn set_permission(tx: &mut Transaction<'_, Postgres>, action: Action) -> R
                     "INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)",
                 )
                 .bind(PLATFORM_ADMIN)
-                .bind(PERMISSION_ID)
+                .bind(target.id())
                 .execute(&mut **tx)
                 .await,
             )?;
@@ -196,13 +248,10 @@ async fn set_permission(tx: &mut Transaction<'_, Postgres>, action: Action) -> R
 
 /// Require both the exact test name and an explicit matching action.
 pub(super) async fn run(action: Action) -> Result<()> {
+    let target = permission()?.ok_or_else(|| anyhow!("select a platform permission scenario"))?;
     ensure!(
-        platform_audit_opt_in()?,
-        "KEYLO_E2E_PLATFORM_AUDIT=1 is required"
-    );
-    ensure!(
-        required("KEYLO_E2E_PLATFORM_AUDIT_ACTION")? == action.name(),
-        "platform audit action does not match the requested test"
+        required(target.action_variable())? == action.name(),
+        "platform permission action does not match the requested test"
     );
     let url = required("TEST_DATABASE_URL")?;
     let database = isolated_database(&url)?;
@@ -241,8 +290,8 @@ pub(super) async fn run(action: Action) -> Result<()> {
             .await,
     )?;
     let (user, principal) = identities(&mut tx, &installed, &platform).await?;
-    verify_role(&mut tx, &user, &principal).await?;
-    set_permission(&mut tx, action).await?;
+    verify_role(&mut tx, &user, &principal, target).await?;
+    set_permission(&mut tx, action, target).await?;
     checked(tx.commit().await)?;
     pool.close().await;
     Ok(())

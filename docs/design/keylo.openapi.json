@@ -6,7 +6,7 @@
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
   "x-status": "implemented",
-  "x-implemented-operations": ["getBootstrap","install","getSession","login","logout","verifyLogin","verifyStepUp","selectOrganization","inviteMember","acceptInvitation","listOrganizationMembers","getOrganizationMember","listOrganizationRoles","getMemberRoles","replaceMemberRoles","listOrganizationAuditEvents","getOperation","listPlatformAuditEvents","listPlatformDictionaries","createPlatformDictionary","getPlatformDictionary","replacePlatformDictionary","listOrganizationDictionaries","createOrganizationDictionary","getOrganizationDictionary","replaceOrganizationDictionary","getPublicDictionary","getPublishedOrganizationDictionary","listPlatformParameters","getPlatformParameter","replacePlatformParameter","listOrganizationParameters","getOrganizationParameter","replaceOrganizationParameter","listPlatformAnnouncements","createPlatformAnnouncement","getPlatformAnnouncement","replacePlatformAnnouncement","setPlatformAnnouncementStatus","listOrganizationAnnouncements","createOrganizationAnnouncement","getOrganizationAnnouncement","replaceOrganizationAnnouncement","setOrganizationAnnouncementStatus","listPublishedAnnouncements","listPublishedOrganizationAnnouncements","getWorkbench","getOrganizationWorkbench","getOrganizationDashboardMetrics","getPlatformDashboardMetrics","getPlatformDashboardInsights","getOrganizationDashboardInsights","getPlatformDashboardLoginStatistics","getOrganizationDashboardLoginStatistics","getOrganizationDashboardDictionaryJobHealth","getOrganizationDashboardHealth","getPlatformDashboardHealth","listOrganizationFiles","createOrganizationFile","getOrganizationFile","downloadOrganizationFile","listOrganizationJobs","createOrganizationJob","getOrganizationJob","cancelOrganizationJob","downloadOrganizationJobResult","previewOrganizationDictionaryImport","getAnnouncementApprovalWorkflow","replaceAnnouncementApprovalDraft","publishAnnouncementApprovalWorkflow","deactivateAnnouncementApprovalWorkflow","listOrganizationApprovals","submitOrganizationApproval","getOrganizationApproval","decideOrganizationApproval","withdrawOrganizationApproval","executeOrganizationApproval"],
+  "x-implemented-operations": ["getBootstrap","install","getSession","login","logout","verifyLogin","verifyStepUp","selectOrganization","inviteMember","acceptInvitation","listOrganizationMembers","getOrganizationMember","listOrganizationRoles","getMemberRoles","replaceMemberRoles","listOrganizationAuditEvents","getOperation","listPlatformAuditEvents","listPlatformDictionaries","createPlatformDictionary","getPlatformDictionary","replacePlatformDictionary","listOrganizationDictionaries","createOrganizationDictionary","getOrganizationDictionary","replaceOrganizationDictionary","getPublicDictionary","getPublishedOrganizationDictionary","listPlatformParameters","getPlatformParameter","replacePlatformParameter","listOrganizationParameters","getOrganizationParameter","replaceOrganizationParameter","listPlatformAnnouncements","createPlatformAnnouncement","getPlatformAnnouncement","replacePlatformAnnouncement","setPlatformAnnouncementStatus","listOrganizationAnnouncements","createOrganizationAnnouncement","getOrganizationAnnouncement","replaceOrganizationAnnouncement","setOrganizationAnnouncementStatus","listPublishedAnnouncements","listPublishedOrganizationAnnouncements","getWorkbench","getOrganizationWorkbench","getOrganizationDashboardMetrics","getPlatformDashboardMetrics","getPlatformDashboardInsights","getOrganizationDashboardInsights","getPlatformDashboardLoginStatistics","getOrganizationDashboardLoginStatistics","getOrganizationDashboardDictionaryJobHealth","getOrganizationDashboardHealth","getPlatformDashboardHealth","listOrganizationFiles","createOrganizationFile","getOrganizationFile","downloadOrganizationFile","listOrganizationJobs","createOrganizationJob","getOrganizationJob","cancelOrganizationJob","downloadOrganizationJobResult","previewOrganizationDictionaryImport","getAnnouncementApprovalWorkflow","replaceAnnouncementApprovalDraft","publishAnnouncementApprovalWorkflow","deactivateAnnouncementApprovalWorkflow","listOrganizationApprovals","submitOrganizationApproval","getOrganizationApproval","decideOrganizationApproval","withdrawOrganizationApproval","executeOrganizationApproval","listPlatformAccounts","getPlatformAccount"],
   "servers": [{ "url": "/api/v1" }],
   "paths": {
     "/organizations/{organization_id}/approval-workflows/announcement-publication":{"parameters":[{"$ref":"#/components/parameters/OrganizationId"}],"get":{"operationId":"getAnnouncementApprovalWorkflow","summary":"读取组织公告审批流程","tags":["审批"],"x-access-scope":"organization","x-required-permission":"organization.approvals.manage","security":[{"sessionCookie":[]}],"description":"","responses":{"200":{"description":"操作结果","headers":{"ETag":{"required":true,"schema":{"type":"string","pattern":"^\"[0-9a-f]{64}\"$"}}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApprovalWorkflow"},"example":{"revision":0}}}},"400":{"$ref":"#/components/responses/InvalidInput"},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/Unavailable"}}}},
@@ -342,6 +342,177 @@
           "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
         }
       } },
+    "/platform/accounts": {
+      "get": {
+        "operationId": "listPlatformAccounts",
+        "summary": "查询平台账号",
+        "tags": [
+          "平台账号"
+        ],
+        "x-access-scope": "platform",
+        "x-required-permission": "platform.accounts.read",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "仅在 standalone-admin 或 saas-platform 模式且启用 organization-management 和 resources 模块时提供。仅限当前有效内部员工。跨组织读取 users，不代表账号可以登录。按 username、id 排序。q 先拒绝控制字符，再去除两端空白，按用户名不区分大小写字面子串或用户 ID 精确匹配。筛选条件取交集。未知或重复参数返回 400。同一事务读取，数据库查询超时或依赖失败返回 503。",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "先拒绝控制字符，再去除两端空白。结果为 1–128 个字符。",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "x-no-control-characters": true,
+              "x-trim-before-validation": true
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "按 users.active 筛选。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "disabled"
+              ]
+            }
+          },
+          {
+            "name": "user_class",
+            "in": "query",
+            "required": false,
+            "description": "按账号类别筛选。",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "internal_employee",
+                "external_customer"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "平台账号读取结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAccountPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "user-1",
+                      "name": "alice",
+                      "user_class": "internal_employee",
+                      "status": "active"
+                    }
+                  ],
+                  "pagination": {
+                    "page": 1,
+                    "page_size": 20,
+                    "total": 1,
+                    "total_pages": 1
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/platform/accounts/{user_id}": {
+      "parameters": [
+        {
+          "name": "user_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPlatformAccount",
+        "summary": "读取平台账号",
+        "tags": [
+          "平台账号"
+        ],
+        "x-access-scope": "platform",
+        "x-required-permission": "platform.accounts.read",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "description": "仅在 standalone-admin 或 saas-platform 模式且启用 organization-management 和 resources 模块时提供。仅限当前有效内部员工。无查询参数。账号不存在返回 404。状态仅反映 users.active。同一事务读取，数据库查询超时或依赖失败返回 503。",
+        "responses": {
+          "200": {
+            "description": "平台账号读取结果",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAccount"
+                },
+                "example": {
+                  "id": "user-1",
+                  "name": "alice",
+                  "user_class": "internal_employee",
+                  "status": "active"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidInput"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
     "/platform/dictionaries": {
       "get": {
         "operationId": "listPlatformDictionaries", "summary": "查询平台字典", "tags": ["字典"], "x-access-scope": "platform", "x-required-permission": "platform.dictionaries.read", "security": [{ "sessionCookie": [] }], "description": "按 code 稳定排序。仅接受 page 和 page_size，重复或未知参数返回 400。", "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PageSize" }],
@@ -600,11 +771,11 @@
         "organization_id": { "type": "string", "minLength": 1, "x-utf8-byte-length": { "max": 255 }, "x-no-surrounding-whitespace": true }
       } },
       "Session": { "type": "object", "required": ["user", "organizations", "permissions", "platform_permissions", "csrf_token"], "properties": {
-        "user": { "$ref": "#/components/schemas/User" }, "organizations": { "type": "array", "items": { "$ref": "#/components/schemas/Organization" } }, "active_organization_id": { "type": "string", "minLength": 1 }, "permissions": { "type": "array", "items": { "type": "string" } }, "platform_permissions": { "type": "array", "items": { "type": "string" }, "description": "独立平台权限。组织权限不包含这些权限。" },
+        "user": { "$ref": "#/components/schemas/User" }, "organizations": { "type": "array", "items": { "$ref": "#/components/schemas/Organization" } }, "active_organization_id": { "type": "string", "minLength": 1 }, "permissions": { "type": "array", "items": { "type": "string" } }, "platform_permissions": { "type": "array", "items": { "$ref": "#/components/schemas/PlatformPermission" }, "description": "独立平台权限。组织权限不包含这些权限。" },
         "csrf_token": { "type": "string", "minLength": 1 }
       } },
       "SelectedSession": { "type": "object", "required": ["user", "organizations", "active_organization_id", "permissions", "platform_permissions", "csrf_token"], "properties": {
-        "user": { "$ref": "#/components/schemas/User" }, "organizations": { "type": "array", "items": { "$ref": "#/components/schemas/Organization" } }, "active_organization_id": { "type": "string", "minLength": 1 }, "permissions": { "type": "array", "items": { "type": "string" } }, "platform_permissions": { "type": "array", "items": { "type": "string" }, "description": "独立平台权限。组织切换不会授予平台权限。" },
+        "user": { "$ref": "#/components/schemas/User" }, "organizations": { "type": "array", "items": { "$ref": "#/components/schemas/Organization" } }, "active_organization_id": { "type": "string", "minLength": 1 }, "permissions": { "type": "array", "items": { "type": "string" } }, "platform_permissions": { "type": "array", "items": { "$ref": "#/components/schemas/PlatformPermission" }, "description": "独立平台权限。组织切换不会授予平台权限。" },
         "csrf_token": { "type": "string", "minLength": 1 }
       } },
       "OrganizationJobId": {"type":"string","format":"uuid","x-lowercase-hyphenated-uuid":true},
@@ -658,6 +829,9 @@
         "page": { "type": "integer", "minimum": 1 }, "page_size": { "type": "integer", "minimum": 1, "maximum": 100 },
         "total": { "type": "integer", "minimum": 0 }, "total_pages": { "type": "integer", "minimum": 0 }
       } },
+      "PlatformPermission": {"type":"string","enum":["platform.audit.read","platform.login_statistics.read","platform.dictionaries.read","platform.dictionaries.write","platform.parameters.read","platform.parameters.write","platform.announcements.read","platform.announcements.write","platform.announcements.publish","platform.accounts.read"]},
+      "PlatformAccount": {"type":"object","additionalProperties":false,"required":["id","name","user_class","status"],"properties":{"id":{"type":"string","minLength":1,"description":"users.id"},"name":{"type":"string","minLength":1,"description":"users.username"},"user_class":{"type":"string","enum":["internal_employee","external_customer"]},"status":{"type":"string","enum":["active","disabled"],"description":"仅表示 users.active，不表示登录可用性。"}}},
+      "PlatformAccountPage": {"type":"object","additionalProperties":false,"required":["items","pagination"],"properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/PlatformAccount"}},"pagination":{"$ref":"#/components/schemas/Pagination"}}},
       "Member": { "type": "object", "additionalProperties": false, "required": ["id", "user_id", "name", "status"], "properties": {
         "id": { "type": "string", "minLength": 1, "description": "本组织成员的 principal_id。" }, "user_id": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1, "description": "用户的 username。" }, "status": { "type": "string", "enum": ["active", "disabled"] }
       } },

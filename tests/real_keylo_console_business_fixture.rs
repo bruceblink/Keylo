@@ -54,11 +54,7 @@ fn audit_reader_opt_in() -> Result<bool> {
 }
 
 fn platform_audit_opt_in() -> Result<bool> {
-    match std::env::var_os("KEYLO_E2E_PLATFORM_AUDIT") {
-        None => Ok(false),
-        Some(value) if value == "1" => Ok(true),
-        _ => Err(anyhow!("KEYLO_E2E_PLATFORM_AUDIT must be unset or 1")),
-    }
+    platform_audit::enabled()
 }
 
 fn login_reader_opt_in() -> Result<bool> {

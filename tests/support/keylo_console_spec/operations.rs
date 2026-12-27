@@ -77,9 +77,25 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "decideOrganizationApproval",
     "withdrawOrganizationApproval",
     "executeOrganizationApproval",
+    "listPlatformAccounts",
+    "getPlatformAccount",
 ];
 
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
+    (
+        "/platform/accounts",
+        "get",
+        "listPlatformAccounts",
+        "platform",
+        "platform.accounts.read",
+    ),
+    (
+        "/platform/accounts/{user_id}",
+        "get",
+        "getPlatformAccount",
+        "platform",
+        "platform.accounts.read",
+    ),
     (
         "/organizations/{organization_id}/approval-workflows/announcement-publication",
         "get",
