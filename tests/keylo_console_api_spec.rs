@@ -28,6 +28,17 @@ fn check_references(spec: &Value, node: &Value) {
 // 规格示例只使用这些 JSON Schema 约束。扩展规格时同步扩展检查。
 fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
     let schema = resolve(spec, schema);
+    if schema["not"]
+        .as_object()
+        .is_some_and(|_| matches_schema(spec, &schema["not"], value))
+        || schema["allOf"].as_array().is_some_and(|variants| {
+            !variants
+                .iter()
+                .all(|variant| matches_schema(spec, variant, value))
+        })
+    {
+        return false;
+    }
     if let Some(variants) = schema["oneOf"].as_array() {
         return variants
             .iter()
@@ -214,6 +225,8 @@ mod workbench_contract;
 
 #[path = "support/keylo_console_spec/accounts_contract.rs"]
 mod accounts_contract;
+#[path = "support/keylo_console_spec/accounts_status_contract.rs"]
+mod accounts_status_contract;
 #[path = "support/keylo_console_spec/dashboard_contract.rs"]
 mod dashboard_contract;
 #[path = "support/keylo_console_spec/dashboard_health_contract.rs"]
@@ -236,7 +249,10 @@ fn product_operations_have_one_route_and_explicit_access() {
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));
     check_references(&spec, &spec);
     let mut ids = BTreeSet::new();
-    for &(path, method, id, scope, permission) in operations::OPERATIONS {
+    for &(path, method, id, scope, permission) in operations::OPERATIONS
+        .iter()
+        .chain(accounts_status_contract::OPERATIONS)
+    {
         let operation = &spec["paths"][path][method];
         assert_eq!(operation["operationId"], id);
         assert!(ids.insert(id));

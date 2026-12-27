@@ -1,7 +1,13 @@
 //! Read the global human account directory directly from users.
 
 use super::{account_query::AccountQuery, organization_pagination::PageResult};
+use axum::{
+    http::{header, HeaderValue},
+    response::{IntoResponse, Response},
+    Json,
+};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Postgres, Transaction};
 
 #[derive(FromRow, Serialize)]
@@ -10,6 +16,34 @@ pub(super) struct PlatformAccount {
     name: String,
     user_class: String,
     status: String,
+    #[serde(skip)]
+    browser_auth_version: i64,
+}
+
+impl PlatformAccount {
+    pub fn response(self) -> Response {
+        let etag = self.etag();
+        let mut response = Json(self).into_response();
+        response.headers_mut().insert(
+            header::ETAG,
+            HeaderValue::from_str(&etag).expect("SHA-256 ETag"),
+        );
+        response
+    }
+
+    /// Include the authentication version so disabling and enabling cannot reuse an old ETag.
+    pub fn etag(&self) -> String {
+        let bytes = serde_json::to_vec(&(
+            "platform.account",
+            &self.id,
+            &self.name,
+            &self.user_class,
+            &self.status,
+            self.browser_auth_version,
+        ))
+        .expect("account identity serializes");
+        format!("\"{}\"", hex::encode(Sha256::digest(bytes)))
+    }
 }
 
 // strpos treats SQL wildcard characters as literal input.
@@ -17,7 +51,7 @@ const FILTER: &str =
     " WHERE ($1::text IS NULL OR id = $1 OR strpos(lower(username), lower($1)) > 0)
     AND ($2::text IS NULL OR active = ($2 = 'active'))
     AND ($3::text IS NULL OR user_class = $3)";
-const SELECT: &str = "SELECT id, username AS name, user_class,
+const SELECT: &str = "SELECT id, username AS name, user_class, browser_auth_version,
     CASE WHEN active THEN 'active' ELSE 'disabled' END AS status FROM users";
 
 async fn set_read_timeout(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
@@ -65,3 +99,7 @@ pub(super) async fn get(
         .fetch_optional(&mut **tx)
         .await
 }
+
+#[cfg(test)]
+#[path = "platform_accounts_tests.rs"]
+mod tests;

@@ -19,3 +19,13 @@ fn activity_requires_current_read_permission_for_each_scope() {
     assert!(!platform.contains(&"member.roles.replace"));
     assert!(!platform.contains(&"dictionary.create"));
 }
+
+#[test]
+fn account_activity_requires_platform_account_read() {
+    let permissions = vec!["platform.accounts.read".into()];
+    let platform = allowed_actions(BusinessScope::Platform, &permissions);
+    assert!(platform.contains(&"account.enable"));
+    assert!(platform.contains(&"account.disable"));
+    assert!(allowed_actions(BusinessScope::Organization("org"), &permissions).is_empty());
+    assert!(allowed_actions(BusinessScope::Platform, &[]).is_empty());
+}

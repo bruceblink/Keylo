@@ -110,7 +110,7 @@ struct AdminCandidate {
 }
 
 /// Count only active administrators who can enter the current console login flow.
-async fn effective_admins(
+pub(super) async fn effective_admins(
     tx: &mut Transaction<'_, Postgres>,
     organization: &str,
     actor: &str,

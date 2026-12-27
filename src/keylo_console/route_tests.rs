@@ -184,6 +184,7 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "listPlatformAuditEvents"
             | "listPlatformAccounts"
             | "getPlatformAccount"
+            | "replacePlatformAccountStatus"
             | "listPlatformDictionaries"
             | "createPlatformDictionary"
             | "getPlatformDictionary"

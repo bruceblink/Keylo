@@ -6,7 +6,7 @@
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
   "x-status": "implemented",
-  "x-implemented-operations": ["getBootstrap","install","getSession","login","logout","verifyLogin","verifyStepUp","selectOrganization","inviteMember","acceptInvitation","listOrganizationMembers","getOrganizationMember","listOrganizationRoles","getMemberRoles","replaceMemberRoles","listOrganizationAuditEvents","getOperation","listPlatformAuditEvents","listPlatformDictionaries","createPlatformDictionary","getPlatformDictionary","replacePlatformDictionary","listOrganizationDictionaries","createOrganizationDictionary","getOrganizationDictionary","replaceOrganizationDictionary","getPublicDictionary","getPublishedOrganizationDictionary","listPlatformParameters","getPlatformParameter","replacePlatformParameter","listOrganizationParameters","getOrganizationParameter","replaceOrganizationParameter","listPlatformAnnouncements","createPlatformAnnouncement","getPlatformAnnouncement","replacePlatformAnnouncement","setPlatformAnnouncementStatus","listOrganizationAnnouncements","createOrganizationAnnouncement","getOrganizationAnnouncement","replaceOrganizationAnnouncement","setOrganizationAnnouncementStatus","listPublishedAnnouncements","listPublishedOrganizationAnnouncements","getWorkbench","getOrganizationWorkbench","getOrganizationDashboardMetrics","getPlatformDashboardMetrics","getPlatformDashboardInsights","getOrganizationDashboardInsights","getPlatformDashboardLoginStatistics","getOrganizationDashboardLoginStatistics","getOrganizationDashboardDictionaryJobHealth","getOrganizationDashboardHealth","getPlatformDashboardHealth","listOrganizationFiles","createOrganizationFile","getOrganizationFile","downloadOrganizationFile","listOrganizationJobs","createOrganizationJob","getOrganizationJob","cancelOrganizationJob","downloadOrganizationJobResult","previewOrganizationDictionaryImport","getAnnouncementApprovalWorkflow","replaceAnnouncementApprovalDraft","publishAnnouncementApprovalWorkflow","deactivateAnnouncementApprovalWorkflow","listOrganizationApprovals","submitOrganizationApproval","getOrganizationApproval","decideOrganizationApproval","withdrawOrganizationApproval","executeOrganizationApproval","listPlatformAccounts","getPlatformAccount"],
+  "x-implemented-operations": ["getBootstrap","install","getSession","login","logout","verifyLogin","verifyStepUp","selectOrganization","inviteMember","acceptInvitation","listOrganizationMembers","getOrganizationMember","listOrganizationRoles","getMemberRoles","replaceMemberRoles","listOrganizationAuditEvents","getOperation","listPlatformAuditEvents","listPlatformDictionaries","createPlatformDictionary","getPlatformDictionary","replacePlatformDictionary","listOrganizationDictionaries","createOrganizationDictionary","getOrganizationDictionary","replaceOrganizationDictionary","getPublicDictionary","getPublishedOrganizationDictionary","listPlatformParameters","getPlatformParameter","replacePlatformParameter","listOrganizationParameters","getOrganizationParameter","replaceOrganizationParameter","listPlatformAnnouncements","createPlatformAnnouncement","getPlatformAnnouncement","replacePlatformAnnouncement","setPlatformAnnouncementStatus","listOrganizationAnnouncements","createOrganizationAnnouncement","getOrganizationAnnouncement","replaceOrganizationAnnouncement","setOrganizationAnnouncementStatus","listPublishedAnnouncements","listPublishedOrganizationAnnouncements","getWorkbench","getOrganizationWorkbench","getOrganizationDashboardMetrics","getPlatformDashboardMetrics","getPlatformDashboardInsights","getOrganizationDashboardInsights","getPlatformDashboardLoginStatistics","getOrganizationDashboardLoginStatistics","getOrganizationDashboardDictionaryJobHealth","getOrganizationDashboardHealth","getPlatformDashboardHealth","listOrganizationFiles","createOrganizationFile","getOrganizationFile","downloadOrganizationFile","listOrganizationJobs","createOrganizationJob","getOrganizationJob","cancelOrganizationJob","downloadOrganizationJobResult","previewOrganizationDictionaryImport","getAnnouncementApprovalWorkflow","replaceAnnouncementApprovalDraft","publishAnnouncementApprovalWorkflow","deactivateAnnouncementApprovalWorkflow","listOrganizationApprovals","submitOrganizationApproval","getOrganizationApproval","decideOrganizationApproval","withdrawOrganizationApproval","executeOrganizationApproval","listPlatformAccounts","getPlatformAccount","replacePlatformAccountStatus"],
   "servers": [{ "url": "/api/v1" }],
   "paths": {
     "/organizations/{organization_id}/approval-workflows/announcement-publication":{"parameters":[{"$ref":"#/components/parameters/OrganizationId"}],"get":{"operationId":"getAnnouncementApprovalWorkflow","summary":"读取组织公告审批流程","tags":["审批"],"x-access-scope":"organization","x-required-permission":"organization.approvals.manage","security":[{"sessionCookie":[]}],"description":"","responses":{"200":{"description":"操作结果","headers":{"ETag":{"required":true,"schema":{"type":"string","pattern":"^\"[0-9a-f]{64}\"$"}}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ApprovalWorkflow"},"example":{"revision":0}}}},"400":{"$ref":"#/components/responses/InvalidInput"},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"404":{"$ref":"#/components/responses/NotFound"},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/Unavailable"}}}},
@@ -457,7 +457,8 @@
           "required": true,
           "schema": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "x-no-control-characters": true
           }
         }
       ],
@@ -474,10 +475,11 @@
             "sessionCookie": []
           }
         ],
-        "description": "仅在 standalone-admin 或 saas-platform 模式且启用 organization-management 和 resources 模块时提供。仅限当前有效内部员工。无查询参数。账号不存在返回 404。状态仅反映 users.active。同一事务读取，数据库查询超时或依赖失败返回 503。",
+        "description": "仅在 standalone-admin 或 saas-platform 模式且启用 organization-management 和 resources 模块时提供。仅限当前有效内部员工。无查询参数。账号不存在返回 404。状态仅反映 users.active。返回覆盖账号字段和浏览器认证版本的强 ETag。同一事务读取，数据库查询超时或依赖失败返回 503。",
         "responses": {
           "200": {
             "description": "平台账号读取结果",
+            "headers": { "ETag": { "required": true, "schema": { "type": "string", "pattern": "^\"[0-9a-f]{64}\"$" } } },
             "content": {
               "application/json": {
                 "schema": {
@@ -513,6 +515,26 @@
         }
       }
     },
+    "/platform/accounts/{user_id}/status": {
+      "parameters": [{ "name": "user_id", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "x-no-control-characters": true } }],
+      "put": {
+        "operationId": "replacePlatformAccountStatus", "summary": "更新平台账号状态", "tags": ["平台账号"],
+        "x-access-scope": "platform", "x-required-permission": "platform.accounts.write",
+        "x-additional-required-permissions": ["platform.accounts.read"],
+        "security": [{ "sessionCookie": [], "csrfToken": [] }],
+        "description": "仅有效内部员工同时持有平台账号读写权限时可修改全局账号状态。拒绝查询参数和自停用。使用详情的强 ETag、操作 ID 和浏览器防伪令牌。需要二次验证时使用原请求和证明重试。停用撤销已有会话和验证请求，重新启用后旧会话仍然失效。保留最后一名可登录管理员。成功时状态、审计和回执在同一事务保存。审计动作是 account.enable 或 account.disable，目标类型是 account。",
+        "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "$ref": "#/components/parameters/StepUpProof" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PlatformAccountStatusUpdate" }, "example": { "status": "disabled" } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/PlatformAccountDetail" },
+          "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "$ref": "#/components/responses/PlatformAccountConflict" }, "410": { "$ref": "#/components/responses/Expired" },
+          "412": { "$ref": "#/components/responses/PreconditionFailed" }, "428": { "$ref": "#/components/responses/PreconditionRequired" },
+          "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
     "/platform/dictionaries": {
       "get": {
         "operationId": "listPlatformDictionaries", "summary": "查询平台字典", "tags": ["字典"], "x-access-scope": "platform", "x-required-permission": "platform.dictionaries.read", "security": [{ "sessionCookie": [] }], "description": "按 code 稳定排序。仅接受 page 和 page_size，重复或未知参数返回 400。", "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PageSize" }],
@@ -537,7 +559,7 @@
     "/operations/{operation_id}": {
       "parameters": [{ "$ref": "#/components/parameters/OperationId" }],
       "get": {
-        "operationId": "getOperation", "summary": "查询业务操作回执", "tags": ["审计与回执"], "x-access-scope": "operation", "security": [{ "sessionCookie": [] }], "description": "按当前主体、组织和原操作权限重新核验回执访问。",
+        "operationId": "getOperation", "summary": "查询业务操作回执", "tags": ["审计与回执"], "x-access-scope": "operation", "security": [{ "sessionCookie": [] }], "description": "按当前主体、组织和原操作权限重新核验回执访问。平台账号状态回执还要求当前持有 platform.accounts.read 和 platform.accounts.write。",
         "responses": {
           "200": { "description": "操作回执", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Operation" }, "example": { "operation_id": "0195b4e2-0000-7000-8000-000000000001", "status": "completed", "resource_id": "member-1", "audit_event_id": "event-1" } } } }, "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" },
           "410": { "$ref": "#/components/responses/Expired" }, "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
@@ -597,6 +619,21 @@
         "transition": { "value": { "code": "invalid_transition", "message": "公告状态不允许此操作。", "request_id": "req-1" } }, "expired": { "value": { "code": "announcement_expired", "message": "公告已过期。", "request_id": "req-2" } },
         "keyConflict": { "value": { "code": "idempotency_conflict", "message": "操作 ID 已用于其他请求。", "request_id": "req-3" } }
       } } } },
+      "PlatformAccountDetail": {
+        "description": "平台账号详情。强 ETag 覆盖账号字段和浏览器认证版本。",
+        "headers": { "ETag": { "required": true, "schema": { "type": "string", "pattern": "^\"[0-9a-f]{64}\"$" } } },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PlatformAccount" }, "example": { "id": "user-1", "name": "alice", "user_class": "internal_employee", "status": "disabled" } } }
+      },
+      "PlatformAccountConflict": {
+        "description": "自停用、最后管理员保护、状态变化无效或操作 ID 冲突",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "examples": {
+          "selfDisable": { "value": { "code": "self_disable_forbidden", "message": "不能停用当前账号。", "request_id": "req-1" } },
+          "lastAdmin": { "value": { "code": "last_admin", "message": "必须保留至少一名可登录的组织管理员。", "request_id": "req-2" } },
+          "lastPlatformAdmin": { "value": { "code": "last_platform_admin", "message": "必须保留至少一名可登录的平台管理员。", "request_id": "req-3" } },
+          "transition": { "value": { "code": "invalid_transition", "message": "账号已处于目标状态。", "request_id": "req-4" } },
+          "keyConflict": { "value": { "code": "idempotency_conflict", "message": "操作 ID 已用于其他请求。", "request_id": "req-5" } }
+        } } }
+      },
       "ParameterDetail": { "description": "参数详情。强 ETag 包含范围、key、平台版本和适用的组织版本。", "headers": { "ETag": { "required": true, "schema": { "type": "string", "pattern": "^\"[0-9a-f]{64}\"$" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Parameter" }, "example": { "key": "workbench.announcement_limit", "value_type": "integer", "value": 5, "default_value": 5, "overridable": true, "overridden": false } } } },
       "ParameterPage": { "description": "按 key 稳定排序的参数分页", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ParameterPage" }, "example": { "items": [{ "key": "workbench.announcement_limit", "value_type": "integer", "value": 5, "default_value": 5, "overridable": true, "overridden": false }], "pagination": { "page": 1, "page_size": 1, "total": 3, "total_pages": 3 } } } } },
       "ParameterConflict": { "description": "操作 ID 冲突或组织覆盖已禁用", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "examples": { "overrideDisabled": { "value": { "code": "override_disabled", "message": "平台已禁用组织覆盖。", "request_id": "req-1" } }, "keyConflict": { "value": { "code": "idempotency_conflict", "message": "操作 ID 已用于其他请求。", "request_id": "req-2" } } } } } },
@@ -650,13 +687,25 @@
         "observed_at": { "type": "string", "format": "date-time" }, "window_start": { "type": "string", "format": "date-time" }, "previous_start": { "type": "string", "format": "date-time" }, "current": { "$ref": "#/components/schemas/DashboardAuditCounts" }, "previous": { "$ref": "#/components/schemas/DashboardAuditCounts" },
         "buckets": { "type": "array", "minItems": 7, "maxItems": 30, "description": "本期7/30日或13周，每个分桶附同序上期计数。上期结束等于本期开始，本期结束等于observed_at。", "items": { "$ref": "#/components/schemas/DashboardAuditBucket" } }
       } },
-      "DashboardModule": {"type":"string","enum":["approval_workflows","approvals","announcements","dictionaries","files","invitations","jobs","members","parameters","other"]},
+      "DashboardModule": {"type":"string","enum":["accounts","approval_workflows","approvals","announcements","dictionaries","files","invitations","jobs","members","parameters","other"]},
       "DashboardManagementUsers": {"type":"object","additionalProperties":false,"required":["current","previous"],"properties":{"current":{"type":"integer","minimum":0},"previous":{"type":"integer","minimum":0}}},
       "DashboardModuleCount": {"type":"object","additionalProperties":false,"required":["module","count"],"properties":{"module":{"$ref":"#/components/schemas/DashboardModule"},"count":{"type":"integer","minimum":1}}},
       "DashboardModules": {"type":"object","additionalProperties":false,"required":["total","top"],"properties":{"total":{"type":"integer","minimum":0},"top":{"type":"array","maxItems":5,"items":{"$ref":"#/components/schemas/DashboardModuleCount"}}}},
-      "DashboardInsightEvent": {"type":"object","additionalProperties":false,"required":["id","action","module","result","occurred_at"],"properties":{"id":{"type":"string","minLength":1},"action":{"type":"string","enum":["approval.workflow.draft","approval.workflow.publish","approval.workflow.deactivate","approval.submit","approval.approve","approval.reject","approval.withdraw","approval.expire","approval.execute","announcement.create","announcement.replace","announcement.publish","announcement.withdraw","announcement.reopen","announcement.archive","dictionary.create","dictionary.replace","dictionary.import","file.create","invitation.create","job.create","job.cancel","member.roles.replace","parameter.replace","parameter.reset"]},"module":{"$ref":"#/components/schemas/DashboardModule"},"result":{"type":"string","enum":["success","failed","denied"]},"occurred_at":{"$ref":"#/components/schemas/UtcTimestamp"}}},
+      "DashboardInsightEvent": {"type":"object","additionalProperties":false,"required":["id","action","module","result","occurred_at"],"properties":{"id":{"type":"string","minLength":1},"action":{"type":"string","enum":["account.enable","account.disable","approval.workflow.draft","approval.workflow.publish","approval.workflow.deactivate","approval.submit","approval.approve","approval.reject","approval.withdraw","approval.expire","approval.execute","announcement.create","announcement.replace","announcement.publish","announcement.withdraw","announcement.reopen","announcement.archive","dictionary.create","dictionary.replace","dictionary.import","file.create","invitation.create","job.create","job.cancel","member.roles.replace","parameter.replace","parameter.reset"]},"module":{"$ref":"#/components/schemas/DashboardModule"},"result":{"type":"string","enum":["success","failed","denied"]},"occurred_at":{"$ref":"#/components/schemas/UtcTimestamp"}}},
+      "OrganizationDashboardInsightEvent": {
+        "allOf": [
+          { "$ref": "#/components/schemas/DashboardInsightEvent" },
+          { "properties": { "action": { "not": { "enum": ["account.enable", "account.disable"] } }, "module": { "not": { "const": "accounts" } } } }
+        ]
+      },
+      "OrganizationDashboardModules": {
+        "allOf": [
+          { "$ref": "#/components/schemas/DashboardModules" },
+          { "properties": { "top": { "type": "array", "items": { "properties": { "module": { "not": { "const": "accounts" } } } } } } }
+        ]
+      },
       "PlatformDashboardInsights": {"type":"object","additionalProperties":false,"required":["scope","range","status","basis","coverage","observed_at","window_start","previous_start","management_users","modules","recent"],"properties":{"scope":{"const":"platform"},"range":{"type":"string","enum":["7d","30d","13w"]},"status":{"const":"available"},"basis":{"const":"recorded_audit_events"},"coverage":{"const":"unknown"},"observed_at":{"$ref":"#/components/schemas/UtcTimestamp"},"window_start":{"$ref":"#/components/schemas/UtcTimestamp"},"previous_start":{"$ref":"#/components/schemas/UtcTimestamp"},"management_users":{"$ref":"#/components/schemas/DashboardManagementUsers"},"modules":{"$ref":"#/components/schemas/DashboardModules"},"recent":{"type":"array","maxItems":10,"items":{"$ref":"#/components/schemas/DashboardInsightEvent"}}}},
-      "OrganizationDashboardInsights": {"type":"object","additionalProperties":false,"required":["scope","organization_id","range","status","basis","coverage","observed_at","window_start","previous_start","management_users","modules","recent"],"properties":{"scope":{"const":"organization"},"organization_id":{"type":"string","minLength":1},"range":{"type":"string","enum":["7d","30d","13w"]},"status":{"const":"available"},"basis":{"const":"recorded_audit_events"},"coverage":{"const":"unknown"},"observed_at":{"$ref":"#/components/schemas/UtcTimestamp"},"window_start":{"$ref":"#/components/schemas/UtcTimestamp"},"previous_start":{"$ref":"#/components/schemas/UtcTimestamp"},"management_users":{"$ref":"#/components/schemas/DashboardManagementUsers"},"modules":{"$ref":"#/components/schemas/DashboardModules"},"recent":{"type":"array","maxItems":10,"items":{"$ref":"#/components/schemas/DashboardInsightEvent"}}}},
+      "OrganizationDashboardInsights": {"type":"object","additionalProperties":false,"required":["scope","organization_id","range","status","basis","coverage","observed_at","window_start","previous_start","management_users","modules","recent"],"properties":{"scope":{"const":"organization"},"organization_id":{"type":"string","minLength":1},"range":{"type":"string","enum":["7d","30d","13w"]},"status":{"const":"available"},"basis":{"const":"recorded_audit_events"},"coverage":{"const":"unknown"},"observed_at":{"$ref":"#/components/schemas/UtcTimestamp"},"window_start":{"$ref":"#/components/schemas/UtcTimestamp"},"previous_start":{"$ref":"#/components/schemas/UtcTimestamp"},"management_users":{"$ref":"#/components/schemas/DashboardManagementUsers"},"modules":{"$ref":"#/components/schemas/OrganizationDashboardModules"},"recent":{"type":"array","maxItems":10,"items":{"$ref":"#/components/schemas/OrganizationDashboardInsightEvent"}}}},
       "LoginDeviceCounts": {"type":"object","additionalProperties":false,"required":["desktop","mobile","tablet","unknown"],"properties":{"desktop":{"type":"integer","minimum":0},"mobile":{"type":"integer","minimum":0},"tablet":{"type":"integer","minimum":0},"unknown":{"type":"integer","minimum":0}}},
       "PlatformLoginStatisticsPeriod": {"type":"object","additionalProperties":false,"required":["attempts","successful","failed","locked","unavailable","success_rate","distinct_users","devices"],"properties":{"attempts":{"type":"integer","minimum":1},"successful":{"type":"integer","minimum":0},"failed":{"type":"integer","minimum":0},"locked":{"type":"integer","minimum":0},"unavailable":{"type":"integer","minimum":0},"success_rate":{"type":"number","minimum":0,"maximum":1},"distinct_users":{"type":"integer","minimum":0},"devices":{"$ref":"#/components/schemas/LoginDeviceCounts"}}},
       "OrganizationLoginStatisticsPeriod": {"type":"object","additionalProperties":false,"required":["successful","distinct_users","devices"],"properties":{"successful":{"type":"integer","minimum":1},"distinct_users":{"type":"integer","minimum":0},"devices":{"$ref":"#/components/schemas/LoginDeviceCounts"}}},
@@ -673,12 +722,18 @@
         "parameters": { "$ref": "#/components/schemas/WorkbenchCount" }, "announcements": { "$ref": "#/components/schemas/WorkbenchCount" } } },
       "PlatformWorkbenchCounts": { "type": "object", "additionalProperties": false, "properties": { "dictionaries": { "$ref": "#/components/schemas/WorkbenchCount" }, "parameters": { "$ref": "#/components/schemas/WorkbenchCount" },
         "announcements": { "$ref": "#/components/schemas/WorkbenchCount" } } },
-      "WorkbenchActivity": { "type": "object", "additionalProperties": false, "required": ["id", "action", "result", "target_type", "target_id", "occurred_at", "operation_id"], "properties": { "id": { "type": "string", "minLength": 1 }, "action": { "type": "string", "enum": ["dictionary.create", "dictionary.replace", "parameter.replace", "parameter.reset", "announcement.create", "announcement.replace", "announcement.publish", "announcement.withdraw", "announcement.reopen", "announcement.archive", "member.roles.replace", "invitation.create"] }, "result": { "type": "string", "enum": ["success", "failed"] }, "target_type": { "type": "string", "enum": ["dictionary", "parameter", "announcement", "member", "invitation"] },
+      "WorkbenchActivity": { "type": "object", "additionalProperties": false, "required": ["id", "action", "result", "target_type", "target_id", "occurred_at", "operation_id"], "properties": { "id": { "type": "string", "minLength": 1 }, "action": { "type": "string", "enum": ["account.enable", "account.disable", "dictionary.create", "dictionary.replace", "parameter.replace", "parameter.reset", "announcement.create", "announcement.replace", "announcement.publish", "announcement.withdraw", "announcement.reopen", "announcement.archive", "member.roles.replace", "invitation.create"] }, "result": { "type": "string", "enum": ["success", "failed"] }, "target_type": { "type": "string", "enum": ["account", "dictionary", "parameter", "announcement", "member", "invitation"] },
         "target_id": { "type": "string", "minLength": 1 }, "occurred_at": { "$ref": "#/components/schemas/UtcTimestamp" }, "operation_id": { "$ref": "#/components/schemas/OperationKey" } } },
+      "OrganizationWorkbenchActivity": {
+        "allOf": [
+          { "$ref": "#/components/schemas/WorkbenchActivity" },
+          { "properties": { "action": { "not": { "enum": ["account.enable", "account.disable"] } }, "target_type": { "not": { "const": "account" } } } }
+        ]
+      },
       "PlatformWorkbench": { "type": "object", "additionalProperties": false, "x-workbench-limits": true, "required": ["scope", "welcome_message", "announcement_limit", "show_activity", "counts", "announcements", "recent_activity"], "properties": { "scope": { "const": "platform" }, "welcome_message": { "$ref": "#/components/schemas/ParameterText" }, "announcement_limit": { "$ref": "#/components/schemas/ParameterLimit" }, "show_activity": { "type": "boolean" }, "counts": { "$ref": "#/components/schemas/PlatformWorkbenchCounts" },
         "announcements": { "type": "array", "maxItems": 10, "items": { "$ref": "#/components/schemas/PublishedAnnouncement" } }, "recent_activity": { "type": "array", "maxItems": 5, "items": { "$ref": "#/components/schemas/WorkbenchActivity" } } } },
       "OrganizationWorkbench": { "type": "object", "additionalProperties": false, "x-workbench-limits": true, "required": ["scope", "organization_id", "welcome_message", "announcement_limit", "show_activity", "counts", "announcements", "recent_activity"], "properties": { "scope": { "const": "organization" }, "organization_id": { "type": "string", "minLength": 1 }, "welcome_message": { "$ref": "#/components/schemas/ParameterText" }, "announcement_limit": { "$ref": "#/components/schemas/ParameterLimit" }, "show_activity": { "type": "boolean" }, "counts": { "$ref": "#/components/schemas/WorkbenchCounts" },
-        "announcements": { "type": "array", "maxItems": 10, "items": { "$ref": "#/components/schemas/PublishedAnnouncement" } }, "recent_activity": { "type": "array", "maxItems": 5, "items": { "$ref": "#/components/schemas/WorkbenchActivity" } } } },
+        "announcements": { "type": "array", "maxItems": 10, "items": { "$ref": "#/components/schemas/PublishedAnnouncement" } }, "recent_activity": { "type": "array", "maxItems": 5, "items": { "$ref": "#/components/schemas/OrganizationWorkbenchActivity" } } } },
       "Workbench": { "oneOf": [{ "$ref": "#/components/schemas/PlatformWorkbench" }, { "$ref": "#/components/schemas/OrganizationWorkbench" }] },
       "UtcTimestamp": { "type": "string", "format": "date-time", "x-utc-rfc3339": true, "description": "UTC RFC 3339，日期和时间用大写 T 分隔。时区使用 Z 或 +00:00。小数秒最多 6 位。" },
       "NullableUtcTimestamp": { "oneOf": [{ "$ref": "#/components/schemas/UtcTimestamp" }, { "type": "null" }] },
@@ -829,9 +884,10 @@
         "page": { "type": "integer", "minimum": 1 }, "page_size": { "type": "integer", "minimum": 1, "maximum": 100 },
         "total": { "type": "integer", "minimum": 0 }, "total_pages": { "type": "integer", "minimum": 0 }
       } },
-      "PlatformPermission": {"type":"string","enum":["platform.audit.read","platform.login_statistics.read","platform.dictionaries.read","platform.dictionaries.write","platform.parameters.read","platform.parameters.write","platform.announcements.read","platform.announcements.write","platform.announcements.publish","platform.accounts.read"]},
+      "PlatformPermission": {"type":"string","enum":["platform.audit.read","platform.login_statistics.read","platform.dictionaries.read","platform.dictionaries.write","platform.parameters.read","platform.parameters.write","platform.announcements.read","platform.announcements.write","platform.announcements.publish","platform.accounts.read","platform.accounts.write"]},
       "PlatformAccount": {"type":"object","additionalProperties":false,"required":["id","name","user_class","status"],"properties":{"id":{"type":"string","minLength":1,"description":"users.id"},"name":{"type":"string","minLength":1,"description":"users.username"},"user_class":{"type":"string","enum":["internal_employee","external_customer"]},"status":{"type":"string","enum":["active","disabled"],"description":"仅表示 users.active，不表示登录可用性。"}}},
       "PlatformAccountPage": {"type":"object","additionalProperties":false,"required":["items","pagination"],"properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/PlatformAccount"}},"pagination":{"$ref":"#/components/schemas/Pagination"}}},
+      "PlatformAccountStatusUpdate": { "type": "object", "additionalProperties": false, "required": ["status"], "properties": { "status": { "type": "string", "enum": ["active", "disabled"] } } },
       "Member": { "type": "object", "additionalProperties": false, "required": ["id", "user_id", "name", "status"], "properties": {
         "id": { "type": "string", "minLength": 1, "description": "本组织成员的 principal_id。" }, "user_id": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1, "description": "用户的 username。" }, "status": { "type": "string", "enum": ["active", "disabled"] }
       } },

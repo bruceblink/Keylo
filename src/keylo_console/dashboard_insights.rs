@@ -22,6 +22,8 @@ use sqlx::FromRow;
 // Exact action names match the audit constraints. Unknown actions contribute
 // only to the module denominator and never appear in the response.
 const MODULE: &str = "CASE action
+    WHEN 'account.enable' THEN 'accounts'
+    WHEN 'account.disable' THEN 'accounts'
     WHEN 'approval.workflow.draft' THEN 'approval_workflows'
     WHEN 'approval.workflow.publish' THEN 'approval_workflows'
     WHEN 'approval.workflow.deactivate' THEN 'approval_workflows'

@@ -15,6 +15,11 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 pub(super) use super::organization_write::WriteAccessError as BusinessAccessError;
 
+fn platform_allows(permissions: &[String], required: &str) -> bool {
+    let has = |permission: &str| permissions.iter().any(|p| p == permission);
+    has(required) && (required != "platform.accounts.write" || has("platform.accounts.read"))
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum BusinessScope<'a> {
     Platform,
@@ -162,11 +167,8 @@ pub(super) async fn authorize<'a>(
     let Some(session) = sessions::lookup_session(&mut tx, token, true).await? else {
         return Ok(Err(WriteAccessError::Unauthenticated));
     };
-    if !sessions::platform_permissions(&mut tx, &session.user_id)
-        .await?
-        .iter()
-        .any(|p| p == permission)
-    {
+    let permissions = sessions::platform_permissions(&mut tx, &session.user_id).await?;
+    if !platform_allows(&permissions, permission) {
         return Ok(Err(WriteAccessError::Forbidden));
     }
     let Some(account) = sessions::lock_account(&mut tx, &session.user_id).await? else {
@@ -209,7 +211,11 @@ pub(super) async fn read_authorize<'a>(
             sessions::organization_permissions(&mut tx, &session.principal_id, org).await?
         }
     };
-    if permission.is_some_and(|p| !permissions.iter().any(|allowed| allowed == p)) {
+    let denied = permission.is_some_and(|p| match scope {
+        BusinessScope::Platform => !platform_allows(&permissions, p),
+        BusinessScope::Organization(_) => !permissions.iter().any(|allowed| allowed == p),
+    });
+    if denied {
         return Ok(Err(WriteAccessError::Forbidden));
     }
     Ok(Ok(BusinessReadAccess {

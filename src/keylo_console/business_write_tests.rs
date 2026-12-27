@@ -29,3 +29,15 @@ fn scope_keeps_platform_and_organization_distinct() {
         Some("org-1")
     );
 }
+
+#[test]
+fn account_status_requires_read_and_write_permissions() {
+    let read = "platform.accounts.read".to_owned();
+    let write = "platform.accounts.write".to_owned();
+    assert!(!super::platform_allows(std::slice::from_ref(&read), &write));
+    assert!(!super::platform_allows(
+        std::slice::from_ref(&write),
+        &write
+    ));
+    assert!(super::platform_allows(&[read, write.clone()], &write));
+}

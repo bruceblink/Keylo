@@ -108,6 +108,7 @@ pub enum BusinessBoundary {
     PlatformAuditEvents,
     PlatformAccountList,
     PlatformAccountGet,
+    PlatformAccountStatus,
     PlatformDictionaryList,
     PlatformDictionaryGet,
     PlatformDictionaryCreate,
@@ -409,6 +410,12 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         path: "/api/v1/platform/accounts/{user_id}",
         method: ProductMethod::Get,
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformAccountGet),
+    },
+    ProductRoute {
+        id: "replacePlatformAccountStatus",
+        path: "/api/v1/platform/accounts/{user_id}/status",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformAccountStatus),
     },
     ProductRoute {
         id: "listPlatformDictionaries",

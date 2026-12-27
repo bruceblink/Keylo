@@ -123,6 +123,29 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 
 后端在同一事务内检查有效会话、当前权限并读取数据。读取语句超时为 3 秒，超时或数据库读取失败返回 503。撤权在下一次请求生效。连接获取和授权检查不包含在读取语句超时内。
 
+### 平台账号状态
+
+`GET /platform/accounts/{user_id}` 返回强 `ETag`。该版本覆盖账号字段和浏览器认证版本。账号状态变更后，即使恢复原状态，旧版本也不能继续使用。
+
+`PUT /platform/accounts/{user_id}/status` 需要当前有效内部员工同时持有
+`platform.accounts.read` 和 `platform.accounts.write`。新写权限仅默认授予内置平台管理员。
+组织权限和选中组织不能授予该权限。请求不接受查询参数，正文仅包含
+`{"status":"active"}` 或 `{"status":"disabled"}`。
+
+请求须携带来源、防伪令牌、`If-Match` 和 `Idempotency-Key`。需要二次验证时，按
+`step_up_required` 完成验证，再用原操作 ID、版本和正文提交证明。成功返回四个账号字段和新强
+`ETag`。相同请求重放原结果。结果未知时按原操作 ID 查询回执，查询时仍须持有平台账号读写权限。
+
+自停用返回 409 `self_disable_forbidden`。相同状态返回 409 `invalid_transition`。
+停用会使最后一名有效平台管理员或所属组织最后一名可登录管理员失去访问时，分别返回
+409 `last_platform_admin` 或 `last_admin`。版本变化返回 412 `version_conflict`，调用方须重新读取并确认。
+操作 ID 用于不同请求返回 409 `idempotency_conflict`。
+
+停用在同一事务撤销现有会话和验证请求，重新启用后旧会话仍然失效。状态变更、平台审计和回执一并提交。
+审计动作是 `account.enable` 或 `account.disable`，目标类型为 `account`，目标 ID 为用户 ID。
+平台工作台仅在当前人持有 `platform.accounts.read` 时显示其本人账号操作。
+平台审计看板将这些动作归入 `accounts`，组织看板和工作台不返回平台账号动作。
+
 ## 平台权限与字典
 
 `GET /session`、登录成功和组织切换响应都包含 `platform_permissions`。该数组只列出当前用户的平台权限。`permissions` 只列出当前选中组织的权限。用户没有选中组织时，组织权限为空。平台独立身份可以没有组织。组织管理员角色不会授予平台权限。

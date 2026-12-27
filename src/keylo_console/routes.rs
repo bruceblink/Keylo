@@ -65,132 +65,74 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
 
 /// Each business boundary has an explicit handler.
 fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> MethodRouter<AppState> {
+    use BusinessBoundary::*;
     let filter = method.filter();
     match boundary {
-        BusinessBoundary::AnnouncementApprovalWorkflowGet => {
-            on(filter, approval_workflow_routes::get)
-        }
-        BusinessBoundary::AnnouncementApprovalDraft => on(filter, approval_workflow_routes::draft),
-        BusinessBoundary::AnnouncementApprovalPublish => {
-            on(filter, approval_workflow_routes::publish)
-        }
-        BusinessBoundary::AnnouncementApprovalDeactivate => {
-            on(filter, approval_workflow_routes::deactivate)
-        }
-        BusinessBoundary::OrganizationApprovalList => on(filter, approval_routes::list),
-        BusinessBoundary::OrganizationApprovalSubmit => on(filter, approval_routes::submit),
-        BusinessBoundary::OrganizationApprovalGet => on(filter, approval_routes::get),
-        BusinessBoundary::OrganizationApprovalDecision => on(filter, approval_routes::decide),
-        BusinessBoundary::OrganizationApprovalWithdrawal => on(filter, approval_routes::withdraw),
-        BusinessBoundary::OrganizationApprovalExecution => on(filter, approval_routes::execute),
-        BusinessBoundary::OrganizationJobList => on(filter, dictionary_job_routes::list),
-        BusinessBoundary::OrganizationJobCreate => on(filter, dictionary_job_routes::create),
-        BusinessBoundary::OrganizationJobImportPreview => {
-            on(filter, dictionary_job_routes::preview)
-        }
-        BusinessBoundary::OrganizationJobGet => on(filter, dictionary_job_routes::get),
-        BusinessBoundary::OrganizationJobCancel => on(filter, dictionary_job_routes::cancel),
-        BusinessBoundary::OrganizationJobResult => on(filter, dictionary_job_routes::result),
-        BusinessBoundary::OrganizationFileList => on(filter, file_routes::list),
-        BusinessBoundary::OrganizationFileCreate => on(filter, file_routes::create),
-        BusinessBoundary::OrganizationFileGet => on(filter, file_routes::get),
-        BusinessBoundary::OrganizationFileDownload => on(filter, file_routes::download),
-        BusinessBoundary::PlatformWorkbench => on(filter, workbench::platform),
-        BusinessBoundary::OrganizationWorkbench => on(filter, workbench::organization),
-        BusinessBoundary::PlatformDashboardMetrics => on(filter, dashboard::platform),
-        BusinessBoundary::OrganizationDashboardMetrics => on(filter, dashboard::organization),
-        BusinessBoundary::PlatformDashboardHealth => on(filter, dashboard_health::platform),
-        BusinessBoundary::OrganizationDashboardHealth => on(filter, dashboard_health::organization),
-        BusinessBoundary::PlatformDashboardInsights => on(filter, dashboard_insights::platform),
-        BusinessBoundary::OrganizationDashboardInsights => {
-            on(filter, dashboard_insights::organization)
-        }
-        BusinessBoundary::PlatformDashboardLoginStatistics => {
-            on(filter, login_statistics::platform)
-        }
-        BusinessBoundary::OrganizationDashboardLoginStatistics => {
-            on(filter, login_statistics::organization)
-        }
-        BusinessBoundary::OrganizationDashboardDictionaryJobHealth => {
-            on(filter, dictionary_job_health::organization)
-        }
-        BusinessBoundary::PlatformAnnouncementList => {
-            on(filter, announcement_routes::platform_list)
-        }
-        BusinessBoundary::PlatformAnnouncementCreate => {
-            on(filter, announcement_routes::platform_create)
-        }
-        BusinessBoundary::PlatformAnnouncementGet => on(filter, announcement_routes::platform_get),
-        BusinessBoundary::PlatformAnnouncementReplace => {
-            on(filter, announcement_routes::platform_replace)
-        }
-        BusinessBoundary::PlatformAnnouncementStatus => {
-            on(filter, announcement_routes::platform_status)
-        }
-        BusinessBoundary::OrganizationAnnouncementList => {
-            on(filter, announcement_routes::organization_list)
-        }
-        BusinessBoundary::OrganizationAnnouncementCreate => {
-            on(filter, announcement_routes::organization_create)
-        }
-        BusinessBoundary::OrganizationAnnouncementGet => {
-            on(filter, announcement_routes::organization_get)
-        }
-        BusinessBoundary::OrganizationAnnouncementReplace => {
-            on(filter, announcement_routes::organization_replace)
-        }
-        BusinessBoundary::OrganizationAnnouncementStatus => {
-            on(filter, announcement_routes::organization_status)
-        }
-        BusinessBoundary::PlatformPublishedAnnouncements => {
-            on(filter, announcement_routes::platform_published)
-        }
-        BusinessBoundary::OrganizationPublishedAnnouncements => {
+        AnnouncementApprovalWorkflowGet => on(filter, approval_workflow_routes::get),
+        AnnouncementApprovalDraft => on(filter, approval_workflow_routes::draft),
+        AnnouncementApprovalPublish => on(filter, approval_workflow_routes::publish),
+        AnnouncementApprovalDeactivate => on(filter, approval_workflow_routes::deactivate),
+        OrganizationApprovalList => on(filter, approval_routes::list),
+        OrganizationApprovalSubmit => on(filter, approval_routes::submit),
+        OrganizationApprovalGet => on(filter, approval_routes::get),
+        OrganizationApprovalDecision => on(filter, approval_routes::decide),
+        OrganizationApprovalWithdrawal => on(filter, approval_routes::withdraw),
+        OrganizationApprovalExecution => on(filter, approval_routes::execute),
+        OrganizationJobList => on(filter, dictionary_job_routes::list),
+        OrganizationJobCreate => on(filter, dictionary_job_routes::create),
+        OrganizationJobImportPreview => on(filter, dictionary_job_routes::preview),
+        OrganizationJobGet => on(filter, dictionary_job_routes::get),
+        OrganizationJobCancel => on(filter, dictionary_job_routes::cancel),
+        OrganizationJobResult => on(filter, dictionary_job_routes::result),
+        OrganizationFileList => on(filter, file_routes::list),
+        OrganizationFileCreate => on(filter, file_routes::create),
+        OrganizationFileGet => on(filter, file_routes::get),
+        OrganizationFileDownload => on(filter, file_routes::download),
+        PlatformWorkbench => on(filter, workbench::platform),
+        OrganizationWorkbench => on(filter, workbench::organization),
+        PlatformDashboardMetrics => on(filter, dashboard::platform),
+        OrganizationDashboardMetrics => on(filter, dashboard::organization),
+        PlatformDashboardHealth => on(filter, dashboard_health::platform),
+        OrganizationDashboardHealth => on(filter, dashboard_health::organization),
+        PlatformDashboardInsights => on(filter, dashboard_insights::platform),
+        OrganizationDashboardInsights => on(filter, dashboard_insights::organization),
+        PlatformDashboardLoginStatistics => on(filter, login_statistics::platform),
+        OrganizationDashboardLoginStatistics => on(filter, login_statistics::organization),
+        OrganizationDashboardDictionaryJobHealth => on(filter, dictionary_job_health::organization),
+        PlatformAnnouncementList => on(filter, announcement_routes::platform_list),
+        PlatformAnnouncementCreate => on(filter, announcement_routes::platform_create),
+        PlatformAnnouncementGet => on(filter, announcement_routes::platform_get),
+        PlatformAnnouncementReplace => on(filter, announcement_routes::platform_replace),
+        PlatformAnnouncementStatus => on(filter, announcement_routes::platform_status),
+        OrganizationAnnouncementList => on(filter, announcement_routes::organization_list),
+        OrganizationAnnouncementCreate => on(filter, announcement_routes::organization_create),
+        OrganizationAnnouncementGet => on(filter, announcement_routes::organization_get),
+        OrganizationAnnouncementReplace => on(filter, announcement_routes::organization_replace),
+        OrganizationAnnouncementStatus => on(filter, announcement_routes::organization_status),
+        PlatformPublishedAnnouncements => on(filter, announcement_routes::platform_published),
+        OrganizationPublishedAnnouncements => {
             on(filter, announcement_routes::organization_published)
         }
-        BusinessBoundary::PlatformParameterList => on(filter, parameter_routes::platform_list),
-        BusinessBoundary::PlatformParameterGet => on(filter, parameter_routes::platform_get),
-        BusinessBoundary::PlatformParameterReplace => {
-            on(filter, parameter_routes::platform_replace)
-        }
-        BusinessBoundary::OrganizationParameterList => {
-            on(filter, parameter_routes::organization_list)
-        }
-        BusinessBoundary::OrganizationParameterGet => {
-            on(filter, parameter_routes::organization_get)
-        }
-        BusinessBoundary::OrganizationParameterReplace => {
-            on(filter, parameter_routes::organization_replace)
-        }
-        BusinessBoundary::PlatformAuditEvents => {
-            on(filter, organization_receipt_routes::platform_audit_events)
-        }
-        BusinessBoundary::PlatformAccountList => on(filter, platform_account_routes::list),
-        BusinessBoundary::PlatformAccountGet => on(filter, platform_account_routes::get),
-        BusinessBoundary::PlatformDictionaryList => on(filter, dictionary_routes::platform_list),
-        BusinessBoundary::PlatformDictionaryGet => on(filter, dictionary_routes::platform_get),
-        BusinessBoundary::PlatformDictionaryCreate => {
-            on(filter, dictionary_routes::platform_create)
-        }
-        BusinessBoundary::PlatformDictionaryReplace => {
-            on(filter, dictionary_routes::platform_replace)
-        }
-        BusinessBoundary::OrganizationDictionaryList => {
-            on(filter, dictionary_routes::organization_list)
-        }
-        BusinessBoundary::OrganizationDictionaryGet => {
-            on(filter, dictionary_routes::organization_get)
-        }
-        BusinessBoundary::OrganizationDictionaryCreate => {
-            on(filter, dictionary_routes::organization_create)
-        }
-        BusinessBoundary::OrganizationDictionaryReplace => {
-            on(filter, dictionary_routes::organization_replace)
-        }
-        BusinessBoundary::PublicDictionaryGet => on(filter, dictionary_routes::public_get),
-        BusinessBoundary::PublishedOrganizationDictionaryGet => {
-            on(filter, dictionary_routes::published_get)
-        }
+        PlatformParameterList => on(filter, parameter_routes::platform_list),
+        PlatformParameterGet => on(filter, parameter_routes::platform_get),
+        PlatformParameterReplace => on(filter, parameter_routes::platform_replace),
+        OrganizationParameterList => on(filter, parameter_routes::organization_list),
+        OrganizationParameterGet => on(filter, parameter_routes::organization_get),
+        OrganizationParameterReplace => on(filter, parameter_routes::organization_replace),
+        PlatformAuditEvents => on(filter, organization_receipt_routes::platform_audit_events),
+        PlatformAccountList => on(filter, platform_account_routes::list),
+        PlatformAccountGet => on(filter, platform_account_routes::get),
+        PlatformAccountStatus => on(filter, platform_account_routes::replace),
+        PlatformDictionaryList => on(filter, dictionary_routes::platform_list),
+        PlatformDictionaryGet => on(filter, dictionary_routes::platform_get),
+        PlatformDictionaryCreate => on(filter, dictionary_routes::platform_create),
+        PlatformDictionaryReplace => on(filter, dictionary_routes::platform_replace),
+        OrganizationDictionaryList => on(filter, dictionary_routes::organization_list),
+        OrganizationDictionaryGet => on(filter, dictionary_routes::organization_get),
+        OrganizationDictionaryCreate => on(filter, dictionary_routes::organization_create),
+        OrganizationDictionaryReplace => on(filter, dictionary_routes::organization_replace),
+        PublicDictionaryGet => on(filter, dictionary_routes::public_get),
+        PublishedOrganizationDictionaryGet => on(filter, dictionary_routes::published_get),
     }
 }
 
