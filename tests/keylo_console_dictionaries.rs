@@ -10,6 +10,8 @@ mod cases;
 mod checks;
 #[path = "support/keylo_console_config.rs"]
 mod config;
+#[path = "support/keylo_console_dashboard_insights.rs"]
+mod dashboard_insights;
 #[path = "support/keylo_console_database.rs"]
 mod database;
 #[path = "support/keylo_console_dictionary_http.rs"]
@@ -32,6 +34,18 @@ use std::sync::Arc;
 fn app(config: Config, pool: &PgPool) -> Result<Router> {
     let state = AppState::new(config, Some(Arc::new(pool.clone())))?;
     Ok(keylo_console::routes().with_state(state))
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn dashboard_insights_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = business::BusinessFixture::create(&admin, &runtime)
+            .await
+            .context("prepare dashboard insights actors")?;
+        dashboard_insights::check(&fixture, &runtime).await
+    })
+    .await
 }
 
 #[tokio::test]

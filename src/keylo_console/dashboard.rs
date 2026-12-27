@@ -18,14 +18,14 @@ use serde::Serialize;
 use sqlx::FromRow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Range {
+pub(super) enum Range {
     Days7,
     Days30,
     Weeks13,
 }
 
 impl Range {
-    fn parse(query: Option<&str>) -> Result<Self, &'static str> {
+    pub(super) fn parse(query: Option<&str>) -> Result<Self, &'static str> {
         let raw = query.unwrap_or_default();
         if raw.len() > 128 {
             return Err("query");
@@ -45,7 +45,7 @@ impl Range {
         Ok(range.unwrap_or(Self::Days30))
     }
 
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Days7 => "7d",
             Self::Days30 => "30d",
@@ -108,15 +108,15 @@ impl Grouped {
     }
 }
 
-struct Window {
-    range: Range,
-    start: DateTime<Utc>,
-    previous_start: DateTime<Utc>,
-    end: DateTime<Utc>,
+pub(super) struct Window {
+    pub(super) range: Range,
+    pub(super) start: DateTime<Utc>,
+    pub(super) previous_start: DateTime<Utc>,
+    pub(super) end: DateTime<Utc>,
 }
 
 impl Window {
-    fn new(range: Range, end: DateTime<Utc>) -> Self {
+    pub(super) fn new(range: Range, end: DateTime<Utc>) -> Self {
         let duration = range.width() * range.buckets() as i32;
         let start = end - duration;
         Self {
