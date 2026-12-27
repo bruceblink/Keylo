@@ -142,3 +142,25 @@ cargo test --release --locked --test keylo_console_organization --jobs 4 -- --ig
 全部命令最终退出 0。规格测试 45 项通过；组织数据库及 HTTP 验收 1 项通过（1.13 秒），覆盖列表/详情完全一致、正常和暂停成员、错误用户标识、其他组织、不存在和移除成员、移除后分页总数一致、未知查询、浏览器来源、未登录及权限撤销。原受保护角色和权限检查回归仍在同一验收中运行。最初检查发现新增测试 helper 在其他共享夹具中未使用，已按职责移动至测试专用文件；最终重新独立检查和严格 Clippy 均通过，未降低 lint。数据库与运行角色残留 0|0，专用容器、网络清理。
 
 该增量只完成组织成员详情的后端实现和本机隔离验收，平台用户列表/详情仍待实施；实际 Console 接入、准确远端 CI、联合浏览器验收、发布及生产环境尚未完成。06A.1 保持进行中，不提前进入 06A.2。
+
+### D1 独立增量：平台审计指标后端
+
+基于 Keylo `925b348d21fc59388a7842471ca14cb9eb860c72` 增加 `GET /api/v1/platform/dashboard/metrics`。操作 ID 为 `getPlatformDashboardMetrics`，使用现有 `platform.audit.read` 和平台会话授权。事务以全局 RLS 读取 `console_platform_audit_events`。接口只返回汇总，`scope=platform`，响应不含 `organization_id`、操作者或目标详情。周期、UTC 半开时间窗和本期/上期分桶与组织接口一致。平台审计当前仅记录成功和失败，`denied` 和 `system` 为零，无法据此推断授权拒绝次数。历史覆盖范围为 `unknown`。
+
+OpenAPI 更新为 `1.8.0`，SHA-256 为 `73239a38ec96c57b5c8a727fe3a221e2194e8a83f182234f331f20075b4cd6ec`。未增加迁移或权限。逐项比较旧版路径和所有已有 Components，结构均保持原样。
+
+本机使用 macOS ARM64、Rust 1.100.1 和 Docker PostgreSQL 17.12。测试通过独立数据库和非属主、无超级用户及 BYPASSRLS 权限的运行角色连接实际 SQLx/TCP 与产品 HTTP 路由。执行以下命令，规格检查 47/47 通过，数据库测试 3/3 通过。
+
+```bash
+cargo fmt --all -- --check
+cargo check --offline --locked --workspace --all-targets
+cargo clippy --offline --locked --workspace --all-targets -- -D warnings
+cargo build --offline --locked --bin keylo
+cargo test --offline --locked --test keylo_console_api_spec
+cargo test --offline --locked --test keylo_console_dictionaries \
+  --test keylo_console_organization -- --ignored --test-threads=1
+```
+
+平台测试通过真实平台和组织字典写入生成审计，核对空记录、三个周期、本期/上期、未来与过期事件、平台和组织数据隔离、未登录、来源错误、无平台权限及权限撤销。测试结束后隔离数据库和角色数量恢复原值。CI 已配置精确运行平台专项并检查通过数量，远端 CI 结果尚待核验。
+
+回退前停止调用新增指标接口，保持数据库、审计和现有接口不变。平台 Console 接入、配对浏览器及生产验收尚未完成。D1 保持进行中。
