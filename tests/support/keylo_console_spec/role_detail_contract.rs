@@ -81,7 +81,7 @@ fn role_detail_uses_the_same_strict_visible_role_as_the_list() {
     let role = &spec["components"]["schemas"]["Role"];
     let example = json!({
         "id": "role-1", "name": "organization_member", "permissions": [],
-        "grantable": false, "removable": false, "restriction_reason": "role_not_managed"
+        "status": "active", "grantable": false, "removable": false, "restriction_reason": "role_not_managed"
     });
     assert!(matches_schema(&spec, role, &example));
     for (key, value) in [
@@ -109,12 +109,12 @@ fn role_ownership_is_optional_nonempty_and_excludes_builtin_roles() {
     let role = &spec["components"]["schemas"]["Role"];
     let shared = json!({
         "id": "keylo-console-org-member", "name": "organization_member",
-        "permissions": [], "grantable": true, "removable": true
+        "permissions": [], "status": "active", "grantable": true, "removable": true
     });
     assert!(matches_schema(&spec, role, &shared));
     let custom = json!({
         "id": "custom-role", "name": "Support", "owner_organization_id": "org-1",
-        "permissions": ["organization.members.read"], "grantable": true, "removable": true
+        "permissions": ["organization.members.read"], "status": "active", "grantable": true, "removable": true
     });
     assert!(matches_schema(&spec, role, &custom));
     for invalid_owner in [json!(null), json!(""), json!(" "), json!("org\n1")] {
@@ -128,4 +128,22 @@ fn role_ownership_is_optional_nonempty_and_excludes_builtin_roles() {
         invalid["id"] = json!(id);
         assert!(!matches_schema(&spec, role, &invalid));
     }
+}
+
+#[test]
+fn role_status_is_required_and_limited_to_active_or_disabled() {
+    let spec = specification();
+    let schema = &spec["components"]["schemas"]["Role"];
+    let role = json!({"id":"r1","name":"Support","owner_organization_id":"o1",
+        "permissions":["organization.members.read"],"status":"disabled","grantable":false,
+        "removable":false,"restriction_reason":"role_disabled"});
+    assert!(matches_schema(&spec, schema, &role));
+    for status in [json!(null), json!("pending")] {
+        let mut invalid = role.clone();
+        invalid["status"] = status;
+        assert!(!matches_schema(&spec, schema, &invalid));
+    }
+    let mut missing = role;
+    missing.as_object_mut().unwrap().remove("status");
+    assert!(!matches_schema(&spec, schema, &missing));
 }

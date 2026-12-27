@@ -1151,7 +1151,7 @@ pub async fn assign_organization_role(
     // operation; lifecycle changes then serialize with this assignment.
     let row = sqlx::query(
         r#"
-        SELECT p.principal_type, r.assignable_to, r.scope
+        SELECT p.principal_type, r.assignable_to, r.scope, r.organization_role_status
         FROM organizations AS organization
         INNER JOIN organization_memberships AS membership
             ON membership.organization_id = organization.id
@@ -1175,6 +1175,9 @@ pub async fn assign_organization_role(
     let principal_type: String = row.get("principal_type");
     let assignable_to: String = row.get("assignable_to");
     let scope: String = row.get("scope");
+    if row.get::<String, _>("organization_role_status") != "active" {
+        anyhow::bail!("organization_role_disabled");
+    }
     if scope != ROLE_SCOPE_ORGANIZATION {
         anyhow::bail!("role_not_organization_scoped");
     }
@@ -1235,13 +1238,18 @@ pub async fn assign_organization_role_as_manager(
         anyhow::bail!("organization_target_membership_not_active");
     }
 
-    let role = sqlx::query("SELECT assignable_to, scope FROM roles WHERE id = $1 FOR UPDATE")
-        .bind(role_id)
-        .fetch_optional(&mut *transaction)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("organization_role_not_found"))?;
+    let role = sqlx::query(
+        "SELECT assignable_to, scope, organization_role_status FROM roles WHERE id = $1 FOR UPDATE",
+    )
+    .bind(role_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or_else(|| anyhow::anyhow!("organization_role_not_found"))?;
     let assignable_to: String = role.get("assignable_to");
     let scope: String = role.get("scope");
+    if role.get::<String, _>("organization_role_status") != "active" {
+        anyhow::bail!("organization_role_disabled");
+    }
     if scope != ROLE_SCOPE_ORGANIZATION {
         anyhow::bail!("role_not_organization_scoped");
     }

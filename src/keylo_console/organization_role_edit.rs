@@ -122,6 +122,17 @@ async fn decide(
         )
         .await;
     }
+    if snapshot.record.organization_role_status != "active" {
+        return failure(
+            access,
+            &ctx,
+            input,
+            409,
+            "invalid_transition",
+            "请先启用角色再修改。",
+        )
+        .await;
+    }
     match business_write::check_step_up(access, token, &input.binding(), input.proof).await? {
         StepUpDecision::Ready => {}
         StepUpDecision::Required => return Ok(Decision::StepUp),

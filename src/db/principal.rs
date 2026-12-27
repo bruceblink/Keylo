@@ -578,6 +578,7 @@ pub async fn get_principal_organization_roles(
         WHERE binding.principal_id = $1
           AND binding.organization_id = $2
           AND r.scope = 'organization'
+          AND r.organization_role_status = 'active'
           AND organization.status = 'active'
           AND membership.status = 'active'
           AND principal.active = TRUE
@@ -661,6 +662,7 @@ pub async fn get_principal_roles_in_verified_scope(
             WHERE binding.principal_id = $1
               AND binding.organization_id = $2
               AND role.scope = 'organization'
+              AND role.organization_role_status = 'active'
               AND organization.status = 'active'
               AND membership.status = 'active'
             ORDER BY role.name
@@ -726,6 +728,7 @@ pub async fn get_principal_permissions_in_verified_scope(
             WHERE binding.principal_id = $1
               AND binding.organization_id = $2
               AND role.scope = 'organization'
+              AND role.organization_role_status = 'active'
               AND organization.status = 'active'
               AND membership.status = 'active'
             ORDER BY permission.name
@@ -792,6 +795,7 @@ pub async fn get_principal_organization_permissions(
         WHERE binding.principal_id = $1
           AND binding.organization_id = $2
           AND r.scope = 'organization'
+          AND r.organization_role_status = 'active'
           AND organization.status = 'active'
           AND membership.status = 'active'
           AND principal.active = TRUE
@@ -880,6 +884,7 @@ pub async fn principal_has_organization_permission(
         WHERE binding.principal_id = $1
           AND binding.organization_id = $2
           AND binding.scope = 'organization'
+          AND r.organization_role_status = 'active'
           AND organization.status = 'active'
           AND membership.status = 'active'
           AND principal.active = TRUE

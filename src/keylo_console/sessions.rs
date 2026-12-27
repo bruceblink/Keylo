@@ -279,6 +279,7 @@ pub(super) async fn organization_permissions(
              JOIN organizations o ON o.id = b.organization_id JOIN tenants t ON t.id = o.tenant_id
              JOIN principals principal ON principal.id = b.principal_id JOIN users a ON a.id = principal.ref_id
              WHERE b.principal_id = $1 AND b.organization_id = $2 AND r.scope = 'organization'
+               AND r.organization_role_status = 'active'
                AND r.assignable_to IN ('user', 'all')
                AND (r.owner_organization_id IS NULL OR r.owner_organization_id = b.organization_id)
                AND (r.owner_organization_id IS NULL OR p.name NOT IN

@@ -11,6 +11,7 @@ fn role() -> RoleRecord {
         permissions: vec!["organization.parameters.read".into()],
         owner_organization_id: Some("org".into()),
         organization_role_name: Some("Reader".into()),
+        organization_role_status: "active".into(),
     }
 }
 

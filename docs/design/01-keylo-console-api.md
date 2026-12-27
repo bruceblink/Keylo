@@ -319,6 +319,27 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 角色、权限、`role.replace` 审计和回执在同一事务提交。该事件在工作台和看板中归入成员管理。
 结果未知时按原操作 ID 查询回执。
 
+### 启用和停用组织自定义角色
+
+产品角色均返回 `status`，取值为 `active` 或 `disabled`。新建角色为 `active`。
+使用现有 `GET /organizations/{organization_id}/roles/{role_id}/edit-context` 读取版本。
+该接口也返回主体有权管理的已停用角色。启停使用
+`PUT /organizations/{organization_id}/roles/{role_id}/status`，正文仅包含
+`{"status":"disabled"}` 或 `{"status":"active"}`。成功返回角色和强 `ETag`。
+
+启停需要与角色编辑相同的五项权限、当前角色的全部可委派权限、浏览器来源、防伪令牌、
+强 `If-Match` 和唯一操作 ID。启用 TOTP 时按要求完成二次验证。版本变化返回 412，
+缺少版本返回 428。相同状态返回 200，角色版本保持不变。内置、共享和其他组织角色返回 404。
+已停用角色不能修改名称或权限，编辑接口返回 409 `invalid_transition`。
+
+停用保留直接成员绑定，但这些绑定不再授予权限。主体有权管理的停用角色返回
+`grantable=false`、`removable=false` 和 `restriction_reason=role_disabled`。
+其他权限限制优先返回。现有绑定按受保护分配保留，不能新增。重新启用后，原绑定恢复生效。
+`role.disable` 和 `role.enable` 审计归入成员管理，目标类型为 `role`。
+角色变更、审计和回执同事务提交。结果未知时查询原操作回执。
+
+### 管理成员角色分配
+
 1. 前端读取组织成员和角色列表。角色包含 `grantable`、`removable`，可选的 `restriction_reason` 供页面解释限制。可见角色不一定可授予或撤销。
 2. 读取成员角色，保存响应中的强 `ETag`。响应的 `role_ids` 仅包含当前主体可管理的已分配角色。可见且受保护的角色放在 `protected_roles`。存在不可见的受保护角色时只返回 `has_protected_roles`，不暴露其标识。
 3. 前端生成 URL 安全的业务操作 ID，放入 `Idempotency-Key`。提交 `PUT /organizations/{organization_id}/members/{member_id}/roles`，使用 `If-Match` 携带原 ETag，正文例如 `{"role_ids":["role-member","role-admin"]}`。提交集合只替换可管理的角色。后端保留不可管理角色，拒绝越权授予、撤销和跨组织角色。

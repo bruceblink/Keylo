@@ -49,6 +49,8 @@ const MODULE: &str = "CASE action
     WHEN 'member.roles.replace' THEN 'members'
     WHEN 'role.create' THEN 'members'
     WHEN 'role.replace' THEN 'members'
+    WHEN 'role.disable' THEN 'members'
+    WHEN 'role.enable' THEN 'members'
     WHEN 'parameter.replace' THEN 'parameters'
     WHEN 'parameter.reset' THEN 'parameters'
     ELSE 'other' END";

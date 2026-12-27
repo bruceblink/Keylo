@@ -80,7 +80,7 @@ fn visible_roles_include_permissions_and_hidden_roles_have_no_identifier_field()
     let schemas = &spec["components"]["schemas"];
     let role = json!({
         "id":"role-member", "name":"organization_member", "permissions":["organization.members.read"],
-        "grantable":true, "removable":true
+        "status":"active", "grantable":true, "removable":true
     });
     assert!(matches_schema(&spec, &schemas["Role"], &role));
     let mut missing = role.clone();

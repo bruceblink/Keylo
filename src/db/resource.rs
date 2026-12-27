@@ -1049,6 +1049,7 @@ pub async fn authorized_resources_for_principal_in_organization(
                 FROM organization_role_bindings binding
                 INNER JOIN roles role
                     ON role.id = binding.role_id AND role.scope = 'organization'
+                   AND role.organization_role_status = 'active'
                 INNER JOIN principals principal ON principal.id = binding.principal_id
                 LEFT JOIN users user_account
                     ON principal.principal_type = 'user' AND user_account.id = principal.ref_id
@@ -1158,6 +1159,7 @@ async fn principal_has_wildcard_in_transaction(
             FROM organization_role_bindings binding
             INNER JOIN roles role
                 ON role.id = binding.role_id AND role.scope = 'organization'
+               AND role.organization_role_status = 'active'
             INNER JOIN principals principal ON principal.id = binding.principal_id
             LEFT JOIN users user_account
                 ON principal.principal_type = 'user' AND user_account.id = principal.ref_id

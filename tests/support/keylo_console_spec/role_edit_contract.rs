@@ -16,6 +16,13 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
         "organization",
         "organization.roles.write",
     ),
+    (
+        "/organizations/{organization_id}/roles/{role_id}/status",
+        "put",
+        "replaceOrganizationRoleStatus",
+        "organization",
+        "organization.roles.write",
+    ),
 ];
 
 #[test]
@@ -53,6 +60,18 @@ fn role_edit_requires_all_read_and_assignment_permissions() {
     for code in ["409", "410", "412", "428"] {
         assert!(write["responses"].get(code).is_some(), "{code}");
     }
+    let edit = &spec["paths"][OPERATIONS[1].0]["put"];
+    let conflict = resolve(&spec, &edit["responses"]["409"]);
+    assert_eq!(
+        conflict["content"]["application/json"]["examples"]["disabled"]["value"]["code"],
+        "invalid_transition"
+    );
+    let status = &spec["paths"][OPERATIONS[2].0]["put"];
+    let conflict = resolve(&spec, &status["responses"]["409"]);
+    assert_eq!(
+        conflict["content"]["application/json"]["example"]["code"],
+        "idempotency_conflict"
+    );
     assert_eq!(
         write["requestBody"]["content"]["application/json"]["schema"]["$ref"],
         "#/components/schemas/RoleCreateRequest"
@@ -70,7 +89,7 @@ fn role_edit_context_and_permissions_are_strict() {
     let spec = specification();
     let schemas = &spec["components"]["schemas"];
     let context = &schemas["OrganizationRoleEditContext"];
-    let role = json!({"id":"r1","name":"Support","owner_organization_id":"o1",
+    let role = json!({"id":"r1","name":"Support","status":"active","owner_organization_id":"o1",
         "permissions":["organization.members.read"],"grantable":true,"removable":true});
     let valid = json!({"role":role,"delegable_permissions":["organization.members.read"],"direct_member_count":0});
     assert!(matches_schema(&spec, context, &valid));
@@ -95,4 +114,49 @@ fn role_edit_context_and_permissions_are_strict() {
         &schemas["RoleCreateRequest"],
         &json!({"name":"Support","permissions":["organization.roles.write"]})
     ));
+}
+
+#[test]
+fn role_status_requires_strict_state_version_and_audit_contract() {
+    let spec = specification();
+    let schemas = &spec["components"]["schemas"];
+    let write = &spec["paths"][OPERATIONS[2].0]["put"];
+    let request = &schemas["ReplaceOrganizationRoleStatusRequest"];
+    for status in ["active", "disabled"] {
+        assert!(matches_schema(&spec, request, &json!({"status":status})));
+    }
+    for invalid in [
+        json!({}),
+        json!({"status":"pending"}),
+        json!({"status":"active","name":"other"}),
+    ] {
+        assert!(!matches_schema(&spec, request, &invalid), "{invalid}");
+    }
+    assert_eq!(
+        write["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ReplaceOrganizationRoleStatusRequest"
+    );
+    for name in ["Origin", "If-Match", "Idempotency-Key", "X-Step-Up-Proof"] {
+        let parameter = write["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| resolve(&spec, p))
+            .find(|p| p["name"] == name)
+            .unwrap();
+        assert_eq!(parameter["required"], name != "X-Step-Up-Proof");
+    }
+    for code in ["409", "410", "412", "428"] {
+        assert!(write["responses"].get(code).is_some(), "{code}");
+    }
+    let response = resolve(&spec, &write["responses"]["200"]);
+    assert!(response["headers"].get("ETag").is_some());
+    for schema in ["DashboardInsightEvent", "WorkbenchActivity"] {
+        let actions = schemas[schema]["properties"]["action"]["enum"]
+            .as_array()
+            .unwrap();
+        assert!(
+            actions.contains(&json!("role.disable")) && actions.contains(&json!("role.enable"))
+        );
+    }
 }

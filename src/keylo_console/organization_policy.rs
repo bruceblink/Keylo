@@ -58,6 +58,7 @@ pub(super) struct RoleRecord {
     pub owner_organization_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub organization_role_name: Option<String>,
+    pub organization_role_status: String,
 }
 
 #[derive(Clone)]
@@ -82,6 +83,7 @@ pub(super) struct RoleView {
     pub permissions: Vec<String>,
     pub grantable: bool,
     pub removable: bool,
+    pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restriction_reason: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -135,6 +137,8 @@ pub(super) fn role_view(
         Some("permission_denied")
     } else if !delegable_permissions(role, policy) {
         Some("delegation_scope")
+    } else if role.organization_role_status != "active" {
+        Some("role_disabled")
     } else {
         None
     };
@@ -157,6 +161,7 @@ pub(super) fn role_view(
         permissions,
         grantable: reason.is_none(),
         removable: reason.is_none(),
+        status: role.organization_role_status.clone(),
         restriction_reason: reason,
         owner_organization_id: role.owner_organization_id.clone(),
     })

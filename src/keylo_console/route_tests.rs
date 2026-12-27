@@ -171,6 +171,7 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "getOrganizationRole"
             | "getOrganizationRoleEditContext"
             | "replaceOrganizationRole"
+            | "replaceOrganizationRoleStatus"
             | "listOrganizationRoleMembers"
             | "getMemberRoles"
             | "replaceMemberRoles"

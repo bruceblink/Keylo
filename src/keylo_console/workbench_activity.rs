@@ -51,7 +51,7 @@ pub(super) fn allowed_actions(
             actions.push("member.roles.replace");
         }
         if has("organization.roles.read") {
-            actions.extend(["role.create", "role.replace"]);
+            actions.extend(["role.create", "role.replace", "role.disable", "role.enable"]);
         }
         if has("organization.invitations.create") {
             actions.push("invitation.create");

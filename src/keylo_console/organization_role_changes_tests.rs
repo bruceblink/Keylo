@@ -13,6 +13,7 @@ fn role(id: &str, system: bool) -> RoleRecord {
         permissions: vec![],
         owner_organization_id: None,
         organization_role_name: None,
+        organization_role_status: "active".into(),
     }
 }
 

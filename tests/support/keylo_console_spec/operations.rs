@@ -17,6 +17,7 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "createOrganizationRole",
     "getOrganizationRoleEditContext",
     "replaceOrganizationRole",
+    "replaceOrganizationRoleStatus",
     "getOrganizationRole",
     "listOrganizationRoleMembers",
     "getMemberRoles",

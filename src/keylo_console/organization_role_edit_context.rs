@@ -111,7 +111,7 @@ pub(super) async fn load(
     let Some(role) = role_view(&record, policy, org) else {
         return Ok(EditAccess::Missing);
     };
-    if !role.grantable || !role.removable {
+    if (!role.grantable || !role.removable) && role.restriction_reason != Some("role_disabled") {
         return Ok(EditAccess::Forbidden);
     }
     Ok(EditAccess::Ready(Box::new(

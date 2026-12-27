@@ -10,7 +10,30 @@ fn role(id: &str, assignable: &str, permissions: &[&str]) -> RoleRecord {
         permissions: permissions.iter().map(|p| (*p).into()).collect(),
         owner_organization_id: None,
         organization_role_name: None,
+        organization_role_status: "active".into(),
     }
+}
+
+#[test]
+fn disabled_owned_roles_remain_visible_but_cannot_be_assigned() {
+    let mut custom = role("custom", "user", &["organization.members.read"]);
+    custom.system = false;
+    custom.owner_organization_id = Some("org".into());
+    custom.organization_role_name = Some("Support".into());
+    custom.organization_role_status = "disabled".into();
+    let writer = policy(&[
+        "organization.roles.read",
+        "organization.members.roles.write",
+        "organization.members.read",
+    ]);
+    let view = role_view(&custom, &writer, "org").unwrap();
+    assert_eq!(view.status, "disabled");
+    assert_eq!(view.restriction_reason, Some("role_disabled"));
+    assert!(!view.grantable && !view.removable);
+    let assignment = assignment_view("org", "member", &[custom], &writer);
+    assert!(assignment.body.role_ids.is_empty());
+    assert!(assignment.body.has_protected_roles);
+    assert_eq!(assignment.body.protected_roles.len(), 1);
 }
 
 fn policy(permissions: &[&str]) -> RolePolicy {

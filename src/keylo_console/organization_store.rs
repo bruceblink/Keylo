@@ -107,7 +107,7 @@ pub(super) async fn member_activation_counts(
 }
 
 pub(super) const ROLE_FIELDS: &str = "r.id, r.name, r.assignable_to, r.system, r.version,
-    r.owner_organization_id, r.organization_role_name,
+    r.owner_organization_id, r.organization_role_name, r.organization_role_status,
     ARRAY(SELECT p.name FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
           WHERE rp.role_id = r.id ORDER BY p.name) AS permissions";
 
