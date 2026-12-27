@@ -30,7 +30,12 @@
   [`80ce23f47819daf27b608f424727d9ad25e9a825`](https://github.com/bruceblink/Keylo/commit/80ce23f47819daf27b608f424727d9ad25e9a825)
   和 Console
   [`7f4788a0bd73a0dcfb1110f50cfc6314d30620ed`](https://github.com/bruceblink/Keylo-console/commit/7f4788a0bd73a0dcfb1110f50cfc6314d30620ed)。
-- 产品 OpenAPI `info.version` 固定为 `1.10.0`，规范版本为 `3.1.0`，共 75 个操作。
+- D4 配对提交为 Keylo
+  [`36c59b797f39cca26eb279b7a023eff2bc2af9fb`](https://github.com/bruceblink/Keylo/commit/36c59b797f39cca26eb279b7a023eff2bc2af9fb)
+  和 Console
+  [`fe0ade4295c585b4e83c0f0d6c4e0b7a89a4c24a`](https://github.com/bruceblink/Keylo-console/commit/fe0ade4295c585b4e83c0f0d6c4e0b7a89a4c24a)。
+- 产品 OpenAPI `info.version` 固定为 `1.10.0`，规范版本为 `3.1.0`，共 77 个操作。
+  D4 配对原始文件 SHA-256 为 `08e61b09bf86e634e85a3bd6ecfadcc487f40f250146ae8c8325c1a80c358b55`。
   D3 配对原始文件 SHA-256 为 `e24dc3565569357aa7619853ae7d8c517566e9cb758621747e914e73be9671f7`。
   后续保持版本号，每次验收后同步双仓提交和原始文件摘要。Console 直接使用 Rust API，不做旧接口映射。
 - D2 本机配对使用 OpenAPI `1.10.0`。平台与组织登录统计读取已完成本机验收。
@@ -39,7 +44,8 @@
 - D1 已验证平台和组织审计看板的计数、趋势、管理用户、模块排行及关键动态。
   同会话撤权、恢复和长组织名已有本机真实浏览器证据。
 - D2 已验证登录尝试采集、迁移、故障处理、真实登录及统计读取页面。
-- D3 已完成本机配对验收。下一步只推进 D4。
+- D3 和 D4 已完成本机配对验收。下一步只推进 06.1，先核对全局账号与组织成员的
+  边界，接入已有 `getOrganizationMember` 安全详情读取，再按 06.1 的顺序推进。
 
 ## 3. 线性实施顺序
 
@@ -101,9 +107,24 @@ Console 静态检查和构建通过，保留一条既有警告。本机显式配
 
 ### D4：健康诊断
 
-下一步逐项核对可用数据、目标阈值和读取权限。成员启用率使用当前成员状态。
-数据库和缓存 readiness 只表示即时技术状态。缺少通知触达等记录时显示不可用，
-不填入虚构数值。健康图维度不足时提供可解释的文字列表。
+已完成本机配对验收。组织接口需要 `organization.members.read`，只统计当前组织
+可见成员，启用状态沿用成员列表的成员、主体及账号规则。无可见成员时启用率为
+`null`。平台接口需要 `platform.audit.read`，数据库和缓存连接检查只反映当前
+技术状态。缓存未启用和连接失败分别显示。当前缺少通知触达和回调交付记录，也
+未配置目标阈值。页面明确显示不可用指标、实际人数和观测时间，保留文字说明。
+D4 没有数据库迁移。
+
+本机 `cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`
+和 `cargo build --locked` 通过。`cargo test --locked --lib -- --test-threads=1`
+472 通过、13 忽略，API 规格测试 53/53。Docker PostgreSQL 17.12 和 Redis 8.6.2
+的 `keylo_console_workbench` 测试 1/1，覆盖缓存禁用、故障和正常状态，以及授权锁
+等待 500 毫秒后返回 503 和恢复。未单独触发 3 秒聚合超时。
+
+Console 静态检查和构建通过，静态检查保留一条既有警告。单测 2017 通过、77 跳过，
+明确远端配对规格测试 84/84，Chromium 组件测试 11/11，模拟请求 E2E 94/94。
+真实有界面 Chromium 安装、D4 三项及平台原撤权回归通过。组织和平台同会话撤权
+与恢复、独立登录权限、320 像素深浅色页面均已验证并检查截图。未验收生产环境或
+GitHub CI。本机未安装 Gitleaks。
 
 ### 06：管理台产品能力补齐
 
