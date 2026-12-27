@@ -53,6 +53,14 @@ pub(super) fn allowed_actions(
         if has("organization.roles.read") {
             actions.extend(["role.create", "role.replace", "role.disable", "role.enable"]);
         }
+        if has("organization.departments.read") {
+            actions.extend([
+                "department.create",
+                "department.replace",
+                "department.disable",
+                "department.enable",
+            ]);
+        }
         if has("organization.invitations.create") {
             actions.push("invitation.create");
         }

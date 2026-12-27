@@ -52,6 +52,11 @@ pub enum BrowserBoundary {
     OrganizationRoleEditContext,
     ReplaceOrganizationRole,
     ReplaceOrganizationRoleStatus,
+    DepartmentList,
+    DepartmentCreate,
+    DepartmentDetail,
+    DepartmentReplace,
+    DepartmentStatus,
     OrganizationRole,
     OrganizationRoleMembers,
     MemberRoles,
@@ -142,6 +147,11 @@ impl BrowserBoundary {
                 | Self::OrganizationRoleEditContext
                 | Self::ReplaceOrganizationRole
                 | Self::ReplaceOrganizationRoleStatus
+                | Self::DepartmentList
+                | Self::DepartmentCreate
+                | Self::DepartmentDetail
+                | Self::DepartmentReplace
+                | Self::DepartmentStatus
                 | Self::OrganizationRole
                 | Self::OrganizationRoleMembers
                 | Self::MemberRoles

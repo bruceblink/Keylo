@@ -58,6 +58,8 @@ pub(super) async fn check_identity(admin: &PgPool, result: &Value, password: &st
                 "organization.approvals.manage",
                 "organization.approvals.review",
                 "organization.audit.read",
+                "organization.departments.read",
+                "organization.departments.write",
                 "organization.dictionaries.export",
                 "organization.dictionaries.import",
                 "organization.dictionaries.read",

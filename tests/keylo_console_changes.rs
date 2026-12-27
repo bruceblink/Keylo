@@ -11,6 +11,14 @@ mod creation_access;
 mod creation_mfa;
 #[path = "support/keylo_console_database.rs"]
 mod database;
+#[path = "support/keylo_console_department_access.rs"]
+mod department_access;
+#[path = "support/keylo_console_department_lifecycle.rs"]
+mod department_lifecycle;
+#[path = "support/keylo_console_department_security.rs"]
+mod department_security;
+#[path = "support/keylo_console_department_http.rs"]
+mod departments;
 #[path = "support/keylo_console_role_edit_access.rs"]
 mod edit_access;
 #[path = "support/keylo_console_role_edit_mfa.rs"]
@@ -142,6 +150,36 @@ async fn organization_role_status_acceptance() -> Result<()> {
         role_status::check(&fixture)
             .await
             .context("organization role status")
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn organization_department_lifecycle_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime).await?;
+        department_lifecycle::check(&fixture).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn organization_department_access_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime).await?;
+        department_access::check(&fixture).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn organization_department_security_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime).await?;
+        department_security::check(&fixture).await
     })
     .await
 }

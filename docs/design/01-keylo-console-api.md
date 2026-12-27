@@ -338,6 +338,33 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 `role.disable` 和 `role.enable` 审计归入成员管理，目标类型为 `role`。
 角色变更、审计和回执同事务提交。结果未知时查询原操作回执。
 
+### 组织部门
+
+部门属于一个组织。查询使用
+`GET /organizations/{organization_id}/departments`，支持 `page`、`page_size`、
+`q`、`status` 和 `parent_id`。省略 `parent_id` 时查询全组织。指定时仅返回直接下级。
+`q` 按编码或名称进行不区分大小写的字面子串查询。结果按排序值、编码和 ID 稳定排序。
+
+详情使用 `GET /organizations/{organization_id}/departments/{department_id}`。
+列表和详情返回编码、名称、上级 ID、上级名称、排序、状态和直接下级数量。
+详情返回强 `ETag`。版本包含上级名称及直接下级数量。
+
+新建使用 `POST /organizations/{organization_id}/departments`。编辑使用详情路径的
+`PUT`。两者都要求完整的 `code`、`name`、`parent_id` 和 `sort_order`。
+无上级时将 `parent_id` 设为 `null`。编码去首尾空白后为 1 至 64 个字符，
+名称为 1 至 128 个字符。两者禁止控制字符。编码在组织内唯一。
+状态使用详情路径下的 `PUT /status`，正文为 `{"status":"active"}` 或
+`{"status":"disabled"}`。
+
+读取要求 `organization.departments.read`。写入同时要求
+`organization.departments.write`。编辑和启停要求详情的强 `If-Match`。
+所有写入要求浏览器来源、防伪令牌和唯一操作 ID。启用 TOTP 时按要求完成二次验证。
+其他组织和不存在的部门返回 404。重复编码、循环层级、停用上级和停用仍有启用下级的部门
+返回 409。停用后不可编辑，启用前须确认上级已启用。相同状态不改变版本。
+版本过期返回 412。变更、审计和操作回执在同一事务提交。结果未知时查询原操作回执。
+审计动作分别为 `department.create`、`department.replace`、`department.disable` 和
+`department.enable`，目标类型为 `department`。
+
 ### 管理成员角色分配
 
 1. 前端读取组织成员和角色列表。角色包含 `grantable`、`removable`，可选的 `restriction_reason` 供页面解释限制。可见角色不一定可授予或撤销。

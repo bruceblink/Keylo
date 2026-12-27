@@ -6,6 +6,8 @@ use sqlx::FromRow;
 use std::collections::BTreeSet;
 
 pub(super) const PRODUCT_PERMISSIONS: &[&str] = &[
+    "organization.departments.read",
+    "organization.departments.write",
     "organization.invitations.create",
     "organization.members.read",
     "organization.roles.read",

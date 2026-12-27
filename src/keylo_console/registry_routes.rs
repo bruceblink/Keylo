@@ -416,6 +416,11 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
     ProductRoute { id: "getOrganizationRoleEditContext", path: "/api/v1/organizations/{organization_id}/roles/{role_id}/edit-context", method: ProductMethod::Get, boundary: BrowserBoundary::OrganizationRoleEditContext },
     ProductRoute { id: "replaceOrganizationRole", path: "/api/v1/organizations/{organization_id}/roles/{role_id}", method: ProductMethod::Put, boundary: BrowserBoundary::ReplaceOrganizationRole },
     ProductRoute { id: "replaceOrganizationRoleStatus", path: "/api/v1/organizations/{organization_id}/roles/{role_id}/status", method: ProductMethod::Put, boundary: BrowserBoundary::ReplaceOrganizationRoleStatus },
+    ProductRoute { id: "listOrganizationDepartments", path: "/api/v1/organizations/{organization_id}/departments", method: ProductMethod::Get, boundary: BrowserBoundary::DepartmentList },
+    ProductRoute { id: "createOrganizationDepartment", path: "/api/v1/organizations/{organization_id}/departments", method: ProductMethod::Post, boundary: BrowserBoundary::DepartmentCreate },
+    ProductRoute { id: "getOrganizationDepartment", path: "/api/v1/organizations/{organization_id}/departments/{department_id}", method: ProductMethod::Get, boundary: BrowserBoundary::DepartmentDetail },
+    ProductRoute { id: "replaceOrganizationDepartment", path: "/api/v1/organizations/{organization_id}/departments/{department_id}", method: ProductMethod::Put, boundary: BrowserBoundary::DepartmentReplace },
+    ProductRoute { id: "replaceOrganizationDepartmentStatus", path: "/api/v1/organizations/{organization_id}/departments/{department_id}/status", method: ProductMethod::Put, boundary: BrowserBoundary::DepartmentStatus },
     ProductRoute { id: "listOrganizationRoleMembers", path: "/api/v1/organizations/{organization_id}/roles/{role_id}/members", method: ProductMethod::Get, boundary: BrowserBoundary::OrganizationRoleMembers },
     ProductRoute {
         id: "getMemberRoles",

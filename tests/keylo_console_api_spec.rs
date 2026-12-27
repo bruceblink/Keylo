@@ -249,6 +249,8 @@ mod accounts_status_contract;
 mod dashboard_contract;
 #[path = "support/keylo_console_spec/dashboard_health_contract.rs"]
 mod dashboard_health_contract;
+#[path = "support/keylo_console_spec/department_contract.rs"]
+mod department_contract;
 #[path = "support/keylo_console_spec/dictionary_job_health_contract.rs"]
 mod dictionary_job_health_contract;
 #[path = "support/keylo_console_spec/login_statistics_contract.rs"]
@@ -279,6 +281,7 @@ fn product_operations_have_one_route_and_explicit_access() {
         .chain(role_detail_contract::OPERATIONS)
         .chain(role_create_contract::OPERATIONS)
         .chain(role_edit_contract::OPERATIONS)
+        .chain(department_contract::OPERATIONS)
     {
         let operation = &spec["paths"][path][method];
         assert_eq!(operation["operationId"], id);

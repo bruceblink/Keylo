@@ -98,6 +98,14 @@ pub(super) async fn operation(
     {
         return routes::forbidden(&id);
     }
+    if location.permission == "organization.departments.write"
+        && !access
+            .permissions
+            .iter()
+            .any(|p| p == "organization.departments.read")
+    {
+        return routes::forbidden(&id);
+    }
     match operations::read(
         &mut access.tx,
         &operation_id,
