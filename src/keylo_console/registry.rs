@@ -37,6 +37,8 @@ pub enum BrowserBoundary {
     /// Anonymous cookie, exact origin, CSRF and deployment credential.
     Installation,
     SessionRead,
+    MyProfileGet,
+    MyProfileReplace,
     Login,
     Logout,
     LoginVerification,
@@ -157,7 +159,6 @@ impl BrowserBoundary {
                 | Self::MemberRoles
                 | Self::ReplaceMemberRoles
                 | Self::OrganizationAuditEvents
-                | Self::OperationReceipt
                 | Self::Business(_)
         )
     }

@@ -181,7 +181,6 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "getMemberRoles"
             | "replaceMemberRoles"
             | "listOrganizationAuditEvents"
-            | "getOperation"
             | "getWorkbench"
             | "getOrganizationWorkbench"
             | "getOrganizationDashboardMetrics"
@@ -360,6 +359,8 @@ async fn unclassified_operations_and_methods_are_not_mounted() {
 async fn session_routes_reject_missing_browser_credentials() {
     for (method, path, expected) in [
         ("GET", "/api/v1/session", StatusCode::UNAUTHORIZED),
+        ("GET", "/api/v1/account/profile", StatusCode::UNAUTHORIZED),
+        ("PUT", "/api/v1/account/profile", StatusCode::UNAUTHORIZED),
         ("POST", "/api/v1/session", StatusCode::FORBIDDEN),
         ("DELETE", "/api/v1/session", StatusCode::UNAUTHORIZED),
         (

@@ -3,6 +3,8 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "getBootstrap",
     "install",
     "getSession",
+    "getMyProfile",
+    "replaceMyProfile",
     "login",
     "logout",
     "verifyLogin",
@@ -95,6 +97,8 @@ pub(super) const DECLARED_IDS: &[&str] = &[
 ];
 
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
+    ("/account/profile", "get", "getMyProfile", "session", ""),
+    ("/account/profile", "put", "replaceMyProfile", "session", ""),
     (
         "/organizations/{organization_id}/approval-workflows/announcement-publication",
         "get",

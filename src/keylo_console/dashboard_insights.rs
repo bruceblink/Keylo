@@ -24,6 +24,7 @@ use sqlx::FromRow;
 const MODULE: &str = "CASE action
     WHEN 'account.enable' THEN 'accounts'
     WHEN 'account.disable' THEN 'accounts'
+    WHEN 'account.profile.replace' THEN 'accounts'
     WHEN 'approval.workflow.draft' THEN 'approval_workflows'
     WHEN 'approval.workflow.publish' THEN 'approval_workflows'
     WHEN 'approval.workflow.deactivate' THEN 'approval_workflows'

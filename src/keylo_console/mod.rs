@@ -67,6 +67,8 @@ mod parameter_input;
 mod parameter_routes;
 mod parameter_store;
 mod parameter_write;
+mod personal_profile;
+mod personal_profile_routes;
 mod platform_account_guard;
 mod platform_account_routes;
 mod platform_account_status;

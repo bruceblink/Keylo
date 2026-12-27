@@ -7,7 +7,7 @@ use super::{
     invitation_routes, login_statistics, organization_receipt_routes,
     organization_role_create_routes, organization_role_edit_routes, organization_role_read,
     organization_role_routes, organization_role_status, organization_routes, parameter_routes,
-    platform_account_routes,
+    personal_profile_routes, platform_account_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench,
 };
@@ -50,6 +50,8 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
         BrowserBoundary::LoginVerification => on(filter, session_routes::verify_login),
         BrowserBoundary::StepUp => on(filter, session_routes::verify_step_up),
         BrowserBoundary::OrganizationSelection => on(filter, session_routes::select_organization),
+        BrowserBoundary::MyProfileGet => on(filter, personal_profile_routes::get),
+        BrowserBoundary::MyProfileReplace => on(filter, personal_profile_routes::replace),
         BrowserBoundary::DepartmentList => on(filter, department_routes::list),
         BrowserBoundary::DepartmentCreate => on(filter, department_routes::create),
         BrowserBoundary::DepartmentDetail => on(filter, department_routes::detail),

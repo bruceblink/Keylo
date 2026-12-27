@@ -14,6 +14,7 @@ use axum::{
     Json,
 };
 use serde_json::json;
+use std::borrow::Borrow;
 
 pub(super) struct WriteHeaders {
     pub operation: String,
@@ -66,6 +67,17 @@ pub(super) async fn decision_response(
     token: &str,
     binding: &BusinessBinding,
 ) -> Response {
+    decision_response_lazy(decision, state, id, token, || binding).await
+}
+
+/// Construct a verification binding only when the decision requires verification.
+pub(super) async fn decision_response_lazy<B: Borrow<BusinessBinding>>(
+    decision: WriteDecision,
+    state: &AppState,
+    id: &RequestId,
+    token: &str,
+    binding: impl FnOnce() -> B,
+) -> Response {
     match decision {
         WriteDecision::Response(mut stored) => {
             if stored.status >= 400 {
@@ -104,7 +116,7 @@ pub(super) async fn decision_response(
             let Some(pool) = state.db.as_deref() else {
                 return routes::unavailable(id);
             };
-            match business_write::binding_issue(pool, token, binding).await {
+            match business_write::binding_issue(pool, token, binding().borrow()).await {
                 Ok(Some(verification_id)) => (StatusCode::PRECONDITION_REQUIRED, Json(json!({
                     "code": "step_up_required", "message": "请完成二次验证。", "request_id": id.0,
                     "verification_id": verification_id

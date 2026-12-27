@@ -6,6 +6,7 @@ use super::{
     business_write::{self, BusinessScope},
     operations,
     organization_routes::{access, database_failure, not_found},
+    personal_profile, personal_profile_routes,
     routes::{self, RequestId},
     session_routes, sessions,
 };
@@ -40,9 +41,6 @@ pub(super) async fn operation(
     {
         return response;
     }
-    if !session_routes::organization_management(&state) {
-        return not_found(&id);
-    }
     let Some(browser) = session_routes::browser_state(&state, &headers) else {
         return session_routes::unauthenticated(&id);
     };
@@ -60,6 +58,12 @@ pub(super) async fn operation(
     let Some(location) = location else {
         return not_found(&id);
     };
+    if location.organization_id.is_none() && location.permission == personal_profile::PERMISSION {
+        return personal_profile_routes::receipt(pool, token, &operation_id, &id).await;
+    }
+    if !session_routes::organization_management(&state) {
+        return not_found(&id);
+    }
     let scope = match location.organization_id.as_deref() {
         Some(org) => BusinessScope::Organization(org),
         None if business_write::enabled(&state) => BusinessScope::Platform,

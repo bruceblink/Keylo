@@ -13,7 +13,11 @@ pub(super) fn allowed_actions(
     let mut actions = Vec::new();
     let has = |p: &str| permissions.iter().any(|value| value == p);
     if matches!(scope, BusinessScope::Platform) && has("platform.accounts.read") {
-        actions.extend(["account.enable", "account.disable"]);
+        actions.extend([
+            "account.enable",
+            "account.disable",
+            "account.profile.replace",
+        ]);
     }
     let (dictionary, parameter, announcement) = match scope {
         BusinessScope::Platform => (

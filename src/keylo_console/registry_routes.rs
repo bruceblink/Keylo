@@ -351,6 +351,18 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::SessionRead,
     },
     ProductRoute {
+        id: "getMyProfile",
+        path: "/api/v1/account/profile",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::MyProfileGet,
+    },
+    ProductRoute {
+        id: "replaceMyProfile",
+        path: "/api/v1/account/profile",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::MyProfileReplace,
+    },
+    ProductRoute {
         id: "login",
         path: "/api/v1/session",
         method: ProductMethod::Post,

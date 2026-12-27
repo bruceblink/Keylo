@@ -35,6 +35,12 @@ mod http;
 mod mfa;
 #[path = "support/keylo_console_changes_owned.rs"]
 mod owned;
+#[path = "support/keylo_console_profile.rs"]
+mod profile;
+#[path = "support/keylo_console_profile_modes.rs"]
+mod profile_modes;
+#[path = "support/keylo_console_profile_security.rs"]
+mod profile_security;
 #[path = "support/keylo_console_role_edit.rs"]
 mod role_edit;
 #[path = "support/keylo_console_role_status.rs"]
@@ -180,6 +186,36 @@ async fn organization_department_security_acceptance() -> Result<()> {
     database::with_database(|admin, runtime| async move {
         let fixture = fixture::OrganizationFixture::create(&admin, &runtime).await?;
         department_security::check(&fixture).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn personal_profile_lifecycle_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime).await?;
+        profile::check(&fixture).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn personal_profile_security_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime).await?;
+        profile_security::check(&fixture).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn personal_profile_modes_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime).await?;
+        profile_modes::check(&fixture, &runtime).await
     })
     .await
 }

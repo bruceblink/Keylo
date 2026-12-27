@@ -26,6 +26,7 @@ fn account_activity_requires_platform_account_read() {
     let platform = allowed_actions(BusinessScope::Platform, &permissions);
     assert!(platform.contains(&"account.enable"));
     assert!(platform.contains(&"account.disable"));
+    assert!(platform.contains(&"account.profile.replace"));
     assert!(allowed_actions(BusinessScope::Organization("org"), &permissions).is_empty());
     assert!(allowed_actions(BusinessScope::Platform, &[]).is_empty());
 }

@@ -16,13 +16,15 @@ mod factor_tests;
 pub(super) struct Account {
     pub id: String,
     pub username: String,
+    pub console_display_name: Option<String>,
     pub principal_id: String,
     pub password_hash: Option<String>,
     pub password_change_required: bool,
     pub browser_auth_version: i64,
 }
 
-const ACCOUNT_QUERY: &str = "SELECT a.id, a.username, p.id AS principal_id, a.password_hash,
+const ACCOUNT_QUERY: &str =
+    "SELECT a.id, a.username, a.console_display_name, p.id AS principal_id, a.password_hash,
     a.password_change_required, a.browser_auth_version FROM users a
     JOIN principals p ON p.ref_id = a.id AND p.principal_type = 'user'
     WHERE a.active AND p.active";
@@ -117,8 +119,26 @@ pub struct NamedResource {
 }
 
 #[derive(Serialize)]
+pub struct SessionUser {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+}
+
+impl SessionUser {
+    fn new(id: &str, name: &str, display_name: &Option<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            display_name: display_name.clone(),
+        }
+    }
+}
+
+#[derive(Serialize)]
 pub struct SessionView {
-    pub user: NamedResource,
+    pub user: SessionUser,
     pub organizations: Vec<NamedResource>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active_organization_id: Option<String>,
@@ -132,13 +152,15 @@ pub struct LiveSession {
     pub user_id: String,
     pub principal_id: String,
     pub username: String,
+    pub console_display_name: Option<String>,
     pub organization_id: Option<String>,
     pub tenant_id: Option<String>,
     pub browser_auth_version: i64,
     pub expires_at: i64,
 }
 
-const LIVE_QUERY: &str = "SELECT s.id, s.user_id, p.id AS principal_id, a.username,
+const LIVE_QUERY: &str =
+    "SELECT s.id, s.user_id, p.id AS principal_id, a.username, a.console_display_name,
     s.organization_id, s.tenant_id, s.browser_auth_version,
     EXTRACT(EPOCH FROM s.expires_at)::bigint AS expires_at
     FROM console_browser_sessions s JOIN users a ON a.id = s.user_id
@@ -203,8 +225,7 @@ pub(super) async fn memberships(
 /// Recompute organization permissions for every response under a verified tenant scope.
 pub(super) async fn view(
     tx: &mut Transaction<'_, Postgres>,
-    user_id: &str,
-    username: &str,
+    user: SessionUser,
     principal: &str,
     selected: Option<&str>,
     memberships: Vec<Membership>,
@@ -218,7 +239,7 @@ pub(super) async fn view(
         })
         .collect();
     let platform_permissions = if organization_management {
-        platform_permissions(tx, user_id).await?
+        platform_permissions(tx, &user.id).await?
     } else {
         Vec::new()
     };
@@ -229,10 +250,7 @@ pub(super) async fn view(
         Vec::new()
     };
     Ok(SessionView {
-        user: NamedResource {
-            id: user_id.to_owned(),
-            name: username.to_owned(),
-        },
+        user,
         organizations,
         active_organization_id: selected.map(str::to_owned),
         permissions,
@@ -375,8 +393,11 @@ pub(super) async fn create_session(
     let selected_id = selected.map(|m| m.id.clone());
     let view = view(
         tx,
-        &account.id,
-        &account.username,
+        SessionUser::new(
+            &account.id,
+            &account.username,
+            &account.console_display_name,
+        ),
         &account.principal_id,
         selected_id.as_deref(),
         memberships,
@@ -403,8 +424,11 @@ pub(super) async fn read(
     let memberships = memberships(&mut tx, &session.principal_id).await?;
     let result = view(
         &mut tx,
-        &session.user_id,
-        &session.username,
+        SessionUser::new(
+            &session.user_id,
+            &session.username,
+            &session.console_display_name,
+        ),
         &session.principal_id,
         session.organization_id.as_deref(),
         memberships,
@@ -448,8 +472,11 @@ pub(super) async fn select(
     cleanup(&mut tx, &session.user_id).await?;
     let view = view(
         &mut tx,
-        &session.user_id,
-        &session.username,
+        SessionUser::new(
+            &session.user_id,
+            &session.username,
+            &session.console_display_name,
+        ),
         &session.principal_id,
         Some(organization),
         memberships,
