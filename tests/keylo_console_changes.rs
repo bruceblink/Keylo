@@ -49,6 +49,8 @@ mod role_status;
 mod roles;
 #[path = "support/keylo_console_changes_support.rs"]
 mod support;
+#[path = "support/keylo_console_workspace_tabs.rs"]
+mod workspace_tabs;
 
 use anyhow::{Context, Result};
 use axum::Router;
@@ -216,6 +218,16 @@ async fn personal_profile_modes_acceptance() -> Result<()> {
     database::with_database(|admin, runtime| async move {
         let fixture = fixture::OrganizationFixture::create(&admin, &runtime).await?;
         profile_modes::check(&fixture, &runtime).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn personal_workspace_tabs_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime).await?;
+        workspace_tabs::check(&fixture).await
     })
     .await
 }

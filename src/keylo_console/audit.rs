@@ -316,7 +316,7 @@ pub(super) struct PlatformAuditEvent {
 
 const PLATFORM_FILTER: &str = "FROM console_platform_audit_events
     WHERE current_setting('keylo.scope', true) = 'global'
-      AND action <> 'inbox.state.replace'
+      AND action NOT IN ('inbox.state.replace', 'account.workspace_tabs.replace')
       AND ($1::text IS NULL OR operation_id = $1)
       AND ($2::text IS NULL OR request_id = $2)
       AND ($3::text IS NULL OR actor_id = $3)

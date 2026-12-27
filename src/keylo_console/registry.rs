@@ -39,6 +39,8 @@ pub enum BrowserBoundary {
     SessionRead,
     MyProfileGet,
     MyProfileReplace,
+    MyWorkspaceTabsGet,
+    MyWorkspaceTabsReplace,
     InboxList,
     InboxDetail,
     InboxState,

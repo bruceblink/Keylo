@@ -5,6 +5,8 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "getSession",
     "getMyProfile",
     "replaceMyProfile",
+    "getMyWorkspaceTabs",
+    "replaceMyWorkspaceTabs",
     "listInboxMessages",
     "getInboxMessage",
     "replaceInboxMessageState",

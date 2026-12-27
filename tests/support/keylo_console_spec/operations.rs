@@ -5,6 +5,20 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
     ("/account/profile", "get", "getMyProfile", "session", ""),
     ("/account/profile", "put", "replaceMyProfile", "session", ""),
     (
+        "/account/workspace-tabs",
+        "get",
+        "getMyWorkspaceTabs",
+        "session",
+        "",
+    ),
+    (
+        "/account/workspace-tabs",
+        "put",
+        "replaceMyWorkspaceTabs",
+        "session",
+        "",
+    ),
+    (
         "/organizations/{organization_id}/approval-workflows/announcement-publication",
         "get",
         "getAnnouncementApprovalWorkflow",

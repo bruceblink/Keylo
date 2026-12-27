@@ -110,7 +110,7 @@ fn classified(scope: BusinessScope<'_>) -> String {
         BusinessScope::Platform => {
             "FROM console_platform_audit_events
              WHERE current_setting('keylo.scope', true) = 'global' AND $3::text IS NULL
-               AND action <> 'inbox.state.replace'"
+               AND action NOT IN ('inbox.state.replace', 'account.workspace_tabs.replace')"
         }
         BusinessScope::Organization(_) => {
             "FROM console_organization_audit_events

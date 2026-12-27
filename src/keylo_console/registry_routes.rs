@@ -363,6 +363,18 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::MyProfileReplace,
     },
     ProductRoute {
+        id: "getMyWorkspaceTabs",
+        path: "/api/v1/account/workspace-tabs",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::MyWorkspaceTabsGet,
+    },
+    ProductRoute {
+        id: "replaceMyWorkspaceTabs",
+        path: "/api/v1/account/workspace-tabs",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::MyWorkspaceTabsReplace,
+    },
+    ProductRoute {
         id: "listInboxMessages",
         path: "/api/v1/inbox/messages",
         method: ProductMethod::Get,

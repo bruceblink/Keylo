@@ -9,7 +9,7 @@ use super::{
     organization_role_routes, organization_role_status, organization_routes, parameter_routes,
     personal_profile_routes, platform_account_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
-    session_routes, sessions, workbench,
+    session_routes, sessions, workbench, workspace_tabs_routes,
 };
 use crate::{config::KeyloMode, state::AppState};
 use axum::{
@@ -52,6 +52,8 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
         BrowserBoundary::OrganizationSelection => on(filter, session_routes::select_organization),
         BrowserBoundary::MyProfileGet => on(filter, personal_profile_routes::get),
         BrowserBoundary::MyProfileReplace => on(filter, personal_profile_routes::replace),
+        BrowserBoundary::MyWorkspaceTabsGet => on(filter, workspace_tabs_routes::get),
+        BrowserBoundary::MyWorkspaceTabsReplace => on(filter, workspace_tabs_routes::replace),
         BrowserBoundary::InboxList => on(filter, inbox_routes::list),
         BrowserBoundary::InboxDetail => on(filter, inbox_routes::detail),
         BrowserBoundary::InboxState => on(filter, inbox_routes::replace),

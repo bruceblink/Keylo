@@ -6,7 +6,7 @@
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
   "x-status": "implemented",
-"x-implemented-operations": ["getBootstrap","install","getSession","getMyProfile","replaceMyProfile","listInboxMessages","getInboxMessage","replaceInboxMessageState","login","logout","verifyLogin","verifyStepUp","selectOrganization","inviteMember","acceptInvitation","listOrganizationMembers","getOrganizationMember","listOrganizationRoles","listOrganizationRolePermissions","createOrganizationRole","getOrganizationRoleEditContext","replaceOrganizationRole","replaceOrganizationRoleStatus","listOrganizationDepartments","createOrganizationDepartment","getOrganizationDepartment","replaceOrganizationDepartment","replaceOrganizationDepartmentStatus","getOrganizationRole","listOrganizationRoleMembers","getMemberRoles","replaceMemberRoles","listOrganizationAuditEvents","getOperation","listPlatformAuditEvents","listPlatformDictionaries","createPlatformDictionary","getPlatformDictionary","replacePlatformDictionary","listOrganizationDictionaries","createOrganizationDictionary","getOrganizationDictionary","replaceOrganizationDictionary","getPublicDictionary","getPublishedOrganizationDictionary","listPlatformParameters","getPlatformParameter","replacePlatformParameter","listOrganizationParameters","getOrganizationParameter","replaceOrganizationParameter","listPlatformAnnouncements","createPlatformAnnouncement","getPlatformAnnouncement","replacePlatformAnnouncement","setPlatformAnnouncementStatus","listOrganizationAnnouncements","createOrganizationAnnouncement","getOrganizationAnnouncement","replaceOrganizationAnnouncement","setOrganizationAnnouncementStatus","listPublishedAnnouncements","listPublishedOrganizationAnnouncements","getWorkbench","getOrganizationWorkbench","getOrganizationDashboardMetrics","getPlatformDashboardMetrics","getPlatformDashboardInsights","getOrganizationDashboardInsights","getPlatformDashboardLoginStatistics","getOrganizationDashboardLoginStatistics","getOrganizationDashboardDictionaryJobHealth","getOrganizationDashboardHealth","getPlatformDashboardHealth","listOrganizationFiles","createOrganizationFile","getOrganizationFile","downloadOrganizationFile","listOrganizationJobs","createOrganizationJob","getOrganizationJob","cancelOrganizationJob","downloadOrganizationJobResult","previewOrganizationDictionaryImport","getAnnouncementApprovalWorkflow","replaceAnnouncementApprovalDraft","publishAnnouncementApprovalWorkflow","deactivateAnnouncementApprovalWorkflow","listOrganizationApprovals","submitOrganizationApproval","getOrganizationApproval","decideOrganizationApproval","withdrawOrganizationApproval","executeOrganizationApproval","listPlatformAccounts","getPlatformAccount","replacePlatformAccountStatus"],
+"x-implemented-operations": ["getBootstrap","install","getSession","getMyProfile","replaceMyProfile","getMyWorkspaceTabs","replaceMyWorkspaceTabs","listInboxMessages","getInboxMessage","replaceInboxMessageState","login","logout","verifyLogin","verifyStepUp","selectOrganization","inviteMember","acceptInvitation","listOrganizationMembers","getOrganizationMember","listOrganizationRoles","listOrganizationRolePermissions","createOrganizationRole","getOrganizationRoleEditContext","replaceOrganizationRole","replaceOrganizationRoleStatus","listOrganizationDepartments","createOrganizationDepartment","getOrganizationDepartment","replaceOrganizationDepartment","replaceOrganizationDepartmentStatus","getOrganizationRole","listOrganizationRoleMembers","getMemberRoles","replaceMemberRoles","listOrganizationAuditEvents","getOperation","listPlatformAuditEvents","listPlatformDictionaries","createPlatformDictionary","getPlatformDictionary","replacePlatformDictionary","listOrganizationDictionaries","createOrganizationDictionary","getOrganizationDictionary","replaceOrganizationDictionary","getPublicDictionary","getPublishedOrganizationDictionary","listPlatformParameters","getPlatformParameter","replacePlatformParameter","listOrganizationParameters","getOrganizationParameter","replaceOrganizationParameter","listPlatformAnnouncements","createPlatformAnnouncement","getPlatformAnnouncement","replacePlatformAnnouncement","setPlatformAnnouncementStatus","listOrganizationAnnouncements","createOrganizationAnnouncement","getOrganizationAnnouncement","replaceOrganizationAnnouncement","setOrganizationAnnouncementStatus","listPublishedAnnouncements","listPublishedOrganizationAnnouncements","getWorkbench","getOrganizationWorkbench","getOrganizationDashboardMetrics","getPlatformDashboardMetrics","getPlatformDashboardInsights","getOrganizationDashboardInsights","getPlatformDashboardLoginStatistics","getOrganizationDashboardLoginStatistics","getOrganizationDashboardDictionaryJobHealth","getOrganizationDashboardHealth","getPlatformDashboardHealth","listOrganizationFiles","createOrganizationFile","getOrganizationFile","downloadOrganizationFile","listOrganizationJobs","createOrganizationJob","getOrganizationJob","cancelOrganizationJob","downloadOrganizationJobResult","previewOrganizationDictionaryImport","getAnnouncementApprovalWorkflow","replaceAnnouncementApprovalDraft","publishAnnouncementApprovalWorkflow","deactivateAnnouncementApprovalWorkflow","listOrganizationApprovals","submitOrganizationApproval","getOrganizationApproval","decideOrganizationApproval","withdrawOrganizationApproval","executeOrganizationApproval","listPlatformAccounts","getPlatformAccount","replacePlatformAccountStatus"],
   "servers": [{ "url": "/api/v1" }],
   "paths": {
     "/inbox/messages": {
@@ -115,6 +115,40 @@
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MyProfileUpdate" }, "example": { "display_name": "开发者" } } } },
         "responses": {
           "200": { "$ref": "#/components/responses/MyProfileUpdated" },
+          "400": { "$ref": "#/components/responses/InvalidInput" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "410": { "$ref": "#/components/responses/Expired" },
+          "412": { "$ref": "#/components/responses/PreconditionFailed" },
+          "428": { "$ref": "#/components/responses/PreconditionRequired" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/account/workspace-tabs": {
+      "get": {
+        "operationId": "getMyWorkspaceTabs", "summary": "读取个人工作区页面标签", "tags": ["个人账户"],
+        "x-access-scope": "session", "security": [{ "sessionCookie": [] }],
+        "description": "读取本人跨会话保存的页面标签。管理概览始终固定，且不包含在列表中。页面访问权限仍由当前会话决定。",
+        "responses": {
+          "200": { "$ref": "#/components/responses/MyWorkspaceTabs" },
+          "400": { "$ref": "#/components/responses/InvalidInput" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/RateLimited" },
+          "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      },
+      "put": {
+        "operationId": "replaceMyWorkspaceTabs", "summary": "保存个人工作区页面标签", "tags": ["个人账户"],
+        "x-access-scope": "session", "security": [{ "sessionCookie": [], "csrfToken": [] }],
+        "description": "完整替换本人页面标签及固定状态。列表顺序为页面标签顺序。仅接受已登记的静态页面路径，不保存查询参数或详情标识。操作 ID 绑定请求和版本。版本冲突后重新读取并由用户核对。",
+        "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MyWorkspaceTabs" }, "example": { "tabs": [{ "path": "/inbox", "pinned": true }] } } } },
+        "responses": {
+          "200": { "$ref": "#/components/responses/MyWorkspaceTabs" },
           "400": { "$ref": "#/components/responses/InvalidInput" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "403": { "$ref": "#/components/responses/Forbidden" },
@@ -867,6 +901,7 @@
       "ParameterPage": { "description": "按 key 稳定排序的参数分页", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ParameterPage" }, "example": { "items": [{ "key": "workbench.announcement_limit", "value_type": "integer", "value": 5, "default_value": 5, "overridable": true, "overridden": false }], "pagination": { "page": 1, "page_size": 1, "total": 3, "total_pages": 3 } } } } },
       "ParameterConflict": { "description": "操作 ID 冲突或组织覆盖已禁用", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "examples": { "overrideDisabled": { "value": { "code": "override_disabled", "message": "平台已禁用组织覆盖。", "request_id": "req-1" } }, "keyConflict": { "value": { "code": "idempotency_conflict", "message": "操作 ID 已用于其他请求。", "request_id": "req-2" } } } } } },
       "MyProfileDetail": { "description": "当前账号资料", "headers": { "ETag": { "required": true, "schema": { "type": "string", "pattern": "^\\\"[0-9a-f]{64}\\\"$" } }, "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MyProfile" } } } },
+      "MyWorkspaceTabs": { "description": "当前账号页面标签", "headers": { "ETag": { "required": true, "schema": { "type": "string", "pattern": "^\\\"[0-9a-f]{64}\\\"$" } }, "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MyWorkspaceTabs" } } } },
       "MyProfileUpdated": { "description": "个人显示名称更新结果", "headers": { "ETag": { "required": true, "schema": { "type": "string", "pattern": "^\\\"[0-9a-f]{64}\\\"$" } }, "Cache-Control": { "required": true, "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MyProfileResult" } } } },
       "Session": { "description": "已验证的会话。permissions 为当前组织权限，platform_permissions 为独立平台权限。多组织尚未选择时不返回 active_organization_id。", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" }, "example": { "user": { "id": "user-1", "name": "管理员" }, "organizations": [{ "id": "org-1", "name": "组织一" }], "active_organization_id": "org-1", "permissions": [], "platform_permissions": ["platform.dictionaries.read"], "csrf_token": "<browser-csrf-token>" } } } },
       "SelectedSession": { "description": "组织已切换，返回该组织的当前权限、独立平台权限和新防伪令牌", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SelectedSession" }, "example": { "user": { "id": "user-1", "name": "管理员" }, "organizations": [{ "id": "org-1", "name": "组织一" }], "active_organization_id": "org-1", "permissions": ["organization.members.read"], "platform_permissions": [], "csrf_token": "example-new-csrf" } } } },
@@ -1077,6 +1112,10 @@
         "read": { "type": "boolean" }, "starred": { "type": "boolean" } } },
       "InboxStateResult": { "type": "object", "additionalProperties": false, "required": ["id", "read_at", "starred"], "properties": {
         "id": { "type": "string", "minLength": 1 }, "read_at": { "$ref": "#/components/schemas/NullableUtcTimestamp" }, "starred": { "type": "boolean" } } },
+      "MyWorkspaceTabs": { "type": "object", "additionalProperties": false, "required": ["tabs"], "properties": {
+        "tabs": { "type": "array", "maxItems": 24, "x-unique-by": "path", "items": { "type": "object", "additionalProperties": false, "required": ["path", "pinned"], "properties": {
+          "path": { "type": "string", "enum": ["/setup/account", "/inbox", "/announcements", "/organization/departments", "/organization/members", "/organization/roles", "/organization/audit", "/organization/dictionaries", "/organization/files", "/organization/dictionary-jobs", "/organization/approvals", "/organization/approval-workflow", "/organization/parameters", "/organization/announcements", "/platform/accounts", "/platform/dictionaries", "/platform/parameters", "/platform/announcements", "/platform/audit"] },
+          "pinned": { "type": "boolean" } } } } } },
       "MyProfile": { "type": "object", "additionalProperties": false, "required": ["user_id", "username", "display_name", "email_verified", "totp_enabled", "passkey_enabled", "created_at"], "properties": {
         "user_id": { "type": "string", "minLength": 1 }, "username": { "type": "string", "minLength": 1 },
         "display_name": { "oneOf": [{ "type": "string", "minLength": 1, "maxLength": 100 }, { "type": "null" }] },

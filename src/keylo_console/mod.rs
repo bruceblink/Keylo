@@ -87,6 +87,8 @@ pub mod step_up;
 mod verification;
 mod workbench;
 mod workbench_activity;
+mod workspace_tabs;
+mod workspace_tabs_routes;
 pub use routes::routes;
 
 #[cfg(test)]

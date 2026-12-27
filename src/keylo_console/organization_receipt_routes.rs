@@ -8,7 +8,7 @@ use super::{
     organization_routes::{access, database_failure, not_found},
     personal_profile, personal_profile_routes,
     routes::{self, RequestId},
-    session_routes, sessions,
+    session_routes, sessions, workspace_tabs,
 };
 use crate::{db, state::AppState};
 use axum::{
@@ -60,6 +60,16 @@ pub(super) async fn operation(
     };
     if location.organization_id.is_none() && location.permission == personal_profile::PERMISSION {
         return personal_profile_routes::receipt(pool, token, &operation_id, &id).await;
+    }
+    if location.organization_id.is_none() && location.permission == workspace_tabs::PERMISSION {
+        return personal_profile_routes::receipt_for(
+            pool,
+            token,
+            &operation_id,
+            &id,
+            workspace_tabs::PERMISSION,
+        )
+        .await;
     }
     if location.organization_id.is_none() && location.permission == inbox_write::PERMISSION {
         if !business_write::enabled(&state) {

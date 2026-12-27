@@ -265,6 +265,8 @@ mod role_create_contract;
 mod role_detail_contract;
 #[path = "support/keylo_console_spec/role_edit_contract.rs"]
 mod role_edit_contract;
+#[path = "support/keylo_console_spec/workspace_tabs_contract.rs"]
+mod workspace_tabs_contract;
 
 #[test]
 fn product_operations_have_one_route_and_explicit_access() {

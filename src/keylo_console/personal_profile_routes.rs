@@ -137,7 +137,18 @@ pub(super) async fn receipt(
     operation: &str,
     id: &RequestId,
 ) -> Response {
-    match read_receipt(pool, token, operation).await {
+    receipt_for(pool, token, operation, id, profile::PERMISSION).await
+}
+
+/// Read a personal operation only when its permission matches the requested resource.
+pub(super) async fn receipt_for(
+    pool: &PgPool,
+    token: &str,
+    operation: &str,
+    id: &RequestId,
+    permission: &str,
+) -> Response {
+    match read_receipt(pool, token, operation, permission).await {
         Ok(Receipt::InvalidSession) => session_routes::unauthenticated(id),
         Ok(Receipt::Missing) => routes::error(
             id,
@@ -163,7 +174,12 @@ enum Receipt {
     Ready(serde_json::Value),
 }
 
-async fn read_receipt(pool: &PgPool, token: &str, operation: &str) -> anyhow::Result<Receipt> {
+async fn read_receipt(
+    pool: &PgPool,
+    token: &str,
+    operation: &str,
+    permission: &str,
+) -> anyhow::Result<Receipt> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
@@ -175,7 +191,7 @@ async fn read_receipt(pool: &PgPool, token: &str, operation: &str) -> anyhow::Re
     let Some(row) = operations::read(&mut tx, operation, None, &session.user_id).await? else {
         return Ok(Receipt::Missing);
     };
-    if row.permission != profile::PERMISSION {
+    if row.permission != permission {
         return Ok(Receipt::Missing);
     }
     if row.expired {
