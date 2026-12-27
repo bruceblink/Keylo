@@ -4,6 +4,8 @@
 
 当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。已验收的预发布版本为 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2)。rc.2 的已验收镜像 digest 为 `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`。Tag、GHCR、SBOM、provenance、Cosign、GitHub Release 和本机 Docker 验收均有记录。
 
+`v3.0.0-rc.3` 为计划预发布版本。部署前须取得该版本的 Release 记录、配套 Console 提交和已验收镜像 digest，并完成本环境的升级检查。
+
 原 `v3.0.0-rc.1` 发布准备已解除冻结，且未发布。不要按原准备说明部署或创建 Tag。请参见[原候选版升级说明](UPGRADE_3_0_0_RC_1.md)。该说明只记录历史准备范围。新版本需要重新准备和验收。历史版本没有新规范的 Cosign 签名证据。新版本必须满足 [Release 规范](RELEASE_POLICY.md)。
 
 Keylo 镜像只提供 Rust 后端服务和 API。管理台和账户页面由独立的 [Keylo Console](https://github.com/bruceblink/keylo-console) 提供。生产 Compose 使用已验收的镜像 digest，不在目标主机重新构建。
@@ -12,11 +14,11 @@ Keylo 镜像只提供 Rust 后端服务和 API。管理台和账户页面由独�
 
 ## 1. 选择发布产物
 
-从 GitHub Release 的验收记录获取完整镜像 digest，不将 `latest`、候选标签或仓库 main 当成已发布版本。示例使用已验收的 rc.2；更换版本时必须同时更换 Tag 和 digest，并重新完成全部验收。
+从 GitHub Release 的验收记录获取完整镜像 digest，不将 `latest`、候选标签或仓库 main 当成已发布版本。以下使用计划中的 rc.3，只有发布产物通过核验后才可填写 `KEYLO_RELEASE_DIGEST` 并执行。
 
 ```bash
-TAG=v3.0.0-rc.2
-DIGEST=sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb
+TAG=v3.0.0-rc.3
+DIGEST=${KEYLO_RELEASE_DIGEST:?Set the verified release image digest}
 export KEYLO_IMAGE="ghcr.io/bruceblink/keylo@$DIGEST"
 docker buildx imagetools inspect "ghcr.io/bruceblink/keylo:$TAG"
 docker pull --platform linux/amd64 "$KEYLO_IMAGE"
@@ -117,7 +119,7 @@ Redis 状态迁移、回滚或多实例高可用保证。
 ## 5. 升级与回退
 
 1. 暂停写入，备份 PostgreSQL（含 SQLx 账本）、Redis、JWT/MFA 密钥、凭据与实际配置，在隔离环境完成恢复演练。
-2. 阅读目标版本 CHANGELOG、Release 及特定升级说明。v2.1.2 到 v2.2.0 见 [专用升级说明](UPGRADE_2_2_0.md)；原 v2.2.0 到 v3.0.0-rc.1 的 [候选版专用升级说明](UPGRADE_3_0_0_RC_1.md) 仅为未发布的历史准备范围；v3.0.0-rc.2 已有 Release 和 digest 证据，但生产部署与历史数据迁移仍未执行，必须在独立授权和受控窗口内重新评估迁移与兼容性。先排空旧版 OAuth 流程，不允许混合版本处理授权事务。
+2. 阅读目标版本 CHANGELOG、Release 及特定升级说明。v2.1.2 到 v2.2.0 见 [专用升级说明](UPGRADE_2_2_0.md)。原 v2.2.0 到 v3.0.0-rc.1 的 [候选版专用升级说明](UPGRADE_3_0_0_RC_1.md) 仅为未发布的历史准备范围。rc.3 新增 SQLx 迁移，须在隔离库验证迁移、恢复和受限运行角色权限。协调 Keylo 与 Console 版本，核对产品 OpenAPI。OIDC 密码登录失败返回 JSON 401，客户端须处理 `wrong_credentials`。先排空旧版 OAuth 流程，不允许混合版本处理授权事务。
 3. 停止旧实例，保持项目名、数据卷、密钥及 issuer，使用新 digest 重建 keylo 服务，执行迁移与运行验收。避免混合版本写入。
 4. 若失败，停止新版本，保留脱敏诊断，按经过演练的恢复点恢复旧数据库、Redis、密钥和配置，再启动旧 digest。不要直接让旧二进制连接已迁移数据库；评估恢复点后的写入损失。
 

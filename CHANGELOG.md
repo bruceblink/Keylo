@@ -4,7 +4,53 @@
 
 ## [Unreleased]
 
-暂无 `v3.0.0-rc.2` 之后已冻结的用户可见变更。后续变更须在新的版本准备时移动到带日期章节。
+暂无 `v3.0.0-rc.3` 之后已冻结的用户可见变更。后续变更须在新的版本准备时移动到带日期章节。
+
+## [3.0.0-rc.3] - 2026-12-27
+
+### 🚀 新功能 / Features
+
+- **产品管理 API / Product management APIs**：提供首次安装、浏览器会话、组织选择、成员邀请与角色分配，
+  以及平台账号、组织角色和部门管理。组织自定义角色支持创建、编辑、启停和按权限范围委派。
+- **业务资源 / Business resources**：提供平台与组织字典、参数、公告及工作台接口，
+  支持组织文件、字典 CSV 导入导出任务和公告发布审批。增加登录统计、审计看板和任务健康统计。
+- **个人工作区 / Personal workspace**：提供本人资料读取与显示名修改，以及收件列表、详情、已读和星标。
+  发布时为符合条件的用户写入收件记录。撤回、过期或撤权后，后续请求不再返回对应消息。
+- **身份与信任 / Identity and trust**：增加机器证书绑定、私有 CA、证书清单、续期与恢复、撤销列表和信任包管理。
+  私有 ACME 支持持久化订单、DNS 验证、签发结果恢复、证书交付及撤销。
+- **独立交付 / Separate delivery**：Keylo 仅交付 Rust 后端 API 和身份协议服务。管理台由独立的
+  [Keylo Console](https://github.com/bruceblink/keylo-console) 提供，经同源代理访问 `/api/v1`。
+  配套 Console 提交为 [`703f80d372bcd450efc61de9e0c4b5aebc5838f1`](https://github.com/bruceblink/keylo-console/commit/703f80d372bcd450efc61de9e0c4b5aebc5838f1)。产品 OpenAPI 为 `1.10.0`，
+  文件 SHA-256 为 `5934925aea7133245b36675ef1a5fdbd1766ee00833dbb5d2f871aff6a1a3290`。
+
+### 🐛 问题修复 / Bug Fixes
+
+- 修复 ACME 续期中断后的签发结果恢复和 EC JWK 坐标前导零处理。优化开发构建中的密码校验，
+  修复空数据库连接池启动时 Console 初始化连接准备问题。OIDC 密码登录失败返回 JSON 401，
+  错误代码为 `wrong_credentials`。
+
+### 🔒 安全 / Security
+
+- **权限与隔离 / Authorization and isolation**：按当前组织和实时权限限制资源访问。
+  角色维护检查可委派权限和受影响成员，保护最后一个有效管理员；全局账号停用撤销会话。
+- **写入与审计 / Writes and audit**：使用强 ETag、操作 ID、回执和审计处理并发及重试。
+  敏感操作按要求进行二次验证。个人收件状态仅本人可见，不纳入管理活动统计。
+- **证书边界 / Certificate boundaries**：限制证书签发、续期及撤销操作的授权范围，
+  保存签发和恢复状态，并按已授权标识检查 ACME 撤销请求。
+
+### 🧰 维护、文档与测试 / Maintenance, Docs & Tests
+
+- **迁移与升级 / Migration and upgrade**：相对 rc.2 新增 49 个 SQLx 迁移，保留原迁移历史。
+  升级前备份数据库、迁移账本及对应密钥，先在隔离库演练恢复。使用迁移身份执行迁移，
+  再以受限运行身份启动。已有数据库若缺少角色或权限，须先核对并完成角色与对象授权转换。
+- **回退 / Rollback**：协调 Keylo 与 Console 版本并暂停写入，核对旧版本与新数据的兼容性。
+  不删除迁移账本或改写已共享迁移。无法安全降级时，从已验证的备份恢复对应数据库和密钥，
+  评估恢复点之后的写入损失。恢复前保存业务数据、审计和操作回执的可用副本。
+- **验证边界 / Validation boundaries**：主线计划记录各配对版本的本机 PostgreSQL 与后台无头浏览器验收。
+  个人收件不补发历史公告。旧内置网页路径不再由 Keylo 提供，旧接口没有兼容映射。
+  本机测试不证明生产迁移、跨集群恢复、多实例滚动升级、生产 TLS 或真实部署已完成。
+- **发布检查 / Release checks**：发布要求精确 SHA 的完整 CI、迁移与产物检查。
+  镜像架构、签名、SBOM、provenance 和 Release 资产须按发布规范独立核验。
 
 ## [3.0.0-rc.2] - 2026-12-21
 
@@ -103,7 +149,8 @@
 
 参见 [GitHub Releases](https://github.com/bruceblink/Keylo/releases) 与 [历史发布说明](docs/archive/releases/README.md)。
 
-[Unreleased]: https://github.com/bruceblink/Keylo/compare/v2.2.0...main
+[Unreleased]: https://github.com/bruceblink/Keylo/compare/v3.0.0-rc.3...main
+[3.0.0-rc.3]: https://github.com/bruceblink/Keylo/compare/v3.0.0-rc.2...v3.0.0-rc.3
 [3.0.0-rc.2]: https://github.com/bruceblink/Keylo/compare/v2.2.0...main
 [2.2.0]: https://github.com/bruceblink/Keylo/compare/v2.1.2...v2.2.0
 [2.1.2]: https://github.com/bruceblink/Keylo/releases/tag/v2.1.2
