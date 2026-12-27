@@ -17,6 +17,7 @@ mod dashboard;
 mod dashboard_insights;
 mod dictionary;
 mod dictionary_job_claim;
+mod dictionary_job_health;
 mod dictionary_job_import;
 mod dictionary_job_routes;
 mod dictionary_job_store;

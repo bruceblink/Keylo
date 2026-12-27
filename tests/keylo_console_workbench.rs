@@ -12,10 +12,14 @@ mod config;
 mod content;
 #[path = "support/keylo_console_database.rs"]
 mod database;
+#[path = "support/keylo_console_dictionary_job_health.rs"]
+mod dictionary_job_health;
 #[path = "support/keylo_console_org_fixture.rs"]
 mod fixture;
 #[path = "support/keylo_console_org_http.rs"]
 mod http;
+#[path = "support/keylo_console_export_http.rs"]
+mod jobs;
 #[path = "support/keylo_console_workbench_http.rs"]
 mod requests;
 
@@ -50,6 +54,9 @@ async fn workbench_acceptance() -> Result<()> {
             .await
             .context("workbench content and parameters")?;
         activity::check(&f).await.context("workbench activity")?;
+        dictionary_job_health::check(&f, &runtime)
+            .await
+            .context("dictionary job health")?;
         access::isolation_and_revocation(&f)
             .await
             .context("workbench scope and revocation")?;

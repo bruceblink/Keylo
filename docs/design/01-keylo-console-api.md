@@ -262,3 +262,13 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 `basis=recorded_console_login_attempts` 表示只统计已保存的 Console 登录尝试。`coverage=unknown` 表示历史覆盖未经确认。迁移前不补造记录。当前没有自动清理登录记录的策略，查询时间窗不代表数据保留期限。账号删除后，记录中的用户 ID 可为空，去重用户数不包含这些记录。接口不返回账号、设备标识或凭据。
 
 后端在同一个 `REPEATABLE READ` 事务内检查有效会话、当前权限并读取统计。组织请求还检查当前选中组织和租户范围。权限不足返回 403，组织不匹配或不可见返回 404。撤权在下一次请求生效，已通过授权的在途请求按原事务快照完成。聚合查询设置 3 秒数据库语句超时，超时或数据库读取失败返回 503，不返回零值。该超时不包含连接获取和授权检查。
+
+## 字典任务健康（D3）
+
+`GET /organizations/{organization_id}/dashboard/dictionary-job-health` 需要 `organization.dictionary_job_statistics.read`。此接口汇总当前组织的字典 CSV 导入和导出任务。现有任务没有平台归属，因此接口不提供平台统计。
+
+接口按 `created_at` 选择 `[window_start, observed_at)` 和 `[previous_start, window_start)` 两个 UTC 时间窗。`range` 支持 `7d`、`30d` 和 `13w`，默认 `30d`。响应统计每项任务在 `observed_at` 时刻的实际状态。之前时间窗的统计也反映读取时的当前状态，任务完成后该值可能改变。系统不保存状态变更历史，`coverage` 固定为 `unknown`。
+
+每个非空周期按 `dictionary_csv_import` 与 `dictionary_csv_export` 分组，分别返回 `total`、`queued`、`running`、`succeeded`、`failed` 和 `cancelled`。`success_rate` 为 `succeeded / (succeeded + failed)`。取消任务不进入分母。分母为零时返回 `null`。失败原因仅按 `source_changed`、`permission_denied`、`attempts_exhausted` 和 `invalid_import_file` 计数。失败原因数量之和等于 `failed`。不返回任务、用户、文件或内容标识。时间窗内完全没有任务时，对应周期返回 `null`。某种任务没有记录时，其分组数量返回零。
+
+接口不提供任务保留期承诺，也不删除现有任务。当前数据库没有自动清理任务的策略。授权检查和聚合读取在同一个 `REPEATABLE READ` 事务内执行。撤权从下一次请求起生效。3 秒数据库语句超时后返回 503，不返回部分结果或零值。连接获取和授权检查不包含在该超时内。

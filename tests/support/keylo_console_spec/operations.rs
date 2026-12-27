@@ -99,6 +99,13 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
         "organization.login_statistics.read",
     ),
     (
+        "/organizations/{organization_id}/dashboard/dictionary-job-health",
+        "get",
+        "getOrganizationDashboardDictionaryJobHealth",
+        "organization",
+        "organization.dictionary_job_statistics.read",
+    ),
+    (
         "/organizations/{organization_id}/dashboard/insights",
         "get",
         "getOrganizationDashboardInsights",

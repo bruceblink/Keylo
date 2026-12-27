@@ -12,6 +12,8 @@ use sqlx::{PgPool, Postgres, Transaction};
 use url::Url;
 use uuid::Uuid;
 
+#[path = "support/real_keylo_console_dictionary_health_fixture.rs"]
+mod dictionary_health_fixture;
 #[path = "support/keylo_console_fixture_platform_audit.rs"]
 mod platform_audit;
 
@@ -64,6 +66,27 @@ fn login_reader_opt_in() -> Result<bool> {
         None => Ok(false),
         Some(value) if value == "1" => Ok(true),
         _ => Err(anyhow!("KEYLO_E2E_LOGIN_READER must be unset or 1")),
+    }
+}
+
+fn dictionary_health_reader_opt_in() -> Result<bool> {
+    let value = match std::env::var("KEYLO_E2E_DICTIONARY_HEALTH_READER") {
+        Ok(value) => Some(value),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err(anyhow!("invalid KEYLO_E2E_DICTIONARY_HEALTH_READER"));
+        }
+    };
+    dictionary_health_reader_enabled(value.as_deref())
+}
+
+fn dictionary_health_reader_enabled(value: Option<&str>) -> Result<bool> {
+    match value {
+        None => Ok(false),
+        Some("1") => Ok(true),
+        _ => Err(anyhow!(
+            "KEYLO_E2E_DICTIONARY_HEALTH_READER must be unset or 1"
+        )),
     }
 }
 
@@ -403,8 +426,12 @@ async fn prepare() -> Result<()> {
     let database = isolated_database(&url)?;
     let audit_reader = audit_reader_opt_in()?;
     let login_reader = login_reader_opt_in()?;
+    let dictionary_health_reader = dictionary_health_reader_opt_in()?;
     ensure!(
-        !(audit_reader && login_reader),
+        usize::from(audit_reader)
+            + usize::from(login_reader)
+            + usize::from(dictionary_health_reader)
+            <= 1,
         "select only one member reader scenario"
     );
     let platform_audit = platform_audit_opt_in()?;
@@ -454,6 +481,11 @@ async fn prepare() -> Result<()> {
     }
     if login_reader {
         enable_member_reader(&pool, "organization.login_statistics.read").await?;
+    }
+    if dictionary_health_reader {
+        enable_member_reader(&pool, "organization.dictionary_job_statistics.read").await?;
+        dictionary_health_fixture::seed(&pool, &installed.organization, &installed.principal)
+            .await?;
     }
     lock.commit()
         .await
@@ -535,4 +567,12 @@ fn audit_reader_requires_explicit_opt_in() {
     for value in ["", "0", "true", " 1"] {
         assert!(audit_reader_enabled(Some(value)).is_err());
     }
+}
+
+#[test]
+fn dictionary_health_reader_requires_explicit_opt_in() {
+    assert!(!dictionary_health_reader_enabled(None).unwrap());
+    assert!(dictionary_health_reader_enabled(Some("1")).unwrap());
+    assert!(dictionary_health_reader_enabled(Some("true")).is_err());
+    assert!(dictionary_health_reader_enabled(Some("0")).is_err());
 }

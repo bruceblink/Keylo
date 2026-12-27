@@ -214,6 +214,8 @@ mod workbench_contract;
 
 #[path = "support/keylo_console_spec/dashboard_contract.rs"]
 mod dashboard_contract;
+#[path = "support/keylo_console_spec/dictionary_job_health_contract.rs"]
+mod dictionary_job_health_contract;
 #[path = "support/keylo_console_spec/login_statistics_contract.rs"]
 mod login_statistics_contract;
 
@@ -280,6 +282,7 @@ fn product_operations_have_one_route_and_explicit_access() {
             "getOrganizationDashboardInsights",
             "getPlatformDashboardLoginStatistics",
             "getOrganizationDashboardLoginStatistics",
+            "getOrganizationDashboardDictionaryJobHealth",
             "listOrganizationFiles",
             "createOrganizationFile",
             "getOrganizationFile",
