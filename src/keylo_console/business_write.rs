@@ -59,6 +59,7 @@ pub(super) struct BusinessAccess<'a> {
     pub session: sessions::LiveSession,
     pub totp_enabled: bool,
     pub unsupported_factor: bool,
+    pub organization_policy: Option<super::organization_policy::RolePolicy>,
 }
 
 /// Read access retains the permissions checked in the same snapshot.
@@ -152,6 +153,7 @@ pub(super) async fn authorize<'a>(
             session: access.session,
             totp_enabled: access.totp_enabled,
             unsupported_factor: access.unsupported_factor,
+            organization_policy: Some(access.policy),
         };
         set_business_organization(&mut access.tx, org).await?;
         return Ok(Ok(access));
@@ -180,6 +182,7 @@ pub(super) async fn authorize<'a>(
         session,
         totp_enabled,
         unsupported_factor: passkey && !totp_enabled,
+        organization_policy: None,
     }))
 }
 

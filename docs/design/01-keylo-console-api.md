@@ -261,7 +261,7 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 
 角色列表需要 `organization.roles.read`。列表包括内置角色、明确归属当前组织的自定义角色，以及当前组织已分配的历史共享角色。自定义角色在分配前即可读取。其 `name` 使用组织显示名，`owner_organization_id` 返回所属组织标识。内置和历史共享角色省略该字段。后端不会根据成员绑定推断历史角色的归属。组织不能读取或分配其他组织的自定义角色。
 
-`permissions` 按名称列出角色包含的当前产品可执行组织权限。其它权限不显示，含其它权限的角色不可委派。内置组织管理员和普通成员角色沿用现有管理规则。自定义角色必须为非系统用户角色，包含至少一项已知组织权限，且不得包含 `organization.members.roles.write`。会话不会从自定义角色获得该权限。主体须具有角色分配写权限并拥有角色的全部权限，才能授予或撤销角色。历史共享角色保持只读。本轮仅支持读取和分配已定义的自定义角色。
+`permissions` 按名称列出角色包含的当前产品可执行组织权限。其它权限不显示，含其它权限的角色不可委派。内置组织管理员和普通成员角色沿用现有管理规则。可委派的自定义角色须为非系统用户角色，包含至少一项已知组织权限，且不得包含 `organization.members.roles.write` 或 `organization.roles.create`。会话不会从自定义角色获得这两项权限。主体须具有角色分配写权限并拥有角色的全部权限，才能授予或撤销角色。历史共享角色保持只读。创建自定义角色后，使用成员角色接口分配。
 
 成员角色读取需要 `organization.members.roles.read`。没有角色查看权限时不返回角色标识。`has_protected_roles` 表示存在受保护分配，`protected_roles` 仅列出可见的受保护角色。强 `ETag` 使用带双引号的小写 SHA-256 十六进制值，覆盖组织、成员和完整角色分配状态。读取列表仅接受 `page` 和 `page_size`。重复或未知参数返回 400。页码范围为 1 至 1000000，每页范围为 1 至 100。空列表的 `total_pages` 为 0。
 
@@ -276,6 +276,27 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 `page` 和 `page_size`，重复或未知参数返回 400。两个接口都检查当前会话、选中组织和角色可见范围。
 缺少权限返回 403，会话失效返回 401，组织不匹配返回 404，路径含控制字符返回 400。
 修改成员角色仍使用成员角色接口，并按当前权限重新核验。
+
+### 创建组织自定义角色
+
+以下两个接口同时要求 `organization.roles.create` 和 `organization.roles.read`。
+新权限默认仅授予内置组织管理员。组织自定义角色不能授予或获得角色创建和成员角色写权限。
+
+`GET /organizations/{organization_id}/role-permissions` 返回当前组织主体持有的可委派权限。
+响应为 `{"permissions":["organization.members.read"]}`，权限按名称排序。接口不接受查询参数。
+
+`POST /organizations/{organization_id}/roles` 创建当前组织的自定义角色。请求示例为
+`{"name":"成员查看员","permissions":["organization.members.read"]}`。名称去首尾空白后须为
+1 至 80 个字符。控制字符和内置角色的保留名称不允许使用。角色名称在组织内忽略大小写后唯一。
+权限集合须非空且无重复。未知、平台和保留权限返回 400。主体未持有请求的可委派权限时返回 403。
+成功返回 201 和完整角色信息，包含 `owner_organization_id`。创建不会自动绑定成员。
+
+写入要求浏览器来源、防伪令牌和 `Idempotency-Key`。同一操作 ID 与相同名称及权限集合重放
+原结果。权限顺序不影响重放。名称重复返回 409 `role_name_conflict`，操作 ID 用于不同内容返回
+409 `idempotency_conflict`。启用 TOTP 时，后端可返回 428。前端完成二次验证后用原操作 ID 和
+正文提交 `X-Step-Up-Proof`。角色、权限、审计与回执在同一事务提交。结果未知时使用原操作 ID
+查询回执。读取创建回执需要 `organization.roles.create` 和 `organization.roles.read`。
+读取创建事件需要 `organization.audit.read` 和 `organization.roles.read`。回执和审计均限定当前组织。
 
 1. 前端读取组织成员和角色列表。角色包含 `grantable`、`removable`，可选的 `restriction_reason` 供页面解释限制。可见角色不一定可授予或撤销。
 2. 读取成员角色，保存响应中的强 `ETag`。响应的 `role_ids` 仅包含当前主体可管理的已分配角色。可见且受保护的角色放在 `protected_roles`。存在不可见的受保护角色时只返回 `has_protected_roles`，不暴露其标识。

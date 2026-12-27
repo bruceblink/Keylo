@@ -3,6 +3,12 @@
 
 #[path = "support/keylo_console_config.rs"]
 mod config;
+#[path = "support/keylo_console_role_creation.rs"]
+mod creation;
+#[path = "support/keylo_console_role_creation_access.rs"]
+mod creation_access;
+#[path = "support/keylo_console_role_creation_mfa.rs"]
+mod creation_mfa;
 #[path = "support/keylo_console_database.rs"]
 mod database;
 #[path = "support/keylo_console_changes_eligibility.rs"]
@@ -86,6 +92,20 @@ async fn organization_owned_role_assignments_acceptance() -> Result<()> {
         owned::check(&fixture)
             .await
             .context("organization-owned role assignment boundaries")
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn organization_role_creation_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime)
+            .await
+            .context("create organization fixture")?;
+        creation::check(&fixture)
+            .await
+            .context("organization role creation")
     })
     .await
 }

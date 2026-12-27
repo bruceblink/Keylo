@@ -392,7 +392,8 @@ const FILTER: &str = "FROM console_organization_audit_events
       AND ($4::text IS NULL OR actor_id = $4)
       AND ($5::text IS NULL OR target_id = $5)
       AND ($6::timestamptz IS NULL OR occurred_at >= $6)
-      AND ($7::timestamptz IS NULL OR occurred_at < $7)";
+      AND ($7::timestamptz IS NULL OR occurred_at < $7)
+      AND (action <> 'role.create' OR $8::boolean)";
 
 pub(super) async fn events(
     tx: &mut Transaction<'_, Postgres>,
@@ -409,12 +410,13 @@ pub(super) async fn events(
         .bind(&filter.target_id)
         .bind(filter.from)
         .bind(filter.to)
+        .bind(policy.allows("organization.roles.read"))
         .fetch_one(&mut **tx)
         .await?;
     let query = format!(
         "SELECT id, organization_id, actor_id, action, target_type, target_id, result,
                 occurred_at, request_id, operation_id, roles_before, roles_after
-         {FILTER} ORDER BY occurred_at DESC, id DESC LIMIT $8 OFFSET $9"
+         {FILTER} ORDER BY occurred_at DESC, id DESC LIMIT $9 OFFSET $10"
     );
     let rows: Vec<AuditRow> = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(organization)
@@ -424,6 +426,7 @@ pub(super) async fn events(
         .bind(&filter.target_id)
         .bind(filter.from)
         .bind(filter.to)
+        .bind(policy.allows("organization.roles.read"))
         .bind(i64::from(filter.page.size))
         .bind(filter.page.offset())
         .fetch_all(&mut **tx)

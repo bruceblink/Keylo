@@ -47,6 +47,8 @@ pub enum BrowserBoundary {
     OrganizationMembers,
     OrganizationMember,
     OrganizationRoles,
+    OrganizationRolePermissions,
+    CreateOrganizationRole,
     OrganizationRole,
     OrganizationRoleMembers,
     MemberRoles,
@@ -132,6 +134,8 @@ impl BrowserBoundary {
                 | Self::InviteMember
                 | Self::AcceptInvitation
                 | Self::OrganizationRoles
+                | Self::OrganizationRolePermissions
+                | Self::CreateOrganizationRole
                 | Self::OrganizationRole
                 | Self::OrganizationRoleMembers
                 | Self::MemberRoles
@@ -559,6 +563,8 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         method: ProductMethod::Get,
         boundary: BrowserBoundary::OrganizationRoles,
     },
+    ProductRoute { id: "listOrganizationRolePermissions", path: "/api/v1/organizations/{organization_id}/role-permissions", method: ProductMethod::Get, boundary: BrowserBoundary::OrganizationRolePermissions },
+    ProductRoute { id: "createOrganizationRole", path: "/api/v1/organizations/{organization_id}/roles", method: ProductMethod::Post, boundary: BrowserBoundary::CreateOrganizationRole },
     ProductRoute { id: "getOrganizationRole", path: "/api/v1/organizations/{organization_id}/roles/{role_id}", method: ProductMethod::Get, boundary: BrowserBoundary::OrganizationRole },
     ProductRoute { id: "listOrganizationRoleMembers", path: "/api/v1/organizations/{organization_id}/roles/{role_id}/members", method: ProductMethod::Get, boundary: BrowserBoundary::OrganizationRoleMembers },
     ProductRoute {

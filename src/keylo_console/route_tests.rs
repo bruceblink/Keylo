@@ -166,6 +166,8 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "listOrganizationMembers"
             | "getOrganizationMember"
             | "listOrganizationRoles"
+            | "listOrganizationRolePermissions"
+            | "createOrganizationRole"
             | "getOrganizationRole"
             | "listOrganizationRoleMembers"
             | "getMemberRoles"
@@ -386,6 +388,7 @@ async fn organization_reads_require_a_browser_session() {
     for path in [
         "/api/v1/organizations/org-1/members",
         "/api/v1/organizations/org-1/roles",
+        "/api/v1/organizations/org-1/role-permissions",
         "/api/v1/organizations/org-1/roles/role-1",
         "/api/v1/organizations/org-1/roles/role-1/members",
         "/api/v1/organizations/org-1/members/principal-1/roles",
@@ -405,6 +408,10 @@ async fn organization_reads_require_a_browser_session() {
 #[tokio::test]
 async fn invitation_routes_require_browser_state() {
     for (path, status) in [
+        (
+            "/api/v1/organizations/org-1/roles",
+            StatusCode::UNAUTHORIZED,
+        ),
         (
             "/api/v1/organizations/org-1/invitations",
             StatusCode::UNAUTHORIZED,

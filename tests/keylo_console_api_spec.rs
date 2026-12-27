@@ -112,6 +112,18 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
     }
     if let Some(text) = value.as_str() {
         if (schema["x-non-blank"] == true && text.trim().is_empty())
+            || schema["x-trimmed-max-length"]
+                .as_u64()
+                .is_some_and(|max| text.trim().chars().count() > max as usize)
+            || schema["x-forbidden-normalized-values"]
+                .as_array()
+                .is_some_and(|values| {
+                    values.iter().any(|value| {
+                        value.as_str().is_some_and(|reserved| {
+                            reserved.to_lowercase() == text.trim().to_lowercase()
+                        })
+                    })
+                })
             || (schema["x-no-surrounding-whitespace"] == true && text.trim() != text)
             || (schema["x-no-control-characters"] == true
                 && text
@@ -161,6 +173,12 @@ fn matches_array_items(spec: &Value, schema: &Value, value: &Value) -> bool {
         return true;
     };
     value.as_array().is_some_and(|values| {
+        if schema["minItems"]
+            .as_u64()
+            .is_some_and(|limit| values.len() < limit as usize)
+        {
+            return false;
+        }
         if schema["maxItems"]
             .as_u64()
             .is_some_and(|limit| values.len() > limit as usize)
@@ -235,6 +253,8 @@ mod dashboard_health_contract;
 mod dictionary_job_health_contract;
 #[path = "support/keylo_console_spec/login_statistics_contract.rs"]
 mod login_statistics_contract;
+#[path = "support/keylo_console_spec/role_create_contract.rs"]
+mod role_create_contract;
 #[path = "support/keylo_console_spec/role_detail_contract.rs"]
 mod role_detail_contract;
 
@@ -255,6 +275,7 @@ fn product_operations_have_one_route_and_explicit_access() {
         .iter()
         .chain(accounts_status_contract::OPERATIONS)
         .chain(role_detail_contract::OPERATIONS)
+        .chain(role_create_contract::OPERATIONS)
     {
         let operation = &spec["paths"][path][method];
         assert_eq!(operation["operationId"], id);

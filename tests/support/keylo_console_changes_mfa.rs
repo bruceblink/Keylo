@@ -168,7 +168,7 @@ async fn check_mismatch(
     Ok(())
 }
 
-async fn sign_in(f: &OrganizationFixture) -> Result<(Browser, String, String)> {
+pub(crate) async fn sign_in(f: &OrganizationFixture) -> Result<(Browser, String, String)> {
     let username = format!("mfa-{}", key());
     let password = format!("Aa1!{}", key());
     let user = db::create_user(
@@ -214,7 +214,7 @@ async fn sign_in(f: &OrganizationFixture) -> Result<(Browser, String, String)> {
     Ok((Browser::from_reply(&verified)?, user.id, seed))
 }
 
-async fn next_code(admin: &PgPool, user: &str, seed: &str) -> Result<String> {
+pub(crate) async fn next_code(admin: &PgPool, user: &str, seed: &str) -> Result<String> {
     let mut tx = admin.begin().await?;
     db::set_global_scope(&mut tx).await?;
     let last: Option<i64> = sqlx::query_scalar(

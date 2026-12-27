@@ -9,6 +9,7 @@ pub(super) const PRODUCT_PERMISSIONS: &[&str] = &[
     "organization.invitations.create",
     "organization.members.read",
     "organization.roles.read",
+    "organization.roles.create",
     "organization.members.roles.read",
     "organization.members.roles.write",
     "organization.audit.read",
@@ -58,6 +59,7 @@ pub(super) struct RoleRecord {
     pub organization_role_name: Option<String>,
 }
 
+#[derive(Clone)]
 pub(super) struct RolePolicy {
     permissions: BTreeSet<String>,
 }
@@ -109,8 +111,7 @@ fn delegable_permissions(role: &RoleRecord, policy: &RolePolicy) -> bool {
     (role.owner_organization_id.is_none() || !role.permissions.is_empty())
         && role.permissions.iter().all(|permission| {
             known_permission(permission)
-                && (role.owner_organization_id.is_none()
-                    || permission != "organization.members.roles.write")
+                && (role.owner_organization_id.is_none() || delegable_permission(permission))
                 && policy.allows(permission)
         })
 }
@@ -162,6 +163,15 @@ pub(super) fn role_view(
 
 fn known_permission(permission: &str) -> bool {
     PRODUCT_PERMISSIONS.contains(&permission)
+}
+
+/// Role administration cannot be delegated through custom roles.
+pub(super) fn delegable_permission(permission: &str) -> bool {
+    known_permission(permission)
+        && !matches!(
+            permission,
+            "organization.roles.create" | "organization.members.roles.write"
+        )
 }
 
 #[derive(Serialize)]

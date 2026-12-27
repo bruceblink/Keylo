@@ -281,7 +281,8 @@ pub(super) async fn organization_permissions(
              WHERE b.principal_id = $1 AND b.organization_id = $2 AND r.scope = 'organization'
                AND r.assignable_to IN ('user', 'all')
                AND (r.owner_organization_id IS NULL OR r.owner_organization_id = b.organization_id)
-               AND (r.owner_organization_id IS NULL OR p.name <> 'organization.members.roles.write')
+               AND (r.owner_organization_id IS NULL OR p.name NOT IN
+                    ('organization.members.roles.write', 'organization.roles.create'))
                AND m.status = 'active' AND o.status = 'active' AND t.status = 'active'
                AND principal.active AND principal.principal_type = 'user' AND a.active
                AND (a.user_class = 'internal_employee' OR (a.user_class = 'external_customer' AND o.kind = 'customer'))

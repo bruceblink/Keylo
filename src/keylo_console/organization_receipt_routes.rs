@@ -77,6 +77,14 @@ pub(super) async fn operation(
         Ok(Err(error)) => return business_write::access_error(&id, error),
         Err(_) => return database_failure(&id),
     };
+    if location.permission == "organization.roles.create"
+        && !access
+            .permissions
+            .iter()
+            .any(|p| p == "organization.roles.read")
+    {
+        return routes::forbidden(&id);
+    }
     match operations::read(
         &mut access.tx,
         &operation_id,
