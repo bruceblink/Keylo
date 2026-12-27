@@ -257,7 +257,11 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 
 组织只读接口仅在启用 `organization-management` 的模式提供。管理台通过同源 `/api/v1` 读取接口和响应中的 `ETag`。组织路径必须与会话当前选中的组织一致。未选中、跨组织或成员不可见时返回 404。会话无效时返回 401。缺少操作权限时返回 403。每次请求重新检查成员关系和当前权限。
 
-成员列表需要 `organization.members.read`。响应的 `id` 为本组织成员的 `principal_id`，`user_id` 为用户标识，`name` 为用户名。有效成员显示 `active`，暂停或待处理成员显示 `disabled`。已移除成员不返回。成员详情使用 `GET /organizations/{organization_id}/members/{member_id}`，需要同一 `organization.members.read` 权限，路径使用 principal_id。响应严格复用列表的四个字段，不包含角色分配、安全因子、密码或全局账号数据；未知查询参数返回 400，已移除或其他组织的成员返回 404。角色列表需要 `organization.roles.read`。`permissions` 按名称列出该角色包含的当前产品可执行组织权限。其它权限不显示，含其它权限的角色不可委派。内置组织管理员和普通成员角色仅在主体具备 `organization.members.roles.write` 且拥有角色的全部权限时可管理。其它可见角色只读。
+成员列表需要 `organization.members.read`。响应的 `id` 为本组织成员的 `principal_id`，`user_id` 为用户标识，`name` 为用户名。有效成员显示 `active`，暂停或待处理成员显示 `disabled`。已移除成员不返回。成员详情使用 `GET /organizations/{organization_id}/members/{member_id}`，需要同一 `organization.members.read` 权限，路径使用 principal_id。响应严格复用列表的四个字段，不包含角色分配、安全因子、密码或全局账号数据；未知查询参数返回 400，已移除或其他组织的成员返回 404。
+
+角色列表需要 `organization.roles.read`。列表包括内置角色、明确归属当前组织的自定义角色，以及当前组织已分配的历史共享角色。自定义角色在分配前即可读取。其 `name` 使用组织显示名，`owner_organization_id` 返回所属组织标识。内置和历史共享角色省略该字段。后端不会根据成员绑定推断历史角色的归属。组织不能读取或分配其他组织的自定义角色。
+
+`permissions` 按名称列出角色包含的当前产品可执行组织权限。其它权限不显示，含其它权限的角色不可委派。内置组织管理员和普通成员角色沿用现有管理规则。自定义角色必须为非系统用户角色，包含至少一项已知组织权限，且不得包含 `organization.members.roles.write`。会话不会从自定义角色获得该权限。主体须具有角色分配写权限并拥有角色的全部权限，才能授予或撤销角色。历史共享角色保持只读。本轮仅支持读取和分配已定义的自定义角色。
 
 成员角色读取需要 `organization.members.roles.read`。没有角色查看权限时不返回角色标识。`has_protected_roles` 表示存在受保护分配，`protected_roles` 仅列出可见的受保护角色。强 `ETag` 使用带双引号的小写 SHA-256 十六进制值，覆盖组织、成员和完整角色分配状态。读取列表仅接受 `page` 和 `page_size`。重复或未知参数返回 400。页码范围为 1 至 1000000，每页范围为 1 至 100。空列表的 `total_pages` 为 0。
 

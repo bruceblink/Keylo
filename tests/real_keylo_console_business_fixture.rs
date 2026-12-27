@@ -14,6 +14,8 @@ use uuid::Uuid;
 
 #[path = "support/real_keylo_console_dictionary_health_fixture.rs"]
 mod dictionary_health_fixture;
+#[path = "support/real_keylo_console_owned_role_fixture.rs"]
+mod owned_role_fixture;
 #[path = "support/keylo_console_fixture_platform_audit.rs"]
 mod platform_audit;
 
@@ -495,6 +497,7 @@ async fn prepare() -> Result<()> {
     }
     if member_health_reader {
         enable_member_reader(&pool, "organization.members.read").await?;
+        owned_role_fixture::seed(&pool, &installed.organization).await?;
     }
     lock.commit()
         .await

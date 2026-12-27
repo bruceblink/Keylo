@@ -107,16 +107,19 @@ pub(super) async fn member_activation_counts(
 }
 
 pub(super) const ROLE_FIELDS: &str = "r.id, r.name, r.assignable_to, r.system, r.version,
+    r.owner_organization_id, r.organization_role_name,
     ARRAY(SELECT p.name FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
           WHERE rp.role_id = r.id ORDER BY p.name) AS permissions";
 
-// Role definitions are global. Only built-ins and roles bound in this organization
-// can be shown, and only human-applicable roles appear in the role list.
+// Owned roles are visible even before assignment. Historical shared roles keep
+// their existing visibility rules and never acquire an inferred owner.
 pub(super) const VISIBLE_ROLES_FROM: &str = "FROM roles r WHERE r.scope = 'organization'
     AND r.assignable_to IN ('user', 'all')
-    AND (r.id IN ('keylo-console-org-admin', 'keylo-console-org-member')
-         OR EXISTS (SELECT 1 FROM organization_role_bindings b
-                    WHERE b.organization_id = $1 AND b.role_id = r.id))";
+    AND (r.owner_organization_id = $1 OR
+         (r.owner_organization_id IS NULL AND
+          (r.id IN ('keylo-console-org-admin', 'keylo-console-org-member')
+           OR EXISTS (SELECT 1 FROM organization_role_bindings b
+                      WHERE b.organization_id = $1 AND b.role_id = r.id))))";
 
 impl OrganizationAccess<'_> {
     pub async fn members(&mut self, page: Page) -> Result<PageResult<MemberView>> {
@@ -158,7 +161,7 @@ impl OrganizationAccess<'_> {
             .await?;
         let query = format!(
             "SELECT {ROLE_FIELDS} {VISIBLE_ROLES_FROM}
-            ORDER BY r.name, r.id LIMIT $3 OFFSET $2"
+            ORDER BY COALESCE(r.organization_role_name, r.name), r.id LIMIT $3 OFFSET $2"
         );
         let records: Vec<RoleRecord> = sqlx::query_as(sqlx::AssertSqlSafe(query))
             .bind(&self.organization)
@@ -168,7 +171,7 @@ impl OrganizationAccess<'_> {
             .await?;
         let items = records
             .iter()
-            .filter_map(|role| role_view(role, &self.policy))
+            .filter_map(|role| role_view(role, &self.policy, &self.organization))
             .collect();
         Ok(PageResult {
             items,
@@ -223,12 +226,13 @@ pub(super) async fn member_role_records(
 /// Only organization-scoped roles can be considered for a product assignment.
 pub(super) async fn organization_role_records(
     tx: &mut Transaction<'_, Postgres>,
+    organization: &str,
     ids: &[String],
 ) -> Result<Vec<RoleRecord>> {
-    let query = format!(
-        "SELECT {ROLE_FIELDS} FROM roles r WHERE r.scope = 'organization' AND r.id = ANY($1) ORDER BY r.id"
-    );
+    let query =
+        format!("SELECT {ROLE_FIELDS} {VISIBLE_ROLES_FROM} AND r.id = ANY($2) ORDER BY r.id");
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(organization)
         .bind(ids)
         .fetch_all(&mut **tx)
         .await?)

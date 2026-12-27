@@ -45,7 +45,7 @@ async fn visible_role(
         .bind(role)
         .fetch_optional(&mut *access.tx)
         .await?;
-    Ok(record.and_then(|record| role_view(&record, &access.policy)))
+    Ok(record.and_then(|record| role_view(&record, &access.policy, &access.organization)))
 }
 
 async fn direct_members(

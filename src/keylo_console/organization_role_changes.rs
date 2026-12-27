@@ -33,10 +33,11 @@ pub(super) fn role_plan(
     requested: &[String],
     records: &[RoleRecord],
     policy: &RolePolicy,
+    organization: &str,
 ) -> Result<RolePlan, ()> {
     let grantable: BTreeSet<_> = records
         .iter()
-        .filter(|role| role_view(role, policy).is_some_and(|view| view.grantable))
+        .filter(|role| role_view(role, policy, organization).is_some_and(|view| view.grantable))
         .map(|role| role.id.as_str())
         .collect();
     if requested.iter().any(|id| !grantable.contains(id.as_str())) {
@@ -45,7 +46,7 @@ pub(super) fn role_plan(
     let before: BTreeSet<_> = current.iter().map(|role| role.id.clone()).collect();
     let mut after: BTreeSet<_> = requested.iter().cloned().collect();
     for role in current {
-        if !role_view(role, policy).is_some_and(|view| view.removable) {
+        if !role_view(role, policy, organization).is_some_and(|view| view.removable) {
             after.insert(role.id.clone());
         }
     }
@@ -90,17 +91,11 @@ async fn replay_visible(
     let Some(ids) = ids else {
         return Ok(false);
     };
-    let visible: Vec<String> = sqlx::query_scalar(
-        "SELECT r.id FROM roles r WHERE r.scope = 'organization' AND r.id = ANY($2)
-         AND (r.id IN ('keylo-console-org-admin', 'keylo-console-org-member')
-              OR EXISTS (SELECT 1 FROM organization_role_bindings b WHERE b.organization_id = $1 AND b.role_id = r.id))"
-    ).bind(organization).bind(&ids).fetch_all(&mut *access.tx).await?;
-    let records = organization_role_records(&mut access.tx, &ids).await?;
-    Ok(ids.iter().all(|id| visible.contains(id))
-        && records.len() == ids.len()
+    let records = organization_role_records(&mut access.tx, organization, &ids).await?;
+    Ok(records.len() == ids.len()
         && records
             .iter()
-            .all(|role| role_view(role, &access.policy).is_some()))
+            .all(|role| role_view(role, &access.policy, organization).is_some()))
 }
 
 #[derive(sqlx::FromRow)]
@@ -157,6 +152,11 @@ async fn apply_plan(
     input: &ChangeInput<'_>,
     plan: &RolePlan,
 ) -> Result<()> {
+    // The binding trigger accepts this organization only for this authorized transaction.
+    sqlx::query("SELECT set_config('keylo.console_role_organization', $1, true)")
+        .bind(input.organization)
+        .execute(&mut *access.tx)
+        .await?;
     if !plan.remove.is_empty() {
         sqlx::query("DELETE FROM organization_role_bindings WHERE organization_id = $1 AND principal_id = $2 AND role_id = ANY($3)")
             .bind(input.organization).bind(input.member).bind(&plan.remove).execute(&mut *access.tx).await?;
@@ -261,8 +261,15 @@ async fn decide(
         Claim::Expired => return Ok(Decision::Expired),
         Claim::New | Claim::Replay(_) => {}
     }
-    let records = organization_role_records(&mut access.tx, input.roles).await?;
-    let Ok(plan) = role_plan(&current, input.roles, &records, &access.policy) else {
+    let records =
+        organization_role_records(&mut access.tx, input.organization, input.roles).await?;
+    let Ok(plan) = role_plan(
+        &current,
+        input.roles,
+        &records,
+        &access.policy,
+        input.organization,
+    ) else {
         return Ok(Decision::Forbidden);
     };
     if let Claim::Replay(response) = claim {

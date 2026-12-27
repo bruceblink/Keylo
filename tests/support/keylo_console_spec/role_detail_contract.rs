@@ -102,3 +102,30 @@ fn role_detail_uses_the_same_strict_visible_role_as_the_list() {
         assert!(matches_schema(&spec, member, &item));
     }
 }
+
+#[test]
+fn role_ownership_is_optional_nonempty_and_excludes_builtin_roles() {
+    let spec = specification();
+    let role = &spec["components"]["schemas"]["Role"];
+    let shared = json!({
+        "id": "keylo-console-org-member", "name": "organization_member",
+        "permissions": [], "grantable": true, "removable": true
+    });
+    assert!(matches_schema(&spec, role, &shared));
+    let custom = json!({
+        "id": "custom-role", "name": "Support", "owner_organization_id": "org-1",
+        "permissions": ["organization.members.read"], "grantable": true, "removable": true
+    });
+    assert!(matches_schema(&spec, role, &custom));
+    for invalid_owner in [json!(null), json!(""), json!(" "), json!("org\n1")] {
+        let mut invalid = custom.clone();
+        invalid["owner_organization_id"] = invalid_owner;
+        assert!(!matches_schema(&spec, role, &invalid));
+    }
+    for id in ["keylo-console-org-admin", "keylo-console-org-member"] {
+        let mut invalid = shared.clone();
+        invalid["owner_organization_id"] = json!("org-1");
+        invalid["id"] = json!(id);
+        assert!(!matches_schema(&spec, role, &invalid));
+    }
+}

@@ -8,6 +8,8 @@ fn role(id: &str, assignable: &str, permissions: &[&str]) -> RoleRecord {
         system: true,
         version: 1,
         permissions: permissions.iter().map(|p| (*p).into()).collect(),
+        owner_organization_id: None,
+        organization_role_name: None,
     }
 }
 
@@ -23,17 +25,17 @@ fn management_requires_write_and_all_role_permissions() {
         &["organization.members.read"],
     );
     let reader = policy(&["organization.roles.read", "organization.members.read"]);
-    assert!(!role_view(&admin, &reader).unwrap().grantable);
+    assert!(!role_view(&admin, &reader, "org").unwrap().grantable);
     let writer = policy(&[
         "organization.roles.read",
         "organization.members.roles.write",
         "organization.members.read",
     ]);
-    assert!(role_view(&admin, &writer).unwrap().grantable);
+    assert!(role_view(&admin, &writer, "org").unwrap().grantable);
     let elevated = role("keylo-console-org-admin", "user", &["admin.full"]);
-    assert!(!role_view(&elevated, &writer).unwrap().grantable);
+    assert!(!role_view(&elevated, &writer, "org").unwrap().grantable);
     let custom = role("custom", "user", &[]);
-    assert!(!role_view(&custom, &writer).unwrap().removable);
+    assert!(!role_view(&custom, &writer, "org").unwrap().removable);
 }
 
 #[test]
@@ -54,10 +56,82 @@ fn unknown_permissions_are_hidden_and_prevent_delegation() {
         "organization.unknown",
         "admin.full",
     ]);
-    let view = role_view(&role, &writer).unwrap();
+    let view = role_view(&role, &writer, "org").unwrap();
     assert_eq!(view.permissions, vec!["organization.members.read"]);
     assert!(!view.grantable);
     assert!(!view.removable);
+}
+
+#[test]
+fn owned_roles_are_visible_and_delegable_only_in_their_organization() {
+    let mut custom = role("internal-id", "user", &["organization.members.read"]);
+    custom.system = false;
+    custom.owner_organization_id = Some("org".into());
+    custom.organization_role_name = Some("Support".into());
+    let writer = policy(&[
+        "organization.roles.read",
+        "organization.members.roles.write",
+        "organization.members.read",
+        "organization.parameters.read",
+    ]);
+    let view = role_view(&custom, &writer, "org").unwrap();
+    assert_eq!(view.name, "Support");
+    assert!(view.grantable && view.removable);
+    assert_eq!(
+        serde_json::to_value(view).unwrap()["owner_organization_id"],
+        "org"
+    );
+    assert!(role_view(&custom, &writer, "other").is_none());
+    let before = assignment_view("org", "member", &[custom.clone()], &writer).etag;
+    custom.organization_role_name = Some("Support team".into());
+    let renamed = assignment_view("org", "member", &[custom.clone()], &writer).etag;
+    assert_ne!(before, renamed);
+    custom.owner_organization_id = Some("other".into());
+    assert_ne!(
+        renamed,
+        assignment_view("org", "member", &[custom], &writer).etag
+    );
+}
+
+#[test]
+fn shared_role_views_omit_the_owner() {
+    let shared = role("keylo-console-org-member", "user", &[]);
+    let view = role_view(&shared, &policy(&["organization.roles.read"]), "org").unwrap();
+    assert!(serde_json::to_value(view)
+        .unwrap()
+        .get("owner_organization_id")
+        .is_none());
+}
+
+#[test]
+fn owned_roles_cannot_delegate_empty_unknown_or_role_management_permissions() {
+    let mut custom = role("internal-id", "user", &[]);
+    custom.system = false;
+    custom.owner_organization_id = Some("org".into());
+    custom.organization_role_name = Some("Support".into());
+    let writer = policy(&[
+        "organization.roles.read",
+        "organization.members.roles.write",
+        "organization.members.read",
+        "organization.parameters.read",
+        "unknown.permission",
+    ]);
+    for permissions in [
+        vec![],
+        vec!["unknown.permission"],
+        vec!["organization.members.roles.write"],
+        vec!["organization.dictionaries.write"],
+    ] {
+        custom.permissions = permissions.into_iter().map(str::to_owned).collect();
+        let view = role_view(&custom, &writer, "org").unwrap();
+        assert!(!view.grantable && !view.removable);
+    }
+    custom.permissions = vec!["organization.members.read".into()];
+    custom.system = true;
+    assert!(!role_view(&custom, &writer, "org").unwrap().grantable);
+    custom.system = false;
+    custom.assignable_to = "all".into();
+    assert!(!role_view(&custom, &writer, "org").unwrap().grantable);
 }
 
 #[test]

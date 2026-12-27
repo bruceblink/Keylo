@@ -280,6 +280,8 @@ pub(super) async fn organization_permissions(
              JOIN principals principal ON principal.id = b.principal_id JOIN users a ON a.id = principal.ref_id
              WHERE b.principal_id = $1 AND b.organization_id = $2 AND r.scope = 'organization'
                AND r.assignable_to IN ('user', 'all')
+               AND (r.owner_organization_id IS NULL OR r.owner_organization_id = b.organization_id)
+               AND (r.owner_organization_id IS NULL OR p.name <> 'organization.members.roles.write')
                AND m.status = 'active' AND o.status = 'active' AND t.status = 'active'
                AND principal.active AND principal.principal_type = 'user' AND a.active
                AND (a.user_class = 'internal_employee' OR (a.user_class = 'external_customer' AND o.kind = 'customer'))

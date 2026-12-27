@@ -4,6 +4,7 @@ use super::{
     operations::{valid_operation_key, OperationContext},
     organization_pagination::{Page, PageResult},
     organization_policy::RolePolicy,
+    organization_store::VISIBLE_ROLES_FROM,
 };
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
@@ -457,17 +458,12 @@ async fn visible_roles(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let visible: Vec<String> = sqlx::query_scalar(
-        "SELECT r.id FROM roles r
-         WHERE r.id = ANY($2) AND r.scope = 'organization' AND r.assignable_to IN ('user', 'all')
-           AND (r.id IN ('keylo-console-org-admin', 'keylo-console-org-member')
-                OR EXISTS (SELECT 1 FROM organization_role_bindings b
-                           WHERE b.organization_id = $1 AND b.role_id = r.id))",
-    )
-    .bind(organization)
-    .bind(ids)
-    .fetch_all(&mut **tx)
-    .await?;
+    let query = format!("SELECT r.id {VISIBLE_ROLES_FROM} AND r.id = ANY($2)");
+    let visible: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+        .bind(organization)
+        .bind(ids)
+        .fetch_all(&mut **tx)
+        .await?;
     Ok(visible.into_iter().collect())
 }
 

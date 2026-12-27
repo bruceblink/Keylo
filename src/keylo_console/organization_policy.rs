@@ -52,6 +52,10 @@ pub(super) struct RoleRecord {
     pub system: bool,
     pub version: i64,
     pub permissions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_organization_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub organization_role_name: Option<String>,
 }
 
 pub(super) struct RolePolicy {
@@ -77,35 +81,57 @@ pub(super) struct RoleView {
     pub removable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restriction_reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_organization_id: Option<String>,
 }
 
 fn human_role(role: &RoleRecord) -> bool {
     matches!(role.assignable_to.as_str(), "user" | "all")
 }
 
-fn managed_role(role: &RoleRecord) -> bool {
-    role.system
-        && role.assignable_to == "user"
-        && matches!(
-            role.id.as_str(),
-            "keylo-console-org-admin" | "keylo-console-org-member"
-        )
+fn owned_role(role: &RoleRecord, organization: &str) -> bool {
+    role.owner_organization_id.as_deref() == Some(organization)
+        && role.organization_role_name.is_some()
+}
+
+fn managed_role(role: &RoleRecord, organization: &str) -> bool {
+    role.assignable_to == "user"
+        && ((role.system
+            && role.owner_organization_id.is_none()
+            && matches!(
+                role.id.as_str(),
+                "keylo-console-org-admin" | "keylo-console-org-member"
+            ))
+            || (!role.system && owned_role(role, organization)))
+}
+
+fn delegable_permissions(role: &RoleRecord, policy: &RolePolicy) -> bool {
+    (role.owner_organization_id.is_none() || !role.permissions.is_empty())
+        && role.permissions.iter().all(|permission| {
+            known_permission(permission)
+                && (role.owner_organization_id.is_none()
+                    || permission != "organization.members.roles.write")
+                && policy.allows(permission)
+        })
 }
 
 /// A role with any unknown or non-delegable permission remains protected.
-pub(super) fn role_view(role: &RoleRecord, policy: &RolePolicy) -> Option<RoleView> {
-    if !policy.allows("organization.roles.read") || !human_role(role) {
+pub(super) fn role_view(
+    role: &RoleRecord,
+    policy: &RolePolicy,
+    organization: &str,
+) -> Option<RoleView> {
+    if !policy.allows("organization.roles.read")
+        || !human_role(role)
+        || (role.owner_organization_id.is_some() && !owned_role(role, organization))
+    {
         return None;
     }
-    let reason = if !managed_role(role) {
+    let reason = if !managed_role(role, organization) {
         Some("role_not_managed")
     } else if !policy.allows("organization.members.roles.write") {
         Some("permission_denied")
-    } else if !role
-        .permissions
-        .iter()
-        .all(|p| known_permission(p) && policy.allows(p))
-    {
+    } else if !delegable_permissions(role, policy) {
         Some("delegation_scope")
     } else {
         None
@@ -120,11 +146,17 @@ pub(super) fn role_view(role: &RoleRecord, policy: &RolePolicy) -> Option<RoleVi
     permissions.dedup();
     Some(RoleView {
         id: role.id.clone(),
-        name: role.name.clone(),
+        name: role
+            .organization_role_name
+            .as_ref()
+            .filter(|_| role.owner_organization_id.is_some())
+            .unwrap_or(&role.name)
+            .clone(),
         permissions,
         grantable: reason.is_none(),
         removable: reason.is_none(),
         restriction_reason: reason,
+        owner_organization_id: role.owner_organization_id.clone(),
     })
 }
 
@@ -161,7 +193,7 @@ pub(super) fn assignment_view(
         protected_roles: Vec::new(),
     };
     for role in &ordered {
-        match role_view(role, policy) {
+        match role_view(role, policy, organization) {
             Some(view) if view.grantable && view.removable => body.role_ids.push(role.id.clone()),
             Some(view) => {
                 body.has_protected_roles = true;

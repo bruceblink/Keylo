@@ -15,6 +15,8 @@ mod fixture;
 mod http;
 #[path = "support/keylo_console_changes_mfa.rs"]
 mod mfa;
+#[path = "support/keylo_console_changes_owned.rs"]
+mod owned;
 #[path = "support/keylo_console_changes_roles.rs"]
 mod roles;
 #[path = "support/keylo_console_changes_support.rs"]
@@ -70,6 +72,20 @@ async fn organization_changes_acceptance() -> Result<()> {
         events::check_revocation(&fixture, &operation)
             .await
             .context("permission revocation")
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn organization_owned_role_assignments_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::OrganizationFixture::create(&admin, &runtime)
+            .await
+            .context("create organization fixture")?;
+        owned::check(&fixture)
+            .await
+            .context("organization-owned role assignment boundaries")
     })
     .await
 }
