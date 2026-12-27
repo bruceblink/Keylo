@@ -20,6 +20,8 @@ mod fixture;
 mod http;
 #[path = "support/keylo_console_dictionary_mfa.rs"]
 mod mfa;
+#[path = "support/keylo_console_platform_dashboard.rs"]
+mod platform_dashboard;
 
 use anyhow::{Context, Result};
 use axum::Router;
@@ -30,6 +32,18 @@ use std::sync::Arc;
 fn app(config: Config, pool: &PgPool) -> Result<Router> {
     let state = AppState::new(config, Some(Arc::new(pool.clone())))?;
     Ok(keylo_console::routes().with_state(state))
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_dashboard_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = business::BusinessFixture::create(&admin, &runtime)
+            .await
+            .context("prepare dashboard actors")?;
+        platform_dashboard::check(&fixture, &runtime).await
+    })
+    .await
 }
 
 #[tokio::test]

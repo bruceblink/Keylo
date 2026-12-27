@@ -96,6 +96,7 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         BusinessBoundary::OrganizationFileDownload => on(filter, file_routes::download),
         BusinessBoundary::PlatformWorkbench => on(filter, workbench::platform),
         BusinessBoundary::OrganizationWorkbench => on(filter, workbench::organization),
+        BusinessBoundary::PlatformDashboardMetrics => on(filter, dashboard::platform),
         BusinessBoundary::OrganizationDashboardMetrics => on(filter, dashboard::organization),
         BusinessBoundary::PlatformAnnouncementList => {
             on(filter, announcement_routes::platform_list)

@@ -71,6 +71,13 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     ("/workbench", "get", "getWorkbench", "session", ""),
     (
+        "/platform/dashboard/metrics",
+        "get",
+        "getPlatformDashboardMetrics",
+        "platform",
+        "platform.audit.read",
+    ),
+    (
         "/organizations/{organization_id}/dashboard/metrics",
         "get",
         "getOrganizationDashboardMetrics",

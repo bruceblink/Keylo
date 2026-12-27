@@ -1,4 +1,4 @@
-//! Bounded organization dashboard aggregates from recorded audit events.
+//! Bounded platform and organization dashboard aggregates from recorded audit events.
 use super::{
     approval_expiry::SYSTEM_ACTOR,
     business_write::{self, BusinessReadAccess, BusinessScope},
@@ -139,7 +139,8 @@ struct Bucket {
 #[derive(Serialize)]
 struct Dashboard<'a> {
     scope: &'static str,
-    organization_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    organization_id: Option<&'a str>,
     range: &'static str,
     status: &'static str,
     basis: &'static str,
@@ -150,6 +151,31 @@ struct Dashboard<'a> {
     current: Counts,
     previous: Counts,
     buckets: Vec<Bucket>,
+}
+
+/// Read only platform audit events under the authorized global transaction.
+async fn platform_grouped(
+    access: &mut BusinessReadAccess<'_>,
+    window: &Window,
+) -> Result<Vec<Grouped>> {
+    Ok(sqlx::query_as(
+        "SELECT floor(extract(epoch FROM (occurred_at - $1::timestamptz)) / $3::bigint)::bigint AS bucket,
+         count(*) AS total,
+         count(*) FILTER (WHERE result='success') AS success,
+         count(*) FILTER (WHERE result='failed') AS failed,
+         count(*) FILTER (WHERE result='denied') AS denied,
+         count(*) FILTER (WHERE actor_id=$4 AND action='approval.expire') AS system
+         FROM console_platform_audit_events
+         WHERE current_setting('keylo.scope', true) = 'global'
+           AND occurred_at >= $1 AND occurred_at < $2
+         GROUP BY 1 ORDER BY 1",
+    )
+    .bind(window.previous_start)
+    .bind(window.end)
+    .bind(window.range.width().num_seconds())
+    .bind(SYSTEM_ACTOR)
+    .fetch_all(&mut *access.tx)
+    .await?)
 }
 
 /// Aggregate the two bounded, contiguous ranges in one tenant-scoped SQL query.
@@ -180,7 +206,7 @@ async fn grouped(
     .await?)
 }
 
-fn assemble<'a>(org: &'a str, window: Window, rows: Vec<Grouped>) -> Result<Dashboard<'a>> {
+fn assemble(org: Option<&str>, window: Window, rows: Vec<Grouped>) -> Result<Dashboard<'_>> {
     let size = window.range.buckets();
     let mut counts = vec![Counts::default(); size * 2];
     for row in rows {
@@ -206,7 +232,11 @@ fn assemble<'a>(org: &'a str, window: Window, rows: Vec<Grouped>) -> Result<Dash
         });
     }
     Ok(Dashboard {
-        scope: "organization",
+        scope: if org.is_some() {
+            "organization"
+        } else {
+            "platform"
+        },
         organization_id: org,
         range: window.range.label(),
         status: "available",
@@ -223,7 +253,7 @@ fn assemble<'a>(org: &'a str, window: Window, rows: Vec<Grouped>) -> Result<Dash
 
 async fn read<'a>(
     access: &mut BusinessReadAccess<'_>,
-    org: &'a str,
+    org: Option<&'a str>,
     range: Range,
 ) -> Result<Dashboard<'a>> {
     // The timestamp and data belong to the same already-authorized transaction.
@@ -231,7 +261,10 @@ async fn read<'a>(
         .fetch_one(&mut *access.tx)
         .await?;
     let window = Window::new(range, end);
-    let rows = grouped(access, org, &window).await?;
+    let rows = match org {
+        Some(org) => grouped(access, org, &window).await?,
+        None => platform_grouped(access, &window).await?,
+    };
     assemble(org, window, rows)
 }
 
@@ -261,7 +294,35 @@ pub(super) async fn organization(
         Ok(range) => range,
         Err(field) => return routes::invalid(&id, Some(field)),
     };
-    match read(&mut access, &org, range).await {
+    match read(&mut access, Some(&org), range).await {
+        Ok(view) => Json(view).into_response(),
+        Err(_) => organization_routes::database_failure(&id),
+    }
+}
+
+pub(super) async fn platform(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let mut access = match business_write::read_access(
+        &state,
+        &id,
+        &headers,
+        BusinessScope::Platform,
+        Some("platform.audit.read"),
+    )
+    .await
+    {
+        Ok(access) => access,
+        Err(response) => return *response,
+    };
+    let range = match Range::parse(query.as_deref()) {
+        Ok(range) => range,
+        Err(field) => return routes::invalid(&id, Some(field)),
+    };
+    match read(&mut access, None, range).await {
         Ok(view) => Json(view).into_response(),
         Err(_) => organization_routes::database_failure(&id),
     }
