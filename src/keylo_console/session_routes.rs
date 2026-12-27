@@ -16,6 +16,9 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+#[path = "session_login.rs"]
+mod session_login;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct LoginRequest {
@@ -126,15 +129,31 @@ fn write_browser(
     Ok(browser)
 }
 
-fn issued_response(state: &AppState, id: &RequestId, issued: sessions::IssuedSession) -> Response {
+fn issued_cookie(
+    state: &AppState,
+    issued: &sessions::IssuedSession,
+) -> Option<(BrowserState, HeaderValue)> {
     let browser = BrowserState::for_session_until(&issued.token, issued.expires_at);
     let cookies = BrowserCookies::new(state.config.jwt_private_key_pem.as_bytes());
-    let Some(cookie) = cookies
+    let cookie = cookies
         .seal(&browser)
-        .and_then(|value| browser::browser_cookie(&value, &browser))
-    else {
+        .and_then(|value| browser::browser_cookie(&value, &browser))?;
+    Some((browser, cookie))
+}
+
+fn issued_response(state: &AppState, id: &RequestId, issued: sessions::IssuedSession) -> Response {
+    let Some((browser, cookie)) = issued_cookie(state, &issued) else {
         return routes::unavailable(id);
     };
+    response_with_cookie(id, issued, browser, cookie)
+}
+
+fn response_with_cookie(
+    id: &RequestId,
+    issued: sessions::IssuedSession,
+    browser: BrowserState,
+    cookie: HeaderValue,
+) -> Response {
     tracing::info!(request_id = %id.0, user_id = %issued.view.user.id,
         organization_id = ?issued.view.active_organization_id, "Console browser session issued");
     let mut response = Json(SessionResponse {
@@ -213,94 +232,7 @@ pub(super) async fn login(
     {
         return routes::invalid(&id, None);
     }
-    authenticate(&state, &id, browser, payload).await
-}
-
-async fn authenticate(
-    state: &AppState,
-    id: &RequestId,
-    browser: BrowserState,
-    payload: LoginRequest,
-) -> Response {
-    let principal = format!(
-        "console:password:{}",
-        browser::token_digest(&payload.username)
-    );
-    if let Some(response) = routes::rate_failure(state, id, &principal, false).await {
-        return response;
-    }
-    match state.is_login_locked(&principal).await {
-        Ok(true) => return account_locked(id, state),
-        Err(_) => return routes::unavailable(id),
-        Ok(false) => {}
-    }
-    let Some(pool) = state.db.as_deref() else {
-        return routes::unavailable(id);
-    };
-    let account = match sessions::password_account(pool, &payload.username).await {
-        Ok(account) => account,
-        Err(_) => return routes::unavailable(id),
-    };
-    let hash = account
-        .as_ref()
-        .and_then(|account| account.password_hash.clone());
-    let verified = tokio::task::spawn_blocking(move || match hash {
-        Some(hash) => bcrypt::verify(payload.password, &hash).unwrap_or(false),
-        None => {
-            let _ = bcrypt::hash(browser::random_token(), bcrypt::DEFAULT_COST);
-            false
-        }
-    })
-    .await;
-    let Ok(verified) = verified else {
-        return routes::unavailable(id);
-    };
-    if !verified {
-        if state
-            .record_login_failure(
-                &principal,
-                state.config.max_failed_login_attempts,
-                state.config.login_lockout_seconds,
-            )
-            .await
-            .is_err()
-        {
-            return routes::unavailable(id);
-        }
-        return match state.is_login_locked(&principal).await {
-            Ok(true) => account_locked(id, state),
-            Ok(false) => flow_error(id, state, FlowError::InvalidCredentials),
-            Err(_) => routes::unavailable(id),
-        };
-    }
-    let Some(account) = account else {
-        return routes::unavailable(id);
-    };
-    match state.clear_login_failures(&principal).await {
-        Ok(()) => {}
-        Err(crate::state::LoginLockoutError::Locked) => return account_locked(id, state),
-        Err(crate::state::LoginLockoutError::Unavailable) => return routes::unavailable(id),
-    }
-    match verification::start_login(
-        pool,
-        &account,
-        browser::token_digest(&browser.csrf),
-        state.config.mfa_require_for_admins,
-        state.config.mfa_secret_key_bytes().is_ok(),
-        &state.config.session_policy,
-        organization_management(state),
-    )
-    .await
-    {
-        Ok(Ok(verification::LoginResult::Pending(verification_id))) => (
-            StatusCode::ACCEPTED,
-            Json(json!({"verification_id": verification_id, "method": "totp"})),
-        )
-            .into_response(),
-        Ok(Ok(verification::LoginResult::Session(session))) => issued_response(state, id, session),
-        Ok(Err(error)) => flow_error(id, state, error),
-        Err(_) => routes::unavailable(id),
-    }
+    session_login::authenticate(&state, &id, browser, payload, &headers).await
 }
 
 pub(super) async fn verify_login(
@@ -401,7 +333,10 @@ async fn verify(
         }
         Ok(Ok(redemption)) => finish_redemption(&state, &id, pool, &principal, redemption).await,
         Ok(Err(error)) => flow_error(&id, &state, error),
-        Err(_) => routes::unavailable(&id),
+        Err(_) => {
+            tracing::error!(request_id = %id.0, "Console verification transaction failed");
+            routes::unavailable(&id)
+        }
     }
 }
 
@@ -413,8 +348,19 @@ async fn finish_redemption(
     redemption: verification::Redemption,
 ) -> Response {
     if let Err(error) = state.clear_login_failures(principal).await {
-        if let verification::Redemption::Session(session) = &redemption {
-            let _ = sessions::revoke(pool, &session.token).await;
+        if let verification::Redemption::Session {
+            session,
+            attempt_id,
+        } = &redemption
+        {
+            session_login::discard(
+                pool,
+                id,
+                session,
+                attempt_id.map(super::login_attempts::Issuance::Mfa),
+                session_login::lock_outcome(&error),
+            )
+            .await;
         }
         return match error {
             crate::state::LoginLockoutError::Locked => account_locked(id, state),
@@ -422,7 +368,19 @@ async fn finish_redemption(
         };
     }
     match redemption {
-        verification::Redemption::Session(session) => issued_response(state, id, session),
+        verification::Redemption::Session {
+            session,
+            attempt_id,
+        } => {
+            session_login::issue(
+                state,
+                id,
+                pool,
+                session,
+                attempt_id.map(super::login_attempts::Issuance::Mfa),
+            )
+            .await
+        }
         verification::Redemption::Proof(proof) => {
             tracing::info!(request_id = %id.0, "Console step-up proof issued");
             Json(json!({"proof": proof, "expires_in": 300})).into_response()

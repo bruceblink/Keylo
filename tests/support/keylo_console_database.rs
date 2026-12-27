@@ -160,7 +160,10 @@ where
             let sql = switch_role.clone();
             Box::pin(async move {
                 sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
-                    .execute(connection)
+                    .execute(&mut *connection)
+                    .await?;
+                sqlx::query("SELECT set_config('keylo.scope', '', false)")
+                    .execute(&mut *connection)
                     .await?;
                 Ok(())
             })

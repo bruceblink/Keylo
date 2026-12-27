@@ -2,6 +2,7 @@
 
 use super::{
     browser::{constant_time_equal, random_token, token_digest},
+    login_attempts::{self, Attempt},
     sessions,
 };
 use crate::{
@@ -10,6 +11,7 @@ use crate::{
 };
 use anyhow::Result;
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use uuid::Uuid;
 
 pub(super) enum FlowError {
     InvalidCredentials,
@@ -29,10 +31,10 @@ pub(super) async fn start_login(
     pool: &PgPool,
     snapshot: &sessions::Account,
     browser_hash: String,
-    require_admin_mfa: bool,
-    mfa_key_available: bool,
+    login: sessions::LoginPolicy,
     policy: &str,
     organization_management: bool,
+    attempt: &Attempt,
 ) -> Result<Result<LoginResult, FlowError>> {
     let mut tx = pool.begin().await?;
     db::set_global_scope(&mut tx).await?;
@@ -50,16 +52,15 @@ pub(super) async fn start_login(
         return Ok(Err(FlowError::Forbidden));
     }
     let (totp, passkey, admin) = sessions::factor_policy(&mut tx, &account).await?;
-    let login = sessions::LoginPolicy {
-        require_admin_mfa,
-        totp_available: mfa_key_available,
-    };
     if !login.allows(totp, passkey, admin) {
         return Ok(Err(FlowError::Unavailable));
     }
     let result = if totp {
         sessions::cleanup(&mut tx, &account.id).await?;
-        LoginResult::Pending(create(&mut tx, &account, browser_hash, None).await?)
+        login_attempts::begin_mfa(&mut tx, attempt, &account.id).await?;
+        LoginResult::Pending(
+            create_bound(&mut tx, &account, browser_hash, None, Some(attempt.id)).await?,
+        )
     } else {
         LoginResult::Session(
             sessions::create_session(&mut tx, &account, policy, organization_management).await?,
@@ -77,16 +78,27 @@ pub(super) async fn create(
     browser_hash: String,
     step: Option<(&str, Option<&str>, &str)>,
 ) -> Result<String> {
+    create_bound(tx, account, browser_hash, step, None).await
+}
+
+async fn create_bound(
+    tx: &mut Transaction<'_, Postgres>,
+    account: &sessions::Account,
+    browser_hash: String,
+    step: Option<(&str, Option<&str>, &str)>,
+    attempt_id: Option<Uuid>,
+) -> Result<String> {
     let id = random_token();
     let (purpose, session_id, tenant_id, binding_hash) = match step {
         Some((session, tenant, binding)) => ("step_up", Some(session), tenant, Some(binding)),
         None => ("login", None, None, None),
     };
     sqlx::query("INSERT INTO console_browser_verifications
-        (id_hash, purpose, user_id, browser_auth_version, browser_hash, session_id, tenant_id, binding_hash, expires_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW() + INTERVAL '5 minutes')")
+        (id_hash, purpose, user_id, browser_auth_version, browser_hash, session_id, tenant_id, binding_hash, expires_at, login_attempt_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW() + INTERVAL '5 minutes', ($9::text)::uuid)")
         .bind(token_digest(&id)).bind(purpose).bind(&account.id).bind(account.browser_auth_version)
         .bind(browser_hash).bind(session_id).bind(tenant_id).bind(binding_hash)
+        .bind(attempt_id.map(|id| id.to_string()))
         .execute(&mut **tx).await?;
     Ok(id)
 }
@@ -100,10 +112,14 @@ struct Request {
     tenant_id: Option<String>,
     binding_hash: Option<String>,
     attempts: i32,
+    login_attempt_id: Option<String>,
 }
 
 pub(super) enum Redemption {
-    Session(sessions::IssuedSession),
+    Session {
+        session: sessions::IssuedSession,
+        attempt_id: Option<Uuid>,
+    },
     Proof(String),
 }
 
@@ -151,7 +167,8 @@ pub(super) async fn redeem(
     let id_hash = token_digest(input.id);
     let request: Option<Request> = sqlx::query_as(
         "SELECT user_id, browser_auth_version, browser_hash,
-        session_id, tenant_id, binding_hash, attempts FROM console_browser_verifications
+        session_id, tenant_id, binding_hash, attempts, login_attempt_id::text AS login_attempt_id
+        FROM console_browser_verifications
         WHERE id_hash = $1 AND purpose = $2 AND expires_at > NOW() AND attempts < 5 FOR UPDATE",
     )
     .bind(&id_hash)
@@ -164,6 +181,11 @@ pub(super) async fn redeem(
     if !constant_time_equal(input.browser_hash, &request.browser_hash) {
         return Ok(Err(FlowError::Unauthorized));
     }
+    let attempt_id = request
+        .login_attempt_id
+        .as_deref()
+        .map(Uuid::parse_str)
+        .transpose()?;
     let Some(account) = sessions::lock_account(&mut tx, &request.user_id).await? else {
         return Ok(Err(FlowError::Unauthorized));
     };
@@ -218,6 +240,9 @@ pub(super) async fn redeem(
         .bind(&id_hash)
         .execute(&mut *tx)
         .await?;
+        if let Some(id) = attempt_id {
+            login_attempts::mfa_failure(&mut tx, id, request.attempts == 4).await?;
+        }
         tx.commit().await?;
         return Ok(Err(if request.attempts == 4 {
             FlowError::Locked
@@ -238,9 +263,14 @@ pub(super) async fn redeem(
             .execute(&mut *tx).await?;
         Redemption::Proof(proof)
     } else {
-        Redemption::Session(
-            sessions::create_session(&mut tx, &account, policy, organization_management).await?,
-        )
+        if let Some(id) = attempt_id {
+            login_attempts::mfa_finalizing(&mut tx, id).await?;
+        }
+        Redemption::Session {
+            session: sessions::create_session(&mut tx, &account, policy, organization_management)
+                .await?,
+            attempt_id,
+        }
     };
     tx.commit().await?;
     Ok(Ok(result))

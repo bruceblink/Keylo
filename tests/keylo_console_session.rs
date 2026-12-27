@@ -13,6 +13,8 @@ mod fixture;
 mod http;
 #[path = "support/keylo_console_session_login.rs"]
 mod login;
+#[path = "support/keylo_console_session_login_attempts.rs"]
+mod login_attempts;
 #[path = "support/keylo_console_session_organization.rs"]
 mod organization;
 #[path = "support/keylo_console_session_step_up.rs"]
@@ -97,6 +99,42 @@ async fn browser_session_acceptance() -> Result<()> {
         login::check_account_invalidation(&fixture)
             .await
             .context("account invalidation")
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn browser_login_attempt_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::SessionFixture::create(&admin, &runtime)
+            .await
+            .context("create session fixture")?;
+        login_attempts::check_login_attempts(&fixture).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn browser_login_attempt_lock_recovery() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::SessionFixture::create(&admin, &runtime)
+            .await
+            .context("create session fixture")?;
+        login_attempts::check_mfa_lock_recovery(&fixture).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn browser_login_attempt_storage_failure() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::SessionFixture::create(&admin, &runtime)
+            .await
+            .context("create session fixture")?;
+        login_attempts::check_storage_failure(&fixture).await
     })
     .await
 }
