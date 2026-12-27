@@ -214,6 +214,8 @@ mod workbench_contract;
 
 #[path = "support/keylo_console_spec/dashboard_contract.rs"]
 mod dashboard_contract;
+#[path = "support/keylo_console_spec/dashboard_health_contract.rs"]
+mod dashboard_health_contract;
 #[path = "support/keylo_console_spec/dictionary_job_health_contract.rs"]
 mod dictionary_job_health_contract;
 #[path = "support/keylo_console_spec/login_statistics_contract.rs"]
@@ -227,83 +229,7 @@ fn product_operations_have_one_route_and_explicit_access() {
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
-        serde_json::json!([
-            "getBootstrap",
-            "install",
-            "getSession",
-            "login",
-            "logout",
-            "verifyLogin",
-            "verifyStepUp",
-            "selectOrganization",
-            "inviteMember",
-            "acceptInvitation",
-            "listOrganizationMembers",
-            "getOrganizationMember",
-            "listOrganizationRoles",
-            "getMemberRoles",
-            "replaceMemberRoles",
-            "listOrganizationAuditEvents",
-            "getOperation",
-            "listPlatformAuditEvents",
-            "listPlatformDictionaries",
-            "createPlatformDictionary",
-            "getPlatformDictionary",
-            "replacePlatformDictionary",
-            "listOrganizationDictionaries",
-            "createOrganizationDictionary",
-            "getOrganizationDictionary",
-            "replaceOrganizationDictionary",
-            "getPublicDictionary",
-            "getPublishedOrganizationDictionary",
-            "listPlatformParameters",
-            "getPlatformParameter",
-            "replacePlatformParameter",
-            "listOrganizationParameters",
-            "getOrganizationParameter",
-            "replaceOrganizationParameter",
-            "listPlatformAnnouncements",
-            "createPlatformAnnouncement",
-            "getPlatformAnnouncement",
-            "replacePlatformAnnouncement",
-            "setPlatformAnnouncementStatus",
-            "listOrganizationAnnouncements",
-            "createOrganizationAnnouncement",
-            "getOrganizationAnnouncement",
-            "replaceOrganizationAnnouncement",
-            "setOrganizationAnnouncementStatus",
-            "listPublishedAnnouncements",
-            "listPublishedOrganizationAnnouncements",
-            "getWorkbench",
-            "getOrganizationWorkbench",
-            "getOrganizationDashboardMetrics",
-            "getPlatformDashboardMetrics",
-            "getPlatformDashboardInsights",
-            "getOrganizationDashboardInsights",
-            "getPlatformDashboardLoginStatistics",
-            "getOrganizationDashboardLoginStatistics",
-            "getOrganizationDashboardDictionaryJobHealth",
-            "listOrganizationFiles",
-            "createOrganizationFile",
-            "getOrganizationFile",
-            "downloadOrganizationFile",
-            "listOrganizationJobs",
-            "createOrganizationJob",
-            "getOrganizationJob",
-            "cancelOrganizationJob",
-            "downloadOrganizationJobResult",
-            "previewOrganizationDictionaryImport",
-            "getAnnouncementApprovalWorkflow",
-            "replaceAnnouncementApprovalDraft",
-            "publishAnnouncementApprovalWorkflow",
-            "deactivateAnnouncementApprovalWorkflow",
-            "listOrganizationApprovals",
-            "submitOrganizationApproval",
-            "getOrganizationApproval",
-            "decideOrganizationApproval",
-            "withdrawOrganizationApproval",
-            "executeOrganizationApproval",
-        ])
+        serde_json::json!(operations::DECLARED_IDS)
     );
     assert_eq!(spec["servers"], serde_json::json!([{"url":"/api/v1"}]));
     check_references(&spec, &spec);

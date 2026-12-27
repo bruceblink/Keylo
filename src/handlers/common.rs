@@ -12,6 +12,23 @@ use std::time::{Duration, Instant};
 
 const READINESS_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
+pub(crate) enum RedisReadinessError {
+    Connection(String),
+    Timeout,
+}
+
+/// Check Redis with the shared readiness deadline. Error details stay on the server.
+pub(crate) async fn redis_readiness(client: &redis::Client) -> Result<(), RedisReadinessError> {
+    tokio::time::timeout(READINESS_PROBE_TIMEOUT, async {
+        let mut conn = client.get_multiplexed_async_connection().await?;
+        conn.ping::<String>().await
+    })
+    .await
+    .map_err(|_| RedisReadinessError::Timeout)?
+    .map(|_| ())
+    .map_err(|error| RedisReadinessError::Connection(error.to_string()))
+}
+
 async fn setup_status_value(state: &AppState) -> Value {
     if !state.config.enable_setup_wizard {
         return json!({
@@ -289,31 +306,27 @@ pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
         };
 
         let probe_started = Instant::now();
-        let probe_result = tokio::time::timeout(READINESS_PROBE_TIMEOUT, async {
-            let mut conn = redis_client.get_multiplexed_async_connection().await?;
-            conn.ping::<String>().await
-        })
-        .await;
+        let probe_result = redis_readiness(redis_client).await;
         state.runtime_metrics.redis_readiness_observed(
             probe_started
                 .elapsed()
                 .as_millis()
                 .try_into()
                 .unwrap_or(u64::MAX),
-            matches!(&probe_result, Ok(Ok(_))),
+            probe_result.is_ok(),
         );
         match probe_result {
-            Ok(Ok(_)) => checks["redis"] = json!("ok"),
-            Ok(Err(err)) => {
+            Ok(()) => checks["redis"] = json!("ok"),
+            Err(RedisReadinessError::Connection(err)) => {
                 return readiness_unavailable(
                     checks,
                     "redis_not_ready",
                     "redis not ready",
                     "Verify Redis host, port, credentials, and readiness, then retry.",
-                    &err.to_string(),
+                    &err,
                 )
             }
-            Err(_) => {
+            Err(RedisReadinessError::Timeout) => {
                 return readiness_unavailable(
                     checks,
                     "redis_not_ready",

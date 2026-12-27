@@ -94,6 +94,18 @@ pub(super) async fn active_member_count(
         .await?)
 }
 
+/// Count visible human memberships with the same activation rule as member views.
+pub(super) async fn member_activation_counts(
+    tx: &mut Transaction<'_, Postgres>,
+    org: &str,
+) -> Result<(i64, i64)> {
+    let query = format!("SELECT count(*) FILTER (WHERE {ACTIVE_MEMBER}), count(*) {MEMBERS_FROM}");
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(org)
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
 const ROLE_FIELDS: &str = "r.id, r.name, r.assignable_to, r.system, r.version,
     ARRAY(SELECT p.name FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
           WHERE rp.role_id = r.id ORDER BY p.name) AS permissions";

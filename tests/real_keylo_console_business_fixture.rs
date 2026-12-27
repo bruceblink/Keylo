@@ -90,6 +90,14 @@ fn dictionary_health_reader_enabled(value: Option<&str>) -> Result<bool> {
     }
 }
 
+fn member_health_reader_opt_in() -> Result<bool> {
+    match std::env::var_os("KEYLO_E2E_MEMBER_HEALTH_READER") {
+        None => Ok(false),
+        Some(value) if value == "1" => Ok(true),
+        _ => Err(anyhow!("KEYLO_E2E_MEMBER_HEALTH_READER must be unset or 1")),
+    }
+}
+
 fn valid_suffix(value: &str) -> bool {
     value.len() == 32
         && value
@@ -427,10 +435,12 @@ async fn prepare() -> Result<()> {
     let audit_reader = audit_reader_opt_in()?;
     let login_reader = login_reader_opt_in()?;
     let dictionary_health_reader = dictionary_health_reader_opt_in()?;
+    let member_health_reader = member_health_reader_opt_in()?;
     ensure!(
         usize::from(audit_reader)
             + usize::from(login_reader)
             + usize::from(dictionary_health_reader)
+            + usize::from(member_health_reader)
             <= 1,
         "select only one member reader scenario"
     );
@@ -486,6 +496,9 @@ async fn prepare() -> Result<()> {
         enable_member_reader(&pool, "organization.dictionary_job_statistics.read").await?;
         dictionary_health_fixture::seed(&pool, &installed.organization, &installed.principal)
             .await?;
+    }
+    if member_health_reader {
+        enable_member_reader(&pool, "organization.members.read").await?;
     }
     lock.commit()
         .await

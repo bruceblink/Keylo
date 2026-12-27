@@ -244,7 +244,7 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 
 `GET /organizations/{organization_id}/dashboard/metrics` 需要 `organization.audit.read`，沿用产品浏览器来源、实时会话、当前组织、模块、事务内权限以及租户/组织 RLS。只允许 `range=7d|30d|13w`（默认 30d），未知或重复参数返回 400。13w 为 91 天。后端按同一数据库事务观测时刻定义本期 `[window_start, observed_at)` 和同长度上期 `[previous_start, window_start)`，按日或周分桶；不读取分页样本。
 
-结果的 `basis=recorded_audit_events`、`coverage=unknown` 说明这是已记录审计事件计数，历史覆盖未经确认。已允许且查询成功时，零表示该范围内实际记录数为零；缺权限返回 403，未选中或不可见范围返回 404，依赖失败返回 503，不替换为零值。计数 `total = success + failed + denied`；`system` 为其中实际审批到期后台事件数，不是额外计数或用户。只返回汇总、UTC 时间和组织身份，不返回操作者、目标、载荷或访问凭据。暂不实现平台聚合、活跃用户、登录、任务健康和未记录指标，不改变原工作台接口。
+结果的 `basis=recorded_audit_events`、`coverage=unknown` 说明这是已记录审计事件计数，历史覆盖未经确认。已允许且查询成功时，零表示该范围内实际记录数为零；缺权限返回 403，未选中或不可见范围返回 404，依赖失败返回 503，不替换为零值。计数 `total = success + failed + denied`；`system` 为其中实际审批到期后台事件数，不是额外计数或用户。只返回汇总、UTC 时间和组织身份，不返回操作者、目标、载荷或访问凭据。登录、字典任务健康和成员健康使用各自的接口，工作台接口保持独立。
 
 `GET /platform/dashboard/metrics` 需要 `platform.audit.read`，使用相同的 UTC 时间窗、周期和分桶。仅统计 `console_platform_audit_events`，响应的 `scope` 为 `platform`，不含 `organization_id`。平台审计当前只记录成功和失败，`denied` 和 `system` 为零。授权拒绝次数和后台活动总量无法由这些字段推断。平台读取使用平台会话权限和全局 RLS，不读取组织审计。历史覆盖未知时 `coverage` 保持 `unknown`。
 
@@ -272,3 +272,18 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 每个非空周期按 `dictionary_csv_import` 与 `dictionary_csv_export` 分组，分别返回 `total`、`queued`、`running`、`succeeded`、`failed` 和 `cancelled`。`success_rate` 为 `succeeded / (succeeded + failed)`。取消任务不进入分母。分母为零时返回 `null`。失败原因仅按 `source_changed`、`permission_denied`、`attempts_exhausted` 和 `invalid_import_file` 计数。失败原因数量之和等于 `failed`。不返回任务、用户、文件或内容标识。时间窗内完全没有任务时，对应周期返回 `null`。某种任务没有记录时，其分组数量返回零。
 
 接口不提供任务保留期承诺，也不删除现有任务。当前数据库没有自动清理任务的策略。授权检查和聚合读取在同一个 `REPEATABLE READ` 事务内执行。撤权从下一次请求起生效。3 秒数据库语句超时后返回 503，不返回部分结果或零值。连接获取和授权检查不包含在该超时内。
+
+## 健康诊断（D4）
+
+| 请求 | 权限和数据范围 |
+| --- | --- |
+| `GET /organizations/{organization_id}/dashboard/health` | 需要 `organization.members.read`。只统计当前选中组织内可见且未移除的人类成员。 |
+| `GET /platform/dashboard/health` | 需要 `platform.audit.read`。检查当前平台服务的数据库和缓存连接状态，不返回组织成员统计。 |
+
+两个接口均不接受查询参数。未知或重复参数返回 400。响应中的 `observed_at` 使用 UTC RFC 3339。接口不提供时间窗或历史趋势。
+
+组织响应的 `members.total` 使用成员列表的可见范围。启用状态同时检查成员、主体、账号及账号类别，规则与成员列表一致。`members.active` 为当前启用数量，`activation_rate` 等于启用数量除以可见成员数量，范围为 0 至 1。没有可见成员时返回 `null`。授权和统计在同一个事务内执行。聚合语句超过 3 秒或数据库读取失败时返回 503。撤权在下一次请求生效。
+
+平台响应的 `database` 在数据库检查成功时为 `ready`。数据库不可用时返回 503。`cache` 为当前 Redis 探测结果。未配置时为 `disabled`，探测失败时为 `not_ready`，成功时为 `ready`。响应不包含连接地址、凭据或内部错误。
+
+当前没有通知触达和回调交付记录，两个接口的 `notification_reach` 和 `webhook_delivery` 均返回 `unavailable`。系统未配置健康目标阈值。Console 显示可用数据及不可用说明，保留文字列表供键盘和窄屏用户查看。

@@ -2,9 +2,10 @@
 
 use super::{
     announcement_routes, approval_routes, approval_workflow_routes, browser, dashboard,
-    dashboard_insights, dictionary_job_health, dictionary_job_routes, dictionary_routes,
-    file_routes, installation, invitation_accept_routes, invitation_routes, login_statistics,
-    organization_receipt_routes, organization_role_routes, organization_routes, parameter_routes,
+    dashboard_health, dashboard_insights, dictionary_job_health, dictionary_job_routes,
+    dictionary_routes, file_routes, installation, invitation_accept_routes, invitation_routes,
+    login_statistics, organization_receipt_routes, organization_role_routes, organization_routes,
+    parameter_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench,
 };
@@ -98,6 +99,8 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         BusinessBoundary::OrganizationWorkbench => on(filter, workbench::organization),
         BusinessBoundary::PlatformDashboardMetrics => on(filter, dashboard::platform),
         BusinessBoundary::OrganizationDashboardMetrics => on(filter, dashboard::organization),
+        BusinessBoundary::PlatformDashboardHealth => on(filter, dashboard_health::platform),
+        BusinessBoundary::OrganizationDashboardHealth => on(filter, dashboard_health::organization),
         BusinessBoundary::PlatformDashboardInsights => on(filter, dashboard_insights::platform),
         BusinessBoundary::OrganizationDashboardInsights => {
             on(filter, dashboard_insights::organization)

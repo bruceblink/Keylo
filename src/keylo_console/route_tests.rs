@@ -179,6 +179,8 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "getPlatformDashboardLoginStatistics"
             | "getOrganizationDashboardLoginStatistics"
             | "getOrganizationDashboardDictionaryJobHealth"
+            | "getPlatformDashboardHealth"
+            | "getOrganizationDashboardHealth"
             | "listPlatformAuditEvents"
             | "listPlatformDictionaries"
             | "createPlatformDictionary"

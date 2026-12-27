@@ -10,6 +10,8 @@ mod business;
 mod config;
 #[path = "support/keylo_console_workbench_content.rs"]
 mod content;
+#[path = "support/keylo_console_dashboard_health.rs"]
+mod dashboard_health;
 #[path = "support/keylo_console_database.rs"]
 mod database;
 #[path = "support/keylo_console_dictionary_job_health.rs"]
@@ -57,6 +59,9 @@ async fn workbench_acceptance() -> Result<()> {
         dictionary_job_health::check(&f, &runtime)
             .await
             .context("dictionary job health")?;
+        dashboard_health::check(&f, &runtime)
+            .await
+            .context("dashboard health")?;
         access::isolation_and_revocation(&f)
             .await
             .context("workbench scope and revocation")?;
