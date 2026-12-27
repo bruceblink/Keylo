@@ -53,12 +53,23 @@
   [`3d202db43c6560f332952b44b97de3983a0e0e6c`](https://github.com/bruceblink/Keylo/commit/3d202db43c6560f332952b44b97de3983a0e0e6c)
   和 Console
   [`c693290a9c18c0b1fb3a53f789b3ee4d65bd9462`](https://github.com/bruceblink/Keylo-console/commit/c693290a9c18c0b1fb3a53f789b3ee4d65bd9462)。
-- 06.1 组织自定义角色创建的当前配对提交为 Keylo
+- 06.1 组织自定义角色创建的配对提交为 Keylo
   [`da969e2ebe7c0c4facb373cdc0b727aa1f8ab205`](https://github.com/bruceblink/Keylo/commit/da969e2ebe7c0c4facb373cdc0b727aa1f8ab205)
   和 Console
   [`03dfdf6a17d6857f73d1d3458e86e2b0cbe052f8`](https://github.com/bruceblink/Keylo-console/commit/03dfdf6a17d6857f73d1d3458e86e2b0cbe052f8)。
-- 产品 OpenAPI `info.version` 固定为 `1.10.0`，规范版本为 `3.1.0`，共 84 个操作。
-  当前配对原始文件 SHA-256 为 `c4cc4a91ac129036d8bc4c12727d2f99906a5d648f15543f03be4ef2f6d2df14`。
+- 06.1 组织自定义角色编辑的配对提交为 Keylo
+  [`85ddd858dabf7ee5309d571ea1a214e77fdd123e`](https://github.com/bruceblink/Keylo/commit/85ddd858dabf7ee5309d571ea1a214e77fdd123e)
+  和 Console
+  [`3ff099276efa03ff9877516bf68d4eeb3eb3f92d`](https://github.com/bruceblink/Keylo-console/commit/3ff099276efa03ff9877516bf68d4eeb3eb3f92d)。
+  Keylo 运行时代码提交为 `bf9aeb16b4c06f66f533c61d163b0db3826846e2`。
+- Keylo 纯后端增量为
+  [`01dabed7c169bc315ec8650659b14df3c3e9182e`](https://github.com/bruceblink/Keylo/commit/01dabed7c169bc315ec8650659b14df3c3e9182e)。
+  Console 配对提交为
+  [`cc4c58497a3431650934c47099e8c28ca38a6f41`](https://github.com/bruceblink/Keylo-console/commit/cc4c58497a3431650934c47099e8c28ca38a6f41)。
+  此增量保留相同 OpenAPI。
+- 产品 OpenAPI `info.version` 固定为 `1.10.0`，规范版本为 `3.1.0`，共 86 个操作。
+  当前配对原始文件 SHA-256 为 `b3ddfb273275890eb66e77e1ea39485a2df0002838c5b6056bf649a0e1eb21ab`。
+  角色创建配对原始文件 SHA-256 为 `c4cc4a91ac129036d8bc4c12727d2f99906a5d648f15543f03be4ef2f6d2df14`。
   专属角色归属配对原始文件 SHA-256 为 `239e0580c75a5670eea7e96cfb1e6571cbc3fb3b1350438add8360f563a6ce03`。
   组织角色详情配对原始文件 SHA-256 为 `022cf9adff9338217a32edeb0bd0a8eb8fabb6d4f79b864d3230328eb62d4459`。
   全局账号启停配对原始文件 SHA-256 为 `73e80cfcacc0fd6621ed98830ddf754f0e4f24105e52e395bcb9ca26d7bb6676`。
@@ -73,9 +84,9 @@
   同会话撤权、恢复和长组织名已有本机真实浏览器证据。
 - D2 已验证登录尝试采集、迁移、故障处理、真实登录及统计读取页面。
 - D3、D4 和 06.1 组织成员详情、全局账号查询及启停、组织角色详情和直接关联成员
-  管理、组织专属角色归属及成员授权、角色创建和可委派权限目录已完成本机配对验收。
-  下一步仍在 06.1，先实现组织自定义角色编辑，检查强 ETag、变更影响、
-  委派权限并记录审计。停用、部门与个人账户随后推进。
+  管理、组织专属角色归属及成员授权、角色创建和编辑已完成对应本机验收。
+  Keylo 已移除内置网页。下一步仍在 06.1，先实现组织自定义角色停用和启用，
+  检查成员授权影响、版本和审计。部门与个人账户随后推进。
 
 ## 3. 线性实施顺序
 
@@ -289,10 +300,55 @@ Console 静态检查、构建和 E2E 严格类型检查通过，保留一条既�
 勾选权限后的布局及截图。普通成员原会话的参数接口依次返回 403、200、403。
 临时数据库、账号、Redis 键和服务已清理。未运行生产验收或 GitHub CI，本机未安装 Gitleaks。
 
-### 07：联合交付
+#### 06.1 组织自定义角色编辑
 
-固定双仓 SHA、OpenAPI 摘要、迁移和静态资源摘要。分别验证四种运行模式、
-独立后端包及可选联合包。核对启动、权限、备份恢复、升级回退和故障处理。
+迁移 `20261228010000` 增加 `organization.roles.write`，默认仅授予内置组织管理员。
+自定义角色不能获得或委派角色写权限。编辑信息返回角色、当前主体可委派的权限目录和
+直接关联成员数量。强 `ETag` 覆盖角色定义、可委派目录以及直接成员身份和状态。
+即使成员数量不变，成员身份变化也会使版本失效。
+
+读取和写入均核对角色写入、角色读取、成员读取、成员角色读取和写入权限。
+原有及新权限均须在主体可委派范围内。内置、共享和其他组织角色返回 404，越权返回 403。
+写入要求强 `If-Match`、浏览器来源、防伪令牌和操作 ID。缺少版本返回 428，版本冲突
+返回 412，名称或操作 ID 冲突返回 409。需要二次验证时使用原操作 ID、版本和正文重试。
+更新不改变成员绑定。角色、权限、`role.replace` 审计和回执在同一事务提交。
+审计、工作台和看板将该事件归入成员管理。结果未知时先查询原操作回执。
+回退须协调两仓版本，保留迁移、角色、绑定、审计和回执。回退前核对旧版权限处理。
+
+Rust 格式、严格 Clippy 和构建通过。库测试 495 通过、13 忽略，规格 66/66。
+浏览器准备测试 6 通过、3 忽略。本机 Docker 数据库集成测试 11/11 通过。
+Console 静态检查、构建和 E2E 类型检查通过。单测 2090 通过、77 跳过，配对规格
+96/96，模拟请求 E2E 121/121，组件测试 26/26。真实无头浏览器测试 6/6 通过。
+已核验 1647 和 320 像素截图中的长用户名和列分隔线。普通成员原会话的参数接口
+在授权前、授权后和撤权后依次返回 403、200、403。未运行生产验收或 GitHub CI。
+
+#### Keylo 纯后端与独立 Console 交付
+
+Keylo 删除 `web` 前端、内置静态资源、嵌入式 HTML 和联合打包入口。
+Keylo 保留 JSON API 和身份协议服务。Console 独立部署，同源代理将
+`/api/v1` 转发给 Keylo。Console 处理 `/oidc/authorize`、`/account/password-reset` 和
+`/account/email-verification`，公开地址沿用 `oidc_issuer`。原页面路径不再由
+Keylo 提供。旧网页专有功能尚未全部迁移和验收。
+
+Rust 格式、严格 Clippy 和构建通过。库测试 492 通过、13 忽略，规格 66/66。
+K4、消费者和模式相关检查 79 项通过，常规 readiness 检查 2 项通过。
+隔离 PostgreSQL 验收 30 项通过，覆盖安装状态、页面移除、OIDC 登录及标准
+授权码与 PKCE 流程。另有 11 项回归通过，脚本测试 62 项通过。
+两份 Dockerfile 的 buildx 检查通过。仅 `Dockerfile` 执行 ARM64 后端镜像实际构建和
+根文件系统检查。`Dockerfile-local` 仅执行 buildx 检查。
+临时数据库和角色已清理。未部署、发布或检查 GitHub CI。
+
+Console 独立管理台的静态检查、构建和类型检查通过。配对规格测试 96/96，
+`pnpm agent:check` 和 `pnpm test:dev-config` 6/6 通过。单测 2097 通过、77 跳过，
+模拟请求 E2E 124/124，浏览器组件 49/49。静态检查保留一条既有 lint 警告。
+本机未安装 Gitleaks。真实无头浏览器验证
+OIDC 登录、同意与拒绝、回调和 PKCE 兑换、邮件验证、密码恢复及旧密码失效。
+切换语言和主题保留表单，未发生重复提交。清理仅限本轮临时数据。未进行生产验收。
+
+### 07：双仓独立交付
+
+固定双仓 SHA、OpenAPI 摘要、迁移和 Console 静态资源摘要。分别验证四种运行模式、
+独立后端包和独立 Console 部署。核对同源转发、启动、权限、备份恢复、升级回退和故障处理。
 发布、签名、生产部署和平台验收须按各自授权执行。
 
 ## 4. 核心安全与体验约定
@@ -310,14 +366,15 @@ Console 静态检查、构建和 E2E 严格类型检查通过，保留一条既�
 ## 5. 验收与回退
 
 当前按用户指定使用本机 Docker PostgreSQL 17.12 和隔离测试库。
-运行角色不得为数据库属主或拥有绕过 RLS 的权限。Vite 保持 5173 连接
-Keylo 2345。真实浏览器与数据库测试使用合成账号，测试后核对临时库和角色清理。
+运行角色不得为数据库属主或拥有绕过 RLS 的权限。本机联调使用 Vite 5173
+连接 Keylo 2345。真实浏览器与数据库测试使用合成账号，测试后核对临时库和角色清理。
 
 每个增量先固定规格和正反例。Rust 按适用范围执行
 `cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、
 `cargo build --locked` 及对应真实数据库测试。
 Console 使用配对 OpenAPI，执行 `pnpm run check:static`、`pnpm build`、
-`pnpm test --maxWorkers=4` 和相关浏览器用例。
+`pnpm test --maxWorkers=3` 和相关浏览器用例。端到端测试与浏览器组件测试
+均使用后台无头浏览器。按需核验桌面与窄屏截图。
 
 记录实际命令、结果、两仓提交、迁移版本和未执行项。当前不运行压测，
 不主动监听 GitHub CI。两仓在 main 上工作。发布日期与平台验收另行授权。
