@@ -15,6 +15,7 @@ use uuid::Uuid;
 const PLATFORM_ADMIN: &str = "keylo-console-platform-admin";
 const ORG_ADMIN: &str = "keylo-console-org-admin";
 const ORG_MEMBER: &str = "keylo-console-org-member";
+const ORG_AUDIT_READ: &str = "organization.audit.read";
 const FIXTURE_LOCK: i64 = 714_221_509_822;
 
 fn required_value(name: &str, value: Option<String>) -> Result<String> {
@@ -25,6 +26,26 @@ fn required_value(name: &str, value: Option<String>) -> Result<String> {
 
 fn required(name: &str) -> Result<String> {
     required_value(name, std::env::var(name).ok())
+}
+
+/// The optional reader scenario changes only the isolated test database.
+fn audit_reader_enabled(value: Option<&str>) -> Result<bool> {
+    match value {
+        None => Ok(false),
+        Some("1") => Ok(true),
+        _ => Err(anyhow!("KEYLO_E2E_AUDIT_READER must be unset or 1")),
+    }
+}
+
+fn audit_reader_opt_in() -> Result<bool> {
+    let value = match std::env::var("KEYLO_E2E_AUDIT_READER") {
+        Ok(value) => Some(value),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err(anyhow!("invalid KEYLO_E2E_AUDIT_READER"));
+        }
+    };
+    audit_reader_enabled(value.as_deref())
 }
 
 fn valid_suffix(value: &str) -> bool {
@@ -316,9 +337,40 @@ async fn create_actors(
     Ok(())
 }
 
+/// Grant only audit reading to the fixture's ordinary member role. The role
+/// remains manageable through the product API, allowing revoke and restore.
+async fn enable_audit_reader(pool: &PgPool) -> Result<()> {
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|_| anyhow!("cannot start audit reader setup"))?;
+    db::set_global_scope(&mut tx)
+        .await
+        .map_err(|_| anyhow!("cannot set fixture scope"))?;
+    let empty: bool =
+        sqlx::query_scalar("SELECT NOT EXISTS (SELECT 1 FROM role_permissions WHERE role_id = $1)")
+            .bind(ORG_MEMBER)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| anyhow!("cannot check fixture member permissions"))?;
+    ensure!(empty, "fixture member role must have no permissions");
+    let permission: String = sqlx::query_scalar("SELECT id FROM permissions WHERE name = $1")
+        .bind(ORG_AUDIT_READ)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| anyhow!("organization audit permission is unavailable"))?;
+    tx.commit()
+        .await
+        .map_err(|_| anyhow!("cannot finish audit reader check"))?;
+    db::assign_permission_to_role(pool, ORG_MEMBER, &permission)
+        .await
+        .map_err(|_| anyhow!("cannot grant fixture audit reading"))
+}
+
 async fn prepare() -> Result<()> {
     let url = required("TEST_DATABASE_URL")?;
     let database = isolated_database(&url)?;
+    let audit_reader = audit_reader_opt_in()?;
     let username = required("KEYLO_E2E_USERNAME")?;
     validate_username(&username, "keylo-e2e-")?;
     let actors = Actors::from_env()?;
@@ -360,6 +412,9 @@ async fn prepare() -> Result<()> {
         .map_err(|_| anyhow!("cannot acquire fixture lock"))?;
     let installed = installed_account(&mut lock, &username).await?;
     create_actors(&pool, &installed, &actors, &encrypted).await?;
+    if audit_reader {
+        enable_audit_reader(&pool).await?;
+    }
     lock.commit()
         .await
         .map_err(|_| anyhow!("cannot finish fixture preparation"))?;
@@ -419,4 +474,13 @@ fn rejects_missing_or_empty_environment_values() {
     assert!(required_value("TEST_DATABASE_URL", None).is_err());
     assert!(required_value("KEYLO_E2E_MFA_PASSWORD", Some(String::new())).is_err());
     assert!(required_value("KEYLO_E2E_TOTP_SEED", Some("synthetic".into())).is_ok());
+}
+
+#[test]
+fn audit_reader_requires_explicit_opt_in() {
+    assert!(!audit_reader_enabled(None).unwrap());
+    assert!(audit_reader_enabled(Some("1")).unwrap());
+    for value in ["", "0", "true", " 1"] {
+        assert!(audit_reader_enabled(Some(value)).is_err());
+    }
 }
