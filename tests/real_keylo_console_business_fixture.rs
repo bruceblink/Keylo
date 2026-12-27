@@ -12,6 +12,9 @@ use sqlx::{PgPool, Postgres, Transaction};
 use url::Url;
 use uuid::Uuid;
 
+#[path = "support/keylo_console_fixture_platform_audit.rs"]
+mod platform_audit;
+
 const PLATFORM_ADMIN: &str = "keylo-console-platform-admin";
 const ORG_ADMIN: &str = "keylo-console-org-admin";
 const ORG_MEMBER: &str = "keylo-console-org-member";
@@ -46,6 +49,14 @@ fn audit_reader_opt_in() -> Result<bool> {
         }
     };
     audit_reader_enabled(value.as_deref())
+}
+
+fn platform_audit_opt_in() -> Result<bool> {
+    match std::env::var_os("KEYLO_E2E_PLATFORM_AUDIT") {
+        None => Ok(false),
+        Some(value) if value == "1" => Ok(true),
+        _ => Err(anyhow!("KEYLO_E2E_PLATFORM_AUDIT must be unset or 1")),
+    }
 }
 
 fn valid_suffix(value: &str) -> bool {
@@ -295,11 +306,23 @@ async fn create_actors(
     installed: &Installed,
     actors: &Actors,
     encrypted_seed: &str,
+    platform_audit: bool,
 ) -> Result<()> {
     let platform = actors.platform.create(pool, "internal_employee").await?;
     db::assign_role_to_user(pool, &platform, PLATFORM_ADMIN)
         .await
         .map_err(|_| anyhow!("cannot assign synthetic platform role"))?;
+    if platform_audit {
+        let platform_principal = principal(pool, &platform).await?;
+        bind_organization_role(
+            pool,
+            &installed.organization,
+            &platform_principal,
+            ORG_ADMIN,
+            "admin",
+        )
+        .await?;
+    }
 
     let member = actors.member.create(pool, "external_customer").await?;
     let member = principal(pool, &member).await?;
@@ -371,6 +394,7 @@ async fn prepare() -> Result<()> {
     let url = required("TEST_DATABASE_URL")?;
     let database = isolated_database(&url)?;
     let audit_reader = audit_reader_opt_in()?;
+    let platform_audit = platform_audit_opt_in()?;
     let username = required("KEYLO_E2E_USERNAME")?;
     validate_username(&username, "keylo-e2e-")?;
     let actors = Actors::from_env()?;
@@ -411,7 +435,7 @@ async fn prepare() -> Result<()> {
         .await
         .map_err(|_| anyhow!("cannot acquire fixture lock"))?;
     let installed = installed_account(&mut lock, &username).await?;
-    create_actors(&pool, &installed, &actors, &encrypted).await?;
+    create_actors(&pool, &installed, &actors, &encrypted, platform_audit).await?;
     if audit_reader {
         enable_audit_reader(&pool).await?;
     }
@@ -428,6 +452,18 @@ async fn prepare_keylo_console_business_fixture() -> Result<()> {
     prepare()
         .await
         .context("If preparation changed the test database, discard it and install a new one")
+}
+
+#[tokio::test]
+#[ignore = "requires the installed isolated test database and explicit revoke action"]
+async fn revoke_platform_audit_fixture() -> Result<()> {
+    platform_audit::run(platform_audit::Action::Revoke).await
+}
+
+#[tokio::test]
+#[ignore = "requires the installed isolated test database and explicit restore action"]
+async fn restore_platform_audit_fixture() -> Result<()> {
+    platform_audit::run(platform_audit::Action::Restore).await
 }
 
 #[test]
