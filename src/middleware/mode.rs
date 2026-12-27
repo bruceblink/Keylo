@@ -308,6 +308,14 @@ fn product_route_enabled(mode: &KeyloMode, route: &ProductRoute) -> bool {
     if matches!(mode, KeyloMode::Invalid(_)) {
         return false;
     }
+    if route.boundary.requires_resources()
+        && !mode
+            .mode_manifest()
+            .module("resources")
+            .is_some_and(|module| module.state == ModeModuleState::Enabled)
+    {
+        return false;
+    }
     !route.boundary.requires_organization_management()
         || mode
             .mode_manifest()

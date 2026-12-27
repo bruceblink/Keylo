@@ -4,7 +4,7 @@ use super::{
     audit::{self, AuditFilter},
     browser,
     business_write::{self, BusinessScope},
-    operations,
+    inbox_routes, inbox_write, operations,
     organization_routes::{access, database_failure, not_found},
     personal_profile, personal_profile_routes,
     routes::{self, RequestId},
@@ -60,6 +60,12 @@ pub(super) async fn operation(
     };
     if location.organization_id.is_none() && location.permission == personal_profile::PERMISSION {
         return personal_profile_routes::receipt(pool, token, &operation_id, &id).await;
+    }
+    if location.organization_id.is_none() && location.permission == inbox_write::PERMISSION {
+        if !business_write::enabled(&state) {
+            return not_found(&id);
+        }
+        return inbox_routes::receipt(pool, token, &operation_id, &id).await;
     }
     if !session_routes::organization_management(&state) {
         return not_found(&id);

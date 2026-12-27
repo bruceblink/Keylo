@@ -16,6 +16,12 @@ mod database;
 mod fixture;
 #[path = "support/keylo_console_org_http.rs"]
 mod http;
+#[path = "support/keylo_console_inbox_acceptance.rs"]
+mod inbox_acceptance;
+#[path = "support/keylo_console_inbox_approval.rs"]
+mod inbox_approval;
+#[path = "support/keylo_console_inbox_failure.rs"]
+mod inbox_failure;
 #[path = "support/keylo_console_approval_lifecycle.rs"]
 mod lifecycle;
 #[path = "support/keylo_console_approval_recovery.rs"]
@@ -40,11 +46,21 @@ async fn organization_approvals_acceptance() -> Result<()> {
     database::with_database(|admin, runtime| async move {
         let actors = business::BusinessFixture::create(&admin, &runtime).await?;
         let reviewer = approvals::reviewer(&actors).await?;
-        lifecycle::check(&actors, &reviewer).await?;
+        lifecycle::check(&actors, &reviewer, &runtime).await?;
         security::check(&actors, &reviewer, &runtime).await?;
         recovery::check(&actors, &reviewer, &admin, &runtime).await?;
         security::step_up(&actors).await?;
         Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn inbox_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let actors = business::BusinessFixture::create(&admin, &runtime).await?;
+        inbox_acceptance::check(&actors, &runtime).await
     })
     .await
 }

@@ -363,6 +363,24 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::MyProfileReplace,
     },
     ProductRoute {
+        id: "listInboxMessages",
+        path: "/api/v1/inbox/messages",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::InboxList,
+    },
+    ProductRoute {
+        id: "getInboxMessage",
+        path: "/api/v1/inbox/messages/{message_id}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::InboxDetail,
+    },
+    ProductRoute {
+        id: "replaceInboxMessageState",
+        path: "/api/v1/inbox/messages/{message_id}/state",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::InboxState,
+    },
+    ProductRoute {
         id: "login",
         path: "/api/v1/session",
         method: ProductMethod::Post,

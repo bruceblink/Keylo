@@ -39,6 +39,9 @@ pub enum BrowserBoundary {
     SessionRead,
     MyProfileGet,
     MyProfileReplace,
+    InboxList,
+    InboxDetail,
+    InboxState,
     Login,
     Logout,
     LoginVerification,
@@ -159,8 +162,16 @@ impl BrowserBoundary {
                 | Self::MemberRoles
                 | Self::ReplaceMemberRoles
                 | Self::OrganizationAuditEvents
+                | Self::InboxList
+                | Self::InboxDetail
+                | Self::InboxState
                 | Self::Business(_)
         )
+    }
+
+    /// Inbox data is part of the resources module.
+    pub fn requires_resources(self) -> bool {
+        matches!(self, Self::InboxList | Self::InboxDetail | Self::InboxState)
     }
 }
 

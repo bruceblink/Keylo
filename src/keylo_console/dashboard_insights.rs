@@ -109,7 +109,8 @@ fn classified(scope: BusinessScope<'_>) -> String {
     let source = match scope {
         BusinessScope::Platform => {
             "FROM console_platform_audit_events
-             WHERE current_setting('keylo.scope', true) = 'global' AND $3::text IS NULL"
+             WHERE current_setting('keylo.scope', true) = 'global' AND $3::text IS NULL
+               AND action <> 'inbox.state.replace'"
         }
         BusinessScope::Organization(_) => {
             "FROM console_organization_audit_events

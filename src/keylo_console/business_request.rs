@@ -78,7 +78,34 @@ pub(super) async fn decision_response_lazy<B: Borrow<BusinessBinding>>(
     token: &str,
     binding: impl FnOnce() -> B,
 ) -> Response {
-    match decision {
+    if let Ok(response) = ordinary_decision_response(decision, id) {
+        return response;
+    }
+    if state.config.mfa_secret_key_bytes().is_err() {
+        return routes::unavailable(id);
+    }
+    let Some(pool) = state.db.as_deref() else {
+        return routes::unavailable(id);
+    };
+    match business_write::binding_issue(pool, token, binding().borrow()).await {
+        Ok(Some(verification_id)) => (
+            StatusCode::PRECONDITION_REQUIRED,
+            Json(json!({
+                "code": "step_up_required", "message": "请完成二次验证。", "request_id": id.0,
+                "verification_id": verification_id
+            })),
+        )
+            .into_response(),
+        _ => routes::unavailable(id),
+    }
+}
+
+/// Format decisions that do not require creating a verification request.
+pub(super) fn ordinary_decision_response(
+    decision: WriteDecision,
+    id: &RequestId,
+) -> Result<Response, WriteDecision> {
+    Ok(match decision {
         WriteDecision::Response(mut stored) => {
             if stored.status >= 400 {
                 stored.body["request_id"] = json!(id.0);
@@ -109,20 +136,6 @@ pub(super) async fn decision_response_lazy<B: Borrow<BusinessBinding>>(
             "操作回执已过期，请核查结果。",
         ),
         WriteDecision::Processing | WriteDecision::Unavailable => routes::unavailable(id),
-        WriteDecision::StepUp => {
-            if state.config.mfa_secret_key_bytes().is_err() {
-                return routes::unavailable(id);
-            }
-            let Some(pool) = state.db.as_deref() else {
-                return routes::unavailable(id);
-            };
-            match business_write::binding_issue(pool, token, binding().borrow()).await {
-                Ok(Some(verification_id)) => (StatusCode::PRECONDITION_REQUIRED, Json(json!({
-                    "code": "step_up_required", "message": "请完成二次验证。", "request_id": id.0,
-                    "verification_id": verification_id
-                }))).into_response(),
-                _ => routes::unavailable(id),
-            }
-        }
-    }
+        WriteDecision::StepUp => return Err(WriteDecision::StepUp),
+    })
 }

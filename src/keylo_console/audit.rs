@@ -231,7 +231,7 @@ impl AuditFilter {
 
 // The form parser replaces invalid UTF-8, which would make distinct inputs
 // indistinguishable. Reject malformed escapes before parsing the query.
-fn valid_query_encoding(query: &str) -> bool {
+pub(super) fn valid_query_encoding(query: &str) -> bool {
     let mut decoded = Vec::with_capacity(query.len());
     let mut bytes = query.bytes();
     while let Some(byte) = bytes.next() {
@@ -316,6 +316,7 @@ pub(super) struct PlatformAuditEvent {
 
 const PLATFORM_FILTER: &str = "FROM console_platform_audit_events
     WHERE current_setting('keylo.scope', true) = 'global'
+      AND action <> 'inbox.state.replace'
       AND ($1::text IS NULL OR operation_id = $1)
       AND ($2::text IS NULL OR request_id = $2)
       AND ($3::text IS NULL OR actor_id = $3)

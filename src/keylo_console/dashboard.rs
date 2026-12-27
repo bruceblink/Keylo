@@ -167,6 +167,7 @@ async fn platform_grouped(
          count(*) FILTER (WHERE actor_id=$4 AND action='approval.expire') AS system
          FROM console_platform_audit_events
          WHERE current_setting('keylo.scope', true) = 'global'
+           AND action <> 'inbox.state.replace'
            AND occurred_at >= $1 AND occurred_at < $2
          GROUP BY 1 ORDER BY 1",
     )

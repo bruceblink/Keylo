@@ -256,6 +256,9 @@ pub(super) async fn set_status(
         .await?
         .rows_affected();
     anyhow::ensure!(count == 1, "announcement status was not updated");
+    if status == AnnouncementStatus::Published {
+        super::inbox_publish::record(tx, scope, id).await?;
+    }
     Ok(())
 }
 

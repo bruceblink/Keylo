@@ -1,11 +1,15 @@
 //! Exercise workflow versions, decisions and publication through the product router.
 
-use super::{announcements as a, approvals as p, business::BusinessFixture, http};
+use super::{announcements as a, approvals as p, business::BusinessFixture, http, inbox_approval};
 use anyhow::{ensure, Result};
 use axum::http::Method;
 use serde_json::json;
 
-pub(crate) async fn check(f: &BusinessFixture, reviewer: &str) -> Result<()> {
+pub(crate) async fn check(
+    f: &BusinessFixture,
+    reviewer: &str,
+    runtime: &sqlx::PgPool,
+) -> Result<()> {
     let initial = p::read(f, &f.org.browser, &p::workflow(f)).await?;
     http::expect(&initial, 200, None)?;
     ensure!(
@@ -45,6 +49,7 @@ pub(crate) async fn check(f: &BusinessFixture, reviewer: &str) -> Result<()> {
         &submitted,
         &p::submit(f, &f.org.browser, &draft, &key).await?,
     )?;
+    inbox_approval::unpublished(f, a::id(&draft)?).await?;
     http::expect(
         &p::submit(f, &f.org.browser, &draft, &a::key()).await?,
         409,
@@ -109,6 +114,7 @@ pub(crate) async fn check(f: &BusinessFixture, reviewer: &str) -> Result<()> {
         )
         .await?,
     )?;
+    inbox_approval::published(f, runtime, a::id(&draft)?).await?;
     let path = a::item(&a::organization(&f.org.organization), a::id(&draft)?);
     let published = p::read(f, &f.org.browser, &path).await?;
     http::expect(&published, 200, None)?;
@@ -190,6 +196,7 @@ async fn withdrawal_and_rejection(f: &BusinessFixture) -> Result<()> {
     )
     .await?;
     http::expect(&decision, 200, None)?;
+    inbox_approval::unpublished(f, a::id(&draft)?).await?;
     let detail = p::detail(f, &f.org.browser, &decision).await?;
     http::expect(&detail, 200, None)?;
     ensure!(

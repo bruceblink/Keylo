@@ -181,6 +181,9 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "getMemberRoles"
             | "replaceMemberRoles"
             | "listOrganizationAuditEvents"
+            | "listInboxMessages"
+            | "getInboxMessage"
+            | "replaceInboxMessageState"
             | "getWorkbench"
             | "getOrganizationWorkbench"
             | "getOrganizationDashboardMetrics"
@@ -253,6 +256,7 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                 .replace("{file_id}", "0195b4e2-0000-7000-8000-000000000001")
                 .replace("{job_id}", "0195b4e2-0000-7000-8000-000000000001")
                 .replace("{approval_id}", "0195b4e2-0000-7000-8000-000000000001")
+                .replace("{message_id}", "message-1")
                 .replace("{operation_id}", "0195b4e2-0000-7000-8000-000000000001");
             let organization_route = product_route_requires_organization_management(route.id);
             let expected = !organization_route
