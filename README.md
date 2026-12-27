@@ -28,7 +28,7 @@ Keylo 是基于 Rust 的统一身份、访问与信任平台，为应用和服�
 
 ## 文档
 
-[项目文档](docs/README.md) · [API 参考](docs/reference/API_REFERENCE.md) · [接入示例](docs/integrations/README.md) · [贡献指南](CONTRIBUTING.md)
+[项目文档](docs/README.md) · [统一开发计划](docs/plans/01-keylo-development-plan.md) · [API 参考](docs/reference/API_REFERENCE.md) · [接入示例](docs/integrations/README.md) · [贡献指南](CONTRIBUTING.md)
 
 ## 开源协议
 

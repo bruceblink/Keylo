@@ -34,4 +34,4 @@
 - R15 补充跨账户、同账户不同 token、跨用途端到端专项按已记录的维护者决策未执行；真实第三方 IdP、实际旧版二进制回退、混合版本滚动部署和生产业务数据恢复仍未获得完整验收。
 - R16-C 统一会话和刷新策略、R17 出站策略、真实历史数据处置不纳入本候选。稳定 v3.0.0 必须另行准备、验收和发布。
 
-完整变更、证据和后续范围见 [CHANGELOG](../../CHANGELOG.md) 与 [开发计划](../plans/KEYLO_DEVELOPMENT_PLAN.md)。
+完整变更、证据和后续范围见 [CHANGELOG](../../CHANGELOG.md) 与 [开发计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_DEVELOPMENT_PLAN.md)。

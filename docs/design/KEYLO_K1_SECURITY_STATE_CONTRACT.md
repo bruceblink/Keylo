@@ -2,7 +2,7 @@
 
 日期：2026-12-15。状态：契约候选；已执行全仓库关键词扫描、隔离运行时基线测量及 2026-12-17 旧 Redis 适配器的 25 个固定向量执行，K0 剩余门禁和 PostgreSQL 目标后端验收仍未完成。范围：仅 K1.1；不改变现行运行行为，不授权移除 Redis、生产数据访问、迁移、发布或切换。
 
-权威路线：[Keylo Platform 3.0 总体架构](KEYLO_PLATFORM_3_ARCHITECTURE.md)；[合并迁移开发计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)。旧计划中的未决安全证据仍有效。
+权威路线：[Keylo Platform 3.0 总体架构](KEYLO_PLATFORM_3_ARCHITECTURE.md)；[合并迁移开发计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)。旧计划中的未决安全证据仍有效。
 
 ## 1. 证据与边界
 

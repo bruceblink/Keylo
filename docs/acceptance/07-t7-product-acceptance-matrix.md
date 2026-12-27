@@ -2,11 +2,11 @@
 
 ## 1. 范围与前置证据
 
-本文按[身份与信任开发计划](KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)第 9、13 节和[身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)定义 T7 范围。第 2–6 节的 Standalone PKI 第一实现切片范围在提交 `ecf2f35` 冻结。第 7 节追加后续本机实测结果，不扩大冻结范围，也不把本机证据列为生产验收。
+本文按[历史身份与信任开发计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)第 9、13 节和[身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)定义 T7 范围。第 2–6 节的 Standalone PKI 第一实现切片范围在提交 `ecf2f35` 冻结。第 7 节追加后续本机实测结果，不扩大冻结范围，也不把本机证据列为生产验收。
 
-T6.1-C 已在提交 `0b5ccaf` 完成本机 SPIRE 流更新、SVID 轮换、信任包更新和 `spire-agent` 重启恢复验收。[本机验收记录](README.md#t61-c-本机验收提交-0b5ccaf旧基线-0869b28)列出运行环境、结果、[验收脚本](../../scripts/spire_rotation_stream_acceptance.sh)和[Rust 验收测试](../../tests/spire_rotation_acceptance.rs)。标记为 `#[ignore]` 的 Rust 验收测试通过 1/1。
+T6.1-C 已在提交 `0b5ccaf` 完成本机 SPIRE 流更新、SVID 轮换、信任包更新和 `spire-agent` 重启恢复验收。[本机验收记录](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/README.md#t61-c-本机验收提交-0b5ccaf旧基线-0869b28)列出运行环境、结果、[验收脚本](../../scripts/spire_rotation_stream_acceptance.sh)和[Rust 验收测试](../../tests/spire_rotation_acceptance.rs)。标记为 `#[ignore]` 的 Rust 验收测试通过 1/1。
 
-T6.1-D 已在提交 `bd5624b` 完成本机双信任域联邦授权和撤销验收。[本机验收记录](README.md#t61-d-双域联邦本机验收提交-bd5624b旧基线-0869b28)列出运行结果、[验收脚本](../../scripts/spire_federation_acceptance.sh)和[Rust 验收测试](../../tests/spire_federation_acceptance.rs)。撤销前后测试各通过 1/1。提交 `c61614b` 将 C、D 结果写入[开发计划入口](README.md)。
+T6.1-D 已在提交 `bd5624b` 完成本机双信任域联邦授权和撤销验收。[本机验收记录](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/README.md#t61-d-双域联邦本机验收提交-bd5624b旧基线-0869b28)列出运行结果、[验收脚本](../../scripts/spire_federation_acceptance.sh)和[Rust 验收测试](../../tests/spire_federation_acceptance.rs)。撤销前后测试各通过 1/1。提交 `c61614b` 将 C、D 结果写入[历史开发计划入口](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/README.md)。
 
 这些结果来自本机 ARM64 Docker、SPIRE 1.17.0 和测试信任域。T7 的模式和生产证据仍需分别记录。
 
@@ -99,7 +99,7 @@ T7 的身份、证书、授权和调度持久状态以 PostgreSQL 17 作为唯�
 
 | 类别 | 当前记录 | 仍待确定 |
 | --- | --- | --- |
-| 本机负载 | T0 记录 `load_test` 通过 3/3。T0 给 p95、p99 设了 1000 ms 隔离诊断预算，给最大值设了 2000 ms 隔离诊断预算。 | health、error 和 mixed 场景的 p50、p95、p99、最大值见[历史计划记录](KEYLO_DEVELOPMENT_PLAN.md)。该预算只适用于本机隔离诊断。 |
+| 本机负载 | T0 记录 `load_test` 通过 3/3。T0 给 p95、p99 设了 1000 ms 隔离诊断预算，给最大值设了 2000 ms 隔离诊断预算。 | health、error 和 mixed 场景的 p50、p95、p99、最大值见[历史计划记录](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_DEVELOPMENT_PLAN.md)。该预算只适用于本机隔离诊断。 |
 | RPO / RTO | T0 没有给出生产 RPO 或 RTO 数值。 | 产品目标、备份/恢复测量、数据丢失范围和故障切换时间仍需实际证据。通过阈值须按身份与信任计划冻结。 |
 | PostgreSQL HA | 本机双 Keylo 进程共享一个 PostgreSQL 17 实例，可证明应用层并发和共享数据行为。 | 数据库 HA、跨节点恢复及其 RPO/RTO 需要获准的多节点环境。 |
 
@@ -171,7 +171,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 
 ## 7. 本机实际验收证据
 
-本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节保留旧计划对 T6.2-C 数据状态切片的历史命名。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。第 7.21 节记录 T6.2-B 撤销 metadata 与 CRL snapshot 绑定。第 7.22 节记录 T6.2-C1 签发账户撤销。第 7.23 节记录 T6.2-C2a 证书私钥 JWK 撤销。第 7.24 节记录 T6.2-C2b 其他账户全部 identifier 授权撤销。第 7.25 节记录 T5 CRL worker 独立进程。每节结果只适用于对应提交和环境。T5.46 可信根与 CSR 前置验收见 §7.26，单次领取见 §7.27，续期进程和结果查询见 §7.28。完整阶段状态见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+本节按对应提交记录本机候选与 CI 结果。早期记录来自 macOS ARM64 主机和 Linux ARM64 Docker。第 7.5–7.7 节补充固定 main `1aabd48` 的后续证据。第 7.8 节保留旧计划对 T6.2-C 数据状态切片的历史命名。第 7.9 节补充 `55b93a0` 代理和 `49d4112` D2-A 证据。第 7.10 节记录 `49d4112` 之后的 D2-B、Passkey 和容器证据。第 7.11 节记录包装验收。第 7.12 节记录 D2-C 和后续 CI。第 7.19 节记录 D3-C 真实签发和领取。第 7.20 节记录 T6.2-A 同名新订单验收。第 7.21 节记录 T6.2-B 撤销 metadata 与 CRL snapshot 绑定。第 7.22 节记录 T6.2-C1 签发账户撤销。第 7.23 节记录 T6.2-C2a 证书私钥 JWK 撤销。第 7.24 节记录 T6.2-C2b 其他账户全部 identifier 授权撤销。第 7.25 节记录 T5 CRL worker 独立进程。每节结果只适用于对应提交和环境。T5.46 可信根与 CSR 前置验收见 §7.26，单次领取见 §7.27，续期进程和结果查询见 §7.28。完整阶段状态见[统一开发计划](../plans/01-keylo-development-plan.md)。
 
 ### 7.1 ACME、四模式和共享状态
 
@@ -303,7 +303,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 - 提交 [`34b278631d7ead7cc68b0a4262d783eaa45741b9`](https://github.com/bruceblink/Keylo/commit/34b278631d7ead7cc68b0a4262d783eaa45741b9) 已推送。迁移 `20261226020000` 已共享。恢复查询核验可信 UID、确切策略摘要、原准入记录和调用代次。测试 signer 持久化公开测试结果后重启。Keylo 按稳定 ID 只读查询并核验结果。错误绑定和未知状态不触发重发。
 - `scripts/private_acme_signer_result_recovery_acceptance.sh` 使用 PostgreSQL 17.12（端口 `56843`）和真实 Unix 进程通过 1/1。B3 调用状态 `56475`、B2 边界 `56485`、准入记录 `56502` 和 D3-A 预检 `56520` 各通过 1/1。D2-C HTTPS 2/2，真实 Keylo 主程序 1/1（`56538`）。
 - 通用 signer 测试 37/37。PostgreSQL 签发与失败回归 5/5（端口 `56613`），包含 lost COMMIT ACK。ACME signer 单测 3/3。格式、严格 Clippy、全目标检查与构建、安全审计和环境清理通过。审计只保留既有 `chrono` 维护提示。
-- 真实证书签发和交付尚未完成。D3-C 首步使用真实 CA 测试签发的证书核验公开链，并按叶证书优先顺序输出。可信根、叶证书 SAN 和 PEM 响应要求见[线性阶段验收状态](KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+- 真实证书签发和交付尚未完成。D3-C 首步使用真实 CA 测试签发的证书核验公开链，并按叶证书优先顺序输出。可信根、叶证书 SAN 和 PEM 响应要求见[历史阶段验收状态](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
 - `6ccd1f8` 主 CI run [51506797674](https://github.com/bruceblink/Keylo/actions/runs/51506797674) 于 04:41:03 UTC 成功，四个主 job、双模式打包和 Compose 均通过。隔离浏览器测试 12/12。LLVM 行覆盖率为 63.48%（49,775/78,406）。Codecov action 未阻断 CI，实际上传因缺少认证失败。独立 K1.1 成功。
 - `34b2786` 主 CI run [51512204551](https://github.com/bruceblink/Keylo/actions/runs/51512204551) 的 Run Tests 步骤 12 在本记录时正在执行。独立 K1.1 run [51512204587](https://github.com/bruceblink/Keylo/actions/runs/51512204587) 已成功，两个 Rust contract 目标各为 3/3。
 

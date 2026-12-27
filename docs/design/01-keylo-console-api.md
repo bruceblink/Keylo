@@ -4,7 +4,7 @@
 
 Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
 
-本设计使用唯一的产品接口前缀 `/api/v1`。当前流程包括初始化、会话、成员和角色、审计、操作回执、平台与组织字典、参数、公告、工作台、组织文件、字典导入导出和组织公告审批。机器可读定义见 [OpenAPI](keylo.openapi.json)，产品领域见[领域设计](02-keylo-product-domains.md)。OpenAPI 版本为 `1.7.0`。`x-implemented-operations` 列出已挂载的操作 ID。挂载不表示环境验收通过。各阶段验收见[统一开发计划](../plans/08-keylo-console-integration.md)。
+本设计使用唯一的产品接口前缀 `/api/v1`。当前操作和字段以 [OpenAPI](keylo.openapi.json) 的版本及 `x-implemented-operations` 为准。产品领域见[领域设计](02-keylo-product-domains.md)。接口挂载不代表环境验收通过。各阶段验收见[统一开发计划](../plans/01-keylo-development-plan.md)。
 
 ## 组织字典导入任务
 

@@ -176,7 +176,7 @@ def main():
     )
     validate_stage_status(
         tag[1:],
-        Path("docs/plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md").read_text(encoding="utf-8"),
+        Path("docs/plans/01-keylo-development-plan.md").read_text(encoding="utf-8"),
     )
     prefix = "repos/" + repo
     runs = api(prefix + "/actions/workflows/ci.yml/runs", "--method", "GET",

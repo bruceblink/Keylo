@@ -73,7 +73,7 @@ git grep -nE '\.(allow_auth_request(_pair)?|is_login_locked|record_login_failure
 - `CONTRIBUTING.md`：K1.4/K1.5 更新开发依赖与验收方法。
 - `DEVELOPMENT.md`：K1.4/K1.5 更新开发运行与调试。
 - `CHANGELOG.md`：保留历史条目，只追加完成的版本变更。
-- `docs/design/KEYLO_DEVELOPMENT_BLUEPRINT.md`：旧能力和设计说明；K1.4 更新现行指向，保留历史。
+- [历史能力和设计说明](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/design/KEYLO_DEVELOPMENT_BLUEPRINT.md)保留 K1.4 的历史依据。
 - `docs/design/KEYLO_PLATFORM_3_ARCHITECTURE.md`：目标权威规范；保留 PostgreSQL-only、无隐式降级约束。
 - `docs/design/SETUP_WIZARD_DESIGN.md`：K1.4 更新 Redis 检查和 setup 字段。
 - `docs/guides/END_TO_END_QUICKSTART.md`：K1.4/K1.5 更新实际启动流程。
@@ -85,8 +85,8 @@ git grep -nE '\.(allow_auth_request(_pair)?|is_login_locked|record_login_failure
 - `docs/operations/SMTP_OPERATIONS.md`：SMTP readiness 与测试 fixture；不因 Redis 迁移而删改。
 - `docs/operations/UPGRADE_2_2_0.md`：特定历史版本升级证据，原样保留。
 - `docs/operations/UPGRADE_3_0_0_RC_1.md`：旧候选升级/回滚记录，保留，不恢复发布授权。
-- `docs/plans/KEYLO_DEVELOPMENT_PLAN.md`：历史验收与未决安全证据；继续映射至 K0–K11。
-- `docs/plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md`：唯一线性主线；K1.5 前禁止删除 Redis。
+- [历史开发记录](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_DEVELOPMENT_PLAN.md)保留历史验收与未决安全证据。
+- [历史迁移计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)记录 K0–K11 的原始顺序。当前执行见[统一开发计划](../plans/01-keylo-development-plan.md)。
 - `docs/reference/API_REFERENCE.md`：K1.2/K1.3/K1.4 同步对外错误/内省/readiness 合同，仅在兼容评审后变更。
 - `docs/archive/deployment/PRODUCTION_DEPLOYMENT.md`：历史部署说明，保留。
 - `docs/archive/releases/RELEASE_1_0.md`：历史发布证据，保留。

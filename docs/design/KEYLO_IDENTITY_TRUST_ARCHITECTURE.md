@@ -17,11 +17,11 @@
 
 日期：2026-12-23。审查基线：文档审查基线 `117f756`；源码功能基线 `c170230`；`main` 与 `origin/main` 已同步到 `117f756`。状态：T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成，T5.42 核心失败/事务矩阵已完成本机验收；T5.43 因续期 signer input/order/replay contract 缺口而设计阻塞，T5.44、T6、T7 和 K11 未开始。
 
-本文顶部状态和第 2.1 节路线属于 `117f756` 的历史设计快照。当前阶段和下一步见[线性阶段验收状态](../plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+本文顶部状态和第 2.1 节路线属于 `117f756` 的历史设计快照。当前阶段和下一步见[统一开发计划](../plans/01-keylo-development-plan.md)。
 
-私有 CA 证书库存列表复用具名管理员的 `platform.private_ca.certificates.read` 权限，只返回公开证书元数据。分页与筛选的本机证据见[验收矩阵 §7.51](../plans/07-t7-product-acceptance-matrix.md#751-私有-ca-证书库存接口验收)。外部 ACME 客户端恢复原订单前核验公开链、CSR 和名称，过期链不会输出。相关证据见[§7.52](../plans/07-t7-product-acceptance-matrix.md#752-外部-acme-签发结果恢复修复)。
+私有 CA 证书库存列表复用具名管理员的 `platform.private_ca.certificates.read` 权限，只返回公开证书元数据。分页与筛选的本机证据见[验收矩阵 §7.51](../acceptance/07-t7-product-acceptance-matrix.md#751-私有-ca-证书库存接口验收)。外部 ACME 客户端恢复原订单前核验公开链、CSR 和名称，过期链不会输出。相关证据见[§7.52](../acceptance/07-t7-product-acceptance-matrix.md#752-外部-acme-签发结果恢复修复)。
 
-提交 [`69458a4`](https://github.com/bruceblink/Keylo/commit/69458a4d70d2b7be98d6f9c986610e3f9ae5455a) 已提供独立的外部 ACME 客户端。构建选项 `external-acme` 默认关闭。操作员通过 `keylo external-acme` 使用显式目录和信任配置，读取外部 CSR，通过 HTTP-01 webroot 申请证书并输出公开链。命令保存订单状态以支持恢复和续期。普通 Keylo 服务不加载 ACME 账户密钥。该实现支持非通配 DNS 名称。生产 CA、公网域名、DNS-01 和证书自动部署仍需独立验收。操作方式见[外部 ACME 客户端说明](../operations/EXTERNAL_ACME_CLIENT.md)，本机证据见[验收矩阵 §7.42](../plans/07-t7-product-acceptance-matrix.md#742-外部-acme-客户端本机验收)。
+提交 [`69458a4`](https://github.com/bruceblink/Keylo/commit/69458a4d70d2b7be98d6f9c986610e3f9ae5455a) 已提供独立的外部 ACME 客户端。构建选项 `external-acme` 默认关闭。操作员通过 `keylo external-acme` 使用显式目录和信任配置，读取外部 CSR，通过 HTTP-01 webroot 申请证书并输出公开链。命令保存订单状态以支持恢复和续期。普通 Keylo 服务不加载 ACME 账户密钥。该实现支持非通配 DNS 名称。生产 CA、公网域名、DNS-01 和证书自动部署仍需独立验收。操作方式见[外部 ACME 客户端说明](../operations/EXTERNAL_ACME_CLIENT.md)，本机证据见[验收矩阵 §7.42](../acceptance/07-t7-product-acceptance-matrix.md#742-外部-acme-客户端本机验收)。
 
 ## 1. 产品定位和非目标
 
@@ -64,7 +64,7 @@ T4.1 已接入独立的 human admin private CA HTTP 路由组：`human_admin_pri
 
 ## 2.1 T5 signer 与 CRL execution 历史设计快照（基线 `117f756`）
 
-本节状态记录固定于 `117f756`。当前阶段和下一步见[线性阶段验收状态](../plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md)。
+本节状态记录固定于 `117f756`。当前阶段和下一步见[统一开发计划](../plans/01-keylo-development-plan.md)。
 
 源码功能基线 `c170230` 已实现 T5.33–T5.40 的 Unix signer client、peer UID 检查、CRL execution/worker 接线、freshness policy，以及 certificate signer client 到 verified issuance metadata 的适配器。`submit_verified_certificate_issuance_with_signer_client` 先执行 subject/SPKI request binding，再调用受保护的 `PrivateCaSignerClient`，最后复用已有的 `submit_verified_certificate_issuance` 完成 policy、CSR extension、public artifact、validity 和 external-provider metadata transaction。适配器只传递 metadata；它不读取或持有 CSR、DER、PEM、private key 或 signer credentials。
 

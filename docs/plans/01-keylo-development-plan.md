@@ -1,0 +1,173 @@
+# Keylo 与 Keylo Console 主线开发计划
+
+## 1. 目标与职责
+
+本文件是双仓唯一的主线开发顺序。每次只推进一个可独立验收的增量。
+历史 K、T 和 Console 计划保留当时的范围与证据，不形成并行开发任务。
+
+- Keylo 负责 Rust 服务、身份、授权、业务规则、PostgreSQL 数据、后台任务和审计。
+- Console 负责 React 页面、交互、双语文案和浏览器客户端。
+- Console 直接调用同源 Rust `/api/v1`。不映射旧 API，不启用旧业务后端。
+- Keylo 维护唯一 [OpenAPI](../design/keylo.openapi.json)和
+  [产品 API 设计](../design/01-keylo-console-api.md)。Console 按配对提交校验请求、
+  响应和权限。[Console 品牌规范](https://github.com/bruceblink/keylo-console/blob/8794ef3e2873efac833ef36a92db7ba4a639fe8f/docs/brand-spec.md)
+  定义标志、颜色与界面样式。
+- 开箱流程从 `/api/v1/bootstrap` 开始。未安装时使用一次性凭据初始化。
+  安装结果未知时重新读取状态，防止重复安装。
+- 产品页面按模块、运行模式、当前组织和权限开放。平台管理员、组织管理员、
+  普通成员和具名审批人各自按实际权限操作。
+
+## 2. 当前基线
+
+- 已验收登录尝试采集的 Keylo 提交为
+  [`673c7275b462ee6eb811790c8d6607e9fa24018a`](https://github.com/bruceblink/Keylo/commit/673c7275b462ee6eb811790c8d6607e9fa24018a)。
+- 配对 Console 提交为
+  [`8794ef3e2873efac833ef36a92db7ba4a639fe8f`](https://github.com/bruceblink/keylo-console/commit/8794ef3e2873efac833ef36a92db7ba4a639fe8f)。
+- 当前已提交 OpenAPI 为 `1.9.0`。工作树中的 `1.10.0` 是 D2 统计读取增量，
+  尚未提交和配对验收。
+- 安装、会话、组织成员与角色、审计、字典、参数、公告、文件、字典任务及公告审批
+  已有各自的本机配对证据。其范围以对应历史记录为准。
+- D1 已验证平台和组织审计看板的计数、趋势、管理用户、模块排行及关键动态。
+  同会话撤权、恢复和长组织名已有本机真实浏览器证据。
+- D2 已验证登录尝试采集、迁移、故障处理和真实登录。统计读取 API 和页面仅在制。
+  真实 404 红测已确认，尚不能将统计读取标为完成。
+
+## 3. 线性实施顺序
+
+### 01 至 05：已验收的本机基础
+
+01 完成产品职责、品牌与接口设计。02 完成安装、登录、二次验证、组织选择和退出。
+03 完成组织成员、角色、邀请、操作回执和审计。
+04 完成平台与组织字典、参数、公告和工作台。
+05 完成组织文件、字典 CSV 导入导出和公告发布审批。
+这些结论只适用于已记录的配对版本和测试范围。
+
+### D1：审计看板
+
+已完成本机配对范围。看板使用审计记录和统一 UTC 时间窗，支持 7 天、30 天及
+13 周。摘要复用分段计数，显示首次峰值，零记录单独显示。
+平台与组织分别授权。历史覆盖未知时明确提示，数据表保留键盘访问。
+平台同会话撤权和组织撤权分别有真实接口证据。
+
+### D2：登录统计
+
+当前只推进 D2。采集记录已通过本机验收，每次通过入口限流的密码提交最多产生
+一条尝试。未知账号不填用户 ID。MFA 成功关联原尝试，敏感操作复验和组织切换
+不新增登录。会话确认有效后写入实际组织与租户。写入失败时不交付会话，
+并尝试撤销未交付的会话。
+
+下一步完成平台与组织统计读取 API 和 Console 页面。
+
+1. 固定成功率分母、失败和待验证状态、活跃登录用户去重、粗分设备统计及
+   UTC 时间窗。平台接口要求专用 `platform.login_statistics.read` 权限，
+   汇总整套 Console 已记录的 `success`、`failed`、`locked`、`unavailable` 终态，
+   包含组织成功记录。成功率以四类终态总数为分母。
+2. 组织接口要求 `organization.login_statistics.read`，只读取归属当前组织的
+   成功记录，禁止跨组织汇总，不提供组织失败率。分母为空时显示无样本。
+   有终态且成功数为零时，平台成功率显示 0%。
+3. 定义保留期、历史覆盖和缺失数据的显示。无样本与真实零分别返回。
+   不为迁移前数据补造登录记录。
+4. 先补规格与真实数据库正反例，再实现 Rust 查询和 Console 展示。
+   核对权限撤销、未知账号、MFA 锁定、过期及查询预算。
+5. 验收时使用同一配对版本验证真实读数、空值、拒绝后清屏、恢复和键盘数据表。
+   未通过时保留当前阶段，关闭新增读取入口。
+
+### D3：字典任务健康
+
+D2 通过后统计已有字典导入导出任务的实际终态。分别显示成功、失败及分母，
+单独列出排队、运行和取消。验证权限撤销、失败分类和结果隔离。
+其他任务类型须先有真实生命周期和数据来源，再扩大统计范围。
+
+### D4：健康诊断
+
+D3 通过后逐项核对可用数据、目标阈值和读取权限。成员启用率使用当前成员状态。
+数据库和缓存 readiness 只表示即时技术状态。缺少通知触达等记录时显示不可用，
+不填入虚构数值。健康图维度不足时提供可解释的文字列表。
+
+### 06：管理台产品能力补齐
+
+看板阶段完成后，按以下顺序逐项验收。
+
+1. 用户与组织成员详情、账号状态、角色、部门和个人账户。区分全局账号与组织成员。
+   写入检查当前权限、强 ETag、最后管理员保护和跨租户拒绝。
+2. 消息与个人工作区。先实现真实收件人记录和已读状态，再开放通知入口。
+   补齐标签、搜索、筛选、分页和详情的权限与恢复行为。
+3. 字典、参数、文件、任务与审批的剩余管理能力。先核对引用和保留规则，
+   再开放删除、清理、任务目录及新审批业务。禁止任意脚本执行。
+4. 审计与运维监控。使用真实状态和受限查询。Webhook 只在有明确消费者时独立验收。
+5. 身份源、证书、私有 CA 和工作负载身份。先开放只读清单，再逐项接入已验收的
+   敏感操作。可选 AI 助手最后验证真实执行、人工确认与审计。
+
+### 07：联合交付
+
+固定双仓 SHA、OpenAPI 摘要、迁移和静态资源摘要。分别验证四种运行模式、
+独立后端包及可选联合包。核对启动、权限、备份恢复、升级回退和故障处理。
+发布、签名、生产部署和平台验收须按各自授权执行。
+
+## 4. 核心安全与体验约定
+
+- 复用现有主体、组织、角色和租户数据。每次请求检查当前权限和资源范围。
+- 平台权限与组织权限分别判断。跨租户读取和写入须有真实拒绝测试。
+- 写入使用操作 ID、回执和审计。版本变更使用强 ETag，冲突后由用户核对。
+- 敏感操作按要求进行二次验证。重试保留原操作 ID，结果未知时先查询回执。
+- 页面提供加载、空态、拒绝、错误和恢复入口。权限撤销后清除受限内容。
+- 保留桌面和窄屏布局、明暗主题、中英文、键盘操作和数据表备选。
+- 安装与登录页面保持一致视觉。主题图标直接切换明暗主题。
+  校验只显示用户当前需要处理的状态，错误关联对应字段并保留可恢复输入。
+- 不以静态演示、模拟响应或编译结果代替真实业务验收。
+
+## 5. 验收与回退
+
+当前按用户指定使用本机 Docker PostgreSQL 17.12 和隔离测试库。
+运行角色不得为数据库属主或拥有绕过 RLS 的权限。Vite 保持 5173 连接
+Keylo 2345。真实浏览器与数据库测试使用合成账号，测试后核对临时库和角色清理。
+
+每个增量先固定规格和正反例。Rust 按适用范围执行
+`cargo fmt --all -- --check`、`cargo clippy --locked --workspace --all-targets -- -D warnings`、
+`cargo build --locked` 及对应真实数据库测试。
+Console 使用配对 OpenAPI，执行 `pnpm run check:static`、`pnpm build`、
+`pnpm test --maxWorkers=4` 和相关浏览器用例。
+
+记录实际命令、结果、两仓提交、迁移版本和未执行项。当前不运行压测，
+不主动监听 GitHub CI。两仓在 main 上工作。发布日期与平台验收另行授权。
+
+失败时停止该增量的阶段退出，保留已提交的数据、审计和回执。
+关闭未验收入口，核查在途任务。已共享迁移不改写，使用更高版本修复。
+回退前核对旧版本能否读取新数据，恢复操作须先在隔离库验证。
+
+## 6. 身份与信任证据及发布治理
+
+K0–K10 的核心能力已有历史验收记录。T0–T6 的 TLS、机器身份、私有 CA、
+续期、撤销和标准接入已有分项本机证据。完整 T7 仍需同一候选的四模式、
+独立环境、跨主机、生产信任服务、硬件和恢复证据。
+生产 TLS、HA、灾备与真实部署分别验收。
+
+以下元数据只描述原发布治理边界，与当前 D2 产品开发顺序分开。
+现行历史预发布版本为 `v3.0.0-rc.2`。当前线性位置是 **K10**。
+不启动 K11。消费者迁移和旧入口退役须取得独立授权及真实消费者证据。
+
+## 7. 证据索引
+
+- [T7 产品验收矩阵](../acceptance/07-t7-product-acceptance-matrix.md)记录
+  各候选的模式、恢复、浏览器及运行边界。
+- [架构规范](../design/KEYLO_PLATFORM_3_ARCHITECTURE.md)和
+  [身份与信任架构](../design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)定义安全职责。
+- [产品 API 设计](../design/01-keylo-console-api.md)和
+  [产品域设计](../design/02-keylo-product-domains.md)记录接口及数据归属。
+- [API 规格测试](../../tests/keylo_console_api_spec.rs)和
+  [会话测试](../../tests/keylo_console_session.rs)保存可执行验收。
+  [部署手册](../operations/DEPLOYMENT.md)与
+  [发布规范](../operations/RELEASE_POLICY.md)说明运维和发布步骤。
+- [Keylo 旧统一计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/08-keylo-console-integration.md)
+  和[产品化附录](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/09-keylo-console-productization.md)
+  保留当时的实施范围。
+- [历史功能清单](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_DEVELOPMENT_PLAN.md)、
+  [身份与信任计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_IDENTITY_TRUST_DEVELOPMENT_PLAN.md)、
+  [迁移计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)
+  和[阶段状态](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_LINEAR_STAGE_GATE_STATUS.md)
+  保留历史判断及当时的验收边界。
+- [Console 统一计划](https://github.com/bruceblink/keylo-console/blob/8794ef3e2873efac833ef36a92db7ba4a639fe8f/docs/01-keylo-console-plan.md)、
+  [产品设计](https://github.com/bruceblink/keylo-console/blob/8794ef3e2873efac833ef36a92db7ba4a639fe8f/docs/02-keylo-console-product-design.md)、
+  [产品对齐](https://github.com/bruceblink/keylo-console/blob/8794ef3e2873efac833ef36a92db7ba4a639fe8f/docs/03-verluma-product-parity.md)
+  和[看板计划](https://github.com/bruceblink/keylo-console/blob/8794ef3e2873efac833ef36a92db7ba4a639fe8f/docs/04-keylo-dashboard-plan.md)
+  保存配对证据和产品设计细节。

@@ -1,6 +1,6 @@
 # K0 消费者、数据库与历史安全缺口清单（部分证据）
 
-日期：2026-12-15（北京时间）。本文件补充 [K0 基线证据](KEYLO_K0_BASELINE_EVIDENCE.md) 与 [迁移计划](../plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)，不改变现行接口或授权生产迁移。以下包含已检出干净源码的只读检查，以及 Keylo 和 Keystone 真实隔离数据库聚合结果。未运行外部客户端或访问生产数据，不把源码声明或 catalog 元数据等同完整集成验收。
+日期：2026-12-15（北京时间）。本文件补充 [K0 基线证据](KEYLO_K0_BASELINE_EVIDENCE.md) 与 [迁移计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)，不改变现行接口或授权生产迁移。以下包含已检出干净源码的只读检查，以及 Keylo 和 Keystone 真实隔离数据库聚合结果。未运行外部客户端或访问生产数据，不把源码声明或 catalog 元数据等同完整集成验收。
 
 > **历史执行器说明**：本文保留历史 catalog 证据和结果。文中 `scripts/check_k0_*.py` 及其专用工作流已经移除，不再提供可执行的 Python 验收入口。当前 K0/K1 验收只使用 Rust 测试和真实 PostgreSQL 集成测试；本文中的 Python 命令仅用于说明历史证据来源。
 
@@ -138,7 +138,7 @@ mkdir -p /tmp/keystone-k0-mix /tmp/keystone-k0-hex /tmp/keystone-k0-home
 
 ## 3. 历史安全缺口责任
 
-依据 [旧开发计划](../plans/KEYLO_DEVELOPMENT_PLAN.md)、[历史 OAuth 上游凭据盘点](../operations/OAUTH_CREDENTIAL_INVENTORY.md)、[Provider 密文迁移](../operations/OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 及 [K1 向量证据](KEYLO_K1_REDIS_EVIDENCE_MATRIX.md)。
+依据 [旧开发计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_DEVELOPMENT_PLAN.md)、[历史 OAuth 上游凭据盘点](../operations/OAUTH_CREDENTIAL_INVENTORY.md)、[Provider 密文迁移](../operations/OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 及 [K1 向量证据](KEYLO_K1_REDIS_EVIDENCE_MATRIX.md)。
 
 - R15：跨账户、同账户不同 access token、跨用途负向端到端专项曾获维护者明确豁免，属于未覆盖，不是通过。真实第三方身份提供商、MFA 关联浏览器和混合版本滚动部署仍缺专项证据。K1.3 变更事务绑定时重新评估，K2/K10 验证会话/滚动契约。
 - R16-A/B1：已合并响应最小化及正常路径停止读写上游 token；不能宣称现有历史行或备份已删除。R16-B2 的只读及合成处置证据不授权生产盘点、上游撤销、清理、保留期限审批；K10/K11 由责任方确认维护窗口、备份恢复与可逆性。

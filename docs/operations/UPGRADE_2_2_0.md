@@ -24,7 +24,7 @@
 1. 使用新镜像启动单个 Keylo 实例；确认迁移成功、迁移账本完整以及 `/readyz` 返回 HTTP 200。
 2. 确认 `keylo --version` 返回 2.2.0。scratch 镜像可直接执行 `docker run --rm IMAGE --version`，其中 IMAGE 为待验收镜像；容器内不依赖 Shell。
 3. 验证既有账号登录、MFA、JWT 验签、OIDC、授权与账户恢复；确认旧已使用恢复码仍不可用。检查审计、日志和 Redis 健康状态。
-4. 对照 [开发计划](../plans/KEYLO_DEVELOPMENT_PLAN.md) 中的验收边界。Redis 账号锁定的故障一致性、真实外部 OAuth/TLS、provider/浏览器绑定、实际 Redis 命令超时、SET 权限拒绝和多实例协调不是本版本已验证能力。
+4. 对照 [开发计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_DEVELOPMENT_PLAN.md) 中的验收边界。Redis 账号锁定的故障一致性、真实外部 OAuth/TLS、provider/浏览器绑定、实际 Redis 命令超时、SET 权限拒绝和多实例协调不是本版本已验证能力。
 
 ## 回退与恢复
 
