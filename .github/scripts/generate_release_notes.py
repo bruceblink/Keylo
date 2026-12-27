@@ -102,11 +102,44 @@ def previous_tag(tag: str) -> str | None:
 
 
 def release_date(tag: str) -> str:
-    """Use the tagged commit date so rerunning a release stays deterministic."""
-    return (
-        git("show", "-s", "--format=%cs", f"{tag}^{{commit}}").strip()
-        or dt.date.today().isoformat()
-    )
+    """Use the annotated tag's UTC date, or the commit date for a lightweight tag."""
+    timestamp = git("for-each-ref", "--format=%(taggerdate:unix)", f"refs/tags/{tag}").strip()
+    if not timestamp:
+        timestamp = git("show", "-s", "--format=%ct", f"{tag}^{{commit}}").strip()
+    return dt.datetime.fromtimestamp(int(timestamp), dt.timezone.utc).date().isoformat()
+
+
+def changelog_section(tag: str) -> str | None:
+    """Read the version section from the tag itself, never the working tree."""
+    try:
+        changelog = git("show", f"{tag}:CHANGELOG.md")
+    except subprocess.CalledProcessError:
+        return None
+    version = re.escape(tag.removeprefix("v"))
+    heading = re.compile(rf"(?m)^## \[{version}\](?: - \d{{4}}-\d{{2}}-\d{{2}})?[ \t]*$")
+    matches = list(heading.finditer(changelog))
+    if len(matches) != 1:
+        return None
+    remainder = changelog[matches[0].end():]
+    body = re.split(r"(?m)^## ", remainder, maxsplit=1)[0].strip()
+    # Version preparation may precede the shared bilingual release categories.
+    # Start at the first category so planning status cannot appear in a release.
+    headings = "|".join(re.escape(label) for label in CATEGORY_LABELS.values())
+    category = re.search(rf"(?m)^### (?:{headings})[ \t]*$", body)
+    if category:
+        body = body[category.start():]
+    else:
+        # Older changelogs may not use the shared categories.
+        preparation = re.compile(
+            r"计划版本准备章节|日期为拟定日期|尚未创建\s*Tag|不允许据此创建正式\s*Tag",
+            re.IGNORECASE,
+        )
+        parts = re.split(r"\n[ \t]*\n", body)
+        body = "\n\n".join(part for part in parts if not preparation.search(part)).strip()
+    # The comparison below is always generated from the actual tag pair.
+    body = re.sub(r"(?m)^\*\*Full Changelog:?\*\*.*(?:\n|$)", "", body).strip()
+    body = re.sub(r"(?:\n\s*)?---\s*$", "", body).strip()
+    return body or None
 
 
 def classify(commit_type: str) -> str:
@@ -146,25 +179,13 @@ def render(
     release_date: str,
 ) -> str:
     """Build the stable release layout shared by every maintained repository."""
-    grouped: OrderedDict[str, list[tuple[str, str]]] = OrderedDict(
-        (category, []) for category in CATEGORY_ORDER
-    )
-    for sha, category, subject in commits_between(tag, base):
-        grouped[category].append((sha, subject))
-
-    if not any(grouped.values()):
-        grouped["maintenance"].append(("", "No user-visible changes."))
-
     version = tag.removeprefix("v")
     lines = [f"## [{version}] - {release_date}", ""]
-    for category in CATEGORY_ORDER:
-        changes = grouped[category]
-        if not changes:
-            continue
-        lines.extend([f"### {CATEGORY_LABELS[category]}", ""])
-        for sha, subject in changes:
-            lines.append(f"- {commit_link(repository, sha, subject)}")
-        lines.append("")
+    section = changelog_section(tag)
+    if section:
+        lines.extend([section, ""])
+    else:
+        lines.extend(history_sections(tag, base, repository))
 
     if base and repository:
         lines.extend(
@@ -186,6 +207,25 @@ def render(
             ]
         )
     return "\n".join(lines)
+
+
+def history_sections(tag: str, base: str | None, repository: str) -> list[str]:
+    """Keep the historical commit-based format for tags without a version section."""
+    grouped: OrderedDict[str, list[tuple[str, str]]] = OrderedDict(
+        (category, []) for category in CATEGORY_ORDER
+    )
+    for sha, category, subject in commits_between(tag, base):
+        grouped[category].append((sha, subject))
+    if not any(grouped.values()):
+        grouped["maintenance"].append(("", "No user-visible changes."))
+    lines = []
+    for category in CATEGORY_ORDER:
+        changes = grouped[category]
+        if changes:
+            lines.extend([f"### {CATEGORY_LABELS[category]}", ""])
+            lines.extend(f"- {commit_link(repository, sha, subject)}" for sha, subject in changes)
+            lines.append("")
+    return lines
 
 
 def main() -> None:
