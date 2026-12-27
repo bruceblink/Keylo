@@ -34,6 +34,10 @@
   [`36c59b797f39cca26eb279b7a023eff2bc2af9fb`](https://github.com/bruceblink/Keylo/commit/36c59b797f39cca26eb279b7a023eff2bc2af9fb)
   和 Console
   [`fe0ade4295c585b4e83c0f0d6c4e0b7a89a4c24a`](https://github.com/bruceblink/Keylo-console/commit/fe0ade4295c585b4e83c0f0d6c4e0b7a89a4c24a)。
+- 06.1 组织成员只读详情的 Console 配对提交为
+  [`db580d67f852d576881327ecf05725859cf0902a`](https://github.com/bruceblink/Keylo-console/commit/db580d67f852d576881327ecf05725859cf0902a)。
+  Keylo 运行时代码和 OpenAPI 仍固定在 D4 的 `36c59b797f39cca26eb279b7a023eff2bc2af9fb`，
+  本次仅更新计划文档，无数据库迁移。
 - 产品 OpenAPI `info.version` 固定为 `1.10.0`，规范版本为 `3.1.0`，共 77 个操作。
   D4 配对原始文件 SHA-256 为 `08e61b09bf86e634e85a3bd6ecfadcc487f40f250146ae8c8325c1a80c358b55`。
   D3 配对原始文件 SHA-256 为 `e24dc3565569357aa7619853ae7d8c517566e9cb758621747e914e73be9671f7`。
@@ -44,8 +48,8 @@
 - D1 已验证平台和组织审计看板的计数、趋势、管理用户、模块排行及关键动态。
   同会话撤权、恢复和长组织名已有本机真实浏览器证据。
 - D2 已验证登录尝试采集、迁移、故障处理、真实登录及统计读取页面。
-- D3 和 D4 已完成本机配对验收。下一步只推进 06.1，先核对全局账号与组织成员的
-  边界，接入已有 `getOrganizationMember` 安全详情读取，再按 06.1 的顺序推进。
+- D3、D4 和 06.1 组织成员只读详情已完成本机配对验收。下一步继续 06.1，
+  先明确全局账号读取范围、权限和账号状态，再实现独立的全局账号详情。
 
 ## 3. 线性实施顺序
 
@@ -139,6 +143,22 @@ GitHub CI。本机未安装 Gitleaks。
 4. 审计与运维监控。使用真实状态和受限查询。Webhook 只在有明确消费者时独立验收。
 5. 身份源、证书、私有 CA 和工作负载身份。先开放只读清单，再逐项接入已验收的
    敏感操作。可选 AI 助手最后验证真实执行、人工确认与审计。
+
+#### 06.1 组织成员只读详情
+
+Console 通过成员名按需调用 `getOrganizationMember`。接口使用当前组织的
+`organization.members.read`，仅返回成员 ID、用户 ID、用户名和成员状态。
+成员状态不代表全局账号状态。无角色读取权限的成员仍可查看基本详情。首次展开在
+React StrictMode 下只发送一次请求。不可见成员返回 404，撤权返回 403 后清除详情，
+恢复权限后可重新读取。关闭详情保留列表分页并将焦点送回入口。
+
+`cargo test --locked --test keylo_console_api_spec` 53/53 通过。Docker PostgreSQL 17.12
+的 `keylo_console_organization` 中 `organization_reads_acceptance` 1/1 通过。
+Console 静态检查和构建通过，保留一条既有警告。配对规格与组织客户端测试 95/95，
+单测 2021 通过、77 跳过，Chromium 组件测试 6/6，模拟请求 E2E 99/99。
+真实 Chromium 安装、准备、详情和导航历史通过，详情布局在 320 像素和桌面截图复验通过。
+本机未安装 Gitleaks，尚未验收生产环境或 GitHub CI。06.1 的全局账号、账号状态、
+角色、部门和个人账户仍待按顺序推进。
 
 ### 07：联合交付
 
