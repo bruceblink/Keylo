@@ -19,7 +19,15 @@
 
 ## 2. 当前基线
 
-- `v3.0.0-rc.3` 为计划预发布版本。消息中心后端提交为
+- [v3.0.0-rc.3](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.3) 已于 2026-12-27 公开为预发布版本。精确源码为
+  [`7bd18e24774ddca117e894b0ab8ff6fdb1aea9cd`](https://github.com/bruceblink/Keylo/commit/7bd18e24774ddca117e894b0ab8ff6fdb1aea9cd)。
+  Git Tag 为未签名附注标签。GHCR linux/amd64 digest 为
+  `sha256:bf6db1735b572d11f34196797756f366785ef3db5da9e416b8488c4adb05ea02`。
+  v、无 v 和源码 SHA 标签一致，四个附件已核验，Cosign 本机验签通过。
+  [PR #107](https://github.com/bruceblink/Keylo/actions/runs/52093355702) 与
+  [main](https://github.com/bruceblink/Keylo/actions/runs/52095210215) 四项 CI 均成功。
+  [发布运行](https://github.com/bruceblink/Keylo/actions/runs/52097202615)单独记录。稳定版仍为 `v2.2.0`，生产部署未执行。
+- 消息中心后端提交为
   [`66e77fe0154491b4ad26531148802084aa0b62f9`](https://github.com/bruceblink/Keylo/commit/66e77fe0154491b4ad26531148802084aa0b62f9)。
   产品 OpenAPI 版本为 `1.10.0`，共 97 个操作，原始文件 SHA-256 为
   `5934925aea7133245b36675ef1a5fdbd1766ee00833dbb5d2f871aff6a1a3290`。
@@ -502,7 +510,7 @@ K0–K10 的核心能力已有历史验收记录。T0–T6 的 TLS、机器身�
 生产 TLS、HA、灾备与真实部署分别验收。
 
 以下元数据只描述原发布治理边界，与当前 D4 产品开发顺序分开。
-已发布的历史预发布版本为 `v3.0.0-rc.2`。`v3.0.0-rc.3` 为本次计划预发布版本。
+已发布的预发布版本包括 `v3.0.0-rc.2` 和 `v3.0.0-rc.3`。稳定版仍为 `v2.2.0`。
 当前线性位置是 **K10**。
 不启动 K11。消费者迁移和旧入口退役须取得独立授权及真实消费者证据。
 

@@ -2,9 +2,12 @@
 
 适用范围是单实例 Keylo、PostgreSQL、Redis 和 linux/amd64 scratch 镜像。本次 3.0 全新安装以本机 Docker Compose 验收为部署边界。该交付不要求生产部署或历史数据迁移。
 
-当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。已验收的预发布版本为 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2)。rc.2 的已验收镜像 digest 为 `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`。Tag、GHCR、SBOM、provenance、Cosign、GitHub Release 和本机 Docker 验收均有记录。
+当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。历史预发布版本 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2) 的已验收镜像 digest 为 `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`。Tag、GHCR、SBOM、provenance、Cosign、GitHub Release 和本机 Docker 验收均有记录。
 
-`v3.0.0-rc.3` 为计划预发布版本。部署前须取得该版本的 Release 记录、配套 Console 提交和已验收镜像 digest，并完成本环境的升级检查。
+[v3.0.0-rc.3](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.3) 于 2026-12-27 公开为预发布版本。源码为
+`7bd18e24774ddca117e894b0ab8ff6fdb1aea9cd`，Git Tag 为未签名附注标签。GHCR linux/amd64
+镜像 digest 为 `sha256:bf6db1735b572d11f34196797756f366785ef3db5da9e416b8488c4adb05ea02`。
+v、无 v 和源码 SHA 标签一致，四个 Release 附件已核验，Cosign 本机验签通过。生产部署未执行。
 
 原 `v3.0.0-rc.1` 发布准备已解除冻结，且未发布。不要按原准备说明部署或创建 Tag。请参见[原候选版升级说明](UPGRADE_3_0_0_RC_1.md)。该说明只记录历史准备范围。新版本需要重新准备和验收。历史版本没有新规范的 Cosign 签名证据。新版本必须满足 [Release 规范](RELEASE_POLICY.md)。
 
@@ -14,11 +17,11 @@ Keylo 镜像只提供 Rust 后端服务和 API。管理台和账户页面由独�
 
 ## 1. 选择发布产物
 
-从 GitHub Release 的验收记录获取完整镜像 digest，不将 `latest`、候选标签或仓库 main 当成已发布版本。以下使用计划中的 rc.3，只有发布产物通过核验后才可填写 `KEYLO_RELEASE_DIGEST` 并执行。
+从 GitHub Release 的验收记录获取完整镜像 digest，不将 `latest`、候选标签或仓库 main 当成已发布版本。以下使用已核验的 rc.3 摘要。
 
 ```bash
 TAG=v3.0.0-rc.3
-DIGEST=${KEYLO_RELEASE_DIGEST:?Set the verified release image digest}
+DIGEST=sha256:bf6db1735b572d11f34196797756f366785ef3db5da9e416b8488c4adb05ea02
 export KEYLO_IMAGE="ghcr.io/bruceblink/keylo@$DIGEST"
 docker buildx imagetools inspect "ghcr.io/bruceblink/keylo:$TAG"
 docker pull --platform linux/amd64 "$KEYLO_IMAGE"
