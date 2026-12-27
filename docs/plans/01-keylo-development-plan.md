@@ -41,12 +41,17 @@
   [`4364cbf525f92fb49b67dc82d0ba393f42ecf913`](https://github.com/bruceblink/Keylo/commit/4364cbf525f92fb49b67dc82d0ba393f42ecf913)
   和 Console
   [`b6bd058802b2a01237ed73dfa459ba291274c5a6`](https://github.com/bruceblink/Keylo-console/commit/b6bd058802b2a01237ed73dfa459ba291274c5a6)。
-- 06.1 全局账号启停的当前配对提交为 Keylo
+- 06.1 全局账号启停的配对提交为 Keylo
   [`82b7f4c5a9f0d00842623df412e944f69cbf4a4f`](https://github.com/bruceblink/Keylo/commit/82b7f4c5a9f0d00842623df412e944f69cbf4a4f)
   和 Console
   [`31752ffee58f60158de5f62961d35614dfa0acd7`](https://github.com/bruceblink/Keylo-console/commit/31752ffee58f60158de5f62961d35614dfa0acd7)。
-- 产品 OpenAPI `info.version` 固定为 `1.10.0`，规范版本为 `3.1.0`，共 80 个操作。
-  当前配对原始文件 SHA-256 为 `73e80cfcacc0fd6621ed98830ddf754f0e4f24105e52e395bcb9ca26d7bb6676`。
+- 06.1 组织角色详情和直接关联成员的当前配对提交为 Keylo
+  [`fc69326e1aa1768196da859d18c7fc7577bfca2e`](https://github.com/bruceblink/Keylo/commit/fc69326e1aa1768196da859d18c7fc7577bfca2e)
+  和 Console
+  [`31e710273cfd632f07fb3fff13eb773ad9c6afbd`](https://github.com/bruceblink/Keylo-console/commit/31e710273cfd632f07fb3fff13eb773ad9c6afbd)。
+- 产品 OpenAPI `info.version` 固定为 `1.10.0`，规范版本为 `3.1.0`，共 82 个操作。
+  当前配对原始文件 SHA-256 为 `022cf9adff9338217a32edeb0bd0a8eb8fabb6d4f79b864d3230328eb62d4459`。
+  全局账号启停配对原始文件 SHA-256 为 `73e80cfcacc0fd6621ed98830ddf754f0e4f24105e52e395bcb9ca26d7bb6676`。
   全局账号只读配对原始文件 SHA-256 为 `f20d5ad73d63d59827a128da4d85e316b8a6f31b1e5bddbd35240019ea07c59e`。
   D4 配对原始文件 SHA-256 为 `08e61b09bf86e634e85a3bd6ecfadcc487f40f250146ae8c8325c1a80c358b55`。
   D3 配对原始文件 SHA-256 为 `e24dc3565569357aa7619853ae7d8c517566e9cb758621747e914e73be9671f7`。
@@ -57,9 +62,9 @@
 - D1 已验证平台和组织审计看板的计数、趋势、管理用户、模块排行及关键动态。
   同会话撤权、恢复和长组织名已有本机真实浏览器证据。
 - D2 已验证登录尝试采集、迁移、故障处理、真实登录及统计读取页面。
-- D3、D4 和 06.1 组织成员详情、全局账号查询及启停已完成本机配对验收。
-  下一步继续 06.1 角色，先核查现有组织角色和成员角色能力，明确范围与缺口，
-  再补齐详情和管理。部门与个人账户随后推进。
+- D3、D4 和 06.1 组织成员详情、全局账号查询及启停、组织角色详情和直接关联成员
+  管理已完成本机配对验收。下一步仍在 06.1，先明确组织自定义角色的归属隔离和
+  可委派范围，再推进角色管理。部门与个人账户随后推进。
 
 ## 3. 线性实施顺序
 
@@ -209,6 +214,24 @@ Console 静态检查、构建和两项 E2E 入口的严格 TypeScript 检查通�
 修正测试辅助类型后，账号相关 E2E 复验 7/7。真实 Chromium 安装、账号启停和目录撤权恢复
 3/3 通过，核验旧会话两次返回 401、新登录正常，以及回执和审计。1647 和 320 像素截图已核验。
 生产环境和 GitHub CI 未验收，本机未安装 Gitleaks。
+
+#### 06.1 组织角色详情和直接关联成员
+
+`getOrganizationRole` 使用当前组织的 `organization.roles.read` 读取可见角色。
+`listOrganizationRoleMembers` 还要求 `organization.members.read` 和
+`organization.members.roles.read`。接口只分页返回当前组织直接绑定该角色的用户成员。
+Console 从角色详情进入关联成员列表。链接必须匹配当前组织。撤权后清除受限数据。
+成员角色写入复用现有接口，继续检查权限、可委派范围和版本，并记录审计及操作回执。
+角色定义目前由全局共享，组织只能读取定义。本轮没有新增迁移。回退须协调两仓版本，
+成员角色变更仍按现有审计和回执处理。
+
+Rust 格式、严格 Clippy 和构建通过。库测试 484 通过、13 忽略，规格测试 61/61。
+本机 Docker PostgreSQL 17.12 的 55432 端口用于组织、变更和账号状态集成测试，4/4 通过。
+Console 静态检查、构建和 E2E 严格类型检查通过，保留一条既有警告。降低并发后，
+单测 2041 通过、77 跳过。远端配对 91/91，浏览器组件 19/19，模拟请求 E2E 111/111。
+有界面 Chromium 安装、角色详情和成员详情 3/3 通过，验证角色移除与恢复、撤权和
+键盘焦点。已核验 1647 和 320 像素截图。临时数据库和角色已清理。
+本机未安装 Gitleaks。GitHub CI 和生产环境尚未验收。
 
 ### 07：联合交付
 
