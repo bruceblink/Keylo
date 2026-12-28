@@ -42,6 +42,7 @@ const MODULE: &str = "CASE action
     WHEN 'announcement.archive' THEN 'announcements'
     WHEN 'dictionary.create' THEN 'dictionaries'
     WHEN 'dictionary.replace' THEN 'dictionaries'
+    WHEN 'dictionary.delete' THEN 'dictionaries'
     WHEN 'dictionary.import' THEN 'dictionaries'
     WHEN 'department.create' THEN 'members'
     WHEN 'department.replace' THEN 'members'

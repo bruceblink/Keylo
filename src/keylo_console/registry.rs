@@ -133,10 +133,12 @@ pub enum BusinessBoundary {
     PlatformDictionaryGet,
     PlatformDictionaryCreate,
     PlatformDictionaryReplace,
+    PlatformDictionaryDelete,
     OrganizationDictionaryList,
     OrganizationDictionaryGet,
     OrganizationDictionaryCreate,
     OrganizationDictionaryReplace,
+    OrganizationDictionaryDelete,
     PublicDictionaryGet,
     PublishedOrganizationDictionaryGet,
 }

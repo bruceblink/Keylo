@@ -225,8 +225,10 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 | `GET /platform/audit-events` | 需要 `platform.audit.read`。只返回平台事件，分页和筛选与组织审计相同。平台事件不含 `organization_id`。 |
 | `GET /platform/dictionaries` 和 `GET /platform/dictionaries/{code}` | 需要 `platform.dictionaries.read`。列表可按 code 或名称搜索，并按启用和公开状态筛选；筛选条件取交集，分页总数只统计匹配项。按 `code` 稳定排序。详情返回完整管理数据和强 `ETag`。 |
 | `POST /platform/dictionaries` 和 `PUT /platform/dictionaries/{code}` | 需要 `platform.dictionaries.write`。创建返回 201，替换返回 200。两者返回完整管理详情和强 `ETag`。 |
+| `DELETE /platform/dictionaries/{code}` | 需要 `platform.dictionaries.delete`。删除已停用的平台字典。 |
 | `GET /organizations/{organization_id}/dictionaries` 和 `GET /organizations/{organization_id}/dictionaries/{code}` | 需要 `organization.dictionaries.read`。组织必须是会话当前选中的有效组织。列表和详情格式与平台相同。 |
 | `POST /organizations/{organization_id}/dictionaries` 和 `PUT /organizations/{organization_id}/dictionaries/{code}` | 需要 `organization.dictionaries.write`。只修改当前组织的数据。成功响应与平台写入相同。 |
+| `DELETE /organizations/{organization_id}/dictionaries/{code}` | 需要 `organization.dictionaries.delete`。删除已停用的当前组织字典。 |
 | `GET /public/dictionaries/{code}` | 匿名读取已启用且公开的平台字典。只返回已启用且公开的项。 |
 | `GET /organizations/{organization_id}/published-dictionaries/{code}` | 只允许当前选中组织的有效成员读取已启用且公开的字典和项。不要求字典管理权限。 |
 
@@ -239,6 +241,12 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 写入须携带 `Origin`、`X-CSRF-Token` 和 `Idempotency-Key`。替换还须通过 `If-Match` 提交原强 `ETag`。创建动作是 `dictionary.create`，替换动作是 `dictionary.replace`。需要二次验证时返回 428。证明绑定当前主体、范围、目标、正文、版本和操作 ID。相同操作 ID、正文和版本重放原结果。操作 ID 用于不同内容时返回 409 `idempotency_conflict`。重复编码返回 409 `duplicate_code`。版本变化返回 412 `version_conflict`，须重新读取并由用户确认。
 
 后端在同一事务内保存字典、操作回执和对应范围的审计。平台和组织审计分别授权。结果未知时使用原操作 ID 查询 `GET /operations/{operation_id}`。查询时后端重新检查当前权限。回执过期或结果仍不明确时，先核查字典和对应审计，不自动生成新操作 ID。
+
+删除不接受正文。请求须携带原 `If-Match`、操作 ID、来源和防伪令牌，并按要求完成二次验证。未提供版本返回 428 `version_required`。版本不匹配返回 412 `version_conflict`。启用中的字典返回 409 `dictionary_enabled`。组织字典仍有排队或处理中的导入、导出任务时返回 409 `dictionary_in_use`。终态任务及其结果保留。
+
+成功返回 `code` 和 `deleted: true`。后端增加字典版本，保存删除时间，并在同一事务保存 `dictionary.delete` 审计和回执。相同操作 ID 和版本重放原结果。删除后管理和公开读取返回 404，列表和计数不包含该字典。数据库保留原定义和项，编码继续占用。重新创建相同编码返回 409 `duplicate_code`。恢复须通过单独授权的数据库处理，并核查审计和版本；产品接口不提供恢复操作。
+
+迁移增加删除时间、停用状态检查、权限和活动任务查询索引。内置平台和组织管理员获得对应删除权限。回退后端版本前须先停止旧版本不支持的删除流程，并处理已有删除记录。旧版本会读取这些记录，不能直接连接含删除记录的数据库。保留迁移、审计和回执，并协调 Console 版本。
 
 ## 平台与组织参数
 

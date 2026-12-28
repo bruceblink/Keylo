@@ -15,14 +15,14 @@ pub(crate) async fn count(
 ) -> Result<i64> {
     Ok(match scope {
         DictionaryScope::Platform => {
-            sqlx::query_scalar("SELECT count(*) FROM console_platform_dictionaries")
+            sqlx::query_scalar("SELECT count(*) FROM console_platform_dictionaries WHERE deleted_at IS NULL")
                 .fetch_one(&mut **tx)
                 .await?
         }
         DictionaryScope::Organization(org) => {
             sqlx::query_scalar(
                 "SELECT count(*) FROM console_organization_dictionaries
-            WHERE organization_id = $1 AND tenant_id = current_setting('keylo.tenant_id')",
+            WHERE organization_id = $1 AND tenant_id = current_setting('keylo.tenant_id') AND deleted_at IS NULL",
             )
             .bind(org)
             .fetch_one(&mut **tx)
@@ -79,7 +79,7 @@ pub(crate) async fn load(
 ) -> Result<Option<StoredDictionary>> {
     let row = match scope {
         DictionaryScope::Platform => {
-            let sql = format!("{PLATFORM_READ} WHERE d.code = $1");
+            let sql = format!("{PLATFORM_READ} WHERE d.code = $1 AND d.deleted_at IS NULL");
             sqlx::query_as(sqlx::AssertSqlSafe(sql))
                 .bind(code)
                 .fetch_optional(&mut **tx)
@@ -88,7 +88,7 @@ pub(crate) async fn load(
         DictionaryScope::Organization(org) => {
             let sql = format!(
                 "{ORGANIZATION_READ} WHERE d.organization_id = $1 AND d.code = $2
-                AND d.tenant_id = current_setting('keylo.tenant_id')"
+                AND d.tenant_id = current_setting('keylo.tenant_id') AND d.deleted_at IS NULL"
             );
             sqlx::query_as(sqlx::AssertSqlSafe(sql))
                 .bind(org)
@@ -111,7 +111,7 @@ pub(crate) async fn list(
     let (rows, total): (Vec<StoredDictionary>, i64) = match scope {
         DictionaryScope::Platform => {
             let sql = format!(
-                "{PLATFORM_READ} WHERE ($1::text IS NULL OR strpos(lower(d.code), $1) > 0
+                "{PLATFORM_READ} WHERE d.deleted_at IS NULL AND ($1::text IS NULL OR strpos(lower(d.code), $1) > 0
                     OR strpos(lower(d.name), $1) > 0)
                     AND ($2::boolean IS NULL OR d.enabled = $2)
                     AND ($3::boolean IS NULL OR d.is_public = $3)
@@ -127,7 +127,7 @@ pub(crate) async fn list(
                 .await?;
             let total: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM console_platform_dictionaries d
-                 WHERE ($1::text IS NULL OR strpos(lower(d.code), $1) > 0
+                 WHERE d.deleted_at IS NULL AND ($1::text IS NULL OR strpos(lower(d.code), $1) > 0
                     OR strpos(lower(d.name), $1) > 0)
                     AND ($2::boolean IS NULL OR d.enabled = $2)
                     AND ($3::boolean IS NULL OR d.is_public = $3)",
@@ -143,7 +143,7 @@ pub(crate) async fn list(
             let sql = format!(
                 "{ORGANIZATION_READ} WHERE d.organization_id = $1
                     AND d.tenant_id = current_setting('keylo.tenant_id')
-                    AND ($2::text IS NULL OR strpos(lower(d.code), $2) > 0
+                    AND d.deleted_at IS NULL AND ($2::text IS NULL OR strpos(lower(d.code), $2) > 0
                         OR strpos(lower(d.name), $2) > 0)
                     AND ($3::boolean IS NULL OR d.enabled = $3)
                     AND ($4::boolean IS NULL OR d.is_public = $4)
@@ -161,7 +161,7 @@ pub(crate) async fn list(
             let total = sqlx::query_scalar(
                 "SELECT count(*) FROM console_organization_dictionaries d
                  WHERE d.organization_id = $1 AND d.tenant_id = current_setting('keylo.tenant_id')
-                    AND ($2::text IS NULL OR strpos(lower(d.code), $2) > 0
+                    AND d.deleted_at IS NULL AND ($2::text IS NULL OR strpos(lower(d.code), $2) > 0
                         OR strpos(lower(d.name), $2) > 0)
                     AND ($3::boolean IS NULL OR d.enabled = $3)
                     AND ($4::boolean IS NULL OR d.is_public = $4)",
@@ -249,7 +249,7 @@ pub(crate) async fn replace(
             let version = sqlx::query_scalar(
                 "UPDATE console_platform_dictionaries
                 SET name = $2, enabled = $3, is_public = $4, version = version + 1
-                WHERE code = $1 RETURNING version",
+                WHERE code = $1 AND deleted_at IS NULL RETURNING version",
             )
             .bind(&data.code)
             .bind(&data.name)
@@ -266,7 +266,8 @@ pub(crate) async fn replace(
         DictionaryScope::Organization(org) => {
             let version = sqlx::query_scalar("UPDATE console_organization_dictionaries
                 SET name = $3, enabled = $4, is_public = $5, version = version + 1
-                WHERE organization_id = $1 AND code = $2 AND tenant_id = current_setting('keylo.tenant_id') RETURNING version")
+                WHERE organization_id = $1 AND code = $2 AND tenant_id = current_setting('keylo.tenant_id')
+                    AND deleted_at IS NULL RETURNING version")
                 .bind(org).bind(&data.code).bind(&data.name).bind(data.enabled).bind(data.is_public).fetch_one(&mut **tx).await?;
             sqlx::query("DELETE FROM console_organization_dictionary_items WHERE organization_id = $1 AND code = $2
                 AND tenant_id = current_setting('keylo.tenant_id')")

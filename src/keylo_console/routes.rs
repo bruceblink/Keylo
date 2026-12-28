@@ -2,12 +2,12 @@
 
 use super::{
     announcement_routes, approval_routes, approval_workflow_routes, browser, dashboard,
-    dashboard_health, dashboard_insights, department_routes, dictionary_job_health,
-    dictionary_job_routes, dictionary_routes, file_routes, inbox_routes, installation,
-    invitation_accept_routes, invitation_routes, login_statistics, organization_receipt_routes,
-    organization_role_create_routes, organization_role_edit_routes, organization_role_read,
-    organization_role_routes, organization_role_status, organization_routes, parameter_routes,
-    personal_profile_routes, platform_account_routes,
+    dashboard_health, dashboard_insights, department_routes, dictionary_delete_routes,
+    dictionary_job_health, dictionary_job_routes, dictionary_routes, file_routes, inbox_routes,
+    installation, invitation_accept_routes, invitation_routes, login_statistics,
+    organization_receipt_routes, organization_role_create_routes, organization_role_edit_routes,
+    organization_role_read, organization_role_routes, organization_role_status,
+    organization_routes, parameter_routes, personal_profile_routes, platform_account_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench, workspace_tabs_routes,
 };
@@ -159,10 +159,12 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         PlatformDictionaryGet => on(filter, dictionary_routes::platform_get),
         PlatformDictionaryCreate => on(filter, dictionary_routes::platform_create),
         PlatformDictionaryReplace => on(filter, dictionary_routes::platform_replace),
+        PlatformDictionaryDelete => on(filter, dictionary_delete_routes::platform),
         OrganizationDictionaryList => on(filter, dictionary_routes::organization_list),
         OrganizationDictionaryGet => on(filter, dictionary_routes::organization_get),
         OrganizationDictionaryCreate => on(filter, dictionary_routes::organization_create),
         OrganizationDictionaryReplace => on(filter, dictionary_routes::organization_replace),
+        OrganizationDictionaryDelete => on(filter, dictionary_delete_routes::organization),
         PublicDictionaryGet => on(filter, dictionary_routes::public_get),
         PublishedOrganizationDictionaryGet => on(filter, dictionary_routes::published_get),
     }

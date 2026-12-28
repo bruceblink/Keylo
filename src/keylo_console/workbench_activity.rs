@@ -32,7 +32,11 @@ pub(super) fn allowed_actions(
         ),
     };
     if has(dictionary) {
-        actions.extend(["dictionary.create", "dictionary.replace"]);
+        actions.extend([
+            "dictionary.create",
+            "dictionary.replace",
+            "dictionary.delete",
+        ]);
     }
     if has(parameter) {
         actions.push("parameter.replace");

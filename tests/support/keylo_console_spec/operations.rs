@@ -404,6 +404,13 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
         "platform.dictionaries.write",
     ),
     (
+        "/platform/dictionaries/{code}",
+        "delete",
+        "deletePlatformDictionary",
+        "platform",
+        "platform.dictionaries.delete",
+    ),
+    (
         "/organizations/{organization_id}/dictionaries",
         "get",
         "listOrganizationDictionaries",
@@ -430,6 +437,13 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
         "replaceOrganizationDictionary",
         "organization",
         "organization.dictionaries.write",
+    ),
+    (
+        "/organizations/{organization_id}/dictionaries/{code}",
+        "delete",
+        "deleteOrganizationDictionary",
+        "organization",
+        "organization.dictionaries.delete",
     ),
     (
         "/public/dictionaries/{code}",

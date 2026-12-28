@@ -216,6 +216,8 @@ mod announcement_contract;
 mod approval_contract;
 #[path = "support/keylo_console_spec/dictionary_contract.rs"]
 mod dictionary_contract;
+#[path = "support/keylo_console_spec/dictionary_delete_contract.rs"]
+mod dictionary_delete_contract;
 #[path = "support/keylo_console_spec/file_contract.rs"]
 mod file_contract;
 #[path = "support/keylo_console_spec/invitation_contract.rs"]

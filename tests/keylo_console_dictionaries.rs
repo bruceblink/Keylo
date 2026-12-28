@@ -14,6 +14,8 @@ mod config;
 mod dashboard_insights;
 #[path = "support/keylo_console_database.rs"]
 mod database;
+#[path = "support/keylo_console_dictionary_delete.rs"]
+mod dictionary_delete;
 #[path = "support/real_keylo_console_dictionary_filter_fixture.rs"]
 mod dictionary_filter_fixture;
 #[path = "support/keylo_console_dictionary_filters.rs"]
@@ -49,6 +51,16 @@ async fn dictionary_filters_acceptance() -> Result<()> {
 fn app(config: Config, pool: &PgPool) -> Result<Router> {
     let state = AppState::new(config, Some(Arc::new(pool.clone())))?;
     Ok(keylo_console::routes().with_state(state))
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn dictionary_deletion_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let f = business::BusinessFixture::create(&admin, &runtime).await?;
+        dictionary_delete::check(&f, &admin, &runtime).await
+    })
+    .await
 }
 
 #[tokio::test]

@@ -303,6 +303,12 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformDictionaryReplace),
     },
     ProductRoute {
+        id: "deletePlatformDictionary",
+        path: "/api/v1/platform/dictionaries/{code}",
+        method: ProductMethod::Delete,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformDictionaryDelete),
+    },
+    ProductRoute {
         id: "listOrganizationDictionaries",
         path: "/api/v1/organizations/{organization_id}/dictionaries",
         method: ProductMethod::Get,
@@ -325,6 +331,12 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         path: "/api/v1/organizations/{organization_id}/dictionaries/{code}",
         method: ProductMethod::Put,
         boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationDictionaryReplace),
+    },
+    ProductRoute {
+        id: "deleteOrganizationDictionary",
+        path: "/api/v1/organizations/{organization_id}/dictionaries/{code}",
+        method: ProductMethod::Delete,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationDictionaryDelete),
     },
     ProductRoute {
         id: "getPublicDictionary",
