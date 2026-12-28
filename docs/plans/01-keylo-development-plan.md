@@ -19,6 +19,12 @@
 
 ## 2. 当前基线
 
+- 06.3 组织字典导出结果清理的 Keylo 验收提交为
+  [`97f05b773f9dde8f1e1d7831a9d68babac0cc52d`](https://github.com/bruceblink/Keylo/commit/97f05b773f9dde8f1e1d7831a9d68babac0cc52d)。
+  Console 配对提交为
+  [`b523a27ca46e58233cd931222df4ab0ecebce0ac`](https://github.com/bruceblink/Keylo-console/commit/b523a27ca46e58233cd931222df4ab0ecebce0ac)。
+  配对 OpenAPI 为 `1.10.0`，共 103 个操作。原始文件 SHA-256 为
+  `e7eae345b5eed7f260a85ba0954a85fcbd04c77c29578379240504819d201eb5`。
 - 06.3 平台和组织字典删除的 Keylo 验收提交为
   [`ee72f22f1cfb2c0edf688aa8b0b47fdc436b23fa`](https://github.com/bruceblink/Keylo/commit/ee72f22f1cfb2c0edf688aa8b0b47fdc436b23fa)。
   Console 配对提交为
@@ -578,7 +584,38 @@ Console 的 `check:static`、构建和严格 E2E 类型检查通过。静态检�
 回退前须停止相关写入，制定兼容处理方案并核查记录、审计和回执。保留已执行的迁移。
 代码回退不会自动恢复字典。
 
-下一步核对任务保留与清理规则、任务目录和新审批业务。禁止任意脚本执行。
+#### 06.3 组织字典导出结果清理
+
+本人通过 `DELETE /organizations/{organization_id}/jobs/{job_id}/result` 清理成功导出的
+CSV 正文。请求需要 `organization.dictionary_job_results.delete`、
+`organization.dictionaries.read` 和 `organization.dictionaries.export`，并通过 `If-Match`
+携带详情返回的强 `ETag`，同时提交操作 ID、来源和防伪令牌。需要时完成二次验证。
+请求不接受正文。缺少版本返回 428，版本变化返回 412，未成功的导出返回 409。
+其他主体、组织或导入任务返回 404。
+成功返回任务 `id` 和 UTC `result_deleted_at`。相同操作 ID 和原版本重放首次结果。
+使用最新版本再次清理或下载已清理的结果返回 410 `job_result_removed`。
+
+后端在同一事务中清空正文、记录 `job.result.delete` 审计并保存回执。回执读取和重放
+重新检查上述权限。任务状态、尝试数、创建和更新时间、导入文件引用及已有审计和回执保留。
+列表和详情在清理后返回删除时间。任务健康统计仍按原状态计数。迁移
+`20261228090000_add_console_dictionary_job_result_deletion.sql` 增加删除时间、状态检查和
+删除权限。内置组织管理员获得该权限。系统没有自动清理期限或批量删除功能。
+
+Rust 格式、严格 Clippy 和构建通过。库测试 512 通过、13 忽略，API 规格 79/79。
+Docker PostgreSQL 17.12 隔离库导出、导入和字典回归 9/9 通过。最终清理专项复验 1/1，
+覆盖二次验证、并发、审计失败回滚、权限撤销、历史数据和健康统计。
+
+Console 构建、静态检查和严格类型检查通过。单测 548/548，后台无头组件 152/152，
+模拟页面 E2E 153/153。真实无头安装和会话前置检查及清理专项通过。测试覆盖清理前 CSV、
+取消时不发送删除请求、清理后 410、列表和详情保留、重放及权限。复用的 5173 前端服务保留，
+2345 后端服务已关闭。隔离数据库、角色、容器、卷、网络和缓存前缀已清理。
+
+清空正文不会移除备份中已有的副本。结果未知时使用原操作 ID 查询回执或重试。
+代码回退不会恢复正文。旧版接口无法正常处理已清空的结果，回退前须停止相关写入并核查
+兼容性、审计和回执。保留已执行的迁移。需要恢复正文时须经授权从备份取回并核查状态。
+本轮未部署，生产环境尚未验收。
+
+下一步核对任务目录、保留与清理策略和新审批业务。禁止任意脚本执行。
 
 #### Keylo 纯后端与独立 Console 交付
 
