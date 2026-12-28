@@ -420,10 +420,10 @@ jobs:
         cargo test --locked
         cd ../spring-boot-oidc
         chmod +x gradlew
-        ./gradlew test --no-daemon
+        ./gradlew test --daemon
 
     - name: Validate Spring Boot resource server example
       run: |
         cd examples/spring-boot-resource-server
         chmod +x gradlew
-        ./gradlew test --no-daemon
+        ./gradlew test --daemon

@@ -97,21 +97,16 @@ export KEYLO_K1_TEST_PG_PORT="$pg_port"
 export KEYLO_K1_TEST_PG_PASSWORD="$pg_password"
 cargo test --locked "${profile[@]}" --test k1_redis_rate_baseline -- --ignored --test-threads=1 --nocapture | tee "$cid_dir/integration.log"
 grep -Fq 'test result: ok. 17 passed; 0 failed; 0 ignored;' "$cid_dir/integration.log"
-# OAuth transaction storage is crate-internal; exercise it in the lib test
-# binary on this same disposable server, and reject an empty test filter.
-cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth01_redis_insert_consume_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth01.log"
-grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth01.log"
-cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth02_redis_expiry_boundary_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth02.log"
-grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth02.log"
-cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth03_redis_proof_replay_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth03.log"
-grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth03.log"
-cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth04_redis_context_replay_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth04.log"
-grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth04.log"
-cargo test --locked "${profile[@]}" --lib routes::oauth::authorization_url_tests::k1_oauth05_redis_structural_query_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth05.log"
-grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth05.log"
-cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth06_redis_concurrent_consume_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth06.log"
-grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth06.log"
-cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth07_redis_commit_ack_loss_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth07.log"
-grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth07.log"
-cargo test --locked "${profile[@]}" --lib state::tests::k1_oauth08_redis_incompatible_record_baseline -- --ignored --exact --test-threads=1 --nocapture | tee "$cid_dir/oauth08.log"
-grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$cid_dir/oauth08.log"
+# Run the required tests in one lib binary invocation against the same services.
+oauth_tests=(
+    state::tests::k1_oauth01_redis_insert_consume_baseline
+    state::tests::k1_oauth02_redis_expiry_boundary_baseline
+    state::tests::k1_oauth03_redis_proof_replay_baseline
+    state::tests::k1_oauth04_redis_context_replay_baseline
+    routes::oauth::authorization_url_tests::k1_oauth05_redis_structural_query_baseline
+    state::tests::k1_oauth06_redis_concurrent_consume_baseline
+    state::tests::k1_oauth07_redis_commit_ack_loss_baseline
+    state::tests::k1_oauth08_redis_incompatible_record_baseline
+)
+cargo test --locked "${profile[@]}" --lib -- --ignored --exact --test-threads=1 --nocapture "${oauth_tests[@]}" | tee "$cid_dir/oauth.log"
+grep -Fq 'test result: ok. 8 passed; 0 failed; 0 ignored;' "$cid_dir/oauth.log"
