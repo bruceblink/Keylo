@@ -5,6 +5,7 @@ use super::{
     organization_pagination::{Page, PageResult},
 };
 use anyhow::Result;
+use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -13,6 +14,59 @@ use uuid::Uuid;
 const METADATA: &str = "id, name, media_type, size_bytes, status,
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS created_at";
 const SCOPE: &str = "tenant_id = current_setting('keylo.tenant_id') AND organization_id = $1";
+
+/// File content is immutable. Its scoped ID identifies the version.
+pub(super) fn etag(organization: &str, id: &str) -> String {
+    let bytes = serde_json::to_vec(&("file", organization, id)).expect("file identity serializes");
+    format!("\"{}\"", hex::encode(Sha256::digest(bytes)))
+}
+
+/// Lock the file before checking references. The foreign key also protects
+/// against concurrent inserts that do not use the organization write lock.
+pub(super) async fn lock(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: &str,
+    id: &str,
+) -> Result<bool> {
+    let query = format!("SELECT id FROM console_files WHERE {SCOPE} AND id = $2 FOR UPDATE");
+    let row: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+        .bind(organization)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(row.is_some())
+}
+
+pub(super) async fn referenced(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: &str,
+    id: &str,
+) -> Result<bool> {
+    let query = format!(
+        "SELECT EXISTS (SELECT 1 FROM console_dictionary_jobs WHERE {SCOPE} AND file_id = $2)"
+    );
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(query))
+        .bind(organization)
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?)
+}
+
+pub(super) async fn delete(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: &str,
+    id: &str,
+) -> Result<()> {
+    let query = format!("DELETE FROM console_files WHERE {SCOPE} AND id = $2");
+    let changed = sqlx::query(sqlx::AssertSqlSafe(query))
+        .bind(organization)
+        .bind(id)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    anyhow::ensure!(changed == 1, "locked file was not deleted");
+    Ok(())
+}
 
 pub(super) async fn list(
     tx: &mut Transaction<'_, Postgres>,

@@ -67,6 +67,12 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationFileGet),
     },
     ProductRoute {
+        id: "deleteOrganizationFile",
+        path: "/api/v1/organizations/{organization_id}/files/{file_id}",
+        method: ProductMethod::Delete,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationFileDelete),
+    },
+    ProductRoute {
         id: "downloadOrganizationFile",
         path: "/api/v1/organizations/{organization_id}/files/{file_id}/content",
         method: ProductMethod::Get,

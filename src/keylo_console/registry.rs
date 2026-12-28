@@ -94,6 +94,7 @@ pub enum BusinessBoundary {
     OrganizationFileList,
     OrganizationFileCreate,
     OrganizationFileGet,
+    OrganizationFileDelete,
     OrganizationFileDownload,
     PlatformWorkbench,
     OrganizationWorkbench,

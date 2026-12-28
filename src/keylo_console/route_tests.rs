@@ -161,6 +161,7 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "listOrganizationFiles"
             | "createOrganizationFile"
             | "getOrganizationFile"
+            | "deleteOrganizationFile"
             | "downloadOrganizationFile"
             | "acceptInvitation"
             | "listOrganizationMembers"

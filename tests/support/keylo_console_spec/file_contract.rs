@@ -26,6 +26,21 @@ fn file_operations_require_current_organization_permissions_and_bound_uploads() 
         assert!(parameters.contains(&name));
     }
     let download = &spec["paths"][format!("{base}/{{file_id}}/content")]["get"];
+    let detail = &spec["paths"][format!("{base}/{{file_id}}")];
+    assert!(
+        resolve(&spec, &detail["get"]["responses"]["200"])["headers"]
+            .get("ETag")
+            .is_some()
+    );
+    let delete = &detail["delete"];
+    assert_eq!(delete["operationId"], "deleteOrganizationFile");
+    assert_eq!(delete["x-required-permission"], "organization.files.delete");
+    assert!(delete.get("requestBody").is_none());
+    for status in [
+        "200", "400", "401", "403", "404", "409", "410", "412", "428", "429", "503",
+    ] {
+        assert!(delete["responses"].get(status).is_some(), "{status}");
+    }
     assert_eq!(
         download["x-required-permission"],
         "organization.files.download"
@@ -53,6 +68,7 @@ fn file_operations_require_current_organization_permissions_and_bound_uploads() 
         "organization.files.read",
         "organization.files.write",
         "organization.files.download",
+        "organization.files.delete",
     ] {
         assert!(role_permissions.contains(&json!(permission)));
     }

@@ -10,6 +10,8 @@ mod config;
 mod database;
 #[path = "support/keylo_console_file_cases.rs"]
 mod file_cases;
+#[path = "support/keylo_console_file_delete.rs"]
+mod file_delete;
 #[path = "support/keylo_console_file_mfa.rs"]
 mod file_mfa;
 #[path = "support/keylo_console_org_fixture.rs"]
@@ -46,6 +48,9 @@ async fn files_acceptance() -> Result<()> {
         file_cases::download_permission(&actors)
             .await
             .context("file download permission")?;
+        file_delete::check(&actors, &admin)
+            .await
+            .context("file deletion")?;
         file_cases::revocation(&actors)
             .await
             .context("file revocation")?;

@@ -32,6 +32,7 @@ pub mod dictionary_job_worker;
 mod dictionary_job_write;
 mod dictionary_routes;
 mod export_csv;
+mod file_delete;
 mod file_input;
 mod file_routes;
 mod file_store;

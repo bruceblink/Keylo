@@ -47,6 +47,7 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 | `GET /organizations/{organization_id}/files` | 按创建时间和 ID 倒序分页返回元数据。 |
 | `POST /organizations/{organization_id}/files` | 提交 `name`、`media_type` 和 `content_base64`，成功返回 201 和元数据。 |
 | `GET /organizations/{organization_id}/files/{file_id}` | 返回元数据，不返回文件正文。 |
+| `DELETE /organizations/{organization_id}/files/{file_id}` | 删除未被任务引用的文件。需要 `organization.files.delete`，不接受请求正文。 |
 | `GET /organizations/{organization_id}/files/{file_id}/content` | 返回 `application/octet-stream` 附件。响应禁止缓存和内容类型嗅探。 |
 
 仅接受 UTF-8 文本和 CSV。文件名最多 255 个 Unicode 字符和 255 个 UTF-8 字节。文件名不得含路径分隔符、控制字符或首尾空白。主干不能为空，扩展名 `.txt` 或 `.csv` 须分别匹配 `text/plain` 或 `text/csv`。扩展名不区分大小写。
@@ -54,6 +55,14 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 解码后的正文为 1 至 1048576 字节。文本允许 TAB、CR 和 LF，拒绝其它控制字符。CSV 字段和业务含义在导入时检查。JSON 请求最多 1468000 字节，超限返回 413 `payload_too_large`。请求类型错误返回 415 `unsupported_media_type`。
 
 上传须携带来源、防伪令牌和 `Idempotency-Key`。需要二次验证时返回 428。重试须使用原操作 ID 和正文。相同 ID 用于不同内容或文件名时返回 409 `idempotency_conflict`。后端在同一事务内写入文件、回执和 `file.create` 审计。审计和回执只包含文件标识或元数据，正文不进入审计和回执。结果未知时查询原操作 ID。
+
+文件详情返回强 `ETag`。文件内容不可修改，ETag 绑定组织和文件 ID。删除须携带
+原 `If-Match`、`Idempotency-Key`、来源和防伪令牌，并按要求完成二次验证。
+缺少版本返回 428 `version_required`，版本不匹配返回 412 `version_conflict`。
+任何状态的导入任务引用文件时返回 409 `file_in_use`。后端不返回任务标识。
+成功返回文件 ID 和 `deleted: true`。相同操作 ID 和版本重放首次结果。后端在同一
+事务内删除文件并保存 `file.delete` 审计和回执。回执查询重新检查删除权限。
+删除后详情和下载返回 404。系统不自动清理文件或任务。
 
 ## 组织公告发布审批
 

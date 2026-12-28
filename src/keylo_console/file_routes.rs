@@ -3,6 +3,7 @@
 use super::{
     business_request,
     business_write::{self, BusinessReadAccess, BusinessScope},
+    file_delete,
     file_input::FileInput,
     file_store,
     file_write::{self, FileCreate},
@@ -84,8 +85,68 @@ pub(super) async fn get(
         return routes::invalid(&id, Some("path"));
     }
     match file_store::get(&mut access.tx, &organization, &file).await {
-        Ok(Some(file)) => Json(file).into_response(),
+        Ok(Some(file)) => {
+            let etag = file_store::etag(&organization, &file.id);
+            let mut response = Json(file).into_response();
+            response.headers_mut().insert(
+                header::ETAG,
+                HeaderValue::from_str(&etag).expect("file ETag"),
+            );
+            response
+        }
         Ok(None) => super::organization_routes::not_found(&id),
+        Err(_) => routes::unavailable(&id),
+    }
+}
+
+/// Delete an unreferenced file without accepting a request body.
+pub(super) async fn delete(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    path: Result<Path<(String, String)>, PathRejection>,
+    RawQuery(query): RawQuery,
+    request: Request,
+) -> Response {
+    let Ok(Path((organization, file))) = path else {
+        return routes::invalid(&id, Some("path"));
+    };
+    let token = match business_write::browser_token(
+        &state,
+        &id,
+        request.headers(),
+        "organization.files.delete",
+    )
+    .await
+    {
+        Ok(token) => token,
+        Err(response) => return *response,
+    };
+    if !valid_file_id(&file) || query.as_deref().is_some_and(|q| !q.is_empty()) {
+        return routes::invalid(&id, Some("path"));
+    }
+    let headers = match business_request::write_headers(request.headers(), &id, true) {
+        Ok(headers) => headers,
+        Err(response) => return *response,
+    };
+    if !matches!(to_bytes(request.into_body(), 0).await, Ok(bytes) if bytes.is_empty()) {
+        return routes::invalid(&id, Some("body"));
+    }
+    let Some(pool) = state.db.as_deref() else {
+        return routes::unavailable(&id);
+    };
+    let input = file_delete::DeleteFile {
+        organization: &organization,
+        file: &file,
+        version: headers.version.as_deref().expect("required file ETag"),
+        operation: &headers.operation,
+        request_id: &id.0,
+        proof: headers.proof.as_deref(),
+    };
+    let binding = input.binding();
+    match file_delete::delete(pool, &token, &input, &binding).await {
+        Ok(decision) => {
+            business_request::decision_response(decision, &state, &id, &token, &binding).await
+        }
         Err(_) => routes::unavailable(&id),
     }
 }

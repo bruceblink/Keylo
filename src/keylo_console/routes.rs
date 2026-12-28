@@ -118,6 +118,7 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         OrganizationFileList => on(filter, file_routes::list),
         OrganizationFileCreate => on(filter, file_routes::create),
         OrganizationFileGet => on(filter, file_routes::get),
+        OrganizationFileDelete => on(filter, file_routes::delete),
         OrganizationFileDownload => on(filter, file_routes::download),
         PlatformWorkbench => on(filter, workbench::platform),
         OrganizationWorkbench => on(filter, workbench::organization),

@@ -461,6 +461,13 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         "/organizations/{organization_id}/files/{file_id}",
+        "delete",
+        "deleteOrganizationFile",
+        "organization",
+        "organization.files.delete",
+    ),
+    (
+        "/organizations/{organization_id}/files/{file_id}",
         "get",
         "getOrganizationFile",
         "organization",
