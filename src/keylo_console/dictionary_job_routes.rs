@@ -5,10 +5,10 @@ use super::{
     business_write::{self, BusinessReadAccess, BusinessScope},
     dictionary,
     dictionary_job_import::{self, ImportProblem},
+    dictionary_job_query::{self, Query},
     dictionary_job_store::{self, JobKind},
     dictionary_job_write::{self, CancelJob, CreateJob, JobDecision},
     file_routes::attachment,
-    organization_pagination::Page,
     organization_role_input::strong_version,
     routes::{self, RequestId},
 };
@@ -124,12 +124,24 @@ pub(super) async fn list(
     if kinds.is_empty() {
         return routes::forbidden(&id);
     }
-    let page = match Page::parse(query.as_deref()) {
-        Ok(page) => page,
+    let query = match Query::parse(query.as_deref()) {
+        Ok(query) => query,
         Err(field) => return routes::invalid(&id, Some(field)),
     };
-    match dictionary_job_store::list(&mut access.tx, &org, &access.session.user_id, page, &kinds)
-        .await
+    if !dictionary_job_query::kind_is_allowed(query.kind, &kinds) {
+        return routes::forbidden(&id);
+    }
+    match dictionary_job_store::list(
+        &mut access.tx,
+        &org,
+        &access.session.user_id,
+        query.page,
+        &kinds,
+        query.kind,
+        query.status,
+        query.q.as_deref(),
+    )
+    .await
     {
         Ok(jobs) => Json(jobs).into_response(),
         Err(_) => routes::unavailable(&id),

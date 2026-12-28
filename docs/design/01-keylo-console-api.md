@@ -22,13 +22,15 @@ Keylo 后端负责身份验证、授权、组织数据、审计和操作结果�
 
 | 请求 | 处理与结果 |
 | --- | --- |
-| `GET /organizations/{organization_id}/jobs` | 分页查询本人任务。 |
+| `GET /organizations/{organization_id}/jobs` | 按字典编码、任务类型和状态筛选并分页查询本人任务。所有筛选条件取交集，分页总数按筛选结果计算。 |
 | `POST /organizations/{organization_id}/jobs` | 提交 `kind` 和 `dictionary_code`，返回 202 和排队状态。 |
 | `GET /organizations/{organization_id}/jobs/{job_id}` | 查询任务的当前状态。 |
 | `POST /organizations/{organization_id}/jobs/{job_id}/cancellation` | 使用空 JSON 对象取消排队中的本人任务。 |
 | `GET /organizations/{organization_id}/jobs/{job_id}/result` | 下载成功任务的 CSV 附件。 |
 
 提交须携带组织字典详情返回的强 `If-Match`、`Idempotency-Key`、允许的来源和防伪令牌。缺少版本返回 428。版本变化返回 412，调用方须重新读取并确认。需要二次验证时，验证请求绑定字典、版本、主体和操作 ID。提交重放返回首次提交的结果。查询接口返回最新状态。
+
+任务列表的 `kind` 只接受 `dictionary_csv_export` 或 `dictionary_csv_import`，`status` 只接受 `queued`、`running`、`succeeded`、`failed` 或 `cancelled`。`q` 去除两端空白后，按字典编码做不区分 ASCII 大小写的字面子串匹配，长度为 1 至 48 个 ASCII 字母、数字或下划线。未知、重复或无效参数返回 400。未指定 `kind` 时只返回当前主体有对应权限的任务；指定无权类型返回 403。筛选同时作用于列表内容和分页总数，顺序仍按创建时间和任务 ID 倒序。
 
 取消须携带操作 ID、来源和防伪令牌。取消不接受 `If-Match`。仅排队任务可取消。处理中的任务和终态任务返回 409 `job_not_cancellable`。未成功的任务返回 409 `job_result_unavailable`。提交和取消的审计动作分别为 `job.create` 和 `job.cancel`。审计和回执不包含 CSV 正文。
 

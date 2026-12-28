@@ -111,26 +111,42 @@ pub(super) async fn list(
     actor: &str,
     page: Page,
     kinds: &[JobKind],
+    kind: Option<JobKind>,
+    status: Option<&str>,
+    q: Option<&str>,
 ) -> Result<PageResult<JobView>> {
     let query = format!(
         "SELECT {VIEW} FROM console_dictionary_jobs WHERE {OWNER} AND kind = ANY($3)
-         ORDER BY console_dictionary_jobs.created_at DESC, id DESC LIMIT $4 OFFSET $5"
+         AND ($4::text IS NULL OR kind = $4)
+         AND ($5::text IS NULL OR status = $5)
+         AND ($6::text IS NULL OR strpos(dictionary_code, $6) > 0)
+         ORDER BY console_dictionary_jobs.created_at DESC, id DESC LIMIT $7 OFFSET $8"
     );
     let kinds: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
     let items = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(org)
         .bind(actor)
         .bind(&kinds)
+        .bind(kind.map(JobKind::as_str))
+        .bind(status)
+        .bind(q)
         .bind(i64::from(page.size))
         .bind(page.offset())
         .fetch_all(&mut **tx)
         .await?;
-    let count =
-        format!("SELECT count(*) FROM console_dictionary_jobs WHERE {OWNER} AND kind = ANY($3)");
+    let count = format!(
+        "SELECT count(*) FROM console_dictionary_jobs WHERE {OWNER} AND kind = ANY($3)
+         AND ($4::text IS NULL OR kind = $4)
+         AND ($5::text IS NULL OR status = $5)
+         AND ($6::text IS NULL OR strpos(dictionary_code, $6) > 0)"
+    );
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
         .bind(org)
         .bind(actor)
         .bind(kinds)
+        .bind(kind.map(JobKind::as_str))
+        .bind(status)
+        .bind(q)
         .fetch_one(&mut **tx)
         .await?;
     Ok(PageResult {

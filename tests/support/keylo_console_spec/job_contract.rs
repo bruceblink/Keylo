@@ -7,6 +7,7 @@ fn job_routes_require_owner_scope_permissions_and_write_headers() {
     let paths = &spec["paths"];
     let base = "/organizations/{organization_id}/jobs";
     let create = &paths[base]["post"];
+    let list = &paths[base]["get"];
     let cancel = &paths[format!("{base}/{{job_id}}/cancellation")]["post"];
     let result = &paths[format!("{base}/{{job_id}}/result")]["get"];
     for operation in [
@@ -52,6 +53,36 @@ fn job_routes_require_owner_scope_permissions_and_write_headers() {
         result["x-additional-permissions"],
         json!(["organization.dictionaries.read"])
     );
+    let list_parameters: Vec<_> = list["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| resolve(&spec, parameter))
+        .collect();
+    let search = list_parameters
+        .iter()
+        .find(|parameter| parameter["name"] == "q")
+        .unwrap();
+    assert_eq!(search["in"], "query");
+    assert_eq!(search["schema"]["minLength"], 1);
+    assert_eq!(search["schema"]["maxLength"], 48);
+    for (name, expected) in [
+        (
+            "kind",
+            json!(["dictionary_csv_export", "dictionary_csv_import"]),
+        ),
+        (
+            "status",
+            json!(["queued", "running", "succeeded", "failed", "cancelled"]),
+        ),
+    ] {
+        let parameter = list_parameters
+            .iter()
+            .find(|parameter| parameter["name"] == name)
+            .unwrap();
+        assert_eq!(parameter["schema"]["enum"], expected);
+    }
+    assert!(list["responses"].get("400").is_some());
     assert_eq!(
         create["x-required-permissions-by-kind"]["dictionary_csv_import"],
         json!([
