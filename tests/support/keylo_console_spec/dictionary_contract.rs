@@ -2,6 +2,44 @@ use super::{matches_schema, resolve, specification};
 use serde_json::json;
 
 #[test]
+fn dictionary_lists_declare_search_and_state_filters() {
+    let spec = specification();
+    for path in [
+        "/platform/dictionaries",
+        "/organizations/{organization_id}/dictionaries",
+    ] {
+        let list = &spec["paths"][path]["get"];
+        let parameters: Vec<_> = list["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|parameter| resolve(&spec, parameter))
+            .collect();
+        let search = parameters
+            .iter()
+            .find(|parameter| parameter["name"] == "q")
+            .unwrap();
+        assert_eq!(search["schema"]["type"], "string");
+        assert_eq!(search["schema"]["minLength"], 1);
+        assert_eq!(search["schema"]["maxLength"], 80);
+        assert_eq!(search["schema"]["x-no-control-characters"], true);
+        assert_eq!(search["schema"]["x-trim-before-validation"], true);
+        for name in ["enabled", "is_public"] {
+            let parameter = parameters
+                .iter()
+                .find(|parameter| parameter["name"] == name)
+                .unwrap();
+            assert_eq!(parameter["schema"]["type"], "boolean");
+        }
+        assert!(list["responses"].get("400").is_some());
+        assert!(list["description"]
+            .as_str()
+            .unwrap()
+            .contains("分页总数按筛选结果计算"));
+    }
+}
+
+#[test]
 fn session_separates_platform_and_organization_permissions() {
     let spec = specification();
     for name in ["Session", "SelectedSession"] {

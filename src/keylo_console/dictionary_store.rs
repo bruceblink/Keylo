@@ -1,7 +1,10 @@
 //! SQL reads always include the organization key, in addition to database RLS.
 
-use super::input::{Dictionary, DictionaryItem};
-use super::DictionaryScope;
+use super::{
+    input::{Dictionary, DictionaryItem},
+    query::Query,
+    DictionaryScope,
+};
 use anyhow::Result;
 use sha2::{Digest, Sha256};
 use sqlx::{types::Json, FromRow, Postgres, Transaction};
@@ -100,37 +103,73 @@ pub(crate) async fn load(
 pub(crate) async fn list(
     tx: &mut Transaction<'_, Postgres>,
     scope: DictionaryScope<'_>,
-    page: crate::keylo_console::organization_pagination::Page,
+    query: Query,
 ) -> Result<crate::keylo_console::organization_pagination::PageResult<Dictionary>> {
-    let limit = i64::from(page.size);
-    let offset = page.offset();
+    let limit = i64::from(query.page.size);
+    let offset = query.page.offset();
+    let search = query.q.as_deref();
     let (rows, total): (Vec<StoredDictionary>, i64) = match scope {
         DictionaryScope::Platform => {
-            let sql = format!("{PLATFORM_READ} ORDER BY d.code LIMIT $1 OFFSET $2");
+            let sql = format!(
+                "{PLATFORM_READ} WHERE ($1::text IS NULL OR strpos(lower(d.code), $1) > 0
+                    OR strpos(lower(d.name), $1) > 0)
+                    AND ($2::boolean IS NULL OR d.enabled = $2)
+                    AND ($3::boolean IS NULL OR d.is_public = $3)
+                    ORDER BY d.code LIMIT $4 OFFSET $5"
+            );
             let rows = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .bind(search)
+                .bind(query.enabled)
+                .bind(query.is_public)
                 .bind(limit)
                 .bind(offset)
                 .fetch_all(&mut **tx)
                 .await?;
-            let total = sqlx::query_scalar("SELECT count(*) FROM console_platform_dictionaries")
-                .fetch_one(&mut **tx)
-                .await?;
+            let total: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM console_platform_dictionaries d
+                 WHERE ($1::text IS NULL OR strpos(lower(d.code), $1) > 0
+                    OR strpos(lower(d.name), $1) > 0)
+                    AND ($2::boolean IS NULL OR d.enabled = $2)
+                    AND ($3::boolean IS NULL OR d.is_public = $3)",
+            )
+            .bind(search)
+            .bind(query.enabled)
+            .bind(query.is_public)
+            .fetch_one(&mut **tx)
+            .await?;
             (rows, total)
         }
         DictionaryScope::Organization(org) => {
-            let sql = format!("{ORGANIZATION_READ} WHERE d.organization_id = $1
-                AND d.tenant_id = current_setting('keylo.tenant_id') ORDER BY d.code LIMIT $2 OFFSET $3");
+            let sql = format!(
+                "{ORGANIZATION_READ} WHERE d.organization_id = $1
+                    AND d.tenant_id = current_setting('keylo.tenant_id')
+                    AND ($2::text IS NULL OR strpos(lower(d.code), $2) > 0
+                        OR strpos(lower(d.name), $2) > 0)
+                    AND ($3::boolean IS NULL OR d.enabled = $3)
+                    AND ($4::boolean IS NULL OR d.is_public = $4)
+                    ORDER BY d.code LIMIT $5 OFFSET $6"
+            );
             let rows = sqlx::query_as(sqlx::AssertSqlSafe(sql))
                 .bind(org)
+                .bind(search)
+                .bind(query.enabled)
+                .bind(query.is_public)
                 .bind(limit)
                 .bind(offset)
                 .fetch_all(&mut **tx)
                 .await?;
             let total = sqlx::query_scalar(
-                "SELECT count(*) FROM console_organization_dictionaries
-                WHERE organization_id = $1 AND tenant_id = current_setting('keylo.tenant_id')",
+                "SELECT count(*) FROM console_organization_dictionaries d
+                 WHERE d.organization_id = $1 AND d.tenant_id = current_setting('keylo.tenant_id')
+                    AND ($2::text IS NULL OR strpos(lower(d.code), $2) > 0
+                        OR strpos(lower(d.name), $2) > 0)
+                    AND ($3::boolean IS NULL OR d.enabled = $3)
+                    AND ($4::boolean IS NULL OR d.is_public = $4)",
             )
             .bind(org)
+            .bind(search)
+            .bind(query.enabled)
+            .bind(query.is_public)
             .fetch_one(&mut **tx)
             .await?;
             (rows, total)
@@ -141,7 +180,7 @@ pub(crate) async fn list(
             .into_iter()
             .map(StoredDictionary::into_dictionary)
             .collect(),
-        pagination: page.pagination(total as u64),
+        pagination: query.page.pagination(total as u64),
     })
 }
 

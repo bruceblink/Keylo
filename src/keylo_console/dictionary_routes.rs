@@ -2,8 +2,7 @@
 
 use super::{
     browser, business_request, business_write,
-    dictionary::{self, ChangeInput, Dictionary, DictionaryScope},
-    organization_pagination::Page,
+    dictionary::{self, ChangeInput, Dictionary, DictionaryScope, Query},
     routes::{self, RequestId},
 };
 use crate::{db, state::AppState};
@@ -65,11 +64,11 @@ async fn list(
         Ok(access) => access,
         Err(response) => return *response,
     };
-    let page = match Page::parse(query.as_deref()) {
-        Ok(page) => page,
+    let query = match Query::parse(query.as_deref()) {
+        Ok(query) => query,
         Err(field) => return routes::invalid(&id, Some(field)),
     };
-    match dictionary::list(&mut access.tx, scope, page).await {
+    match dictionary::list(&mut access.tx, scope, query).await {
         Ok(result) => Json(result).into_response(),
         Err(_) => unavailable(&id),
     }

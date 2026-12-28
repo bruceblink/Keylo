@@ -214,7 +214,7 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 | 请求 | 权限和结果 |
 | --- | --- |
 | `GET /platform/audit-events` | 需要 `platform.audit.read`。只返回平台事件，分页和筛选与组织审计相同。平台事件不含 `organization_id`。 |
-| `GET /platform/dictionaries` 和 `GET /platform/dictionaries/{code}` | 需要 `platform.dictionaries.read`。列表按 `code` 稳定排序。详情返回完整管理数据和强 `ETag`。 |
+| `GET /platform/dictionaries` 和 `GET /platform/dictionaries/{code}` | 需要 `platform.dictionaries.read`。列表可按 code 或名称搜索，并按启用和公开状态筛选；筛选条件取交集，分页总数只统计匹配项。按 `code` 稳定排序。详情返回完整管理数据和强 `ETag`。 |
 | `POST /platform/dictionaries` 和 `PUT /platform/dictionaries/{code}` | 需要 `platform.dictionaries.write`。创建返回 201，替换返回 200。两者返回完整管理详情和强 `ETag`。 |
 | `GET /organizations/{organization_id}/dictionaries` 和 `GET /organizations/{organization_id}/dictionaries/{code}` | 需要 `organization.dictionaries.read`。组织必须是会话当前选中的有效组织。列表和详情格式与平台相同。 |
 | `POST /organizations/{organization_id}/dictionaries` 和 `PUT /organizations/{organization_id}/dictionaries/{code}` | 需要 `organization.dictionaries.write`。只修改当前组织的数据。成功响应与平台写入相同。 |
@@ -222,6 +222,8 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 | `GET /organizations/{organization_id}/published-dictionaries/{code}` | 只允许当前选中组织的有效成员读取已启用且公开的字典和项。不要求字典管理权限。 |
 
 管理数据包含 `code`、`name`、`enabled`、`is_public` 和有序 `items`。每项仅包含 `value`、`label`、`enabled` 和 `is_public`。公开响应仅包含 `code`、`name` 和 `items`，每项仅包含 `value` 和 `label`。公开响应保留原项顺序。字典不存在或不可见时返回 404。
+
+平台和组织字典列表接受可选 `q`、`enabled` 和 `is_public`。`q` 去首尾空白后按字典 code 或名称进行不区分大小写的字面子串搜索，长度为 1 至 80 个字符，不允许控制字符。状态参数接受原生布尔值。筛选条件取交集；分页总数和结果使用相同条件。列表按 code 稳定排序。重复、未知或无效参数返回 400。
 
 创建和替换提交完整管理数据，原请求体最多 16 KiB。后端拒绝未知字段。`code` 匹配 `^[a-z][a-z0-9_]{0,47}$`，创建后不可修改。替换时正文 `code` 必须与路径一致。`name` 和 `label` 为 1 至 80 个字符，`value` 为 1 至 64 个字符。三者不得为空，不得含首尾空白或控制字符。最多 100 项，同一字典内的 `value` 必须唯一。
 

@@ -131,17 +131,8 @@ pub(super) async fn list(
     if !dictionary_job_query::kind_is_allowed(query.kind, &kinds) {
         return routes::forbidden(&id);
     }
-    match dictionary_job_store::list(
-        &mut access.tx,
-        &org,
-        &access.session.user_id,
-        query.page,
-        &kinds,
-        query.kind,
-        query.status,
-        query.q.as_deref(),
-    )
-    .await
+    match dictionary_job_store::list(&mut access.tx, &org, &access.session.user_id, &kinds, query)
+        .await
     {
         Ok(jobs) => Json(jobs).into_response(),
         Err(_) => routes::unavailable(&id),

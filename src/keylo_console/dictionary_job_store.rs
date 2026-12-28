@@ -1,6 +1,6 @@
 //! Store owner-scoped dictionary jobs. Export bytes are returned only on download.
 
-use super::organization_pagination::{Page, PageResult};
+use super::{dictionary_job_query::Query, organization_pagination::PageResult};
 use anyhow::Result;
 use serde::Serialize;
 use sqlx::{Postgres, Transaction};
@@ -109,11 +109,8 @@ pub(super) async fn list(
     tx: &mut Transaction<'_, Postgres>,
     org: &str,
     actor: &str,
-    page: Page,
     kinds: &[JobKind],
-    kind: Option<JobKind>,
-    status: Option<&str>,
-    q: Option<&str>,
+    filters: Query,
 ) -> Result<PageResult<JobView>> {
     let query = format!(
         "SELECT {VIEW} FROM console_dictionary_jobs WHERE {OWNER} AND kind = ANY($3)
@@ -127,11 +124,11 @@ pub(super) async fn list(
         .bind(org)
         .bind(actor)
         .bind(&kinds)
-        .bind(kind.map(JobKind::as_str))
-        .bind(status)
-        .bind(q)
-        .bind(i64::from(page.size))
-        .bind(page.offset())
+        .bind(filters.kind.map(JobKind::as_str))
+        .bind(filters.status)
+        .bind(filters.q.as_deref())
+        .bind(i64::from(filters.page.size))
+        .bind(filters.page.offset())
         .fetch_all(&mut **tx)
         .await?;
     let count = format!(
@@ -144,14 +141,14 @@ pub(super) async fn list(
         .bind(org)
         .bind(actor)
         .bind(kinds)
-        .bind(kind.map(JobKind::as_str))
-        .bind(status)
-        .bind(q)
+        .bind(filters.kind.map(JobKind::as_str))
+        .bind(filters.status)
+        .bind(filters.q.as_deref())
         .fetch_one(&mut **tx)
         .await?;
     Ok(PageResult {
         items,
-        pagination: page.pagination(total as u64),
+        pagination: filters.page.pagination(total as u64),
     })
 }
 
