@@ -91,6 +91,7 @@ pub enum BusinessBoundary {
     OrganizationJobGet,
     OrganizationJobCancel,
     OrganizationJobResult,
+    OrganizationJobResultDelete,
     OrganizationFileList,
     OrganizationFileCreate,
     OrganizationFileGet,

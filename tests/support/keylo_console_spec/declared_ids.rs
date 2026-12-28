@@ -88,6 +88,7 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "getOrganizationJob",
     "cancelOrganizationJob",
     "downloadOrganizationJobResult",
+    "deleteOrganizationJobResult",
     "previewOrganizationDictionaryImport",
     "getAnnouncementApprovalWorkflow",
     "replaceAnnouncementApprovalDraft",

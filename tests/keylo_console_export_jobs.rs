@@ -18,6 +18,8 @@ mod jobs;
 mod lifecycle;
 #[path = "support/keylo_console_export_recovery.rs"]
 mod recovery;
+#[path = "support/keylo_console_job_result_delete.rs"]
+mod result_deletion;
 #[path = "support/keylo_console_export_security.rs"]
 mod security;
 
@@ -52,6 +54,23 @@ async fn export_jobs_acceptance() -> Result<()> {
             .await
             .context("export worker recovery")?;
         Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn dictionary_job_result_deletion_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = business::BusinessFixture::create(&admin, &runtime)
+            .await
+            .context("prepare cleanup actors")?;
+        result_deletion::lifecycle(&fixture, &admin, &runtime)
+            .await
+            .context("cleanup lifecycle")?;
+        result_deletion::step_up(&fixture, &runtime)
+            .await
+            .context("cleanup step-up")
     })
     .await
 }

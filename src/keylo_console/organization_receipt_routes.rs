@@ -126,6 +126,16 @@ pub(super) async fn operation(
     {
         return routes::forbidden(&id);
     }
+    if location.permission == "organization.dictionary_job_results.delete"
+        && ![
+            "organization.dictionaries.read",
+            "organization.dictionaries.export",
+        ]
+        .iter()
+        .all(|permission| access.permissions.iter().any(|p| p == permission))
+    {
+        return routes::forbidden(&id);
+    }
     match operations::read(
         &mut access.tx,
         &operation_id,

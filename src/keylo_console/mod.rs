@@ -28,6 +28,7 @@ mod dictionary_job_claim;
 mod dictionary_job_health;
 mod dictionary_job_import;
 mod dictionary_job_query;
+mod dictionary_job_result_delete;
 mod dictionary_job_routes;
 mod dictionary_job_store;
 pub mod dictionary_job_worker;

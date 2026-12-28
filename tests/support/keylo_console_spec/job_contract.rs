@@ -2,6 +2,86 @@ use super::{matches_schema, resolve, specification};
 use serde_json::json;
 
 #[test]
+fn deleting_a_job_result_requires_owner_permissions_and_a_version() {
+    let spec = specification();
+    let base = "/organizations/{organization_id}/jobs/{job_id}";
+    let detail = &spec["paths"][base]["get"];
+    let detail_response = resolve(&spec, &detail["responses"]["200"]);
+    assert_eq!(detail_response["headers"]["ETag"]["required"], true);
+    assert_eq!(
+        detail_response["headers"]["ETag"]["schema"]["pattern"],
+        r#"^"[0-9a-f]{64}"$"#
+    );
+    let result = &spec["paths"][format!("{base}/result")];
+    let delete = &result["delete"];
+    assert_eq!(delete["operationId"], "deleteOrganizationJobResult");
+    assert_eq!(delete["x-access-scope"], "organization");
+    assert_eq!(
+        delete["x-required-permission"],
+        "organization.dictionary_job_results.delete"
+    );
+    assert_eq!(
+        delete["x-additional-permissions"],
+        json!([
+            "organization.dictionaries.export",
+            "organization.dictionaries.read"
+        ])
+    );
+    assert!(delete.get("requestBody").is_none());
+    let headers: Vec<_> = delete["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| resolve(&spec, parameter)["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        headers,
+        ["Origin", "Idempotency-Key", "If-Match", "X-Step-Up-Proof"]
+    );
+    for status in [
+        "200", "400", "401", "403", "404", "409", "410", "412", "428", "429", "503",
+    ] {
+        assert!(delete["responses"].get(status).is_some(), "{status}");
+    }
+    let removed = resolve(&spec, &result["get"]["responses"]["410"]);
+    assert_eq!(
+        removed["content"]["application/json"]["example"]["code"],
+        "job_result_removed"
+    );
+    assert_eq!(
+        delete["responses"]["410"],
+        result["get"]["responses"]["410"]
+    );
+    let response = resolve(&spec, &delete["responses"]["200"]);
+    let schema = &response["content"]["application/json"]["schema"];
+    let receipt = json!({"id":"00000000-0000-4000-8000-000000000001","result_deleted_at":"2026-12-26T12:00:00Z"});
+    assert!(matches_schema(&spec, schema, &receipt));
+    let mut leaked = receipt;
+    leaked["content"] = json!("CSV");
+    assert!(!matches_schema(&spec, schema, &leaked));
+    let job = &spec["components"]["schemas"]["OrganizationJob"];
+    assert_eq!(
+        job["properties"]["result_deleted_at"]["$ref"],
+        "#/components/schemas/UtcTimestamp"
+    );
+    assert!(!job["required"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("result_deleted_at")));
+    assert!(job["allOf"].as_array().unwrap().iter().any(|rule| {
+        rule["if"]["required"] == json!(["result_deleted_at"])
+            && rule["then"]["properties"]["kind"]["const"] == "dictionary_csv_export"
+            && rule["then"]["properties"]["status"]["const"] == "succeeded"
+    }));
+    for name in ["OrganizationPermission", "DelegableOrganizationPermission"] {
+        let permissions = spec["components"]["schemas"][name]["enum"]
+            .as_array()
+            .unwrap();
+        assert!(permissions.contains(&json!("organization.dictionary_job_results.delete")));
+    }
+}
+
+#[test]
 fn job_routes_require_owner_scope_permissions_and_write_headers() {
     let spec = specification();
     let paths = &spec["paths"];

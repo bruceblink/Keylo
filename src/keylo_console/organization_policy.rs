@@ -18,6 +18,7 @@ pub(super) const PRODUCT_PERMISSIONS: &[&str] = &[
     "organization.audit.read",
     "organization.login_statistics.read",
     "organization.dictionary_job_statistics.read",
+    "organization.dictionary_job_results.delete",
     "organization.dictionaries.read",
     "organization.dictionaries.write",
     "organization.dictionaries.delete",

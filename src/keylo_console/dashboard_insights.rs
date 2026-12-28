@@ -53,6 +53,7 @@ const MODULE: &str = "CASE action
     WHEN 'invitation.create' THEN 'invitations'
     WHEN 'job.create' THEN 'jobs'
     WHEN 'job.cancel' THEN 'jobs'
+    WHEN 'job.result.delete' THEN 'jobs'
     WHEN 'member.roles.replace' THEN 'members'
     WHEN 'role.create' THEN 'members'
     WHEN 'role.replace' THEN 'members'

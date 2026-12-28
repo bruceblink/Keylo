@@ -3,10 +3,12 @@
 use super::{dictionary_job_query::Query, organization_pagination::PageResult};
 use anyhow::Result;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 
 const VIEW: &str =
     "id, kind, dictionary_code, status, attempt_count, error_code, file_id, applied_version,
+    to_char(result_deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS result_deleted_at,
     to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS created_at,
     to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS updated_at";
 const OWNER: &str = "tenant_id = current_setting('keylo.tenant_id')
@@ -48,8 +50,17 @@ pub(super) struct JobView {
     pub file_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub applied_version: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result_deleted_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+/// Bind the representation to the owner and all visible state, including removal.
+pub(super) fn etag(org: &str, actor: &str, job: &JobView) -> String {
+    let bytes = serde_json::to_vec(&("dictionary-job", org, actor, job))
+        .expect("dictionary job view serializes");
+    format!("\"{}\"", hex::encode(Sha256::digest(bytes)))
 }
 
 pub(super) struct NewJob<'a> {
@@ -177,7 +188,7 @@ pub(super) async fn cancel(
 struct JobContent {
     #[sqlx(flatten)]
     view: JobView,
-    content: Vec<u8>,
+    content: Option<Vec<u8>>,
 }
 
 pub(super) async fn content(
@@ -185,10 +196,10 @@ pub(super) async fn content(
     org: &str,
     actor: &str,
     id: &str,
-) -> Result<Option<(JobView, Vec<u8>)>> {
+) -> Result<Option<(JobView, Option<Vec<u8>>)>> {
     let query = format!(
         "SELECT {VIEW}, content FROM console_dictionary_jobs
-         WHERE {OWNER} AND id = $3 AND kind = 'dictionary_csv_export' AND status = 'succeeded'"
+         WHERE {OWNER} AND id = $3 AND kind = 'dictionary_csv_export'"
     );
     let row: Option<JobContent> = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(org)
@@ -197,4 +208,43 @@ pub(super) async fn content(
         .fetch_optional(&mut **tx)
         .await?;
     Ok(row.map(|file| (file.view, file.content)))
+}
+
+/// Lock only the current actor's export before checking its version and state.
+pub(super) async fn lock_export(
+    tx: &mut Transaction<'_, Postgres>,
+    org: &str,
+    actor: &str,
+    id: &str,
+) -> Result<Option<JobView>> {
+    let query = format!(
+        "SELECT {VIEW} FROM console_dictionary_jobs WHERE {OWNER} AND id = $3
+         AND kind = 'dictionary_csv_export' FOR UPDATE"
+    );
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(org)
+        .bind(actor)
+        .bind(id)
+        .fetch_optional(&mut **tx)
+        .await?)
+}
+
+/// Remove only CSV bytes; retain the original job outcome and timestamps.
+pub(super) async fn remove_result(
+    tx: &mut Transaction<'_, Postgres>,
+    org: &str,
+    actor: &str,
+    id: &str,
+) -> Result<JobView> {
+    let query = format!(
+        "UPDATE console_dictionary_jobs SET content = NULL, result_deleted_at = clock_timestamp()
+         WHERE {OWNER} AND id = $3 AND kind = 'dictionary_csv_export' AND status = 'succeeded'
+           AND content IS NOT NULL AND result_deleted_at IS NULL RETURNING {VIEW}"
+    );
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
+        .bind(org)
+        .bind(actor)
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?)
 }

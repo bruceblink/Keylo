@@ -6,6 +6,7 @@ use super::{
     dictionary,
     dictionary_job_import::{self, ImportProblem},
     dictionary_job_query::{self, Query},
+    dictionary_job_result_delete,
     dictionary_job_store::{self, JobKind},
     dictionary_job_write::{self, CancelJob, CreateJob, JobDecision},
     file_routes::attachment,
@@ -17,7 +18,7 @@ use axum::{
     extract::{
         rejection::JsonRejection, rejection::PathRejection, Extension, Path, RawQuery, State,
     },
-    http::{HeaderMap, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
@@ -52,7 +53,7 @@ struct PreviewInput {
     dictionary_code: String,
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     Uuid::parse_str(id).is_ok_and(|uuid| uuid.hyphenated().to_string() == id)
 }
 
@@ -163,7 +164,15 @@ pub(super) async fn get(
     match dictionary_job_store::get(&mut access.tx, &org, &access.session.user_id, &job, &kinds)
         .await
     {
-        Ok(Some(job)) => Json(job).into_response(),
+        Ok(Some(job)) => {
+            let etag = dictionary_job_store::etag(&org, &access.session.user_id, &job);
+            let mut response = Json(job).into_response();
+            response.headers_mut().insert(
+                header::ETAG,
+                HeaderValue::from_str(&etag).expect("job ETag"),
+            );
+            response
+        }
         Ok(None) => super::organization_routes::not_found(&id),
         Err(_) => routes::unavailable(&id),
     }
@@ -190,27 +199,19 @@ pub(super) async fn result(
         return routes::invalid(&id, Some("path"));
     }
     match dictionary_job_store::content(&mut access.tx, &org, &access.session.user_id, &job).await {
-        Ok(Some((job, content))) => {
+        Ok(Some((job, _))) if job.result_deleted_at.is_some() => {
+            dictionary_job_result_delete::removed(&id)
+        }
+        Ok(Some((job, Some(content)))) => {
             attachment(&format!("dictionary-{}.csv", job.dictionary_code), content)
         }
-        Ok(None) => match dictionary_job_store::get(
-            &mut access.tx,
-            &org,
-            &access.session.user_id,
-            &job,
-            &[JobKind::Export],
-        )
-        .await
-        {
-            Ok(Some(_)) => routes::error(
-                &id,
-                StatusCode::CONFLICT,
-                "job_result_unavailable",
-                "任务结果尚不可用。",
-            ),
-            Ok(None) => super::organization_routes::not_found(&id),
-            Err(_) => routes::unavailable(&id),
-        },
+        Ok(Some(_)) => routes::error(
+            &id,
+            StatusCode::CONFLICT,
+            "job_result_unavailable",
+            "任务结果尚不可用。",
+        ),
+        Ok(None) => super::organization_routes::not_found(&id),
         Err(_) => routes::unavailable(&id),
     }
 }

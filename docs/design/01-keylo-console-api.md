@@ -34,6 +34,21 @@ Keylo 后端负责身份验证、授权、组织数据、审计和操作结果�
 
 取消须携带操作 ID、来源和防伪令牌。取消不接受 `If-Match`。仅排队任务可取消。处理中的任务和终态任务返回 409 `job_not_cancellable`。未成功的任务返回 409 `job_result_unavailable`。提交和取消的审计动作分别为 `job.create` 和 `job.cancel`。审计和回执不包含 CSV 正文。
 
+任务详情返回绑定组织、提交者和当前任务信息的强 `ETag`。本人可通过
+`DELETE /organizations/{organization_id}/jobs/{job_id}/result` 删除已成功导出的 CSV 正文。
+此操作需要 `organization.dictionary_job_results.delete`、`organization.dictionaries.read`
+和 `organization.dictionaries.export`。内置组织管理员默认获得删除权限。接口不接受正文或查询参数。
+请求须携带详情返回的 `If-Match`、`Idempotency-Key`、允许的来源和防伪令牌，并按要求完成二次验证。
+缺少版本返回 428，版本变化返回 412 `version_conflict`。其他主体、组织或导入任务返回 404。
+未成功的导出返回 409 `job_result_unavailable`。删除成功返回任务 `id` 和 UTC
+`result_deleted_at`。同一操作 ID 和原版本重放首次结果。使用最新版本再次删除或下载已删除的
+结果返回 410 `job_result_removed`。
+
+删除只清空导出正文并记录删除时间。任务状态、尝试数、创建和更新时间、导入文件引用及已有审计和
+回执保留。任务列表和详情仅在正文已删除时返回 `result_deleted_at`。后端在同一事务中保存
+`job.result.delete` 审计和回执。回执读取与操作重放均重新检查上述权限。任务健康统计仍按原状态计数。
+系统没有自动清理期限或批量删除。数据库备份可能仍包含删除前的正文，备份按独立的保留规则处理。
+
 后台任务保存提交时的字典版本。执行前重新检查账号、组织和权限。版本变化时任务失败并返回 `source_changed`。权限撤销时返回 `permission_denied`。处理超时后可重新领取。三次处理机会用尽时返回 `attempts_exhausted`。
 
 CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_code,dictionary_name,dictionary_enabled,dictionary_public,position,value,label,enabled,is_public`。项从 1 开始编号并保留原顺序。无字典项时输出一行字典元数据。所有文本列都用双引号包裹，内部双引号加倍。文本以 `text:` 开头，或去除前导空白后以 `= + - @ ＝ ＋ － ＠` 之一开头时，导出值前增加一层 `text:`。读取该格式时可去掉一层前缀以恢复原值。数据库中的原值保持不变。该格式用于减少电子表格将文本当成公式的风险。详见 [OWASP CSV Injection](https://community.owasp.org/attacks/CSV_Injection)。

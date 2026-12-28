@@ -530,6 +530,13 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
         "organization.dictionaries.export",
     ),
     (
+        "/organizations/{organization_id}/jobs/{job_id}/result",
+        "delete",
+        "deleteOrganizationJobResult",
+        "organization",
+        "organization.dictionary_job_results.delete",
+    ),
+    (
         "/organizations/{organization_id}/jobs/import-preview",
         "post",
         "previewOrganizationDictionaryImport",

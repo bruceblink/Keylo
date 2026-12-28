@@ -158,6 +158,7 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "getOrganizationJob"
             | "cancelOrganizationJob"
             | "downloadOrganizationJobResult"
+            | "deleteOrganizationJobResult"
             | "listOrganizationFiles"
             | "createOrganizationFile"
             | "getOrganizationFile"
