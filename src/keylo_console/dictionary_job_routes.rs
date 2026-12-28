@@ -135,11 +135,8 @@ pub(super) async fn list(
         &mut access.tx,
         &org,
         &access.session.user_id,
-        query.page,
         &kinds,
-        query.kind,
-        query.status,
-        query.q.as_deref(),
+        &query,
     )
     .await
     {
