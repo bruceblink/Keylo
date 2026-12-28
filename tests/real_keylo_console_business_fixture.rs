@@ -12,6 +12,8 @@ use sqlx::{PgPool, Postgres, Transaction};
 use url::Url;
 use uuid::Uuid;
 
+#[path = "support/real_keylo_console_dictionary_filter_fixture.rs"]
+mod dictionary_filter_fixture;
 #[path = "support/real_keylo_console_dictionary_health_fixture.rs"]
 mod dictionary_health_fixture;
 #[path = "support/real_keylo_console_owned_role_fixture.rs"]
@@ -433,6 +435,15 @@ async fn prepare() -> Result<()> {
     let audit_reader = audit_reader_opt_in()?;
     let login_reader = login_reader_opt_in()?;
     let dictionary_health_reader = dictionary_health_reader_opt_in()?;
+    let dictionary_filters = match std::env::var_os("KEYLO_E2E_DICTIONARY_FILTER_SEED") {
+        None => false,
+        Some(value) if value == "1" => true,
+        _ => {
+            return Err(anyhow!(
+                "KEYLO_E2E_DICTIONARY_FILTER_SEED must be unset or 1"
+            ))
+        }
+    };
     let member_health_reader = member_health_reader_opt_in()?;
     ensure!(
         usize::from(audit_reader)
@@ -484,6 +495,10 @@ async fn prepare() -> Result<()> {
         .map_err(|_| anyhow!("cannot acquire fixture lock"))?;
     let installed = installed_account(&mut lock, &username).await?;
     create_actors(&pool, &installed, &actors, &encrypted, platform_audit).await?;
+    if dictionary_filters {
+        dictionary_filter_fixture::seed(&pool, &installed.organization, &installed.principal)
+            .await?;
+    }
     if audit_reader {
         enable_member_reader(&pool, ORG_AUDIT_READ).await?;
     }

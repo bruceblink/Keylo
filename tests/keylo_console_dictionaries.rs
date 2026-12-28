@@ -14,6 +14,10 @@ mod config;
 mod dashboard_insights;
 #[path = "support/keylo_console_database.rs"]
 mod database;
+#[path = "support/real_keylo_console_dictionary_filter_fixture.rs"]
+mod dictionary_filter_fixture;
+#[path = "support/keylo_console_dictionary_filters.rs"]
+mod dictionary_filters;
 #[path = "support/keylo_console_dictionary_http.rs"]
 mod dictionary_http;
 #[path = "support/keylo_console_org_fixture.rs"]
@@ -30,6 +34,17 @@ use axum::Router;
 use keylo::{config::Config, keylo_console, state::AppState};
 use sqlx::PgPool;
 use std::sync::Arc;
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn dictionary_filters_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let f = business::BusinessFixture::create(&admin, &runtime).await?;
+        dictionary_filter_fixture::seed(&admin, &f.org.organization, &f.org.actor).await?;
+        dictionary_filters::check(&f).await
+    })
+    .await
+}
 
 fn app(config: Config, pool: &PgPool) -> Result<Router> {
     let state = AppState::new(config, Some(Arc::new(pool.clone())))?;
