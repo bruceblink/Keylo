@@ -8,6 +8,12 @@ pub(super) fn matches_pattern(pattern: &str, value: &Value) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
         }
+        "^[1-9][0-9]*$" => {
+            text.as_bytes()
+                .first()
+                .is_some_and(|byte| (b'1'..=b'9').contains(byte))
+                && text.bytes().all(|byte| byte.is_ascii_digit())
+        }
         "^[0-9]{6}$" => text.len() == 6 && text.bytes().all(|byte| byte.is_ascii_digit()),
         "^[a-z][a-z0-9_]{0,47}$" => {
             (1..=48).contains(&text.len())

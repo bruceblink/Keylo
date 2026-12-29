@@ -209,6 +209,7 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "listPlatformIdentitySources"
             | "listPlatformCertificates"
             | "listPlatformTrustDomains"
+            | "listPlatformCertificateProfiles"
             | "listPlatformDictionaries"
             | "createPlatformDictionary"
             | "getPlatformDictionary"

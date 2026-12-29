@@ -3,6 +3,13 @@ include!("declared_ids.rs");
 
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
     (
+        "/platform/certificate-profiles",
+        "get",
+        "listPlatformCertificateProfiles",
+        "platform",
+        "platform.private_ca.profiles.read",
+    ),
+    (
         "/platform/trust-domains",
         "get",
         "listPlatformTrustDomains",

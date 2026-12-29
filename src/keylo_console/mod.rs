@@ -83,6 +83,7 @@ mod platform_account_guard;
 mod platform_account_routes;
 mod platform_account_status;
 mod platform_accounts;
+mod platform_certificate_profiles;
 mod platform_certificates;
 mod platform_identity_sources;
 mod platform_trust_domains;
