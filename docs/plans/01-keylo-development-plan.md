@@ -19,6 +19,12 @@
 
 ## 2. 当前基线
 
+- 06.5 平台工作负载身份只读目录的 Keylo 实现提交为
+  [`338c044e808eeb6c7737250f54167c78de53fc9f`](https://github.com/bruceblink/Keylo/commit/338c044e808eeb6c7737250f54167c78de53fc9f)。
+  Console 配对提交为
+  [`6658883549d26eabcf31e84fa577c15eebe90d49`](https://github.com/bruceblink/Keylo-console/commit/6658883549d26eabcf31e84fa577c15eebe90d49)。
+  两个提交均已推送。配对 OpenAPI 为 `1.10.0`，共 113 个操作，原始文件 SHA-256 为
+  `0a419ae1d9a4d23506594bc3c416808be6ee90d08e0f8ddcbc6e81ce35007393`。
 - 06.5 平台证书签发策略只读目录的 Keylo 实现提交为
   [`9bd130cfe31dc4c20f0a1a347f103feb1faacfa3`](https://github.com/bruceblink/Keylo/commit/9bd130cfe31dc4c20f0a1a347f103feb1faacfa3)。
   首装权限测试修正提交为
@@ -845,10 +851,36 @@ Keylo 格式、严格 Clippy 和构建通过，库测试 513 通过、13 忽略�
 单测 565、开发代理检查 3、无头组件测试 152、完整 Chromium mock E2E 165 项通过。
 回退旧 Console 时，旧版本可能无法识别新增权限或页面路径，须先核对配对版本。
 
+#### 06.5 平台工作负载身份只读目录
+
+目录读取平台 `machine_certificate_bindings`。每条绑定显示一行，同一主体的历史绑定仍保留。
+状态来自已保存的绑定记录，不表示主体或证书可以通过认证。列表支持状态筛选和分页，
+要求 `platform.workload_identities.read`。迁移
+`20261229060000_add_console_platform_workload_identities_read.sql` 在新库只向内置平台管理员授予此权限。
+
+工作区路径枚举补齐此前漏列的身份源、证书、信任域和证书签发策略四个路径，并加入工作负载身份路径。
+双仓测试比较 OpenAPI、Keylo 允许保存的路径和 Console 页面路径。保存标签不会授予目录读取权限。
+回退前须核对旧 Console 能否识别会话权限枚举和已保存的标签路径，并核对双仓配对版本。
+
+本地 PostgreSQL 17.12 空库的 138 条迁移与源文件 SHA-384 匹配。临时迁移角色设置
+`keylo.scope=global`。独立运行角色不是数据库属主，且无超级用户或绕过行级安全策略的权限。
+真实浏览器首装和目录专项各 1/1 通过，首装后 `/readyz` 返回 200。补充同会话验收 1/1 通过，
+核对 22 条平台绑定和 1 条组织绑定、分页、撤权清屏、目录 403、证书签发策略目录 200 和权限恢复。
+组织管理员可以保存路径偏好，访问目录仍返回 403。桌面和 320 像素布局检查通过，窄屏显示主体、
+状态、信任域、路径和有效期。截图已核对，登录名已遮盖。临时库和角色残留为 0。
+
+Rust 1.100.1 格式、严格 Clippy 和构建通过。库测试 514 通过、13 忽略，OpenAPI 规格测试 85/85，
+K4 和模式常规检查 78 项通过，另 5 项隔离 PostgreSQL 检查单独通过。完整 Console PostgreSQL
+验收 48/48 通过，命令为 `cargo test --locked --no-fail-fast --test 'keylo_console_*' -- --ignored --test-threads=2`。
+维护测试角色仅用 `BYPASSRLS` 准备和核对合成数据，路由使用独立受限角色。
+复用本机 Docker PostgreSQL 17.12（55432）和 Mailpit 1.21.8（11026、18026）。
+测试库和角色已清理。Console 用远端配对的 OpenAPI 复验静态检查和单测，静态检查保留 1 条既有 lint 警告。
+构建、567 项单测、3 项开发代理检查、152 项无头组件测试和 167 项 Chromium mock E2E 均通过。
+
 #### 06.5 后续顺序
 
-证书签发策略目录之后，核对工作负载身份的只读清单。
-敏感操作分别按现有权限和审计边界接入，每个增量使用空库安装与验收。
+后续逐项核对敏感操作的现有权限、二次验证、强 ETag、操作回执和审计要求，再接入并验收。
+每个增量使用空库安装与验收。当前记录不包含敏感操作、AI、发布或生产验收。
 Webhook 交付等待明确消费者和真实数据。现有双仓独立交付及发布验收顺序沿用第 07 阶段。
 
 #### Keylo 纯后端与独立 Console 交付
