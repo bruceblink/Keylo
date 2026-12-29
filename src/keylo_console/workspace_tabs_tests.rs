@@ -8,6 +8,7 @@ fn only_static_unique_product_pages_are_accepted() {
         "/announcements",
         "/organization/roles",
         "/platform/accounts",
+        "/platform/identity-sources",
     ] {
         assert!(allowed(path));
     }

@@ -12,6 +12,8 @@ mod database;
 mod fixture;
 #[path = "support/keylo_console_org_http.rs"]
 mod http;
+#[path = "support/keylo_console_identity_sources.rs"]
+mod identity_sources;
 
 use anyhow::{Context, Result};
 use axum::Router;
@@ -42,6 +44,18 @@ async fn platform_accounts_acceptance() -> Result<()> {
         cases::migration(&admin)
             .await
             .context("partial and repeated migration")
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_identity_sources_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = business::BusinessFixture::create(&admin, &runtime)
+            .await
+            .context("create business actors")?;
+        identity_sources::check(&fixture, &runtime).await
     })
     .await
 }

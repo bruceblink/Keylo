@@ -83,6 +83,7 @@ mod platform_account_guard;
 mod platform_account_routes;
 mod platform_account_status;
 mod platform_accounts;
+mod platform_identity_sources;
 pub mod registry;
 mod registry_routes;
 mod routes;

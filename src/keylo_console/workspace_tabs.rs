@@ -59,6 +59,7 @@ fn allowed(path: &str) -> bool {
             | "/organization/parameters"
             | "/organization/announcements"
             | "/platform/accounts"
+            | "/platform/identity-sources"
             | "/platform/dictionaries"
             | "/platform/parameters"
             | "/platform/announcements"

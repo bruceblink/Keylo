@@ -212,6 +212,22 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 状态变更、`inbox.state.replace` 审计和回执在同一事务提交。结果未知时查询原操作回执。
 回执仅对本人当前仍可见的消息开放。平台与组织管理审计列表不展示个人消息状态。
 
+## 平台身份源目录
+
+`GET /platform/identity-sources` 使用当前浏览器会话的 `platform.identity_sources.read` 权限。
+接口只在 `standalone-admin` 或 `saas-platform` 模式，且同时启用 `organization-management` 和
+`resources` 模块时提供。全新安装只向内置平台管理员默认授予此权限。平台授权沿用有效
+内部员工、角色继承和通配规则。组织角色不授予访问权限，撤权从下一次请求生效。
+
+列表仅查询 `identity_sources` 中未绑定组织的记录。每条仅返回 `id`、`name`、`display_name`、
+`source_type` 和 `active`。源类型包括 `local_password`、`oauth2`、`oidc_upstream`、`ldap`。
+`active` 表示记录的启用状态。目录查询不读取配置、声明映射、连接地址或凭据，也不探测身份源。
+
+结果按 `name`、`id` 排序，返回 `items` 和 `pagination`。可选 `q` 先拒绝控制字符，再去除两端
+空白，结果须为 1–128 个字符。名称和显示名称使用不区分大小写的字面子串匹配。
+可选 `status` 为 `active` 或 `disabled`，与 `q` 取交集。未知、重复或无效参数返回 400。
+鉴权、分页总数和列表使用同一事务快照，查询超时为 3 秒，读取失败返回 503。
+
 ## 平台账号查询
 
 | 请求 | 权限和范围 |

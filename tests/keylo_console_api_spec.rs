@@ -255,6 +255,8 @@ mod dashboard_health_contract;
 mod department_contract;
 #[path = "support/keylo_console_spec/dictionary_job_health_contract.rs"]
 mod dictionary_job_health_contract;
+#[path = "support/keylo_console_spec/identity_sources_contract.rs"]
+mod identity_sources_contract;
 #[path = "support/keylo_console_spec/inbox_contract.rs"]
 mod inbox_contract;
 #[path = "support/keylo_console_spec/login_statistics_contract.rs"]

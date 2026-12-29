@@ -10,6 +10,7 @@ use super::{
     organization_receipt_routes, organization_role_create_routes, organization_role_edit_routes,
     organization_role_read, organization_role_routes, organization_role_status,
     organization_routes, parameter_routes, personal_profile_routes, platform_account_routes,
+    platform_identity_sources,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench, workspace_tabs_routes,
 };
@@ -171,6 +172,7 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         PlatformAccountList => on(filter, platform_account_routes::list),
         PlatformAccountGet => on(filter, platform_account_routes::get),
         PlatformAccountStatus => on(filter, platform_account_routes::replace),
+        PlatformIdentitySourceList => on(filter, platform_identity_sources::list),
         PlatformDictionaryList => on(filter, dictionary_routes::platform_list),
         PlatformDictionaryGet => on(filter, dictionary_routes::platform_get),
         PlatformDictionaryCreate => on(filter, dictionary_routes::platform_create),

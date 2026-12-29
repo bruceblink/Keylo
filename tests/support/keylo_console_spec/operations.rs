@@ -2,6 +2,13 @@
 include!("declared_ids.rs");
 
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
+    (
+        "/platform/identity-sources",
+        "get",
+        "listPlatformIdentitySources",
+        "platform",
+        "platform.identity_sources.read",
+    ),
     ("/account/profile", "get", "getMyProfile", "session", ""),
     ("/account/profile", "put", "replaceMyProfile", "session", ""),
     (
