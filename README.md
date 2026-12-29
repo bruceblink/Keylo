@@ -21,8 +21,13 @@ Keylo 是基于 Rust 的统一身份、访问与信任服务，为应用和服�
 
 ## 部署方式
 
-- [v3.0.0-rc.3](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.3) 已公开为预发布版本。
-  Keylo 提供 Rust 后端，Keylo Console 独立交付。稳定版仍为 `v2.2.0`。
+- **3.0.0 版本配对**：Keylo 提供 Rust 后端，管理台和账户页面由
+  [Keylo Console v1.0.0](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.0) 独立交付。
+  配对接口见 [OpenAPI](docs/design/keylo.openapi.json)。
+- **发布下载**：[Keylo v3.0.0](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0)、
+  [linux/amd64 二进制](https://github.com/bruceblink/Keylo/releases/download/v3.0.0/keylo-3.0.0-linux-amd64)、
+  [SHA256SUMS](https://github.com/bruceblink/Keylo/releases/download/v3.0.0/SHA256SUMS)。
+  这些链接在对应 Release 发布后可用。按[发布规范](docs/operations/RELEASE_POLICY.md)核验产物。
 - **容器部署**：使用 GHCR 发布的 Rust 后端镜像。需要管理页面时，独立部署 Keylo Console，并通过同源反向代理连接 Keylo。
 - **源码运行**：使用仓库固定 Rust 工具链，按[快速开始](docs/guides/END_TO_END_QUICKSTART.md)准备配置及依赖后执行 `cargo run --locked`。
 

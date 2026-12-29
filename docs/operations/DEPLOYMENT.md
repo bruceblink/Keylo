@@ -1,15 +1,18 @@
 # Keylo 生产部署手册
 
-适用范围是单实例 Keylo、PostgreSQL、Redis 和 linux/amd64 scratch 镜像。本次 3.0 全新安装以本机 Docker Compose 验收为部署边界。该交付不要求生产部署或历史数据迁移。
+适用范围是单实例 Keylo、PostgreSQL、Redis 和 linux/amd64 scratch 镜像。Keylo `v3.0.0`
+配对 Console `v1.0.0`。本文描述部署和升级前检查。版本是否已发布、镜像 digest 和产物
+摘要均以实际发行页及验收记录为准。生产部署和历史数据迁移须在目标环境单独验收。
 
-当前稳定版本为 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0)。历史预发布版本 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2) 的已验收镜像 digest 为 `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`。Tag、GHCR、SBOM、provenance、Cosign、GitHub Release 和本机 Docker 验收均有记录。
+历史稳定版本 [v2.2.0](https://github.com/bruceblink/Keylo/releases/tag/v2.2.0) 已发布。
+历史预发布版本 [v3.0.0-rc.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.2) 的已验收镜像 digest 为 `sha256:6396a7a5c95893b6369000491ce08ee5260d66ba659abea6312d1f09bdf033cb`。Tag、GHCR、SBOM、provenance、Cosign、GitHub Release 和本机 Docker 验收均有记录。
 
 [v3.0.0-rc.3](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0-rc.3) 于 2026-12-27 公开为预发布版本。源码为
 `7bd18e24774ddca117e894b0ab8ff6fdb1aea9cd`，Git Tag 为未签名附注标签。GHCR linux/amd64
 镜像 digest 为 `sha256:bf6db1735b572d11f34196797756f366785ef3db5da9e416b8488c4adb05ea02`。
 v、无 v 和源码 SHA 标签一致，四个 Release 附件已核验，Cosign 本机验签通过。生产部署未执行。
 
-原 `v3.0.0-rc.1` 发布准备已解除冻结，且未发布。不要按原准备说明部署或创建 Tag。请参见[原候选版升级说明](UPGRADE_3_0_0_RC_1.md)。该说明只记录历史准备范围。新版本需要重新准备和验收。历史版本没有新规范的 Cosign 签名证据。新版本必须满足 [Release 规范](RELEASE_POLICY.md)。
+原 `v3.0.0-rc.1` 发布准备已解除冻结，且未发布。不要按原准备说明部署或创建 Tag。请参见[原候选版升级说明](UPGRADE_3_0_0_RC_1.md)。该说明只记录历史准备范围。新版本必须满足 [Release 规范](RELEASE_POLICY.md)。
 
 Keylo 镜像只提供 Rust 后端服务和 API。管理台和账户页面由独立的 [Keylo Console](https://github.com/bruceblink/keylo-console) 提供。生产 Compose 使用已验收的镜像 digest，不在目标主机重新构建。
 
@@ -17,22 +20,64 @@ Keylo 镜像只提供 Rust 后端服务和 API。管理台和账户页面由独�
 
 ## 1. 选择发布产物
 
-从 GitHub Release 的验收记录获取完整镜像 digest，不将 `latest`、候选标签或仓库 main 当成已发布版本。以下使用已核验的 rc.3 摘要。
+从实际 [Keylo v3.0.0 发行页](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0)
+下载六个资产。发行页未公开、版本或摘要不匹配时停止。以下命令在 Linux amd64
+部署准备机执行，使用已核验的对应版本源码中的 `release_artifact_gate.py`。
+不要使用 `latest`、候选标签或 main 作为发布证据。
 
 ```bash
-TAG=v3.0.0-rc.3
-DIGEST=sha256:bf6db1735b572d11f34196797756f366785ef3db5da9e416b8488c4adb05ea02
-export KEYLO_IMAGE="ghcr.io/bruceblink/keylo@$DIGEST"
-docker buildx imagetools inspect "ghcr.io/bruceblink/keylo:$TAG"
-docker pull --platform linux/amd64 "$KEYLO_IMAGE"
-docker run --rm "$KEYLO_IMAGE" --version
+set -euo pipefail
+TAG=v3.0.0
+REPO=bruceblink/Keylo
+IMAGE=ghcr.io/bruceblink/keylo
+gh release view "$TAG" --repo "$REPO" --json tagName,isDraft,isPrerelease,assets |
+  jq -e --arg tag "$TAG" '
+    .tagName == $tag and (.isDraft | not) and (.isPrerelease | not) and
+    ([.assets[].name] | sort) == ([
+      "keylo-3.0.0-linux-amd64", "SHA256SUMS", "keylo-artifact-manifest.json",
+      "keylo-sbom.json", "keylo-provenance.json", "keylo-signature.json"
+    ] | sort)'
+SOURCE_SHA=$(gh api "repos/$REPO/commits/$TAG" --jq .sha)
+[[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+ASSETS=$(mktemp -d)
+gh release download "$TAG" --repo "$REPO" --dir "$ASSETS"
+(
+  cd "$ASSETS"
+  diff -u \
+    <(printf '%s\n' keylo-3.0.0-linux-amd64 keylo-artifact-manifest.json \
+      keylo-sbom.json keylo-provenance.json keylo-signature.json | sort) \
+    <(awk '{print $2}' SHA256SUMS | sort)
+  sha256sum --check SHA256SUMS
+)
+python3 scripts/release_artifact_gate.py verify \
+  --manifest "$ASSETS/keylo-artifact-manifest.json" --artifact-directory "$ASSETS"
+jq -e --arg tag "$TAG" --arg sha "$SOURCE_SHA" --arg image "$IMAGE" '
+  .tag == $tag and .version == "3.0.0" and .source_sha == $sha and
+  .image.reference == $image and .image.platform == "linux/amd64" and
+  (.image.digest | test("^sha256:[0-9a-f]{64}$"))' "$ASSETS/keylo-artifact-manifest.json"
+DIGEST=$(jq -er '.image.digest' "$ASSETS/keylo-artifact-manifest.json")
+for alias in "$TAG" 3.0.0 "sha-$SOURCE_SHA"; do
+  test "$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$alias" |
+    jq -er '.digest')" = "$DIGEST"
+done
+export KEYLO_IMAGE="$IMAGE@$DIGEST"
 cosign verify \
-  --certificate-identity "https://github.com/bruceblink/Keylo/.github/workflows/release.yml@refs/tags/$TAG" \
+  --certificate-identity "https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$TAG" \
   --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-  "$KEYLO_IMAGE"
+  "$KEYLO_IMAGE" >/dev/null
+docker pull --platform linux/amd64 "$KEYLO_IMAGE"
+python3 scripts/verify_package_mode.py --image "$KEYLO_IMAGE" \
+  --binary-output "$ASSETS/keylo-from-image"
+cmp "$ASSETS/keylo-from-image" "$ASSETS/keylo-3.0.0-linux-amd64"
+chmod u+x "$ASSETS/keylo-3.0.0-linux-amd64"
+test "$("$ASSETS/keylo-3.0.0-linux-amd64" --version)" = "keylo 3.0.0"
 ```
 
-确认正式标签解析到同一 digest，版本输出匹配 Tag。Cosign 命令用于执行新规范的版本；不把历史无签名版本的失败伪装为通过。新版本任何核验失败均停止部署。
+确认版本输出匹配 Tag。清单中的源码 SHA、镜像 digest、签名身份和四个 JSON 证据须一致。
+镜像签名覆盖镜像 digest，裸二进制未单独签名。命令先验证镜像签名并按 digest 拉取镜像，
+再检查根文件系统并比较提取的 `app/keylo` 与下载文件。比较通过后才执行下载文件的版本检查。
+任何核验失败均停止部署。
+保留下载目录和核验结果，按部署记录要求保护证据。
 
 ## 2. 准备配置与密钥
 
@@ -71,7 +116,18 @@ docker compose -f docker-compose.yml -f compose.release.yml logs --tail=100 keyl
 
 基础 Compose 的 `keylo` 和 `keylo-migrate` 使用相同的 `backend` 目标。Release 工作流导出候选镜像 rootfs，检查 Rust 可执行文件、运行依赖和前端资源缺失情况。生产覆盖配置移除 `build`，部署已验收的 digest。
 
-需要浏览器页面时，单独构建并部署 Keylo Console。由同一 HTTPS 来源提供 Console 静态资源，并将 `/api/v1/`、`/setup/status`、`/setup/initialize` 及 Console 使用的指定 OIDC 和账户恢复接口转发至 Keylo。代理保留请求方法、路径、查询、Cookie 和响应头。静态页面回退规则不得接管 API 或协议请求。授权回调和邮件链接使用公开的 Console 来源，具体路由见 Console 部署指南。
+需要浏览器页面时，按独立的 [Keylo Console v1.0.0](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.0)
+发行记录核验配对版本并部署静态资源。仅将归档内的站点文件作为站点根目录，
+不暴露归档外层或其他文件。由同一 HTTPS 来源提供 Console 静态资源，将 `/api/v1` 和
+`/api/v1/*` 转发至 Keylo。产品安装通过 `/api/v1/bootstrap` 和 `/api/v1/installation`
+完成。将 `/v1/oidc/authorize`、`/v1/oidc/login`、`/v1/oidc/consent`、
+`/v1/auth/password-reset/request`、`/v1/auth/password-reset/confirm` 和
+`/v1/auth/email-verification/confirm` 转发至 Keylo。按实际对外协议转发 OIDC 发现、
+JWKS 和令牌等标准接口。 `/setup`、`/sign-in`、`/oidc/authorize`、
+`/account/password-reset` 和 `/account/email-verification` 由 Console 处理。
+代理保留请求方法、路径、查询、请求体、Cookie、`Accept`、`Set-Cookie` 和 `Location`。
+静态页面回退规则不得接管 API 或协议请求。授权回调和邮件链接使用公开的 Console 来源。
+路由配置见 [Console v1.0.0 配对部署指南](https://github.com/bruceblink/keylo-console/blob/d630c4076bcfe24e5cc1f090976f06748132aea4/docs/deployment.md)。
 
 启动顺序由 Compose 固定。`postgres` 首次初始化时创建 `keylo_migrator` 和非管理性的 `keylo_runtime`。`keylo-migrate` 使用 `keylo_migrator` 执行 SQLx 迁移、初始化数据并授予运行身份的当前 DML 权限。`keylo` 设置 `RUN_DATABASE_MIGRATIONS=false`，只用 `keylo_runtime` 检查迁移账本并运行服务。不要单独启动 `keylo`，也不要把运行服务改回迁移身份。
 
@@ -122,7 +178,7 @@ Redis 状态迁移、回滚或多实例高可用保证。
 ## 5. 升级与回退
 
 1. 暂停写入，备份 PostgreSQL（含 SQLx 账本）、Redis、JWT/MFA 密钥、凭据与实际配置，在隔离环境完成恢复演练。
-2. 阅读目标版本 CHANGELOG、Release 及特定升级说明。v2.1.2 到 v2.2.0 见 [专用升级说明](UPGRADE_2_2_0.md)。原 v2.2.0 到 v3.0.0-rc.1 的 [候选版专用升级说明](UPGRADE_3_0_0_RC_1.md) 仅为未发布的历史准备范围。rc.3 新增 SQLx 迁移，须在隔离库验证迁移、恢复和受限运行角色权限。协调 Keylo 与 Console 版本，核对产品 OpenAPI。OIDC 密码登录失败返回 JSON 401，客户端须处理 `wrong_credentials`。先排空旧版 OAuth 流程，不允许混合版本处理授权事务。
+2. 阅读目标版本 CHANGELOG、Release 及特定升级说明。v2.1.2 到 v2.2.0 见 [专用升级说明](UPGRADE_2_2_0.md)。原 v2.2.0 到 v3.0.0-rc.1 的 [候选版专用升级说明](UPGRADE_3_0_0_RC_1.md) 仅为未发布的历史准备范围。v2.2.0 的 45 条 SQLx 迁移和 rc.3 的 127 条迁移均须在隔离库核对源文件摘要，再验证目标版本的完整账本、恢复和受限运行角色权限。旧版本可能在启动时强制执行迁移，须核对迁移角色与运行角色的职责。协调 Keylo 与 Console 版本，核对产品 OpenAPI。OIDC 密码登录失败返回 JSON 401，客户端须处理 `wrong_credentials`。先排空旧版 OAuth 流程，不允许混合版本处理授权事务。
 3. 停止旧实例，保持项目名、数据卷、密钥及 issuer，使用新 digest 重建 keylo 服务，执行迁移与运行验收。避免混合版本写入。
 4. 若失败，停止新版本，保留脱敏诊断，按经过演练的恢复点恢复旧数据库、Redis、密钥和配置，再启动旧 digest。不要直接让旧二进制连接已迁移数据库；评估恢复点后的写入损失。
 
