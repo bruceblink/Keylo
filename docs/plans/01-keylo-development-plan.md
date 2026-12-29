@@ -19,6 +19,12 @@
 
 ## 2. 当前基线
 
+- 06.4 站内收件记录统计的 Keylo 实现提交为
+  [`561b5fe20b31f8f91deefd34764f04d08a2bb5e0`](https://github.com/bruceblink/Keylo/commit/561b5fe20b31f8f91deefd34764f04d08a2bb5e0)。
+  Console 配对提交为
+  [`d36b4163d618c77f30c31b91ce2216d5fdfa0a08`](https://github.com/bruceblink/Keylo-console/commit/d36b4163d618c77f30c31b91ce2216d5fdfa0a08)。
+  配对 OpenAPI 为 `1.10.0`，共 108 个操作，原始文件 SHA-256 为
+  `f75c6f68cc7022b5fb8db7dfd5afd9f3a6b524e2b5460449736152510859a3bf`。
 - 06.4 审计列表筛选的 Keylo 实现提交为
   [`568354c555855a140ce4d9e25d3621f1c785486d`](https://github.com/bruceblink/Keylo/commit/568354c555855a140ce4d9e25d3621f1c785486d)。
   Console 配对提交为
@@ -717,6 +723,10 @@ Keylo 格式检查、严格 Clippy、构建、513 项库测试和 80 项 OpenAPI
 核对平台与组织的记录数、窗口外数据排除、撤权、失败回滚和操作重放。CI 纳入收件箱数据库用例。
 旧结构的迁移演练确认收件记录的已读和星标状态保持原值，聚合表未回填。测试后清理临时容器、
 数据库和运行角色。
+
+Console 静态检查和构建通过，单测 559/559，开发代理 3/3。健康诊断浏览器组件测试 5/5，
+静态构建产物的无头 Chromium mock E2E 160/160。新用例覆盖平台和组织范围、无发布记录、
+撤权后清除统计及 Webhook 不可用。真实前后端浏览器联调及生产验收未执行。
 
 #### Keylo 纯后端与独立 Console 交付
 
