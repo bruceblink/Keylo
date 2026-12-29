@@ -7,6 +7,7 @@ use super::{
     platform_certificate_revocation::{self, Revocation, RevocationInput},
     platform_certificate_store as store,
     routes::{self, RequestId},
+    sensitive_write::Object,
 };
 use crate::state::AppState;
 use axum::{
@@ -64,7 +65,7 @@ pub(super) async fn revoke(
     path: Result<Path<String>, PathRejection>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
-    payload: Result<Json<RevocationInput>, JsonRejection>,
+    payload: Result<Json<Object<RevocationInput>>, JsonRejection>,
 ) -> Response {
     let token = match business_write::browser_token(
         &state,
@@ -90,7 +91,7 @@ pub(super) async fn revoke(
         Ok(headers) => headers,
         Err(response) => return *response,
     };
-    let Ok(Json(payload)) = payload else {
+    let Ok(Json(Object(payload))) = payload else {
         return routes::invalid(&id, None);
     };
     let Ok(payload) = payload.validate() else {

@@ -51,6 +51,7 @@ pub(crate) async fn check(f: &BusinessFixture) -> Result<()> {
     }
     for body in [
         json!({}),
+        json!([false]),
         json!({"active":"false"}),
         json!({"active":false,"config":{}}),
     ] {

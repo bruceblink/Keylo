@@ -223,6 +223,8 @@ mod role_create_contract;
 mod role_detail_contract;
 #[path = "support/keylo_console_spec/role_edit_contract.rs"]
 mod role_edit_contract;
+#[path = "support/keylo_console_spec/trust_domain_status_contract.rs"]
+mod trust_domain_status_contract;
 #[path = "support/keylo_console_spec/workspace_tabs_contract.rs"]
 mod workspace_tabs_contract;
 
@@ -244,6 +246,7 @@ fn product_operations_have_one_route_and_explicit_access() {
         .chain(platform_directory_contract::OPERATIONS)
         .chain(identity_sources_contract::OPERATIONS)
         .chain(certificate_revocation_contract::OPERATIONS)
+        .chain(trust_domain_status_contract::OPERATIONS)
         .chain(accounts_status_contract::OPERATIONS)
         .chain(role_detail_contract::OPERATIONS)
         .chain(role_create_contract::OPERATIONS)

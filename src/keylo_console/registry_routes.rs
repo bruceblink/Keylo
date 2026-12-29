@@ -343,6 +343,18 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformTrustDomainList),
     },
     ProductRoute {
+        id: "getPlatformTrustDomain",
+        path: "/api/v1/platform/trust-domains/{trust_domain_id}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformTrustDomainGet),
+    },
+    ProductRoute {
+        id: "disablePlatformTrustDomain",
+        path: "/api/v1/platform/trust-domains/{trust_domain_id}/status",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformTrustDomainStatus),
+    },
+    ProductRoute {
         id: "listPlatformCertificateProfiles",
         path: "/api/v1/platform/certificate-profiles",
         method: ProductMethod::Get,

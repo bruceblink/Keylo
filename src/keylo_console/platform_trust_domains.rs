@@ -21,10 +21,10 @@ const FILTER: &str = " FROM trust_domains
       AND ($1::text IS NULL OR status = $1)";
 
 #[derive(FromRow, Serialize)]
-struct TrustDomainEntry {
-    id: String,
-    name: String,
-    status: String,
+pub(super) struct TrustDomainEntry {
+    pub id: String,
+    pub name: String,
+    pub status: String,
 }
 
 async fn read_page(

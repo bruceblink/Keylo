@@ -314,6 +314,26 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 查询只接受 `page`、`page_size`、`status`，未知、重复或无效参数返回 400。
 鉴权、分页总数与列表使用同一事务快照，查询语句限时 3 秒，超时或读取失败返回 503。
 
+### 平台信任域停用
+
+`GET /platform/trust-domains/{trust_domain_id}` 需要信任域读取权限，返回目录的三个字段和强 `ETag`。
+组织范围或不存在的记录返回 404。详情不接受查询参数。
+
+`PUT /platform/trust-domains/{trust_domain_id}/status` 要求当前有效内部员工同时持有
+`platform.private_ca.trust_domains.read` 和 `platform.private_ca.trust_domains.write`。
+迁移登记写权限，不默认授予。正文仅接受 `{"status":"disabled"}`。请求须包含来源、防伪令牌、
+`If-Match` 和 `Idempotency-Key`。操作者须启用本人 TOTP。未启用或证明无效返回 403，
+需要验证返回 428 `step_up_required`。验证后使用原操作 ID、版本和正文提交一次性证明。
+
+仅允许 `active` 变为 `disabled`。已停用或已退役返回 409 `invalid_transition`，版本变化返回 412
+`version_conflict`。相同操作重放原结果，操作 ID 用于其他请求返回 409 `idempotency_conflict`。
+查询回执时重新检查读写权限。原私有 CA 审计、平台审计和回执与状态在同一事务提交。
+平台工作台按读取权限显示本人操作，平台看板将 `trust_domain.disable` 归入 `trust_domains`。
+
+停用不撤销现有证书或工作负载绑定。新登记和续期执行检查信任域是否启用。续期候选列表仍可能列出
+该域证书，执行时拒绝。CRL 快照和发布调度只处理启用的信任域。停用后现有证书仍须按各自的
+有效期和撤销状态处理。需要撤销证书时应在停用前安排撤销及 CRL 发布。
+
 ## 平台账号查询
 
 | 请求 | 权限和范围 |

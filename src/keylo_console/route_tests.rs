@@ -213,6 +213,8 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "getPlatformCertificate"
             | "revokePlatformCertificate"
             | "listPlatformTrustDomains"
+            | "getPlatformTrustDomain"
+            | "disablePlatformTrustDomain"
             | "listPlatformCertificateProfiles"
             | "listPlatformWorkloadIdentities"
             | "listPlatformDictionaries"
@@ -270,6 +272,7 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                 .replace("{user_id}", "user-1")
                 .replace("{source_id}", "source-1")
                 .replace("{certificate_id}", "certificate-1")
+                .replace("{trust_domain_id}", "domain-1")
                 .replace("{code}", "colors")
                 .replace("{key}", "workbench.show_activity")
                 .replace("{announcement_id}", "announcement-1")

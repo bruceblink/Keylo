@@ -51,3 +51,16 @@ fn certificate_activity_requires_platform_read() {
     );
     assert!(!allowed_actions(BusinessScope::Platform, &[]).contains(&"certificate.revoke"));
 }
+
+#[test]
+fn trust_domain_activity_requires_platform_read() {
+    let permissions = vec!["platform.private_ca.trust_domains.read".into()];
+    assert!(
+        allowed_actions(BusinessScope::Platform, &permissions).contains(&"trust_domain.disable")
+    );
+    assert!(
+        !allowed_actions(BusinessScope::Organization("org"), &permissions)
+            .contains(&"trust_domain.disable")
+    );
+    assert!(!allowed_actions(BusinessScope::Platform, &[]).contains(&"trust_domain.disable"));
+}

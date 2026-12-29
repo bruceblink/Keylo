@@ -120,6 +120,7 @@ async fn check_access(f: &BusinessFixture, id: &str, org_id: &str, initial: &str
     ];
     for body in [
         json!({}),
+        json!(["reason"]),
         json!({"reason":"  "}),
         json!({"reason":"a\u{0000}b"}),
         json!({"reason":"证".repeat(683)}),

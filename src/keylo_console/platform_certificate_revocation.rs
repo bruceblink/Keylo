@@ -2,14 +2,13 @@
 
 use super::{
     business_request::WriteDecision as Decision,
-    business_write::{self, BusinessBinding, BusinessEvent, BusinessScope, StepUpDecision},
-    operations::{self, Claim, OperationContext, StoredResponse},
-    platform_certificate_store as store,
+    business_write::{self, BusinessBinding, BusinessEvent, StepUpDecision},
+    operations::{OperationContext, StoredResponse},
+    platform_certificate_store as store, sensitive_write,
     step_up::PlatformStepUpBinding,
 };
 use anyhow::Result;
 use serde::Deserialize;
-use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
@@ -72,24 +71,13 @@ pub(super) async fn revoke(
     input: &Revocation<'_>,
     binding: &BusinessBinding,
 ) -> Result<Decision> {
-    let mut access = match business_write::authorize(
-        pool,
-        token,
-        BusinessScope::Platform,
-        "platform.private_ca.certificates.write",
-    )
-    .await?
-    {
-        Ok(access) => access,
-        Err(business_write::BusinessAccessError::Unauthenticated) => {
-            return Ok(Decision::Unauthenticated)
-        }
-        Err(business_write::BusinessAccessError::NotFound) => return Ok(Decision::NotFound),
-        Err(business_write::BusinessAccessError::Forbidden) => return Ok(Decision::Forbidden),
-    };
-    if !access.totp_enabled {
-        return Ok(Decision::Forbidden);
-    }
+    let mut access =
+        match sensitive_write::authorize(pool, token, "platform.private_ca.certificates.write")
+            .await?
+        {
+            Ok(access) => access,
+            Err(decision) => return Ok(decision),
+        };
     let actor = access.session.user_id.clone();
     let digest = fingerprint(input.id, input.input, input.version);
     let ctx = OperationContext {
@@ -100,12 +88,7 @@ pub(super) async fn revoke(
         fingerprint: &digest,
     };
     let decision = decide(&mut access, token, input, binding, &ctx).await?;
-    if matches!(decision, Decision::Response(_)) {
-        access.tx.commit().await?;
-    } else {
-        access.tx.rollback().await?;
-    }
-    Ok(decision)
+    sensitive_write::close(access, decision).await
 }
 
 async fn decide(
@@ -115,21 +98,17 @@ async fn decide(
     binding: &BusinessBinding,
     ctx: &OperationContext<'_>,
 ) -> Result<Decision> {
-    match operations::claim(&mut access.tx, ctx).await? {
-        Claim::Replay(response) => return Ok(Decision::Response(response)),
-        Claim::Conflict => return Ok(Decision::Conflict),
-        Claim::Processing => return Ok(Decision::Processing),
-        Claim::Expired => return Ok(Decision::Expired),
-        Claim::New => {}
+    if let Some(decision) = sensitive_write::claim(access, ctx).await? {
+        return Ok(decision);
     }
     let Some(current) = store::get(&mut access.tx, input.id, true).await? else {
         return Ok(Decision::NotFound);
     };
     if current.etag() != input.version {
-        return failure(
+        return sensitive_write::failure(
             access,
             ctx,
-            input,
+            &input.event(),
             412,
             "version_conflict",
             "证书已变化，请刷新。",
@@ -137,10 +116,10 @@ async fn decide(
         .await;
     }
     if current.entry.status != "issued" {
-        return failure(
+        return sensitive_write::failure(
             access,
             ctx,
-            input,
+            &input.event(),
             409,
             "invalid_transition",
             "仅已签发证书可以撤销。",
@@ -159,23 +138,6 @@ async fn decide(
         status: 200,
         etag: Some(updated.etag()),
         body: serde_json::to_value(updated.entry)?,
-    };
-    business_write::finish(&mut access.tx, ctx, &input.event(), &response).await?;
-    Ok(Decision::Response(response))
-}
-
-async fn failure(
-    access: &mut business_write::BusinessAccess<'_>,
-    ctx: &OperationContext<'_>,
-    input: &Revocation<'_>,
-    status: u16,
-    code: &str,
-    message: &str,
-) -> Result<Decision> {
-    let response = StoredResponse {
-        status,
-        etag: None,
-        body: json!({"code":code,"message":message,"request_id":input.request_id}),
     };
     business_write::finish(&mut access.tx, ctx, &input.event(), &response).await?;
     Ok(Decision::Response(response))

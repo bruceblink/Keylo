@@ -7,6 +7,7 @@ use super::{
     platform_identity_source_status::{self, StatusChange, StatusUpdate},
     platform_identity_source_store as store,
     routes::{self, RequestId},
+    sensitive_write::Object,
 };
 use crate::state::AppState;
 use axum::{
@@ -64,7 +65,7 @@ pub(super) async fn replace(
     path: Result<Path<String>, PathRejection>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
-    payload: Result<Json<StatusUpdate>, JsonRejection>,
+    payload: Result<Json<Object<StatusUpdate>>, JsonRejection>,
 ) -> Response {
     let token = match business_write::browser_token(
         &state,
@@ -90,7 +91,7 @@ pub(super) async fn replace(
         Ok(headers) => headers,
         Err(response) => return *response,
     };
-    let Ok(Json(update)) = payload else {
+    let Ok(Json(Object(update))) = payload else {
         return routes::invalid(&id, None);
     };
     let Some(pool) = state.db.as_deref() else {

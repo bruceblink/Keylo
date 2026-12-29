@@ -118,14 +118,23 @@ pub async fn get_trust_domain(pool: &PgPool, id: &str) -> Result<Option<TrustDom
 pub async fn disable_trust_domain(pool: &PgPool, id: &str) -> Result<Option<TrustDomain>> {
     let id = required(id, "trust_domain_id", 255)?;
     let mut transaction = global_transaction(pool).await?;
+    let row = disable_trust_domain_in_transaction(&mut transaction, &id).await?;
+    transaction.commit().await?;
+    Ok(row)
+}
+
+/// Disable the domain in the caller's transaction. The legacy caller retains its scope rules.
+pub(crate) async fn disable_trust_domain_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    id: &str,
+) -> Result<Option<TrustDomain>> {
     let row = sqlx::query_as::<_, TrustDomain>(sqlx::AssertSqlSafe(format!(
         "UPDATE trust_domains SET status = $2 WHERE id = $1 RETURNING {TRUST_DOMAIN_COLUMNS}"
     )))
     .bind(id)
     .bind(TRUST_DOMAIN_STATUS_DISABLED)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await?;
-    transaction.commit().await?;
     Ok(row)
 }
 
