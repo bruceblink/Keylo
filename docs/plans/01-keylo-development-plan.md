@@ -19,6 +19,15 @@
 
 ## 2. 当前基线
 
+- 06.5 平台证书签发策略只读目录的 Keylo 实现提交为
+  [`9bd130cfe31dc4c20f0a1a347f103feb1faacfa3`](https://github.com/bruceblink/Keylo/commit/9bd130cfe31dc4c20f0a1a347f103feb1faacfa3)。
+  首装权限测试修正提交为
+  [`7402d810cff82ac3227ba0611a4fd838ca6d2821`](https://github.com/bruceblink/Keylo/commit/7402d810cff82ac3227ba0611a4fd838ca6d2821)。
+  该提交补齐 06.3 的三项删除权限测试预期并注册 CI 测试，未修改运行授权。
+  Console 配对提交为
+  [`69f65b4a9ecac16e863579c9f93968b6511e8229`](https://github.com/bruceblink/Keylo-console/commit/69f65b4a9ecac16e863579c9f93968b6511e8229)。
+  配对 OpenAPI 为 `1.10.0`，共 112 个操作，原始文件 SHA-256 为
+  `59096f89d50d09f52cb04884426c8a9f0e4be3c6faef791f5c5dd894c102047f`。
 - 06.5 平台信任域只读目录的 Keylo 实现提交为
   [`1323fabd63ab95d1d2d6fdccbf02beaeda16e98e`](https://github.com/bruceblink/Keylo/commit/1323fabd63ab95d1d2d6fdccbf02beaeda16e98e)。
   Console 配对提交为
@@ -817,9 +826,28 @@ Keylo 格式检查和严格 Clippy 通过，库测试 513 通过、13 忽略，O
 PostgreSQL 接口回归 4/4。Console 静态检查、构建、564 项单测和 3 项开发代理检查通过，
 完整 Chromium mock E2E 164/164。
 
+#### 06.5 平台证书签发策略只读目录
+
+目录读取平台范围的 `certificate_profiles` 和对应信任域，展示名称、版本、类型和状态。
+列表支持状态筛选与分页，版本以字符串返回，保留超出 JavaScript 安全整数范围的值。
+迁移 `20261229050000_add_console_platform_certificate_profiles_read.sql` 在新库向内置平台管理员
+授予 `platform.private_ca.profiles.read`。组织记录和签发操作不在本项范围内。
+
+本地 PostgreSQL 17.12 空库完成 137 条迁移。临时迁移角色设置 `keylo.scope=global`，
+独立运行角色不是数据库属主，且不具备超级用户权限或绕过行级安全策略的权限。受限角色启动 Keylo 后完成 Console 真实首装，
+`/readyz` 通过。真实浏览器首装和目录专项各 1/1 通过。补充同会话验收 1/1 通过，
+核对 24 条平台记录的分页、组织记录隔离、超大版本、320 像素布局和撤权清屏。
+撤权后目录返回 403，证书读取仍返回 200，恢复权限后列表重新显示。临时库和角色残留为 0。
+首装测试修正后的真实 PostgreSQL 测试也已通过。
+
+Keylo 格式、严格 Clippy 和构建通过，库测试 513 通过、13 忽略，OpenAPI 规格测试 84/84，
+目录 PostgreSQL 回归 5/5。Console 静态检查和构建通过，保留 1 条既有 lint 警告。
+单测 565、开发代理检查 3、无头组件测试 152、完整 Chromium mock E2E 165 项通过。
+回退旧 Console 时，旧版本可能无法识别新增权限或页面路径，须先核对配对版本。
+
 #### 06.5 后续顺序
 
-平台信任域目录之后，依次核对证书签发策略和工作负载身份的只读清单。
+证书签发策略目录之后，核对工作负载身份的只读清单。
 敏感操作分别按现有权限和审计边界接入，每个增量使用空库安装与验收。
 Webhook 交付等待明确消费者和真实数据。现有双仓独立交付及发布验收顺序沿用第 07 阶段。
 
