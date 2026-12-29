@@ -59,12 +59,12 @@ impl ListQuery {
 }
 
 #[derive(FromRow, Serialize)]
-struct IdentitySourceEntry {
-    id: String,
-    name: String,
-    display_name: String,
-    source_type: String,
-    active: bool,
+pub(super) struct IdentitySourceEntry {
+    pub id: String,
+    pub name: String,
+    pub display_name: String,
+    pub source_type: String,
+    pub active: bool,
 }
 
 // strpos treats wildcard characters as literal text.

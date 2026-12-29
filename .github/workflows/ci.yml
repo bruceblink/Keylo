@@ -246,6 +246,9 @@ jobs:
         cargo test --locked --test keylo_console_platform_accounts platform_identity_sources_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-identity-sources.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-identity-sources.log"
+        cargo test --locked --test keylo_console_platform_accounts platform_identity_source_status_acceptance \
+          -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-identity-source-status.log"
+        grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-identity-source-status.log"
         cargo test --locked --test keylo_console_platform_accounts platform_certificates_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-certificates.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-certificates.log"

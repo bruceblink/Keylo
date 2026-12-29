@@ -313,6 +313,18 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformIdentitySourceList),
     },
     ProductRoute {
+        id: "getPlatformIdentitySource",
+        path: "/api/v1/platform/identity-sources/{source_id}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformIdentitySourceGet),
+    },
+    ProductRoute {
+        id: "replacePlatformIdentitySourceStatus",
+        path: "/api/v1/platform/identity-sources/{source_id}/status",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformIdentitySourceStatus),
+    },
+    ProductRoute {
         id: "listPlatformTrustDomains",
         path: "/api/v1/platform/trust-domains",
         method: ProductMethod::Get,

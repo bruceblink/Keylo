@@ -36,6 +36,11 @@ const TENANT_SCOPE_SCAN_FILES: &[&str] = &[
     "src/db/customer_support.rs",
     "src/db/department.rs",
     "src/db/identity.rs",
+    "src/db/identity/links.rs",
+    "src/db/identity/membership.rs",
+    "src/db/identity/scope.rs",
+    "src/db/identity/sources.rs",
+    "src/db/identity/invalidation.rs",
     "src/db/machine.rs",
     "src/db/oidc.rs",
     "src/db/principal.rs",
@@ -81,10 +86,16 @@ fn direct_pool_candidates(files: &[&str]) -> Vec<String> {
     candidates
 }
 
-#[tokio::test]
-#[ignore = "requires an isolated PostgreSQL 17 database; run in the K3 Rust acceptance step"]
-async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
-    let pool = test_pool().await;
+struct RlsInventory {
+    expected_tables: Vec<String>,
+    actual_tables: Vec<String>,
+    missing_tables: Vec<String>,
+    rls_enabled_tables: Vec<String>,
+    rls_not_forced_tables: Vec<String>,
+    policies: Vec<(String, String)>,
+}
+
+async fn read_inventory(pool: &PgPool) -> RlsInventory {
     let expected_tables: Vec<String> = TENANT_TABLES.iter().map(|table| (*table).into()).collect();
     let actual_tables: Vec<String> = sqlx::query_scalar(
         "SELECT table_name
@@ -92,7 +103,7 @@ async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
          WHERE table_schema = 'public' AND column_name = 'tenant_id'
          ORDER BY table_name",
     )
-    .fetch_all(&pool)
+    .fetch_all(pool)
     .await
     .expect("list Tenant-scoped tables");
     let missing_tables: Vec<String> = expected_tables
@@ -109,7 +120,7 @@ async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
          ORDER BY class.relname",
     )
     .bind(&expected_tables)
-    .fetch_all(&pool)
+    .fetch_all(pool)
     .await
     .expect("read RLS flags");
     let rls_enabled_tables: Vec<String> = rls_flags
@@ -129,17 +140,28 @@ async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
          ORDER BY tablename, policyname",
     )
     .bind(&expected_tables)
-    .fetch_all(&pool)
+    .fetch_all(pool)
     .await
     .expect("read RLS policies");
 
+    RlsInventory {
+        expected_tables,
+        actual_tables,
+        missing_tables,
+        rls_enabled_tables,
+        rls_not_forced_tables,
+        policies,
+    }
+}
+
+async fn runtime_identities(pool: &PgPool) -> (Option<String>, Option<(bool, bool)>, (bool, bool)) {
     let configured_runtime_role = std::env::var("DATABASE_RUNTIME_ROLE").ok();
     let configured_runtime_identity = if let Some(role) = configured_runtime_role.as_deref() {
         sqlx::query_as::<_, (bool, bool)>(
             "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1",
         )
         .bind(role)
-        .fetch_optional(&pool)
+        .fetch_optional(pool)
         .await
         .expect("read configured runtime role")
     } else {
@@ -150,20 +172,41 @@ async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "CREATE ROLE \"{fixture_role}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS"
     )))
-    .execute(&pool)
+    .execute(pool)
     .await
     .expect("create RLS preflight runtime role");
     let fixture_identity: (bool, bool) =
         sqlx::query_as("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1")
             .bind(&fixture_role)
-            .fetch_one(&pool)
+            .fetch_one(pool)
             .await
             .expect("read RLS preflight runtime role");
     sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP ROLE \"{fixture_role}\"")))
-        .execute(&pool)
+        .execute(pool)
         .await
         .expect("drop RLS preflight runtime role");
 
+    (
+        configured_runtime_role,
+        configured_runtime_identity,
+        fixture_identity,
+    )
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the K3 Rust acceptance step"]
+async fn rls_final_preflight_reports_tables_and_unresolved_bypasses() {
+    let pool = test_pool().await;
+    let RlsInventory {
+        expected_tables,
+        actual_tables,
+        missing_tables,
+        rls_enabled_tables,
+        rls_not_forced_tables,
+        policies,
+    } = read_inventory(&pool).await;
+    let (configured_runtime_role, configured_runtime_identity, fixture_identity) =
+        runtime_identities(&pool).await;
     let tenant_direct_pool_candidates = direct_pool_candidates(TENANT_SCOPE_SCAN_FILES);
     let global_only_direct_pool_candidates = direct_pool_candidates(GLOBAL_ONLY_SCAN_FILES);
     let all_rls_enabled = rls_enabled_tables.len() == expected_tables.len()

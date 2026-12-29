@@ -17,7 +17,12 @@ pub(super) use super::organization_write::WriteAccessError as BusinessAccessErro
 
 fn platform_allows(permissions: &[String], required: &str) -> bool {
     let has = |permission: &str| permissions.iter().any(|p| p == permission);
-    has(required) && (required != "platform.accounts.write" || has("platform.accounts.read"))
+    let read = match required {
+        "platform.accounts.write" => Some("platform.accounts.read"),
+        "platform.identity_sources.write" => Some("platform.identity_sources.read"),
+        _ => None,
+    };
+    has(required) && read.is_none_or(has)
 }
 
 #[derive(Clone, Copy)]

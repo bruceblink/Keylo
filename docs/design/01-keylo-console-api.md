@@ -228,6 +228,31 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 可选 `status` 为 `active` 或 `disabled`，与 `q` 取交集。未知、重复或无效参数返回 400。
 鉴权、分页总数和列表使用同一事务快照，查询超时为 3 秒，读取失败返回 503。
 
+### 平台身份源状态
+
+`GET /platform/identity-sources/{source_id}` 需要 `platform.identity_sources.read`。
+仅返回未绑定组织的身份源目录五字段和强 `ETag`。身份源属于组织或不存在时返回 404。
+版本覆盖记录的每次更新；状态改回原值后，旧版本仍不可使用。旧管理接口更新记录也会增加版本。
+
+`PUT /platform/identity-sources/{source_id}/status` 要求当前有效内部员工同时持有
+`platform.identity_sources.read` 和 `platform.identity_sources.write`。迁移登记写权限，
+不自动授予角色；平台超级管理员沿用现有权限规则。正文只接受 `{"active":true}` 或
+`{"active":false}`，不接受查询参数。请求须包含来源、防伪令牌、`If-Match` 和 `Idempotency-Key`。
+
+此操作要求操作者已启用本人 TOTP。未启用或证明无效返回 403。未提供证明时返回 428
+`step_up_required` 和验证请求 ID。完成验证后，使用原操作 ID、版本和正文提交一次性证明。
+证明绑定当前会话、操作、目标、内容、版本和操作 ID。版本变化返回 412 `version_conflict`，
+状态未变化返回 409 `invalid_transition`。这两种失败保存回执。操作 ID 用于其他请求返回 409
+`idempotency_conflict`。查询回执时重新检查当前读写权限。
+
+成功响应只包含目录五字段和新强 `ETag`。停用 `oidc_upstream` 时，在同一事务撤销该源关联的
+刷新会话，删除该源尚未消费的授权，并保存原身份源安全审计。启用不会恢复旧会话。
+状态、平台审计和回执一并提交；任何写入失败时全部回滚。配置和凭据不进入响应或操作回执。
+
+平台审计动作是 `identity_source.enable` 和 `identity_source.disable`，目标类型为
+`identity_source`。工作台仅在当前人持有身份源读取权限时显示其本人操作。平台看板将这些动作归入
+`identity_sources`，组织看板和工作台不显示这些动作。
+
 ## 平台证书目录
 
 `GET /platform/certificates` 要求 `platform.private_ca.certificates.read`。模式和模块门禁与

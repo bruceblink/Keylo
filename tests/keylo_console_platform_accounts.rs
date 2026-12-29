@@ -1,7 +1,11 @@
 //! Exercise the platform directory against an isolated PostgreSQL database.
 
+#[path = "support/keylo_console_identity_source_status_access.rs"]
+mod access;
 #[path = "support/keylo_console_business_fixture.rs"]
 mod business;
+#[path = "support/keylo_console_business_mfa.rs"]
+mod business_mfa;
 #[path = "support/keylo_console_platform_accounts_cases.rs"]
 mod cases;
 #[path = "support/keylo_console_config.rs"]
@@ -14,6 +18,12 @@ mod fixture;
 mod http;
 #[path = "support/keylo_console_identity_sources.rs"]
 mod identity_sources;
+#[path = "support/keylo_console_identity_source_status_lifecycle.rs"]
+mod lifecycle;
+#[path = "support/keylo_console_identity_source_status_oidc.rs"]
+mod oidc;
+#[path = "support/keylo_console_identity_source_status_support.rs"]
+mod support;
 
 use anyhow::{Context, Result};
 use axum::Router;
@@ -56,6 +66,26 @@ async fn platform_identity_sources_acceptance() -> Result<()> {
             .await
             .context("create business actors")?;
         identity_sources::check(&fixture, &runtime).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_identity_source_status_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let f = business::BusinessFixture::create(&admin, &runtime).await?;
+        support::seed(&f).await.context("seed identity sources")?;
+        access::check(&f)
+            .await
+            .context("access and request validation")?;
+        lifecycle::check(&f)
+            .await
+            .context("status, proof and receipts")?;
+        oidc::check(&f)
+            .await
+            .context("OIDC revocation and rollback")?;
+        access::migration(&admin).await.context("migration rerun")
     })
     .await
 }

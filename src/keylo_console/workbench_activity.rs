@@ -19,6 +19,9 @@ pub(super) fn allowed_actions(
             "account.profile.replace",
         ]);
     }
+    if matches!(scope, BusinessScope::Platform) && has("platform.identity_sources.read") {
+        actions.extend(["identity_source.enable", "identity_source.disable"]);
+    }
     let (dictionary, parameter, announcement) = match scope {
         BusinessScope::Platform => (
             "platform.dictionaries.read",

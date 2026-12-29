@@ -41,3 +41,15 @@ fn account_status_requires_read_and_write_permissions() {
     ));
     assert!(super::platform_allows(&[read, write.clone()], &write));
 }
+
+#[test]
+fn identity_source_status_requires_both_permissions() {
+    let read = "platform.identity_sources.read".to_owned();
+    let write = "platform.identity_sources.write".to_owned();
+    assert!(!super::platform_allows(std::slice::from_ref(&read), &write));
+    assert!(!super::platform_allows(
+        std::slice::from_ref(&write),
+        &write
+    ));
+    assert!(super::platform_allows(&[read, write.clone()], &write));
+}

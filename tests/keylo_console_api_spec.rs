@@ -240,6 +240,7 @@ fn product_operations_have_one_route_and_explicit_access() {
     for &(path, method, id, scope, permission) in operations::OPERATIONS
         .iter()
         .chain(platform_directory_contract::OPERATIONS)
+        .chain(identity_sources_contract::OPERATIONS)
         .chain(accounts_status_contract::OPERATIONS)
         .chain(role_detail_contract::OPERATIONS)
         .chain(role_create_contract::OPERATIONS)

@@ -25,6 +25,8 @@ const MODULE: &str = "CASE action
     WHEN 'account.enable' THEN 'accounts'
     WHEN 'account.disable' THEN 'accounts'
     WHEN 'account.profile.replace' THEN 'accounts'
+    WHEN 'identity_source.enable' THEN 'identity_sources'
+    WHEN 'identity_source.disable' THEN 'identity_sources'
     WHEN 'approval.workflow.draft' THEN 'approval_workflows'
     WHEN 'approval.workflow.publish' THEN 'approval_workflows'
     WHEN 'approval.workflow.deactivate' THEN 'approval_workflows'

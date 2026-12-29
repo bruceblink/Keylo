@@ -30,3 +30,13 @@ fn account_activity_requires_platform_account_read() {
     assert!(allowed_actions(BusinessScope::Organization("org"), &permissions).is_empty());
     assert!(allowed_actions(BusinessScope::Platform, &[]).is_empty());
 }
+
+#[test]
+fn identity_source_activity_requires_platform_read() {
+    let permissions = vec!["platform.identity_sources.read".into()];
+    let platform = allowed_actions(BusinessScope::Platform, &permissions);
+    assert!(platform.contains(&"identity_source.enable"));
+    assert!(platform.contains(&"identity_source.disable"));
+    assert!(allowed_actions(BusinessScope::Organization("org"), &permissions).is_empty());
+    assert!(allowed_actions(BusinessScope::Platform, &[]).is_empty());
+}
