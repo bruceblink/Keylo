@@ -301,6 +301,18 @@ const RESOURCE_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformWorkloadIdentityList),
     },
     ProductRoute {
+        id: "getPlatformWorkloadIdentity",
+        path: "/api/v1/platform/workload-identities/{binding_id}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformWorkloadIdentityGet),
+    },
+    ProductRoute {
+        id: "replacePlatformWorkloadIdentityStatus",
+        path: "/api/v1/platform/workload-identities/{binding_id}/status",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformWorkloadIdentityStatus),
+    },
+    ProductRoute {
         id: "listPlatformCertificates",
         path: "/api/v1/platform/certificates",
         method: ProductMethod::Get,

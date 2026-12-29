@@ -219,6 +219,8 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "getPlatformCertificateProfile"
             | "activatePlatformCertificateProfile"
             | "listPlatformWorkloadIdentities"
+            | "getPlatformWorkloadIdentity"
+            | "replacePlatformWorkloadIdentityStatus"
             | "listPlatformDictionaries"
             | "createPlatformDictionary"
             | "getPlatformDictionary"
@@ -276,6 +278,7 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                 .replace("{certificate_id}", "certificate-1")
                 .replace("{trust_domain_id}", "domain-1")
                 .replace("{profile_id}", "profile-1")
+                .replace("{binding_id}", "binding-1")
                 .replace("{code}", "colors")
                 .replace("{key}", "workbench.show_activity")
                 .replace("{announcement_id}", "announcement-1")

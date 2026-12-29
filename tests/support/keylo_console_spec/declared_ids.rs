@@ -121,4 +121,6 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "getPlatformCertificateProfile",
     "activatePlatformCertificateProfile",
     "listPlatformWorkloadIdentities",
+    "getPlatformWorkloadIdentity",
+    "replacePlatformWorkloadIdentityStatus",
 ];

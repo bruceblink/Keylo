@@ -30,6 +30,8 @@ const MODULE: &str = "CASE action
     WHEN 'certificate.revoke' THEN 'certificates'
     WHEN 'trust_domain.disable' THEN 'trust_domains'
     WHEN 'certificate_profile.activate' THEN 'certificate_profiles'
+    WHEN 'workload_identity.disable' THEN 'workload_identities'
+    WHEN 'workload_identity.revoke' THEN 'workload_identities'
     WHEN 'approval.workflow.draft' THEN 'approval_workflows'
     WHEN 'approval.workflow.publish' THEN 'approval_workflows'
     WHEN 'approval.workflow.deactivate' THEN 'approval_workflows'

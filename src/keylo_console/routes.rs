@@ -13,6 +13,7 @@ use super::{
     platform_certificate_profiles, platform_certificate_routes, platform_certificates,
     platform_identity_source_routes, platform_identity_sources, platform_profile_routes,
     platform_trust_domain_routes, platform_trust_domains, platform_workload_identities,
+    platform_workload_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench, workspace_tabs_routes,
 };
@@ -187,6 +188,8 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         PlatformCertificateProfileGet => on(filter, platform_profile_routes::get),
         PlatformCertificateProfileStatus => on(filter, platform_profile_routes::activate),
         PlatformWorkloadIdentityList => on(filter, platform_workload_identities::list),
+        PlatformWorkloadIdentityGet => on(filter, platform_workload_routes::get),
+        PlatformWorkloadIdentityStatus => on(filter, platform_workload_routes::change),
         PlatformDictionaryList => on(filter, dictionary_routes::platform_list),
         PlatformDictionaryGet => on(filter, dictionary_routes::platform_get),
         PlatformDictionaryCreate => on(filter, dictionary_routes::platform_create),

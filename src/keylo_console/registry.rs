@@ -148,6 +148,8 @@ pub enum BusinessBoundary {
     PlatformCertificateProfileGet,
     PlatformCertificateProfileStatus,
     PlatformWorkloadIdentityList,
+    PlatformWorkloadIdentityGet,
+    PlatformWorkloadIdentityStatus,
     PlatformDictionaryList,
     PlatformDictionaryGet,
     PlatformDictionaryCreate,

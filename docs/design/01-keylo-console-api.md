@@ -354,6 +354,27 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 工作台按读取权限显示本人操作。平台看板将 `certificate_profile.activate` 归入 `certificate_profiles`。
 激活不签发证书，也不修改其他版本。
 
+### 平台工作负载身份绑定停用与撤销
+
+`GET /platform/workload-identities/{binding_id}` 需要 `platform.workload_identities.read`。
+详情返回目录的八个字段和强 `ETag`。组织绑定或不存在的记录返回 404。
+同一主体的各个绑定使用独立 ID。响应不包含证书指纹、URI SAN 或原因。
+
+`PUT /platform/workload-identities/{binding_id}/status` 要求同时持有读取和写入权限，
+写权限为 `platform.workload_identities.write`。迁移登记写权限，不默认授予。
+正文仅接受 `status` 和可选 `reason`。状态只能为 `disabled` 或 `revoked`。
+原因若提供，须为字符串，去除首尾空白后非空，最多 2048 个 UTF-8 字节，且不能包含 NUL。
+显式 null、重复字段和未知字段均返回 400。
+
+操作者须启用本人 TOTP。请求须包含来源、防伪令牌、`If-Match` 和 `Idempotency-Key`。
+需要验证时返回 428，未启用 TOTP 或证明无效返回 403。仅启用中的绑定可以停用或撤销。
+版本变化返回 412，终态再次变化返回 409。相同操作重放原结果，查询回执时重新检查读写权限。
+
+原因仅保存到绑定记录，不进入日志、审计、回执或响应。原数据库触发器在状态变化的事务内
+写入一条撤销通知记录。平台审计、回执和状态在同一事务提交。后台发布器异步发送通知。
+其他绑定不变。工作台显示本人操作，看板将 `workload_identity.disable` 和
+`workload_identity.revoke` 归入 `workload_identities`。
+
 ## 平台账号查询
 
 | 请求 | 权限和范围 |

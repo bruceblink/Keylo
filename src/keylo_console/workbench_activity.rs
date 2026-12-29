@@ -31,6 +31,9 @@ pub(super) fn allowed_actions(
     if matches!(scope, BusinessScope::Platform) && has("platform.private_ca.profiles.read") {
         actions.push("certificate_profile.activate");
     }
+    if matches!(scope, BusinessScope::Platform) && has("platform.workload_identities.read") {
+        actions.extend(["workload_identity.disable", "workload_identity.revoke"]);
+    }
     let (dictionary, parameter, announcement) = match scope {
         BusinessScope::Platform => (
             "platform.dictionaries.read",

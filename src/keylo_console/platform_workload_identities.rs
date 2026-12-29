@@ -25,13 +25,13 @@ const FILTER: &str = " FROM machine_certificate_bindings AS binding
 
 /// One row per binding, including historical bindings of the same Principal.
 #[derive(FromRow, Serialize)]
-struct WorkloadIdentityEntry {
+pub(super) struct WorkloadIdentityEntry {
     id: String,
     principal_id: String,
     principal_type: String,
     trust_domain: String,
     workload_path: String,
-    status: String,
+    pub(super) status: String,
     not_before: DateTime<Utc>,
     not_after: DateTime<Utc>,
 }

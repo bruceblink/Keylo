@@ -295,6 +295,25 @@ async fn update_binding_status(
         .map(|value| required_text(value, "certificate_revoke_reason", 2048))
         .transpose()?;
     let mut transaction = global_transaction(pool).await?;
+    let updated = update_machine_certificate_binding_status_in_transaction(
+        &mut transaction,
+        &binding_id,
+        status,
+        reason.as_deref(),
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(updated)
+}
+
+/// Change only an active binding. The caller owns the transaction and its scope.
+/// The database trigger records the revocation event in the same transaction.
+pub(crate) async fn update_machine_certificate_binding_status_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    binding_id: &str,
+    status: &str,
+    reason: Option<&str>,
+) -> Result<bool> {
     let updated = sqlx::query(
         "UPDATE machine_certificate_bindings
          SET status = $2,
@@ -307,10 +326,9 @@ async fn update_binding_status(
     .bind(binding_id)
     .bind(status)
     .bind(reason)
-    .execute(&mut *transaction)
+    .execute(&mut **transaction)
     .await?
     .rows_affected();
-    transaction.commit().await?;
     Ok(updated == 1)
 }
 
