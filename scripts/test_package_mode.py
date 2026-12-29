@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 from pathlib import Path
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -54,6 +55,76 @@ class PackageModeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "executable app/keylo"):
             package_mode.verify_package_mode(self.rootfs)
 
+    def test_extracts_only_verified_binary_without_overwriting(self) -> None:
+        self.write_rootfs()
+        output = self.rootfs.parent / "keylo"
+        package_mode.verify_package_mode(self.rootfs, output)
+        self.assertEqual(output.read_bytes(), b"ELF")
+        self.assertTrue(output.stat().st_mode & 0o111)
+        output.write_bytes(b"existing")
+        with self.assertRaises(FileExistsError):
+            package_mode.verify_package_mode(self.rootfs, output)
+        self.assertEqual(output.read_bytes(), b"existing")
+
+    def test_invalid_rootfs_and_failed_copy_leave_no_output(self) -> None:
+        output = self.rootfs.parent / "keylo"
+        self.rootfs.write_bytes(b"invalid archive")
+        with self.assertRaises(tarfile.TarError):
+            package_mode.verify_package_mode(self.rootfs, output)
+        self.assertFalse(output.exists())
+        self.write_rootfs({"app/web/index.html": (b"web", 0o644)})
+        with self.assertRaisesRegex(ValueError, "contains frontend"):
+            package_mode.verify_package_mode(self.rootfs, output)
+        self.assertFalse(output.exists())
+        self.write_rootfs()
+        with patch("verify_package_mode.shutil.copyfileobj", side_effect=OSError("copy failed")):
+            with self.assertRaisesRegex(OSError, "copy failed"):
+                package_mode.verify_package_mode(self.rootfs, output)
+        self.assertEqual(list(self.rootfs.parent.iterdir()), [self.rootfs])
+
+    def test_rejects_unsafe_paths_before_extracting(self) -> None:
+        output = self.rootfs.parent / "keylo"
+        for name in ("../app/keylo", "/app/keylo", "app/../keylo"):
+            with self.subTest(name=name):
+                self.write_rootfs({name: (b"unsafe", 0o755)})
+                with self.assertRaisesRegex(ValueError, "unsafe rootfs"):
+                    package_mode.verify_package_mode(self.rootfs, output)
+                self.assertFalse(output.exists())
+
+    def test_image_extraction_uses_stopped_container_and_removes_it(self) -> None:
+        self.write_rootfs()
+        output = self.rootfs.parent / "keylo"
+        commands = []
+
+        def fake_docker(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+            commands.append(args[1])
+            if args[1] == "create":
+                return subprocess.CompletedProcess(args, 0, stdout="owned-id\n", stderr="")
+            if args[1] == "inspect":
+                return subprocess.CompletedProcess(args, 0, stdout="created\n", stderr="")
+            if args[1] == "export":
+                Path(args[3]).write_bytes(self.rootfs.read_bytes())
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+        with patch("verify_package_mode.subprocess.run", side_effect=fake_docker):
+            package_mode.verify_image_mode("example@sha256:digest", output)
+        self.assertEqual(commands, ["create", "inspect", "export", "rm"])
+        self.assertEqual(output.read_bytes(), b"ELF")
+
+    def test_cli_supports_rootfs_with_and_without_output(self) -> None:
+        self.write_rootfs()
+        script = ROOT / "scripts/verify_package_mode.py"
+        output = self.rootfs.parent / "keylo"
+        for extra in ([], ["--binary-output", str(output)]):
+            result = subprocess.run([sys.executable, str(script), "--rootfs", str(self.rootfs), *extra],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output.read_bytes(), b"ELF")
+        result = subprocess.run([sys.executable, str(script), "--rootfs", str(self.rootfs),
+                                 "--binary-output", str(output)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(output.read_bytes(), b"ELF")
+
     def test_compose_uses_backend_for_service_and_migration(self) -> None:
         compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
         for service in ("keylo", "keylo-migrate"):
@@ -81,7 +152,8 @@ class PackageModeTests(unittest.TestCase):
 
         with patch("verify_package_mode.subprocess.run", side_effect=fake_docker):
             with self.assertRaises(subprocess.CalledProcessError):
-                package_mode.verify_image_mode("example:test")
+                package_mode.verify_image_mode("example:test", self.rootfs.parent / "keylo")
+        self.assertFalse((self.rootfs.parent / "keylo").exists())
 
 
 if __name__ == "__main__":

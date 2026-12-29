@@ -161,7 +161,11 @@ jobs:
           [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           ref="$IMAGE@$DIGEST"
           docker pull --platform linux/amd64 "$ref"
-          python3 "$RUNNER_TEMP/verify_package_mode.py" --image "$ref"
+          mkdir "$RUNNER_TEMP/release-assets"
+          binary="keylo-${VERSION}-linux-amd64"
+          binary="$RUNNER_TEMP/release-assets/$binary"
+          python3 "$RUNNER_TEMP/verify_package_mode.py" --image "$ref" --binary-output "$binary"
+          test "$("$binary" --version)" = "keylo $VERSION"
           test "$(docker run --rm "$ref" --version)" = "keylo $VERSION"
           docker buildx imagetools inspect --raw "$ref" | jq -e '.manifests | map(select(.platform.os == "linux" and .platform.architecture == "amd64")) | length == 1'
           docker buildx imagetools inspect --format '{{json .SBOM}}' "$ref" > "$RUNNER_TEMP/keylo-sbom.json"
@@ -227,6 +231,20 @@ jobs:
             --manifest "$RUNNER_TEMP/keylo-artifact-manifest.json" \
             --artifact-directory "$RUNNER_TEMP"
 
+      - name: Verify release files and checksums
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/release-assets"
+          cp "$RUNNER_TEMP/keylo-artifact-manifest.json" "$RUNNER_TEMP/keylo-sbom.json" \
+            "$RUNNER_TEMP/keylo-provenance.json" "$RUNNER_TEMP/keylo-signature.json" "$assets/"
+          cd "$assets"
+          binary="keylo-${VERSION}-linux-amd64"
+          sha256sum "$binary" keylo-artifact-manifest.json keylo-sbom.json \
+            keylo-provenance.json keylo-signature.json > SHA256SUMS
+          sha256sum --check SHA256SUMS
+
       - name: Promote verified digest and check every alias
         env:
           IMAGE: ${{ steps.image.outputs.image }}
@@ -279,34 +297,54 @@ jobs:
             printf -- '- Git tag signature status: %s\n' "$git_tag_signature"
             printf -- '- Cosign identity: https://github.com/%s/.github/workflows/release.yml@refs/tags/%s\n' "$GITHUB_REPOSITORY" "$TAG"
             printf -- '- Artifact manifest asset: keylo-artifact-manifest.json\n'
+            printf -- '- Linux amd64 binary extracted from the verified image digest.\n'
+            printf -- '- The standalone binary is not separately signed.\n'
+            printf -- '- SHA256SUMS covers the binary and four JSON evidence files.\n\n'
+            printf '~~~text\n'
+            cat "$RUNNER_TEMP/release-assets/SHA256SUMS"
+            printf '~~~\n'
             printf -- '- Production Compose and digest smoke: passed\n- BuildKit SBOM and provenance: retrieved\n- Cosign verification: passed\n'
           } >> release-notes.md
 
       - name: Publish GitHub Release
         env:
           TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
           set -euo pipefail
           flags=()
           if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease --latest=false); else flags+=(--latest); fi
+          assets="$RUNNER_TEMP/release-assets"
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md "${flags[@]}" \
-            "$RUNNER_TEMP/keylo-artifact-manifest.json" "$RUNNER_TEMP/keylo-sbom.json" \
-            "$RUNNER_TEMP/keylo-provenance.json" "$RUNNER_TEMP/keylo-signature.json"
+            "$assets/keylo-${VERSION}-linux-amd64" "$assets/SHA256SUMS" \
+            "$assets/keylo-artifact-manifest.json" "$assets/keylo-sbom.json" \
+            "$assets/keylo-provenance.json" "$assets/keylo-signature.json"
 
       - name: Verify public Release and immutable image again
         env:
           TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
           SHA: ${{ steps.version.outputs.sha }}
           IMAGE: ${{ steps.image.outputs.image }}
           DIGEST: ${{ steps.candidate.outputs.digest }}
           PRERELEASE: ${{ steps.version.outputs.prerelease }}
         run: |
           set -euo pipefail
-          gh release view "$TAG" --json tagName,isDraft,isPrerelease,body,assets,url | jq -e --arg tag "$TAG" --arg sha "$SHA" --arg image "$IMAGE@$DIGEST" --argjson pre "$PRERELEASE" '
+          binary="keylo-${VERSION}-linux-amd64"
+          gh release view "$TAG" --json tagName,isDraft,isPrerelease,body,assets,url | jq -e --arg tag "$TAG" --arg sha "$SHA" --arg image "$IMAGE@$DIGEST" --arg binary "$binary" --argjson pre "$PRERELEASE" '
             .tagName == $tag and .isDraft == false and .isPrerelease == $pre and
             (.body | contains($sha) and contains($image)) and
-            ([.assets[].name] | sort == ["keylo-artifact-manifest.json","keylo-provenance.json","keylo-sbom.json","keylo-signature.json"])'
+            ([.assets[] | select(.name | endswith(".json")) | .name] | sort == ["keylo-artifact-manifest.json","keylo-provenance.json","keylo-sbom.json","keylo-signature.json"]) and
+            ([.assets[].name] | length == 6) and
+            ([.assets[].name] | sort == ([$binary,"SHA256SUMS","keylo-artifact-manifest.json","keylo-provenance.json","keylo-sbom.json","keylo-signature.json"] | sort))'
+          download="$RUNNER_TEMP/release-download"
+          mkdir "$download"
+          gh release download "$TAG" --dir "$download"
+          cmp "$RUNNER_TEMP/release-assets/SHA256SUMS" "$download/SHA256SUMS"
+          (cd "$download" && sha256sum --check SHA256SUMS)
+          python3 "$RUNNER_TEMP/release_artifact_gate.py" verify \
+            --manifest "$download/keylo-artifact-manifest.json" --artifact-directory "$download"
           actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$TAG" | jq -er '.digest')
           test "$actual" = "$DIGEST"
           cosign verify --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$IMAGE@$DIGEST" > /dev/null

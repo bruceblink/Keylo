@@ -7,7 +7,10 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -124,6 +127,59 @@ class ReleaseArtifactGateTests(unittest.TestCase):
             workflow,
         )
         self.assertIn("Artifact manifest asset: keylo-artifact-manifest.json", workflow)
+
+    def test_workflow_extracts_and_verifies_release_assets_before_and_after_publish(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        extract = workflow.index('--binary-output "$binary"')
+        checksums = workflow.index('sha256sum --check SHA256SUMS')
+        promote = workflow.index("Promote verified digest")
+        publish = workflow.index("- name: Publish GitHub Release")
+        self.assertLess(extract, checksums)
+        self.assertLess(checksums, promote)
+        self.assertLess(promote, publish)
+        self.assertIn('binary="keylo-${VERSION}-linux-amd64"', workflow)
+        self.assertIn('"$binary" --version', workflow)
+        self.assertIn('gh release download "$TAG"', workflow)
+        self.assertIn('cmp "$RUNNER_TEMP/release-assets/SHA256SUMS"', workflow)
+        self.assertIn('sha256sum --check SHA256SUMS', workflow)
+        self.assertIn('length == 6', workflow)
+        self.assertIn('keylo-artifact-manifest.json', workflow)
+        self.assertIn('cosign verify --certificate-identity', workflow)
+        self.assertIn('Existing candidate tag must begin with candidate-$SOURCE_SHA-', workflow)
+        self.assertIn('Immutable image tag already exists', workflow)
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "requires sha256sum")
+    def test_public_checksum_check_rejects_modified_downloads(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        start = workflow.index('          cmp "$RUNNER_TEMP/release-assets/SHA256SUMS"')
+        end = workflow.index('          python3 "$RUNNER_TEMP/release_artifact_gate.py" verify', start)
+        commands = workflow[start:end]
+        assets = self.directory / "release-assets"
+        download = self.directory / "release-download"
+        assets.mkdir()
+        download.mkdir()
+        names = ["keylo-3.0.0-linux-amd64", "keylo-artifact-manifest.json",
+                 "keylo-sbom.json", "keylo-provenance.json", "keylo-signature.json"]
+        for name in names:
+            (assets / name).write_bytes(name.encode())
+            shutil.copyfile(assets / name, download / name)
+        sums = "".join(f"{hashlib.sha256((assets / name).read_bytes()).hexdigest()}  {name}\n"
+                       for name in names)
+        (assets / "SHA256SUMS").write_text(sums, encoding="utf-8")
+        (download / "SHA256SUMS").write_text(sums, encoding="utf-8")
+
+        def verify() -> int:
+            return subprocess.run(["bash", "-euo", "pipefail", "-c", commands],
+                                  env={**os.environ, "RUNNER_TEMP": str(self.directory),
+                                       "download": str(download)},
+                                  capture_output=True).returncode
+
+        self.assertEqual(verify(), 0)
+        (download / names[0]).write_bytes(b"modified binary")
+        self.assertNotEqual(verify(), 0)
+        shutil.copyfile(assets / names[0], download / names[0])
+        (download / "SHA256SUMS").write_text("modified checksums\n", encoding="utf-8")
+        self.assertNotEqual(verify(), 0)
 
     def test_manifest_rejects_version_source_digest_and_platform_mismatches(self) -> None:
         cases = [
