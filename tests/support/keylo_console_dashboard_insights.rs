@@ -8,9 +8,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 const PLATFORM: &str = "/api/v1/platform/dashboard/insights";
+const PLATFORM_AUDIT: &str = "/api/v1/platform/audit-events";
 
 fn organization(id: &str) -> String {
     format!("/api/v1/organizations/{id}/dashboard/insights")
+}
+
+fn organization_audit(id: &str) -> String {
+    format!("/api/v1/organizations/{id}/audit-events")
 }
 
 struct Seed<'a> {
@@ -271,6 +276,14 @@ async fn check_organization_revocation(f: &BusinessFixture) -> Result<()> {
             .await?,
         403,
         Some("permission_denied"),
+    )?;
+    http::expect(
+        &f.org
+            .browser
+            .get(&f.org.router, &organization_audit(&f.org.organization))
+            .await?,
+        403,
+        Some("permission_denied"),
     )
 }
 
@@ -320,6 +333,102 @@ async fn check_access(f: &BusinessFixture, runtime: &PgPool) -> Result<()> {
     Ok(())
 }
 
+async fn check_audit_lists(f: &BusinessFixture) -> Result<()> {
+    let org = organization_audit(&f.org.organization);
+    let org_query = format!("{org}?action=dictionary.create&result=success&page_size=1");
+    let page = f
+        .org
+        .browser
+        .get(&f.org.router, &format!("{org_query}&page=2"))
+        .await?;
+    http::expect(&page, 200, None)?;
+    ensure!(
+        page.body["pagination"]
+            == serde_json::json!({
+                "page": 2, "page_size": 1, "total": 6, "total_pages": 6
+            })
+    );
+    ensure!(page.body["items"][0]["id"] == "insight-01");
+    let failed = f
+        .org
+        .browser
+        .get(
+            &f.org.router,
+            &format!("{org}?action=parameter.replace&result=failed"),
+        )
+        .await?;
+    http::expect(&failed, 200, None)?;
+    ensure!(
+        failed.body["pagination"]["total"] == 1 && failed.body["items"][0]["id"] == "insight-03"
+    );
+    let empty = f
+        .org
+        .browser
+        .get(
+            &f.org.router,
+            &format!("{org}?action=parameter.replace&result=success"),
+        )
+        .await?;
+    http::expect(&empty, 200, None)?;
+    ensure!(empty.body["pagination"]["total"] == 0 && empty.body["items"] == serde_json::json!([]));
+    let platform_query = format!("{PLATFORM_AUDIT}?action=dictionary.create&result=success");
+    let platform = f.platform.get(&f.org.router, &platform_query).await?;
+    http::expect(&platform, 200, None)?;
+    ensure!(
+        platform.body["pagination"]["total"] == 1
+            && platform.body["items"][0]["id"] == "insight-19"
+    );
+    for invalid in [
+        "action=dictionary.*",
+        "result=unknown",
+        "result=success&result=failed",
+    ] {
+        http::expect(
+            &f.platform
+                .get(&f.org.router, &format!("{PLATFORM_AUDIT}?{invalid}"))
+                .await?,
+            400,
+            Some("validation_failed"),
+        )?;
+    }
+    http::expect(
+        &f.foreign.get(&f.org.router, &org_query).await?,
+        404,
+        Some("not_found"),
+    )?;
+    http::expect(
+        &f.org.browser.get(&f.org.router, &platform_query).await?,
+        403,
+        Some("permission_denied"),
+    )?;
+
+    let mut lock = f.org.admin.begin().await?;
+    sqlx::query("LOCK TABLE console_organization_audit_events, console_platform_audit_events IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *lock).await?;
+    let (org_timeout, platform_timeout) =
+        tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            tokio::join!(
+                f.org.browser.get(&f.org.router, &org_query),
+                f.platform.get(&f.org.router, &platform_query),
+            )
+        })
+        .await
+        .context("audit reads did not return within the timeout")?;
+    lock.rollback().await?;
+    http::expect(&org_timeout?, 503, Some("unavailable"))?;
+    http::expect(&platform_timeout?, 503, Some("unavailable"))?;
+    let recovered_url = format!("{org_query}&page=2");
+    let (org_recovered, platform_recovered) = tokio::join!(
+        f.org.browser.get(&f.org.router, &recovered_url),
+        f.platform.get(&f.org.router, &platform_query),
+    );
+    let (org_recovered, platform_recovered) = (org_recovered?, platform_recovered?);
+    http::expect(&org_recovered, 200, None)?;
+    http::expect(&platform_recovered, 200, None)?;
+    ensure!(org_recovered.body == page.body && platform_recovered.body == platform.body);
+    Ok(())
+}
+
 pub(crate) async fn check(f: &BusinessFixture, runtime: &PgPool) -> Result<()> {
     let empty = f.platform.get(&f.org.router, PLATFORM).await?;
     http::expect(&empty, 200, None)?;
@@ -333,6 +442,7 @@ pub(crate) async fn check(f: &BusinessFixture, runtime: &PgPool) -> Result<()> {
     check_platform(f).await?;
     check_long_ranges(f).await?;
     check_access(f, runtime).await?;
+    check_audit_lists(f).await?;
     for query in ["range=90d", "range=7d&range=30d", "range=", "page=1"] {
         http::expect(
             &f.platform
@@ -354,5 +464,9 @@ pub(crate) async fn check(f: &BusinessFixture, runtime: &PgPool) -> Result<()> {
         403,
         Some("permission_denied"),
     )?;
-    Ok(())
+    http::expect(
+        &f.platform.get(&f.org.router, PLATFORM_AUDIT).await?,
+        403,
+        Some("permission_denied"),
+    )
 }

@@ -421,10 +421,12 @@
       "parameters": [{ "$ref": "#/components/parameters/OrganizationId" }],
       "get": {
         "operationId": "listOrganizationAuditEvents", "summary": "查询组织审计", "tags": ["审计与回执"], "x-access-scope": "organization", "x-required-permission": "organization.audit.read", "security": [{ "sessionCookie": [] }],
+        "description": "筛选条件取交集，分页总数只统计当前权限可见的匹配事件。每条查询语句限时 3 秒，超时返回 503。",
         "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PageSize" },
           { "$ref": "#/components/parameters/AuditOperationId" }, { "$ref": "#/components/parameters/RequestId" },
           { "$ref": "#/components/parameters/ActorId" }, { "$ref": "#/components/parameters/TargetId" },
-          { "$ref": "#/components/parameters/From" }, { "$ref": "#/components/parameters/To" }],
+          { "$ref": "#/components/parameters/From" }, { "$ref": "#/components/parameters/To" },
+          { "$ref": "#/components/parameters/AuditAction" }, { "$ref": "#/components/parameters/AuditResult" }],
         "responses": {
           "200": { "description": "组织审计分页。仅在当前主体有权查看角色明细时返回变更内容和角色创建事件。", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuditPage" }, "example": { "items": [{ "id": "event-1", "organization_id": "org-1", "actor_id": "user-1", "action": "member.roles.replace", "target_type": "member", "target_id": "member-1", "result": "success", "occurred_at": "2026-12-26T12:00:00Z", "request_id": "req-1", "operation_id": "0195b4e2-0000-7000-8000-000000000001", "role_change": { "before": ["role-member"], "after": ["role-member", "role-admin"] } }], "pagination": { "page": 1, "page_size": 20, "total": 1, "total_pages": 1 } } } } },
           "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" },
@@ -606,7 +608,8 @@
         "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PageSize" },
           { "$ref": "#/components/parameters/AuditOperationId" }, { "$ref": "#/components/parameters/RequestId" },
           { "$ref": "#/components/parameters/ActorId" }, { "$ref": "#/components/parameters/TargetId" },
-          { "$ref": "#/components/parameters/From" }, { "$ref": "#/components/parameters/To" }],
+          { "$ref": "#/components/parameters/From" }, { "$ref": "#/components/parameters/To" },
+          { "$ref": "#/components/parameters/AuditAction" }, { "$ref": "#/components/parameters/AuditResult" }],
         "responses": {
           "200": { "description": "平台审计分页", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PlatformAuditPage" }, "example": { "items": [{ "id": "event-1", "actor_id": "user-1", "action": "dictionary.create", "target_type": "dictionary", "target_id": "ticket_type", "result": "success", "occurred_at": "2026-12-26T12:00:00Z", "request_id": "req-1", "operation_id": "0195b4e2-0000-7000-8000-000000000001" }], "pagination": { "page": 1, "page_size": 20, "total": 1, "total_pages": 1 } } } } },
           "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" },
@@ -864,6 +867,8 @@
       "Page": { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1000000, "default": 1 } },
       "PageSize": { "name": "page_size", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } },
       "AuditOperationId": { "name": "operation_id", "in": "query", "schema": { "$ref": "#/components/schemas/OperationKey" } },
+      "AuditAction": { "name": "action", "in": "query", "description": "按审计动作代码精确匹配。格式有效但没有记录的代码返回空页。", "schema": { "type": "string", "maxLength": 80, "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$" } },
+      "AuditResult": { "name": "result", "in": "query", "description": "按事件记录的结果精确匹配。", "schema": { "type": "string", "enum": ["success", "denied", "failed"] } },
       "RequestId": { "name": "request_id", "in": "query", "schema": { "type": "string", "minLength": 1 } },
       "ActorId": { "name": "actor_id", "in": "query", "schema": { "type": "string", "minLength": 1 } },
       "TargetId": { "name": "target_id", "in": "query", "schema": { "type": "string", "minLength": 1 } },

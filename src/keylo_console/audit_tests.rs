@@ -48,6 +48,12 @@ fn audit_filters_reject_duplicates_unknown_fields_and_invalid_ranges() {
         "actor_id=%FF",
         "request_id=%ZZ",
         "target_id=%",
+        "action=approval.execute&action=approval.expire",
+        "action=Approval.execute",
+        "action=approval..execute",
+        "action=approval.%25",
+        "result=unknown",
+        "result=success&result=failed",
         "from=2026-12-26",
         "to=bad",
         "from=2026-12-27T00%3A00%3A00Z&to=2026-12-26T00%3A00%3A00Z",
@@ -55,10 +61,14 @@ fn audit_filters_reject_duplicates_unknown_fields_and_invalid_ranges() {
         assert!(AuditFilter::parse(Some(query)).is_err(), "{query}");
     }
     let filter = AuditFilter::parse(Some(
-        "page=2&page_size=3&operation_id=0123456789abcdef&actor_id=user&from=2026-12-26T00%3A00%3A00Z",
+        "page=2&page_size=3&operation_id=0123456789abcdef&actor_id=user&from=2026-12-26T00%3A00%3A00Z&action=approval.execute&result=failed",
     )).unwrap();
     assert_eq!(filter.page.number, 2);
     assert_eq!(filter.page.size, 3);
     assert_eq!(filter.actor_id.as_deref(), Some("user"));
     assert!(filter.from.is_some());
+    assert_eq!(filter.action.as_deref(), Some("approval.execute"));
+    assert_eq!(filter.result.as_deref(), Some("failed"));
+    let long_action = format!("action=approval.{}", "x".repeat(80));
+    assert!(AuditFilter::parse(Some(&long_action)).is_err());
 }

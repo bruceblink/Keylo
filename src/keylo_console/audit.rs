@@ -171,6 +171,8 @@ pub(super) struct AuditFilter {
     request_id: Option<String>,
     actor_id: Option<String>,
     target_id: Option<String>,
+    action: Option<String>,
+    result: Option<String>,
     from: Option<DateTime<Utc>>,
     to: Option<DateTime<Utc>>,
 }
@@ -192,6 +194,8 @@ impl AuditFilter {
                     | "request_id"
                     | "actor_id"
                     | "target_id"
+                    | "action"
+                    | "result"
                     | "from"
                     | "to"
             ) || value.is_empty()
@@ -217,16 +221,47 @@ impl AuditFilter {
         if matches!((from, to), (Some(start), Some(end)) if start >= end) {
             return Err("to");
         }
+        let action = fields.remove("action");
+        if action.as_deref().is_some_and(|value| !valid_action(value)) {
+            return Err("action");
+        }
+        let result = fields.remove("result");
+        if result
+            .as_deref()
+            .is_some_and(|value| !matches!(value, "success" | "denied" | "failed"))
+        {
+            return Err("result");
+        }
         Ok(Self {
             page,
             operation_id,
             request_id: fields.remove("request_id"),
             actor_id: fields.remove("actor_id"),
             target_id: fields.remove("target_id"),
+            action,
+            result,
             from,
             to,
         })
     }
+}
+
+fn valid_action(value: &str) -> bool {
+    value.len() <= 80
+        && value.contains('.')
+        && value.split('.').all(|part| {
+            let mut bytes = part.bytes();
+            bytes.next().is_some_and(|byte| byte.is_ascii_lowercase())
+                && bytes
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        })
+}
+
+async fn limit_query_time(tx: &mut Transaction<'_, Postgres>) -> Result<()> {
+    sqlx::query("SET LOCAL statement_timeout = '3s'")
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 // The form parser replaces invalid UTF-8, which would make distinct inputs
@@ -322,12 +357,15 @@ const PLATFORM_FILTER: &str = "FROM console_platform_audit_events
       AND ($3::text IS NULL OR actor_id = $3)
       AND ($4::text IS NULL OR target_id = $4)
       AND ($5::timestamptz IS NULL OR occurred_at >= $5)
-      AND ($6::timestamptz IS NULL OR occurred_at < $6)";
+      AND ($6::timestamptz IS NULL OR occurred_at < $6)
+      AND ($7::text IS NULL OR action = $7)
+      AND ($8::text IS NULL OR result = $8)";
 
 pub(super) async fn platform_events(
     tx: &mut Transaction<'_, Postgres>,
     filter: AuditFilter,
 ) -> Result<PageResult<PlatformAuditEvent>> {
+    limit_query_time(tx).await?;
     let count = format!("SELECT COUNT(*) {PLATFORM_FILTER}");
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
         .bind(&filter.operation_id)
@@ -336,12 +374,14 @@ pub(super) async fn platform_events(
         .bind(&filter.target_id)
         .bind(filter.from)
         .bind(filter.to)
+        .bind(&filter.action)
+        .bind(&filter.result)
         .fetch_one(&mut **tx)
         .await?;
     let query = format!(
         "SELECT id, actor_id, action, target_type, target_id, result,
         occurred_at, request_id, operation_id {PLATFORM_FILTER}
-        ORDER BY occurred_at DESC, id DESC LIMIT $7 OFFSET $8"
+        ORDER BY occurred_at DESC, id DESC LIMIT $9 OFFSET $10"
     );
     let items = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(&filter.operation_id)
@@ -350,6 +390,8 @@ pub(super) async fn platform_events(
         .bind(&filter.target_id)
         .bind(filter.from)
         .bind(filter.to)
+        .bind(&filter.action)
+        .bind(&filter.result)
         .bind(i64::from(filter.page.size))
         .bind(filter.page.offset())
         .fetch_all(&mut **tx)
@@ -395,7 +437,9 @@ const FILTER: &str = "FROM console_organization_audit_events
       AND ($6::timestamptz IS NULL OR occurred_at >= $6)
       AND ($7::timestamptz IS NULL OR occurred_at < $7)
       AND (action NOT IN ('role.create', 'role.replace', 'role.disable', 'role.enable') OR $8::boolean)
-      AND (action NOT IN ('department.create', 'department.replace', 'department.disable', 'department.enable') OR $9::boolean)";
+      AND (action NOT IN ('department.create', 'department.replace', 'department.disable', 'department.enable') OR $9::boolean)
+      AND ($10::text IS NULL OR action = $10)
+      AND ($11::text IS NULL OR result = $11)";
 
 pub(super) async fn events(
     tx: &mut Transaction<'_, Postgres>,
@@ -403,6 +447,7 @@ pub(super) async fn events(
     policy: &RolePolicy,
     filter: AuditFilter,
 ) -> Result<PageResult<AuditEvent>> {
+    limit_query_time(tx).await?;
     let count = format!("SELECT COUNT(*) {FILTER}");
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
         .bind(organization)
@@ -414,12 +459,14 @@ pub(super) async fn events(
         .bind(filter.to)
         .bind(policy.allows("organization.roles.read"))
         .bind(policy.allows("organization.departments.read"))
+        .bind(&filter.action)
+        .bind(&filter.result)
         .fetch_one(&mut **tx)
         .await?;
     let query = format!(
         "SELECT id, organization_id, actor_id, action, target_type, target_id, result,
                 occurred_at, request_id, operation_id, roles_before, roles_after
-         {FILTER} ORDER BY occurred_at DESC, id DESC LIMIT $10 OFFSET $11"
+         {FILTER} ORDER BY occurred_at DESC, id DESC LIMIT $12 OFFSET $13"
     );
     let rows: Vec<AuditRow> = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(organization)
@@ -431,6 +478,8 @@ pub(super) async fn events(
         .bind(filter.to)
         .bind(policy.allows("organization.roles.read"))
         .bind(policy.allows("organization.departments.read"))
+        .bind(&filter.action)
+        .bind(&filter.result)
         .bind(i64::from(filter.page.size))
         .bind(filter.page.offset())
         .fetch_all(&mut **tx)

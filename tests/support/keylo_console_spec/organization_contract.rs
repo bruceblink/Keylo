@@ -128,8 +128,14 @@ fn member_roles_require_a_strong_etag_in_the_read_response() {
 fn audit_and_receipt_document_current_access_and_filters() {
     let spec = specification();
     let audit = &spec["paths"]["/organizations/{organization_id}/audit-events"]["get"];
+    let platform_audit = &spec["paths"]["/platform/audit-events"]["get"];
     assert_eq!(audit["x-required-permission"], "organization.audit.read");
+    assert_eq!(
+        platform_audit["x-required-permission"],
+        "platform.audit.read"
+    );
     assert_eq!(audit["security"], json!([{"sessionCookie": []}]));
+    assert_eq!(audit["parameters"], platform_audit["parameters"]);
     let parameters: Vec<_> = audit["parameters"]
         .as_array()
         .unwrap()
@@ -146,8 +152,16 @@ fn audit_and_receipt_document_current_access_and_filters() {
             "actor_id",
             "target_id",
             "from",
-            "to"
+            "to",
+            "action",
+            "result"
         ]
+    );
+    let filters = &spec["components"]["parameters"];
+    assert_eq!(filters["AuditAction"]["schema"]["maxLength"], 80);
+    assert_eq!(
+        filters["AuditResult"]["schema"]["enum"],
+        json!(["success", "denied", "failed"])
     );
     for status in ["200", "400", "401", "403", "404", "429", "503"] {
         assert!(audit["responses"].get(status).is_some());
