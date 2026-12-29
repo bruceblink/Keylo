@@ -19,6 +19,12 @@
 
 ## 2. 当前基线
 
+- 06.5 平台身份源只读目录的 Keylo 实现提交为
+  [`fed927d7265bacc21a4444720c55eecbb57b7b9d`](https://github.com/bruceblink/Keylo/commit/fed927d7265bacc21a4444720c55eecbb57b7b9d)。
+  Console 配对提交为
+  [`4716c92bcd2647bd827c994461c6b0235e80f2d1`](https://github.com/bruceblink/Keylo-console/commit/4716c92bcd2647bd827c994461c6b0235e80f2d1)。
+  配对 OpenAPI 为 `1.10.0`，共 109 个操作，原始文件 SHA-256 为
+  `3062ecd3fca3cf47db6629c538f85797b73e6703d3bd6d2bed009c3287549262`。
 - 06.4 站内收件记录统计的 Keylo 实现提交为
   [`561b5fe20b31f8f91deefd34764f04d08a2bb5e0`](https://github.com/bruceblink/Keylo/commit/561b5fe20b31f8f91deefd34764f04d08a2bb5e0)。
   Console 配对提交为
@@ -746,6 +752,29 @@ Console 静态检查和构建通过，单测 559/559，开发代理 3/3。健康
 复验 1/1。可复用的真实 Console 用例位于
 [`3e632de3`](https://github.com/bruceblink/Keylo-console/commit/3e632de3a8a306ff54729e5a05dd1c16ccd746ea)。
 未使用生产数据或执行生产部署。
+
+#### 06.5 平台身份源只读目录
+
+复核两仓的运行代码、数据库迁移、可访问的 Issues 和 PR 后，尚无可确认的 Webhook 消费者或
+交付记录，健康诊断继续显示不可用。
+
+第一项只读目录沿用现有 `identity_sources`。平台按专用 `platform.identity_sources.read` 权限读取
+未绑定组织的已配置身份源，按名称或显示名称搜索，按启用状态筛选。列表返回名称、显示名称、
+类型、启用状态和记录 ID。配置、声明映射及凭据均不参与查询。启用状态来自保存的记录，目录不执行
+身份源连接检测。组织身份源、证书和签发操作各自另行验收。
+
+本增量以全新安装验收。迁移 `20261229020000_add_console_platform_identity_sources_read.sql`
+初始化目录权限并授予内置平台管理员。使用空数据库运行新版本完整迁移，由独立受限角色启动 Keylo，
+在同源 Console 完成首次安装，再配置合成身份源验证目录功能。
+
+本地 PostgreSQL 17.12 空库核对迁移账本摘要，确认目录权限只绑定内置平台管理员。真实静态 Console
+首次安装和目录专项 2/2。浏览器与真实接口核对名称和状态筛选、字面搜索及分页总数，确认组织绑定
+身份源不进入平台目录，组织管理员读取返回 403。撤销目录权限后，原会话清除旧列表，平台账号读取
+仍可用。恢复权限后身份源列表重新显示。
+
+Keylo 格式、严格 Clippy、513 项库测试和 81 项 OpenAPI 契约测试通过。隔离 PostgreSQL 接口验收
+2/2，覆盖身份源目录及平台账号目录回归。Console 静态检查和构建通过，单测 562/562，开发代理
+3/3，全量 Chromium mock E2E 162/162。验收使用合成数据和新库。
 
 #### Keylo 纯后端与独立 Console 交付
 
