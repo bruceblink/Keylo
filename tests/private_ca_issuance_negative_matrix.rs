@@ -104,9 +104,10 @@ async fn issuance_negative_matrix_keeps_orders_and_rows_consistent() -> anyhow::
     )
     .await
     .expect_err("duplicate serial must fail closed");
-    assert!(duplicate_serial
-        .to_string()
-        .contains("issued_certificates_scope_serial_unique"));
+    assert_unique_violation(
+        &duplicate_serial,
+        "issued_certificates_legacy_scope_serial_unique",
+    );
     assert_order_state(&pool, &second.order, "pending", 0).await?;
 
     let duplicate_fingerprint = db::record_synthetic_issued_certificate(
@@ -120,9 +121,10 @@ async fn issuance_negative_matrix_keeps_orders_and_rows_consistent() -> anyhow::
     )
     .await
     .expect_err("duplicate certificate fingerprint must fail closed");
-    assert!(duplicate_fingerprint
-        .to_string()
-        .contains("issued_certificates_scope_fingerprint_unique"));
+    assert_unique_violation(
+        &duplicate_fingerprint,
+        "issued_certificates_scope_fingerprint_unique",
+    );
     assert_order_state(&pool, &second.order, "pending", 0).await?;
 
     let changed_replay = keylo::private_ca_issuance::submit_synthetic_certificate_issuance(
@@ -135,11 +137,23 @@ async fn issuance_negative_matrix_keeps_orders_and_rows_consistent() -> anyhow::
     )
     .await
     .expect_err("changed replay must fail closed");
-    assert!(changed_replay
-        .to_string()
-        .contains("private_ca_issuance_database"));
+    match changed_replay {
+        keylo::private_ca_issuance::CertificateIssuanceError::Database(error) => {
+            assert_eq!(error.to_string(), "private_ca_issuance_replay_mismatch");
+        }
+        _ => panic!("changed replay must fail at the database boundary"),
+    }
     assert_order_state(&pool, &first.order, "issued", 1).await?;
     Ok(())
+}
+
+fn assert_unique_violation(error: &anyhow::Error, expected_index: &str) {
+    let database_error = error
+        .downcast_ref::<sqlx::Error>()
+        .and_then(sqlx::Error::as_database_error)
+        .expect("duplicate certificate must return a PostgreSQL error");
+    assert_eq!(database_error.code().as_deref(), Some("23505"));
+    assert_eq!(database_error.constraint(), Some(expected_index));
 }
 
 struct IssuanceOrder {
@@ -159,10 +173,32 @@ async fn acceptance_pool() -> PgPool {
     db::run_migrations(&pool)
         .await
         .expect("apply PostgreSQL migrations");
+    // The historical migration can recreate an index replaced by a later
+    // migration. Exercise its rerun inside a transaction and discard its DDL.
+    let mut replay = pool.begin().await.expect("begin migration replay");
     sqlx::raw_sql(sqlx::AssertSqlSafe(MIGRATION))
-        .execute(&pool)
+        .execute(&mut *replay)
         .await
         .expect("private CA migration must be rerunnable");
+    let historical_index: bool = sqlx::query_scalar(
+        "SELECT to_regclass('public.issued_certificates_scope_serial_unique') IS NOT NULL",
+    )
+    .fetch_one(&mut *replay)
+    .await
+    .expect("inspect historical migration replay");
+    assert!(historical_index);
+    replay.rollback().await.expect("roll back migration replay");
+    let current_indexes: (bool, bool, bool, bool) = sqlx::query_as(
+        "SELECT
+           to_regclass('public.issued_certificates_scope_serial_unique') IS NULL,
+           to_regclass('public.issued_certificates_legacy_scope_serial_unique') IS NOT NULL,
+           to_regclass('public.issued_certificates_issuer_serial_unique') IS NOT NULL,
+           to_regclass('public.issued_certificates_scope_fingerprint_unique') IS NOT NULL",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("inspect current migration indexes");
+    assert_eq!(current_indexes, (true, true, true, true));
     pool
 }
 
