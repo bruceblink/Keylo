@@ -44,7 +44,7 @@ async fn check_members(f: &BusinessFixture) -> Result<()> {
             && health["organization_id"] == f.org.organization
             && health["members"]
                 == json!({"active": active, "total": total, "activation_rate": rate})
-            && health["notification_reach"] == "unavailable"
+            && health["notification_reach"]["basis"] == "inbox_recipient_records"
             && health["webhook_delivery"] == "unavailable",
         "member health differs from the authorized list"
     );
@@ -135,6 +135,22 @@ async fn member_permissions(f: &BusinessFixture) -> Result<()> {
     db::assign_permission_to_role(&f.org.admin, fixture::MEMBER_ROLE, &permission).await?;
     let path = organization_path(&f.org.organization);
     let before = read(f, &f.member, &path).await?;
+    ensure!(before["notification_reach"] == "unavailable");
+    let announcements: String = sqlx::query_scalar(
+        "SELECT id FROM permissions WHERE name = 'organization.announcements.read'",
+    )
+    .fetch_one(&f.org.admin)
+    .await?;
+    db::assign_permission_to_role(&f.org.admin, fixture::MEMBER_ROLE, &announcements).await?;
+    let allowed = read(f, &f.member, &path).await?;
+    ensure!(allowed["notification_reach"]["basis"] == "inbox_recipient_records");
+    ensure!(
+        db::revoke_permission_from_role(&f.org.admin, fixture::MEMBER_ROLE, &announcements).await?
+    );
+    let limited = read(f, &f.member, &path).await?;
+    ensure!(
+        limited["notification_reach"] == "unavailable" && limited["members"] == before["members"]
+    );
     ensure!(
         db::revoke_permission_from_role(&f.org.admin, fixture::MEMBER_ROLE, &permission).await?,
         "could not revoke test member permission"
@@ -163,7 +179,7 @@ async fn platform_health(f: &BusinessFixture) -> Result<()> {
         health["scope"] == "platform"
             && health["database"] == "ready"
             && health["cache"] == "disabled"
-            && health["notification_reach"] == "unavailable"
+            && health["notification_reach"]["basis"] == "inbox_recipient_records"
             && health["webhook_delivery"] == "unavailable"
             && health.as_object().is_some_and(|fields| fields.len() == 6),
         "incorrect platform health"

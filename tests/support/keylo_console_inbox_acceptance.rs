@@ -44,6 +44,78 @@ fn count(page: &http::Reply) -> Result<usize> {
         .len())
 }
 
+async fn check_delivery_metrics(f: &BusinessFixture) -> Result<()> {
+    let foreign = publish(
+        f,
+        &f.foreign,
+        &a::organization(&f.org.foreign_tenant),
+        &a::body("Foreign delivery", "all"),
+    )
+    .await?;
+    http::expect(&foreign, 200, None)?;
+    for (scope, path, browser, publications) in [
+        (
+            None,
+            "/api/v1/platform/dashboard/health".into(),
+            &f.platform,
+            2,
+        ),
+        (
+            Some(f.org.organization.as_str()),
+            format!(
+                "/api/v1/organizations/{}/dashboard/health",
+                f.org.organization
+            ),
+            &f.org.browser,
+            3,
+        ),
+    ] {
+        let expected: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM console_inbox_messages WHERE organization_id IS NOT DISTINCT FROM $1",
+        )
+        .bind(scope)
+        .fetch_one(&f.org.admin)
+        .await?;
+        let reply = browser.get(&f.org.router, &path).await?;
+        http::expect(&reply, 200, None)?;
+        let data = &reply.body["notification_reach"];
+        ensure!(
+            expected > 0
+                && data["recorded_publications"] == publications
+                && data["recipient_records"] == expected
+                && data["basis"] == "inbox_recipient_records"
+        );
+        ensure!(data.as_object().is_some_and(|fields| fields.len() == 4));
+        let observed = chrono::DateTime::parse_from_rfc3339(
+            reply.body["observed_at"].as_str().context("missing time")?,
+        )?;
+        let start = chrono::DateTime::parse_from_rfc3339(
+            data["window_start"].as_str().context("missing start")?,
+        )?;
+        ensure!(
+            observed - start == Duration::days(7)
+                && reply.body["webhook_delivery"] == "unavailable"
+        );
+    }
+    // Old rows still exist, but are excluded by the reporting window.
+    sqlx::query(
+        "UPDATE console_inbox_delivery_observations
+        SET recorded_at = clock_timestamp() - interval '8 days' WHERE organization_id IS NULL",
+    )
+    .execute(&f.org.admin)
+    .await?;
+    let old = f
+        .platform
+        .get(&f.org.router, "/api/v1/platform/dashboard/health")
+        .await?;
+    http::expect(&old, 200, None)?;
+    ensure!(
+        old.body["notification_reach"]["recorded_publications"] == 0
+            && old.body["notification_reach"]["recipient_records"] == 0
+    );
+    Ok(())
+}
+
 fn message(page: &http::Reply, title: &str) -> Result<String> {
     page.body["items"]
         .as_array()
@@ -113,6 +185,7 @@ pub(crate) async fn check(f: &BusinessFixture, runtime: &sqlx::PgPool) -> Result
     future["starts_at"] =
         json!((Utc::now() + Duration::days(1)).to_rfc3339_opts(SecondsFormat::Secs, true));
     http::expect(&publish(f, &f.org.browser, &org, &future).await?, 200, None)?;
+    check_delivery_metrics(f).await?;
 
     let all = page(f, &f.member, "q=Inbox&page_size=100").await?;
     ensure!(

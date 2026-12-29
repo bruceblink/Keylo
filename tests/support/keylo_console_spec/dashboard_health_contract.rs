@@ -1,4 +1,4 @@
-//! 健康诊断只返回当前组织成员状态和平台依赖状态。
+//! 健康诊断返回范围内的健康状态和收件计数。
 
 use super::{matches_schema, specification};
 use serde_json::json;
@@ -58,6 +58,16 @@ fn organization_health_exposes_only_current_member_counts() {
     assert!(!matches_schema(&spec, schema, &value));
     value["members"].as_object_mut().unwrap().remove("user_id");
     value["notification_reach"] = json!(1);
+    assert!(!matches_schema(&spec, schema, &value));
+    value["notification_reach"] = json!({
+        "basis": "inbox_recipient_records", "window_start": "2026-12-20T12:00:00Z",
+        "recorded_publications": 2, "recipient_records": 5
+    });
+    assert!(matches_schema(&spec, schema, &value));
+    value["notification_reach"]["recipient_records"] = json!(-1);
+    assert!(!matches_schema(&spec, schema, &value));
+    value["notification_reach"]["recipient_records"] = json!(5);
+    value["notification_reach"]["recipient_ids"] = json!(["private"]);
     assert!(!matches_schema(&spec, schema, &value));
 }
 

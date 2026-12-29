@@ -13,7 +13,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -39,7 +39,7 @@ struct OrganizationHealth<'a> {
     organization_id: &'a str,
     observed_at: DateTime<Utc>,
     members: MemberHealth,
-    notification_reach: &'static str,
+    notification_reach: NotificationReach,
     webhook_delivery: &'static str,
 }
 
@@ -49,8 +49,59 @@ struct PlatformHealth {
     observed_at: DateTime<Utc>,
     database: &'static str,
     cache: &'static str,
-    notification_reach: &'static str,
+    notification_reach: NotificationReach,
     webhook_delivery: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum NotificationReach {
+    Recorded(InboxDelivery),
+    Unavailable(&'static str),
+}
+
+#[derive(Serialize)]
+struct InboxDelivery {
+    basis: &'static str,
+    window_start: DateTime<Utc>,
+    recorded_publications: i64,
+    recipient_records: i64,
+}
+
+async fn notification_reach(
+    access: &mut BusinessReadAccess<'_>,
+    scope: BusinessScope<'_>,
+    observed_at: DateTime<Utc>,
+) -> Result<NotificationReach> {
+    let permission = match scope {
+        BusinessScope::Organization(_) => "organization.announcements.read",
+        BusinessScope::Platform => "platform.announcements.read",
+    };
+    if !access
+        .permissions
+        .iter()
+        .any(|granted| granted == permission)
+    {
+        return Ok(NotificationReach::Unavailable("unavailable"));
+    }
+    let window_start = observed_at - TimeDelta::days(7);
+    let (recorded_publications, recipient_records) = sqlx::query_as(
+        "SELECT count(*), COALESCE(sum(recipient_records), 0)::bigint
+         FROM console_inbox_delivery_observations
+         WHERE organization_id IS NOT DISTINCT FROM $1
+           AND recorded_at >= $2 AND recorded_at < $3",
+    )
+    .bind(scope.organization_id())
+    .bind(window_start)
+    .bind(observed_at)
+    .fetch_one(&mut *access.tx)
+    .await?;
+    Ok(NotificationReach::Recorded(InboxDelivery {
+        basis: "inbox_recipient_records",
+        window_start,
+        recorded_publications,
+        recipient_records,
+    }))
 }
 
 /// Use the authorized transaction for both the observation time and member counts.
@@ -69,12 +120,14 @@ async fn organization_health<'a>(
 ) -> Result<OrganizationHealth<'a>> {
     let observed_at = observation_time(access).await?;
     let (active, total) = organization_store::member_activation_counts(&mut access.tx, org).await?;
+    let notification_reach =
+        notification_reach(access, BusinessScope::Organization(org), observed_at).await?;
     Ok(OrganizationHealth {
         scope: "organization",
         organization_id: org,
         observed_at,
         members: MemberHealth::from_counts(active, total),
-        notification_reach: "unavailable",
+        notification_reach,
         webhook_delivery: "unavailable",
     })
 }
@@ -148,6 +201,11 @@ pub(super) async fn platform(
         Ok(time) => time,
         Err(_) => return unavailable(&id),
     };
+    let notification_reach =
+        match notification_reach(&mut access, BusinessScope::Platform, observed_at).await {
+            Ok(observation) => observation,
+            Err(_) => return unavailable(&id),
+        };
     drop(access);
     let cache = cache_state(&state).await;
     Json(PlatformHealth {
@@ -155,7 +213,7 @@ pub(super) async fn platform(
         observed_at,
         database: "ready",
         cache,
-        notification_reach: "unavailable",
+        notification_reach,
         webhook_delivery: "unavailable",
     })
     .into_response()

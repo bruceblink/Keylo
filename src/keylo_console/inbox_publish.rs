@@ -14,14 +14,22 @@ pub(super) async fn record(
     scope: BusinessScope<'_>,
     announcement: &str,
 ) -> Result<()> {
-    match scope {
+    let recipient_records = match scope {
         BusinessScope::Platform => platform(tx, announcement).await?,
         BusinessScope::Organization(org) => organization(tx, org, announcement).await?,
-    }
+    };
+    sqlx::query(
+        "INSERT INTO console_inbox_delivery_observations (organization_id, tenant_id, recipient_records)
+         VALUES ($1, CASE WHEN $1::text IS NOT NULL THEN current_setting('keylo.tenant_id') END, $2)",
+    )
+    .bind(scope.organization_id())
+    .bind(i64::try_from(recipient_records)?)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
-async fn platform(tx: &mut Transaction<'_, Postgres>, announcement: &str) -> Result<()> {
+async fn platform(tx: &mut Transaction<'_, Postgres>, announcement: &str) -> Result<u64> {
     // Platform permission inheritance and super-admin handling match sessions::platform_permissions.
     let sql = format!(
         "WITH RECURSIVE effective(user_id, role_id) AS (
@@ -47,20 +55,20 @@ async fn platform(tx: &mut Transaction<'_, Postgres>, announcement: &str) -> Res
                  OR p.name IN ('platform.announcements.publish', '*:*:*', 'admin.full'))))
          ON CONFLICT DO NOTHING"
     );
-    sqlx::query(sqlx::AssertSqlSafe(sql))
+    Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(announcement)
         .execute(&mut **tx)
-        .await?;
-    Ok(())
+        .await?
+        .rows_affected())
 }
 
 async fn organization(
     tx: &mut Transaction<'_, Postgres>,
     org: &str,
     announcement: &str,
-) -> Result<()> {
+) -> Result<u64> {
     // The organization role checks mirror sessions::organization_permissions.
-    sqlx::query(
+    Ok(sqlx::query(
         "INSERT INTO console_inbox_messages
             (id, user_id, organization_announcement_id, organization_id, tenant_id, publication_version)
          SELECT gen_random_uuid()::text, u.id, a.id, a.organization_id, a.tenant_id, a.version
@@ -89,6 +97,6 @@ async fn organization(
     .bind(announcement)
     .bind(org)
     .execute(&mut **tx)
-    .await?;
-    Ok(())
+    .await?
+    .rows_affected())
 }

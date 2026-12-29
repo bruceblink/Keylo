@@ -546,10 +546,21 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 | `GET /organizations/{organization_id}/dashboard/health` | 需要 `organization.members.read`。只统计当前选中组织内可见且未移除的人类成员。 |
 | `GET /platform/dashboard/health` | 需要 `platform.audit.read`。检查当前平台服务的数据库和缓存连接状态，不返回组织成员统计。 |
 
-两个接口均不接受查询参数。未知或重复参数返回 400。响应中的 `observed_at` 使用 UTC RFC 3339。接口不提供时间窗或历史趋势。
+两个接口均不接受查询参数。未知或重复参数返回 400。响应中的 `observed_at` 使用 UTC RFC 3339。站内收件统计使用固定的近 7 天窗口，成员和依赖为当前状态。
 
 组织响应的 `members.total` 使用成员列表的可见范围。启用状态同时检查成员、主体、账号及账号类别，规则与成员列表一致。`members.active` 为当前启用数量，`activation_rate` 等于启用数量除以可见成员数量，范围为 0 至 1。没有可见成员时返回 `null`。授权和统计在同一个事务内执行。聚合语句超过 3 秒或数据库读取失败时返回 503。撤权在下一次请求生效。
 
 平台响应的 `database` 在数据库检查成功时为 `ready`。数据库不可用时返回 503。`cache` 为当前 Redis 探测结果。未配置时为 `disabled`，探测失败时为 `not_ready`，成功时为 `ready`。响应不包含连接地址、凭据或内部错误。
 
-当前没有通知触达和回调交付记录，两个接口的 `notification_reach` 和 `webhook_delivery` 均返回 `unavailable`。系统未配置健康目标阈值。Console 显示可用数据及不可用说明，保留文字列表供键盘和窄屏用户查看。
+有对应范围的公告读取权限时，`notification_reach` 返回 `basis=inbox_recipient_records`、
+`window_start`、`recorded_publications` 和 `recipient_records`。平台只统计平台公告，
+组织只统计当前组织公告。无对应公告读取权限时返回 `unavailable`，其余诊断继续可用。
+授权、统计和观测时间共享事务快照，聚合超时返回 503。
+
+发布事务以实际写入的站内收件记录数为依据，为每次成功发布保存一条聚合观测。
+统计窗口为 UTC `[window_start, observed_at)`，固定 7 天，未补录迁移前的发布。
+预约公告按收件记录写入时刻计数，撤回、修改已读状态不会改写已有观测。已记录的发布为零时，
+两个计数均为 0。计数不代表读取、独立收件人或外部送达。响应不含收件人或公告标识。
+
+邀请邮件的发送状态仅反映发送结果。当前没有 Webhook 交付记录，`webhook_delivery` 返回
+`unavailable`。系统未配置健康目标阈值。Console 保留文字说明供键盘和窄屏用户查看。

@@ -7,6 +7,15 @@ use serde_json::json;
 
 pub(crate) async fn check(f: &BusinessFixture, _runtime: &sqlx::PgPool) -> Result<()> {
     let collection = a::organization(&f.org.organization);
+    let observed = async || -> Result<i64> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM console_inbox_delivery_observations WHERE organization_id = $1",
+        )
+        .bind(&f.org.organization)
+        .fetch_one(&f.org.admin)
+        .await?)
+    };
+    let before = observed().await?;
     let draft = a::create(
         f,
         &f.org.browser,
@@ -52,6 +61,10 @@ pub(crate) async fn check(f: &BusinessFixture, _runtime: &sqlx::PgPool) -> Resul
     .await?;
     tx.rollback().await?;
     ensure!(operations == 0, "failed publication left an operation");
+    ensure!(
+        observed().await? == before,
+        "failed publication was counted"
+    );
     sqlx::raw_sql(
         "DROP TRIGGER test_inbox_insert_failure ON console_inbox_messages;
         DROP FUNCTION test_inbox_insert_failure();",
@@ -68,5 +81,19 @@ pub(crate) async fn check(f: &BusinessFixture, _runtime: &sqlx::PgPool) -> Resul
     )
     .await?;
     http::expect(&retry, 200, None)?;
+    let replay = a::put(
+        f,
+        &f.org.browser,
+        &format!("{path}/status"),
+        &json!({"status":"published"}),
+        a::etag(&draft)?,
+        &key,
+    )
+    .await?;
+    a::same(&retry, &replay)?;
+    ensure!(
+        observed().await? == before + 1,
+        "a publication must be counted once"
+    );
     Ok(())
 }
