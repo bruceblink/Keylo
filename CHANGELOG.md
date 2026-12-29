@@ -30,7 +30,10 @@ Keylo 3.0.0
 - 组织公告支持单独配置归档审批流程。平台和组织审计列表支持按动作和结果筛选。
 - 健康诊断显示近七天的公告发布次数和站内收件记录写入数。历史公告不补计，
   这些数字不表示已读或外部送达率。
-- Keylo Console v1.0.0 独立提供管理页面，经同源代理访问 Keylo。
+- Keylo Console v1.0.0 独立提供管理页面，经同源代理访问 Keylo。Console 以非 root
+  用户运行，监听 8080 端口，提供 linux/amd64 和 linux/arm64 镜像。
+  Console 发行资产包含两个架构的 Docker 镜像归档、`image-metadata.json` 和
+  `SHA256SUMS`。有 GHCR 访问权限时可按元数据中的 digest 拉取。
 - 为 linux/amd64 提供从已验证镜像提取的二进制。Release 包含二进制、`SHA256SUMS`
   和四个 JSON 证据文件，共六项资产。
 
@@ -51,9 +54,11 @@ Keylo 3.0.0
   在隔离环境核对迁移和恢复。使用迁移身份执行迁移，再以受限运行身份启动。
 - 从 v2.2.0 升级时，管理页面改由独立 Console 提供。旧内置网页路径和旧业务接口没有兼容映射。
   部署配对的 Console v1.0.0，核对同源代理、产品 API、公开 issuer 和密钥配置。
+  Console 使用 `KEYLO_API_ORIGIN` 转发至 Keylo，或由外层 HTTPS 代理按部署指南转发。
+  回退时恢复配对的镜像和代理配置，并单独处理数据库恢复。
   排空旧 OAuth 流程，避免新旧版本混合写入。客户端须处理 OIDC 密码登录的
   `wrong_credentials` JSON 401。
-- 容器发布支持 linux/amd64。生产 Compose 使用已验证的镜像 digest，要求 Docker Compose 2.24.4 或更新版本。
+- Keylo 后端容器发布支持 linux/amd64。生产 Compose 使用已验证的镜像 digest，要求 Docker Compose 2.24.4 或更新版本。
   源码构建使用 Rust 1.101.0。运行环境须配置 PostgreSQL、Redis、稳定密钥和受限数据库角色。
 - 回退前停止新版本写入，按已验证的恢复点恢复对应数据、密钥和配置。
   不让旧二进制直接连接已迁移数据库。恢复前保存业务、审计和回执数据，评估恢复点之后的写入损失。

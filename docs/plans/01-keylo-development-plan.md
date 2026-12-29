@@ -1081,23 +1081,44 @@ OIDC 登录、同意与拒绝、回调和 PKCE 兑换、邮件验证、密码恢
 `c130890b1b527105d51d0ccbd06b8c19d528400db6af12031f326821eb284a1d`。
 该提交的 143 个迁移文件树 SHA-256 为
 `65ce1fac9efe93b7673b64ba5a7bc6ae98ff26a6532a45aeed2f86510dd7bf37`。
-候选 Console 静态资源共 69 个文件，文件树 SHA-256 为
+Console 构建对照的网页资源共 69 个文件，文件树 SHA-256 为
 `ccf56ad71ee833e8d8473f4a8e137bf076a28e3dd9f42a59b20d1bee0634950f`。
-Console 版本准备提交
+Console 早期版本准备提交
 [`d630c4076bcfe24e5cc1f090976f06748132aea4`](https://github.com/bruceblink/keylo-console/commit/d630c4076bcfe24e5cc1f090976f06748132aea4)
 已推送并核对远端。两个干净生产构建和额外许可构建的 69 个网页文件逐字节一致，
-附带 48 项依赖许可。静态检查、5 项选择检查、4 项开发配置检查、609 项单测、
-152 项浏览器组件测试和 199 项模拟请求端到端测试通过。源码与许可链接的双语交互已验证。
+附带 48 项依赖许可。后续交付改为独立 Console 镜像。
 两项文件树摘要均按 UTF-8 相对路径升序，依次计算路径、NUL 和文件 SHA-256 原始字节。
-版本准备提交、配对 Console 提交和最终验收结果须按实际冻结 SHA 记录。
-GitHub CI、正式镜像 digest、签名和六个发行资产以对应提交的实际结果及发行页为准。
-当前不将版本准备视为已发布。独立 Console 只部署归档内的站点文件，不暴露归档外层。
+Console 镜像版本准备提交
+[`750f9efa6bf457b0e54b8ce0a1bf40bc82a0af03`](https://github.com/bruceblink/keylo-console/commit/750f9efa6bf457b0e54b8ce0a1bf40bc82a0af03)
+已推送并核对远端。验收对应的暂存树为
+`a51f9510bc0437144638da7be634643edc377e65`。该树的静态检查、5 项选择检查、
+5 项开发配置检查、609 项单测、152 项浏览器组件测试、199 项模拟端到端测试、
+5 项 Python 检查和 1 项上游验证通过。源码与许可链接的双语交互已验证。
+linux/arm64 和 linux/amd64 容器均通过本地真实首装、登录、143 条迁移账本、1 MiB 文件代理、
+错误配置拒绝和停机恢复检查。后端停机时 API 分别在 5008 ms 和 5009 ms 返回 504。
+同会话恢复和重新登录通过。桌面和 320 像素截图使用合成账号。临时资源已清理。
 
-本地 v2.2.0 直接升级预演覆盖 45 条到 143 条迁移、旧数据保留和独立库恢复。
-旧版访问已升级库返回 `missing_migration`。旧版启动必须执行迁移，恢复后使用迁移角色
-启动并验证合成账号登录。备份前标记保留，备份后标记不存在。临时资源已清理。
-历史 rc.3 的 127 条迁移及其恢复点须单独核对。回退前停止写入并恢复经过验证的数据库、
-Redis、密钥和配置备份。旧版本连接已迁移库的兼容性须按实际结果判断。
+Keylo 初始版本准备提交为
+[`01b69ed8c2f0998e60a46d1095eac36c751a86b9`](https://github.com/bruceblink/Keylo/commit/01b69ed8c2f0998e60a46d1095eac36c751a86b9)。
+本机 Rust 1.101.0 格式、严格 Clippy、检查和构建通过。常规测试 1272 项通过，
+371 项按默认设置忽略。隔离 PostgreSQL 的 53 项 Console 专项、四种运行模式和五组真实
+TOTP 操作及回执通过。客服授权人测试调整提交
+[`a714ba536aa446dba10de02317876bbf875794ff`](https://github.com/bruceblink/Keylo/commit/a714ba536aa446dba10de02317876bbf875794ff)
+对应的 51 项 K3 检查通过。另有 3 项独立数据库备份、升级和回退检查，以及
+7 项证书清单、CRL、信任包、恢复和续期检查通过。PostgreSQL 17.12 主从切换、恢复、
+双进程、TLS 代理和 Rust、Go、Java 客户端检查通过。
+
+本地合成数据预演覆盖 v2.2.0 的 45 条迁移和 rc.3 的 127 条迁移升级至 143 条，
+并验证旧数据保留和独立库恢复。旧版拒绝已升级账本。v2.2.0 恢复后使用迁移角色
+启动旧程序并验证合成账号登录。备份前标记保留，备份后标记不存在。
+回退前停止写入并恢复经过验证的数据库、Redis、密钥和配置备份。旧版本连接已迁移库的
+兼容性须按实际结果判断。临时资源已清理。
+
+版本准备和本地预演不构成正式发布。Keylo 后端的六个发行资产与 linux/amd64 镜像签名，
+以及 Console 的两个 Linux 架构镜像归档、`image-metadata.json` 和 `SHA256SUMS`，
+均须在实际发行页核验。Console 可按元数据中的 digest 从 GHCR 拉取，或从公开 GitHub
+Release 下载镜像并使用 `docker load -i` 导入。精确提交的 GitHub CI、签名和生产验收
+仍须分别核对。独立 Console 以非 root 用户运行，监听 8080 端口，经同源代理访问 Keylo。
 
 发布包检查实现提交
 [`c3d59aef63d292b0b82dcb69bbb7800877fbad2d`](https://github.com/bruceblink/Keylo/commit/c3d59aef63d292b0b82dcb69bbb7800877fbad2d)
