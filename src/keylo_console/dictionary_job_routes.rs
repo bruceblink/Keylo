@@ -22,7 +22,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -32,6 +32,13 @@ pub(super) const READ: &str = "organization.dictionaries.read";
 pub(super) const WRITE: &str = "organization.dictionaries.write";
 pub(super) const FILE_READ: &str = "organization.files.read";
 pub(super) const FILE_DOWNLOAD: &str = "organization.files.download";
+
+pub(super) fn create_requirements(kind: JobKind) -> &'static [&'static str] {
+    match kind {
+        JobKind::Export => &[READ],
+        JobKind::Import => &[READ, WRITE, FILE_READ, FILE_DOWNLOAD],
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", deny_unknown_fields)]
@@ -61,21 +68,146 @@ fn has_query(query: &Option<String>) -> bool {
     query.as_deref().is_some_and(|q| !q.is_empty())
 }
 
-fn allows(access: &BusinessReadAccess<'_>, permissions: &[&str]) -> bool {
-    permissions
+pub(super) fn has_permissions(granted: &[String], required: &[&str]) -> bool {
+    required
         .iter()
-        .all(|permission| access.permissions.iter().any(|p| p == permission))
+        .all(|permission| granted.iter().any(|p| p == permission))
 }
 
-fn allowed_kinds(access: &BusinessReadAccess<'_>) -> Vec<JobKind> {
+fn allows(access: &BusinessReadAccess<'_>, permissions: &[&str]) -> bool {
+    has_permissions(&access.permissions, permissions)
+}
+
+fn allowed_kinds(permissions: &[String]) -> Vec<JobKind> {
     let mut kinds = Vec::new();
-    if allows(access, &[EXPORT]) {
+    if has_permissions(permissions, &[EXPORT]) {
         kinds.push(JobKind::Export);
     }
-    if allows(access, &[IMPORT]) {
+    if has_permissions(permissions, &[IMPORT]) {
         kinds.push(JobKind::Import);
     }
     kinds
+}
+
+#[derive(Serialize)]
+struct ExportCapability {
+    can_create: bool,
+    can_delete_result: bool,
+    result_retention: &'static str,
+}
+
+#[derive(Serialize)]
+struct ImportCapability {
+    can_create: bool,
+    result_retention: &'static str,
+}
+
+#[derive(Default, Serialize)]
+struct JobCatalog {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dictionary_csv_export: Option<ExportCapability>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dictionary_csv_import: Option<ImportCapability>,
+}
+
+fn job_catalog(permissions: &[String]) -> Option<JobCatalog> {
+    let mut catalog = JobCatalog::default();
+    let kinds = allowed_kinds(permissions);
+    if kinds.is_empty() {
+        return None;
+    }
+    for kind in kinds {
+        let can_create = has_permissions(permissions, create_requirements(kind));
+        match kind {
+            JobKind::Export => {
+                catalog.dictionary_csv_export = Some(ExportCapability {
+                    can_create,
+                    can_delete_result: has_permissions(
+                        permissions,
+                        dictionary_job_result_delete::ADDITIONAL_PERMISSIONS,
+                    ) && has_permissions(
+                        permissions,
+                        &[dictionary_job_result_delete::PERMISSION],
+                    ),
+                    result_retention: "manual_cleanup",
+                })
+            }
+            JobKind::Import => {
+                catalog.dictionary_csv_import = Some(ImportCapability {
+                    can_create,
+                    result_retention: "no_export_result",
+                })
+            }
+        }
+    }
+    Some(catalog)
+}
+
+#[cfg(test)]
+#[test]
+fn catalog_uses_live_permissions_without_job_data() {
+    let catalog = |permissions: &[&str]| {
+        let granted = permissions
+            .iter()
+            .map(|permission| (*permission).into())
+            .collect::<Vec<_>>();
+        job_catalog(&granted).map(|value| serde_json::to_value(value).unwrap())
+    };
+    let delete = dictionary_job_result_delete::PERMISSION;
+    assert!(catalog(&[READ, delete]).is_none());
+    assert_eq!(
+        catalog(&[EXPORT, delete]).unwrap(),
+        serde_json::json!({"dictionary_csv_export": {
+            "can_create": false, "can_delete_result": false, "result_retention": "manual_cleanup"
+        }})
+    );
+    assert_eq!(
+        catalog(&[IMPORT, READ, WRITE, FILE_READ]).unwrap(),
+        serde_json::json!({"dictionary_csv_import": {
+            "can_create": false, "result_retention": "no_export_result"
+        }})
+    );
+    assert_eq!(
+        catalog(&[
+            EXPORT,
+            IMPORT,
+            READ,
+            WRITE,
+            FILE_READ,
+            FILE_DOWNLOAD,
+            delete
+        ])
+        .unwrap(),
+        serde_json::json!({
+            "dictionary_csv_export": {
+                "can_create": true, "can_delete_result": true, "result_retention": "manual_cleanup"
+            },
+            "dictionary_csv_import": {"can_create": true, "result_retention": "no_export_result"}
+        })
+    );
+}
+
+pub(super) async fn catalog(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let Ok(Path(org)) = path else {
+        return routes::invalid(&id, Some("path"));
+    };
+    let access = match read_access(&state, &id, &headers, &org).await {
+        Ok(access) => access,
+        Err(response) => return *response,
+    };
+    let Some(catalog) = job_catalog(&access.permissions) else {
+        return routes::forbidden(&id);
+    };
+    if has_query(&query) {
+        return routes::invalid(&id, Some("query"));
+    }
+    Json(catalog).into_response()
 }
 
 async fn read_access<'a>(
@@ -121,7 +253,7 @@ pub(super) async fn list(
         Ok(access) => access,
         Err(response) => return *response,
     };
-    let kinds = allowed_kinds(&access);
+    let kinds = allowed_kinds(&access.permissions);
     if kinds.is_empty() {
         return routes::forbidden(&id);
     }
@@ -154,7 +286,7 @@ pub(super) async fn get(
         Ok(access) => access,
         Err(response) => return *response,
     };
-    let kinds = allowed_kinds(&access);
+    let kinds = allowed_kinds(&access.permissions);
     if kinds.is_empty() {
         return routes::forbidden(&id);
     }
@@ -254,7 +386,7 @@ pub(super) async fn preview(
         Ok(access) => access,
         Err(response) => return *response,
     };
-    if !allows(&access, &[READ, WRITE, FILE_READ, FILE_DOWNLOAD]) {
+    if !allows(&access, create_requirements(JobKind::Import)) {
         return routes::forbidden(&id);
     }
     match dictionary_job_import::load(
@@ -386,7 +518,7 @@ pub(super) async fn cancel(
         Ok(access) => access,
         Err(response) => return *response,
     };
-    let kinds = allowed_kinds(&access);
+    let kinds = allowed_kinds(&access.permissions);
     if kinds.is_empty() {
         return routes::forbidden(&id);
     }

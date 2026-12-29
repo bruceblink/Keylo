@@ -21,6 +21,8 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 pub(super) const PERMISSION: &str = "organization.dictionary_job_results.delete";
+pub(super) const ADDITIONAL_PERMISSIONS: &[&str] =
+    &[dictionary_job_routes::READ, dictionary_job_routes::EXPORT];
 
 struct DeleteResult<'a> {
     org: &'a str,
@@ -149,13 +151,7 @@ async fn delete(pool: &PgPool, token: &str, input: &DeleteResult<'_>) -> Result<
         .organization_policy
         .as_ref()
         .expect("organization access policy");
-    if ![
-        "organization.dictionaries.read",
-        "organization.dictionaries.export",
-    ]
-    .iter()
-    .all(|p| policy.allows(p))
-    {
+    if !ADDITIONAL_PERMISSIONS.iter().all(|p| policy.allows(p)) {
         return Ok(Outcome::Write(Decision::Forbidden));
     }
     let actor = access.session.user_id.clone();

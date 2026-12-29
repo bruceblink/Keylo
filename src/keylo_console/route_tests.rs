@@ -153,6 +153,7 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "withdrawOrganizationApproval"
             | "executeOrganizationApproval"
             | "previewOrganizationDictionaryImport"
+            | "getOrganizationJobCatalog"
             | "listOrganizationJobs"
             | "createOrganizationJob"
             | "getOrganizationJob"

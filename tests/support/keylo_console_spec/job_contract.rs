@@ -2,6 +2,30 @@ use super::{matches_schema, resolve, specification};
 use serde_json::json;
 
 #[test]
+fn job_catalog_exposes_only_the_registered_kinds_and_retention() {
+    let spec = specification();
+    let operation = &spec["paths"]["/organizations/{organization_id}/jobs/catalog"]["get"];
+    assert_eq!(operation["security"], json!([{"sessionCookie": []}]));
+    assert_eq!(
+        operation["x-required-permissions-by-kind"],
+        json!({
+            "dictionary_csv_export": ["organization.dictionaries.export"],
+            "dictionary_csv_import": ["organization.dictionaries.import"]
+        })
+    );
+    let content = &operation["responses"]["200"]["content"]["application/json"];
+    let schema = &content["schema"];
+    let example = &content["example"];
+    assert!(matches_schema(&spec, schema, example));
+    let mut invalid = example.clone();
+    invalid["script"] = json!("unsupported");
+    assert!(!matches_schema(&spec, schema, &invalid));
+    invalid = example.clone();
+    invalid["dictionary_csv_import"]["result_retention"] = json!("manual_cleanup");
+    assert!(!matches_schema(&spec, schema, &invalid));
+}
+
+#[test]
 fn deleting_a_job_result_requires_owner_permissions_and_a_version() {
     let spec = specification();
     let base = "/organizations/{organization_id}/jobs/{job_id}";

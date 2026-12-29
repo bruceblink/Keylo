@@ -36,6 +36,16 @@ fn app(config: Config, pool: &PgPool) -> Result<Router> {
 
 #[tokio::test]
 #[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn dictionary_job_catalog_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let actors = business::BusinessFixture::create(&admin, &runtime).await?;
+        security::check_catalog(&actors).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
 async fn export_jobs_acceptance() -> Result<()> {
     database::with_database(|admin, runtime| async move {
         let actors = business::BusinessFixture::create(&admin, &runtime)

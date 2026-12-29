@@ -7,6 +7,62 @@ use keylo::{db, keylo_console::dictionary_job_worker};
 use serde_json::json;
 use sqlx::PgPool;
 
+pub(crate) async fn check_catalog(f: &BusinessFixture) -> Result<()> {
+    let path = format!("{}/catalog", j::base(f));
+    let response = j::read(f, &f.org.browser, &path).await?;
+    http::expect(&response, 200, None)?;
+    ensure!(response.headers["cache-control"] == "no-store");
+    ensure!(
+        response.body
+            == json!({
+                "dictionary_csv_export": {
+                    "can_create": true, "can_delete_result": true, "result_retention": "manual_cleanup"
+                },
+                "dictionary_csv_import": {"can_create": true, "result_retention": "no_export_result"}
+            })
+    );
+    http::expect(
+        &http::anonymous_get(&f.org.router, &path).await?,
+        401,
+        Some("unauthenticated"),
+    )?;
+    for browser in [&f.foreign, &f.org.unselected] {
+        http::expect(&j::read(f, browser, &path).await?, 404, Some("not_found"))?;
+    }
+    http::expect(
+        &j::read(
+            f,
+            &f.org.browser,
+            &format!("{path}?kind=dictionary_csv_export"),
+        )
+        .await?,
+        400,
+        Some("validation_failed"),
+    )?;
+    http::expect(
+        &j::read(f, &f.member, &path).await?,
+        403,
+        Some("permission_denied"),
+    )?;
+    let export = "organization.dictionaries.export";
+    let role = super::fixture::MEMBER_ROLE;
+    set_permission(f, role, export, true).await?;
+    let response = j::read(f, &f.member, &path).await?;
+    http::expect(&response, 200, None)?;
+    ensure!(
+        response.body
+            == json!({"dictionary_csv_export": {
+                "can_create": false, "can_delete_result": false, "result_retention": "manual_cleanup"
+            }})
+    );
+    set_permission(f, role, export, false).await?;
+    http::expect(
+        &j::read(f, &f.member, &path).await?,
+        403,
+        Some("permission_denied"),
+    )
+}
+
 pub(crate) async fn check(f: &BusinessFixture, runtime: &PgPool) -> Result<()> {
     let version = j::create_dictionary(f, "export_security").await?;
     let body = j::request("export_security");

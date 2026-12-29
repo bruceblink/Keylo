@@ -19,6 +19,12 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationJobImportPreview),
     },
     ProductRoute {
+        id: "getOrganizationJobCatalog",
+        path: "/api/v1/organizations/{organization_id}/jobs/catalog",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationJobCatalog),
+    },
+    ProductRoute {
         id: "listOrganizationJobs",
         path: "/api/v1/organizations/{organization_id}/jobs",
         method: ProductMethod::Get,

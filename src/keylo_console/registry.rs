@@ -85,6 +85,7 @@ pub enum BusinessBoundary {
     OrganizationApprovalDecision,
     OrganizationApprovalWithdrawal,
     OrganizationApprovalExecution,
+    OrganizationJobCatalog,
     OrganizationJobList,
     OrganizationJobCreate,
     OrganizationJobImportPreview,

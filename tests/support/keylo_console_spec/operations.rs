@@ -495,6 +495,13 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
         "organization.files.download",
     ),
     (
+        "/organizations/{organization_id}/jobs/catalog",
+        "get",
+        "getOrganizationJobCatalog",
+        "organization",
+        "",
+    ),
+    (
         "/organizations/{organization_id}/jobs",
         "get",
         "listOrganizationJobs",

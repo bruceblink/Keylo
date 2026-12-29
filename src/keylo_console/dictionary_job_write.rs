@@ -5,7 +5,7 @@ use super::{
     business_write::{self, BusinessBinding, BusinessEvent, BusinessScope, StepUpDecision},
     dictionary,
     dictionary_job_import::{self, ImportProblem},
-    dictionary_job_routes::{EXPORT, FILE_DOWNLOAD, FILE_READ, IMPORT, READ, WRITE},
+    dictionary_job_routes::{create_requirements, has_permissions, EXPORT, IMPORT},
     dictionary_job_store::{self, JobKind, NewJob},
     operations::{self, Claim, OperationContext, StoredResponse},
     sessions,
@@ -139,14 +139,7 @@ pub(super) async fn create(
         input.organization,
     )
     .await?;
-    let required: &[&str] = match input.kind {
-        JobKind::Export => &[READ],
-        JobKind::Import => &[READ, WRITE, FILE_READ, FILE_DOWNLOAD],
-    };
-    if !required
-        .iter()
-        .all(|required| permissions.iter().any(|p| p == required))
-    {
+    if !has_permissions(&permissions, create_requirements(input.kind)) {
         return Ok(JobDecision::Write(WriteDecision::Forbidden));
     }
     let actor = access.session.user_id.clone();

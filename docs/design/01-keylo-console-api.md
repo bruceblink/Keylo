@@ -22,11 +22,18 @@ Keylo 后端负责身份验证、授权、组织数据、审计和操作结果�
 
 | 请求 | 处理与结果 |
 | --- | --- |
+| `GET /organizations/{organization_id}/jobs/catalog` | 读取当前组织中本人可见的任务类型、创建权限及结果保留规则。 |
 | `GET /organizations/{organization_id}/jobs` | 按字典编码、任务类型和状态筛选并分页查询本人任务。所有筛选条件取交集，分页总数按筛选结果计算。 |
 | `POST /organizations/{organization_id}/jobs` | 提交 `kind` 和 `dictionary_code`，返回 202 和排队状态。 |
 | `GET /organizations/{organization_id}/jobs/{job_id}` | 查询任务的当前状态。 |
 | `POST /organizations/{organization_id}/jobs/{job_id}/cancellation` | 使用空 JSON 对象取消排队中的本人任务。 |
 | `GET /organizations/{organization_id}/jobs/{job_id}/result` | 下载成功任务的 CSV 附件。 |
+
+目录只返回已注册的字典 CSV 导出与导入类型，并按当前组织会话的对应类型权限筛选。
+没有任何类型权限返回 403，组织不可见或未选中返回 404，不接受查询参数。
+`can_create` 和导出的 `can_delete_result` 表示当前权限是否齐备。提交或清理时仍检查目标、
+状态、版本及二次验证要求。导出的 `manual_cleanup` 表示 CSV 无自动清理期限，手动清理保留
+任务历史。导入的 `no_export_result` 表示没有可下载的输出，原始文件引用仍受现有规则保护。
 
 提交须携带组织字典详情返回的强 `If-Match`、`Idempotency-Key`、允许的来源和防伪令牌。缺少版本返回 428。版本变化返回 412，调用方须重新读取并确认。需要二次验证时，验证请求绑定字典、版本、主体和操作 ID。提交重放返回首次提交的结果。查询接口返回最新状态。
 

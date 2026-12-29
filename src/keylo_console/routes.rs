@@ -110,6 +110,7 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         OrganizationApprovalDecision => on(filter, approval_routes::decide),
         OrganizationApprovalWithdrawal => on(filter, approval_routes::withdraw),
         OrganizationApprovalExecution => on(filter, approval_routes::execute),
+        OrganizationJobCatalog => on(filter, dictionary_job_routes::catalog),
         OrganizationJobList => on(filter, dictionary_job_routes::list),
         OrganizationJobCreate => on(filter, dictionary_job_routes::create),
         OrganizationJobImportPreview => on(filter, dictionary_job_routes::preview),
