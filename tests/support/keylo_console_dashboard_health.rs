@@ -38,7 +38,11 @@ async fn check_members(f: &BusinessFixture) -> Result<()> {
         "incomplete member list"
     );
     let health = read(f, &f.org.browser, &organization_path(&f.org.organization)).await?;
-    let rate = (total != 0).then(|| active as f64 / total as f64);
+    let rate = if total != 0 {
+        Some(active as f64 / total as f64)
+    } else {
+        None
+    };
     ensure!(
         health["scope"] == "organization"
             && health["organization_id"] == f.org.organization

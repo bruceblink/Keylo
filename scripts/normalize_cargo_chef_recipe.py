@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Normalize cargo-chef's dependency skeleton for the Cargo 1.100 toolchain.
+"""Normalize cargo-chef's generated dependency skeleton for Cargo.
 
 Cargo-chef copies the package edition onto every generated target. Cargo 1.100
 warns about target-level edition fields because the package edition is the

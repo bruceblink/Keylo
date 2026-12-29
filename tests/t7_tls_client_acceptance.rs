@@ -518,7 +518,7 @@ async fn run_acceptance(database_url: &str, pool: &PgPool) -> Result<()> {
 
 #[cfg(unix)]
 #[tokio::test]
-#[ignore = "requires PostgreSQL 17, OpenSSL, Go 1.27.5, Rust 1.100.1, and Java 25"]
+#[ignore = "requires PostgreSQL 17, OpenSSL, Go 1.27.5, Rust 1.101.0, and Java 25"]
 async fn t7_clients_verify_real_keylo_native_tls_and_machine_mtls() -> Result<()> {
     let prefix = "keylo_t7_tls";
     let (maintenance_url, database_name, database_url, pool) =

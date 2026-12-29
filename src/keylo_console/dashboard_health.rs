@@ -28,7 +28,11 @@ impl MemberHealth {
         Self {
             active,
             total,
-            activation_rate: (total > 0).then(|| active as f64 / total as f64),
+            activation_rate: if total > 0 {
+                Some(active as f64 / total as f64)
+            } else {
+                None
+            },
         }
     }
 }

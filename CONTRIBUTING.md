@@ -6,7 +6,7 @@
 
 ### 前置要求
 
-- Rust 1.100.1（安装 [Rustup](https://rustup.rs/)，由仓库根目录的 `rust-toolchain.toml` 选择开发基线）。
+- Rust 1.101.0（安装 [Rustup](https://rustup.rs/)，由仓库根目录的 `rust-toolchain.toml` 选择开发基线）。
 - Rustfmt、Clippy；执行覆盖率时安装 `llvm-tools-preview`。
 - PostgreSQL 17 和 Docker（完整真实依赖测试）。
 - Git；Go 1.27.3 与 JDK 21 仅在验证对应接入样例时需要。

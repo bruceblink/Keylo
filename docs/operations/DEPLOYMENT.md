@@ -137,7 +137,7 @@ python3 scripts/verify_package_mode.py --image keylo:backend
 
 默认目标是 `runtime`，与 `backend` 使用相同的运行文件。镜像不包含浏览器资源。`/setup/status` 和 `/setup/initialize` 仍为后端接口。安装页面由 Console 提供。
 
-Rust 1.100.1 构建阶段使用 Debian 13（Trixie）稳定版。`Dockerfile-local` 提供相同的 `backend` 和 `runtime` 目标。Rust 按容器原生架构编译为 musl 静态可执行文件。镜像构建会检查编译器版本和 ELF 动态依赖。当前 Release 工作流和 CI 镜像验收目标均为 linux/amd64。arm64 构建不代表已验收的发布支持。
+Rust 1.101.0 构建阶段使用 Debian 13（Trixie）稳定版。`Dockerfile-local` 提供相同的 `backend` 和 `runtime` 目标。Rust 按容器原生架构编译为 musl 静态可执行文件。镜像构建会检查编译器版本和 ELF 动态依赖。当前 Release 工作流和 CI 镜像验收目标均为 linux/amd64。arm64 构建不代表已验收的发布支持。
 
 Buildx 可导出根文件系统 tar 或 Docker 镜像 tar。根文件系统 tar 可用于检查、传输或归档。Docker 镜像 tar 可通过 `docker load` 导入本机镜像库：
 

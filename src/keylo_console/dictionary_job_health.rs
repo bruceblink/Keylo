@@ -103,7 +103,11 @@ impl Counts {
             "dictionary job failure reasons do not match failures"
         );
         let denominator = self.succeeded + self.failed;
-        self.success_rate = (denominator > 0).then(|| self.succeeded as f64 / denominator as f64);
+        self.success_rate = if denominator > 0 {
+            Some(self.succeeded as f64 / denominator as f64)
+        } else {
+            None
+        };
         ensure!(
             self.total
                 == self.queued + self.running + self.succeeded + self.failed + self.cancelled,
@@ -255,5 +259,23 @@ pub(super) async fn organization(
     match result {
         Ok(view) => Json(view).into_response(),
         Err(_) => unavailable(&id),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Counts;
+
+    #[test]
+    fn success_rate_uses_only_completed_jobs() {
+        let mut counts = Counts::default();
+        counts.add("queued", None, 2).unwrap();
+        counts.finish().unwrap();
+        assert_eq!(counts.success_rate, None);
+
+        counts.add("succeeded", None, 3).unwrap();
+        counts.add("failed", Some("source_changed"), 1).unwrap();
+        counts.finish().unwrap();
+        assert_eq!(counts.success_rate, Some(0.75));
     }
 }

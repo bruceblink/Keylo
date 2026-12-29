@@ -4,7 +4,7 @@
 
 ## 前置条件
 
-- Rust 1.100.1（使用仓库根目录的 `rust-toolchain.toml`，与 CI 一致）。
+- Rust 1.101.0（使用仓库根目录的 `rust-toolchain.toml`，与 CI 一致）。
 - 在 Keylo 注册允许 `openid profile email` 的 OIDC client，并登记 `http://127.0.0.1:3000/oidc/callback`。
 - 生产部署使用 HTTPS。内网 HTTP 仅限浏览器、RP 和 Keylo 都在受控网络且不向不受信任网络暴露的场景。
 

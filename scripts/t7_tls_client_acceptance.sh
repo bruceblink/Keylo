@@ -43,8 +43,8 @@ cd "$project_root"
 
 rust_version="$(rustup run stable rustc -V)"
 case "$rust_version" in
-    "rustc 1.100.1 "*) ;;
-    *) printf 'Required Rust toolchain is rustc 1.100.1; found %s\n' "$rust_version" >&2; exit 1 ;;
+    "rustc 1.101.0 "*) ;;
+    *) printf 'Required Rust toolchain is rustc 1.101.0; found %s\n' "$rust_version" >&2; exit 1 ;;
 esac
 go_version="$(GOTOOLCHAIN=go1.27.5 go version)"
 case "$go_version" in

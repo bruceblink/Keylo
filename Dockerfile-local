@@ -1,10 +1,13 @@
 # ---------- Debian stable build toolchain ----------
-FROM lukemathwalker/cargo-chef:latest-rust-1.100.1-trixie AS chef
+# Copy only cargo-chef 0.1.78 from the pinned tool image.
+FROM lukemathwalker/cargo-chef@sha256:761e474e76551473eaee73408dae2b3c93752c9451a2b7ed654b15d3418f1b05 AS chef-tools
+FROM rust:1.101.0-trixie AS chef
+COPY --from=chef-tools /usr/local/cargo/bin/cargo-chef /usr/local/cargo/bin/
 WORKDIR /app
-RUN test "$(rustc --version | cut -d ' ' -f 2)" = "1.100.1"
+RUN test "$(rustc --version | cut -d ' ' -f 2)" = "1.101.0"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        build-essential binutils ca-certificates clang cmake lld musl-tools pkg-config tzdata \
+        build-essential binutils ca-certificates clang cmake lld musl-tools pkg-config python3 tzdata \
     && rm -rf /var/lib/apt/lists/*
 # Build the native container architecture as a fully static musl executable.
 # The release workflow currently publishes linux/amd64.
