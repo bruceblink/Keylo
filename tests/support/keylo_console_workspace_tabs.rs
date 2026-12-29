@@ -115,6 +115,7 @@ async fn lifecycle(f: &OrganizationFixture, other: &Browser) -> Result<()> {
     let other_before = read(f, other).await?;
     let body = json!({"tabs":[
         {"path":"/inbox","pinned":true},
+        {"path":"/platform/workload-identities","pinned":true},
         {"path":"/setup/account","pinned":false}
     ]});
     let operation = key();
@@ -124,6 +125,13 @@ async fn lifecycle(f: &OrganizationFixture, other: &Browser) -> Result<()> {
         changed.body == body && tag(&changed)? != version,
         "workspace did not change"
     );
+    http::expect(
+        &f.browser
+            .get(&f.router, "/api/v1/platform/workload-identities")
+            .await?,
+        403,
+        Some("permission_denied"),
+    )?;
     let replay = write(f, &f.browser, &version, &operation, &body).await?;
     http::expect(&replay, 200, None)?;
     ensure!(

@@ -11,7 +11,7 @@ use super::{
     organization_role_read, organization_role_routes, organization_role_status,
     organization_routes, parameter_routes, personal_profile_routes, platform_account_routes,
     platform_certificate_profiles, platform_certificates, platform_identity_sources,
-    platform_trust_domains,
+    platform_trust_domains, platform_workload_identities,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench, workspace_tabs_routes,
 };
@@ -177,6 +177,7 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         PlatformCertificateList => on(filter, platform_certificates::list),
         PlatformTrustDomainList => on(filter, platform_trust_domains::list),
         PlatformCertificateProfileList => on(filter, platform_certificate_profiles::list),
+        PlatformWorkloadIdentityList => on(filter, platform_workload_identities::list),
         PlatformDictionaryList => on(filter, dictionary_routes::platform_list),
         PlatformDictionaryGet => on(filter, dictionary_routes::platform_get),
         PlatformDictionaryCreate => on(filter, dictionary_routes::platform_create),

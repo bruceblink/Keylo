@@ -98,3 +98,16 @@ async fn platform_certificate_profiles_acceptance() -> Result<()> {
     })
     .await
 }
+
+#[path = "support/keylo_console_workload_identities.rs"]
+mod workload_identities;
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_workload_identities_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = business::BusinessFixture::create(&admin, &runtime).await?;
+        workload_identities::check(&fixture, &runtime).await
+    })
+    .await
+}

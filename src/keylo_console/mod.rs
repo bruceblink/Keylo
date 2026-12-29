@@ -87,6 +87,7 @@ mod platform_certificate_profiles;
 mod platform_certificates;
 mod platform_identity_sources;
 mod platform_trust_domains;
+mod platform_workload_identities;
 pub mod registry;
 mod registry_routes;
 mod routes;

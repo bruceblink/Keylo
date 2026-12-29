@@ -238,6 +238,17 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 按创建时间及 ID 倒序分页。可选 `status` 为 `issued`、`revoked`、`expired` 或 `superseded`。
 状态筛选使用库中已保存的状态，有效期单独显示。鉴权、分页总数与列表使用同一事务快照，查询语句限时 3 秒。
 
+## 平台工作负载身份目录
+
+`GET /platform/workload-identities` 要求 `platform.workload_identities.read`，全新安装只向内置平台管理员授予。
+接口仅在 `standalone-admin` 或 `saas-platform` 模式且启用 `organization-management` 和 `resources` 模块时提供。
+每次请求核验当前有效内部员工身份及平台权限。组织角色不授予此权限。
+目录读取组织和租户 ID 均为空的 `machine_certificate_bindings`，关联稳定主体的类型。每条绑定单独显示，
+同一主体的历史绑定仍保留。列表只返回绑定 ID、主体 ID、主体类型、信任域、工作负载路径、已保存状态及 UTC
+有效期。接口不返回指纹、URI、组织信息、撤销原因或凭据。状态筛选接受 `active`、`revoked`、`disabled`。
+按创建时间和 ID 降序分页。目录不核验主体是否可认证，也不根据有效期改写状态。未知、重复或无效参数返回
+400。授权与读取使用同一事务，查询超时返回 503。工作区可以保存该页面标签，保存标签不会授予目录读取权限。
+
 ## 平台证书签发策略目录
 
 `GET /platform/certificate-profiles` 要求既有 `platform.private_ca.profiles.read`，全新安装只向内置平台管理员授予。

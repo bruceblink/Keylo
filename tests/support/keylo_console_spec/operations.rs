@@ -2,34 +2,6 @@
 include!("declared_ids.rs");
 
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
-    (
-        "/platform/certificate-profiles",
-        "get",
-        "listPlatformCertificateProfiles",
-        "platform",
-        "platform.private_ca.profiles.read",
-    ),
-    (
-        "/platform/trust-domains",
-        "get",
-        "listPlatformTrustDomains",
-        "platform",
-        "platform.private_ca.trust_domains.read",
-    ),
-    (
-        "/platform/certificates",
-        "get",
-        "listPlatformCertificates",
-        "platform",
-        "platform.private_ca.certificates.read",
-    ),
-    (
-        "/platform/identity-sources",
-        "get",
-        "listPlatformIdentitySources",
-        "platform",
-        "platform.identity_sources.read",
-    ),
     ("/account/profile", "get", "getMyProfile", "session", ""),
     ("/account/profile", "put", "replaceMyProfile", "session", ""),
     (

@@ -41,33 +41,35 @@ impl Tabs {
     }
 }
 
+const PAGE_PATHS: &[&str] = &[
+    "/setup/account",
+    "/inbox",
+    "/announcements",
+    "/organization/departments",
+    "/organization/members",
+    "/organization/roles",
+    "/organization/audit",
+    "/organization/dictionaries",
+    "/organization/files",
+    "/organization/dictionary-jobs",
+    "/organization/approvals",
+    "/organization/approval-workflow",
+    "/organization/parameters",
+    "/organization/announcements",
+    "/platform/accounts",
+    "/platform/identity-sources",
+    "/platform/certificates",
+    "/platform/trust-domains",
+    "/platform/certificate-profiles",
+    "/platform/workload-identities",
+    "/platform/dictionaries",
+    "/platform/parameters",
+    "/platform/announcements",
+    "/platform/audit",
+];
+
 fn allowed(path: &str) -> bool {
-    matches!(
-        path,
-        "/setup/account"
-            | "/inbox"
-            | "/announcements"
-            | "/organization/departments"
-            | "/organization/members"
-            | "/organization/roles"
-            | "/organization/audit"
-            | "/organization/dictionaries"
-            | "/organization/files"
-            | "/organization/dictionary-jobs"
-            | "/organization/approvals"
-            | "/organization/approval-workflow"
-            | "/organization/parameters"
-            | "/organization/announcements"
-            | "/platform/accounts"
-            | "/platform/identity-sources"
-            | "/platform/certificates"
-            | "/platform/trust-domains"
-            | "/platform/certificate-profiles"
-            | "/platform/dictionaries"
-            | "/platform/parameters"
-            | "/platform/announcements"
-            | "/platform/audit"
-    )
+    PAGE_PATHS.contains(&path)
 }
 
 struct Snapshot {

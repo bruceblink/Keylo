@@ -1,4 +1,21 @@
-use super::{allowed, Snapshot, Tab, Tabs, MAX_TABS};
+use super::{allowed, Snapshot, Tab, Tabs, MAX_TABS, PAGE_PATHS};
+
+#[test]
+fn openapi_paths_match_the_runtime_allowlist() {
+    let spec: serde_json::Value =
+        serde_json::from_str(include_str!("../../docs/design/keylo.openapi.json")).unwrap();
+    let paths = spec["components"]["schemas"]["MyWorkspaceTabs"]["properties"]["tabs"]["items"]
+        ["properties"]["path"]["enum"]
+        .as_array()
+        .unwrap();
+    let declared: std::collections::BTreeSet<_> =
+        paths.iter().map(|path| path.as_str().unwrap()).collect();
+    let runtime: std::collections::BTreeSet<_> = PAGE_PATHS.iter().copied().collect();
+    assert_eq!(paths.len(), declared.len());
+    assert_eq!(PAGE_PATHS.len(), runtime.len());
+    assert_eq!(declared, runtime);
+    assert!(declared.iter().all(|path| allowed(path)));
+}
 
 #[test]
 fn only_static_unique_product_pages_are_accepted() {
@@ -12,6 +29,7 @@ fn only_static_unique_product_pages_are_accepted() {
         "/platform/certificates",
         "/platform/trust-domains",
         "/platform/certificate-profiles",
+        "/platform/workload-identities",
     ] {
         assert!(allowed(path));
     }

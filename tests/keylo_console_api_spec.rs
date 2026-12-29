@@ -80,58 +80,8 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
             return false;
         }
     }
-    if let Some(minimum) = schema["minLength"].as_u64() {
-        if value
-            .as_str()
-            .is_none_or(|text| text.chars().count() < minimum as usize)
-        {
-            return false;
-        }
-    }
-    if let Some(maximum) = schema["maxLength"].as_u64() {
-        if value
-            .as_str()
-            .is_none_or(|text| text.chars().count() > maximum as usize)
-        {
-            return false;
-        }
-    }
-    if let Some(limits) = schema.get("x-utf8-byte-length") {
-        let Some(text) = value.as_str() else {
-            return false;
-        };
-        if limits["min"]
-            .as_u64()
-            .is_some_and(|min| text.len() < min as usize)
-            || limits["max"]
-                .as_u64()
-                .is_some_and(|max| text.len() > max as usize)
-        {
-            return false;
-        }
-    }
-    if let Some(text) = value.as_str() {
-        if (schema["x-non-blank"] == true && text.trim().is_empty())
-            || schema["x-trimmed-max-length"]
-                .as_u64()
-                .is_some_and(|max| text.trim().chars().count() > max as usize)
-            || schema["x-forbidden-normalized-values"]
-                .as_array()
-                .is_some_and(|values| {
-                    values.iter().any(|value| {
-                        value.as_str().is_some_and(|reserved| {
-                            reserved.to_lowercase() == text.trim().to_lowercase()
-                        })
-                    })
-                })
-            || (schema["x-no-surrounding-whitespace"] == true && text.trim() != text)
-            || (schema["x-no-control-characters"] == true
-                && text
-                    .chars()
-                    .any(|c| c.is_control() && !(c == '\n' && schema["x-allow-line-feed"] == true)))
-        {
-            return false;
-        }
+    if !schema_string::matches_string_constraints(schema, value) {
+        return false;
     }
     if !schema_time::matches_time_constraints(schema, value) {
         return false;
@@ -234,6 +184,8 @@ mod organization_contract;
 mod parameter_contract;
 #[path = "support/keylo_console_spec/schema_pattern.rs"]
 mod schema_pattern;
+#[path = "support/keylo_console_spec/schema_string.rs"]
+mod schema_string;
 #[path = "support/keylo_console_spec/schema_time.rs"]
 mod schema_time;
 #[path = "support/keylo_console_spec/schema_workbench.rs"]
@@ -287,6 +239,7 @@ fn product_operations_have_one_route_and_explicit_access() {
     let mut ids = BTreeSet::new();
     for &(path, method, id, scope, permission) in operations::OPERATIONS
         .iter()
+        .chain(platform_directory_contract::OPERATIONS)
         .chain(accounts_status_contract::OPERATIONS)
         .chain(role_detail_contract::OPERATIONS)
         .chain(role_create_contract::OPERATIONS)
@@ -582,91 +535,5 @@ fn role_change_requires_version_idempotency_and_current_authorization() {
     ));
 }
 
-#[test]
-fn platform_certificate_page_excludes_sensitive_fields() {
-    let spec = specification();
-    let endpoint = &spec["paths"]["/platform/certificates"]["get"];
-    assert_eq!(
-        endpoint["x-required-permission"],
-        "platform.private_ca.certificates.read"
-    );
-    let response = &endpoint["responses"]["200"]["content"]["application/json"];
-    let mut example = response["example"].clone();
-    assert!(matches_schema(&spec, &response["schema"], &example));
-    example["items"][0]["chain_pem"] = serde_json::json!("unexpected");
-    assert!(!matches_schema(&spec, &response["schema"], &example));
-}
-
-#[test]
-fn platform_trust_domain_page_limits_fields_and_statuses() {
-    let spec = specification();
-    let endpoint = &spec["paths"]["/platform/trust-domains"]["get"];
-    let parameters = endpoint["parameters"].as_array().unwrap();
-    assert_eq!(
-        parameters
-            .iter()
-            .map(|value| resolve(&spec, value)["name"].as_str().unwrap())
-            .collect::<Vec<_>>(),
-        ["page", "page_size", "status"]
-    );
-    assert_eq!(
-        resolve(&spec, &parameters[2]["schema"])["enum"],
-        serde_json::json!(["active", "disabled", "retired"])
-    );
-    let response = &endpoint["responses"]["200"]["content"]["application/json"];
-    let example = &response["example"];
-    assert!(matches_schema(&spec, &response["schema"], example));
-    for (field, value) in [
-        ("status", "issued"),
-        ("organization_id", "other"),
-        ("tenant_id", "other"),
-        ("created_at", "2026-01-01T00:00:00Z"),
-    ] {
-        let mut invalid = example.clone();
-        invalid["items"][0][field] = serde_json::json!(value);
-        assert!(!matches_schema(&spec, &response["schema"], &invalid));
-    }
-    for schema in ["Session", "SelectedSession"] {
-        let permission =
-            &spec["components"]["schemas"][schema]["properties"]["platform_permissions"]["items"];
-        assert!(matches_schema(
-            &spec,
-            permission,
-            &serde_json::json!("platform.private_ca.trust_domains.read")
-        ));
-    }
-}
-
-#[test]
-fn platform_certificate_profile_page_preserves_version_and_limits_fields() {
-    let spec = specification();
-    let endpoint = &spec["paths"]["/platform/certificate-profiles"]["get"];
-    assert_eq!(
-        endpoint["x-required-permission"],
-        "platform.private_ca.profiles.read"
-    );
-    for name in ["Session", "SelectedSession"] {
-        let permissions =
-            &spec["components"]["schemas"][name]["properties"]["platform_permissions"]["items"];
-        assert!(matches_schema(
-            &spec,
-            permissions,
-            &serde_json::json!("platform.private_ca.profiles.read")
-        ));
-    }
-    let response = &endpoint["responses"]["200"]["content"]["application/json"];
-    let example = &response["example"];
-    assert!(matches_schema(&spec, &response["schema"], example));
-    for (field, value) in [
-        ("status", serde_json::json!("disabled")),
-        ("version", serde_json::json!(9007199254740993_i64)),
-        ("version", serde_json::json!("0")),
-        ("profile_type", serde_json::json!("unknown")),
-        ("organization_id", serde_json::json!("other")),
-        ("tenant_id", serde_json::json!("other")),
-    ] {
-        let mut invalid = example.clone();
-        invalid["items"][0][field] = value;
-        assert!(!matches_schema(&spec, &response["schema"], &invalid));
-    }
-}
+#[path = "support/keylo_console_spec/platform_directory_contract.rs"]
+mod platform_directory_contract;
