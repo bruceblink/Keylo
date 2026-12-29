@@ -636,3 +636,37 @@ fn platform_trust_domain_page_limits_fields_and_statuses() {
         ));
     }
 }
+
+#[test]
+fn platform_certificate_profile_page_preserves_version_and_limits_fields() {
+    let spec = specification();
+    let endpoint = &spec["paths"]["/platform/certificate-profiles"]["get"];
+    assert_eq!(
+        endpoint["x-required-permission"],
+        "platform.private_ca.profiles.read"
+    );
+    for name in ["Session", "SelectedSession"] {
+        let permissions =
+            &spec["components"]["schemas"][name]["properties"]["platform_permissions"]["items"];
+        assert!(matches_schema(
+            &spec,
+            permissions,
+            &serde_json::json!("platform.private_ca.profiles.read")
+        ));
+    }
+    let response = &endpoint["responses"]["200"]["content"]["application/json"];
+    let example = &response["example"];
+    assert!(matches_schema(&spec, &response["schema"], example));
+    for (field, value) in [
+        ("status", serde_json::json!("disabled")),
+        ("version", serde_json::json!(9007199254740993_i64)),
+        ("version", serde_json::json!("0")),
+        ("profile_type", serde_json::json!("unknown")),
+        ("organization_id", serde_json::json!("other")),
+        ("tenant_id", serde_json::json!("other")),
+    ] {
+        let mut invalid = example.clone();
+        invalid["items"][0][field] = value;
+        assert!(!matches_schema(&spec, &response["schema"], &invalid));
+    }
+}

@@ -85,3 +85,16 @@ async fn platform_trust_domains_acceptance() -> Result<()> {
     })
     .await
 }
+
+#[path = "support/keylo_console_certificate_profiles.rs"]
+mod certificate_profiles;
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_certificate_profiles_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = business::BusinessFixture::create(&admin, &runtime).await?;
+        certificate_profiles::check(&fixture, &runtime).await
+    })
+    .await
+}

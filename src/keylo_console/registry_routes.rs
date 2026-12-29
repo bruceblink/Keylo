@@ -313,6 +313,12 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformTrustDomainList),
     },
     ProductRoute {
+        id: "listPlatformCertificateProfiles",
+        path: "/api/v1/platform/certificate-profiles",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformCertificateProfileList),
+    },
+    ProductRoute {
         id: "listPlatformDictionaries",
         path: "/api/v1/platform/dictionaries",
         method: ProductMethod::Get,

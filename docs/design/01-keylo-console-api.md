@@ -238,6 +238,14 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 按创建时间及 ID 倒序分页。可选 `status` 为 `issued`、`revoked`、`expired` 或 `superseded`。
 状态筛选使用库中已保存的状态，有效期单独显示。鉴权、分页总数与列表使用同一事务快照，查询语句限时 3 秒。
 
+## 平台证书签发策略目录
+
+`GET /platform/certificate-profiles` 要求既有 `platform.private_ca.profiles.read`，全新安装只向内置平台管理员授予。
+模式、模块、鉴权、分页与平台信任域目录相同。仅返回平台范围的证书配置及其平台信任域：
+`id`、`name`、`trust_domain_id`、`trust_domain`、`version`（十进制字符串）、`profile_type`、`status`。
+状态只能为 draft、active、retired、revoked；按名称升序、数值版本降序及 ID 升序分页。不返回签名凭据，
+不创建、启用或执行签发策略。不推断配置是否可签发，状态只代表数据库记录。
+
 ## 平台信任域目录
 
 `GET /platform/trust-domains` 要求 `platform.private_ca.trust_domains.read`。模式和模块门禁与
