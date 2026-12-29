@@ -19,6 +19,12 @@
 
 ## 2. 当前基线
 
+- 06.5 平台信任域只读目录的 Keylo 实现提交为
+  [`1323fabd63ab95d1d2d6fdccbf02beaeda16e98e`](https://github.com/bruceblink/Keylo/commit/1323fabd63ab95d1d2d6fdccbf02beaeda16e98e)。
+  Console 配对提交为
+  [`ba5f380dba49b5f4c461d8215858bcb4b9eae4ee`](https://github.com/bruceblink/Keylo-console/commit/ba5f380dba49b5f4c461d8215858bcb4b9eae4ee)。
+  配对 OpenAPI 为 `1.10.0`，共 111 个操作，原始文件 SHA-256 为
+  `d8efe274a82bd65666a6dfa67b0e626dbfe2ab26203af14f2a88c3dd7aaa93b5`。
 - 06.5 平台证书只读目录的 Keylo 实现提交为
   [`5f52103e316f8b83da7c0d5bff9e5611c1a58256`](https://github.com/bruceblink/Keylo/commit/5f52103e316f8b83da7c0d5bff9e5611c1a58256)。
   Console 配对提交为
@@ -796,9 +802,24 @@ Keylo 格式检查、严格 Clippy、构建和 PostgreSQL 接口验收通过，�
 OpenAPI 契约 82/82。Console 静态检查、构建、563 项单测和 3 项开发代理检查通过，
 全量 Chromium mock E2E 163/163。定向浏览器用例覆盖 320 像素布局、分页重置及撤权后清除列表。
 
+#### 06.5 平台信任域只读目录
+
+私有 CA 的第一项清单使用 `trust_domains` 中平台范围的真实记录。目录只展示 ID、名称与已保存
+的生命周期状态，支持状态筛选及分页。要求 `platform.private_ca.trust_domains.read`，全新安装默认授予
+内置平台管理员。组织绑定的信任域各自在组织权限边界内管理。
+
+本地 PostgreSQL 17.12 空库执行 `20261229040000_add_console_platform_trust_domains_read.sql`，
+用受限运行角色启动 Keylo 并完成 Console 首装。真实浏览器首装和信任域专项各 1 项通过。
+验证平台分页、状态筛选、组织范围拒绝，以及原会话撤回目录权限后清除旧列表、证书读取权限
+仍可用，恢复目录权限后可重新读取。
+
+Keylo 格式检查和严格 Clippy 通过，库测试 513 通过、13 忽略，OpenAPI 契约 83/83。账号、身份源、证书与信任域
+PostgreSQL 接口回归 4/4。Console 静态检查、构建、564 项单测和 3 项开发代理检查通过，
+完整 Chromium mock E2E 164/164。
+
 #### 06.5 后续顺序
 
-证书目录之后，依次核对私有 CA 信任域与签发策略的只读清单，以及工作负载身份只读清单。
+平台信任域目录之后，依次核对证书签发策略和工作负载身份的只读清单。
 敏感操作分别按现有权限和审计边界接入，每个增量使用空库安装与验收。
 Webhook 交付等待明确消费者和真实数据。现有双仓独立交付及发布验收顺序沿用第 07 阶段。
 
