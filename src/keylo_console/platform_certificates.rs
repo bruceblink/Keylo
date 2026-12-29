@@ -2,7 +2,7 @@
 
 use super::{
     business_write::{self, BusinessScope},
-    organization_pagination::{Page, PageParameters, PageResult},
+    organization_pagination::{Page, PageResult},
     routes::{self, RequestId},
 };
 use crate::state::AppState;
@@ -32,27 +32,6 @@ struct CertificateEntry {
     status: String,
     not_before: DateTime<Utc>,
     not_after: DateTime<Utc>,
-}
-
-fn parse_query(raw: Option<&str>) -> Result<(Page, Option<&'static str>), &'static str> {
-    let mut page = PageParameters::default();
-    let mut status = None;
-    for (key, value) in url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
-        match key.as_ref() {
-            "page" | "page_size" => page.set(&key, &value)?,
-            "status" if status.is_none() => {
-                status = Some(match value.as_ref() {
-                    "issued" => "issued",
-                    "revoked" => "revoked",
-                    "expired" => "expired",
-                    "superseded" => "superseded",
-                    _ => return Err("status"),
-                });
-            }
-            _ => return Err("query"),
-        }
-    }
-    Ok((page.finish(), status))
 }
 
 async fn read_page(
@@ -103,7 +82,10 @@ pub(super) async fn list(
         Ok(access) => access,
         Err(response) => return *response,
     };
-    let (page, status) = match parse_query(query.as_deref()) {
+    let (page, status) = match Page::parse_with_status(
+        query.as_deref(),
+        &["issued", "revoked", "expired", "superseded"],
+    ) {
         Ok(query) => query,
         Err(field) => return routes::invalid(&id, Some(field)),
     };

@@ -10,6 +10,7 @@ fn only_static_unique_product_pages_are_accepted() {
         "/platform/accounts",
         "/platform/identity-sources",
         "/platform/certificates",
+        "/platform/trust-domains",
     ] {
         assert!(allowed(path));
     }

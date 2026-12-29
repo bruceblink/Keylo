@@ -58,6 +58,30 @@ impl Page {
         Ok(page.finish())
     }
 
+    pub fn parse_with_status(
+        query: Option<&str>,
+        values: &[&'static str],
+    ) -> Result<(Self, Option<&'static str>), &'static str> {
+        let mut page = PageParameters::default();
+        let mut status = None;
+        for (key, value) in url::form_urlencoded::parse(query.unwrap_or_default().as_bytes()) {
+            match key.as_ref() {
+                "page" | "page_size" => page.set(&key, &value)?,
+                "status" if status.is_none() => {
+                    status = Some(
+                        values
+                            .iter()
+                            .copied()
+                            .find(|allowed| *allowed == value.as_ref())
+                            .ok_or("status")?,
+                    );
+                }
+                _ => return Err("query"),
+            }
+        }
+        Ok((page.finish(), status))
+    }
+
     pub fn offset(self) -> i64 {
         i64::from(self.number - 1) * i64::from(self.size)
     }

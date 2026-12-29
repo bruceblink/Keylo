@@ -110,4 +110,5 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "replacePlatformAccountStatus",
     "listPlatformIdentitySources",
     "listPlatformCertificates",
+    "listPlatformTrustDomains",
 ];

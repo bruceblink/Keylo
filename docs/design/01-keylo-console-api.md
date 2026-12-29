@@ -238,6 +238,16 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 按创建时间及 ID 倒序分页。可选 `status` 为 `issued`、`revoked`、`expired` 或 `superseded`。
 状态筛选使用库中已保存的状态，有效期单独显示。鉴权、分页总数与列表使用同一事务快照，查询语句限时 3 秒。
 
+## 平台信任域目录
+
+`GET /platform/trust-domains` 要求 `platform.private_ca.trust_domains.read`。模式和模块门禁与
+平台证书目录一致。全新安装向内置平台管理员授予此权限，组织角色不会授予访问权限。撤权在下一次请求生效。
+
+目录只读取 `trust_domains` 中组织 ID 与租户 ID 均为空的记录，条目只返回 `id`、`name` 和
+`status`。按名称和 ID 升序分页。可选 `status` 为 `active`、`disabled` 或 `retired`，与分页使用同一范围。
+查询只接受 `page`、`page_size`、`status`，未知、重复或无效参数返回 400。
+鉴权、分页总数与列表使用同一事务快照，查询语句限时 3 秒，超时或读取失败返回 503。
+
 ## 平台账号查询
 
 | 请求 | 权限和范围 |

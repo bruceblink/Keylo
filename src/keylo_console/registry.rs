@@ -137,6 +137,7 @@ pub enum BusinessBoundary {
     PlatformAccountStatus,
     PlatformIdentitySourceList,
     PlatformCertificateList,
+    PlatformTrustDomainList,
     PlatformDictionaryList,
     PlatformDictionaryGet,
     PlatformDictionaryCreate,

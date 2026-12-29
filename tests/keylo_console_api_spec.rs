@@ -596,3 +596,43 @@ fn platform_certificate_page_excludes_sensitive_fields() {
     example["items"][0]["chain_pem"] = serde_json::json!("unexpected");
     assert!(!matches_schema(&spec, &response["schema"], &example));
 }
+
+#[test]
+fn platform_trust_domain_page_limits_fields_and_statuses() {
+    let spec = specification();
+    let endpoint = &spec["paths"]["/platform/trust-domains"]["get"];
+    let parameters = endpoint["parameters"].as_array().unwrap();
+    assert_eq!(
+        parameters
+            .iter()
+            .map(|value| resolve(&spec, value)["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["page", "page_size", "status"]
+    );
+    assert_eq!(
+        resolve(&spec, &parameters[2]["schema"])["enum"],
+        serde_json::json!(["active", "disabled", "retired"])
+    );
+    let response = &endpoint["responses"]["200"]["content"]["application/json"];
+    let example = &response["example"];
+    assert!(matches_schema(&spec, &response["schema"], example));
+    for (field, value) in [
+        ("status", "issued"),
+        ("organization_id", "other"),
+        ("tenant_id", "other"),
+        ("created_at", "2026-01-01T00:00:00Z"),
+    ] {
+        let mut invalid = example.clone();
+        invalid["items"][0][field] = serde_json::json!(value);
+        assert!(!matches_schema(&spec, &response["schema"], &invalid));
+    }
+    for schema in ["Session", "SelectedSession"] {
+        let permission =
+            &spec["components"]["schemas"][schema]["properties"]["platform_permissions"]["items"];
+        assert!(matches_schema(
+            &spec,
+            permission,
+            &serde_json::json!("platform.private_ca.trust_domains.read")
+        ));
+    }
+}

@@ -307,6 +307,12 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformIdentitySourceList),
     },
     ProductRoute {
+        id: "listPlatformTrustDomains",
+        path: "/api/v1/platform/trust-domains",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformTrustDomainList),
+    },
+    ProductRoute {
         id: "listPlatformDictionaries",
         path: "/api/v1/platform/dictionaries",
         method: ProductMethod::Get,

@@ -246,6 +246,9 @@ jobs:
         cargo test --locked --test keylo_console_platform_accounts platform_certificates_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-certificates.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-certificates.log"
+        cargo test --locked --test keylo_console_platform_accounts platform_trust_domains_acceptance \
+          -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-trust-domains.log"
+        grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-trust-domains.log"
         python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-console-organization
 
     - name: Code Coverage
