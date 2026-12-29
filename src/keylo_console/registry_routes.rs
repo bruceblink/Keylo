@@ -295,6 +295,12 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformAccountStatus),
     },
     ProductRoute {
+        id: "listPlatformCertificates",
+        path: "/api/v1/platform/certificates",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformCertificateList),
+    },
+    ProductRoute {
         id: "listPlatformIdentitySources",
         path: "/api/v1/platform/identity-sources",
         method: ProductMethod::Get,

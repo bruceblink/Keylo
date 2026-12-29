@@ -3,6 +3,13 @@ include!("declared_ids.rs");
 
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
     (
+        "/platform/certificates",
+        "get",
+        "listPlatformCertificates",
+        "platform",
+        "platform.private_ca.certificates.read",
+    ),
+    (
         "/platform/identity-sources",
         "get",
         "listPlatformIdentitySources",

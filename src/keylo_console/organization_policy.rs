@@ -41,6 +41,7 @@ pub(super) const PLATFORM_PERMISSIONS: &[&str] = &[
     "platform.accounts.read",
     "platform.accounts.write",
     "platform.identity_sources.read",
+    "platform.private_ca.certificates.read",
     "platform.audit.read",
     "platform.login_statistics.read",
     "platform.dictionaries.read",

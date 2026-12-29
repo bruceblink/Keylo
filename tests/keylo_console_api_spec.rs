@@ -581,3 +581,18 @@ fn role_change_requires_version_idempotency_and_current_authorization() {
         &serde_json::json!({"role_ids":["role-1","role-1"]})
     ));
 }
+
+#[test]
+fn platform_certificate_page_excludes_sensitive_fields() {
+    let spec = specification();
+    let endpoint = &spec["paths"]["/platform/certificates"]["get"];
+    assert_eq!(
+        endpoint["x-required-permission"],
+        "platform.private_ca.certificates.read"
+    );
+    let response = &endpoint["responses"]["200"]["content"]["application/json"];
+    let mut example = response["example"].clone();
+    assert!(matches_schema(&spec, &response["schema"], &example));
+    example["items"][0]["chain_pem"] = serde_json::json!("unexpected");
+    assert!(!matches_schema(&spec, &response["schema"], &example));
+}

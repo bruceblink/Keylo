@@ -9,6 +9,7 @@ fn only_static_unique_product_pages_are_accepted() {
         "/organization/roles",
         "/platform/accounts",
         "/platform/identity-sources",
+        "/platform/certificates",
     ] {
         assert!(allowed(path));
     }
