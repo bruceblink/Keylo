@@ -307,6 +307,18 @@ pub const PRODUCT_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformCertificateList),
     },
     ProductRoute {
+        id: "getPlatformCertificate",
+        path: "/api/v1/platform/certificates/{certificate_id}",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformCertificateGet),
+    },
+    ProductRoute {
+        id: "revokePlatformCertificate",
+        path: "/api/v1/platform/certificates/{certificate_id}/revocation",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformCertificateRevocation),
+    },
+    ProductRoute {
         id: "listPlatformIdentitySources",
         path: "/api/v1/platform/identity-sources",
         method: ProductMethod::Get,

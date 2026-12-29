@@ -17,7 +17,11 @@ const PATH: &str = "/api/v1/platform/certificates";
 const ROLE: &str = super::business::PLATFORM_ADMIN;
 const PERMISSION: &str = "keylo-console-platform-certificates-read";
 
-async fn seed(pool: &PgPool, organization: Option<&str>, name: &str) -> Result<IssuedCertificate> {
+pub(super) async fn seed(
+    pool: &PgPool,
+    organization: Option<&str>,
+    name: &str,
+) -> Result<IssuedCertificate> {
     let domain = db::create_trust_domain(
         pool,
         CreateTrustDomainParams {

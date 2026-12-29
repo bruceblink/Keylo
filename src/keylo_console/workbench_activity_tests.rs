@@ -40,3 +40,14 @@ fn identity_source_activity_requires_platform_read() {
     assert!(allowed_actions(BusinessScope::Organization("org"), &permissions).is_empty());
     assert!(allowed_actions(BusinessScope::Platform, &[]).is_empty());
 }
+
+#[test]
+fn certificate_activity_requires_platform_read() {
+    let permissions = vec!["platform.private_ca.certificates.read".into()];
+    assert!(allowed_actions(BusinessScope::Platform, &permissions).contains(&"certificate.revoke"));
+    assert!(
+        !allowed_actions(BusinessScope::Organization("org"), &permissions)
+            .contains(&"certificate.revoke")
+    );
+    assert!(!allowed_actions(BusinessScope::Platform, &[]).contains(&"certificate.revoke"));
+}

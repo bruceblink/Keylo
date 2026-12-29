@@ -210,6 +210,8 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "getPlatformIdentitySource"
             | "replacePlatformIdentitySourceStatus"
             | "listPlatformCertificates"
+            | "getPlatformCertificate"
+            | "revokePlatformCertificate"
             | "listPlatformTrustDomains"
             | "listPlatformCertificateProfiles"
             | "listPlatformWorkloadIdentities"
@@ -267,6 +269,7 @@ fn product_routes_follow_mode_and_use_real_path_segments() {
                 .replace("{role_id}", "role-1")
                 .replace("{user_id}", "user-1")
                 .replace("{source_id}", "source-1")
+                .replace("{certificate_id}", "certificate-1")
                 .replace("{code}", "colors")
                 .replace("{key}", "workbench.show_activity")
                 .replace("{announcement_id}", "announcement-1")

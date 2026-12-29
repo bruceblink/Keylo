@@ -24,14 +24,14 @@ const FILTER: &str = " FROM issued_certificates AS certificate
       AND ($1::text IS NULL OR certificate.status = $1)";
 
 #[derive(FromRow, Serialize)]
-struct CertificateEntry {
-    id: String,
-    serial_number: String,
-    subject: String,
-    trust_domain: String,
-    status: String,
-    not_before: DateTime<Utc>,
-    not_after: DateTime<Utc>,
+pub(super) struct CertificateEntry {
+    pub id: String,
+    pub serial_number: String,
+    pub subject: String,
+    pub trust_domain: String,
+    pub status: String,
+    pub not_before: DateTime<Utc>,
+    pub not_after: DateTime<Utc>,
 }
 
 async fn read_page(

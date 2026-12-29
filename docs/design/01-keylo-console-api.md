@@ -263,6 +263,28 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 按创建时间及 ID 倒序分页。可选 `status` 为 `issued`、`revoked`、`expired` 或 `superseded`。
 状态筛选使用库中已保存的状态，有效期单独显示。鉴权、分页总数与列表使用同一事务快照，查询语句限时 3 秒。
 
+### 平台证书撤销
+
+`GET /platform/certificates/{certificate_id}` 需要 `platform.private_ca.certificates.read`。
+接口返回目录的七个字段和强 `ETag`。组织证书和不存在的证书返回 404。
+版本覆盖公开字段和记录更新时间。接口不读取证书正文或撤销原因。
+
+`PUT /platform/certificates/{certificate_id}/revocation` 要求有效内部员工同时持有
+`platform.private_ca.certificates.read` 和 `platform.private_ca.certificates.write`。
+迁移登记写权限，不默认授予角色。正文只接受 `{"reason":"..."}`。去除两端空白后须为
+1–2048 UTF-8 字节，且不得包含空字节。请求须包含来源、防伪令牌、`If-Match` 和 `Idempotency-Key`。
+
+操作者须启用本人 TOTP。未启用或证明无效返回 403。需要验证时返回 428 `step_up_required`。
+验证后使用原操作 ID、版本和正文提交一次性证明。证明绑定当前会话、目标、原因、版本和操作 ID。
+仅 `issued` 状态可撤销。其他状态返回 409 `invalid_transition`，版本变化返回 412
+`version_conflict`。相同请求重放原结果。操作 ID 用于其他请求返回 409 `idempotency_conflict`。
+查询回执时重新检查读写权限。
+
+成功返回七个公开字段和新强 `ETag`。撤销原因仅写入不可变的撤销记录，不进入日志、审计或回执。
+撤销记录、证书状态、原身份与信任审计、平台审计和回执在同一事务提交，失败时全部回滚。
+撤销记录供现有 CRL 流程读取。CRL 发布由独立流程处理。平台工作台按证书读取权限显示本人操作，
+平台看板将 `certificate.revoke` 归入 `certificates`。组织工作台和看板不显示此动作。
+
 ## 平台工作负载身份目录
 
 `GET /platform/workload-identities` 要求 `platform.workload_identities.read`，全新安装只向内置平台管理员授予。

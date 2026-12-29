@@ -22,6 +22,9 @@ pub(super) fn allowed_actions(
     if matches!(scope, BusinessScope::Platform) && has("platform.identity_sources.read") {
         actions.extend(["identity_source.enable", "identity_source.disable"]);
     }
+    if matches!(scope, BusinessScope::Platform) && has("platform.private_ca.certificates.read") {
+        actions.push("certificate.revoke");
+    }
     let (dictionary, parameter, announcement) = match scope {
         BusinessScope::Platform => (
             "platform.dictionaries.read",

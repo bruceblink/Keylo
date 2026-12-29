@@ -252,6 +252,9 @@ jobs:
         cargo test --locked --test keylo_console_platform_accounts platform_certificates_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-certificates.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-certificates.log"
+        cargo test --locked --test keylo_console_platform_accounts platform_certificate_revocation_acceptance \
+          -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-certificate-revocation.log"
+        grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-certificate-revocation.log"
         cargo test --locked --test keylo_console_platform_accounts platform_trust_domains_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-trust-domains.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-trust-domains.log"

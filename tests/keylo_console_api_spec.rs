@@ -199,6 +199,8 @@ mod workbench_contract;
 mod accounts_contract;
 #[path = "support/keylo_console_spec/accounts_status_contract.rs"]
 mod accounts_status_contract;
+#[path = "support/keylo_console_spec/certificate_revocation_contract.rs"]
+mod certificate_revocation_contract;
 #[path = "support/keylo_console_spec/dashboard_contract.rs"]
 mod dashboard_contract;
 #[path = "support/keylo_console_spec/dashboard_health_contract.rs"]
@@ -241,6 +243,7 @@ fn product_operations_have_one_route_and_explicit_access() {
         .iter()
         .chain(platform_directory_contract::OPERATIONS)
         .chain(identity_sources_contract::OPERATIONS)
+        .chain(certificate_revocation_contract::OPERATIONS)
         .chain(accounts_status_contract::OPERATIONS)
         .chain(role_detail_contract::OPERATIONS)
         .chain(role_create_contract::OPERATIONS)

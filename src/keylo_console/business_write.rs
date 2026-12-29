@@ -20,6 +20,7 @@ fn platform_allows(permissions: &[String], required: &str) -> bool {
     let read = match required {
         "platform.accounts.write" => Some("platform.accounts.read"),
         "platform.identity_sources.write" => Some("platform.identity_sources.read"),
+        "platform.private_ca.certificates.write" => Some("platform.private_ca.certificates.read"),
         _ => None,
     };
     has(required) && read.is_none_or(has)

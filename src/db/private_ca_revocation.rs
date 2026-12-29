@@ -1,6 +1,6 @@
 use anyhow::Result;
 use chrono::NaiveDateTime;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 use super::private_ca::{global_transaction, required};
@@ -151,30 +151,40 @@ pub async fn revoke_certificate(
     let certificate_id = required(params.certificate_id, "certificate_id", 255)?;
     let reason = required(params.reason, "revocation_reason", 2048)?;
     let mut transaction = global_transaction(pool).await?;
+    let result =
+        revoke_certificate_in_transaction(&mut transaction, &certificate_id, &reason).await?;
+    transaction.commit().await?;
+    Ok(result)
+}
+
+/// Insert the revocation and update certificate status in the caller's transaction.
+/// Repeated legacy requests return the existing immutable revocation.
+pub(crate) async fn revoke_certificate_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    certificate_id: &str,
+    reason: &str,
+) -> Result<Option<CertificateRevocation>> {
     let certificate = sqlx::query(
         "SELECT tenant_id, organization_id, status FROM issued_certificates
          WHERE id = $1 FOR UPDATE",
     )
-    .bind(&certificate_id)
-    .fetch_optional(&mut *transaction)
+    .bind(certificate_id)
+    .fetch_optional(&mut **transaction)
     .await?;
     let Some(certificate) = certificate else {
-        transaction.commit().await?;
         return Ok(None);
     };
     if let Some(existing) =
         sqlx::query_as::<_, CertificateRevocation>(sqlx::AssertSqlSafe(format!(
             "SELECT {REVOCATION_COLUMNS} FROM certificate_revocations WHERE certificate_id = $1"
         )))
-        .bind(&certificate_id)
-        .fetch_optional(&mut *transaction)
+        .bind(certificate_id)
+        .fetch_optional(&mut **transaction)
         .await?
     {
-        transaction.commit().await?;
         return Ok(Some(existing));
     }
     if certificate.get::<String, _>("status") == CERTIFICATE_STATUS_REVOKED {
-        transaction.commit().await?;
         return Ok(None);
     }
     let row = sqlx::query_as::<_, CertificateRevocation>(sqlx::AssertSqlSafe(format!(
@@ -185,16 +195,15 @@ pub async fn revoke_certificate(
     .bind(Uuid::new_v4().to_string())
     .bind(certificate.get::<Option<String>, _>("tenant_id"))
     .bind(certificate.get::<Option<String>, _>("organization_id"))
-    .bind(&certificate_id)
+    .bind(certificate_id)
     .bind(reason)
-    .fetch_one(&mut *transaction)
+    .fetch_one(&mut **transaction)
     .await?;
     sqlx::query("UPDATE issued_certificates SET status = $2 WHERE id = $1")
-        .bind(&certificate_id)
+        .bind(certificate_id)
         .bind(CERTIFICATE_STATUS_REVOKED)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await?;
-    transaction.commit().await?;
     Ok(Some(row))
 }
 

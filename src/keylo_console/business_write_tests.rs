@@ -53,3 +53,15 @@ fn identity_source_status_requires_both_permissions() {
     ));
     assert!(super::platform_allows(&[read, write.clone()], &write));
 }
+
+#[test]
+fn certificate_revocation_requires_both_permissions() {
+    let read = "platform.private_ca.certificates.read".to_owned();
+    let write = "platform.private_ca.certificates.write".to_owned();
+    assert!(!super::platform_allows(std::slice::from_ref(&read), &write));
+    assert!(!super::platform_allows(
+        std::slice::from_ref(&write),
+        &write
+    ));
+    assert!(super::platform_allows(&[read, write.clone()], &write));
+}
