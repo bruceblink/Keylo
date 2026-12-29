@@ -19,6 +19,12 @@
 
 ## 2. 当前基线
 
+- 06.3 组织公告归档审批的 Keylo 实现提交为
+  [`38d0ee5cd4a7b7fe6aabe466060d2ea179e363a7`](https://github.com/bruceblink/Keylo/commit/38d0ee5cd4a7b7fe6aabe466060d2ea179e363a7)。
+  Console 配对提交为
+  [`b5c460100cf4a5b9ec4e0543e6c6ba18490e9391`](https://github.com/bruceblink/Keylo-console/commit/b5c460100cf4a5b9ec4e0543e6c6ba18490e9391)。
+  配对 OpenAPI 为 `1.10.0`，共 108 个操作。原始文件 SHA-256 为
+  `89b1b4414e7e1c984d6e721a767e0721bd6001603ac6e42e412a2c9ab76a99d3`。
 - 06.3 组织字典任务目录的 Keylo 实现提交为
   [`0e10eeaebbc60620d59801428cf37e684ef830ce`](https://github.com/bruceblink/Keylo/commit/0e10eeaebbc60620d59801428cf37e684ef830ce)。
   Console 配对提交为
