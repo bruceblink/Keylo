@@ -334,6 +334,26 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 该域证书，执行时拒绝。CRL 快照和发布调度只处理启用的信任域。停用后现有证书仍须按各自的
 有效期和撤销状态处理。需要撤销证书时应在停用前安排撤销及 CRL 发布。
 
+### 平台证书签发策略激活
+
+`GET /platform/certificate-profiles/{profile_id}` 需要
+`platform.private_ca.profiles.read`。详情返回目录的七个字段、
+`activation_available` 和强 `ETag`。该字段仅表示策略为草稿且父信任域启用，不表示用户拥有写权限。
+`version` 使用十进制字符串保留 BIGINT 精度。组织策略或不存在的记录返回 404。
+
+`PUT /platform/certificate-profiles/{profile_id}/status` 仅接受 `{"status":"active"}`。
+操作者须同时持有 `platform.private_ca.profiles.read` 和 `platform.private_ca.profiles.write`，
+并启用本人 TOTP。迁移登记写权限，不默认授予。请求须包含来源、防伪令牌、`If-Match` 和
+`Idempotency-Key`。需要验证时返回 428，未启用 TOTP 或证明无效返回 403。
+验证后以原操作 ID、正文和版本提交一次性证明。
+
+后端锁定策略及父域，重新检查范围、状态与版本。强 ETag 包含父域状态和版本信息。
+策略或父域变化返回 412。刷新后，非草稿策略或未启用的父域返回 409 `invalid_transition`。
+重放相同操作返回原结果。查询回执时重新检查读写权限。
+原私有 CA 审计 `private_ca.profile.activated` 的 detail 为策略 ID。原审计、平台审计、回执和状态在同一事务提交。
+工作台按读取权限显示本人操作。平台看板将 `certificate_profile.activate` 归入 `certificate_profiles`。
+激活不签发证书，也不修改其他版本。
+
 ## 平台账号查询
 
 | 请求 | 权限和范围 |

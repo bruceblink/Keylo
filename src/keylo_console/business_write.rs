@@ -22,6 +22,7 @@ fn platform_allows(permissions: &[String], required: &str) -> bool {
         "platform.identity_sources.write" => Some("platform.identity_sources.read"),
         "platform.private_ca.certificates.write" => Some("platform.private_ca.certificates.read"),
         "platform.private_ca.trust_domains.write" => Some("platform.private_ca.trust_domains.read"),
+        "platform.private_ca.profiles.write" => Some("platform.private_ca.profiles.read"),
         _ => None,
     };
     has(required) && read.is_none_or(has)

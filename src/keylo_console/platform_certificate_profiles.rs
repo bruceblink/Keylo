@@ -23,14 +23,14 @@ const FILTER: &str = " FROM certificate_profiles AS profile
       AND ($1::text IS NULL OR profile.status = $1)";
 
 #[derive(FromRow, Serialize)]
-struct CertificateProfileEntry {
+pub(super) struct CertificateProfileEntry {
     id: String,
     name: String,
     trust_domain_id: String,
     trust_domain: String,
     version: String,
     profile_type: String,
-    status: String,
+    pub(super) status: String,
 }
 
 async fn read_page(

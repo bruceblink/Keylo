@@ -145,6 +145,8 @@ pub enum BusinessBoundary {
     PlatformTrustDomainGet,
     PlatformTrustDomainStatus,
     PlatformCertificateProfileList,
+    PlatformCertificateProfileGet,
+    PlatformCertificateProfileStatus,
     PlatformWorkloadIdentityList,
     PlatformDictionaryList,
     PlatformDictionaryGet,
@@ -197,6 +199,7 @@ impl BrowserBoundary {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct ProductRoute {
     pub id: &'static str,
     pub path: &'static str,

@@ -28,6 +28,9 @@ pub(super) fn allowed_actions(
     if matches!(scope, BusinessScope::Platform) && has("platform.private_ca.trust_domains.read") {
         actions.push("trust_domain.disable");
     }
+    if matches!(scope, BusinessScope::Platform) && has("platform.private_ca.profiles.read") {
+        actions.push("certificate_profile.activate");
+    }
     let (dictionary, parameter, announcement) = match scope {
         BusinessScope::Platform => (
             "platform.dictionaries.read",

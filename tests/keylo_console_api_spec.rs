@@ -215,6 +215,8 @@ mod identity_sources_contract;
 mod inbox_contract;
 #[path = "support/keylo_console_spec/login_statistics_contract.rs"]
 mod login_statistics_contract;
+#[path = "support/keylo_console_spec/profile_activation_contract.rs"]
+mod profile_activation_contract;
 #[path = "support/keylo_console_spec/profile_contract.rs"]
 mod profile_contract;
 #[path = "support/keylo_console_spec/role_create_contract.rs"]
@@ -247,6 +249,7 @@ fn product_operations_have_one_route_and_explicit_access() {
         .chain(identity_sources_contract::OPERATIONS)
         .chain(certificate_revocation_contract::OPERATIONS)
         .chain(trust_domain_status_contract::OPERATIONS)
+        .chain(profile_activation_contract::OPERATIONS)
         .chain(accounts_status_contract::OPERATIONS)
         .chain(role_detail_contract::OPERATIONS)
         .chain(role_create_contract::OPERATIONS)
