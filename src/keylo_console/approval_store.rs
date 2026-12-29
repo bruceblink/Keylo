@@ -1,15 +1,58 @@
 //! Organization approval workflows and requests. Callers authorize the scope first.
 
 use super::{
+    announcement_input::AnnouncementStatus,
     organization_pagination::{Page, PageResult},
     sessions,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Postgres, Transaction};
+
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub(super) enum ApprovalKind {
+    AnnouncementPublish,
+    AnnouncementArchive,
+}
+
+impl ApprovalKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::AnnouncementPublish => "announcement_publish",
+            Self::AnnouncementArchive => "announcement_archive",
+        }
+    }
+
+    pub fn workflow_key(self) -> &'static str {
+        match self {
+            Self::AnnouncementPublish => "announcement-publication",
+            Self::AnnouncementArchive => "announcement-archival",
+        }
+    }
+
+    pub fn target_status(self) -> AnnouncementStatus {
+        match self {
+            Self::AnnouncementPublish => AnnouncementStatus::Published,
+            Self::AnnouncementArchive => AnnouncementStatus::Archived,
+        }
+    }
+
+    pub fn permits(self, status: &str) -> bool {
+        AnnouncementStatus::parse(status).is_some_and(|state| state.permits(self.target_status()))
+    }
+
+    pub fn announcement_action(self) -> &'static str {
+        match self {
+            Self::AnnouncementPublish => "announcement.publish",
+            Self::AnnouncementArchive => "announcement.archive",
+        }
+    }
+}
 
 #[derive(Clone, Serialize)]
 pub(super) struct WorkflowDraft {
@@ -42,14 +85,16 @@ struct WorkflowRecord {
 pub(super) async fn workflow(
     tx: &mut Transaction<'_, Postgres>,
     org: &str,
+    kind: ApprovalKind,
 ) -> Result<WorkflowView> {
     let row: Option<WorkflowRecord> = sqlx::query_as(
         "SELECT w.revision, w.draft_reviewer, w.active_version, v.reviewer_member_id AS active_reviewer
          FROM console_approval_workflows w LEFT JOIN console_approval_workflow_versions v
-           ON v.tenant_id = w.tenant_id AND v.organization_id = w.organization_id AND v.version = w.active_version
-         WHERE w.tenant_id = current_setting('keylo.tenant_id') AND w.organization_id = $1",
+           ON v.tenant_id = w.tenant_id AND v.organization_id = w.organization_id AND v.kind = w.kind AND v.version = w.active_version
+         WHERE w.tenant_id = current_setting('keylo.tenant_id') AND w.organization_id = $1 AND w.kind = $2",
     )
     .bind(org)
+    .bind(kind.as_str())
     .fetch_optional(&mut **tx)
     .await?;
     Ok(match row {
@@ -76,14 +121,16 @@ pub(super) async fn workflow(
 pub(super) async fn active(
     tx: &mut Transaction<'_, Postgres>,
     org: &str,
+    kind: ApprovalKind,
 ) -> Result<Option<WorkflowVersion>> {
     Ok(sqlx::query_as(
         "SELECT v.version, v.reviewer_member_id FROM console_approval_workflows w
          JOIN console_approval_workflow_versions v ON v.tenant_id = w.tenant_id
-           AND v.organization_id = w.organization_id AND v.version = w.active_version
-         WHERE w.tenant_id = current_setting('keylo.tenant_id') AND w.organization_id = $1",
+           AND v.organization_id = w.organization_id AND v.kind = w.kind AND v.version = w.active_version
+         WHERE w.tenant_id = current_setting('keylo.tenant_id') AND w.organization_id = $1 AND w.kind = $2",
     )
     .bind(org)
+    .bind(kind.as_str())
     .fetch_optional(&mut **tx)
     .await?)
 }
@@ -93,64 +140,70 @@ fn strong_etag(value: impl Serialize) -> String {
     format!("\"{}\"", hex::encode(Sha256::digest(bytes)))
 }
 
-pub(super) fn workflow_etag(org: &str, revision: i64) -> String {
-    strong_etag(("announcement-publication", org, revision))
+pub(super) fn workflow_etag(org: &str, kind: ApprovalKind, revision: i64) -> String {
+    strong_etag((kind.workflow_key(), org, revision))
 }
 
 /// The caller holds the organization write lock for all workflow changes.
 pub(super) async fn save_draft(
     tx: &mut Transaction<'_, Postgres>,
     org: &str,
+    kind: ApprovalKind,
     reviewer: &str,
 ) -> Result<WorkflowView> {
     sqlx::query(
-        "INSERT INTO console_approval_workflows (tenant_id, organization_id, revision, draft_reviewer)
-         VALUES (current_setting('keylo.tenant_id'), $1, 1, $2)
-         ON CONFLICT (tenant_id, organization_id) DO UPDATE
+        "INSERT INTO console_approval_workflows (tenant_id, organization_id, kind, revision, draft_reviewer)
+         VALUES (current_setting('keylo.tenant_id'), $1, $2, 1, $3)
+         ON CONFLICT (tenant_id, organization_id, kind) DO UPDATE
          SET draft_reviewer = EXCLUDED.draft_reviewer, revision = console_approval_workflows.revision + 1",
-    ).bind(org).bind(reviewer).execute(&mut **tx).await?;
-    workflow(tx, org).await
+    ).bind(org).bind(kind.as_str()).bind(reviewer).execute(&mut **tx).await?;
+    workflow(tx, org, kind).await
 }
 
 pub(super) async fn publish_workflow(
     tx: &mut Transaction<'_, Postgres>,
     org: &str,
+    kind: ApprovalKind,
     reviewer: &str,
 ) -> Result<WorkflowView> {
     let version: i64 = sqlx::query_scalar(
         "SELECT COALESCE(MAX(version), 0) + 1 FROM console_approval_workflow_versions
-         WHERE tenant_id = current_setting('keylo.tenant_id') AND organization_id = $1",
+         WHERE tenant_id = current_setting('keylo.tenant_id') AND organization_id = $1 AND kind = $2",
     )
     .bind(org)
+    .bind(kind.as_str())
     .fetch_one(&mut **tx)
     .await?;
     sqlx::query(
-        "INSERT INTO console_approval_workflow_versions (tenant_id, organization_id, version, reviewer_member_id)
-         VALUES (current_setting('keylo.tenant_id'), $1, $2, $3)",
-    ).bind(org).bind(version).bind(reviewer).execute(&mut **tx).await?;
+        "INSERT INTO console_approval_workflow_versions (tenant_id, organization_id, kind, version, reviewer_member_id)
+         VALUES (current_setting('keylo.tenant_id'), $1, $2, $3, $4)",
+    ).bind(org).bind(kind.as_str()).bind(version).bind(reviewer).execute(&mut **tx).await?;
     sqlx::query(
-        "UPDATE console_approval_workflows SET active_version = $2, revision = revision + 1
-         WHERE tenant_id = current_setting('keylo.tenant_id') AND organization_id = $1",
+        "UPDATE console_approval_workflows SET active_version = $3, revision = revision + 1
+         WHERE tenant_id = current_setting('keylo.tenant_id') AND organization_id = $1 AND kind = $2",
     )
     .bind(org)
+    .bind(kind.as_str())
     .bind(version)
     .execute(&mut **tx)
     .await?;
-    workflow(tx, org).await
+    workflow(tx, org, kind).await
 }
 
 pub(super) async fn deactivate_workflow(
     tx: &mut Transaction<'_, Postgres>,
     org: &str,
+    kind: ApprovalKind,
 ) -> Result<WorkflowView> {
     sqlx::query(
         "UPDATE console_approval_workflows SET active_version = NULL, revision = revision + 1
-         WHERE tenant_id = current_setting('keylo.tenant_id') AND organization_id = $1",
+         WHERE tenant_id = current_setting('keylo.tenant_id') AND organization_id = $1 AND kind = $2",
     )
     .bind(org)
+    .bind(kind.as_str())
     .execute(&mut **tx)
     .await?;
-    workflow(tx, org).await
+    workflow(tx, org, kind).await
 }
 
 pub(super) async fn member_id(
@@ -186,6 +239,7 @@ pub(super) async fn reviewer(
 #[derive(FromRow)]
 pub(super) struct ApprovalRow {
     pub id: String,
+    pub kind: ApprovalKind,
     pub workflow_version: i64,
     pub reviewer_member_id: String,
     pub requester_id: String,
@@ -205,7 +259,7 @@ pub(super) struct ApprovalRow {
 #[derive(Serialize, FromRow)]
 pub(super) struct ApprovalView {
     id: String,
-    kind: String,
+    kind: ApprovalKind,
     status: String,
     execution_status: String,
     workflow_version: i64,
@@ -225,7 +279,7 @@ impl ApprovalRow {
     pub fn view(&self) -> ApprovalView {
         ApprovalView {
             id: self.id.clone(),
-            kind: "announcement_publish".into(),
+            kind: self.kind,
             status: self.state.clone(),
             execution_status: self.execution_status.clone(),
             workflow_version: self.workflow_version,
@@ -245,7 +299,7 @@ pub(super) fn etag(org: &str, row: &ApprovalRow) -> String {
     strong_etag(("approval", org, &row.id, row.revision))
 }
 
-const FIELDS: &str = "id, workflow_version, reviewer_member_id, requester_id,
+const FIELDS: &str = "id, kind, workflow_version, reviewer_member_id, requester_id,
     announcement_id, announcement_version, snapshot, state, execution_status, failure_code, revision,
     created_at, expires_at, decided_at, decision_comment";
 
@@ -280,7 +334,7 @@ pub(super) async fn list(
         AND (($4 = 'requested' AND requester_id = $2) OR ($4 = 'assigned' AND reviewer_member_id = $3
             AND state = 'pending' AND expires_at > $5))";
     let query = format!(
-        "SELECT id, 'announcement_publish'::text AS kind, state AS status, execution_status,
+        "SELECT id, kind, state AS status, execution_status,
         workflow_version, reviewer_member_id, requester_id, announcement_id, revision, created_at,
         expires_at, decided_at, failure_code FROM console_approval_requests WHERE {predicate}
         ORDER BY console_approval_requests.created_at DESC, id DESC LIMIT $6 OFFSET $7"
@@ -313,6 +367,7 @@ pub(super) async fn list(
 pub(super) struct NewApproval<'a> {
     pub id: &'a str,
     pub organization: &'a str,
+    pub kind: ApprovalKind,
     pub workflow_version: i64,
     pub reviewer_member_id: &'a str,
     pub requester_id: &'a str,
@@ -328,14 +383,15 @@ pub(super) async fn insert(
     input: NewApproval<'_>,
 ) -> Result<ApprovalRow> {
     let query = format!("INSERT INTO console_approval_requests
-        (id, tenant_id, organization_id, workflow_version, reviewer_member_id, requester_id,
+        (id, tenant_id, organization_id, kind, workflow_version, reviewer_member_id, requester_id,
          requester_member_id, announcement_id, announcement_version, snapshot, expires_at)
-        VALUES ($1, current_setting('keylo.tenant_id'), $2, $3, $4, $5, $6, $7, $8, $9,
-          LEAST(clock_timestamp() + interval '24 hours', COALESCE($10::timestamptz, 'infinity'::timestamptz)))
+        VALUES ($1, current_setting('keylo.tenant_id'), $2, $3, $4, $5, $6, $7, $8, $9, $10,
+          LEAST(clock_timestamp() + interval '24 hours', COALESCE($11::timestamptz, 'infinity'::timestamptz)))
         RETURNING {FIELDS}");
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(input.id)
         .bind(input.organization)
+        .bind(input.kind.as_str())
         .bind(input.workflow_version)
         .bind(input.reviewer_member_id)
         .bind(input.requester_id)
@@ -386,16 +442,18 @@ pub(super) async fn transition(
 pub(super) async fn in_flight(
     tx: &mut Transaction<'_, Postgres>,
     org: &str,
+    kind: ApprovalKind,
     announcement: &str,
     version: i64,
 ) -> Result<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM console_approval_requests
          WHERE tenant_id = current_setting('keylo.tenant_id') AND organization_id = $1
-           AND announcement_id = $2 AND announcement_version = $3 AND expires_at > clock_timestamp()
+           AND kind = $2 AND announcement_id = $3 AND announcement_version = $4 AND expires_at > clock_timestamp()
            AND (state = 'pending' OR (state = 'approved' AND execution_status = 'not_started')))",
     )
     .bind(org)
+    .bind(kind.as_str())
     .bind(announcement)
     .bind(version)
     .fetch_one(&mut **tx)
@@ -405,8 +463,10 @@ pub(super) async fn in_flight(
 pub(super) async fn requires_approval(
     tx: &mut Transaction<'_, Postgres>,
     org: &str,
+    kind: ApprovalKind,
     announcement: &str,
     version: i64,
 ) -> Result<bool> {
-    Ok(active(tx, org).await?.is_some() || in_flight(tx, org, announcement, version).await?)
+    Ok(active(tx, org, kind).await?.is_some()
+        || in_flight(tx, org, kind, announcement, version).await?)
 }

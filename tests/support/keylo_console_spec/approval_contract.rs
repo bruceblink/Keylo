@@ -29,6 +29,22 @@ fn approval_writes_bind_versions_and_step_up() {
         &paths[format!("{workflow}/deactivation")]["post"],
         &paths[requests]["post"],
     ];
+    let archival = "/organizations/{organization_id}/approval-workflows/announcement-archival";
+    for (suffix, method) in [
+        ("", "get"),
+        ("/draft", "put"),
+        ("/publication", "post"),
+        ("/deactivation", "post"),
+    ] {
+        let operation = &paths[format!("{archival}{suffix}")][method];
+        assert_eq!(
+            operation["x-required-permission"],
+            "organization.approvals.manage"
+        );
+        if method != "get" {
+            operations.push(operation);
+        }
+    }
     for action in ["decision", "withdrawal", "execution"] {
         operations.push(&paths[format!("{requests}/{{approval_id}}/{action}")]["post"]);
     }
@@ -101,6 +117,12 @@ fn approval_inputs_and_views_limit_sensitive_fields() {
     assert_eq!(decision["allOf"][0]["then"]["required"], json!(["comment"]));
     let summary = &schemas["OrganizationApproval"];
     let detail = &schemas["OrganizationApprovalDetail"];
+    for schema in [&schemas["OrganizationApprovalCreate"], summary, detail] {
+        assert_eq!(
+            schema["properties"]["kind"]["enum"],
+            json!(["announcement_publish", "announcement_archive"])
+        );
+    }
     assert!(summary["properties"].get("decision_comment").is_none());
     assert!(summary["properties"].get("announcement").is_none());
     assert!(detail["properties"].get("decision_comment").is_some());

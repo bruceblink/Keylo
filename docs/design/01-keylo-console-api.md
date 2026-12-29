@@ -97,6 +97,20 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 审批人通过 `POST /organizations/{organization_id}/approvals/{approval_id}/decision` 提交 `approve` 或 `reject`。驳回须提供说明。说明去除首尾空白后最多 500 个字符，不允许控制字符。说明仅在授权详情中返回。申请人可以通过 `POST .../withdrawal` 撤回待审批申请，或通过 `POST .../execution` 执行已批准的发布。后两项请求正文为空对象。
 
 各写入使用原操作 ID、强 ETag 和浏览器校验。提交、决定和执行按要求完成二次验证。执行时重新检查申请人权限、公告版本、状态和期限。发布与审批执行结果及审计在同一事务保存。公告变化或过期时保留执行失败原因。审批期限到达后不能执行。启用流程，或同版本公告仍有未过期的待审批或已批准未执行申请时，直接发布返回 409 `approval_required`。
+
+## 组织公告归档审批
+
+归档使用独立流程 `/organizations/{organization_id}/approval-workflows/announcement-archival`，
+沿用草稿、发布版本和停用接口，以及 `organization.approvals.manage` 权限。发布流程与
+归档流程各自保留强 ETag、指定审批人和版本；停用不影响已经提交的申请。
+
+已有公告读取与发布权限的申请人可对草稿或已撤回公告提交 `announcement_archive`。
+归档允许公告已结束，审批本身在提交后 24 小时过期。启用归档流程或该版本有未过期的
+归档申请待审批或待执行时，直接归档返回 409 `approval_required`。发布中的公告须先撤回。
+指定审批人须仍有公告读取与审批权限，且与申请人不同。查看详情、审批、撤回和执行沿用
+原有组织范围、角色和状态检查。执行只允许申请人发起，重新核对当前权限、原公告版本、
+状态和审批期限，在同一事务归档公告、写入审计及回执并保存审批结果。
+
 ## 入口与安装
 
 1. 部署端通过 `KEYLO_INSTALLATION_CREDENTIAL` 或 `KEYLO_INSTALLATION_CREDENTIAL_FILE` 提供安装凭据。非空环境变量优先。否则读取指定文件。后端去除凭据首尾空白。指定文件不可读或内容为空时，数据库启动检查失败。没有配置凭据时，空库不开放安装。此配置与 `ENABLE_SUPER_ADMIN_BOOTSTRAP=true` 互斥；同时启用时数据库启动检查失败。配置 Console 凭据后，旧 `/setup/initialize` 不再接受初始化；Console 完成安装后，该旧入口也保持关闭。仅向获授权的部署人员交付凭据。不要将凭据写入仓库、日志、命令参数或浏览器持久存储。

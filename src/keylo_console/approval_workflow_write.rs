@@ -1,7 +1,7 @@
 //! Change the organization announcement approval workflow with receipts and audit.
 
 use super::{
-    approval_store as store,
+    approval_store::{self as store, ApprovalKind},
     business_request::WriteDecision as Decision,
     business_write::{self, BusinessBinding, BusinessEvent, BusinessScope, StepUpDecision},
     operations::{self, Claim, OperationContext, StoredResponse},
@@ -31,6 +31,7 @@ impl Mutation<'_> {
 
 pub(super) struct WorkflowChange<'a> {
     pub organization: &'a str,
+    pub kind: ApprovalKind,
     pub mutation: Mutation<'a>,
     pub version: &'a str,
     pub operation: &'a str,
@@ -44,12 +45,16 @@ impl WorkflowChange<'_> {
             Mutation::Draft(id) => Some(id),
             _ => None,
         };
-        let bytes = serde_json::to_vec(&(
+        let identity = (
             self.mutation.action(),
             self.organization,
             self.version,
             reviewer,
-        ))
+        );
+        let bytes = match self.kind {
+            ApprovalKind::AnnouncementPublish => serde_json::to_vec(&identity),
+            ApprovalKind::AnnouncementArchive => serde_json::to_vec(&(self.kind, identity)),
+        }
         .expect("workflow identity serializes");
         hex::encode(Sha256::digest(bytes))
     }
@@ -58,7 +63,7 @@ impl WorkflowChange<'_> {
         BusinessBinding::Organization(StepUpBinding {
             organization_id: self.organization.to_owned(),
             operation: self.mutation.action().to_owned(),
-            target: "announcement-publication".into(),
+            target: self.kind.workflow_key().into(),
             content_digest: self.fingerprint(),
             version: self.version.to_owned(),
             idempotency_key: self.operation.to_owned(),
@@ -117,8 +122,8 @@ async fn decide(
         Claim::Expired => return Ok(Decision::Expired),
         Claim::New => {}
     }
-    let current = store::workflow(&mut access.tx, input.organization).await?;
-    if store::workflow_etag(input.organization, current.revision) != input.version {
+    let current = store::workflow(&mut access.tx, input.organization, input.kind).await?;
+    if store::workflow_etag(input.organization, input.kind, current.revision) != input.version {
         return failure(
             access,
             input,
@@ -178,23 +183,30 @@ async fn decide(
         StepUpDecision::Unavailable => return Ok(Decision::Unavailable),
     }
     let view = match input.mutation {
-        Mutation::Draft(id) => store::save_draft(&mut access.tx, input.organization, id).await?,
+        Mutation::Draft(id) => {
+            store::save_draft(&mut access.tx, input.organization, input.kind, id).await?
+        }
         Mutation::Publish => {
             store::publish_workflow(
                 &mut access.tx,
                 input.organization,
+                input.kind,
                 reviewer.expect("validated draft"),
             )
             .await?
         }
         Mutation::Deactivate => {
-            store::deactivate_workflow(&mut access.tx, input.organization).await?
+            store::deactivate_workflow(&mut access.tx, input.organization, input.kind).await?
         }
     };
     let response = StoredResponse {
         status: 200,
         body: serde_json::to_value(&view)?,
-        etag: Some(store::workflow_etag(input.organization, view.revision)),
+        etag: Some(store::workflow_etag(
+            input.organization,
+            input.kind,
+            view.revision,
+        )),
     };
     finish(access, input, ctx, &response).await?;
     Ok(Decision::Response(response))
@@ -209,7 +221,7 @@ async fn finish(
     let event = BusinessEvent {
         action: input.mutation.action(),
         target_type: "approval_workflow",
-        target_id: "announcement-publication",
+        target_id: input.kind.workflow_key(),
         request_id: input.request_id,
     };
     business_write::finish(&mut access.tx, ctx, &event, response).await

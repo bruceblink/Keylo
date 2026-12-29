@@ -1,9 +1,8 @@
-//! Publish an approved announcement and record both outcomes in one transaction.
+//! Apply an approved announcement change and record both outcomes in one transaction.
 
 use super::{
-    announcement_input::AnnouncementStatus,
     announcement_store,
-    approval_store::{self, ApprovalRow},
+    approval_store::{self, ApprovalKind, ApprovalRow},
     approval_write::{self, Change, Outcome},
     business_request::WriteDecision,
     business_write::{self, BusinessAccess, BusinessEvent, BusinessScope},
@@ -28,11 +27,13 @@ pub(super) async fn execute(
     let Some(announcement) = announcement else {
         return failed(access, input, context, approval, "source_changed").await;
     };
-    if announcement_store::expired(&mut access.tx, announcement.ends_at).await? {
+    if approval.kind == ApprovalKind::AnnouncementPublish
+        && announcement_store::expired(&mut access.tx, announcement.ends_at).await?
+    {
         return failed(access, input, context, approval, "announcement_expired").await;
     }
     if announcement.version != approval.announcement_version
-        || announcement.status != AnnouncementStatus::Draft.as_str()
+        || !approval.kind.permits(&announcement.status)
     {
         return failed(access, input, context, approval, "source_changed").await;
     }
@@ -40,15 +41,15 @@ pub(super) async fn execute(
         &mut access.tx,
         scope,
         &approval.announcement_id,
-        AnnouncementStatus::Published,
+        approval.kind.target_status(),
     )
     .await?;
-    let published =
+    let updated_announcement =
         announcement_store::load(&mut access.tx, scope, &approval.announcement_id, false)
             .await?
-            .ok_or_else(|| anyhow::anyhow!("published announcement disappeared"))?;
+            .ok_or_else(|| anyhow::anyhow!("updated announcement disappeared"))?;
     let operation_id = Uuid::new_v4().simple().to_string();
-    let publication = OperationContext {
+    let operation = OperationContext {
         operation_id: &operation_id,
         organization_id: Some(input.organization),
         actor_id: context.actor_id,
@@ -57,23 +58,23 @@ pub(super) async fn execute(
     };
     ensure!(
         matches!(
-            operations::claim(&mut access.tx, &publication).await?,
+            operations::claim(&mut access.tx, &operation).await?,
             Claim::New
         ),
-        "could not reserve announcement publication"
+        "could not reserve announcement operation"
     );
-    let publication_response = StoredResponse {
+    let announcement_response = StoredResponse {
         status: 200,
-        body: serde_json::to_value(published.view(scope))?,
-        etag: Some(published.etag(scope)),
+        body: serde_json::to_value(updated_announcement.view(scope))?,
+        etag: Some(updated_announcement.etag(scope)),
     };
     let event = BusinessEvent {
-        action: "announcement.publish",
+        action: approval.kind.announcement_action(),
         target_type: "announcement",
         target_id: &approval.announcement_id,
         request_id: input.request_id,
     };
-    business_write::finish(&mut access.tx, &publication, &event, &publication_response).await?;
+    business_write::finish(&mut access.tx, &operation, &event, &announcement_response).await?;
     let updated = approval_store::transition(
         &mut access.tx,
         input.organization,
@@ -85,7 +86,7 @@ pub(super) async fn execute(
     )
     .await?;
     let Some(updated) = updated else {
-        anyhow::bail!("approval changed while publishing");
+        anyhow::bail!("approval changed during execution");
     };
     approval_write::finish(access, context, input, &updated, 200).await
 }

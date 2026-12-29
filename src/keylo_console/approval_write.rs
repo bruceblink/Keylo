@@ -1,9 +1,8 @@
 //! Serialize approval changes with organization writes and save their receipts.
 
 use super::{
-    announcement_input::AnnouncementStatus,
     announcement_store, approval_execute,
-    approval_store::{self, ApprovalRow, NewApproval},
+    approval_store::{self, ApprovalKind, ApprovalRow, NewApproval},
     business_request::WriteDecision,
     business_write::{self, BusinessBinding, BusinessEvent, BusinessScope},
     operations::{self, Claim, OperationContext, StoredResponse},
@@ -26,7 +25,7 @@ pub(super) enum Vote {
 
 #[derive(Clone, Copy)]
 pub(super) enum Mutation<'a> {
-    Submit,
+    Submit(ApprovalKind),
     Decide(Vote, Option<&'a str>),
     Withdraw,
     Execute,
@@ -45,7 +44,7 @@ pub(super) struct Change<'a> {
 impl Change<'_> {
     fn action(&self) -> &'static str {
         match self.mutation {
-            Mutation::Submit => "approval.submit",
+            Mutation::Submit(_) => "approval.submit",
             Mutation::Decide(Vote::Approve, _) => "approval.approve",
             Mutation::Decide(Vote::Reject, _) => "approval.reject",
             Mutation::Withdraw => "approval.withdraw",
@@ -55,7 +54,7 @@ impl Change<'_> {
 
     fn permission(&self) -> &'static str {
         match self.mutation {
-            Mutation::Submit | Mutation::Execute => "organization.announcements.publish",
+            Mutation::Submit(_) | Mutation::Execute => "organization.announcements.publish",
             Mutation::Decide(..) => "organization.approvals.review",
             Mutation::Withdraw => "organization.announcements.read",
         }
@@ -66,13 +65,19 @@ impl Change<'_> {
             Mutation::Decide(_, comment) => comment,
             _ => None,
         };
-        let bytes = serde_json::to_vec(&(
+        let identity = (
             self.action(),
             self.organization,
             self.target,
             self.version,
             comment,
-        ))
+        );
+        let bytes = match self.mutation {
+            Mutation::Submit(kind @ ApprovalKind::AnnouncementArchive) => {
+                serde_json::to_vec(&(kind, identity))
+            }
+            _ => serde_json::to_vec(&identity),
+        }
         .expect("approval change serializes");
         hex::encode(Sha256::digest(bytes))
     }
@@ -175,8 +180,8 @@ async fn decide(
         Claim::Expired => return Ok(Outcome::Write(WriteDecision::Expired)),
         Claim::New => {}
     }
-    if matches!(input.mutation, Mutation::Submit) {
-        return submit(access, token, input, binding, context).await;
+    if let Mutation::Submit(kind) = input.mutation {
+        return submit(access, token, input, binding, context, kind).await;
     }
     let Some(row) =
         approval_store::request(&mut access.tx, input.organization, input.target, true).await?
@@ -188,7 +193,7 @@ async fn decide(
     let allowed = match input.mutation {
         Mutation::Decide(..) => row.reviewer_member_id == *principal && row.requester_id != *actor,
         Mutation::Withdraw | Mutation::Execute => row.requester_id == *actor,
-        Mutation::Submit => unreachable!(),
+        Mutation::Submit(_) => unreachable!(),
     };
     if !allowed {
         return Ok(Outcome::Write(WriteDecision::NotFound));
@@ -204,7 +209,7 @@ async fn decide(
     let valid = match input.mutation {
         Mutation::Decide(..) | Mutation::Withdraw => row.state == "pending",
         Mutation::Execute => row.state == "approved" && row.execution_status == "not_started",
-        Mutation::Submit => false,
+        Mutation::Submit(_) => false,
     };
     if !valid {
         return Ok(conflict(
@@ -236,7 +241,7 @@ async fn decide(
         }
         Mutation::Withdraw => transition(access, input, context, &row, "withdrawn", None).await,
         Mutation::Execute => approval_execute::execute(access, input, context, &row).await,
-        Mutation::Submit => unreachable!(),
+        Mutation::Submit(_) => unreachable!(),
     }
 }
 
@@ -246,6 +251,7 @@ async fn submit(
     input: &Change<'_>,
     binding: &BusinessBinding,
     context: &OperationContext<'_>,
+    kind: ApprovalKind,
 ) -> Result<Outcome> {
     let scope = BusinessScope::Organization(input.organization);
     let Some(announcement) =
@@ -256,13 +262,18 @@ async fn submit(
     if announcement.etag(scope) != input.version {
         return Ok(version_conflict());
     }
-    if announcement.status != AnnouncementStatus::Draft.as_str() {
+    if !kind.permits(&announcement.status) {
         return Ok(conflict("invalid_transition", "当前状态不允许此操作。"));
     }
-    if announcement_store::expired(&mut access.tx, announcement.ends_at).await? {
+    let deadline = match kind {
+        ApprovalKind::AnnouncementPublish => announcement.ends_at,
+        ApprovalKind::AnnouncementArchive => None,
+    };
+    if announcement_store::expired(&mut access.tx, deadline).await? {
         return Ok(conflict("announcement_expired", "公告已过期。"));
     }
-    let Some(workflow) = approval_store::active(&mut access.tx, input.organization).await? else {
+    let Some(workflow) = approval_store::active(&mut access.tx, input.organization, kind).await?
+    else {
         return Ok(conflict(
             "approval_workflow_inactive",
             "公告审批流程尚未启用。",
@@ -290,6 +301,7 @@ async fn submit(
     if approval_store::in_flight(
         &mut access.tx,
         input.organization,
+        kind,
         input.target,
         announcement.version,
     )
@@ -318,6 +330,7 @@ async fn submit(
         NewApproval {
             id: &Uuid::new_v4().to_string(),
             organization: input.organization,
+            kind,
             workflow_version: workflow.version,
             reviewer_member_id: &workflow.reviewer_member_id,
             requester_id: context.actor_id,
@@ -325,7 +338,7 @@ async fn submit(
             announcement_id: input.target,
             announcement_version: announcement.version,
             snapshot: &snapshot,
-            expires_at: announcement.ends_at,
+            expires_at: deadline,
         },
     )
     .await?;

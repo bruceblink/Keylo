@@ -76,9 +76,13 @@ pub enum BrowserBoundary {
 #[derive(Clone, Copy)]
 pub enum BusinessBoundary {
     AnnouncementApprovalWorkflowGet,
+    AnnouncementArchiveApprovalWorkflowGet,
     AnnouncementApprovalDraft,
+    AnnouncementArchiveApprovalDraft,
     AnnouncementApprovalPublish,
+    AnnouncementArchiveApprovalPublish,
     AnnouncementApprovalDeactivate,
+    AnnouncementArchiveApprovalDeactivate,
     OrganizationApprovalList,
     OrganizationApprovalSubmit,
     OrganizationApprovalGet,

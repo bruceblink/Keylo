@@ -1,7 +1,7 @@
 //! Organization announcement approval requests and assigned decisions.
 
 use super::{
-    approval_store,
+    approval_store::{self, ApprovalKind},
     approval_write::{self, Change, Mutation, Outcome, Vote},
     business_request,
     business_write::{self, BusinessScope},
@@ -29,7 +29,7 @@ const REVIEW: &str = "organization.approvals.review";
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SubmitInput {
-    kind: String,
+    kind: ApprovalKind,
     announcement_id: String,
 }
 
@@ -207,7 +207,7 @@ pub(super) async fn submit(
     let Ok(input) = serde_json::from_value::<SubmitInput>(value) else {
         return routes::invalid(&id, Some("approval"));
     };
-    if input.kind != "announcement_publish" || !valid_id(&input.announcement_id) {
+    if !valid_id(&input.announcement_id) {
         return routes::invalid(&id, Some("approval"));
     }
     write(
@@ -215,7 +215,7 @@ pub(super) async fn submit(
         &id,
         &org,
         &input.announcement_id,
-        Mutation::Submit,
+        Mutation::Submit(input.kind),
         query,
         &headers,
     )
@@ -316,7 +316,7 @@ async fn write(
     headers: &HeaderMap,
 ) -> Response {
     let permission = match mutation {
-        Mutation::Submit | Mutation::Execute => PUBLISH,
+        Mutation::Submit(_) | Mutation::Execute => PUBLISH,
         Mutation::Decide(..) => REVIEW,
         Mutation::Withdraw => READ,
     };

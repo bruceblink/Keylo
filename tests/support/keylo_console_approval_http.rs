@@ -72,8 +72,15 @@ pub(crate) async fn reviewer(f: &BusinessFixture) -> Result<String> {
 }
 
 pub(crate) async fn configure(f: &BusinessFixture, reviewer: &str) -> Result<()> {
-    let base = workflow(f);
-    let current = read(f, &f.org.browser, &base).await?;
+    configure_workflow(f, reviewer, &workflow(f)).await
+}
+
+pub(crate) async fn configure_workflow(
+    f: &BusinessFixture,
+    reviewer: &str,
+    base: &str,
+) -> Result<()> {
+    let current = read(f, &f.org.browser, base).await?;
     http::expect(&current, 200, None)?;
     let draft = write(
         f,
@@ -123,12 +130,22 @@ pub(crate) async fn submit(
     announcement: &Reply,
     key: &str,
 ) -> Result<Reply> {
+    submit_kind(f, browser, announcement, "announcement_publish", key).await
+}
+
+pub(crate) async fn submit_kind(
+    f: &BusinessFixture,
+    browser: &Browser,
+    announcement: &Reply,
+    kind: &str,
+    key: &str,
+) -> Result<Reply> {
     write(
         f,
         browser,
         Method::POST,
         &collection(f),
-        &json!({"kind":"announcement_publish","announcement_id":a::id(announcement)?}),
+        &json!({"kind":kind,"announcement_id":a::id(announcement)?}),
         a::etag(announcement)?,
         key,
     )

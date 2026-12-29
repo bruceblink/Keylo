@@ -143,9 +143,13 @@ fn product_route_requires_organization_management(id: &str) -> bool {
         id,
         "inviteMember"
             | "getAnnouncementApprovalWorkflow"
+            | "getAnnouncementArchiveApprovalWorkflow"
             | "replaceAnnouncementApprovalDraft"
+            | "replaceAnnouncementArchiveApprovalDraft"
             | "publishAnnouncementApprovalWorkflow"
+            | "publishAnnouncementArchiveApprovalWorkflow"
             | "deactivateAnnouncementApprovalWorkflow"
+            | "deactivateAnnouncementArchiveApprovalWorkflow"
             | "listOrganizationApprovals"
             | "submitOrganizationApproval"
             | "getOrganizationApproval"

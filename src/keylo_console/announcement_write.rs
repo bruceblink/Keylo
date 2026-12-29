@@ -3,6 +3,7 @@
 use super::{
     announcement_input::{AnnouncementStatus, AnnouncementWrite},
     announcement_store,
+    approval_store::{self, ApprovalKind},
     business_request::WriteDecision as Decision,
     business_write::{self, BusinessBinding, BusinessEvent, BusinessScope, StepUpDecision},
     operations::{self, Claim, OperationContext, StoredResponse},
@@ -225,7 +226,11 @@ async fn decide(
             )
             .await;
         }
-        if requires_approval(&mut access.tx, input, row.version).await? {
+        if let Some(kind) = required_approval(&mut access.tx, input, row.version).await? {
+            let message = match kind {
+                ApprovalKind::AnnouncementPublish => "请先提交公告发布审批。",
+                ApprovalKind::AnnouncementArchive => "请先提交公告归档审批。",
+            };
             return failure(
                 access,
                 ctx,
@@ -233,7 +238,7 @@ async fn decide(
                 target,
                 409,
                 "approval_required",
-                "请先提交公告发布审批。",
+                message,
             )
             .await;
         }
@@ -277,18 +282,26 @@ async fn decide(
 }
 
 /// Check the workflow and outstanding requests while holding the organization lock.
-async fn requires_approval(
+async fn required_approval(
     tx: &mut Transaction<'_, Postgres>,
     input: &AnnouncementChange<'_>,
     version: i64,
-) -> anyhow::Result<bool> {
-    match (input.scope, &input.mutation) {
-        (
-            BusinessScope::Organization(org),
-            AnnouncementMutation::Status(target, _, AnnouncementStatus::Published),
-        ) => super::approval_store::requires_approval(tx, org, target, version).await,
-        _ => Ok(false),
-    }
+) -> anyhow::Result<Option<ApprovalKind>> {
+    let (BusinessScope::Organization(org), AnnouncementMutation::Status(target, _, status)) =
+        (input.scope, &input.mutation)
+    else {
+        return Ok(None);
+    };
+    let kind = match status {
+        AnnouncementStatus::Published => ApprovalKind::AnnouncementPublish,
+        AnnouncementStatus::Archived => ApprovalKind::AnnouncementArchive,
+        _ => return Ok(None),
+    };
+    Ok(
+        approval_store::requires_approval(tx, org, kind, target, version)
+            .await?
+            .then_some(kind),
+    )
 }
 
 async fn finish(

@@ -1,14 +1,15 @@
 //! Product API routes. Browser credentials and request bodies are never logged.
 
 use super::{
-    announcement_routes, approval_routes, approval_workflow_routes, browser, dashboard,
-    dashboard_health, dashboard_insights, department_routes, dictionary_delete_routes,
-    dictionary_job_health, dictionary_job_result_delete, dictionary_job_routes, dictionary_routes,
-    file_routes, inbox_routes, installation, invitation_accept_routes, invitation_routes,
-    login_statistics, organization_receipt_routes, organization_role_create_routes,
-    organization_role_edit_routes, organization_role_read, organization_role_routes,
-    organization_role_status, organization_routes, parameter_routes, personal_profile_routes,
-    platform_account_routes,
+    announcement_routes, approval_routes,
+    approval_store::ApprovalKind,
+    approval_workflow_routes, browser, dashboard, dashboard_health, dashboard_insights,
+    department_routes, dictionary_delete_routes, dictionary_job_health,
+    dictionary_job_result_delete, dictionary_job_routes, dictionary_routes, file_routes,
+    inbox_routes, installation, invitation_accept_routes, invitation_routes, login_statistics,
+    organization_receipt_routes, organization_role_create_routes, organization_role_edit_routes,
+    organization_role_read, organization_role_routes, organization_role_status,
+    organization_routes, parameter_routes, personal_profile_routes, platform_account_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench, workspace_tabs_routes,
 };
@@ -100,10 +101,22 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
     use BusinessBoundary::*;
     let filter = method.filter();
     match boundary {
-        AnnouncementApprovalWorkflowGet => on(filter, approval_workflow_routes::get),
-        AnnouncementApprovalDraft => on(filter, approval_workflow_routes::draft),
-        AnnouncementApprovalPublish => on(filter, approval_workflow_routes::publish),
-        AnnouncementApprovalDeactivate => on(filter, approval_workflow_routes::deactivate),
+        AnnouncementApprovalWorkflowGet => on(filter, approval_workflow_routes::get)
+            .layer(Extension(ApprovalKind::AnnouncementPublish)),
+        AnnouncementArchiveApprovalWorkflowGet => on(filter, approval_workflow_routes::get)
+            .layer(Extension(ApprovalKind::AnnouncementArchive)),
+        AnnouncementApprovalDraft => on(filter, approval_workflow_routes::draft)
+            .layer(Extension(ApprovalKind::AnnouncementPublish)),
+        AnnouncementArchiveApprovalDraft => on(filter, approval_workflow_routes::draft)
+            .layer(Extension(ApprovalKind::AnnouncementArchive)),
+        AnnouncementApprovalPublish => on(filter, approval_workflow_routes::publish)
+            .layer(Extension(ApprovalKind::AnnouncementPublish)),
+        AnnouncementArchiveApprovalPublish => on(filter, approval_workflow_routes::publish)
+            .layer(Extension(ApprovalKind::AnnouncementArchive)),
+        AnnouncementApprovalDeactivate => on(filter, approval_workflow_routes::deactivate)
+            .layer(Extension(ApprovalKind::AnnouncementPublish)),
+        AnnouncementArchiveApprovalDeactivate => on(filter, approval_workflow_routes::deactivate)
+            .layer(Extension(ApprovalKind::AnnouncementArchive)),
         OrganizationApprovalList => on(filter, approval_routes::list),
         OrganizationApprovalSubmit => on(filter, approval_routes::submit),
         OrganizationApprovalGet => on(filter, approval_routes::get),

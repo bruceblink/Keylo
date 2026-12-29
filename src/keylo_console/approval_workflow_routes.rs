@@ -1,7 +1,7 @@
 //! Manage the organization workflow for publishing announcements.
 
 use super::{
-    approval_store as store,
+    approval_store::{self as store, ApprovalKind},
     approval_workflow_write::{self, Mutation, WorkflowChange},
     business_request,
     business_write::{self, BusinessScope},
@@ -28,8 +28,8 @@ struct DraftInput {
     reviewer_member_id: String,
 }
 
-fn response(view: store::WorkflowView, org: &str) -> Response {
-    let etag = store::workflow_etag(org, view.revision);
+fn response(view: store::WorkflowView, org: &str, kind: ApprovalKind) -> Response {
+    let etag = store::workflow_etag(org, kind, view.revision);
     let mut response = Json(view).into_response();
     response.headers_mut().insert(
         header::ETAG,
@@ -41,6 +41,7 @@ fn response(view: store::WorkflowView, org: &str) -> Response {
 pub(super) async fn get(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
+    Extension(kind): Extension<ApprovalKind>,
     path: Result<Path<String>, PathRejection>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
@@ -63,8 +64,8 @@ pub(super) async fn get(
         Ok(access) => access,
         Err(response) => return *response,
     };
-    match store::workflow(&mut access.tx, &org).await {
-        Ok(view) => response(view, &org),
+    match store::workflow(&mut access.tx, &org, kind).await {
+        Ok(view) => response(view, &org, kind),
         Err(_) => routes::unavailable(&id),
     }
 }
@@ -83,7 +84,7 @@ async fn change(
     query: Option<String>,
     headers: HeaderMap,
     input: Result<Json<Value>, JsonRejection>,
-    action: Action,
+    (kind, action): (ApprovalKind, Action),
 ) -> Response {
     let Ok(Path(org)) = path else {
         return routes::invalid(&id, Some("path"));
@@ -132,6 +133,7 @@ async fn change(
     };
     let input = WorkflowChange {
         organization: &org,
+        kind,
         mutation,
         version: write.version.as_deref().expect("required version"),
         operation: &write.operation,
@@ -150,32 +152,62 @@ async fn change(
 pub(super) async fn draft(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
+    Extension(kind): Extension<ApprovalKind>,
     path: Result<Path<String>, PathRejection>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
     input: Result<Json<Value>, JsonRejection>,
 ) -> Response {
-    change(state, id, path, query, headers, input, Action::Draft).await
+    change(
+        state,
+        id,
+        path,
+        query,
+        headers,
+        input,
+        (kind, Action::Draft),
+    )
+    .await
 }
 
 pub(super) async fn publish(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
+    Extension(kind): Extension<ApprovalKind>,
     path: Result<Path<String>, PathRejection>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
     input: Result<Json<Value>, JsonRejection>,
 ) -> Response {
-    change(state, id, path, query, headers, input, Action::Publish).await
+    change(
+        state,
+        id,
+        path,
+        query,
+        headers,
+        input,
+        (kind, Action::Publish),
+    )
+    .await
 }
 
 pub(super) async fn deactivate(
     State(state): State<AppState>,
     Extension(id): Extension<RequestId>,
+    Extension(kind): Extension<ApprovalKind>,
     path: Result<Path<String>, PathRejection>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
     input: Result<Json<Value>, JsonRejection>,
 ) -> Response {
-    change(state, id, path, query, headers, input, Action::Deactivate).await
+    change(
+        state,
+        id,
+        path,
+        query,
+        headers,
+        input,
+        (kind, Action::Deactivate),
+    )
+    .await
 }

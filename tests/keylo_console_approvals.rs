@@ -4,6 +4,8 @@
 mod announcements;
 #[path = "support/keylo_console_approval_http.rs"]
 mod approvals;
+#[path = "support/keylo_console_approval_archival.rs"]
+mod archival;
 #[path = "support/keylo_console_business_fixture.rs"]
 mod business;
 #[path = "support/keylo_console_business_mfa.rs"]
@@ -38,6 +40,17 @@ use std::sync::Arc;
 fn app(config: Config, pool: &PgPool) -> Result<Router> {
     let state = AppState::new(config, Some(Arc::new(pool.clone())))?;
     Ok(keylo_console::routes().with_state(state))
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn organization_announcement_archive_approval_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let actors = business::BusinessFixture::create(&admin, &runtime).await?;
+        let reviewer = approvals::reviewer(&actors).await?;
+        archival::check(&actors, &reviewer).await
+    })
+    .await
 }
 
 #[tokio::test]
