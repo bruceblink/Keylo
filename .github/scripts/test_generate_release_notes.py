@@ -95,6 +95,104 @@ Future work
         self.assertNotIn("first feature", body)
         self.assertIn("/commit/", body)
 
+    def test_final_release_uses_actual_previous_tag_and_utc_tagger_date(self):
+        self.commit("feat: candidate", "# Changelog\n")
+        self.run_git("tag", "-a", "v3.0.0-rc.3", "-m", "candidate")
+        self.commit("fix: final preparation", """# Changelog
+
+## [3.0.0] - 2026-12-19
+
+Keylo 3.0.0
+对比范围：`v2.2.0..v3.0.0` 发布日期：2026-12-19
+
+这是计划版本准备章节，日期为拟定日期。
+
+### 🚀 新功能 / Features
+
+- 平台管理功能。
+  - 保留实现细节。
+
+Keylo 3.0.0
+对比范围：`v2.2.0..v3.0.0` 发布日期：2026-12-19
+发布日期：2026-12-19
+**Full Changelog:** [wrong](https://example.test/compare/old...new)
+[Compare](https://example.test/compare/old...new)
+
+---
+""")
+        self.run_git("tag", "-a", "v3.0.0", "-m", "release",
+                     date="2026-12-22T00:30:00+08:00")
+        self.assertEqual(notes.previous_tag("v3.0.0"), "v3.0.0-rc.3")
+        self.assertEqual(notes.release_date("v3.0.0"), "2026-12-21")
+        Path("CHANGELOG.md").write_text("working tree must not be read", encoding="utf-8")
+        body = notes.render("v3.0.0", notes.previous_tag("v3.0.0"),
+                            "https://github.com/example/keylo", notes.release_date("v3.0.0"))
+        self.assertTrue(body.startswith("## [3.0.0] - 2026-12-21\n\nKeylo 3.0.0\n"))
+        self.assertIn("对比范围：`v3.0.0-rc.3..v3.0.0` 发布日期：2026-12-21", body)
+        self.assertEqual(body.count("Keylo 3.0.0"), 1)
+        self.assertEqual(body.count("对比范围："), 1)
+        self.assertEqual(body.count("发布日期："), 1)
+        self.assertEqual(body.count("Full Changelog"), 1)
+        self.assertIn("/compare/v3.0.0-rc.3...v3.0.0", body)
+        self.assertNotIn("example.test/compare", body)
+        self.assertNotIn("拟定日期", body)
+        self.assertNotIn("working tree", body)
+        self.assertIn("  - 保留实现细节。", body)
+
+    def test_first_release_has_date_without_comparison(self):
+        self.commit("feat: first", "## [1.0.0] - 2026-12-20\n\n### 🚀 新功能 / Features\n\n- First.\n")
+        self.run_git("tag", "-a", "v1.0.0", "-m", "first")
+        self.assertIsNone(notes.previous_tag("v1.0.0"))
+        body = notes.render("v1.0.0", None, "https://github.com/example/keylo",
+                            notes.release_date("v1.0.0"))
+        self.assertIn("Keylo 1.0.0\n\n发布日期：2026-12-20", body)
+        self.assertNotIn("对比范围：", body)
+        self.assertNotIn("Full Changelog", body)
+
+    def test_legacy_section_removes_only_release_metadata(self):
+        self.commit("feat: first", "# Changelog\n")
+        self.run_git("tag", "v1.0.0")
+        self.commit("fix: legacy", """## [1.0.1] - 2026-12-20
+
+Keylo 1.0.1
+对比范围：`v0.1.0..v1.0.1` 发布日期：2020-01-01
+
+### 修复
+
+- 保留用户可见修复。
+
+**Full Changelog**: [old](https://example.test/compare/old...new)
+""")
+        self.run_git("tag", "v1.0.1")
+        body = notes.render("v1.0.1", "v1.0.0", "https://github.com/example/keylo",
+                            notes.release_date("v1.0.1"))
+        self.assertIn("### 修复", body)
+        self.assertIn("保留用户可见修复", body)
+        self.assertEqual(body.count("Keylo 1.0.1"), 1)
+        self.assertEqual(body.count("对比范围："), 1)
+        self.assertEqual(body.count("Full Changelog"), 1)
+        self.assertNotIn("example.test/compare", body)
+
+    def test_removes_standalone_legacy_comparison_without_colon(self):
+        self.commit("feat: initial", "# Changelog\n")
+        self.run_git("tag", "v3.0.0-rc.3")
+        self.commit("feat: final", """## [3.0.0] - 2026-12-20
+
+### 🚀 新功能 / Features
+
+- 用户可查看比较范围和历史变更。
+  - 保留分类中的实现细节。
+
+**Full Changelog** · [范围](https://example.test/compare/old...new)
+""")
+        self.run_git("tag", "-a", "v3.0.0", "-m", "final")
+        body = notes.render("v3.0.0", notes.previous_tag("v3.0.0"),
+                            "https://github.com/example/keylo", notes.release_date("v3.0.0"))
+        self.assertEqual(body.count("Full Changelog"), 1)
+        self.assertNotIn("https://example.test/compare/old...new", body)
+        self.assertIn("- 用户可查看比较范围和历史变更。", body)
+        self.assertIn("  - 保留分类中的实现细节。", body)
+
     def test_cli_date_and_output_are_compatible_with_release_workflow(self):
         self.commit("feat: initial", "## [1.0.0] - 2020-01-01\n\n### 🚀 新功能 / Features\n\n- Initial release.\n")
         self.run_git("tag", "v1.0.0")

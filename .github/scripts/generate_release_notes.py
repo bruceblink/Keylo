@@ -109,6 +109,33 @@ def release_date(tag: str) -> str:
     return dt.datetime.fromtimestamp(int(timestamp), dt.timezone.utc).date().isoformat()
 
 
+def remove_release_metadata(body: str, version: str) -> str:
+    """Remove standalone release metadata before adding the actual tag information."""
+    title = re.compile(rf"^(?:\*\*)?Keylo\s+v?{re.escape(version)}(?:\*\*)?\s*$", re.IGNORECASE)
+    metadata = re.compile(
+        r"^(?:[-*]\s+)?(?:\*\*)?(?:对比范围|比较范围|发布日期|Full Changelog)"
+        r"(?:\*\*)?\s*[:：](?:\*\*)?.*$",
+        re.IGNORECASE,
+    )
+    compare_link = re.compile(
+        r"^(?:[-*]\s+)?(?:\[[^\]]+\]\(https?://[^\s)]+/compare/[^\s)]+\)"
+        r"|https?://\S+/compare/\S+)\s*$",
+        re.IGNORECASE,
+    )
+    legacy_comparison = re.compile(r"^\*\*Full Changelog:?\*\*.*$", re.IGNORECASE)
+    preparation = re.compile(
+        r"计划版本准备章节|日期为拟定日期|尚未创建\s*Tag|不允许据此创建正式\s*Tag",
+        re.IGNORECASE,
+    )
+    return "\n".join(
+        line for line in body.splitlines()
+        if not any(
+            pattern.search(line.strip())
+            for pattern in (title, metadata, compare_link, legacy_comparison, preparation)
+        )
+    ).strip()
+
+
 def changelog_section(tag: str) -> str | None:
     """Read the version section from the tag itself, never the working tree."""
     try:
@@ -136,8 +163,8 @@ def changelog_section(tag: str) -> str | None:
         )
         parts = re.split(r"\n[ \t]*\n", body)
         body = "\n\n".join(part for part in parts if not preparation.search(part)).strip()
-    # The comparison below is always generated from the actual tag pair.
-    body = re.sub(r"(?m)^\*\*Full Changelog:?\*\*.*(?:\n|$)", "", body).strip()
+    # The comparison and date below are always generated from the actual tag.
+    body = remove_release_metadata(body, tag.removeprefix("v"))
     body = re.sub(r"(?:\n\s*)?---\s*$", "", body).strip()
     return body or None
 
@@ -180,7 +207,11 @@ def render(
 ) -> str:
     """Build the stable release layout shared by every maintained repository."""
     version = tag.removeprefix("v")
-    lines = [f"## [{version}] - {release_date}", ""]
+    metadata = (
+        f"对比范围：`{base}..{tag}` 发布日期：{release_date}"
+        if base else f"发布日期：{release_date}"
+    )
+    lines = [f"## [{version}] - {release_date}", "", f"Keylo {version}", "", metadata, ""]
     section = changelog_section(tag)
     if section:
         lines.extend([section, ""])
