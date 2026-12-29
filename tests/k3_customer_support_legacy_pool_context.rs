@@ -5,6 +5,9 @@
 //! The test covers both Tenant records and verifies that transaction-local
 //! scope does not survive pool reuse.
 
+#[path = "support/k3_customer_support_actors.rs"]
+mod customer_support_actors;
+
 use chrono::{Duration, Utc};
 use keylo::db::{
     assign_role_to_user, create_customer_support_access_grant, create_organization, create_user,
@@ -140,6 +143,166 @@ async fn remove_customer_support_global_guards(pool: &PgPool) {
     .expect("remove customer-support Global scope guards");
 }
 
+async fn verify_legacy_reads(
+    pool: &PgPool,
+    organization_a_id: &str,
+    organization_b_id: &str,
+    support_principal_id: &str,
+    (grant_a_id, grant_b_id): (&str, &str),
+) {
+    let loaded_a = get_customer_support_access_grant(pool, grant_a_id)
+        .await
+        .expect("read Organization A grant")
+        .expect("Organization A grant must exist");
+    assert_eq!(loaded_a.grant.organization_id, organization_a_id);
+    assert_pool_scope_is_clear(pool).await;
+    let loaded_b = get_customer_support_access_grant(pool, grant_b_id)
+        .await
+        .expect("read Organization B grant")
+        .expect("Organization B grant must exist");
+    assert_eq!(loaded_b.grant.organization_id, organization_b_id);
+    assert_pool_scope_is_clear(pool).await;
+
+    let a_grants = list_customer_support_access_grants(
+        pool,
+        Some(organization_a_id),
+        None,
+        None,
+        false,
+        50,
+        0,
+    )
+    .await
+    .expect("list Organization A grants");
+    assert_eq!(a_grants.len(), 1);
+    assert_eq!(a_grants[0].grant.id, grant_a_id);
+    assert_pool_scope_is_clear(pool).await;
+    let b_grants = list_customer_support_access_grants(
+        pool,
+        Some(organization_b_id),
+        None,
+        None,
+        false,
+        50,
+        0,
+    )
+    .await
+    .expect("list Organization B grants");
+    assert_eq!(b_grants.len(), 1);
+    assert_eq!(b_grants[0].grant.id, grant_b_id);
+    assert_pool_scope_is_clear(pool).await;
+
+    let allowed = get_live_customer_support_access_context(
+        pool,
+        grant_b_id,
+        support_principal_id,
+        organization_b_id,
+    )
+    .await
+    .expect("evaluate Organization B support context");
+    assert!(allowed.allowed);
+    assert_pool_scope_is_clear(pool).await;
+    let mismatch = get_live_customer_support_access_context(
+        pool,
+        grant_b_id,
+        support_principal_id,
+        organization_a_id,
+    )
+    .await
+    .expect("evaluate cross-Organization support context");
+    assert!(!mismatch.allowed);
+    assert_eq!(
+        mismatch.denial_reason.as_deref(),
+        Some("customer_support_organization_mismatch")
+    );
+    assert_pool_scope_is_clear(pool).await;
+
+    let a_audits = list_customer_support_audit_logs(
+        pool,
+        Some(organization_a_id),
+        None,
+        Some(grant_a_id),
+        None,
+        None,
+        50,
+        0,
+    )
+    .await
+    .expect("list Organization A support audits");
+    assert_eq!(a_audits.len(), 1);
+    assert_eq!(a_audits[0].grant_id.as_deref(), Some(grant_a_id));
+    assert_pool_scope_is_clear(pool).await;
+    let b_audits = list_customer_support_audit_logs(
+        pool,
+        Some(organization_b_id),
+        None,
+        Some(grant_b_id),
+        None,
+        None,
+        50,
+        0,
+    )
+    .await
+    .expect("list Organization B support audits");
+    assert_eq!(b_audits.len(), 1);
+    assert_eq!(b_audits[0].grant_id.as_deref(), Some(grant_b_id));
+    assert_pool_scope_is_clear(pool).await;
+}
+
+async fn cleanup_legacy_fixture(
+    pool: &PgPool,
+    (support_user_id, support_principal_id, author_user, author_principal): (
+        &str,
+        &str,
+        &str,
+        &str,
+    ),
+    (organization_a_id, organization_b_id): (&str, &str),
+    (grant_a_id, grant_b_id): (&str, &str),
+) {
+    remove_customer_support_global_guards(pool).await;
+    sqlx::query("DELETE FROM customer_support_audit_logs WHERE grant_id = ANY($1)")
+        .bind(vec![grant_a_id, grant_b_id])
+        .execute(pool)
+        .await
+        .expect("clean customer-support audit logs");
+    sqlx::query("DELETE FROM customer_support_access_grants WHERE id = ANY($1)")
+        .bind(vec![grant_a_id, grant_b_id])
+        .execute(pool)
+        .await
+        .expect("clean customer-support grants");
+    sqlx::query("DELETE FROM principals WHERE id = $1")
+        .bind(support_principal_id)
+        .execute(pool)
+        .await
+        .expect("clean customer-support Principal");
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(support_user_id)
+        .execute(pool)
+        .await
+        .expect("clean customer-support user");
+    sqlx::query("DELETE FROM principals WHERE id = $1")
+        .bind(author_principal)
+        .execute(pool)
+        .await
+        .expect("clean grant author Principal");
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(author_user)
+        .execute(pool)
+        .await
+        .expect("clean grant author user");
+    sqlx::query("DELETE FROM organizations WHERE id IN ($1, $2)")
+        .bind(organization_a_id)
+        .bind(organization_b_id)
+        .execute(pool)
+        .await
+        .expect("clean customer-support organizations");
+    sqlx::query("DELETE FROM tenants WHERE id LIKE 'k3-customer-support-tenant-%'")
+        .execute(pool)
+        .await
+        .expect("clean customer-support isolated Tenant");
+}
+
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL 17 database; run in the K3 Rust acceptance step"]
 async fn customer_support_legacy_reads_keep_global_scope_and_filters() {
@@ -196,13 +359,22 @@ async fn customer_support_legacy_reads_keep_global_scope_and_filters() {
     .expect("activate support Principal in Organization A");
 
     let operations = vec!["organization.read".to_string()];
+    let (author_user, author_principal) =
+        customer_support_actors::create_grant_author(&pool, &suffix).await;
+    customer_support_actors::assert_self_grant_denied(
+        &pool,
+        &support_principal.id,
+        &organization_a.id,
+        &operations,
+    )
+    .await;
     let grant_a = create_customer_support_access_grant(
         &pool,
         CreateCustomerSupportAccessGrantParams {
             support_principal_id: &support_principal.id,
             organization_id: &organization_a.id,
             reason: "K3 customer-support Organization A",
-            granted_by_principal_id: &support_principal.id,
+            granted_by_principal_id: &author_principal,
             expires_at: (Utc::now() + Duration::hours(1)).naive_utc(),
             operations: &operations,
         },
@@ -215,7 +387,7 @@ async fn customer_support_legacy_reads_keep_global_scope_and_filters() {
             support_principal_id: &support_principal.id,
             organization_id: &organization_b_id,
             reason: "K3 customer-support Organization B",
-            granted_by_principal_id: &support_principal.id,
+            granted_by_principal_id: &author_principal,
             expires_at: (Utc::now() + Duration::hours(1)).naive_utc(),
             operations: &operations,
         },
@@ -223,140 +395,25 @@ async fn customer_support_legacy_reads_keep_global_scope_and_filters() {
     .await
     .expect("create Organization B support grant");
 
-    let loaded_a = get_customer_support_access_grant(&pool, &grant_a.grant.id)
-        .await
-        .expect("read Organization A grant")
-        .expect("Organization A grant must exist");
-    assert_eq!(loaded_a.grant.organization_id, organization_a.id);
-    assert_pool_scope_is_clear(&pool).await;
-    let loaded_b = get_customer_support_access_grant(&pool, &grant_b.grant.id)
-        .await
-        .expect("read Organization B grant")
-        .expect("Organization B grant must exist");
-    assert_eq!(loaded_b.grant.organization_id, organization_b_id);
-    assert_pool_scope_is_clear(&pool).await;
-
-    let a_grants = list_customer_support_access_grants(
+    verify_legacy_reads(
         &pool,
-        Some(&organization_a.id),
-        None,
-        None,
-        false,
-        50,
-        0,
-    )
-    .await
-    .expect("list Organization A grants");
-    assert_eq!(a_grants.len(), 1);
-    assert_eq!(a_grants[0].grant.id, grant_a.grant.id);
-    assert_pool_scope_is_clear(&pool).await;
-    let b_grants = list_customer_support_access_grants(
-        &pool,
-        Some(&organization_b_id),
-        None,
-        None,
-        false,
-        50,
-        0,
-    )
-    .await
-    .expect("list Organization B grants");
-    assert_eq!(b_grants.len(), 1);
-    assert_eq!(b_grants[0].grant.id, grant_b.grant.id);
-    assert_pool_scope_is_clear(&pool).await;
-
-    let allowed = get_live_customer_support_access_context(
-        &pool,
-        &grant_b.grant.id,
-        &support_principal.id,
-        &organization_b_id,
-    )
-    .await
-    .expect("evaluate Organization B support context");
-    assert!(allowed.allowed);
-    assert_pool_scope_is_clear(&pool).await;
-    let mismatch = get_live_customer_support_access_context(
-        &pool,
-        &grant_b.grant.id,
-        &support_principal.id,
         &organization_a.id,
+        &organization_b_id,
+        &support_principal.id,
+        (&grant_a.grant.id, &grant_b.grant.id),
     )
-    .await
-    .expect("evaluate cross-Organization support context");
-    assert!(!mismatch.allowed);
-    assert_eq!(
-        mismatch.denial_reason.as_deref(),
-        Some("customer_support_organization_mismatch")
-    );
-    assert_pool_scope_is_clear(&pool).await;
-
-    let a_audits = list_customer_support_audit_logs(
+    .await;
+    cleanup_legacy_fixture(
         &pool,
-        Some(&organization_a.id),
-        None,
-        Some(&grant_a.grant.id),
-        None,
-        None,
-        50,
-        0,
+        (
+            &support_user.id,
+            &support_principal.id,
+            &author_user,
+            &author_principal,
+        ),
+        (&organization_a.id, &organization_b_id),
+        (&grant_a.grant.id, &grant_b.grant.id),
     )
-    .await
-    .expect("list Organization A support audits");
-    assert_eq!(a_audits.len(), 1);
-    assert_eq!(
-        a_audits[0].grant_id.as_deref(),
-        Some(grant_a.grant.id.as_str())
-    );
-    assert_pool_scope_is_clear(&pool).await;
-    let b_audits = list_customer_support_audit_logs(
-        &pool,
-        Some(&organization_b_id),
-        None,
-        Some(&grant_b.grant.id),
-        None,
-        None,
-        50,
-        0,
-    )
-    .await
-    .expect("list Organization B support audits");
-    assert_eq!(b_audits.len(), 1);
-    assert_eq!(
-        b_audits[0].grant_id.as_deref(),
-        Some(grant_b.grant.id.as_str())
-    );
-    assert_pool_scope_is_clear(&pool).await;
-
-    remove_customer_support_global_guards(&pool).await;
-    sqlx::query("DELETE FROM customer_support_audit_logs WHERE grant_id = ANY($1)")
-        .bind(vec![grant_a.grant.id.clone(), grant_b.grant.id.clone()])
-        .execute(&pool)
-        .await
-        .expect("clean customer-support audit logs");
-    sqlx::query("DELETE FROM customer_support_access_grants WHERE id = ANY($1)")
-        .bind(vec![grant_a.grant.id, grant_b.grant.id])
-        .execute(&pool)
-        .await
-        .expect("clean customer-support grants");
-    sqlx::query("DELETE FROM principals WHERE id = $1")
-        .bind(&support_principal.id)
-        .execute(&pool)
-        .await
-        .expect("clean customer-support Principal");
-    sqlx::query("DELETE FROM users WHERE id = $1")
-        .bind(&support_user.id)
-        .execute(&pool)
-        .await
-        .expect("clean customer-support user");
-    sqlx::query("DELETE FROM organizations WHERE id IN ($1, $2)")
-        .bind(&organization_a.id)
-        .bind(&organization_b_id)
-        .execute(&pool)
-        .await
-        .expect("clean customer-support organizations");
-    sqlx::query("DELETE FROM tenants WHERE id LIKE 'k3-customer-support-tenant-%'")
-        .execute(&pool)
-        .await
-        .expect("clean customer-support isolated Tenant");
+    .await;
     pool.close().await;
 }
