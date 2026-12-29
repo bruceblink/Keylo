@@ -19,6 +19,12 @@
 
 ## 2. 当前基线
 
+- 06.3 组织字典任务目录的 Keylo 实现提交为
+  [`0e10eeaebbc60620d59801428cf37e684ef830ce`](https://github.com/bruceblink/Keylo/commit/0e10eeaebbc60620d59801428cf37e684ef830ce)。
+  Console 配对提交为
+  [`75305272f155199dafa1e6c4ad18bd07f4931dcf`](https://github.com/bruceblink/Keylo-console/commit/75305272f155199dafa1e6c4ad18bd07f4931dcf)。
+  配对 OpenAPI 为 `1.10.0`，共 104 个操作。原始文件 SHA-256 为
+  `43621ed5392a35f8d838de4e4f85185e5dd66140f70d917dc9a80841beda9e43`。
 - 06.3 组织字典导出结果清理的 Keylo 验收提交为
   [`97f05b773f9dde8f1e1d7831a9d68babac0cc52d`](https://github.com/bruceblink/Keylo/commit/97f05b773f9dde8f1e1d7831a9d68babac0cc52d)。
   Console 配对提交为
@@ -625,6 +631,15 @@ Console 在字典任务页提供只读目录。Keylo 的
 导出 CSV 无自动清理期限，授权人可在本人成功的导出任务详情中清理正文。
 任务记录、审计和回执继续保留。导入没有可下载结果，保留原文件引用及已有删除保护。
 本增量没有数据库迁移。
+
+Keylo 格式检查、严格 Clippy 和构建通过。库测试 513 通过、13 忽略，OpenAPI 规格测试 80/80。
+在隔离 PostgreSQL 17.12 上运行 `keylo_console_dictionaries`、`keylo_console_export_jobs`
+和 `keylo_console_import_jobs` 的数据库验收用例，10/10 通过。目录用例覆盖未登录、
+跨组织、无类型权限和同会话撤权。测试后确认临时数据库、角色和容器均已清理。
+Console 静态检查和构建通过，
+单测 552/552，开发代理 3/3，无头浏览器组件 152/152。字典任务 mock E2E 6/6，
+覆盖目录按需读取、重开后权限变化、失败重试、只读类型筛选、分页和导出结果清理。
+本轮采用 API 与 Console 分开验收，未运行真实浏览器联调或生产验收。
 
 下一步独立核对新审批业务和相应权限。保留期限调整或自动清理需要先明确适用范围和规则。
 禁止任意脚本执行。
