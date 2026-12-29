@@ -19,6 +19,12 @@
 
 ## 2. 当前基线
 
+- 06.4 审计列表筛选的 Keylo 实现提交为
+  [`568354c555855a140ce4d9e25d3621f1c785486d`](https://github.com/bruceblink/Keylo/commit/568354c555855a140ce4d9e25d3621f1c785486d)。
+  Console 配对提交为
+  [`8ec52e5154c1f51ece0701fe5d1e1853358147d4`](https://github.com/bruceblink/Keylo-console/commit/8ec52e5154c1f51ece0701fe5d1e1853358147d4)。
+  配对 OpenAPI 为 `1.10.0`，共 108 个操作，原始文件 SHA-256 为
+  `e7112101cf07c4944fff1ddddba5343306da3f63bbfd19a0400a52a831e058a3`。
 - 06.3 组织公告归档审批的 Keylo 实现提交为
   [`38d0ee5cd4a7b7fe6aabe466060d2ea179e363a7`](https://github.com/bruceblink/Keylo/commit/38d0ee5cd4a7b7fe6aabe466060d2ea179e363a7)。
   Console 配对提交为
@@ -688,6 +694,12 @@ Keylo 格式检查、严格 Clippy 和构建通过。库测试 513 通过、13 �
 80/80。隔离 PostgreSQL 17.12 的字典、看板、组织和工作台接口回归共 8/8。
 新增验收覆盖筛选后的分页总数、跨组织拒绝、同会话撤权，以及锁表超时返回 503 后恢复。
 工作台回归包含现有健康诊断。测试结束后临时数据库、角色和容器均已清理。
+
+Console 静态检查和构建通过，单测 558/558，开发代理 3/3。静态构建产物的无头
+Chromium mock E2E 159/159，审计专项覆盖非法动作、筛选重置分页、失败后保留条件重试，
+以及撤权后清除旧结果。本轮未执行真实前后端浏览器联调或生产验收。
+
+下一步核对剩余运维监控的真实数据来源。Webhook 有明确消费者时另行验收。
 
 #### Keylo 纯后端与独立 Console 交付
 
