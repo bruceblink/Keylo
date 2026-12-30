@@ -37,6 +37,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.29 已完成 Console 平台证书撤销至 CRL 的本机联调验收，结果见该节。
   08.30 已完成私有 CA 跨集群快照恢复与 CRL 的本机验收，结果见该节。
   08.31 已完成私有 CA 的 PostgreSQL 时间点恢复本机验收，结果见该节。
+  08.32 已修复 CRL 工作进程并发验收的同步问题，结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1571,6 +1572,45 @@ socket 目录清理用例 1/1 通过。
 本机使用 macOS ARM64、Rust 1.101.0、Docker Engine 29.10.1、Compose 5.8.1 和 OpenSSL 4.1.0。
 本轮隔离验收项目的容器、卷和网络已清理，数据库端口已关闭。结果限于同机合成数据。
 生产跨主机、归档介质、密钥和 RPO/RTO 仍待验收。未等待 GitHub CI，未部署或发布。
+
+### 08.32 CRL 工作进程并发验收修复
+
+Keylo 基线为 `4e61e153a8259ec727aa26565f09814009c4054d`，Console 为
+`b53126410715bda2ee6f3e4d112af3e62a794920`。两仓与远端无分叉。
+候选树 `4ce6abc7dec05b79f1d3b5c7be753d295081c1d8` 仅修改
+`tests/support/private_ca_crl_worker_process_competition.rs`。
+
+本机使用 macOS ARM64、Rust 1.101.0、Docker 29.10.1、Compose 5.8.1、OpenSSL 4.1.0。
+Docker `postgres:17-alpine` 实际版本为 17.12。基线串行执行
+`cargo test --locked --offline --test private_ca_crl_worker_process_acceptance -- --ignored --test-threads=1`，
+在回环端口 `63357` 上通过 2/2。
+
+旧逻辑的临时副本在第一进程持有任务并发出签名请求时锁住 `_sqlx_migrations`。
+测试通过独立 `application_name` 和 `pg_locks` 确认第二进程等待未获的 `AccessShareLock`。
+原流程发送 SIGINT 后，第一进程退出 0，第二进程在迁移查询仍被阻塞时以信号 2 结束。
+干净退出断言失败，用例退出 101。该次使用回环端口 `63541`，用时 7.74 秒。
+这次复现证明了提前退出路径。08.31 偶发失败缺少进程退出详情，尚无法确认原因相同。
+
+新测试移除固定 300 毫秒等待和签名响应的固定 2 秒延迟。第二进程使用独立连接名。
+测试查询本库 [PostgreSQL 17 `pg_stat_activity`](https://www.postgresql.org/docs/17/monitoring-stats.html#MONITORING-PG-STAT-ACTIVITY-VIEW)，
+确认该连接的任务领取事务已提交且连接空闲，并核对第一进程仍持有未过期的领取记录。
+有超时的同步信号随后释放签名响应。Tokio 的 `block_in_place` 处理同步等待。
+测试继续核对两个进程正常退出、未监听 HTTP、仅领取和签名一次，以及完成审计。
+失败时补充退出状态和脱敏类别。初次同步实现未通过第一进程持有任务的断言，调整后通过。
+
+第二个临时副本继续锁住迁移表，确认第二进程等待后延迟 2.5 秒释放。修正用例在回环端口
+`64062` 上通过 1/1，用时 8.11 秒。控制用例使用
+`cargo test --locked --offline --test private_ca_crl_worker_process_acceptance private_ca_crl_worker_process_is_opt_in_and_recovers_expired_work -- --ignored --exact --test-threads=1 --nocapture`。
+
+最终执行 `cargo test --locked --offline --test private_ca_crl_worker_process_acceptance --test private_ca_crl_http_acceptance --test private_ca_crl_publication --test private_ca_crl_openssl_worker_acceptance -- --ignored --test-threads=1`，
+在端口 `63876` 上通过 5/5。非忽略的 socket 目录清理用例另通过 1/1。
+工作进程专项与 `CARGO_NET_OFFLINE=true bash scripts/t7_private_ca_pitr_acceptance.sh` 并行时，
+分别通过 2/2 和 3/3，端口为 `63976` 和 `63977`、`63978`。
+
+`cargo fmt --all -- --check`、`cargo check --workspace --all-targets --locked --offline`、
+`cargo clippy --workspace --all-targets --locked --offline -- -D warnings`、
+`cargo build --locked --offline` 和差异检查通过。本机测试资源已清理。
+本轮未等待远端 CI，未执行云部署、发布或生产验收。
 
 ### 后续评估顺序
 
