@@ -24,7 +24,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.9 最后一名组织管理员保护和 08.10 平台证书续期恢复与签发结果已完成本机验收。
   08.11 平台证书撤销与 CRL 发布、08.12 手动主备切换、08.13 受限角色切换均已完成
   本机验收。08.14 只读数据库就绪检查修复、08.15 连续手动切换、08.16 自动切换本机评估
-  均已完成。跨主机部署和生产恢复目标仍待评估。
+  均已完成。08.17 已完成单机选择性网络中断评估。跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
 ### 3.0.x 收尾
@@ -797,6 +797,61 @@ SQL 连接，`psql` 退出码为 2。此项仅检查数据库连接和只读状�
 `cargo test --locked --offline --test keylo_console_api_spec --quiet` 通过 105/105。
 OpenAPI SHA-256 为 `5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
 
+### 08.17 PostgreSQL 主库控制网络中断本机评估
+
+单台 macOS ARM64 主机上的隔离 Docker 环境完成了选择性网络中断评估。实验仅断开
+旧主库的控制网络，保留数据网络。该环境用于观察这一种故障，不代表跨主机部署拓扑。
+跨主机、目标网络和生产 RTO/RPO 仍须在目标环境验收。
+
+#### 候选与环境
+
+Keylo main 为 `97fe1ef29ddb23275848e2743ad0121d6eadb639`，Console main 为
+`7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`。两仓均与各自的 `origin/main` 一致。
+使用 Rust stable 1.101.0 在 macOS ARM64 原生执行 `cargo build --locked --offline --bin keylo`。
+二进制 SHA-256 为 `12ea8faf3d3003662249a2a2df61be90bf6a9c8f88b9ec9bc0ef8f788c8cd340`。
+`cargo test --locked --offline --test keylo_console_api_spec --quiet` 通过 105/105。
+OpenAPI SHA-256 为 `5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
+
+Docker 使用独立的 Linux ARM64 控制网络和数据网络。HAProxy 只在回环地址
+`127.0.0.1:56479` 提供入口，Keylo HTTP 端口为 60214。环境使用 PostgreSQL 17.12、
+Patroni 5.0.0、三个 etcd 3.5.21 投票节点和 HAProxy 3.2.3。
+Patroni 设置 `failsafe_mode=false`，启用严格同步且要求一台同步备库。
+`ttl=20`、`loop_wait=5`、`retry_timeout=5`，PostgreSQL 的 `synchronous_commit=on`。
+数据库启用数据校验和与 `wal_log_hints`，Patroni 启用 `use_pg_rewind`。
+故障前 `pg2` 为主库，`pg1` 为同步备库，`pg3` 为异步备库。
+三个 etcd 节点在故障前和故障期间均通过健康检查。
+
+#### 中断、切换与数据核查
+
+- 使用合成数据执行原生 `keylo provision-migrate`、`keylo init` 和 `keylo serve`。
+  服务使用受限登录角色，启动时不执行迁移。故障前通过 Console HTTP 完成一次操作。
+- 使用限定到 `pg2` 控制网络的 `docker network disconnect`。`pg2` 容器的进程 ID
+  和重启次数未变。从 `pg2` 仍能通过数据网络连接三个数据库节点，但无法连接三个 etcd
+  节点。断开后的探测曾观察到三个 Patroni `/primary` 均返回 HTTP 503。
+  测试未发出数据库停止或手动提升命令。
+- 从隔离请求开始，0.511 秒首次确认隔离，7.716 秒首次未取得旧主库的 SQL 探测结果，
+  8.758 秒确认旧主库只读。19.465 秒确认新的 DCS 主节点 `pg1` 可写。
+  Keylo 的 `/readyz` 在 8.660 秒首次返回未就绪，在 20.457 秒恢复 HTTP 200。
+  Keylo 进程 ID 保持为 19522。期间记录 24 次 HTTP 503，无传输错误。
+  新主库原本是同步备库。上述时间仅适用于本次本机测试。
+- 共采样 40 轮，其中 39 轮完整，一轮缺少 SQL 结果。相邻采样开始时间的最大间隔为
+  1.037 秒。每轮已取得的结果中最多有一个可写节点。采样不能证明整个切换期间始终没有双主。
+- `pg2` 仍与控制网络隔离时，直接检查确认只有 `pg1` 的 `/primary` 返回 HTTP 200，
+  `pg2` 和 `pg3` 均返回 503。旧 `pg2` 拒绝 `BEGIN READ WRITE`，返回 SQLSTATE
+  `0A000` 和 `cannot set transaction read-write mode during recovery`。
+- 切换后通过 Console HTTP 使用原会话 Cookie、CSRF 和 ETag。同键重放返回原操作结果，
+  未新增回执或审计记录，原标识保持不变。新 PUT 成功。核对故障前后 Keylo 的实际运行角色，
+  均无超级用户、`BYPASSRLS`、复制或迁移账本写权限。151 条有序迁移账本记录一致，
+  存在两份完成回执和两条成功审计记录。
+- 使用 `docker network connect` 恢复旧主库的控制网络。重连命令返回 0.832 秒后，
+  探测确认 `pg2` 从 `pg1` 的数据地址接收流复制，处于只读状态，且两份回执均存在。
+  三个 etcd 节点均可连接，只有 `pg1` 的 `/primary` 返回 HTTP 200。
+
+测试后已核对专用 Compose 容器、网络、卷、自建测试镜像和私有临时文件均已删除，
+两个回环端口均已关闭。未进行云部署，未等待远端 CI。网络操作和 Patroni 行为参考
+[Docker 网络断开说明](https://docs.docker.com/reference/cli/docker/network/disconnect/)与
+[Patroni DCS 故障处理说明](https://patroni.github.io/latest/dcs_failsafe_mode.html)。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -825,7 +880,8 @@ OpenAPI SHA-256 为 `5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb52290533
   失败时保留可用证书和失败记录，禁止重新启用已撤销证书。
 - 08.12 已完成本机手动主备切换和管理台操作补验。08.13 已补验切换期间的受限运行角色。
   08.14 已修复只读备库的就绪检查。08.15 已完成本机备库重建与连续手动切换补验。
-  08.16 已完成本机自动切换和 etcd 多数节点恢复评估。后续须明确跨主机部署拓扑与恢复目标，
+  08.16 已完成本机自动切换和 etcd 多数节点恢复评估。08.17 已完成单机主库控制网络中断评估。
+  后续须明确跨主机部署拓扑与恢复目标，
   在目标环境核对受限角色、网络故障处理与生产 RTO/RPO。
   验收使用隔离环境。无法验证时保留为未完成项，不调整生产部署。
 
