@@ -21,7 +21,8 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   须验证 TOTP 才能完成平台安装。TOTP 自身优化和云部署暂缓。
   08.6 平台证书续期恢复入口和 08.7 平台证书撤销审计修复已完成本机验收。
   08.8 平台信任域和签发策略审计修复已完成本机验收。不启动 K11。
-  08.9 最后一名组织管理员保护已完成本机验收。版本号在验收和发布范围确定后再决定。
+  08.9 最后一名组织管理员保护和 08.10 平台证书续期恢复与签发结果已完成本机验收。
+  版本号在验收和发布范围确定后再决定。
 
 ### 3.0.x 收尾
 
@@ -502,6 +503,42 @@ Console 测试提交为 [`7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`](https://git
 已推送并核对远端 Console main，工作区干净。
 Gitleaks 和 Vite 暂存检查通过。本机验收未等待 GitHub CI。线上部署和发布未执行。
 
+### 08.10 平台证书续期恢复与签发结果补验
+
+本机验收通过。增加测试，连接 08.6 产品恢复 HTTP 接口、真实工作进程和独立 OpenSSL 测试 CA。
+CSR 来源进程和测试 CA 是两个独立进程，均通过 Unix socket 与测试服务交互。
+产品代码、数据库结构和 API 保持不变。
+测试数据与旧管理路径共用。08.6 已验证浏览器入队，本轮验证入队后的处理过程。
+
+#### 本机验收记录
+
+基线 Keylo 为 `627f4528e419a87b4252cedcdac5f11b645c352a`。测试提交为
+[`102c86519e04c3a4067f8dd1d964d2c11ba4ee2f`](https://github.com/bruceblink/Keylo/commit/102c86519e04c3a4067f8dd1d964d2c11ba4ee2f)。
+已推送并核对远端 Keylo main。Console main 为
+`7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`。使用 macOS aarch64、Rust 1.101.0、
+OpenSSL 4.1.0 和本机隔离 Docker PostgreSQL 17.12。Console 源码未变，远端 main 已核对。
+数据库仅含合成数据。
+
+- 测试通过进程内 Axum 发送产品 HTTP 请求，使用真实会话 Cookie、双身份账号、
+  TOTP 二次验证、强 `ETag` 和操作键。入队返回 202，重放返回相同响应。
+  核对一份操作回执和一条平台审计记录。本轮使用 HTTP 测试客户端，无需浏览器。
+- 工作进程使用无超级用户和 `BYPASSRLS` 权限的连接池领取任务。核对原 CA 签发记录的
+  证书摘要和订单 ID。独立 OpenSSL CA 生成真实证书链，使用根证书验证通过。
+  CA 仅签名一次。终态 GET 和新 POST 均返回 409。
+- 使用 `TEST_DATABASE_URL` 执行
+  `cargo test --locked --offline --test keylo_console_renewal_recovery_pg product_console_recovery_uses_original_ca_result_once -- --ignored --exact`，
+  1/1 通过，用时 5.14 秒。
+- 使用 `TEST_DATABASE_URL` 执行
+  `cargo test --locked --offline --test keylo_console_renewal_recovery_pg --test private_ca_renewal_runtime_acceptance -- --ignored --test-threads=1`，
+  产品恢复 3/3、工作进程 8/8，共 11/11 通过。`renewal_process_is_disabled_by_default`
+  独立测试 1/1 通过。
+  相邻 PostgreSQL 用例 15 项通过，其中 2 项与合并回归重合，不重复计数。
+- OpenAPI `1.16.0` 共 135 个操作，SHA-256 为
+  `5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。105 项规格检查通过。
+  Rust 格式、工作区全目标严格 Clippy、构建和差异检查通过。暂存格式和 Gitleaks 检查通过。
+- 专用数据库和角色数量均为 0。容器、网络、卷和临时凭据已清理，端口已关闭。
+  回退只涉及测试文件。本机测试不覆盖生产 CA 或 HSM。云部署、发布和等待远端 CI 继续暂缓。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -524,7 +561,8 @@ Gitleaks 和 Vite 暂存检查通过。本机验收未等待 GitHub CI。线上�
   回退时保留可用的已验证认证方式。
 - 08.9 最后一名组织管理员保护已完成本机验收。其它权限治理依赖应用权限和角色委派规则，
   后续按范围验收越权拒绝和审计。失败时保留原权限分配。
-- 证书生命周期依赖现有信任域和签发服务。验收签发、续期、撤销与恢复。
+- 08.10 已完成续期恢复到测试 CA 签发结果的本机补验。证书生命周期仍需按现有信任域和
+  签发服务范围评估签发、续期、撤销与恢复。
   失败时保留可用证书和失败记录，禁止重新启用已撤销证书。
 - HA 依赖明确的部署拓扑和恢复目标。先评估故障切换、数据恢复与跨主机验证条件。
   验收使用隔离环境。无法验证时保留为未完成项，不调整生产部署。
