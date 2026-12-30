@@ -28,22 +28,36 @@ Keylo 计划更新提交为 `44bffbe9`。以上源码尚不构成新的正式发
   5 项相关浏览器组件测试和 199 项模拟端到端测试通过。
 - Mailpit 1.21.8 使用动态端口时，重启后端口发生变化。固定端口并为每个测试
   隔离来源限流命名空间后，SMTP 和用户两组共 20 项通过。
+- `499eccb1` 独立源码执行
+  `cargo test --workspace --locked --offline --no-fail-fast -j 8 -- --test-threads=1`。
+  固定 Mailpit 后全套一次通过，1,226 项通过，330 项默认忽略。
 - 以上为本机候选证据。尚未确认新的正式发布、远端 CI、完整生产或在线验收。
   失败时保留已发布镜像，修复候选。不得将旧库直接接入新模板。
 
 ### 08.1 组织应用只读目录
 
-1. Keylo 定义 `GET /api/v1/organizations/{organization_id}/applications`，使用专属权限
-   `organization.applications.read`。按请求组织核验成员和资源归属。查询参数为
-   `q`、`status`、`page`、`page_size`，分别用于搜索、状态过滤和分页。
-   列表条目包含 `id`、`name`、`slug`、`kind`、`status`。不展示密钥、联系人或 API URL。
-   总数与列表使用相同范围。不可见资源不得泄露给其他组织。
-2. Console 使用配对 OpenAPI 和统一客户端，展示目录、筛选、分页、空态和错误恢复。
-   切换组织或权限失效时清除旧列表。两仓须配套部署。旧 Console 的严格权限枚举
-   无法识别新增权限。
-3. 验收接口正反例、隔离 PostgreSQL 的跨组织拒绝和分页结果。用后台无头浏览器验证
-   双仓真实接口联调、搜索、过滤、分页、切换组织和撤权。失败时关闭未验收入口，
-   保留原数据和审计，修复后重新验证。
+本机验收完成并已推送。Keylo 为 `878b1eba83c4f06534948b7f6aaa1356d4a385e4`，
+Console 为 `2202446ce80a0dce92abdfc7cbda5e0d35bf6c64`。OpenAPI `1.10.0` 共
+124 个操作，SHA-256 为 `9dd5c7c560ba392639d3f6dbea4a981f1592eb2ef2e2a23e35af4f9c67ecf9ae`。
+
+- 目录通过 `GET /api/v1/organizations/{organization_id}/applications` 读取，
+  使用 `organization.applications.read`。查询参数为 `q`、`status`、`page`、
+  `page_size`，支持搜索、状态过滤和分页。条目包含 `id`、`name`、`slug`、`kind`、
+  `status`，不返回密钥、联系人或 API URL。两仓须配套部署，旧 Console
+  的严格权限枚举无法识别新增权限。
+- Keylo 格式、全目标检查、严格 Clippy、构建、96 项规格检查和 4 项工作区标签单测通过。
+  真实 PostgreSQL 的应用与工作区持久化、跨组织和租户隔离及权限拒绝检查通过。
+- Console 静态检查和构建、614 项单测、152 项无头组件测试及 202 项模拟端到端测试通过。
+  Linux ARM64 Docker 双镜像和 PostgreSQL 17.12 的后台真实 Playwright 2/2 通过。
+  覆盖全新安装登录、26 条应用、搜索、状态、分页、320px 布局和切换组织。
+  撤权后接口返回 403，页面移除旧数据，恢复权限后可重新读取。
+
+下一开发项为 08.2。线上验收仍暂缓，尚未发布新版本，未等待远端 CI。
+
+### Console 后续维护
+
+Knip 报告 1 个历史未用导出和 42 个 catalog 项。Gitleaks 本机未安装。
+这些维护项不影响本次本机业务验收，后续单独处理。
 
 ### 08.2 组织应用创建与状态管理
 
