@@ -1,6 +1,6 @@
 # Keylo 部署手册
 
-本手册适用于 Keylo v3.0.1 发布候选。当前源码使用 PostgreSQL 保存安全状态。发布完成后按 Release 中的镜像摘要核验产物。已发布的 v3.0.0 保持原有依赖和模板，请使用 [v3.0.0 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.0/docs/operations/DEPLOYMENT.md)及同一 Tag 的脚本。v3.0.1 需要全新安装。Console 使用与 OpenAPI 1.16.1 匹配的 [源码](https://github.com/bruceblink/Keylo-console/tree/b53126410715bda2ee6f3e4d112af3e62a794920)。
+本手册适用于 Keylo v3.0.2 发布候选。当前源码使用 PostgreSQL 保存安全状态。发布完成后按 Release 中的镜像摘要核验产物。已发布的 v3.0.1 请使用 [v3.0.1 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.1/docs/operations/DEPLOYMENT.md)及同一 Tag 的脚本。v3.0.1 需要全新安装。已发布的 v3.0.0 保持原有依赖和模板，请使用 [v3.0.0 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.0/docs/operations/DEPLOYMENT.md)及同一 Tag 的脚本。当前 Console 候选须配对验证 OIDC 登录和双因素认证，接口版本为 OpenAPI 1.16.1。
 
 ## Fly.io 部署与发布顺序
 

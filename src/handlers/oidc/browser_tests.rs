@@ -43,6 +43,8 @@ async fn browser_step_exposes_only_display_data_and_private_headers() {
         step: "consent",
         client_name: "Portal <Admin>",
         scope: "openid profile",
+        console_csrf_token: None,
+        console_reauthentication_required: None,
     })
     .into_response()));
     assert_eq!(response.status(), StatusCode::OK);

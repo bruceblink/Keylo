@@ -19,6 +19,8 @@ mod login_attempts;
 mod login_statistics;
 #[path = "support/keylo_console_login_statistics_budget.rs"]
 mod login_statistics_budget;
+#[path = "support/keylo_console_session_oidc_mfa.rs"]
+mod oidc_mfa;
 #[path = "support/keylo_console_session_organization.rs"]
 mod organization;
 #[path = "support/keylo_console_session_step_up.rs"]
@@ -103,6 +105,16 @@ async fn browser_session_acceptance() -> Result<()> {
         login::check_account_invalidation(&fixture)
             .await
             .context("account invalidation")
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn oidc_browser_mfa_policy_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = fixture::SessionFixture::create(&admin, &runtime).await?;
+        oidc_mfa::check(&fixture).await
     })
     .await
 }

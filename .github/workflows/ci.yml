@@ -239,6 +239,9 @@ jobs:
         cargo test --locked --test keylo_console_application_oidc application_oidc_management_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-application-oidc.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-application-oidc.log"
+        cargo test --locked --test keylo_console_session oidc_browser_mfa_policy_acceptance \
+          -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-oidc-mfa.log"
+        grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-oidc-mfa.log"
         cargo test --locked --test application_oidc_storage application_oidc_storage_boundaries \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-application-oidc-storage.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-application-oidc-storage.log"

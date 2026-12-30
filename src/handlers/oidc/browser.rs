@@ -1,6 +1,7 @@
 //! OIDC browser protocol. The same-origin console owns the sign-in and consent UI.
 
 use super::database;
+use crate::keylo_console::oidc_session::ConsoleSession;
 use crate::{
     errors::AuthError,
     handlers::auth::{
@@ -32,17 +33,25 @@ struct BrowserStep<'a> {
     step: &'static str,
     client_name: &'a str,
     scope: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    console_csrf_token: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    console_reauthentication_required: Option<bool>,
 }
 
 fn step_response(
     step: &'static str,
     client: &OidcClient,
     request: &OidcAuthorizeRequest,
+    console_csrf_token: Option<&str>,
+    console_reauthentication_required: Option<bool>,
 ) -> Response {
     Json(BrowserStep {
         step,
         client_name: &client.name,
         scope: &request.scope,
+        console_csrf_token,
+        console_reauthentication_required,
     })
     .into_response()
 }
@@ -193,23 +202,59 @@ async fn authorize_inner(
     request: &OidcAuthorizeRequest,
 ) -> Result<Response, AuthError> {
     let client = validated_client(state, request).await?;
-    let has_session = if let Some(cookie) = browser_cookie(headers) {
-        crate::db::resolve_browser_session(database(state)?, cookie)
-            .await
-            .map_err(|error| AuthError::DatabaseError(error.to_string()))?
-            .ok_or(AuthError::Unauthorized)?;
-        true
-    } else {
-        false
-    };
     if !wants_json(headers) {
         return Ok(Redirect::to(&console_location(request)).into_response());
     }
+    if headers
+        .get("x-keylo-oidc-console")
+        .is_some_and(|value| value == "1")
+    {
+        let session = crate::keylo_console::oidc_session::console_session(state, headers, None)
+            .await
+            .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
+        return Ok(match session {
+            ConsoleSession::Ready { csrf, .. } => {
+                step_response("consent", &client, request, Some(&csrf), None)
+            }
+            ConsoleSession::Reauthenticate => {
+                step_response("login", &client, request, None, Some(true))
+            }
+            ConsoleSession::Anonymous => step_response("login", &client, request, None, None),
+        });
+    }
+    let has_session = legacy_session(state, headers).await?.is_some();
     Ok(step_response(
         if has_session { "consent" } else { "login" },
         &client,
         request,
+        None,
+        None,
     ))
+}
+
+/// Legacy OIDC sessions prove password authentication only. Recheck current policy on use.
+async fn legacy_session(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<Option<String>, AuthError> {
+    let Some(cookie) = browser_cookie(headers) else {
+        return Ok(None);
+    };
+    let db = database(state)?;
+    let session = crate::db::resolve_browser_session(db, cookie)
+        .await
+        .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
+    let Some(session) = session else {
+        return Ok(None);
+    };
+    let allowed = crate::keylo_console::oidc_session::password_only_allowed(
+        db,
+        &state.config,
+        &session.user_id,
+    )
+    .await
+    .map_err(|error| AuthError::DatabaseError(error.to_string()))?;
+    Ok(allowed.then_some(session.user_id))
 }
 
 pub async fn login(
@@ -250,6 +295,12 @@ async fn login_inner(
     if user.password_change_required {
         return Err(AuthError::PasswordChangeRequired);
     }
+    if !crate::keylo_console::oidc_session::password_only_allowed(db, &state.config, &user.id)
+        .await
+        .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+    {
+        return Err(AuthError::Forbidden);
+    }
     if !crate::db::oidc_client_user_context_is_active(
         db,
         &client.client_id,
@@ -281,7 +332,7 @@ async fn login_inner(
         }
         return Err(error);
     }
-    let mut response = step_response("consent", &client, &request.authorization);
+    let mut response = step_response("consent", &client, &request.authorization, None, None);
     let cookie = oidc_session_cookie(
         &raw_session,
         28_800,
@@ -319,16 +370,23 @@ async fn consent_inner(
     request: OidcConsentRequest,
 ) -> Result<Response, AuthError> {
     let db = database(state)?;
-    let cookie = browser_cookie(headers).ok_or(AuthError::Unauthorized)?;
-    let session = crate::db::resolve_browser_session(db, cookie)
-        .await
-        .map_err(|error| AuthError::DatabaseError(error.to_string()))?
-        .ok_or(AuthError::Unauthorized)?;
+    let user_id = if let Some(csrf) = request.console_csrf_token.as_deref() {
+        match crate::keylo_console::oidc_session::console_session(state, headers, Some(csrf))
+            .await
+            .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+        {
+            ConsoleSession::Ready { user_id, .. } => Some(user_id),
+            ConsoleSession::Reauthenticate | ConsoleSession::Anonymous => None,
+        }
+    } else {
+        legacy_session(state, headers).await?
+    }
+    .ok_or(AuthError::Unauthorized)?;
     let client = validated_client(state, &request.authorization).await?;
     if !crate::db::oidc_client_user_context_is_active(
         db,
         &client.client_id,
-        &session.user_id,
+        &user_id,
         client.organization_id.as_deref(),
     )
     .await
@@ -349,8 +407,7 @@ async fn consent_inner(
         "client_id={}, scopes={}",
         request.authorization.client_id, request.authorization.scope
     );
-    if let Err(error) =
-        crate::db::create_audit_log(db, event, Some(&session.user_id), Some(&detail)).await
+    if let Err(error) = crate::db::create_audit_log(db, event, Some(&user_id), Some(&detail)).await
     {
         tracing::warn!("Failed to record OIDC consent audit event: {error}");
     }
@@ -361,11 +418,9 @@ async fn consent_inner(
         )
         .into_response());
     }
-    Ok(
-        authorize_for_user(state, &request.authorization, session.user_id)
-            .await?
-            .into_response(),
-    )
+    Ok(authorize_for_user(state, &request.authorization, user_id)
+        .await?
+        .into_response())
 }
 
 async fn authorize_for_user(

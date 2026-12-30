@@ -63,7 +63,8 @@ pub(super) async fn start_login(
         )
     } else {
         LoginResult::Session(
-            sessions::create_session(&mut tx, &account, policy, organization_management).await?,
+            sessions::create_session(&mut tx, &account, policy, organization_management, false)
+                .await?,
         )
     };
     tx.commit().await?;
@@ -267,8 +268,14 @@ pub(super) async fn redeem(
             login_attempts::mfa_finalizing(&mut tx, id).await?;
         }
         Redemption::Session {
-            session: sessions::create_session(&mut tx, &account, policy, organization_management)
-                .await?,
+            session: sessions::create_session(
+                &mut tx,
+                &account,
+                policy,
+                organization_management,
+                true,
+            )
+            .await?,
             attempt_id,
         }
     };

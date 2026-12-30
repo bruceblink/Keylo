@@ -88,11 +88,21 @@
 
 OIDC 公开端点：`GET /v1/oidc/authorize`、`POST /v1/oidc/login`、`POST /v1/oidc/consent`、`POST /v1/oidc/logout`、`POST /v1/oidc/token`、`GET /v1/oidc/userinfo`。授权码有效期为 5 分钟，且只能原子消费一次。`/v1/oidc/login` 使用 `application/x-www-form-urlencoded` 提交用户名、密码及原授权请求参数，成功后创建 `HttpOnly; Secure; SameSite=Lax` 浏览器会话。仅当 OIDC Provider 配置为 `ALLOW_INSECURE_INTERNAL_HTTP=true` 且 issuer 实际为 HTTP 时，Cookie 才去除 `Secure`，并受内网 HTTP 边界限制。登录后或已有会话访问 `/v1/oidc/authorize` 会显示客户端和 scope，必须通过同站点的 `/v1/oidc/consent` 明确确认才会重定向至已登记的 redirect URI 并签发 code；拒绝不会签发 code。`POST /v1/oidc/logout` 撤销该浏览器 OIDC session 并清除 cookie，不影响 API refresh session。UserInfo 只接受 OIDC access token；始终返回 `sub`，仅在被授予 `profile` 或 `email` scope 时返回对应 profile/email claims。
 
+Console 的 OIDC 页面通过 `/api/v1/bootstrap`、`/api/v1/session` 和
+`/api/v1/session/verification` 完成登录。请求 `/v1/oidc/authorize` 的 JSON 响应时，
+发送 `X-Keylo-Oidc-Console: 1` 并携带同源 Console 会话 Cookie。服务端按当前账号的
+双因素策略和会话记录核验登录状态。需要重新验证的有效会话在 `login` 步骤中返回
+`console_reauthentication_required: true`。Console 应在用户确认后退出当前会话并重新登录。
+可确认授权的 `consent` 步骤返回 `console_csrf_token`。Console 将该值作为表单字段提交至
+`/v1/oidc/consent`。服务端核验同源 Origin、Cookie、该会话的 CSRF 值和当前账号状态。
+原生 `/v1/oidc/login` 仅允许当前策略允许单独使用密码的账号创建 OIDC 会话。
+`/v1/oidc/logout` 仅处理原生 OIDC 会话。Console 会话通过 `DELETE /api/v1/session` 退出。
+
 授权成功重定向会包含 `code`、请求中的 `state` 以及 `iss`。`iss` 始终等于 Discovery 的 issuer，relying party 应在处理回调时校验它，防止多身份提供方场景中的授权响应混淆。
 
 `/v1/oidc/token` 支持标准 `client_secret_basic`：confidential client 可将按表单规则编码后的 `client_id:client_secret` 以 Base64 放入 `Authorization: Basic`，并在表单中省略 `client_id` 与 `client_secret`；同时保留 `client_secret_post` 兼容既有表单客户端。一次请求只能使用其中一种客户端认证方式。public client 继续在表单中提交 `client_id`，不提交 secret。
 
-未建立 Keylo 浏览器会话的有效 `/v1/oidc/authorize` 请求会返回同站点 HTML 登录页，并保留原始授权参数；标准 OIDC relying party 只需把浏览器导航到 authorization endpoint，无需解析 Keylo 专用 `login_required` JSON。登录和同意页使用禁止外部资源、嵌入与跨站表单提交的 CSP，并设置 `Cache-Control: no-store`。登录后显示同意页，用户确认后才重定向并签发 code；用户拒绝时，Keylo 仅在 redirect URI 已通过精确注册校验后重定向 `error=access_denied`、原始 `state` 和 `iss`，不签发 code。
+浏览器导航至有效的 `/v1/oidc/authorize` 请求时，Keylo 将已校验的授权参数放入 URL 片段，跳转至同源 Console 的 `/oidc/authorize` 页面。标准 OIDC relying party 无需解析 Console 专用 JSON。OIDC 响应设置 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer`。用户确认后才重定向并签发 code。用户拒绝时，Keylo 仅在 redirect URI 已通过精确注册校验后重定向 `error=access_denied`、原始 `state` 和 `iss`，不签发 code。
 
 本地密码 OIDC 登录与 `POST /v1/auth/token` 共用账号失败计数、账号锁定及来源限流，切换入口或 OIDC client 不会获得新额度。保护复用 `AUTH_RATE_LIMIT_WINDOW_SECONDS`、`AUTH_RATE_LIMIT_MAX_REQUESTS`、`AUTH_GLOBAL_RATE_LIMIT_MAX_REQUESTS`、`MAX_FAILED_LOGIN_ATTEMPTS` 与 `LOGIN_LOCKOUT_SECONDS`；来源默认取 TCP peer，只有 `TRUST_PROXY_HEADERS=true` 时才信任代理头。授权参数先校验，限流与锁定在查询账号、验证密码前检查。
 

@@ -156,12 +156,13 @@ pub struct LiveSession {
     pub organization_id: Option<String>,
     pub tenant_id: Option<String>,
     pub browser_auth_version: i64,
+    pub mfa_verified: bool,
     pub expires_at: i64,
 }
 
 const LIVE_QUERY: &str =
     "SELECT s.id, s.user_id, p.id AS principal_id, a.username, a.console_display_name,
-    s.organization_id, s.tenant_id, s.browser_auth_version,
+    s.organization_id, s.tenant_id, s.browser_auth_version, s.mfa_verified,
     EXTRACT(EPOCH FROM s.expires_at)::bigint AS expires_at
     FROM console_browser_sessions s JOIN users a ON a.id = s.user_id
     JOIN principals p ON p.ref_id = a.id AND p.principal_type = 'user'
@@ -350,12 +351,13 @@ pub(super) async fn insert_session(
     account: &Account,
     selected: Option<&Membership>,
     expires_at: i64,
+    mfa_verified: bool,
 ) -> Result<String> {
     let token = random_token();
     sqlx::query(
         "INSERT INTO console_browser_sessions
-        (id, token_hash, user_id, browser_auth_version, organization_id, tenant_id, expires_at)
-        VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7))",
+        (id, token_hash, user_id, browser_auth_version, organization_id, tenant_id, expires_at, mfa_verified)
+        VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7), $8)",
     )
     .bind(Uuid::new_v4().to_string())
     .bind(token_digest(&token))
@@ -364,6 +366,7 @@ pub(super) async fn insert_session(
     .bind(selected.map(|m| &m.id))
     .bind(selected.map(|m| &m.tenant_id))
     .bind(expires_at)
+    .bind(mfa_verified)
     .execute(&mut **tx)
     .await?;
     Ok(token)
@@ -375,6 +378,7 @@ pub(super) async fn create_session(
     account: &Account,
     policy: &str,
     organization_management: bool,
+    mfa_verified: bool,
 ) -> Result<IssuedSession> {
     cleanup(tx, &account.id).await?;
     if matches!(policy, "single_user_session" | "single_principal_session") {
@@ -389,7 +393,7 @@ pub(super) async fn create_session(
         .bind(BrowserState::SESSION_TTL_SECONDS)
         .fetch_one(&mut **tx)
         .await?;
-    let token = insert_session(tx, account, selected, expires_at).await?;
+    let token = insert_session(tx, account, selected, expires_at, mfa_verified).await?;
     let selected_id = selected.map(|m| m.id.clone());
     let view = view(
         tx,
@@ -464,7 +468,14 @@ pub(super) async fn select(
     let Some(account) = lock_account(&mut tx, &session.user_id).await? else {
         return Ok(Selection::InvalidSession);
     };
-    let new_token = insert_session(&mut tx, &account, Some(selected), session.expires_at).await?;
+    let new_token = insert_session(
+        &mut tx,
+        &account,
+        Some(selected),
+        session.expires_at,
+        session.mfa_verified,
+    )
+    .await?;
     sqlx::query("DELETE FROM console_browser_sessions WHERE id = $1")
         .bind(&session.id)
         .execute(&mut *tx)

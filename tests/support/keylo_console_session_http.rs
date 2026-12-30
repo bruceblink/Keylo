@@ -15,7 +15,7 @@ use serde_json::Value;
 
 #[derive(Clone)]
 pub(crate) struct Browser {
-    cookie: String,
+    pub(crate) cookie: String,
     pub(crate) csrf: String,
 }
 

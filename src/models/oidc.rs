@@ -124,6 +124,7 @@ pub struct OidcConsentRequest {
     #[serde(flatten)]
     pub authorization: OidcAuthorizeRequest,
     pub decision: String,
+    pub console_csrf_token: Option<String>,
 }
 
 /// OAuth 2.0 token endpoint form for the authorization-code grant.
