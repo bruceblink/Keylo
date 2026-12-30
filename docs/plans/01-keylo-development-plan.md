@@ -36,6 +36,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.28 已完成签发中断与结果恢复的本机验收，结果见该节。
   08.29 已完成 Console 平台证书撤销至 CRL 的本机联调验收，结果见该节。
   08.30 已完成私有 CA 跨集群快照恢复与 CRL 的本机验收，结果见该节。
+  08.31 已完成私有 CA 的 PostgreSQL 时间点恢复本机验收，结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1534,6 +1535,42 @@ CRL 下载通过真实 Keylo HTTP 完成。此项未运行浏览器。
 验收项目的容器、卷和网络已清理，数据库端口已关闭。结果覆盖同机隔离环境的快照时间点。
 生产跨主机、恢复点之后撤销记录的补录与核验、生产签名密钥和 RTO/RPO 仍待验收。
 本轮未等待 GitHub CI，未部署或发布。
+
+### 08.31 私有 CA 的 PostgreSQL 时间点恢复验收
+
+Keylo 基线为 `5666e5ae99f9a29c3d9e7cc6cf544f184950281e`，Console 为
+`b53126410715bda2ee6f3e4d112af3e62a794920`。两仓与远端同步。
+候选树 `0912984952e601e0c669d222b4c8667d9813b565` 修改七个脚本、夹具和测试文件。
+验收范围见 [T7 故障与恢复矩阵](../acceptance/07-t7-product-acceptance-matrix.md#32-故障与恢复矩阵)和
+[私有 CA 快照恢复演练](../acceptance/07-t7-product-acceptance-matrix.md#737-私有-ca-快照恢复演练)。
+
+`PATH=/opt/homebrew/bin:$PATH CARGO_NET_OFFLINE=true bash scripts/t7_private_ca_pitr_acceptance.sh`
+退出 0。Docker `postgres:17-alpine` 实际版本为 17.12，源和目标分别使用回环端口
+`62892`、`62893`。脚本用 `pg_basebackup --wal-method=stream --checkpoint=fast` 做物理备份，
+用 `pg_verifybackup` 检查，再用 `pg_create_restore_point` 创建恢复点。WAL 归档覆盖恢复点
+和晚于该点的标记。脚本停止源库，从独立数据卷和只读 WAL 归档恢复并提升目标，再重启目标。
+源库保持停止。目标保留 system identifier，切换时间线，已退出恢复状态。恢复点之后的标记表不存在。
+`seed`、`after_snapshot`、`verify_pitr` 各 1/1 通过，用时 1.08、0.09 和 1.39 秒。
+恢复步骤参见 [PostgreSQL 17 时间点恢复文档](https://www.postgresql.org/docs/17/continuous-archiving.html)。
+
+签发者 A 和 B 各签发一张序列号相同的合成叶证书。A 的证书在备份前撤销，A 随后发布 CRL。
+B 的证书在备份后、恢复点前撤销，B 尚未更新 CRL。目标保留两条原撤销记录的 ID、签发者绑定和 DER 摘要。
+真实 Keylo 使用受限角色通过 HTTP 读取 A 的原 CRL，B 的旧 CRL 返回 503。
+调度和 Unix 签名套接字发布 B 的新 CRL 后返回 200。OpenSSL 拒绝 B 的证书，
+A 的 CRL 字节保持一致。目标无需重新撤销 B。
+
+`CARGO_NET_OFFLINE=true bash scripts/t7_cross_cluster_restore_acceptance.sh` 的三个阶段仍通过 3/3。
+Rust 格式、全目标检查、严格 Clippy、构建、`bash -n`、两项 `sh -n` 和 Compose 配置检查均通过。
+私有 CA 备份恢复与 CRL 数据库专项使用 08.30 中相同的命令，在独立 PostgreSQL 回环端口
+`62958` 上通过 6/6。
+另行执行 `cargo test --locked --offline --test private_ca_crl_worker_process_acceptance -- --test-threads=1`，
+socket 目录清理用例 1/1 通过。
+
+首次与时间点恢复并行运行旧回归时，worker 并发用例有一次断言失败。原用例未输出进程退出详情，
+原因尚未确认。停止并行后原专项完整通过。
+本机使用 macOS ARM64、Rust 1.101.0、Docker Engine 29.10.1、Compose 5.8.1 和 OpenSSL 4.1.0。
+本轮隔离验收项目的容器、卷和网络已清理，数据库端口已关闭。结果限于同机合成数据。
+生产跨主机、归档介质、密钥和 RPO/RTO 仍待验收。未等待 GitHub CI，未部署或发布。
 
 ### 后续评估顺序
 

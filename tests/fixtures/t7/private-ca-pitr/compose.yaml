@@ -1,0 +1,80 @@
+services:
+  source:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: keylo_test
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    ports:
+      - "127.0.0.1:${T7_BACKUP_SOURCE_PORT:?set source port}:5432"
+    volumes:
+      - source_data:/var/lib/postgresql/data
+      - base_backup:/backup
+      - wal_archive:/archive
+      - ./archive-wal.sh:/usr/local/bin/keylo-archive-wal.sh:ro
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=/bin/sh /usr/local/bin/keylo-archive-wal.sh %p %f
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d keylo_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  target:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: keylo_test
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      PGDATA: /var/lib/postgresql/data
+    secrets:
+      - postgres_password
+    ports:
+      - "127.0.0.1:${T7_BACKUP_TARGET_PORT:?set target port}:5432"
+    volumes:
+      - target_data:/var/lib/postgresql/data
+      - base_backup:/backup:ro
+      - wal_archive:/archive:ro
+      - ./restore-entrypoint.sh:/usr/local/bin/keylo-restore-entrypoint.sh:ro
+    entrypoint: ["/bin/sh", "/usr/local/bin/keylo-restore-entrypoint.sh"]
+    command:
+      - postgres
+      - -c
+      - archive_mode=off
+      - -c
+      - restore_command=cp /archive/%f %p
+      - -c
+      - recovery_target_name=keylo_pitr_target
+      - -c
+      - recovery_target_action=promote
+      - -c
+      - recovery_target_timeline=current
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - "psql -U postgres -d keylo_test -Atqc 'SELECT NOT pg_is_in_recovery()' | grep -qx t"
+      interval: 2s
+      timeout: 3s
+      retries: 90
+
+volumes:
+  source_data:
+  target_data:
+  base_backup:
+  wal_archive:
+
+secrets:
+  postgres_password:
+    file: ${T7_BACKUP_PASSWORD_FILE:?set password file}

@@ -50,7 +50,7 @@ fn isolated_database_url(stage: &str) -> Result<String> {
     let parsed = Url::parse(&url).context("invalid test database URL")?;
     let port_variable = match stage {
         "seed" | "after_snapshot" => "T7_BACKUP_SOURCE_PORT",
-        "verify" => "T7_BACKUP_TARGET_PORT",
+        "verify" | "verify_pitr" => "T7_BACKUP_TARGET_PORT",
         _ => anyhow::bail!("unknown backup acceptance phase"),
     };
     let port: u16 = std::env::var(port_variable)
@@ -318,6 +318,8 @@ async fn cross_cluster_restore() -> Result<()> {
             Ok(())
         }
         "verify" => verify(&pool).await,
+        #[cfg(unix)]
+        "verify_pitr" => application::verify_pitr(&pool).await,
         _ => anyhow::bail!("unknown backup acceptance phase"),
     };
     pool.close().await;

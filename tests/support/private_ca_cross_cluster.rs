@@ -1,4 +1,4 @@
-//! Verify published CRLs and subsequent revocation across a logical restore.
+//! Verify published CRLs and revocations across logical and point-in-time restores.
 
 use std::{fs, mem::ManuallyDrop, path::PathBuf, process::Command};
 
@@ -149,7 +149,7 @@ pub(super) async fn seed(pool: &PgPool) -> Result<()> {
         original_revocation: revocation,
         crl_sha256: [digest(&a), digest(&b)],
     };
-    verify_records(pool, &evidence).await?;
+    verify_records(pool, &evidence, None).await?;
     fs::write(
         runtime_path("private-ca.json")?,
         serde_json::to_vec(&evidence)?,
@@ -170,19 +170,36 @@ pub(super) async fn after_snapshot(pool: &PgPool) -> Result<()> {
                 .any(|entry| entry.id == id && entry.certificate_id == evidence.certificates[1]),
         "post-snapshot source revocation was not persisted"
     );
+    fs::write(
+        runtime_path("private-ca-after-snapshot.json")?,
+        serde_json::to_vec(&id)?,
+    )?;
     // Leave the shared test CA unchanged. The target must sign its own new CRL.
     Ok(())
 }
 
-async fn verify_records(pool: &PgPool, evidence: &Evidence) -> Result<()> {
+async fn verify_records(
+    pool: &PgPool,
+    evidence: &Evidence,
+    second_revocation: Option<&str>,
+) -> Result<()> {
     let ca = persisted_ca()?;
     for i in 0..2 {
+        let expected_revocation = if i == 0 {
+            Some(evidence.original_revocation.as_str())
+        } else {
+            second_revocation
+        };
+        let expected_status = if expected_revocation.is_some() {
+            "revoked"
+        } else {
+            "issued"
+        };
         let certificate = db::get_issued_certificate(pool, &evidence.certificates[i])
             .await?
             .context("missing restored certificate")?;
         ensure!(
-            certificate.trust_domain_id == evidence.domain
-                && certificate.status == ["revoked", "issued"][i],
+            certificate.trust_domain_id == evidence.domain && certificate.status == expected_status,
             "restored certificate status differs"
         );
         let order = db::get_certificate_order(pool, &certificate.order_id)
@@ -215,13 +232,13 @@ async fn verify_records(pool: &PgPool, evidence: &Evidence) -> Result<()> {
         let issuer_snapshot =
             prepare_issuer_crl_snapshot(pool, &evidence.domain, &evidence.issuers[i]).await?;
         ensure!(
-            issuer_snapshot.entries.len() == 1 - i,
+            issuer_snapshot.entries.len() == usize::from(expected_revocation.is_some()),
             "restored issuer scope differs"
         );
-        if i == 0 {
+        if let Some(id) = expected_revocation {
             ensure!(
-                issuer_snapshot.entries[0].id == evidence.original_revocation
-                    && issuer_snapshot.entries[0].certificate_id == evidence.certificates[0],
+                issuer_snapshot.entries[0].id == id
+                    && issuer_snapshot.entries[0].certificate_id == evidence.certificates[i],
                 "restored revocation identity differs"
             );
         }
@@ -299,6 +316,25 @@ fn verify_leaf(ca: &CaFixture, issuer: &str, crl: &[u8], leaf: &str, revoked: bo
     Ok(())
 }
 
+async fn publish_revoked_issuer_b(
+    pool: &PgPool,
+    app: &Application,
+    ca: &CaFixture,
+    evidence: &Evidence,
+    original_a: &[u8],
+    original_b: &[u8],
+) -> Result<()> {
+    ca.openssl(&["ca", "-config", "b.cnf", "-revoke", "leaf-b.pem", "-batch"])?;
+    worker::publish(pool, ca, &evidence.domain, &[(&evidence.issuers[1], "b")]).await?;
+    let updated = download(app, evidence, 1).await?;
+    ensure!(updated != original_b, "issuer B CRL did not change");
+    ensure!(
+        download(app, evidence, 0).await? == original_a,
+        "issuer A CRL changed"
+    );
+    verify_leaf(ca, "b.pem", &updated, "leaf-b.pem", true)
+}
+
 pub(super) async fn verify(database: &str, app: &Application) -> Result<()> {
     let runtime = db::init_db_pool(database).await?;
     let result = verify_runtime(&runtime, app).await;
@@ -306,7 +342,7 @@ pub(super) async fn verify(database: &str, app: &Application) -> Result<()> {
     result
 }
 
-async fn verify_runtime(pool: &PgPool, app: &Application) -> Result<()> {
+async fn verify_runtime_role(pool: &PgPool) -> Result<()> {
     let restricted: bool = sqlx::query_scalar(
         "SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreatedb
            AND NOT r.rolcreaterole AND d.datdba <> r.oid
@@ -316,9 +352,14 @@ async fn verify_runtime(pool: &PgPool, app: &Application) -> Result<()> {
     .fetch_one(pool)
     .await?;
     ensure!(restricted, "restored Keylo role is not restricted");
+    Ok(())
+}
+
+async fn verify_runtime(pool: &PgPool, app: &Application) -> Result<()> {
+    verify_runtime_role(pool).await?;
     let evidence = evidence()?;
     let ca = persisted_ca()?;
-    verify_records(pool, &evidence).await?;
+    verify_records(pool, &evidence, None).await?;
     let a = download(app, &evidence, 0).await?;
     let b = download(app, &evidence, 1).await?;
     ensure!(
@@ -342,14 +383,51 @@ async fn verify_runtime(pool: &PgPool, app: &Application) -> Result<()> {
     );
     let stale = app.client.get(crl_url(app, &evidence, 1)).send().await?;
     ensure!(stale.status() == 503, "stale restored CRL was served");
-    ca.openssl(&["ca", "-config", "b.cnf", "-revoke", "leaf-b.pem", "-batch"])?;
-    worker::publish(pool, &ca, &evidence.domain, &[(&evidence.issuers[1], "b")]).await?;
-    let updated = download(app, &evidence, 1).await?;
-    ensure!(updated != b, "target CRL did not change");
+    publish_revoked_issuer_b(pool, app, &ca, &evidence, &a, &b).await?;
+    verify_leaf(&ca, "a.pem", &a, "leaf.pem", true)
+}
+
+pub(super) async fn verify_pitr(database: &str, app: &Application) -> Result<()> {
+    let runtime = db::init_db_pool(database).await?;
+    let result = verify_pitr_runtime(&runtime, app).await;
+    runtime.close().await;
+    result
+}
+
+async fn verify_pitr_runtime(pool: &PgPool, app: &Application) -> Result<()> {
+    verify_runtime_role(pool).await?;
+    let evidence = evidence()?;
+    let second_revocation: String =
+        serde_json::from_slice(&fs::read(runtime_path("private-ca-after-snapshot.json")?)?)?;
+    let ca = persisted_ca()?;
+    verify_records(pool, &evidence, Some(&second_revocation)).await?;
+
+    let a = download(app, &evidence, 0).await?;
     ensure!(
-        download(app, &evidence, 0).await? == a,
-        "unrelated CRL changed"
+        digest(&a) == evidence.crl_sha256[0],
+        "restored issuer A CRL differs"
     );
     verify_leaf(&ca, "a.pem", &a, "leaf.pem", true)?;
-    verify_leaf(&ca, "b.pem", &updated, "leaf-b.pem", true)
+
+    let stale = app.client.get(crl_url(app, &evidence, 1)).send().await?;
+    ensure!(stale.status() == 503, "stale issuer B CRL was served");
+    let mut tx = pool.begin().await?;
+    db::set_global_scope(&mut tx).await?;
+    let old_b: Vec<u8> = sqlx::query_scalar(
+        "SELECT crl_der FROM private_ca_crl_publications
+         WHERE trust_domain_id = $1 AND issuer_provider_id = $2",
+    )
+    .bind(&evidence.domain)
+    .bind(&evidence.issuers[1])
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    ensure!(
+        digest(&old_b) == evidence.crl_sha256[1],
+        "restored issuer B CRL differs"
+    );
+    verify_leaf(&ca, "b.pem", &old_b, "leaf-b.pem", false)?;
+
+    publish_revoked_issuer_b(pool, app, &ca, &evidence, &a, &old_b).await?;
+    verify_records(pool, &evidence, Some(&second_revocation)).await
 }

@@ -165,6 +165,29 @@ async fn assert_audit(pool: &PgPool, application_id: &str, actor: &str) -> Resul
     Ok(())
 }
 
+#[cfg(unix)]
+pub async fn verify_pitr(pool: &PgPool) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    db::set_global_scope(&mut tx).await?;
+    let (in_recovery, marker_absent, source_event_present): (bool, bool, bool) = sqlx::query_as(
+        "SELECT pg_is_in_recovery(), to_regclass('public.keylo_pitr_after_target') IS NULL,
+                EXISTS (SELECT 1 FROM audit_logs WHERE event_type = 'restore.after_snapshot')",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    ensure!(!in_recovery, "PITR target is still in recovery");
+    ensure!(marker_absent, "post-target marker appeared in PITR target");
+    ensure!(
+        source_event_present,
+        "pre-target source audit missing from PITR target"
+    );
+
+    let database = runtime_database(pool).await?;
+    let app = Application::start(&database).await?;
+    super::private_ca_cross_cluster::verify_pitr(&database, &app).await
+}
+
 pub async fn verify(pool: &PgPool, manifest: &Manifest) -> Result<()> {
     let after_user = format!("after-{}", manifest.username);
     ensure!(
