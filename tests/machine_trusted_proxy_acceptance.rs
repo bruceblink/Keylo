@@ -24,6 +24,9 @@ use uuid::Uuid;
 mod fixture;
 use fixture::Fixture;
 
+#[path = "support/machine_haproxy_acceptance.rs"]
+mod haproxy;
+
 struct Machine {
     organization: String,
     application: String,

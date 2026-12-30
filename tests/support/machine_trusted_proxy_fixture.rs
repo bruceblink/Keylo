@@ -63,7 +63,14 @@ impl Fixture {
 
     pub fn leaf(&self, name: &str, ca: &str, eku: &str, san: &str) -> Result<()> {
         let ext = format!("{name}.ext");
-        fs::write(self.path(&ext), format!("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage={eku}\nsubjectAltName={san}\n"))?;
+        fs::write(
+            self.path(&ext),
+            format!(
+                "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n\
+                 extendedKeyUsage={eku}\nsubjectAltName={san}\n\
+                 subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n"
+            ),
+        )?;
         self.openssl(&[
             "req",
             "-new",

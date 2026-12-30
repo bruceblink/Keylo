@@ -1,0 +1,89 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: keylo_t7
+      POSTGRES_DB: ${KEYLO_HAPROXY_DATABASE:?required}
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin-password
+    secrets:
+      - admin-password
+    ports:
+      - target: 5432
+        published: "${KEYLO_HAPROXY_POSTGRES_PORT:?required}"
+        host_ip: 127.0.0.1
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - database
+
+  keylo:
+    image: ${KEYLO_HAPROXY_IMAGE:?required}
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: test
+      DATABASE_URL: postgres://keylo_haproxy_runtime@postgres:5432/${KEYLO_HAPROXY_DATABASE:?required}
+      DATABASE_PASSWORD_FILE: /run/secrets/runtime-password
+      RUN_DATABASE_MIGRATIONS: "false"
+      SERVER_ADDR: 0.0.0.0
+      SERVER_PORT: "2345"
+      ENABLE_SETUP_WIZARD: "false"
+      ALLOW_IN_MEMORY_FALLBACK: "false"
+      LOG_TO_FILE: "false"
+      JWT_PRIVATE_KEY_PATH: /run/keys/jwt-private.pem
+      JWT_PUBLIC_KEY_PATH: /run/keys/jwt-public.pem
+      KEYLO_MACHINE_PROXY_ENABLED: "true"
+      KEYLO_MACHINE_PROXY_ADDR: 0.0.0.0:3443
+      KEYLO_MACHINE_PROXY_CERT_PATH: /run/keys/server.pem
+      KEYLO_MACHINE_PROXY_KEY_PATH: /run/keys/server.key
+      KEYLO_MACHINE_PROXY_CA_PATH: /run/keys/proxy-ca.pem
+      KEYLO_MACHINE_PROXY_CLIENT_CA_PATH: /run/keys/client-ca.pem
+      KEYLO_MACHINE_PROXY_CERT_SHA256: ${KEYLO_HAPROXY_PROXY_PIN:?required}
+    secrets:
+      - runtime-password
+    volumes:
+      - ${KEYLO_HAPROXY_RUNTIME_DIR:?required}/keylo:/run/keys:ro
+    networks:
+      - database
+      - upstream
+
+  proxy:
+    image: haproxy:3.2-bookworm
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      keylo:
+        condition: service_started
+    ports:
+      - target: 8443
+        published: "${KEYLO_HAPROXY_PROXY_PORT:?required}"
+        host_ip: 127.0.0.1
+    volumes:
+      - ${KEYLO_HAPROXY_RUNTIME_DIR:?required}/proxy:/run/keys:ro
+      - ${KEYLO_HAPROXY_FIXTURE_DIR:?required}/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks:
+      - upstream
+      - front
+
+secrets:
+  admin-password:
+    file: ${KEYLO_HAPROXY_RUNTIME_DIR:?required}/admin-password
+  runtime-password:
+    file: ${KEYLO_HAPROXY_RUNTIME_DIR:?required}/runtime-password
+
+volumes:
+  postgres_data:
+
+networks:
+  # PostgreSQL publishes a loopback port for the host-side provisioning test.
+  database:
+  upstream:
+    internal: true
+  front:

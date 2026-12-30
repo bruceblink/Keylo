@@ -39,6 +39,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.31 已完成私有 CA 的 PostgreSQL 时间点恢复本机验收，结果见该节。
   08.32 已修复 CRL 工作进程并发验收的同步问题，结果见该节。
   08.33 已完成机器证书撤销跨集群恢复的本机验收，结果见该节。
+  08.34 已完成真实 HAProxy 可信机器代理的本机验收，结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1650,6 +1651,39 @@ C 沿原连接发送请求仍返回 200。该结果确认实例从恢复后的 s
 本机使用 macOS ARM64、Rust 1.101.0、Docker 29.10.1、Compose 5.8.1 和 OpenSSL 4.1.0。
 隔离容器、卷、网络及观测端口均已核对清理。测试使用同机合成数据。
 真实跨主机、生产信任分发和恢复指标仍待验收。未等待 CI，未部署或发布。
+
+### 08.34 HAProxy 可信机器代理验收
+
+Keylo 基线为 `dd418c6fd4a61bac0ab78edbd20d14d9e89577f9`，Console 为
+`b53126410715bda2ee6f3e4d112af3e62a794920`。两仓与远端同步。
+七个脚本和测试文件的候选树为 `bbfff8918f99a868e4baea3144119c37f337f46a`。
+Keylo 后端镜像使用上述基线的 Git 归档，归档 SHA-256 为
+`cee4a8a663df481237056518a51cc8f8d8b84b6583a1489687ba1c9739146b0f`。
+本机 Linux ARM64 镜像标识为
+`sha256:c18a5fe3edcfc3692d71a02f39713ddc34bd347793f91cbb82d1045d2f52b5b8`。
+
+`PATH=/opt/homebrew/bin:$PATH CARGO_NET_OFFLINE=true bash scripts/t7_machine_haproxy_acceptance.sh dd418c6fd4a61bac0ab78edbd20d14d9e89577f9`
+退出 0。独立 Docker PostgreSQL 17.12 使用回环端口 `50628`，HAProxy 3.2.3 使用
+`50629`。Keylo 未开放宿主机端口。Keylo 使用独立于库属主的受限角色。该角色的
+`rolsuper` 和 `rolbypassrls` 均为 `false`。
+初始化和撤销测试各 1/1 通过，分别用时 0.89 秒和 0.07 秒。
+
+客户端证书由测试根直接签发。有效请求中的外部证书头被替换，Keylo 返回预期的
+机器身份。受信 CA 签发但未登记的客户端返回 403。缺少证书或证书不受信任的客户端被 TLS 拒绝。
+代理使用错误的上游信任根时返回 503，恢复后再次核验身份成功。Keylo 配置错误代理摘要时返回 403，
+恢复后再次核验身份成功。撤销客户端绑定后，请求返回 403。
+
+旧测试证书在 OpenSSL 4.1 下缺少签发者密钥标识，严格校验报错 85。测试证书生成过程现显式设置
+`authorityKeyIdentifier` 和 `subjectKeyIdentifier`。原 Python 代理与原生监听器测试在 OpenSSL 4.1
+下通过 2/2。原 Nginx 双跳 TLS 脚本在基线 `dd418c6f` 上退出 0。机器探测单测通过 5/5。
+原 Nginx 专项和本轮 HAProxy 专项的独立容器、卷、网络、临时镜像与观测端口均已清理。
+
+候选树的 `cargo fmt --all -- --check`、`cargo check --workspace --all-targets --locked --offline`、
+`cargo clippy --workspace --all-targets --locked --offline -- -D warnings`、
+`cargo build --locked --offline`、Bash 语法、Python 语法、差异、Markdown 相对链接和
+暂存内容的密钥扫描均通过。
+本次使用同机合成证书。中间 CA 链转发、跨主机网络和生产证书分发需分别验收。
+未等待 CI，未执行在线部署或发布。
 
 ### 后续评估顺序
 

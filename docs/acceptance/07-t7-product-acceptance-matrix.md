@@ -28,6 +28,9 @@ PostgreSQL 备份恢复、迁移和升级回滚专项见 §7.35。
 
 私有 CA 快照恢复演练见 §7.37。
 
+机器证书撤销的跨集群恢复和真实 HAProxy 可信机器代理的本机结果见
+[主线开发计划](../plans/01-keylo-development-plan.md)的 08.33 和 08.34。
+
 现有模式的源代码见 [KeyloMode](../../src/config.rs#L85)、[模式路由过滤](../../src/middleware/mode.rs#L11)、[模块清单](../../src/mode_manifest.rs#L118)、[任务清单](../../src/task_catalog.rs#L1)、[private CA 路由](../../src/routes/private_ca.rs#L12)和[服务路由组装](../../src/startup.rs#L1016)。
 
 ## 2. 四模式范围矩阵
@@ -72,7 +75,7 @@ T7 的身份、证书、授权和调度持久状态以 PostgreSQL 17 作为唯�
 | --- | --- | --- |
 | 原生 TLS | TLS 1.3 listener、测试证书和握手拒绝行为 | 生产主机名、生产证书链、生产根证书分发和生产网络拓扑 |
 | 机器 mTLS | `MachineMtlsListener`、本机测试 CA、URI SAN、双 workload、信任包更新和旧证书拒绝 | 跨主机传播、跨操作系统 ACL、真实网络故障和生产信任分发 |
-| TLS 代理 | 本机可测试公开 TLS 终止和可信来源配置 | RFC 9440 代理身份核验链仍需单独验收。普通转发头只提供网络来源信息。 |
+| TLS 代理 | 本机测试公开 TLS 终止和可信来源配置。HAProxy 专项使用测试根直接签发的证书，验证 RFC 9440 身份转发、双向 TLS、代理摘要和客户端绑定撤销 | 中间 CA 链转发、跨主机网络、生产代理配置和证书分发需单独验收。普通转发头只提供网络来源信息。 |
 | 本地签发服务 | synthetic metadata 边界。临时目录中的 OpenSSL 测试 CA、独立测试签名进程及 PostgreSQL 提交 | 生产 CA、生产私钥、KMS/HSM、生产服务账户和生产故障恢复 |
 | 外部签发服务 | 可在本机测试 provider metadata、失败分类和测试响应 | 真实外部签发服务凭据、生产端点、正式 CA 信任关系和获准的生产签发 |
 
