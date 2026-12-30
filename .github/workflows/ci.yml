@@ -184,10 +184,6 @@ jobs:
         # Keep serial execution: several suites share and reset the same DB.
         time cargo test --locked --lib --tests -- --test-threads=1
         python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-rust-tests
-        # Reuse the just-built instrumented integration test; the opt-in
-        # Redis baseline requires a disposable authenticated server.
-        time bash scripts/check_k1_redis_rate_baseline.sh
-        python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-redis-baseline
 
     - name: Record disk usage after coverage tests
       if: always()
@@ -200,7 +196,7 @@ jobs:
       run: |
         set -euo pipefail
         source "$RUNNER_TEMP/keylo-coverage-env.sh"
-        time cargo test --locked --test k1_postgres_security_state -- --ignored --test-threads=1 --nocapture
+        time cargo test --locked --test k1_postgres_security_state --test k1_postgres_appstate_combined --test k1_postgres_appstate_security_dual --test k1_postgres_appstate_oauth_backend -- --ignored --test-threads=1 --nocapture
         python3 .github/scripts/coverage_profile_snapshot.py target "$RUNNER_TEMP/keylo-profile-snapshot.json" after-k1_postgres_security_state
 
     - name: Run K1.2 independent process competition acceptance

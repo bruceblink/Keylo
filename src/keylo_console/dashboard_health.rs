@@ -5,7 +5,7 @@ use super::{
     organization_routes, organization_store,
     routes::{self, RequestId},
 };
-use crate::{handlers::redis_readiness, state::AppState};
+use crate::state::AppState;
 use anyhow::Result;
 use axum::{
     extract::{rejection::PathRejection, Extension, Path, RawQuery, State},
@@ -136,14 +136,6 @@ async fn organization_health<'a>(
     })
 }
 
-async fn cache_state(state: &AppState) -> &'static str {
-    match (&state.config.redis_url, &state.redis_client) {
-        (None, _) => "disabled",
-        (Some(_), Some(client)) if redis_readiness(client).await.is_ok() => "ready",
-        _ => "not_ready",
-    }
-}
-
 fn unavailable(id: &RequestId) -> Response {
     tracing::warn!(request_id = %id.0, "Console health observation unavailable");
     routes::unavailable(id)
@@ -211,12 +203,11 @@ pub(super) async fn platform(
             Err(_) => return unavailable(&id),
         };
     drop(access);
-    let cache = cache_state(&state).await;
     Json(PlatformHealth {
         scope: "platform",
         observed_at,
         database: "ready",
-        cache,
+        cache: "disabled",
         notification_reach,
         webhook_delivery: "unavailable",
     })

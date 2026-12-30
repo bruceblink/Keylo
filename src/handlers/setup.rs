@@ -9,16 +9,10 @@ use crate::models::{
 use crate::state::AppState;
 use axum::extract::State;
 use axum::Json;
-use redis::AsyncCommands;
 use std::time::Duration;
 
 const DATABASE_CONNECTION_RETRY_MESSAGE: &str =
     "Database connection failed. Verify DATABASE_URL and database connectivity, then retry.";
-const REDIS_CONNECTION_RETRY_MESSAGE: &str =
-    "Redis connection failed. Verify Redis host, port, credentials, and readiness, then retry.";
-const REDIS_INVALID_CONFIG_MESSAGE: &str =
-    "Redis configuration is invalid. Verify Redis host, port, credentials, and encryption settings, then retry.";
-const REDIS_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const DATABASE_CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
 const PRODUCTION_GENERATED_JWT_KEYS_MESSAGE: &str =
     "Production requires explicitly configured persistent JWT RSA keys";
@@ -130,78 +124,6 @@ fn migration_status_failure_check(error: &str) -> SetupCheck {
     )
 }
 
-/// Probe configured Redis with a short timeout and keep connection details out of anonymous setup responses.
-async fn redis_check(state: &AppState, required: bool) -> SetupCheck {
-    let configured = state
-        .config
-        .redis_url
-        .as_deref()
-        .is_some_and(|url| !url.trim().is_empty());
-    if !configured {
-        return check(
-            "redis",
-            "Redis",
-            !required,
-            required,
-            if required {
-                "Redis is required in production"
-            } else {
-                "Redis is optional outside production"
-            },
-        );
-    }
-
-    let Some(redis_client) = state.redis_client.as_ref() else {
-        tracing::warn!("Setup Redis check found an invalid configured client");
-        return check(
-            "redis",
-            "Redis",
-            false,
-            required,
-            REDIS_INVALID_CONFIG_MESSAGE,
-        );
-    };
-
-    let probe = tokio::time::timeout(REDIS_PROBE_TIMEOUT, async {
-        let mut connection = redis_client.get_multiplexed_async_connection().await?;
-        connection.ping::<String>().await
-    })
-    .await;
-
-    match probe {
-        Ok(Ok(_)) => check(
-            "redis",
-            "Redis",
-            true,
-            required,
-            "Redis connection succeeded",
-        ),
-        Ok(Err(error)) => {
-            tracing::warn!(diagnostic = %error, "Setup Redis check failed");
-            check(
-                "redis",
-                "Redis",
-                false,
-                required,
-                REDIS_CONNECTION_RETRY_MESSAGE,
-            )
-        }
-        Err(_) => {
-            tracing::warn!(
-                timeout_seconds = REDIS_PROBE_TIMEOUT.as_secs(),
-                "Setup Redis check timed out"
-            );
-            check(
-                "redis",
-                "Redis",
-                false,
-                required,
-                "Redis connection check timed out. Verify Redis readiness and network access, then retry.",
-            )
-        }
-    }
-}
-
 async fn database_pool_from_config(state: &AppState) -> Result<Option<sqlx::PgPool>, String> {
     if let Some(pool) = &state.db {
         return Ok(Some(pool.as_ref().clone()));
@@ -273,7 +195,6 @@ pub async fn setup_status(
     require_setup_enabled(&state)?;
 
     let database_url_ok = !state.config.database_url.trim().is_empty();
-    let redis_required = redis_required_for_setup(&state.config);
     let admin_id_configured = state
         .config
         .admin_client_id
@@ -285,7 +206,6 @@ pub async fn setup_status(
         .as_deref()
         .is_some_and(|value| !value.trim().is_empty());
 
-    let redis_status_check = redis_check(&state, redis_required).await;
     let mut checks = vec![
         check(
             "database_url",
@@ -298,7 +218,6 @@ pub async fn setup_status(
                 "DATABASE_URL is missing"
             },
         ),
-        redis_status_check,
         jwt_keys_check(&state),
         check(
             "admin_client_config",
@@ -370,11 +289,6 @@ pub async fn setup_status(
 /// The response only describes compiled module and dependency boundaries.
 pub async fn platform_mode(State(state): State<AppState>) -> Json<SetupModeManifest> {
     Json(setup_mode_manifest(state.config.mode.mode_manifest()))
-}
-
-/// PostgreSQL OAuth backend does not require Redis for production setup checks.
-fn redis_required_for_setup(config: &crate::config::Config) -> bool {
-    config.is_production() && config.oauth_state_backend != "postgres"
 }
 
 fn normalized_required(field_name: &str, value: Option<String>) -> Result<String, AuthError> {
@@ -556,8 +470,7 @@ pub async fn setup_initialize(
 mod tests {
     use super::{
         database_connection_failure_check, first_non_blank, jwt_keys_check, migration_check,
-        migration_status_failure_check, redis_check, redis_required_for_setup, setup_endpoints,
-        PRODUCTION_GENERATED_JWT_KEYS_MESSAGE, REDIS_INVALID_CONFIG_MESSAGE,
+        migration_status_failure_check, setup_endpoints, PRODUCTION_GENERATED_JWT_KEYS_MESSAGE,
     };
     use crate::{config::Config, state::AppState};
 
@@ -624,50 +537,6 @@ mod tests {
         assert!(!check.required);
         assert!(check.message.contains("run migrations"));
         assert!(!check.message.contains("secret"));
-    }
-
-    #[tokio::test]
-    async fn redis_check_marks_unconfigured_redis_optional_outside_production() {
-        let config = Config {
-            environment: "test".to_string(),
-            redis_url: None,
-            ..Config::default()
-        };
-        let state = AppState::new(config, None).expect("test state should use valid JWT keys");
-
-        let check = redis_check(&state, false).await;
-
-        assert!(check.ok);
-        assert!(!check.required);
-        assert_eq!(check.message, "Redis is optional outside production");
-    }
-
-    #[tokio::test]
-    async fn redis_check_reports_invalid_config_without_exposing_url() {
-        let config = Config {
-            environment: "production".to_string(),
-            redis_url: Some("http://keylo:secret@redis:6379".to_string()),
-            ..Config::default()
-        };
-        let state = AppState::new(config, None).expect("test state should use valid JWT keys");
-
-        let check = redis_check(&state, true).await;
-
-        assert!(!check.ok);
-        assert!(check.required);
-        assert_eq!(check.message, REDIS_INVALID_CONFIG_MESSAGE);
-        assert!(!check.message.contains("secret"));
-    }
-
-    #[test]
-    fn postgres_oauth_backend_does_not_require_redis_for_setup() {
-        let config = Config {
-            environment: "production".to_string(),
-            oauth_state_backend: "postgres".to_string(),
-            redis_url: None,
-            ..Config::default()
-        };
-        assert!(!redis_required_for_setup(&config));
     }
 
     #[test]

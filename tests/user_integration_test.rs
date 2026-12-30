@@ -63,6 +63,7 @@ wwIDAQAB
             admin_client_secret: Some("UserTestAdmin#123".to_string()),
             mfa_secret_key: Some("01234567890123456789012345678901".to_string()),
             environment: "test".to_string(),
+            security_state_namespace: format!("user-test-{}", uuid::Uuid::new_v4().simple()),
             ..Default::default()
         }
     }

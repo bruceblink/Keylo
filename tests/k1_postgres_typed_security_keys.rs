@@ -1,7 +1,6 @@
 //! 该文件使用真实 PostgreSQL 17 验收 typed security-state key 调用前校验。
 //! 测试默认忽略，只有设置 `TEST_DATABASE_URL` 并启动隔离数据库时才执行；
-//! 本切片持久化 OAuth、rate 和 lock typed digest metadata；AppState、Redis
-//! 和 local 路径仍保持未切换状态。
+//! 验证 OAuth、rate 和 lock 的版本化摘要元数据。
 
 use chrono::{TimeZone, Utc};
 use keylo::db::{

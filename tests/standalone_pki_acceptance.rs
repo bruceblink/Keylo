@@ -22,8 +22,6 @@ fn pki_config(database_url: &str, suffix: &str) -> Config {
         environment: "test".to_owned(),
         database_url: database_url.to_owned(),
         mode: KeyloMode::parse("standalone-pki"),
-        oauth_state_backend: "postgres".to_owned(),
-        security_state_backend: "postgres".to_owned(),
         enable_setup_wizard: false,
         enable_super_admin_bootstrap: true,
         super_admin_username: Some(username.clone()),
@@ -380,8 +378,6 @@ fn start_pki_without_database(
         .env("SERVER_ADDR", "127.0.0.1")
         .env("SERVER_PORT", port.to_string())
         .env("ALLOW_IN_MEMORY_FALLBACK", "true")
-        .env("OAUTH_STATE_BACKEND", "local")
-        .env("SECURITY_STATE_BACKEND", "local")
         .env("JWT_ISSUER", "standalone-pki-test")
         .env("JWT_KEY_ID", &config.run_id)
         .env(

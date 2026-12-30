@@ -162,7 +162,7 @@ Keylo 3.0.0
 
 ### 原 RC1 计划（历史范围，未发布）
 
-以下记录为原冻结范围，不能作为当前源码的发布或生产部署授权。历史说明见 [v3.0.0-rc.1 升级与验收说明](docs/operations/UPGRADE_3_0_0_RC_1.md)。
+以下记录为原冻结范围，不能作为当前源码的发布或生产部署授权。历史说明见 [v3.0.0-rc.1 升级与验收说明](https://github.com/bruceblink/Keylo/blob/v3.0.0/docs/operations/UPGRADE_3_0_0_RC_1.md)。
 
 #### 安全与修复
 
@@ -200,7 +200,7 @@ Keylo 3.0.0
 - 新增托管密码重置、邮箱验证页面及 OIDC 登录恢复入口，改善登录重试。
 - 加固 MFA enrollment、JWT 密钥轮换与恢复、组织委派授权、Redis 限流、OAuth state、认证日志脱敏及账户恢复。
 - 更新 Rust 安全依赖与 SQLx 0.9，使用 Debian Trixie 构建和 linux/amd64 scratch 运行镜像，生产 Compose 首启与重启回归。
-- 升级包含新的 MFA enrollment_version SQLx 迁移；原有迁移历史保留。部署前须备份并演练恢复，见 [升级手册](docs/operations/UPGRADE_2_2_0.md)。
+- 升级包含新的 MFA enrollment_version SQLx 迁移；原有迁移历史保留。部署前须备份并演练恢复，见 [升级手册](https://github.com/bruceblink/Keylo/blob/v3.0.0/docs/operations/UPGRADE_2_2_0.md)。
 - 历史 [Release 工作流](https://github.com/bruceblink/Keylo/actions/runs/48680084010) 已成功；原 Release 日志与 2026-12-13 GHCR OCI 清单独立 SHA-256 校验一致：`sha256:ba38a7b32b2dd3575e8f9ab0f977088071a6ab29b8499362bc0b7f8b97f84b9b`（linux/amd64）。当时没有 Cosign 签名步骤，Git Tag 为未签名附注标签。不可将历史版本标记为符合新签名门禁。
 
 ## [2.1.2] - 2026-09-22

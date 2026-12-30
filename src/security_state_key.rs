@@ -1,7 +1,7 @@
 //! 安全状态存储键的版本化编码器。
 //!
 //! 此模块只负责把已由入口验证的命名空间和逻辑键编码为固定摘要。
-//! 它不访问 Redis、PostgreSQL 或 `AppState`，也不改变现有运行路径。
+//! 它不访问 PostgreSQL 或 `AppState`。
 
 use sha2::{Digest, Sha256};
 

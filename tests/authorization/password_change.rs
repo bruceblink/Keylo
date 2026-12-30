@@ -65,7 +65,6 @@ impl TestContext {
             jwt_public_key_pem: JWT_KEYS.1.clone(),
             jwt_keys_generated: false,
             environment: "test".to_string(),
-            redis_url: None,
             enable_setup_wizard: false,
             enable_super_admin_bootstrap: true,
             super_admin_username: Some(human_admin_username.clone()),

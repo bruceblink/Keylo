@@ -440,7 +440,7 @@ pub(crate) async fn check_mfa_lock_recovery(fixture: &SessionFixture) -> Result<
          failure_expires_at = created_at + INTERVAL '1 microsecond'
          WHERE key_namespace = $1 AND key_logical_key = $2 AND locked_until > NOW()",
     )
-    .bind(&fixture.config.redis_key_prefix)
+    .bind(&fixture.config.security_state_namespace)
     .bind(factor_key)
     .execute(&fixture.admin)
     .await

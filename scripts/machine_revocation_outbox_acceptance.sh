@@ -42,8 +42,6 @@ trap 'exit 143' TERM
 umask 077
 export KEYLO_TEST_REVOCATION_PASSWORD_FILE="$TMP_ROOT/postgres-password"
 openssl rand -hex 32 > "$KEYLO_TEST_REVOCATION_PASSWORD_FILE"
-export KEYLO_TEST_REVOCATION_REDIS_PORT
-KEYLO_TEST_REVOCATION_REDIS_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
 compose config --quiet
 STARTED=1
 compose up -d --wait --wait-timeout 90
@@ -55,11 +53,8 @@ binding="$(compose port postgres 5432)"
 db_port="${BASH_REMATCH[1]}"
 password="$(<"$KEYLO_TEST_REVOCATION_PASSWORD_FILE")"
 export TEST_DATABASE_URL="postgres://postgres:$password@127.0.0.1:$db_port/keylo_revocation"
-export REDIS_URL="redis://127.0.0.1:$KEYLO_TEST_REVOCATION_REDIS_PORT/"
-export TEST_REDIS_CONTAINER_ID="$(compose ps -q redis)"
-export TEST_REDIS_COMPOSE_PROJECT="$PROJECT"
 unset password
-printf '[INFO] PostgreSQL port %s, Redis port %s.\n' "$db_port" "$KEYLO_TEST_REVOCATION_REDIS_PORT"
+printf '[INFO] PostgreSQL port %s.\n' "$db_port"
 cd "$ROOT"
 cargo test --locked --test machine_main_process_acceptance \
     revocation_outbox_cases:: \

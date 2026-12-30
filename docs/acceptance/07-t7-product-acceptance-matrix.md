@@ -59,7 +59,7 @@ T7 的身份、证书、授权和调度持久状态以 PostgreSQL 17 作为唯�
 | PostgreSQL | 保持当前启动设置 | 保持当前启动设置 | 保持当前启动设置 | 必须配置且可连接。就绪检查验证实际连接。显式内存 fallback 不算通过。 |
 | scheduler、entitlement、quota | 保持当前模块状态 | 保持当前模块状态 | 保持当前模块状态 | 关闭 SaaS 模块。PKI 状态仍写入 PostgreSQL。 |
 | SMTP / Mailpit | 只用于需要邮件的验收流程 | 同左 | 同左 | 只用于需要邮件的认证或通知流程 |
-| Redis 8 | 只用于已选的 Redis 路径 | 同左 | 同左 | 只用于已选的事件路径。无需为模式启动自动增加 Redis 依赖。 |
+| 机器撤销重放 | 使用 PostgreSQL | 同左 | 同左 | 启用机器监听或可信代理时使用 PostgreSQL |
 | `ThirdPartyUserImport` | 允许 | 禁止 | 允许 | 禁止 |
 | `private-ca-certificate-renewal`、`private-ca-crl-refresh` | 保持当前未接入状态 | 保持当前未接入状态 | 保持当前未接入状态 | 第一切片不启动。后台任务接线另行验收。 |
 | 签发服务与签名程序 | 按当前行为 | 按当前行为 | 按当前行为 | 不要求每个部署启用本地签名程序。测试分开覆盖 synthetic metadata、临时 OpenSSL 测试签名进程和外部签发服务。 |
@@ -82,7 +82,7 @@ T7 的身份、证书、授权和调度持久状态以 PostgreSQL 17 作为唯�
 
 - 每个模式使用单个 Keylo 进程连接隔离 PostgreSQL 17。记录启动、readiness、模式路由和当前许可任务。
 - 双实例验收启动两个真实 Keylo 进程，并让两者连接同一个真实隔离 PostgreSQL 17。检查并发写入、同一请求重复提交、租户范围和现有任务领取结果。
-- Redis stream 测试单独记录跨实例事件消费和恢复情况。PostgreSQL 故障切换另行验收。
+- 机器撤销测试单独记录 PostgreSQL 发布、各实例重放和失败恢复。PostgreSQL 故障切换另行验收。
 - PostgreSQL HA、节点切换和生产恢复指标需要对应的多节点环境和运行结果。
 
 ### 3.2 故障与恢复矩阵
@@ -90,7 +90,7 @@ T7 的身份、证书、授权和调度持久状态以 PostgreSQL 17 作为唯�
 | 场景 | 目标结果 |
 | --- | --- |
 | PostgreSQL 暂停或不可连接 | readiness 返回不可用。数据库恢复后 readiness 返回可用。 |
-| Redis 中断，且所选路径使用 Redis | 消费者按当前重连行为恢复。记录两个进程各自处理的事件和清理结果。 |
+| 机器撤销发布事务失败 | outbox 保持待发布，恢复后发布并由各实例重放。检查撤销连接关闭及其他连接不受影响。 |
 | 签名进程 socket 或签发服务不可用 | 记录稳定错误和重试分类。失败操作不产生不完整签发记录。 |
 | 证书或 CRL 输入被拒绝 | 检查 order、issued、revocation 和 audit 记录的实际状态。 |
 | 备份、恢复、升级或回滚 | 使用合成数据检查恢复后的 schema、记录、权限和迁移结果。记录运行时间和数据范围。 |
@@ -116,7 +116,7 @@ T7 的身份、证书、授权和调度持久状态以 PostgreSQL 17 作为唯�
 
 1. 扩展现有模式测试，覆盖 Standalone PKI 的解析、模块清单、启动依赖、禁用路由和任务拒绝。
 2. 对四种模式分别运行单进程 PostgreSQL 17 验收。对共享状态流程运行两个真实 Keylo 进程，并让两者连接同一 PostgreSQL 17 实例。
-3. 运行私有 CA HTTP、签发服务、TLS、备份和恢复的定向测试。Redis 8 只用于已选定的事件路径。
+3. 运行私有 CA HTTP、签发服务、TLS、备份和恢复的定向测试。
 4. 完成真实浏览器、Go/Rust/Java 客户端和两套运行环境验收。发布证据单独引用远端结果。
 5. 记录模式、依赖版本、端口、命令、退出码、数据库结果和清理结果。
 
@@ -153,14 +153,13 @@ cargo test --locked --test backup_restore_acceptance -- --ignored --nocapture
 cargo test --locked --test upgrade_rollback_rehearsal -- --ignored --nocapture
 ```
 
-多实例撤销事件测试需单独提供隔离 Redis 8。
+机器撤销测试使用专属 PostgreSQL Compose 服务和 OpenSSL。脚本负责创建和清理测试资源。
 
 ```sh
-REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_revocation_redis_fault_matrix -- --ignored --nocapture
-REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_revocation_stream_multi_instance_matrix -- --ignored --nocapture
+scripts/machine_revocation_outbox_acceptance.sh
 ```
 
-执行前把尖括号中的端口替换为空闲端口。现有 Redis Stream 测试覆盖消费者之间的事件传播。真实双 Keylo 进程 HTTP 验收使用[验收脚本](../../scripts/t7_dual_process_acceptance.sh)和[集成测试](../../tests/t7_dual_process_acceptance.rs)，当前结果见第 7.1 节。
+测试覆盖发布失败回滚、迟提交顺序、独立消费者恢复和双进程 TLS 连接关闭。真实双 Keylo 进程 HTTP 验收使用[验收脚本](../../scripts/t7_dual_process_acceptance.sh)和[集成测试](../../tests/t7_dual_process_acceptance.rs)，历史结果见第 7.1 节。
 
 ## 6. 候选回滚边界
 
@@ -193,7 +192,7 @@ REDIS_URL=redis://127.0.0.1:<isolated-port> cargo test --locked --test machine_r
 - 干净提交 `c3be8b7cd924cbaf66553d58aa5eee7bd5aaad8c` 的本机 Buildx 成功导出 Linux ARM64 OCI。OCI 索引为 `sha256:949e9162c361aae19f6f641714921b0eb7c7bc259e6e20788bfd596f5d5aae9d`，镜像 manifest 为 `sha256:f73eb22bef152531f66ba4a884bd374b8a64564ba6347adb600a45e95d1e8ac2`。已核对 blobs 的 SHA-256，并确认 SPDX SBOM 和 SLSA provenance 的 subject 均指向该 manifest；临时归档已清理。该本机 OCI 没有 Cosign 签名或远端 Release 结果。
 - 同一提交的 `--platform linux/amd64` 本机尝试在 Dockerfile `rustc --version` 预检处因 QEMU signal 11 退出，应用编译没有开始。未更改 Docker 工具链，也未绕过版本检查。Linux AMD64 仍缺本机原生构建和验收证据。
 - 在 `e9e3458` 候选上，本机 backup/restore、release migration 和 upgrade rollback 验收各为 1/1。[备份恢复](../../tests/backup_restore_acceptance.rs)、[release migration](../../tests/release_migration_rehearsal.rs)和[升级回滚](../../tests/upgrade_rollback_rehearsal.rs)测试均使用合成数据；这些结果不构成生产 HA 或恢复时间承诺。
-- Redis 8.12.2 故障处理验收和双 consumer 事件传播验收各为 1/1。对应测试为[Redis 故障矩阵](../../tests/machine_revocation_redis_fault_matrix.rs)和[多实例事件矩阵](../../tests/machine_revocation_stream_multi_instance_matrix.rs)。它们验证本机隔离服务行为，不证明生产多节点 HA。
+- 当时的 Redis 8.12.2 故障处理验收和双 consumer 事件传播验收各为 1/1。对应测试见[历史 Redis 故障矩阵](https://github.com/bruceblink/Keylo/blob/17b2c82a3b6d65f85374f020ed32e21a8c5bf6bd/tests/machine_revocation_redis_fault_matrix.rs)和[历史多实例事件矩阵](https://github.com/bruceblink/Keylo/blob/17b2c82a3b6d65f85374f020ed32e21a8c5bf6bd/tests/machine_revocation_stream_multi_instance_matrix.rs)。它们验证当时的本机隔离服务行为，不证明当前实现或生产多节点 HA。
 - 提交 `ecf2f35` 的 60.05 秒只读负载记录中，`/readyz` 和 mode endpoint 各有 360 次 HTTP 200。`/readyz` 的 p95、p99、最大值分别为 65.025、66.546、80.043 ms；mode endpoint 分别为 63.115、63.828、64.669 ms。该测量只用于本机诊断，不是生产阈值或 SLA。
 
 ### 7.4 未覆盖的验收范围
@@ -479,6 +478,8 @@ workspace 测试退出码为 0。PostgreSQL、SMTP 和 Mailpit API 分别使用�
 提交 [`05458fe780674e1169241af53d1d47b75c2417bc`](https://github.com/bruceblink/Keylo/commit/05458fe780674e1169241af53d1d47b75c2417bc) 在机器证书绑定进入终态的数据库事务中记录撤销事件。发布器将事件写入 Redis。各实例消费事件并关闭对应的空闲 TLS 连接。隔离树 `e1f627b` 的 `cargo fmt --all -- --check`、`cargo check --locked --workspace --all-targets`、`cargo clippy --locked --workspace --all-targets -- -D warnings` 和 `cargo build --locked` 均通过。`scripts/machine_revocation_outbox_acceptance.sh` 通过 2/2，使用 PostgreSQL 17.12 端口 `50695`、Redis 端口 `50693`，清理通过。测试覆盖 Redis 断连恢复、XADD 成功但数据库确认失败后的同序号重发、同一证书的双应用权限隔离，以及两个进程关闭空闲 TLS 连接。
 
 Redis 必须持久保存已确认的 stream。Redis 丢失已确认数据时需恢复 stream 或重新发布数据库记录。故障期间的传播时间没有固定上界。两项提交的本机证据不能替代跨主机和生产环境验收。
+
+以上记录对应当时的 Redis 实现。当前实现使用 PostgreSQL 发布事务和独立重放序列。旧记录不证明当前候选版本已通过验收。运行 `scripts/machine_revocation_outbox_acceptance.sh` 可检查双进程传播、发布失败恢复、事务回滚、迟提交顺序和消费者重启。跨主机传播与生产恢复仍需单独验证。
 
 **候选 `39460c6` 补充专项。** 在隔离归档和独立构建目录中，13 个 CRL、续期和可信代理测试目标共通过 39/39，包含显式执行的 24 项 ignored 测试和 15 项普通测试。PostgreSQL 17.12 使用端口 `63043`。`scripts/private_acme_http_acceptance.sh` 的 ACME/CRL 回归通过 13/13。测试资源清理通过。原 workspace 测试的 299 项 ignored 仍保持原统计，专项结果仅覆盖实际执行的项目。日志分别保存在本机 `/tmp/keylo-trust-special-412a58a0dd0e.log` 和 `/tmp/keylo-acme-crl-special-054dfc2c4579.log`。
 

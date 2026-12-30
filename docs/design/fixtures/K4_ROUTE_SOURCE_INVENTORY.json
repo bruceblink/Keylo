@@ -690,32 +690,32 @@
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2049,
+      "line_number": 1877,
       "declaration_text": ".route(\"/v1/auth/oauth/login/{provider}\", get(oauth_login))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2050,
+      "line_number": 1878,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2359,
+      "line_number": 2186,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2363,
+      "line_number": 2190,
       "declaration_text": ".route(\"/api/oauth/accounts\", get(get_user_oauth_accounts_handler))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2364,
+      "line_number": 2191,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2394,
+      "line_number": 2221,
       "declaration_text": ".route(\"/v1/auth/token\", post(crate::handlers::auth_token))"
     },
     {
@@ -1495,37 +1495,37 @@
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 336,
+      "line_number": 293,
       "declaration_text": ".route(\"/healthz\", get(healthz))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 337,
+      "line_number": 294,
       "declaration_text": ".route(\"/metrics\", get(metrics))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 338,
+      "line_number": 295,
       "declaration_text": ".route(\"/readyz\", get(readyz))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 339,
+      "line_number": 296,
       "declaration_text": ".route(\"/favicon.ico\", get(favicon))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 340,
+      "line_number": 297,
       "declaration_text": ".route(\"/\", get(index));"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 352,
+      "line_number": 309,
       "declaration_text": ".route(\"/protected\", get(protected))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 396,
+      "line_number": 353,
       "declaration_text": ".route(\"/protected\", get(protected))"
     },
     {

@@ -1,7 +1,7 @@
 //! K1.3 AppState PostgreSQL OAuth backend 验收。
 //!
 //! 该文件通过两个独立 HTTP Router 复用同一个 PostgreSQL 数据库，验证 OAuth
-//! transaction 不依赖进程内 map。测试使用真实 PostgreSQL 17，不连接 Redis。
+//! transaction 不依赖进程内 map。测试使用真实 PostgreSQL 17。
 
 use axum_test::TestServer;
 use keylo::{config::Config, db, startup};
@@ -46,9 +46,6 @@ fn postgres_config(database_url: &str) -> Config {
         jwt_keys_generated: false,
         database_url: database_url.to_owned(),
         environment: "test".to_owned(),
-        redis_url: None,
-        oauth_state_backend: "postgres".to_owned(),
-        security_state_backend: "local".to_owned(),
         mail_provider: "disabled".to_owned(),
         enable_setup_wizard: false,
         enable_super_admin_bootstrap: false,
@@ -171,14 +168,17 @@ async fn appstate_postgres_oauth_transaction_is_shared_between_router_instances(
     pool.close().await;
 }
 
-#[test]
-fn postgres_oauth_backend_requires_database_pool_without_local_fallback() {
-    let config = postgres_config("postgres://unused");
-    let error = match keylo::state::AppState::new(config, None) {
-        Ok(_) => panic!("PostgreSQL OAuth backend must require a database pool"),
-        Err(error) => error,
-    };
-    assert!(error
-        .to_string()
-        .contains("OAUTH_STATE_BACKEND=postgres requires a database pool"));
+#[tokio::test]
+async fn database_free_state_without_explicit_fallback_denies_security_operations() {
+    let mut config = postgres_config("postgres://unused");
+    config.allow_in_memory_fallback = false;
+    let state = keylo::state::AppState::new(config, None).expect("initialize diagnostic state");
+    assert_eq!(
+        state.is_login_locked("synthetic-principal").await,
+        Err(keylo::state::LoginLockoutError::Unavailable)
+    );
+    assert_eq!(
+        state.auth_rate_decision("synthetic-principal", 60, 1).await,
+        db::RateDecision::Unavailable
+    );
 }

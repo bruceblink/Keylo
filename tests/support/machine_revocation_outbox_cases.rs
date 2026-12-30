@@ -1,6 +1,5 @@
 //! Exercise durable publication through two real Keylo machine listeners.
-//! The dedicated Compose Redis service is stopped and restarted during the
-//! test. Both established TLS clients remain idle after the binding is revoked.
+//! Both established TLS clients remain idle after the binding is revoked.
 
 use super::*;
 use std::io::Read;
@@ -9,7 +8,6 @@ use tokio_rustls::client::TlsStream as ClientTlsStream;
 
 fn start_listener(
     database_url: &str,
-    redis_url: &str,
     server_certificate: &Path,
     server_key: &Path,
     ca: &Path,
@@ -21,7 +19,6 @@ fn start_listener(
         Command::new(env!("CARGO_BIN_EXE_keylo"))
             .current_dir(&directory)
             .env("DATABASE_URL", database_url)
-            .env("REDIS_URL", redis_url)
             .env("RUN_DATABASE_MIGRATIONS", "true")
             .env("ENVIRONMENT", "test")
             .env("SERVER_ADDR", "127.0.0.1")
@@ -31,8 +28,6 @@ fn start_listener(
                 format!("http://127.0.0.1:{public_port}"),
             )
             .env("ALLOW_INSECURE_INTERNAL_HTTP", "true")
-            .env("OAUTH_STATE_BACKEND", "postgres")
-            .env("SECURITY_STATE_BACKEND", "postgres")
             .env("ALLOW_IN_MEMORY_FALLBACK", "false")
             .env("ENABLE_SETUP_WIZARD", "false")
             .env("MAIL_PROVIDER", "disabled")
@@ -169,27 +164,6 @@ async fn assert_closed(stream: &mut ClientTlsStream<TcpStream>) {
     );
 }
 
-fn redis_control(action: &str) {
-    let id = std::env::var("TEST_REDIS_CONTAINER_ID").expect("dedicated Redis container ID");
-    let project = std::env::var("TEST_REDIS_COMPOSE_PROJECT").expect("dedicated Compose project");
-    assert!(project.starts_with("keylo-revocation-outbox-"));
-    let labels = Command::new("docker")
-        .args(["inspect", "--format",
-            "{{ index .Config.Labels \"com.docker.compose.project\" }}|{{ index .Config.Labels \"com.docker.compose.service\" }}", &id])
-        .output().expect("inspect dedicated Redis");
-    assert!(labels.status.success());
-    assert_eq!(
-        String::from_utf8(labels.stdout).unwrap().trim(),
-        format!("{project}|redis")
-    );
-    assert!(Command::new("docker")
-        .args([action, &id])
-        .stdout(Stdio::null())
-        .status()
-        .expect("control dedicated Redis")
-        .success());
-}
-
 async fn assert_rollback_has_no_event(pool: &PgPool, binding_id: &str) {
     let mut transaction = pool.begin().await.unwrap();
     db::set_global_scope(&mut transaction).await.unwrap();
@@ -298,11 +272,34 @@ async fn assert_application_scope(
     assert_eq!(count, 0, "application denial is not certificate revocation");
 }
 
+/// Reject publication in PostgreSQL until the test removes the failure.
+async fn reject_publication(pool: &PgPool) {
+    sqlx::raw_sql(
+        "CREATE FUNCTION test_reject_machine_publication() RETURNS trigger
+         LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test_publication_failure'; END $$;
+         CREATE TRIGGER test_reject_machine_publication
+         BEFORE INSERT ON machine_revocation_stream
+         FOR EACH ROW EXECUTE FUNCTION test_reject_machine_publication();",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn allow_publication(pool: &PgPool) {
+    sqlx::raw_sql(
+        "DROP TRIGGER test_reject_machine_publication ON machine_revocation_stream;
+         DROP FUNCTION test_reject_machine_publication();",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
-#[ignore = "requires the dedicated PostgreSQL/Redis Compose acceptance service"]
-async fn committed_revocation_recovers_after_redis_restart_and_closes_idle_tls() {
+#[ignore = "requires dedicated PostgreSQL and OpenSSL; use scripts/machine_revocation_outbox_acceptance.sh"]
+async fn committed_revocation_recovers_after_publication_failure_and_closes_idle_tls() {
     let database_url = database_fixture_url();
-    let redis_url = std::env::var("REDIS_URL").expect("dedicated Redis URL");
     let pool = db::init_db_pool(&database_url)
         .await
         .expect("connect PostgreSQL");
@@ -332,14 +329,10 @@ async fn committed_revocation_recovers_after_redis_restart_and_closes_idle_tls()
         .await
         .expect("lookup binding")
         .expect("active binding");
-
-    // A rolled-back status change must not leave a publishable event.
     assert_rollback_has_no_event(&pool, &binding.id).await;
-
     let [public_a, port_a, public_b, port_b] = reserve_listener_ports();
     let mut process_a = start_listener(
         &database_url,
-        &redis_url,
         &server_cert,
         &server_key,
         &ca,
@@ -348,7 +341,6 @@ async fn committed_revocation_recovers_after_redis_restart_and_closes_idle_tls()
     );
     let mut process_b = start_listener(
         &database_url,
-        &redis_url,
         &server_cert,
         &server_key,
         &ca,
@@ -368,8 +360,7 @@ async fn committed_revocation_recovers_after_redis_restart_and_closes_idle_tls()
     probe(&mut b, &org, &app).await;
     probe(&mut other, &other_org, &other_app).await;
     assert_application_scope(&pool, &binding.id, &constraint, &org, &app, &mut a, &mut b).await;
-
-    redis_control("stop");
+    reject_publication(&pool).await;
     assert!(
         db::revoke_machine_certificate_binding(&pool, &binding.id, Some("outbox acceptance"))
             .await
@@ -380,42 +371,26 @@ async fn committed_revocation_recovers_after_redis_restart_and_closes_idle_tls()
             .await
             .unwrap()
     );
-    sleep(Duration::from_secs(3)).await;
-    let pending: (i64, Option<chrono::NaiveDateTime>) = sqlx::query_as(
-        "SELECT id, published_at FROM machine_revocation_outbox WHERE binding_id = $1",
+    sleep(Duration::from_secs(2)).await;
+    let pending: bool = sqlx::query_scalar(
+        "SELECT published_at IS NULL FROM machine_revocation_outbox WHERE binding_id = $1",
     )
     .bind(&binding.id)
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert!(
-        pending.1.is_none(),
-        "Redis outage must leave the event pending"
-    );
-    redis_control("start");
-
-    let epoch = wait_published(&pool, &binding.id).await;
-    assert_eq!(epoch, pending.0 as u64);
+    assert!(pending, "failed publication must leave the outbox pending");
+    allow_publication(&pool).await;
+    wait_published(&pool, &binding.id).await;
     let ((), ()) = tokio::join!(assert_closed(&mut a), assert_closed(&mut b));
-
-    // Replaying a lost-ack duplicate keeps the same epoch and does not close
-    // an unrelated connection.
-    let client = redis::Client::open(redis_url).unwrap();
-    let event =
-        keylo::machine_connection_runtime::MachineRevocationEvent::new(fingerprint, epoch).unwrap();
-    keylo::machine_revocation_stream::append(&client, &event)
-        .await
-        .unwrap();
-    sleep(Duration::from_secs(2)).await;
     probe(&mut other, &other_org, &other_app).await;
 }
 
 #[tokio::test]
-#[ignore = "requires the dedicated PostgreSQL/Redis Compose acceptance service"]
-async fn publication_retries_the_same_epoch_after_database_acknowledgement_failure() {
+#[ignore = "requires dedicated PostgreSQL and OpenSSL; use scripts/machine_revocation_outbox_acceptance.sh"]
+async fn failed_publication_rolls_back_stream_and_acknowledgement() {
     let pool = db::init_db_pool(&database_fixture_url()).await.unwrap();
     db::run_migrations(&pool).await.unwrap();
-    let redis = redis::Client::open(std::env::var("REDIS_URL").unwrap()).unwrap();
     let fixture = CertificateFixture::new();
     let (ca, ca_key) = fixture.ca();
     let (certificate, _) = fixture.leaf(
@@ -436,51 +411,46 @@ async fn publication_retries_the_same_epoch_after_database_acknowledgement_failu
             .await
             .unwrap()
     );
-
-    // Redis accepts the append, then PostgreSQL rejects the acknowledgement.
+    // Fail after inserting the stream row, when acknowledging the outbox.
     sqlx::raw_sql(
-        "CREATE FUNCTION test_reject_machine_revocation_ack() RETURNS trigger
+        "CREATE FUNCTION test_reject_machine_ack() RETURNS trigger
          LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test_ack_failure'; END $$;
-         CREATE TRIGGER test_reject_machine_revocation_ack
-         BEFORE UPDATE OF published_at ON machine_revocation_outbox
-         FOR EACH ROW EXECUTE FUNCTION test_reject_machine_revocation_ack();",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    assert!(keylo::machine_revocation_outbox::publish_one(&pool, &redis)
+         CREATE TRIGGER test_reject_machine_ack BEFORE UPDATE OF published_at ON machine_revocation_outbox
+         FOR EACH ROW EXECUTE FUNCTION test_reject_machine_ack();",
+    ).execute(&pool).await.unwrap();
+    assert!(keylo::machine_revocation_outbox::publish_one(&pool)
         .await
         .is_err());
-    sqlx::raw_sql(
-        "DROP TRIGGER test_reject_machine_revocation_ack ON machine_revocation_outbox;
-         DROP FUNCTION test_reject_machine_revocation_ack();",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    assert!(keylo::machine_revocation_outbox::publish_one(&pool, &redis)
-        .await
-        .unwrap());
-    let page = keylo::machine_revocation_stream::read_after(
-        &redis,
-        keylo::machine_revocation_stream::INITIAL_CURSOR,
-        64,
-    )
-    .await
-    .unwrap();
-    let events: Vec<_> = page
-        .events()
-        .iter()
-        .filter(|event| event.certificate_sha256() == fingerprint)
-        .collect();
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[0].epoch(), events[1].epoch());
-    let published: bool = sqlx::query_scalar(
-        "SELECT published_at IS NOT NULL FROM machine_revocation_outbox WHERE binding_id = $1",
+    let (pending, count): (bool, i64) = sqlx::query_as(
+        "SELECT published_at IS NULL, (SELECT count(*) FROM machine_revocation_stream s
+          WHERE s.outbox_id = o.id) FROM machine_revocation_outbox o WHERE binding_id = $1",
     )
     .bind(&binding.id)
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert!(published);
+    assert!(pending);
+    assert_eq!(count, 0);
+    sqlx::raw_sql(
+        "DROP TRIGGER test_reject_machine_ack ON machine_revocation_outbox;
+         DROP FUNCTION test_reject_machine_ack();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(keylo::machine_revocation_outbox::publish_one(&pool)
+        .await
+        .unwrap());
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM machine_revocation_stream s JOIN machine_revocation_outbox o
+         ON o.id = s.outbox_id WHERE o.binding_id = $1",
+    )
+    .bind(&binding.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
 }
+
+#[path = "machine_revocation_replay_cases.rs"]
+mod replay_cases;

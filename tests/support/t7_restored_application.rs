@@ -52,8 +52,6 @@ impl Application {
             .env("ALLOW_IN_MEMORY_FALLBACK", "false")
             .env("ENABLE_SETUP_WIZARD", "false")
             .env("ENABLE_SUPER_ADMIN_BOOTSTRAP", "false")
-            .env("OAUTH_STATE_BACKEND", "postgres")
-            .env("SECURITY_STATE_BACKEND", "postgres")
             .env("MAIL_PROVIDER", "disabled")
             .env("MFA_SECRET_KEY", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
             .env("JWT_KEY_ID", "t7-restored-application")

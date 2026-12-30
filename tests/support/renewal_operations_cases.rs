@@ -26,9 +26,6 @@ async fn start_http(database_url: &str) -> Result<(HttpServer, String, String, S
     let config = Config {
         environment: "test".into(),
         database_url: database_url.into(),
-        redis_url: None,
-        oauth_state_backend: "postgres".into(),
-        security_state_backend: "postgres".into(),
         enable_setup_wizard: false,
         enable_super_admin_bootstrap: true,
         super_admin_username: Some(username.clone()),

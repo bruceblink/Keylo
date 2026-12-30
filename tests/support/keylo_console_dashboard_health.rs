@@ -1,4 +1,4 @@
-//! Real PostgreSQL and Redis observations through the product router.
+//! PostgreSQL observations and disabled cache status through the product router.
 
 use super::{app, business::BusinessFixture, config, fixture, http};
 use anyhow::{ensure, Context, Result};
@@ -261,9 +261,7 @@ async fn database_timeout(
 /// Reuse one signing key across the test routers so the same session is valid.
 async fn probe_dependencies(f: &BusinessFixture, runtime: &PgPool) -> Result<()> {
     let settings = config::configuration(&Uuid::new_v4().to_string(), http::ORIGIN)?;
-    let mut redis_settings = settings.clone();
-    redis_settings.redis_url = Some("redis://127.0.0.1:1/".into());
-    let router = app(redis_settings, runtime)?;
+    let router = app(settings.clone(), runtime)?;
     // Log in to this signing key using a synthetic platform administrator.
     let username = format!("health-{}", Uuid::new_v4().simple());
     let password = format!("Aa1!{}", Uuid::new_v4().simple());
@@ -290,43 +288,11 @@ async fn probe_dependencies(f: &BusinessFixture, runtime: &PgPool) -> Result<()>
     let response = browser.get(&router, PLATFORM_PATH).await?;
     http::expect(&response, 200, None)?;
     ensure!(
-        response.body["cache"] == "not_ready",
-        "unreachable Redis reported ready"
+        response.body["cache"] == "disabled",
+        "cache must report disabled"
     );
     database_timeout(f, runtime, settings.clone(), &browser).await?;
 
-    if let Some(url) = std::env::var_os("TEST_REDIS_URL") {
-        let url = url
-            .into_string()
-            .map_err(|_| anyhow::anyhow!("invalid TEST_REDIS_URL"))?;
-        let parsed =
-            url::Url::parse(&url).map_err(|_| anyhow::anyhow!("invalid TEST_REDIS_URL"))?;
-        let loopback = parsed.host_str().is_some_and(|host| {
-            host.trim_matches(['[', ']'])
-                .parse::<std::net::IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback())
-        });
-        ensure!(
-            parsed.scheme() == "redis"
-                && loopback
-                && parsed.port().is_some()
-                && parsed.username().is_empty()
-                && parsed.password().is_none()
-                && matches!(parsed.path(), "" | "/")
-                && parsed.query().is_none()
-                && parsed.fragment().is_none(),
-            "TEST_REDIS_URL must be a local Redis address without credentials or options"
-        );
-        let mut settings = settings;
-        settings.redis_url = Some(url);
-        let ready = app(settings, runtime)?;
-        let response = browser.get(&ready, PLATFORM_PATH).await?;
-        http::expect(&response, 200, None)?;
-        ensure!(
-            response.body["cache"] == "ready",
-            "local Redis did not report ready"
-        );
-    }
     Ok(())
 }
 

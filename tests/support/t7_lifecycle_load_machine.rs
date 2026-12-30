@@ -50,18 +50,15 @@ impl Service {
         self.0.id()
     }
 
-    pub fn start(database: &str, redis: &str, ca: &CaFixture, port: u16) -> Result<Self> {
+    pub fn start(database: &str, ca: &CaFixture, port: u16) -> Result<Self> {
         let child = Command::new(env!("CARGO_BIN_EXE_keylo"))
             .env("DATABASE_URL", database)
-            .env("REDIS_URL", redis)
             .env("RUN_DATABASE_MIGRATIONS", "true")
             .env("ENVIRONMENT", "test")
             .env("SERVER_ADDR", "127.0.0.1")
             .env("SERVER_PORT", port.to_string())
             .env("OIDC_PUBLIC_ISSUER", format!("http://127.0.0.1:{port}"))
             .env("ALLOW_INSECURE_INTERNAL_HTTP", "true")
-            .env("OAUTH_STATE_BACKEND", "postgres")
-            .env("SECURITY_STATE_BACKEND", "postgres")
             .env("ALLOW_IN_MEMORY_FALLBACK", "false")
             .env("ENABLE_SETUP_WIZARD", "false")
             .env("MAIL_PROVIDER", "disabled")

@@ -94,9 +94,7 @@ pub enum LoginRecheckDecision {
 
 /// PostgreSQL-backed security-state operations.
 ///
-/// This adapter is intentionally separate from AppState while the fixed-vector
-/// and failure-injection acceptance is running. Existing Redis entry points
-/// remain authoritative until a later切换 PR is accepted.
+/// Security decisions use bounded PostgreSQL transactions and fail closed when unavailable.
 pub struct PostgresSecurityStateStore<'a> {
     pool: &'a PgPool,
     fixed_now: Option<DateTime<Utc>>,

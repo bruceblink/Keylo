@@ -2,7 +2,7 @@
 
 # Keylo API 接口文档（完整）
 
-> 基于当前代码路由整理，覆盖认证、用户、RBAC、OAuth、服务间认证与系统健康检查。原 `v3.0.0-rc.1` 发布冻结已解除，当前为研发收敛阶段；与稳定 v2.2.0 的原 OAuth 不兼容变更见 [历史候选版升级说明](../operations/UPGRADE_3_0_0_RC_1.md)，不是当前 main 的完整升级契约。下文“已合并，未发布”等阶段记录描述稳定发行边界，不表示预发布候选已发布或已部署。
+> 基于当前代码路由整理，覆盖认证、用户、RBAC、OAuth、服务间认证与系统健康检查。原 `v3.0.0-rc.1` 发布冻结已解除，当前为研发收敛阶段；与稳定 v2.2.0 的原 OAuth 不兼容变更见 [历史候选版升级说明](https://github.com/bruceblink/Keylo/blob/v3.0.0/docs/operations/UPGRADE_3_0_0_RC_1.md)，不适用于当前 main 的部署。下文“已合并，未发布”等阶段记录描述稳定发行边界，不表示预发布候选已发布或已部署。
 
 > 从初始化到用户/RBAC/服务客户端的完整实操流程，请参考：[端到端快速开始](../guides/END_TO_END_QUICKSTART.md)
 
@@ -49,7 +49,7 @@
 
 ---
 
-账号锁定保护覆盖 `POST /v1/auth/token`、`POST /v1/admin/token`、`POST /v1/oidc/login` 和 `POST /v1/service/token`。生产环境或已配置 Redis 时，锁定状态仅以 Redis 为权威来源；单次锁定存储操作（含连接）的总预算为 3 秒。无法确认锁定查询、失败记录或成功清除时，返回 HTTP 503 和 `login_lockout_unavailable`，不签发新的 Token 或浏览器 Cookie，也不泄露 Redis 原始错误。正常的活动锁、成功清除期间发现的新活动锁以及独立限流拒绝仍返回 HTTP 429 和 `too_many_requests`。非生产且未配置 Redis 时才使用本地锁定状态。Redis 现有键格式及部署 ACL 保留；只使用原有 GET、INCR、EXPIRE、SET（NX/EX）和 DEL 权限，不需要 EVAL 或 Redis 事务。单个 Keylo 实例内，同一主体的锁定操作由有界共享分片互斥锁串行化；新锁以 SET NX EX 创建，成功清除只删除失败计数，不删除锁定键。该串行化保证针对单实例正常完成的操作，不覆盖多实例跨连接原子事务或超时后可能延迟执行的 Redis 命令。若锁定时间戳已经过期但 Redis 键仍存在，新的阈值迁移可能返回 503，直到旧键自然过期或经明确运维流程修复。超时结果可能不确定，不能把 HTTP 503 解释为写入一定没有发生，也不能通过清空真实锁定记录恢复服务。
+账号锁定保护覆盖 `POST /v1/auth/token`、`POST /v1/admin/token`、`POST /v1/oidc/login` 和 `POST /v1/service/token`。配置数据库时，各实例通过 PostgreSQL 共享锁定状态。获取连接、语句执行和锁等待的时间限制分别为 1、3、1 秒。无法确认锁定查询、失败记录或成功清除时，返回 HTTP 503 和 `login_lockout_unavailable`，不签发新的 Token 或浏览器 Cookie。活动锁和独立限流拒绝返回 HTTP 429 和 `too_many_requests`。仅显式启用无数据库回退的非生产环境使用进程内状态。超时不能证明写入没有发生，不要清空真实锁定记录来恢复服务。
 
 ## 2. 系统与公开接口
 
@@ -96,7 +96,7 @@ OIDC 公开端点：`GET /v1/oidc/authorize`、`POST /v1/oidc/login`、`POST /v1
 
 本地密码 OIDC 登录与 `POST /v1/auth/token` 共用账号失败计数、账号锁定及来源限流，切换入口或 OIDC client 不会获得新额度。保护复用 `AUTH_RATE_LIMIT_WINDOW_SECONDS`、`AUTH_RATE_LIMIT_MAX_REQUESTS`、`AUTH_GLOBAL_RATE_LIMIT_MAX_REQUESTS`、`MAX_FAILED_LOGIN_ATTEMPTS` 与 `LOGIN_LOCKOUT_SECONDS`；来源默认取 TCP peer，只有 `TRUST_PROXY_HEADERS=true` 时才信任代理头。授权参数先校验，限流与锁定在查询账号、验证密码前检查。
 
-账号不存在、停用、无本地密码或密码错误均显示相同的 HTTP 200 重试页，不设置 session cookie。达到失败阈值的本次请求仍显示该页，后续锁定期请求返回 `429`、`code=1011`、`error=too_many_requests`；来源额度的第一个超限请求也直接返回该错误。限制恢复后可重新登录；只有完成强制改密和组织上下文检查并成功创建浏览器会话，才清除失败计数，随后仍须确认 consent。非生产且无 Redis 时限制仅在同一 AppState 内共享；配置 Redis 且后端可用时，两入口使用相同的后端计数。限流、锁定及凭据失败使用固定 `oidc.login.*` 审计事件，不记录密码、cookie 或完整登录表单。
+账号不存在、停用、无本地密码或密码错误均显示相同的 HTTP 200 重试页，不设置 session cookie。达到失败阈值的本次请求仍显示该页，后续锁定期请求返回 `429`、`code=1011`、`error=too_many_requests`；来源额度的第一个超限请求也直接返回该错误。限制恢复后可重新登录；只有完成强制改密和组织上下文检查并成功创建浏览器会话，才清除失败计数，随后仍须确认 consent。配置数据库时，两入口共享 PostgreSQL 计数。仅显式启用无数据库回退的非生产环境使用进程内计数。限流、锁定及凭据失败使用固定 `oidc.login.*` 审计事件，不记录密码、cookie 或完整登录表单。
 
 登录页提供 `Forgot your password?` 入口，在独立标签打开固定同源 `/account/password-reset`。该链接位于登录表单外，使用 `noopener noreferrer`，不转发账号、密码、redirect URI、`state`、`nonce` 或 PKCE 参数；原标签中的授权表单保持不变。恢复完成后用户返回原登录标签，手动使用新密码登录并确认授权；恢复入口不会自动登录、重定向至客户端或跳过 consent。
 
@@ -447,7 +447,7 @@ OIDC 公开端点：`GET /v1/oidc/authorize`、`POST /v1/oidc/login`、`POST /v1
 
 `POST /v1/user/mfa/verify` 请求体必须且只能提交 `totp_code` 或 `recovery_code` 其中之一。验证成功后，Keylo 将最近 MFA 凭据绑定到当前 access token 的 `jti`，有效期为 10 分钟；TOTP 的同一时间步只能成功一次，恢复码成功后立即作废。该接口为改密和管理敏感操作提供二次认证前置条件，审计记录仅保存验证方式。
 
-`POST /v1/user/mfa/verify` 和 `POST /v1/user/mfa/totp/verify` 共用账号及来源 IP 请求额度，在读取待验证凭据、解密 TOTP seed 或比较恢复码 bcrypt hash 前检查。账号额度按稳定 `uid` 计数，切换 access token 或在 TOTP、恢复码、enrollment 之间切换不会重置额度；每次只提交一种因子的请求都会计数，包括成功提交。限额复用 `AUTH_RATE_LIMIT_MAX_REQUESTS`、`AUTH_GLOBAL_RATE_LIMIT_MAX_REQUESTS` 和 `AUTH_RATE_LIMIT_WINDOW_SECONDS`，超限返回 HTTP `429` 与 `too_many_requests`。来源地址遵循 `TRUST_PROXY_HEADERS`；配置 Redis 时不同服务实例共享额度，非生产且未配置 Redis 时额度仅在同一进程内共享。生产环境需要配置 Redis，否则现有认证限流会拒绝请求。
+`POST /v1/user/mfa/verify` 和 `POST /v1/user/mfa/totp/verify` 共用账号及来源 IP 请求额度，在读取待验证凭据、解密 TOTP seed 或比较恢复码 bcrypt hash 前检查。账号额度按稳定 `uid` 计数，切换 access token 或在 TOTP、恢复码、enrollment 之间切换不会重置额度；每次只提交一种因子的请求都会计数，包括成功提交。限额复用 `AUTH_RATE_LIMIT_MAX_REQUESTS`、`AUTH_GLOBAL_RATE_LIMIT_MAX_REQUESTS` 和 `AUTH_RATE_LIMIT_WINDOW_SECONDS`，超限返回 HTTP `429` 与 `too_many_requests`。来源地址遵循 `TRUST_PROXY_HEADERS`；连接同一 PostgreSQL 数据库的服务实例共享额度。仅显式启用无数据库回退的非生产环境使用进程内计数。
 
 已启用 TOTP 的用户调用 `POST /v1/user/change-password` 前必须先调用 `/v1/user/mfa/verify` 并使用同一 access token；缺少或过期的近期 MFA 凭据会返回 `403` 与 `mfa_required=true`，不会修改密码。尚未启用 MFA 的既有用户在管理员强制 MFA 策略上线前保持兼容。
 
@@ -1065,7 +1065,7 @@ Keylo 2.0 使用 refresh session 作为稳定会话索引：
 | GET | `/v1/auth/oauth/login/{provider}` | 否 | 跳转到 OAuth 提供方 |
 | GET | `/v1/auth/oauth/callback/{provider}` | 否 | OAuth 回调并签发系统 token |
 
-OAuth state 现在对应版本化授权事务记录，包含提供商 ID、配置版本、有效期、授权用途和独立浏览器证明的摘要。每次签发使用独立的 `__Host-keylo_oauth_tx_<state 的 UUID 无连字符形式>` Cookie，属性为 Secure、HttpOnly、SameSite=Lax、Path=/，不设置 Domain，有效期不超过 600 秒。生产环境或已配置 Redis 时继续使用现有 state 键、SET NX EXAT 和 GETDEL，连接及命令总预算 3 秒，不回退进程内存。仅未配置 Redis 的非生产环境使用本地存储。回调必须携带原始事务的 Cookie，且提供商身份、当前配置版本和授权用途必须匹配；合法格式的 state 在上下文检查前一次性消费。无效、过期、已消费、旧 marker 或上下文不匹配返回 HTTP 400，`Invalid or expired OAuth state`；存储不可用返回 HTTP 503，`OAuth state storage unavailable`。用户取消授权消费匹配事务并返回 HTTP 400，`OAuth authorization cancelled`。终态响应清除对应事务 Cookie；503 保留 Cookie 供恢复后尝试，不能保证不确定的 Redis 操作未消费状态。回调响应不缓存，禁止 Referrer 传播；OAuth 事务请求和响应的查询、头及正文不进入常规 HTTP 日志。升级后旧版本签发但尚未完成的 OAuth 事务必须重新发起。R15 已按维护者明确调整后的验收范围合并至 main，尚未正式发布。版本切换须先停止或排空旧版本的授权签发及回调处理进程，再启动新版，保持既有 PostgreSQL、Redis、密钥及 ACL；不能将旧 marker 转换为新版授权事务，不能为了兼容清空 Redis 或删除非 OAuth 状态。旧 marker、未知记录版本、无效记录及记录有效期异常均按无效事务拒绝。候选版与 v2.2.0 的隔离顺序切换测试已验证不兼容的未完成事务会被拒绝，新版新发起的事务仍可正常进入上游交换边界。旧版本读取新版记录会拒绝该事务，但这不是允许回滚旧认证安全语义的依据。混合版本滚动部署、生产反向代理和完整生产镜像升级/回滚未获验收。
+OAuth state 现在对应版本化授权事务记录，包含提供商 ID、配置版本、有效期、授权用途和独立浏览器证明的摘要。每次签发使用独立的 `__Host-keylo_oauth_tx_<state 的 UUID 无连字符形式>` Cookie，属性为 Secure、HttpOnly、SameSite=Lax、Path=/，不设置 Domain，有效期不超过 600 秒。配置数据库时，Keylo 使用 PostgreSQL 保存和原子消费事务。获取连接、语句执行和锁等待的时间限制分别为 1、3、1 秒。仅显式启用无数据库回退的非生产环境使用本地存储。回调必须携带原始事务的 Cookie，且提供商身份、当前配置版本和授权用途必须匹配；合法格式的 state 在上下文检查前一次性消费。无效、过期、已消费、旧 marker 或上下文不匹配返回 HTTP 400，`Invalid or expired OAuth state`；存储不可用返回 HTTP 503，`OAuth state storage unavailable`。用户取消授权消费匹配事务并返回 HTTP 400，`OAuth authorization cancelled`。终态响应清除对应事务 Cookie；503 保留 Cookie 供恢复后尝试，不能保证超时的数据库操作未消费状态。回调响应不缓存，禁止 Referrer 传播；OAuth 事务请求和响应的查询、头及正文不进入常规 HTTP 日志。升级后旧版本签发但尚未完成的 OAuth 事务必须重新发起。R15 已按维护者明确调整后的验收范围合并至 main，尚未正式发布。版本切换须先停止或排空旧版本的授权签发及回调处理进程，再启动新版，保持原版本对应的数据库、密钥及配置；不能将旧 marker 转换为新版授权事务，不要为兼容清空已有安全状态。旧 marker、未知记录版本、无效记录及记录有效期异常均按无效事务拒绝。候选版与 v2.2.0 的隔离顺序切换测试已验证不兼容的未完成事务会被拒绝，新版新发起的事务仍可正常进入上游交换边界。旧版本读取新版记录会拒绝该事务，但这不是允许回滚旧认证安全语义的依据。混合版本滚动部署、生产反向代理和完整生产镜像升级/回滚未获验收。
 
 公开 OAuth 回调严格解析原始查询参数，拒绝空名称、重复解码后名称、非法百分号编码、非法 UTF-8 和控制字符。参数名称按大小写精确匹配；合法且唯一的未知扩展字段不参与处理。结构不明确的请求返回 HTTP 400 和稳定 JSON 错误 `Invalid OAuth callback parameters`，不选择或消费 state，也不清除事务 Cookie；响应仍带有 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer`。对于结构明确且通过事务绑定校验的回调，必须恰有一个非空白的 code 或 error。缺少结果、空白结果、同时提供 code 和 error 均返回上述参数错误，并按终态消费事务及清除对应 Cookie。非空错误表示授权取消，保留 `OAuth authorization cancelled`；非空授权码按原值处理，不因空白检测而改写。账户关联完成接口同样拒绝空白 code。调用方不应重复附加回调字段；这些收紧规则已随 R15 合并，尚未正式发布。
 
@@ -1285,7 +1285,7 @@ Keylo 当前只接受 RS256 签名的 ID Token；若 Discovery 显式声明的 `
 
 - 登录和内省接口按客户端 IP 限流。默认使用 TCP peer IP；只有 `TRUST_PROXY_HEADERS=true` 时才信任 `X-Forwarded-For` / `X-Real-IP`。
 - 浏览器跨域请求按 `CORS_ALLOWED_ORIGINS` 白名单校验 Origin；配置值必须是 scheme + host + 可选端口，不应包含路径。
-- `/readyz` 默认要求数据库可用；无数据库路由只应在非生产环境显式设置 `ALLOW_IN_MEMORY_FALLBACK=true` 时使用。数据库和 Redis 依赖探测均有短超时，失败时仅返回稳定公开错误，连接地址、凭据和底层错误只写入服务端日志。
+- `/readyz` 默认要求数据库可用；无数据库路由只应在非生产环境显式设置 `ALLOW_IN_MEMORY_FALLBACK=true` 时使用。数据库探测有短超时，失败时仅返回稳定公开错误。不要公开包含连接地址或凭据的日志。
 
 ---
 

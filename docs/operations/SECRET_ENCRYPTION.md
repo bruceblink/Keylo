@@ -1,6 +1,6 @@
 # 统一密文配置格式
 
-本文档定义 Keylo 及周边服务统一使用的部署密文格式。它适用于数据库密码、Redis 密码、服务客户端密钥、管理客户端密钥等“配置密文 at rest”场景。
+本文档定义 Keylo 及周边服务统一使用的部署密文格式。它适用于数据库密码、服务客户端密钥、管理客户端密钥等“配置密文 at rest”场景。
 
 JWT 签名仍然使用 Keylo 的 RSA/JWKS 体系。RSA 公钥不用于配置密文加密，避免把身份认证密钥和部署 secret 管理混在一起。
 
@@ -46,28 +46,23 @@ python scripts/secret_tool.py --help
 
 常用子命令：
 
-- `generate-deployment`：生成 Keylo 迁移身份数据库密码密文、数据库解密 key、`keylo_runtime` 密码密文和初始化用明文、Redis ACL、Redis 密码密文和 Redis 密码解密 key。
-- `generate-redis`：只生成 Keylo Redis ACL、Redis 密码密文和 Redis 密码解密 key。
-- `generate-keylo-deployment`、`generate-keylo-redis`：与上面两个 Keylo 命令等价，命名上与 Keystone 命令保持区分。
+- `generate-deployment` 和 `generate-keylo-deployment` 生成 Keylo 迁移身份及运行身份的数据库密码密文和解密 key。
 - `generate-rsa`：生成 RSA 密钥对；默认 PEM 文件格式，适用于 Keylo JWT 签名。
 - `generate-jwt-secret`：生成对称 JWT secret，供仍使用共享 secret 的周边服务使用。
-- `generate-keystone-deployment`：生成 docker-compose-all / Keystone 部署所需的数据库与 Redis 密钥文件。
 - `generate-key`、`encrypt`、`decrypt`、`encrypt-file-and-remove`：低阶 AES key、加密、解密和明文清理操作。
-
-Keylo 和 Keystone 的 Redis secret 使用方式保持一致：Redis 服务读取 `.redis.acl`，应用读取 `.redis_password.enc` 和 `.redis_password.key`，密文内容都是 Redis 密码本身，不是完整 Redis URL。
 
 Keylo 部署推荐一条命令生成：
 
 ```bash
-python scripts/secret_tool.py generate-deployment
+python scripts/secret_tool.py generate-deployment --keep-database-plain
 ```
 
 默认行为：
 
 - 如果 `.secrets/.database_password` 存在且内容非空，使用其中的自定义明文密码。
 - 如果 `.secrets/.database_password` 不存在或为空，生成包含字母、数字和特殊字符的随机密码。
-- 生成 `.secrets/.database_password.key`、`.secrets/.database_password.enc`、`.secrets/.redis.acl`、`.secrets/.redis_password.enc` 和 `.secrets/.redis_password.key`。
-- 默认删除 `.secrets/.database_password`，避免明文密码长期留在磁盘。
+- 生成 `.secrets/.database_password.key` 和 `.secrets/.database_password.enc`。
+- 使用 `--keep-database-plain` 时保留 `.secrets/.database_password`。省略该参数时删除该明文文件。
 - 生成 `.secrets/.database_runtime_password`、`.secrets/.database_runtime_password.key` 和 `.secrets/.database_runtime_password.enc`。运行身份明文只供 PostgreSQL 新数据卷的 init 脚本创建角色使用，因此在可能重新创建数据卷前必须保留并保护该文件。
 
 注意：如果使用仓库内置 PostgreSQL 容器首次初始化数据库，PostgreSQL 仍需要读取 `.secrets/.database_password`。这种场景使用：
@@ -115,47 +110,6 @@ python scripts/secret_tool.py decrypt \
 ```
 
 验证完成后不要长期保留解出的明文文件。
-
-## Redis 密码与 ACL
-
-Redis 有两个配置面：
-
-- Redis 服务启动读取 `.secrets/.redis.acl`，其中只保存密码 SHA-256 hash。
-- Keylo 启动读取 `.secrets/.redis_password.enc` 和 `.secrets/.redis_password.key`，在内存中解密出 Redis 密码；Redis host/port/database 通过普通环境变量配置。
-- 生成的 ACL 会显式允许 `INFO` 命令，即包含 `+info`，用于健康检查、客户端库或运维探测读取 Redis 基础状态。
-
-推荐使用专用命令生成，过程中不会把明文 Redis 密码写入文件：
-
-```bash
-python scripts/secret_tool.py generate-redis
-```
-
-默认生成：
-
-```text
-.secrets/.redis.acl
-.secrets/.redis_password.enc
-.secrets/.redis_password.key
-```
-
-`.redis.acl` 形如：
-
-```text
-user default off
-user keylo on #<sha256-password-hex> ~keylo:* +@read +@write +@connection +info
-```
-
-本地开发时如果 Keylo 运行在宿主机、Redis 通过 `docker-compose.dev.yml` 绑定到 `127.0.0.1:63790`，直接配置 host/port：
-
-```env
-REDIS_HOST=127.0.0.1
-REDIS_PORT=63790
-REDIS_USERNAME=keylo
-REDIS_PASSWORD_ENC_FILE=./.secrets/.redis_password.enc
-REDIS_PASSWORD_KEY_FILE=./.secrets/.redis_password.key
-```
-
-生产环境不要配置 `REDIS_URL` 或 `REDIS_URL_FILE`。它们属于明文来源，只保留给非生产排障和临时调试。
 
 ## SMTP 账户邮件投递
 
@@ -249,33 +203,6 @@ python scripts/secret_tool.py generate-rsa --format der-env
 python scripts/secret_tool.py generate-jwt-secret
 python scripts/secret_tool.py generate-jwt-secret --env-name KEYSTONE_TOKEN_SECRET
 python scripts/secret_tool.py generate-jwt-secret --raw
-```
-
-## Keystone / docker-compose-all 密钥
-
-如果在 docker-compose-all 部署中需要生成 Keystone 侧的共享数据库和 Redis 密钥，可以使用：
-
-```bash
-python scripts/secret_tool.py generate-keystone-deployment --secret-dir .secrets
-```
-
-该命令会生成：
-
-```text
-.secrets/.database_password.enc
-.secrets/.database_password.key
-.secrets/.redis.acl
-.secrets/.redis_password.enc
-.secrets/.redis_password.key
-```
-
-如果 `.secrets/.database_password` 或 `.secrets/.redis_password` 已存在且内容非空，脚本会使用已有明文生成密文；Redis 明文密码不会长期保留在磁盘。
-
-Keystone Redis ACL 同样显式允许 `INFO` 命令，默认形如：
-
-```text
-user default off
-user keystone on #<sha256-password-hex> ~* +@read +@write +@connection +@scripting +info
 ```
 
 ## 解密流程

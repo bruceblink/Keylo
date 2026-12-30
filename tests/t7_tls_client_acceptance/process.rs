@@ -75,8 +75,6 @@ pub(crate) fn start_keylo(
         .env("SERVER_ADDR", "127.0.0.1")
         .env("SERVER_PORT", ports.public.to_string())
         .env("OIDC_PUBLIC_ISSUER", &issuer)
-        .env("OAUTH_STATE_BACKEND", "postgres")
-        .env("SECURITY_STATE_BACKEND", "postgres")
         .env("ALLOW_IN_MEMORY_FALLBACK", "false")
         .env("ENABLE_SETUP_WIZARD", "false")
         .env("MAIL_PROVIDER", "disabled")

@@ -312,8 +312,6 @@ async fn notice_routes_reject_anonymous_and_missing_permissions() -> anyhow::Res
         let config = Config {
             environment: "test".to_owned(),
             database_url: database_url.clone(),
-            oauth_state_backend: "postgres".to_owned(),
-            security_state_backend: "postgres".to_owned(),
             ..Config::default()
         };
         let app = startup::init_app_router_with_db_and_admin(

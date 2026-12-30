@@ -413,6 +413,7 @@ mod tests {
     fn test_state(mode: KeyloMode) -> AppState {
         let config = crate::config::Config {
             mode,
+            allow_in_memory_fallback: true,
             ..crate::config::Config::default()
         };
         AppState::new(config, None).expect("mode fixture must build AppState")

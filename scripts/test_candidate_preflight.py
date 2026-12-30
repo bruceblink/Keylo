@@ -41,7 +41,9 @@ class CandidatePreflightTests(unittest.TestCase):
         self.assertIn("restart: unless-stopped", rendered)
         self.assertIn("mem_limit: 512m", rendered)
         self.assertIn("cpus: 1.0", rendered)
-        self.assertIn("ALLOW_IN_MEMORY_FALLBACK: \"true\"", rendered)
+        self.assertIn("image: postgres:17-alpine", rendered)
+        self.assertIn("DATABASE_URL: postgres://keylo:", rendered)
+        self.assertIn('RUN_DATABASE_MIGRATIONS: "true"', rendered)
         self.assertIn('"127.0.0.1:2346:2345"', rendered)
 
     def test_image_inspection_requires_amd64_and_attestation(self) -> None:

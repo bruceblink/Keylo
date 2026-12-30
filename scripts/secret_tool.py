@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate database and Redis deployment secrets.
+"""Generate database deployment secrets.
 
 The encrypted value format is:
 
@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import hashlib
 import os
 import secrets
 import string
@@ -26,8 +25,6 @@ PREFIX = "secret:v1:aes-256-gcm"
 PASSWORD_ALPHABET = string.ascii_letters + string.digits + "!@#$%^&*()-_=+[]{}:,.?"
 DEFAULT_PASSWORD_LENGTH = 32
 DEFAULT_JWT_SECRET_BYTES = 32
-DEFAULT_KEYSTONE_REDIS_KEY_PATTERN = "*"
-DEFAULT_KEYLO_REDIS_KEY_PREFIX = "keylo"
 
 
 def ensure_writable(path: Path) -> None:
@@ -66,15 +63,6 @@ def protect_secret_file(path: Path) -> None:
     """在支持 POSIX 权限的系统上限制 secret 文件为当前用户可读写。"""
     if os.name != "nt":
         path.chmod(0o600)
-
-
-def redis_acl_key_pattern(value: str) -> str:
-    value = value.strip()
-    if value in ("*", "~*"):
-        return "~*"
-    if value.startswith("~"):
-        return value
-    return f"~{value}:*"
 
 
 def read_text_if_non_empty(path: Path) -> str | None:
@@ -210,60 +198,6 @@ def write_runtime_database_secret(
     return plain_file, key_file, enc_file, provided_password is not None
 
 
-def write_keystone_redis_secret(args: argparse.Namespace) -> tuple[Path, Path, Path, bool]:
-    secret_dir = Path(args.secret_dir)
-    plain_file = secret_dir / ".redis_password"
-    key_file = secret_dir / ".redis_password.key"
-    enc_file = secret_dir / ".redis_password.enc"
-    acl_file = secret_dir / ".redis.acl"
-
-    provided_password = read_text_if_non_empty(plain_file)
-    password = provided_password or generate_password(args.password_length)
-    key_text = generate_key_value()
-    password_hash = hashlib.sha256(password.encode("utf-8")).hexdigest()
-    acl_text = (
-        "user default off\n"
-        f"user {args.redis_user} on #{password_hash} "
-        f"{redis_acl_key_pattern(args.redis_key_prefix)} +@read +@write +@connection +@scripting +info"
-    )
-
-    write_text(key_file, key_text)
-    write_text(enc_file, encrypt_value(password, decode_key(key_text)))
-    write_text(acl_file, acl_text)
-
-    ensure_writable(plain_file)
-    plain_file.unlink(missing_ok=True)
-
-    return acl_file, key_file, enc_file, provided_password is not None
-
-
-def write_keylo_redis_secret(args: argparse.Namespace) -> tuple[Path, Path, Path]:
-    plain_file = Path(args.secret_dir) / ".redis_password"
-    provided_password = read_text_if_non_empty(plain_file)
-    password = provided_password or base64.b64encode(
-        os.urandom(args.redis_password_bytes)
-    ).decode("ascii")
-    password_hash = hashlib.sha256(password.encode("utf-8")).hexdigest()
-    username = args.redis_user.strip()
-    key_prefix = args.redis_key_prefix.strip()
-
-    key_text = generate_key_value()
-    acl_text = (
-        "user default off\n"
-        f"user {username} on #{password_hash} ~{key_prefix}:* +@read +@write +@connection +info"
-    )
-
-    acl_file = Path(args.acl_out)
-    key_file = Path(args.key_out)
-    enc_file = Path(args.enc_out)
-    write_text(acl_file, acl_text)
-    write_text(key_file, key_text)
-    write_text(enc_file, encrypt_value(password, decode_key(key_text)))
-    ensure_writable(plain_file)
-    plain_file.unlink(missing_ok=True)
-    return acl_file, key_file, enc_file
-
-
 def generate_rsa_keypair(bits: int, output_format: str) -> tuple[str, str]:
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=bits)
     public_key = private_key.public_key()
@@ -377,38 +311,6 @@ def cmd_encrypt_file_and_remove(args: argparse.Namespace) -> None:
     print(f"removed_plaintext: {text_file}")
 
 
-def cmd_generate_keystone_deployment(args: argparse.Namespace) -> None:
-    secret_dir = Path(args.secret_dir)
-    database_plain, database_key, database_enc, provided_database_password = (
-        write_database_secret(secret_dir, args.password_length, args.keep_database_plain)
-    )
-    redis_acl, redis_key, redis_enc, provided_redis_password = write_keystone_redis_secret(args)
-
-    print(f"secret_dir: {secret_dir}")
-    print(f"database_password_source: {'provided' if provided_database_password else 'generated'}")
-    print(f"database_password: {'kept' if args.keep_database_plain else 'removed'}")
-    print(f"database_password_enc: {database_enc}")
-    print(f"database_password_key: {database_key}")
-    print(f"database_password_plain: {database_plain}")
-    print(f"redis_password_source: {'provided' if provided_redis_password else 'generated'}")
-    print(f"redis_acl: {redis_acl}")
-    print(f"redis_password_enc: {redis_enc}")
-    print(f"redis_password_key: {redis_key}")
-    print("plain_redis_password_written: false")
-
-
-def cmd_generate_keylo_redis(args: argparse.Namespace) -> None:
-    secret_dir = Path(args.secret_dir)
-    args.acl_out = args.acl_out or str(secret_dir / ".redis.acl")
-    args.key_out = args.key_out or str(secret_dir / ".redis_password.key")
-    args.enc_out = args.enc_out or str(secret_dir / ".redis_password.enc")
-    acl_file, key_file, enc_file = write_keylo_redis_secret(args)
-    print(f"redis_acl: {acl_file}")
-    print(f"redis_password_key: {key_file}")
-    print(f"redis_password_enc: {enc_file}")
-    print("plain_password_written: false")
-
-
 def cmd_generate_keylo_deployment(args: argparse.Namespace) -> None:
     secret_dir = Path(args.secret_dir)
     database_plain, database_key, database_enc, provided_database_password = (
@@ -417,11 +319,6 @@ def cmd_generate_keylo_deployment(args: argparse.Namespace) -> None:
     runtime_plain, runtime_key, runtime_enc, provided_runtime_password = (
         write_runtime_database_secret(secret_dir, args.password_length)
     )
-
-    args.acl_out = str(secret_dir / ".redis.acl")
-    args.key_out = str(secret_dir / ".redis_password.key")
-    args.enc_out = str(secret_dir / ".redis_password.enc")
-    acl_file, redis_key, redis_enc = write_keylo_redis_secret(args)
 
     print(f"secret_dir: {secret_dir}")
     print(f"database_password_source: {'provided' if provided_database_password else 'generated'}")
@@ -434,10 +331,6 @@ def cmd_generate_keylo_deployment(args: argparse.Namespace) -> None:
     print(f"runtime_database_password_enc: {runtime_enc}")
     print(f"runtime_database_password_key: {runtime_key}")
     print(f"runtime_database_password_plain: {runtime_plain}")
-    print(f"redis_acl: {acl_file}")
-    print(f"redis_password_enc: {redis_enc}")
-    print(f"redis_password_key: {redis_key}")
-    print("plain_redis_password_written: false")
 
 
 def cmd_generate_rsa(args: argparse.Namespace) -> None:
@@ -486,13 +379,6 @@ def add_database_args(parser: argparse.ArgumentParser, default_secret_dir: str) 
     )
 
 
-def add_keylo_redis_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--redis-user", default="keylo")
-    parser.add_argument("--redis-key-prefix", default=DEFAULT_KEYLO_REDIS_KEY_PREFIX)
-    parser.add_argument("--secret-dir", default=".secrets")
-    parser.add_argument("--redis-password-bytes", type=int, default=32)
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Keylo secret utility")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -537,33 +423,11 @@ def build_parser() -> argparse.ArgumentParser:
     encrypt_file.add_argument("--force", action="store_true")
     encrypt_file.set_defaults(func=cmd_encrypt_file_and_remove)
 
-    keystone = subparsers.add_parser(
-        "generate-keystone-deployment",
-        help="generate shared MySQL and Keystone Redis secrets",
-    )
-    add_database_args(keystone, ".secrets")
-    keystone.add_argument("--redis-user", default="keystone")
-    keystone.add_argument("--redis-key-prefix", default=DEFAULT_KEYSTONE_REDIS_KEY_PATTERN)
-    keystone.set_defaults(func=cmd_generate_keystone_deployment)
-
-    keylo_redis = subparsers.add_parser(
-        "generate-keylo-redis",
-        help="generate Keylo Redis ACL, AES key, and encrypted Redis password",
-    )
-    add_keylo_redis_args(keylo_redis)
-    keylo_redis.add_argument("--acl-out")
-    keylo_redis.add_argument("--key-out")
-    keylo_redis.add_argument("--enc-out")
-    keylo_redis.set_defaults(func=cmd_generate_keylo_redis)
-
     keylo = subparsers.add_parser(
         "generate-keylo-deployment",
-        help="generate Keylo Postgres and Redis password secrets",
+        help="generate Keylo PostgreSQL password secrets",
     )
     add_database_args(keylo, ".secrets")
-    keylo.add_argument("--redis-user", default="keylo")
-    keylo.add_argument("--redis-key-prefix", default=DEFAULT_KEYLO_REDIS_KEY_PREFIX)
-    keylo.add_argument("--redis-password-bytes", type=int, default=32)
     keylo.set_defaults(func=cmd_generate_keylo_deployment)
 
     deployment = subparsers.add_parser(
@@ -571,20 +435,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="alias for generate-keylo-deployment",
     )
     add_database_args(deployment, ".secrets")
-    deployment.add_argument("--redis-user", default="keylo")
-    deployment.add_argument("--redis-key-prefix", default=DEFAULT_KEYLO_REDIS_KEY_PREFIX)
-    deployment.add_argument("--redis-password-bytes", type=int, default=32)
     deployment.set_defaults(func=cmd_generate_keylo_deployment)
-
-    redis = subparsers.add_parser(
-        "generate-redis",
-        help="alias for generate-keylo-redis",
-    )
-    add_keylo_redis_args(redis)
-    redis.add_argument("--acl-out")
-    redis.add_argument("--key-out")
-    redis.add_argument("--enc-out")
-    redis.set_defaults(func=cmd_generate_keylo_redis)
 
     rsa_parser = subparsers.add_parser("generate-rsa", help="generate an RSA key pair")
     rsa_parser.add_argument("--bits", type=int, default=2048, choices=(2048, 3072, 4096))

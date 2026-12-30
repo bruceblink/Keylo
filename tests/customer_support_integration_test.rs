@@ -31,7 +31,6 @@ mod tests {
     fn support_test_config(username: String, email: String) -> Config {
         Config {
             environment: "test".to_string(),
-            redis_url: None,
             auth_rate_limit_max_requests: 1_000,
             auth_global_rate_limit_max_requests: 10_000,
             enable_setup_wizard: false,

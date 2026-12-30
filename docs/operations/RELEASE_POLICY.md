@@ -42,7 +42,7 @@ git push origin "refs/tags/v$VERSION"
 3. 从 GHCR 按 digest 拉取候选镜像。导出 rootfs，检查可执行文件、运行依赖和前端资源缺失情况。
    从已核验的 `app/keylo` 提取 linux/amd64 二进制到新文件，命名为 `keylo-${VERSION}-linux-amd64`。
    检查镜像和提取文件报告的版本是否与 Tag 一致。再使用现有隔离生产 Compose 验收脚本验证
-   PostgreSQL、Redis、启动、readiness、重启和 OAuth/MFA/JWT 等既有用例。任一检查失败时停止发布。
+   PostgreSQL、启动、readiness、重启和 OAuth/MFA/JWT 等既有用例。任一检查失败时停止发布。
 4. 对镜像 index digest 执行 Cosign keyless 签名与验签。限制 GitHub OIDC issuer 为 `https://token.actions.githubusercontent.com`，证书身份为 `https://github.com/bruceblink/Keylo/.github/workflows/release.yml@refs/tags/<tag>`。不得使用宽泛正则替代身份约束。
 5. 校验 amd64 运行 manifest 及 SBOM/provenance 数据存在。使用[发布产物检查](RELEASE_ARTIFACT_GATE.md)生成并核对本地候选产物清单，确认版本、源码 SHA、镜像 digest、架构、签名身份和辅助文件摘要一致。
    为二进制和四个 JSON 证据文件生成 `SHA256SUMS`，执行 `sha256sum --check SHA256SUMS`。

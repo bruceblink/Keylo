@@ -129,7 +129,6 @@ async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
         jwt_public_key_pem: super::TEST_JWT_PUBLIC_KEY_PEM.to_string(),
         jwt_keys_generated: false,
         environment: "test".to_string(),
-        redis_url: None,
         mfa_secret_key: Some("01234567890123456789012345678901".to_string()),
         enable_setup_wizard: false,
         enable_super_admin_bootstrap: false,

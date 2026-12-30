@@ -50,8 +50,6 @@ fn start(config: &process::RuntimeConfig, port: u16) -> Result<ChildGuard> {
             .env("SUPER_ADMIN_PASSWORD", process::ADMIN_PASSWORD)
             .env("ADMIN_CLIENT_ID", "bootstrap-race-test")
             .env("ADMIN_CLIENT_SECRET", "BootstrapRaceTest#123456")
-            .env("OAUTH_STATE_BACKEND", "postgres")
-            .env("SECURITY_STATE_BACKEND", "postgres")
             .env("MFA_REQUIRE_FOR_ADMINS", "false")
             .env("JWT_ISSUER", "bootstrap-race.test")
             .env("JWT_KEY_ID", &config.run_id)

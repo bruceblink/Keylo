@@ -54,7 +54,6 @@ wwIDAQAB
             jwt_public_key_pem: TEST_JWT_PUBLIC_KEY_PEM.to_string(),
             jwt_keys_generated: false,
             environment: "test".to_string(),
-            oauth_state_backend: "postgres".to_string(),
             ..Default::default()
         }
     }

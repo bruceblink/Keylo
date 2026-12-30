@@ -12,7 +12,6 @@ use axum::http::HeaderValue;
 use axum::middleware;
 use axum::routing::get;
 use axum::Router;
-use redis::AsyncCommands;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::sleep;
@@ -121,48 +120,6 @@ fn warn_if_jwt_keys_were_generated(config: &Config) {
             "JWT RSA key pair was generated because no key configuration was found"
         );
     }
-}
-
-async fn require_redis_ready_in_production(config: &Config) -> Result<(), anyhow::Error> {
-    if !requires_redis_readiness(config) {
-        return Ok(());
-    }
-
-    let redis_url = config.redis_url.as_deref().unwrap_or_default();
-    let redis_url_log = redact_dsn(redis_url);
-    let redis_client = redis::Client::open(redis_url)
-        .map_err(|e| anyhow::anyhow!("Invalid Redis URL '{}': {}", redis_url_log, e))?;
-
-    let mut last_redis_err: Option<String> = None;
-    for attempt in 1..=STARTUP_RETRY_ATTEMPTS {
-        match redis_client.get_multiplexed_async_connection().await {
-            Ok(mut conn) => match conn.ping::<String>().await {
-                Ok(_) => return Ok(()),
-                Err(e) => last_redis_err = Some(e.to_string()),
-            },
-            Err(e) => last_redis_err = Some(e.to_string()),
-        }
-
-        tracing::warn!(
-            "Redis not ready (attempt {}/30, url={}): {}",
-            attempt,
-            redis_url_log,
-            last_redis_err.as_deref().unwrap_or("unknown error")
-        );
-        sleep(STARTUP_RETRY_DELAY).await;
-    }
-
-    anyhow::bail!(
-        "Redis connection failed after 30 attempts (url={}): {}",
-        redis_url_log,
-        last_redis_err.as_deref().unwrap_or("unknown error")
-    )
-}
-
-// 只有两个安全状态后端都使用 PostgreSQL 时，生产启动才可以跳过 Redis readiness。
-fn requires_redis_readiness(config: &Config) -> bool {
-    config.is_production()
-        && (config.oauth_state_backend != "postgres" || config.security_state_backend != "postgres")
 }
 
 async fn connect_postgres_with_retry(database_url: &str) -> Result<sqlx::PgPool, anyhow::Error> {
@@ -1178,7 +1135,6 @@ pub async fn init_runtime_routers_with_db(
     validate_mode_startup_dependencies(&startup_config)?;
     let private_acme = PrivateAcmeServiceConfig::from_environment(&startup_config.mode)?;
     warn_if_jwt_keys_were_generated(&config);
-    require_redis_ready_in_production(&config).await?;
 
     let db = connect_postgres_with_retry(&database_url).await?;
     initialize_database(&db, &config).await?;
@@ -1363,10 +1319,8 @@ wwIDAQAB
             installation_credential: None,
             admin_client_id: Some("cli-admin-root".to_string()),
             admin_client_secret: Some("test-admin-secret".to_string()),
-            redis_url: None,
-            redis_key_prefix: "keylo".to_string(),
-            oauth_state_backend: "auto".to_string(),
-            security_state_backend: "auto".to_string(),
+            security_state_namespace: "keylo".to_string(),
+            allow_in_memory_fallback: true,
             audit_log_retention_days: 30,
             service_token_expiry_seconds: 3600,
             enable_super_admin_bootstrap: false,
@@ -1377,7 +1331,6 @@ wwIDAQAB
             log_dir: "./logs".to_string(),
             log_file_prefix: "keylo".to_string(),
             http_log_body_max_bytes: 8192,
-            allow_in_memory_fallback: false,
             enable_setup_wizard: false,
             setup_keys_dir: "./keys".to_string(),
         }
@@ -1451,26 +1404,6 @@ wwIDAQAB
             .to_string();
         assert!(error.contains("unknown"));
         assert!(error.contains("invalid_mode"));
-    }
-
-    #[test]
-    fn postgres_backends_skip_redis_readiness() {
-        let mut config = test_config();
-        config.environment = "production".to_string();
-        config.oauth_state_backend = "postgres".to_string();
-        config.security_state_backend = "postgres".to_string();
-
-        assert!(!requires_redis_readiness(&config));
-    }
-
-    #[test]
-    fn mixed_backends_require_redis_readiness() {
-        let mut config = test_config();
-        config.environment = "production".to_string();
-        config.oauth_state_backend = "postgres".to_string();
-        config.security_state_backend = "redis".to_string();
-
-        assert!(requires_redis_readiness(&config));
     }
 
     #[test]
@@ -1623,7 +1556,11 @@ wwIDAQAB
 
     #[tokio::test]
     async fn readiness_fails_without_database_unless_fallback_is_explicit() {
-        let app = init_app_router_with_config(test_config());
+        let config = Config {
+            allow_in_memory_fallback: false,
+            ..test_config()
+        };
+        let app = init_app_router_with_config(config);
 
         let response = app
             .oneshot(
@@ -1649,7 +1586,6 @@ wwIDAQAB
     async fn readiness_allows_disabled_database_when_fallback_is_explicit() {
         let mut config = test_config();
         config.allow_in_memory_fallback = true;
-        config.redis_url = None;
         let app = init_app_router_with_config(config);
 
         let response = app

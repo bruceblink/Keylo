@@ -6,28 +6,10 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use redis::AsyncCommands;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 const READINESS_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
-
-pub(crate) enum RedisReadinessError {
-    Connection(String),
-    Timeout,
-}
-
-/// Check Redis with the shared readiness deadline. Error details stay on the server.
-pub(crate) async fn redis_readiness(client: &redis::Client) -> Result<(), RedisReadinessError> {
-    tokio::time::timeout(READINESS_PROBE_TIMEOUT, async {
-        let mut conn = client.get_multiplexed_async_connection().await?;
-        conn.ping::<String>().await
-    })
-    .await
-    .map_err(|_| RedisReadinessError::Timeout)?
-    .map(|_| ())
-    .map_err(|error| RedisReadinessError::Connection(error.to_string()))
-}
 
 async fn setup_status_value(state: &AppState) -> Value {
     if !state.config.enable_setup_wizard {
@@ -156,19 +138,19 @@ fn mode_dependency_health_is_invalid(health: &ModeStartupHealth) -> bool {
         .any(|dependency| dependency.state == ModeDependencyHealthState::InvalidMode)
 }
 
-/// Probe database, setup, and configured Redis dependencies before reporting service readiness.
+/// Probe the database and setup dependencies before reporting service readiness.
 pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
-    let redis_configured = state.config.redis_url.is_some();
     let database_configured = !state.config.database_url.trim().is_empty();
-    let database_disabled = state.db.is_none() && state.config.allow_in_memory_fallback;
+    let database_disabled = state.db.is_none()
+        && state.config.allow_in_memory_fallback
+        && state.config.is_local_development();
     let mut mode_health =
         state
             .config
             .mode
             .startup_dependency_health(database_configured, false, database_disabled);
     let mut checks = json!({
-        "database": if state.config.allow_in_memory_fallback { "disabled" } else { "missing" },
-        "redis": if redis_configured { "configured" } else { "disabled" },
+        "database": if database_disabled { "disabled" } else { "missing" },
         "setup": setup_status_value(&state).await,
         "mode_dependencies": mode_dependency_health_value(&mode_health)
     });
@@ -241,7 +223,7 @@ pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
         }
     }
 
-    if state.db.is_none() && !state.config.allow_in_memory_fallback {
+    if state.db.is_none() && !database_disabled {
         mode_health =
             state
                 .config
@@ -281,50 +263,6 @@ pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
         );
     }
 
-    if redis_configured {
-        let Some(redis_client) = &state.redis_client else {
-            return readiness_unavailable(
-                checks,
-                "redis_invalid_config",
-                "redis configuration invalid",
-                "Verify REDIS_URL or encrypted Redis credentials, then retry readiness.",
-                "configured Redis URL could not be parsed",
-            );
-        };
-
-        let probe_started = Instant::now();
-        let probe_result = redis_readiness(redis_client).await;
-        state.runtime_metrics.redis_readiness_observed(
-            probe_started
-                .elapsed()
-                .as_millis()
-                .try_into()
-                .unwrap_or(u64::MAX),
-            probe_result.is_ok(),
-        );
-        match probe_result {
-            Ok(()) => checks["redis"] = json!("ok"),
-            Err(RedisReadinessError::Connection(err)) => {
-                return readiness_unavailable(
-                    checks,
-                    "redis_not_ready",
-                    "redis not ready",
-                    "Verify Redis host, port, credentials, and readiness, then retry.",
-                    &err,
-                )
-            }
-            Err(RedisReadinessError::Timeout) => {
-                return readiness_unavailable(
-                    checks,
-                    "redis_not_ready",
-                    "redis not ready",
-                    "Verify Redis host, port, credentials, and readiness, then retry readiness.",
-                    "redis readiness probe timed out",
-                )
-            }
-        }
-    }
-
     (
         StatusCode::OK,
         Json(json!({
@@ -345,46 +283,23 @@ mod tests {
 
     #[test]
     fn readiness_error_does_not_expose_dependency_diagnostics() {
-        let diagnostic = "connection failed for redis://keylo:secret@redis:6379/0";
+        let diagnostic = "connection failed for postgres://keylo:secret@database/keylo";
         let (status, body) = readiness_unavailable(
-            json!({"redis": "disabled"}),
-            "redis_not_ready",
-            "redis not ready",
-            "Verify Redis host, port, credentials, and readiness, then retry.",
+            json!({"database": "missing"}),
+            "database_not_ready",
+            "database not ready",
+            "Verify DATABASE_URL and database connectivity, then retry readiness.",
             diagnostic,
         );
 
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(body.0["error_code"], "redis_not_ready");
-        assert!(body.0["next_action"].as_str().unwrap().contains("Redis"));
-        assert_eq!(body.0["error"], "redis not ready");
-        assert!(!body.0.to_string().contains("secret"));
-    }
-
-    #[tokio::test]
-    async fn readiness_rejects_an_invalid_configured_redis_url() {
-        let config = {
-            // Config defaults read process-wide environment variables, which
-            // config tests temporarily modify while checking secret sources.
-            let _environment_guard = crate::config::test_process_env_lock();
-            Config {
-                allow_in_memory_fallback: true,
-                enable_setup_wizard: false,
-                redis_url: Some("http://localhost:6379".to_string()),
-                ..Config::default()
-            }
-        };
-        let state = AppState::new(config, None).expect("test state should use valid JWT keys");
-
-        let (status, body) = readyz(State(state)).await;
-
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(body.0["error_code"], "redis_invalid_config");
+        assert_eq!(body.0["error_code"], "database_not_ready");
         assert!(body.0["next_action"]
             .as_str()
             .unwrap()
-            .contains("REDIS_URL"));
-        assert_eq!(body.0["checks"]["redis"], "configured");
+            .contains("DATABASE_URL"));
+        assert_eq!(body.0["error"], "database not ready");
+        assert!(!body.0.to_string().contains("secret"));
     }
 
     #[tokio::test]
@@ -414,7 +329,6 @@ mod tests {
                 database_url: String::new(),
                 enable_setup_wizard: false,
                 mode,
-                redis_url: None,
                 ..Config::default()
             };
             let state = AppState::new(config, None).expect("mode fixture should initialize");

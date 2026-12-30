@@ -28,15 +28,19 @@ python scripts/secret_tool.py generate-rsa
 
 ### 1.2 启动依赖
 
+执行 Compose 前，在受保护的 `.env` 中设置 `OIDC_PUBLIC_ISSUER` 和
+`MFA_SECRET_KEY`。Compose 解析配置时需要这两个值，即使只启动数据库。
+MFA 密钥使用稳定的 32 字节原始值或其 Base64 编码。不要将密钥提交到 Git。
+
 ```bash
 mkdir -p .secrets
 python -m pip install cryptography
 python scripts/secret_tool.py generate-deployment --keep-database-plain
-docker compose up -d postgres redis
+docker compose up -d postgres
 docker compose ps
 ```
 
-本地 Compose 中的 PostgreSQL 首次初始化需要 `.secrets/.database_password` 明文密码文件。确认数据库初始化完成后可以删除该文件；外部数据库或已初始化数据库场景可以直接使用 `python scripts/secret_tool.py generate-deployment`，脚本会生成密文后删除明文文件。
+本地 Compose 中的 PostgreSQL 首次初始化需要 `.secrets/.database_password` 和 `.secrets/.database_runtime_password` 明文文件。保留并保护这两个文件，直到确认卷已初始化且不再需要重建。直接运行 Keylo 时，在 `.env` 中设置 `DATABASE_URL=postgres://keylo_migrator@127.0.0.1:5432/keylo`，并使用脚本生成的数据库密文和 key 文件。
 
 ### 1.3 启动服务
 
@@ -106,8 +110,6 @@ RUST_LOG=keylo=debug,tower_http=info,sqlx=warn cargo run
 DATABASE_URL=postgres://keylo_user@localhost:5432/keylo
 DATABASE_PASSWORD_ENC_FILE=./.secrets/.database_password.enc
 DATABASE_PASSWORD_KEY_FILE=./.secrets/.database_password.key
-REDIS_URL_ENC_FILE=./.secrets/.redis_url.enc
-REDIS_URL_KEY_FILE=./.secrets/.redis_url.key
 ADMIN_CLIENT_ID=cli-admin-root
 # Optional: only set this when you want automatic admin client seed at startup.
 # Otherwise use Keylo Console to initialize the admin client.

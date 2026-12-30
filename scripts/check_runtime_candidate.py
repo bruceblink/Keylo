@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 import sys
 import time
@@ -34,9 +35,9 @@ SENSITIVE_MARKERS = (
     "private key",
     "client_secret",
     "authorization: bearer",
-    "postgres://",
-    "redis://",
 )
+NON_HTTP_DSN = re.compile(r"\b(?!https?://)[a-z][a-z0-9+.-]*://")
+CREDENTIAL_URL = re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s\"'<>]*@")
 
 
 @dataclass(frozen=True)
@@ -103,6 +104,8 @@ def _json_body(result: HttpResult, path: str) -> dict[str, Any]:
 
 def _assert_no_sensitive_markers(body: bytes, path: str) -> None:
     text = body.decode("utf-8", errors="replace").lower()
+    if NON_HTTP_DSN.search(text) or CREDENTIAL_URL.search(text):
+        raise RuntimeError(f"{path} response contains a sensitive marker")
     for marker in SENSITIVE_MARKERS:
         if marker in text:
             raise RuntimeError(f"{path} response contains a sensitive marker")

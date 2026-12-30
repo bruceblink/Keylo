@@ -51,26 +51,6 @@ const DEFAULT_DATABASE_PASSWORD_KEY_PATHS: [&str; 3] = [
     "/run/secrets/.database_password.key",
     "/run/secrets/database_password.key",
 ];
-const DEFAULT_REDIS_URL_ENC_PATHS: [&str; 3] = [
-    "./.secrets/.redis_url.enc",
-    "/run/secrets/.redis_url.enc",
-    "/run/secrets/redis_url.enc",
-];
-const DEFAULT_REDIS_URL_KEY_PATHS: [&str; 3] = [
-    "./.secrets/.redis_url.key",
-    "/run/secrets/.redis_url.key",
-    "/run/secrets/redis_url.key",
-];
-const DEFAULT_REDIS_PASSWORD_ENC_PATHS: [&str; 3] = [
-    "./.secrets/.redis_password.enc",
-    "/run/secrets/.redis_password.enc",
-    "/run/secrets/redis_password.enc",
-];
-const DEFAULT_REDIS_PASSWORD_KEY_PATHS: [&str; 3] = [
-    "./.secrets/.redis_password.key",
-    "/run/secrets/.redis_password.key",
-    "/run/secrets/redis_password.key",
-];
 const DEFAULT_SMTP_PASSWORD_ENC_PATHS: [&str; 3] = [
     "./.secrets/.smtp_password.enc",
     "/run/secrets/.smtp_password.enc",
@@ -464,45 +444,6 @@ pub fn database_password_from_env_result() -> Result<Option<String>, String> {
     ))
 }
 
-pub fn redis_url_from_env_result() -> Result<Option<String>, String> {
-    let encrypted_url = read_env_or_file("REDIS_URL_ENC", "REDIS_URL_ENC_FILE")
-        .or_else(|| read_first_existing_file(&DEFAULT_REDIS_URL_ENC_PATHS));
-    if let Some(encrypted_url) = encrypted_url {
-        let key = read_env_or_file("REDIS_URL_KEY", "REDIS_URL_KEY_FILE")
-            .or_else(|| read_first_existing_file(&DEFAULT_REDIS_URL_KEY_PATHS))
-            .ok_or_else(|| {
-                "REDIS_URL_KEY or REDIS_URL_KEY_FILE must be set when using encrypted Redis URL"
-                    .to_string()
-            })?;
-        let redis_url = decrypt_redis_url(&encrypted_url, &key)?.trim().to_string();
-        return Ok((!redis_url.is_empty()).then_some(redis_url));
-    }
-
-    if let Some(password) = redis_password_from_env_result()? {
-        return Ok(Some(build_redis_url_from_env(password)));
-    }
-
-    Ok(read_env_or_file("REDIS_URL", "REDIS_URL_FILE")
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty()))
-}
-
-pub fn redis_password_from_env_result() -> Result<Option<String>, String> {
-    let encrypted_password = read_env_or_file("REDIS_PASSWORD_ENC", "REDIS_PASSWORD_ENC_FILE")
-        .or_else(|| read_first_existing_file(&DEFAULT_REDIS_PASSWORD_ENC_PATHS));
-    if let Some(encrypted_password) = encrypted_password {
-        let key = read_env_or_file("REDIS_PASSWORD_KEY", "REDIS_PASSWORD_KEY_FILE")
-            .or_else(|| read_first_existing_file(&DEFAULT_REDIS_PASSWORD_KEY_PATHS))
-            .ok_or_else(|| {
-                "REDIS_PASSWORD_KEY or REDIS_PASSWORD_KEY_FILE must be set when using encrypted Redis password"
-                    .to_string()
-            })?;
-        return decrypt_redis_password(&encrypted_password, &key).map(Some);
-    }
-
-    Ok(None)
-}
-
 /// Resolve the SMTP credential from the shared encrypted-secret format.
 ///
 /// Plaintext is accepted only for local development. Production validation
@@ -524,42 +465,6 @@ pub fn smtp_password_from_env_result() -> Result<Option<String>, String> {
     Ok(read_env_or_file("SMTP_PASSWORD", "SMTP_PASSWORD_FILE"))
 }
 
-fn build_redis_url_from_env(password: String) -> String {
-    let scheme = env::var("REDIS_SCHEME")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "redis".to_string());
-    let host = env::var("REDIS_HOST")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "redis".to_string());
-    let port = env::var("REDIS_PORT")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "6379".to_string());
-    let username = env::var("REDIS_USERNAME")
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or_else(|| "keylo".to_string());
-    let database = env::var("REDIS_DATABASE")
-        .ok()
-        .filter(|value| !value.trim().is_empty());
-
-    let mut url = format!(
-        "{}://{}:{}@{}:{}",
-        scheme.trim(),
-        encode(username.trim()),
-        encode(password.trim()),
-        host.trim(),
-        port.trim()
-    );
-    if let Some(database) = database {
-        url.push('/');
-        url.push_str(database.trim());
-    }
-    url
-}
-
 pub fn database_password_source_is_plaintext() -> bool {
     env_value_is_non_empty("DATABASE_PASSWORD") || env_value_is_non_empty("DATABASE_PASSWORD_FILE")
 }
@@ -568,23 +473,6 @@ pub fn database_password_source_is_encrypted() -> bool {
     env_value_is_non_empty("DATABASE_PASSWORD_ENC")
         || env_value_is_non_empty("DATABASE_PASSWORD_ENC_FILE")
         || any_default_file_exists(&DEFAULT_DATABASE_PASSWORD_ENC_PATHS)
-}
-
-pub fn redis_url_source_is_plaintext() -> bool {
-    env_value_is_non_empty("REDIS_URL") || env_value_is_non_empty("REDIS_URL_FILE")
-}
-
-pub fn redis_url_source_is_encrypted() -> bool {
-    redis_password_source_is_encrypted()
-        || env_value_is_non_empty("REDIS_URL_ENC")
-        || env_value_is_non_empty("REDIS_URL_ENC_FILE")
-        || any_default_file_exists(&DEFAULT_REDIS_URL_ENC_PATHS)
-}
-
-pub fn redis_password_source_is_encrypted() -> bool {
-    env_value_is_non_empty("REDIS_PASSWORD_ENC")
-        || env_value_is_non_empty("REDIS_PASSWORD_ENC_FILE")
-        || any_default_file_exists(&DEFAULT_REDIS_PASSWORD_ENC_PATHS)
 }
 
 pub fn smtp_password_source_is_plaintext() -> bool {
@@ -610,14 +498,6 @@ pub fn decrypt_database_password(encrypted: &str, key: &str) -> Result<String, S
         "DATABASE_PASSWORD_ENC",
         "DATABASE_PASSWORD_KEY",
     )
-}
-
-pub fn decrypt_redis_url(encrypted: &str, key: &str) -> Result<String, String> {
-    decrypt_config_secret(encrypted, key, "REDIS_URL_ENC", "REDIS_URL_KEY")
-}
-
-pub fn decrypt_redis_password(encrypted: &str, key: &str) -> Result<String, String> {
-    decrypt_config_secret(encrypted, key, "REDIS_PASSWORD_ENC", "REDIS_PASSWORD_KEY")
 }
 
 pub fn decrypt_smtp_password(encrypted: &str, key: &str) -> Result<String, String> {
@@ -788,14 +668,8 @@ pub struct Config {
     pub admin_client_id: Option<String>,
     /// Admin client secret seeded at startup when both ID and secret are configured.
     pub admin_client_secret: Option<String>,
-    /// Redis URL（可选，配置后用于分布式状态存储）
-    pub redis_url: Option<String>,
-    /// Redis key 前缀（用于多环境隔离）
-    pub redis_key_prefix: String,
-    /// OAuth transaction 存储后端。`auto` 保持现有 Redis 或本地选择逻辑。
-    pub oauth_state_backend: String,
-    /// 安全限流和登录锁定存储后端。`auto` 保持现有 Redis 或本地选择逻辑。
-    pub security_state_backend: String,
+    /// 安全状态键的命名空间，用于隔离不同部署。
+    pub security_state_namespace: String,
     /// 审计日志保留天数
     pub audit_log_retention_days: i64,
     /// 服务间鉴权 Token 过期时间（秒），默认 3600（1 小时）
@@ -853,7 +727,6 @@ impl fmt::Debug for Config {
                 "provider_keyring_configured",
                 &self.provider_credential_keyring.is_some(),
             )
-            .field("redis_configured", &self.redis_url.is_some())
             .field("log_to_file", &self.log_to_file)
             .field("log_dir", &self.log_dir)
             .field("log_file_prefix", &self.log_file_prefix)
@@ -1040,17 +913,10 @@ impl Config {
             env_non_empty_or_dotenv("ADMIN_CLIENT_ID").or_else(|| Some(default_admin_client_id()));
         let admin_client_secret = env_non_empty_or_dotenv("ADMIN_CLIENT_SECRET");
 
-        let redis_url = redis_url_from_env_result()
-            .unwrap_or_else(|err| panic!("Failed to load Redis URL: {err}"));
-        let redis_key_prefix = env::var("REDIS_KEY_PREFIX").unwrap_or_else(|_| "keylo".into());
-        let oauth_state_backend = env::var("OAUTH_STATE_BACKEND")
-            .unwrap_or_else(|_| "auto".to_string())
-            .trim()
-            .to_ascii_lowercase();
-        let security_state_backend = env::var("SECURITY_STATE_BACKEND")
-            .unwrap_or_else(|_| "auto".to_string())
-            .trim()
-            .to_ascii_lowercase();
+        let security_state_namespace = env::var("SECURITY_STATE_NAMESPACE")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| "keylo".into());
 
         let audit_log_retention_days = parse_i64_env("AUDIT_LOG_RETENTION_DAYS", 30);
         let service_token_expiry_seconds = parse_i64_env("SERVICE_TOKEN_EXPIRY_SECONDS", 3600);
@@ -1121,10 +987,7 @@ impl Config {
             installation_credential,
             admin_client_id,
             admin_client_secret,
-            redis_url,
-            redis_key_prefix,
-            oauth_state_backend,
-            security_state_backend,
+            security_state_namespace,
             audit_log_retention_days,
             service_token_expiry_seconds,
             enable_super_admin_bootstrap,
@@ -1172,6 +1035,12 @@ impl Config {
         self.environment.to_lowercase() == "production"
     }
 
+    /// Restrict database-free state to explicitly enabled development and tests.
+    pub(crate) fn is_local_development(&self) -> bool {
+        self.environment.eq_ignore_ascii_case("development")
+            || self.environment.eq_ignore_ascii_case("test")
+    }
+
     pub fn validate_for_database_startup(&self) -> Result<(), String> {
         let mut errors = Vec::new();
 
@@ -1197,36 +1066,8 @@ impl Config {
         if self.oidc_metadata_cache_ttl_seconds <= 0 {
             errors.push("OIDC_METADATA_CACHE_TTL_SECONDS must be greater than zero".to_string());
         }
-        if !matches!(
-            self.oauth_state_backend.as_str(),
-            "auto" | "local" | "redis" | "postgres"
-        ) {
-            errors.push(
-                "OAUTH_STATE_BACKEND must be one of auto, local, redis, or postgres".to_string(),
-            );
-        }
-        if self.is_production() && self.oauth_state_backend == "local" {
-            errors.push("OAUTH_STATE_BACKEND=local is not allowed in production".to_string());
-        }
-        if self.oauth_state_backend == "redis" && self.redis_url.is_none() {
-            errors.push("OAUTH_STATE_BACKEND=redis requires Redis configuration".to_string());
-        }
-        if !matches!(
-            self.security_state_backend.as_str(),
-            "auto" | "local" | "redis" | "postgres"
-        ) {
-            errors.push(
-                "SECURITY_STATE_BACKEND must be one of auto, local, redis, or postgres".to_string(),
-            );
-        }
-        if self.is_production() && self.security_state_backend == "local" {
-            errors.push("SECURITY_STATE_BACKEND=local is not allowed in production".to_string());
-        }
-        if self.security_state_backend == "redis" && self.redis_url.is_none() {
-            errors.push("SECURITY_STATE_BACKEND=redis requires Redis configuration".to_string());
-        }
-        if self.security_state_backend == "postgres" && self.database_url.trim().is_empty() {
-            errors.push("SECURITY_STATE_BACKEND=postgres requires a database URL".to_string());
+        if self.security_state_namespace.trim().is_empty() {
+            errors.push("SECURITY_STATE_NAMESPACE must not be empty".to_string());
         }
         self.validate_optional_management_client_seed(&mut errors);
 
@@ -1260,40 +1101,6 @@ impl Config {
             }
             if self.mfa_secret_key_bytes().is_err() {
                 errors.push("MFA_SECRET_KEY must be a 32-byte raw or base64-encoded AES-256 key in production".to_string());
-            }
-        }
-
-        // 任一安全状态后端未使用 PostgreSQL 时，生产启动都必须校验 Redis 凭据。
-        if self.is_production()
-            && (self.oauth_state_backend != "postgres" || self.security_state_backend != "postgres")
-        {
-            if redis_url_source_is_plaintext() {
-                errors.push(
-                    "REDIS_URL/REDIS_URL_FILE cannot be used in production; use REDIS_PASSWORD_ENC or REDIS_PASSWORD_ENC_FILE"
-                        .to_string(),
-                );
-            }
-
-            if option_is_blank(self.redis_url.as_deref()) {
-                errors.push("REDIS_PASSWORD_ENC must be set in production".to_string());
-            }
-
-            if self
-                .redis_url
-                .as_deref()
-                .is_some_and(redis_url_lacks_credentials)
-            {
-                errors.push(
-                    "Redis URL must include Redis ACL username and password in production"
-                        .to_string(),
-                );
-            }
-
-            if !redis_url_source_is_encrypted() {
-                errors.push(
-                    "Redis password must be encrypted in production; use REDIS_PASSWORD_ENC or REDIS_PASSWORD_ENC_FILE"
-                        .to_string(),
-                );
             }
         }
 
@@ -1335,6 +1142,10 @@ impl Config {
 
         if self.is_production() {
             errors.push("ALLOW_IN_MEMORY_FALLBACK cannot be used in production".to_string());
+        } else if !self.is_local_development() {
+            errors.push(
+                "ALLOW_IN_MEMORY_FALLBACK requires a development or test environment".to_string(),
+            );
         }
 
         if !self.allow_in_memory_fallback {
@@ -1577,23 +1388,6 @@ fn database_url_contains_password(database_url: &str) -> bool {
     userinfo.contains(':')
 }
 
-fn redis_url_lacks_credentials(redis_url: &str) -> bool {
-    let Some((scheme, rest)) = redis_url.split_once("://") else {
-        return true;
-    };
-    if scheme != "redis" && scheme != "rediss" {
-        return true;
-    }
-    let Some((userinfo, _)) = rest.split_once('@') else {
-        return true;
-    };
-    let Some((username, password)) = userinfo.split_once(':') else {
-        return true;
-    };
-
-    username.trim().is_empty() || password.trim().is_empty()
-}
-
 fn valid_cors_origin(origin: &str) -> bool {
     let Ok(uri) = origin.parse::<http::Uri>() else {
         return false;
@@ -1717,10 +1511,7 @@ mod tests {
             installation_credential: None,
             admin_client_id: Some("cli-admin-root".to_string()),
             admin_client_secret: Some("strong-admin-secret".to_string()),
-            redis_url: None,
-            redis_key_prefix: "keylo".to_string(),
-            oauth_state_backend: "auto".to_string(),
-            security_state_backend: "auto".to_string(),
+            security_state_namespace: "keylo".to_string(),
             audit_log_retention_days: 30,
             service_token_expiry_seconds: 3600,
             enable_super_admin_bootstrap: false,
@@ -1760,17 +1551,13 @@ mod tests {
     }
 
     #[test]
-    fn oauth_state_backend_accepts_explicit_values_and_rejects_unknown() {
+    fn security_state_namespace_cannot_be_blank() {
         let mut config = valid_config();
-        config.oauth_state_backend = "local".to_string();
-        assert!(config.validate_for_database_startup().is_ok());
-        config.oauth_state_backend = "redis".to_string();
-        config.redis_url = Some("redis://127.0.0.1:6379".to_string());
-        assert!(config.validate_for_database_startup().is_ok());
-        config.oauth_state_backend = "postgres".to_string();
-        assert!(config.validate_for_database_startup().is_ok());
-        config.oauth_state_backend = "unknown".to_string();
-        assert!(config.validate_for_database_startup().is_err());
+        config.security_state_namespace = " ".to_string();
+        assert!(config
+            .validate_for_database_startup()
+            .unwrap_err()
+            .contains("SECURITY_STATE_NAMESPACE"));
     }
 
     #[test]
@@ -1829,37 +1616,6 @@ mod tests {
 
         restore_env("KEYLO_MODE", previous);
         assert_eq!(config.mode, KeyloMode::SaasPlatform);
-    }
-
-    #[test]
-    fn production_rejects_local_oauth_state_backend() {
-        let mut config = valid_config();
-        config.environment = "production".to_string();
-        config.oauth_state_backend = "local".to_string();
-        config.redis_url = Some("redis://keylo:secret@127.0.0.1:6379".to_string());
-        assert!(config.validate_for_database_startup().is_err());
-    }
-
-    #[test]
-    fn security_state_backend_accepts_explicit_values_and_rejects_unknown() {
-        let mut config = valid_config();
-        config.security_state_backend = "local".to_string();
-        assert!(config.validate_for_database_startup().is_ok());
-        config.security_state_backend = "redis".to_string();
-        config.redis_url = Some("redis://127.0.0.1:6379".to_string());
-        assert!(config.validate_for_database_startup().is_ok());
-        config.security_state_backend = "postgres".to_string();
-        assert!(config.validate_for_database_startup().is_ok());
-        config.security_state_backend = "unknown".to_string();
-        assert!(config.validate_for_database_startup().is_err());
-    }
-
-    #[test]
-    fn production_rejects_local_security_state_backend() {
-        let mut config = valid_config();
-        config.environment = "production".to_string();
-        config.security_state_backend = "local".to_string();
-        assert!(config.validate_for_database_startup().is_err());
     }
 
     #[test]
@@ -2110,53 +1866,11 @@ mod tests {
     }
 
     #[test]
-    fn encrypted_redis_url_can_be_decrypted() {
-        let key = "0123456789abcdef0123456789abcdef";
-        let nonce = b"123456789012";
-        let cipher = Aes256Gcm::new_from_slice(key.as_bytes()).unwrap();
-        let ciphertext = cipher
-            .encrypt(
-                Nonce::from_slice(nonce),
-                b"redis://keylo:redis-secret@redis:6379".as_ref(),
-            )
-            .unwrap();
-        let encrypted = format!(
-            "secret:v1:aes-256-gcm:{}:{}",
-            BASE64.encode(nonce),
-            BASE64.encode(ciphertext)
-        );
-
-        let redis_url = decrypt_redis_url(&encrypted, key).unwrap();
-
-        assert_eq!(redis_url, "redis://keylo:redis-secret@redis:6379");
-    }
-
-    #[test]
-    fn encrypted_redis_password_can_be_decrypted() {
-        let key = "0123456789abcdef0123456789abcdef";
-        let nonce = b"123456789012";
-        let cipher = Aes256Gcm::new_from_slice(key.as_bytes()).unwrap();
-        let ciphertext = cipher
-            .encrypt(Nonce::from_slice(nonce), b"redis-secret".as_ref())
-            .unwrap();
-        let encrypted = format!(
-            "secret:v1:aes-256-gcm:{}:{}",
-            BASE64.encode(nonce),
-            BASE64.encode(ciphertext)
-        );
-
-        let password = decrypt_redis_password(&encrypted, key).unwrap();
-
-        assert_eq!(password, "redis-secret");
-    }
-
-    #[test]
     fn production_database_startup_rejects_plaintext_password_source() {
         let _guard = test_process_env_lock();
         std::env::set_var("DATABASE_PASSWORD", "plain-secret");
         let mut config = valid_config();
         config.environment = "production".to_string();
-        config.redis_url = Some("redis://keylo:redis-secret@localhost:6379".to_string());
 
         let err = config.validate_for_database_startup().unwrap_err();
 
@@ -2169,7 +1883,6 @@ mod tests {
         let mut config = valid_config();
         config.environment = "production".to_string();
         config.jwt_keys_generated = true;
-        config.redis_url = Some("redis://keylo:redis-secret@localhost:6379".to_string());
 
         let err = config.validate_for_database_startup().unwrap_err();
 
@@ -2182,7 +1895,6 @@ mod tests {
         std::env::set_var("DATABASE_PASSWORD_FILE", "./.secrets/.database_password");
         let mut config = valid_config();
         config.environment = "production".to_string();
-        config.redis_url = Some("redis://keylo:redis-secret@localhost:6379".to_string());
 
         let err = config.validate_for_database_startup().unwrap_err();
 
@@ -2194,7 +1906,6 @@ mod tests {
     fn production_database_startup_rejects_password_in_database_url() {
         let mut config = valid_config();
         config.environment = "production".to_string();
-        config.redis_url = Some("redis://keylo:redis-secret@localhost:6379".to_string());
         config.database_url = format!(
             "{}{}{}",
             "postgres://keylo_user:", "<plain-secret>", "@localhost:5432/keylo"
@@ -2252,7 +1963,6 @@ mod tests {
 
         let mut config = valid_config();
         config.environment = "production".to_string();
-        config.redis_url = Some("redis://keylo:redis-secret@localhost:6379".to_string());
         config.mail_provider = "smtp".to_string();
         config.smtp_host = Some("smtp.example.test".to_string());
         config.smtp_from = Some("Keylo <no-reply@example.test>".to_string());
@@ -2291,7 +2001,6 @@ mod tests {
     fn production_setup_initialization_has_no_extra_token_requirement() {
         let mut config = valid_config();
         config.environment = "production".to_string();
-        config.redis_url = Some("redis://keylo:redis-secret@localhost:6379".to_string());
 
         assert!(config.validate_for_setup_initialization().is_ok());
     }
@@ -2342,10 +2051,7 @@ mod tests {
             .unwrap_err()
             .contains("MFA_SECRET_KEY"));
         config.mfa_secret_key = Some("01234567890123456789012345678901".to_string());
-        assert!(!config
-            .validate_for_database_startup()
-            .unwrap_err()
-            .contains("MFA_SECRET_KEY"));
+        assert!(config.validate_for_database_startup().is_ok());
     }
 
     #[test]
@@ -2384,213 +2090,6 @@ mod tests {
 
         assert!(err.contains("JWT_PRIVATE_KEY_PEM or JWT_PRIVATE_KEY_PATH"));
         assert!(err.contains("JWT_PUBLIC_KEY_PEM or JWT_PUBLIC_KEY_PATH"));
-    }
-
-    #[test]
-    fn production_database_startup_requires_redis() {
-        let mut config = valid_config();
-        config.environment = "production".to_string();
-        config.redis_url = None;
-
-        let err = config.validate_for_database_startup().unwrap_err();
-
-        assert!(err.contains("REDIS_PASSWORD_ENC"));
-    }
-
-    #[test]
-    fn production_database_startup_requires_redis_credentials() {
-        let mut config = valid_config();
-        config.environment = "production".to_string();
-        config.redis_url = Some("redis://localhost:6379".to_string());
-
-        let err = config.validate_for_database_startup().unwrap_err();
-
-        assert!(err.contains("Redis URL must include Redis ACL username and password"));
-    }
-
-    #[test]
-    fn production_postgres_oauth_requires_redis_for_auto_security_backend() {
-        let mut config = valid_config();
-        config.environment = "production".to_string();
-        config.oauth_state_backend = "postgres".to_string();
-        config.security_state_backend = "auto".to_string();
-        config.redis_url = None;
-
-        let err = config.validate_for_database_startup().unwrap_err();
-
-        assert!(err.contains("REDIS_PASSWORD_ENC"));
-    }
-
-    #[test]
-    fn production_postgres_oauth_requires_redis_for_explicit_security_redis() {
-        let mut config = valid_config();
-        config.environment = "production".to_string();
-        config.oauth_state_backend = "postgres".to_string();
-        config.security_state_backend = "redis".to_string();
-        config.redis_url = None;
-
-        let err = config.validate_for_database_startup().unwrap_err();
-
-        assert!(err.contains("REDIS_PASSWORD_ENC"));
-    }
-
-    #[test]
-    fn production_postgres_backends_do_not_require_redis() {
-        let mut config = valid_config();
-        config.environment = "production".to_string();
-        config.oauth_state_backend = "postgres".to_string();
-        config.security_state_backend = "postgres".to_string();
-        config.redis_url = None;
-
-        assert!(config.validate_for_database_startup().is_ok());
-    }
-
-    #[test]
-    fn production_database_startup_rejects_plaintext_redis_url_source() {
-        let _guard = test_process_env_lock();
-        let previous_redis_url = std::env::var("REDIS_URL").ok();
-        std::env::set_var("REDIS_URL", "redis://keylo:redis-secret@localhost:6379");
-        let mut config = valid_config();
-        config.environment = "production".to_string();
-        config.redis_url = Some("redis://keylo:redis-secret@localhost:6379".to_string());
-
-        let err = config.validate_for_database_startup().unwrap_err();
-
-        restore_env("REDIS_URL", previous_redis_url);
-        assert!(err.contains("REDIS_URL/REDIS_URL_FILE cannot be used in production"));
-    }
-
-    #[test]
-    fn config_builds_redis_url_from_encrypted_password_file() {
-        let _guard = test_process_env_lock();
-        let previous_redis_url = std::env::var("REDIS_URL").ok();
-        let previous_redis_url_file = std::env::var("REDIS_URL_FILE").ok();
-        let previous_redis_url_enc_file = std::env::var("REDIS_URL_ENC_FILE").ok();
-        let previous_redis_url_key_file = std::env::var("REDIS_URL_KEY_FILE").ok();
-        let previous_redis_password_enc_file = std::env::var("REDIS_PASSWORD_ENC_FILE").ok();
-        let previous_redis_password_key_file = std::env::var("REDIS_PASSWORD_KEY_FILE").ok();
-        let previous_redis_host = std::env::var("REDIS_HOST").ok();
-        let previous_redis_port = std::env::var("REDIS_PORT").ok();
-        let previous_redis_username = std::env::var("REDIS_USERNAME").ok();
-        let previous_redis_database = std::env::var("REDIS_DATABASE").ok();
-        std::env::set_var("REDIS_URL", "");
-        std::env::remove_var("REDIS_URL_FILE");
-        std::env::remove_var("REDIS_URL_ENC_FILE");
-        std::env::remove_var("REDIS_URL_KEY_FILE");
-        let temp_root = std::env::temp_dir().join(format!(
-            "keylo-test-redis-password-{}-{}",
-            std::process::id(),
-            chrono::Utc::now().timestamp_nanos_opt().unwrap()
-        ));
-        fs::create_dir_all(&temp_root).unwrap();
-        let key = "0123456789abcdef0123456789abcdef";
-        let nonce = b"123456789012";
-        let cipher = Aes256Gcm::new_from_slice(key.as_bytes()).unwrap();
-        let ciphertext = cipher
-            .encrypt(Nonce::from_slice(nonce), b"redis-secret".as_ref())
-            .unwrap();
-        let encrypted = format!(
-            "secret:v1:aes-256-gcm:{}:{}",
-            BASE64.encode(nonce),
-            BASE64.encode(ciphertext)
-        );
-        let redis_password_enc_file = temp_root.join("redis_password.enc");
-        let redis_password_key_file = temp_root.join("redis_password.key");
-        fs::write(&redis_password_enc_file, encrypted).unwrap();
-        fs::write(&redis_password_key_file, key).unwrap();
-        std::env::set_var("REDIS_PASSWORD_ENC_FILE", &redis_password_enc_file);
-        std::env::set_var("REDIS_PASSWORD_KEY_FILE", &redis_password_key_file);
-        std::env::set_var("REDIS_HOST", "10.17.17.74");
-        std::env::set_var("REDIS_PORT", "63790");
-        std::env::set_var("REDIS_USERNAME", "keylo");
-        std::env::set_var("REDIS_DATABASE", "2");
-
-        let config = Config::from_env();
-
-        restore_env("REDIS_URL", previous_redis_url);
-        restore_env("REDIS_URL_FILE", previous_redis_url_file);
-        restore_env("REDIS_URL_ENC_FILE", previous_redis_url_enc_file);
-        restore_env("REDIS_URL_KEY_FILE", previous_redis_url_key_file);
-        restore_env("REDIS_PASSWORD_ENC_FILE", previous_redis_password_enc_file);
-        restore_env("REDIS_PASSWORD_KEY_FILE", previous_redis_password_key_file);
-        restore_env("REDIS_HOST", previous_redis_host);
-        restore_env("REDIS_PORT", previous_redis_port);
-        restore_env("REDIS_USERNAME", previous_redis_username);
-        restore_env("REDIS_DATABASE", previous_redis_database);
-        let _ = fs::remove_dir_all(temp_root);
-        assert_eq!(
-            config.redis_url.as_deref(),
-            Some("redis://keylo:redis-secret@10.17.17.74:63790/2")
-        );
-    }
-
-    #[test]
-    fn config_loads_redis_url_from_encrypted_file() {
-        let _guard = test_process_env_lock();
-        let previous_redis_url = std::env::var("REDIS_URL").ok();
-        let previous_redis_url_file = std::env::var("REDIS_URL_FILE").ok();
-        let previous_redis_url_enc_file = std::env::var("REDIS_URL_ENC_FILE").ok();
-        let previous_redis_url_key_file = std::env::var("REDIS_URL_KEY_FILE").ok();
-        let previous_redis_password_enc_file = std::env::var("REDIS_PASSWORD_ENC_FILE").ok();
-        let previous_redis_password_key_file = std::env::var("REDIS_PASSWORD_KEY_FILE").ok();
-        let previous_redis_host = std::env::var("REDIS_HOST").ok();
-        let previous_redis_port = std::env::var("REDIS_PORT").ok();
-        let previous_redis_username = std::env::var("REDIS_USERNAME").ok();
-        let previous_redis_database = std::env::var("REDIS_DATABASE").ok();
-        std::env::set_var("REDIS_URL", "");
-        std::env::remove_var("REDIS_URL_FILE");
-        std::env::remove_var("REDIS_URL_ENC_FILE");
-        std::env::remove_var("REDIS_URL_KEY_FILE");
-        std::env::remove_var("REDIS_PASSWORD_ENC_FILE");
-        std::env::remove_var("REDIS_PASSWORD_KEY_FILE");
-        std::env::remove_var("REDIS_HOST");
-        std::env::remove_var("REDIS_PORT");
-        std::env::remove_var("REDIS_USERNAME");
-        std::env::remove_var("REDIS_DATABASE");
-        let temp_root = std::env::temp_dir().join(format!(
-            "keylo-test-redis-url-{}-{}",
-            std::process::id(),
-            chrono::Utc::now().timestamp_nanos_opt().unwrap()
-        ));
-        fs::create_dir_all(&temp_root).unwrap();
-        let key = "0123456789abcdef0123456789abcdef";
-        let nonce = b"123456789012";
-        let cipher = Aes256Gcm::new_from_slice(key.as_bytes()).unwrap();
-        let ciphertext = cipher
-            .encrypt(
-                Nonce::from_slice(nonce),
-                b"redis://keylo:redis-secret@localhost:6379".as_ref(),
-            )
-            .unwrap();
-        let encrypted = format!(
-            "secret:v1:aes-256-gcm:{}:{}",
-            BASE64.encode(nonce),
-            BASE64.encode(ciphertext)
-        );
-        let redis_url_enc_file = temp_root.join("redis_url.enc");
-        let redis_url_key_file = temp_root.join("redis_url.key");
-        fs::write(&redis_url_enc_file, encrypted).unwrap();
-        fs::write(&redis_url_key_file, key).unwrap();
-        std::env::set_var("REDIS_URL_ENC_FILE", &redis_url_enc_file);
-        std::env::set_var("REDIS_URL_KEY_FILE", &redis_url_key_file);
-
-        let config = Config::from_env();
-
-        restore_env("REDIS_URL", previous_redis_url);
-        restore_env("REDIS_URL_FILE", previous_redis_url_file);
-        restore_env("REDIS_URL_ENC_FILE", previous_redis_url_enc_file);
-        restore_env("REDIS_URL_KEY_FILE", previous_redis_url_key_file);
-        restore_env("REDIS_PASSWORD_ENC_FILE", previous_redis_password_enc_file);
-        restore_env("REDIS_PASSWORD_KEY_FILE", previous_redis_password_key_file);
-        restore_env("REDIS_HOST", previous_redis_host);
-        restore_env("REDIS_PORT", previous_redis_port);
-        restore_env("REDIS_USERNAME", previous_redis_username);
-        restore_env("REDIS_DATABASE", previous_redis_database);
-        let _ = fs::remove_dir_all(temp_root);
-        assert_eq!(
-            config.redis_url.as_deref(),
-            Some("redis://keylo:redis-secret@localhost:6379")
-        );
     }
 
     fn restore_env(key: &str, value: Option<String>) {

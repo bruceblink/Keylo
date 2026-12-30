@@ -65,8 +65,6 @@ fn pki_config(database_url: &str, suffix: &str) -> Config {
         environment: "test".to_owned(),
         database_url: database_url.to_owned(),
         mode: KeyloMode::StandalonePki,
-        oauth_state_backend: "postgres".to_owned(),
-        security_state_backend: "postgres".to_owned(),
         enable_super_admin_bootstrap: true,
         super_admin_username: Some(username.clone()),
         super_admin_email: Some(format!("{username}@example.test")),

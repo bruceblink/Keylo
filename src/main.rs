@@ -316,22 +316,14 @@ async fn serve_app(
     if native_enabled || proxy_config.is_some() {
         let machine_router = machine_router.expect("machine router was checked as present");
         let machine_runtime = machine_runtime.expect("machine runtime was checked as present");
-        let stream_runtime = if keylo::machine_revocation_stream_runtime::should_start(
-            true,
-            config.redis_url.as_deref(),
-        ) {
-            Some(
-                MachineRevocationStreamRuntime::start(
-                    config.redis_url.as_deref().expect("Redis URL was checked"),
-                    machine_runtime.clone(),
-                )
+        let pool = machine_db
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Machine revocation requires PostgreSQL"))?;
+        let mut stream_runtime =
+            MachineRevocationStreamRuntime::start(pool.as_ref().clone(), machine_runtime.clone())
                 .map_err(|error| {
-                    anyhow::anyhow!("Failed to start machine revocation stream: {error}")
-                })?,
-            )
-        } else {
-            None
-        };
+                anyhow::anyhow!("Failed to start machine revocation stream: {error}")
+            })?;
         let native_router = machine_router.clone();
         let native_runtime = machine_runtime.clone();
         let native = async move {
@@ -355,9 +347,7 @@ async fn serve_app(
             Ok::<(), anyhow::Error>(())
         };
         let result = tokio::try_join!(serve_public_app(config, tls_config, app), native, proxy);
-        if let Some(mut stream_runtime) = stream_runtime {
-            stream_runtime.shutdown().await;
-        }
+        stream_runtime.shutdown().await;
         result.map(|_| ())
     } else {
         if machine_router.is_some() && !mtls_config.is_enabled() {
@@ -452,7 +442,6 @@ fn initialize_service_logging(
         "Setup wizard configuration loaded"
     );
     tracing::info!(
-        redis_configured = config.redis_url.is_some(),
         in_memory_fallback_allowed = config.allow_in_memory_fallback,
         "Runtime dependency configuration loaded"
     );
@@ -525,15 +514,14 @@ async fn run_service() -> Result<(), anyhow::Error> {
             }
         };
 
-    let publisher = match (machine_db.as_ref(), config.redis_url.as_deref()) {
-        (Some(pool), Some(url)) if !url.trim().is_empty() => Some(
-            keylo::machine_revocation_outbox::MachineRevocationPublisher::start(
-                std::sync::Arc::clone(pool),
-                url,
-            )?,
-        ),
-        _ => None,
-    };
+    let publisher = machine_db.as_ref().map(|pool| {
+        keylo::machine_revocation_outbox::MachineRevocationPublisher::start(std::sync::Arc::clone(
+            pool,
+        ))
+    });
+    let security_state_cleanup = machine_db.as_ref().map(|pool| {
+        keylo::security_state_cleanup::SecurityStateCleanup::start(std::sync::Arc::clone(pool))
+    });
     let workers = console_workers::ConsoleWorkers::start(&config.mode, machine_db.as_ref());
     let result = serve_app(
         &config,
@@ -553,6 +541,9 @@ async fn run_service() -> Result<(), anyhow::Error> {
     }
     if let Some(publisher) = publisher {
         publisher.shutdown().await;
+    }
+    if let Some(cleanup) = security_state_cleanup {
+        cleanup.shutdown().await;
     }
     result
 }

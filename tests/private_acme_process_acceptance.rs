@@ -397,8 +397,6 @@ fn spawn_keylo(
             format!("Synthetic-Client-{run_id}-Secret"),
         )
         .env("MFA_REQUIRE_FOR_ADMINS", "false")
-        .env("OAUTH_STATE_BACKEND", "postgres")
-        .env("SECURITY_STATE_BACKEND", "postgres")
         .env("JWT_ISSUER", "private-acme-process.test")
         .env("JWT_KEY_ID", &runtime.run_id)
         .env("JWT_PRIVATE_KEY_PATH", runtime.path.join("jwt-private.pem"))

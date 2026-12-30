@@ -2,7 +2,7 @@
 //!
 //! 测试使用两个独立的 AppState Router 共享 PostgreSQL 17。两个 Router 同时消费同一
 //! refresh token，数据库事务必须只允许一个请求完成旋转，重放请求必须撤销原会话。
-//! 该测试不连接 Redis，也不把两个 Router 解释为真实的多进程或数据库高可用证明。
+//! 该测试不把两个 Router 解释为真实的多进程或数据库高可用证明。
 
 use axum_test::TestServer;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -70,9 +70,6 @@ fn postgres_config(database_url: &str) -> Config {
         jwt_keys_generated: false,
         database_url: database_url.to_owned(),
         environment: "test".to_owned(),
-        redis_url: None,
-        oauth_state_backend: "local".to_owned(),
-        security_state_backend: "postgres".to_owned(),
         mail_provider: "disabled".to_owned(),
         enable_setup_wizard: false,
         enable_super_admin_bootstrap: false,

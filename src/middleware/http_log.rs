@@ -463,7 +463,6 @@ fn is_sensitive_key(key: &str, redact_generic_code: bool) -> bool {
             | "current_password"
             | "new_password"
             | "database_password"
-            | "redis_password"
             | "code_verifier"
             | "credential"
             | "manual_entry_key"

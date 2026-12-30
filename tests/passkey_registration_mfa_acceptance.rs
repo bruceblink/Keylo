@@ -70,8 +70,6 @@ fn registration_config(database_url: &str) -> Config {
         environment: "test".to_owned(),
         database_url: database_url.to_owned(),
         oidc_public_issuer: Some("https://identity.example.test".to_owned()),
-        oauth_state_backend: "postgres".to_owned(),
-        security_state_backend: "postgres".to_owned(),
         enable_setup_wizard: false,
         mfa_secret_key: Some(Uuid::new_v4().simple().to_string()),
         mfa_require_for_admins: false,

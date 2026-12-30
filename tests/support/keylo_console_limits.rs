@@ -29,7 +29,7 @@ pub(crate) async fn check_rate_limits(
     config: &Config,
 ) -> Result<()> {
     let mut limited = config.clone();
-    limited.redis_key_prefix = format!("console-limit-{}", Uuid::new_v4().simple());
+    limited.security_state_namespace = format!("console-limit-{}", Uuid::new_v4().simple());
     limited.auth_global_rate_limit_max_requests = 1;
     // Choose a window whose boundary is not close to this test run.
     let now = chrono::Utc::now().timestamp();
@@ -38,7 +38,7 @@ pub(crate) async fn check_rate_limits(
     } else {
         3601
     };
-    let namespace = limited.redis_key_prefix.clone();
+    let namespace = limited.security_state_namespace.clone();
     let router = app(limited, runtime)?;
     let first = http::bootstrap(&router).await?;
     ensure!(
@@ -74,7 +74,7 @@ pub(crate) async fn check_rate_limits(
 
 pub(crate) async fn check_store_unavailable(runtime: &PgPool, config: &Config) -> Result<()> {
     let mut isolated = config.clone();
-    isolated.redis_key_prefix = format!("console-unavailable-{}", Uuid::new_v4().simple());
+    isolated.security_state_namespace = format!("console-unavailable-{}", Uuid::new_v4().simple());
     let router = app(isolated, runtime)?;
     // Both preopened connections are occupied, so the security store must
     // report its bounded acquisition failure without consuming a rate bucket.

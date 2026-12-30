@@ -1,3 +1,5 @@
+#[path = "k1_postgres_security_state/cleanup_worker.rs"]
+mod cleanup_worker;
 #[path = "k1_postgres_security_state/support.rs"]
 mod k1_postgres_security_state_support;
 

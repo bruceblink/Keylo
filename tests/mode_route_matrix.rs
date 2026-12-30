@@ -174,11 +174,9 @@ const STANDALONE_PKI_ACME_ROUTES: [RouteCase; 5] = [
 fn test_config(mode: KeyloMode) -> Config {
     Config {
         mode,
+        allow_in_memory_fallback: true,
         environment: "test".to_string(),
         database_url: "postgres://mode-user:mode-password@127.0.0.1/keylo-mode-fixture".to_string(),
-        redis_url: None,
-        oauth_state_backend: "local".to_string(),
-        security_state_backend: "local".to_string(),
         mail_provider: "disabled".to_string(),
         admin_client_id: Some("mode-fixture-admin".to_string()),
         admin_client_secret: Some("mode-fixture-secret".to_string()),

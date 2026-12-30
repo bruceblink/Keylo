@@ -70,8 +70,6 @@ impl KeyloProcess {
             .env("ADMIN_CLIENT_ID", "t7-dual-process-machine")
             .env("ADMIN_CLIENT_SECRET", "T7DualProcessMachine#Acceptance123")
             .env("MFA_REQUIRE_FOR_ADMINS", "false")
-            .env("OAUTH_STATE_BACKEND", "postgres")
-            .env("SECURITY_STATE_BACKEND", "postgres")
             .env("JWT_ISSUER", "t7-dual-process.test")
             .env("JWT_KEY_ID", &config.jwt_key_id)
             .env(

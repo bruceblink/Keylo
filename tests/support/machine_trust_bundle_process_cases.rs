@@ -49,8 +49,6 @@ fn start_watched_process(
                 format!("http://127.0.0.1:{server_port}"),
             )
             .env("ALLOW_INSECURE_INTERNAL_HTTP", "true")
-            .env("OAUTH_STATE_BACKEND", "postgres")
-            .env("SECURITY_STATE_BACKEND", "postgres")
             .env("ALLOW_IN_MEMORY_FALLBACK", "false")
             .env("ENABLE_SETUP_WIZARD", "false")
             .env("MAIL_PROVIDER", "disabled")

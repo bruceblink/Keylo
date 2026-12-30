@@ -1,59 +1,59 @@
-//! Durable publication of machine certificate lifecycle events.
+//! Publish committed machine revocations into the PostgreSQL replay stream.
 //!
-//! The database trigger records a terminal binding transition in the same
-//! transaction. A publisher holds one row lock while appending to Redis and
-//! marks it published only after Redis acknowledges it. A lost acknowledgement
-//! can duplicate an event, so retries always retain the database row's epoch.
-//! Delivery includes polling, Redis retry and consumer replay time. The
-//! service does not promise a fixed propagation deadline during an outage.
-//! Redis must retain its acknowledged stream across restarts. Losing that
-//! stream after publication requires restoring it or replaying the outbox.
+//! Outbox identities are allocated before their transactions commit. A separate
+//! publication sequence, allocated while holding a transaction lock, ensures
+//! readers cannot skip a later-committing outbox row.
 
-use crate::{
-    db::set_global_scope, machine_connection_runtime::MachineRevocationEvent,
-    machine_revocation_stream::append,
-};
+use crate::db::set_global_scope;
 use anyhow::{Context, Result};
 use sqlx::PgPool;
 use std::{sync::Arc, time::Duration};
 use tokio::{task::JoinHandle, time::timeout};
 use tokio_util::sync::CancellationToken;
 
+const PUBLICATION_LOCK: i64 = 1_263_291_725;
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
-const REDIS_TIMEOUT: Duration = Duration::from_secs(2);
 const IDLE_INTERVAL: Duration = Duration::from_millis(500);
 const MAX_RETRY: Duration = Duration::from_secs(5);
 
-/// Publish one pending row, or return false when no row is currently available.
+/// Publish one pending row atomically, or return false when none is available.
 ///
-/// Locks are skipped across publishers. The transaction rolls back on Redis,
-/// database, timeout, or cancellation errors. Redis may already have accepted
-/// the event in those cases, so a later attempt uses the same epoch.
-pub async fn publish_one(pool: &PgPool, client: &redis::Client) -> Result<bool> {
+/// The transaction lock is held through commit. A failed or cancelled attempt
+/// rolls back both the stream entry and the outbox acknowledgement.
+pub async fn publish_one(pool: &PgPool) -> Result<bool> {
     let mut transaction = pool.begin().await?;
     set_global_scope(&mut transaction).await?;
-    let row: Option<(i64, String)> = sqlx::query_as(
-        "SELECT id, certificate_sha256 FROM machine_revocation_outbox
-         WHERE published_at IS NULL ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED",
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(PUBLICATION_LOCK)
+        .execute(&mut *transaction)
+        .await?;
+    let id: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM machine_revocation_outbox
+         WHERE published_at IS NULL ORDER BY id LIMIT 1 FOR UPDATE",
     )
     .fetch_optional(&mut *transaction)
     .await?;
-    let Some((id, fingerprint)) = row else {
+    let Some(id) = id else {
         transaction.commit().await?;
         return Ok(false);
     };
-    let event = MachineRevocationEvent::new(fingerprint, u64::try_from(id)?)?;
-    timeout(REDIS_TIMEOUT, append(client, &event))
-        .await
-        .context("machine revocation Redis append timed out")??;
-    sqlx::query(
+    sqlx::query("INSERT INTO machine_revocation_stream (outbox_id) VALUES ($1)")
+        .bind(id)
+        .execute(&mut *transaction)
+        .await?;
+    let updated = sqlx::query(
         "UPDATE machine_revocation_outbox SET published_at = clock_timestamp()
          WHERE id = $1 AND published_at IS NULL",
     )
     .bind(id)
     .execute(&mut *transaction)
-    .await?;
-    transaction.commit().await?;
+    .await?
+    .rows_affected();
+    anyhow::ensure!(updated == 1, "machine revocation acknowledgement missing");
+    transaction
+        .commit()
+        .await
+        .context("commit machine revocation")?;
     Ok(true)
 }
 
@@ -64,14 +64,11 @@ pub struct MachineRevocationPublisher {
 }
 
 impl MachineRevocationPublisher {
-    /// Start whenever PostgreSQL and Redis are configured, including processes
-    /// that do not serve a machine listener.
-    pub fn start(pool: Arc<PgPool>, redis_url: &str) -> Result<Self> {
-        let client =
-            redis::Client::open(redis_url).context("invalid revocation Redis configuration")?;
+    /// Start the publisher when the database is available.
+    pub fn start(pool: Arc<PgPool>) -> Self {
         let cancellation = CancellationToken::new();
-        let task = tokio::spawn(run_publisher(pool, client, cancellation.clone()));
-        Ok(Self { cancellation, task })
+        let task = tokio::spawn(run_publisher(pool, cancellation.clone()));
+        Self { cancellation, task }
     }
 
     /// Cancel any pending attempt and wait for its transaction to roll back.
@@ -81,7 +78,7 @@ impl MachineRevocationPublisher {
     }
 }
 
-async fn run_publisher(pool: Arc<PgPool>, client: redis::Client, cancellation: CancellationToken) {
+async fn run_publisher(pool: Arc<PgPool>, cancellation: CancellationToken) {
     let mut backoff = IDLE_INTERVAL;
     let mut retrying = false;
     tracing::info!("machine revocation publisher started");
@@ -89,23 +86,18 @@ async fn run_publisher(pool: Arc<PgPool>, client: redis::Client, cancellation: C
         let result = tokio::select! {
             biased;
             _ = cancellation.cancelled() => break,
-            result = timeout(ATTEMPT_TIMEOUT, publish_one(&pool, &client)) => result,
+            result = timeout(ATTEMPT_TIMEOUT, publish_one(&pool)) => result,
         };
         match result {
-            Ok(Ok(true)) => {
+            Ok(Ok(published)) => {
                 if retrying {
                     tracing::info!("machine revocation publication recovered");
                 }
                 retrying = false;
                 backoff = IDLE_INTERVAL;
-                continue;
-            }
-            Ok(Ok(false)) => {
-                if retrying {
-                    tracing::info!("machine revocation publisher recovered");
+                if published {
+                    continue;
                 }
-                retrying = false;
-                backoff = IDLE_INTERVAL;
             }
             _ => {
                 if !retrying {

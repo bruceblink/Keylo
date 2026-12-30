@@ -34,7 +34,7 @@ rustup show active-toolchain
 rustup component add rustfmt clippy
 ```
 
-按 [端到端快速开始](docs/guides/END_TO_END_QUICKSTART.md) 准备数据库、Redis、密文凭据及 JWT 密钥。生产 Compose 还要求明确配置 issuer 和 MFA 加密密钥；不要将测试凭据用于生产环境。
+按 [端到端快速开始](docs/guides/END_TO_END_QUICKSTART.md) 准备数据库、密文凭据及 JWT 密钥。生产 Compose 还要求明确配置 issuer 和 MFA 加密密钥。不要将测试凭据用于生产环境。
 
 4. **构建和运行**
 

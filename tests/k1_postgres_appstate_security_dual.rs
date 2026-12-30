@@ -1,7 +1,7 @@
 //! K1.5 PostgreSQL security backend 双实例共享验收。
 //!
 //! 测试使用两个独立连接池和两个独立 AppState，共享同一 PostgreSQL 17。
-//! 测试不连接 Redis，并验证连接池关闭后的另一实例恢复路径。
+//! 验证连接池关闭后的另一实例恢复路径。
 
 use axum::{routing::post, Router};
 use axum_test::TestServer;
@@ -28,10 +28,7 @@ fn postgres_security_config(database_url: &str, namespace: &str) -> keylo::confi
     keylo::config::Config {
         environment: "development".to_owned(),
         database_url: database_url.to_owned(),
-        redis_url: None,
-        oauth_state_backend: "local".to_owned(),
-        security_state_backend: "postgres".to_owned(),
-        redis_key_prefix: namespace.to_owned(),
+        security_state_namespace: namespace.to_owned(),
         max_failed_login_attempts: 2,
         login_lockout_seconds: 60,
         ..keylo::config::Config::default()

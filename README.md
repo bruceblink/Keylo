@@ -15,7 +15,7 @@ Keylo 是基于 Rust 的统一身份、访问与信任服务，为应用和服�
 ## 技术栈
 
 - 后端：Rust、Axum、Tokio。
-- 数据：PostgreSQL、SQLx、Redis。
+- 数据：PostgreSQL、SQLx。
 - 安全：Rustls、jsonwebtoken。
 - 部署：Docker、Docker Compose。
 
@@ -39,7 +39,7 @@ Keylo 3.0 是不兼容的全新设计，必须重新安装。使用独立空 Pos
   见 [Console 配对部署指南](https://github.com/bruceblink/keylo-console/blob/main/docs/deployment.md)。
 - **源码运行**：使用仓库固定 Rust 工具链，按[快速开始](docs/guides/END_TO_END_QUICKSTART.md)准备配置及依赖后执行 `cargo run --locked`。
 
-默认服务地址为 `http://127.0.0.1:2345`。生产环境需要 PostgreSQL、Redis 和显式配置的密钥；按[生产部署手册](docs/operations/DEPLOYMENT.md)使用已验收的镜像摘要。
+默认服务地址为 `http://127.0.0.1:2345`。当前源码使用 PostgreSQL 和显式配置的密钥。按[生产部署手册](docs/operations/DEPLOYMENT.md)核对发布版本和对应模板。已发布的 v3.0.0 镜像保持原有依赖。
 
 ## 文档
 

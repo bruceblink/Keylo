@@ -58,8 +58,8 @@ class ProductionComposeDiagnosticsTests(unittest.TestCase):
             ("application initialization failed",),
         )
         self.assertEqual(
-            classify_service_output("redis", "", "", health="unhealthy"),
-            ("redis initialization failed",),
+            classify_service_output("postgres", "", "", health="unhealthy"),
+            ("database initialization failed",),
         )
 
 

@@ -1,4 +1,0 @@
-services:
-  redis:
-    ports:
-      - "127.0.0.1:${REDIS_PORT:-63790}:6379"

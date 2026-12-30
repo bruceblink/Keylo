@@ -14,7 +14,7 @@ fn config_from_env_waits_for_global_environment_mutations() {
     }
 
     let guard = test_process_env_lock();
-    env::set_var("REDIS_PASSWORD_ENC", "invalid-test-ciphertext");
+    env::set_var("SMTP_PASSWORD_ENC", "invalid-test-ciphertext");
     let (started_tx, started_rx) = mpsc::channel();
     let (completed_tx, completed_rx) = mpsc::channel();
     let reader = std::thread::spawn(move || {
@@ -35,7 +35,7 @@ fn config_from_env_waits_for_global_environment_mutations() {
         "configuration read must wait while another test mutates process environment"
     );
 
-    env::remove_var("REDIS_PASSWORD_ENC");
+    env::remove_var("SMTP_PASSWORD_ENC");
     drop(guard);
     completed_rx
         .recv_timeout(Duration::from_secs(1))

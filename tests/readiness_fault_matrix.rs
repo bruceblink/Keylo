@@ -24,9 +24,6 @@ fn readiness_config(mode: KeyloMode, database_url: &str, allow_in_memory_fallbac
         database_url: database_url.to_owned(),
         environment: "test".to_owned(),
         mode,
-        redis_url: None,
-        oauth_state_backend: "local".to_owned(),
-        security_state_backend: "local".to_owned(),
         allow_in_memory_fallback,
         enable_setup_wizard: false,
         ..Config::default()

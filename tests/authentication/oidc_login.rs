@@ -19,6 +19,12 @@ use sqlx::PgPool;
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio::time::{sleep, timeout};
 
+type LoginFailureSnapshot = (
+    i64,
+    Option<chrono::DateTime<chrono::Utc>>,
+    Option<chrono::DateTime<chrono::Utc>>,
+);
+
 const USER_PASSWORD: &str = "OidcLoginProtection#123";
 const WRONG_PASSWORD: &str = "IncorrectProtectionPassword#123";
 
@@ -122,21 +128,38 @@ impl TestContext {
     }
 
     async fn expire_rate_limit_entries(&self) {
-        let expired_at =
-            chrono::Utc::now().timestamp() - self.state.config.auth_rate_limit_window_seconds - 1;
-        let mut rate_limits = self.state.auth_rate_limits.write().await;
-        for timestamps in rate_limits.values_mut() {
-            timestamps.fill(expired_at);
-        }
+        // Move this fixture's existing fixed windows into the past. The next
+        // request must create a new current bucket without clearing the old one.
+        let shift = self.state.config.auth_rate_limit_window_seconds * 2;
+        let updated = sqlx::query(
+            "UPDATE public.security_rate_buckets
+             SET bucket_start = bucket_start - make_interval(secs => $2::double precision),
+                 expires_at = expires_at - make_interval(secs => $2::double precision)
+             WHERE key_namespace = $1 AND expires_at > CURRENT_TIMESTAMP",
+        )
+        .bind(&self.state.config.security_state_namespace)
+        .bind(shift as f64)
+        .execute(&self.pool)
+        .await
+        .expect("Expire this fixture's existing rate windows")
+        .rows_affected();
+        assert!(
+            updated >= 2,
+            "The login must create global and scoped windows"
+        );
     }
 
-    async fn login_failures(&self, username: &str) -> Option<(u32, i64)> {
-        self.state
-            .login_attempts
-            .read()
-            .await
-            .get(username)
-            .copied()
+    async fn login_failures(&self, username: &str) -> Option<LoginFailureSnapshot> {
+        sqlx::query_as(
+            "SELECT failed_count, failure_expires_at, locked_until
+             FROM public.security_login_states
+             WHERE key_namespace = $1 AND key_logical_key = $2",
+        )
+        .bind(&self.state.config.security_state_namespace)
+        .bind(username)
+        .fetch_optional(&self.pool)
+        .await
+        .expect("Read the fixture's persisted login failures")
     }
 }
 
@@ -152,9 +175,8 @@ fn test_config(
         jwt_public_key_pem: super::TEST_JWT_PUBLIC_KEY_PEM.to_string(),
         jwt_keys_generated: false,
         environment: "test".to_string(),
-        redis_url: None,
-        redis_key_prefix: format!("oidc-login-test-{suffix}"),
-        oauth_state_backend: "auto".to_string(),
+        allow_in_memory_fallback: true,
+        security_state_namespace: format!("oidc-login-test-{suffix}"),
         max_failed_login_attempts: max_failed_attempts,
         login_lockout_seconds,
         auth_rate_limit_window_seconds: 60,
@@ -376,14 +398,19 @@ async fn expired_lock_allows_correct_credentials_again() {
 
     // Establish the lock with a generous duration before shortening it. This
     // avoids crossing a one-second boundary during the initial assertions.
-    context
-        .state
-        .login_attempts
-        .write()
-        .await
-        .get_mut(&user.username)
-        .expect("The shared account lock must exist")
-        .1 = chrono::Utc::now().timestamp() + 1;
+    let updated = sqlx::query(
+        "UPDATE public.security_login_states
+         SET locked_until = CURRENT_TIMESTAMP + INTERVAL '1 second'
+         WHERE key_namespace = $1 AND key_logical_key = $2
+           AND locked_until > CURRENT_TIMESTAMP",
+    )
+    .bind(&context.state.config.security_state_namespace)
+    .bind(&user.username)
+    .execute(&context.pool)
+    .await
+    .expect("Shorten the persisted account lock")
+    .rows_affected();
+    assert_eq!(updated, 1, "The shared account lock must exist");
 
     let recovered = timeout(Duration::from_secs(5), async {
         loop {
@@ -537,11 +564,17 @@ async fn forwarded_headers_cannot_bypass_the_real_peer_ip_quota() {
         )
         .await,
     );
-    let rate_keys = context.state.auth_rate_limits.read().await;
-    assert!(rate_keys.contains_key("global:198.51.100.17"));
-    assert!(!rate_keys.contains_key("global:203.0.113.41"));
-    assert!(!rate_keys.contains_key("global:192.0.2.99"));
-    drop(rate_keys);
+    let rate_keys: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT key_logical_key FROM public.security_rate_buckets
+         WHERE key_namespace = $1 AND key_family = 1",
+    )
+    .bind(&context.state.config.security_state_namespace)
+    .fetch_all(&context.pool)
+    .await
+    .expect("Read the persisted fixture rate keys");
+    assert!(rate_keys.iter().any(|key| key == "global:198.51.100.17"));
+    assert!(!rate_keys.iter().any(|key| key == "global:203.0.113.41"));
+    assert!(!rate_keys.iter().any(|key| key == "global:192.0.2.99"));
     let metrics = context.state.runtime_metrics.prometheus_text();
     assert!(metrics.contains("keylo_rate_limit_rejections_total 1"));
     assert!(!metrics.contains(&target.username));
@@ -604,7 +637,10 @@ async fn policy_and_session_storage_failures_do_not_clear_login_failures() {
             .api_login(&restricted.username, WRONG_PASSWORD)
             .await,
     );
-    let previous_failures = context.login_failures(&restricted.username).await;
+    let previous_failures = context
+        .login_failures(&restricted.username)
+        .await
+        .expect("The failed login must persist before the policy rejection");
     sqlx::query("UPDATE users SET password_change_required = TRUE WHERE id = $1")
         .bind(&restricted.id)
         .execute(&context.pool)
@@ -618,12 +654,15 @@ async fn policy_and_session_storage_failures_do_not_clear_login_failures() {
     assert!(denied.maybe_header("set-cookie").is_none());
     assert_eq!(
         context.login_failures(&restricted.username).await,
-        previous_failures
+        Some(previous_failures)
     );
 
     let user = context.user("session-storage", Some(USER_PASSWORD)).await;
     assert_api_wrong_credentials(context.api_login(&user.username, WRONG_PASSWORD).await);
-    let previous_failures = context.login_failures(&user.username).await;
+    let previous_failures = context
+        .login_failures(&user.username)
+        .await
+        .expect("The failed login must persist before the storage failure");
     // Only this generated user's session insert is rejected; other fixtures
     // sharing the test database remain valid.
     // DDL identifiers and CHECK definitions cannot use bind parameters.
@@ -649,7 +688,7 @@ async fn policy_and_session_storage_failures_do_not_clear_login_failures() {
     assert!(failed.maybe_header("set-cookie").is_none());
     assert_eq!(
         context.login_failures(&user.username).await,
-        previous_failures
+        Some(previous_failures)
     );
 
     let success = context.oidc_login(&user.username, USER_PASSWORD).await;

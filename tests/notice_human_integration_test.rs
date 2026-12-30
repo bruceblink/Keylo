@@ -23,9 +23,6 @@ async fn setup_fixture() -> NoticeBoundaryFixture {
     let config = Config {
         environment: "test".to_owned(),
         database_url: database_url.clone(),
-        redis_url: None,
-        oauth_state_backend: "postgres".to_owned(),
-        security_state_backend: "postgres".to_owned(),
         enable_super_admin_bootstrap: true,
         super_admin_username: Some(username.clone()),
         super_admin_email: Some(format!("{username}@example.test")),

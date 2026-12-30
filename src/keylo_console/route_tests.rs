@@ -27,8 +27,7 @@ fn rate_store_failure_is_not_reported_as_exhaustion() {
 
 #[tokio::test]
 async fn local_rate_decision_consumes_each_request_once() {
-    let mut config = crate::startup::tests::test_config();
-    config.security_state_backend = "local".into();
+    let config = crate::startup::tests::test_config();
     let state = AppState::new(config, None).unwrap();
     assert_eq!(
         state.auth_rate_decision("console:test", 60, 1).await,

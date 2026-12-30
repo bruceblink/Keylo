@@ -69,7 +69,7 @@ fn accepted_response() -> Json<Value> {
 
 /// Accept a recovery request without revealing whether the identifier exists.
 ///
-/// The identifier bucket is hashed before entering the process-local or Redis
+/// The identifier bucket is hashed before entering the security-state
 /// rate limiter. Eligible accounts receive a short-lived one-time message;
 /// unknown, inactive, unverified, external-only, and delivery-failed cases all
 /// return the same public result. A delivery failure revokes its newly-created

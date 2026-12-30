@@ -122,7 +122,6 @@ mod tests {
             jwt_public_key_pem: TEST_JWT_PUBLIC_KEY_PEM.to_string(),
             jwt_keys_generated: false,
             environment: "test".to_string(),
-            redis_url: None,
             auth_rate_limit_max_requests: 1000,
             auth_global_rate_limit_max_requests: 10_000,
             enable_setup_wizard: false,
@@ -150,8 +149,8 @@ mod tests {
         config.jwt_private_key_pem = TEST_JWT_PRIVATE_KEY_PEM.to_string();
         config.jwt_public_key_pem = TEST_JWT_PUBLIC_KEY_PEM.to_string();
         config.environment = "test".to_string();
-        config.redis_url = None;
-        config.redis_key_prefix = format!(
+        config.allow_in_memory_fallback = true;
+        config.security_state_namespace = format!(
             "keylo-memory-test-{}-{}",
             std::process::id(),
             TEST_PREFIX_COUNTER.fetch_add(1, Ordering::Relaxed)
@@ -188,8 +187,7 @@ mod tests {
         config.jwt_private_key_pem = TEST_JWT_PRIVATE_KEY_PEM.to_string();
         config.jwt_public_key_pem = TEST_JWT_PUBLIC_KEY_PEM.to_string();
         config.environment = "test".to_string();
-        config.redis_url = None;
-        config.redis_key_prefix = format!(
+        config.security_state_namespace = format!(
             "keylo-test-{}-{}",
             std::process::id(),
             TEST_PREFIX_COUNTER.fetch_add(1, Ordering::Relaxed)
@@ -1126,7 +1124,7 @@ mod tests {
         assert!(body["status"] == "ok" || body["status"] == "error");
         assert_eq!(body["service"], "keylo");
         assert!(body["checks"]["database"].is_string());
-        assert!(body["checks"]["redis"].is_string());
+        assert!(body["checks"].get("redis").is_none());
         assert!(body["checks"]["setup"]["state"].is_string());
     }
 
@@ -3849,7 +3847,7 @@ mod tests {
         config.super_admin_email = Some(format!("{human_username}@example.test"));
         config.super_admin_password = Some(human_password.to_string());
         config.mfa_require_for_admins = true;
-        config.redis_key_prefix = format!(
+        config.security_state_namespace = format!(
             "keylo-test-{}-rotate-{}",
             std::process::id(),
             TEST_PREFIX_COUNTER.fetch_add(1, Ordering::Relaxed)

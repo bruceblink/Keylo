@@ -1,5 +1,5 @@
 //! AppState PostgreSQL security backend 验收。
-//! 测试使用真实 PostgreSQL 17，不启动 Redis；只验证显式 backend 选择和 typed 状态持久化。
+//! 测试使用真实 PostgreSQL 17 验证版本化状态持久化。
 
 use keylo::db::{init_db_pool, run_migrations};
 use keylo::state::AppState;
@@ -20,9 +20,7 @@ async fn explicit_postgres_security_backend_persists_rate_and_lock_state() {
     let config = keylo::config::Config {
         environment: "development".to_owned(),
         database_url: std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL"),
-        redis_url: None,
-        security_state_backend: "postgres".to_owned(),
-        redis_key_prefix: format!("appstate-pg-{}", uuid::Uuid::new_v4().simple()),
+        security_state_namespace: format!("appstate-pg-{}", uuid::Uuid::new_v4().simple()),
         max_failed_login_attempts: 2,
         login_lockout_seconds: 60,
         ..keylo::config::Config::default()
@@ -36,7 +34,7 @@ async fn explicit_postgres_security_backend_persists_rate_and_lock_state() {
         "SELECT COUNT(*) FROM public.security_rate_buckets
          WHERE key_namespace = $1 AND key_logical_key = 'source:appstate'",
     )
-    .bind(&config.redis_key_prefix)
+    .bind(&config.security_state_namespace)
     .fetch_one(&pool)
     .await
     .expect("read AppState rate metadata");
@@ -51,7 +49,7 @@ async fn explicit_postgres_security_backend_persists_rate_and_lock_state() {
         "SELECT COUNT(*) FROM public.security_rate_buckets
          WHERE key_namespace = $1 AND key_logical_key IN ('source:pair-a', 'principal:pair-b')",
     )
-    .bind(&config.redis_key_prefix)
+    .bind(&config.security_state_namespace)
     .fetch_one(&pool)
     .await
     .expect("read AppState pair metadata");
@@ -90,7 +88,7 @@ async fn explicit_postgres_security_backend_persists_rate_and_lock_state() {
         "SELECT COUNT(*) FROM public.security_login_states
          WHERE key_namespace = $1 AND key_logical_key = 'appstate-principal'",
     )
-    .bind(&config.redis_key_prefix)
+    .bind(&config.security_state_namespace)
     .fetch_one(&pool)
     .await
     .expect("read AppState lock metadata");

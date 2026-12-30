@@ -30,7 +30,7 @@ const ORIGIN: &str = "https://console.example.test";
 #[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
 async fn bootstrap_pool_recovery_acceptance() -> Result<()> {
     let mut config = config::configuration("test-only", ORIGIN)?;
-    config.redis_key_prefix = format!("console-pool-{}", Uuid::new_v4().simple());
+    config.security_state_namespace = format!("console-pool-{}", Uuid::new_v4().simple());
     config.auth_global_rate_limit_max_requests = 1;
     database::with_database(move |admin, runtime| async move {
         // Choose the window after migrations, away from its next boundary.
@@ -112,12 +112,12 @@ async fn check_recovery(admin: &PgPool, runtime: &PgPool, config: Config) -> Res
         bootstrap(&router, ORIGIN).await? == StatusCode::OK,
         "bootstrap did not recover the slow empty pool"
     );
-    check_count(admin, &config.redis_key_prefix, 1).await?;
+    check_count(admin, &config.security_state_namespace, 1).await?;
     ensure!(
         bootstrap(&router, ORIGIN).await? == StatusCode::TOO_MANY_REQUESTS,
         "second bootstrap did not enforce the rate limit"
     );
-    check_count(admin, &config.redis_key_prefix, 2).await?;
+    check_count(admin, &config.security_state_namespace, 2).await?;
     pool.close().await;
     ensure!(
         bootstrap(&router, ORIGIN).await? == StatusCode::SERVICE_UNAVAILABLE,
@@ -128,7 +128,7 @@ async fn check_recovery(admin: &PgPool, runtime: &PgPool, config: Config) -> Res
 }
 
 async fn check_partial_pool(admin: &PgPool, runtime: &PgPool, mut config: Config) -> Result<()> {
-    config.redis_key_prefix = format!("console-partial-{}", Uuid::new_v4().simple());
+    config.security_state_namespace = format!("console-partial-{}", Uuid::new_v4().simple());
     let opened = Arc::new(AtomicUsize::new(0));
     let pool = slow_pool(runtime, opened.clone()).await?;
     // Keep the first connection in use while a second connection can be opened.
@@ -154,12 +154,12 @@ async fn check_partial_pool(admin: &PgPool, runtime: &PgPool, mut config: Config
         opened.load(Ordering::SeqCst) == 2,
         "expected a second connection"
     );
-    check_count(admin, &config.redis_key_prefix, 1).await?;
+    check_count(admin, &config.security_state_namespace, 1).await?;
     ensure!(
         bootstrap(&router, ORIGIN).await? == StatusCode::TOO_MANY_REQUESTS,
         "second bootstrap did not enforce the rate limit for the partial pool"
     );
-    check_count(admin, &config.redis_key_prefix, 2).await?;
+    check_count(admin, &config.security_state_namespace, 2).await?;
     drop(first);
     pool.close().await;
     Ok(())
@@ -178,7 +178,7 @@ async fn check_count(admin: &PgPool, namespace: &str, expected: i64) -> Result<(
 }
 
 async fn check_full_pool(runtime: &PgPool, mut config: Config) -> Result<()> {
-    config.redis_key_prefix = format!("console-full-{}", Uuid::new_v4().simple());
+    config.security_state_namespace = format!("console-full-{}", Uuid::new_v4().simple());
     let router = app(config, runtime)?;
     let first = runtime.acquire().await?;
     let second = runtime.acquire().await?;

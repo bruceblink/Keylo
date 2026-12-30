@@ -44,9 +44,6 @@ async fn test_server() -> TestServer {
     let config = Config {
         environment: "test".to_string(),
         database_url: database_url.clone(),
-        redis_url: None,
-        oauth_state_backend: "postgres".to_string(),
-        security_state_backend: "postgres".to_string(),
         ..Config::default()
     };
     let app = startup::init_app_router_with_db_and_admin(

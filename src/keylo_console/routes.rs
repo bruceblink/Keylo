@@ -299,9 +299,6 @@ async fn bootstrap(
 /// Prepare an available PostgreSQL connection before the bounded security transaction.
 /// The bootstrap route has already checked the browser origin.
 async fn prepare_bootstrap_connection_if_capacity(state: &AppState) -> bool {
-    if state.config.security_state_backend != "postgres" {
-        return true;
-    }
     let Some(pool) = state.db.as_deref() else {
         return true;
     };

@@ -1,5 +1,7 @@
 # K1 部署数据库角色边界
 
+本文记录 K1 阶段的历史设计与验收范围。当前开发源码已使用 PostgreSQL 保存安全状态。现行部署和配置见 [部署手册](../operations/DEPLOYMENT.md)与[环境变量](../reference/ENVIRONMENT_VARIABLES.md)。
+
 状态：已实现隔离部署路径，已完成本机 PostgreSQL 17 Docker Compose 验收。该证据不等同于真实生产实例验收，也不覆盖旧数据卷的角色转换。
 
 ## 1. 名称和职责
@@ -35,10 +37,10 @@
 python3 scripts/check_production_compose.py --image keylo-local:dev
 ```
 
-该检查器使用临时 Compose 项目、临时卷、PostgreSQL 17 Alpine、Redis 8.6.2 Alpine 和合成密钥。退出时会删除临时项目和卷。
+该检查器使用临时 Compose 项目、临时卷、PostgreSQL 17 Alpine 和合成密钥。退出时会删除临时项目和卷。
 
 ## 4. 现有限制和回滚边界
 
-- PostgreSQL 官方镜像只在新数据目录执行 `/docker-entrypoint-initdb.d`。现有旧 `keylo_user` 数据卷不会自动获得新角色。
-- 旧数据卷的角色创建、表和序列所有权转换、备份恢复及回退需要独立维护窗口和受控 SQL。当前切片只提供新数据卷的完整角色链路，不宣称旧数据卷升级通过。
-- 运行时仍使用 Redis。该切片只完成数据库部署身份分离，不改变 K1.2 候选适配器未接入运行时的边界。
+- PostgreSQL 官方镜像只在新数据目录执行 `/docker-entrypoint-initdb.d`。本源码的全新安装使用独立数据库卷。
+- 恢复时使用与备份匹配的角色、配置和版本。生产权限及恢复须在目标环境单独验证。
+- 当前运行时通过 PostgreSQL 保存安全状态。角色分离的隔离结果不表示生产部署已验收。

@@ -15,7 +15,6 @@ _MARKERS: tuple[tuple[str, str], ...] = (
     ("sqlx::migrate", "database migration failed"),
     ("_sqlx_migrations", "database migration failed"),
     ("database initialization failed", "database initialization failed"),
-    ("redis not ready", "redis dependency not ready"),
     ("postgres not ready", "postgresql dependency not ready"),
     (
         "production requires explicitly configured persistent jwt rsa keys",
@@ -24,10 +23,7 @@ _MARKERS: tuple[tuple[str, str], ...] = (
     ("oidc_public_issuer must be", "issuer validation failed"),
     ("mfa_secret_key must be", "MFA key validation failed"),
     ("failed to decrypt", "encrypted credential decryption failed"),
-    ("wrongpass", "dependency authentication failed"),
     ("password authentication failed", "dependency authentication failed"),
-    ("noauth", "dependency authentication required"),
-    ("noperm", "dependency ACL denied an operation"),
     ("address already in use", "listener address already in use"),
     ("connection refused", "dependency connection refused"),
     ("connection timed out", "dependency connection timed out"),
@@ -37,7 +33,6 @@ _SERVICE_FALLBACKS = {
     "keylo-migrate": "database migration failed",
     "keylo": "application initialization failed",
     "postgres": "database initialization failed",
-    "redis": "redis initialization failed",
 }
 
 

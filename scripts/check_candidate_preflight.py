@@ -86,7 +86,20 @@ def _compose_file(image: str, port: int) -> str:
     """Render an isolated standalone service with fixed resource limits."""
 
     mfa_key = secrets.token_urlsafe(32)
+    database_password = secrets.token_hex(32)
     return f"""services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: keylo
+      POSTGRES_PASSWORD: {database_password}
+      POSTGRES_DB: keylo
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keylo -d keylo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
   keylo:
     image: {image}
     platform: linux/amd64
@@ -98,14 +111,16 @@ def _compose_file(image: str, port: int) -> str:
       SERVER_PORT: "2345"
       ENVIRONMENT: development
       ALLOW_INSECURE_INTERNAL_HTTP: "true"
-      ALLOW_IN_MEMORY_FALLBACK: "true"
-      OAUTH_STATE_BACKEND: local
-      SECURITY_STATE_BACKEND: local
+      DATABASE_URL: postgres://keylo:{database_password}@postgres:5432/keylo
+      RUN_DATABASE_MIGRATIONS: "true"
       OIDC_PUBLIC_ISSUER: http://127.0.0.1:{port}
       MFA_SECRET_KEY: "{mfa_key}"
       ENABLE_SETUP_WIZARD: "false"
       LOG_TO_FILE: "false"
       RUST_LOG: keylo=info
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "127.0.0.1:{port}:2345"
     healthcheck:
@@ -272,7 +287,7 @@ def run_preflight(
         "startup_timeout_seconds": startup_timeout,
         "elapsed_seconds": round(elapsed, 3),
         "boundary": (
-            "standalone development mode with in-memory state; local candidate evidence only, "
+            "isolated development PostgreSQL; local candidate evidence only, "
             "not a production SLA or deployment acceptance"
         ),
     }

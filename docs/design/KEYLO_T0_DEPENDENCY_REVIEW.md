@@ -1,5 +1,7 @@
 # Keylo T0 依赖候选审查矩阵
 
+本文件保存 2026-12-21 的 T0 依赖审查快照。下文的版本、能力状态和“当前”均指该基线。后续实现和依赖已变化。当前依赖以 `Cargo.toml`、`Cargo.lock` 和源码为准。安全状态使用 PostgreSQL，部署要求见 [部署手册](../operations/DEPLOYMENT.md)。
+
 ## 术语和命名规则
 
 | Term | 中文 | 职责 | 排除项 |
@@ -34,7 +36,7 @@
 
 版本列表中出现更高版本只用于记录上游状态，不表示本次允许或建议升级。上述公告查询没有覆盖所有间接依赖，也没有生成生产安全结论。
 
-## 2. 当前直接依赖
+## 2. T0 基线直接依赖
 
 | 依赖 | 锁定版本 | License 字段 | 当前使用 | 默认安全边界 | 状态 |
 | --- | --- | --- | --- | --- | --- |
@@ -49,7 +51,7 @@
 | `webauthn-rs` | 0.6.3 | MPL-2.0 | Passkey 注册、认证和凭据状态 | 启用 `danger-allow-state-serialisation`；必须由调用方限定 challenge、origin、RP ID 和序列化边界 | 已核实当前使用；许可证/feature 复核仍需保留 |
 | `oauth2` | 5.0.0 | MIT OR Apache-2.0 | OAuth/OIDC 请求和 PKCE 辅助 | 具体 state、nonce、redirect、provider TLS 和 token 约束由 Keylo 代码负责 | 已核实当前使用 |
 | `lettre` | 0.11.26 | MIT | SMTP 账户恢复和通知 | 启用 Tokio + Rustls TLS；服务器名称、证书信任、超时和重试由 SMTP 配置负责 | 已核实当前使用；真实 SMTP 互操作待部署验收 |
-| `redis` | 1.2.0 | BSD-3-Clause | 当前 Redis backend 和 Compose 故障矩阵 | TLS/ACL/连接恢复由 URL、secret 和调用方配置负责；不代表 PostgreSQL-only 运行时必须启用 | 已核实当前使用 |
+| `redis` | 1.2.0 | BSD-3-Clause | T0 基线的 Redis 后端和 Compose 故障矩阵 | 历史依赖的 TLS、ACL 和连接恢复由当时的配置负责 | 仅对应 T0 基线 |
 | `tokio` / `tokio-util` | 1.51.0 / 0.7.18 | MIT | HTTP、数据库、任务运行和取消 | 使用 full/rt feature；取消、处理期限、任务锁和资源上限由业务代码负责 | 已核实当前使用 |
 
 许可证字段是本地 metadata 结果，不是法律意见。`keylo` 包自身没有填写 license 字段，发布前仍需补齐项目许可证决策和依赖清单审查。
@@ -104,8 +106,8 @@
 ### 已核实
 
 - Cargo.lock 中的版本和 Cargo metadata 的 license 字段如上。
-- 当前生产运行使用 Reqwest/Rustls、SQLx/Rustls、JWT、RSA、AES-GCM、WebAuthn、OAuth、SMTP、Redis 和 Tokio 依赖。
-- 当前不存在直接的 CA、CSR、SPIFFE、ACME 或 KMS/HSM provider 依赖。
+- T0 基线使用 Reqwest/Rustls、SQLx/Rustls、JWT、RSA、AES-GCM、WebAuthn、OAuth、SMTP、Redis 和 Tokio。
+- T0 基线没有直接的 CA、CSR、SPIFFE、ACME 或 KMS/HSM provider 依赖。
 - 已在 2026-12-21 UTC 查阅本节 1.1 中列出的官方版本页、维护页和安全公告页。
 - `rustls 0.23.46`、`rustls-webpki 0.103.16`、`jsonwebtoken 10.3.0` 和 `webauthn-rs 0.6.3` 均达到本次列出的已知公告修复下限；这不是完整依赖扫描结论。
 

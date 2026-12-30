@@ -201,7 +201,7 @@ pub(crate) async fn dependency_failure(f: &BusinessFixture) -> Result<()> {
 
 pub(crate) async fn rate_limit(f: &BusinessFixture) -> Result<()> {
     let mut config = config::configuration(&w::key(), http::ORIGIN)?;
-    config.security_state_backend = "local".into();
+    config.allow_in_memory_fallback = true;
     config.auth_global_rate_limit_max_requests = 1;
     let router = app(config, &f.org.admin)?;
     let first = http::anonymous_get(&router, &w::path(None)).await?;

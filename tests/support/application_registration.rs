@@ -135,9 +135,6 @@ pub(crate) fn test_config(database_url: &str) -> Config {
     Config {
         environment: "test".to_owned(),
         database_url: database_url.to_owned(),
-        redis_url: None,
-        oauth_state_backend: "postgres".to_owned(),
-        security_state_backend: "postgres".to_owned(),
         ..Config::default()
     }
 }

@@ -713,7 +713,7 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 
 组织响应的 `members.total` 使用成员列表的可见范围。启用状态同时检查成员、主体、账号及账号类别，规则与成员列表一致。`members.active` 为当前启用数量，`activation_rate` 等于启用数量除以可见成员数量，范围为 0 至 1。没有可见成员时返回 `null`。授权和统计在同一个事务内执行。聚合语句超过 3 秒或数据库读取失败时返回 503。撤权在下一次请求生效。
 
-平台响应的 `database` 在数据库检查成功时为 `ready`。数据库不可用时返回 503。`cache` 为当前 Redis 探测结果。未配置时为 `disabled`，探测失败时为 `not_ready`，成功时为 `ready`。响应不包含连接地址、凭据或内部错误。
+平台响应的 `database` 在数据库检查成功时为 `ready`。数据库不可用时返回 503。`cache` 字段当前固定返回 `disabled`。响应不包含连接地址、凭据或内部错误。
 
 有对应范围的公告读取权限时，`notification_reach` 返回 `basis=inbox_recipient_records`、
 `window_start`、`recorded_publications` 和 `recipient_records`。平台只统计平台公告，

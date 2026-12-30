@@ -504,7 +504,7 @@ mod tests {
     async fn mfa_verification_quota_covers_account_source_and_window() {
         let config = Config {
             environment: "test".to_string(),
-            redis_url: None,
+            allow_in_memory_fallback: true,
             auth_rate_limit_window_seconds: 60,
             auth_rate_limit_max_requests: 1,
             auth_global_rate_limit_max_requests: 2,

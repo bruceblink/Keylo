@@ -44,17 +44,7 @@
 | `KEYLO_INSTALLATION_CREDENTIAL` | 空 | Console 首次安装凭据。非空时优先于文件配置。与 `ENABLE_SUPER_ADMIN_BOOTSTRAP=true` 互斥。仅通过安全的部署环境提供 |
 | `KEYLO_INSTALLATION_CREDENTIAL_FILE` | 空 | 安装凭据文件路径。环境变量未提供非空值时读取。文件不可读或内容为空时数据库启动检查失败。文件应仅允许服务账号读取 |
 | `ADMIN_CLIENT_ID` | `cli-admin-root` | 管理员客户端 ID |
-| `REDIS_HOST` | `redis` | Redis 主机名或 IP |
-| `REDIS_PORT` | `6379` | Redis 端口 |
-| `REDIS_USERNAME` | `keylo` | Redis ACL 用户名 |
-| `REDIS_DATABASE` | `` | Redis database 编号（可选） |
-| `REDIS_PASSWORD_ENC` | `` | AES-256-GCM 加密后的 Redis 密码；生产环境必须使用 |
-| `REDIS_PASSWORD_ENC_FILE` | `./.secrets/.redis_password.enc` / `/run/secrets/.redis_password.enc` | Redis 密码密文文件路径 |
-| `REDIS_PASSWORD_KEY` | `` | Redis 密码解密 key；建议改用文件路径 |
-| `REDIS_PASSWORD_KEY_FILE` | `./.secrets/.redis_password.key` / `/run/secrets/.redis_password.key` | Redis 密码解密 key 文件路径 |
-| `REDIS_URL` | `` | 明文 Redis 地址；仅用于非生产调试 |
-| `REDIS_URL_FILE` | `` | 明文 Redis 地址文件；仅用于非生产调试 |
-| `REDIS_KEY_PREFIX` | `keylo` | Redis key 前缀（多环境隔离） |
+| `SECURITY_STATE_NAMESPACE` | `keylo` | PostgreSQL 安全状态的命名空间 |
 | `DB_POOL_SIZE` | `10` | 数据库连接池最大连接数 |
 | `ALLOW_IN_MEMORY_FALLBACK` | `false` | 非生产环境是否允许数据库初始化失败后启动无数据库路由；默认关闭 |
 | `AUDIT_LOG_RETENTION_DAYS` | `30` | 审计日志保留天数 |

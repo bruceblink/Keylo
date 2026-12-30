@@ -101,35 +101,16 @@ async fn observe(pool: &PgPool, pid: u32) -> Result<Vec<Observation>> {
     Ok(samples)
 }
 
-/// Control only the Redis container belonging to the script's dedicated project.
-fn redis_control(action: &str) -> Result<()> {
-    let id = std::env::var("TEST_REDIS_CONTAINER_ID")?;
-    let project = std::env::var("TEST_REDIS_COMPOSE_PROJECT")?;
-    ensure!(
-        project.starts_with("keylo-lifecycle-load-"),
-        "unexpected Compose project"
-    );
-    let labels = Command::new("docker").args(["inspect", "--format",
-        "{{ index .Config.Labels \"com.docker.compose.project\" }}|{{ index .Config.Labels \"com.docker.compose.service\" }}", &id]).output()?;
-    ensure!(
-        labels.status.success()
-            && String::from_utf8(labels.stdout)?.trim() == format!("{project}|redis"),
-        "unexpected Redis container"
-    );
-    ensure!(
-        Command::new("docker")
-            .args([action, &id])
-            .stdout(std::process::Stdio::null())
-            .status()?
-            .success(),
-        "Redis control failed"
-    );
-    Ok(())
-}
-
 async fn recover(pool: &PgPool, probe: &machine::Probe, binding: &str) -> Result<()> {
     let mut idle = probe.idle_connection().await?;
-    redis_control("stop")?;
+    sqlx::raw_sql(
+        "CREATE FUNCTION test_load_reject_publication() RETURNS trigger LANGUAGE plpgsql
+         AS $$ BEGIN RAISE EXCEPTION 'test_publication_failure'; END $$;
+         CREATE TRIGGER test_load_reject_publication BEFORE INSERT ON machine_revocation_stream
+         FOR EACH ROW EXECUTE FUNCTION test_load_reject_publication();",
+    )
+    .execute(pool)
+    .await?;
     ensure!(
         db::revoke_machine_certificate_binding(pool, binding, Some("load test")).await?,
         "binding was not revoked"
@@ -141,9 +122,17 @@ async fn recover(pool: &PgPool, probe: &machine::Probe, binding: &str) -> Result
     .bind(binding)
     .fetch_one(pool)
     .await?;
-    ensure!(pending, "outbox must remain pending during Redis outage");
+    ensure!(
+        pending,
+        "outbox must remain pending during publication failure"
+    );
     let started = Instant::now();
-    redis_control("start")?;
+    sqlx::raw_sql(
+        "DROP TRIGGER test_load_reject_publication ON machine_revocation_stream;
+         DROP FUNCTION test_load_reject_publication();",
+    )
+    .execute(pool)
+    .await?;
     timeout(Duration::from_secs(30), async {
         loop {
             let published: bool = sqlx::query_scalar("SELECT published_at IS NOT NULL FROM machine_revocation_outbox WHERE binding_id = $1")
@@ -162,7 +151,7 @@ async fn recover(pool: &PgPool, probe: &machine::Probe, binding: &str) -> Result
     );
     println!(
         "T7_LIFECYCLE_RECOVERY {}",
-        json!({"redis_restart_to_published_and_tls_close_ms": started.elapsed().as_secs_f64() * 1000.0,
+        json!({"publication_recovery_to_published_and_tls_close_ms": started.elapsed().as_secs_f64() * 1000.0,
         "outage_pending": true, "idle_tls_closed": true})
     );
     Ok(())
@@ -218,10 +207,9 @@ async fn run_load(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires dedicated PostgreSQL/Redis and OpenSSL; use scripts/t7_lifecycle_load_acceptance.sh"]
+#[ignore = "requires dedicated PostgreSQL and OpenSSL; use scripts/t7_lifecycle_load_acceptance.sh"]
 async fn bounded_lifecycle_load_and_recovery() -> Result<()> {
     let database = std::env::var("TEST_DATABASE_URL")?;
-    let redis = std::env::var("REDIS_URL")?;
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .connect(&database)
@@ -231,7 +219,7 @@ async fn bounded_lifecycle_load_and_recovery() -> Result<()> {
     let port = machine::ports()?;
     let (probe, binding) = machine::seed(&pool, &ca, port).await?;
     let issuer = Arc::new(issuance::Issuer::new(&pool, ca.clone()).await?);
-    let service = machine::Service::start(&database, &redis, &ca, port)?;
+    let service = machine::Service::start(&database, &ca, port)?;
     machine::wait_ready(port)?;
     probe.request().await?;
     println!(

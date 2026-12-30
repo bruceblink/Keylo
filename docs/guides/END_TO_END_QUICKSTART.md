@@ -2,7 +2,7 @@
 
 本文档给出一条从零开始的完整使用路径，覆盖：
 
-1. 准备配置、数据库、Redis 和 RSA 密钥
+1. 准备配置、数据库和 RSA 密钥
 2. 启动 Keylo 并确认管理客户端可用
 3. 获取管理 Token，管理管理客户端
 4. 配置 RBAC：权限、角色、角色权限关系
@@ -45,11 +45,6 @@ Copy-Item .env.example .env
 DATABASE_URL=postgres://keylo_migrator@localhost:5432/keylo
 DATABASE_PASSWORD_ENC_FILE=./.secrets/.database_password.enc
 DATABASE_PASSWORD_KEY_FILE=./.secrets/.database_password.key
-REDIS_HOST=127.0.0.1
-REDIS_PORT=63790
-REDIS_USERNAME=keylo
-REDIS_PASSWORD_ENC_FILE=./.secrets/.redis_password.enc
-REDIS_PASSWORD_KEY_FILE=./.secrets/.redis_password.key
 JWT_KEY_ID_PATH=./keys/key-id
 JWT_PRIVATE_KEY_PATH=./keys/private.pem
 JWT_PUBLIC_KEY_PATH=./keys/public.pem
@@ -77,39 +72,18 @@ chmod 644 keys/public.pem
 
 ### 1.3 启动依赖
 
+先在受保护的 `.env` 中设置 `OIDC_PUBLIC_ISSUER` 和 `MFA_SECRET_KEY`。
+Compose 解析配置时需要这两个值，即使只启动数据库。MFA 密钥使用稳定的
+32 字节原始值或其 Base64 编码。不要提交密钥。
+
 ```bash
 mkdir -p .secrets
 python -m pip install cryptography
 python scripts/secret_tool.py generate-deployment --keep-database-plain
-docker compose up -d postgres redis
+docker compose up -d postgres
 ```
 
 如果需要自定义数据库密码，先写入 `.secrets/.database_password`，再执行 `generate-deployment --keep-database-plain`。仓库自带的 PostgreSQL 容器首次初始化需要读取 `.secrets/.database_password`，并使用 `.secrets/.database_runtime_password` 创建运行身份。两个文件都要保留到确认数据库卷初始化完成；如果后续不再创建新卷，才可以按备份策略删除明文文件。
-
-Redis 默认不暴露到宿主机，只允许 Keylo 通过 Compose 内部网络访问。启动前需要准备 `.secrets/.redis.acl`、`.secrets/.redis_password.enc` 和 `.secrets/.redis_password.key`。
-
-推荐用工具一次生成 Redis ACL hash、AES key 和 Redis 密码密文，过程中不会写入明文密码文件：
-
-```bash
-python scripts/secret_tool.py generate-redis
-```
-
-`.secrets/.redis.acl` 存 hash：
-
-```text
-user default off
-user keylo on #<sha256-password-hex> ~keylo:* +@read +@write +@connection +info
-```
-
-`.secrets/.redis_password.enc` 存 AES-GCM 密文密码，`.secrets/.redis_password.key` 存解密 key。Keylo 启动时读取 `REDIS_HOST` / `REDIS_PORT` / `REDIS_USERNAME`，并在内存中解密 Redis 密码后连接 Redis。
-
-如果 Keylo 也在 Compose 中运行，`docker-compose.yml` 会把这两个文件挂载为 Docker secret。 如果你在宿主机上运行 `cargo run`，用本地开发 override 暴露 Redis 到回环地址：
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
-```
-
-本机 `.env` 使用 `REDIS_HOST=127.0.0.1`、`REDIS_PORT=63790`、`REDIS_PASSWORD_ENC_FILE=./.secrets/.redis_password.enc`、`REDIS_PASSWORD_KEY_FILE=./.secrets/.redis_password.key`。如果要连接测试环境 Redis，只改 `REDIS_HOST` / `REDIS_PORT` 即可，不需要重新生成密文。
 
 ### 1.4 启动 Keylo
 
@@ -126,7 +100,7 @@ docker compose up -d --build
 docker compose logs -f keylo
 ```
 
-正式生产部署及升级请使用已验收的 GHCR 镜像 digest，见 [生产部署手册](../operations/DEPLOYMENT.md)，不要删除数据库或 Redis 持久卷。
+正式生产部署及升级请使用已验收的 GHCR 镜像 digest，见 [生产部署手册](../operations/DEPLOYMENT.md)，不要删除数据库持久卷。
 
 Keylo 会在启动早期校验数据库 URL、Token 时长等关键配置；缺少 RSA 密钥配置时会自动生成并持久化密钥文件。只有本地临时调试且明确接受数据库能力不可用时，才设置 `ALLOW_IN_MEMORY_FALLBACK=true`；该模式仍会校验基础配置。
 
@@ -145,9 +119,8 @@ Keylo 会在启动早期校验数据库 URL、Token 时长等关键配置；缺�
 - `Invalid startup configuration`
   - 检查密钥目录是否可写，或显式配置 `JWT_PRIVATE_KEY_PATH` / `JWT_PUBLIC_KEY_PATH`。
   - 数据库模式下检查 `DATABASE_URL`。
-  - 生产环境检查 Redis 密码密文配置。
 
-`/readyz` 返回 `503` 时优先查看 `error_code` 和 `next_action`：它们会说明是数据库未配置、数据库/Redis 未就绪还是首次 setup 未完成；底层连接错误仍只记录在服务日志中。
+`/readyz` 返回 `503` 时优先查看 `error_code` 和 `next_action`：它们会说明是数据库未配置、数据库未就绪还是首次 setup 未完成；底层连接错误仍只记录在服务日志中。
 
 访问 `GET http://127.0.0.1:2345/setup/status` 查看旧管理客户端初始化状态。未配置产品安装凭据时，`POST /setup/initialize` 接收 JSON 字段 `admin_client_id` 和 `admin_client_secret`，也可使用环境配置值。产品安装请启动独立 Keylo Console，访问其 `/setup` 页面。Console 使用 `/api/v1/installation`，安装凭据启用后旧初始化接口返回 403。不要把密钥写入命令历史或日志。
 
@@ -532,10 +505,6 @@ curl -s -X POST http://127.0.0.1:2345/v1/service/introspect \
    - 检查 Compose 实际传入的 `ENVIRONMENT`。
    - 检查服务器是否用了另一份 `docker-compose.yml` 或 `.env` 覆盖。
 
-5. `/readyz` 返回 `redis_invalid_config`
-   - 检查 `REDIS_URL` 或 `REDIS_PASSWORD_ENC` / `REDIS_PASSWORD_ENC_FILE` 与对应解密 key 是否正确。
-   - 修复配置后重启 Keylo，再重新检查 `/readyz`。
-
-6. 容器启动后 `skipping automatic admin client seed`
+5. 容器启动后 `skipping automatic admin client seed`
    - 这是未在环境变量中提供自动 seed 凭据时的预期提示。
    - 产品安装请访问独立 Console 的 `/setup` 页面。旧管理客户端初始化方式见本指南第 1.5 节。

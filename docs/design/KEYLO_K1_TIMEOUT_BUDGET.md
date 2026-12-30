@@ -1,5 +1,7 @@
 # K1.1 超时预算复核
 
+本文记录 K1 阶段的历史设计与验收范围。当前开发源码已使用 PostgreSQL 保存安全状态。现行部署和配置见 [部署手册](../operations/DEPLOYMENT.md)与[环境变量](../reference/ENVIRONMENT_VARIABLES.md)。
+
 状态：预算已登记并由 Rust 代码测试，真实 HTTP 端到端预算和生产网络仍需后续验收。
 
 ## 1. PostgreSQL 安全状态适配器
@@ -30,8 +32,6 @@ cargo test --locked --test k1_timeout_budget
 | PostgreSQL 普通连接池建立 | 5 秒 | `src/db/mod.rs` |
 | readiness 数据库探针 | 2 秒 | `src/handlers/common.rs` |
 | setup 数据库连接 | 5 秒 | `src/handlers/setup.rs` |
-| setup Redis 探针 | 2 秒 | `src/handlers/setup.rs` |
-| Redis 限流、登录锁定和 OAuth 状态操作 | 3 秒 | `src/state.rs` |
 | PostgreSQL 启动重试 | 30 次，每次间隔 1 秒 | `src/startup.rs` |
 
 Rust 库测试和 `tests/k1_timeout_budget.rs` 固定检查这些预算。K0 运行证据中记录的旧认证池耗尽延迟约 30 秒，不能替代 PostgreSQL 安全状态的 1/1/3 秒预算，也不能作为生产 HTTP SLA。
@@ -39,5 +39,5 @@ Rust 库测试和 `tests/k1_timeout_budget.rs` 固定检查这些预算。K0 运
 ## 3. 未完成验收
 
 - PostgreSQL 适配器的连接池耗尽、锁等待和事务取消已有隔离 Rust 测试；固定向量全矩阵已由 Rust PostgreSQL 17 验收覆盖 RATE-01 至 RATE-09 和 LOCK-01 至 LOCK-08。该结果仍只证明隔离测试环境中的适配器行为。
-- 真实业务 HTTP 请求的端到端期限、代理断连、生产 TLS 和跨节点网络仍需 K1.2、K1.5 与 K10 验收。
-- 当前预算只适用于隔离 PostgreSQL 适配器。运行时仍使用 Redis，生产切换条件保持不变。
+- 真实业务 HTTP 请求的端到端期限、代理断连、生产 TLS 和跨节点网络仍需在目标环境验收。
+- 安全状态使用 PostgreSQL。1 秒获取、3 秒语句和 1 秒锁等待分别约束对应阶段，不构成整个 HTTP 请求的总时限。

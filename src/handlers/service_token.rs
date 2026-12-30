@@ -489,7 +489,7 @@ pub(crate) fn resolve_audience(
     }
 }
 
-/// Hashes request identity values before they become in-memory or Redis keys.
+/// Hashes request identity values before they become security-state keys.
 /// This keeps key size bounded and prevents service identifiers or IP addresses
 /// from being copied into rate-limit storage.
 fn service_token_digest(value: &str) -> String {

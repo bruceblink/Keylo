@@ -54,6 +54,7 @@ mod load_tests {
 
     fn test_config() -> Config {
         Config {
+            allow_in_memory_fallback: true,
             jwt_private_key_pem: TEST_JWT_PRIVATE_KEY_PEM.to_string(),
             jwt_public_key_pem: TEST_JWT_PUBLIC_KEY_PEM.to_string(),
             jwt_keys_generated: false,

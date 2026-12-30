@@ -435,10 +435,10 @@ fn duplicate_method_path_pairs_are_explicit_and_limited() {
     assert_eq!(protected.len(), 2);
     assert!(protected
         .iter()
-        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 352 }));
+        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 309 }));
     assert!(protected
         .iter()
-        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 396 }));
+        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 353 }));
 
     let token = matching(&routes, "POST", "/v1/auth/token");
     assert_eq!(token.len(), 2);
@@ -449,7 +449,7 @@ fn duplicate_method_path_pairs_are_explicit_and_limited() {
     }));
     assert!(token.iter().any(|route| {
         route.source_path == "src/routes/oauth.rs"
-            && route.line_number == 2394
+            && route.line_number == 2221
             && route.declaration_text
                 == ".route(\"/v1/auth/token\", post(crate::handlers::auth_token))"
     }));

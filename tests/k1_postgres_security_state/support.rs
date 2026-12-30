@@ -5,7 +5,7 @@ use keylo::db::{
 use sqlx::PgPool;
 
 #[path = "../support/test_database.rs"]
-mod test_database;
+pub(super) mod test_database;
 
 struct IsolatedDatabase {
     maintenance_url: String,

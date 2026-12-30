@@ -121,9 +121,6 @@ fn test_config(database_url: &str) -> Config {
     Config {
         environment: "test".to_string(),
         database_url: database_url.to_string(),
-        redis_url: None,
-        oauth_state_backend: "local".to_string(),
-        security_state_backend: "local".to_string(),
         session_policy: "multi_session".to_string(),
         enable_setup_wizard: false,
         enable_super_admin_bootstrap: false,

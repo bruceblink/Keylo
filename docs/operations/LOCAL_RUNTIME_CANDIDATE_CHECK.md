@@ -9,7 +9,7 @@
 - `/metrics` 的固定标签集合；
 - 未认证访问保护路由的拒绝结果；
 - 缺少凭据的 token 请求的拒绝结果；
-- 响应中不出现数据库地址、Redis 地址、凭据字段和值或 Bearer 头。
+- 响应中不出现数据库地址、凭据字段和值或 Bearer 头。
 
 脚本只接受 `localhost`、`127.0.0.1` 和 `::1`。它禁用环境代理，并且不会访问远程主机。默认检查 20 次健康请求，p95 延迟上限为 1000 ms，最大延迟上限为 2000 ms。这里的延迟预算是本机候选检查预算，不是生产 SLA，也不能证明生产容量、跨节点性能或外部网络行为。
 
@@ -32,7 +32,7 @@ python3 scripts/check_runtime_candidate.py \
 
 ## 离线测试
 
-测试脚本只启动进程内的 loopback HTTP fixture，不连接 Docker、数据库、Redis、GitHub 或其他外部服务：
+测试脚本只启动进程内的 loopback HTTP fixture，不连接 Docker、数据库、GitHub 或其他外部服务：
 
 ```bash
 python3 scripts/test_runtime_candidate.py

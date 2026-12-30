@@ -30,4 +30,4 @@ python3 -m unittest scripts.test_candidate_preflight -v
 python3 -m py_compile scripts/check_candidate_preflight.py scripts/test_candidate_preflight.py
 ```
 
-离线测试不连接 Docker、GHCR、数据库或 Redis。真实候选检查的 JSON 报告应与镜像 digest、执行主机和运行时间一并保存。
+离线测试不连接 Docker、GHCR 或数据库。真实候选检查的 JSON 报告应与镜像 digest、执行主机和运行时间一并保存。

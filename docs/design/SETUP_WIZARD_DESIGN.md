@@ -8,7 +8,7 @@ Keylo 当前采用 API-first 的轻量统一认证与授权中心定位，核心
 
 当前主要痛点集中在首次部署：
 
-- 配置项较多：数据库、Redis、RSA 密钥、管理客户端、运行环境。
+- 配置项较多：数据库、RSA 密钥、管理客户端、运行环境。
 - 启动默认 fail-fast，错误安全但对首次部署用户不够直观。
 - 用户需要从日志和文档中拼接初始化步骤。
 - 第三方服务接入前，需要先确认 discovery、JWKS、token endpoint 和 admin token endpoint 是否可用。
@@ -24,7 +24,7 @@ Keylo 当前采用 API-first 的轻量统一认证与授权中心定位，核心
 - 环境与依赖诊断。
 - 数据库连接状态。
 - migration 执行状态与 checksum 校验；首次 setup 尚未执行时该项为待处理提示，不会阻塞初始化。
-- Redis 配置与连通性状态。
+- PostgreSQL 配置与连通性状态。
 - JWT RSA 密钥状态；非生产环境未配置密钥文件时 Keylo 自动生成随机 RSA 密钥对并写入 `JWT_PRIVATE_KEY_PATH` / `JWT_PUBLIC_KEY_PATH`，生产环境必须预先提供固定密钥。
 - 管理客户端初始化状态。
 - 初始化完成后的接入端点摘要。
@@ -46,7 +46,7 @@ Keylo 当前采用 API-first 的轻量统一认证与授权中心定位，核心
 - 旧管理客户端初始化接口由 `ENABLE_SETUP_WIZARD` 控制。页面路径 `/setup` 由独立 Console 提供。
 - 不需要安装向导时，可以显式设置 `ENABLE_SETUP_WIZARD=false`。
 - 旧初始化未完成时可调用 `POST /setup/initialize`。初始化完成或配置产品安装凭据后，该接口返回 403。
-- 安装向导不能绕过生产安全基线：生产环境仍要求 Redis 和固定 RSA 密钥。
+- 安装向导不能绕过生产安全基线：生产环境仍要求 PostgreSQL 和固定 RSA 密钥。
 - 页面不展示已存在的密钥明文，也不回显管理客户端密钥；只有用户提交或生成时由用户自行保存。
 - 非生产环境自动生成的 RSA 公钥会通过 `/.well-known/jwks.json` 正常发布；生产环境不会接受本次启动自动生成的密钥，避免未经管理的密钥进入正式流量。
 - 数据库连接失败时，状态接口只返回稳定的修复提示；连接探测使用短超时，底层连接诊断只写入服务日志，避免匿名 setup 接口泄露 DSN 或凭据。
@@ -66,7 +66,6 @@ Keylo 当前采用 API-first 的轻量统一认证与授权中心定位，核心
 已有配置仍作为运行基线：
 
 - `DATABASE_URL`
-- Redis 密码密文配置：生产环境使用 `REDIS_PASSWORD_ENC_FILE` / `REDIS_PASSWORD_KEY_FILE`，host/port 使用普通环境变量，非生产调试才允许明文 `REDIS_URL`
 - `JWT_ISSUER`
 - `JWT_KEY_ID`
 - `JWT_PRIVATE_KEY_PATH` / `JWT_PUBLIC_KEY_PATH`
@@ -82,11 +81,7 @@ Keylo 当前采用 API-first 的轻量统一认证与授权中心定位，核心
 
 ### 5.1 `GET /setup/status`
 
-`checks` 中的 `redis` 项会在 Redis 已配置时执行一次限时连通性探测。生产环境该项为必需检查；非生产环境未配置 Redis 时标记为可选通过，已配置但不可用时只显示安全的修复提示，不回显 Redis URL、凭据或底层连接错误。
-
-返回字段：
-
-```json
+`checks` 中的数据库项执行限时连通性探测。失败时只返回安全的修复提示，不回显连接凭据或底层错误。n
 {
   "enabled": true,
   "completed": false,
@@ -134,7 +129,7 @@ Keylo 当前采用 API-first 的轻量统一认证与授权中心定位，核心
 - 写入 `system_settings.setup.completed=true`。
 - 返回接入端点摘要。
 
-第一版不支持在线修改数据库地址和 Redis 地址。它们仍通过环境变量或容器编排系统提供。
+第一版不支持在线修改数据库地址。它们仍通过环境变量或容器编排系统提供。
 
 ## 6. 持久化设计
 

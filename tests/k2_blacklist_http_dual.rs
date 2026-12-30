@@ -1,8 +1,8 @@
 //! K2 HTTP 双 Router 在线黑名单撤销验收。
 //!
 //! 两个独立 AppState Router 共享 PostgreSQL 17。Router A 处理退出并写入黑名单，
-//! Router B 在 Router A 关闭后复核同一 access token。该测试不连接 Redis，也不等同
-//! 真实多进程或数据库高可用。
+//! Router B 在 Router A 关闭后复核同一 access token。
+//! 该测试不等同真实多进程或数据库高可用。
 
 use axum_test::TestServer;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -71,9 +71,6 @@ fn postgres_config(database_url: &str) -> Config {
         jwt_keys_generated: false,
         database_url: database_url.to_owned(),
         environment: "test".to_owned(),
-        redis_url: None,
-        oauth_state_backend: "local".to_owned(),
-        security_state_backend: "postgres".to_owned(),
         mail_provider: "disabled".to_owned(),
         enable_setup_wizard: false,
         enable_super_admin_bootstrap: false,

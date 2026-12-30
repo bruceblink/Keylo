@@ -127,9 +127,6 @@ async fn origin(
     let config = Config {
         environment: "test".into(),
         database_url: database_url.into(),
-        redis_url: None,
-        oauth_state_backend: "postgres".into(),
-        security_state_backend: "postgres".into(),
         enable_setup_wizard: false,
         ..Config::default()
     };
@@ -184,9 +181,6 @@ async fn native_listener_ignores_forwarded_certificate_headers() -> Result<()> {
     let config = Config {
         environment: "test".into(),
         database_url: database_url.clone(),
-        redis_url: None,
-        oauth_state_backend: "postgres".into(),
-        security_state_backend: "postgres".into(),
         enable_setup_wizard: false,
         ..Config::default()
     };

@@ -90,7 +90,7 @@ pub(crate) async fn check_login(fixture: &SessionFixture) -> Result<()> {
                     failure_expires_at = created_at + INTERVAL '1 microsecond'
                  WHERE key_namespace = $1",
     )
-    .bind(&fixture.config.redis_key_prefix)
+    .bind(&fixture.config.security_state_namespace)
     .execute(&fixture.admin)
     .await?;
     let reply = browser
