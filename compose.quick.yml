@@ -1,0 +1,135 @@
+# Local installation. Production deployments use docker-compose.yml and the
+# deployment manual. Build the paired Console checkout or supply local images.
+name: keylo-quick
+
+x-keylo-image: &keylo-image
+  image: ${KEYLO_IMAGE:-keylo-local:quick}
+  pull_policy: never
+
+x-keylo-settings: &keylo-settings
+  ENVIRONMENT: production
+  KEYLO_MODE: ${KEYLO_MODE:-saas-platform}
+  SERVER_ADDR: 0.0.0.0
+  SERVER_PORT: "2345"
+  OIDC_PUBLIC_ISSUER: ${KEYLO_PUBLIC_URL:-http://localhost:${KEYLO_CONSOLE_PORT:-8080}}
+  ALLOW_INSECURE_INTERNAL_HTTP: "true"
+  CORS_ALLOWED_ORIGINS: ${KEYLO_PUBLIC_URL:-http://localhost:${KEYLO_CONSOLE_PORT:-8080}}
+  MFA_REQUIRE_FOR_ADMINS: ${MFA_REQUIRE_FOR_ADMINS:-false}
+  JWT_PRIVATE_KEY_PATH: /secrets/backend/jwt-private.pem
+  JWT_PUBLIC_KEY_PATH: /secrets/backend/jwt-public.pem
+  MFA_SECRET_KEY_FILE: /secrets/backend/mfa-key
+  LOG_TO_FILE: "false"
+  RUST_LOG: keylo=info,axum=info
+
+services:
+  secrets:
+    <<: *keylo-image
+    command: ["bootstrap-secrets"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    volumes:
+      - secret_source:/secrets/source
+      - backend_secrets:/secrets/backend
+      - install_secrets:/secrets/install
+      - migrator_secrets:/secrets/migrator
+      - runtime_secrets:/secrets/runtime
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: keylo_migrator
+      POSTGRES_DB: keylo
+      POSTGRES_PASSWORD_FILE: /secrets/migrator/password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - migrator_secrets:/secrets/migrator:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U keylo_migrator -d keylo"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+    networks: [database]
+
+  migrate:
+    <<: *keylo-image
+    command: ["provision-migrate"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    environment:
+      <<: *keylo-settings
+      DATABASE_URL: postgres://keylo_migrator@postgres:5432/keylo
+      DATABASE_PASSWORD_ENC_FILE: /secrets/migrator/password.enc
+      DATABASE_PASSWORD_KEY_FILE: /secrets/migrator/password.key
+      DATABASE_RUNTIME_ROLE: keylo_runtime
+      DATABASE_RUNTIME_PASSWORD_FILE: /secrets/migrator/runtime-password
+      RUN_DATABASE_MIGRATIONS: "true"
+    volumes:
+      - backend_secrets:/secrets/backend:ro
+      - migrator_secrets:/secrets/migrator:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database]
+
+  keylo:
+    <<: *keylo-image
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend
+    command: ["serve"]
+    restart: unless-stopped
+    environment:
+      <<: *keylo-settings
+      DATABASE_URL: postgres://keylo_runtime@postgres:5432/keylo
+      DATABASE_PASSWORD_ENC_FILE: /secrets/runtime/password.enc
+      DATABASE_PASSWORD_KEY_FILE: /secrets/runtime/password.key
+      KEYLO_INSTALLATION_CREDENTIAL_FILE: /secrets/install/installation-credential
+      RUN_DATABASE_MIGRATIONS: "false"
+    volumes:
+      - backend_secrets:/secrets/backend:ro
+      - runtime_secrets:/secrets/runtime:ro
+      - install_secrets:/secrets/install:ro
+    ports:
+      - "127.0.0.1:${KEYLO_API_PORT:-2345}:2345"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [public, database]
+
+  console:
+    image: ${KEYLO_CONSOLE_IMAGE:-keylo-console-local:quick}
+    pull_policy: never
+    build:
+      context: ${KEYLO_CONSOLE_CONTEXT:-../keylo-console}
+      dockerfile: apps/admin/Dockerfile
+      target: runner
+    restart: unless-stopped
+    environment:
+      KEYLO_API_ORIGIN: http://keylo:2345
+      KEYLO_DOCKER_DNS: "true"
+    ports:
+      - "127.0.0.1:${KEYLO_CONSOLE_PORT:-8080}:8080"
+    depends_on:
+      keylo:
+        condition: service_started
+    networks: [public]
+
+volumes:
+  secret_source:
+  backend_secrets:
+  install_secrets:
+  migrator_secrets:
+  runtime_secrets:
+  postgres_data:
+
+networks:
+  public:
+  database:
+    internal: true

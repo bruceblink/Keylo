@@ -24,6 +24,24 @@ Keylo 是基于 Rust 的统一身份、访问与信任服务，为应用和服�
 Keylo 3.0 是不兼容的全新设计，必须重新安装。使用独立空 PostgreSQL 数据库及新部署配置；
 不要将旧版本数据库直接连接或迁移至 3.0。旧数据和密钥备份仅用于恢复原版本。
 
+### 本机快速安装
+
+准备 Docker Compose 和配对的 Keylo Console 源码。默认从相邻的
+`../keylo-console` 构建 Console，或通过 `KEYLO_CONSOLE_CONTEXT` 指定目录。
+在 Keylo 仓库执行
+
+```bash
+docker compose -f compose.quick.yml up -d --build
+```
+
+打开 `http://localhost:8080/setup`。安装码保存在受限卷中。按
+[部署手册](docs/operations/DEPLOYMENT.md#本机快速安装)将安装码复制到仓库外的受限文件。
+快速模板默认使用 `saas-platform` 和本机 HTTP，仅用于本机体验及验收。
+生产环境请使用高级模板并配置 HTTPS、密钥管理和备份。
+
+已有本地候选镜像时，设置 `KEYLO_IMAGE` 和 `KEYLO_CONSOLE_IMAGE`，然后执行
+`docker compose -f compose.quick.yml up -d --no-build`。两个镜像须与当前源码配对。
+
 - **3.0.0 版本配对**：Keylo 提供 Rust 后端，管理台和账户页面由
   [Keylo Console v1.0.0](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.0) 独立交付。
   配对接口见 [OpenAPI](docs/design/keylo.openapi.json)。
@@ -38,6 +56,10 @@ Keylo 3.0 是不兼容的全新设计，必须重新安装。使用独立空 Pos
   生产部署固定已核验的 digest。Console 通过同源代理连接 Keylo。
   见 [Console 配对部署指南](https://github.com/bruceblink/keylo-console/blob/main/docs/deployment.md)。
 - **源码运行**：使用仓库固定 Rust 工具链，按[快速开始](docs/guides/END_TO_END_QUICKSTART.md)准备配置及依赖后执行 `cargo run --locked`。
+- **外部 PostgreSQL 和非交互安装**：先运行 `keylo provision-migrate`，
+  再通过标准输入向 `keylo init` 提供安装请求，最后以运行身份执行 `keylo serve`。
+  部署手册提供仓库外密钥目录、运行身份、浏览器来源和安装请求的完整配置。
+  见[外部 PostgreSQL 和非交互安装](docs/operations/DEPLOYMENT.md#外部-postgresql-和非交互安装)。
 
 默认服务地址为 `http://127.0.0.1:2345`。当前源码使用 PostgreSQL 和显式配置的密钥。按[生产部署手册](docs/operations/DEPLOYMENT.md)核对发布版本和对应模板。已发布的 v3.0.0 镜像保持原有依赖。
 

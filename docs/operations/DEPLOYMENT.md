@@ -2,6 +2,188 @@
 
 本手册适用于当前开发源码。当前源码使用 PostgreSQL 保存安全状态，镜像需要从对应源码构建。此变更尚无新版本 Release。已发布的 v3.0.0 保持原有依赖和模板，请使用 [v3.0.0 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.0/docs/operations/DEPLOYMENT.md)及同一 Tag 的脚本。
 
+## 本机快速安装
+
+准备 Docker Compose 和配对的 Console 源码。在 Keylo 仓库执行
+
+```bash
+docker compose -f compose.quick.yml up -d --build
+docker compose -f compose.quick.yml ps -a
+```
+
+模板默认从 `../keylo-console` 构建独立 Console。源码目录不同时，设置
+`KEYLO_CONSOLE_CONTEXT`。已有配对的本地镜像时，设置 `KEYLO_IMAGE` 和
+`KEYLO_CONSOLE_IMAGE`，然后执行
+`docker compose -f compose.quick.yml up -d --no-build`。
+模板不会拉取尚未发布的 Keylo 或 Console 镜像。
+快速模板使用独立的 `keylo-quick` 项目名和卷。需要多个独立环境时，
+可在所有 Compose 命令中使用相同的 `-p <项目名>`，并为各环境设置不同端口。
+不要将快速模板的项目名设为高级部署的项目名。
+
+默认打开 `http://localhost:8080/setup`。模板使用 `saas-platform`。
+通过 `KEYLO_MODE` 选择其他部署模式。通过 `KEYLO_CONSOLE_PORT` 修改本机端口时，
+默认公开地址会同步变化。设置 `KEYLO_PUBLIC_URL` 可明确指定公开地址。
+`MFA_REQUIRE_FOR_ADMINS=true` 可要求管理员登记多因素认证。
+快速模板允许本机 HTTP，仅用于本机体验和验收。生产环境请使用高级模板并配置 HTTPS。
+
+安装码保存在受限卷中。将其复制到仓库外的受限文件，再用本机安全编辑器查看。
+以下命令不会输出安装码。
+
+```bash
+install -d -m 700 "$HOME/.config/keylo"
+umask 077
+docker compose -f compose.quick.yml cp \
+  secrets:/secrets/install/installation-credential \
+  "$HOME/.config/keylo/quick-installation-credential"
+chmod 600 "$HOME/.config/keylo/quick-installation-credential"
+```
+
+在安装页面输入安装码并创建管理员。完成后核验
+`curl -fsS http://localhost:2345/readyz` 和 Console 登录。安装码不能再次创建管理员。
+完成安装后安全处理复制的文件。不要将安装码写入命令、日志或仓库。
+
+`secrets` 首次生成持久化密钥。重启时复用原值。复制中断后，服务从受限源卷恢复缺失文件。
+文件与源卷不一致，或源卷丢失但其他密钥仍存在时，启动会停止。请从同一恢复点恢复密钥卷。
+不要删除数据库卷或重新生成密钥。数据库卷已存在但所有密钥卷丢失时，数据库认证会失败。
+请恢复原密钥。备份数据库时，同时备份源密钥卷和部署配置，并限制备份访问。
+
+快速模板中的 JWT 文件只读。该模板不支持在线轮换 JWT 密钥。
+需要轮换时，使用高级模板配置可写密钥目录和对应轮换文件路径，并先验证备份与恢复。
+不要直接修改快速模板的派生密钥文件。需要修改密钥时，先完成迁移方案。
+
+## 外部 PostgreSQL 和非交互安装
+
+以下步骤在 Keylo 仓库根目录执行。示例使用独立空数据库和已有迁移身份。迁移身份须拥有
+目标数据库和 schema 的迁移权限，并可创建受限登录角色。不要连接旧版本数据库。
+运行进程使用独立的受限身份。数据库网络、TLS 和访问规则由部署环境配置。
+执行前核对当前环境变量和仓库根目录的 `.env`。清除会覆盖下方文件配置的旧密钥变量。
+
+先准备仓库外的受限目录。以下命令要求目录尚不存在。目录已存在时，停止操作并核对原密钥。
+
+```bash
+KEYLO_PRIVATE_DIR="$HOME/.config/keylo/external-new"
+install -d -m 700 "$HOME/.config/keylo"
+mkdir -m 700 "$KEYLO_PRIVATE_DIR"
+```
+
+用安全编辑器将现有迁移身份的数据库密码写入
+`$KEYLO_PRIVATE_DIR/.database_password`，并将文件权限设为 600。该密码须与数据库中
+迁移身份的密码一致。不要将密码写入命令或终端历史。
+
+全新安装可使用仓库脚本生成密码密文、解密 key、JWT 密钥、MFA 密钥和安装码。
+脚本会复用上一步提供的迁移密码，并为运行身份生成独立密码。运行密码明文与对应密文
+表示同一个密码。迁移命令使用该明文创建运行角色并验证登录。
+
+```bash
+(
+  set -e
+  umask 077
+  test -s "$KEYLO_PRIVATE_DIR/.database_password"
+  python3 -m venv "$HOME/.config/keylo/tools-venv"
+  "$HOME/.config/keylo/tools-venv/bin/python" -m pip install cryptography
+  py="$HOME/.config/keylo/tools-venv/bin/python"
+  "$py" scripts/secret_tool.py generate-deployment \
+    --secret-dir "$KEYLO_PRIVATE_DIR" --keep-database-plain
+  "$py" scripts/secret_tool.py generate-rsa \
+    --out-private "$KEYLO_PRIVATE_DIR/jwt-private.pem" \
+    --out-public "$KEYLO_PRIVATE_DIR/jwt-public.pem"
+  "$py" scripts/secret_tool.py generate-key --out "$KEYLO_PRIVATE_DIR/mfa-key"
+  "$py" scripts/secret_tool.py generate-key --out "$KEYLO_PRIVATE_DIR/installation-credential"
+)
+```
+
+生成命令仅用于全新安装。不要对已有部署重复执行。备份密钥文件并限制访问。
+如需从源码构建二进制，先执行 `rustup run stable rustc -Vv` 核对工具链，
+再执行 `cargo build --locked --release --bin keylo`。
+也可将 `KEYLO_BIN` 设置为已核验的配对二进制路径。
+
+```bash
+KEYLO_BIN="${KEYLO_BIN:-$PWD/target/release/keylo}"
+export DATABASE_URL=postgres://keylo_migrator@db.example:5432/keylo
+export DATABASE_PASSWORD_ENC_FILE="$KEYLO_PRIVATE_DIR/.database_password.enc"
+export DATABASE_PASSWORD_KEY_FILE="$KEYLO_PRIVATE_DIR/.database_password.key"
+export DATABASE_RUNTIME_ROLE=keylo_runtime
+export DATABASE_RUNTIME_PASSWORD_FILE="$KEYLO_PRIVATE_DIR/.database_runtime_password"
+export JWT_PRIVATE_KEY_PATH="$KEYLO_PRIVATE_DIR/jwt-private.pem"
+export JWT_PUBLIC_KEY_PATH="$KEYLO_PRIVATE_DIR/jwt-public.pem"
+export MFA_SECRET_KEY_FILE="$KEYLO_PRIVATE_DIR/mfa-key"
+export KEYLO_INSTALLATION_CREDENTIAL_FILE="$KEYLO_PRIVATE_DIR/installation-credential"
+export OIDC_PUBLIC_ISSUER=https://identity.example.com
+export CORS_ALLOWED_ORIGINS=https://identity.example.com
+export SERVER_ADDR=127.0.0.1
+export SERVER_PORT=2345
+export ENABLE_SUPER_ADMIN_BOOTSTRAP=false
+export KEYLO_MODE=saas-platform
+export ENVIRONMENT=production
+export RUN_DATABASE_MIGRATIONS=true
+"$KEYLO_BIN" provision-migrate
+```
+
+命令创建或核验受限运行角色，验证该角色的密码，再执行迁移和权限授权。
+已有角色权限异常、拥有对象或密码不匹配时，命令会停止。修复角色或恢复正确密码后再执行。
+重复执行不会重建数据库。数据库的网络、TLS 和访问规则须由部署环境配置。
+数据库服务不得将密码写入日志。执行角色创建时应核对服务端的语句日志配置。
+
+随后切换为运行身份。为运行进程准备单独的受限目录，只复制运行所需文件。
+生产环境应使用独立服务账号及文件权限，禁止运行进程读取迁移密码文件。
+
+```bash
+KEYLO_RUNTIME_DIR="$HOME/.config/keylo/external-runtime"
+mkdir -m 700 "$KEYLO_RUNTIME_DIR"
+install -m 600 "$KEYLO_PRIVATE_DIR/.database_runtime_password.enc" \
+  "$KEYLO_PRIVATE_DIR/.database_runtime_password.key" \
+  "$KEYLO_PRIVATE_DIR/jwt-private.pem" "$KEYLO_PRIVATE_DIR/jwt-public.pem" \
+  "$KEYLO_PRIVATE_DIR/mfa-key" "$KEYLO_PRIVATE_DIR/installation-credential" "$KEYLO_RUNTIME_DIR/"
+```
+
+取消迁移密码相关变量，设置运行密码密文和 key 文件。
+
+```bash
+unset DATABASE_RUNTIME_PASSWORD_FILE DATABASE_RUNTIME_ROLE
+export DATABASE_URL=postgres://keylo_runtime@db.example:5432/keylo
+export DATABASE_PASSWORD_ENC_FILE="$KEYLO_RUNTIME_DIR/.database_runtime_password.enc"
+export DATABASE_PASSWORD_KEY_FILE="$KEYLO_RUNTIME_DIR/.database_runtime_password.key"
+export JWT_PRIVATE_KEY_PATH="$KEYLO_RUNTIME_DIR/jwt-private.pem"
+export JWT_PUBLIC_KEY_PATH="$KEYLO_RUNTIME_DIR/jwt-public.pem"
+export MFA_SECRET_KEY_FILE="$KEYLO_RUNTIME_DIR/mfa-key"
+export KEYLO_INSTALLATION_CREDENTIAL_FILE="$KEYLO_RUNTIME_DIR/installation-credential"
+export RUN_DATABASE_MIGRATIONS=false
+"$KEYLO_BIN" init < "$KEYLO_RUNTIME_DIR/installation.json" &&
+  unset KEYLO_INSTALLATION_CREDENTIAL_FILE &&
+  "$KEYLO_BIN" serve
+```
+
+执行上面的 `init` 前，将以下平台安装请求保存为 `$KEYLO_RUNTIME_DIR/installation.json`，权限设为 600。
+请通过安全编辑器填写实际密码，并将示例公开地址替换为实际地址。
+配置中已有安装码时，输入文件可省略 `installation_credential`。公开地址须与 issuer 一致。
+
+```json
+{
+  "mode": "platform",
+  "deployment_mode": "saas-platform",
+  "site_name": "Keylo",
+  "public_url": "https://identity.example.com",
+  "organization_name": "Example",
+  "administrator": {
+    "username": "admin",
+    "password": "<通过安全编辑器填写>"
+  }
+}
+```
+
+开启管理员多因素认证时，平台请求还须包含 `totp`，其中 `secret` 为 32 字符无填充大写 Base32，
+`code` 为该密钥当前的一次性验证码。请保护输入文件并在安装后按安全要求处理。
+其他模式使用对应的 `deployment_mode`。`saas-platform` 必须填写组织名称。
+`standalone-iam` 和 `standalone-pki` 不得填写组织名称。`standalone-admin` 可按需填写。
+输入无效、安装码错误或数据库已安装时，命令会失败并保留现有数据。
+`init` 与浏览器安装使用相同服务。安装成功输出管理员及组织标识符。
+
+需要浏览器安装时，完成运行目录和环境变量配置后，跳过 `init`，直接执行
+`"$KEYLO_BIN" serve`，保留安装码文件配置。
+将 Console 和 API 通过同一 HTTPS 来源部署，按第 4 节配置代理。浏览器访问来源须与
+`OIDC_PUBLIC_ISSUER` 和 `CORS_ALLOWED_ORIGINS` 一致。安装后撤下安装码配置。
+运行环境应单独配置受限身份及其密码文件，不得挂载迁移身份的密码文件。
+
 ## 1. 部署边界
 
 Compose 包含 `postgres`、`keylo-migrate` 和 `keylo`。PostgreSQL 首次初始化创建迁移身份和受限运行身份。迁移服务执行 SQLx 迁移并授予运行身份所需的表和序列权限。Keylo 使用运行身份启动，不执行迁移。
@@ -37,7 +219,7 @@ docker compose build keylo keylo-migrate
 
 首次启动 Keylo 前，先准备下方安装覆盖配置和第 4 节的 Console 覆盖配置。第 4 节的启动命令会先等待 PostgreSQL 健康和迁移服务成功退出。失败时检查脱敏日志、数据库角色和迁移账本。
 
-首次安装完成前，`/readyz` 可返回 `setup_incomplete`。限制安装期间的访问。将一次性安装凭据放在仓库外的受限文件中，通过 Compose 覆盖配置将文件挂载为 secret，并将 `KEYLO_INSTALLATION_CREDENTIAL_FILE` 设置为容器内路径。不要在命令参数或日志中写入凭据。通过同源 Console 的 `/setup` 完成安装。安装后撤下凭据挂载，重建 Keylo，并核验 `/readyz` 返回 200。
+首次安装完成前，`/readyz` 可返回 `setup_incomplete`。限制安装期间的访问。将一次性安装凭据放在仓库外的受限文件中，通过 Compose 覆盖配置将文件挂载为 secret，并将 `KEYLO_INSTALLATION_CREDENTIAL_FILE` 设置为容器内路径。不要在命令参数或日志中写入凭据。通过同源 Console 的 `/setup` 填写站点、公开地址和管理员信息。使用 `saas-platform` 时还须填写初始组织名称。安装后撤下凭据挂载，重建 Keylo，并核验 `/readyz` 返回 200。
 
 首次安装可使用以下覆盖配置。将文件保存为部署目录中的 `compose.install.yml`，通过受保护的环境提供凭据文件的绝对路径。
 

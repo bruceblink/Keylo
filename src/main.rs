@@ -69,6 +69,8 @@
 //! ```
 
 mod console_workers;
+mod deployment;
+mod installation_cli;
 
 use anyhow::Context;
 use axum::{
@@ -372,6 +374,12 @@ async fn main() -> Result<(), anyhow::Error> {
                 .map_err(anyhow::Error::msg);
         }
         Some(argument) if argument == "healthcheck" => return healthcheck().await,
+        Some(argument) if argument == "bootstrap-secrets" => return deployment::bootstrap(),
+        Some(argument) if argument == "provision-migrate" => {
+            return deployment::provision_and_migrate().await
+        }
+        Some(argument) if argument == "init" => return installation_cli::initialize().await,
+        Some(argument) if argument == "serve" => {}
         Some(argument) if argument == "migrate" => return startup::run_database_migrations().await,
         Some(argument) if argument == "seed-admin" => {
             return startup::run_admin_client_seed().await

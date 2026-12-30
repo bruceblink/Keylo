@@ -849,9 +849,7 @@ impl Config {
             "OIDC_METADATA_CACHE_TTL_SECONDS",
             DEFAULT_OIDC_METADATA_CACHE_TTL_SECONDS,
         );
-        let mfa_secret_key = env::var("MFA_SECRET_KEY")
-            .ok()
-            .filter(|value| !value.trim().is_empty());
+        let mfa_secret_key = read_env_or_file("MFA_SECRET_KEY", "MFA_SECRET_KEY_FILE");
         let mfa_require_for_admins = parse_bool_env("MFA_REQUIRE_FOR_ADMINS", false);
 
         let token_expiry_seconds = parse_i64_env("TOKEN_EXPIRY_SECONDS", 900);
