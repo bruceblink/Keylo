@@ -11,12 +11,12 @@ on:
         required: true
         type: string
       existing_candidate_tag:
-        description: Existing candidate image tag to verify and recover without rebuilding
+        description: Accepted Fly candidate tag to verify during recovery
         required: false
         type: string
 
 concurrency:
-  group: keylo-release
+  group: keylo-fly-release
   cancel-in-progress: false
 
 permissions: {}
@@ -49,11 +49,7 @@ jobs:
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            GITHUB_REF="refs/tags/$RELEASE_TAG" python3 scripts/release_gate.py "$RELEASE_TAG"
-          else
-            python3 scripts/release_gate.py "$RELEASE_TAG"
-          fi
+          python3 scripts/release_gate.py "$RELEASE_TAG"
 
       - name: Derive image coordinates
         id: image
@@ -61,9 +57,8 @@ jobs:
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
           source_sha="${{ steps.version.outputs.sha }}"
-          candidate_tag="candidate-$source_sha-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          candidate_tag="candidate-$source_sha-${{ steps.version.outputs.deploy_run }}-${{ steps.version.outputs.deploy_attempt }}"
           echo "image=$image" >> "$GITHUB_OUTPUT"
-          echo "candidate=$image:$candidate_tag" >> "$GITHUB_OUTPUT"
           echo "candidate_tag=$candidate_tag" >> "$GITHUB_OUTPUT"
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
 
@@ -95,48 +90,34 @@ jobs:
             fi
           done
 
-      - name: Build and push candidate with SBOM and provenance
-        id: build
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.existing_candidate_tag == '' }}
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./Dockerfile
-          target: backend
-          push: true
-          platforms: linux/amd64
-          tags: ${{ steps.image.outputs.candidate }}
-          labels: |
-            org.opencontainers.image.title=Keylo
-            org.opencontainers.image.description=Unified authentication and authorization service built with Rust and Axum
-            org.opencontainers.image.vendor=bruceblink
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ steps.version.outputs.sha }}
-            org.opencontainers.image.version=${{ steps.version.outputs.version }}
-          sbom: true
-          provenance: mode=max
-          cache-from: type=gha,scope=keylo-runtime-amd64
-          cache-to: type=gha,scope=keylo-runtime-amd64,mode=max,ignore-error=true
-
-      - name: Resolve candidate digest
+      - name: Download and verify the accepted Fly candidate
         id: candidate
         env:
           IMAGE: ${{ steps.image.outputs.image }}
-          BUILT_DIGEST: ${{ steps.build.outputs.digest }}
+          DEPLOY_RUN: ${{ steps.version.outputs.deploy_run }}
+          DEPLOY_ATTEMPT: ${{ steps.version.outputs.deploy_attempt }}
+          CANDIDATE_TAG: ${{ steps.image.outputs.candidate_tag }}
           EXISTING_CANDIDATE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.existing_candidate_tag || '' }}
           SOURCE_SHA: ${{ steps.version.outputs.sha }}
         run: |
           set -euo pipefail
-          if [[ -n "$EXISTING_CANDIDATE_TAG" ]]; then
-            if [[ ! "$EXISTING_CANDIDATE_TAG" =~ ^candidate-${SOURCE_SHA}-[0-9]+-[0-9]+$ ]]; then
-              echo "::error::Existing candidate tag must begin with candidate-$SOURCE_SHA- and use the generated candidate format"
-              exit 1
-            fi
-            digest=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$EXISTING_CANDIDATE_TAG" | jq -er '.digest')
-          else
-            digest="$BUILT_DIGEST"
+          if [[ -n "$EXISTING_CANDIDATE_TAG" && "$EXISTING_CANDIDATE_TAG" != "$CANDIDATE_TAG" ]]; then
+            echo "::error::Recovery must use the accepted Fly candidate"
+            exit 1
           fi
+          directory="$RUNNER_TEMP/fly-acceptance"
+          mkdir "$directory"
+          gh run download "$DEPLOY_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name "fly-acceptance-$DEPLOY_ATTEMPT" --dir "$directory"
+          jq -e --arg sha "$SOURCE_SHA" --arg tag "$CANDIDATE_TAG" \
+            '.sha == $sha and .candidate_tag == $tag and (.digest | type == "string")' \
+            "$directory/fly-acceptance.json" > /dev/null
+          digest=$(jq -er '.digest' "$directory/fly-acceptance.json")
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE:$CANDIDATE_TAG" | jq -er '.digest')
+          test "$actual" = "$digest"
+          actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$IMAGE@$digest" | jq -er '.digest')
+          test "$actual" = "$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       - name: Select runtime package verifier
@@ -184,15 +165,18 @@ jobs:
           IMAGE: ${{ steps.image.outputs.image }}
           DIGEST: ${{ steps.candidate.outputs.digest }}
           TAG: ${{ steps.version.outputs.tag }}
-          EXISTING_CANDIDATE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.existing_candidate_tag || '' }}
         run: |
           set -euo pipefail
           ref="$IMAGE@$DIGEST"
           identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG"
-          if [[ -z "$EXISTING_CANDIDATE_TAG" ]]; then
+          verify_signature() {
+            cosign verify --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              "$ref" > "$RUNNER_TEMP/keylo-signature.json" 2> "$RUNNER_TEMP/keylo-verify.log"
+          }
+          if ! verify_signature; then
             cosign sign --yes "$ref"
+            verify_signature
           fi
-          cosign verify --certificate-identity "$identity" --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" > "$RUNNER_TEMP/keylo-signature.json"
           jq -e 'type == "array" and length > 0' "$RUNNER_TEMP/keylo-signature.json"
 
       - name: Select release artifact gate
@@ -281,6 +265,8 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           SHA: ${{ steps.version.outputs.sha }}
           CI_RUN: ${{ steps.version.outputs.ci_run }}
+          DEPLOY_RUN: ${{ steps.version.outputs.deploy_run }}
+          DEPLOY_ATTEMPT: ${{ steps.version.outputs.deploy_attempt }}
           IMAGE: ${{ steps.image.outputs.image }}
           DIGEST: ${{ steps.candidate.outputs.digest }}
         run: |
@@ -292,6 +278,7 @@ jobs:
             printf '\n## Release evidence\n\n'
             printf -- '- Source commit: %s\n' "$SHA"
             printf -- '- Main CI: https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$CI_RUN"
+            printf -- '- Fly deployment acceptance: https://github.com/%s/actions/runs/%s/attempts/%s\n' "$GITHUB_REPOSITORY" "$DEPLOY_RUN" "$DEPLOY_ATTEMPT"
             printf -- '- Release run: https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
             printf -- '- Image: %s@%s (linux/amd64)\n' "$IMAGE" "$DIGEST"
             printf -- '- Git tag signature status: %s\n' "$git_tag_signature"

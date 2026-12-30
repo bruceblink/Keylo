@@ -89,23 +89,20 @@ class ReleaseArtifactGateTests(unittest.TestCase):
             "ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}",
             workflow,
         )
-        self.assertIn(
-            'GITHUB_REF="refs/tags/$RELEASE_TAG" python3 scripts/release_gate.py "$RELEASE_TAG"',
-            workflow,
-        )
+        self.assertIn('python3 scripts/release_gate.py "$RELEASE_TAG"', workflow)
+        self.assertNotIn('GITHUB_REF="refs/tags/$RELEASE_TAG"', workflow)
         self.assertIn('source_sha="${{ steps.version.outputs.sha }}"', workflow)
-        self.assertIn(
-            'candidate=$image:$candidate_tag',
-            workflow,
-        )
+        self.assertIn('steps.version.outputs.deploy_run', workflow)
+        self.assertIn('steps.version.outputs.deploy_attempt', workflow)
         self.assertIn('existing_candidate_tag:', workflow)
-        self.assertIn(
-            "if: ${{ github.event_name != 'workflow_dispatch' || inputs.existing_candidate_tag == '' }}",
-            workflow,
-        )
-        self.assertIn('Resolve candidate digest', workflow)
+        self.assertNotIn('docker/build-push-action', workflow)
+        self.assertIn('Download and verify the accepted Fly candidate', workflow)
+        self.assertIn('gh run download "$DEPLOY_RUN"', workflow)
+        self.assertIn('--name "fly-acceptance-$DEPLOY_ATTEMPT"', workflow)
+        self.assertIn('.sha == $sha and .candidate_tag == $tag', workflow)
         self.assertIn('docker buildx imagetools inspect --format', workflow)
-        self.assertIn('Existing candidate tag must begin with candidate-$SOURCE_SHA-', workflow)
+        self.assertIn('test "$actual" = "$digest"', workflow)
+        self.assertIn('"$EXISTING_CANDIDATE_TAG" != "$CANDIDATE_TAG"', workflow)
         self.assertNotIn('package_mode:', workflow)
         self.assertNotIn('KEYLO_PACKAGE_MODE', workflow)
         self.assertIn(
@@ -117,7 +114,8 @@ class ReleaseArtifactGateTests(unittest.TestCase):
             workflow,
         )
         self.assertNotIn("Package mode:", workflow)
-        self.assertIn('if [[ -z "$EXISTING_CANDIDATE_TAG" ]]; then', workflow)
+        self.assertIn('if ! verify_signature; then', workflow)
+        self.assertIn('cosign sign --yes "$ref"', workflow)
         self.assertIn('git show "$GITHUB_SHA:scripts/release_artifact_gate.py"', workflow)
         self.assertIn('python3 "$RUNNER_TEMP/release_artifact_gate.py" build', workflow)
         self.assertIn('"$RUNNER_TEMP/keylo-artifact-manifest.json"', workflow)
@@ -145,7 +143,9 @@ class ReleaseArtifactGateTests(unittest.TestCase):
         self.assertIn('length == 6', workflow)
         self.assertIn('keylo-artifact-manifest.json', workflow)
         self.assertIn('cosign verify --certificate-identity', workflow)
-        self.assertIn('Existing candidate tag must begin with candidate-$SOURCE_SHA-', workflow)
+        self.assertIn('Recovery must use the accepted Fly candidate', workflow)
+        self.assertLess(workflow.index('gh run download "$DEPLOY_RUN"'), extract)
+        self.assertLess(workflow.index('if ! verify_signature; then'), promote)
         self.assertIn('Immutable image tag already exists', workflow)
 
     @unittest.skipUnless(shutil.which("sha256sum"), "requires sha256sum")
