@@ -21,6 +21,9 @@ Keylo 是基于 Rust 的统一身份、访问与信任服务，为应用和服�
 
 ## 部署方式
 
+Keylo 3.0 是不兼容的全新设计，必须重新安装。使用独立空 PostgreSQL 数据库及新部署配置；
+不要将旧版本数据库直接连接或迁移至 3.0。旧数据和密钥备份仅用于恢复原版本。
+
 - **3.0.0 版本配对**：Keylo 提供 Rust 后端，管理台和账户页面由
   [Keylo Console v1.0.0](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.0) 独立交付。
   配对接口见 [OpenAPI](docs/design/keylo.openapi.json)。
@@ -33,7 +36,7 @@ Keylo 是基于 Rust 的统一身份、访问与信任服务，为应用和服�
   无 GHCR 访问权限时，可从 Console 发行页下载对应架构的 Docker 镜像归档，核对
   `SHA256SUMS` 和 `image-metadata.json` 后使用 `docker load -i` 导入。
   生产部署固定已核验的 digest。Console 通过同源代理连接 Keylo。
-  见 [Console 配对部署指南](https://github.com/bruceblink/keylo-console/blob/750f9efa6bf457b0e54b8ce0a1bf40bc82a0af03/docs/deployment.md)。
+  见 [Console 配对部署指南](https://github.com/bruceblink/keylo-console/blob/main/docs/deployment.md)。
 - **源码运行**：使用仓库固定 Rust 工具链，按[快速开始](docs/guides/END_TO_END_QUICKSTART.md)准备配置及依赖后执行 `cargo run --locked`。
 
 默认服务地址为 `http://127.0.0.1:2345`。生产环境需要 PostgreSQL、Redis 和显式配置的密钥；按[生产部署手册](docs/operations/DEPLOYMENT.md)使用已验收的镜像摘要。
