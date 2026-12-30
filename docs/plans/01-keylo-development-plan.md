@@ -44,6 +44,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.36 完成双进程证书续期批量扫描与签发验收，结果见该节。
   08.37 完成双进程续期策略隔离的本机验收，结果见该节。
   08.38 双进程持续续期负载与签发锁顺序修复的本机结果见该节。
+  08.39 双仓当前候选的本机回归与安装验证见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1830,6 +1831,61 @@ Keylo 基线为 `7b400f6949f02202bb02705beb560b9d8e2ea329`，Console 为
 1/1、5/5、2/2 和 11/11。修复后的续期运行时回归用时 41.19 秒。
 Rust 格式、全目标检查、严格 Clippy、构建、Bash 语法、差异和暂存内容密钥扫描通过。
 已核对各测试项目标签下的容器、网络和卷均已清理，观测到的回环端口均已关闭。
+
+### 08.39 双仓当前候选本机验证
+
+Keylo 候选为 `19e3e1b105e7642acab8b536ab7d807457a3e1c5`，Console 候选为
+`b53126410715bda2ee6f3e4d112af3e62a794920`。两仓主线均与远端同步。
+本轮核对当前 PostgreSQL-only 候选的本机测试结果。全量普通测试、显式数据库专项、
+Console 模拟浏览器测试和真实服务浏览器测试分别记录。
+
+Keylo 以候选 Git 归档执行
+`cargo test --workspace --all-targets --locked --offline --no-fail-fast -j 8 -- --test-threads=1`。
+命令退出 0。310 个测试套件中，1252 项通过，0 项失败，354 项忽略。
+运行环境为 macOS ARM64、Rust 1.101.0、PostgreSQL 17.12 和 Mailpit 1.21.8。
+独立项目 `keylo-workspace-check-d267b8023ce6` 的 PostgreSQL、SMTP 和 Mailpit API
+分别使用回环端口 `56177`、`56178`、`56179`。数据库连接和 SMTP、API 响应均已核验。
+项目容器、网络和卷已清理，三个端口已关闭。忽略项不计入普通测试通过数。
+
+Keylo 的 `cargo fmt --all -- --check` 和
+`cargo clippy --workspace --all-targets --locked --offline -- -D warnings` 通过。
+隔离 PostgreSQL 17.12 的安装专项 `keylo_console_installation` 与
+`keylo_console_installation_platform` 各通过 1/1，分别用时 6.97 秒和 2.96 秒。
+项目 `keylo-install-mfa-b9698845f6d0` 使用回环端口 `59487`。测试覆盖无效或缺失安装输入、
+缺少 TOTP 时拒绝安装、MFA 凭据加密保存及登录后的验证。测试资源和端口已核对清理。
+
+`PATH=/opt/homebrew/bin:$PATH CARGO_NET_OFFLINE=true bash scripts/t7_dual_process_acceptance.sh`
+在项目 `keylo-t7-dual-bf87a7c18bebb596`、回环端口 `58909` 上退出 0。
+双进程共享状态和双实例安装 MFA 两项各通过 1/1，分别用时 6.74 秒和 3.67 秒。
+安装请求分别返回 201 和 409，数据库只保存一个管理员。绑定时使用的验证码返回 401，
+新的验证码返回 200，并取得平台权限。测试项目资源和端口已核对清理。
+
+续期签发锁顺序专项 `scripts/t7_renewal_worker_batch_acceptance.sh lock-order` 通过 1/1，
+用时 0.80 秒，PostgreSQL 17.12 使用回环端口 `55755`。同一脚本的 `batch` 专项通过
+1/1，用时 5.66 秒，使用端口 `55767`。六条任务由两个进程各完成三条。
+两个项目的容器、网络和卷已清理，端口已关闭。
+
+Console 使用候选提交的干净归档和锁定依赖执行检查。Node 24.22.2、pnpm 12.30.1 下，
+`pnpm install --frozen-lockfile --offline --ignore-scripts`、`pnpm check:static` 和 `pnpm build` 通过。
+原工作区类型检查出现隐式 `any` 错误，干净归档安装后未复现。原工作区错误的具体原因尚未确定。
+干净归档设置 `KEYLO_OPENAPI_FILE` 指向同一 Keylo 候选的 OpenAPI 文件后，单测 636/636、
+浏览器组件测试 164/164 通过。未指定该路径时，归档缺少相邻 Keylo 仓库，123 项 OpenAPI 用例被跳过。
+干净归档先执行 `pnpm --filter @likanug-console/admin exec vp build --mode keylo-ci-preview`，
+再执行 `CI=1 PLAYWRIGHT_CHANNEL=chromium KEYLO_E2E_STATIC_PREVIEW=1 pnpm test:e2e`。
+模拟端到端测试 221/221 通过，用时 274 秒。浏览器测试均在后台无头运行。
+配对 OpenAPI SHA-256 为 `b9c54345718d117ea93d0ce52e248395b92c8a82ae3ad0deb87eabdb7bd9df05`，
+与 Console 固定的文件摘要一致。
+
+真实安装 MFA 专项使用 Console 干净归档和 Keylo 候选的本机构建。独立 PostgreSQL 17
+连接真实 Keylo 和 Console 服务，Playwright 1.66.1 在后台无头运行 Chromium。
+回环端口 `60179`、`60180` 和 `60181` 分别用于 PostgreSQL、Keylo 和 Console。
+`KEYLO_E2E_REAL=1 KEYLO_E2E_MFA_INSTALLATION=1 PLAYWRIGHT_CHANNEL=chromium pnpm --filter @likanug-console/admin exec playwright test -c playwright.keylo.config.ts --project=real --grep 'real installation and MFA login'`
+通过 1/1，用时 15.7 秒。安装返回 201，密码登录返回 202，新的 TOTP 验证返回 200，随后进入管理概览。
+首次运行因本机 HTTP 配置返回 400。隔离环境显式设置 `ALLOW_INSECURE_INTERNAL_HTTP=true` 后通过。
+测试未使用手机或硬件验证器。浏览器未直接断言会话 GET 返回 401。缺少 TOTP 和复用验证码由上述后端专项检查。
+迁移和 Compose 清理退出 0。
+
+本轮未验证续期工作进程中断后的接手场景。跨主机部署和生产恢复目标仍需单独验收。
 
 ### 后续评估顺序
 
