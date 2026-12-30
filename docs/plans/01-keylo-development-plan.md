@@ -24,7 +24,8 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.9 最后一名组织管理员保护和 08.10 平台证书续期恢复与签发结果已完成本机验收。
   08.11 平台证书撤销与 CRL 发布、08.12 手动主备切换、08.13 受限角色切换均已完成
   本机验收。08.14 只读数据库就绪检查修复、08.15 连续手动切换、08.16 自动切换本机评估
-  均已完成。08.17 已完成单机选择性网络中断评估。跨主机部署、目标网络和生产恢复目标仍待验证。
+  均已完成。08.17 已完成单机选择性网络中断评估。08.18 已完成外部 PostgreSQL
+  `verify-full` 本机主备切换评估。跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
 ### 3.0.x 收尾
@@ -852,6 +853,60 @@ Patroni 设置 `failsafe_mode=false`，启用严格同步且要求一台同步�
 [Docker 网络断开说明](https://docs.docker.com/reference/cli/docker/network/disconnect/)与
 [Patroni DCS 故障处理说明](https://patroni.github.io/latest/dcs_failsafe_mode.html)。
 
+### 08.18 外部 PostgreSQL 证书验证与自动切换本机评估
+
+单台 macOS ARM64 主机上的隔离 Docker 环境完成了 `verify-full` 连接和主库停止后的
+自动切换评估。跨主机网络、生产证书策略和生产 RTO/RPO 仍须在目标环境验收。
+
+#### 候选与环境
+
+Keylo 候选为 `90b86a5e7bf13e99e23a2ef1102ae697c98d3ed8`，Console 为
+`7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`。使用 Rust stable 1.101.0 在 macOS ARM64
+原生执行 `cargo build --locked --offline --bin keylo`。二进制 SHA-256 为
+`12ea8faf3d3003662249a2a2df61be90bf6a9c8f88b9ec9bc0ef8f788c8cd340`。
+`cargo test --locked --offline --test keylo_console_api_spec --quiet` 通过 105/105。
+OpenAPI SHA-256 为 `5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
+
+Docker 使用 Linux ARM64 PostgreSQL 17.12 Debian、Patroni 5.0.0、三个健康的
+etcd 3.5.21 节点和 HAProxy 3.2.3。HAProxy 在固定 `localhost:56479` 上透传 TCP，
+Keylo HTTP 使用回环端口 60983。独立核验使用 OpenSSL 3.5.9。
+三个节点各有不同的合成叶证书，DNS SAN 均包含 `localhost` 和该节点内部别名，
+没有 IP SAN。测试使用独立的可信 CA 和错误 CA，不修改系统信任库。
+凭据和私钥仅保存在临时受限文件中。PostgreSQL 使用 `hostssl`，显式拒绝明文，
+本次实验将最低 TLS 版本设为 1.3。生产环境的版本策略须单独确定。
+
+#### 证书与故障验收
+
+- 使用无密码的数据库 URL，查询参数为 `sslmode=verify-full` 和绝对路径 `sslrootcert`。
+  工作流程继续使用单独的密码来源。通过固定代理地址执行真实 `provision-migrate`、
+  `init` 和 `serve`。运行角色无超级用户、`BYPASSRLS`、复制或迁移账本写权限。
+  服务启动时不执行迁移。
+- 独立 OpenSSL PostgreSQL STARTTLS 探测在切换前后均通过可信证书及主机名验证，
+  并拒绝错误签发者和 IP 主机名不匹配。初始 `pg1` 的叶证书 SHA-256 为
+  `c9133a4a4f749f2f9f2649898f93e940bc7e3babc7e1d4ee7c8a14d0fdc40cf9`。
+  新主库 `pg3` 的叶证书 SHA-256 为
+  `8e1bdca2edffd93f99aa89d8e6f7aed5df67bcbb0d932d257937a422b6c6a7f0`。
+- 实际 Keylo `serve` 分别将错误 CA 和主机名不匹配识别为 `UnknownIssuer` 和名称验证失败。
+  使用相同凭据和套接字地址，分别修改证书验证参数后，`provision-migrate` 均以退出码 1
+  结束。空库未创建用户表或运行角色。通过代理连接初始主库 `pg1` 时，
+  `psql sslmode=disable` 和 OpenSSL TLS 1.2 探测均被拒绝。此项检查未在新主库重复执行。
+- Patroni 启用严格同步并要求一台同步备库。初始 `pg1` 为主库，`pg3` 为流复制同步备库，
+  `pg2` 为流复制异步备库。切换前后核对数据库复制连接使用 `verify-full` 和 TLS 1.3。
+  实际 Keylo 连接的 `pg_stat_ssl` 在 `pg1` 为 4/4 加密，在 `pg3` 为 2/2 加密，
+  密码套件为 `TLS_AES_256_GCM_SHA384`。
+- 执行 `docker compose stop --timeout 0 pg1`，旧主库退出码为 137。Patroni 自动选举
+  原同步备库 `pg3`，未执行手动提升。Keylo 进程 ID 保持为 46343。从停止请求开始，
+  2.278 秒首次观察到未就绪，18.634 秒首次观察到恢复，18.799 秒确认新主库可写且服务就绪。
+  采样记录 45 次 HTTP 503 和一次传输错误。时间仅适用于本机此次测试。
+- 真实 Console HTTP 会话的 Cookie、CSRF、ETag 和资料操作重放结果均保留。重放未产生重复
+  回执或审计，新 PUT 成功。最终有两份完成回执和两条成功审计。151 条完整、有序的迁移
+  记录在切换前后完全一致。启动旧 `pg1` 后，1.430 秒确认其通过 `verify-full` 和 TLS 1.3
+  从 `pg3` 的数据地址接收流复制，处于只读状态。两份回执均存在，`pg3` 仍为主库。
+
+测试后已删除本次 Compose 容器、卷、网络、自建镜像、合成证书、私钥和凭据文件，
+并核对两个回环端口关闭。未执行在线部署，未等待远端 CI。
+外部数据库配置见[部署手册](../operations/DEPLOYMENT.md)。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -881,6 +936,7 @@ Patroni 设置 `failsafe_mode=false`，启用严格同步且要求一台同步�
 - 08.12 已完成本机手动主备切换和管理台操作补验。08.13 已补验切换期间的受限运行角色。
   08.14 已修复只读备库的就绪检查。08.15 已完成本机备库重建与连续手动切换补验。
   08.16 已完成本机自动切换和 etcd 多数节点恢复评估。08.17 已完成单机主库控制网络中断评估。
+  08.18 已完成单机外部 PostgreSQL `verify-full` 和自动切换评估。
   后续须明确跨主机部署拓扑与恢复目标，
   在目标环境核对受限角色、网络故障处理与生产 RTO/RPO。
   验收使用隔离环境。无法验证时保留为未完成项，不调整生产部署。

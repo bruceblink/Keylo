@@ -58,6 +58,21 @@ chmod 600 "$HOME/.config/keylo/quick-installation-credential"
 运行进程使用独立的受限身份。数据库网络、TLS 和访问规则由部署环境配置。
 执行前核对当前环境变量和仓库根目录的 `.env`。清除会覆盖下方文件配置的旧密钥变量。
 
+### 使用 `verify-full` 验证数据库证书
+
+需要验证外部 PostgreSQL 证书时，可在下方迁移和运行身份的 `DATABASE_URL` 中分别加入
+`?sslmode=verify-full&sslrootcert=/absolute/path/ca.crt`。例如
+`postgres://keylo_migrator@db.example:5432/keylo?sslmode=verify-full&sslrootcert=/absolute/path/ca.crt`。
+运行身份改用对应用户名，保留相同的验证参数。通过下方独立的密码文件提供密码。
+请将证书路径替换为 Keylo 实际运行环境中可读取的绝对路径。容器运行时须挂载 CA 文件，
+并确认 Keylo 服务账号可读取该文件。
+
+连接地址的主机名须与服务器证书匹配。使用 HAProxy TCP 透传时，Keylo 验证的是固定代理地址
+中的主机名。每个可能接收连接的 PostgreSQL 节点证书都须在 SAN 中包含该主机名。
+本机验收使用 TLS 1.3 作为服务端最低版本。生产环境须根据目标环境的安全策略单独配置和验收。
+连接参数说明见 [PostgreSQL 证书验证](https://www.postgresql.org/docs/17/libpq-ssl.html)和
+[SQLx PostgreSQL 连接选项](https://docs.rs/sqlx/0.9.1/sqlx/postgres/struct.PgConnectOptions.html)。
+
 先准备仓库外的受限目录。以下命令要求目录尚不存在。目录已存在时，停止操作并核对原密钥。
 
 ```bash
