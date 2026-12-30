@@ -28,6 +28,7 @@ Keylo 3.0.2
 
 - 增加 PostgreSQL 会话验证记录迁移，已有会话的验证状态默认为未验证。
 - 增加 OIDC 双因素策略、同源确认和浏览器回调的回归检查。
+- 主线开发计划更新触发完整 CI，满足发布预检对同一提交的检查要求。
 
 **Full Changelog:** [v3.0.1...v3.0.2](https://github.com/bruceblink/Keylo/compare/v3.0.1...v3.0.2)
 
