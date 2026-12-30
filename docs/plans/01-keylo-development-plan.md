@@ -34,6 +34,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.26 已完成双实例 Console 首装和 MFA 登录的本机验收，结果见该节。
   08.27 已修复双实例默认客户端初始化冲突，机器撤销和跨语言 TLS 的本机结果见该节。
   08.28 已完成签发中断与结果恢复的本机验收，结果见该节。
+  08.29 已完成 Console 平台证书撤销至 CRL 的本机联调验收，结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -132,6 +133,11 @@ SHA-256 为 `5d760a86b18fd5a479157f05fbcec6c5d9c934fda563d0372a9e0f25874d9978`�
   `keylo_console_installation_platform::platform_installation_and_totp_login`，1/1 通过。
   缺少 TOTP 时拒绝安装，并发请求只安装一次，绑定验证码不可复用，新验证码可登录。
 - 线上部署和正式发布尚未执行。本轮未等待远端 CI。下一开发项为 08.2。
+
+08.29 复验首装保护。启用 `MFA_REQUIRE_FOR_ADMINS=true` 后，缺少 TOTP 的安装请求被拒绝。
+绑定后密码登录返回 202。绑定时使用的验证码被拒绝，新验证码验证后才取得管理会话。
+双实例并发安装仅创建一个管理员。正式部署时须在首次启动和安装前显式启用该配置。
+线上部署和 TOTP 优化继续暂缓。验证范围见 08.29。
 
 ### Console 后续维护
 
@@ -1455,6 +1461,39 @@ Compose 模板为 `tests/fixtures/acme/state-compose.yaml`。测试使用合成�
 
 本轮未修改产品代码、迁移或 Console，未等待 GitHub CI。生产 CA、KMS、HSM、外部签发、
 跨主机和真实目标部署仍按既有计划暂缓验收。
+
+### 08.29 Console 撤销至 CRL 验收
+
+Keylo 基线为 `13dc512216bed37b7e914aa8f4e770b55ddefb19`，Console 为
+`b53126410715bda2ee6f3e4d112af3e62a794920`。OpenAPI `1.16.1` 的 SHA-256 为
+`b9c54345718d117ea93d0ce52e248395b92c8a82ae3ad0deb87eabdb7bd9df05`，
+与 Console 固定的规格摘要一致。
+
+`cargo test --locked --offline --test keylo_console_installation --test keylo_console_installation_cluster --test keylo_console_installation_platform -- --ignored --test-threads=1`
+通过 3/3。真实 Keylo 原生二进制连接隔离 Docker PostgreSQL 17.12 的受限角色。
+Vite 同源代理和后台 Chromium 执行 Console 的 `real installation and MFA login`，
+1/1 通过，用时 16.8 秒。首装保护结果见 08.1.5。
+
+`cargo test --locked --offline --test keylo_console_platform_accounts --test private_ca_crl_http_acceptance --test private_ca_crl_openssl_worker_acceptance --test private_ca_crl_publication --test private_ca_crl_worker_process_acceptance -- --ignored --test-threads=1`
+仓库已有测试 19/19 通过。下方浏览器联调另用临时快照，将 Axum 产品路由和 CRL 路由
+分别绑定到回环 HTTP 端口。联调在测试进程内运行，未启动独立 Keylo 服务进程。
+测试使用隔离 PostgreSQL 的受限角色、Vite 同源代理、真实 CRL 调度、Unix signer 和 OpenSSL。
+
+原 Playwright 用例 `real platform certificate revocation requires TOTP and records audit`
+在后台 Chromium 运行。两个签发者各签发一张序列号相同的合成叶证书，两张证书起初均通过验证。
+撤销其中一张证书前须完成二次验证。撤销后核对 Console 状态、操作回执、平台审计和
+系统审计关联的证书 ID 与操作 ID。系统审计不含租户 ID。
+签发者 A 的旧 CRL 返回 503，重新发布后返回 200。OpenSSL 拒绝已撤销证书。
+签发者 B 的 CRL 字节保持一致，其证书继续通过验证。
+
+临时测试执行 `cargo test --locked --offline --test keylo_console_platform_accounts real_browser_revocation_publishes_verified_crl -- --ignored --exact --test-threads=1 --nocapture`，
+1/1 通过，用时 71.75 秒。测试文件仅存在于临时快照。
+首次运行的 PATH 选中 LibreSSL 3.3.6，CSR 阶段返回 `private_ca_csr_key_unsupported`。
+同一诊断二进制在 LibreSSL 下失败，在 Homebrew OpenSSL 4.1.0 下通过。
+显式选择 OpenSSL 后完整流程通过，原断言保持不变。
+
+Console `pnpm check:static` 和 `pnpm build` 通过。隔离数据库容器、卷和网络已清理。
+本轮未等待 GitHub CI，未执行云部署或发布。生产部署和 TOTP 优化继续暂缓。
 
 ### 后续评估顺序
 
