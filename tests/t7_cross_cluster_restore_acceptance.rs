@@ -30,6 +30,8 @@ use crl_ca::CaFixture;
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
+    #[serde(default)]
+    initial_admin_mfa: Option<Enrollment>,
     user_id: String,
     username: String,
     principals: [String; 2],
@@ -38,6 +40,17 @@ struct Manifest {
     organizations: [String; 2],
     events: [String; 2],
 }
+
+#[derive(Serialize, Deserialize)]
+struct Enrollment {
+    user_id: String,
+    username: String,
+    encrypted_seed_sha256: String,
+}
+
+#[cfg(unix)]
+#[path = "support/t7_restored_initial_admin.rs"]
+mod mfa_restore;
 
 fn manifest_path() -> Result<std::path::PathBuf> {
     Ok(std::env::var_os("T7_BACKUP_MANIFEST")
@@ -80,8 +93,7 @@ async fn global(pool: &PgPool) -> Result<Transaction<'_, Postgres>> {
     Ok(tx)
 }
 
-async fn seed(pool: &PgPool) -> Result<()> {
-    db::run_migrations(pool).await?;
+async fn seed(pool: &PgPool, initial_admin_mfa: Option<Enrollment>) -> Result<()> {
     let suffix = Uuid::new_v4().simple().to_string();
     let username = format!("restore-user-{suffix}");
     let password = test_password()?;
@@ -110,6 +122,7 @@ async fn seed(pool: &PgPool) -> Result<()> {
     let role = db::create_role(pool, &format!("restore-role-{suffix}"), None).await?;
     db::assign_role_to_user(pool, &user.id, &role.id).await?;
     let manifest = Manifest {
+        initial_admin_mfa,
         user_id: user.id,
         username,
         principals: [principal.id, second_principal.id],
@@ -306,7 +319,16 @@ async fn cross_cluster_restore() -> Result<()> {
     let pool = db::init_db_pool(&isolated_database_url(&stage)?).await?;
     let result = match stage.as_str() {
         "seed" => {
-            seed(&pool).await?;
+            db::run_migrations(&pool).await?;
+            #[cfg(unix)]
+            let enrollment = if std::env::var_os("T7_BACKUP_REQUIRE_MFA").is_some() {
+                Some(mfa_restore::seed(&pool).await?)
+            } else {
+                None
+            };
+            #[cfg(not(unix))]
+            let enrollment = None;
+            seed(&pool, enrollment).await?;
             #[cfg(unix)]
             private_ca_cross_cluster::seed(&pool).await?;
             Ok(())

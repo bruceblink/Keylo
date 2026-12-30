@@ -103,6 +103,8 @@ T7 的身份、证书、授权和调度持久状态以 PostgreSQL 17 作为唯�
 四模式本机 PostgreSQL 正常停服和恢复、原 Console 会话继续使用的结果见
 [主线开发计划](../plans/01-keylo-development-plan.md)的 08.40。
 本项使用同一容器和数据集群。跨主机切换及生产恢复目标仍需单独验收。
+首个管理员的 TOTP 绑定在独立 PostgreSQL 集群恢复后继续生效的结果见
+[主线开发计划](../plans/01-keylo-development-plan.md)的 08.42。该项使用原认证器和原 MFA 密钥。
 
 ### 3.3 已记录的测量值与待确定目标
 

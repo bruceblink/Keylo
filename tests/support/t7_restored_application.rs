@@ -30,6 +30,10 @@ impl Drop for Application {
 
 impl Application {
     async fn start(database: &str) -> Result<Self> {
+        Self::start_with_setup(database, false).await
+    }
+
+    pub(super) async fn start_with_setup(database: &str, setup: bool) -> Result<Self> {
         let directory = PathBuf::from(
             std::env::var_os("T7_BACKUP_RUNTIME_DIR").context("runtime directory required")?,
         );
@@ -37,7 +41,8 @@ impl Application {
         let port = listener.local_addr()?.port();
         drop(listener);
         let base = format!("http://127.0.0.1:{port}");
-        let child = Command::new(env!("CARGO_BIN_EXE_keylo"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_keylo"));
+        command
             .current_dir(&directory)
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -50,10 +55,16 @@ impl Application {
             .env("DATABASE_URL", database)
             .env("RUN_DATABASE_MIGRATIONS", "false")
             .env("ALLOW_IN_MEMORY_FALLBACK", "false")
-            .env("ENABLE_SETUP_WIZARD", "false")
+            .env("ENABLE_SETUP_WIZARD", setup.to_string())
             .env("ENABLE_SUPER_ADMIN_BOOTSTRAP", "false")
             .env("MAIL_PROVIDER", "disabled")
-            .env("MFA_SECRET_KEY", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+            .env(
+                "MFA_SECRET_KEY",
+                std::env::var("T7_BACKUP_MFA_KEY")
+                    .unwrap_or_else(|_| "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into()),
+            )
+            .env("MFA_REQUIRE_FOR_ADMINS", setup.to_string())
+            .env("CORS_ALLOWED_ORIGINS", &base)
             .env("JWT_KEY_ID", "t7-restored-application")
             .env("JWT_PRIVATE_KEY_PATH", directory.join("jwt-private.pem"))
             .env("JWT_PUBLIC_KEY_PATH", directory.join("jwt-public.pem"))
@@ -61,9 +72,15 @@ impl Application {
             .env("RUST_LOG", "error")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .context("start restored Keylo")?;
+            .stderr(Stdio::null());
+        if setup {
+            command.env(
+                "KEYLO_INSTALLATION_CREDENTIAL",
+                std::env::var("T7_BACKUP_INSTALL_CREDENTIAL")
+                    .context("installation credential required")?,
+            );
+        }
+        let child = command.spawn().context("start restored Keylo")?;
         let client = Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(5))
@@ -79,8 +96,12 @@ impl Application {
                 app.child.try_wait()?.is_none(),
                 "restored Keylo exited before readiness"
             );
-            if let Ok(response) = app.client.get(format!("{}/readyz", app.base)).send().await {
+            let probe = if setup { "/healthz" } else { "/readyz" };
+            if let Ok(response) = app.client.get(format!("{}{probe}", app.base)).send().await {
                 if response.status() == StatusCode::OK {
+                    if setup {
+                        return Ok(app);
+                    }
                     let body: Value = response.json().await?;
                     ensure!(body["checks"]["database"] == "ok", "database not ready");
                     return Ok(app);
@@ -117,8 +138,8 @@ impl Application {
 }
 
 /// Recreate a login role because pg_dump does not include cluster roles or ACLs.
-async fn runtime_database(pool: &PgPool) -> Result<String> {
-    let source = isolated_database_url("verify")?;
+pub(super) async fn runtime_database_for(pool: &PgPool, stage: &str) -> Result<String> {
+    let source = isolated_database_url(stage)?;
     let mut url = Url::parse(&source)?;
     let role = format!("t7_restore_app_{}", Uuid::new_v4().simple());
     let password = Uuid::new_v4().simple().to_string();
@@ -134,6 +155,10 @@ async fn runtime_database(pool: &PgPool) -> Result<String> {
     url.set_password(Some(&password))
         .map_err(|_| anyhow::anyhow!("invalid password"))?;
     Ok(url.into())
+}
+
+async fn runtime_database(pool: &PgPool) -> Result<String> {
+    runtime_database_for(pool, "verify").await
 }
 
 async fn login(app: &Application, manifest: &Manifest, organization: &str) -> Result<String> {
@@ -196,6 +221,14 @@ pub async fn verify(pool: &PgPool, manifest: &Manifest) -> Result<()> {
     );
     let database = runtime_database(pool).await?;
     let app = Application::start(&database).await?;
+    #[cfg(unix)]
+    if std::env::var_os("T7_BACKUP_REQUIRE_MFA").is_some() {
+        let enrollment = manifest
+            .initial_admin_mfa
+            .as_ref()
+            .context("restored initial administrator enrollment missing")?;
+        super::mfa_restore::verify(pool, &app, enrollment).await?;
+    }
     #[cfg(unix)]
     super::private_ca_cross_cluster::verify(&database, &app).await?;
     let token = login(&app, manifest, &manifest.organizations[0]).await?;

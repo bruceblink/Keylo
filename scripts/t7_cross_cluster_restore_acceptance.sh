@@ -55,6 +55,10 @@ openssl pkey -in "$T7_BACKUP_RUNTIME_DIR/jwt-private.pem" -pubout \
     -out "$T7_BACKUP_RUNTIME_DIR/jwt-public.pem" 2>/dev/null
 PASSWORD="$(openssl rand -hex 32)"
 export T7_BACKUP_TEST_PASSWORD="$(openssl rand -hex 24)"
+export T7_BACKUP_MFA_KEY="$(openssl rand -base64 32)"
+export T7_BACKUP_TOTP_SEED="$(python3 -c 'import base64, os; print(base64.b32encode(os.urandom(20)).decode())')"
+export T7_BACKUP_INSTALL_CREDENTIAL="$(openssl rand -hex 32)"
+export T7_BACKUP_REQUIRE_MFA=1
 printf '%s\n' "$PASSWORD" > "$T7_BACKUP_PASSWORD_FILE"
 compose config --quiet
 STARTED=1
