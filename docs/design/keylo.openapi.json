@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Keylo 产品管理 API",
-    "version": "1.13.0",
+    "version": "1.14.0",
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
   "x-status": "implemented",
@@ -799,7 +799,7 @@
       "parameters": [{ "$ref": "#/components/parameters/OrganizationId" }],
       "get": {
         "operationId": "listOrganizationAuditEvents", "summary": "查询组织审计", "tags": ["审计与回执"], "x-access-scope": "organization", "x-required-permission": "organization.audit.read", "security": [{ "sessionCookie": [] }],
-        "description": "筛选条件取交集，分页总数只统计当前权限可见的匹配事件。每条查询语句限时 3 秒，超时返回 503。",
+        "description": "筛选条件取交集，分页总数只统计当前权限可见的匹配事件。角色定义变更明细要求当前主体具有 organization.roles.read 且目标角色可见；成员角色分配明细还要求 organization.members.roles.read。每条查询语句限时 3 秒，超时返回 503。",
         "parameters": [{ "$ref": "#/components/parameters/Page" }, { "$ref": "#/components/parameters/PageSize" },
           { "$ref": "#/components/parameters/AuditOperationId" }, { "$ref": "#/components/parameters/RequestId" },
           { "$ref": "#/components/parameters/ActorId" }, { "$ref": "#/components/parameters/TargetId" },
@@ -2263,7 +2263,12 @@
       } },
       "AuditEvent": { "type": "object", "additionalProperties": false, "required": ["id", "organization_id", "actor_id", "action", "target_type", "target_id", "result", "occurred_at", "request_id", "operation_id"], "properties": {
         "id": { "type": "string" }, "organization_id": { "type": "string" }, "actor_id": { "type": "string" }, "action": { "type": "string" }, "target_type": { "type": "string" }, "target_id": { "type": "string" }, "result": { "type": "string", "enum": ["success", "denied", "failed"] }, "occurred_at": { "type": "string", "format": "date-time" }, "request_id": { "type": "string" }, "operation_id": { "$ref": "#/components/schemas/OperationKey" },
-        "role_change": { "$ref": "#/components/schemas/AuditRoleChange" }
+        "role_change": { "$ref": "#/components/schemas/AuditRoleChange" },
+        "role_definition_change": { "$ref": "#/components/schemas/AuditRoleDefinitionChange" }
+      } },
+      "AuditRoleDefinitionChange": { "type": "object", "additionalProperties": false, "required": ["before", "after"], "description": "成功修改角色权限时保存的历史产品权限名称。名称不随当前权限目录变化。", "properties": {
+        "before": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "after": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true }
       } },
       "AuditRoleChange": { "type": "object", "required": ["before", "after"], "properties": {
         "before": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },

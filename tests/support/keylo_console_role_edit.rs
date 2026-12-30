@@ -224,6 +224,40 @@ async fn check_changes(f: &OrganizationFixture) -> Result<()> {
                 && items[0]["target_id"] == role),
         "missing role edit audit"
     );
+    let event = &events.body["items"][0];
+    ensure!(
+        event["role_definition_change"] == json!({"before": [READ], "after": [WRITE]})
+            && event.get("role_change").is_none(),
+        "role permission history differs from the committed change"
+    );
+    Ok(())
+}
+
+async fn check_rename_and_unchanged(f: &OrganizationFixture) -> Result<()> {
+    let role = new_role(f, "Rename history role").await?;
+    for name in ["Renamed history role", "Renamed history role"] {
+        let current = context(f, &f.browser, &role).await?;
+        http::expect(&current, 200, None)?;
+        let operation = key();
+        let body = json!({"name": name, "permissions": [READ]});
+        let version = etag(&current)?;
+        http::expect(
+            &replace(f, &f.browser, &role, &version, &operation, &body, None).await?,
+            200,
+            None,
+        )?;
+        let events = f
+            .browser
+            .get(&f.router, &format!("{}?operation_id={operation}", audit(f)))
+            .await?;
+        http::expect(&events, 200, None)?;
+        ensure!(
+            events.body["items"][0]
+                .get("role_definition_change")
+                .is_none(),
+            "unchanged permissions must not produce a definition change"
+        );
+    }
     Ok(())
 }
 
@@ -262,6 +296,9 @@ pub(crate) async fn check(f: &OrganizationFixture) -> Result<()> {
     check_bound_session(f)
         .await
         .context("live member permissions")?;
+    check_rename_and_unchanged(f)
+        .await
+        .context("unchanged permissions")?;
     super::edit_access::check(f)
         .await
         .context("edit access and rollback")?;

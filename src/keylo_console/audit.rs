@@ -121,6 +121,39 @@ pub(super) async fn record_role_change(
     .await
 }
 
+/// Save permission names read before and after the role update in the same transaction.
+pub(super) async fn record_role_definition_change(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &OperationContext<'_>,
+    target_id: &str,
+    request_id: &str,
+    before: &[String],
+    after: &[String],
+) -> Result<String> {
+    let id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO console_organization_audit_events
+         (id, tenant_id, organization_id, actor_id, action, target_type, target_id,
+          result, request_id, operation_id, role_definition_before, role_definition_after)
+         VALUES ($1, current_setting('keylo.tenant_id'), $2, $3, 'role.replace', 'role',
+                 $4, 'success', $5, $6, $7, $8)",
+    )
+    .bind(&id)
+    .bind(
+        ctx.organization_id
+            .context("organization audit requires an organization")?,
+    )
+    .bind(ctx.actor_id)
+    .bind(target_id)
+    .bind(request_id)
+    .bind(ctx.operation_id)
+    .bind(before)
+    .bind(after)
+    .execute(&mut **tx)
+    .await?;
+    Ok(id)
+}
+
 /// Record a rejected business change without publishing unmodified role details.
 pub(super) async fn record_role_failure(
     tx: &mut Transaction<'_, Postgres>,
@@ -312,10 +345,18 @@ struct AuditRow {
     operation_id: String,
     roles_before: Option<Vec<String>>,
     roles_after: Option<Vec<String>>,
+    definition_before: Option<Vec<String>>,
+    definition_after: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
 struct RoleChange {
+    before: Vec<String>,
+    after: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct RoleDefinitionChange {
     before: Vec<String>,
     after: Vec<String>,
 }
@@ -334,6 +375,8 @@ pub(super) struct AuditEvent {
     operation_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     role_change: Option<RoleChange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    role_definition_change: Option<RoleDefinitionChange>,
 }
 
 #[derive(FromRow, Serialize)]
@@ -403,14 +446,22 @@ pub(super) async fn platform_events(
 }
 
 impl AuditRow {
-    fn into_event(self, visible: Option<&BTreeSet<String>>) -> AuditEvent {
-        let role_change =
-            visible
-                .zip(self.roles_before.zip(self.roles_after))
-                .map(|(ids, (before, after))| RoleChange {
-                    before: before.into_iter().filter(|id| ids.contains(id)).collect(),
-                    after: after.into_iter().filter(|id| ids.contains(id)).collect(),
-                });
+    fn into_event(self, visible: Option<&BTreeSet<String>>, member_roles_read: bool) -> AuditEvent {
+        let role_definition_change = visible
+            .filter(|ids| {
+                self.action == "role.replace"
+                    && self.result == "success"
+                    && ids.contains(&self.target_id)
+            })
+            .and(self.definition_before.zip(self.definition_after))
+            .map(|(before, after)| RoleDefinitionChange { before, after });
+        let role_change = visible
+            .filter(|_| member_roles_read)
+            .zip(self.roles_before.zip(self.roles_after))
+            .map(|(ids, (before, after))| RoleChange {
+                before: before.into_iter().filter(|id| ids.contains(id)).collect(),
+                after: after.into_iter().filter(|id| ids.contains(id)).collect(),
+            });
         AuditEvent {
             id: self.id,
             organization_id: self.organization_id,
@@ -423,6 +474,7 @@ impl AuditRow {
             request_id: self.request_id,
             operation_id: self.operation_id,
             role_change,
+            role_definition_change,
         }
     }
 }
@@ -467,7 +519,8 @@ pub(super) async fn events(
         .await?;
     let query = format!(
         "SELECT id, organization_id, actor_id, action, target_type, target_id, result,
-                occurred_at, request_id, operation_id, roles_before, roles_after
+                occurred_at, request_id, operation_id, roles_before, roles_after,
+                role_definition_before AS definition_before, role_definition_after AS definition_after
          {FILTER} ORDER BY occurred_at DESC, id DESC LIMIT $13 OFFSET $14"
     );
     let rows: Vec<AuditRow> = sqlx::query_as(sqlx::AssertSqlSafe(query))
@@ -487,16 +540,19 @@ pub(super) async fn events(
         .bind(filter.page.offset())
         .fetch_all(&mut **tx)
         .await?;
-    let visible = if policy.allows("organization.roles.read")
-        && policy.allows("organization.members.roles.read")
-    {
+    let visible = if policy.allows("organization.roles.read") {
         Some(visible_roles(tx, organization, &rows).await?)
     } else {
         None
     };
     let items = rows
         .into_iter()
-        .map(|row| row.into_event(visible.as_ref()))
+        .map(|row| {
+            row.into_event(
+                visible.as_ref(),
+                policy.allows("organization.members.roles.read"),
+            )
+        })
         .collect();
     Ok(PageResult {
         items,
@@ -514,6 +570,11 @@ async fn visible_roles(
         .iter()
         .flat_map(|row| row.roles_before.iter().chain(&row.roles_after).flatten())
         .cloned()
+        .chain(
+            rows.iter()
+                .filter(|row| row.definition_before.is_some())
+                .map(|row| row.target_id.clone()),
+        )
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();

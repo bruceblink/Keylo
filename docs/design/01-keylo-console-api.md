@@ -698,6 +698,13 @@ UserInfo 请求和证书仍按各自现有有效期与校验规则处理。此�
 角色、权限、`role.replace` 审计和回执在同一事务提交。该事件在工作台和看板中归入成员管理。
 结果未知时按原操作 ID 查询回执。
 
+成功修改权限集合时，审计在同一事务保存 `role_definition_change`。其 `before` 和
+`after` 分别为修改前后的产品权限名称，按名称排序并去重。名称按保存时的值返回，
+不随当前权限目录变化。仅改名、权限集合未变、失败、历史记录无明细和幂等重放均不新增权限变更明细。
+审计读取须有 `organization.audit.read`。返回角色定义明细还须有
+`organization.roles.read`，且目标角色在当前组织内可见。成员角色分配的 `role_change`
+仍保存角色 ID，并额外要求 `organization.members.roles.read`。审计不保存请求正文。
+
 ### 启用和停用组织自定义角色
 
 产品角色均返回 `status`，取值为 `active` 或 `disabled`。新建角色为 `active`。

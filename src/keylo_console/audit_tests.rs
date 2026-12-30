@@ -15,17 +15,19 @@ fn event() -> AuditRow {
         operation_id: "0123456789abcdef".into(),
         roles_before: Some(vec!["visible".into(), "hidden".into()]),
         roles_after: Some(vec!["hidden".into()]),
+        definition_before: None,
+        definition_after: None,
     }
 }
 
 #[test]
 fn audit_details_only_include_currently_visible_roles() {
     let visible = BTreeSet::from(["visible".to_owned()]);
-    let filtered = serde_json::to_value(event().into_event(Some(&visible))).unwrap();
+    let filtered = serde_json::to_value(event().into_event(Some(&visible), true)).unwrap();
     assert_eq!(filtered["role_change"]["before"], json!(["visible"]));
     assert_eq!(filtered["role_change"]["after"], json!([]));
     assert!(!filtered.to_string().contains("hidden"));
-    let hidden = serde_json::to_value(event().into_event(None)).unwrap();
+    let hidden = serde_json::to_value(event().into_event(None, true)).unwrap();
     assert!(hidden.get("role_change").is_none());
     let failed = AuditRow {
         result: "failed".into(),
@@ -33,8 +35,34 @@ fn audit_details_only_include_currently_visible_roles() {
         roles_after: None,
         ..event()
     };
-    let failed = serde_json::to_value(failed.into_event(Some(&visible))).unwrap();
+    let failed = serde_json::to_value(failed.into_event(Some(&visible), true)).unwrap();
     assert!(failed.get("role_change").is_none());
+}
+
+#[test]
+fn role_definition_details_require_current_target_visibility() {
+    let row = || AuditRow {
+        action: "role.replace".into(),
+        target_type: "role".into(),
+        target_id: "role".into(),
+        roles_before: None,
+        roles_after: None,
+        definition_before: Some(vec!["old.permission".into()]),
+        definition_after: Some(vec![]),
+        ..event()
+    };
+    let visible = BTreeSet::from(["role".to_owned()]);
+    let shown = serde_json::to_value(row().into_event(Some(&visible), false)).unwrap();
+    assert_eq!(
+        shown["role_definition_change"]["before"],
+        json!(["old.permission"])
+    );
+    assert_eq!(shown["role_definition_change"]["after"], json!([]));
+    assert!(shown.get("role_change").is_none());
+    let hidden = serde_json::to_value(row().into_event(Some(&BTreeSet::new()), false)).unwrap();
+    assert!(hidden.get("role_definition_change").is_none());
+    let unauthorized = serde_json::to_value(row().into_event(None, false)).unwrap();
+    assert!(unauthorized.get("role_definition_change").is_none());
 }
 
 #[test]

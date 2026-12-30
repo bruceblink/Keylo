@@ -20,6 +20,8 @@ const EDIT_MIGRATION: &str =
     include_str!("../migrations/20261228010000_add_console_role_editing.sql");
 const STATUS_MIGRATION: &str =
     include_str!("../migrations/20261228020000_add_console_role_status.sql");
+const DEFINITION_AUDIT_MIGRATION: &str =
+    include_str!("../migrations/20261230160000_add_role_definition_audit.sql");
 
 async fn execute(connection: &mut PgConnection, sql: &str) -> Result<()> {
     sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
@@ -361,6 +363,9 @@ async fn owned_organization_role_schema_acceptance() -> Result<()> {
         execute(&mut connection, STATUS_MIGRATION)
             .await
             .context("rerun role status migration")?;
+        execute(&mut connection, DEFINITION_AUDIT_MIGRATION)
+            .await
+            .context("rerun role definition audit migration")?;
         let count: i64 = sqlx::query_scalar::<Postgres, _>(
             "SELECT count(*) FROM roles WHERE id IN ('owned-test-role-a', 'owned-test-role-b')
              AND organization_role_name = 'Editor'",

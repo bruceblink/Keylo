@@ -26,6 +26,33 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
 ];
 
 #[test]
+fn role_definition_audit_is_separate_from_member_role_ids() {
+    let spec = specification();
+    let schemas = &spec["components"]["schemas"];
+    let definition = &schemas["AuditRoleDefinitionChange"];
+    assert!(matches_schema(
+        &spec,
+        definition,
+        &json!({"before":["old.permission"],"after":[]})
+    ));
+    for invalid in [
+        json!({"before":[]}),
+        json!({"before":[],"after":[],"extra":true}),
+        json!({"before":["duplicate","duplicate"],"after":[]}),
+    ] {
+        assert!(!matches_schema(&spec, definition, &invalid));
+    }
+    assert_eq!(
+        schemas["AuditEvent"]["properties"]["role_change"]["$ref"],
+        "#/components/schemas/AuditRoleChange"
+    );
+    assert_eq!(
+        schemas["AuditEvent"]["properties"]["role_definition_change"]["$ref"],
+        "#/components/schemas/AuditRoleDefinitionChange"
+    );
+}
+
+#[test]
 fn role_edit_requires_all_read_and_assignment_permissions() {
     let spec = specification();
     for (path, method, _, _, _) in OPERATIONS {

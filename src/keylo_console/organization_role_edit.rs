@@ -1,6 +1,7 @@
 //! Replace an owned role after reviewing its current permissions and direct members.
 
 use super::{
+    audit,
     business_request::WriteDecision as Decision,
     business_write::{self, BusinessBinding, BusinessEvent, BusinessScope, StepUpDecision},
     operations::{self, Claim, OperationContext, StoredResponse},
@@ -14,6 +15,7 @@ use anyhow::Result;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
+use std::collections::BTreeSet;
 
 pub(super) struct EditInput<'a> {
     pub organization: &'a str,
@@ -155,7 +157,7 @@ async fn decide(
     {
         update(access, input).await?;
     }
-    success(access, &ctx, input, &policy).await
+    success(access, &ctx, input, &policy, &snapshot.record.permissions).await
 }
 
 async fn name_taken(
@@ -209,6 +211,7 @@ async fn success(
     ctx: &OperationContext<'_>,
     input: &EditInput<'_>,
     policy: &RolePolicy,
+    before: &[String],
 ) -> Result<Decision> {
     let permissions = sessions::organization_permissions(
         &mut access.tx,
@@ -225,12 +228,40 @@ async fn success(
         &current_policy,
     )
     .await?;
+    // Compare persisted names while the organization write lock is still held.
+    let before: Vec<_> = before
+        .iter()
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let after: Vec<_> = updated
+        .record
+        .permissions
+        .iter()
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let response = StoredResponse {
         status: 200,
         body: serde_json::to_value(updated.body.role)?,
         etag: Some(updated.etag),
     };
-    finish(access, ctx, input, &response).await?;
+    if before != after {
+        let event = audit::record_role_definition_change(
+            &mut access.tx,
+            ctx,
+            input.role_id,
+            input.request_id,
+            &before,
+            &after,
+        )
+        .await?;
+        operations::complete(&mut access.tx, ctx, input.role_id, &event, &response).await?;
+    } else {
+        finish(access, ctx, input, &response).await?;
+    }
     Ok(Decision::Response(response))
 }
 
