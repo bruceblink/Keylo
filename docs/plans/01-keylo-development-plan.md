@@ -46,6 +46,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.38 双进程持续续期负载与签发锁顺序修复的本机结果见该节。
   08.39 双仓当前候选的本机回归与安装验证见该节。
   08.40 四模式 PostgreSQL 停服与恢复验收见该节。
+  08.41 首个管理员双因素登录会话边界的本机验收见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1926,6 +1927,33 @@ Standalone PKI 2/2 和 Console 并发安装 1/1。首次混合调用使用的合
 Rust 格式、工作区全目标检查、严格 Clippy、构建和 Bash 语法检查通过。
 本项使用合成账号密码登录。跨主机恢复、生产恢复目标和 MFA 恢复仍需独立验收。
 续期工作进程中断后的接手场景仍待验证。未等待 GitHub CI，未部署或发布。
+
+### 08.41 首个管理员双因素登录会话验收
+
+Keylo 基线为 `dcbb9fc74e9cd582c9c0a5a044dbfe38ad687071`，Console 为
+`b53126410715bda2ee6f3e4d112af3e62a794920`。本轮测试代码候选树为
+`4bf80da56187bfcc5bdac24e48ad99c5990ca5cb`。仅扩展
+`tests/keylo_console_installation_cluster.rs`，现有登录和 MFA 策略保持不变。
+
+两个真实 Keylo 实例连接同一隔离 PostgreSQL 17。测试并发安装只创建一个管理员后，
+在实例 A 提交正确密码。服务返回 202，未签发管理会话 Cookie。两个实例均对待验证浏览器的
+会话请求返回 401，数据库中没有已认证会话。绑定时用过的验证码经实例 B 提交后返回 401。
+同一浏览器经实例 B 提交新验证码后获得 200 和 HttpOnly 会话 Cookie。用该 Cookie 分别访问
+两个实例均返回 200，用户与首装管理员一致，数据库中只有 1 条会话。
+
+本机使用 macOS ARM64、Rust 1.101.0、Docker Engine 29.10.1、Compose 5.8.1。
+执行 `DEVELOPER_DIR=/Library/Developer/CommandLineTools PATH=/opt/homebrew/bin:$PATH CARGO_NET_OFFLINE=true bash scripts/t7_dual_process_acceptance.sh`，
+退出 0。双进程共享状态用例 1/1 通过，用时 8.24 秒。安装与 MFA 用例 1/1 通过，
+用时 4.73 秒。项目 `keylo-t7-dual-546e430daad58ac6` 使用 PostgreSQL 17.12，
+回环端口 `64896`，Keylo 端口 `64975` 和 `64976`。容器、卷和网络已清理，端口已关闭。
+
+原平台安装专项 1/1、浏览器会话 HTTP 专项 6/6 通过。独立 PostgreSQL 17.12 使用
+端口 `64692`，项目 `keylo-mfa-session-regression-c6ceb3952502` 已清理。
+`cargo fmt --all -- --check`、工作区全目标检查、严格 Clippy、构建和
+`cargo test --locked --offline --test keylo_console_api_spec --quiet` 通过，规格检查 105/105。
+
+本项使用合成账号和验证码，通过真实 HTTP 验证服务端会话边界。手机扫码、浏览器界面、
+丢失验证器后的恢复和生产部署仍需分别验收。未等待 GitHub CI，未部署或发布。
 
 ### 后续评估顺序
 

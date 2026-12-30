@@ -9,7 +9,7 @@ mod test_database;
 
 use anyhow::{ensure, Context, Result};
 use futures_util::FutureExt;
-use keylo::{db, models};
+use keylo::{db, keylo_console::browser::SESSION_COOKIE, models};
 use reqwest::{header, Client, StatusCode};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -42,7 +42,31 @@ struct Browser {
     csrf: String,
 }
 
+fn session_cookie(headers: &header::HeaderMap) -> Option<&str> {
+    headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find(|value| {
+            value
+                .split(';')
+                .next()
+                .and_then(|pair| pair.split_once('='))
+                .is_some_and(|(name, _)| name == SESSION_COOKIE)
+        })
+}
+
 impl Browser {
+    /// Send the same browser state to the other Keylo instance.
+    fn at(&self, other: &Self) -> Self {
+        Self {
+            client: self.client.clone(),
+            base: other.base.clone(),
+            cookie: self.cookie.clone(),
+            csrf: self.csrf.clone(),
+        }
+    }
+
     async fn open(client: &Client, port: u16) -> Result<Self> {
         let base = format!("http://127.0.0.1:{port}");
         let response = client
@@ -84,8 +108,17 @@ impl Browser {
     }
 
     async fn post(&self, path: &str, body: Value) -> Result<(StatusCode, Value)> {
-        let response = self
-            .client
+        let response = self.post_response(path, body).await?;
+        let status = response.status();
+        let body = response
+            .json()
+            .await
+            .map_err(|_| anyhow::anyhow!("invalid browser response"))?;
+        Ok((status, body))
+    }
+
+    async fn post_response(&self, path: &str, body: Value) -> Result<reqwest::Response> {
+        self.client
             .post(format!("{}{path}", self.base))
             .header(header::ORIGIN, ORIGIN)
             .header(header::COOKIE, &self.cookie)
@@ -93,13 +126,51 @@ impl Browser {
             .json(&body)
             .send()
             .await
-            .map_err(|_| anyhow::anyhow!("browser request failed"))?;
-        let status = response.status();
-        let body = response
+            .map_err(|_| anyhow::anyhow!("browser request failed"))
+    }
+
+    async fn session(&self) -> Result<reqwest::Response> {
+        self.client
+            .get(format!("{}/api/v1/session", self.base))
+            .header(header::COOKIE, &self.cookie)
+            .send()
+            .await
+            .map_err(|_| anyhow::anyhow!("browser session request failed"))
+    }
+
+    async fn authenticated(&self, response: reqwest::Response) -> Result<Self> {
+        ensure!(
+            response.status() == StatusCode::OK,
+            "MFA verification failed"
+        );
+        let cookie = session_cookie(response.headers())
+            .filter(|value| value.contains("; HttpOnly"))
+            .and_then(|value| value.split(';').next())
+            .context("MFA did not issue an HttpOnly session cookie")?
+            .to_owned();
+        let body: Value = response
             .json()
             .await
-            .map_err(|_| anyhow::anyhow!("invalid browser response"))?;
-        Ok((status, body))
+            .map_err(|_| anyhow::anyhow!("invalid MFA response"))?;
+        ensure!(
+            body["platform_permissions"]
+                .as_array()
+                .is_some_and(|permissions| permissions
+                    .iter()
+                    .any(|p| p == "platform.accounts.read")),
+            "MFA did not return platform permissions"
+        );
+        let csrf = body["csrf_token"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .context("missing session CSRF")?
+            .to_owned();
+        Ok(Self {
+            client: self.client.clone(),
+            base: self.base.clone(),
+            cookie,
+            csrf,
+        })
     }
 
     async fn ready(&self) -> Result<()> {
@@ -272,6 +343,82 @@ async fn check_records(pool: &PgPool, winner: &Candidate) -> Result<()> {
     Ok(())
 }
 
+async fn check_session_count(pool: &PgPool, expected: i64) -> Result<()> {
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM console_browser_sessions")
+        .fetch_one(pool)
+        .await?;
+    ensure!(
+        count == expected,
+        "unexpected number of authenticated sessions"
+    );
+    Ok(())
+}
+
+async fn check_mfa_login(
+    pool: &PgPool,
+    a: &Browser,
+    b: &Browser,
+    winner: &Candidate,
+) -> Result<()> {
+    let login = a
+        .post_response(
+            "/api/v1/session",
+            json!({"username": winner.username, "password": winner.password}),
+        )
+        .await?;
+    ensure!(
+        login.status() == StatusCode::ACCEPTED,
+        "password login did not require MFA"
+    );
+    ensure!(
+        session_cookie(login.headers()).is_none(),
+        "password login issued a cookie"
+    );
+    let body: Value = login
+        .json()
+        .await
+        .map_err(|_| anyhow::anyhow!("invalid login response"))?;
+    let verification = body["verification_id"]
+        .as_str()
+        .context("missing verification ID")?;
+    let pending_on_b = a.at(b);
+    for browser in [a, &pending_on_b] {
+        ensure!(
+            browser.session().await?.status() == StatusCode::UNAUTHORIZED,
+            "pending login accessed a session"
+        );
+    }
+    check_session_count(pool, 0).await?;
+    let (reused, _) = pending_on_b.post("/api/v1/session/verification",
+        json!({"verification_id": verification, "code": winner.totp.generate(winner.step * 30)})).await?;
+    ensure!(
+        reused == StatusCode::UNAUTHORIZED,
+        "enrollment code was not rejected"
+    );
+    let response = pending_on_b.post_response("/api/v1/session/verification",
+        json!({"verification_id": verification, "code": winner.totp.generate((winner.step + 1) * 30)})).await?;
+    let authenticated = pending_on_b.authenticated(response).await?;
+    let authenticated_on_a = authenticated.at(a);
+    for browser in [&authenticated, &authenticated_on_a] {
+        let response = browser.session().await?;
+        ensure!(
+            response.status() == StatusCode::OK,
+            "authenticated session was not accepted"
+        );
+        let session: Value = response
+            .json()
+            .await
+            .map_err(|_| anyhow::anyhow!("invalid session response"))?;
+        ensure!(
+            session["user"]["name"] == winner.username,
+            "session returned a different user"
+        );
+    }
+    check_session_count(pool, 1).await?;
+    println!("initial_admin_mfa password=202 pending_sessions=401,401 reused=401 authenticated_sessions=200,200 persisted_sessions=1");
+    Ok(())
+}
+
 async fn scenario(pool: &PgPool, database: &str) -> Result<()> {
     let config = process::runtime_config_for_local_database(database.to_owned(), PREFIX);
     let credential = models::generate_totp_seed();
@@ -285,6 +432,7 @@ async fn scenario(pool: &PgPool, database: &str) -> Result<()> {
     while second_port == first_port {
         second_port = process::reserve_loopback_port();
     }
+    println!("initial_admin_keylo_ports={first_port},{second_port}");
     let mut first = start_server(&config, first_port, database, &credential, &mfa)?;
     let mut second = start_server(&config, second_port, database, &credential, &mfa)?;
     wait_for_server(&mut first, &client, first_port).await?;
@@ -312,45 +460,15 @@ async fn scenario(pool: &PgPool, database: &str) -> Result<()> {
     gate?;
     let (first_status, _) = first_reply?;
     let (second_status, _) = second_reply?;
-    let (winner, login_browser) = match (first_status, second_status) {
-        (StatusCode::CREATED, StatusCode::CONFLICT) => (&candidates[0], &b),
-        (StatusCode::CONFLICT, StatusCode::CREATED) => (&candidates[1], &a),
+    let winner = match (first_status, second_status) {
+        (StatusCode::CREATED, StatusCode::CONFLICT) => &candidates[0],
+        (StatusCode::CONFLICT, StatusCode::CREATED) => &candidates[1],
         _ => anyhow::bail!("expected one successful installation and one conflict, got {first_status} and {second_status}"),
     };
     a.ready().await?;
     b.ready().await?;
     check_records(pool, winner).await?;
-    let (status, login) = login_browser
-        .post(
-            "/api/v1/session",
-            json!({"username": winner.username, "password": winner.password}),
-        )
-        .await?;
-    ensure!(
-        status == StatusCode::ACCEPTED,
-        "cross-instance login did not require MFA"
-    );
-    let verification = login["verification_id"]
-        .as_str()
-        .context("missing verification ID")?;
-    let (reused, _) = login_browser.post("/api/v1/session/verification",
-        json!({"verification_id": verification, "code": winner.totp.generate(winner.step * 30)})).await?;
-    ensure!(
-        reused == StatusCode::UNAUTHORIZED,
-        "enrollment code was not rejected"
-    );
-    let (verified, session) = login_browser.post("/api/v1/session/verification",
-        json!({"verification_id": verification, "code": winner.totp.generate((winner.step + 1) * 30)})).await?;
-    ensure!(
-        verified == StatusCode::OK
-            && session["platform_permissions"]
-                .as_array()
-                .is_some_and(|permissions| permissions
-                    .iter()
-                    .any(|p| p == "platform.accounts.read")),
-        "cross-instance MFA login did not return platform permissions"
-    );
-    Ok(())
+    check_mfa_login(pool, &a, &b, winner).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
