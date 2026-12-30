@@ -23,6 +23,7 @@ fn only_static_unique_product_pages_are_accepted() {
         "/setup/account",
         "/inbox",
         "/announcements",
+        "/organization/applications",
         "/organization/roles",
         "/platform/accounts",
         "/platform/identity-sources",

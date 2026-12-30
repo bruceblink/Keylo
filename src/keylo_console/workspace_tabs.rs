@@ -45,6 +45,7 @@ const PAGE_PATHS: &[&str] = &[
     "/setup/account",
     "/inbox",
     "/announcements",
+    "/organization/applications",
     "/organization/departments",
     "/organization/members",
     "/organization/roles",

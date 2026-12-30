@@ -115,6 +115,7 @@ async fn lifecycle(f: &OrganizationFixture, other: &Browser) -> Result<()> {
     let other_before = read(f, other).await?;
     let body = json!({"tabs":[
         {"path":"/inbox","pinned":true},
+        {"path":"/organization/applications","pinned":true},
         {"path":"/platform/workload-identities","pinned":true},
         {"path":"/setup/account","pinned":false}
     ]});

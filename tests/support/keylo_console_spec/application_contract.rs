@@ -36,9 +36,16 @@ fn application_catalog_contract_is_bounded_and_omits_private_fields() {
         assert!(!matches_schema(&spec, item, &invalid));
     }
     for name in ["OrganizationPermission", "DelegableOrganizationPermission"] {
-        assert!(schemas[name]["enum"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("organization.applications.read")));
+        let permissions = schemas[name]["enum"].as_array().unwrap();
+        assert!(permissions.contains(&json!("organization.applications.read")));
+        assert!(permissions
+            .windows(2)
+            .all(|pair| pair[0].as_str() < pair[1].as_str()));
     }
+    let permissions = schemas["Role"]["properties"]["permissions"]["items"]["enum"]
+        .as_array()
+        .unwrap();
+    assert!(permissions
+        .windows(2)
+        .all(|pair| pair[0].as_str() < pair[1].as_str()));
 }
