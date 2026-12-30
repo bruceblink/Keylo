@@ -17,8 +17,9 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版
   08.45 记录 Cloudflare 同源只读预览和接口检查。
   08.46 评估正式同源路由候选和上线前的认证要求。
   08.47 记录 OIDC 双因素认证修复和 Keylo `v3.0.2` 候选验收。Console 配对候选准备中。
-  正式路由须在配对版本发布和在线认证验收后启用。
-  线上首位管理员使用自己的验证器完成绑定后，再验收真实账号登录。
+  08.48 记录 Keylo `v3.0.2`、Console `1.0.1` 的部署前检查和迁移恢复验收。
+  配对版本发布后，先核对获准的线上同源验收入口。首位管理员自行完成安装和验证器绑定，
+  验证登录后再核对面向普通用户的正式路由。
   本文历史章节的“待发布”“暂缓”等表述适用于当时的候选。
 - 08.1 组织应用只读目录、08.1.1 至 08.1.5 安装流程、08.2 组织应用生命周期和
   08.3 OIDC 客户端接入已完成本机验收。首装 MFA 配置修正已单独验收。
@@ -59,6 +60,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版
   08.45 Cloudflare 同源只读预览的部署和接口检查见该节。
   08.46 正式同源路由候选和认证要求见该节。
   08.47 OIDC 登录双因素认证修复和配对验收见该节。
+  08.48 发布前部署与数据库恢复检查见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   Keylo `v3.0.1` 移除 Redis 和旧版状态迁移支持。当前 Keylo `v3.0.2` 候选为
   `c2bc43acaf8703ddc31741ae3b88b38fb5856b4e`，Console 配对候选为
@@ -2223,6 +2225,66 @@ Console 配对提交为 [31b2a48](https://github.com/bruceblink/Keylo-console/co
 164/164。静态检查、5 项发布脚本测试、工作流和暂存差异检查通过。
 生产域名仍指向现有 Keylo。Cloudflare 正式路由启用和在线管理员登录须在配对版本
 发布后另行核对。
+
+### 08.48 Keylo 3.0.2 与 Console 1.0.1 发布前部署检查
+
+本项检查 Keylo `v3.0.2` 和 Console `1.0.1` 候选的部署顺序。两者尚未创建正式标签。
+Keylo `c2bc43a` 是 08.47 验收的功能提交。`2c75f2c9` 增加主线计划变更触发完整 CI 的检查，
+其后主线提交需要各自取得完整 CI 结果。Console [31b2a48](https://github.com/bruceblink/Keylo-console/commit/31b2a48f83a7122324507398c3f18f79771c0572)
+的 [CI](https://github.com/bruceblink/Keylo-console/actions/runs/52806499163) 已通过。
+
+线上只读检查确认 Fly 仅有公网 IPv6。Cloudflare 代理的公开入口 `/healthz` 返回 200，
+`/readyz` 返回 503 和 `setup_incomplete`，其中数据库检查为 `ok`。
+`/api/v1/bootstrap` 返回 `setup_required`，并要求管理员绑定 MFA。
+Neon PostgreSQL 17.12 的验收库没有用户。SQLx 账本有 152 条成功记录，逐条版本和
+SHA-384 与 Keylo `v3.0.1` 标签一致。账本尚无 `20261230190000`，也没有
+`mfa_verified` 字段。运行角色可读账本，不能更新账本，且无超级用户或 RLS 绕过权限。
+Fly 配置关闭运行角色的迁移功能。
+
+Keylo `migration_status` 比较迁移版本、摘要和数量。追加迁移后，`v3.0.1` 无法在
+153 条账本上重新启动。发布前须保留可恢复的 152 条迁移备份，并在隔离数据库验证
+升级和恢复。运行角色保持受限，迁移使用独立身份。当前线上库未执行迁移。
+
+本机严格 Fly 配置检查 `flyctl config validate --strict --config fly.toml` 通过。
+`scripts/test_deployment_preflight.py` 和 `scripts/test_candidate_preflight.py` 各通过 5/5，
+Cloudflare 路由 Node 测试 9/9 通过。Keylo `4f609995` 的 Linux AMD64 交叉构建产物
+输出 `keylo 3.0.2`。静态 ELF SHA-256 为
+`a306209b340191247e444d32567f71795ac6228efe68b1597c9e880371ac1094`。
+本地镜像 ID 为 `sha256:8fcba156055a49ae8daa49222f19916ff0498237d4ec6f52d1865cb1e0d7325a`。
+`verify_package_mode.py` 和完整 `check_production_compose.py` 退出 0，覆盖首装、
+管理员 TOTP、密钥与权限、双实例 OAuth 和 PostgreSQL 中断恢复。独占测试资源已清理。
+本地镜像与将由 CI 构建并验收的发布镜像分别核对。
+
+Console `31b2a48` 的干净归档使用 Node 24.22.2、pnpm 12.30.1 和配对 OpenAPI。
+生产构建、许可清单及 `release_image.py pack`、`package` 均通过。按 Release 工作流
+的最小构建上下文，构建 `apps/admin/Dockerfile` 的 Linux ARM64 和 AMD64 `release` 镜像。
+两种镜像分别在本机独占后台 Compose 中通过 Nginx 健康、静态页面、SPA、404、
+API POST、OIDC GET 路由，以及 HTTPS 转发头和 Referrer-Policy 检查。
+镜像版本和提交标签匹配。两份 `docker save` 压缩归档各含一个清单和 17 层，
+校验和 2/2 通过。专用容器、卷、网络、镜像标签和临时文件已清理。
+正式镜像签名、推送和部署须通过发布流程完成。
+
+本机使用 PostgreSQL 17.12 Linux ARM64 容器和正式 `v3.0.1` Linux AMD64 镜像，
+在独占 Compose 项目中建立 152 条迁移的空库。运行角色的 TCP 查询成功。先用
+`pg_dump -Fc` 将合成库的逻辑备份写入权限为 `0600` 的临时文件。停止旧运行容器后，
+`v3.0.2` 候选使用受限运行角色启动时拒绝未迁移的库，账本保持 152 条。
+独立迁移角色执行候选的 `migrate` 后，账本增至 153 条，包含 `20261230190000`。
+候选使用原运行角色启动，`/healthz` 返回 200，`/readyz` 返回 503 和
+`setup_incomplete`，bootstrap 要求管理员绑定 MFA。
+
+用 `pg_restore --exit-on-error` 将迁移前的备份恢复至另一独立数据库后，
+`v3.0.1` 使用测试密钥和受限角色启动，健康检查通过。该测试验证旧版本与旧账本的恢复路径。
+独占项目执行 `docker compose down --volumes --remove-orphans` 后清理测试资源。
+本机专用备份已删除，候选镜像保留供复验。
+线上库的备份和迁移仍待实际执行。
+
+发布顺序按 [Release 规范](../operations/RELEASE_POLICY.md)执行。先核对最终 main 提交的完整 CI，
+保留 152 条迁移的恢复点，再用迁移身份执行数据库迁移。核对新账本与运行角色权限后，
+运行同一提交的 Fly 部署验收，检查 IPv6、公开健康与安装状态。验收成功后创建标签并发布
+Keylo，再按 Console 的独立发布流程验证配对镜像。两个正式产物验收后，先核对获准的
+线上同源验收入口及其镜像版本，再由首位管理员自行完成安装、验证器绑定和登录。
+该入口须支持写入和 OIDC 回调。08.45 的只读预览仅验证查询路由。
+线上认证验收通过后，再核对并启用面向普通用户的正式路由。
 
 ### 后续评估顺序
 
