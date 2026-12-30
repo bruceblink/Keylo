@@ -438,8 +438,9 @@ const FILTER: &str = "FROM console_organization_audit_events
       AND ($7::timestamptz IS NULL OR occurred_at < $7)
       AND (action NOT IN ('role.create', 'role.replace', 'role.disable', 'role.enable') OR $8::boolean)
       AND (action NOT IN ('department.create', 'department.replace', 'department.disable', 'department.enable') OR $9::boolean)
-      AND ($10::text IS NULL OR action = $10)
-      AND ($11::text IS NULL OR result = $11)";
+      AND (action NOT IN ('application.create', 'application.replace', 'application.disable', 'application.enable') OR $10::boolean)
+      AND ($11::text IS NULL OR action = $11)
+      AND ($12::text IS NULL OR result = $12)";
 
 pub(super) async fn events(
     tx: &mut Transaction<'_, Postgres>,
@@ -459,6 +460,7 @@ pub(super) async fn events(
         .bind(filter.to)
         .bind(policy.allows("organization.roles.read"))
         .bind(policy.allows("organization.departments.read"))
+        .bind(policy.allows("organization.applications.read"))
         .bind(&filter.action)
         .bind(&filter.result)
         .fetch_one(&mut **tx)
@@ -466,7 +468,7 @@ pub(super) async fn events(
     let query = format!(
         "SELECT id, organization_id, actor_id, action, target_type, target_id, result,
                 occurred_at, request_id, operation_id, roles_before, roles_after
-         {FILTER} ORDER BY occurred_at DESC, id DESC LIMIT $12 OFFSET $13"
+         {FILTER} ORDER BY occurred_at DESC, id DESC LIMIT $13 OFFSET $14"
     );
     let rows: Vec<AuditRow> = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(organization)
@@ -478,6 +480,7 @@ pub(super) async fn events(
         .bind(filter.to)
         .bind(policy.allows("organization.roles.read"))
         .bind(policy.allows("organization.departments.read"))
+        .bind(policy.allows("organization.applications.read"))
         .bind(&filter.action)
         .bind(&filter.result)
         .bind(i64::from(filter.page.size))

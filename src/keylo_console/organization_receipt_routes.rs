@@ -126,6 +126,14 @@ pub(super) async fn operation(
     {
         return routes::forbidden(&id);
     }
+    if location.permission == "organization.applications.write"
+        && !access
+            .permissions
+            .iter()
+            .any(|p| p == "organization.applications.read")
+    {
+        return routes::forbidden(&id);
+    }
     if location.permission == "organization.dictionary_job_results.delete"
         && ![
             "organization.dictionaries.read",

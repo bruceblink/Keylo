@@ -23,6 +23,11 @@ pub(super) fn matches_string_constraints(schema: &Value, value: &Value) -> bool 
         let Some(text) = value.as_str() else {
             return false;
         };
+        let text = if schema["x-trim-before-validation"] == true {
+            text.trim()
+        } else {
+            text
+        };
         if limits["min"]
             .as_u64()
             .is_some_and(|min| text.len() < min as usize)
@@ -34,6 +39,37 @@ pub(super) fn matches_string_constraints(schema: &Value, value: &Value) -> bool 
         }
     }
     if let Some(text) = value.as_str() {
+        let normalized = text.trim();
+        let valid_format = match schema["x-format"].as_str() {
+            Some("contact-email") => normalized.split_once('@').is_some_and(|(local, domain)| {
+                !local.is_empty()
+                    && !domain.is_empty()
+                    && !domain.starts_with('.')
+                    && !domain.ends_with('.')
+                    && !domain.contains('@')
+                    && !normalized.chars().any(char::is_whitespace)
+            }),
+            Some("https-url-without-credentials-query-fragment") => {
+                url::Url::parse(normalized).is_ok_and(|url| {
+                    url.scheme() == "https"
+                        && url.host_str().is_some()
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                        && url.query().is_none()
+                        && url.fragment().is_none()
+                }) && normalized.split_once("://").is_some_and(|(_, rest)| {
+                    !rest
+                        .split(['/', '?', '#'])
+                        .next()
+                        .unwrap_or_default()
+                        .contains('@')
+                })
+            }
+            _ => true,
+        };
+        if !valid_format {
+            return false;
+        }
         if (schema["x-non-blank"] == true && text.trim().is_empty())
             || schema["x-trimmed-max-length"]
                 .as_u64()

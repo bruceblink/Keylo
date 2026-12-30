@@ -9,7 +9,7 @@ use crate::models::{
     APPLICATION_STATUS_ARCHIVED, APPLICATION_STATUS_DISABLED,
 };
 
-fn required_text(field: &str, value: &str, max_len: usize) -> Result<String> {
+pub(crate) fn required_text(field: &str, value: &str, max_len: usize) -> Result<String> {
     let value = value.trim();
     if value.is_empty() {
         bail!("{field}_required");
@@ -20,7 +20,7 @@ fn required_text(field: &str, value: &str, max_len: usize) -> Result<String> {
     Ok(value.to_owned())
 }
 
-fn normalize_slug(value: &str) -> Result<String> {
+pub(crate) fn normalize_slug(value: &str) -> Result<String> {
     let value = required_text("application_slug", value, 64)?;
     if !value
         .bytes()
@@ -33,7 +33,7 @@ fn normalize_slug(value: &str) -> Result<String> {
     Ok(value)
 }
 
-fn normalize_optional_text(
+pub(crate) fn normalize_optional_text(
     field: &str,
     value: Option<&str>,
     max_len: usize,
@@ -43,7 +43,7 @@ fn normalize_optional_text(
         .unwrap_or(Ok(None))
 }
 
-fn normalize_contact_email(value: Option<&str>) -> Result<Option<String>> {
+pub(crate) fn normalize_contact_email(value: Option<&str>) -> Result<Option<String>> {
     let Some(value) = normalize_optional_text("application_contact_email", value, 254)? else {
         return Ok(None);
     };
@@ -59,7 +59,7 @@ fn normalize_contact_email(value: Option<&str>) -> Result<Option<String>> {
     Ok(Some(value))
 }
 
-fn normalize_api_base_url(value: Option<&str>) -> Result<Option<String>> {
+pub(crate) fn normalize_api_base_url(value: Option<&str>) -> Result<Option<String>> {
     let Some(value) = normalize_optional_text("application_api_base_url", value, 2048)? else {
         return Ok(None);
     };

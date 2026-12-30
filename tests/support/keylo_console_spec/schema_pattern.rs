@@ -22,6 +22,16 @@ pub(super) fn matches_pattern(pattern: &str, value: &Value) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
         }
+        "^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$" => {
+            let text = text.trim();
+            (1..=64).contains(&text.len())
+                && text.as_bytes()[0].is_ascii_alphanumeric()
+                && text.as_bytes()[text.len() - 1].is_ascii_alphanumeric()
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                && !text.bytes().any(|b| b.is_ascii_uppercase())
+        }
         "^\"[0-9a-f]{64}\"$" => {
             text.len() == 66
                 && text.starts_with('"')

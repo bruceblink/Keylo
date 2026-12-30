@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 pub(super) const PRODUCT_PERMISSIONS: &[&str] = &[
     "organization.applications.read",
+    "organization.applications.write",
     "organization.departments.read",
     "organization.departments.write",
     "organization.invitations.create",

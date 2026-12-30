@@ -456,6 +456,36 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 后端在同一事务中核验会话和当前权限，并设置组织租户范围。列表与总数使用相同的组织和筛选条件。
 每条读取语句限时 3 秒，超时或数据库读取失败返回 503。接口不写入应用数据。
 
+### 组织应用生命周期
+
+| 请求 | 权限和结果 |
+| --- | --- |
+| `POST /organizations/{organization_id}/applications` | 需要 `organization.applications.read` 和 `organization.applications.write`。创建启用状态的应用，返回 201。 |
+| `GET /organizations/{organization_id}/applications/{application_id}` | 需要上述读写权限。返回管理详情和强 `ETag`。 |
+| `PUT /organizations/{organization_id}/applications/{application_id}` | 需要上述读写权限。完整替换名称、类型和可选字段，返回 200 和强 `ETag`。 |
+| `PUT /organizations/{organization_id}/applications/{application_id}/status` | 需要上述读写权限。启用或停用应用，返回 200 和强 `ETag`。 |
+| `GET /operations/{operation_id}` | 查询原操作回执。重新检查当前主体、组织和上述读写权限。 |
+
+创建请求必须提供 `slug`、`name` 和 `kind`。可提供 `description`、`contact_email` 和
+`api_base_url`。标识名称在组织内唯一，创建后不可修改。标识名称只允许小写英文字母、
+数字和中间的连字符。名称、描述、邮箱和地址去首尾空白后分别限 120、2000、254 和
+2048 个 UTF-8 字节。标识名称最多 64 个字节。类型只允许 `web`、`api` 和 `worker`。
+地址必须使用 HTTPS 且有主机名，不允许用户名、密码、查询或片段。历史不安全地址在管理详情中返回 null。
+
+更新请求必须提供 `name`、`kind` 和三个可选字段。用 null 清空可选字段，包括历史不安全地址。状态请求只接受
+`{"status":"active"}` 或 `{"status":"disabled"}`。停用应用可以编辑。归档应用不允许编辑或启停。
+列表继续返回上述只读目录字段。管理详情返回 `id`、`slug`、`name`、`kind`、`description`、
+`contact_email`、`api_base_url` 和 `status`。
+
+写请求须携带浏览器来源、防伪令牌和 `Idempotency-Key`。更新和启停还须携带详情返回的单个
+强 `If-Match`。缺少版本返回 428，版本过期返回 412。启用 TOTP 且需要二次验证时返回 428，
+验证后使用绑定原请求的证明重试。相同操作 ID 和相同输入返回原结果。相同 ID 用于不同输入返回
+409。组织不匹配或应用不属于当前组织时返回 404，缺少权限返回 403。应用变更、审计和回执在同一
+事务中提交。审计或回执写入失败时事务回滚。结果未知时先查询原操作 ID。
+
+启停修改同一条 `applications` 记录。机器证书申请和相关策略会检查应用是否启用。
+此接口不撤销已签发的 Token 或证书，也不修改 OIDC 客户端配置。
+
 ## 平台权限与字典
 
 `GET /session`、登录成功和组织切换响应都包含 `platform_permissions`。该数组只列出当前用户的平台权限。`permissions` 只列出当前选中组织的权限。用户没有选中组织时，组织权限为空。平台独立身份可以没有组织。组织管理员角色不会授予平台权限。

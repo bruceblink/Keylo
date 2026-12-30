@@ -124,4 +124,8 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "getPlatformWorkloadIdentity",
     "replacePlatformWorkloadIdentityStatus",
     "listOrganizationApplications",
+    "createOrganizationApplication",
+    "getOrganizationApplication",
+    "replaceOrganizationApplication",
+    "replaceOrganizationApplicationStatus",
 ];

@@ -11,6 +11,8 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+pub(crate) const MFA_KEY: [u8; 32] = [42; 32];
+
 pub(crate) struct OrganizationFixture {
     pub admin: PgPool,
     pub router: Router,
@@ -26,6 +28,8 @@ impl OrganizationFixture {
         let credential = Uuid::new_v4().to_string();
         let password = format!("Aa1!{}", Uuid::new_v4());
         let mut config = config::configuration(&credential, http::ORIGIN)?;
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        config.mfa_secret_key = Some(STANDARD.encode(MFA_KEY));
         config.auth_rate_limit_max_requests = 1000;
         config.auth_global_rate_limit_max_requests = 5000;
         let router = app(config, runtime)?;
