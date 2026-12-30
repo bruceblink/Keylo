@@ -14,7 +14,8 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版
   保留各自的发布记录。Console `v1.0.0` 对应 `b50b3b5`，配对 Keylo `v3.0.0`。
 - 08.43 记录 Fly.io、Cloudflare 和 Neon 的在线部署检查及 Keylo 发布结果。
   08.44 记录 Console `1.0.1` 候选与 Keylo `v3.0.1` 的本机配对验收。
-  Console `1.0.1` 尚未发布。下一步检查 Cloudflare 同源预览，核对 TLS、Cookie 和 OIDC 路径。
+  08.45 记录 Cloudflare 同源只读预览和接口检查。Console `1.0.1` 尚未发布。
+  预览浏览器检查已通过。下一步评估正式同源部署。
   线上首位管理员使用自己的验证器完成绑定后，再验收真实账号登录。
   本文历史章节的“待发布”“暂缓”等表述适用于当时的候选。
 - 08.1 组织应用只读目录、08.1.1 至 08.1.5 安装流程、08.2 组织应用生命周期和
@@ -53,9 +54,10 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版
   08.42 首个管理员双因素认证的跨集群备份恢复见该节。
   08.43 Keylo `v3.0.1` 在线部署检查和正式发布见该节。
   08.44 Console `1.0.1` 与 Keylo `v3.0.1` 的本机配对验收见该节。
+  08.45 Cloudflare 同源只读预览的部署和接口检查见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   Keylo `v3.0.1` 移除 Redis 和旧版状态迁移支持。Console 主线候选为
-  `3880b3c1cee34045ee36c752a73496d6c8b92689`，配对 OpenAPI `1.16.1`。
+  `f134b3a224c800895ca03c8f5cf8bd07547eb64c`，配对 OpenAPI `1.16.1`。
   Console 的正式标签和发行须另行核验。
 
 ### 3.0.x 收尾
@@ -2059,6 +2061,44 @@ Console `1.0.1` 尚无正式标签或 Release。在线只读检查中，`/setup`
 均返回 401 JSON，`/healthz` 和 `/api/v1/bootstrap` 返回 200 JSON。
 当前域名尚未提供 Console 页面。Cloudflare 同源预览与线上真实管理员的验证器绑定、
 登录仍待验收。跨主机部署和生产恢复目标继续单独评估。
+
+### 08.45 Cloudflare Console 同源只读预览
+
+Console [f134b3a](https://github.com/bruceblink/Keylo-console/commit/f134b3a224c800895ca03c8f5cf8bd07547eb64c)
+已推送，源码树为 `482ce64e1909986d48c09c2da99470e616826993`。
+预览构建通过 `VITE_KEYLO_CONSOLE_PREVIEW_SOURCE_SHA` 固定完整提交 SHA。
+安装页复用现有源码和许可链接。未设置该变量时，链接仍指向版本标签。
+干净归档的 `pnpm test:dev-config` 6/6、`pnpm check:static` 和后台无头安装页测试
+1/1 通过。带许可清单的预览构建通过，构建产物包含该提交 SHA。
+
+使用 Node 24.22.2、pnpm 12.30.1 和锁定依赖离线安装，设置
+`KEYLO_BUILD_LICENSES=1` 和上述 SHA 后执行生产构建。`release_image.py pack` 和
+`package` 通过。上传 76 个路径，包括 73 个静态文件和 3 个许可声明文件。
+压缩上传包的 SHA-256 为 `ee123563028e600379e2f86afc01d7027a9f12fe40a9778a06e26da8407a9523`。
+公开入口的首页、JavaScript 和许可文件与本机产物逐字节摘要一致。
+
+[Cloudflare 预览](https://keylo-console-preview.liukang515.workers.dev)使用 Worker 版本
+`35872178-e315-499f-bcb5-de541626418b`。部署 `9b37a195-0a56-4985-9a4c-77e2109cabe6`
+将全部预览流量指向该版本。[预览 Worker](../../deploy/cloudflare/console-preview.mjs)仅转发
+健康检查、安装状态和 OIDC 发现及公钥请求。Worker 不转发浏览器 Cookie 或授权头，
+拒绝写请求和其他 API 路径。[本机测试](../../deploy/cloudflare/console-preview.test.mjs)
+使用 `node --test deploy/cloudflare/console-preview.test.mjs`，4/4 通过。
+
+预览 `/setup` 返回 200 HTML。`/healthz` 返回 200，`/readyz` 返回 503 和
+`setup_incomplete`，数据库检查为 `ok`。`/api/v1/bootstrap` 返回 200，状态为
+`setup_required`，管理员须绑定 MFA。OIDC 发现和 JWKS 返回 200，issuer 仍为
+`https://keylo.likanug.top`。首次请求短暂出现 404，边缘配置传播后复查正常。
+生产域名仍使用指向 Fly IPv6 的代理 AAAA 记录，区域内 Worker 路由数为 0。
+
+后台无头 Chromium 访问 `/` 和 `/setup` 后显示初始化及环境检查页面。16 个静态资源
+响应成功，页面可见的源码与许可链接指向上述 Console 提交。浏览器未出现未捕获错误。
+引导接口设置的 `__Host-keylo-session` 为当前主机专用，带有 Secure、HttpOnly 和
+SameSite=Strict 属性。未知 API、缺失脚本返回 404，空 POST 请求返回 405。
+浏览器未提交安装表单。JWKS 返回 1 把公开验证密钥。
+
+本预览只提供只读检查。正式同源认证、回调和线上管理员验证器绑定仍待验收。
+Console `1.0.1` 尚无正式标签或 Release。跨主机部署、生产恢复目标及完整 T7
+继续单独评估。
 
 ### 后续评估顺序
 
