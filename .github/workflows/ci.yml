@@ -409,6 +409,12 @@ jobs:
       shell: pwsh
       run: ./scripts/check_markdown_links.ps1
 
+    - name: Verify release gate, artifact validation and notes
+      run: |
+        python3 -B scripts/test_release_gate.py
+        python3 -B scripts/test_release_artifact_gate.py
+        python3 -B .github/scripts/test_generate_release_notes.py
+
     - name: Set up Node.js
       uses: actions/setup-node@v7
       with:
