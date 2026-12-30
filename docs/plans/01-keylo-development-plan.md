@@ -22,7 +22,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.6 平台证书续期恢复入口和 08.7 平台证书撤销审计修复已完成本机验收。
   08.8 平台信任域和签发策略审计修复已完成本机验收。不启动 K11。
   08.9 最后一名组织管理员保护和 08.10 平台证书续期恢复与签发结果已完成本机验收。
-  08.11 平台证书撤销与 CRL 发布、08.12 PostgreSQL 手动主备切换与管理台操作已完成
+  08.11 平台证书撤销与 CRL 发布、08.12 手动主备切换、08.13 受限角色切换均已完成
   本机验收。版本号在验收和发布范围确定后再决定。
 
 ### 3.0.x 收尾
@@ -132,7 +132,10 @@ Keylo 提交为 [`832efb608bbac076d185bb49dc23718d9c3aaa9f`](https://github.com/
 服务端对所有首装请求执行已启用的 MFA 策略。生产 Compose 的默认配置和启用配置映射均已验证。
 独立候选的格式、严格 Clippy、构建、策略单测 1 项、受限 PostgreSQL 平台安装登录 1 项、
 生产 Compose 回归和启用强制 MFA 的真实无头 `real installation and MFA login` 1 项均通过。
-手机真机扫码未验证。
+以 `019df806` 为基线，`administrator_mfa_policy_applies_to_each_installation_format`
+复验 1/1 通过。隔离 `docker compose config` 检查确认 `docker-compose.yml` 和
+`compose.quick.yml` 默认均为 `false`，显式设置 `true` 时均正确传递。
+首装 PostgreSQL 专项 2/2 通过。在线部署和手机真机扫码未验证。
 
 ### 08.2 组织应用创建与状态管理
 
@@ -619,6 +622,40 @@ Docker PostgreSQL 17.12 Linux ARM64。主备端口为 55474、55475，回环代�
 本机候选首次临时调用使用 `postgresql://`，现有测试工具要求 `postgres://`，仅修正临时调用。
 本轮不证明生产服务恢复时间或数据恢复目标。云部署、发布和等待远端 CI 继续暂缓。
 
+### 08.13 受限 PostgreSQL 角色主备切换补验
+
+本机验收通过。在本机手动提升备库并切换 TCP 代理，验证 Keylo `standalone-admin`
+HTTP 会话。浏览器界面不在本项范围内。
+
+#### 本机验收记录
+
+基线 Keylo 为 `019df80605775d9b0629b69382e7cdfa39fb5577`，测试提交为
+[`da8ff46edb08a9756cfe97fffac6dc2f935c0dea`](https://github.com/bruceblink/Keylo/commit/da8ff46edb08a9756cfe97fffac6dc2f935c0dea)。
+已推送并核对远端 Keylo main。Console main 为
+`7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`，已核对且源码未变。
+使用 macOS ARM64、Rust 1.101.0 和 Docker PostgreSQL 17.12 Linux ARM64。
+主备端口为 55476、55477，回环代理端口为 56185。
+
+- 属主先执行 151 条迁移并创建合成管理员。Keylo 关闭启动迁移和自动初始化，
+  通过独立 TCP 连接使用无超级用户、复制、数据库所有权和 `BYPASSRLS` 权限的角色。
+  切换前后核对实际连接角色。更新迁移账本返回 `42501`，主库、备库和提升后的账本记录一致。
+- 停库请求至 `/readyz` 返回 503 为 416ms，停库完成至 503 为 6ms。提升备库并切换
+  代理后，探测开始至 200 为 28ms，503 至 200 为 198ms。这些时间来自本机测试。
+- 原会话和 CSRF 继续使用。相同 UUID 和原 `ETag` 重放返回原结果和 `ETag`，
+  仅有一份原回执和一条审计。使用当前 `ETag` 的新 PUT 成功。最终有 1 个更新账号、
+  2 份完成回执和 2 条成功的资料审计。已确认的 1 条调度任务保留，新任务和审计成功。
+- 在隔离 Compose 环境执行
+  `cargo test --locked --offline --test t7_postgres_failover_acceptance -- --ignored --nocapture --test-threads=1`，
+  1/1 通过，用时 6.90 秒。已核对提交归档包含脚本清单的 10 个文件，未执行归档脚本全流程。
+- 在提升后的 PostgreSQL 容器内另建数据库，`t7_dual_process_acceptance` 1/1 通过。
+  常规受限角色的 `keylo_console_changes` 中 `personal_profile_` 3/3 通过。
+  `keylo_console_installation` 和 `keylo_console_installation_platform` 各 1/1 通过，
+  覆盖缺少 TOTP 时拒绝安装及首次登录。OpenAPI 105/105 通过，摘要保持为
+  `5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
+- 格式、脚本语法、工作区全目标检查、严格 Clippy、构建、暂存 Gitleaks 和差异检查通过。
+  本次 Compose 资源及临时凭据已清理，所有测试端口已核对关闭。
+  本项不证明生产恢复时间或数据恢复目标。云部署、发布和等待远端 CI 继续暂缓。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -645,8 +682,9 @@ Docker PostgreSQL 17.12 Linux ARM64。主备端口为 55474、55475，回环代�
   本机补验。证书生命周期仍需按现有信任域和
   签发服务范围评估签发、续期、撤销与恢复。
   失败时保留可用证书和失败记录，禁止重新启用已撤销证书。
-- 08.12 已完成本机手动主备切换和管理台操作补验。HA 仍需明确部署拓扑与恢复目标，
-  评估跨主机、自动切换、切换期间无超级用户和 `BYPASSRLS` 的运行角色及生产 RTO/RPO。
+- 08.12 已完成本机手动主备切换和管理台操作补验。08.13 已补验切换期间的受限运行角色。
+  HA 仍需明确部署拓扑与恢复目标，评估跨主机部署和自动切换，在目标环境核对受限角色与
+  生产 RTO/RPO。
   验收使用隔离环境。无法验证时保留为未完成项，不调整生产部署。
 
 ## 1. 目标与职责
