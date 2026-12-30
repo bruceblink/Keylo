@@ -22,7 +22,8 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.6 平台证书续期恢复入口和 08.7 平台证书撤销审计修复已完成本机验收。
   08.8 平台信任域和签发策略审计修复已完成本机验收。不启动 K11。
   08.9 最后一名组织管理员保护和 08.10 平台证书续期恢复与签发结果已完成本机验收。
-  08.11 平台证书撤销与 CRL 发布已完成本机验收。版本号在验收和发布范围确定后再决定。
+  08.11 平台证书撤销与 CRL 发布、08.12 PostgreSQL 手动主备切换与管理台操作已完成
+  本机验收。版本号在验收和发布范围确定后再决定。
 
 ### 3.0.x 收尾
 
@@ -579,6 +580,45 @@ OpenSSL 4.1.0 和 Docker PostgreSQL 17.12 Linux ARM64。隔离库使用回环端
 本机验证未使用浏览器，也不覆盖分布式缓存、生产 CA 或 mTLS 握手。
 云部署、发布和等待远端 CI 继续暂缓。
 
+### 08.12 PostgreSQL 主备切换与管理台操作补验
+
+本机验收通过。使用真实 Keylo `standalone-admin` HTTP 会话，在本机 PostgreSQL 流复制环境中
+手动切换主备和 TCP 代理。此项验证管理台操作的服务端行为，浏览器界面不在范围内。
+
+#### 本机验收记录
+
+基线 Keylo 为 `e6aa786606ed1d87df78f14b55dbbc615ec57ae3`，Console main 为
+`7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`。使用 macOS ARM64、Rust 1.101.0 和
+Docker PostgreSQL 17.12 Linux ARM64。主备端口为 55474、55475，回环代理端口为 55005。
+测试提交为 [`4c1fea80cc31e52caa8fc03caa1eac7cbf1abade`](https://github.com/bruceblink/Keylo/commit/4c1fea80cc31e52caa8fc03caa1eac7cbf1abade)，
+已推送并核对远端 Keylo main。Console main 已核对，无分歧。
+现有迁移和初始化测试环境使用数据库属主角色。实际检查显示 `rolsuper=true`、
+`rolbypassrls=true`。
+
+- 停主库前，备库只读且已同步资料、回执、审计和已确认的调度任务。停止主库，手动提升备库
+  并切换代理。同一 `/readyz` 从 200 变为 503，再恢复 200。发起停库至 503 为 426ms，
+  停库完成至 503 为 7ms。提升和切换代理后，探测开始至 200 为 30ms。503 至 200 为 216ms。
+- 已确认的 1 条调度记录保留，丢失 0 条。原审计保留，新调度任务和审计成功。原会话及
+  CSRF 继续使用。原 `ETag` 和相同 UUID 重放返回相同结果和 `ETag`，仅有一份回执和一条审计。
+  使用当前 `ETag` 的新 PUT 成功。最终数据库有 1 个更新账号、2 份完成回执和 2 条审计。
+- 使用 T7 测试环境执行
+  `cargo test --locked --offline --test t7_postgres_failover_acceptance -- --ignored --nocapture --test-threads=1`，
+  候选 1/1 通过，用时 8.05 秒。归档包含测试文件。OpenAPI 摘要保持为
+  `5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
+  切换测试使用高权限数据库属主角色。
+  另以常规受限角色运行 `keylo_console_changes` 的 `personal_profile_` 测试 3/3 通过，
+  该组未执行主备切换。
+- 从基线 main 的独立克隆执行
+  `CARGO_NET_OFFLINE=true bash scripts/t7_postgres_failover_acceptance.sh e6aa786606ed1d87df78f14b55dbbc615ec57ae3`。
+  归档 SHA-256 为 `51a43247c4d00df83b346c9cb9c3d631aae3fe8534cb929d0d11be1cd6aeb3c7`。
+  主备和代理端口为 54940、54941、55141。基线 1/1 通过，用时 6.92 秒。发起停库至 503
+  为 501ms，503 至 200 为 207ms。已确认的 1 条任务保留，丢失 0 条。
+- Bash 语法、Rust 格式、工作区全目标检查和严格 Clippy、构建、暂存 Gitleaks 与差异检查通过。
+  基线与候选 Compose 资源、独立克隆及临时凭据均已清理，端口已关闭。
+
+本机候选首次临时调用使用 `postgresql://`，现有测试工具要求 `postgres://`，仅修正临时调用。
+本轮不证明生产服务恢复时间或数据恢复目标。云部署、发布和等待远端 CI 继续暂缓。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -605,7 +645,8 @@ OpenSSL 4.1.0 和 Docker PostgreSQL 17.12 Linux ARM64。隔离库使用回环端
   本机补验。证书生命周期仍需按现有信任域和
   签发服务范围评估签发、续期、撤销与恢复。
   失败时保留可用证书和失败记录，禁止重新启用已撤销证书。
-- HA 依赖明确的部署拓扑和恢复目标。先评估故障切换、数据恢复与跨主机验证条件。
+- 08.12 已完成本机手动主备切换和管理台操作补验。HA 仍需明确部署拓扑与恢复目标，
+  评估跨主机、自动切换、切换期间无超级用户和 `BYPASSRLS` 的运行角色及生产 RTO/RPO。
   验收使用隔离环境。无法验证时保留为未完成项，不调整生产部署。
 
 ## 1. 目标与职责
