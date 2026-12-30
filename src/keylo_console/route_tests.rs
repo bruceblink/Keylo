@@ -64,6 +64,9 @@ async fn bootstrap_without_database_is_unavailable_and_uncacheable() {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let json: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["installation"], "unavailable");
+    assert_eq!(json["site_name"], "Keylo");
+    assert!(json["mfa_setup_available"].is_boolean());
+    assert!(json["mfa_setup_required"].is_boolean());
     assert!(json["csrf_token"]
         .as_str()
         .is_some_and(|token| !token.is_empty()));

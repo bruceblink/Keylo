@@ -122,7 +122,7 @@ fn check_bootstrap(reply: &Reply, installation: &str, credential: &str) -> Resul
         "missing CSRF token"
     );
     ensure!(
-        reply.body.as_object().is_some_and(|body| body.len() == 7),
+        reply.body.as_object().is_some_and(|body| body.len() == 10),
         "unexpected bootstrap fields"
     );
     ensure!(

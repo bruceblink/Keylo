@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Keylo 产品管理 API",
-    "version": "1.10.0",
+    "version": "1.11.0",
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
   "x-status": "implemented",
@@ -93,13 +93,13 @@
       "get": {
         "operationId": "getBootstrap", "summary": "读取产品入口", "tags": ["入口与安装"], "x-access-scope": "public", "security": [], "description": "返回产品入口状态和浏览器防伪令牌。modules 列出当前模式声明为启用的模块，不授予权限，也不表示产品操作已验收。响应包含 Cache-Control: no-store 和 X-Request-ID。无有效浏览器 Cookie 时建立 15 分钟匿名状态。已有有效状态时保留防伪令牌。来源不允许时返回 403。数据库查询失败时返回 503。",
         "responses": {
-          "200": { "description": "入口状态，已有会话的防伪令牌保持有效", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } }, "Set-Cookie": { "description": "受保护的浏览器状态。浏览器须保存并随请求发送。", "schema": { "type": "string" } }, "X-Request-ID": { "schema": { "type": "string" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Bootstrap" }, "example": { "installation": "ready", "mode": "standalone-admin", "site_name": "Keylo", "modules": ["authentication", "authorization", "administration", "account-center", "applications", "organization-management", "resources", "customer-support"], "login_methods": ["password"], "api_version": "1", "csrf_token": "<browser-csrf-token>" } } } },
+          "200": { "description": "入口状态，已有会话的防伪令牌保持有效", "headers": { "Cache-Control": { "schema": { "type": "string", "const": "no-store" } }, "Set-Cookie": { "description": "受保护的浏览器状态。浏览器须保存并随请求发送。", "schema": { "type": "string" } }, "X-Request-ID": { "schema": { "type": "string" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Bootstrap" }, "example": { "installation": "ready", "mode": "standalone-admin", "site_name": "Keylo", "public_url": "https://keylo.example.test", "mfa_setup_available": true, "mfa_setup_required": false, "modules": ["authentication", "authorization", "administration", "account-center", "applications", "organization-management", "resources", "customer-support"], "login_methods": ["password"], "api_version": "1", "csrf_token": "<browser-csrf-token>" } } } },
           "403": { "$ref": "#/components/responses/Forbidden" }, "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
         }
       } },
     "/installation": {
       "post": {
-        "operationId": "install", "summary": "初始化首个组织和管理员", "tags": ["入口与安装"], "x-access-scope": "installation", "security": [{ "preauthCookie": [], "csrfToken": [] }], "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }], "description": "仅在未初始化时接受部署端提供的安装凭据。请求必须携带匿名入口 Cookie、允许的 Origin 和对应的 X-CSRF-Token。后端在事务中创建组织、管理员、角色和审计记录。成功关闭安装入口，不建立登录会话。超时后先重新读取入口状态。",
+        "operationId": "install", "summary": "初始化平台管理员或组织管理员", "tags": ["入口与安装"], "x-access-scope": "installation", "security": [{ "preauthCookie": [], "csrfToken": [] }], "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }], "description": "仅在未初始化时接受部署端提供的安装凭据。请求必须携带匿名入口 Cookie、允许的 Origin 和对应的 X-CSRF-Token。mode 为 platform 时创建平台管理员，按 deployment_mode 创建所需组织。saas-platform 必须提供组织名称，standalone-admin 可提供，standalone-iam 和 standalone-pki 不接受。未提供 mode 时创建仅有组织角色的管理员。后端在事务中保存账号、角色、安装设置和审计记录，成功后关闭安装入口，不建立登录会话。超时后先重新读取入口状态。",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstallationRequest" }, "example": { "installation_credential": "<deployment-credential>", "organization_name": "示例组织", "administrator": { "username": "example-admin", "password": "<PASSWORD-example-1>" } } } } },
         "responses": {
           "201": { "description": "初始化完成，请登录", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstallationResult" }, "example": { "organization_id": "org-1", "administrator_id": "user-1" } } } }, "400": { "description": "JSON 或安装字段无效，返回 validation_failed。字段错误可包含 issues。", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "validation_failed", "message": "请检查输入。", "request_id": "req-1", "issues": [{ "path": ["administrator", "username"], "code": "invalid", "message": "输入无效。" }] } } } },
@@ -1331,20 +1331,44 @@
       "ParameterPage": { "type": "object", "additionalProperties": false, "required": ["items", "pagination"], "properties": { "items": { "type": "array", "items": { "$ref": "#/components/schemas/Parameter" } }, "pagination": { "$ref": "#/components/schemas/Pagination" } } },
       "PlatformParameterUpdate": { "type": "object", "additionalProperties": false, "required": ["value", "overridable"], "properties": { "value": { "$ref": "#/components/schemas/ParameterValue" }, "overridable": { "type": "boolean" } } },
       "OrganizationParameterUpdate": { "type": "object", "additionalProperties": false, "required": ["value"], "properties": { "value": { "$ref": "#/components/schemas/ParameterNullableValue", "description": "null 清除组织覆盖并恢复继承。其它值须匹配路径 key 的类型。" } } },
-      "Bootstrap": { "type": "object", "additionalProperties": false, "required": ["installation", "mode", "site_name", "modules", "login_methods", "api_version", "csrf_token"], "properties": {
+      "Bootstrap": { "type": "object", "additionalProperties": false, "required": ["installation", "mode", "site_name", "public_url", "mfa_setup_available", "mfa_setup_required", "modules", "login_methods", "api_version", "csrf_token"], "properties": {
+        "public_url": { "oneOf": [{ "type": "string", "format": "uri" }, { "type": "null" }], "description": "部署配置或已保存的公开地址。未确定时为 null。" },
+        "mfa_setup_available": { "type": "boolean" }, "mfa_setup_required": { "type": "boolean" },
         "installation": { "type": "string", "enum": ["ready", "setup_required", "unavailable"] }, "mode": { "type": "string", "enum": ["standalone-admin", "standalone-iam", "saas-platform", "standalone-pki"] }, "site_name": { "type": "string", "minLength": 1 }, "modules": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }, "login_methods": { "type": "array", "items": { "type": "string", "enum": ["password"] }, "uniqueItems": true }, "api_version": { "type": "string", "const": "1" },
         "csrf_token": { "type": "string", "minLength": 1 }
       } },
-      "InstallationRequest": { "type": "object", "additionalProperties": false, "required": ["installation_credential", "organization_name", "administrator"], "properties": {
+      "InstallationRequest": { "type": "object", "additionalProperties": false, "required": ["installation_credential", "administrator"], "allOf": [{ "oneOf": [
+        { "required": ["organization_name"], "allOf": [
+          { "not": { "required": ["mode"] } }, { "not": { "required": ["deployment_mode"] } },
+          { "not": { "required": ["site_name"] } }, { "not": { "required": ["public_url"] } },
+          { "not": { "required": ["totp"] } }
+        ] },
+        { "required": ["mode", "deployment_mode", "site_name", "public_url"], "properties": { "mode": { "const": "platform" } },
+          "oneOf": [
+            { "properties": { "deployment_mode": { "const": "standalone-admin" } } },
+            { "required": ["organization_name"], "properties": { "deployment_mode": { "const": "saas-platform" } } },
+            { "not": { "required": ["organization_name"] }, "properties": { "deployment_mode": { "enum": ["standalone-iam", "standalone-pki"] } } }
+          ]
+        }
+      ] }], "properties": {
+        "mode": { "type": "string", "const": "platform" },
+        "deployment_mode": { "type": "string", "enum": ["standalone-admin", "standalone-iam", "saas-platform", "standalone-pki"] },
+        "site_name": { "type": "string", "minLength": 1, "maxLength": 200, "x-non-blank": true, "x-no-control-characters": true },
+        "public_url": { "type": "string", "format": "uri", "description": "无路径、查询、凭据或片段的公开地址。必须匹配部署配置。" },
+        "totp": { "$ref": "#/components/schemas/InstallationTotp" },
         "installation_credential": { "type": "string", "minLength": 1, "writeOnly": true }, "organization_name": { "type": "string", "minLength": 1, "maxLength": 200, "x-non-blank": true, "x-no-control-characters": true, "description": "去除首尾空白后必须非空。原值最多 200 个 Unicode 字符，不允许控制字符。" },
         "administrator": { "$ref": "#/components/schemas/InstallationAdministrator" }
+      } },
+      "InstallationTotp": { "type": "object", "additionalProperties": false, "required": ["secret", "code"], "properties": {
+        "secret": { "type": "string", "pattern": "^[A-Z2-7]{32}$", "writeOnly": true, "description": "20 字节随机密钥的无填充 Base32 编码。" },
+        "code": { "type": "string", "pattern": "^[0-9]{6}$", "writeOnly": true, "description": "认证器生成的一次性验证码。" }
       } },
       "InstallationAdministrator": { "type": "object", "additionalProperties": false, "required": ["username", "password"], "properties": {
         "username": { "type": "string", "minLength": 1, "x-utf8-byte-length": { "max": 255 }, "x-no-surrounding-whitespace": true, "x-no-control-characters": true, "description": "最多 255 个 UTF-8 字节，不允许首尾空白和控制字符。" },
         "password": { "type": "string", "minLength": 1, "writeOnly": true, "x-utf8-byte-length": { "min": 8, "max": 72 }, "x-required-character-classes": ["ascii-uppercase", "ascii-lowercase", "ascii-digit", "password-special"], "description": "至少 8 个且最多 72 个 UTF-8 字节。必须包含 ASCII 大写字母、小写字母、数字，以及 !@#$%^&*()_+-=[]{}|;':\",./<>? 中的至少一个字符。" }
       } },
       "InstallationResult": { "type": "object", "additionalProperties": false, "required": ["organization_id", "administrator_id"], "properties": {
-        "organization_id": { "type": "string", "minLength": 1 }, "administrator_id": { "type": "string", "minLength": 1 }
+        "organization_id": { "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] }, "administrator_id": { "type": "string", "minLength": 1 }
       } },
       "InvitationRequest": { "type": "object", "additionalProperties": false, "required": ["recipient"], "properties": {
         "recipient": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254, "description": "去除首尾空白并将 ASCII 字母转为小写。仅接受 ASCII 邮箱，域名至少包含两段。规范后最多 254 字节，本地部分最多 64 字节。" }

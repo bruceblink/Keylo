@@ -116,20 +116,38 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 1. 部署端通过 `KEYLO_INSTALLATION_CREDENTIAL` 或 `KEYLO_INSTALLATION_CREDENTIAL_FILE` 提供安装凭据。非空环境变量优先。否则读取指定文件。后端去除凭据首尾空白。指定文件不可读或内容为空时，数据库启动检查失败。没有配置凭据时，空库不开放安装。此配置与 `ENABLE_SUPER_ADMIN_BOOTSTRAP=true` 互斥；同时启用时数据库启动检查失败。配置 Console 凭据后，旧 `/setup/initialize` 不再接受初始化；Console 完成安装后，该旧入口也保持关闭。仅向获授权的部署人员交付凭据。不要将凭据写入仓库、日志、命令参数或浏览器持久存储。
 2. 管理台调用 `GET /api/v1/bootstrap`。响应包含 `installation`、`mode`、`site_name`、`modules`、`login_methods`、`api_version` 和 `csrf_token`。`modules` 使用当前 `KEYLO_MODE` 的启用模块键，例如 `standalone-admin` 包含 `organization-management`。这些键描述模式声明的能力。实际访问仍需检查权限。`login_methods` 当前声明 `password`。已有用户或已完成旧 setup 时返回 `ready`。空库且配置凭据时返回 `setup_required`。缺少数据库或安装凭据时返回 `unavailable`。数据库查询失败时返回 503。响应包含 `Cache-Control: no-store` 和 `X-Request-ID`。
 3. 浏览器通过安全连接保存 `__Host-keylo-session` Cookie。该 Cookie 使用 `Secure`、`HttpOnly`、`SameSite=Strict` 和 `Path=/`，匿名状态有效期为 15 分钟。读取入口时保留有效状态。无有效状态时建立匿名状态。浏览器须允许携带 Cookie。跨站请求会被拒绝，跨源部署还须满足 Cookie 的同站限制。
-4. 安装提交 `installation_credential`、`organization_name` 和 `administrator`（含 `username`、`password`）。请求须携带匿名 Cookie、一个 `Origin` 和一个 `X-CSRF-Token`。Origin 必须与 `CORS_ALLOWED_ORIGINS` 中的一项完全相同。防伪令牌须与入口状态匹配。后端拒绝重复的 Cookie 或防伪请求头，也拒绝 `Sec-Fetch-Site: cross-site`。已登录状态不能提交安装。
-5. 组织名称去除首尾空白后须非空。原值最多 200 个 Unicode 字符，且不得包含控制字符。用户名须非空，不得有首尾空白或控制字符，最多 255 个 UTF-8 字节。密码须为 8 至 72 个 UTF-8 字节，并包含 ASCII 大写字母、小写字母、数字和允许的特殊字符。允许的特殊字符见 OpenAPI 的 `InstallationAdministrator`。
-6. 后端核验凭据，在事务中创建组织、管理员、角色和审计记录，并关闭安装入口。成功返回 201 和两个标识，不创建登录会话。管理台清除表单中的凭据和密码，再进入登录流程。
+4. 安装请求须包含 `installation_credential` 和 `administrator`（含 `username`、`password`）。请求须携带匿名 Cookie、一个 `Origin` 和一个 `X-CSRF-Token`。Origin 必须与 `CORS_ALLOWED_ORIGINS` 中的一项完全相同。防伪令牌须与入口状态匹配。后端拒绝重复的 Cookie 或防伪请求头，也拒绝 `Sec-Fetch-Site: cross-site`。已登录状态不能提交安装。组织安装和平台安装的字段见下文。
+5. 组织名称和站点名称去除首尾空白后须非空。原值最多 200 个 Unicode 字符，且不得包含控制字符。用户名须非空，不得有首尾空白或控制字符，最多 255 个 UTF-8 字节。密码须为 8 至 72 个 UTF-8 字节，并包含 ASCII 大写字母、小写字母、数字和允许的特殊字符。允许的特殊字符见 OpenAPI 的 `InstallationAdministrator`。
+6. 后端核验凭据，在事务中创建账号、角色和审计记录，并按安装类型创建组织。事务提交后关闭安装入口。成功返回 201 和账号、组织标识，不创建登录会话。管理台清除表单中的凭据和密码，再进入登录流程。
 
 错误响应包含 `code`、`message`、`request_id`，字段错误可包含 `issues`。400 `validation_failed` 要求修正输入。403 `permission_denied` 表示来源、Cookie、防伪令牌或安装凭据无效。重新读取入口并检查部署配置。409 `already_installed` 表示安装已完成。重新读取入口。429 `rate_limited` 按 `Retry-After` 等待。503 `unavailable` 表示服务无法处理请求。
 
 超时或结果未知时，先重新读取入口。`ready` 时进入登录。`setup_required` 时核查后再提交。`unavailable` 时停止提交并恢复服务。已写入的数据不得通过重新开放安装入口来覆盖。
+
+平台安装使用 `mode: "platform"`，并提交 `deployment_mode`、`site_name`、
+`public_url`、`installation_credential` 和 `administrator`。`deployment_mode` 必须与
+运行中的 `KEYLO_MODE` 一致。`saas-platform` 必须提供 `organization_name`。
+`standalone-admin` 可创建首个组织。`standalone-iam` 和 `standalone-pki` 不接受组织名称。
+平台账号属于内部员工，后端只分配内置平台角色。提供组织时，后端另行分配该组织的管理员角色。
+旧请求不含 `mode`，继续创建仅有组织角色的客户账号。平台安装未创建组织时，
+响应的 `organization_id` 为 `null`。
+
+入口返回 `public_url`、`mfa_setup_available` 和 `mfa_setup_required`。公开地址必须是无路径、
+查询、片段和凭据的 HTTPS 地址。仅在启用 `ALLOW_INSECURE_INTERNAL_HTTP` 时允许 HTTP。
+配置了 `OIDC_PUBLIC_ISSUER` 时，地址须与其一致。未配置时，地址须匹配允许的来源之一。
+安装成功后，后端保存站点名称和公开地址。浏览器来源仍须通过独立的来源检查。
+
+可选的 `totp` 包含 `secret` 和 `code`。密钥为 20 个随机字节的无填充大写 Base32 编码，
+验证码为认证器生成的 6 位数字。后端先核验验证码，再用 `MFA_SECRET_KEY` 加密密钥。
+平台管理员要求多因素认证时必须提供 `totp`。未配置密钥时，入口返回 `unavailable`。
+验证码在绑定时已使用，登录时须等待新的验证码。后端不记录密钥、密码或安装凭据。
 
 ## 会话
 
 | 请求 | 处理与结果 |
 | --- | --- |
 | `GET /bootstrap` | 返回站点名、运行模式、模块、登录方式、API 版本、初始化状态和防伪令牌。响应禁止缓存。已有会话时返回该会话对应的令牌，不覆盖登录状态。未登录时建立受保护的临时浏览器状态。 |
-| `POST /installation` | 仅在 `setup_required` 时接受部署端提供的一次性初始化凭证、防伪令牌、首个组织名称和管理员账号。后端原子创建组织、管理员和预置角色并关闭入口。成功返回标识，不建立登录会话。 |
+| `POST /installation` | 仅在 `setup_required` 时接受初始化凭据、防伪令牌和管理员账号。组织安装须提供组织名称。平台安装须提供部署模式、站点名称和公开地址，并按模式处理组织。后端在事务中创建账号、角色和所需组织，然后关闭入口。成功返回标识，不建立登录会话。 |
 | `POST /session` | 使用临时浏览器状态、防伪令牌和账号密码登录。验证通过返回会话。需要二次验证时返回 202 和绑定本次登录的 `verification_id`，此时没有可用的管理会话。 |
 | `POST /session/verification` | 提交 `verification_id` 和验证码。后端核验有效期、使用次数和登录状态，成功后颁发会话 Cookie。失败时不授予会话。 |
 | `GET /session` | 返回用户、可选择组织、当前组织、当前权限和防伪令牌。会话无效时返回 401。 |

@@ -90,7 +90,7 @@ pub(super) async fn factor_policies(
             EXISTS (SELECT 1 FROM passkey_credentials WHERE user_id = a.id AND enabled AND revoked_at IS NULL) AS passkey,
             EXISTS (SELECT 1 FROM platform_roles p JOIN roles r ON r.id = p.id
                     WHERE p.user_id = a.id AND a.user_class = 'internal_employee'
-                    AND r.scope = 'platform' AND r.name IN ('super_admin', 'admin')) AS admin
+                    AND r.scope = 'platform' AND r.name IN ('super_admin', 'admin', 'keylo_console_platform_admin')) AS admin
            FROM users a WHERE a.id = ANY($1)"
     ).bind(user_ids).fetch_all(&mut **tx).await?)
 }

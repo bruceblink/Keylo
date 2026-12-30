@@ -1,55 +1,26 @@
 //! First installation creates native Keylo identity and organization records in one transaction.
 
 use super::browser::constant_time_equal;
-use crate::db;
 use crate::utils::validate_password_complexity;
+use crate::{config::Config, db};
 use anyhow::{Error, Result};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+#[path = "installation_input.rs"]
+mod input;
+#[path = "installation_platform.rs"]
+mod platform;
+pub use input::{Administrator, InstallationRequest, TotpEnrollment};
+pub use platform::{bootstrap_settings, BootstrapSettings};
+
 const ADMIN_ROLE: &str = "keylo-console-org-admin";
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct InstallationRequest {
-    pub installation_credential: String,
-    pub organization_name: String,
-    pub administrator: Administrator,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Administrator {
-    pub username: String,
-    pub password: String,
-}
 
 #[derive(Serialize)]
 pub struct InstallationResult {
-    pub organization_id: String,
+    pub organization_id: Option<String>,
     pub administrator_id: String,
-}
-
-impl InstallationRequest {
-    pub fn validate(&self) -> Result<(), &'static str> {
-        if self.installation_credential.is_empty() {
-            return Err("installation_credential");
-        }
-        let name = &self.organization_name;
-        if name.trim().is_empty()
-            || name.chars().count() > 200
-            || name.chars().any(char::is_control)
-        {
-            return Err("organization_name");
-        }
-        validate_new_account(&self.administrator.username, &self.administrator.password).map_err(
-            |field| match field {
-                "username" => "administrator.username",
-                _ => "administrator.password",
-            },
-        )
-    }
 }
 
 /// Apply the same new-account policy to installation and invitation acceptance.
@@ -71,6 +42,7 @@ pub enum InstallError {
     AlreadyInstalled,
     Forbidden,
     Unavailable,
+    Invalid(&'static str),
 }
 
 /// Existing users or an old completed setup also close the new installation route.
@@ -95,23 +67,29 @@ async fn installed_in_transaction(tx: &mut Transaction<'_, Postgres>) -> Result<
 /// credential is never stored, and no session is created by this operation.
 pub async fn install(
     pool: &PgPool,
-    expected_credential: Option<&str>,
-    request: InstallationRequest,
+    config: &Config,
+    mut request: InstallationRequest,
     request_id: &str,
 ) -> Result<InstallationResult, InstallError> {
+    request
+        .validate_for(config)
+        .map_err(InstallError::Invalid)?;
     if is_installed(pool).await.map_err(|error| {
         log_database_failure(request_id, "preflight", &error);
         InstallError::Unavailable
     })? {
         return Err(InstallError::AlreadyInstalled);
     }
-    let expected = expected_credential
+    let expected = config
+        .installation_credential
+        .as_deref()
         .filter(|value| !value.is_empty())
         .ok_or(InstallError::Unavailable)?;
     if !constant_time_equal(expected, &request.installation_credential) {
         return Err(InstallError::Forbidden);
     }
-    let password = request.administrator.password;
+    let enrollment = platform::prepare_totp(config, request.totp.as_ref())?;
+    let password = std::mem::take(&mut request.administrator.password);
     let password_hash =
         tokio::task::spawn_blocking(move || bcrypt::hash(password, bcrypt::DEFAULT_COST))
             .await
@@ -119,8 +97,8 @@ pub async fn install(
             .map_err(|_| InstallError::Unavailable)?;
     let result = install_transaction(
         pool,
-        &request.organization_name,
-        &request.administrator.username,
+        &request,
+        enrollment.as_ref(),
         &password_hash,
         request_id,
     )
@@ -185,8 +163,8 @@ fn log_database_failure(request_id: &str, stage: &'static str, error: &Error) {
 
 async fn install_transaction(
     pool: &PgPool,
-    organization_name: &str,
-    username: &str,
+    request: &InstallationRequest,
+    enrollment: Option<&platform::PreparedTotp>,
     password_hash: &str,
     request_id: &str,
 ) -> Result<InstallationResult, TransactionError> {
@@ -205,29 +183,47 @@ async fn install_transaction(
     }
     let user_id = Uuid::new_v4().to_string();
     let principal_id = format!("user-{user_id}");
-    let organization_id = Uuid::new_v4().to_string();
-    let tenant_id = Uuid::new_v4().to_string();
-    create_identity(&mut tx, &user_id, &principal_id, username, password_hash).await?;
-    create_organization(
+    create_identity(
         &mut tx,
-        &tenant_id,
-        &organization_id,
-        organization_name,
+        &user_id,
         &principal_id,
+        &request.administrator.username,
+        password_hash,
+        request.is_platform(),
     )
     .await?;
-    db::set_tenant_context_for_organization(&mut tx, &principal_id, &organization_id).await?;
-    sqlx::query("INSERT INTO audit_logs (id, event_type, actor, detail, tenant_id) VALUES ($1, 'console.installation', $2, $3, $4)")
-        .bind(Uuid::new_v4().to_string()).bind(&principal_id)
-        .bind(serde_json::json!({"organization_id": organization_id, "request_id": request_id}).to_string())
-        .bind(&tenant_id).execute(&mut *tx).await?;
+    if request.is_platform() {
+        platform::create_platform_role(&mut tx, &user_id).await?;
+    }
+    if let Some(enrollment) = enrollment {
+        platform::save_totp(&mut tx, &user_id, enrollment).await?;
+    }
+    let organization_id = if let Some(name) = request.organization_name.as_deref() {
+        let organization_id = Uuid::new_v4().to_string();
+        let tenant_id = Uuid::new_v4().to_string();
+        create_organization(&mut tx, &tenant_id, &organization_id, name, &principal_id).await?;
+        db::set_tenant_context_for_organization(&mut tx, &principal_id, &organization_id).await?;
+        audit_installation(
+            &mut tx,
+            &principal_id,
+            Some(&tenant_id),
+            Some(&organization_id),
+            request_id,
+        )
+        .await?;
+        Some(organization_id)
+    } else {
+        audit_installation(&mut tx, &principal_id, None, None, request_id).await?;
+        None
+    };
+    platform::save_settings(&mut tx, request).await?;
     sqlx::query("INSERT INTO system_settings (key, value) VALUES ('console.installation.completed', 'true'::jsonb)
                  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()")
         .execute(&mut *tx).await?;
     tx.commit().await?;
     tracing::info!(
         request_id,
-        organization_id,
+        ?organization_id,
         administrator_id = user_id,
         "Console installation completed"
     );
@@ -237,22 +233,51 @@ async fn install_transaction(
     })
 }
 
+/// Record the installation without storing credentials or MFA material.
+async fn audit_installation(
+    tx: &mut Transaction<'_, Postgres>,
+    principal: &str,
+    tenant: Option<&str>,
+    organization: Option<&str>,
+    request_id: &str,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO audit_logs (id, event_type, actor, detail, tenant_id)
+        VALUES ($1, 'console.installation', $2, $3, $4)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(principal)
+    .bind(
+        serde_json::json!({"organization_id": organization, "request_id": request_id}).to_string(),
+    )
+    .bind(tenant)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 async fn create_identity(
     tx: &mut Transaction<'_, Postgres>,
     user_id: &str,
     principal_id: &str,
     username: &str,
     password_hash: &str,
+    platform: bool,
 ) -> Result<()> {
     // The API does not collect email. This non-deliverable address stays unverified.
     sqlx::query(
         "INSERT INTO users (id, username, email, email_verified, user_class, password_hash, active)
-                 VALUES ($1, $2, $3, FALSE, 'external_customer', $4, TRUE)",
+                 VALUES ($1, $2, $3, FALSE, $5, $4, TRUE)",
     )
     .bind(user_id)
     .bind(username)
     .bind(format!("{user_id}@keylo.invalid"))
     .bind(password_hash)
+    .bind(if platform {
+        "internal_employee"
+    } else {
+        "external_customer"
+    })
     .execute(&mut **tx)
     .await?;
     sqlx::query(

@@ -238,7 +238,7 @@ mod workspace_tabs_contract;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.10.0");
+    assert_eq!(spec["info"]["version"], "1.11.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -405,6 +405,31 @@ fn installation_contract_requires_origin_and_excludes_credentials_from_results()
             "organization_id":"org-1", "administrator_id":"user-1", "password":"unexpected"
         })
     ));
+}
+
+#[test]
+fn platform_installation_schema_matches_deployment_modes() {
+    let spec = specification();
+    let schema = &spec["components"]["schemas"]["InstallationRequest"];
+    let mut request = serde_json::json!({
+        "installation_credential":"example", "mode":"platform", "deployment_mode":"standalone-admin",
+        "site_name":"Example", "public_url":"https://keylo.example.test",
+        "administrator":{"username":"admin", "password":"Valid-pass1"}
+    });
+    assert!(matches_schema(&spec, schema, &request));
+    request["deployment_mode"] = "saas-platform".into();
+    assert!(!matches_schema(&spec, schema, &request));
+    request["organization_name"] = "Example organization".into();
+    assert!(matches_schema(&spec, schema, &request));
+    for mode in ["standalone-iam", "standalone-pki"] {
+        request["deployment_mode"] = mode.into();
+        assert!(!matches_schema(&spec, schema, &request));
+        request.as_object_mut().unwrap().remove("organization_name");
+        assert!(matches_schema(&spec, schema, &request));
+        request["organization_name"] = "Example organization".into();
+    }
+    request.as_object_mut().unwrap().remove("mode");
+    assert!(!matches_schema(&spec, schema, &request));
 }
 
 #[test]

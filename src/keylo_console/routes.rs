@@ -227,7 +227,10 @@ async fn request_metadata(mut request: Request<axum::body::Body>, next: Next) ->
 struct Bootstrap {
     installation: &'static str,
     mode: String,
-    site_name: &'static str,
+    site_name: String,
+    public_url: Option<String>,
+    mfa_setup_available: bool,
+    mfa_setup_required: bool,
     modules: Vec<&'static str>,
     login_methods: Vec<&'static str>,
     api_version: &'static str,
@@ -262,11 +265,22 @@ async fn bootstrap(
     let installation = match state.db.as_deref() {
         Some(pool) => match installation::is_installed(pool).await {
             Ok(true) => "ready",
+            Ok(false)
+                if state.config.mfa_require_for_admins
+                    && state.config.mfa_secret_key_bytes().is_err() =>
+            {
+                "unavailable"
+            }
             Ok(false) if state.config.installation_credential.is_some() => "setup_required",
             Ok(false) => "unavailable",
             Err(_) => return unavailable(&id),
         },
         None => "unavailable",
+    };
+    let settings = match installation::bootstrap_settings(state.db.as_deref(), &state.config).await
+    {
+        Ok(settings) => settings,
+        Err(_) => return unavailable(&id),
     };
     if matches!(state.config.mode, KeyloMode::Invalid(_)) {
         return unavailable(&id);
@@ -281,7 +295,10 @@ async fn bootstrap(
     let mut response = Json(Bootstrap {
         installation,
         mode: manifest.mode,
-        site_name: "Keylo",
+        site_name: settings.site_name,
+        public_url: settings.public_url,
+        mfa_setup_available: settings.mfa_setup_available,
+        mfa_setup_required: settings.mfa_setup_required,
         modules: manifest
             .modules
             .into_iter()
@@ -390,20 +407,10 @@ async fn install(
     let Ok(Json(payload)) = payload else {
         return invalid(&id, None);
     };
-    if let Err(field) = payload.validate() {
-        return invalid(&id, Some(field));
-    }
     let Some(pool) = state.db.as_deref() else {
         return unavailable(&id);
     };
-    match installation::install(
-        pool,
-        state.config.installation_credential.as_deref(),
-        payload,
-        &id.0,
-    )
-    .await
-    {
+    match installation::install(pool, &state.config, payload, &id.0).await {
         Ok(result) => (StatusCode::CREATED, Json(result)).into_response(),
         Err(installation::InstallError::AlreadyInstalled) => error(
             &id,
@@ -412,6 +419,7 @@ async fn install(
             "系统已完成初始化，请登录。",
         ),
         Err(installation::InstallError::Forbidden) => forbidden(&id),
+        Err(installation::InstallError::Invalid(field)) => invalid(&id, Some(field)),
         Err(installation::InstallError::Unavailable) => unavailable(&id),
     }
 }

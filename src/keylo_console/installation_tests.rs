@@ -1,14 +1,11 @@
-use super::installation::{Administrator, InstallationRequest};
+use super::installation::InstallationRequest;
 
 fn request(name: &str, username: &str, password: &str) -> InstallationRequest {
-    InstallationRequest {
-        installation_credential: "synthetic-credential".into(),
-        organization_name: name.into(),
-        administrator: Administrator {
-            username: username.into(),
-            password: password.into(),
-        },
-    }
+    serde_json::from_value(serde_json::json!({
+        "installation_credential": "synthetic-credential", "organization_name": name,
+        "administrator": { "username": username, "password": password }
+    }))
+    .unwrap()
 }
 
 #[test]
