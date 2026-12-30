@@ -138,6 +138,28 @@ fn mode_dependency_health_is_invalid(health: &ModeStartupHealth) -> bool {
         .any(|dependency| dependency.state == ModeDependencyHealthState::InvalidMode)
 }
 
+/// Check write capability without changing data, within the readiness time budget.
+async fn probe_database_writable(
+    state: &AppState,
+    db: &sqlx::PgPool,
+) -> Result<Result<bool, sqlx::Error>, tokio::time::error::Elapsed> {
+    let started = Instant::now();
+    let result = tokio::time::timeout(
+        READINESS_PROBE_TIMEOUT,
+        // A reachable standby can answer queries while rejecting application writes.
+        sqlx::query_scalar::<_, bool>(
+            "SELECT NOT current_setting('transaction_read_only')::boolean",
+        )
+        .fetch_one(db),
+    )
+    .await;
+    state.runtime_metrics.database_readiness_observed(
+        started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
+        matches!(&result, Ok(Ok(true))),
+    );
+    result
+}
+
 /// Probe the database and setup dependencies before reporting service readiness.
 pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     let database_configured = !state.config.database_url.trim().is_empty();
@@ -166,37 +188,28 @@ pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
     }
 
     if let Some(db) = &state.db {
-        let probe_started = Instant::now();
-        let probe_result = tokio::time::timeout(
-            READINESS_PROBE_TIMEOUT,
-            sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(db.as_ref()),
-        )
-        .await;
-        state.runtime_metrics.database_readiness_observed(
-            probe_started
-                .elapsed()
-                .as_millis()
-                .try_into()
-                .unwrap_or(u64::MAX),
-            matches!(&probe_result, Ok(Ok(_))),
+        let probe_result = probe_database_writable(&state, db.as_ref()).await;
+        mode_health = state.config.mode.startup_dependency_health(
+            database_configured,
+            matches!(&probe_result, Ok(Ok(true))),
+            false,
         );
+        checks["mode_dependencies"] = mode_dependency_health_value(&mode_health);
         match probe_result {
-            Ok(Ok(_)) => {
+            Ok(Ok(true)) => {
                 checks["database"] = json!("ok");
-                mode_health =
-                    state
-                        .config
-                        .mode
-                        .startup_dependency_health(database_configured, true, false);
-                checks["mode_dependencies"] = mode_dependency_health_value(&mode_health);
+            }
+            Ok(Ok(false)) => {
+                checks["database"] = json!("read_only");
+                return readiness_unavailable(
+                    checks,
+                    "database_not_ready",
+                    "database not ready",
+                    "Point DATABASE_URL at a writable PostgreSQL primary, then retry readiness.",
+                    "PostgreSQL readiness probe found a read-only transaction",
+                );
             }
             Ok(Err(err)) => {
-                mode_health =
-                    state
-                        .config
-                        .mode
-                        .startup_dependency_health(database_configured, false, false);
-                checks["mode_dependencies"] = mode_dependency_health_value(&mode_health);
                 return readiness_unavailable(
                     checks,
                     "database_not_ready",
@@ -206,12 +219,6 @@ pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
                 );
             }
             Err(_) => {
-                mode_health =
-                    state
-                        .config
-                        .mode
-                        .startup_dependency_health(database_configured, false, false);
-                checks["mode_dependencies"] = mode_dependency_health_value(&mode_health);
                 return readiness_unavailable(
                     checks,
                     "database_not_ready",
@@ -224,12 +231,6 @@ pub async fn readyz(State(state): State<AppState>) -> (StatusCode, Json<Value>) 
     }
 
     if state.db.is_none() && !database_disabled {
-        mode_health =
-            state
-                .config
-                .mode
-                .startup_dependency_health(database_configured, false, false);
-        checks["mode_dependencies"] = mode_dependency_health_value(&mode_health);
         return readiness_unavailable(
             checks,
             "database_not_configured",

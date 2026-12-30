@@ -146,6 +146,10 @@ impl RunningAcceptance {
         self.restricted_role.verify_ledger(&self.standby_pool).await;
     }
 
+    pub async fn has_standby_runtime_session(&self) -> bool {
+        self.restricted_role.has_session(&self.standby_pool).await
+    }
+
     pub fn stop_primary(&self) {
         self.compose(["stop", "--timeout", "5", "primary"]);
     }

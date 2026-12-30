@@ -112,20 +112,24 @@ impl RestrictedRole {
         );
         runtime.close().await;
 
-        let app_sessions: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity
-             WHERE application_name = $1 AND usename = $2 AND backend_type = 'client backend'",
+        assert!(
+            self.has_session(owner).await,
+            "Keylo must connect as the restricted login"
+        );
+        self.verify_ledger(owner).await;
+    }
+
+    /// Identify the application process without counting the verifier's login.
+    pub async fn has_session(&self, owner: &PgPool) -> bool {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+             WHERE application_name = $1 AND usename = $2 AND backend_type = 'client backend')",
         )
         .bind(&self.application_name)
         .bind(&self.role)
         .fetch_one(owner)
         .await
-        .expect("inspect Keylo database sessions");
-        assert!(
-            app_sessions > 0,
-            "Keylo must connect as the restricted login"
-        );
-        self.verify_ledger(owner).await;
+        .expect("inspect Keylo database sessions")
     }
 
     /// Compare the replicated ledger to its owner-prepared state.

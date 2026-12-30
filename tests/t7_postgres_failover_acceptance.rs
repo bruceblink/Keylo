@@ -47,15 +47,18 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
         Duration::from_secs(20),
     )
     .await;
+    let unavailable_started = Instant::now();
     let time_to_503 = outage_started.elapsed();
 
-    let recovery_started = Instant::now();
-    run.promote_standby();
-    wait_until_promoted(&run.standby_pool).await;
     run.proxy.set_target(std::net::SocketAddr::from((
         std::net::Ipv4Addr::LOCALHOST,
         run.standby_port,
     )));
+    wait_for_read_only_connection(&run).await;
+    assert_read_only_readiness(&run).await;
+
+    run.promote_standby();
+    wait_until_promoted(&run.standby_pool).await;
     let readiness_time = support::wait_for_status(
         &run.client,
         run.keylo_port,
@@ -63,7 +66,7 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
         Duration::from_secs(30),
     )
     .await;
-    let measured_unavailable = recovery_started.elapsed();
+    let measured_unavailable = unavailable_started.elapsed();
     run.verify_runtime().await;
     profile.verify_after_promotion(&run).await;
 
@@ -97,7 +100,7 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
     run.verify_runtime().await;
 
     println!(
-        "T7_FAILOVER_EVIDENCE postgres_primary={}.{} postgres_standby={}.{} primary_port={} standby_port={} proxy_port={} database_role=restricted_login non_bypass_rls=true migration_ledger_write=denied migration_ledger_unchanged=1 console_session_retained=1 console_replay=1 console_original_receipts=1 console_original_audits=1 console_new_write=1 pre_promotion_write=denied standby_replayed_task=1 old_primary_stopped=true stop_to_503_ms={} stop_complete_to_503_ms={} promotion_to_200_probe_ms={} observed_503_to_200_ms={} acknowledged_pre_failover_tasks=1 retained_after_promotion={} measured_confirmed_task_loss={} post_failover_write=1 post_failover_audit=1 pre_failover_audit_retained={}",
+        "T7_FAILOVER_EVIDENCE postgres_primary={}.{} postgres_standby={}.{} primary_port={} standby_port={} proxy_port={} database_role=restricted_login non_bypass_rls=true migration_ledger_write=denied migration_ledger_unchanged=1 console_session_retained=1 console_replay=1 console_original_receipts=1 console_original_audits=1 console_new_write=1 pre_promotion_write=denied standby_readiness=read_only_503 standby_liveness=200 standby_replayed_task=1 old_primary_stopped=true stop_to_503_ms={} stop_complete_to_503_ms={} promotion_to_200_probe_ms={} observed_503_to_200_ms={} acknowledged_pre_failover_tasks=1 retained_after_promotion={} measured_confirmed_task_loss={} post_failover_write=1 post_failover_audit=1 pre_failover_audit_retained={}",
         primary_version / 10_000,
         primary_version % 10_000,
         standby_version / 10_000,
@@ -114,6 +117,60 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
         retained_audit
     );
     run.process.stop();
+}
+
+/// Trigger readiness probes until PostgreSQL reports a session from this Keylo process.
+async fn wait_for_read_only_connection(run: &support::RunningAcceptance) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    tokio::time::timeout_at(deadline, async {
+        loop {
+            let _ = run
+                .client
+                .get(support::endpoint(run.keylo_port, "/readyz"))
+                .send()
+                .await;
+            if run.has_standby_runtime_session().await {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("Keylo must connect to the read-only standby as its restricted login");
+}
+
+/// The reachable standby must remain unready until promotion while liveness stays healthy.
+async fn assert_read_only_readiness(run: &support::RunningAcceptance) {
+    let response = run
+        .client
+        .get(support::endpoint(run.keylo_port, "/readyz"))
+        .send()
+        .await
+        .expect("probe readiness against the read-only standby");
+    assert_eq!(
+        response.status(),
+        StatusCode::SERVICE_UNAVAILABLE,
+        "a connected read-only standby must not make Keylo ready"
+    );
+    let body: Value = response.json().await.expect("read readiness failure");
+    assert_eq!(body["error_code"], "database_not_ready");
+    assert_eq!(body["checks"]["database"], "read_only");
+    let dependencies = body["checks"]["mode_dependencies"]["dependencies"]
+        .as_array()
+        .expect("read mode dependency states");
+    let postgres = dependencies
+        .iter()
+        .find(|dependency| dependency["key"] == "postgresql")
+        .expect("PostgreSQL dependency must be exposed");
+    assert_eq!(postgres["state"], "not_ready");
+    assert_eq!(postgres["ready"], false);
+    let health = run
+        .client
+        .get(support::endpoint(run.keylo_port, "/healthz"))
+        .send()
+        .await
+        .expect("probe liveness while the database is read-only");
+    assert_eq!(health.status(), StatusCode::OK);
 }
 
 async fn enqueue(

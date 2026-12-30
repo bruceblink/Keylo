@@ -288,6 +288,15 @@ curl -fsS http://127.0.0.1:2345/api/v1/bootstrap
 
 确认 readiness 返回 200 且 bootstrap 返回 `ready`。若检查失败，限制访问并检查脱敏日志。
 
+Keylo 能连接数据库但数据库处于只读状态时，`/readyz` 返回 HTTP 503。
+响应包含 `error_code=database_not_ready` 和 `checks.database=read_only`。此时 `/healthz`
+仍返回 200。检查 Keylo 的数据库地址是否指向可写主库，修正连接目标后再次请求 `/readyz`。
+可使用以下命令查看状态码和响应体。
+
+```bash
+curl -sS -i http://127.0.0.1:2345/readyz
+```
+
 外层代理将页面请求交给 Console，将 `/v1/oidc/authorize`、`/v1/oidc/login`、`/v1/oidc/consent`、`/v1/auth/password-reset/request`、`/v1/auth/password-reset/confirm` 和 `/v1/auth/email-verification/confirm` 转发至 Keylo。按实际使用的协议转发其公开端点。Console 的 API 代理负责将 `/api/v1` 请求转发至 Keylo。
 
 代理须保留方法、路径、查询、请求体、Cookie、`Accept`、`Set-Cookie` 和 `Location`。静态页面回退规则不得接管 API 或协议请求。核验浏览器登录、退出和会话。将 `CORS_ALLOWED_ORIGINS` 和公开 issuer 配置为实际允许的来源。
