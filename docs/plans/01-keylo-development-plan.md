@@ -26,6 +26,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   本机验收。08.14 只读数据库就绪检查修复、08.15 连续手动切换、08.16 自动切换本机评估
   均已完成。08.17 已完成单机选择性网络中断评估。08.18 已完成外部 PostgreSQL
   `verify-full` 本机主备切换评估。08.19 已完成组织应用权限委派修复的本机验收。
+  08.20 已完成常规平台证书续期结果的本机补验。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -962,6 +963,52 @@ SHA-384 均匹配。候选执行 `keylo migrate` 两次，每次均有 152 条�
 升级测试库、容器、网络、卷和本机私有目录均已清理，回环端口 `61977` 已关闭。
 在线部署、TOTP 和 K11 按现有计划暂缓。本机验收完成后直接提交推送。
 
+### 08.20 常规平台证书续期结果补验
+
+本机使用真实 PostgreSQL、产品路由、续期执行器和 OpenSSL 测试 CA，验证常规续期。
+测试初始只有源证书和原订单，没有预建续期订单。源证书为合成元数据，新证书由测试 CA 实际签名。
+本轮代码只修改两个测试文件，没有修改产品行为或 API。
+
+#### 候选与测试环境
+
+Keylo 基线为 `e500b48bd4500b50b1036bdec4f93cb154cc451f`。不含计划文档的最终测试树为
+`a7576dd668bf0b3a31bf4577b0f05eccadd85288`。配对 Console 为
+`7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`。OpenAPI SHA-256 为
+`5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
+环境使用 macOS ARM64、Rust 1.101.0、OpenSSL 4.1.0 和 Docker Linux ARM64 PostgreSQL 17.12。
+数据库监听 `127.0.0.1:63925`。测试使用隔离数据库和受限运行角色。
+`cargo fmt --all -- --check`、`cargo check --workspace --all-targets --locked --offline`、
+`cargo clippy --workspace --all-targets --locked --offline -- -D warnings` 和
+`cargo build --locked --offline --bin keylo` 均通过。`git diff --check` 通过。
+
+#### 续期结果与重复处理检查
+
+- `product_console_normal_renewal_uses_ca_result_once` 通过。产品告警的 `renewal_status`
+  依次为 `null`、`queued`、`succeeded`。入队后尚无续期订单，现有续期执行器领取任务后自动创建订单。
+- 续期执行器在测试进程内运行。CSR 来源与 OpenSSL 测试 CA 分别在独立子进程中运行，通过 Unix socket 通信。
+  CA 只签名一次。数据库保留一条续期订单、一条任务、一条签发领取记录、一条新证书记录和一条签发审计。
+  原证书仍为 `issued`。
+- 签发结果回查成功。证书链、根证书摘要、叶证书摘要、序列号、CSR 和有效期均与签发记录匹配。
+  产品证书目录和详情返回匹配的元数据，未返回 CSR、证书正文或内部绑定信息。
+- 再次扫描和处理没有产生新任务、订单、签名或审计。平台 HTTP 使用真实路由的进程内请求。
+  本次未使用系统浏览器或生产 CA。
+
+#### 最终回归与清理
+
+本机 API 与续期执行器集成验收通过。以下第一条命令共 15/15 通过，四组分别为 4、2、8、1 项。
+第二条命令 1/1 通过。真实 PostgreSQL 回归合计 16/16 通过。OpenAPI 规格检查 105/105 通过。
+前两条命令需要在子进程环境中设置 `TEST_DATABASE_URL`，连接本机隔离 PostgreSQL。
+准备测试的数据库身份须具备创建和清理测试数据库及角色的权限。
+
+```sh
+cargo test --locked --offline --test keylo_console_renewal_recovery_pg --test keylo_console_platform_renewal_alerts_pg --test private_ca_renewal_runtime_acceptance --test private_ca_openssl_signer_postgres_acceptance -- --ignored --test-threads=1
+cargo test --locked --offline --test keylo_console_platform_accounts platform_certificate_revocation_crl_acceptance -- --ignored --exact --test-threads=1
+cargo test --locked --offline --test keylo_console_api_spec --quiet
+```
+
+清理时，容器内查询确认隔离数据库和测试角色均为 0。测试容器、卷、网络和私有临时目录已删除。
+回环端口 `127.0.0.1:63925` 已关闭。跨主机部署、生产恢复目标、在线验收、TOTP 和 K11 仍按原计划处理。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -986,7 +1033,7 @@ SHA-384 均匹配。候选执行 `keylo migrate` 两次，每次均有 152 条�
   其他尚未验收的权限治理须先明确具体资源、委派边界、越权拒绝和审计范围。
   失败时保留原权限分配。
 - 08.10 已完成续期恢复到测试 CA 签发结果的本机补验。08.11 已完成撤销与 CRL 发布的
-  本机补验。证书生命周期仍需按现有信任域和
+  本机补验。08.20 已完成常规续期到测试 CA 签发结果的本机补验。证书生命周期仍需按现有信任域和
   签发服务范围评估签发、续期、撤销与恢复。
   失败时保留可用证书和失败记录，禁止重新启用已撤销证书。
 - 08.12 已完成本机手动主备切换和管理台操作补验。08.13 已补验切换期间的受限运行角色。

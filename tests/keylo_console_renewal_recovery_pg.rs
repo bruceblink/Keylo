@@ -19,6 +19,9 @@ mod fixture;
 #[path = "support/keylo_console_org_http.rs"]
 mod http;
 #[cfg(unix)]
+#[path = "support/renewal_console_normal_acceptance.rs"]
+mod normal_case;
+#[cfg(unix)]
 #[path = "support/renewal_issuer_process.rs"]
 mod renewal_issuer_process;
 #[path = "support/keylo_console_renewal_recovery_http.rs"]
@@ -71,6 +74,16 @@ async fn renewal_csr_process() -> Result<()> {
 async fn product_console_recovery_uses_original_ca_result_once() -> Result<()> {
     database::with_database(|admin, runtime| async move {
         worker_case::exercise(&admin, &runtime).await
+    })
+    .await
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL 17, OpenSSL and Unix sockets"]
+async fn product_console_normal_renewal_uses_ca_result_once() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        normal_case::exercise(&admin, &runtime).await
     })
     .await
 }
