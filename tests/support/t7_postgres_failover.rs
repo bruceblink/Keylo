@@ -16,7 +16,7 @@ use url::Url;
 
 #[path = "keylo_test_process.rs"]
 mod process;
-pub use process::{KeyloProcess, RuntimeConfig};
+pub use process::{KeyloProcess, RuntimeConfig, ADMIN_PASSWORD};
 
 pub struct RunningAcceptance {
     pub process: KeyloProcess,

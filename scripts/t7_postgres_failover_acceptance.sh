@@ -95,6 +95,8 @@ for relative_path in \
     scripts/t7_postgres_failover_acceptance.sh \
     tests/t7_postgres_failover_acceptance.rs \
     tests/support/t7_postgres_failover.rs \
+    tests/support/t7_console_failover.rs \
+    tests/support/keylo_test_process.rs \
     tests/fixtures/t7/postgres-failover/compose.yaml \
     tests/fixtures/t7/postgres-failover/pg_hba.conf \
     tests/fixtures/t7/postgres-failover/standby-entrypoint.sh; do
@@ -143,6 +145,8 @@ shasum -a 256 \
     scripts/t7_postgres_failover_acceptance.sh \
     tests/t7_postgres_failover_acceptance.rs \
     tests/support/t7_postgres_failover.rs \
+    tests/support/t7_console_failover.rs \
+    tests/support/keylo_test_process.rs \
     tests/fixtures/t7/postgres-failover/compose.yaml \
     tests/fixtures/t7/postgres-failover/pg_hba.conf \
     tests/fixtures/t7/postgres-failover/standby-entrypoint.sh

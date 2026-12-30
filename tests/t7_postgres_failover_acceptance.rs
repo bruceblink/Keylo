@@ -2,6 +2,8 @@
 
 //! Local T7 acceptance for a real PostgreSQL 17 streaming standby and manual promotion.
 
+#[path = "support/t7_console_failover.rs"]
+mod console;
 #[path = "support/t7_postgres_failover.rs"]
 mod support;
 
@@ -19,6 +21,7 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
     let standby_version = support::postgres_major(&run.standby_pool).await;
     wait_for_streaming(&run.pool).await;
     let human_token = support::login(&run.client, run.keylo_port, &run.config.username).await;
+    let profile = console::BeforeFailover::write(&run).await;
     let before_key = format!("t7-pgfail-before-{}", run.config.run_id);
     let before_task = enqueue(
         &run.pool,
@@ -29,6 +32,7 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
     )
     .await;
     wait_for_standby_task(&run.standby_pool, &before_key).await;
+    profile.wait_for_replay(&run.standby_pool).await;
     assert!(support::is_streaming(&run.pool).await);
     assert_standby_rejects_write(&run.standby_pool).await;
 
@@ -58,6 +62,7 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
     )
     .await;
     let measured_unavailable = recovery_started.elapsed();
+    profile.verify_after_promotion(&run).await;
 
     let retained = task_count(&run.pool, &before_key).await;
     let retained_audit = audit_count(&run.pool, &before_task).await;
@@ -88,7 +93,7 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
     );
 
     println!(
-        "T7_FAILOVER_EVIDENCE postgres_primary={}.{} postgres_standby={}.{} primary_port={} standby_port={} proxy_port={} pre_promotion_write=denied standby_replayed_task=1 old_primary_stopped=true stop_to_503_ms={} stop_complete_to_503_ms={} promotion_to_200_probe_ms={} observed_503_to_200_ms={} acknowledged_pre_failover_tasks=1 retained_after_promotion={} measured_confirmed_task_loss={} post_failover_write=1 post_failover_audit=1 pre_failover_audit_retained={}",
+        "T7_FAILOVER_EVIDENCE postgres_primary={}.{} postgres_standby={}.{} primary_port={} standby_port={} proxy_port={} database_role=compose_owner_superuser console_session_retained=1 console_replay=1 console_original_receipts=1 console_original_audits=1 console_new_write=1 pre_promotion_write=denied standby_replayed_task=1 old_primary_stopped=true stop_to_503_ms={} stop_complete_to_503_ms={} promotion_to_200_probe_ms={} observed_503_to_200_ms={} acknowledged_pre_failover_tasks=1 retained_after_promotion={} measured_confirmed_task_loss={} post_failover_write=1 post_failover_audit=1 pre_failover_audit_retained={}",
         primary_version / 10_000,
         primary_version % 10_000,
         standby_version / 10_000,
