@@ -27,6 +27,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   均已完成。08.17 已完成单机选择性网络中断评估。08.18 已完成外部 PostgreSQL
   `verify-full` 本机主备切换评估。08.19 已完成组织应用权限委派修复的本机验收。
   08.20 已完成常规平台证书续期结果的本机补验。08.21 组织应用摘要刷新权限修复已完成本机验收。
+  08.22 已修复过期平台证书续期恢复准入，配对验收结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1058,6 +1059,73 @@ Console 暂存内容的 Gitleaks 扫描未发现泄漏。提交钩子的 Vite li
 本轮完成本机验收。本轮未等待 GitHub CI。线上部署和正式发布未执行。
 嵌套命令通过任务局部 PATH 使用 pnpm 12.30.1。系统全局 pnpm 仍为 12.18.0。
 
+### 08.22 过期平台证书续期恢复准入修复
+
+产品恢复入口原先允许状态为 `expired` 的证书，也允许状态仍为 `issued` 但当前时间已达到
+`not_after` 的证书。真实 PostgreSQL 测试使用匹配的原任务和签发领取记录，复现 GET
+返回 200。现有续期执行器检查证书状态和期限，已会拒绝保存以此类证书为源的续期结果。
+修复后，GET 和新 POST 对这两种情况均返回 409 `invalid_transition`。
+拒绝时保留失败审计和失败回执，不消费 TOTP 证明，不创建恢复任务。已成功请求仍可重放原回执。
+证书历史和续期告警仍可读取。Console 只对未过期的失败告警显示恢复操作。
+本次不新增迁移，不修改执行器、原路径、权限或 TOTP 要求。
+
+#### 候选与专项检查
+
+Keylo 基线为 `2a3c05b1dc795d84aff7270fbd86761506839cf9`，Console 基线为
+`e0153ae36eb56e01a0c35a0374ecdb1f90162543`。OpenAPI `1.16.1` 共 135 个操作，
+SHA-256 为 `b9c54345718d117ea93d0ce52e248395b92c8a82ae3ad0deb87eabdb7bd9df05`。
+Keylo 代码、规格和测试树为 `937e985c0e7d9898e23859d2e8d7640e2e5b3fb1`。
+Keylo 代码提交为 `0145a78c61017ba30076993deba7034adba53d8b`，已推送，远端核对一致。
+真实服务候选二进制 SHA-256 为 `39ab8fcdcb6edbb30e1a5a903e07f938be568edc2217a2d3291a73dfc030b21c`。
+结构化比较仅发现 `info.version` 和两个续期恢复操作说明变化。
+后端真实 PostgreSQL 定向测试 3/3、OpenAPI 检查 105/105 通过。
+OpenAPI Node 10/10 通过。旧前端代码的组件测试复现了过期告警显示恢复按钮的问题。
+Rust 格式、全目标检查、严格 Clippy 和构建通过。
+
+真实 PostgreSQL 17.12 回归共 16/16 通过。第一条命令的三组分别为 5、2、8 项，
+第二条命令 1/1 通过。测试使用本机隔离数据库，需在子进程环境中设置 `TEST_DATABASE_URL`。
+
+```sh
+cargo test --locked --offline --test keylo_console_renewal_recovery_pg --test keylo_console_platform_renewal_alerts_pg --test private_ca_renewal_runtime_acceptance -- --ignored --test-threads=1
+cargo test --locked --offline --test keylo_console_platform_accounts platform_certificate_revocation_crl_acceptance -- --ignored --exact --test-threads=1
+cargo test --locked --offline --test keylo_console_api_spec --quiet
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --locked --offline
+cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+cargo build --locked --offline --bin keylo
+```
+
+Markdown 链接检查和暂存内容的 Gitleaks 扫描通过。
+
+#### Console 与真实浏览器配对验收
+
+Console 提交为 `819989bb4bc04dc3bad45cb02e8e062010912c26`，已推送，远端 main 核对一致。
+提交树为 `d58e685329860767daeeb0fa7a3f6cc68daae493`。CI 固定 Keylo `0145a78c` 和上述
+OpenAPI 摘要。真实运行候选树为 `d18b153267d8e89ca5050d483c11422eced148f0`。
+生产组件 SHA-256 为 `0be7d8c1aacb247f5c10f0557cd40b0b6552e98371c28bc99f6a0443ff1524de`，
+最终提交中的组件与运行候选一致。后续差异仅涉及 CI 固定版本、文档、测试断言和 lint 修正。
+运行候选归档 SHA-256 为 `6fa087c82411b6339ca6df400414f34d5900c59533050c486f1f042c1e0e1e01`。
+
+Console 的 `pnpm check:static`、`pnpm test` 和 `pnpm build` 通过。单测 636/636，
+无头组件测试 7/7，无头模拟端到端测试 5/5。暂存提交钩子和 Gitleaks 通过。
+嵌套命令通过局部 PATH 使用 pnpm 12.30.1。
+
+无头 Chromium 161.0.8219.4 使用真实 Keylo、Console 和隔离 PostgreSQL 17.12。
+登录返回 202 后返回 200。旧版过期告警显示恢复按钮，恢复 GET 返回 200。
+修复后过期行同时显示“已过期”和“失败”，页面没有恢复按钮，直接 GET 返回 409
+`invalid_transition`。未过期证书 GET 返回 200，向导 POST 返回 428。TOTP 验证后 POST
+返回 202，回执 GET 返回 200 且状态为 `completed`。平台审计 GET 返回 200，恰有一条记录。
+数据库检查确认未过期证书只有一条 `queued` 任务。过期证书的原任务仍为 `failed`，
+证书仍为 `issued`，有效期已结束。
+
+#### 清理与验收边界
+
+隔离服务使用 Console 端口 `50470`、Keylo 端口 `50469` 和 PostgreSQL 端口 `50392`。
+真实代理私有目录、后台前后端进程、专用数据库和两个角色均已清理。
+PostgreSQL 查询确认隔离数据库和额外角色均为 0。Docker 容器、卷、网络和私有目录已删除。
+回环端口 `50392`、`50469`、`50470` 和 `4173` 均已关闭。
+本轮本机配对验收通过，未等待 GitHub CI，不执行在线部署或正式发布。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -1083,7 +1151,8 @@ Console 暂存内容的 Gitleaks 扫描未发现泄漏。提交钩子的 Vite li
   其他尚未验收的权限治理须先明确具体资源、委派边界、越权拒绝和审计范围。
   失败时保留原权限分配。
 - 08.10 已完成续期恢复到测试 CA 签发结果的本机补验。08.11 已完成撤销与 CRL 发布的
-  本机补验。08.20 已完成常规续期到测试 CA 签发结果的本机补验。证书生命周期仍需按现有信任域和
+  本机补验。08.20 已完成常规续期到测试 CA 签发结果的本机补验。08.22 已修复过期证书恢复准入。
+  证书生命周期仍需按现有信任域和
   签发服务范围评估签发、续期、撤销与恢复。
   失败时保留可用证书和失败记录，禁止重新启用已撤销证书。
 - 08.12 已完成本机手动主备切换和管理台操作补验。08.13 已补验切换期间的受限运行角色。
