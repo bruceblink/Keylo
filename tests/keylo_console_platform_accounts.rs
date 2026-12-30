@@ -6,6 +6,8 @@ mod access;
 mod business;
 #[path = "support/keylo_console_business_mfa.rs"]
 mod business_mfa;
+#[path = "support/keylo_console_platform_ca_audit.rs"]
+mod ca_audit;
 #[path = "support/keylo_console_platform_accounts_cases.rs"]
 mod cases;
 #[path = "support/keylo_console_config.rs"]
@@ -134,6 +136,16 @@ async fn platform_trust_domain_status_acceptance() -> Result<()> {
 
 #[tokio::test]
 #[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_trust_domain_status_dual_identity_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let f = business::BusinessFixture::create(&admin, &runtime).await?;
+        trust_domain_status::check_dual(&f).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
 async fn platform_trust_domains_acceptance() -> Result<()> {
     database::with_database(|admin, runtime| async move {
         let fixture = business::BusinessFixture::create(&admin, &runtime).await?;
@@ -153,6 +165,16 @@ async fn platform_profile_activation_acceptance() -> Result<()> {
     database::with_database(|admin, runtime| async move {
         let f = business::BusinessFixture::create(&admin, &runtime).await?;
         profile_activation::check(&f).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_profile_activation_dual_identity_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let f = business::BusinessFixture::create(&admin, &runtime).await?;
+        profile_activation::check_dual(&f).await
     })
     .await
 }

@@ -10,7 +10,6 @@ use axum::{
 use chrono::NaiveDateTime;
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Postgres, Transaction};
-use uuid::Uuid;
 
 #[derive(FromRow)]
 pub(super) struct DomainVersion {
@@ -55,21 +54,10 @@ pub(super) async fn get(
 }
 
 /// The caller holds the platform row lock and has checked the active state.
-pub(super) async fn disable(
-    tx: &mut Transaction<'_, Postgres>,
-    id: &str,
-    actor: &str,
-) -> Result<DomainVersion> {
+pub(super) async fn disable(tx: &mut Transaction<'_, Postgres>, id: &str) -> Result<DomainVersion> {
     crate::db::private_ca::disable_trust_domain_in_transaction(tx, id)
         .await?
         .ok_or_else(|| anyhow!("trust domain disappeared"))?;
-    sqlx::query("INSERT INTO audit_logs (id, event_type, actor, detail) VALUES ($1, $2, $3, $4)")
-        .bind(Uuid::new_v4().to_string())
-        .bind("private_ca.trust_domain.disabled")
-        .bind(actor)
-        .bind(id)
-        .execute(&mut **tx)
-        .await?;
     get(tx, id, false)
         .await?
         .ok_or_else(|| anyhow!("disabled trust domain disappeared"))

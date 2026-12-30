@@ -134,13 +134,20 @@ async fn decide(
         StepUpDecision::Forbidden => return Ok(Decision::Forbidden),
         StepUpDecision::Unavailable => return Ok(Decision::Unavailable),
     }
-    let updated = store::activate(&mut access.tx, input.id, ctx.actor_id).await?;
+    let updated = store::activate(&mut access.tx, input.id).await?;
     let response = StoredResponse {
         status: 200,
         etag: Some(updated.etag()),
         body: serde_json::to_value(updated)?,
     };
-    business_write::finish(&mut access.tx, ctx, &input.event(), &response).await?;
+    business_write::finish_with_system_audit(
+        &mut access.tx,
+        ctx,
+        &input.event(),
+        &response,
+        "private_ca.profile.activated",
+    )
+    .await?;
     Ok(Decision::Response(response))
 }
 

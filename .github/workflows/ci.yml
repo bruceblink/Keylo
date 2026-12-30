@@ -278,12 +278,12 @@ jobs:
         cargo test --locked --test keylo_console_platform_accounts platform_trust_domains_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-trust-domains.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-trust-domains.log"
-        cargo test --locked --test keylo_console_platform_accounts platform_trust_domain_status_acceptance \
-          -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-trust-domain-status.log"
-        grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-trust-domain-status.log"
-        cargo test --locked --test keylo_console_platform_accounts platform_profile_activation_acceptance \
-          -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-profile-activation.log"
-        grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-profile-activation.log"
+        cargo test --locked --test keylo_console_platform_accounts platform_trust_domain_status \
+          -- --ignored --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-trust-domain-status.log"
+        grep -Fq 'test result: ok. 2 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-trust-domain-status.log"
+        cargo test --locked --test keylo_console_platform_accounts platform_profile_activation \
+          -- --ignored --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-profile-activation.log"
+        grep -Fq 'test result: ok. 2 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-profile-activation.log"
         cargo test --locked --test keylo_console_platform_accounts platform_certificate_profiles_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-certificate-profiles.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-certificate-profiles.log"

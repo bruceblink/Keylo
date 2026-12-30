@@ -11,7 +11,6 @@ use chrono::NaiveDateTime;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::{FromRow, Postgres, Transaction};
-use uuid::Uuid;
 
 #[derive(FromRow, Serialize)]
 pub(super) struct ProfileVersion {
@@ -80,7 +79,6 @@ pub(super) async fn get(
 pub(super) async fn activate(
     tx: &mut Transaction<'_, Postgres>,
     id: &str,
-    actor: &str,
 ) -> Result<ProfileVersion> {
     let changed = sqlx::query(
         "UPDATE certificate_profiles SET status = 'active' WHERE id = $1 AND status = 'draft'",
@@ -91,13 +89,6 @@ pub(super) async fn activate(
     if changed.rows_affected() != 1 {
         return Err(anyhow!("profile disappeared"));
     }
-    sqlx::query("INSERT INTO audit_logs (id, event_type, actor, detail) VALUES ($1, $2, $3, $4)")
-        .bind(Uuid::new_v4().to_string())
-        .bind("private_ca.profile.activated")
-        .bind(actor)
-        .bind(id)
-        .execute(&mut **tx)
-        .await?;
     get(tx, id, false)
         .await?
         .ok_or_else(|| anyhow!("activated profile disappeared"))

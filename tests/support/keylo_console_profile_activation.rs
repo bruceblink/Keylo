@@ -2,7 +2,7 @@
 
 use super::{
     business::{self, BusinessFixture, PLATFORM_ADMIN},
-    business_mfa, http,
+    business_mfa, ca_audit, dual_sign_in, http,
     support::*,
 };
 use anyhow::{ensure, Context, Result};
@@ -245,8 +245,12 @@ async fn audit_failure(pool: &PgPool, enable: bool) -> Result<()> {
     Ok(())
 }
 
-async fn transitions(f: &BusinessFixture, initial: &http::Reply) -> Result<()> {
-    let (browser, user, seed) = business_mfa::sign_in(f, false).await?;
+async fn transitions(f: &BusinessFixture, initial: &http::Reply, dual: bool) -> Result<()> {
+    let (browser, user, seed) = if dual {
+        dual_sign_in::sign_in(f).await?
+    } else {
+        business_mfa::sign_in(f, false).await?
+    };
     let version = etag(initial)?;
     for path in ["disabled-profile", "retired-profile", "revoked-profile"] {
         let path = format!("/api/v1/platform/certificate-profiles/{path}");
@@ -279,7 +283,32 @@ async fn transitions(f: &BusinessFixture, initial: &http::Reply) -> Result<()> {
         "audit failure left partial state"
     );
     audit_failure(&f.org.admin, false).await?;
+    if dual {
+        ca_audit::failure(&f.org.admin, true).await?;
+        http::expect(
+            &activate(f, &browser, version, &op, Some(&p)).await?,
+            503,
+            Some("unavailable"),
+        )?;
+        ensure!(
+            etag(&detail(f, PATH).await?)? == version
+                && count(&f.org.admin, &op, false).await? == 0
+                && count(&f.org.admin, &op, true).await? == 0,
+            "system audit failure left partial state"
+        );
+        ca_audit::absent(&f.org.admin, "private_ca.profile.activated", ID).await?;
+        ca_audit::failure(&f.org.admin, false).await?;
+    }
     let success = activate(f, &browser, version, &op, Some(&p)).await?;
+    if success.status == 503 {
+        ensure!(
+            etag(&detail(f, PATH).await?)? == version
+                && count(&f.org.admin, &op, false).await? == 0
+                && count(&f.org.admin, &op, true).await? == 0,
+            "unavailable response left partial state"
+        );
+        ca_audit::absent(&f.org.admin, "private_ca.profile.activated", ID).await?;
+    }
     http::expect(&success, 200, None)?;
     ensure!(
         success.body["status"] == "active"
@@ -299,7 +328,8 @@ async fn transitions(f: &BusinessFixture, initial: &http::Reply) -> Result<()> {
         409,
         Some("invalid_transition"),
     )?;
-    check_audit(f, &browser, &op).await
+    check_audit(f, &browser, &op).await?;
+    ca_audit::check(&f.org.admin, "private_ca.profile.activated", ID, &op, &user).await
 }
 
 async fn check_parent_change(f: &BusinessFixture, browser: &http::Browser) -> Result<()> {
@@ -414,6 +444,13 @@ pub(crate) async fn check(f: &BusinessFixture) -> Result<()> {
             && initial.body["activation_available"] == true
     );
     access(f, etag(&initial)?).await?;
-    transitions(f, &initial).await?;
+    transitions(f, &initial, false).await?;
     migration(&f.org.admin).await
+}
+
+pub(crate) async fn check_dual(f: &BusinessFixture) -> Result<()> {
+    seed(f).await?;
+    db::assign_permission_to_role(&f.org.admin, PLATFORM_ADMIN, WRITE).await?;
+    let initial = detail(f, PATH).await?;
+    transitions(f, &initial, true).await
 }

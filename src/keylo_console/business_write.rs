@@ -267,6 +267,34 @@ pub(super) async fn finish(
     event: &BusinessEvent<'_>,
     response: &StoredResponse,
 ) -> Result<()> {
+    finish_with_audit_id(tx, ctx, event, response).await?;
+    Ok(())
+}
+
+/// Complete a platform CA change and link its global system audit to the human event.
+pub(super) async fn finish_with_system_audit(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &OperationContext<'_>,
+    event: &BusinessEvent<'_>,
+    response: &StoredResponse,
+    system_event: &str,
+) -> Result<()> {
+    let id = finish_with_audit_id(tx, ctx, event, response).await?;
+    sqlx::query("INSERT INTO audit_logs (id, event_type, detail) VALUES ($1, $2, $3)")
+        .bind(id)
+        .bind(system_event)
+        .bind(event.target_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn finish_with_audit_id(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &OperationContext<'_>,
+    event: &BusinessEvent<'_>,
+    response: &StoredResponse,
+) -> Result<String> {
     let result = if response.status < 300 {
         "success"
     } else {
@@ -283,10 +311,11 @@ pub(super) async fn finish(
     )
     .await?;
     if result == "success" {
-        operations::complete(tx, ctx, event.target_id, &id, response).await
+        operations::complete(tx, ctx, event.target_id, &id, response).await?;
     } else {
-        operations::fail(tx, ctx, &id, response).await
+        operations::fail(tx, ctx, &id, response).await?;
     }
+    Ok(id)
 }
 
 /// Call only after checking business conflicts and immediately before writing.

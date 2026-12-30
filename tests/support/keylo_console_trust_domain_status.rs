@@ -2,7 +2,7 @@
 
 use super::{
     business::{self, BusinessFixture, PLATFORM_ADMIN},
-    business_mfa, certificates, http,
+    business_mfa, ca_audit, certificates, dual_sign_in, http,
     support::*,
 };
 use anyhow::{ensure, Context, Result};
@@ -222,8 +222,18 @@ async fn binding(f: &BusinessFixture, domain: &str) -> Result<String> {
     Ok(row.id)
 }
 
-async fn check_change(f: &BusinessFixture, id: &str, org: &str, initial: &str) -> Result<()> {
-    let (browser, user, seed) = business_mfa::sign_in(f, false).await?;
+async fn check_change(
+    f: &BusinessFixture,
+    id: &str,
+    org: &str,
+    initial: &str,
+    dual: bool,
+) -> Result<()> {
+    let (browser, user, seed) = if dual {
+        dual_sign_in::sign_in(f).await?
+    } else {
+        business_mfa::sign_in(f, false).await?
+    };
     let op = key();
     http::expect(
         &disable(f, &browser, org, initial, &key(), None).await?,
@@ -263,7 +273,32 @@ async fn check_change(f: &BusinessFixture, id: &str, org: &str, initial: &str) -
         "failed audit left partial state"
     );
     audit_trigger(&f.org.admin, false).await?;
+    if dual {
+        ca_audit::failure(&f.org.admin, true).await?;
+        http::expect(
+            &disable(f, &browser, id, initial, &op, Some(&p)).await?,
+            503,
+            Some("unavailable"),
+        )?;
+        ensure!(
+            version(f, id).await? == initial
+                && count(&f.org.admin, &op, false).await? == 0
+                && count(&f.org.admin, &op, true).await? == 0,
+            "system audit failure left partial state"
+        );
+        ca_audit::absent(&f.org.admin, "private_ca.trust_domain.disabled", id).await?;
+        ca_audit::failure(&f.org.admin, false).await?;
+    }
     let success = disable(f, &browser, id, initial, &op, Some(&p)).await?;
+    if success.status == 503 {
+        ensure!(
+            version(f, id).await? == initial
+                && count(&f.org.admin, &op, false).await? == 0
+                && count(&f.org.admin, &op, true).await? == 0,
+            "unavailable response left partial state"
+        );
+        ca_audit::absent(&f.org.admin, "private_ca.trust_domain.disabled", id).await?;
+    }
     http::expect(&success, 200, None)?;
     ensure!(
         success.body["status"] == "disabled" && etag(&success)? != initial,
@@ -286,6 +321,14 @@ async fn check_change(f: &BusinessFixture, id: &str, org: &str, initial: &str) -
         Some("invalid_transition"),
     )?;
     check_audit(f, &browser, id, &op).await?;
+    ca_audit::check(
+        &f.org.admin,
+        "private_ca.trust_domain.disabled",
+        id,
+        &op,
+        &user,
+    )
+    .await?;
     for permission in [READ, WRITE] {
         ensure!(db::revoke_permission_from_role(&f.org.admin, PLATFORM_ADMIN, permission).await?);
         http::expect(
@@ -391,7 +434,7 @@ pub(crate) async fn check(f: &BusinessFixture) -> Result<()> {
     tx.commit().await?;
     let initial = version(f, &certificate.trust_domain_id).await?;
     check_access(f, &certificate.trust_domain_id, &org.id, &initial).await?;
-    check_change(f, &certificate.trust_domain_id, &org.id, &initial).await?;
+    check_change(f, &certificate.trust_domain_id, &org.id, &initial, false).await?;
     let stored = db::get_issued_certificate(&f.org.admin, &certificate.id)
         .await?
         .context("missing certificate")?;
@@ -424,4 +467,19 @@ pub(crate) async fn check(f: &BusinessFixture) -> Result<()> {
         "disabled domain accepted a new enrollment"
     );
     migration(&f.org.admin).await
+}
+
+pub(crate) async fn check_dual(f: &BusinessFixture) -> Result<()> {
+    let mut tx = global(&f.org.admin).await?;
+    sqlx::query(
+        "INSERT INTO trust_domains (id, name, status) VALUES
+        ('dual-domain', 'dual.example.test', 'active'),
+        ('retired-domain', 'retired.example.test', 'retired')",
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    db::assign_permission_to_role(&f.org.admin, PLATFORM_ADMIN, WRITE).await?;
+    let initial = version(f, "dual-domain").await?;
+    check_change(f, "dual-domain", "missing-domain", &initial, true).await
 }

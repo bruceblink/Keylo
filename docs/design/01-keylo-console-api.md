@@ -381,7 +381,9 @@ POST 只接受空 JSON 对象。请求须包含来源、防伪令牌、`If-Match
 
 仅允许 `active` 变为 `disabled`。已停用或已退役返回 409 `invalid_transition`，版本变化返回 412
 `version_conflict`。相同操作重放原结果，操作 ID 用于其他请求返回 409 `idempotency_conflict`。
-查询回执时重新检查读写权限。原私有 CA 审计、平台审计和回执与状态在同一事务提交。
+查询回执时重新检查读写权限。原私有 CA 审计 `private_ca.trust_domain.disabled` 的 `detail`
+保存信任域 ID。该系统事件的 `actor` 和 `tenant_id` 为空。平台审计保存实际操作者，系统事件
+与平台审计使用相同的 ID，回执通过该 ID 关联平台审计。系统审计、平台审计、回执和状态在同一事务提交。
 平台工作台按读取权限显示本人操作，平台看板将 `trust_domain.disable` 归入 `trust_domains`。
 
 停用不撤销现有证书或工作负载绑定。新登记和续期执行检查信任域是否启用。续期候选列表仍可能列出
@@ -404,7 +406,9 @@ POST 只接受空 JSON 对象。请求须包含来源、防伪令牌、`If-Match
 后端锁定策略及父域，重新检查范围、状态与版本。强 ETag 包含父域状态和版本信息。
 策略或父域变化返回 412。刷新后，非草稿策略或未启用的父域返回 409 `invalid_transition`。
 重放相同操作返回原结果。查询回执时重新检查读写权限。
-原私有 CA 审计 `private_ca.profile.activated` 的 detail 为策略 ID。原审计、平台审计、回执和状态在同一事务提交。
+原私有 CA 审计 `private_ca.profile.activated` 的 `detail` 为策略 ID。该系统事件的 `actor` 和
+`tenant_id` 为空。平台审计保存实际操作者，系统事件与平台审计使用相同的 ID，回执通过该 ID
+关联平台审计。系统审计、平台审计、回执和状态在同一事务提交。
 工作台按读取权限显示本人操作。平台看板将 `certificate_profile.activate` 归入 `certificate_profiles`。
 激活不签发证书，也不修改其他版本。
 
