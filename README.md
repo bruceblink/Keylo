@@ -42,15 +42,15 @@ docker compose -f compose.quick.yml up -d --build
 已有本地候选镜像时，设置 `KEYLO_IMAGE` 和 `KEYLO_CONSOLE_IMAGE`，然后执行
 `docker compose -f compose.quick.yml up -d --no-build`。两个镜像须与当前源码配对。
 
-- **3.0.0 版本配对**：Keylo 提供 Rust 后端，管理台和账户页面由
-  [Keylo Console v1.0.0](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.0) 独立交付。
-  配对接口见 [OpenAPI](docs/design/keylo.openapi.json)。
-- **发布下载**：[Keylo v3.0.0](https://github.com/bruceblink/Keylo/releases/tag/v3.0.0)、
-  [linux/amd64 二进制](https://github.com/bruceblink/Keylo/releases/download/v3.0.0/keylo-3.0.0-linux-amd64)、
-  [SHA256SUMS](https://github.com/bruceblink/Keylo/releases/download/v3.0.0/SHA256SUMS)。
+- **3.0.1 版本配对**：Keylo 提供 Rust 后端，管理台和账户页面由独立的 Keylo Console 提供。
+  配对的 [Console 源码](https://github.com/bruceblink/Keylo-console/tree/b53126410715bda2ee6f3e4d112af3e62a794920)
+  使用 [OpenAPI](docs/design/keylo.openapi.json) 1.16.1。Console v1.0.0 的权限枚举与当前接口不匹配。
+- **计划发布下载**：[Keylo v3.0.1](https://github.com/bruceblink/Keylo/releases/tag/v3.0.1)、
+  [linux/amd64 二进制](https://github.com/bruceblink/Keylo/releases/download/v3.0.1/keylo-3.0.1-linux-amd64)、
+  [SHA256SUMS](https://github.com/bruceblink/Keylo/releases/download/v3.0.1/SHA256SUMS)。
   这些链接在对应 Release 发布后可用。按[发布规范](docs/operations/RELEASE_POLICY.md)核验产物。
 - **容器部署**：Keylo 后端和 Console 分别使用 GHCR 镜像。Console
-  `ghcr.io/bruceblink/keylo-console:1.0.0` 支持 linux/amd64 和 linux/arm64。
+  `ghcr.io/bruceblink/keylo-console:1.0.0` 支持 linux/amd64 和 linux/arm64，配套 Keylo v3.0.0。
   无 GHCR 访问权限时，可从 Console 发行页下载对应架构的 Docker 镜像归档，核对
   `SHA256SUMS` 和 `image-metadata.json` 后使用 `docker load -i` 导入。
   生产部署固定已核验的 digest。Console 通过同源代理连接 Keylo。
