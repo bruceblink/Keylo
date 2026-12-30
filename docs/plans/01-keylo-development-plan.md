@@ -38,6 +38,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.30 已完成私有 CA 跨集群快照恢复与 CRL 的本机验收，结果见该节。
   08.31 已完成私有 CA 的 PostgreSQL 时间点恢复本机验收，结果见该节。
   08.32 已修复 CRL 工作进程并发验收的同步问题，结果见该节。
+  08.33 已完成机器证书撤销跨集群恢复的本机验收，结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1611,6 +1612,44 @@ Docker `postgres:17-alpine` 实际版本为 17.12。基线串行执行
 `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`、
 `cargo build --locked --offline` 和差异检查通过。本机测试资源已清理。
 本轮未等待远端 CI，未执行云部署、发布或生产验收。
+
+### 08.33 机器证书撤销跨集群恢复验收
+
+Keylo 基线为 `9828fcf00478e9cc574dd38203971c82c0ff9b2c`，Console 为
+`b53126410715bda2ee6f3e4d112af3e62a794920`。两仓与远端同步。
+候选树 `69d6c0e856e4f655eca98c7af48cb534b4aae9b3` 修改四个脚本和测试文件。
+验收对应 [T7 故障与恢复矩阵](../acceptance/07-t7-product-acceptance-matrix.md#32-故障与恢复矩阵)和
+[恢复后核查说明](../operations/PRIVATE_CA_RENEWAL_CRL_PROXY.md)。
+
+`PATH=/opt/homebrew/bin:$PATH CARGO_NET_OFFLINE=true bash scripts/t7_cross_cluster_restore_acceptance.sh`
+通过。两个独立 Docker PostgreSQL 17.12 集群使用回环端口 `65347`、`65348`。
+脚本保留原 `pg_dump` 和 `pg_restore` 流程，并在原 `verify` 前执行机器证书撤销核查。
+五个阶段各 1/1 通过，依次用时 1.12、0.37、0.09、1.50 和 2.60 秒。
+两个真实 Keylo 使用 HTTP 端口 `65393`、`65395` 和双向 TLS 端口 `65394`、`65396`。
+
+源库中，合成机器证书 A 已撤销并发布，B 已撤销且等待发布，C 仍有效。
+目标启动前核对 outbox ID、A 的发布序号和 B 的待发布状态。两个 Keylo 使用非库属主、
+无超级用户和 `BYPASSRLS` 权限的角色，启动时不执行迁移。
+目标先锁住 stream 表，阻止 B 发布。两实例请求时均关闭 A、B 的可信 TLS 连接，C 返回 200。
+释放锁后，B 在 A 之后发布一次，保留原 outbox ID。A 的记录和序号保持一致。
+两实例再次确认 A、B 无法访问业务接口，C 返回 200。
+
+第一实例重启并就绪后，先建立 C 的空闲 TLS 连接。检查 A、B 时保持 C 连接。
+新进程完成 A、B 的可信握手后主动关闭连接，无需发送 HTTP。
+C 沿原连接发送请求仍返回 200。该结果确认实例从恢复后的 stream 加载撤销记录。
+
+首轮候选在 `verify` 预期返回 403，实际收到 Rustls `UnexpectedEof`。产品在撤销后主动关闭传输。
+测试改为在可信握手成功后接受指定的连接关闭结果或明确的 403，超时和其他错误仍判为失败。
+
+原机器撤销脚本在端口 `64827` 上通过 5/5。原时间点恢复脚本在 `64825`、`64826` 上通过 3/3。
+机器监听和信任包轮换测试各 1/1 通过，使用端口 `65127`。
+`cargo fmt --all -- --check`、`cargo check --workspace --all-targets --locked --offline`、
+`cargo clippy --workspace --all-targets --locked --offline -- -D warnings`、
+`cargo build --locked --offline`、`bash -n` 和差异检查通过。
+
+本机使用 macOS ARM64、Rust 1.101.0、Docker 29.10.1、Compose 5.8.1 和 OpenSSL 4.1.0。
+隔离容器、卷、网络及观测端口均已核对清理。测试使用同机合成数据。
+真实跨主机、生产信任分发和恢复指标仍待验收。未等待 CI，未部署或发布。
 
 ### 后续评估顺序
 

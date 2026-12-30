@@ -40,6 +40,9 @@ use uuid::Uuid;
 
 #[path = "support/machine_revocation_outbox_cases.rs"]
 mod revocation_outbox_cases;
+#[cfg(unix)]
+#[path = "support/machine_revocation_restore.rs"]
+mod revocation_restore;
 #[path = "support/machine_trust_bundle_process_cases.rs"]
 mod trust_bundle_cases;
 
@@ -374,6 +377,7 @@ impl Drop for ChildGuard {
     fn drop(&mut self) {
         if let Some(child) = self.0.as_mut() {
             let _ = child.kill();
+            let _ = child.wait();
         }
     }
 }

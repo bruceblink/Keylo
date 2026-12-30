@@ -72,8 +72,15 @@ run_stage() {
     TEST_DATABASE_URL="postgres://postgres:$PASSWORD@127.0.0.1:$port/keylo_test" \
         T7_BACKUP_STAGE="$stage" cargo test --locked --test t7_cross_cluster_restore_acceptance -- --ignored --nocapture --test-threads=1
 }
+run_machine_stage() {
+    local stage="$1" port="$2"
+    TEST_DATABASE_URL="postgres://postgres:$PASSWORD@127.0.0.1:$port/keylo_test" \
+        T7_MACHINE_STAGE="$stage" cargo test --locked --test machine_main_process_acceptance -- \
+        --ignored --exact revocation_restore::machine_restore_stage --nocapture --test-threads=1
+}
 cd "$ROOT"
 run_stage seed "$T7_BACKUP_SOURCE_PORT"
+run_machine_stage seed "$T7_BACKUP_SOURCE_PORT"
 # This is a database dump. Cluster roles are not included. Omit ownership and
 # ACLs deliberately, then recreate the runtime role and apply Keylo's database
 # grants on the target during verification.
@@ -81,6 +88,7 @@ compose exec -T source pg_dump -U postgres -d keylo_test --format=custom --no-ow
 [[ -s "$TMP_ROOT/snapshot.dump" ]] || { printf 'The backup is empty.\n' >&2; exit 1; }
 run_stage after_snapshot "$T7_BACKUP_SOURCE_PORT"
 compose exec -T target pg_restore -U postgres -d keylo_test --exit-on-error --no-owner --no-acl < "$TMP_ROOT/snapshot.dump"
+run_machine_stage verify "$T7_BACKUP_TARGET_PORT"
 run_stage verify "$T7_BACKUP_TARGET_PORT"
 unset PASSWORD
 unset T7_BACKUP_TEST_PASSWORD

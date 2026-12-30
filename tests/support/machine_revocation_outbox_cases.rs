@@ -6,13 +6,14 @@ use std::io::Read;
 use tokio::time::timeout;
 use tokio_rustls::client::TlsStream as ClientTlsStream;
 
-fn start_listener(
+pub(super) fn start_listener(
     database_url: &str,
     fixture: &CertificateFixture,
     jwt_keys: &(PathBuf, PathBuf),
     server_tls: (&Path, &Path, &Path),
     public_port: u16,
     machine_port: u16,
+    run_migrations: bool,
 ) -> ChildGuard {
     let (server_certificate, server_key, ca) = server_tls;
     ChildGuard(Some(
@@ -22,7 +23,7 @@ fn start_listener(
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", &fixture.path)
             .env("DATABASE_URL", database_url)
-            .env("RUN_DATABASE_MIGRATIONS", "true")
+            .env("RUN_DATABASE_MIGRATIONS", run_migrations.to_string())
             .env("ENVIRONMENT", "test")
             .env("SERVER_ADDR", "127.0.0.1")
             .env("SERVER_PORT", public_port.to_string())
@@ -52,7 +53,7 @@ fn start_listener(
     ))
 }
 
-fn reserve_listener_ports() -> [u16; 4] {
+pub(super) fn reserve_listener_ports() -> [u16; 4] {
     // Keep all sockets bound until every port is selected to avoid selecting
     // the same port for two listeners in this test.
     let sockets: Vec<_> = (0..4)
@@ -61,7 +62,7 @@ fn reserve_listener_ports() -> [u16; 4] {
     std::array::from_fn(|index| sockets[index].local_addr().expect("port address").port())
 }
 
-async fn connect(
+pub(super) async fn connect(
     port: u16,
     ca: &Path,
     certificate: &Path,
@@ -106,7 +107,11 @@ async fn wait_listeners(ports: [u16; 2], processes: &mut [&mut ChildGuard; 2], d
     panic!("Keylo machine listeners did not start");
 }
 
-async fn request_status(stream: &mut ClientTlsStream<TcpStream>, org: &str, app: &str) -> u16 {
+pub(super) async fn request_status(
+    stream: &mut ClientTlsStream<TcpStream>,
+    org: &str,
+    app: &str,
+) -> u16 {
     let request = format!(
         "GET /v1/machine/organizations/{org}/applications/{app}/probe HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"
     );
@@ -341,6 +346,7 @@ async fn committed_revocation_recovers_after_publication_failure_and_closes_idle
         (&server_cert, &server_key, &ca),
         public_a,
         port_a,
+        true,
     );
     let mut process_b = start_listener(
         &database_url,
@@ -349,6 +355,7 @@ async fn committed_revocation_recovers_after_publication_failure_and_closes_idle
         (&server_cert, &server_key, &ca),
         public_b,
         port_b,
+        true,
     );
     wait_listeners(
         [port_a, port_b],
