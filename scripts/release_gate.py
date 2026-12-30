@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate a Keylo release candidate against its exact main push CI."""
+"""Validate Keylo releases against exact main CI and Fly deployment acceptance."""
 import argparse
 import json
 import os
@@ -9,6 +9,7 @@ import tomllib
 from pathlib import Path
 
 REQUIRED_JOBS = {"Run Tests", "Production Compose", "Security Audit", "Integration Examples"}
+DEPLOY_JOB = "Deploy And Verify Keylo On Fly"
 RELEASE_NOTE_HEADINGS = (
     "### 🚀 新功能 / Features",
     "### 🔒 安全 / Security",
@@ -116,6 +117,27 @@ def validate_jobs(jobs):
         raise ValueError("Required CI job not successful")
 
 
+def select_deployment(runs, sha):
+    """Select the latest dispatch for this main commit, including its latest attempt."""
+    matches = [r for r in runs if r["head_sha"] == sha and r["head_branch"] == "main"
+               and r["event"] == "workflow_dispatch"]
+    if not matches:
+        raise ValueError("No exact main Fly deployment run")
+    run = max(matches, key=lambda r: r["id"])
+    if run["status"] != "completed" or run["conclusion"] != "success":
+        raise ValueError("Latest exact main Fly deployment is not successful")
+    if not isinstance(run.get("run_attempt"), int) or run["run_attempt"] < 1:
+        raise ValueError("Fly deployment has no valid run attempt")
+    return run
+
+
+def validate_deployment_jobs(jobs):
+    if len(jobs) != 1 or jobs[0]["name"] != DEPLOY_JOB:
+        raise ValueError("Missing or unexpected Fly deployment job")
+    if jobs[0]["status"] != "completed" or jobs[0]["conclusion"] != "success":
+        raise ValueError("Fly deployment acceptance job not successful")
+
+
 def validate_releases(releases, tag):
     version, prerelease = version_tuple(tag)
     for release in releases:
@@ -142,22 +164,28 @@ def api(path, *args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag")
-    parser.add_argument("--pre-tag", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--pre-tag", action="store_true")
+    modes.add_argument("--pre-deploy", action="store_true")
     args = parser.parse_args()
     tag = args.tag
     version, prerelease = version_tuple(tag)
     repo = os.environ.get("GITHUB_REPOSITORY", "bruceblink/Keylo")
     sha = command("git", "rev-parse", "HEAD")
-    if args.pre_tag:
+    if args.pre_tag or args.pre_deploy:
         if command("git", "rev-parse", "origin/main") != sha:
-            raise ValueError("Pre-tag HEAD is not origin/main")
+            raise ValueError("Preflight HEAD is not origin/main")
         if command("git", "status", "--porcelain"):
-            raise ValueError("Pre-tag worktree is not clean")
+            raise ValueError("Preflight worktree is not clean")
+        if args.pre_deploy and (os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
+                                or os.environ.get("GITHUB_REF") != "refs/heads/main"):
+            raise ValueError("Fly deployment must be dispatched on main")
+    if args.pre_tag:
         if command("git", "ls-remote", "--tags", "origin", "refs/tags/" + tag):
             raise ValueError("Remote tag already exists")
         if command("git", "tag", "--list", tag):
             raise ValueError("Local tag already exists")
-    else:
+    elif not args.pre_deploy:
         ref = "refs/tags/" + tag
         if command("git", "cat-file", "-t", ref) != "tag":
             raise ValueError("Release requires an annotated tag")
@@ -187,13 +215,24 @@ def main():
     if jobs["total_count"] != len(REQUIRED_JOBS):
         raise ValueError("Unexpected total CI job count")
     validate_jobs(jobs["jobs"])
-    pages = api(prefix + "/releases?per_page=100", "--paginate", "--slurp")
-    validate_releases([r for page in pages for r in page], tag)
     result = {"tag": tag, "version": tag[1:], "sha": sha, "ci_run": str(run["id"]),
               "prerelease": str(prerelease).lower(),
               "major_minor": ".".join(map(str, version[:2]))}
+    if not args.pre_deploy:
+        deployments = api(prefix + "/actions/workflows/fly-deploy.yml/runs", "--method", "GET",
+                          "-f", "head_sha=" + sha, "-f", "branch=main",
+                          "-f", "event=workflow_dispatch", "-F", "per_page=100")["workflow_runs"]
+        deployment = select_deployment(deployments, sha)
+        attempt = deployment["run_attempt"]
+        jobs = api(prefix + f"/actions/runs/{deployment['id']}/attempts/{attempt}/jobs?per_page=100")
+        if jobs["total_count"] != 1:
+            raise ValueError("Unexpected total Fly deployment job count")
+        validate_deployment_jobs(jobs["jobs"])
+        result.update(deploy_run=str(deployment["id"]), deploy_attempt=str(attempt))
+        pages = api(prefix + "/releases?per_page=100", "--paginate", "--slurp")
+        validate_releases([r for page in pages for r in page], tag)
     print(json.dumps(result, indent=2))
-    if not args.pre_tag and os.environ.get("GITHUB_OUTPUT"):
+    if not args.pre_tag and not args.pre_deploy and os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             for key, value in result.items():
                 output.write(f"{key}={value}\n")

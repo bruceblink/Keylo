@@ -2,6 +2,16 @@
 
 本手册适用于 Keylo v3.0.1 发布候选。当前源码使用 PostgreSQL 保存安全状态。发布完成后按 Release 中的镜像摘要核验产物。已发布的 v3.0.0 保持原有依赖和模板，请使用 [v3.0.0 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.0/docs/operations/DEPLOYMENT.md)及同一 Tag 的脚本。v3.0.1 需要全新安装。Console 使用与 OpenAPI 1.16.1 匹配的 [源码](https://github.com/bruceblink/Keylo-console/tree/b53126410715bda2ee6f3e4d112af3e62a794920)。
 
+## Fly.io 部署与发布顺序
+
+在目标环境准备独立 PostgreSQL 数据库，执行迁移并限制运行角色权限。通过受保护的渠道设置 Fly 应用密钥 `DATABASE_URL`、`DATABASE_PASSWORD_ENC`、`DATABASE_PASSWORD_KEY`、`KEYLO_JWT_PRIVATE_B64`、`KEYLO_JWT_PUBLIC_B64`、`MFA_SECRET_KEY` 和 `KEYLO_INSTALLATION_CREDENTIAL`。JWT 密钥的文件挂载见 [fly.toml](../../fly.toml)。首次安装完成前，保留安装凭据供管理员私下使用。安装完成后按部署流程撤销一次性凭据。
+
+为 Fly 应用 `keylo` 分配公开 IPv6 地址。将 `keylo.likanug.top` 的 Cloudflare 代理 AAAA 记录指向该地址。完成 Fly 域名证书签发，设置该主机名的 Cloudflare 回源模式为 Full (strict)。保留 Fly 域名验证所需的 DNS 记录。
+
+在 main 提交的完整 CI 成功后，手动运行 [Fly 部署验收](../../.github/workflows/fly-deploy.yml)。工作流使用 `fly-acceptance` 环境的应用专用 `FLY_API_TOKEN`。限制该环境只允许 main 部署，定期轮换令牌。工作流按提交构建候选镜像，部署后检查 Fly 机器、地址和 Cloudflare 公开入口，并保存验收证据。首次安装尚未完成时，健康检查可通过，readiness 返回 `setup_incomplete`。管理员须在安装向导中绑定验证器，完成后再核对 readiness 和双因素登录。
+
+同一提交的 Fly 验收成功后，按 [Release 规范](RELEASE_POLICY.md)创建 Tag。发布工作流读取该次验收的 digest，核验并签名同一个镜像。验收失败时检查工作流和服务状态，修复后重新运行验收。
+
 ## 本机快速安装
 
 准备 Docker Compose 和配对的 Console 源码。在 Keylo 仓库执行
@@ -322,7 +332,7 @@ curl -sS -i http://127.0.0.1:2345/readyz
 - 使用默认角色名称时，可通过数据库容器核对角色属性和权限。自定义运行角色时替换查询中的角色名。预期各布尔值均为 false。
 - 确认 `/healthz`、`/readyz` 返回 200。验证登录、MFA、JWT/JWKS、OIDC、授权、撤销和审计。验证数据库故障时安全操作拒绝继续。
 - 使用隔离数据库执行 [开发测试](../guides/DEVELOPMENT_TESTING.md) 和机器撤销验收。跨主机故障恢复须在目标环境单独验证。
-- 发布镜像须按 [Release 规范](RELEASE_POLICY.md)核对源码 SHA、架构、镜像 digest、Cosign 签名身份、SBOM、provenance 和资产校验和。只有验签并完成环境验收的镜像才能用于生产。当前源码构建不提供这些发布证据。
+- 正式发布镜像须按 [Release 规范](RELEASE_POLICY.md)核对源码 SHA、架构、镜像 digest、Cosign 签名身份、SBOM、provenance 和资产校验和。正式生产交付使用已验签并完成环境验收的镜像。上述 `keylo` Fly 环境在发布前按精确 main CI 提交部署候选镜像，核验并记录 digest。Release 对该 digest 签名并生成发布证据。源码本地构建不提供这些发布证据。
 
 ```bash
 docker compose exec -T postgres sh -c '

@@ -27,6 +27,7 @@ def workflow_run(
     event: str = "push",
     status: str = "completed",
     conclusion: str = "success",
+    attempt: int = 1,
 ) -> dict[str, object]:
     return {
         "id": run_id,
@@ -35,6 +36,7 @@ def workflow_run(
         "event": event,
         "status": status,
         "conclusion": conclusion,
+        "run_attempt": attempt,
     }
 
 
@@ -273,6 +275,33 @@ planned
             release_gate.validate_jobs(
                 jobs[:-1] + [job(sorted(release_gate.REQUIRED_JOBS)[-1], conclusion="failure")]
             )
+
+    def test_select_deployment_requires_latest_exact_main_dispatch(self) -> None:
+        runs = [
+            workflow_run(1, event="workflow_dispatch"),
+            workflow_run(2, event="workflow_dispatch", branch="feature"),
+            workflow_run(3, event="workflow_dispatch", sha="b" * 40),
+            workflow_run(4),
+            workflow_run(5, event="workflow_dispatch", attempt=2),
+        ]
+        self.assertEqual(release_gate.select_deployment(runs, SHA)["run_attempt"], 2)
+        with self.assertRaisesRegex(ValueError, "Latest exact main Fly deployment"):
+            release_gate.select_deployment(
+                runs + [workflow_run(6, event="workflow_dispatch", conclusion="failure")], SHA
+            )
+        with self.assertRaisesRegex(ValueError, "No exact main Fly deployment"):
+            release_gate.select_deployment(runs[1:4], SHA)
+        with self.assertRaisesRegex(ValueError, "valid run attempt"):
+            release_gate.select_deployment([workflow_run(1, event="workflow_dispatch", attempt=0)], SHA)
+
+    def test_validate_deployment_jobs_requires_one_successful_named_job(self) -> None:
+        acceptance = job(release_gate.DEPLOY_JOB)
+        release_gate.validate_deployment_jobs([acceptance])
+        for jobs in ([], [job("Deploy")], [acceptance, acceptance]):
+            with self.assertRaisesRegex(ValueError, "Missing or unexpected Fly deployment job"):
+                release_gate.validate_deployment_jobs(jobs)
+        with self.assertRaisesRegex(ValueError, "acceptance job not successful"):
+            release_gate.validate_deployment_jobs([job(release_gate.DEPLOY_JOB, conclusion="skipped")])
 
     def test_validate_releases_rejects_existing_or_nonadvancing_stable_versions(self) -> None:
         release_gate.validate_releases(
