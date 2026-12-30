@@ -30,6 +30,10 @@ mod operations_cases;
 #[path = "support/renewal_issuer_process.rs"]
 #[allow(dead_code)]
 mod renewal_issuer_process;
+#[path = "support/renewal_policy_isolation.rs"]
+mod renewal_policy_isolation;
+#[path = "support/renewal_policy_isolation_fixture.rs"]
+mod renewal_policy_isolation_fixture;
 #[path = "support/renewal_worker_batch.rs"]
 mod renewal_worker_batch;
 #[path = "support/renewal_runtime_fixture.rs"]

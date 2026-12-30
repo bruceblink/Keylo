@@ -78,7 +78,7 @@ async fn seed_sources(pool: &PgPool, fixture: &runtime_fixture::Fixture) -> Resu
     Ok(sources)
 }
 
-async fn wait_for_claim_contenders(pool: &PgPool) -> Result<()> {
+pub(super) async fn wait_for_claim_contenders(pool: &PgPool) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let waiting: i64 = sqlx::query_scalar(
@@ -99,7 +99,7 @@ async fn wait_for_claim_contenders(pool: &PgPool) -> Result<()> {
     }
 }
 
-async fn wait_for_rescans(pool: &PgPool) -> Result<()> {
+async fn wait_for_rescans(pool: &PgPool, workers: &[&str]) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let waiting: i64 = sqlx::query_scalar(
@@ -107,13 +107,14 @@ async fn wait_for_rescans(pool: &PgPool) -> Result<()> {
              FROM pg_locks AS locks JOIN pg_stat_activity AS activity ON activity.pid = locks.pid
              WHERE locks.relation = 'issued_certificates'::regclass
                AND locks.mode = 'AccessShareLock' AND NOT locks.granted
-               AND activity.application_name IN ('batch-worker-a', 'batch-worker-b')
+               AND activity.application_name = ANY($1)
                AND (activity.query LIKE '%FROM issued_certificates AS cert%'
                  OR activity.query LIKE '%FROM scheduler_tasks task%')",
         )
+        .bind(workers)
         .fetch_one(pool)
         .await?;
-        if waiting == 2 {
+        if waiting == workers.len() as i64 {
             return Ok(());
         }
         ensure!(Instant::now() < deadline, "both workers did not rescan");
@@ -121,7 +122,7 @@ async fn wait_for_rescans(pool: &PgPool) -> Result<()> {
     }
 }
 
-async fn observe_rescans(pool: &PgPool) -> Result<()> {
+pub(super) async fn observe_rescans(pool: &PgPool, workers: &[&str]) -> Result<()> {
     // Each exclusive lock holds both scans until their waiting queries are observed.
     // Acquiring the next lock requires the preceding scans to finish.
     for _ in 0..2 {
@@ -129,13 +130,13 @@ async fn observe_rescans(pool: &PgPool) -> Result<()> {
         sqlx::query("LOCK TABLE issued_certificates IN ACCESS EXCLUSIVE MODE")
             .execute(&mut *gate)
             .await?;
-        wait_for_rescans(pool).await?;
+        wait_for_rescans(pool, workers).await?;
         gate.commit().await?;
     }
     Ok(())
 }
 
-async fn wait_for_batch(pool: &PgPool, sources: &[String]) -> Result<()> {
+pub(super) async fn wait_for_batch(pool: &PgPool, sources: &[String]) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let (succeeded, failed): (i64, i64) = sqlx::query_as(
@@ -243,7 +244,7 @@ async fn verify_batch(
     Ok(workers)
 }
 
-async fn create_runtime_role(pool: &PgPool, role: &str, password: &str) -> Result<()> {
+pub(super) async fn create_runtime_role(pool: &PgPool, role: &str, password: &str) -> Result<()> {
     let sql = format!(
         "CREATE ROLE \"{role}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '{password}'"
     );
@@ -346,7 +347,7 @@ async fn exercise(pool: &PgPool, database: &str, role: &str, password: &str) -> 
     );
     let completed_ms = started.elapsed().as_millis();
     let shares = verify_batch(pool, &sources, &ca).await?;
-    observe_rescans(pool).await?;
+    observe_rescans(pool, &["batch-worker-a", "batch-worker-b"]).await?;
     ensure!(
         first.0.try_wait()?.is_none() && second.0.try_wait()?.is_none(),
         "worker exited early"

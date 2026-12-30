@@ -103,6 +103,10 @@ pub(super) fn start_source(directory: &Path, csr: &[u8]) -> Result<(SourceProces
 }
 
 pub(super) fn generate_csr() -> Result<Vec<u8>> {
+    generate_csr_for_domain("renewal.test")
+}
+
+pub(super) fn generate_csr_for_domain(domain: &str) -> Result<Vec<u8>> {
     let output = Command::new("openssl")
         .args([
             "req",
@@ -119,7 +123,7 @@ pub(super) fn generate_csr() -> Result<Vec<u8>> {
             "-subj",
             "/CN=Renewal Workload",
             "-addext",
-            "subjectAltName=URI:spiffe://renewal.test/workload/one",
+            &format!("subjectAltName=URI:spiffe://{domain}/workload/one"),
             "-addext",
             "extendedKeyUsage=clientAuth",
             "-addext",

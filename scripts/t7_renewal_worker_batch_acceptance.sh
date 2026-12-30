@@ -3,6 +3,11 @@ set -Eeuo pipefail
 umask 077
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+case "${1:-batch}" in
+    batch) TEST_NAME=renewal_worker_batch::renewal_workers_drain_batch_once ;;
+    policy) TEST_NAME=renewal_policy_isolation::renewal_workers_respect_distinct_policy_scopes ;;
+    *) printf 'Usage: %s [batch|policy]\n' "$0" >&2; exit 1 ;;
+esac
 PROJECT="keylo-t7-renewal-batch-$(openssl rand -hex 8)"
 COMPOSE_FILE="$ROOT/tests/fixtures/t7/compose.yaml"
 STARTED=0
@@ -52,4 +57,4 @@ printf 'PostgreSQL: %s, project: %s\n' "$binding" "$PROJECT"
 export TEST_DATABASE_URL="postgres://${T7_POSTGRES_USER}:${T7_POSTGRES_PASSWORD}@127.0.0.1:${T7_POSTGRES_PORT}/${T7_POSTGRES_DB}"
 cd "$ROOT"
 cargo test --locked --test private_ca_renewal_runtime_acceptance \
-    renewal_worker_batch::renewal_workers_drain_batch_once -- --ignored --exact --nocapture --test-threads=1
+    "$TEST_NAME" -- --ignored --exact --nocapture --test-threads=1
