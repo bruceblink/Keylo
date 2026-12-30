@@ -109,6 +109,32 @@ async fn platform_certificate_revocation_acceptance() -> Result<()> {
     .await
 }
 
+#[cfg(unix)]
+#[path = "support/private_ca_crl_publication_ca.rs"]
+mod crl_ca;
+#[cfg(unix)]
+use crl_ca::CaFixture;
+#[cfg(unix)]
+#[path = "support/private_ca_crl_publication_leaf.rs"]
+mod crl_leaf;
+#[cfg(unix)]
+#[path = "support/private_ca_crl_publication_signer.rs"]
+mod crl_signer;
+#[cfg(unix)]
+#[path = "support/keylo_console_revocation_crl.rs"]
+mod revocation_crl;
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires the dedicated PostgreSQL test database and OpenSSL"]
+async fn platform_certificate_revocation_crl_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let f = business::BusinessFixture::create(&admin, &runtime).await?;
+        revocation_crl::check(&f, &runtime).await
+    })
+    .await
+}
+
 #[tokio::test]
 #[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
 async fn platform_certificates_acceptance() -> Result<()> {

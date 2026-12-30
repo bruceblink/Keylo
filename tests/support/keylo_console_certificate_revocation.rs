@@ -13,13 +13,13 @@ use sqlx::PgPool;
 
 const WRITE: &str = "keylo-console-platform-certificates-write";
 const READ: &str = "keylo-console-platform-certificates-read";
-const REASON: &str = "private revocation reason 8472";
+pub(super) const REASON: &str = "private revocation reason 8472";
 
 fn certificate_path(id: &str) -> String {
     format!("/api/v1/platform/certificates/{id}")
 }
 
-async fn revoke(
+pub(super) async fn revoke(
     f: &BusinessFixture,
     browser: &http::Browser,
     id: &str,
@@ -43,13 +43,13 @@ async fn revoke(
         .await
 }
 
-async fn version(f: &BusinessFixture, id: &str) -> Result<String> {
+pub(super) async fn version(f: &BusinessFixture, id: &str) -> Result<String> {
     let reply = f.platform.get(&f.org.router, &certificate_path(id)).await?;
     http::expect(&reply, 200, None)?;
     Ok(etag(&reply)?.to_owned())
 }
 
-async fn proof(
+pub(super) async fn proof(
     f: &BusinessFixture,
     actor: (&http::Browser, &str, &str),
     id: &str,
@@ -412,7 +412,12 @@ async fn concurrent(f: &BusinessFixture) -> Result<()> {
 }
 
 /// Check both audit identities and the receipt for a dual-role administrator.
-async fn dual_audit(f: &BusinessFixture, id: &str, operation: &str, user: &str) -> Result<()> {
+pub(super) async fn dual_audit(
+    f: &BusinessFixture,
+    id: &str,
+    operation: &str,
+    user: &str,
+) -> Result<()> {
     let mut tx = global(&f.org.admin).await?;
     let actor: String = sqlx::query_scalar(
         "SELECT actor_id FROM console_platform_audit_events

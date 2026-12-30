@@ -11,15 +11,12 @@ use keylo::{
         CreateTrustDomainParams, RecordCertificateParams, RegisterIssuerProviderParams,
         RevokeCertificateParams,
     },
-    private_ca_crl_artifact::verify_private_ca_crl_artifact_with_issuer,
     private_ca_crl_publication::{
         prepare_issuer_crl_snapshot, publish_private_ca_crl, read_private_ca_crl,
         CrlPublicationMaterial,
     },
-    private_ca_crl_signer::CrlSignerResult,
     private_ca_crl_signer_ipc::{
-        bind_private_socket, serve_one_for_user, CrlSignerIpcError, CrlSignerIpcRequest,
-        CrlSignerIpcResponder, CrlSignerIpcResponse,
+        bind_private_socket, serve_one_for_user, CrlSignerIpcError, CrlSignerIpcResponse,
     },
     startup,
 };
@@ -41,47 +38,9 @@ mod support;
 mod ca_fixture;
 use ca_fixture::CaFixture;
 
-struct Responder(HashMap<String, CrlSignerIpcResponse>);
-
-impl CrlSignerIpcResponder for Responder {
-    fn respond(
-        &self,
-        request: &CrlSignerIpcRequest,
-    ) -> Result<CrlSignerIpcResponse, CrlSignerIpcError> {
-        let response = request
-            .issuer_provider_id()
-            .and_then(|id| self.0.get(id))
-            .ok_or(CrlSignerIpcError::Responder("issuer_missing"))?;
-        if request.snapshot_sha256() != response.signer_result().snapshot_sha256() {
-            return Err(CrlSignerIpcError::Responder("snapshot_mismatch"));
-        }
-        Ok(response.clone())
-    }
-}
-
-async fn response(
-    pool: &sqlx::PgPool,
-    ca: &CaFixture,
-    domain: &str,
-    provider: &str,
-    name: &str,
-) -> Result<CrlSignerIpcResponse> {
-    let snapshot = prepare_issuer_crl_snapshot(pool, domain, provider).await?;
-    let crl = ca.crl(name)?;
-    let issuer = ca.bytes(&format!("{name}.der"))?;
-    let root = ca.bytes("root.der")?;
-    let artifact = verify_private_ca_crl_artifact_with_issuer(&crl, &issuer, &snapshot)?;
-    let result = CrlSignerResult::new(
-        artifact.artifact_sha256(),
-        artifact.snapshot_sha256(),
-        &hex::encode(Sha256::digest(&issuer)),
-        artifact.snapshot_entry_count(),
-        artifact.metadata().clone(),
-    )?;
-    Ok(CrlSignerIpcResponse::new_with_root(
-        crl, issuer, root, result,
-    )?)
-}
+#[path = "support/private_ca_crl_publication_signer.rs"]
+mod crl_signer;
+use crl_signer::{response, Responder};
 
 struct WorkerProcess(Child);
 
