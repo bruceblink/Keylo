@@ -2,7 +2,7 @@
 
 use super::{
     business::{self, BusinessFixture, PLATFORM_ADMIN},
-    business_mfa, certificates, http,
+    business_mfa, certificates, dual_sign_in, http,
     support::*,
 };
 use anyhow::{ensure, Context, Result};
@@ -411,6 +411,134 @@ async fn concurrent(f: &BusinessFixture) -> Result<()> {
     Ok(())
 }
 
+/// Check both audit identities and the receipt for a dual-role administrator.
+async fn dual_audit(f: &BusinessFixture, id: &str, operation: &str, user: &str) -> Result<()> {
+    let mut tx = global(&f.org.admin).await?;
+    let actor: String = sqlx::query_scalar(
+        "SELECT actor_id FROM console_platform_audit_events
+         WHERE operation_id = $1 AND action = 'certificate.revoke'
+           AND target_type = 'certificate' AND target_id = $2 AND scope_kind = 'platform'",
+    )
+    .bind(operation)
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    ensure!(actor == user, "platform audit lost human actor");
+    let receipt_actor: String = sqlx::query_scalar(
+        "SELECT actor_id FROM console_organization_operations
+         WHERE operation_id = $1 AND organization_id IS NULL AND tenant_id IS NULL AND status = 'completed'",
+    )
+    .bind(operation)
+    .fetch_one(&mut *tx)
+    .await?;
+    ensure!(receipt_actor == user, "receipt lost human actor");
+    let rows: Vec<(Option<String>, Option<String>, String)> = sqlx::query_as(
+        "SELECT actor, tenant_id, detail FROM audit_logs
+         WHERE event_type = 'private_ca.certificate.revoked'
+           AND detail::jsonb ->> 'certificate_id' = $1",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    ensure!(rows.len() == 1, "missing or duplicate system audit");
+    let (actor, tenant, detail) = &rows[0];
+    let detail: serde_json::Value = serde_json::from_str(detail)?;
+    ensure!(
+        actor.is_none()
+            && tenant.is_none()
+            && detail["certificate_id"] == id
+            && detail["operation_id"] == operation
+            && detail["revocation_id"].as_str().is_some()
+            && !detail.to_string().contains(REASON),
+        "system audit has incorrect scope, linkage or sensitive data"
+    );
+    let revocation_id: String =
+        sqlx::query_scalar("SELECT id FROM certificate_revocations WHERE certificate_id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    ensure!(
+        detail["revocation_id"] == revocation_id,
+        "incorrect revocation linkage"
+    );
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn dual_change(f: &BusinessFixture) -> Result<()> {
+    let target = certificates::seed(&f.org.admin, None, "dual-revoke.example.test").await?;
+    let initial = version(f, &target.id).await?;
+    let (browser, user, seed) = dual_sign_in::sign_in(f).await?;
+    let operation = key();
+    let proof = proof(
+        f,
+        (&browser, &user, &seed),
+        &target.id,
+        &initial,
+        &operation,
+    )
+    .await?;
+    audit_trigger(&f.org.admin, true).await?;
+    http::expect(
+        &revoke(
+            f,
+            &browser,
+            &target.id,
+            REASON,
+            &initial,
+            &operation,
+            Some(&proof),
+        )
+        .await?,
+        503,
+        Some("unavailable"),
+    )?;
+    ensure!(
+        version(f, &target.id).await? == initial
+            && stored_reason(&f.org.admin, &target.id).await?.is_none()
+            && count(&f.org.admin, &operation, false).await? == 0
+            && count(&f.org.admin, &operation, true).await? == 0,
+        "dual-role revocation did not roll back"
+    );
+    let mut tx = global(&f.org.admin).await?;
+    let system_events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE event_type = 'private_ca.certificate.revoked'
+         AND detail::jsonb ->> 'certificate_id' = $1",
+    )
+    .bind(&target.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    ensure!(system_events == 0, "system audit survived rollback");
+    tx.commit().await?;
+    audit_trigger(&f.org.admin, false).await?;
+    let success = revoke(
+        f,
+        &browser,
+        &target.id,
+        REASON,
+        &initial,
+        &operation,
+        Some(&proof),
+    )
+    .await?;
+    http::expect(&success, 200, None)?;
+    ensure!(
+        success.body["status"] == "revoked" && !success.body.to_string().contains(REASON),
+        "incorrect dual-role response"
+    );
+    let replay = revoke(f, &browser, &target.id, REASON, &initial, &operation, None).await?;
+    http::expect(&replay, 200, None)?;
+    ensure!(
+        success.body == replay.body && etag(&success)? == etag(&replay)?,
+        "replay changed result"
+    );
+    ensure!(
+        stored_reason(&f.org.admin, &target.id).await?.as_deref() == Some(REASON),
+        "reason not stored"
+    );
+    dual_audit(f, &target.id, &operation, &user).await
+}
+
 pub(crate) async fn check(f: &BusinessFixture) -> Result<()> {
     let target = certificates::seed(&f.org.admin, None, "revoke.example.test").await?;
     let org = certificates::seed(
@@ -423,5 +551,6 @@ pub(crate) async fn check(f: &BusinessFixture) -> Result<()> {
     check_access(f, &target.id, &org.id, &initial).await?;
     check_change(f, &target.id, &org.id, &initial).await?;
     concurrent(f).await?;
+    dual_change(f).await?;
     migration(&f.org.admin).await
 }

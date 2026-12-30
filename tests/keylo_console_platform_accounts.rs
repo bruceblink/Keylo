@@ -12,6 +12,8 @@ mod cases;
 mod config;
 #[path = "support/keylo_console_database.rs"]
 mod database;
+#[path = "support/keylo_console_dual_sign_in.rs"]
+mod dual_sign_in;
 #[path = "support/keylo_console_org_fixture.rs"]
 mod fixture;
 #[path = "support/keylo_console_org_http.rs"]

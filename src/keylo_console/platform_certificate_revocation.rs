@@ -132,8 +132,13 @@ async fn decide(
         StepUpDecision::Forbidden => return Ok(Decision::Forbidden),
         StepUpDecision::Unavailable => return Ok(Decision::Unavailable),
     }
-    let updated =
-        store::revoke(&mut access.tx, input.id, &input.input.reason, ctx.actor_id).await?;
+    let updated = store::revoke(
+        &mut access.tx,
+        input.id,
+        &input.input.reason,
+        ctx.operation_id,
+    )
+    .await?;
     let response = StoredResponse {
         status: 200,
         etag: Some(updated.etag()),

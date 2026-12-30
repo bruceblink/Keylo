@@ -313,6 +313,10 @@ UTC 到期时间、告警分类及最新续期和恢复任务状态。没有对�
 
 成功返回七个公开字段和新强 `ETag`。撤销原因仅写入不可变的撤销记录，不进入日志、审计或回执。
 撤销记录、证书状态、原身份与信任审计、平台审计和回执在同一事务提交，失败时全部回滚。
+平台审计和回执记录实际操作人。Console 写入的原身份与信任审计事件
+`private_ca.certificate.revoked` 使用全局系统范围，`audit_logs.actor` 和 `tenant_id` 为空。
+该事件的 `detail` 保存 `certificate_id`、`revocation_id` 和 `operation_id`。
+使用 `operation_id` 可查找记录实际操作人的平台审计。旧管理 API 的审计写入方式保持不变。
 撤销记录供现有 CRL 流程读取。CRL 发布由独立流程处理。平台工作台按证书读取权限显示本人操作，
 平台看板将 `certificate.revoke` 归入 `certificates`。组织工作台和看板不显示此动作。
 

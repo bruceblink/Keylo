@@ -12,6 +12,8 @@ mod config;
 mod database;
 #[path = "support/keylo_console_renewal_recovery_dual_actor.rs"]
 mod dual_actor;
+#[path = "support/keylo_console_dual_sign_in.rs"]
+mod dual_sign_in;
 #[path = "support/keylo_console_org_fixture.rs"]
 mod fixture;
 #[path = "support/keylo_console_org_http.rs"]

@@ -62,21 +62,23 @@ pub(super) async fn get(
         .await
 }
 
-/// The caller holds the platform certificate lock. No reason enters either audit.
+/// The caller holds the platform certificate lock. The system audit links to the
+/// platform operation, which records the human actor. No reason enters either audit.
 pub(super) async fn revoke(
     tx: &mut Transaction<'_, Postgres>,
     id: &str,
     reason: &str,
-    actor: &str,
+    operation_id: &str,
 ) -> Result<CertificateVersion> {
     let revocation = private_ca_revocation::revoke_certificate_in_transaction(tx, id, reason)
         .await?
         .ok_or_else(|| anyhow!("certificate disappeared during revocation"))?;
-    let detail = json!({"certificate_id":id,"revocation_id":revocation.id}).to_string();
-    sqlx::query("INSERT INTO audit_logs (id, event_type, actor, detail) VALUES ($1, $2, $3, $4)")
+    let detail =
+        json!({"certificate_id":id,"revocation_id":revocation.id,"operation_id":operation_id})
+            .to_string();
+    sqlx::query("INSERT INTO audit_logs (id, event_type, detail) VALUES ($1, $2, $3)")
         .bind(Uuid::new_v4().to_string())
         .bind("private_ca.certificate.revoked")
-        .bind(actor)
         .bind(detail)
         .execute(&mut **tx)
         .await?;
