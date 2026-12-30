@@ -1,21 +1,40 @@
 use super::*;
 
-pub(crate) async fn revoked_snapshot(
+pub(crate) async fn process_fixture(
     pool: &PgPool,
-) -> Result<keylo::models::CertificateRevocationListSnapshot> {
+) -> Result<(
+    keylo::models::CertificateRevocationListSnapshot,
+    CrlSignerIpcResponse,
+)> {
+    let ca = ca_fixture::CaFixture::new()?;
+    let leaf = ca.bytes("leaf.der")?;
+    let (_, certificate) =
+        x509_parser::parse_x509_certificate(&leaf).context("test leaf certificate must parse")?;
     let suffix = Uuid::new_v4().simple().to_string();
     let (domain_id, profile_id, provider_id) = ca_context(pool, &suffix).await?;
-    let certificate = issue(pool, &domain_id, &profile_id, &provider_id, &suffix).await?;
+    let issued = issue(
+        pool,
+        &domain_id,
+        &profile_id,
+        &provider_id,
+        &suffix,
+        &certificate.raw_serial_as_string(),
+        &hex::encode(Sha256::digest(&leaf)),
+    )
+    .await?;
     db::revoke_certificate(
         pool,
         keylo::models::RevokeCertificateParams {
-            certificate_id: &certificate.id,
+            certificate_id: &issued.id,
             reason: "keyCompromise",
         },
     )
     .await?
     .context("CRL process acceptance certificate must be revoked")?;
-    db::list_certificate_revocation_list_snapshot(pool, &domain_id).await
+    let snapshot = db::list_certificate_revocation_list_snapshot(pool, &domain_id).await?;
+    ca.openssl(&["ca", "-config", "a.cnf", "-revoke", "leaf.pem", "-batch"])?;
+    let response = signer_response(&snapshot, ca.crl("a")?, ca.bytes("a.der")?)?;
+    Ok((snapshot, response))
 }
 
 #[cfg(unix)]
@@ -82,6 +101,8 @@ async fn issue(
     profile_id: &str,
     provider_id: &str,
     suffix: &str,
+    serial: &str,
+    certificate_sha256: &str,
 ) -> Result<keylo::models::IssuedCertificate> {
     let subject = format!("spiffe://{suffix}.test/workload/crl-worker");
     let enrollment = db::create_enrollment(
@@ -104,15 +125,13 @@ async fn issue(
         },
     )
     .await?;
-    let as_of = chrono::NaiveDateTime::parse_from_str("2026-12-25T17:30:00", "%Y-%m-%dT%H:%M:%S")?;
+    let as_of = chrono::Utc::now().naive_utc();
     db::record_issued_certificate(
         pool,
         RecordCertificateParams {
             order_id: &order.id,
-            serial_number: "01",
-            certificate_sha256: &hex::encode(Sha256::digest(
-                format!("crl-process-certificate-{suffix}").as_bytes(),
-            )),
+            serial_number: serial,
+            certificate_sha256,
             subject: &subject,
             not_before: as_of - ChronoDuration::hours(1),
             not_after: as_of + ChronoDuration::hours(1),

@@ -5,6 +5,7 @@ pub(crate) async fn verify_competing_processes(
     pool: &PgPool,
     database_url: &str,
     snapshot: &keylo::models::CertificateRevocationListSnapshot,
+    response: &CrlSignerIpcResponse,
 ) -> Result<()> {
     let task = db::enqueue_scheduler_task(
         pool,
@@ -25,7 +26,7 @@ pub(crate) async fn verify_competing_processes(
     let request_count = Arc::new(AtomicUsize::new(0));
     let listener = Arc::new(bind_private_socket(&socket)?);
     let responder = Arc::new(CountingDelayedResponder {
-        response: signer_response(snapshot)?,
+        response: response.clone(),
         entered: Arc::clone(&entered),
         request_count: Arc::clone(&request_count),
     });
@@ -33,9 +34,9 @@ pub(crate) async fn verify_competing_processes(
     let server = tokio::spawn(async move { serve_one(&server_listener, responder).await });
     let first_id = format!("crl-worker-compete-a-{}", Uuid::new_v4().simple());
     let second_id = format!("crl-worker-compete-b-{}", Uuid::new_v4().simple());
-    let mut first = spawn_worker(database_url, &socket, current_uid(), &first_id, 5, 10)?;
+    let mut first = spawn_worker(database_url, &socket, current_uid(), &first_id, 5, 10, 1)?;
     wait_until_signer_request(&entered, &mut first).await?;
-    let mut second = spawn_worker(database_url, &socket, current_uid(), &second_id, 5, 10)?;
+    let mut second = spawn_worker(database_url, &socket, current_uid(), &second_id, 5, 10, 1)?;
     ensure!(
         TcpListener::bind(("127.0.0.1", second.server_port)).is_ok(),
         "second worker-only command must not bind an HTTP port"

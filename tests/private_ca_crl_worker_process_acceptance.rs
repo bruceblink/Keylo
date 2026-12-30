@@ -1,6 +1,9 @@
 //! Real process acceptance for the explicit private CA CRL worker command.
 
 #[cfg(unix)]
+#[path = "support/private_ca_crl_publication_ca.rs"]
+mod ca_fixture;
+#[cfg(unix)]
 #[path = "support/private_ca_crl_worker_process_competition.rs"]
 mod competition;
 #[cfg(unix)]
@@ -45,7 +48,7 @@ use keylo::{
 #[cfg(unix)]
 use serde_json::Value;
 #[cfg(unix)]
-use setup::revoked_snapshot;
+use setup::process_fixture;
 #[cfg(unix)]
 use sha2::{Digest, Sha256};
 #[cfg(unix)]
@@ -64,11 +67,6 @@ use std::{
 };
 #[cfg(unix)]
 use uuid::Uuid;
-
-#[cfg(unix)]
-const SIGNED_CRL_DER: &[u8] = include_bytes!("fixtures/private_ca_crl_signed.der");
-#[cfg(unix)]
-const SIGNED_CRL_ISSUER_DER: &[u8] = include_bytes!("fixtures/private_ca_crl_issuer.der");
 
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -142,13 +140,13 @@ fn verify_worker_command_is_default_off() -> Result<()> {
 #[cfg(unix)]
 async fn run_process_acceptance(database_url: &str, pool: &PgPool) -> Result<()> {
     db::run_migrations(pool).await?;
-    let snapshot = revoked_snapshot(pool).await?;
+    let (snapshot, response) = process_fixture(pool).await?;
     let refresh =
         enqueue_private_ca_crl_refresh_task(pool, &snapshot, "crl-process-acceptance").await?;
     let unrelated = enqueue_unrelated_task(pool).await?;
     let socket_directory = TestSocketDirectory::new()?;
     let socket = socket_directory.socket_path();
-    let first_response = signer_response(&snapshot)?;
+    let first_response = response.clone();
     let entered = Arc::new(AtomicBool::new(false));
     let listener = Arc::new(bind_private_socket(&socket)?);
     let responder = Arc::new(DelayedResponder {
@@ -158,7 +156,7 @@ async fn run_process_acceptance(database_url: &str, pool: &PgPool) -> Result<()>
     let server_listener = Arc::clone(&listener);
     let first_server = tokio::spawn(async move { serve_one(&server_listener, responder).await });
     let worker_id = format!("crl-worker-process-a-{}", Uuid::new_v4().simple());
-    let mut first_worker = spawn_worker(database_url, &socket, current_uid(), &worker_id, 1, 1)?;
+    let mut first_worker = spawn_worker(database_url, &socket, current_uid(), &worker_id, 1, 1, 1)?;
 
     wait_until_signer_request(&entered, &mut first_worker).await?;
     ensure!(
@@ -194,7 +192,7 @@ async fn run_process_acceptance(database_url: &str, pool: &PgPool) -> Result<()>
     let second_socket_directory = TestSocketDirectory::new()?;
     let second_socket = second_socket_directory.socket_path();
     let second_listener = Arc::new(bind_private_socket(&second_socket)?);
-    let second_responder = Arc::new(StaticResponder(signer_response(&snapshot)?));
+    let second_responder = Arc::new(StaticResponder(response.clone()));
     let second_server_listener = Arc::clone(&second_listener);
     let second_server =
         tokio::spawn(async move { serve_one(&second_server_listener, second_responder).await });
@@ -206,6 +204,7 @@ async fn run_process_acceptance(database_url: &str, pool: &PgPool) -> Result<()>
         &second_worker_id,
         1,
         5,
+        1,
     )?;
     wait_for_task_state(pool, &refresh.task.id, "succeeded", 2, &mut second_worker).await?;
     let second_exit = stop_worker_process(&mut second_worker).await?;
@@ -237,7 +236,7 @@ async fn run_process_acceptance(database_url: &str, pool: &PgPool) -> Result<()>
         unrelated_state.0 == "queued" && unrelated_state.1 == 0,
         "CRL worker must leave other task types untouched"
     );
-    competition::verify_competing_processes(pool, database_url, &snapshot).await?;
+    competition::verify_competing_processes(pool, database_url, &snapshot, &response).await?;
     Ok(())
 }
 
@@ -352,6 +351,7 @@ fn spawn_worker(
     worker_id: &str,
     shutdown_grace_seconds: u64,
     lease_seconds: u64,
+    poll_interval_seconds: u64,
 ) -> Result<WorkerProcess> {
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let server_port = listener.local_addr()?.port();
@@ -373,7 +373,10 @@ fn spawn_worker(
         .env("KEYLO_PRIVATE_CA_CRL_SIGNER_SOCKET", signer_socket)
         .env("KEYLO_PRIVATE_CA_CRL_SIGNER_UID", signer_uid.to_string())
         .env("KEYLO_PRIVATE_CA_CRL_WORKER_ID", worker_id)
-        .env("KEYLO_PRIVATE_CA_CRL_WORKER_POLL_INTERVAL_SECONDS", "1")
+        .env(
+            "KEYLO_PRIVATE_CA_CRL_WORKER_POLL_INTERVAL_SECONDS",
+            poll_interval_seconds.to_string(),
+        )
         .env(
             "KEYLO_PRIVATE_CA_CRL_WORKER_LEASE_SECONDS",
             lease_seconds.to_string(),
@@ -433,24 +436,18 @@ impl CrlSignerIpcResponder for StaticResponder {
 #[cfg(unix)]
 fn signer_response(
     snapshot: &keylo::models::CertificateRevocationListSnapshot,
+    crl: Vec<u8>,
+    issuer: Vec<u8>,
 ) -> Result<CrlSignerIpcResponse> {
-    let artifact = verify_private_ca_crl_artifact_with_issuer(
-        SIGNED_CRL_DER,
-        SIGNED_CRL_ISSUER_DER,
-        snapshot,
-    )?;
+    let artifact = verify_private_ca_crl_artifact_with_issuer(&crl, &issuer, snapshot)?;
     let result = CrlSignerResult::new(
         artifact.artifact_sha256(),
         artifact.snapshot_sha256(),
-        &hex::encode(Sha256::digest(SIGNED_CRL_ISSUER_DER)),
+        &hex::encode(Sha256::digest(&issuer)),
         artifact.snapshot_entry_count(),
         artifact.metadata().clone(),
     )?;
-    Ok(CrlSignerIpcResponse::new(
-        SIGNED_CRL_DER.to_vec(),
-        SIGNED_CRL_ISSUER_DER.to_vec(),
-        result,
-    )?)
+    Ok(CrlSignerIpcResponse::new(crl, issuer, result)?)
 }
 
 #[cfg(unix)]

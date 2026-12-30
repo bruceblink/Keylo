@@ -2,7 +2,7 @@ use super::*;
 
 pub(crate) async fn verify_processing_timeout(database_url: &str, pool: &PgPool) -> Result<()> {
     db::run_migrations(pool).await?;
-    let snapshot = revoked_snapshot(pool).await?;
+    let (snapshot, response) = process_fixture(pool).await?;
     let task =
         enqueue_private_ca_crl_refresh_task(pool, &snapshot, "crl-timeout-acceptance").await?;
     let original_timeout: i32 = sqlx::query_scalar(
@@ -18,7 +18,7 @@ pub(crate) async fn verify_processing_timeout(database_url: &str, pool: &PgPool)
     let listener = Arc::new(bind_private_socket(&socket)?);
     let entered = Arc::new(AtomicBool::new(false));
     let responder = Arc::new(DelayedResponder {
-        response: signer_response(&snapshot)?,
+        response: response.clone(),
         entered: Arc::clone(&entered),
     });
     let server_listener = Arc::clone(&listener);
@@ -30,6 +30,7 @@ pub(crate) async fn verify_processing_timeout(database_url: &str, pool: &PgPool)
         "timeout-worker",
         5,
         10,
+        3_600,
     )?;
     wait_until_signer_request(&entered, &mut worker).await?;
     wait_for_task_state(pool, &task.task.id, "queued", 1, &mut worker).await?;
@@ -52,19 +53,19 @@ pub(crate) async fn verify_processing_timeout(database_url: &str, pool: &PgPool)
     socket_directory.close()?;
 
     set_timeout(pool, original_timeout).await?;
-    verify_recovery(database_url, pool, &task.task.id, &snapshot).await
+    verify_recovery(database_url, pool, &task.task.id, response).await
 }
 
 async fn verify_recovery(
     database_url: &str,
     pool: &PgPool,
     task_id: &str,
-    snapshot: &keylo::models::CertificateRevocationListSnapshot,
+    response: CrlSignerIpcResponse,
 ) -> Result<()> {
     let socket_directory = TestSocketDirectory::new()?;
     let socket = socket_directory.socket_path();
     let listener = Arc::new(bind_private_socket(&socket)?);
-    let responder = Arc::new(StaticResponder(signer_response(snapshot)?));
+    let responder = Arc::new(StaticResponder(response));
     let server_listener = Arc::clone(&listener);
     let server = tokio::spawn(async move { serve_one(&server_listener, responder).await });
     let mut worker = spawn_worker(
@@ -74,6 +75,7 @@ async fn verify_recovery(
         "timeout-recovery",
         5,
         10,
+        1,
     )?;
     wait_for_task_state(pool, task_id, "succeeded", 2, &mut worker).await?;
     ensure!(stop_worker_process(&mut worker).await?.success());
