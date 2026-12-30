@@ -19,7 +19,8 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
 - 08.4 自定义角色权限变更审计和 08.5 平台证书续期只读告警已完成本机验收。
   首次安装凭据限制账号创建。部署端启用 `MFA_REQUIRE_FOR_ADMINS=true` 时，
   须验证 TOTP 才能完成平台安装。TOTP 自身优化和云部署暂缓。
-  08.6 平台证书续期恢复入口已完成本机验收。不启动 K11。版本号在验收和发布范围确定后再决定。
+  08.6 平台证书续期恢复入口和 08.7 平台证书撤销审计修复已完成本机验收。
+  不启动 K11。版本号在验收和发布范围确定后再决定。
 
 ### 3.0.x 收尾
 
@@ -375,6 +376,31 @@ Console 提交 [`f09409ed66609a29f44422c2df77b8c4f6378b74`](https://github.com/b
   两个隔离 Docker 项目的容器、网络、卷和四个镜像均已清理并核对。
 - 未等待或读取 GitHub CI。云部署和发行尚未执行。
 
+### 08.7 平台证书撤销审计修复
+
+本机验收通过。08.5 的真实联调发现，具有平台权限和组织成员身份的管理员撤销平台证书时，
+原身份与信任审计写入触发租户范围检查，接口返回 503。现已修复该撤销路径。
+本项未新增迁移。保留现有事务、TOTP、权限检查和 OpenAPI。
+
+- 平台撤销的身份信任审计写入全局系统事件，保留证书 ID、撤销记录 ID 和新增 `operation_id`。
+  平台产品审计与操作回执保留真人身份和操作关联。撤销原因仅保留在撤销记录中。
+- 修改前，受限 PostgreSQL 17.12 角色的真实专项返回 503。Linux ARM64 双镜像的 SaaS
+  双身份账号在有效 TOTP 后执行撤销也返回 503。合成证书仍为 `issued`，未留下撤销或平台审计。
+- 修复后 Rust 1.101.0 格式、全目标检查、严格 Clippy 和构建通过。2 项单测、105 项规格、
+  9 项 PostgreSQL 专项通过。专项包含平台证书目录、撤销和策略目录 3 项，续期恢复 2 项，
+  CRL 3 项及全局审计读取 1 项。本项未执行全量工作区测试。
+- 同源真实 Playwright 撤销用例 1/1 通过。验证 HTTP 200、320px 布局、双身份登录和 TOTP，
+  并核对审计与回执。回退至 Keylo `f191ca0526c09d72f4625f559b02c8bb26f50dc9` 和配对
+  Console 后，旧版浏览器读取已撤销证书返回 200。151 条迁移不变，撤销、审计和回执核对一致。
+  两个 Compose 项目和三个临时镜像已清理。Keylo 暂存 Gitleaks 检查通过。
+
+Keylo 实现提交为 [`f0ba3f631bc49d0baddb90fe7b7fc3dfaa93f10b`](https://github.com/bruceblink/Keylo/commit/f0ba3f631bc49d0baddb90fe7b7fc3dfaa93f10b)。
+Console 配对复验使用 [`f09409ed66609a29f44422c2df77b8c4f6378b74`](https://github.com/bruceblink/Keylo-console/commit/f09409ed66609a29f44422c2df77b8c4f6378b74)。
+Keylo main 已推送并核对。Console 配对 main 已核对。
+Console 源码和 OpenAPI `1.16.0` 保持不变。规格共 135 个操作，SHA-256 为
+`5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
+本轮不等待 CI，未执行云部署或发布。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -382,7 +408,7 @@ Console 提交 [`f09409ed66609a29f44422c2df77b8c4f6378b74`](https://github.com/b
   `operations_cases::renewal_alerts_and_recovery_require_human_permissions_and_a_claim`，
   1/1 通过，用时 2.13 秒。初评时 Console 尚无配对产品入口，可独立评估只读告警。
   08.6 续期恢复入口已通过本机验收。
-- 08.6 联调查明并修复了续期恢复的双身份审计问题。既有证书撤销仍待独立修复。
+- 08.6 联调查明并修复了续期恢复的双身份审计问题。既有证书撤销问题已由 08.7 修复。
   在预升级备份恢复的 08.5 环境中，Keylo `a21c4062`、Console `c2dc6236` 使用
   PostgreSQL 17.12 和 150 条迁移。SaaS 初始管理员同时具有平台权限和客户组织成员身份。
   SaaS 初始管理员通过 HTTP 登录并验证 TOTP。Keylo 使用受限 PostgreSQL 运行角色。
@@ -390,8 +416,9 @@ Console 提交 [`f09409ed66609a29f44422c2df77b8c4f6378b74`](https://github.com/b
   `PUT /api/v1/platform/certificates/{certificate_id}/revocation` 提交有权处理的合成证书。
   接口返回 503。PostgreSQL 报错 `audit write requires the verified Tenant context`。
   查询确认证书仍为 `issued`，未写入撤销记录或产品审计。
-- 下一步先修复平台证书撤销的双身份审计，再逐项核对同类平台审计。
-  保留现有权限检查和事务保护。使用受限 PostgreSQL 角色验证成功路径及拒绝、回滚行为。
+- 静态比对发现，信任域停用 `platform_trust_domain_store::disable` 和签发策略激活
+  `platform_profile_store::activate` 也将真人写入全局 `audit_logs`。下一项先使用受限
+  PostgreSQL 角色分别复现双身份行为，再决定修复范围。保留权限检查和事务保护。
 - MFA 与自助恢复暂不扩展。后续先核对现有凭据能力，再确定注册、恢复、撤销和账号锁定的验收范围。
   回退时保留可用的已验证认证方式。
 - 其它权限治理依赖应用权限和角色委派规则。验收越权拒绝、最后管理员保护与审计。
