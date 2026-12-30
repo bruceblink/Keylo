@@ -2,6 +2,7 @@
 use super::registry::{BrowserBoundary, BusinessBoundary, ProductMethod, ProductRoute};
 
 const RESOURCE_ROUTES: &[ProductRoute] = &[
+    ProductRoute { id: "listOrganizationApplications", path: "/api/v1/organizations/{organization_id}/applications", method: ProductMethod::Get, boundary: BrowserBoundary::Business(BusinessBoundary::OrganizationApplicationList) },
     ProductRoute { id: "getAnnouncementApprovalWorkflow", path: "/api/v1/organizations/{organization_id}/approval-workflows/announcement-publication", method: ProductMethod::Get, boundary: BrowserBoundary::Business(BusinessBoundary::AnnouncementApprovalWorkflowGet) },
     ProductRoute { id: "getAnnouncementArchiveApprovalWorkflow", path: "/api/v1/organizations/{organization_id}/approval-workflows/announcement-archival", method: ProductMethod::Get, boundary: BrowserBoundary::Business(BusinessBoundary::AnnouncementArchiveApprovalWorkflowGet) },
     ProductRoute { id: "replaceAnnouncementApprovalDraft", path: "/api/v1/organizations/{organization_id}/approval-workflows/announcement-publication/draft", method: ProductMethod::Put, boundary: BrowserBoundary::Business(BusinessBoundary::AnnouncementApprovalDraft) },

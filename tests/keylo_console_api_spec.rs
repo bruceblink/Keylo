@@ -199,6 +199,8 @@ mod workbench_contract;
 mod accounts_contract;
 #[path = "support/keylo_console_spec/accounts_status_contract.rs"]
 mod accounts_status_contract;
+#[path = "support/keylo_console_spec/application_contract.rs"]
+mod application_contract;
 #[path = "support/keylo_console_spec/certificate_revocation_contract.rs"]
 mod certificate_revocation_contract;
 #[path = "support/keylo_console_spec/dashboard_contract.rs"]
@@ -258,6 +260,7 @@ fn product_operations_have_one_route_and_explicit_access() {
         .chain(role_create_contract::OPERATIONS)
         .chain(role_edit_contract::OPERATIONS)
         .chain(department_contract::OPERATIONS)
+        .chain(application_contract::OPERATIONS)
         .chain(inbox_contract::OPERATIONS)
     {
         let operation = &spec["paths"][path][method];

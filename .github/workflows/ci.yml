@@ -227,6 +227,9 @@ jobs:
         cargo test --locked --test keylo_console_organization organization_reads_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-organization.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-organization.log"
+        cargo test --locked --test keylo_console_applications organization_applications_acceptance \
+          -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-applications.log"
+        grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-applications.log"
         cargo test --locked --test keylo_console_dictionaries platform_dashboard_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-platform-dashboard.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-platform-dashboard.log"
