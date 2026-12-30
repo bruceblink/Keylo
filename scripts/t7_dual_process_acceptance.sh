@@ -68,4 +68,7 @@ nc -z -w 2 127.0.0.1 "$T7_POSTGRES_PORT" ||
 log "Running the real two-process Keylo acceptance against the fresh database."
 cargo test --locked --test t7_dual_process_acceptance -- --ignored --nocapture --test-threads=1 ||
     die "The T7 dual-process acceptance failed."
+log "Running the real two-process Console installation and MFA acceptance."
+cargo test --locked --test keylo_console_installation_cluster -- --ignored --nocapture --test-threads=1 ||
+    die "The Console dual-process installation acceptance failed."
 log "Dual-process acceptance passed; removing the isolated container and volume."

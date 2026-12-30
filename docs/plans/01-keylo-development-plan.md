@@ -31,6 +31,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.23 已完成 Console 后续维护的本机验收，结果见该节。
   08.24 已完成当前双仓候选的四模式本机安装和跨集群逻辑恢复验收，结果见该节。
   08.25 已完成当前候选部署包的本机预演，结果见该节。
+  08.26 已完成双实例 Console 首装和 MFA 登录的本机验收，结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1314,6 +1315,44 @@ Cosign 3.1.7 按各自 Release 工作流的标签身份和 GitHub OIDC 签发方
 归档、工具环境及下载的历史附件均已删除。13 个已观测的回环端口已关闭，原有 Docker 服务仍在运行。
 未创建新标签或发布版本，未执行在线部署和 DNS 调整。完整 T7、跨主机部署、目标网络及
 生产恢复目标仍待验证。
+
+### 08.26 双实例 Console 首装验收
+
+本轮基线 Keylo 为 `4d3d794913cad81ba7edb95314e38e0f20821125`，
+Console 为 `b53126410715bda2ee6f3e4d112af3e62a794920`。两仓 `main` 与
+`origin/main` 均无分叉。验收代码候选树为 `f49364d21acdd1f8818be00b5b66550dc524658a`，
+仅新增 `tests/keylo_console_installation_cluster.rs`，并在
+`scripts/t7_dual_process_acceptance.sh` 接入该测试。产品代码、API 和 Console 均未修改。
+
+两个真实 Keylo 进程连接同一隔离 PostgreSQL，使用受限运行角色和相同的 JWT、MFA 配置。
+两个独立 HTTP 客户端提交不同合成用户名的有效安装请求。测试先持有安装锁，
+确认两个数据库连接均在等待同一事务级锁后释放。两个请求分别返回 201 和 409，
+两实例的 bootstrap 均显示安装完成。数据库中只有 1 条获胜用户、平台管理员绑定、
+已启用的 TOTP、安装审计和完成标记。
+
+获胜账号在另一实例提交密码后返回 202。绑定时使用的验证码返回 401，
+新的验证码返回 200，并取得预期的平台权限。测试通过真实 HTTP 验证该流程，
+本次未执行浏览器界面检查。沿用现有 TOTP 策略。
+
+本机使用 Rust 1.101.0、Docker Engine 29.10.1、Compose 5.8.1。
+`CARGO_NET_OFFLINE=true bash scripts/t7_dual_process_acceptance.sh` 退出 0。
+隔离 PostgreSQL 17.12 使用回环端口 `57636`。原双实例调度幂等和租户隔离用例
+1/1 通过，用时 6.60 秒。新增 `concurrent_console_installation_across_real_instances`
+1/1 通过，用时 4.72 秒。
+相同候选在新的 PostgreSQL 17.12 回环端口 `57741` 复验脚本，退出 0。
+原用例和新增用例各 1/1 通过，分别用时 7.62 秒和 3.24 秒。
+复查容器、卷和网络均无残留，端口已关闭。
+
+基线的 Console 安装、单实例平台安装与 TOTP、旧超级管理员并发启动专项各 1/1 通过。
+独立 PostgreSQL 17.12 使用回环端口 `57556`。测试结束后，临时数据库、角色、进程、
+容器、卷和网络均已清理，已观测的 PostgreSQL 回环端口均已关闭。
+
+`cargo fmt --all -- --check`、`cargo check --locked --offline --workspace --all-targets`、
+`cargo clippy --locked --offline --workspace --all-targets -- -D warnings`、
+`cargo build --locked --offline` 和
+`cargo test --locked --offline --test keylo_console_api_spec --quiet` 通过。
+规格检查 105/105 通过，`bash -n scripts/t7_dual_process_acceptance.sh` 通过。
+本次未等待 GitHub CI，未执行在线部署。跨主机和完整 T7 验收仍待完成。
 
 ### 后续评估顺序
 
