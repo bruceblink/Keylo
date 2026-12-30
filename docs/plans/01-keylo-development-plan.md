@@ -28,6 +28,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   `verify-full` 本机主备切换评估。08.19 已完成组织应用权限委派修复的本机验收。
   08.20 已完成常规平台证书续期结果的本机补验。08.21 组织应用摘要刷新权限修复已完成本机验收。
   08.22 已修复过期平台证书续期恢复准入，配对验收结果见该节。
+  08.23 已完成 Console 后续维护的本机验收，结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1125,6 +1126,51 @@ Console 的 `pnpm check:static`、`pnpm test` 和 `pnpm build` 通过。单测 6
 PostgreSQL 查询确认隔离数据库和额外角色均为 0。Docker 容器、卷、网络和私有目录已删除。
 回环端口 `50392`、`50469`、`50470` 和 `4173` 均已关闭。
 本轮本机配对验收通过，未等待 GitHub CI，不执行在线部署或正式发布。
+
+### 08.23 Console 后续维护验收
+
+本节清理 Console 未用目录项和内部导出，修正 Knip 命令和测试文档。
+变更不改变产品接口或权限。配对测试基线为 Keylo `0649c9efb846a8d02caa08a8e718489afa6c85c0`、
+Console `819989bb4bc04dc3bad45cb02e8e062010912c26`。Console CI 固定 Keylo 规格提交
+`0145a78c61017ba30076993deba7034adba53d8b`。OpenAPI `1.16.1` 的 SHA-256 为
+`b9c54345718d117ea93d0ce52e248395b92c8a82ae3ad0deb87eabdb7bd9df05`。
+
+本机使用 Node 24.22.2、pnpm 12.30.1 和 Knip 6.57.0。基线 Knip 退出码为 1，
+报告 42 个未引用的 catalog 项、4 个模块内部 schema 导出和 1 个外部 `java`。
+`java` 由 JDK 提供。候选删除 42 个 catalog 项，只移除 4 处 schema 的 `export`，
+保留 schema 定义及其使用代码。Knip 配置仅对 `admin` 下使用外部 JDK `java` 的情况生效。
+测试文档补充 JDK 21+ 和 Gitleaks 的要求。已有生成物的工作区中，候选 Knip 退出码为 0。
+干净归档首次直接运行 Knip 时，因 Paraglide 模块尚未生成而无法解析。候选将仓库
+`pnpm knip` 脚本改为先调用已有的 `@likanug-console/admin` 的 `i18n:compile`。
+
+工作区三个 `package.json` 的依赖声明、锁文件和剩余 catalog 版本及供应链配置与基线的
+逐字节或结构化比较通过。根 `package.json` 仅调整上述脚本。锁文件 SHA-256 为
+`230653cfd840c0ff209da41074b663637eb836cee16c53a342b23f27f6044d65`。
+Gitleaks 8.30.1 使用仓库已有忽略清单扫描 125 个历史提交，发现数为 0。
+工具通过任务临时 PATH 使用，未安装或修改全局配置。
+
+候选树为 `26df89b9d2e4967282377dff7885016d17b4b50a`。分别将基线提交和候选树通过
+`git archive` 解包到新目录，执行 `pnpm install --offline --frozen-lockfile --ignore-scripts`
+和 `pnpm build`。按产物路径比较 SHA-256，73/73 个产物字节一致。
+干净候选的 `pnpm knip --no-progress` 生成翻译模块后退出 0。`pnpm check:static`、
+`pnpm test --maxWorkers=3`（123 个文件，636 项）和 `pnpm test:dev-config`（5/5）通过。
+`node --test scripts/ci/select-checks.test.ts scripts/docker/nginx/validate-origin.test.mjs`
+通过 9/9。`python3 -B -m unittest discover -s scripts/ci -p 'test_*.py'` 通过 5/5。
+Keylo 只读规格测试 105/105 通过，配对 OpenAPI 文件摘要与本节一致。
+Gitleaks 8.30.1 通过任务 PATH 执行 `pnpm check:secrets`，暂存内容未发现泄漏。
+
+干净归档的后台无头组件测试通过。
+`pnpm --dir apps/admin exec vp test run --config vitest.browser.config.ts --maxWorkers=2`，
+33 个文件，164/164，用时 22.29 秒。后台无头端到端测试
+`KEYLO_E2E_STATIC_PREVIEW=1 PLAYWRIGHT_CHANNEL=chromium pnpm test:e2e` 221/221 通过，
+用时约 4.5 分钟。
+本次仅清理维护项，未启动真实 Keylo 或数据库。真实服务和 Spring 行为不在本次验收范围。
+
+Console 提交为 `b53126410715bda2ee6f3e4d112af3e62a794920`，已正常推送到 main。
+远端与本地一致，工作区干净，提交树与测试树一致。Vite 提交钩子的 lint、格式检查和
+Gitleaks 暂存扫描均通过。任务创建的基线、初次候选和最终候选归档目录及其依赖、
+构建与测试输出和临时 pnpm shim 均已删除，后台预览端口 `4173` 已关闭。
+测试使用独立预览服务。本机维护范围已验收，未等待 GitHub CI，未执行生产部署。
 
 ### 后续评估顺序
 
