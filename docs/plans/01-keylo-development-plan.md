@@ -23,7 +23,8 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.8 平台信任域和签发策略审计修复已完成本机验收。不启动 K11。
   08.9 最后一名组织管理员保护和 08.10 平台证书续期恢复与签发结果已完成本机验收。
   08.11 平台证书撤销与 CRL 发布、08.12 手动主备切换、08.13 受限角色切换均已完成
-  本机验收。08.14 只读数据库就绪检查修复、08.15 连续手动切换均已完成本机验收。
+  本机验收。08.14 只读数据库就绪检查修复、08.15 连续手动切换、08.16 自动切换本机评估
+  均已完成。跨主机部署和生产恢复目标仍待评估。
   版本号在验收和发布范围确定后再决定。
 
 ### 3.0.x 收尾
@@ -738,6 +739,64 @@ Console main 为 `7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`，已核对且源码
 工作区和归档测试的容器、卷、网络、临时克隆、文件与凭据均已清理，已核对测试端口关闭。
 本项不证明生产 RTO/RPO。云部署、发布和等待远端 CI 继续暂缓。
 
+### 08.16 PostgreSQL 自动切换本机评估
+
+本机评估完成。单台 macOS ARM64 主机上的隔离 Docker Compose 环境验证了主库停止后的
+自动提升、Keylo 写入恢复、旧主库作为备库重新加入，以及 etcd 失去多数节点时的只读保护。
+跨主机部署、网络分区和生产恢复目标仍需在目标环境验证。
+
+#### 候选与环境
+
+Keylo main 为 `9c8961fdd578820a5fd6ae87ef2c8096db22e9e4`，Console main 为
+`7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`。使用 Rust stable 1.101.0 执行
+`cargo build --locked --offline --bin keylo`。二进制 SHA-256 为
+`12ea8faf3d3003662249a2a2df61be90bf6a9c8f88b9ec9bc0ef8f788c8cd340`。
+数据库为 PostgreSQL 17.12 Debian Linux ARM64。编排使用 Patroni 5.0.0
+（psycopg 3.3.11）、三节点 etcd 3.5.21 和 HAProxy 3.2.3。
+HAProxy 使用固定回环地址 `127.0.0.1:56479`，Keylo HTTP 端口为 59299。
+Keylo 通过稳定的数据库连接地址访问代理。
+
+初始主库为 `pg2`，`pg3` 为流复制同步备库，`pg1` 为流复制异步备库。
+Patroni 启用严格同步，要求一台同步备库，设置 `synchronous_commit=on`、
+`ttl=20`、`loop_wait=5`、`retry_timeout=5`。数据库启用数据校验和与
+`wal_log_hints`，Patroni 配置 `use_pg_rewind=true`。HAProxy 每秒检查 Patroni
+`/primary`，连续失败两次后移除节点，成功一次后恢复。测试前修正代理的回环绑定和
+Patroni 5 的凭据环境变量名，再执行有效测试。拓扑参考 Patroni 的
+[复制模式](https://patroni.github.io/latest/replication_modes.html)、
+[REST API](https://patroni.github.io/latest/rest_api.html) 和
+[DCS 故障处理](https://patroni.github.io/latest/dcs_failsafe_mode.html)说明。
+
+#### 自动切换与数据核查
+
+- 使用隔离的合成凭据执行原生 `keylo provision-migrate`、`keylo init` 和
+  `keylo serve`。启动时不执行迁移。实际运行角色无超级用户、`BYPASSRLS` 或复制权限，
+  也无迁移账本写权限。故障前通过 Console HTTP 提交成功，保存 ETag 和请求 UUID。
+- 三个 etcd 端点均报告提案成功。停止 `etcd1` 后，`etcd2` 和 `etcd3`
+  的 `etcdctl endpoint health` 均通过。执行 `docker compose stop --timeout 0 pg2`，
+  主库退出码为 137。Patroni 自动选出 `pg3`，未发出手动提升命令。Keylo PID 保持为 63823。
+- 从停止命令开始计时，2.280 秒首次观察到就绪失败，16.566 秒首次检测到恢复，
+  16.765 秒确认新主库、HTTP 200 和数据库可写。采样记录 35 次 HTTP 503 和一次传输失败。
+  时间仅代表本机此次测试。
+- 切换后核对 Keylo 实际运行角色。原会话 Cookie、CSRF、ETag、重放结果及回执和审计标识均保留。
+  重放后原操作仍只有一份回执和一条审计。新 PUT 成功，合计两份完成回执和两条成功审计。
+  切换前后 151 条有序迁移记录完全一致。已确认的抽样数据未发现丢失。
+- 执行 `docker compose start pg2` 后，命令返回 1.393 秒时确认旧主库已从 `pg3`
+  接收流复制，处于只读状态，且两份回执均存在。
+
+#### etcd 多数节点丢失与恢复
+
+随后停止第二个 etcd 节点。`etcd3` 无法提交健康检查提案，三个 PostgreSQL 节点均观察为只读。
+代理健康检查收敛前，有一次 `SELECT 1` 成功返回。后续探测确认代理拒绝新的
+SQL 连接，`psql` 退出码为 2。此项仅检查数据库连接和只读状态，未测试写入请求或应用 HTTP 503。
+
+保持 `etcd1` 停止，启动 `etcd2` 恢复两个投票节点。启动命令返回 1.826 秒后确认仅 `pg3`
+可写，另两台为备库。通过代理查询核对两份回执和 151 条迁移记录。
+测试结束后已删除隔离 Compose 的卷、网络、容器、自建本地镜像和临时凭据，并核对两个 TCP 端口关闭。
+本项未修改 Keylo 运行时代码、OpenAPI、交付配置或依赖。未执行云部署，未等待远端 CI。
+生产 RTO/RPO 仍需在目标环境分别验收。
+`cargo test --locked --offline --test keylo_console_api_spec --quiet` 通过 105/105。
+OpenAPI SHA-256 为 `5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -766,8 +825,8 @@ Console main 为 `7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`，已核对且源码
   失败时保留可用证书和失败记录，禁止重新启用已撤销证书。
 - 08.12 已完成本机手动主备切换和管理台操作补验。08.13 已补验切换期间的受限运行角色。
   08.14 已修复只读备库的就绪检查。08.15 已完成本机备库重建与连续手动切换补验。
-  HA 仍需明确部署拓扑与恢复目标，评估跨主机部署和自动切换，在目标环境核对受限角色与
-  生产 RTO/RPO。
+  08.16 已完成本机自动切换和 etcd 多数节点恢复评估。后续须明确跨主机部署拓扑与恢复目标，
+  在目标环境核对受限角色、网络故障处理与生产 RTO/RPO。
   验收使用隔离环境。无法验证时保留为未完成项，不调整生产部署。
 
 ## 1. 目标与职责
