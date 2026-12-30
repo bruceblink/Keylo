@@ -4,21 +4,24 @@
 外部 PostgreSQL 使用独立 CLI 流程。快速模板用于本机安装，自动生成并保存密钥，
 服务以只读方式读取密钥。运行时通过
 `SECURITY_STATE_NAMESPACE` 隔离安全状态，默认值为 `keylo`。机器撤销事件在
-PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调整的本地验证和发布状态
-须按当前候选单独记录。已发布的 v3.0.0 镜像保持原有行为。
+PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版本的验证和发布状态
+须按对应提交单独记录。已发布的 v3.0.0 镜像保持原有行为。
 
 ## 当前基线与执行顺序
 
-- 已发布的 Keylo `v3.0.0` 对应 `17b2c82a`，Console `v1.0.0` 对应 `b50b3b5`。
-  当前 PostgreSQL-only 源码调整与这两个标签分开记录。其验证须绑定实际候选提交。
-- Fly.io、Cloudflare、Neon 在线部署验收暂缓。当前不部署，不修改
-  `keylo.likanug.top` 的 DNS。在线验收不阻塞本机开发。本文后续章节保留各历史阶段
-  的计划和证据，其中“待发布”“当前”等表述仅适用于当时的候选。
+- 已发布的 Keylo `v3.0.1` 对应 `601d289c389d52c79fbbd14a3ca53e75d5156002`。
+  PostgreSQL-only 版本需要全新安装。Keylo `v3.0.0` 和 Console `v1.0.0`
+  保留各自的发布记录。Console `v1.0.0` 对应 `b50b3b5`，配对 Keylo `v3.0.0`。
+- 08.43 记录 Fly.io、Cloudflare 和 Neon 的在线部署检查及 Keylo 发布结果。
+  首位管理员尚未在在线环境完成安装。下一步准备 Console `1.0.1` 候选，
+  在隔离环境用已发布的 Keylo 镜像验收同源首装和双因素登录，再核对线上同源入口。
+  线上管理员使用自己的验证器完成绑定后，才能验收真实账号登录。
+  本文历史章节的“待发布”“暂缓”等表述适用于当时的候选。
 - 08.1 组织应用只读目录、08.1.1 至 08.1.5 安装流程、08.2 组织应用生命周期和
   08.3 OIDC 客户端接入已完成本机验收。首装 MFA 配置修正已单独验收。
 - 08.4 自定义角色权限变更审计和 08.5 平台证书续期只读告警已完成本机验收。
   首次安装凭据限制账号创建。部署端启用 `MFA_REQUIRE_FOR_ADMINS=true` 时，
-  须验证 TOTP 才能完成平台安装。TOTP 自身优化和云部署暂缓。
+  须验证 TOTP 才能完成平台安装。TOTP 自身优化仍暂缓。
   08.6 平台证书续期恢复入口和 08.7 平台证书撤销审计修复已完成本机验收。
   08.8 平台信任域和签发策略审计修复已完成本机验收。不启动 K11。
   08.9 最后一名组织管理员保护和 08.10 平台证书续期恢复与签发结果已完成本机验收。
@@ -48,10 +51,11 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.40 四模式 PostgreSQL 停服与恢复验收见该节。
   08.41 首个管理员双因素登录会话边界的本机验收见该节。
   08.42 首个管理员双因素认证的跨集群备份恢复见该节。
+  08.43 Keylo `v3.0.1` 在线部署检查和正式发布见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
-  本次发布候选为 `v3.0.1`。移除 Redis 和旧版状态迁移支持，需要全新安装。
-  Console 配对源码为 `b53126410715bda2ee6f3e4d112af3e62a794920`，独立发行版本另行准备。
-  发布结果以对应 Tag、镜像签名和 GitHub Release 的实际核验为准。
+  Keylo `v3.0.1` 移除 Redis 和旧版状态迁移支持。当前 Console 主线源码为
+  `b53126410715bda2ee6f3e4d112af3e62a794920`，配对 OpenAPI `1.16.1`。
+  Console `1.0.1` 候选的验证和发行状态须单独记录。
 
 ### 3.0.x 收尾
 
@@ -1985,6 +1989,39 @@ Rust 格式、工作区全目标检查、严格 Clippy、构建、Bash 语法和
 
 本项使用合成认证器和单机独立集群。原认证器可用时的数据库恢复已验证。
 丢失手机后的账号恢复、跨主机部署和生产恢复目标仍需分别验收。未等待 GitHub CI。
+
+### 08.43 Keylo v3.0.1 在线部署与发布验收
+
+Keylo 提交 `601d289c389d52c79fbbd14a3ca53e75d5156002` 对应正式标签 `v3.0.1`。
+[PR #115](https://github.com/bruceblink/Keylo/pull/115) 合并后，
+[main CI](https://github.com/bruceblink/Keylo/actions/runs/52786572973) 的四项任务和
+离线接口检查均通过。本机 macOS ARM64 使用 Rust 1.101.0 完成格式检查、严格 Clippy、
+构建和 105 项 API 测试。
+
+[Fly 部署验收](https://github.com/bruceblink/Keylo/actions/runs/52789773920) 第一次运行成功。
+Fly 应用 `keylo` 在新加坡运行一台机器，源站仅分配公网 IPv6。域名证书有效，
+`keylo.likanug.top` 通过 Cloudflare HTTPS 代理访问。镜像索引摘要为
+`sha256:5c578d76770702c4c62be7a04b61dbc3ae315f6abb395deb9bd6729e250655b7`，
+Linux AMD64 运行清单摘要为
+`sha256:0a58400f58e3b1af37c4ce52b0b36cd6db6c3c106a9f230fd722452c68a6f2ab`。
+
+Neon PostgreSQL 17 已完成 152 条迁移。运行角色无法更新迁移账本，用户和会话均为 0。
+公网 `/healthz` 返回 200。`/readyz` 返回 503 和 `setup_incomplete`，其中数据库检查为 `ok`。
+`/api/v1/bootstrap` 返回 200、`setup_required`，并要求管理员绑定 MFA。
+首位管理员须通过安装向导自行绑定验证器。完成后再核对 readiness 和真实双因素登录。
+
+[Release 工作流](https://github.com/bruceblink/Keylo/actions/runs/52791052491) 在部署验收成功后发布
+[v3.0.1](https://github.com/bruceblink/Keylo/releases/tag/v3.0.1)，Release ID 为 `504200797`。
+发布镜像摘要与 Fly 验收一致。GHCR 版本标签和 Cosign 签名身份已复核。
+下载的 6 个 Release 资产中，`SHA256SUMS` 的 5 项校验和及产物清单验证均通过。
+
+下一步准备 Console `1.0.1` 候选，核对配对 OpenAPI 和版本信息。
+使用已发布的 Keylo 镜像、隔离 PostgreSQL 和后台无头浏览器验收首装及 MFA 登录。
+候选通过后先检查 Cloudflare 同源路由方案。静态页面由 Console 提供，
+`/api/v1`、`/v1`、`/.well-known` 和健康检查路径原样转发至 Keylo。
+在获准的预览环境核对 TLS、Cookie 和 OIDC 路径后，再验收线上同源入口。
+在线真实账号的验证器绑定由管理员完成。
+跨主机部署和生产恢复目标仍需独立验收。本项未完成完整 T7，也不启动 K11。
 
 ### 后续评估顺序
 
