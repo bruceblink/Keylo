@@ -196,6 +196,31 @@ OpenAPI `1.13.0` 共 132 个操作，SHA-256 为
   及代理验证 9 项通过。公开客户端仅完成本地 API 和 Spring 单测验证。
 - 公开客户端真实浏览器、线上部署、远端 CI 和新发布均未验收。
 
+#### 08.3 公开客户端本机补验
+
+公开客户端真实浏览器补验通过。Linux ARM64 运行镜像从已提交归档构建。Keylo 为
+`b39c363b2c03a08041903ffb8fda4bd33c24e468`，Console 为
+`f09409ed66609a29f44422c2df77b8c4f6378b74`。Console 测试脚本提交为
+[`9be7bde33a11c31aca6f8ae64eb31a9c5d95c7c1`](https://github.com/bruceblink/Keylo-console/commit/9be7bde33a11c31aca6f8ae64eb31a9c5d95c7c1)。
+测试脚本已推送，远端 Console main 已核对。
+OpenAPI `1.16.0` 共 135 个操作，原始 SHA-256 为
+`5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
+
+- Compose 快速模板使用隔离 PostgreSQL 17.12，151 条迁移成功。检查确认 Keylo 使用受限
+  运行角色连接数据库。该角色无超级用户和 `BYPASSRLS` 权限。后台浏览器创建合成 SaaS 管理员和组织，
+  安装返回 201。本轮 OIDC 测试关闭 MFA，首装和 TOTP 产品行为不在本轮范围内。
+- API、Console 签发地址和 Spring 分别使用本机回环端口 52410、58410、58304。
+  Spring 使用 `OIDC_CLIENT_AUTH_METHOD=none`，未设置密钥环境变量。公开客户端注册和
+  普通读取均不返回密钥。两轮后数据库有 2 个公开客户端，密钥哈希为 0 条。另有
+  2 个机密客户端和 2 条密钥哈希。
+- `--project=real --grep 'real (public )?application OIDC integration'` 通过 2/2，
+  用时 12.3 秒。浏览器核对 S256、拒绝回调的 `access_denied` 且无授权码或会话，
+  以及成功回调的授权码、签发方和真实 Spring 会话。机密客户端轮次保留轮换验证。
+- JDK 25 执行 `bash ./gradlew --offline --rerun-tasks test bootJar`，4 项测试通过并重新生成 JAR。
+  Console 全量静态检查、OIDC 与同意页模拟测试 2/2、OIDC 单测 3/3、Keylo 规格专项
+  1/1 通过。Compose 容器、网络、卷、本地镜像标签及合成凭据均已清理。
+- 产品代码、数据库结构和 API 未变。本机验收未等待 GitHub CI。线上部署和发布未执行。
+
 ### 08.4 组织自定义角色权限变更审计
 
 依赖现有组织角色编辑和操作回执。只扩展 `role.replace` 的权限变更审计与 Console
@@ -458,8 +483,8 @@ Keylo 实现提交为 [`0c04f907cc129c1ddbc60f09ef80f94d3d80f4ac`](https://githu
   接口返回 503。PostgreSQL 报错 `audit write requires the verified Tenant context`。
   查询确认证书仍为 `issued`，未写入撤销记录或产品审计。
 - 静态比对发现的信任域停用和签发策略激活审计问题已由 08.8 完成本机验收。
-- 下一轮优先补验 08.3 公开 OIDC 客户端的真实浏览器流程。现有 Spring 示例支持
-  `OIDC_CLIENT_AUTH_METHOD=none`。已有真实用例只覆盖机密客户端，可在本机补验公开客户端。
+- 08.3 公开 OIDC 客户端的真实浏览器流程已通过本机补验。Spring 使用
+  `OIDC_CLIENT_AUTH_METHOD=none`，授权允许和拒绝均已验证。
 - MFA 与自助恢复暂不扩展。后续先核对现有凭据能力，再确定注册、恢复、撤销和账号锁定的验收范围。
   回退时保留可用的已验证认证方式。
 - 其它权限治理依赖应用权限和角色委派规则。验收越权拒绝、最后管理员保护与审计。
