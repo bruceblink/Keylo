@@ -49,13 +49,15 @@ pub(super) async fn get(
     let Some(certificate) = certificates::get(tx, certificate_id, lock).await? else {
         return Ok(RecoveryState::NotFound);
     };
-    if !matches!(certificate.entry.status.as_str(), "issued" | "expired") {
+    if certificate.entry.status != "issued" {
         return Ok(RecoveryState::Ineligible);
     }
     let valid: bool = sqlx::query_scalar(
-        "SELECT c.not_before <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+        "WITH observed_time AS (SELECT clock_timestamp() AT TIME ZONE 'UTC' AS value)
+         SELECT c.status = 'issued' AND c.not_before <= observed_time.value
+           AND c.not_after > observed_time.value
            AND NOT EXISTS (SELECT 1 FROM certificate_revocations r WHERE r.certificate_id = c.id)
-         FROM issued_certificates c WHERE c.id = $1",
+         FROM issued_certificates c CROSS JOIN observed_time WHERE c.id = $1",
     )
     .bind(certificate_id)
     .fetch_one(&mut **tx)

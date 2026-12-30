@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Keylo 产品管理 API",
-    "version": "1.16.0",
+    "version": "1.16.1",
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
   "x-status": "implemented",
@@ -1120,7 +1120,7 @@
         "operationId": "getPlatformCertificateRenewalRecovery", "summary": "读取平台证书续期恢复状态", "tags": ["平台证书"],
         "x-access-scope": "platform", "x-required-permission": "platform.private_ca.certificates.read", "x-additional-required-permissions": ["platform.private_ca.certificates.write"],
         "security": [{ "sessionCookie": [] }],
-        "description": "要求当前平台证书读写权限。仅对平台范围内已生效的 issued 或 expired 证书开放，且最新续期任务失败、原签发记录匹配、没有撤销记录或等待、执行、成功的恢复。无资格时返回 409。强 ETag 覆盖证书版本、任务和原签发绑定。",
+        "description": "要求当前平台证书读写权限。仅对平台范围内状态为 issued 且当前时间满足 not_before <= UTC now < not_after 的证书开放，且最新续期任务失败、原签发记录匹配、没有撤销记录或等待、执行、成功的恢复。已到期或无资格时返回 409。强 ETag 覆盖证书版本、任务和原签发绑定。",
         "responses": {
           "200": { "description": "当前证书可以恢复续期。", "headers": { "ETag": { "required": true, "schema": { "type": "string", "pattern": "^\"[0-9a-f]{64}\"$" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PlatformCertificateRenewalRecovery" }, "example": { "certificate_id": "certificate-1" } } } },
           "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" }, "404": { "$ref": "#/components/responses/NotFound" }, "409": { "$ref": "#/components/responses/PlatformCertificateRenewalRecoveryConflict" }, "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" } }
@@ -1129,7 +1129,7 @@
         "operationId": "queuePlatformCertificateRenewalRecovery", "summary": "提交平台证书续期恢复", "tags": ["平台证书"],
         "x-access-scope": "platform", "x-required-permission": "platform.private_ca.certificates.write", "x-additional-required-permissions": ["platform.private_ca.certificates.read"],
         "security": [{ "sessionCookie": [], "csrfToken": [] }],
-        "description": "要求平台证书读写权限和本人 TOTP。使用强 ETag、UUID 幂等键及绑定会话、目标、版本和操作的证明。仅查询原签发结果，不发起新签发。任务、审计、回执和证明消费在同一事务提交。相同请求重放原结果。状态不允许时返回 409，符合条件但版本变化时返回 412。结果未知时查询操作回执。",
+        "description": "要求平台证书读写权限和本人 TOTP。使用强 ETag、UUID 幂等键及绑定会话、目标、版本和操作的证明。仅允许当前有效且状态为 issued 的平台证书恢复。仅查询原签发结果，不发起新签发。任务、审计、回执和证明消费在同一事务提交。相同请求重放原结果。已到期或状态不允许时返回 409，并保存失败审计和回执，不消费证明。符合条件但版本变化时返回 412。结果未知时查询操作回执。",
         "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }, { "$ref": "#/components/parameters/IfMatch" }, { "name": "Idempotency-Key", "in": "header", "required": true, "description": "客户端生成的小写连字符格式 UUID；重试时复用。", "schema": { "type": "string", "format": "uuid", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" } }, { "$ref": "#/components/parameters/StepUpProof" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PlatformCertificateRenewalRecoveryInput" }, "example": {} } } },
         "responses": {

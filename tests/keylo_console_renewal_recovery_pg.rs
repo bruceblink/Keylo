@@ -14,6 +14,8 @@ mod database;
 mod dual_actor;
 #[path = "support/keylo_console_dual_sign_in.rs"]
 mod dual_sign_in;
+#[path = "support/keylo_console_renewal_recovery_expiry.rs"]
+mod expiry;
 #[path = "support/keylo_console_org_fixture.rs"]
 mod fixture;
 #[path = "support/keylo_console_org_http.rs"]
@@ -52,6 +54,16 @@ async fn platform_renewal_recovery_acceptance() -> Result<()> {
     database::with_database(|admin, runtime| async move {
         let fixture = business::BusinessFixture::create(&admin, &runtime).await?;
         cases::check(&fixture).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_renewal_recovery_expiry() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = business::BusinessFixture::create(&admin, &runtime).await?;
+        expiry::check(&fixture).await
     })
     .await
 }

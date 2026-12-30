@@ -1,7 +1,7 @@
 //! Synthetic certificate, order, signer claim and scheduler history.
 
 use anyhow::{Context, Result};
-use chrono::{Duration, Utc};
+use chrono::{Duration, NaiveDateTime, Utc};
 use keylo::{
     db::{
         self,
@@ -31,6 +31,31 @@ pub(crate) async fn create(
     pool: &PgPool,
     organization: Option<&str>,
     claim: bool,
+) -> Result<Source> {
+    create_at(pool, organization, claim, Utc::now().naive_utc()).await
+}
+
+/// Create a binding while the source was valid, then optionally mark it expired.
+pub(crate) async fn create_expired(pool: &PgPool, status: &str) -> Result<Source> {
+    let as_of = Utc::now().naive_utc() - Duration::hours(2);
+    let source = create_at(pool, None, true, as_of).await?;
+    if status == "expired" {
+        let mut tx = pool.begin().await?;
+        db::set_global_scope(&mut tx).await?;
+        sqlx::query("UPDATE issued_certificates SET status = 'expired' WHERE id = $1")
+            .bind(&source.certificate)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+    }
+    Ok(source)
+}
+
+async fn create_at(
+    pool: &PgPool,
+    organization: Option<&str>,
+    claim: bool,
+    now: NaiveDateTime,
 ) -> Result<Source> {
     let suffix = Uuid::new_v4().simple().to_string();
     let domain = db::create_trust_domain(
@@ -86,7 +111,6 @@ pub(crate) async fn create(
         },
     )
     .await?;
-    let now = Utc::now().naive_utc();
     let source = db::record_issued_certificate(
         pool,
         RecordCertificateParams {
