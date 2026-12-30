@@ -134,6 +134,16 @@ pub(super) async fn operation(
     {
         return routes::forbidden(&id);
     }
+    if location.permission == "organization.oidc_clients.write"
+        && ![
+            "organization.oidc_clients.read",
+            "organization.applications.read",
+        ]
+        .iter()
+        .all(|permission| access.permissions.iter().any(|p| p == permission))
+    {
+        return routes::forbidden(&id);
+    }
     if location.permission == "organization.dictionary_job_results.delete"
         && ![
             "organization.dictionaries.read",

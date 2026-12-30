@@ -1,7 +1,8 @@
 //! Product API routes. Browser credentials and request bodies are never logged.
 
 use super::{
-    announcement_routes, application_routes, application_write_routes, approval_routes,
+    announcement_routes, application_oidc_routes, application_routes, application_write_routes,
+    approval_routes,
     approval_store::ApprovalKind,
     approval_workflow_routes, browser, dashboard, dashboard_health, dashboard_insights,
     department_routes, dictionary_delete_routes, dictionary_job_health,
@@ -110,6 +111,10 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         OrganizationApplicationGet => on(filter, application_write_routes::detail),
         OrganizationApplicationReplace => on(filter, application_write_routes::replace),
         OrganizationApplicationStatus => on(filter, application_write_routes::status),
+        ApplicationOidcGet => on(filter, application_oidc_routes::get),
+        ApplicationOidcCreate => on(filter, application_oidc_routes::create),
+        ApplicationOidcReplace => on(filter, application_oidc_routes::replace),
+        ApplicationOidcRotate => on(filter, application_oidc_routes::rotate),
         AnnouncementApprovalWorkflowGet => on(filter, approval_workflow_routes::get)
             .layer(Extension(ApprovalKind::AnnouncementPublish)),
         AnnouncementArchiveApprovalWorkflowGet => on(filter, approval_workflow_routes::get)

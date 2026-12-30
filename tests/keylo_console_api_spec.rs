@@ -201,6 +201,8 @@ mod accounts_contract;
 mod accounts_status_contract;
 #[path = "support/keylo_console_spec/application_contract.rs"]
 mod application_contract;
+#[path = "support/keylo_console_spec/application_oidc_contract.rs"]
+mod application_oidc_contract;
 #[path = "support/keylo_console_spec/certificate_revocation_contract.rs"]
 mod certificate_revocation_contract;
 #[path = "support/keylo_console_spec/dashboard_contract.rs"]
@@ -238,7 +240,7 @@ mod workspace_tabs_contract;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.12.0");
+    assert_eq!(spec["info"]["version"], "1.13.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -261,6 +263,7 @@ fn product_operations_have_one_route_and_explicit_access() {
         .chain(role_edit_contract::OPERATIONS)
         .chain(department_contract::OPERATIONS)
         .chain(application_contract::OPERATIONS)
+        .chain(application_oidc_contract::OPERATIONS)
         .chain(inbox_contract::OPERATIONS)
     {
         let operation = &spec["paths"][path][method];

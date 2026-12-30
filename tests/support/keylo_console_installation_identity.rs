@@ -78,6 +78,8 @@ pub(super) async fn check_identity(admin: &PgPool, result: &Value, password: &st
                 "organization.members.read",
                 "organization.members.roles.read",
                 "organization.members.roles.write",
+                "organization.oidc_clients.read",
+                "organization.oidc_clients.write",
                 "organization.parameters.read",
                 "organization.parameters.write",
                 "organization.roles.create",

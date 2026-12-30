@@ -146,38 +146,9 @@ fn redirect_with_access_denied(request: &OidcAuthorizeRequest, issuer: &str) -> 
     Redirect::to(&location)
 }
 
-fn valid_callback_host(host: &str) -> bool {
-    let host = host.strip_suffix('.').unwrap_or(host);
-    !host.is_empty()
-        && host.len() <= 253
-        && host.split('.').all(|label| {
-            !label.is_empty()
-                && label.len() <= 63
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        })
-}
-
-/// Keep the callback restrictions used by the former consent page before any redirect.
+/// Apply the same callback rules used when registering product clients.
 fn validate_callback(request: &OidcAuthorizeRequest) -> Result<(), AuthError> {
-    let uri = url::Url::parse(&request.redirect_uri).map_err(|_| {
-        AuthError::InvalidRequest("registered redirect_uri is not a valid absolute URL".into())
-    })?;
-    let valid_host = match uri.host() {
-        Some(url::Host::Domain(host)) => valid_callback_host(host),
-        Some(url::Host::Ipv4(_)) | Some(url::Host::Ipv6(_)) => true,
-        None => false,
-    };
-    if !matches!(uri.scheme(), "http" | "https")
-        || !valid_host
-        || !uri.port_or_known_default().is_some_and(|port| port > 0)
-        || !uri.username().is_empty()
-        || uri.password().is_some()
-        || uri.fragment().is_some()
-    {
+    if !crate::models::valid_oidc_callback_uri(&request.redirect_uri) {
         return Err(AuthError::InvalidRequest(
             "registered redirect_uri cannot be used for consent".into(),
         ));

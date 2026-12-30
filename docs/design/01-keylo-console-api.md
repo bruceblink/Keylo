@@ -439,6 +439,34 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 筛选条件取交集，分页总数只统计当前权限可见的匹配事件，按发生时间和事件 ID 倒序。
 每条审计列表查询语句限时 3 秒，超时返回 503。权限检查和获取连接不包含在该语句超时中。
 
+## 组织应用 OIDC 客户端
+
+应用最多绑定一个 OIDC 客户端。客户端属于应用所在组织。客户端标识和类型在创建后不可修改。
+读取需要 `organization.applications.read` 和 `organization.oidc_clients.read`。写入还需要
+`organization.oidc_clients.write`。后端在每次写入和操作回执查询时重新检查这些权限。
+
+| 请求 | 处理与结果 |
+| --- | --- |
+| `GET /organizations/{organization_id}/applications/{application_id}/oidc-client` | 返回客户端配置和强 `ETag`。未绑定时返回 `client: null` 和应用当前版本。 |
+| `POST /organizations/{organization_id}/applications/{application_id}/oidc-client` | 提交 `client_id`、`client_type`、`redirect_uris` 和 `scopes`。成功返回 201。 |
+| `PUT /organizations/{organization_id}/applications/{application_id}/oidc-client` | 完整替换 `redirect_uris`、`scopes` 和 `active`。成功返回 200。 |
+| `POST /organizations/{organization_id}/applications/{application_id}/oidc-client/rotate-secret` | 使用空 JSON 对象轮换启用的机密客户端凭据。成功返回 200。 |
+
+客户端类型为 `public` 或 `confidential`。回调地址须精确匹配。仅接受 HTTPS 或 HTTP 回环
+IP 地址，不接受凭据、片段、查询参数、重复地址或无效主机和端口。最多配置 10 个地址。
+权限范围须包含 `openid`，可选 `profile` 和 `email`。授权码流程始终使用 S256 PKCE。
+
+写入须携带读取结果的强 `If-Match`、`Idempotency-Key`、允许的来源和防伪令牌。
+版本变化返回 412，客户端状态不允许操作或标识重复返回 409。已登记 TOTP 的用户须按现有流程完成
+二次验证。证明绑定组织、应用、操作、正文、版本和操作 ID。后端在同一事务中保存配置、审计和回执。
+停用应用后，授权和授权码兑换接口拒绝该应用的请求。未消费的授权码会失效。
+已签发的 Token 和 UserInfo 请求仍按现有有效期与校验规则处理。
+
+机密客户端创建或轮换的首次成功响应包含 `client_secret`。响应禁止缓存。数据库仅保存凭据哈希。
+普通读取、审计、操作回执和重放响应均不返回凭据。重复提交须使用原操作 ID、正文和版本。
+如果响应丢失，先查询原操作回执。确认操作完成后，由管理员明确发起新的轮换。轮换会使旧凭据失效。
+公开客户端不生成凭据，使用 PKCE 完成授权码流程。
+
 ## 组织应用只读目录
 
 `GET /organizations/{organization_id}/applications` 仅在启用 `organization-management` 和
@@ -484,7 +512,8 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 事务中提交。审计或回执写入失败时事务回滚。结果未知时先查询原操作 ID。
 
 启停修改同一条 `applications` 记录。机器证书申请和相关策略会检查应用是否启用。
-此接口不撤销已签发的 Token 或证书，也不修改 OIDC 客户端配置。
+停用后，OIDC 授权和授权码兑换拒绝该应用的请求，未消费授权码失效。已签发的 Token、
+UserInfo 请求和证书仍按各自现有有效期与校验规则处理。此接口不修改 OIDC 客户端配置。
 
 ## 平台权限与字典
 

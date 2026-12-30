@@ -108,8 +108,12 @@ fn callback_validation_rejects_unsafe_origins_and_accepts_ipv6() {
         );
     }
     assert!(validate_callback(&authorization_request("http://[::1]:32123/callback")).is_ok());
-    assert!(!valid_callback_host("client.example;form-action"));
-    assert!(!valid_callback_host("client.example,other.example"));
+    assert!(!crate::models::valid_oidc_callback_uri(
+        "https://client.example;form-action/callback"
+    ));
+    assert!(!crate::models::valid_oidc_callback_uri(
+        "https://client.example,other.example/callback"
+    ));
 }
 
 #[test]

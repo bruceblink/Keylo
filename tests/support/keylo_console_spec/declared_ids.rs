@@ -128,4 +128,8 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "getOrganizationApplication",
     "replaceOrganizationApplication",
     "replaceOrganizationApplicationStatus",
+    "getApplicationOidcClient",
+    "createApplicationOidcClient",
+    "replaceApplicationOidcClient",
+    "rotateApplicationOidcClientSecret",
 ];

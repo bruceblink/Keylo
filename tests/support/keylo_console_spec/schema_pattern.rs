@@ -2,6 +2,12 @@ use serde_json::Value;
 
 pub(super) fn matches_pattern(pattern: &str, value: &Value) -> bool {
     value.as_str().is_some_and(|text| match pattern {
+        "^[A-Za-z0-9._-]+$" => {
+            !text.is_empty()
+                && text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+        }
         "^[A-Za-z0-9_-]{16,64}$" => {
             (16..=64).contains(&text.len())
                 && text

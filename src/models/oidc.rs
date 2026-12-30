@@ -25,6 +25,26 @@ pub struct OidcClient {
     pub updated_at: chrono::NaiveDateTime,
 }
 
+/// A client bound to one organization application. Secret hashes are never returned.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ApplicationOidcClient {
+    pub id: String,
+    pub client_id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub client_type: String,
+    pub redirect_uris: Vec<String>,
+    pub grant_types: Vec<String>,
+    pub scopes: Vec<String>,
+    pub active: bool,
+    pub scope_kind: String,
+    pub organization_id: Option<String>,
+    pub application_id: String,
+    pub console_version: i64,
+    pub created_at: chrono::NaiveDateTime,
+    pub updated_at: chrono::NaiveDateTime,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateOidcClientRequest {
@@ -318,21 +338,65 @@ pub fn validate_redirect_uris(redirect_uris: &[String]) -> Result<(), String> {
     }
     for uri in redirect_uris {
         let parsed =
-            Url::parse(uri).map_err(|_| format!("redirect_uri must be an absolute URL: {uri}"))?;
+            Url::parse(uri).map_err(|_| "redirect_uri must be an absolute URL".to_string())?;
+        let authority = uri
+            .strip_prefix("http://")
+            .and_then(|rest| rest.split(['/', '?', '#']).next());
         let loopback_http = parsed.scheme() == "http"
-            && matches!(parsed.host_str(), Some("127.0.0.1") | Some("::1"));
+            && authority.is_some_and(|value| {
+                ["127.0.0.1", "[::1]"].iter().any(|host| {
+                    value == *host
+                        || value.strip_prefix(host).is_some_and(|port| {
+                            port.strip_prefix(':').is_some_and(|digits| {
+                                !digits.is_empty()
+                                    && digits.bytes().all(|byte| byte.is_ascii_digit())
+                            })
+                        })
+                })
+            });
         let safe_https = parsed.scheme() == "https" && parsed.host_str().is_some();
         if (!safe_https && !loopback_http)
             || !parsed.username().is_empty()
             || parsed.password().is_some()
             || parsed.fragment().is_some()
         {
-            return Err(format!(
-                "redirect_uri must use HTTPS (or an exact loopback IP over HTTP) without credentials or a fragment: {uri}"
-            ));
+            return Err("redirect_uri must use HTTPS (or an exact loopback IP over HTTP) without credentials or a fragment".to_string());
         }
     }
     Ok(())
+}
+
+/// Check the host and port accepted by the browser consent flow.
+pub fn valid_oidc_callback_uri(value: &str) -> bool {
+    let Ok(uri) = Url::parse(value) else {
+        return false;
+    };
+    let valid_host = match uri.host() {
+        Some(url::Host::Domain(host)) => valid_callback_host(host),
+        Some(url::Host::Ipv4(_)) | Some(url::Host::Ipv6(_)) => true,
+        None => false,
+    };
+    matches!(uri.scheme(), "http" | "https")
+        && valid_host
+        && uri.port_or_known_default().is_some_and(|port| port > 0)
+        && uri.username().is_empty()
+        && uri.password().is_none()
+        && uri.fragment().is_none()
+}
+
+fn valid_callback_host(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    !host.is_empty()
+        && host.len() <= 253
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
 }
 
 pub fn validate_grant_types(grant_types: &[String]) -> Result<(), String> {
@@ -373,6 +437,9 @@ mod tests {
             "http://127.0.0.1:4567/callback"
         ))
         .is_ok());
+        assert!(
+            validate_oidc_client_registration(&public_client("http://[::1]:4567/callback")).is_ok()
+        );
     }
 
     #[test]
@@ -397,6 +464,16 @@ mod tests {
             "https://attacker@portal.example.com/callback"
         ))
         .is_err());
+    }
+
+    #[test]
+    fn browser_callback_requires_valid_host_and_nonzero_port() {
+        assert!(valid_oidc_callback_uri(
+            "https://client.example/callback?source=test"
+        ));
+        assert!(valid_oidc_callback_uri("http://[::1]:32123/callback"));
+        assert!(!valid_oidc_callback_uri("https://client_example/callback"));
+        assert!(!valid_oidc_callback_uri("http://127.0.0.1:0/callback"));
     }
 
     #[test]

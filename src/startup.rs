@@ -1541,7 +1541,7 @@ wwIDAQAB
         );
         assert_eq!(
             body["token_endpoint_auth_methods_supported"],
-            serde_json::json!(["client_secret_basic", "client_secret_post"])
+            serde_json::json!(["client_secret_basic", "client_secret_post", "none"])
         );
         assert_eq!(
             body["response_modes_supported"],
