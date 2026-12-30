@@ -228,7 +228,8 @@ def verify(image):
             report_failure()
             raise
         finally:
-            cmd(["down", "--volumes", "--remove-orphans"], "Clean only the isolated project", 120)
+            cmd(["--profile", "peer", "down", "--volumes", "--remove-orphans"],
+                "Clean only the isolated project", 120)
 
 
 if __name__ == "__main__":
