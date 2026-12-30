@@ -8,16 +8,19 @@ use tokio_rustls::client::TlsStream as ClientTlsStream;
 
 fn start_listener(
     database_url: &str,
-    server_certificate: &Path,
-    server_key: &Path,
-    ca: &Path,
+    fixture: &CertificateFixture,
+    jwt_keys: &(PathBuf, PathBuf),
+    server_tls: (&Path, &Path, &Path),
     public_port: u16,
     machine_port: u16,
 ) -> ChildGuard {
-    let directory = std::env::current_dir().expect("test source directory");
+    let (server_certificate, server_key, ca) = server_tls;
     ChildGuard(Some(
         Command::new(env!("CARGO_BIN_EXE_keylo"))
-            .current_dir(&directory)
+            .current_dir(&fixture.path)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", &fixture.path)
             .env("DATABASE_URL", database_url)
             .env("RUN_DATABASE_MIGRATIONS", "true")
             .env("ENVIRONMENT", "test")
@@ -32,15 +35,14 @@ fn start_listener(
             .env("ENABLE_SETUP_WIZARD", "false")
             .env("MAIL_PROVIDER", "disabled")
             .env("MFA_SECRET_KEY", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-            .env("JWT_PRIVATE_KEY_PATH", directory.join("keys/private.pem"))
-            .env("JWT_PUBLIC_KEY_PATH", directory.join("keys/public.pem"))
+            .env("JWT_PRIVATE_KEY_PATH", &jwt_keys.0)
+            .env("JWT_PUBLIC_KEY_PATH", &jwt_keys.1)
             .env("MTLS_ENABLED", "true")
             .env("MTLS_CERT_PATH", server_certificate)
             .env("MTLS_KEY_PATH", server_key)
             .env("MTLS_CLIENT_CA_PATH", ca)
             .env("MTLS_ADDR", "127.0.0.1")
             .env("MTLS_PORT", machine_port.to_string())
-            .env_remove("KEYLO_MACHINE_TRUST_BUNDLE_WATCH_ENABLED")
             .env("LOG_TO_FILE", "false")
             .env("RUST_LOG", "error")
             .stdout(Stdio::null())
@@ -305,6 +307,7 @@ async fn committed_revocation_recovers_after_publication_failure_and_closes_idle
         .expect("connect PostgreSQL");
     db::run_migrations(&pool).await.expect("apply migrations");
     let fixture = CertificateFixture::new();
+    let jwt_keys = fixture.jwt_keys();
     let (ca, ca_key) = fixture.ca();
     let (server_cert, server_key) =
         fixture.leaf("server", &ca, &ca_key, "serverAuth", "DNS:localhost");
@@ -333,17 +336,17 @@ async fn committed_revocation_recovers_after_publication_failure_and_closes_idle
     let [public_a, port_a, public_b, port_b] = reserve_listener_ports();
     let mut process_a = start_listener(
         &database_url,
-        &server_cert,
-        &server_key,
-        &ca,
+        &fixture,
+        &jwt_keys,
+        (&server_cert, &server_key, &ca),
         public_a,
         port_a,
     );
     let mut process_b = start_listener(
         &database_url,
-        &server_cert,
-        &server_key,
-        &ca,
+        &fixture,
+        &jwt_keys,
+        (&server_cert, &server_key, &ca),
         public_b,
         port_b,
     );

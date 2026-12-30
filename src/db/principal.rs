@@ -59,7 +59,7 @@ async fn begin_principal_public_scope_transaction<'a>(
     Ok(transaction)
 }
 
-async fn upsert_principal_in_transaction(
+pub(super) async fn upsert_principal_in_transaction(
     transaction: &mut Transaction<'_, Postgres>,
     principal_type: &str,
     ref_id: &str,

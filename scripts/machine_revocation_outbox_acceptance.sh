@@ -56,6 +56,9 @@ export TEST_DATABASE_URL="postgres://postgres:$password@127.0.0.1:$db_port/keylo
 unset password
 printf '[INFO] PostgreSQL port %s.\n' "$db_port"
 cd "$ROOT"
+cargo test --locked --test default_client_seed_concurrency \
+    concurrent_default_client_seeding_commits_principals_with_clients \
+    -- --ignored --exact --test-threads=1
 cargo test --locked --test machine_main_process_acceptance \
     revocation_outbox_cases:: \
     -- --ignored --test-threads=1 --nocapture

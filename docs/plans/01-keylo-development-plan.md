@@ -32,6 +32,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.24 已完成当前双仓候选的四模式本机安装和跨集群逻辑恢复验收，结果见该节。
   08.25 已完成当前候选部署包的本机预演，结果见该节。
   08.26 已完成双实例 Console 首装和 MFA 登录的本机验收，结果见该节。
+  08.27 已修复双实例默认客户端初始化冲突，机器撤销和跨语言 TLS 的本机结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1353,6 +1354,67 @@ Console 为 `b53126410715bda2ee6f3e4d112af3e62a794920`。两仓 `main` 与
 `cargo test --locked --offline --test keylo_console_api_spec --quiet` 通过。
 规格检查 105/105 通过，`bash -n scripts/t7_dual_process_acceptance.sh` 通过。
 本次未等待 GitHub CI，未执行在线部署。跨主机和完整 T7 验收仍待完成。
+
+### 08.27 双实例默认客户端初始化与机器撤销验收
+
+本轮基线 Keylo 为 `539ea2d26480d2981eea68511dcb8ebdae259d4f`，
+Console 为 `b53126410715bda2ee6f3e4d112af3e62a794920`。两仓 `main` 与
+`origin/main` 均无分叉。最终代码候选树为 `1e3d84049f30a727e2ce5fc45f07839b0734e1be`。
+本轮未修改 Console、OpenAPI 或数据库迁移。
+
+基线执行 `CARGO_NET_OFFLINE=true bash scripts/machine_revocation_outbox_acceptance.sh`，
+在独立 PostgreSQL 17.12 回环端口 `57849` 上退出 101。4 项通过 3 项。
+两个启用迁移的 Keylo 进程同时启动时，一方因 `principals_pkey` 冲突退出。
+默认 Web 客户端先提交，随后单独写入对应主体。两个进程首次写入同一主体时发生冲突。
+
+修复将每个默认客户端与对应主体的写入放入同一事务。相同客户端的更新行锁使并发写入
+按顺序执行。主体继续按 `(principal_type, ref_id)` 更新。`src/db/client_seed.rs`
+集中管理原有客户端初始化函数，`db` 模块继续导出这些函数。
+`tests/default_client_seed_concurrency.rs` 先持有主体表锁，再启动两个初始化请求。
+测试确认两个写入均被阻塞，并从独立连接核对客户端尚未提交。旧实现复现客户端提前可见，
+回归测试退出 101。新测试已接入 `scripts/machine_revocation_outbox_acceptance.sh`。
+
+`T7_CARGO_TARGET_DIR="$PWD/target" CARGO_NET_OFFLINE=true bash scripts/t7_tls_client_acceptance.sh`
+在独立 PostgreSQL 17.12 回环端口 `57850` 上退出 0，跨语言用例 1/1 通过，用时 7.63 秒。
+Rust、Go 和 Java 客户端分别验证可信服务器 HTTPS、拒绝不可信 CA、拒绝错误主机名、
+注册客户端证书的双向 TLS 成功、缺少客户端证书被拒绝、以及不可信客户端证书被拒绝。
+脚本的格式、全目标检查、严格 Clippy 和构建通过。
+环境为 macOS 27.2.1 ARM64、Rust 1.101.0、Go 1.27.5、Java 和 Javac 25.0.5.0.3、
+OpenSSL 4.1.0、Docker 29.10.1 和 Compose 5.8.1。[Go 稳定版页面](https://go.dev/dl/)
+与本机版本均已核对。两项测试的容器、卷和网络均已清理，回环端口已关闭。
+
+`cargo test --locked --offline --lib --test keylo_console_api_spec --quiet` 的库测试
+500/500 通过，5 项按默认设置忽略。规格测试 105/105 通过。
+`CARGO_NET_OFFLINE=true bash scripts/t7_dual_process_acceptance.sh` 在隔离 PostgreSQL
+17.12 回环端口 `58686` 上退出 0，原双实例和 Console 首装 MFA 用例各 1/1 通过。
+64 项 Python 检查和脚本语法检查通过。
+
+最终候选在独立 PostgreSQL 17.12 回环端口 `58890` 上执行
+`CARGO_NET_OFFLINE=true bash scripts/machine_revocation_outbox_acceptance.sh`，退出 0。
+新增并发用例 1/1 通过，用时 1.57 秒。原机器撤销用例 4/4 通过，用时 7.09 秒。
+测试确认发布恢复后两实例关闭已撤销身份的连接，其他连接继续工作。确认写入失败时事务回滚，
+独立消费者可以重放，迟提交事件按可见顺序发布。
+测试进程改用临时生成的共享 JWT 密钥和独立工作目录，清空继承环境后设置所需变量。
+
+同一候选在独立 PostgreSQL 17.12 回环端口 `58643` 上复验跨语言 TLS 脚本，退出 0。
+用例 1/1 通过，用时 7.27 秒。格式、全目标检查、严格 Clippy 和构建通过。
+机器撤销和 TLS 专项使用启用迁移的测试身份。生产 Compose 使用单独的受限运行角色验收。
+
+从 `fdb5ab81e23a97b38b180f37bc33e5328bd7a259` 的冻结源码构建 ARM64 `backend` 镜像。
+该树与最终代码树的生产输入一致。镜像索引 SHA-256 为
+`944f0e4174750260ec0f4f7d9034b812c928980ea6fae1f04c5ed36e8ecf1191`，
+运行清单 SHA-256 为 `99d6583756fb36b50b1eeba6e5ec242357f1765c46081b92de6bba6ae247ef16`。
+`verify_package_mode.py` 验证通过。导出的静态 ARM64 ELF SHA-256 为
+`515139f4c98182e4e469f874d2be19b806081bc69acadc2adf423270ca8cd080`。
+
+使用临时 Python 环境中的 cryptography 51.0.1。`CANDIDATE_IMAGE` 指向上段记录摘要的 ARM64 候选镜像。
+执行 `python -B scripts/check_production_compose.py --image "$CANDIDATE_IMAGE"`，
+退出 0。验收覆盖迁移角色和受限运行角色、初始化和就绪检查、JWT 轮换和中断回退、
+重启后的 MFA 与恢复码、两个真实进程共享 OAuth 消费和登录限流，以及数据库停机恢复。
+
+复查各测试项目的容器、卷和网络均无残留。7 个已观测的回环端口均已关闭。
+候选镜像、临时归档、Python 环境和导出二进制已删除，原有服务仍在运行。
+本轮未等待 GitHub CI，未执行部署或发布。真实跨主机、生产恢复和完整 T7 验收仍待完成。
 
 ### 后续评估顺序
 
