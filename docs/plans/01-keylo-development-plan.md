@@ -29,6 +29,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.20 已完成常规平台证书续期结果的本机补验。08.21 组织应用摘要刷新权限修复已完成本机验收。
   08.22 已修复过期平台证书续期恢复准入，配对验收结果见该节。
   08.23 已完成 Console 后续维护的本机验收，结果见该节。
+  08.24 已完成当前双仓候选的四模式本机安装和跨集群逻辑恢复验收，结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1171,6 +1172,71 @@ Console 提交为 `b53126410715bda2ee6f3e4d112af3e62a794920`，已正常推送�
 Gitleaks 暂存扫描均通过。任务创建的基线、初次候选和最终候选归档目录及其依赖、
 构建与测试输出和临时 pnpm shim 均已删除，后台预览端口 `4173` 已关闭。
 测试使用独立预览服务。本机维护范围已验收，未等待 GitHub CI，未执行生产部署。
+
+### 08.24 当前双仓候选四模式安装验收
+
+Keylo 候选为 `00f1b5021be270e1e822757e92934d955792d0c4`，
+Console 候选为 `b53126410715bda2ee6f3e4d112af3e62a794920`。两仓开始时均在
+`main`，与 `origin/main` 无分叉，工作区干净。使用 `git archive` 冻结源码。
+Console 固定的 Keylo 规格提交为 `0145a78c61017ba30076993deba7034adba53d8b`，
+与候选运行代码和 OpenAPI 一致。OpenAPI `1.16.1` 的 SHA-256 为
+`b9c54345718d117ea93d0ce52e248395b92c8a82ae3ad0deb87eabdb7bd9df05`。
+152 个迁移文件的树 SHA-256 为
+`fa864b50c63b1cff52b16c7b681bb4fc29ea71a45637622fa478008ea294044b`。
+摘要按含 `migrations/` 的相对路径排序，依次计算路径、NUL 和文件 SHA-256 原始字节。
+Console 镜像内 73 个静态文件的树 SHA-256 为
+`75e3ffefd9e1aa97b93000d90a49543aefbe2baee9351772843cb12965655402`，
+使用 `dist/` 下的相对路径和同一计算方式。
+
+本机使用 Docker Engine 29.10.1、Compose 5.8.1、Rust 1.101.0、Node 24.22.2、
+pnpm 12.30.1 和 Playwright 1.66.1。两个 linux/arm64 镜像分别使用 Dockerfile 的
+`backend` 和 `runner` 目标构建，并标记对应修订。Keylo 镜像清单摘要为
+`sha256:ef44be02c57fcc0c8c6051a3b9d067b836294f4d8f51cd44ccf5d4e59152211d`，
+Console 镜像清单摘要为
+`sha256:5f4519a4bd3447b86aea6b57a26e5701b228caf557450ece7291c367b35b29c2`。
+Console 以 `nginx` 用户运行。
+
+`cargo fmt --all -- --check`、
+`cargo clippy --locked --offline --workspace --all-targets -- -D warnings`、
+`cargo build --locked --offline` 和
+`cargo test --locked --offline --test keylo_console_api_spec` 通过，规格测试 105/105。
+Console 执行 `pnpm install --offline --frozen-lockfile --ignore-scripts` 和
+`pnpm check:static` 通过。首次嵌套调用命中本机 pnpm 12.18.0，版本检查失败。
+临时调整任务 PATH 后使用项目指定的 12.30.1 复验通过。
+
+`standalone-admin`、`standalone-iam`、`saas-platform` 和 `standalone-pki` 分别使用
+独立的快速 Compose 项目和 PostgreSQL 数据卷。PostgreSQL 镜像为 `postgres:17-alpine`，
+实际版本为 17.12。Keylo 与 Console 只在回环地址的动态端口开放，数据库未开放主机端口。
+各项目只有 secrets、postgres、migrate、keylo 和 console 服务。
+安装前，同源与直连 bootstrap 均返回 `setup_required`，MFA 可用且必须绑定。
+两个镜像的健康接口返回 200，Keylo `/readyz` 返回 503。缺少安装凭据或 TOTP 时各返回 400。
+每模式执行真实后台无头 Chromium 安装和 MFA 登录用例，各 1/1 通过。
+配对 Console 使用 `KEYLO_E2E_REAL=1`、`KEYLO_E2E_MFA_INSTALLATION=1` 和
+`PLAYWRIGHT_CHANNEL=chromium`，运行 Playwright `test -c playwright.keylo.config.ts`
+及 `--project=real --grep 'real installation and MFA login'`。
+包含 TOTP 绑定的安装请求返回 201，密码登录返回 202，新验证码验证返回 200，
+随后进入管理概览。重复安装返回 409。
+
+安装后就绪检查和 bootstrap 状态正常。每库有 1 个管理员、1 个平台角色绑定、
+1 个 MFA 绑定和 152 条成功迁移。仅 `saas-platform` 创建 1 个客户组织，其他模式为 0。
+四个运行角色均无超级用户和 `BYPASSRLS` 权限。`standalone-pki` 另核对数据库属主为迁移角色。
+重启 Keylo 和 Console 后，就绪检查返回 200，数据库记录保持一致。四个项目的容器、卷和网络已清理，
+重新枚举确认无残留。
+
+`CARGO_NET_OFFLINE=true bash scripts/t7_cross_cluster_restore_acceptance.sh` 退出码为 0。
+独立 Docker PostgreSQL 17.12 源集群和目标集群使用回环端口 `55909` 和 `55910`。
+脚本确认两个集群不同，`seed`、`after_snapshot` 和 `verify` 阶段各 1/1 通过。
+通过 `pg_dump` 和 `pg_restore` 恢复到目标集群后，迁移账本一致，重跑迁移成功。
+快照前的角色分配和记录保留，快照后创建的账号和审计记录未进入目标库。
+重建受限 RLS 角色后，跨租户访问被拒绝。真实 Keylo SaaS 进程连接目标库，
+使用已有合成账号登录并核对应用与审计操作。脚本清理独立资源后，按项目标签枚举的
+容器、卷和网络均为空。此项未验证 TOTP 恢复或生产恢复指标。
+本轮构建的两个镜像及其标签、隔离归档、运行器、镜像 tar、依赖和临时 PATH 已删除。
+复查 10 个回环端口均已关闭，原有 Docker 服务仍在运行。
+
+本次沿用现有 TOTP 策略和实现。部署时可在首次安装前设置
+`MFA_REQUIRE_FOR_ADMINS=true`。未等待 GitHub CI，未执行在线部署、DNS 调整或发布。
+完整 T7、跨主机部署、目标网络、生产恢复目标及手机真机扫码仍待验证。
 
 ### 后续评估顺序
 
