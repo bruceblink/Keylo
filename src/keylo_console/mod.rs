@@ -105,6 +105,7 @@ mod platform_identity_sources;
 mod platform_profile_routes;
 mod platform_profile_status;
 mod platform_profile_store;
+mod platform_renewal_alerts;
 mod platform_trust_domain_routes;
 mod platform_trust_domain_status;
 mod platform_trust_domain_store;

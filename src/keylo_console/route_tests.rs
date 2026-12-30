@@ -221,6 +221,7 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "getPlatformIdentitySource"
             | "replacePlatformIdentitySourceStatus"
             | "listPlatformCertificates"
+            | "listPlatformCertificateRenewalAlerts"
             | "getPlatformCertificate"
             | "revokePlatformCertificate"
             | "listPlatformTrustDomains"

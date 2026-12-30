@@ -32,6 +32,13 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
         "platform.private_ca.certificates.read",
     ),
     (
+        "/platform/certificate-renewal-alerts",
+        "get",
+        "listPlatformCertificateRenewalAlerts",
+        "platform",
+        "platform.private_ca.certificates.read",
+    ),
+    (
         "/platform/identity-sources",
         "get",
         "listPlatformIdentitySources",
@@ -109,6 +116,37 @@ fn platform_certificate_page_excludes_sensitive_fields() {
     assert!(matches_schema(&spec, &response["schema"], &example));
     example["items"][0]["chain_pem"] = serde_json::json!("unexpected");
     assert!(!matches_schema(&spec, &response["schema"], &example));
+}
+
+#[test]
+fn platform_renewal_alert_page_limits_filters_and_fields() {
+    let spec = specification();
+    let endpoint = &spec["paths"]["/platform/certificate-renewal-alerts"]["get"];
+    let parameters = endpoint["parameters"].as_array().unwrap();
+    assert_eq!(
+        parameters
+            .iter()
+            .map(|p| resolve(&spec, p)["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["page", "page_size", "within_days", "severity"]
+    );
+    assert_eq!(resolve(&spec, &parameters[2]["schema"])["default"], 30);
+    let response = &endpoint["responses"]["200"]["content"]["application/json"];
+    let example = &response["example"];
+    assert!(matches_schema(&spec, &response["schema"], example));
+    for field in [
+        "renewal_task_id",
+        "recovery_error_code",
+        "certificate_pem",
+        "tenant_id",
+    ] {
+        let mut invalid = example.clone();
+        invalid["items"][0][field] = serde_json::json!("hidden");
+        assert!(!matches_schema(&spec, &response["schema"], &invalid));
+    }
+    let mut invalid = example.clone();
+    invalid["items"][0]["renewal_status"] = serde_json::json!("unknown");
+    assert!(!matches_schema(&spec, &response["schema"], &invalid));
 }
 
 #[test]

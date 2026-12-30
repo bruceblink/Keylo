@@ -281,6 +281,19 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 按创建时间及 ID 倒序分页。可选 `status` 为 `issued`、`revoked`、`expired` 或 `superseded`。
 状态筛选使用库中已保存的状态，有效期单独显示。鉴权、分页总数与列表使用同一事务快照，查询语句限时 3 秒。
 
+### 平台证书续期告警
+
+`GET /platform/certificate-renewal-alerts` 使用平台证书目录的模式、模块和读取权限。
+接口仅返回平台证书及平台信任域。默认查询已过期和未来 30 天内到期的证书。
+`within_days` 允许 1–365；`severity` 可选 `expired` 或 `expiring`。分页使用 `page` 和
+`page_size`。重复、未知或无效参数返回 400。
+
+接口排除尚未生效、已撤销、已替换及存在撤销记录的证书。到期时间不晚于当前 UTC 时间的
+证书归为 `expired`。接口按到期时间和证书 ID 升序分页，返回证书 ID、主体、信任域名称、
+UTC 到期时间、告警分类及最新续期和恢复任务状态。没有对应任务时状态为空。恢复状态来自
+最新续期任务关联的最新恢复任务。任务按创建时间和 ID 倒序选择。鉴权、计数和列表使用同一
+事务快照，查询语句限时 3 秒。接口不返回任务 ID、错误码或证书材料。
+
 ### 平台证书撤销
 
 `GET /platform/certificates/{certificate_id}` 需要 `platform.private_ca.certificates.read`。

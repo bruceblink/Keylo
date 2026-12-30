@@ -4,10 +4,10 @@
 //! Only the existing issuance transaction may decide whether it can be committed.
 
 use anyhow::{ensure, Result};
-use chrono::{Duration, NaiveDateTime};
+use chrono::{DateTime, Duration, NaiveDateTime, Utc};
 use serde::Serialize;
 use serde_json::{json, Value};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
@@ -25,6 +25,78 @@ use super::{
 };
 
 pub const RECOVERY_TASK_TYPE: &str = "private-ca-certificate-renewal-recovery";
+
+/// Public fields for the platform console. Task identities and errors stay private.
+#[derive(Debug, Serialize, FromRow)]
+pub struct PlatformRenewalAlert {
+    pub certificate_id: String,
+    pub subject: String,
+    pub trust_domain: String,
+    pub not_after: DateTime<Utc>,
+    pub severity: String,
+    pub renewal_status: Option<String>,
+    pub recovery_status: Option<String>,
+}
+
+const PLATFORM_ALERT_FILTER: &str = " FROM issued_certificates c
+    JOIN trust_domains d ON d.id = c.trust_domain_id
+    WHERE c.tenant_id IS NULL AND c.organization_id IS NULL
+      AND d.tenant_id IS NULL AND d.organization_id IS NULL
+      AND c.status IN ('issued', 'expired') AND c.not_before <= $1 AND c.not_after <= $2
+      AND ($3::text IS NULL OR CASE WHEN c.not_after <= $1 THEN 'expired' ELSE 'expiring' END = $3)
+      AND NOT EXISTS (SELECT 1 FROM certificate_revocations r WHERE r.certificate_id = c.id)";
+
+/// Count and read a platform page in the caller's authorization snapshot. The
+/// task lookups run after pagination and select the newest matching records.
+pub async fn platform_alert_page(
+    tx: &mut Transaction<'_, Postgres>,
+    days: u32,
+    severity: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<PlatformRenewalAlert>, i64), sqlx::Error> {
+    sqlx::query("SET LOCAL statement_timeout = '3s'")
+        .execute(&mut **tx)
+        .await?;
+    let now = Utc::now().naive_utc();
+    let cutoff = now + Duration::days(i64::from(days));
+    let count = format!("SELECT count(*){PLATFORM_ALERT_FILTER}");
+    let total = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
+        .bind(now)
+        .bind(cutoff)
+        .bind(severity)
+        .fetch_one(&mut **tx)
+        .await?;
+    let select = format!(
+        "WITH page AS (SELECT c.id, c.subject, d.name, c.not_after{PLATFORM_ALERT_FILTER}
+          ORDER BY c.not_after, c.id LIMIT $4 OFFSET $5)
+         SELECT page.id AS certificate_id, page.subject, page.name AS trust_domain,
+                page.not_after AT TIME ZONE 'UTC' AS not_after,
+                CASE WHEN page.not_after <= $1 THEN 'expired' ELSE 'expiring' END AS severity,
+                task.status AS renewal_status, recovery.status AS recovery_status
+         FROM page
+         LEFT JOIN LATERAL (
+           SELECT id, status FROM scheduler_tasks
+           WHERE task_type = 'private-ca-certificate-renewal' AND input ->> 'certificate_id' = page.id
+           ORDER BY created_at DESC, id DESC LIMIT 1
+         ) task ON TRUE
+         LEFT JOIN LATERAL (
+           SELECT status FROM scheduler_tasks
+           WHERE task_type = 'private-ca-certificate-renewal-recovery' AND input ->> 'original_task_id' = task.id
+           ORDER BY created_at DESC, id DESC LIMIT 1
+         ) recovery ON TRUE
+         ORDER BY page.not_after, page.id"
+    );
+    let items = sqlx::query_as(sqlx::AssertSqlSafe(select))
+        .bind(now)
+        .bind(cutoff)
+        .bind(severity)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok((items, total))
+}
 
 /// Public operational metadata. No CSR, certificate bytes or signer payload.
 #[derive(Debug, Serialize, FromRow)]

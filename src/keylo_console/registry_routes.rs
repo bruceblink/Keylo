@@ -328,6 +328,12 @@ const RESOURCE_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformCertificateList),
     },
     ProductRoute {
+        id: "listPlatformCertificateRenewalAlerts",
+        path: "/api/v1/platform/certificate-renewal-alerts",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformRenewalAlerts),
+    },
+    ProductRoute {
         id: "getPlatformCertificate",
         path: "/api/v1/platform/certificates/{certificate_id}",
         method: ProductMethod::Get,

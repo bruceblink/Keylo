@@ -112,6 +112,7 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "getPlatformIdentitySource",
     "replacePlatformIdentitySourceStatus",
     "listPlatformCertificates",
+    "listPlatformCertificateRenewalAlerts",
     "getPlatformCertificate",
     "revokePlatformCertificate",
     "listPlatformTrustDomains",
