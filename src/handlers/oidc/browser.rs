@@ -203,6 +203,14 @@ async fn authorize_inner(
 ) -> Result<Response, AuthError> {
     let client = validated_client(state, request).await?;
     if !wants_json(headers) {
+        // A supplied legacy cookie must still resolve to an active account.
+        // The Console performs the current factor checks after the redirect.
+        if let Some(cookie) = browser_cookie(headers) {
+            crate::db::resolve_browser_session(database(state)?, cookie)
+                .await
+                .map_err(|error| AuthError::DatabaseError(error.to_string()))?
+                .ok_or(AuthError::Unauthorized)?;
+        }
         return Ok(Redirect::to(&console_location(request)).into_response());
     }
     if headers

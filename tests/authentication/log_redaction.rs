@@ -18,6 +18,8 @@ use std::{
 use tower::ServiceExt;
 use tracing::instrument::WithSubscriber;
 
+const CONSOLE_ORIGIN: &str = "http://localhost:5173";
+
 #[derive(Clone, Default)]
 struct LogCapture(Arc<Mutex<Vec<u8>>>);
 
@@ -118,46 +120,104 @@ impl LoggedRouter {
         self.request(request.body(Body::from(value.to_string())).unwrap())
             .await
     }
-}
 
-#[tokio::test]
-async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
-    let database_url = std::env::var("TEST_DATABASE_URL")
-        .expect("Log redaction regression requires real PostgreSQL");
-    let config = Config {
-        jwt_private_key_pem: super::TEST_JWT_PRIVATE_KEY_PEM.to_string(),
-        jwt_public_key_pem: super::TEST_JWT_PUBLIC_KEY_PEM.to_string(),
-        jwt_keys_generated: false,
-        environment: "test".to_string(),
-        mfa_secret_key: Some("01234567890123456789012345678901".to_string()),
-        enable_setup_wizard: false,
-        enable_super_admin_bootstrap: false,
-        http_log_body_max_bytes: 8192,
-        ..Default::default()
-    };
-    let app = LoggedRouter::new(
-        startup::init_app_router_with_db_and_admin(
-            config,
-            &database_url,
-            super::INTEGRATION_ADMIN_CLIENT_ID,
-            super::INTEGRATION_ADMIN_CLIENT_SECRET,
+    async fn browser_post(
+        &self,
+        uri: &str,
+        cookie: &str,
+        csrf: &str,
+        value: Value,
+    ) -> LoggedResponse {
+        self.request(
+            Request::post(uri)
+                .header("content-type", "application/json")
+                .header("origin", CONSOLE_ORIGIN)
+                .header("cookie", cookie)
+                .header("x-csrf-token", csrf)
+                .body(Body::from(value.to_string()))
+                .unwrap(),
         )
         .await
-        .expect("Initialize real database-backed Router"),
-    );
-    let pool = db::init_db_pool(&database_url).await.unwrap();
-    let suffix = uuid::Uuid::new_v4().simple().to_string();
-    let username = format!("log-redaction-{suffix}");
-    let password = "SyntheticLogFixture#123";
-    let user = db::create_user(
-        &pool,
-        &username,
-        &format!("{username}@example.test"),
-        Some(password),
+    }
+}
+
+fn browser_credentials(reply: &LoggedResponse) -> (String, String) {
+    let cookie = reply.headers["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let csrf = reply.json()["csrf_token"].as_str().unwrap().to_owned();
+    (cookie, csrf)
+}
+
+/// Sign in through the Console using an unused TOTP step after enrollment.
+async fn verified_browser(
+    app: &LoggedRouter,
+    pool: &sqlx::PgPool,
+    user_id: &str,
+    username: &str,
+    password: &str,
+    seed: &str,
+    totp: &totp_rs::TOTP,
+) -> (String, String) {
+    let bootstrap = app
+        .request(
+            Request::get("/api/v1/bootstrap")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(bootstrap.status, StatusCode::OK);
+    let (cookie, csrf) = browser_credentials(&bootstrap);
+    let login = app
+        .browser_post(
+            "/api/v1/session",
+            &cookie,
+            &csrf,
+            json!({ "username": username, "password": password }),
+        )
+        .await;
+    assert_eq!(login.status, StatusCode::ACCEPTED);
+    login.hides(password);
+    let verification = login.json()["verification_id"].as_str().unwrap().to_owned();
+    let last: i64 = sqlx::query_scalar(
+        "SELECT last_verified_step FROM mfa_totp_credentials WHERE user_id = $1",
     )
+    .bind(user_id)
+    .fetch_one(pool)
     .await
     .unwrap();
+    let now = chrono::Utc::now().timestamp() as u64;
+    let current = now / 30;
+    let code = (current.max(last as u64 + 1)..=current + 1)
+        .map(|step| (step, totp.generate(step * 30)))
+        .find(|(step, code)| {
+            keylo::models::verify_totp_code(seed, code, now).unwrap() == Some(*step as i64)
+        })
+        .expect("an unused TOTP step must be valid")
+        .1;
+    let verified = app
+        .browser_post(
+            "/api/v1/session/verification",
+            &cookie,
+            &csrf,
+            json!({ "verification_id": verification, "code": code }),
+        )
+        .await;
+    assert_eq!(verified.status, StatusCode::OK);
+    verified.hides(&verification);
+    browser_credentials(&verified)
+}
 
+/// Exercise MFA enrollment and its sensitive log fields through the real router.
+async fn enroll_and_verify(
+    app: &LoggedRouter,
+    username: &str,
+    password: &str,
+) -> (String, totp_rs::TOTP) {
     let login = app
         .post_json(
             "/v1/auth/token",
@@ -244,6 +304,11 @@ async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
     recent.hides(recovery);
     assert!(recent.log.contains(r#""recovery_code":"***""#));
 
+    (seed.to_owned(), totp)
+}
+
+/// Verify ordinary resource codes remain visible in the HTTP log.
+async fn check_admin_resource(app: &LoggedRouter, suffix: &str) {
     let admin = app
         .post_json(
             "/v1/admin/token",
@@ -272,11 +337,22 @@ async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
         resource.log.contains(&resource_code),
         "Ordinary resource code must remain visible"
     );
+}
 
+/// Verify consent and token exchange redact credentials while preserving state.
+async fn check_oidc(
+    app: &LoggedRouter,
+    pool: &sqlx::PgPool,
+    user: &keylo::models::User,
+    password: &str,
+    seed: &str,
+    totp: &totp_rs::TOTP,
+    suffix: &str,
+) {
     let client_id = format!("log-redaction-rp-{suffix}");
     let redirect_uri = "https://client.example.test/callback";
     db::create_oidc_client(
-        &pool,
+        pool,
         &keylo::models::CreateOidcClientRequest {
             client_id: client_id.clone(),
             client_secret: None,
@@ -290,17 +366,8 @@ async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
     )
     .await
     .unwrap();
-    let cookie = format!("synthetic-log-cookie-{suffix}");
-    db::create_browser_session(
-        &pool,
-        &cookie,
-        &keylo::models::OidcBrowserSession {
-            user_id: user.id,
-            expires_at: chrono::Utc::now().timestamp() + 600,
-        },
-    )
-    .await
-    .unwrap();
+    let (cookie, csrf) =
+        verified_browser(app, pool, &user.id, &user.username, password, seed, totp).await;
     let verifier = "log-redaction-verifier-012345678901234567890123456789";
     let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .encode(sha2::Sha256::digest(verifier.as_bytes()));
@@ -309,11 +376,13 @@ async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
         urlencoding::encode(&client_id), urlencoding::encode(redirect_uri),
         urlencoding::encode(&challenge),
     );
+    let fields = format!("{fields}&console_csrf_token={}", urlencoding::encode(&csrf));
     let consent = app
         .request(
             Request::post("/v1/oidc/consent")
                 .header("content-type", "application/x-www-form-urlencoded")
-                .header("cookie", format!("keylo_oidc_session={cookie}"))
+                .header("cookie", &cookie)
+                .header("origin", CONSOLE_ORIGIN)
                 .body(Body::from(fields))
                 .unwrap(),
         )
@@ -324,7 +393,9 @@ async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
     let authorization_code = &pairs["code"];
     assert_eq!(pairs["state"], "visible-state");
     consent.hides(authorization_code);
-    consent.hides(&cookie);
+    consent.hides(cookie.split_once('=').unwrap().1);
+    consent.hides(&csrf);
+    assert!(consent.log.contains("console_csrf_token=***"));
     assert!(consent.log.contains("code=***"));
     assert!(consent.log.contains("state=visible-state"));
 
@@ -345,6 +416,50 @@ async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
     exchanged.hides(verifier);
     assert!(exchanged.log.contains("%63ode=***"));
     assert!(exchanged.log.contains("code%5Fverifier=***"));
+}
+
+#[tokio::test]
+async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
+    let database_url = std::env::var("TEST_DATABASE_URL")
+        .expect("Log redaction regression requires real PostgreSQL");
+    let config = Config {
+        jwt_private_key_pem: super::TEST_JWT_PRIVATE_KEY_PEM.to_string(),
+        jwt_public_key_pem: super::TEST_JWT_PUBLIC_KEY_PEM.to_string(),
+        jwt_keys_generated: false,
+        environment: "test".to_string(),
+        mfa_secret_key: Some("01234567890123456789012345678901".to_string()),
+        cors_allowed_origins: vec![CONSOLE_ORIGIN.to_string()],
+        enable_setup_wizard: false,
+        enable_super_admin_bootstrap: false,
+        http_log_body_max_bytes: 8192,
+        ..Default::default()
+    };
+    let app = LoggedRouter::new(
+        startup::init_app_router_with_db_and_admin(
+            config,
+            &database_url,
+            super::INTEGRATION_ADMIN_CLIENT_ID,
+            super::INTEGRATION_ADMIN_CLIENT_SECRET,
+        )
+        .await
+        .expect("Initialize real database-backed Router"),
+    );
+    let pool = db::init_db_pool(&database_url).await.unwrap();
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    let username = format!("log-redaction-{suffix}");
+    let password = "SyntheticLogFixture#123";
+    let user = db::create_user(
+        &pool,
+        &username,
+        &format!("{username}@example.test"),
+        Some(password),
+    )
+    .await
+    .unwrap();
+
+    let (seed, totp) = enroll_and_verify(&app, &username, password).await;
+    check_admin_resource(&app, &suffix).await;
+    check_oidc(&app, &pool, &user, password, &seed, &totp, &suffix).await;
 
     let metrics = app
         .request(Request::get("/metrics").body(Body::empty()).unwrap())
@@ -353,10 +468,10 @@ async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
     let body = std::str::from_utf8(&metrics.body).unwrap();
     assert!(body
         .lines()
-        .any(|line| line == "keylo_http_requests_total 10"));
+        .any(|line| line == "keylo_http_requests_total 13"));
     assert!(body
         .lines()
-        .any(|line| line == "keylo_http_request_duration_milliseconds_count 9"));
+        .any(|line| line == "keylo_http_request_duration_milliseconds_count 12"));
     assert!(body
         .lines()
         .any(|line| line == "keylo_http_requests_in_flight 1"));

@@ -18,6 +18,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版
   08.46 评估正式同源路由候选和上线前的认证要求。
   08.47 记录 OIDC 双因素认证修复和 Keylo `v3.0.2` 候选验收。Console 配对候选准备中。
   08.48 记录 Keylo `v3.0.2`、Console `1.0.1` 的部署前检查和迁移恢复验收。
+  08.49 记录发布候选的 CI 回归、修复与复验结果。
   配对版本发布后，先核对获准的线上同源验收入口。首位管理员自行完成安装和验证器绑定，
   验证登录后再核对面向普通用户的正式路由。
   本文历史章节的“待发布”“暂缓”等表述适用于当时的候选。
@@ -61,6 +62,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版
   08.46 正式同源路由候选和认证要求见该节。
   08.47 OIDC 登录双因素认证修复和配对验收见该节。
   08.48 发布前部署与数据库恢复检查见该节。
+  08.49 发布候选的 CI 回归和修复见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   Keylo `v3.0.1` 移除 Redis 和旧版状态迁移支持。当前 Keylo `v3.0.2` 候选为
   `c2bc43acaf8703ddc31741ae3b88b38fb5856b4e`，Console 配对候选为
@@ -2284,6 +2286,45 @@ API POST、OIDC GET 路由，以及 HTTPS 转发头和 Referrer-Policy 检查。
 Keylo，再按 Console 的独立发布流程验证配对镜像。两个正式产物验收后，先核对获准的
 线上同源验收入口及其镜像版本，再由首位管理员自行完成安装、验证器绑定和登录。
 该入口须支持写入和 OIDC 回调。08.45 的只读预览仅验证查询路由。
+线上认证验收通过后，再核对并启用面向普通用户的正式路由。
+
+### 08.49 发布候选回归与修复
+
+Keylo `c8756b39` 的[完整主线 CI](https://github.com/bruceblink/Keylo/actions/runs/52809180180)
+有三项成功，Run Tests 中两项 OIDC 集成测试失败。禁用旧会话的非 JSON 导航测试预期
+401，实际返回 303。脱敏测试使用已绑定 TOTP 的用户，其旧单因素会话未满足当前策略，
+接口返回 401。修复须保留已有会话的导航有效性检查。脱敏测试须通过 Console 完成实际
+双因素登录和同源 CSRF 授权，并继续核对授权码、Cookie、PKCE 和令牌结果。
+
+本机使用 macOS ARM64、Rust 1.101.0、PostgreSQL 17.12 和 Mailpit 1.21.8。
+执行 `cargo test --workspace --locked --offline --no-fail-fast -j 8 -- --test-threads=1`，
+退出 101，用时 586.0 秒。306 个测试二进制中有 1,250 项通过、2 项失败、356 项默认忽略。
+失败项与主线 CI 相同。独占测试服务已清理。
+
+修复后，两个 PostgreSQL 精确用例各通过 1/1。`test_real_authentication_router_redacts_mfa_and_oidc_credentials`
+用时 3.77 秒，`test_disabled_user_oidc_browser_session_cannot_start_authorization` 用时 0.74 秒。
+独立 PostgreSQL 17 数据库上的 `integration_test` 测试二进制全组通过 113 项，
+0 项失败，3 项忽略，用时 148.65 秒。全组测试后，日志测试增加 Cookie 值的脱敏断言，
+该用例单独复验 1/1 通过，用时 3.80 秒。`oidc_browser_mfa_policy_acceptance` 和
+`browser_session_acceptance` 各通过 1/1，分别用时 4.13 秒和 7.68 秒。
+最终补丁的 `cargo fmt`、工作区全目标严格 Clippy 和
+`cargo build --locked --offline --bin keylo` 均退出 0。构建产物输出 `keylo 3.0.2`。
+专用 PostgreSQL 容器、网络、卷和临时归档已清理。
+
+Console `31b2a48` 的静态构建和无头 Chromium 合约测试使用
+`KEYLO_E2E_STATIC_PREVIEW=1 PLAYWRIGHT_CHANNEL=chromium pnpm test:e2e`。
+222 项通过，1 项按条件忽略，0 项失败，用时约 4.4 分钟。真实服务 OIDC MFA 测试
+已在同一 Console 提交上使用隔离服务单独执行。
+
+先前本机使用 Miniflare 5.20261217.1 和 workerd 1.20261217.1 验证 Worker 路由。
+首装和管理员 MFA 测试 1/1 通过，用时 6.5 秒。独立 Spring 管理员 OIDC MFA 测试
+1/1 通过，用时约 2.4 分钟。两套 PostgreSQL 测试库均完成 153 条迁移，隔离资源已清理。
+这两项测试使用 Keylo `4f609995` 的 `3.0.2` 行为和相同的 Worker 源码。
+本节记录修复后的受影响测试和专项结果。新提交仍须取得独立的完整主线 CI 结果。
+
+正式发布和线上迁移仍未执行。按 08.48 的顺序核对最终提交的 CI，保留 152 条迁移的恢复点，
+执行迁移并通过同一提交的 Fly 部署验收后发布 Keylo，再完成 Console 配对发布。
+两个正式产物验收后，先核对获准的线上同源验收入口，由管理员完成安装、绑定和登录。
 线上认证验收通过后，再核对并启用面向普通用户的正式路由。
 
 ### 后续评估顺序
