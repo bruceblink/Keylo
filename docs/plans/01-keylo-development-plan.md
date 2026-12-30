@@ -26,7 +26,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   本机验收。08.14 只读数据库就绪检查修复、08.15 连续手动切换、08.16 自动切换本机评估
   均已完成。08.17 已完成单机选择性网络中断评估。08.18 已完成外部 PostgreSQL
   `verify-full` 本机主备切换评估。08.19 已完成组织应用权限委派修复的本机验收。
-  08.20 已完成常规平台证书续期结果的本机补验。
+  08.20 已完成常规平台证书续期结果的本机补验。08.21 组织应用摘要刷新权限修复已完成本机验收。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1009,6 +1009,55 @@ cargo test --locked --offline --test keylo_console_api_spec --quiet
 清理时，容器内查询确认隔离数据库和测试角色均为 0。测试容器、卷、网络和私有临时目录已删除。
 回环端口 `127.0.0.1:63925` 已关闭。跨主机部署、生产恢复目标、在线验收、TOTP 和 K11 仍按原计划处理。
 
+### 08.21 组织应用摘要刷新权限修复
+
+仅有 `organization.applications.read` 和组织应用 OIDC 权限、没有应用写权限的用户，
+可以打开应用摘要抽屉。原刷新操作会请求仅允许应用写权限访问的管理详情接口，因而返回 403。
+修复后，摘要使用现有应用目录查询刷新。应用管理员仍可刷新管理详情。
+本次不修改产品 API、数据库或角色授权。
+
+#### 候选与专项检查
+
+Keylo 基线为 `29050d631c0edcff8d639b7c454e4d9c77fb8fd1`，配对 Console 基线为
+`7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`。OpenAPI SHA-256 为
+`5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`，
+与 Console CI 固定的规格文件摘要一致。
+Console 提交为 `e0153ae36eb56e01a0c35a0374ecdb1f90162543`，已推送至 main。
+远端提交一致，工作树干净。
+Keylo 本机 PostgreSQL 17.12 的应用目录、生命周期和 OIDC 管理专项 3/3 通过。
+独立 OpenAPI 规格检查 105/105 通过。Console 使用 Node 24.22.2、pnpm 12.30.1。
+新增模拟测试在原 Console 基线上失败，复现摘要刷新请求错误接口的问题。
+真实基线使用无头 Chromium 161.0.8219.4。实际自定义角色仅有应用读和 OIDC 读写权限。
+成员点击摘要刷新后，管理详情 GET 返回 403，目录 GET 可返回 200。
+Keylo 二进制 SHA-256 为 `d2e876a7caef0b402e513fa3a17233f9492f08dbdebb540f1897b79de0918d4b`。
+Console 候选树为 `1f9ae48891f77aedafc4d63f0b78cbd5026d1a3c`，归档 SHA-256 为
+`13e2fe6826a5a9e018643dc0fca966ea7c8b68b6114373e1b97a143f1e329c33`。
+最终 `pnpm check:static`（类型、lint、格式）、
+`pnpm test`（123 个文件，636/636）、`pnpm build` 和无头 Playwright contract 12/12 均通过。
+测试用 `KEYLO_OPENAPI_FILE` 配对实际规格。扩大模拟测试用时 20.6 秒。
+
+```sh
+KEYLO_E2E_STATIC_PREVIEW=1 PLAYWRIGHT_CHANNEL=chromium pnpm --dir apps/admin exec playwright test -c playwright.keylo.config.ts --project=contract --grep '应用摘要刷新|有应用写权限时刷新|应用 OIDC 配置|application lifecycle|application conflict|uncertain application write|application creation|组织应用目录'
+```
+
+#### 真实浏览器验收
+
+隔离环境使用 PostgreSQL 17.12。浏览器访问回环端口 `64889` 上的 Console。同源代理将 API 请求转发至回环端口 `64888` 上的 Keylo。
+无头 Chromium 161.0.8219.4 中，委派成员登录并打开应用摘要。管理员修改同一应用名称后，
+成员点击刷新。目录 GET `/api/v1/organizations/{organization_id}/applications` 返回 200，
+页面显示新名称。刷新时浏览器未请求管理详情。OIDC 向导 GET 返回 200。
+管理员刷新管理详情 GET 返回 200，编辑和停用入口可见。
+委派成员创建公开客户端 POST 返回 201。该账号重新登录后，配置 GET 返回 200，
+类型和 ID 与保存结果一致，响应未包含密钥。本轮未执行 OAuth 授权流程。08.3 记录了该流程的历史验收。
+
+#### 清理与验收范围
+
+Console 暂存内容的 Gitleaks 扫描未发现泄漏。提交钩子的 Vite lint 和格式检查通过。
+隔离数据库与角色数量均为 0。临时 Keylo、Console 进程和目录、隔离 PostgreSQL 容器、卷和网络、
+临时二进制、归档和工具路径均已清理。回环端口 `64734`、`64888`、`64889`、`4173` 均已关闭。
+本轮完成本机验收。本轮未等待 GitHub CI。线上部署和正式发布未执行。
+嵌套命令通过任务局部 PATH 使用 pnpm 12.30.1。系统全局 pnpm 仍为 12.18.0。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -1030,6 +1079,7 @@ cargo test --locked --offline --test keylo_console_api_spec --quiet
 - MFA 与自助恢复暂不扩展。后续先核对现有凭据能力，再确定注册、恢复、撤销和账号锁定的验收范围。
   回退时保留可用的已验证认证方式。
 - 08.9 最后一名组织管理员保护和 08.19 组织应用权限委派已完成本机验收。
+  08.21 已完成组织应用摘要刷新权限修复的本机验收。
   其他尚未验收的权限治理须先明确具体资源、委派边界、越权拒绝和审计范围。
   失败时保留原权限分配。
 - 08.10 已完成续期恢复到测试 CA 签发结果的本机补验。08.11 已完成撤销与 CRL 发布的
