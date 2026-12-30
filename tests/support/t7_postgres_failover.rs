@@ -33,9 +33,11 @@ pub struct RunningAcceptance {
     pub keylo_port: u16,
     pub primary_port: u16,
     pub standby_port: u16,
+    pub replacement_port: u16,
     restricted_role: RestrictedRole,
     project_name: String,
     compose_file: String,
+    replacement_url: String,
 }
 
 pub struct LocalTcpProxy {
@@ -101,8 +103,17 @@ impl RunningAcceptance {
             .expect("T7_PRIMARY_DATABASE_URL must point to the isolated primary");
         let standby_url = env::var("T7_STANDBY_DATABASE_URL")
             .expect("T7_STANDBY_DATABASE_URL must point to the isolated standby");
+        let replacement_url = env::var("T7_REPLACEMENT_DATABASE_URL")
+            .expect("T7_REPLACEMENT_DATABASE_URL must point to the replacement standby");
         let primary_address = database_address(&primary_url);
         let standby_address = database_address(&standby_url);
+        let replacement_address = database_address(&replacement_url);
+        assert!(
+            primary_address != standby_address
+                && primary_address != replacement_address
+                && standby_address != replacement_address,
+            "database ports must be distinct"
+        );
         let proxy = LocalTcpProxy::start(primary_address).await;
         let database_url = url_through_proxy(&primary_url, proxy.address().port());
         let pool = test_pool(&database_url).await;
@@ -130,11 +141,13 @@ impl RunningAcceptance {
             keylo_port: server_port,
             primary_port: primary_address.port(),
             standby_port: standby_address.port(),
+            replacement_port: replacement_address.port(),
             restricted_role,
             project_name: env::var("T7_FAILOVER_PROJECT")
                 .expect("T7_FAILOVER_PROJECT must name the isolated Compose project"),
             compose_file: env::var("T7_FAILOVER_COMPOSE_FILE")
                 .expect("T7_FAILOVER_COMPOSE_FILE must name the isolated Compose file"),
+            replacement_url,
         }
     }
 
@@ -142,31 +155,81 @@ impl RunningAcceptance {
         self.restricted_role.verify(&self.pool, &self.config).await;
     }
 
-    pub async fn verify_standby_ledger(&self) {
-        self.restricted_role.verify_ledger(&self.standby_pool).await;
+    pub async fn verify_ledger(&self, pool: &PgPool) {
+        self.restricted_role.verify_ledger(pool).await;
     }
 
-    pub async fn has_standby_runtime_session(&self) -> bool {
-        self.restricted_role.has_session(&self.standby_pool).await
+    pub async fn has_runtime_session(&self, pool: &PgPool) -> bool {
+        self.restricted_role.has_session(pool).await
     }
 
     pub fn stop_primary(&self) {
         self.compose(["stop", "--timeout", "5", "primary"]);
+        self.assert_stopped("primary");
     }
 
     pub fn promote_standby(&self) {
+        self.promote("standby");
+    }
+
+    pub async fn start_replacement(&self) -> PgPool {
+        self.assert_stopped("primary");
+        self.compose([
+            "up",
+            "--detach",
+            "--wait",
+            "--wait-timeout",
+            "180",
+            "--no-deps",
+            "replacement",
+        ]);
+        self.assert_stopped("primary");
+        PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&self.replacement_url)
+            .await
+            .expect("connect to the replacement standby")
+    }
+
+    pub fn stop_standby(&self) {
+        self.compose(["stop", "--timeout", "5", "standby"]);
+        self.assert_stopped("standby");
+        self.assert_stopped("primary");
+    }
+
+    pub fn promote_replacement(&self) {
+        self.assert_stopped("primary");
+        self.assert_stopped("standby");
+        self.promote("replacement");
+    }
+
+    fn promote(&self, service: &str) {
         self.compose([
             "exec",
             "-T",
             "--user",
             "postgres",
-            "standby",
+            service,
             "pg_ctl",
             "-D",
             "/var/lib/postgresql/data",
             "-w",
             "promote",
         ]);
+    }
+
+    fn assert_stopped(&self, service: &str) {
+        let output = Command::new("docker")
+            .arg("compose")
+            .arg("--project-name")
+            .arg(&self.project_name)
+            .arg("--file")
+            .arg(&self.compose_file)
+            .args(["ps", "--status", "running", "--quiet", service])
+            .output()
+            .expect("inspect isolated Compose service state");
+        assert!(output.status.success(), "inspect {service} state");
+        assert!(output.stdout.is_empty(), "{service} must remain stopped");
     }
 
     fn compose<const N: usize>(&self, args: [&str; N]) {

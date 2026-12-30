@@ -34,7 +34,7 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
     wait_for_standby_task(&run.standby_pool, &before_key).await;
     profile.wait_for_replay(&run.standby_pool).await;
     run.verify_runtime().await;
-    run.verify_standby_ledger().await;
+    run.verify_ledger(&run.standby_pool).await;
     assert!(support::is_streaming(&run.pool).await);
     assert_standby_rejects_write(&run.standby_pool).await;
 
@@ -54,7 +54,7 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
         std::net::Ipv4Addr::LOCALHOST,
         run.standby_port,
     )));
-    wait_for_read_only_connection(&run).await;
+    wait_for_read_only_connection(&run, &run.standby_pool).await;
     assert_read_only_readiness(&run).await;
 
     run.promote_standby();
@@ -68,7 +68,7 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
     .await;
     let measured_unavailable = unavailable_started.elapsed();
     run.verify_runtime().await;
-    profile.verify_after_promotion(&run).await;
+    let after_profile = profile.verify_after_promotion(&run).await;
 
     let retained = task_count(&run.pool, &before_key).await;
     let retained_audit = audit_count(&run.pool, &before_task).await;
@@ -116,11 +116,113 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
         1 - retained,
         retained_audit
     );
+    verify_rebuilt_standby(
+        &run,
+        &human_token,
+        &profile,
+        &after_profile,
+        &[(&before_key, &before_task), (&after_key, &after_task)],
+    )
+    .await;
     run.process.stop();
 }
 
+/// Rebuild from the first promoted node, then repeat manual failover without two writers.
+async fn verify_rebuilt_standby(
+    run: &support::RunningAcceptance,
+    token: &str,
+    profile: &console::BeforeFailover,
+    after_profile: &console::AfterFailover,
+    previous_tasks: &[(&str, &str)],
+) {
+    let replacement = run.start_replacement().await;
+    assert_eq!(support::postgres_major(&replacement).await / 10_000, 17);
+    assert!(support::is_in_recovery(&replacement).await);
+    wait_for_rebuilt_streaming(&replacement).await;
+    assert!(support::is_streaming(&run.standby_pool).await);
+    assert_standby_rejects_write(&replacement).await;
+    run.verify_ledger(&replacement).await;
+
+    // This write occurs after the base backup and proves continuing WAL replay.
+    let rebuilt_key = format!("t7-pgfail-rebuilt-{}", run.config.run_id);
+    let rebuilt_task = enqueue(&run.pool, &run.client, token, run.keylo_port, &rebuilt_key).await;
+    wait_for_standby_task(&replacement, &rebuilt_key).await;
+    assert_eq!(audit_count(&replacement, &rebuilt_task).await, 1);
+    for (key, task) in previous_tasks {
+        assert_eq!(task_count(&replacement, key).await, 1);
+        assert_eq!(audit_count(&replacement, task).await, 1);
+    }
+    profile
+        .wait_for_rebuilt_replay(&replacement, after_profile)
+        .await;
+    println!("T7_REBUILT_REPLICATION_EVIDENCE source=standby receiver=streaming old_primary_stopped=true replacement_read_only=true post_backup_task=1 post_backup_audit=1 previous_tasks_and_audits=1 console_receipts_replayed=1");
+
+    let outage_started = Instant::now();
+    run.stop_standby();
+    support::wait_for_status(
+        &run.client,
+        run.keylo_port,
+        StatusCode::SERVICE_UNAVAILABLE,
+        Duration::from_secs(20),
+    )
+    .await;
+    let time_to_503 = outage_started.elapsed();
+    run.proxy.set_target(std::net::SocketAddr::from((
+        std::net::Ipv4Addr::LOCALHOST,
+        run.replacement_port,
+    )));
+    wait_for_read_only_connection(run, &replacement).await;
+    assert_read_only_readiness(run).await;
+    run.promote_replacement();
+    wait_until_promoted(&replacement).await;
+    let readiness_time = support::wait_for_status(
+        &run.client,
+        run.keylo_port,
+        StatusCode::OK,
+        Duration::from_secs(30),
+    )
+    .await;
+    run.verify_runtime().await;
+    profile
+        .verify_after_second_promotion(run, after_profile)
+        .await;
+    for (key, task) in previous_tasks
+        .iter()
+        .copied()
+        .chain([(&*rebuilt_key, &*rebuilt_task)])
+    {
+        assert_eq!(task_count(&run.pool, key).await, 1);
+        assert_eq!(audit_count(&run.pool, task).await, 1);
+    }
+    let final_key = format!("t7-pgfail-second-{}", run.config.run_id);
+    let final_task = enqueue(&run.pool, &run.client, token, run.keylo_port, &final_key).await;
+    assert_eq!(audit_count(&run.pool, &final_task).await, 1);
+    println!(
+        "T7_SECOND_FAILOVER_EVIDENCE old_primary_stopped=true first_primary_stopped=true restricted_session=1 migration_ledger_unchanged=1 pre_promotion_write=denied readiness=read_only_503 liveness=200 promoted_readiness=200 console_session_retained=1 console_replay=1 console_new_write=1 previous_tasks_and_audits=1 new_write=1 new_audit=1 stop_to_503_ms={} promotion_to_200_probe_ms={}",
+        time_to_503.as_millis(), readiness_time.as_millis()
+    );
+}
+
+async fn wait_for_rebuilt_streaming(pool: &PgPool) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    while tokio::time::Instant::now() < deadline {
+        let streaming: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_wal_receiver
+                            WHERE status = 'streaming' AND sender_host = 'standby')",
+        )
+        .fetch_one(pool)
+        .await
+        .expect("inspect replacement WAL receiver");
+        if streaming {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("replacement did not stream from the first promoted standby within 30 seconds");
+}
+
 /// Trigger readiness probes until PostgreSQL reports a session from this Keylo process.
-async fn wait_for_read_only_connection(run: &support::RunningAcceptance) {
+async fn wait_for_read_only_connection(run: &support::RunningAcceptance, pool: &PgPool) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     tokio::time::timeout_at(deadline, async {
         loop {
@@ -129,7 +231,7 @@ async fn wait_for_read_only_connection(run: &support::RunningAcceptance) {
                 .get(support::endpoint(run.keylo_port, "/readyz"))
                 .send()
                 .await;
-            if run.has_standby_runtime_session().await {
+            if run.has_runtime_session(pool).await {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;

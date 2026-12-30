@@ -11,6 +11,7 @@ const PROFILE: &str = "/api/v1/account/profile";
 const ORIGIN: &str = "http://localhost:5173";
 const FIRST_NAME: &str = "Before failover";
 const SECOND_NAME: &str = "After failover";
+const THIRD_NAME: &str = "After second failover";
 
 // Cookies and CSRF values are deliberately excluded from diagnostic output.
 struct Browser {
@@ -31,6 +32,11 @@ pub struct BeforeFailover {
     initial_etag: String,
     changed: Reply,
     receipt: Value,
+}
+
+pub struct AfterFailover {
+    operation: String,
+    changed: Reply,
 }
 
 impl Browser {
@@ -221,7 +227,7 @@ impl BeforeFailover {
         panic!("standby did not replay the profile, receipt and audit within 30 seconds");
     }
 
-    pub async fn verify_after_promotion(&self, run: &RunningAcceptance) {
+    pub async fn verify_after_promotion(&self, run: &RunningAcceptance) -> AfterFailover {
         let session = json_response(self.browser.get(run, "/api/v1/session").await).await;
         assert!(
             session["user"]["id"] == self.user && session["csrf_token"] == self.browser.csrf,
@@ -274,6 +280,89 @@ impl BeforeFailover {
             self.receipt_matches(&run.pool, &self.operation, &self.changed.etag)
                 .await,
             "new write must preserve the original receipt and audit"
+        );
+        AfterFailover {
+            operation: next_operation,
+            changed: next,
+        }
+    }
+
+    /// Verify the first promoted node's Console write reached its new standby.
+    pub async fn wait_for_rebuilt_replay(&self, standby: &PgPool, after: &AfterFailover) {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        while tokio::time::Instant::now() < deadline {
+            if self
+                .storage_matches(standby, &after.operation, SECOND_NAME, &after.changed.etag)
+                .await
+                && self
+                    .receipt_matches(standby, &self.operation, &self.changed.etag)
+                    .await
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("replacement did not replay the Console profile, receipts and audits");
+    }
+
+    pub async fn verify_after_second_promotion(
+        &self,
+        run: &RunningAcceptance,
+        after: &AfterFailover,
+    ) {
+        let session = json_response(self.browser.get(run, "/api/v1/session").await).await;
+        assert!(
+            session["user"]["id"] == self.user && session["csrf_token"] == self.browser.csrf,
+            "original Console session must survive the second promotion"
+        );
+        let current = self.browser.profile(run).await;
+        assert!(
+            current.body["user_id"] == self.user
+                && current.body["display_name"] == SECOND_NAME
+                && current.etag == after.changed.etag,
+            "replacement must retain the first promoted node's profile"
+        );
+        let replay = self
+            .browser
+            .replace(run, &self.changed.etag, &after.operation, SECOND_NAME)
+            .await;
+        assert!(
+            replay == after.changed,
+            "retry must return the first promotion's result"
+        );
+        assert!(
+            self.storage_matches(
+                &run.pool,
+                &after.operation,
+                SECOND_NAME,
+                &after.changed.etag
+            )
+            .await
+                && self
+                    .receipt_matches(&run.pool, &self.operation, &self.changed.etag)
+                    .await,
+            "replay must preserve both receipts and audits"
+        );
+        let operation = Uuid::new_v4().to_string();
+        let next = self
+            .browser
+            .replace(run, &current.etag, &operation, THIRD_NAME)
+            .await;
+        assert!(
+            next.body == json!({"user_id": self.user}) && next.etag != current.etag,
+            "second promotion must allow a new profile write"
+        );
+        let visible = self.browser.profile(run).await;
+        assert!(
+            visible.body["display_name"] == THIRD_NAME
+                && visible.etag == next.etag
+                && self
+                    .storage_matches(&run.pool, &operation, THIRD_NAME, &next.etag)
+                    .await
+                && self
+                    .receipt_matches(&run.pool, &after.operation, &after.changed.etag)
+                    .await,
+            "new write must persist its receipt and audit and preserve the previous receipt"
         );
     }
 

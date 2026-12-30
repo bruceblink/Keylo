@@ -25,7 +25,7 @@ cleanup() {
     set +e
     if [[ "$status" != 0 && "$COMPOSE_STARTED" == 1 ]]; then
         compose ps -a >&2
-        compose logs --no-color --tail=40 primary standby >&2
+        compose logs --no-color --tail=40 primary standby replacement >&2
     fi
     if [[ "$COMPOSE_STARTED" == 1 ]]; then
         if ! compose down --volumes --remove-orphans --timeout 10 >/dev/null 2>&1; then
@@ -82,9 +82,13 @@ reserve_port() {
 T7_PRIMARY_PORT="$(reserve_port)"
 T7_STANDBY_PORT="$(reserve_port)"
 while [[ "$T7_STANDBY_PORT" == "$T7_PRIMARY_PORT" ]]; do T7_STANDBY_PORT="$(reserve_port)"; done
+T7_REPLACEMENT_PORT="$(reserve_port)"
+while [[ "$T7_REPLACEMENT_PORT" == "$T7_PRIMARY_PORT" || "$T7_REPLACEMENT_PORT" == "$T7_STANDBY_PORT" ]]; do
+    T7_REPLACEMENT_PORT="$(reserve_port)"
+done
 T7_POSTGRES_USER="keylo_t7"
 T7_POSTGRES_DB="keylo_t7_$RUN_ID"
-export T7_PRIMARY_PORT T7_STANDBY_PORT T7_POSTGRES_USER T7_POSTGRES_DB
+export T7_PRIMARY_PORT T7_STANDBY_PORT T7_REPLACEMENT_PORT T7_POSTGRES_USER T7_POSTGRES_DB
 export T7_POSTGRES_PASSWORD_FILE="$POSTGRES_PASSWORD_FILE"
 
 log "Preparing candidate archive $CANDIDATE_SHA; stable Rust $STABLE_RUST_VERSION; $COMPOSE_VERSION."
@@ -128,6 +132,7 @@ log "Fresh PostgreSQL primary=$PRIMARY_VERSION standby=$STANDBY_VERSION; standby
 
 export T7_PRIMARY_DATABASE_URL="postgres://$T7_POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:$T7_PRIMARY_PORT/$T7_POSTGRES_DB"
 export T7_STANDBY_DATABASE_URL="postgres://$T7_POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:$T7_STANDBY_PORT/$T7_POSTGRES_DB"
+export T7_REPLACEMENT_DATABASE_URL="postgres://$T7_POSTGRES_USER:$POSTGRES_PASSWORD@127.0.0.1:$T7_REPLACEMENT_PORT/$T7_POSTGRES_DB"
 export T7_FAILOVER_PROJECT="$PROJECT_NAME"
 export T7_FAILOVER_COMPOSE_FILE="$COMPOSE_FILE"
 unset POSTGRES_PASSWORD

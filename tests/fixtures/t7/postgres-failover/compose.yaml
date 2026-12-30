@@ -1,3 +1,31 @@
+x-standby: &standby
+  image: postgres:17-alpine
+  restart: unless-stopped
+  secrets:
+    - postgres_password
+  entrypoint: ["/bin/sh", "/usr/local/bin/t7-standby-entrypoint.sh"]
+  command:
+    - postgres
+    - -c
+    - hot_standby=on
+    - -c
+    - hba_file=/etc/postgresql/t7-pg_hba.conf
+  healthcheck:
+    test:
+      - CMD-SHELL
+      - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+    interval: 2s
+    timeout: 3s
+    retries: 30
+    start_period: 5s
+  networks:
+    - t7_private
+
+x-standby-environment: &standby-environment
+  POSTGRES_USER: ${T7_POSTGRES_USER:?set T7_POSTGRES_USER}
+  POSTGRES_DB: ${T7_POSTGRES_DB:?set T7_POSTGRES_DB}
+  PGDATA: /var/lib/postgresql/data
+
 services:
   primary:
     image: postgres:17-alpine
@@ -35,41 +63,38 @@ services:
       - t7_private
 
   standby:
-    image: postgres:17-alpine
-    restart: unless-stopped
+    <<: *standby
     depends_on:
       primary:
         condition: service_healthy
     environment:
-      POSTGRES_USER: ${T7_POSTGRES_USER:?set T7_POSTGRES_USER}
-      POSTGRES_DB: ${T7_POSTGRES_DB:?set T7_POSTGRES_DB}
-      PGDATA: /var/lib/postgresql/data
-    secrets:
-      - postgres_password
+      <<: *standby-environment
+      T7_REPLICATION_SOURCE: primary
+      T7_REPLICATION_SLOT: t7_standby_slot
     ports:
       - "127.0.0.1:${T7_STANDBY_PORT:?set T7_STANDBY_PORT}:5432"
     volumes:
       - standby_data:/var/lib/postgresql/data
-      - ./standby-entrypoint.sh:/usr/local/bin/t7-standby-entrypoint.sh:ro
-    entrypoint: ["/bin/sh", "/usr/local/bin/t7-standby-entrypoint.sh"]
-    command:
-      - postgres
-      - -c
-      - hot_standby=on
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
-      interval: 2s
-      timeout: 3s
-      retries: 30
-      start_period: 5s
-    networks:
-      - t7_private
+      - &hba-mount ./pg_hba.conf:/etc/postgresql/t7-pg_hba.conf:ro
+      - &entrypoint-mount ./standby-entrypoint.sh:/usr/local/bin/t7-standby-entrypoint.sh:ro
+
+  replacement:
+    <<: *standby
+    environment:
+      <<: *standby-environment
+      T7_REPLICATION_SOURCE: standby
+      T7_REPLICATION_SLOT: t7_replacement_slot
+    ports:
+      - "127.0.0.1:${T7_REPLACEMENT_PORT:?set T7_REPLACEMENT_PORT}:5432"
+    volumes:
+      - replacement_data:/var/lib/postgresql/data
+      - *hba-mount
+      - *entrypoint-mount
 
 volumes:
   primary_data:
   standby_data:
+  replacement_data:
 
 secrets:
   postgres_password:
