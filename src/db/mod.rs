@@ -23,6 +23,7 @@ pub mod machine;
 pub mod machine_certificate;
 pub mod machine_certificate_application;
 pub mod mfa;
+mod migration_scope;
 pub mod notice;
 pub mod oauth;
 pub mod oauth_provider_migration;
@@ -154,8 +155,7 @@ pub async fn init_db_pool(database_url: &str) -> Result<PgPool> {
 
 /// 运行数据库迁移
 pub async fn run_migrations(pool: &PgPool) -> Result<()> {
-    sqlx::migrate!("./migrations").run(pool).await?;
-    Ok(())
+    migration_scope::run(pool).await
 }
 
 /// 为迁移身份创建当前应用表的最小运行身份权限。
