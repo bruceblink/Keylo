@@ -15,8 +15,9 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版
 - 08.43 记录 Fly.io、Cloudflare 和 Neon 的在线部署检查及 Keylo 发布结果。
   08.44 记录 Console `1.0.1` 候选与 Keylo `v3.0.1` 的本机配对验收。
   08.45 记录 Cloudflare 同源只读预览和接口检查。
-  08.46 评估正式同源路由候选和上线前的认证要求。Console `1.0.1` 尚未发布。
-  正式路由须在管理员的 OIDC 登录满足双因素认证要求后启用。
+  08.46 评估正式同源路由候选和上线前的认证要求。
+  08.47 记录 OIDC 双因素认证修复和 Keylo `v3.0.2` 候选验收。Console 配对候选准备中。
+  正式路由须在配对版本发布和在线认证验收后启用。
   线上首位管理员使用自己的验证器完成绑定后，再验收真实账号登录。
   本文历史章节的“待发布”“暂缓”等表述适用于当时的候选。
 - 08.1 组织应用只读目录、08.1.1 至 08.1.5 安装流程、08.2 组织应用生命周期和
@@ -57,9 +58,11 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版
   08.44 Console `1.0.1` 与 Keylo `v3.0.1` 的本机配对验收见该节。
   08.45 Cloudflare 同源只读预览的部署和接口检查见该节。
   08.46 正式同源路由候选和认证要求见该节。
+  08.47 OIDC 登录双因素认证修复和配对验收见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
-  Keylo `v3.0.1` 移除 Redis 和旧版状态迁移支持。Console 主线候选为
-  `f134b3a224c800895ca03c8f5cf8bd07547eb64c`，配对 OpenAPI `1.16.1`。
+  Keylo `v3.0.1` 移除 Redis 和旧版状态迁移支持。当前 Keylo `v3.0.2` 候选为
+  `c2bc43acaf8703ddc31741ae3b88b38fb5856b4e`，Console 配对候选为
+  `31b2a48f83a7122324507398c3f18f79771c0572`。两者使用 OpenAPI `1.16.1`。
   Console 的正式标签和发行须另行核验。
 
 ### 3.0.x 收尾
@@ -2160,6 +2163,66 @@ Cloudflare 区域处于活动状态。生产主机仍使用指向 Fly IPv6 的�
 普通 OIDC 登录、授权拒绝和回调已在独立环境通过上述测试。
 后续先修复并验证 Keylo，再核对补丁版本发布、Console 配对发布和生产路由切换的确认顺序。
 线上首位管理员的验证器绑定和真实登录仍须由管理员完成。
+
+### 08.47 OIDC 登录双因素认证与补丁候选
+
+本项统一 Console 和 OIDC 授权页使用的浏览器登录流程。Console 通过
+`/api/v1/bootstrap`、`/api/v1/session` 和 `/api/v1/session/verification` 获取登录状态并完成验证。
+Keylo 在 `console_browser_sessions.mfa_verified` 保存本次会话的验证结果。新增迁移
+`20261230190000` 将已有会话的该字段设为 false。组织切换时保留原会话的验证结果。
+Keylo 在授权同意时核对当前账户、会话、验证器状态和管理员策略，并核验 Origin 与绑定的 CSRF 值。
+已有会话缺少当前策略要求的验证结果时，授权页提示用户确认后重新登录。
+
+普通账号在现有策略允许时仍可使用原生密码登录入口。该入口的 OIDC 注销仅处理其自身会话。
+绑定验证器或要求管理员双因素认证的账号须通过 Console 的验证流程后才能同意授权。
+
+Rust 1.101.0 在 macOS ARM64 上通过工作区全目标检查、构建和严格 Clippy。
+完整库测试 500 项通过，5 项忽略，0 项失败。OIDC 浏览器单测 7/7 通过。
+隔离 PostgreSQL 17 上的 `browser_session_acceptance` 和
+`oidc_browser_mfa_policy_acceptance` 各通过 1/1。后者核对会话验证结果、当前策略、
+授权同意和拒绝，以及组织切换后的验证状态。CI 已加入该 PostgreSQL 专项。
+工作流语法、Markdown 链接和差异检查通过。
+
+Console 在 Node 24.22.2 和 pnpm 12.30.1 的干净归档中通过静态检查、
+公开客户端单测 5/5、公开页面无头浏览器测试 4/4。浏览器以原生表单提交授权决定，
+同源请求保留 Origin。转向第三方回调时不发送 Referer。
+
+真实浏览器验收使用 Keylo `c2bc43a`、Console `31b2a48` 的生产静态构建、仓库原版
+Nginx 和隔离 PostgreSQL 17。运行前核对 Console 的 955 个运行、测试和配置文件，
+内容与该提交一致。管理员 OIDC 双因素流程 1/1 通过，用时 2.3 分钟。
+密码阶段返回 202，验证码验证返回 200。验证前没有授权同意页或回调。
+授权拒绝和允许均返回 303。Spring 应用验证真实回调和登录会话，授权码兑换返回 200。
+数据库完成 153 条迁移，包含 1 名合成用户、1 条已验证的 TOTP 凭据和 1 个已消费授权码。
+回调未收到 Referer。使用隔离测试配置执行以下命令。测试凭据由本机环境提供。
+
+```bash
+KEYLO_E2E_REAL=1 KEYLO_E2E_OIDC_MFA=1 PLAYWRIGHT_CHANNEL=chromium \
+  pnpm --filter @likanug-console/admin exec playwright test -c playwright.keylo.config.ts \
+  --project=real oidc-mfa.e2e.ts
+```
+
+Vite 开发服务器下的初次验收在回调导航时超时。生产静态部署方式的精确候选复验通过。
+测试未访问线上管理员账号。
+
+普通账号使用独立的 PostgreSQL 17 测试库。库中完成 153 条迁移，有 1 名合成用户，
+未绑定 TOTP。公开和机密 OIDC 客户端的真实浏览器测试 2/2 通过，
+数据库确认 3 个授权码已消费。两套测试的容器、卷和网络均已清理。PostgreSQL、Keylo、
+Console 和 Spring 的回环端口已关闭，私有临时目录与合成凭据已删除。
+
+```bash
+KEYLO_E2E_REAL=1 PLAYWRIGHT_CHANNEL=chromium \
+  pnpm --filter @likanug-console/admin exec playwright test -c playwright.keylo.config.ts \
+  --project=real real.e2e.ts --grep 'real (public )?application OIDC integration'
+```
+
+Keylo `v3.0.2` 为未打标签的补丁候选。产品 OpenAPI 保持 `1.16.1`，
+SHA-256 为 `b9c54345718d117ea93d0ce52e248395b92c8a82ae3ad0deb87eabdb7bd9df05`。
+Keylo 候选提交为 [c2bc43a](https://github.com/bruceblink/Keylo/commit/c2bc43acaf8703ddc31741ae3b88b38fb5856b4e)，
+Console 配对提交为 [31b2a48](https://github.com/bruceblink/Keylo-console/commit/31b2a48f83a7122324507398c3f18f79771c0572)。
+该 Console 提交在 macOS 上通过 `pnpm test` 637/637 和 `pnpm test:browser`
+164/164。静态检查、5 项发布脚本测试、工作流和暂存差异检查通过。
+生产域名仍指向现有 Keylo。Cloudflare 正式路由启用和在线管理员登录须在配对版本
+发布后另行核对。
 
 ### 后续评估顺序
 
