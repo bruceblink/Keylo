@@ -195,6 +195,12 @@ Compose 包含 `postgres`、`keylo-migrate` 和 `keylo`。PostgreSQL 首次初�
 
 ## 2. 准备配置
 
+如需初始化管理员使用多因素认证，在首次启动和安装前设置
+`MFA_REQUIRE_FOR_ADMINS=true`。保留稳定的 `MFA_SECRET_KEY`。启动后读取
+`/api/v1/bootstrap`，确认 `mfa_setup_required` 为 `true`，再使用安装码创建管理员。
+向导须完成 TOTP 验证。旧组织安装请求无法绑定 TOTP，启用该策略时须使用平台安装流程。
+安装码仅用于首次初始化，完成后不能再创建管理员。
+
 在独立检出目录中核对源码提交、工作树和 Rust 工具链。准备新的数据库卷。旧版本数据库和部署备份只用于独立恢复原版本。
 
 ```bash

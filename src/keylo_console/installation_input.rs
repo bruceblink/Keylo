@@ -5,6 +5,10 @@ use crate::config::{Config, KeyloMode};
 use serde::Deserialize;
 use url::Url;
 
+#[cfg(test)]
+#[path = "installation_input_tests.rs"]
+mod tests;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstallationRequest {
@@ -91,14 +95,14 @@ impl InstallationRequest {
     /// Match the requested mode and public origin against the running deployment.
     pub fn validate_for(&self, config: &Config) -> Result<(), &'static str> {
         self.validate()?;
+        if config.mfa_require_for_admins && self.totp.is_none() {
+            return Err("totp");
+        }
         if !self.is_platform() {
             return Ok(());
         }
         if self.deployment_mode.as_deref() != Some(config.mode.as_str()) {
             return Err("deployment_mode");
-        }
-        if config.mfa_require_for_admins && self.totp.is_none() {
-            return Err("totp");
         }
         let organization = self.organization_name.is_some();
         match config.mode {

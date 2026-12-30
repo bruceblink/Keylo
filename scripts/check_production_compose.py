@@ -59,6 +59,7 @@ def validate_template(config, env, compose, work):
           "Migration database role mapping")
     check(service["environment"]["OIDC_PUBLIC_ISSUER"] == ISSUER, "Issuer mapping")
     check(service["environment"]["MFA_SECRET_KEY"] == env["MFA_SECRET_KEY"], "MFA key mapping")
+    check(service["environment"].get("MFA_REQUIRE_FOR_ADMINS") == "false", "Default MFA policy mapping")
     check(str(service["environment"]["SERVER_PORT"]) == "2345", "Container listener port")
     check(any(str(p["published"]) == "18435" and p["target"] == 2345 for p in service["ports"]),
           "Host port mapping")
@@ -82,6 +83,7 @@ def prepare_fixture(work, project, image):
     shutil.copyfile(ROOT / "docker-compose.yml", work / "docker-compose.yml")
     shutil.copytree(ROOT / "docker/postgres-init", work / "docker/postgres-init")
     env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
+    env.pop("MFA_REQUIRE_FOR_ADMINS", None)
     admin_fixture = secrets.token_urlsafe(24) + "Aa1!"
     user_fixture = secrets.token_urlsafe(24) + "Aa1!"
     human_admin_username = "compose-human-" + uuid.uuid4().hex[:12]
@@ -123,6 +125,10 @@ def prepare_fixture(work, project, image):
     ]
     config = json.loads(run(compose + ["config", "--format", "json"], "Render Compose"))
     validate_template(config, env, compose, work)
+    env["MFA_REQUIRE_FOR_ADMINS"] = "true"
+    config = json.loads(run(compose + ["config", "--format", "json"], "Render MFA policy"))
+    check(config["services"]["keylo"]["environment"].get("MFA_REQUIRE_FOR_ADMINS") == "true",
+          "Enabled MFA policy mapping")
     services = config["services"]
     service = services["keylo"]
     migration_service = services["keylo-migrate"]
@@ -146,7 +152,6 @@ def prepare_fixture(work, project, image):
         "SUPER_ADMIN_PASSWORD": human_admin_password,
     }
     service["environment"].update(human_admin_environment)
-    service["environment"]["MFA_REQUIRE_FOR_ADMINS"] = "true"
     migration_service["environment"].update(human_admin_environment)
     migration_service["environment"]["MFA_REQUIRE_FOR_ADMINS"] = "true"
     peer = copy.deepcopy(service)

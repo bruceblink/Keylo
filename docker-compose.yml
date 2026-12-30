@@ -54,6 +54,7 @@ services:
       RUN_DATABASE_MIGRATIONS: "false"
       OIDC_PUBLIC_ISSUER: ${OIDC_PUBLIC_ISSUER:?OIDC_PUBLIC_ISSUER must be set for production Compose}
       MFA_SECRET_KEY: ${MFA_SECRET_KEY:?MFA_SECRET_KEY must be set for production Compose}
+      MFA_REQUIRE_FOR_ADMINS: ${MFA_REQUIRE_FOR_ADMINS:-false}
       # SERVER_PORT selects the published host port; the container listens on 2345.
       SERVER_PORT: "2345"
       ENVIRONMENT: ${ENVIRONMENT:-production}
