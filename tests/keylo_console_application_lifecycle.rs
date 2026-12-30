@@ -14,6 +14,8 @@ mod http;
 mod mfa;
 #[path = "support/keylo_console_application_lifecycle_http.rs"]
 mod requests;
+#[path = "support/keylo_console_application_role_delegation.rs"]
+mod role_delegation;
 #[path = "support/keylo_console_application_lifecycle_security.rs"]
 mod security;
 #[path = "support/keylo_console_totp_code.rs"]
@@ -62,7 +64,11 @@ async fn organization_application_lifecycle_acceptance() -> Result<()> {
             .context("application step-up")?;
         cases::legacy_version(&fixture)
             .await
-            .context("legacy update invalidates version")
+            .context("legacy update invalidates version")?;
+        // The final case switches the administrator's selected organization.
+        role_delegation::check(&fixture)
+            .await
+            .context("application role delegation")
     })
     .await
 }

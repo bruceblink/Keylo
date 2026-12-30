@@ -25,7 +25,8 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.11 平台证书撤销与 CRL 发布、08.12 手动主备切换、08.13 受限角色切换均已完成
   本机验收。08.14 只读数据库就绪检查修复、08.15 连续手动切换、08.16 自动切换本机评估
   均已完成。08.17 已完成单机选择性网络中断评估。08.18 已完成外部 PostgreSQL
-  `verify-full` 本机主备切换评估。跨主机部署、目标网络和生产恢复目标仍待验证。
+  `verify-full` 本机主备切换评估。08.19 已完成组织应用权限委派修复的本机验收。
+  跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
 ### 3.0.x 收尾
@@ -907,6 +908,60 @@ Keylo HTTP 使用回环端口 60983。独立核验使用 OpenSSL 3.5.9。
 并核对两个回环端口关闭。未执行在线部署，未等待远端 CI。
 外部数据库配置见[部署手册](../operations/DEPLOYMENT.md)。
 
+### 08.19 组织应用权限委派修复
+
+本机已完成真实 PostgreSQL 和后台无头浏览器验收。产品角色权限目录允许的权限与
+数据库角色函数的旧名单相差 9 项。真实 PostgreSQL 中，
+`GET /organizations/{organization_id}/role-permissions` 可返回
+组织应用权限，但使用这些权限创建合法角色时，数据库拒绝写入，接口返回 HTTP 503。
+
+新增 SQLx 迁移 `20261230180000_sync_console_delegable_permissions.sql`，使数据库允许
+委派的权限与现有产品目录一致，共 30 项。角色管理的三项权限、未知权限和平台权限仍被拒绝。
+迁移不新增授权，不修改 API，也不改变已有角色权限记录。迁移可重复执行。
+
+#### 候选与迁移验证
+
+Keylo 基线为 `c37eeed78f4d8b076b265fa2f53dc6e6c002c0f3`。本轮迁移和测试的候选树为
+`9f6bf406816a55176a19572230f108901ae51274`，不含本次计划文档。
+配对 Console 为 `7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`。OpenAPI SHA-256 为
+`5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
+Rust stable 1.101.0 的构建二进制 SHA-256 为
+`d2e876a7caef0b402e513fa3a17233f9492f08dbdebb540f1897b79de0918d4b`。
+`cargo fmt --all -- --check`、`cargo check --workspace --all-targets --locked --offline`、
+`cargo clippy --workspace --all-targets --locked --offline -- -D warnings` 和
+`cargo build --locked --offline --bin keylo` 均通过。
+
+在 Docker Linux ARM64 PostgreSQL 17.12 隔离环境中，旧程序的 151 条迁移记录和各条
+SHA-384 均匹配。候选执行 `keylo migrate` 两次，每次均有 152 条正确记录，原 151 条不变。
+数据库函数允许的 30 项与产品目录一致，原有 `role_permissions` 记录不变。
+独立执行该 SQL 文件两次也通过。测试仅使用合成数据。
+
+#### 权限与应用验收
+
+- 真实 PostgreSQL 专项 9/9 通过。覆盖组织角色分配、创建、编辑和状态，角色数据约束与
+  迁移重跑，应用生命周期、应用目录、应用 OIDC 和受限迁移角色。使用
+  `cargo test --locked --offline` 运行 `keylo_console_changes`、
+  `keylo_console_owned_role_schema`、`keylo_console_application_lifecycle`、
+  `keylo_console_applications`、`keylo_console_application_oidc` 和
+  `postgres_migration_scope`，按用例名称使用 `-- --ignored --exact --test-threads=1`。
+  `cargo test --locked --offline --test keylo_console_api_spec --quiet` 通过 105/105。
+- 通过真实接口创建具有应用读写权限的角色。普通成员先被拒绝，管理员分配角色后，
+  成员使用原会话创建和编辑应用。创建请求同键重放返回原结果，回执和审计各一条。
+  撤权后，成员读取、编辑、同键重放和读取原回执均返回 403。成员原有角色与已创建的
+  应用保留，成功操作的回执和审计未重复。被拒绝的编辑未改变应用，也未写入成功记录。
+- 同租户的其他组织和跨租户组织所拥有的角色均不能分配给当前组织成员。
+  拒绝后成员角色和版本保持不变。
+- 随后由 Cargo 测试生成的 Keylo 二进制 SHA-256 为
+  `0017e02dca02c3cfa7728eaf6c73f18ddc255fa563674dec01e4dd89db1ec534`，源码相同。
+  Playwright 1.66.1 和 Chromium 161.0.8219.4 的真实同源后台无头浏览器验收 1/1 通过。
+  安装返回 201，登录返回 200。创建角色时勾选“查看组织应用”和“管理组织应用”，
+  POST 返回 201。重新打开详情时 GET 返回 200，显示两项权限。审计 GET 返回 200，
+  有一条对应 `role.create`。SQL 核对两项权限已写入、迁移已成功、运行角色受限。
+
+测试后已核对专用 Keylo 和 Vite 进程及回环端口关闭，独立数据库、角色和临时目录删除。
+升级测试库、容器、网络、卷和本机私有目录均已清理，回环端口 `61977` 已关闭。
+在线部署、TOTP 和 K11 按现有计划暂缓。本机验收完成后直接提交推送。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -927,8 +982,9 @@ Keylo HTTP 使用回环端口 60983。独立核验使用 OpenSSL 3.5.9。
   `OIDC_CLIENT_AUTH_METHOD=none`，授权允许和拒绝均已验证。
 - MFA 与自助恢复暂不扩展。后续先核对现有凭据能力，再确定注册、恢复、撤销和账号锁定的验收范围。
   回退时保留可用的已验证认证方式。
-- 08.9 最后一名组织管理员保护已完成本机验收。其它权限治理依赖应用权限和角色委派规则，
-  后续按范围验收越权拒绝和审计。失败时保留原权限分配。
+- 08.9 最后一名组织管理员保护和 08.19 组织应用权限委派已完成本机验收。
+  其他尚未验收的权限治理须先明确具体资源、委派边界、越权拒绝和审计范围。
+  失败时保留原权限分配。
 - 08.10 已完成续期恢复到测试 CA 签发结果的本机补验。08.11 已完成撤销与 CRL 发布的
   本机补验。证书生命周期仍需按现有信任域和
   签发服务范围评估签发、续期、撤销与恢复。

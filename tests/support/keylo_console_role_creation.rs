@@ -8,6 +8,7 @@ use super::{
 use anyhow::{ensure, Context, Result};
 use axum::http::Method;
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 
 const READ: &str = "organization.parameters.read";
 const WRITE: &str = "organization.parameters.write";
@@ -67,6 +68,7 @@ async fn catalog(f: &OrganizationFixture) -> Result<()> {
             && names.iter().all(|p| p.starts_with("organization.")),
         "invalid permission catalog"
     );
+    database_catalog_matches(f, &names).await?;
     for path in [
         format!("{path}?page=1"),
         catalog_path(&f.same_tenant),
@@ -75,6 +77,42 @@ async fn catalog(f: &OrganizationFixture) -> Result<()> {
         let reply = f.browser.get(&f.router, &path).await?;
         http::expect(&reply, if path.contains('?') { 400 } else { 404 }, None)?;
     }
+    Ok(())
+}
+
+/// The installed administrator can delegate the complete product catalog.
+/// Compare it with the database guard used by role creation and editing.
+async fn database_catalog_matches(f: &OrganizationFixture, names: &[&str]) -> Result<()> {
+    let allowed: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM public.permissions
+         WHERE public.keylo_console_role_permission_allowed(name) IS TRUE",
+    )
+    .fetch_all(&f.admin)
+    .await?;
+    let database: BTreeSet<&str> = allowed.iter().map(String::as_str).collect();
+    let product: BTreeSet<&str> = names.iter().copied().collect();
+    ensure!(
+        database == product,
+        "database and product delegation differ: missing {:?}, extra {:?}",
+        product.difference(&database).collect::<Vec<_>>(),
+        database.difference(&product).collect::<Vec<_>>()
+    );
+    let forbidden: bool = sqlx::query_scalar(
+        "SELECT bool_or(public.keylo_console_role_permission_allowed(name) IS TRUE)
+         FROM unnest($1::text[]) AS names(name)",
+    )
+    .bind(
+        &[
+            "organization.roles.create",
+            "organization.roles.write",
+            "organization.members.roles.write",
+            "organization.unknown",
+            "platform.accounts.read",
+        ][..],
+    )
+    .fetch_one(&f.admin)
+    .await?;
+    ensure!(!forbidden, "database allowed a protected permission");
     Ok(())
 }
 
