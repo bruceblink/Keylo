@@ -15,10 +15,10 @@ use tokio::time::{sleep, Instant};
 use url::Url;
 use uuid::Uuid;
 
-struct Application {
+pub(super) struct Application {
     child: Child,
-    base: String,
-    client: Client,
+    pub(super) base: String,
+    pub(super) client: Client,
 }
 
 impl Drop for Application {
@@ -173,6 +173,8 @@ pub async fn verify(pool: &PgPool, manifest: &Manifest) -> Result<()> {
     );
     let database = runtime_database(pool).await?;
     let app = Application::start(&database).await?;
+    #[cfg(unix)]
+    super::private_ca_cross_cluster::verify(&database, &app).await?;
     let token = login(&app, manifest, &manifest.organizations[0]).await?;
     let own = format!(
         "/v1/organizations/{}/applications",

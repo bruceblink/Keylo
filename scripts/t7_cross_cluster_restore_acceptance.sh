@@ -10,7 +10,8 @@ docker info >/dev/null 2>&1 || { printf 'Docker is unavailable.\n' >&2; exit 1; 
 umask 077
 RUN_ID="$(openssl rand -hex 8)"
 PROJECT="keylo-t7-restore-$RUN_ID"
-TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/keylo-t7-restore.XXXXXX")"
+# Keep Unix signer socket paths below the platform limit on macOS.
+TMP_ROOT="$(mktemp -d /tmp/keylo-t7.XXXXXX)"
 STARTED=0
 compose() { docker compose --project-name "$PROJECT" --file "$FIXTURE" "$@"; }
 cleanup() {

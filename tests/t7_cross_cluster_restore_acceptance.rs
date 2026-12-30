@@ -13,6 +13,20 @@ use uuid::Uuid;
 
 #[path = "support/t7_restored_application.rs"]
 mod application;
+#[cfg(unix)]
+#[path = "support/private_ca_crl_publication_ca.rs"]
+mod crl_ca;
+#[cfg(unix)]
+#[path = "support/private_ca_crl_publication_leaf.rs"]
+mod crl_leaf;
+#[cfg(unix)]
+#[path = "support/private_ca_crl_publication_signer.rs"]
+mod crl_signer;
+#[cfg(unix)]
+#[path = "support/private_ca_cross_cluster.rs"]
+mod private_ca_cross_cluster;
+#[cfg(unix)]
+use crl_ca::CaFixture;
 
 #[derive(Serialize, Deserialize)]
 struct Manifest {
@@ -291,8 +305,18 @@ async fn cross_cluster_restore() -> Result<()> {
     let stage = std::env::var("T7_BACKUP_STAGE").context("T7_BACKUP_STAGE is required")?;
     let pool = db::init_db_pool(&isolated_database_url(&stage)?).await?;
     let result = match stage.as_str() {
-        "seed" => seed(&pool).await,
-        "after_snapshot" => after_snapshot(&pool).await,
+        "seed" => {
+            seed(&pool).await?;
+            #[cfg(unix)]
+            private_ca_cross_cluster::seed(&pool).await?;
+            Ok(())
+        }
+        "after_snapshot" => {
+            after_snapshot(&pool).await?;
+            #[cfg(unix)]
+            private_ca_cross_cluster::after_snapshot(&pool).await?;
+            Ok(())
+        }
         "verify" => verify(&pool).await,
         _ => anyhow::bail!("unknown backup acceptance phase"),
     };

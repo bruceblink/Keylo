@@ -35,6 +35,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.27 已修复双实例默认客户端初始化冲突，机器撤销和跨语言 TLS 的本机结果见该节。
   08.28 已完成签发中断与结果恢复的本机验收，结果见该节。
   08.29 已完成 Console 平台证书撤销至 CRL 的本机联调验收，结果见该节。
+  08.30 已完成私有 CA 跨集群快照恢复与 CRL 的本机验收，结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1494,6 +1495,45 @@ Vite 同源代理和后台 Chromium 执行 Console 的 `real installation and MF
 
 Console `pnpm check:static` 和 `pnpm build` 通过。隔离数据库容器、卷和网络已清理。
 本轮未等待 GitHub CI，未执行云部署或发布。生产部署和 TOTP 优化继续暂缓。
+
+### 08.30 私有 CA 跨集群恢复与 CRL 验收
+
+Keylo 基线为 `468329ddabf62206753f3e9da543fb8734bf8934`，Console 为
+`b53126410715bda2ee6f3e4d112af3e62a794920`。两仓与远端同步。
+最终候选树 `35e47ecfada34098e2fce4a757e391c743562666` 仅修改四个脚本和测试文件。
+范围对应 [T7 故障与恢复矩阵](../acceptance/07-t7-product-acceptance-matrix.md#32-故障与恢复矩阵)和
+[私有 CA 快照恢复演练](../acceptance/07-t7-product-acceptance-matrix.md#737-私有-ca-快照恢复演练)。
+
+`PATH=/opt/homebrew/bin:$PATH CARGO_NET_OFFLINE=true bash scripts/t7_cross_cluster_restore_acceptance.sh`
+通过。两个独立 Docker PostgreSQL 17.12 集群使用回环端口 `62097` 和 `62098`，
+镜像为 `postgres:17-alpine`。脚本确认两个集群的 system identifier 不同，使用
+`pg_dump --no-owner --no-acl` 和 `pg_restore --exit-on-error --no-owner --no-acl` 恢复。
+`seed`、`after_snapshot` 和 `verify` 各 1/1 通过，用时 1.10、0.09 和 2.53 秒。
+原有 IAM、RLS、登录和应用写入检查均通过。
+
+两个签发者各签发序列号相同的合成叶证书。A 的证书在备份前撤销，B 的证书在备份后
+仅在源库撤销。目标库核对签发记录、DER SHA-256、证书订单、签发者绑定和原撤销 ID。
+实际 Keylo 二进制以独立受限运行角色启动。测试确认该角色不拥有数据库，也无超级用户和
+`BYPASSRLS` 权限。通过 HTTP 读取恢复的两份 CRL，摘要一致。OpenSSL 拒绝 A 的证书，
+B 的证书仍通过验证。
+目标库随后撤销 B 的证书。旧 CRL 返回 503，调度和真实 Unix 签名套接字发布后返回 200。
+OpenSSL 拒绝 B 的证书，A 的 CRL 字节保持一致。目标撤销使用现有数据库业务函数，
+CRL 下载通过真实 Keylo HTTP 完成。此项未运行浏览器。
+
+首次候选在 `after_snapshot` 使用整域快照函数，合法的不同签发者同序列证书触发
+`private_ca_crl_snapshot_duplicate_serial`。改用签发者快照后复验通过，保留两次撤销及其他断言。
+
+`cargo fmt --all -- --check`、`cargo check --workspace --all-targets --locked --offline`、
+`cargo clippy --workspace --all-targets --locked --offline -- -D warnings`、
+`cargo build --locked --offline` 和脚本语法检查通过。
+`cargo test --locked --offline --test private_ca_backup_restore_acceptance --test private_ca_crl_http_acceptance --test private_ca_crl_publication --test private_ca_crl_openssl_worker_acceptance --test private_ca_crl_worker_process_acceptance -- --ignored --test-threads=1`
+数据库专项 6/6 通过。`cargo test --locked --offline --test private_ca_crl_worker_process_acceptance -- --test-threads=1`
+另有 socket 目录清理用例 1/1 通过。独立数据库使用回环端口 `62000`。
+
+本机使用 macOS ARM64、Rust 1.101.0、OpenSSL 4.1.0、Docker Engine 29.10.1 和 Compose 5.8.1。
+验收项目的容器、卷和网络已清理，数据库端口已关闭。结果覆盖同机隔离环境的快照时间点。
+生产跨主机、恢复点之后撤销记录的补录与核验、生产签名密钥和 RTO/RPO 仍待验收。
+本轮未等待 GitHub CI，未部署或发布。
 
 ### 后续评估顺序
 
