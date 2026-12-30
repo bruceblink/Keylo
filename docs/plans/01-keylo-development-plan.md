@@ -19,6 +19,13 @@
 
 ## 2. 当前基线
 
+- 2026-12-30 的 P0 补验已完成组织字典任务目录、公告归档审批和审计动作与结果筛选的
+  真实浏览器联调；Console 真实测试 PR
+  [#22](https://github.com/bruceblink/Keylo-console/pull/22) 已合并，主线
+  [`b50b3b53d8c99cb2974e036a6c9650af8d1174cc`](https://github.com/bruceblink/Keylo-console/commit/b50b3b53d8c99cb2974e036a6c9650af8d1174cc)
+  的适用 CI 已通过。实际联调范围和运行版本见第 07 阶段 P0 补验说明。
+  正式标签、签名和公开离线发行资产仍待独立发布验收。
+
 - 06.5 平台工作负载绑定停用与撤销的 Keylo 实现提交
   [`fac6f29a9cb350f1ade98c185d0ee0f64e0f586c`](https://github.com/bruceblink/Keylo/commit/fac6f29a9cb350f1ade98c185d0ee0f64e0f586c)
   和 Console 配对提交
@@ -1131,6 +1138,46 @@ Release 下载镜像并使用 `docker load -i` 导入。精确提交的 GitHub C
 已推送。本地 69 项和 4 项 Python 检查、`actionlint` 与链接检查通过。
 使用历史已验签的 RC3 发布包，实际提取的可执行文件和四个 JSON 资产的
 `SHA256SUMS` 检查预演通过。正式版本的发布包仍须在发布时验收。
+
+#### 07 P0：三项真实浏览器补验（2026-12-30）
+
+本次只补齐 06.3 的组织字典任务目录、组织公告归档审批及 06.4 审计动作与结果筛选。
+旧章节中的未执行说明保留当时的事实。此次使用独立合成测试环境，不修改产品运行时代码。
+
+- Keylo 运行镜像源码为
+  [`235eedcd7234ede9fbf8ca8e5ac190999c1488e6`](https://github.com/bruceblink/Keylo/commit/235eedcd7234ede9fbf8ca8e5ac190999c1488e6)，
+  本地 Linux ARM64 镜像 ID 为
+  `sha256:62e25311b5f4e256f2cd310f62dda24c36d7de13ea5015232af3b00d7a36b190`。
+  Console 运行镜像源码为
+  [`750f9efa6bf457b0e54b8ce0a1bf40bc82a0af03`](https://github.com/bruceblink/keylo-console/commit/750f9efa6bf457b0e54b8ce0a1bf40bc82a0af03)，
+  本地 Linux ARM64 镜像 ID 为
+  `sha256:578fb4166553f3ba6c522cbbb23efafa61198fc2c190e060f1f374fd63ab33bb`。
+  这两个镜像的后续主线差异仅为文档或真实服务测试，不是最终正式发布镜像。
+- PostgreSQL 17.12 使用独立空库及 TCP。全部 143 条 SQLx 迁移的实际 SHA-384
+  与源码文件匹配。运行角色无超级用户、绕过行级安全策略、建库、建角色或继承权限。
+  真实浏览器首装和会话测试 1/1，通过后 `/readyz` 返回 200。使用临时本机端口 55433
+  替代已占用的 55432；仅隔离测试准备源中固定端口调整，严格目标检查和准备测试各 1/1，
+  未提交该临时调整。
+- 使用真实同源服务、合成账号及后台无头 Chromium，五项测试最终 5/5（约 1 分钟）。
+  字典目录核对管理员两个任务类型、导出结果保留规则、只允许查看导出的成员、撤权清屏和恢复。
+  审计核对动作与结果查询参数、分页总数、角色事件可见范围、撤权和恢复。
+  公告核对直属审批流程、直接归档拒绝、具名审批人实际 TOTP、撤权后拒绝执行、
+  恢复权限后实际归档、操作回执及审计事件。TOTP 登录和敏感操作验证均返回 200。
+- Console 使用 Node 24.22.2、pnpm 12.30.1。严格 E2E 类型检查、全量静态检查、格式与差异检查通过。
+  首轮审计只授予审计读取权限时角色事件正确不可见，按已有角色读取约束补充正反例。
+  归档流程重复测试时相同草稿不再重复保存。未改变产品权限、测试断言或 CI 选择规则。
+  专用容器、网络和临时合成凭据已清理。
+- Console 测试提交
+  [`c2ad0bfd765f693f8ab6a521528093e0de4b6427`](https://github.com/bruceblink/Keylo-console/commit/c2ad0bfd765f693f8ab6a521528093e0de4b6427)
+  经 [PR CI](https://github.com/bruceblink/Keylo-console/actions/runs/52646717667) 验收，正常合并至
+  [`b50b3b53d8c99cb2974e036a6c9650af8d1174cc`](https://github.com/bruceblink/Keylo-console/commit/b50b3b53d8c99cb2974e036a6c9650af8d1174cc)。
+  [主线 CI](https://github.com/bruceblink/Keylo-console/actions/runs/52646912586) 成功。
+  真实测试文件按既有 CI 路径规则执行历史扫描和静态检查，实际前后端联调来自上述本机证据，
+  不将 CI 中跳过的浏览器步骤认定为通过。
+
+本次 P0 软件范围补验完成。正式发布仍需冻结双仓最终提交，执行对应标签 CI、签名、
+六项 Keylo 发行资产和四项 Console 离线发行资产实际下载及摘要核对、隔离镜像导入。
+没有创建正式标签、发布版本或部署生产。完整 T7 和其他产品能力保持原阶段安排。
 
 ## 4. 核心安全与体验约定
 
