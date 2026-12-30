@@ -18,10 +18,19 @@ mod dual_sign_in;
 mod fixture;
 #[path = "support/keylo_console_org_http.rs"]
 mod http;
+#[cfg(unix)]
+#[path = "support/renewal_issuer_process.rs"]
+mod renewal_issuer_process;
 #[path = "support/keylo_console_renewal_recovery_http.rs"]
 mod requests;
+#[cfg(unix)]
+#[path = "support/renewal_runtime_fixture.rs"]
+mod runtime_fixture;
 #[path = "support/keylo_console_renewal_recovery_seed.rs"]
 mod seed;
+#[cfg(unix)]
+#[path = "support/renewal_console_recovery_acceptance.rs"]
+mod worker_case;
 
 use anyhow::Result;
 use axum::Router;
@@ -48,4 +57,20 @@ async fn platform_renewal_recovery_acceptance() -> Result<()> {
 #[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
 async fn platform_renewal_recovery_audit_migration() -> Result<()> {
     database::with_database(|admin, _| async move { cases::migration(&admin).await }).await
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn renewal_csr_process() -> Result<()> {
+    runtime_fixture::serve_csr_process().await
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL 17, OpenSSL and Unix sockets"]
+async fn product_console_recovery_uses_original_ca_result_once() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        worker_case::exercise(&admin, &runtime).await
+    })
+    .await
 }

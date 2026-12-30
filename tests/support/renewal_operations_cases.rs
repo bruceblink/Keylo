@@ -61,21 +61,6 @@ async fn start_http(database_url: &str) -> Result<(HttpServer, String, String, S
     Ok((HttpServer(server), base, token, username))
 }
 
-async fn seed_failed_task(pool: &sqlx::PgPool, fixture: &Fixture) -> Result<String> {
-    let now = Utc::now().naive_utc();
-    let source = db::list_certificates_due_for_renewal(pool, now, ChronoDuration::hours(2), 10)
-        .await?
-        .into_iter()
-        .find(|c| c.id == fixture.source_id)
-        .context("source")?;
-    let task = enqueue_certificate_renewal_task(pool, &source, "test")
-        .await?
-        .task;
-    sqlx::query("UPDATE scheduler_tasks SET status = 'failed', error_code = 'private_ca_renewal_issuer_outcome_unknown' WHERE id = $1")
-        .bind(&task.id).execute(pool).await?;
-    Ok(task.id)
-}
-
 async fn seed_expired_certificate(pool: &sqlx::PgPool, fixture: &Fixture) -> Result<String> {
     let identity = fixture.policy.identity();
     let enrollment = db::create_enrollment(
