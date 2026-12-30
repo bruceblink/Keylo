@@ -1,6 +1,6 @@
 # Keylo 部署手册
 
-本手册适用于当前开发源码。当前源码使用 PostgreSQL 保存安全状态，镜像需要从对应源码构建。此变更尚无新版本 Release。已发布的 v3.0.0 保持原有依赖和模板，请使用 [v3.0.0 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.0/docs/operations/DEPLOYMENT.md)及同一 Tag 的脚本。
+本手册适用于 Keylo v4.0.0 发布候选。当前源码使用 PostgreSQL 保存安全状态。发布完成后按 Release 中的镜像摘要核验产物。已发布的 v3.0.0 保持原有依赖和模板，请使用 [v3.0.0 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.0/docs/operations/DEPLOYMENT.md)及同一 Tag 的脚本。v4.0.0 需要全新安装。Console 使用与 OpenAPI 1.16.1 匹配的 [源码](https://github.com/bruceblink/Keylo-console/tree/b53126410715bda2ee6f3e4d112af3e62a794920)。
 
 ## 本机快速安装
 
