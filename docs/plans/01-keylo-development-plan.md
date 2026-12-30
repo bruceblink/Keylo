@@ -20,7 +20,8 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   首次安装凭据限制账号创建。部署端启用 `MFA_REQUIRE_FOR_ADMINS=true` 时，
   须验证 TOTP 才能完成平台安装。TOTP 自身优化和云部署暂缓。
   08.6 平台证书续期恢复入口和 08.7 平台证书撤销审计修复已完成本机验收。
-  不启动 K11。版本号在验收和发布范围确定后再决定。
+  08.8 平台信任域和签发策略审计修复已完成本机验收。不启动 K11。
+  版本号在验收和发布范围确定后再决定。
 
 ### 3.0.x 收尾
 
@@ -401,6 +402,46 @@ Console 源码和 OpenAPI `1.16.0` 保持不变。规格共 135 个操作，SHA-
 `5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
 本轮不等待 CI，未执行云部署或发布。
 
+### 08.8 平台信任域和签发策略审计核查
+
+本机验收通过。已修复 `platform_trust_domain_store::disable` 和 `platform_profile_store::activate`。
+使用受限 PostgreSQL 角色和双身份真实会话验证平台信任域停用与签发策略激活。本项未新增迁移。
+
+- 保留两项原有纯文本审计详情中的目标 ID、原事件名、事务、TOTP、`ETag`、权限和重放规则。
+  全局系统审计与真人平台产品审计使用同一随机审计 ID 关联。客户端操作 ID 不作为通用日志主键。
+  保持 OpenAPI、旧管理接口和 Console 源码不变。
+- 在基线和候选中分别使用受限角色验证双身份、原资源归属和权限。核查失败时业务状态、
+  审计及回执原子回滚。使用现有 Console 和双镜像后台无头验证两项真实操作。
+- 在隔离环境让旧配对读取同一数据库，核对变更后的状态和审计。验收后记录实际结果和提交，
+  云部署、发布和等待远端 CI 继续暂缓。
+
+#### 本机验收记录
+
+Keylo 实现提交为 [`0c04f907cc129c1ddbc60f09ef80f94d3d80f4ac`](https://github.com/bruceblink/Keylo/commit/0c04f907cc129c1ddbc60f09ef80f94d3d80f4ac)，
+已推送 main，本地 `origin/main` 与提交一致。Console 配对为
+[`f09409ed66609a29f44422c2df77b8c4f6378b74`](https://github.com/bruceblink/Keylo-console/commit/f09409ed66609a29f44422c2df77b8c4f6378b74)，源码保持不变。
+
+- 基线 Keylo `3fadc7ce`、Console `f09409ed66609a29f44422c2df77b8c4f6378b74`。
+  PostgreSQL 17.12 受限角色的真实 HTTP 双身份专项两项均返回 503。Linux ARM64 双镜像
+  同源后台 Chromium 在有效 TOTP 后也返回 503/503。目标仍为 `active` 和 `draft`。
+  两项操作对应的产品审计、系统审计及回执均为 0。
+- 候选 Rust 1.101.0 格式、工作区全目标检查、严格 Clippy 和构建通过。显式 PostgreSQL
+  专项 8/8 通过，包含信任域单身份与双身份、策略单身份与双身份 4 项，证书撤销 1 项、
+  续期恢复 2 项和全局旧审计读取 1 项。系统审计写入失败时，业务、证明、回执和两条
+  日志一起回滚。原证明可重试，随后成功重放。
+- Rust 全量执行 `cargo test --workspace --locked --offline --no-fail-fast -j 8 -- --test-threads=1`，
+  1,250 项通过、0 项失败、342 项默认忽略。显式 PostgreSQL 8 项另计。两条现有 CI 命令
+  分别选中单身份和双身份测试，各 2 项通过。已用相同参数在本机运行并解析 YAML。
+  Keylo 暂存 Gitleaks 检查通过。未运行或等待远端 CI。
+- 真实 Playwright 2/2 通过，覆盖 HTTP 200、后台 320px、登录与 TOTP、两项操作、
+  审计和回执。SQL 核对全局系统审计的 `actor`、`tenant_id` 为 NULL，纯文本 `detail`
+  保留目标 ID，并与真人产品审计使用同一随机 ID。相关资源状态正常。
+- 151 条迁移保持不变。旧版同库回退后，真实 Chromium 读取 `disabled` 信任域和
+  `active` 策略均返回 200，审计和回执复核一致。两个隔离 Compose 项目的容器、网络、卷
+  和三个镜像均已清理。
+- OpenAPI `1.16.0` 共 135 个操作，SHA-256 保持为
+  `5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -416,9 +457,9 @@ Console 源码和 OpenAPI `1.16.0` 保持不变。规格共 135 个操作，SHA-
   `PUT /api/v1/platform/certificates/{certificate_id}/revocation` 提交有权处理的合成证书。
   接口返回 503。PostgreSQL 报错 `audit write requires the verified Tenant context`。
   查询确认证书仍为 `issued`，未写入撤销记录或产品审计。
-- 静态比对发现，信任域停用 `platform_trust_domain_store::disable` 和签发策略激活
-  `platform_profile_store::activate` 也将真人写入全局 `audit_logs`。下一项先使用受限
-  PostgreSQL 角色分别复现双身份行为，再决定修复范围。保留权限检查和事务保护。
+- 静态比对发现的信任域停用和签发策略激活审计问题已由 08.8 完成本机验收。
+- 下一轮优先补验 08.3 公开 OIDC 客户端的真实浏览器流程。现有 Spring 示例支持
+  `OIDC_CLIENT_AUTH_METHOD=none`。已有真实用例只覆盖机密客户端，可在本机补验公开客户端。
 - MFA 与自助恢复暂不扩展。后续先核对现有凭据能力，再确定注册、恢复、撤销和账号锁定的验收范围。
   回退时保留可用的已验证认证方式。
 - 其它权限治理依赖应用权限和角色委派规则。验收越权拒绝、最后管理员保护与审计。
