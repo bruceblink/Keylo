@@ -13,9 +13,9 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版
   PostgreSQL-only 版本需要全新安装。Keylo `v3.0.0` 和 Console `v1.0.0`
   保留各自的发布记录。Console `v1.0.0` 对应 `b50b3b5`，配对 Keylo `v3.0.0`。
 - 08.43 记录 Fly.io、Cloudflare 和 Neon 的在线部署检查及 Keylo 发布结果。
-  首位管理员尚未在在线环境完成安装。下一步准备 Console `1.0.1` 候选，
-  在隔离环境用已发布的 Keylo 镜像验收同源首装和双因素登录，再核对线上同源入口。
-  线上管理员使用自己的验证器完成绑定后，才能验收真实账号登录。
+  08.44 记录 Console `1.0.1` 候选与 Keylo `v3.0.1` 的本机配对验收。
+  Console `1.0.1` 尚未发布。下一步检查 Cloudflare 同源预览，核对 TLS、Cookie 和 OIDC 路径。
+  线上首位管理员使用自己的验证器完成绑定后，再验收真实账号登录。
   本文历史章节的“待发布”“暂缓”等表述适用于当时的候选。
 - 08.1 组织应用只读目录、08.1.1 至 08.1.5 安装流程、08.2 组织应用生命周期和
   08.3 OIDC 客户端接入已完成本机验收。首装 MFA 配置修正已单独验收。
@@ -52,10 +52,11 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版
   08.41 首个管理员双因素登录会话边界的本机验收见该节。
   08.42 首个管理员双因素认证的跨集群备份恢复见该节。
   08.43 Keylo `v3.0.1` 在线部署检查和正式发布见该节。
+  08.44 Console `1.0.1` 与 Keylo `v3.0.1` 的本机配对验收见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
-  Keylo `v3.0.1` 移除 Redis 和旧版状态迁移支持。当前 Console 主线源码为
-  `b53126410715bda2ee6f3e4d112af3e62a794920`，配对 OpenAPI `1.16.1`。
-  Console `1.0.1` 候选的验证和发行状态须单独记录。
+  Keylo `v3.0.1` 移除 Redis 和旧版状态迁移支持。Console 主线候选为
+  `3880b3c1cee34045ee36c752a73496d6c8b92689`，配对 OpenAPI `1.16.1`。
+  Console 的正式标签和发行须另行核验。
 
 ### 3.0.x 收尾
 
@@ -2022,6 +2023,42 @@ Neon PostgreSQL 17 已完成 152 条迁移。运行角色无法更新迁移账�
 在获准的预览环境核对 TLS、Cookie 和 OIDC 路径后，再验收线上同源入口。
 在线真实账号的验证器绑定由管理员完成。
 跨主机部署和生产恢复目标仍需独立验收。本项未完成完整 T7，也不启动 K11。
+
+### 08.44 Console 1.0.1 与 Keylo v3.0.1 本机配对验收
+
+Console 候选为 [3880b3c](https://github.com/bruceblink/Keylo-console/commit/3880b3c1cee34045ee36c752a73496d6c8b92689)，
+测试时的暂存树为 `fd52f46095812f714ee42bf9140a6df70796ac1e`，差异文件的
+SHA-256 为 `d73ae1c3194697d346da092211019659996ba23c6a2b3eb99f57c420e2912580`。
+配对 Keylo 为 `601d289c389d52c79fbbd14a3ca53e75d5156002`。OpenAPI `1.16.1` 共
+135 个操作，文件 SHA-256 为 `b9c54345718d117ea93d0ce52e248395b92c8a82ae3ad0deb87eabdb7bd9df05`。
+
+使用候选的干净归档，Node 24.22.2 和 pnpm 12.30.1。锁定依赖的离线安装、
+`pnpm check:static` 和 `KEYLO_BUILD_LICENSES=1 pnpm build` 通过。
+设置 `KEYLO_OPENAPI_FILE` 指向配对规格后，`pnpm test` 通过 636/636，
+`pnpm test:browser` 后台无头通过 164/164。5 项 `scripts/ci/test_release_image.py`
+测试通过。`release_image.py pack` 和 `package` 验证 73 个静态文件。
+使用 `keylo-ci-preview` 构建后，执行
+`CI=1 KEYLO_E2E_STATIC_PREVIEW=1 PLAYWRIGHT_CHANNEL=chromium pnpm test:e2e`，
+模拟端到端测试通过 221/221，用时约 4.5 分钟。
+
+本机 macOS ARM64 使用隔离 Compose 项目 `keylo-v101-pair-rqbn4ph4`。
+Linux AMD64 镜像在本机仿真运行。Keylo 使用正式索引摘要
+`sha256:5c578d76770702c4c62be7a04b61dbc3ae315f6abb395deb9bd6729e250655b7`，
+Console `1.0.1` 的 Linux AMD64 `release` 镜像 ID 为
+`sha256:a095cf1f283a18816a7cfbd2d39acc1d6664d9cfdc720e72c699d07f0e4e1816`。
+PostgreSQL 17 全新完成 152 条迁移。安装前用户数为 0。安装后有 1 名管理员、
+1 条已验证并启用的 TOTP 凭据和 1 条 Console 浏览器会话。运行角色无法修改迁移账本。
+
+使用 `KEYLO_E2E_REAL=1 KEYLO_E2E_MFA_INSTALLATION=1 PLAYWRIGHT_CHANNEL=chromium`
+运行 `pnpm --filter @likanug-console/admin exec playwright test -c playwright.keylo.config.ts --project=real --grep 'real installation and MFA login'`。
+修正合成密码的复杂度后，原测试通过 1/1。安装返回 201，密码阶段返回 202，
+TOTP 验证返回 200，浏览器进入概览。`/api/v1/bootstrap` 返回 200 和 `ready`。
+已核对测试容器、卷、网络、本地标签、回环端口和私有测试文件的清理结果。
+
+Console `1.0.1` 尚无正式标签或 Release。在线只读检查中，`/setup` 和 `/sign-in`
+均返回 401 JSON，`/healthz` 和 `/api/v1/bootstrap` 返回 200 JSON。
+当前域名尚未提供 Console 页面。Cloudflare 同源预览与线上真实管理员的验证器绑定、
+登录仍待验收。跨主机部署和生产恢复目标继续单独评估。
 
 ### 后续评估顺序
 
