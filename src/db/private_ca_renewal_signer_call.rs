@@ -154,10 +154,9 @@ async fn validate_source(
                 cert.subject, cert.not_before, cert.not_after
          FROM issued_certificates AS cert
          JOIN certificate_orders AS original ON original.id = cert.order_id
-         JOIN issuer_providers AS provider ON provider.id = original.issuer_provider_id
+         JOIN certificate_enrollments AS enrollment ON enrollment.id = original.enrollment_id
          JOIN certificate_profiles AS profile ON profile.id = original.profile_id
          JOIN trust_domains AS domain ON domain.id = original.trust_domain_id
-         JOIN certificate_enrollments AS enrollment ON enrollment.id = original.enrollment_id
          WHERE cert.id = $1 AND cert.status = 'issued' AND original.status = 'issued'
            AND cert.not_before <= $2 AND cert.not_after > $2
            AND original.id <> $3 AND original.enrollment_id = $4
@@ -166,20 +165,16 @@ async fn validate_source(
            AND original.trust_domain_id = cert.trust_domain_id AND original.profile_id = cert.profile_id
            AND original.tenant_id IS NOT DISTINCT FROM cert.tenant_id
            AND original.organization_id IS NOT DISTINCT FROM cert.organization_id
-           AND provider.id = $9 AND provider.trusted_root_sha256 = $10
-           AND provider.trust_domain_id = cert.trust_domain_id
-           AND provider.tenant_id IS NOT DISTINCT FROM cert.tenant_id
-           AND provider.organization_id IS NOT DISTINCT FROM cert.organization_id
-           AND provider.provider_type = 'external' AND provider.status IN ('registered', 'enabled')
+           AND original.issuer_provider_id = $9
            AND profile.trust_domain_id = domain.id AND domain.id = cert.trust_domain_id
            AND profile.status = 'active' AND domain.status = 'active'
            AND enrollment.status IN ('pending', 'approved')
            AND enrollment.trust_domain_id = cert.trust_domain_id AND enrollment.profile_id = cert.profile_id
-           AND enrollment.issuer_provider_id = provider.id
+           AND enrollment.issuer_provider_id = $9
            AND enrollment.tenant_id IS NOT DISTINCT FROM cert.tenant_id
            AND enrollment.organization_id IS NOT DISTINCT FROM cert.organization_id
            AND NOT EXISTS (SELECT 1 FROM certificate_revocations WHERE certificate_id = cert.id)
-         FOR UPDATE OF cert, original, provider, profile, domain, enrollment",
+         FOR UPDATE OF cert, original, enrollment, profile, domain",
     )
     .bind(&identity.source_certificate_id)
     .bind(as_of)
@@ -190,12 +185,32 @@ async fn validate_source(
     .bind(&identity.tenant_id)
     .bind(&identity.organization_id)
     .bind(&identity.issuer_provider_id)
-    .bind(&identity.trusted_root_sha256)
     .fetch_optional(&mut **transaction)
     .await?;
     let Some(source) = source else {
         anyhow::bail!("private_ca_renewal_signer_binding_invalid");
     };
+    // Issuance locks enrollment, profile and domain before the provider.
+    // Lock and recheck the provider after those shared rows in the same order.
+    let provider: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM issuer_providers
+         WHERE id = $1 AND trusted_root_sha256 = $2 AND trust_domain_id = $3
+           AND tenant_id IS NOT DISTINCT FROM $4
+           AND organization_id IS NOT DISTINCT FROM $5
+           AND provider_type = 'external' AND status IN ('registered', 'enabled')
+         FOR UPDATE",
+    )
+    .bind(&identity.issuer_provider_id)
+    .bind(&identity.trusted_root_sha256)
+    .bind(&identity.trust_domain_id)
+    .bind(&identity.tenant_id)
+    .bind(&identity.organization_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    ensure!(
+        provider.is_some(),
+        "private_ca_renewal_signer_binding_invalid"
+    );
     ensure!(
         order.idempotency_key == certificate_renewal_idempotency_key(&source),
         "private_ca_renewal_signer_binding_invalid"

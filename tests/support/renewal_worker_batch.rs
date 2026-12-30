@@ -37,6 +37,17 @@ struct RenewalResult {
 }
 
 async fn seed_sources(pool: &PgPool, fixture: &runtime_fixture::Fixture) -> Result<Vec<String>> {
+    let mut sources = vec![fixture.source_id.clone()];
+    sources.extend(seed_additional_sources(pool, fixture, 1..BATCH_SIZE).await?);
+    Ok(sources)
+}
+
+/// Create additional due source certificates in the fixture's existing scope.
+pub(super) async fn seed_additional_sources(
+    pool: &PgPool,
+    fixture: &runtime_fixture::Fixture,
+    indexes: std::ops::Range<usize>,
+) -> Result<Vec<String>> {
     let enrollment: String =
         sqlx::query_scalar("SELECT enrollment_id FROM certificate_orders WHERE id = $1")
             .bind(&fixture.order_id)
@@ -47,9 +58,9 @@ async fn seed_sources(pool: &PgPool, fixture: &runtime_fixture::Fixture) -> Resu
             .bind(&fixture.source_id)
             .fetch_one(pool)
             .await?;
-    let mut sources = vec![fixture.source_id.clone()];
+    let mut sources = Vec::new();
     let now = Utc::now().naive_utc();
-    for index in 1..BATCH_SIZE {
+    for index in indexes {
         let suffix = format!("renewal-batch-{index}");
         let digest = hex::encode(Sha256::digest(suffix.as_bytes()));
         let order = db::create_certificate_order(
@@ -158,7 +169,7 @@ pub(super) async fn wait_for_batch(pool: &PgPool, sources: &[String]) -> Result<
     }
 }
 
-async fn verify_batch(
+pub(super) async fn verify_batch(
     pool: &PgPool,
     sources: &[String],
     ca: &TestRenewalCa,

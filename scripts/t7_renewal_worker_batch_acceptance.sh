@@ -6,7 +6,9 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 case "${1:-batch}" in
     batch) TEST_NAME=renewal_worker_batch::renewal_workers_drain_batch_once ;;
     policy) TEST_NAME=renewal_policy_isolation::renewal_workers_respect_distinct_policy_scopes ;;
-    *) printf 'Usage: %s [batch|policy]\n' "$0" >&2; exit 1 ;;
+    load) TEST_NAME=renewal_sustained_load::renewal_workers_handle_sustained_arrivals ;;
+    lock-order) TEST_NAME=renewal_claim_lock_order::signer_claim_respects_issuance_lock_order ;;
+    *) printf 'Usage: %s [batch|policy|load|lock-order]\n' "$0" >&2; exit 1 ;;
 esac
 PROJECT="keylo-t7-renewal-batch-$(openssl rand -hex 8)"
 COMPOSE_FILE="$ROOT/tests/fixtures/t7/compose.yaml"

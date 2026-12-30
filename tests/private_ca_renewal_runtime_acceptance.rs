@@ -27,6 +27,8 @@ mod failure_cases;
 mod issuer_pin_case;
 #[path = "support/renewal_operations_cases.rs"]
 mod operations_cases;
+#[path = "support/renewal_claim_lock_order.rs"]
+mod renewal_claim_lock_order;
 #[path = "support/renewal_issuer_process.rs"]
 #[allow(dead_code)]
 mod renewal_issuer_process;
@@ -34,6 +36,8 @@ mod renewal_issuer_process;
 mod renewal_policy_isolation;
 #[path = "support/renewal_policy_isolation_fixture.rs"]
 mod renewal_policy_isolation_fixture;
+#[path = "support/renewal_sustained_load.rs"]
+mod renewal_sustained_load;
 #[path = "support/renewal_worker_batch.rs"]
 mod renewal_worker_batch;
 #[path = "support/renewal_runtime_fixture.rs"]

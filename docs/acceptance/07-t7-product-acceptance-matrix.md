@@ -105,6 +105,7 @@ T7 的身份、证书、授权和调度持久状态以 PostgreSQL 17 作为唯�
 | 类别 | 当前记录 | 仍待确定 |
 | --- | --- | --- |
 | 本机负载 | T0 记录 `load_test` 通过 3/3。T0 给 p95、p99 设了 1000 ms 隔离诊断预算，给最大值设了 2000 ms 隔离诊断预算。 | health、error 和 mixed 场景的 p50、p95、p99、最大值见[历史计划记录](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_DEVELOPMENT_PLAN.md)。该预算只适用于本机隔离诊断。 |
+| 续期持续负载 | 双进程分批处理合成源证书，运行结果见[主线开发计划](../plans/01-keylo-development-plan.md)的 08.38。 | 大规模负载、长期运行和生产签发服务的性能目标需分别验收。 |
 | RPO / RTO | T0 没有给出生产 RPO 或 RTO 数值。 | 产品目标、备份/恢复测量、数据丢失范围和故障切换时间仍需实际证据。通过阈值须按身份与信任计划冻结。 |
 | PostgreSQL HA | 本机双 Keylo 进程共享一个 PostgreSQL 17 实例，可证明应用层并发和共享数据行为。 | 数据库 HA、跨节点恢复及其 RPO/RTO 需要获准的多节点环境。 |
 
