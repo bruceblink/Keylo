@@ -224,6 +224,8 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "listPlatformCertificateRenewalAlerts"
             | "getPlatformCertificate"
             | "revokePlatformCertificate"
+            | "getPlatformCertificateRenewalRecovery"
+            | "queuePlatformCertificateRenewalRecovery"
             | "listPlatformTrustDomains"
             | "getPlatformTrustDomain"
             | "disablePlatformTrustDomain"

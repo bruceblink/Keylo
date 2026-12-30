@@ -180,56 +180,76 @@ pub struct RecoveryContext {
 /// decision or signing permission is implied by this read.
 pub async fn recovery_context(pool: &PgPool, task_id: &str) -> Result<RecoveryContext> {
     let mut tx = global_transaction(pool).await?;
-    let (input, key): (Value, String) = sqlx::query_as(
+    let context = recovery_context_in_transaction(&mut tx, task_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("private_ca_renewal_recovery_unavailable"))?;
+    tx.commit().await?;
+    Ok(context)
+}
+
+/// Validate the original task and signer binding in the caller's snapshot.
+/// Missing or mismatched records are ineligible. Database errors propagate.
+pub(crate) async fn recovery_context_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    task_id: &str,
+) -> Result<Option<RecoveryContext>, sqlx::Error> {
+    let Some((input, key)): Option<(Value, String)> = sqlx::query_as(
         "SELECT input, idempotency_key FROM scheduler_tasks
          WHERE id = $1 AND task_type = $2 AND status = 'failed' AND idempotency_key IS NOT NULL",
     )
     .bind(task_id)
     .bind(PRIVATE_CA_RENEWAL_TASK_TYPE)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| anyhow::anyhow!("private_ca_renewal_recovery_unavailable"))?;
-    let metadata =
+    else {
+        return Ok(None);
+    };
+    let Ok(metadata) =
         crate::private_ca_renewal_scheduler::parse_certificate_renewal_task_input(&input)
-            .map_err(|_| anyhow::anyhow!("private_ca_renewal_recovery_unavailable"))?;
-    ensure!(
-        key == format!(
+    else {
+        return Ok(None);
+    };
+    if key
+        != format!(
             "private-ca-renewal:{}:{}",
             metadata.certificate_id, metadata.not_after
-        ),
-        "private_ca_renewal_recovery_unavailable"
-    );
+        )
+    {
+        return Ok(None);
+    }
     let source: Option<CertificateRenewalCandidate> = sqlx::query_as(
         "SELECT id, tenant_id, organization_id, order_id, trust_domain_id, profile_id,
                 serial_number, certificate_sha256, subject, not_before, not_after
          FROM issued_certificates WHERE id = $1",
     )
     .bind(&metadata.certificate_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
-    ensure!(
-        source
-            .as_ref()
-            .is_none_or(|source| build_certificate_renewal_task_input(source) == input),
-        "private_ca_renewal_recovery_unavailable"
-    );
-    let identity: RenewalSignerCallIdentity = sqlx::query_as(
+    if source
+        .as_ref()
+        .is_some_and(|source| build_certificate_renewal_task_input(source) != input)
+    {
+        return Ok(None);
+    }
+    let Some(identity): Option<RenewalSignerCallIdentity> = sqlx::query_as(
         "SELECT order_id, source_certificate_id, tenant_id, organization_id, trust_domain_id,
                 profile_id, issuer_provider_id, trusted_root_sha256, request_sha256, policy_sha256
          FROM private_ca_renewal_signer_calls WHERE source_certificate_id = $1",
     )
     .bind(&metadata.certificate_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?
-    .ok_or_else(|| anyhow::anyhow!("private_ca_renewal_recovery_unavailable"))?;
-    ensure!(
-        identity.tenant_id == metadata.tenant_id
-            && identity.organization_id == metadata.organization_id
-            && identity.trust_domain_id == metadata.trust_domain_id
-            && identity.profile_id == metadata.profile_id,
-        "private_ca_renewal_recovery_unavailable"
-    );
-    let (trust_domain, profile_type): (String, String) = sqlx::query_as(
+    else {
+        return Ok(None);
+    };
+    if identity.tenant_id != metadata.tenant_id
+        || identity.organization_id != metadata.organization_id
+        || identity.trust_domain_id != metadata.trust_domain_id
+        || identity.profile_id != metadata.profile_id
+    {
+        return Ok(None);
+    }
+    let Some((trust_domain, profile_type)): Option<(String, String)> = sqlx::query_as(
         "SELECT d.name, p.profile_type
          FROM certificate_orders original
          JOIN certificate_orders target ON target.id = $2
@@ -242,21 +262,23 @@ pub async fn recovery_context(pool: &PgPool, task_id: &str) -> Result<RecoveryCo
            AND target.tenant_id IS NOT DISTINCT FROM original.tenant_id
            AND target.organization_id IS NOT DISTINCT FROM original.organization_id
            AND target.trust_domain_id = original.trust_domain_id AND target.profile_id = original.profile_id
-           AND target.issuer_provider_id = issuer.id",
+           AND target.issuer_provider_id = issuer.id
+           AND original.tenant_id IS NOT DISTINCT FROM $7::text
+           AND original.organization_id IS NOT DISTINCT FROM $8::text
+           AND original.trust_domain_id = $9 AND original.profile_id = $10",
     )
     .bind(&metadata.order_id).bind(&identity.order_id).bind(&identity.issuer_provider_id)
     .bind(&identity.trusted_root_sha256).bind(&identity.request_sha256)
-    .bind(&key)
-    .fetch_optional(&mut *tx).await?
-    .ok_or_else(|| anyhow::anyhow!("private_ca_renewal_recovery_unavailable"))?;
-    tx.commit().await?;
-    Ok(RecoveryContext {
+    .bind(&key).bind(&identity.tenant_id).bind(&identity.organization_id)
+    .bind(&identity.trust_domain_id).bind(&identity.profile_id)
+    .fetch_optional(&mut **tx).await? else { return Ok(None) };
+    Ok(Some(RecoveryContext {
         input,
         metadata,
         identity,
         trust_domain,
         profile_type,
-    })
+    }))
 }
 
 /// Queue a query-only recovery with a caller-supplied idempotency identifier.

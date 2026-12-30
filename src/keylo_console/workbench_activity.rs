@@ -23,7 +23,7 @@ pub(super) fn allowed_actions(
         actions.extend(["identity_source.enable", "identity_source.disable"]);
     }
     if matches!(scope, BusinessScope::Platform) && has("platform.private_ca.certificates.read") {
-        actions.push("certificate.revoke");
+        actions.extend(["certificate.revoke", "certificate.renewal_recover"]);
     }
     if matches!(scope, BusinessScope::Platform) && has("platform.private_ca.trust_domains.read") {
         actions.push("trust_domain.disable");

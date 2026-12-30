@@ -151,6 +151,8 @@ pub enum BusinessBoundary {
     PlatformRenewalAlerts,
     PlatformCertificateGet,
     PlatformCertificateRevocation,
+    PlatformRenewalRecoveryGet,
+    PlatformRenewalRecoveryQueue,
     PlatformTrustDomainList,
     PlatformTrustDomainGet,
     PlatformTrustDomainStatus,

@@ -45,6 +45,8 @@ fn identity_source_activity_requires_platform_read() {
 fn certificate_activity_requires_platform_read() {
     let permissions = vec!["platform.private_ca.certificates.read".into()];
     assert!(allowed_actions(BusinessScope::Platform, &permissions).contains(&"certificate.revoke"));
+    assert!(allowed_actions(BusinessScope::Platform, &permissions)
+        .contains(&"certificate.renewal_recover"));
     assert!(
         !allowed_actions(BusinessScope::Organization("org"), &permissions)
             .contains(&"certificate.revoke")

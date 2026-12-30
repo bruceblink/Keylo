@@ -316,6 +316,25 @@ UTC 到期时间、告警分类及最新续期和恢复任务状态。没有对�
 撤销记录供现有 CRL 流程读取。CRL 发布由独立流程处理。平台工作台按证书读取权限显示本人操作，
 平台看板将 `certificate.revoke` 归入 `certificates`。组织工作台和看板不显示此动作。
 
+### 平台证书续期恢复
+
+`GET /platform/certificates/{certificate_id}/renewal-recovery` 和同路径的 `POST` 都要求
+当前有效内部员工持有平台证书读写权限。组织证书和不存在的证书返回 404。
+仅对已生效、状态为 `issued` 或 `expired` 且没有撤销记录的证书提供恢复。
+最新续期任务须失败，原签发记录须与证书、签发者和目标订单匹配。已有等待、执行或成功的恢复时，
+接口返回 409 `invalid_transition`。失败或取消后仍符合条件时可以重新提交。
+
+GET 只返回 `certificate_id` 和强 `ETag`。版本覆盖证书记录、最新续期任务、原签发绑定和最新恢复记录。
+POST 只接受空 JSON 对象。请求须包含来源、防伪令牌、`If-Match` 和 UUID 格式的
+`Idempotency-Key`。操作者须启用本人 TOTP。需要验证时返回 428，证明无效时返回 403。
+证明绑定当前会话、证书、版本和操作 ID。状态不允许恢复时返回 409，仍可恢复但版本变化时返回 412。
+相同请求重放原回执。结果未知时通过既有操作回执接口查询。
+
+成功返回 202，正文只包含 `certificate_id` 和 `status: queued`。任务入队、任务审计、平台审计、
+证明消费和回执在同一事务提交。恢复执行器只查询原签发结果，不发起新签发。
+平台工作台按证书读取权限显示本人操作。平台看板将 `certificate.renewal_recover` 归入
+`certificates`。组织工作台和看板不显示此动作。
+
 ## 平台工作负载身份目录
 
 `GET /platform/workload-identities` 要求 `platform.workload_identities.read`，全新安装只向内置平台管理员授予。

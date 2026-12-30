@@ -13,7 +13,7 @@ use crate::{
 use super::private_ca::global_transaction;
 
 /// Public metadata binding the request and independently configured policy.
-#[derive(Clone, Debug, Eq, PartialEq, FromRow)]
+#[derive(Clone, Debug, Eq, PartialEq, FromRow, serde::Serialize)]
 pub struct RenewalSignerCallIdentity {
     pub order_id: String,
     pub source_certificate_id: String,

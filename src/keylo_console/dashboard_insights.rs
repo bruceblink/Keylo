@@ -28,6 +28,7 @@ const MODULE: &str = "CASE action
     WHEN 'identity_source.enable' THEN 'identity_sources'
     WHEN 'identity_source.disable' THEN 'identity_sources'
     WHEN 'certificate.revoke' THEN 'certificates'
+    WHEN 'certificate.renewal_recover' THEN 'certificates'
     WHEN 'trust_domain.disable' THEN 'trust_domains'
     WHEN 'certificate_profile.activate' THEN 'certificate_profiles'
     WHEN 'workload_identity.disable' THEN 'workload_identities'

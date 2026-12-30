@@ -346,6 +346,18 @@ const RESOURCE_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformCertificateRevocation),
     },
     ProductRoute {
+        id: "getPlatformCertificateRenewalRecovery",
+        path: "/api/v1/platform/certificates/{certificate_id}/renewal-recovery",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformRenewalRecoveryGet),
+    },
+    ProductRoute {
+        id: "queuePlatformCertificateRenewalRecovery",
+        path: "/api/v1/platform/certificates/{certificate_id}/renewal-recovery",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformRenewalRecoveryQueue),
+    },
+    ProductRoute {
         id: "listPlatformIdentitySources",
         path: "/api/v1/platform/identity-sources",
         method: ProductMethod::Get,

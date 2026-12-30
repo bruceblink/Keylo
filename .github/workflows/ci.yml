@@ -266,6 +266,12 @@ jobs:
         cargo test --locked --test keylo_console_platform_renewal_alerts_pg platform_renewal_alerts_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-renewal-alerts.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-renewal-alerts.log"
+        cargo test --locked --test keylo_console_renewal_recovery_pg platform_renewal_recovery_acceptance \
+          -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-renewal-recovery.log"
+        grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-renewal-recovery.log"
+        cargo test --locked --test keylo_console_renewal_recovery_pg platform_renewal_recovery_audit_migration \
+          -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-renewal-recovery-migration.log"
+        grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-renewal-recovery-migration.log"
         cargo test --locked --test keylo_console_platform_accounts platform_certificate_revocation_acceptance \
           -- --ignored --exact --test-threads=1 | tee "$RUNNER_TEMP/keylo-console-certificate-revocation.log"
         grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/keylo-console-certificate-revocation.log"

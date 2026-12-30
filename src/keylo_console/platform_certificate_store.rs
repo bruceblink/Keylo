@@ -44,7 +44,7 @@ pub(super) async fn get(
     tx: &mut Transaction<'_, Postgres>,
     id: &str,
     lock: bool,
-) -> Result<Option<CertificateVersion>> {
+) -> Result<Option<CertificateVersion>, sqlx::Error> {
     let suffix = if lock {
         " FOR UPDATE OF certificate"
     } else {
@@ -56,10 +56,10 @@ pub(super) async fn get(
         FROM issued_certificates AS certificate JOIN trust_domains AS domain ON domain.id = certificate.trust_domain_id
         WHERE certificate.id = $1 AND certificate.organization_id IS NULL AND certificate.tenant_id IS NULL
           AND domain.organization_id IS NULL AND domain.tenant_id IS NULL{suffix}");
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
+    sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(id)
         .fetch_optional(&mut **tx)
-        .await?)
+        .await
 }
 
 /// The caller holds the platform certificate lock. No reason enters either audit.
