@@ -19,6 +19,12 @@ use sqlx::PgPool;
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 use tokio::time::{sleep, timeout};
 
+#[path = "oidc_login/rate_window.rs"]
+mod rate_window;
+
+#[path = "oidc_login/storage_sessions.rs"]
+mod storage_sessions;
+
 type LoginFailureSnapshot = (
     i64,
     Option<chrono::DateTime<chrono::Utc>>,
@@ -43,6 +49,23 @@ impl TestContext {
         scoped_rate_limit: u32,
         global_rate_limit: u32,
     ) -> Self {
+        Self::with_clock(
+            max_failed_attempts,
+            login_lockout_seconds,
+            scoped_rate_limit,
+            global_rate_limit,
+            None,
+        )
+        .await
+    }
+
+    async fn with_clock(
+        max_failed_attempts: u32,
+        login_lockout_seconds: i64,
+        scoped_rate_limit: u32,
+        global_rate_limit: u32,
+        clock: Option<&rate_window::RateWindowClock>,
+    ) -> Self {
         let database_url = std::env::var("TEST_DATABASE_URL")
             .expect("OIDC login PostgreSQL regressions require TEST_DATABASE_URL");
         assert!(
@@ -50,9 +73,12 @@ impl TestContext {
             "TEST_DATABASE_URL must not be empty"
         );
 
-        let pool = db::init_db_pool(&database_url)
-            .await
-            .expect("The explicitly configured PostgreSQL test database must be reachable");
+        let pool = match clock {
+            Some(clock) => clock.pool(&database_url).await,
+            None => db::init_db_pool(&database_url)
+                .await
+                .expect("The explicitly configured PostgreSQL test database must be reachable"),
+        };
         db::run_migrations(&pool)
             .await
             .expect("PostgreSQL test database migrations must succeed");
@@ -125,28 +151,6 @@ impl TestContext {
 
     async fn oidc_login(&self, username: &str, password: &str) -> TestResponse {
         post_oidc_login(&self.server, &self.oidc_client_id, username, password).await
-    }
-
-    async fn expire_rate_limit_entries(&self) {
-        // Move this fixture's existing fixed windows into the past. The next
-        // request must create a new current bucket without clearing the old one.
-        let shift = self.state.config.auth_rate_limit_window_seconds * 2;
-        let updated = sqlx::query(
-            "UPDATE public.security_rate_buckets
-             SET bucket_start = bucket_start - make_interval(secs => $2::double precision),
-                 expires_at = expires_at - make_interval(secs => $2::double precision)
-             WHERE key_namespace = $1 AND expires_at > CURRENT_TIMESTAMP",
-        )
-        .bind(&self.state.config.security_state_namespace)
-        .bind(shift as f64)
-        .execute(&self.pool)
-        .await
-        .expect("Expire this fixture's existing rate windows")
-        .rows_affected();
-        assert!(
-            updated >= 2,
-            "The login must create global and scoped windows"
-        );
     }
 
     async fn login_failures(&self, username: &str) -> Option<LoginFailureSnapshot> {
@@ -442,58 +446,6 @@ async fn expired_lock_allows_correct_credentials_again() {
 }
 
 #[tokio::test]
-async fn expired_rate_limit_entries_allow_a_new_http_request() {
-    let context = TestContext::new(20, 30, 1, 1_000).await;
-    let user = context
-        .user("rate-window-expiry", Some(USER_PASSWORD))
-        .await;
-
-    assert_api_wrong_credentials(context.api_login(&user.username, WRONG_PASSWORD).await);
-    assert_json_rate_limited(context.api_login(&user.username, USER_PASSWORD).await);
-
-    context.expire_rate_limit_entries().await;
-    let recovered = context.api_login(&user.username, USER_PASSWORD).await;
-    assert_eq!(recovered.status_code(), StatusCode::OK);
-}
-
-#[tokio::test]
-async fn api_and_oidc_share_scoped_and_global_ip_rate_limits() {
-    let scoped = TestContext::new(20, 30, 2, 1_000).await;
-    let scoped_user = scoped.user("scoped-rate", Some(USER_PASSWORD)).await;
-
-    assert_api_wrong_credentials(
-        scoped
-            .api_login(&scoped_user.username, WRONG_PASSWORD)
-            .await,
-    );
-    assert_oidc_retry(
-        scoped
-            .oidc_login(&scoped_user.username, WRONG_PASSWORD)
-            .await,
-        &scoped_user.username,
-        WRONG_PASSWORD,
-    );
-    assert_json_rate_limited(
-        scoped
-            .oidc_login(&scoped_user.username, USER_PASSWORD)
-            .await,
-    );
-
-    let global = TestContext::new(20, 30, 100, 2).await;
-    let first_username = format!("oidc-login-unknown-first-{}", global.suffix);
-    let second_username = format!("oidc-login-unknown-second-{}", global.suffix);
-    let third_user = global.user("global-rate-target", Some(USER_PASSWORD)).await;
-
-    assert_api_wrong_credentials(global.api_login(&first_username, WRONG_PASSWORD).await);
-    assert_oidc_retry(
-        global.oidc_login(&second_username, WRONG_PASSWORD).await,
-        &second_username,
-        WRONG_PASSWORD,
-    );
-    assert_json_rate_limited(global.oidc_login(&third_user.username, USER_PASSWORD).await);
-}
-
-#[tokio::test]
 async fn unknown_inactive_and_passwordless_accounts_share_the_retry_page_and_count_failures() {
     let context = TestContext::new(1, 30, 100, 1_000).await;
     let unknown_username = format!("oidc-login-unknown-{}", context.suffix);
@@ -535,70 +487,6 @@ async fn unknown_inactive_and_passwordless_accounts_share_the_retry_page_and_cou
 }
 
 #[tokio::test]
-async fn forwarded_headers_cannot_bypass_the_real_peer_ip_quota() {
-    let context = TestContext::new(20, 30, 100, 2).await;
-    let first_username = format!("oidc-login-forwarded-first-{}", context.suffix);
-    let second_username = format!("oidc-login-forwarded-second-{}", context.suffix);
-    let target = context.user("forwarded-target", Some(USER_PASSWORD)).await;
-
-    assert_api_wrong_credentials(context.api_login(&first_username, WRONG_PASSWORD).await);
-    assert_oidc_retry(
-        post_oidc_login_with_forwarded_for(
-            &context.server,
-            &context.oidc_client_id,
-            &second_username,
-            WRONG_PASSWORD,
-            "203.0.113.41",
-        )
-        .await,
-        &second_username,
-        WRONG_PASSWORD,
-    );
-    assert_json_rate_limited(
-        post_oidc_login_with_forwarded_for(
-            &context.server,
-            &context.oidc_client_id,
-            &target.username,
-            USER_PASSWORD,
-            "192.0.2.99",
-        )
-        .await,
-    );
-    let rate_keys: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT key_logical_key FROM public.security_rate_buckets
-         WHERE key_namespace = $1 AND key_family = 1",
-    )
-    .bind(&context.state.config.security_state_namespace)
-    .fetch_all(&context.pool)
-    .await
-    .expect("Read the persisted fixture rate keys");
-    assert!(rate_keys.iter().any(|key| key == "global:198.51.100.17"));
-    assert!(!rate_keys.iter().any(|key| key == "global:203.0.113.41"));
-    assert!(!rate_keys.iter().any(|key| key == "global:192.0.2.99"));
-    let metrics = context.state.runtime_metrics.prometheus_text();
-    assert!(metrics.contains("keylo_rate_limit_rejections_total 1"));
-    assert!(!metrics.contains(&target.username));
-    assert!(!metrics.contains("198.51.100.17"));
-
-    let events: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT event_type, detail FROM audit_logs WHERE actor = $1 ORDER BY created_at",
-    )
-    .bind(&target.username)
-    .fetch_all(&context.pool)
-    .await
-    .expect("OIDC rate-limit audit must persist");
-    assert!(events
-        .iter()
-        .any(|(event, _)| event == "oidc.login.rate_limited.global"));
-    for (_, detail) in events {
-        let detail = detail.unwrap_or_default();
-        assert!(!detail.contains(USER_PASSWORD));
-        assert!(!detail.contains(WRONG_PASSWORD));
-        assert!(!detail.contains("198.51.100.17"));
-    }
-}
-
-#[tokio::test]
 async fn invalid_oidc_authorization_parameters_do_not_change_login_failures() {
     let context = TestContext::new(5, 30, 100, 1_000).await;
     let user = context
@@ -626,144 +514,4 @@ async fn invalid_oidc_authorization_parameters_do_not_change_login_failures() {
         context.login_failures(&user.username).await,
         Some(failures_before)
     );
-}
-
-#[tokio::test]
-async fn policy_and_session_storage_failures_do_not_clear_login_failures() {
-    let context = TestContext::new(3, 30, 100, 1_000).await;
-    let restricted = context.user("password-change", Some(USER_PASSWORD)).await;
-    assert_api_wrong_credentials(
-        context
-            .api_login(&restricted.username, WRONG_PASSWORD)
-            .await,
-    );
-    let previous_failures = context
-        .login_failures(&restricted.username)
-        .await
-        .expect("The failed login must persist before the policy rejection");
-    sqlx::query("UPDATE users SET password_change_required = TRUE WHERE id = $1")
-        .bind(&restricted.id)
-        .execute(&context.pool)
-        .await
-        .expect("Synthetic user must require a password change");
-    let denied = context
-        .oidc_login(&restricted.username, USER_PASSWORD)
-        .await;
-    assert_eq!(denied.status_code(), StatusCode::FORBIDDEN);
-    assert_eq!(denied.json::<Value>()["error"], "password_change_required");
-    assert!(denied.maybe_header("set-cookie").is_none());
-    assert_eq!(
-        context.login_failures(&restricted.username).await,
-        Some(previous_failures)
-    );
-
-    let user = context.user("session-storage", Some(USER_PASSWORD)).await;
-    assert_api_wrong_credentials(context.api_login(&user.username, WRONG_PASSWORD).await);
-    let previous_failures = context
-        .login_failures(&user.username)
-        .await
-        .expect("The failed login must persist before the storage failure");
-    // Only this generated user's session insert is rejected; other fixtures
-    // sharing the test database remain valid.
-    // DDL identifiers and CHECK definitions cannot use bind parameters.
-    // Validate the generated suffix and render the user ID as a canonical UUID.
-    assert_eq!(context.suffix.len(), 32);
-    assert!(context.suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    let user_id = uuid::Uuid::parse_str(&user.id).expect("Synthetic user ID must be a UUID");
-    let constraint = format!("oidc_session_failure_{}", context.suffix);
-    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-        "ALTER TABLE oidc_browser_sessions ADD CONSTRAINT {constraint} CHECK (user_id <> '{user_id}')"
-    )))
-    .execute(&context.pool)
-    .await
-    .expect("Synthetic session storage failure must be installed");
-    let failed = context.oidc_login(&user.username, USER_PASSWORD).await;
-    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
-        "ALTER TABLE oidc_browser_sessions DROP CONSTRAINT {constraint}"
-    )))
-    .execute(&context.pool)
-    .await
-    .expect("Synthetic session storage failure must be removed");
-    assert_eq!(failed.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(failed.maybe_header("set-cookie").is_none());
-    assert_eq!(
-        context.login_failures(&user.username).await,
-        Some(previous_failures)
-    );
-
-    let success = context.oidc_login(&user.username, USER_PASSWORD).await;
-    assert_eq!(success.status_code(), StatusCode::OK);
-    assert!(success.maybe_header("set-cookie").is_some());
-    assert_eq!(context.login_failures(&user.username).await, None);
-}
-
-#[tokio::test]
-async fn lock_created_while_oidc_session_insert_waits_denies_cookie() {
-    let context = TestContext::new(1, 300, 100, 1_000).await;
-    let user = context.user("concurrent-lock", Some(USER_PASSWORD)).await;
-    let mut gate = context
-        .pool
-        .begin()
-        .await
-        .expect("Begin isolated session insert gate");
-    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-        .fetch_one(&mut *gate)
-        .await
-        .expect("Read gate backend PID");
-    // SHARE permits reads but blocks the session INSERT's ROW EXCLUSIVE
-    // table lock. Observe the real blocked INSERT rather than relying on a
-    // sleep or a guessed bcrypt execution duration.
-    sqlx::query("LOCK TABLE oidc_browser_sessions IN SHARE MODE")
-        .execute(&mut *gate)
-        .await
-        .expect("Install session insert gate");
-
-    let (response, ()) = timeout(Duration::from_secs(30), async {
-        tokio::join!(context.oidc_login(&user.username, USER_PASSWORD), async {
-            timeout(Duration::from_secs(15), async {
-                loop {
-                    let waiting: bool = sqlx::query_scalar(
-                        "SELECT EXISTS (SELECT 1 FROM pg_locks
-                             WHERE relation = 'oidc_browser_sessions'::regclass
-                               AND mode = 'RowExclusiveLock' AND NOT granted
-                               AND $1 = ANY(pg_blocking_pids(pid)))",
-                    )
-                    .bind(blocker)
-                    .fetch_one(&context.pool)
-                    .await
-                    .expect("Observe blocked session insertion");
-                    if waiting {
-                        break;
-                    }
-                    sleep(Duration::from_millis(20)).await;
-                }
-            })
-            .await
-            .expect("OIDC login must reach the session insertion boundary");
-            context
-                .state
-                .record_login_failure(&user.username, 1, 300)
-                .await
-                .expect("Concurrent failure must establish a lock");
-            gate.rollback()
-                .await
-                .expect("Release the session insert gate");
-        },)
-    })
-    .await
-    .expect("OIDC login and concurrent lock fixture must complete");
-    assert_json_rate_limited(response);
-    assert_eq!(
-        context.state.is_login_locked(&user.username).await,
-        Ok(true)
-    );
-    let (total, active): (i64, i64) = sqlx::query_as(
-        "SELECT COUNT(*), COUNT(*) FILTER (WHERE revoked_at IS NULL)
-         FROM oidc_browser_sessions WHERE user_id = $1",
-    )
-    .bind(&user.id)
-    .fetch_one(&context.pool)
-    .await
-    .expect("Inspect only the synthetic user's unissued session");
-    assert_eq!((total, active), (1, 0));
 }
