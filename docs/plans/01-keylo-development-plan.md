@@ -1,6 +1,8 @@
 # Keylo 与 Keylo Console 主线开发计划
 
-当前开发源码的 PostgreSQL 安全状态调整使用单一 Compose 模板。运行时通过
+当前源码提供独立的高级 Compose 模板和快速模板。高级模板内置 PostgreSQL。
+外部 PostgreSQL 使用独立 CLI 流程。快速模板用于本机安装，自动生成并保存密钥，
+服务以只读方式读取密钥。运行时通过
 `SECURITY_STATE_NAMESPACE` 隔离安全状态，默认值为 `keylo`。机器撤销事件在
 PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调整的本地验证和发布状态
 须按当前候选单独记录。已发布的 v3.0.0 镜像保持原有行为。
@@ -12,7 +14,8 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
 - Fly.io、Cloudflare、Neon 在线部署验收暂缓。当前不部署，不修改
   `keylo.likanug.top` 的 DNS。在线验收不阻塞本机开发。本文后续章节保留各历史阶段
   的计划和证据，其中“待发布”“当前”等表述仅适用于当时的候选。
-- 不启动 K11。先完成下列可独立验收的增量。版本号在验收和发布范围确定后再决定。
+- 08.1 组织应用只读目录和 08.1.1 至 08.1.5 安装流程已完成本机专项验收。
+  下一开发项为 08.2。不启动 K11。版本号在验收和发布范围确定后再决定。
 
 ### 3.0.x 收尾
 
@@ -52,36 +55,60 @@ Console 为 `2202446ce80a0dce92abdfc7cbda5e0d35bf6c64`。OpenAPI `1.10.0` 共
   覆盖全新安装登录、26 条应用、搜索、状态、分页、320px 布局和切换组织。
   撤权后接口返回 403，页面移除旧数据，恢复权限后可重新读取。
 
-下一开发项为 08.1.1 至 08.1.5。完成后再开始 08.2。线上验收仍暂缓，尚未发布新版本，未等待远端 CI。
+本节记录组织应用只读目录完成时的验收。后续安装流程的配对提交及验证见下节。
 
 ### 08.1.1 安装与管理员设计
 
-明确安装状态、一次性凭据、平台管理员与初始组织管理员的职责。按运行模式决定是否创建组织。记录公开地址来源、权限、事务边界和失败后的恢复方式。先核对接口约定，再实现向导。
-
-新安装创建平台管理员。仅 `saas-platform` 要求初始组织名称，并将该管理员加入初始组织。其他模式无需组织。旧请求保留原组织管理员语义。部署已配置公开地址时，向导只展示并核对该地址。
+已完成。平台安装创建平台管理员。`saas-platform` 必须创建初始组织，
+接口允许 `standalone-admin` 创建组织，`standalone-iam` 和 `standalone-pki` 不创建组织。
+Web 向导仅在 `saas-platform` 创建初始组织。
+旧请求继续创建仅有组织角色的管理员。部署决定运行模式和公开地址，向导核对配置。
+TOTP 可按管理员认证策略选用。要求多因素认证时，安装须先核验并绑定 TOTP。
+安装在事务中保存账号、角色、设置和审计记录，成功后关闭入口。
 
 ### 08.1.2 Docker 快速安装
 
-提供可重复执行的 Docker 安装命令。首次启动自动生成密钥并持久化，重启复用原密钥。公开地址从部署配置读取并可核对。记录安装、重启、失败排查和回退命令。回退前保留数据库和密钥，暂停服务不删除数据。
+已完成。独立快速模板用于本机安装，首次启动生成并保存密钥，重启复用原密钥。
+服务只读挂载密钥。Linux ARM64 Docker 和 PostgreSQL 17.12 的一键模板重复启动后，
+密钥和管理员保持不变。停库后恢复成功，后端 IP 变化后代理恢复访问。
+运维文档记录安装、重启和故障处理命令。暂停服务时保留数据库和密钥。
 
 ### 08.1.3 Web 安装向导
 
-提供欢迎、环境检查、运行模式与公开地址、站点名称、平台管理员和按模式创建初始组织的步骤。支持可选的真实 MFA 绑定。安装完成后进入登录流程。失败或结果未知时重新读取安装状态，避免重复创建。验收中英文和窄屏布局。
+已完成。向导提供欢迎、环境检查、运行模式与公开地址、站点名称、平台管理员和
+按模式创建初始组织的步骤。TOTP 绑定验证真实验证码。安装完成后进入登录流程，
+结果未知时重新读取安装状态。Console 的 618 项单测、152 项无头组件测试和
+206 项静态无头模拟端到端测试通过。Docker 中两条独立真实 Playwright 流程通过，
+覆盖 SaaS 初始组织和独立平台必需 TOTP。桌面 1280px 和 320px 布局检查通过。
 
 ### 08.1.4 外部 PostgreSQL 与非交互安装
 
-支持外部 PostgreSQL 和 `keylo init`、`keylo serve` 非交互流程。通过安全输入提供凭据，避免写入日志。记录连接检查、初始化、启动、恢复及暂停命令。在线部署和 DNS 调整继续暂停。
+已完成。外部 PostgreSQL 使用独立的 `keylo provision-migrate`、`keylo init` 和
+`keylo serve` 流程。高级模板继续使用内置 PostgreSQL。初始化通过安全输入读取凭据。
+空库和已有 84 条迁移的中断库分别使用无超级用户权限、无 `BYPASSRLS` 的
+`CREATEROLE` 库所有者完成 146 条迁移。错误地址、安装凭据和运行角色密码均被拒绝。
+重复初始化被拒绝，重启通过。在线部署和 DNS 调整继续暂停。
 
 ### 08.1.5 安装验收
 
-验证全新安装、重复执行、部分失败恢复和真实后台无头登录。分别记录 Docker、数据库、接口、模拟浏览器及真实浏览器结果。保留原数据和密钥作为回退边界。未通过时停止推进 08.2，先修复失败项。
+本机功能和专项验收完成。Keylo 配对提交为 `2bfa54a37784de91d0f78e1f93901c64aadd338c`，
+Console 为 `22cddd986c6de118cc4ee33cb9274cbe1da8d77e`。OpenAPI `1.11.0` 共 124 个操作，
+SHA-256 为 `5d760a86b18fd5a479157f05fbcec6c5d9c934fda563d0372a9e0f25874d9978`。
 
-主要验证命令包括 `cargo fmt --all -- --check`、
-`cargo clippy --workspace --all-targets --locked -- -D warnings`、
-`cargo test --locked --test keylo_console_installation -- --ignored --test-threads=1`。
-Console 使用 `corepack pnpm check:static`、`corepack pnpm test`、
-`corepack pnpm build`、`corepack pnpm test:browser` 和 `corepack pnpm test:e2e`。
-真实浏览器通过独立本机安装环境以后台无头模式运行。在线部署验收继续暂停。
+- Rust 1.101.0 的格式、全目标检查、严格 Clippy 和构建通过。64 项脚本检查、
+  97 项规格检查和 12 项 PostgreSQL 专项通过。专项包含应用 1 项、旧安装 1 项、
+  平台安装 1 项、组织 2 项、会话 6 项和迁移范围 1 项。
+- 迁移演练 1 项、OIDC 10 项，以及原 CI 历史链接和限流窗口回归在本机通过。
+  全量 Rust 测试执行 `cargo test --workspace --locked --offline --no-fail-fast -j 8 -- --test-threads=1`，
+  1,233 项通过，0 项失败，333 项默认忽略。专项结果单独记录，不与全量数量相加。
+- Console 静态检查和构建通过。主要复验命令包括 `cargo fmt --all -- --check`、
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`、
+  `corepack pnpm check:static`、`corepack pnpm build`、`corepack pnpm test`、
+  `corepack pnpm test:browser` 和 `corepack pnpm test:e2e`。部署步骤见
+  [部署手册](../operations/DEPLOYMENT.md)。
+- Docker Linux ARM64 的快速和高级模板均已完成本机验证。Console 真实浏览器测试在
+  独立本机安装环境中后台无头运行。回退时保留原数据和密钥。
+- 线上部署和正式发布尚未执行。本轮未等待远端 CI。下一开发项为 08.2。
 
 ### Console 后续维护
 
