@@ -22,7 +22,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.6 平台证书续期恢复入口和 08.7 平台证书撤销审计修复已完成本机验收。
   08.8 平台信任域和签发策略审计修复已完成本机验收。不启动 K11。
   08.9 最后一名组织管理员保护和 08.10 平台证书续期恢复与签发结果已完成本机验收。
-  版本号在验收和发布范围确定后再决定。
+  08.11 平台证书撤销与 CRL 发布已完成本机验收。版本号在验收和发布范围确定后再决定。
 
 ### 3.0.x 收尾
 
@@ -539,6 +539,46 @@ OpenSSL 4.1.0 和本机隔离 Docker PostgreSQL 17.12。Console 源码未变，�
 - 专用数据库和角色数量均为 0。容器、网络、卷和临时凭据已清理，端口已关闭。
   回退只涉及测试文件。本机测试不覆盖生产 CA 或 HSM。云部署、发布和等待远端 CI 继续暂缓。
 
+### 08.11 平台证书撤销与 CRL 发布补验
+
+本机验收通过。通过产品 HTTP 路由撤销平台证书，验证工作进程发布 CRL 后的实际 HTTP 响应和
+OpenSSL 证书检查。产品行为、数据库结构和 API 保持不变。
+
+#### 本机验收记录
+
+基线 Keylo 为 `3ccee599a2403a74e0a14e133b1ed3f727953acc`，Console 为
+`7947d965e3ca92e8a5ee0c10c30e588fe54a02f9`。使用 macOS ARM64、Rust 1.101.0、
+OpenSSL 4.1.0 和 Docker PostgreSQL 17.12 Linux ARM64。隔离库使用回环端口 55473。
+测试提交为 [`07bdb12e0b44a8c6e32ea02540744e23bdcef71f`](https://github.com/bruceblink/Keylo/commit/07bdb12e0b44a8c6e32ea02540744e23bdcef71f)，
+测试数据修复提交为 [`8aa86c6149201c8bf78074495778e7c8892cc9e8`](https://github.com/bruceblink/Keylo/commit/8aa86c6149201c8bf78074495778e7c8892cc9e8)。
+两项提交已推送并核对远端 Keylo main。Console 源码保持不变，远端 main 已核对且无分歧。
+
+- 进程内产品路由使用双身份账号、真实会话、TOTP、`ETag` 和操作 ID。工作进程使用
+  受限 PostgreSQL 角色及校验对端 UID 的 Unix socket 签名适配器。受保护的测试数据
+  预先生成 OpenSSL 签名 CRL。公开 CRL 接口通过回环 HTTP 提供响应。
+- 撤销前，OpenSSL 使用下载的 CRL 验证同序列号的 A、B 两张证书。撤销 A 后，其旧 CRL 的
+  HTTP 请求返回 503，B 保持不变。发布 A 的新 CRL 后返回 200、`application/pkix-crl`
+  和 `Cache-Control: no-store`。OpenSSL 使用下载内容拒绝已撤销的 A，接受 B。
+- `cargo test --locked --offline --test keylo_console_platform_accounts platform_certificate_revocation_crl_acceptance -- --ignored --exact`
+  首次通过 1/1，用时 6.17 秒。已有 PostgreSQL 撤销、CRL HTTP、OpenSSL 工作进程和发布
+  测试共 4 项通过，OpenAPI 规格 105 项通过。
+- 相邻两个工作进程测试曾失败。固定签名 CRL 的 `nextUpdate` 为
+  2026-12-30 05:32:40 UTC，测试时已过期。测试改用 OpenSSL 生成的当前 CRL 和实际
+  测试证书序列号、指纹，保留现有有效期检查。另一个超时断言的原始尝试次数和状态未记录，
+  无法确定当时原因。测试延长首个工作进程的轮询间隔，让独立恢复进程领取重试任务。
+- 使用隔离 `TEST_DATABASE_URL` 执行
+  `cargo test --locked --offline --test keylo_console_platform_accounts --test private_ca_crl_http_acceptance --test private_ca_crl_openssl_worker_acceptance --test private_ca_crl_publication --test private_ca_crl_worker_process_acceptance -- --ignored --test-threads=1`，
+  19/19 通过。`keylo_console_platform_accounts` 14 项，CRL HTTP、OpenSSL 工作进程和发布各 1 项，原生工作进程
+  2 项。最后两项用时 11.17 秒。共享签名适配器测试数据后，新撤销用例也通过。
+- OpenAPI `1.16.0` 共 135 个操作，SHA-256 为
+  `5669c2b3d42a365c421ee080e83f20dec34bd6b960193eff2cb522905332827c`。105 项规格、
+  Rust 格式、工作区全目标严格 Clippy、构建、Gitleaks 和差异检查通过。
+- 测试后专用数据库和角色数量均为 0。专用容器、网络、卷、临时凭据和目录已清理，
+  回环端口 55473 已关闭。
+
+本机验证未使用浏览器，也不覆盖分布式缓存、生产 CA 或 mTLS 握手。
+云部署、发布和等待远端 CI 继续暂缓。
+
 ### 后续评估顺序
 
 - 平台证书续期只读告警已完成初评。现有旧管理 API 有续期告警与恢复测试。
@@ -561,7 +601,8 @@ OpenSSL 4.1.0 和本机隔离 Docker PostgreSQL 17.12。Console 源码未变，�
   回退时保留可用的已验证认证方式。
 - 08.9 最后一名组织管理员保护已完成本机验收。其它权限治理依赖应用权限和角色委派规则，
   后续按范围验收越权拒绝和审计。失败时保留原权限分配。
-- 08.10 已完成续期恢复到测试 CA 签发结果的本机补验。证书生命周期仍需按现有信任域和
+- 08.10 已完成续期恢复到测试 CA 签发结果的本机补验。08.11 已完成撤销与 CRL 发布的
+  本机补验。证书生命周期仍需按现有信任域和
   签发服务范围评估签发、续期、撤销与恢复。
   失败时保留可用证书和失败记录，禁止重新启用已撤销证书。
 - HA 依赖明确的部署拓扑和恢复目标。先评估故障切换、数据恢复与跨主机验证条件。
