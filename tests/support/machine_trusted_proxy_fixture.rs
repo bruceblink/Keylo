@@ -36,6 +36,10 @@ impl Fixture {
     }
 
     pub fn ca(&self, name: &str) -> Result<()> {
+        self.ca_with_path_length(name, 1)
+    }
+
+    pub fn ca_with_path_length(&self, name: &str, path_length: u8) -> Result<()> {
         self.openssl(&[
             "req",
             "-x509",
@@ -50,13 +54,61 @@ impl Fixture {
             "-subj",
             &format!("/CN={name} CA"),
             "-addext",
-            "basicConstraints=critical,CA:TRUE,pathlen:1",
+            &format!("basicConstraints=critical,CA:TRUE,pathlen:{path_length}"),
             "-addext",
             "keyUsage=critical,keyCertSign,cRLSign",
             "-keyout",
             &format!("{name}-ca.key"),
             "-out",
             &format!("{name}-ca.pem"),
+        ])?;
+        Ok(())
+    }
+
+    /// Issue a test intermediate CA under the named fixture CA.
+    pub fn intermediate_ca(&self, name: &str, issuer: &str, path_length: u8) -> Result<()> {
+        let certificate = format!("{name}-ca");
+        let extensions = format!("{certificate}.ext");
+        fs::write(
+            self.path(&extensions),
+            format!(
+                "basicConstraints=critical,CA:TRUE,pathlen:{path_length}\n\
+                 keyUsage=critical,keyCertSign,cRLSign\n\
+                 subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n"
+            ),
+        )?;
+        self.openssl(&[
+            "req",
+            "-new",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-nodes",
+            "-subj",
+            &format!("/CN={name} CA"),
+            "-keyout",
+            &format!("{certificate}.key"),
+            "-out",
+            &format!("{certificate}.csr"),
+        ])?;
+        self.openssl(&[
+            "x509",
+            "-req",
+            "-in",
+            &format!("{certificate}.csr"),
+            "-CA",
+            &format!("{issuer}-ca.pem"),
+            "-CAkey",
+            &format!("{issuer}-ca.key"),
+            "-CAcreateserial",
+            "-days",
+            "1",
+            "-sha256",
+            "-extfile",
+            &extensions,
+            "-out",
+            &format!("{certificate}.pem"),
         ])?;
         Ok(())
     }

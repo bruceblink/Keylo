@@ -67,7 +67,8 @@ services:
         host_ip: 127.0.0.1
     volumes:
       - ${KEYLO_HAPROXY_RUNTIME_DIR:?required}/proxy:/run/keys:ro
-      - ${KEYLO_HAPROXY_FIXTURE_DIR:?required}/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ${KEYLO_HAPROXY_CONFIG:?required}:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ${KEYLO_HAPROXY_FIXTURE_DIR:?required}/forward-chain.lua:/run/config/forward-chain.lua:ro
     networks:
       - upstream
       - front

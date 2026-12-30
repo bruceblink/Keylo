@@ -28,12 +28,12 @@ def request(directory, port, client, path, supplied_headers=False):
         connection.close()
 
 
-def wait_for_status(directory, port, path, expected):
+def wait_for_status(directory, port, path, expected, client="client"):
     deadline = time.monotonic() + 90
     last_status = None
     while time.monotonic() < deadline:
         try:
-            status, body = request(directory, port, "client", path)
+            status, body = request(directory, port, client, path)
             last_status = status
             if status == expected:
                 return body
@@ -78,15 +78,21 @@ def check_identity(body, identities):
             raise AssertionError(f"unexpected identity field: {field}")
 
 
+def machine_path(identities):
+    return (
+        f"/v1/machine/organizations/{identities['organization']}"
+        f"/applications/{identities['application']}/probe"
+    )
+
+
 def main():
     directory = pathlib.Path(sys.argv[1])
     port = int(sys.argv[2])
     stage = sys.argv[3]
     identities = json.loads((directory.parent / "identities.json").read_text())
-    path = (
-        f"/v1/machine/organizations/{identities['organization']}"
-        f"/applications/{identities['application']}/probe"
-    )
+    path = machine_path(identities)
+    intermediate = identities["intermediate"]
+    intermediate_path = machine_path(intermediate)
     if stage == "baseline":
         check_identity(wait_for_status(directory, port, path, 200), identities)
         check_identity(expect_status(directory, port, "client", path, 200, True), identities)
@@ -94,6 +100,17 @@ def main():
         expect_tls_denied(directory, port, None, path)
         expect_tls_denied(directory, port, "wrong-ca", path)
         print("pass: verified identity, replaced supplied headers, and rejected untrusted clients")
+    elif stage == "intermediate":
+        check_identity(wait_for_status(directory, port, intermediate_path, 200, "intermediate-client"), intermediate)
+        check_identity(expect_status(directory, port, "intermediate-client", intermediate_path, 200, True), intermediate)
+        expect_tls_denied(directory, port, "incomplete-client", intermediate_path)
+        print("pass: verified two intermediate certificates and rejected a client chain missing the upper CA")
+    elif stage == "chain-missing":
+        check_identity(wait_for_status(directory, port, path, 200), identities)
+        body = expect_status(directory, port, "intermediate-client", intermediate_path, 403)
+        if body != b"machine_proxy_certificate_rejected":
+            raise AssertionError("missing-chain response did not come from Keylo's proxy verifier")
+        print("pass: Keylo rejected the missing intermediate chain while the direct-root client still worked")
     elif stage == "pin-rejected":
         if wait_for_status(directory, port, path, 403) != b"machine_proxy_certificate_rejected":
             raise AssertionError("wrong-pin response did not come from Keylo's proxy verifier")

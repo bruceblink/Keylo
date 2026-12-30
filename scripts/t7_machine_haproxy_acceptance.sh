@@ -12,6 +12,7 @@ WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/keylo-machine-haproxy.XXXXXX")"
 chmod 700 "$WORK_DIR"
 export KEYLO_HAPROXY_RUNTIME_DIR="$WORK_DIR/runtime"
 export KEYLO_HAPROXY_FIXTURE_DIR="$FIXTURE"
+export KEYLO_HAPROXY_CONFIG="$FIXTURE/haproxy.cfg"
 export KEYLO_HAPROXY_IMAGE="$IMAGE"
 export KEYLO_HAPROXY_DATABASE="keylo_haproxy_$RUN_ID"
 STACK_STARTED=0
@@ -162,6 +163,19 @@ probe() {
     python3 "$FIXTURE/probe.py" "$KEYLO_HAPROXY_RUNTIME_DIR/client" "$PROXY_PORT" "$1"
 }
 probe baseline
+probe intermediate
+
+# Omit the chain at the proxy to verify that Keylo requires it independently.
+sed '/^[[:space:]]*http-request lua.forward_client_chain$/d' "$KEYLO_HAPROXY_CONFIG" > "$WORK_DIR/without-chain.cfg"
+chmod 644 "$WORK_DIR/without-chain.cfg"
+export KEYLO_HAPROXY_CONFIG="$WORK_DIR/without-chain.cfg"
+compose up -d --wait --wait-timeout 180 --force-recreate proxy
+probe chain-missing
+export KEYLO_HAPROXY_CONFIG="$FIXTURE/haproxy.cfg"
+compose up -d --wait --wait-timeout 180 --force-recreate proxy
+probe restored
+probe intermediate
+
 cp "$KEYLO_HAPROXY_RUNTIME_DIR/proxy/server-ca.pem" "$KEYLO_HAPROXY_RUNTIME_DIR/server-ca-original.pem"
 chmod u+w "$KEYLO_HAPROXY_RUNTIME_DIR/proxy/server-ca.pem"
 cp "$KEYLO_HAPROXY_RUNTIME_DIR/proxy/client-ca.pem" "$KEYLO_HAPROXY_RUNTIME_DIR/proxy/server-ca.pem"

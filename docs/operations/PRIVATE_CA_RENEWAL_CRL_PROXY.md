@@ -115,6 +115,8 @@ scripts/machine_revocation_outbox_acceptance.sh
 
 续期告警和恢复的数据库验收使用 `cargo test --locked --test private_ca_renewal_runtime_acceptance -- --include-ignored --test-threads=1`，并提供隔离 PostgreSQL 17 的 `TEST_DATABASE_URL`。该地址不能包含查询参数或片段。信任刷新与撤销脚本需要本机 Docker。按脚本输出核查测试结果和资源清理。
 
-HAProxy 可信机器代理专项使用本机 Docker、Rust、OpenSSL 和 Python。脚本使用指定 Keylo 提交构建后端镜像，在隔离环境中启动 PostgreSQL、Keylo 和 HAProxy。测试使用合成证书，客户端证书由测试根直接签发。代理核验客户端证书，清除外部证书头并写入实际证书，再通过双向 TLS 连接 Keylo。检查有效身份、无效客户端和绑定撤销后的访问结果。中间 CA 链转发、跨主机网络和生产证书分发需分别验收。结束后核查脚本报告的容器、卷、网络、临时镜像和证书目录清理结果。
+HAProxy 可信机器代理专项使用本机 Docker、Rust、OpenSSL 和 Python。脚本使用指定 Keylo 提交构建后端镜像，在隔离环境中启动 PostgreSQL、Keylo 和 HAProxy 3.2。测试使用测试根直接签发的客户端证书和经过两级中间 CA 签发的客户端证书。代理核验客户端证书，清除外部证书头并写入实际证书链，再通过双向 TLS 连接 Keylo。Keylo 独立核验证书链。测试检查链完整时的身份、客户端链不完整时的拒绝、代理漏传链时的拒绝和绑定撤销后的访问结果。
+
+测试配置的 Lua 脚本按 DER 长度分离 HAProxy 提供的证书，使用 HAProxy 的 Base64 转换生成 `Client-Cert-Chain`。证书验证由 HAProxy 和 Keylo 分别执行。测试代理关闭会话恢复，并拒绝使用恢复会话的请求。HAProxy 的链读取接口无法为恢复的会话提供证书链。跨主机网络、生产代理配置、其他代理的兼容性和生产证书分发需分别验收。结束后核查脚本报告的容器、卷、网络、临时镜像和证书目录清理结果。
 
 测试通过后仍需对实际代理的头清理、证书分发、私钥保护、生产签发服务和故障恢复进行部署验收。停用 worker 时保留数据库记录、签发服务持久记录和审计。涉及迁移回退时，使用与目标二进制匹配且已验证的数据库备份。

@@ -246,9 +246,10 @@ async fn native_listener_ignores_forwarded_certificate_headers() -> Result<()> {
 
 fn certificates() -> Result<Fixture> {
     let fixture = Fixture::new()?;
-    for ca in ["server", "proxy", "client", "other"] {
+    for ca in ["server", "proxy", "other"] {
         fixture.ca(ca)?;
     }
+    fixture.ca_with_path_length("client", 2)?;
     fixture.leaf("server", "server", "serverAuth", "DNS:localhost")?;
     fixture.leaf(
         "proxy",

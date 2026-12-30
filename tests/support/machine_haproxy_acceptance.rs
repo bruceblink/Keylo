@@ -5,7 +5,7 @@ use keylo::db;
 use serde_json::{json, Value};
 use std::{env, fs, path::Path};
 
-use super::{certificates, seed_machine, Fixture};
+use super::{certificates, seed_machine, Fixture, Machine};
 
 /// Restrict destructive fixture operations to the script's loopback database.
 fn validate_database(database: &str) -> Result<String> {
@@ -63,8 +63,44 @@ fn export_certificates(fixture: &Fixture, directory: &Path) -> Result<()> {
     ] {
         copy_file(fixture, name, &client, name)?;
     }
+    let mut chain = fs::read(fixture.path("intermediate-client.pem"))?;
+    for name in ["lower-ca.pem", "upper-ca.pem"] {
+        chain.extend_from_slice(&fs::read(fixture.path(name))?);
+    }
+    fs::write(client.join("intermediate-client.pem"), chain)?;
+    copy_file(
+        fixture,
+        "intermediate-client.key",
+        &client,
+        "intermediate-client.key",
+    )?;
+    let mut incomplete = fs::read(fixture.path("intermediate-client.pem"))?;
+    incomplete.extend_from_slice(&fs::read(fixture.path("lower-ca.pem"))?);
+    fs::write(client.join("incomplete-client.pem"), incomplete)?;
+    copy_file(
+        fixture,
+        "intermediate-client.key",
+        &client,
+        "incomplete-client.key",
+    )?;
     fs::write(directory.join("proxy-pin"), fixture.fingerprint("proxy")?)?;
     Ok(())
+}
+
+async fn identity(pool: &sqlx::PgPool, machine: &Machine) -> Result<Value> {
+    let (principal, tenant): (String, String) = sqlx::query_as(
+        "SELECT principal_id, tenant_id FROM machine_certificate_bindings WHERE id = $1",
+    )
+    .bind(&machine.binding)
+    .fetch_one(pool)
+    .await?;
+    Ok(json!({
+        "organization": machine.organization,
+        "application": machine.application,
+        "principal": principal,
+        "tenant": tenant,
+        "client_binding": machine.binding,
+    }))
 }
 
 async fn seed(pool: &sqlx::PgPool, directory: &Path) -> Result<()> {
@@ -86,6 +122,14 @@ async fn seed(pool: &sqlx::PgPool, directory: &Path) -> Result<()> {
     let fixture = certificates()?;
     fixture.ca("front")?;
     fixture.leaf("front", "front", "serverAuth", "DNS:localhost")?;
+    fixture.intermediate_ca("upper", "client", 1)?;
+    fixture.intermediate_ca("lower", "upper", 0)?;
+    fixture.leaf(
+        "intermediate-client",
+        "lower",
+        "clientAuth",
+        "URI:spiffe://example.test/workload/intermediate",
+    )?;
     let client = seed_machine(
         pool,
         &fixture.fingerprint("client")?,
@@ -100,23 +144,20 @@ async fn seed(pool: &sqlx::PgPool, directory: &Path) -> Result<()> {
         "/workload/proxy",
     )
     .await?;
-    let (principal, tenant): (String, String) = sqlx::query_as(
-        "SELECT principal_id, tenant_id FROM machine_certificate_bindings WHERE id = $1",
+    let intermediate = seed_machine(
+        pool,
+        &fixture.fingerprint("intermediate-client")?,
+        "example.test",
+        "/workload/intermediate",
     )
-    .bind(&client.binding)
-    .fetch_one(pool)
     .await?;
+    let mut identities = identity(pool, &client).await?;
+    identities["intermediate"] = identity(pool, &intermediate).await?;
+    identities["proxy_binding"] = json!(proxy.binding);
     export_certificates(&fixture, directory)?;
     fs::write(
         directory.join("identities.json"),
-        serde_json::to_vec(&json!({
-            "organization": client.organization,
-            "application": client.application,
-            "principal": principal,
-            "tenant": tenant,
-            "client_binding": client.binding,
-            "proxy_binding": proxy.binding,
-        }))?,
+        serde_json::to_vec(&identities)?,
     )?;
     Ok(())
 }
