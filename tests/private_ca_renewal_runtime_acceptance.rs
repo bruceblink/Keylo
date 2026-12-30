@@ -30,6 +30,8 @@ mod operations_cases;
 #[path = "support/renewal_issuer_process.rs"]
 #[allow(dead_code)]
 mod renewal_issuer_process;
+#[path = "support/renewal_worker_batch.rs"]
+mod renewal_worker_batch;
 #[path = "support/renewal_runtime_fixture.rs"]
 mod runtime_fixture;
 #[path = "support/private_ca_renewal.rs"]
@@ -98,6 +100,24 @@ fn start_worker(
     issuer: &Path,
     policy: &Path,
 ) -> Result<WorkerProcess> {
+    start_configured_worker(
+        database_url,
+        source,
+        issuer,
+        policy,
+        &format!("renewal-runtime-{}", Uuid::new_v4().simple()),
+        100,
+    )
+}
+
+fn start_configured_worker(
+    database_url: &str,
+    source: &Path,
+    issuer: &Path,
+    policy: &Path,
+    worker_id: &str,
+    scan_limit: u16,
+) -> Result<WorkerProcess> {
     let uid = unsafe { libc::geteuid() }.to_string();
     let process = Command::new(keylo_binary())
         .arg("private-ca-renewal-worker")
@@ -109,6 +129,11 @@ fn start_worker(
         .env("KEYLO_PRIVATE_CA_RENEWAL_ISSUER_SOCKET", issuer)
         .env("KEYLO_PRIVATE_CA_RENEWAL_ISSUER_UID", &uid)
         .env("KEYLO_PRIVATE_CA_RENEWAL_POLICY_FILE", policy)
+        .env("KEYLO_PRIVATE_CA_RENEWAL_WORKER_ID", worker_id)
+        .env(
+            "KEYLO_PRIVATE_CA_RENEWAL_SCAN_LIMIT",
+            scan_limit.to_string(),
+        )
         .env("KEYLO_PRIVATE_CA_RENEWAL_WORKER_POLL_INTERVAL_SECONDS", "1")
         .env("KEYLO_PRIVATE_CA_RENEWAL_WINDOW_SECONDS", "7200")
         .stdout(Stdio::null())
@@ -192,7 +217,9 @@ async fn renewal_process_recovers_delayed_issuer_without_duplicate_signing() -> 
         fs::set_permissions(&policy_file, fs::Permissions::from_mode(0o600))?;
         let mut url = url::Url::parse(&maintenance)?;
         url.set_path(&format!("/{database}"));
-        let mut worker = start_worker(url.as_str(), &socket, &ca.socket_path(), &policy_file)?;
+        let mut worker = start_worker(
+            url.as_str(), &socket, &ca.socket_path(), &policy_file,
+        )?;
         wait_for_unavailable_issuer(&pool, &fixture.source_id).await?;
         // The CA commits its claim, then signs after the worker's 10-second timeout.
         let _issuer = ca.start(&fixture.policy, 11_000)?;
