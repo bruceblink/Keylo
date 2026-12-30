@@ -33,6 +33,8 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
     .await;
     wait_for_standby_task(&run.standby_pool, &before_key).await;
     profile.wait_for_replay(&run.standby_pool).await;
+    run.verify_runtime().await;
+    run.verify_standby_ledger().await;
     assert!(support::is_streaming(&run.pool).await);
     assert_standby_rejects_write(&run.standby_pool).await;
 
@@ -62,6 +64,7 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
     )
     .await;
     let measured_unavailable = recovery_started.elapsed();
+    run.verify_runtime().await;
     profile.verify_after_promotion(&run).await;
 
     let retained = task_count(&run.pool, &before_key).await;
@@ -91,9 +94,10 @@ async fn manual_postgres_failover_preserves_replayed_state_and_restores_keylo_re
         post_failover_audit, 1,
         "the promoted database must record the new audit row"
     );
+    run.verify_runtime().await;
 
     println!(
-        "T7_FAILOVER_EVIDENCE postgres_primary={}.{} postgres_standby={}.{} primary_port={} standby_port={} proxy_port={} database_role=compose_owner_superuser console_session_retained=1 console_replay=1 console_original_receipts=1 console_original_audits=1 console_new_write=1 pre_promotion_write=denied standby_replayed_task=1 old_primary_stopped=true stop_to_503_ms={} stop_complete_to_503_ms={} promotion_to_200_probe_ms={} observed_503_to_200_ms={} acknowledged_pre_failover_tasks=1 retained_after_promotion={} measured_confirmed_task_loss={} post_failover_write=1 post_failover_audit=1 pre_failover_audit_retained={}",
+        "T7_FAILOVER_EVIDENCE postgres_primary={}.{} postgres_standby={}.{} primary_port={} standby_port={} proxy_port={} database_role=restricted_login non_bypass_rls=true migration_ledger_write=denied migration_ledger_unchanged=1 console_session_retained=1 console_replay=1 console_original_receipts=1 console_original_audits=1 console_new_write=1 pre_promotion_write=denied standby_replayed_task=1 old_primary_stopped=true stop_to_503_ms={} stop_complete_to_503_ms={} promotion_to_200_probe_ms={} observed_503_to_200_ms={} acknowledged_pre_failover_tasks=1 retained_after_promotion={} measured_confirmed_task_loss={} post_failover_write=1 post_failover_audit=1 pre_failover_audit_retained={}",
         primary_version / 10_000,
         primary_version % 10_000,
         standby_version / 10_000,

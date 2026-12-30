@@ -14,9 +14,14 @@ use tokio::{
 };
 use url::Url;
 
+#[path = "keylo_console_config.rs"]
+mod console_config;
 #[path = "keylo_test_process.rs"]
 mod process;
+#[path = "t7_failover_runtime_role.rs"]
+mod restricted_role;
 pub use process::{KeyloProcess, RuntimeConfig, ADMIN_PASSWORD};
+use restricted_role::RestrictedRole;
 
 pub struct RunningAcceptance {
     pub process: KeyloProcess,
@@ -28,6 +33,7 @@ pub struct RunningAcceptance {
     pub keylo_port: u16,
     pub primary_port: u16,
     pub standby_port: u16,
+    restricted_role: RestrictedRole,
     project_name: String,
     compose_file: String,
 }
@@ -101,7 +107,8 @@ impl RunningAcceptance {
         let database_url = url_through_proxy(&primary_url, proxy.address().port());
         let pool = test_pool(&database_url).await;
         let standby_pool = test_pool(&standby_url).await;
-        let config = process::runtime_config_for_local_database(database_url, "keylo_t7");
+        let mut config = process::runtime_config_for_local_database(database_url, "keylo_t7");
+        let restricted_role = RestrictedRole::prepare(&pool, &mut config).await;
         let client = Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -111,6 +118,7 @@ impl RunningAcceptance {
         let server_port = process::reserve_loopback_port();
         let mut keylo = KeyloProcess::spawn_for_mode(&config, server_port, "standalone-admin");
         keylo.wait_ready(&client).await;
+        restricted_role.verify(&pool, &config).await;
 
         Self {
             process: keylo,
@@ -122,11 +130,20 @@ impl RunningAcceptance {
             keylo_port: server_port,
             primary_port: primary_address.port(),
             standby_port: standby_address.port(),
+            restricted_role,
             project_name: env::var("T7_FAILOVER_PROJECT")
                 .expect("T7_FAILOVER_PROJECT must name the isolated Compose project"),
             compose_file: env::var("T7_FAILOVER_COMPOSE_FILE")
                 .expect("T7_FAILOVER_COMPOSE_FILE must name the isolated Compose file"),
         }
+    }
+
+    pub async fn verify_runtime(&self) {
+        self.restricted_role.verify(&self.pool, &self.config).await;
+    }
+
+    pub async fn verify_standby_ledger(&self) {
+        self.restricted_role.verify_ledger(&self.standby_pool).await;
     }
 
     pub fn stop_primary(&self) {

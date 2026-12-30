@@ -24,6 +24,7 @@ pub struct RuntimeConfig {
     pub runtime_dir: PathBuf,
     pub run_id: String,
     pub username: String,
+    pub runtime_only: bool,
     email: String,
     jwt_key_id: String,
 }
@@ -50,6 +51,7 @@ impl KeyloProcess {
         mode: &str,
         database_url: Option<&str>,
     ) -> Self {
+        let runtime_only = config.runtime_only;
         let path = std::env::var_os("PATH").unwrap_or_default();
         let mut command = Command::new(&config.binary);
         command
@@ -63,12 +65,7 @@ impl KeyloProcess {
             .env("SERVER_PORT", port.to_string())
             .env("ALLOW_IN_MEMORY_FALLBACK", "false")
             .env("ENABLE_SETUP_WIZARD", "false")
-            .env("ENABLE_SUPER_ADMIN_BOOTSTRAP", "true")
-            .env("SUPER_ADMIN_USERNAME", &config.username)
-            .env("SUPER_ADMIN_EMAIL", &config.email)
-            .env("SUPER_ADMIN_PASSWORD", ADMIN_PASSWORD)
-            .env("ADMIN_CLIENT_ID", "t7-dual-process-machine")
-            .env("ADMIN_CLIENT_SECRET", "T7DualProcessMachine#Acceptance123")
+            .env("ENABLE_SUPER_ADMIN_BOOTSTRAP", (!runtime_only).to_string())
             .env("MFA_REQUIRE_FOR_ADMINS", "false")
             .env("JWT_ISSUER", "t7-dual-process.test")
             .env("JWT_KEY_ID", &config.jwt_key_id)
@@ -82,13 +79,23 @@ impl KeyloProcess {
             )
             .env("LOG_TO_FILE", "false")
             .env("MAIL_PROVIDER", "disabled")
-            .env("RUN_DATABASE_MIGRATIONS", "true")
+            .env("RUN_DATABASE_MIGRATIONS", (!runtime_only).to_string())
             .env("RUST_LOG", "error")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         if let Some(database_url) = database_url {
             command.env("DATABASE_URL", database_url);
+        }
+        if runtime_only {
+            command.env("PGAPPNAME", format!("keylo-t7-{}", config.run_id));
+        } else {
+            command
+                .env("SUPER_ADMIN_USERNAME", &config.username)
+                .env("SUPER_ADMIN_EMAIL", &config.email)
+                .env("SUPER_ADMIN_PASSWORD", ADMIN_PASSWORD)
+                .env("ADMIN_CLIENT_ID", "t7-dual-process-machine")
+                .env("ADMIN_CLIENT_SECRET", "T7DualProcessMachine#Acceptance123");
         }
         let child = command.spawn().expect("spawn the real Keylo binary");
         Self {
@@ -184,6 +191,7 @@ pub fn runtime_config_for_local_database(
         runtime_dir,
         run_id: run_id.clone(),
         username: format!("t7-dual-admin-{run_id}"),
+        runtime_only: false,
         email: format!("t7-dual-admin-{run_id}@example.test"),
         jwt_key_id: format!("t7-dual-{run_id}"),
     }

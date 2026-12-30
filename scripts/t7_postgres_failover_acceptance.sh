@@ -95,6 +95,8 @@ for relative_path in \
     scripts/t7_postgres_failover_acceptance.sh \
     tests/t7_postgres_failover_acceptance.rs \
     tests/support/t7_postgres_failover.rs \
+    tests/support/t7_failover_runtime_role.rs \
+    tests/support/keylo_console_config.rs \
     tests/support/t7_console_failover.rs \
     tests/support/keylo_test_process.rs \
     tests/fixtures/t7/postgres-failover/compose.yaml \
@@ -145,6 +147,8 @@ shasum -a 256 \
     scripts/t7_postgres_failover_acceptance.sh \
     tests/t7_postgres_failover_acceptance.rs \
     tests/support/t7_postgres_failover.rs \
+    tests/support/t7_failover_runtime_role.rs \
+    tests/support/keylo_console_config.rs \
     tests/support/t7_console_failover.rs \
     tests/support/keylo_test_process.rs \
     tests/fixtures/t7/postgres-failover/compose.yaml \
