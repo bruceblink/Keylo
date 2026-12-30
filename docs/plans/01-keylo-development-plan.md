@@ -30,6 +30,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.22 已修复过期平台证书续期恢复准入，配对验收结果见该节。
   08.23 已完成 Console 后续维护的本机验收，结果见该节。
   08.24 已完成当前双仓候选的四模式本机安装和跨集群逻辑恢复验收，结果见该节。
+  08.25 已完成当前候选部署包的本机预演，结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1237,6 +1238,82 @@ Console 执行 `pnpm install --offline --frozen-lockfile --ignore-scripts` 和
 本次沿用现有 TOTP 策略和实现。部署时可在首次安装前设置
 `MFA_REQUIRE_FOR_ADMINS=true`。未等待 GitHub CI，未执行在线部署、DNS 调整或发布。
 完整 T7、跨主机部署、目标网络、生产恢复目标及手机真机扫码仍待验证。
+
+### 08.25 当前候选部署包本机预演
+
+Keylo 候选为 `6813054816bebcaeeeecccad0d2b9782552036b2`，
+Console 候选为 `b53126410715bda2ee6f3e4d112af3e62a794920`。两仓 `main` 与
+`origin/main` 均无分叉，使用 `git archive` 冻结源码。Console 固定的 Keylo 规格来源为
+`0145a78c61017ba30076993deba7034adba53d8b`。此后 Keylo 仅修改计划文档。
+OpenAPI `1.16.1` 的 SHA-256 为
+`b9c54345718d117ea93d0ce52e248395b92c8a82ae3ad0deb87eabdb7bd9df05`。
+
+本机使用 Docker Engine 29.10.1、Compose 5.8.1 和 Rust 1.101.0。Console 使用
+Node 24.22.2、pnpm 12.30.1 和 Playwright 1.66.1。冻结目录中执行
+`pnpm install --offline --frozen-lockfile --ignore-scripts` 和
+`KEYLO_BUILD_LICENSES=1 pnpm build` 通过。使用仓库的 `release_image.py pack`
+按 `--directory` 和 `--output` 参数整理产物，随后执行 `package` 检查通过。
+首次误用 `--dist` 参数时命令退出 2，改用脚本已有参数后通过。
+73 个静态文件的树 SHA-256 为
+`75e3ffefd9e1aa97b93000d90a49543aefbe2baee9351772843cb12965655402`，
+与 08.24 一致。依赖许可文件 SHA-256 为
+`49068acf83a7453010edbfcef7470a1029b73c1af627572d78c0ccb2454f8c59`。
+Keylo 的 64 项 Python 检查、Console 的 5 项发布检查和 7 项 Node 检查通过。
+
+Keylo 原版 `backend` 目标的 AMD64 构建在 QEMU 执行 `rustc --version` 时发生
+SIGSEGV，应用编译尚未开始。ARM64 原版 `backend` 构建通过，运行清单摘要为
+`sha256:b6e17f28004fc9c273203aba9554a91a8106c5263f6bf364045da93149b7f40b`。
+`verify_package_mode.py` 验证并导出的静态 ELF SHA-256 为
+`43cc26fd80713f8885d245416397d0c36d1a57b30f7fc78d88ba0229d7ff8901`。
+
+AMD64 运行预演使用隔离的 macOS ARM64 Rust 1.101.0 工具链副本、经官方 SHA-256
+核对的 `x86_64-unknown-linux-musl` 标准库和 Zig 0.17.1。
+`cargo build --locked --offline --release --bin keylo --target x86_64-unknown-linux-musl`
+通过。Zig 报告忽略已弃用的链接优化设置。按原 scratch 运行配置组装镜像后，
+`verify_package_mode.py` 通过。ELF64 x86_64 无 `PT_INTERP` 和 `DT_NEEDED`。
+导出文件与构建产物的 SHA-256 均为
+`f4b31b81fd113b8298c3c6c7ba0e9d3806994d737173e624f2bec5b2211b6a4f`。
+容器版本输出为 `keylo 3.0.0`。镜像索引摘要为
+`sha256:e41c18c647823e9f368a4781fac4d58cfe0cbe75cd134c021a6ee2b8915d153e`，
+运行清单摘要为 `sha256:007fa2de7aca893bebb8807e42f91299e816547955422dc7a2b2a65240f6db37`。
+这项交叉构建提供本机 AMD64 运行证据。原版 AMD64 发布构建仍须在可执行该工具链的环境验证。
+
+两种 Keylo 镜像分别执行 `scripts/check_production_compose.py --image`，均退出 0。
+测试覆盖模板、首装就绪、JWT 签名密钥轮换与中断恢复、重启后 TOTP 和恢复码、
+迁移与运行角色、两实例共享 OAuth 消费和登录限流、OAuth 授权与回调接口，以及 PostgreSQL 停库恢复。
+测试使用临时 Python 环境中的 cryptography 51.0.1。
+
+Console 的 AMD64 和 ARM64 镜像均使用 `release` 目标构建。运行清单摘要分别为
+`sha256:ffeb5640bceead43211cc6c6ef5b14551cfa45c4be9b3016cedbfeead1e9ef83` 和
+`sha256:a386420bbbfeaea44db60a37b048adb8c7f6fd06ed815af3c5feae354808755d`。
+分别用临时私有标签执行 `docker save`、压缩和 SHA-256 校验。移除该标签后执行
+`docker load`，核对镜像 ID、架构、修订、版本和 `nginx` 用户。底层镜像层可能由本机复用。
+运行时检查非 root 用户、三种许可文本、页面深链、静态资源缓存和缺失资源 404、
+安全响应头及无上游配置的 API 404。两种 Console 均通过同源 bootstrap、SaaS 首装和
+真实无头浏览器 TOTP 登录。两种架构的本地归档 SHA-256 分别为
+`56d17d353877ef8bf00e8d5539a77b1e1a81e0f8bca5917f07e1bc6ac8a66f00` 和
+`f85c096886efdf6da6d6d6235e725095c1529f629d4afaf6f0942bd864be6862`。
+各架构使用 PostgreSQL 17.12，完成 152 条迁移。Playwright 以
+`KEYLO_E2E_REAL=1`、`KEYLO_E2E_MFA_INSTALLATION=1` 和 `PLAYWRIGHT_CHANNEL=chromium`
+运行 `playwright test -c playwright.keylo.config.ts --project=real --grep 'real installation and MFA login'`，
+每架构 1/1 通过。ARM64 首轮 HTTP 检查失败，原运行器未记录具体路径和状态码。
+运行器增加等待同源 bootstrap 返回 200 后复验通过，原有断言保持不变。
+
+已公开的 Keylo `v3.0.0` 指向 `17b2c82a3b6d65f85374f020ed32e21a8c5bf6bd`，
+实际下载六项附件，五个文件的 SHA-256 校验和 `release_artifact_gate.py verify` 通过。
+Console `v1.0.0` 指向 `b50b3b53d8c99cb2974e036a6c9650af8d1174cc`，下载四项附件，
+三个文件的 SHA-256 校验通过。两个归档的架构描述符、版本、修订和镜像名称与元数据一致。
+Keylo 和 Console 的 GHCR 正式标签摘要分别为
+`sha256:bca4337d94b58c227b04583df1b381b43514e649767324c0296663432fcb42d4` 和
+`sha256:b28629a6585c42634673a1c6b7cbdf4edb51c818ac2641923edaff3509f9d88a`。
+Cosign 3.1.7 按各自 Release 工作流的标签身份和 GitHub OIDC 签发方验签通过。
+历史发行附件仅核对下载字节和元数据，未启动或导入其归档。
+
+本轮使用 macOS ARM64 上的 Docker。AMD64 运行使用仿真，ARM64 使用本机架构。
+本轮容器、卷、网络及测试私有标签经枚举均无残留。四个候选镜像和标签、临时目录、
+归档、工具环境及下载的历史附件均已删除。13 个已观测的回环端口已关闭，原有 Docker 服务仍在运行。
+未创建新标签或发布版本，未执行在线部署和 DNS 调整。完整 T7、跨主机部署、目标网络及
+生产恢复目标仍待验证。
 
 ### 后续评估顺序
 
