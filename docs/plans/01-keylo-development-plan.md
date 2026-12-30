@@ -33,6 +33,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.25 已完成当前候选部署包的本机预演，结果见该节。
   08.26 已完成双实例 Console 首装和 MFA 登录的本机验收，结果见该节。
   08.27 已修复双实例默认客户端初始化冲突，机器撤销和跨语言 TLS 的本机结果见该节。
+  08.28 已完成签发中断与结果恢复的本机验收，结果见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1415,6 +1416,45 @@ OpenSSL 4.1.0、Docker 29.10.1 和 Compose 5.8.1。[Go 稳定版页面](https://
 复查各测试项目的容器、卷和网络均无残留。7 个已观测的回环端口均已关闭。
 候选镜像、临时归档、Python 环境和导出二进制已删除，原有服务仍在运行。
 本轮未等待 GitHub CI，未执行部署或发布。真实跨主机、生产恢复和完整 T7 验收仍待完成。
+
+### 08.28 本机签发中断与结果恢复验收
+
+Keylo 基线为 `7d98a29e972f3aba7438839972c887c23fecabf2`，树为
+`9b87c39641c76ce4e4e1f69d96a4e0c94cf05050`。Console 为
+`b53126410715bda2ee6f3e4d112af3e62a794920`。两仓工作区起始干净，
+`main` 与 `origin/main` 均无分叉。本轮依据 T7 矩阵第 3.2 节和证书生命周期的现有入口验收。
+
+本机使用 ARM64、Rust 1.101.0、OpenSSL 4.1.0、Docker Engine 29.10.1、
+Compose 5.8.1 和 PostgreSQL 17.12。数据库使用 `postgres:17-alpine`，
+Compose 模板为 `tests/fixtures/acme/state-compose.yaml`。测试使用合成资料和独立测试 CA。
+
+`CARGO_NET_OFFLINE=true bash scripts/private_acme_signer_call_state_acceptance.sh`
+在回环端口 `59522` 上退出 0，用例 1/1 通过，用时 2.00 秒。测试确认签发请求尚未发送时
+允许重试，已发送但结果未知时不再次签发。错误绑定和范围请求被拒绝。
+
+`CARGO_NET_OFFLINE=true bash scripts/private_acme_signer_result_recovery_acceptance.sh`
+在回环端口 `59523` 上退出 0，用例 1/1 通过，用时 2.16 秒。真实测试 signer 重启后，
+按原准入记录和策略只读查询结果。响应丢失时保留未知状态，错误绑定和范围被拒绝。
+
+在隔离 PostgreSQL 回环端口 `59521` 上执行
+`cargo test --locked --offline --test private_ca_renewal_runtime_acceptance --test private_ca_renewal_worker_signer_acceptance --test private_ca_signer_failure_db_acceptance -- --ignored --test-threads=1`，
+退出 0。三个目标分别通过 8/8、5/5 和 2/2，用时 41.79、4.12 和 1.73 秒。
+同一目标默认运行的非忽略用例 3/3 通过，15 项忽略用例已在前述专项中执行。
+
+续期进程先观察签发服务不可用，再启动延迟的 signer。首次响应超时后，
+进程从原请求读取结果。数据库仅有一条签名调用记录和一个签发记录，测试 CA 只签名一次。
+测试还覆盖 CSR 变化、签发中源证书撤销或过期、相同根下签发 CA 不匹配、越权查询和操作，
+以及任务范围。缺少 Unix signer socket 时保留待处理订单并重试。错误根或范围被拒绝，
+制品不匹配按永久失败处理。签发数据库测试确认审计写入失败会回滚，
+丢失提交确认时报告未知。重复提交同一请求仍返回同一证书，审计只写入一次。
+
+`cargo test --locked --offline --test private_ca_signer_service --test private_ca_signer_client --test private_ca_signer_ipc --test private_ca_renewal_issuer --quiet`
+通过 34 项。加上三个数据库目标的默认用例 3 项，共 37 项无需 PostgreSQL 的检查通过。
+17 项 PostgreSQL 专项均通过。三个 Compose 项目的容器、卷和网络已按项目标签核对为空，
+回环端口 `59521`、`59522` 和 `59523` 已关闭。
+
+本轮未修改产品代码、迁移或 Console，未等待 GitHub CI。生产 CA、KMS、HSM、外部签发、
+跨主机和真实目标部署仍按既有计划暂缓验收。
 
 ### 后续评估顺序
 
