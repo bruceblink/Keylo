@@ -108,11 +108,7 @@ impl KeyloProcess {
         let deadline = Instant::now() + Duration::from_secs(90);
         let url = endpoint(self.port, "/readyz");
         while Instant::now() < deadline {
-            if let Some(child) = self.child.as_mut() {
-                if let Some(status) = child.try_wait().expect("check Keylo process state") {
-                    panic!("Keylo exited before readiness with {status}");
-                }
-            }
+            self.assert_running();
             if let Ok(response) = client.get(&url).send().await {
                 if response.status() == StatusCode::OK {
                     let body: Value = response.json().await.expect("read readiness JSON");
@@ -124,6 +120,14 @@ impl KeyloProcess {
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
         panic!("Keylo did not become ready on loopback port {}", self.port);
+    }
+
+    /// Check the original child handle without restarting the process.
+    pub fn assert_running(&mut self) {
+        let child = self.child.as_mut().expect("Keylo process handle is active");
+        if let Some(status) = child.try_wait().expect("check Keylo process state") {
+            panic!("the original Keylo process exited with {status}");
+        }
     }
 
     pub fn stop(&mut self) {

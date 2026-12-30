@@ -45,6 +45,7 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。此调
   08.37 完成双进程续期策略隔离的本机验收，结果见该节。
   08.38 双进程持续续期负载与签发锁顺序修复的本机结果见该节。
   08.39 双仓当前候选的本机回归与安装验证见该节。
+  08.40 四模式 PostgreSQL 停服与恢复验收见该节。
   跨主机部署、目标网络和生产恢复目标仍待验证。
   版本号在验收和发布范围确定后再决定。
 
@@ -1886,6 +1887,45 @@ Console 使用候选提交的干净归档和锁定依赖执行检查。Node 24.2
 迁移和 Compose 清理退出 0。
 
 本轮未验证续期工作进程中断后的接手场景。跨主机部署和生产恢复目标仍需单独验收。
+
+### 08.40 四模式 PostgreSQL 停服与恢复验收
+
+Keylo 基线为 `24f13096de6f6d3ddfc3acc173c5aed2fea9f68a`，Console 为
+`b53126410715bda2ee6f3e4d112af3e62a794920`，Console 源码未变。
+三个测试文件的暂存树为 `99427848d318350ad87e92eebf8b31b0056bf80b`。
+本机使用 macOS ARM64、Rust 1.101.0、Docker Engine 29.10.1 和 Compose 5.8.1。
+
+原模式、就绪和 Standalone PKI 基线测试共 12/12 通过。执行命令为
+`cargo test --locked --offline --test mode_route_matrix --test readiness_fault_matrix --test standalone_pki_acceptance -- --include-ignored --test-threads=1`。
+独立 PostgreSQL 17.12 使用回环端口 `62373`。项目 `keylo-mode-baseline-232cc654006c`
+的容器、网络和卷已清理，端口已关闭。
+
+执行 `DEVELOPER_DIR=/Library/Developer/CommandLineTools PATH=/opt/homebrew/bin:$PATH bash scripts/t7_four_mode_postgres_recovery.sh`，
+退出 0，专项 1/1 通过，用时 35.84 秒。项目 `keylo-t7-mode-recovery-fab6c0915666a0b9`
+使用 PostgreSQL 17.12 和回环端口 `63739`。四个模式分别使用独立数据库和受限运行角色。
+测试先建立真实 Console HTTP 会话，再正常停止和启动该项目的 PostgreSQL 容器。
+停止期间各模式 `/readyz` 返回 503，错误码为 `database_not_ready`。`/healthz` 返回 200，
+原会话请求返回 503。恢复后 `/readyz` 返回 200，原会话继续有效。
+原 Keylo 进程保持运行。测试核对同一 PostgreSQL 容器和集群、原会话记录、CSRF、
+模式、受限角色及未变化的迁移账本。运行角色写入迁移账本被拒绝，SQLSTATE 为 `42501`。
+
+按 `standalone-admin`、`standalone-iam`、`saas-platform`、`standalone-pki` 顺序，
+Keylo 回环端口为 `63759`、`63803`、`63817`、`63875`。
+从发起停止至观察到 503 分别为 3055、3056、3055、3057 毫秒。
+从发起启动至观察到 200 均为 236 毫秒。这些数值仅代表本机此次观测。
+四个 Keylo 端口和 PostgreSQL 端口均已关闭，项目资源已清理。
+
+最终测试代码在 PostgreSQL 17.12 回环端口 `64158` 上复验模式路由 6/6、就绪 4/4、
+Standalone PKI 2/2 和 Console 并发安装 1/1。首次混合调用使用的合成角色与双进程测试要求的
+`keylo_t7` 不一致，导致该测试失败。随后执行
+`DEVELOPER_DIR=/Library/Developer/CommandLineTools PATH=/opt/homebrew/bin:$PATH CARGO_NET_OFFLINE=true bash scripts/t7_dual_process_acceptance.sh`，
+双进程和并发安装分别通过 1/1，用时 6.30 秒和 5.29 秒。去重后共 14 项原有测试通过。
+项目 `keylo-t7-dual-1b6c0016acf298a3` 使用端口 `64356`。两个项目的资源和端口已清理。
+原有测试断言未修改。上述回归与新增专项 1/1 分别计数。
+
+Rust 格式、工作区全目标检查、严格 Clippy、构建和 Bash 语法检查通过。
+本项使用合成账号密码登录。跨主机恢复、生产恢复目标和 MFA 恢复仍需独立验收。
+续期工作进程中断后的接手场景仍待验证。未等待 GitHub CI，未部署或发布。
 
 ### 后续评估顺序
 
