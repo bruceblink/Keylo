@@ -28,8 +28,8 @@ use sqlx::PgPool;
 use std::sync::Arc;
 
 fn app(mut config: Config, pool: &PgPool) -> Result<Router> {
-    // The legacy user token uses the admin-backend audience.
-    config.jwt_audiences.push("admin-backend".into());
+    // The legacy user token uses the Keylo API audience.
+    config.jwt_audiences.push("keylo".into());
     let state = AppState::new(config, Some(Arc::new(pool.clone())))?;
     let legacy = routes::application::organization_routes()
         .route_layer(middleware::from_fn(auth::user_authorization_middleware))

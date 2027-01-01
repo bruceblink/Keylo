@@ -4,11 +4,13 @@
 
 它适合作为 Keystone 等 Spring 服务迁移时的参考，不依赖 Keystone 的数据模型。
 
+示例默认校验 `keylo` 受众。接入其他资源服务时，可通过 `KEYLO_REQUIRED_AUDIENCE` 显式指定对应的受众，并确保令牌实际包含该值。
+
 ## 配置和运行
 
 ```powershell
 $env:KEYLO_ISSUER = "https://keylo.example.test"
-$env:KEYLO_REQUIRED_AUDIENCE = "admin-backend"
+$env:KEYLO_REQUIRED_AUDIENCE = "keylo"
 .\gradlew.bat bootRun
 ```
 

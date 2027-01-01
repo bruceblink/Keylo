@@ -89,7 +89,7 @@ fn refresh_claims(config: &Config, principal_id: &str, username: &str, token_id:
         tenant_id: None,
         customer_support_grant_id: None,
         iss: config.jwt_issuer.clone(),
-        aud: "admin-backend".to_owned(),
+        aud: "keylo".to_owned(),
         scope: vec!["refresh".to_owned()],
         role: Vec::new(),
         token_type: "refresh".to_owned(),

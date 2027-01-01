@@ -134,7 +134,7 @@ async fn create_service_fixture(
 ) -> String {
     let service_id = format!("cert-binding-service-{suffix}");
     let scopes = vec!["authorization".to_string()];
-    let audiences = vec!["admin-backend".to_string()];
+    let audiences = vec!["keylo".to_string()];
     create_service_client(
         pool,
         CreateServiceClientParams {

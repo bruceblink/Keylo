@@ -267,7 +267,7 @@ async fn access_claims_for_principal(
                 customer_support_grant_id: None,
                 password_change_required: user.password_change_required,
                 iss: state.config.jwt_issuer.clone(),
-                aud: "admin-backend".to_string(),
+                aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
                 scope: access_scope("user", is_admin_user),
                 role: claim_role("user", is_admin_user),
                 iat: now,
@@ -295,7 +295,7 @@ async fn access_claims_for_principal(
                 customer_support_grant_id: None,
                 password_change_required: false,
                 iss: state.config.jwt_issuer.clone(),
-                aud: "admin-backend".to_string(),
+                aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
                 scope: access_scope("client", true),
                 role: claim_role("client", true),
                 iat: now,
@@ -394,7 +394,7 @@ pub async fn issue_external_user_session(
         customer_support_grant_id: None,
         password_change_required: user.password_change_required,
         iss: state.config.jwt_issuer.clone(),
-        aud: "admin-backend".to_string(),
+        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
         scope: access_scope("user", is_admin_user),
         role: claim_role("user", is_admin_user),
         iat: now,
@@ -412,7 +412,7 @@ pub async fn issue_external_user_session(
         customer_support_grant_id: None,
         password_change_required: user.password_change_required,
         iss: state.config.jwt_issuer.clone(),
-        aud: "admin-backend".to_string(),
+        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
         scope: vec!["refresh".into()],
         // Refresh tokens are not authorization artifacts and never carry roles.
         role: Vec::new(),
@@ -748,7 +748,7 @@ pub async fn auth_token(
         customer_support_grant_id: None,
         password_change_required,
         iss: state.config.jwt_issuer.clone(),
-        aud: "admin-backend".to_string(),
+        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
         scope: access_scope(subject_prefix, is_admin_user),
         role: claim_role(subject_prefix, is_admin_user),
         iat: now,
@@ -769,7 +769,7 @@ pub async fn auth_token(
         customer_support_grant_id: None,
         password_change_required,
         iss: state.config.jwt_issuer.clone(),
-        aud: "admin-backend".to_string(),
+        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
         scope: vec!["refresh".into()],
         // Refresh tokens are not authorization artifacts and never carry roles.
         role: Vec::new(),
@@ -919,7 +919,7 @@ pub async fn admin_token(
         customer_support_grant_id: None,
         password_change_required: false,
         iss: state.config.jwt_issuer.clone(),
-        aud: "admin-backend".to_string(),
+        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
         scope: access_scope(subject_prefix, true),
         role: claim_role(subject_prefix, true),
         iat: now,
@@ -938,7 +938,7 @@ pub async fn admin_token(
         customer_support_grant_id: None,
         password_change_required: false,
         iss: state.config.jwt_issuer.clone(),
-        aud: "admin-backend".to_string(),
+        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
         scope: vec!["refresh".into()],
         // Refresh tokens are not authorization artifacts and never carry roles.
         role: Vec::new(),
@@ -1569,7 +1569,7 @@ async fn introspected_claims_are_active(db: &sqlx::PgPool, claims: &Claims) -> b
         };
         if claims.principal_type.as_deref() != Some("user")
             || !claims.has_role(crate::models::CUSTOMER_SUPPORT_ROLE_NAME)
-            || !claims.has_audience("admin-backend")
+            || !claims.has_audience(crate::models::KEYLO_API_AUDIENCE)
         {
             return false;
         }
@@ -2187,7 +2187,7 @@ pub async fn auth_refresh(
         customer_support_grant_id: None,
         password_change_required: false,
         iss: state.config.jwt_issuer.clone(),
-        aud: "admin-backend".to_string(),
+        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
         scope: vec!["refresh".into()],
         // Refresh tokens are not authorization artifacts and never carry roles.
         role: Vec::new(),

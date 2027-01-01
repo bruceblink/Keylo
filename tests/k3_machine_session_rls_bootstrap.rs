@@ -247,7 +247,7 @@ async fn machine_and_session_entry_points_bootstrap_scope_under_forced_rls() {
     );
 
     let scopes = vec!["authorization".to_string()];
-    let audiences = vec!["admin-backend".to_string()];
+    let audiences = vec!["keylo".to_string()];
     let platform_credential = create_machine_credential(
         &fixture,
         CreateMachineCredentialParams {
@@ -297,21 +297,16 @@ async fn machine_and_session_entry_points_bootstrap_scope_under_forced_rls() {
             &fixture,
             &platform_credential.api_key,
             "authorization",
-            "admin-backend",
+            "keylo",
         )
         .await
         .expect("verify platform credential"),
         MachineCredentialVerification::Authorized(_)
     ));
     assert!(matches!(
-        verify_machine_credential(
-            &fixture,
-            &credential_a.api_key,
-            "authorization",
-            "admin-backend",
-        )
-        .await
-        .expect("verify Tenant A credential"),
+        verify_machine_credential(&fixture, &credential_a.api_key, "authorization", "keylo")
+            .await
+            .expect("verify Tenant A credential"),
         MachineCredentialVerification::Authorized(_)
     ));
     assert!(machine_principal_context_is_active(

@@ -295,7 +295,7 @@ async fn machine_legacy_pool_paths_keep_global_and_tenant_boundaries() {
     assert_pool_scope_is_clear(&pool).await;
 
     let allowed_scopes = vec!["machine.read".to_string()];
-    let allowed_audiences = vec!["admin-backend".to_string()];
+    let allowed_audiences = vec!["keylo".to_string()];
     let platform_credential = create_machine_credential(
         &pool,
         CreateMachineCredentialParams {

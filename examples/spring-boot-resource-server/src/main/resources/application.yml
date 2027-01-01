@@ -10,4 +10,4 @@ spring:
 
 keylo:
   authorization-base-url: ${KEYLO_AUTHORIZATION_BASE_URL:${KEYLO_ISSUER}}
-  required-audience: ${KEYLO_REQUIRED_AUDIENCE:admin-backend}
+  required-audience: ${KEYLO_REQUIRED_AUDIENCE:keylo}

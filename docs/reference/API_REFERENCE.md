@@ -19,11 +19,11 @@
 
 ### 1.2 受保护接口中间件规则
 
-- 管理接口：`role` 包含 `admin`，`scope` 包含 `admin`，`aud=admin-backend`，且服务端实时确认 user Principal 仍是 active 的 `internal_employee` 并拥有 platform-scoped `admin`/`super_admin` 角色；active admin client 也会实时复核。旧的或手工构造的 admin JWT 不会绕过该检查。
+- 管理接口：`role` 包含 `admin`，`scope` 包含 `admin`，`aud=keylo`，且服务端实时确认 user Principal 仍是 active 的 `internal_employee` 并拥有 platform-scoped `admin`/`super_admin` 角色；active admin client 也会实时复核。旧的或手工构造的 admin JWT 不会绕过该检查。
 - 平台组织管理接口：除管理 Token 条件外，人类主体必须实时为 `internal_employee`；client 主体必须仍是 active admin client。人类非 GET 请求继续适用近期 MFA 规则。
-- 用户自助接口：`role` 包含 `user`，`scope` 包含 `write`，`aud=admin-backend`
+- 用户自助接口：`role` 包含 `user`，`scope` 包含 `write`，`aud=keylo`
 - 服务内省接口：`role=service`，`scope` 包含 `read`
-- 授权中心集成内省：`role=service`，`scope` 包含 `read`，`aud=admin-backend`
+- 授权中心集成内省：`role=service`，`scope` 包含 `read`，`aud=keylo`
 
 ### 1.3 错误码（机读）
 
@@ -70,7 +70,7 @@
 | GET | `/.well-known/keylo-configuration` | 否 | Keylo 轻量发现配置 |
 | GET | `/.well-known/jwks.json` | 否 | JWKS 公钥文档 |
 
-平台管理员密钥管理接口（要求 `admin-backend` audience、platform `admin`/`super_admin` 权限；写操作遵循部署的近期 MFA 策略）：
+平台管理员密钥管理接口（要求 `keylo` audience、platform `admin`/`super_admin` 权限；写操作遵循部署的近期 MFA 策略）：
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
@@ -157,7 +157,7 @@ Console 的 OIDC 页面通过 `/api/v1/bootstrap`、`/api/v1/session` 和
   "supported_token_types": ["access", "refresh", "service_access"],
   "supported_claims": ["iss", "sub", "aud", "exp", "iat", "jti", "scope", "role", "token_type", "uid", "principal_id", "principal_type", "organization_id"],
   "supported_signing_algorithms": ["RS256"],
-  "supported_audiences": ["admin-backend", "crawler"],
+  "supported_audiences": ["keylo", "crawler"],
   "documentation_uri": "http://127.0.0.1:2345/docs/integrations/THIRD_PARTY_INTEGRATION.md"
 }
 ```
@@ -337,7 +337,7 @@ Console 的 OIDC 页面通过 `/api/v1/bootstrap`、`/api/v1/session` 和
 ### 3.11 Token 内省（授权中心集成）
 
 - **POST** `/v1/auth/introspect`
-- 鉴权：是（service_access + `read` + `aud=admin-backend`）
+- 鉴权：是（service_access + `read` + `aud=keylo`）
 - 请求体：
 
 ```json
@@ -605,7 +605,7 @@ access token 或 service_access token 带有 `organization_id` 时，这两个�
 
 授权上下文只来自签名 token 或 MachineCredential 固定的 `organization_id`，不能由请求头、URL 查询参数或请求体覆盖。直接 permission 检查在带 `organization_id` 的 access token 或 API key 下只读取当前组织的 active membership 与 organization role；按资源坐标检查会先解析资源归属，tenant resource 必须属于当前组织，platform resource 只接受 platform role。未知、跨组织、已停用或不可见的资源统一返回普通 deny，不暴露其他组织是否存在。batch-check 对整批请求只解析一次相同的 live context。
 
-机器调用仅在这两个端点通过 `X-API-Key: keylo.<key_id>.<secret>` 传递 API key。服务端只保存 bcrypt hash；它会同时检查 key 的 active/expiry、固定 scope、Principal、组织和 active membership，以及最终 RBAC。`allowed_scopes` 必须包含 `authorization`，`allowed_audiences` 必须包含 `admin-backend` 或 `*`。`Authorization: Bearer <api-key>`、同时携带 Bearer 和 `X-API-Key`、`api_key`/`x-api-key` URL 参数、错误 scope/audience、未知/撤销/过期 key 一律返回统一未授权结果。API key 不接受任何 `/v1/auth/*` 人类登录或 refresh 流程。
+机器调用仅在这两个端点通过 `X-API-Key: keylo.<key_id>.<secret>` 传递 API key。服务端只保存 bcrypt hash；它会同时检查 key 的 active/expiry、固定 scope、Principal、组织和 active membership，以及最终 RBAC。`allowed_scopes` 必须包含 `authorization`，`allowed_audiences` 必须包含 `keylo` 或 `*`。`Authorization: Bearer <api-key>`、同时携带 Bearer 和 `X-API-Key`、`api_key`/`x-api-key` URL 参数、错误 scope/audience、未知/撤销/过期 key 一律返回统一未授权结果。API key 不接受任何 `/v1/auth/*` 人类登录或 refresh 流程。
 
 响应：
 
@@ -780,7 +780,7 @@ access token 或 service_access token 带有 `organization_id` 时，这两个�
 
 组织 service 创建请求与平台服务注册使用相同的 `service_id`、`service_secret`、`name`、`allowed_scopes`、`allowed_audiences`、`integration_type`、`token_ttl_seconds`、`owner` 和 `contact` 字段，但不接受 `organization_id` 或 `introspection_allowed`。组织范围只来自路径和签名 access token 的相同 active organization context；创建时会原子写入 service Principal 与 active membership。更新同样不接受 scope 或 introspection 字段，组织 service 永远不能调用内省端点。轮换请求可选 `{ "new_secret": "..." }`；省略时服务器只在该次响应的 `data.new_secret` 返回新值。
 
-device 创建请求是 `{ "device_id": "edge-001", "display_name": "Warehouse edge agent" }`。organization 路由拒绝 body 中的 `organization_id`；创建会原子写入 immutable device scope 和 active organization membership。API key 创建请求是 `{ "allowed_scopes": ["authorization"], "allowed_audiences": ["admin-backend"], "expires_at": "2026-08-11T08:00:00Z" }`；`expires_at` 可省略，提供时必须是未来 RFC3339 时间。创建和轮换的 `data.api_key` 只在该次响应中出现；列表及审计永远不返回原值或 hash。rotation 请求可以传新的 `expires_at`、`allowed_scopes` 或 `allowed_audiences`，省略字段时沿用旧 key 的能力限制。
+device 创建请求是 `{ "device_id": "edge-001", "display_name": "Warehouse edge agent" }`。organization 路由拒绝 body 中的 `organization_id`；创建会原子写入 immutable device scope 和 active organization membership。API key 创建请求是 `{ "allowed_scopes": ["authorization"], "allowed_audiences": ["keylo"], "expires_at": "2026-08-11T08:00:00Z" }`；`expires_at` 可省略，提供时必须是未来 RFC3339 时间。创建和轮换的 `data.api_key` 只在该次响应中出现；列表及审计永远不返回原值或 hash。rotation 请求可以传新的 `expires_at`、`allowed_scopes` 或 `allowed_audiences`，省略字段时沿用旧 key 的能力限制。
 
 `organization_role_bindings` 只在持有相同 signed organization context、且组织与 membership 均为 active 时参与组织作用域的授权决策；它们不会转化为通用 platform 权限。跨组织、停用组织、非 active membership 和平台角色绑定均失败关闭。成功写操作会分别写入 `organization.membership.invited`、`organization.membership.updated`、`organization.membership.joined`、`organization.role_binding.assigned`、`organization.role_binding.revoked`、`organization.service.created`、`organization.service.updated`、`organization.service.secret_rotated`、`machine.device.created`、`machine.device.updated`、`machine.api_key.created`、`machine.api_key.rotated` 或 `machine.api_key.revoked` 审计事件。
 
@@ -1343,7 +1343,7 @@ Access token 关键字段：
 - `principal_id`：Keylo 2.0 统一 Principal ID。用户、服务和客户端都应能映射到该 ID。
 - `principal_type`：Principal 类型，当前为 `user`、`service` 或 `client`。
 - `iss`：签发方（Issuer）。用于校验 token 来源是否可信，需与服务端配置的发行者一致。
-- `aud`：受众（Audience）。标识 token 目标服务（如 `admin-backend`）；后端应校验是否匹配当前资源服务。
+- `aud`：受众（Audience）。标识 token 目标服务（如 `keylo`）；后端应校验是否匹配当前资源服务。
 - `token_type`：令牌类型。当前常见为 `access`（访问令牌）、`refresh`（刷新令牌）、`service_access` 或受限的 `customer_support_access`；每个受保护接口只接受其声明的类型。
 - `password_change_required`：密码重置后的首次登录标记。为 `true` 时，服务端只允许完成身份查看、退出、MFA 验证和修改密码；缺失或为 `false` 表示正常 token。
 - `scope`（数组）：权限点集合。用于接口级授权判断，建议采用能力点命名（如 `ssc.camera.write`）。
@@ -1362,7 +1362,9 @@ Keylo 后续可能在 token 中增加更多字段。第三方服务应忽略未�
 
 ### 11.2 Audience 配置
 
-Keylo 使用 `JWT_AUDIENCES` 配置用户/管理 access token 可接受的 audience 白名单，默认值为 `admin-backend,crawler`。新增资源服务时，建议先把服务标识加入 `JWT_AUDIENCES` 或通过服务客户端的 `allowed_audiences` 管理服务 token 的目标 audience。
+Keylo 使用 `JWT_AUDIENCES` 配置用户/管理 access token 可接受的 audience 白名单，默认值为 `keylo,crawler`。新增资源服务时，建议先把服务标识加入 `JWT_AUDIENCES` 或通过服务客户端的 `allowed_audiences` 管理服务 token 的目标 audience。
+
+Keylo 签发的 API access、refresh 和客户支持令牌使用 `aud=keylo`。默认配置不再接受旧值 `admin-backend`，旧令牌需要重新登录获取。显式设置 `JWT_AUDIENCES` 的部署须加入 `keylo`，并同步更新资源服务、服务客户端和机器凭据的目标受众配置。已有服务客户端和机器凭据的授权范围不会自动改变。OIDC 令牌仍使用对应的客户端 ID 作为受众。
 
 ## 12. 后端校验建议顺序（推荐）
 

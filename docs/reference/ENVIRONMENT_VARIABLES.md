@@ -6,7 +6,9 @@
 | ------ | -------- | ------ |
 | `JWT_ISSUER` | `keylo` | JWT 签发方 |
 | `JWT_KEY_ID` | `keylo-rs256-1`（未配置时的初始回退值） | 显式设置时覆盖文件中的 active kid，仅用于固定密钥部署；不允许管理轮换 |
-| `JWT_AUDIENCES` | `admin-backend,crawler` | 用户/管理 access token 可接受的 audience 白名单 |
+| `JWT_AUDIENCES` | `keylo,crawler` | 用户/管理 access token 可接受的 audience 白名单 |
+
+Keylo API 令牌使用 `keylo`。显式配置此变量时须包含 `keylo`，以便 Keylo 验证新签发的令牌。旧默认值 `admin-backend` 不再自动加入白名单。部署更新后需重新登录，并更新使用旧受众的资源服务、服务客户端和机器凭据配置。
 | `JWT_PRIVATE_KEY_PATH` | `./keys/private.pem` | RSA 私钥文件路径 |
 | `JWT_PUBLIC_KEY_PATH` | `./keys/public.pem` | RSA 公钥文件路径 |
 | `JWT_PRIVATE_KEY_PEM` | `` | RSA 私钥 PEM 内容，可替代路径 |

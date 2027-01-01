@@ -96,7 +96,7 @@ fn access_claims(
         tenant_id: None,
         customer_support_grant_id: None,
         iss: config.jwt_issuer.clone(),
-        aud: "admin-backend".to_owned(),
+        aud: "keylo".to_owned(),
         scope: vec!["openid".to_owned()],
         role: vec!["user".to_owned()],
         token_type: "access".to_owned(),

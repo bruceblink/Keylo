@@ -157,7 +157,7 @@ async fn service_client_mutations_require_human_recent_factor_and_audit_actor() 
         "service_secret": secret,
         "name": "Service boundary",
         "allowed_scopes": ["read"],
-        "allowed_audiences": ["admin-backend"]
+        "allowed_audiences": ["keylo"]
     });
 
     let machine_create = fixture
@@ -217,7 +217,7 @@ async fn service_client_mutations_require_human_recent_factor_and_audit_actor() 
             "service_secret": secret,
             "name": "Invalid service",
             "allowed_scopes": ["read write"],
-            "allowed_audiences": ["admin-backend"]
+            "allowed_audiences": ["keylo"]
         }))
         .await;
     assert_eq!(invalid_scope.status_code(), 400);
@@ -264,7 +264,7 @@ async fn human_admin_can_enroll_and_verify_own_totp_without_changing_machine_aut
         "service_secret": format!("AdminMfaSecret#{suffix}"),
         "name": "Admin MFA acceptance",
         "allowed_scopes": ["read"],
-        "allowed_audiences": ["admin-backend"]
+        "allowed_audiences": ["keylo"]
     });
 
     let missing_enrollment = fixture

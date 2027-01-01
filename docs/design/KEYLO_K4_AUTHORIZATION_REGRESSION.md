@@ -483,13 +483,13 @@ handler 继续生成指标并执行依赖检查，登记不改变故障响应语
 `service_integration_routes` 的 `POST /v1/auth/introspect` 已登记为
 `service.auth.introspect`。该入口使用 `service` access type、`service` application scope、空
 权限和 `service_integration_middleware`。外层 `service_auth_middleware` 负责服务 token 的
-基本存活与 operation boundary，专用 middleware 继续校验 `admin-backend` audience、read
+基本存活与 operation boundary，专用 middleware 继续校验 `keylo` audience、read
 scope、服务状态和 `service_introspection_allowed`。本切片不改变 handler 或已有
 `/v1/service/introspect` 的业务语义。
 
 以下边界已在现有运行路径中复核，并补充 setup asset 的配置开关检查：
 
-- service integration 路由要求 service token、`admin-backend` audience、`read` scope、live service 状态和 introspection 开关。
+- service integration 路由要求 service token、`keylo` audience、`read` scope、live service 状态和 introspection 开关。
 - service introspection 路由要求有效 service token、`read` scope、live service 状态和 introspection 开关。
 - setup 页面、状态和初始化路由要求 `ENABLE_SETUP_WIZARD`，初始化完成后再次初始化返回拒绝。
 - setup asset 路由在 setup wizard 关闭时返回 404，避免配置关闭后继续暴露 setup 资源。

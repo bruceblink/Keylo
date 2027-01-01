@@ -21,6 +21,9 @@ use std::fmt::Display;
 use std::sync::{Arc, RwLock};
 use tracing::warn;
 
+/// Audience for tokens issued to access the Keylo API.
+pub const KEYLO_API_AUDIENCE: &str = "keylo";
+
 fn is_false(value: &bool) -> bool {
     !*value
 }
@@ -64,7 +67,7 @@ pub struct Claims {
     pub iss: String,
 
     /// Audience：token 适用对象
-    /// admin-backend | crawler | *
+    /// keylo | crawler | a configured resource audience
     pub aud: String,
 
     /// Scope：权限集合（核心）
@@ -653,7 +656,7 @@ mod tests {
             customer_support_grant_id: None,
             password_change_required: false,
             iss: state.config.jwt_issuer.clone(),
-            aud: "admin-backend".to_string(),
+            aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
             scope: vec!["read".to_string()],
             role: Vec::new(),
             token_type: "access_token".to_string(),
@@ -824,7 +827,7 @@ mod tests {
             customer_support_grant_id: None,
             password_change_required: false,
             iss: state.config.jwt_issuer.clone(),
-            aud: "admin-backend".to_string(),
+            aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
             scope: vec!["read".to_string(), "write".to_string()],
             role: vec!["user".to_string()],
             token_type: "access".to_string(),

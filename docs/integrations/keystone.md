@@ -27,7 +27,7 @@ GET /.well-known/jwks.json
 对用户 access token 和 service access token 执行本地验签，并校验：
 
 - `iss=keylo`
-- `aud` 匹配 Keystone 后端或 `admin-backend`
+- `aud` 匹配 Keystone 后端或 `keylo`
 - `token_type=access` 或 `service_access`
 - `exp` / `iat` 有效
 

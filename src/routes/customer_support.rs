@@ -180,7 +180,7 @@ fn support_context_principal_id(claims: &Claims) -> Result<&str, AuthError> {
         || claims.uid.as_deref().is_none_or(str::is_empty)
         || claims.organization_id.is_some()
         || claims.customer_support_grant_id.is_some()
-        || !claims.has_audience("admin-backend")
+        || !claims.has_audience(crate::models::KEYLO_API_AUDIENCE)
     {
         return Err(AuthError::Forbidden);
     }
@@ -289,7 +289,7 @@ async fn mint_customer_support_context(
         customer_support_grant_id: Some(context.grant_id.clone()),
         password_change_required: false,
         iss: state.config.jwt_issuer.clone(),
-        aud: "admin-backend".to_string(),
+        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
         scope: context.operations,
         role: vec![CUSTOMER_SUPPORT_ROLE_NAME.to_string()],
         token_type: "customer_support_access".to_string(),
@@ -330,7 +330,7 @@ async fn require_human_platform_admin_with_recent_mfa(
         || claims.principal_type.as_deref() != Some("user")
         || !claims.has_role("admin")
         || !claims.has_scope("admin")
-        || !claims.has_audience("admin-backend")
+        || !claims.has_audience(crate::models::KEYLO_API_AUDIENCE)
     {
         return Err(AuthError::Forbidden);
     }

@@ -1021,7 +1021,7 @@ mod tests {
                     "service_secret": service_secret,
                     "name": id,
                     "allowed_scopes": ["read"],
-                    "allowed_audiences": ["admin-backend"]
+                    "allowed_audiences": ["keylo"]
                 }))
                 .await;
             service_resp.assert_status_ok();
@@ -1163,7 +1163,7 @@ mod tests {
             .json(&json!({
                 "service_id": service_id,
                 "service_secret": service_secret,
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;
@@ -1269,7 +1269,7 @@ mod tests {
             .json(&json!({
                 "service_id": denied_service_id,
                 "service_secret": service_secret,
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;

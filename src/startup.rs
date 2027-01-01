@@ -311,7 +311,7 @@ fn in_memory_protected_routes() -> Router<AppState> {
 }
 
 fn service_protected_routes(app_state: &AppState) -> Router<AppState> {
-    // service_integration_routes requires audience="admin-backend"; the dedicated
+    // service_integration_routes requires audience="keylo"; the dedicated
     // middleware validates that audience at JWT decode time.
     let service_integration_routes = routes::auth::service_integration_routes()
         .route_layer(middleware::from_fn_with_state(
@@ -1270,7 +1270,10 @@ wwIDAQAB
             jwt_issuer: "keylo".to_string(),
             jwt_key_id: "keylo-rs256-1".to_string(),
             jwt_inline_key_overrides: false,
-            jwt_audiences: vec!["admin-backend".to_string(), "crawler".to_string()],
+            jwt_audiences: vec![
+                crate::models::KEYLO_API_AUDIENCE.to_string(),
+                "crawler".to_string(),
+            ],
             jwt_private_key_pem: TEST_JWT_PRIVATE_KEY_PEM.to_string(),
             jwt_public_key_pem: TEST_JWT_PUBLIC_KEY_PEM.to_string(),
             jwt_private_key_path: "./keys/private.pem".to_string(),
@@ -1612,7 +1615,7 @@ wwIDAQAB
                     .uri("/v1/service/token")
                     .header("content-type", "application/json")
                     .body(Body::from(
-                        r#"{"service_id":"","service_secret":"","audience":"admin-backend","scope":"read"}"#,
+                        r#"{"service_id":"","service_secret":"","audience":"keylo","scope":"read"}"#,
                     ))
                     .unwrap(),
             )

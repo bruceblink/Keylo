@@ -677,7 +677,7 @@ pub async fn jit_register_user(
         customer_support_grant_id: None,
         password_change_required: false,
         iss: state.config.jwt_issuer.clone(),
-        aud: "admin-backend".to_string(),
+        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
         scope: if is_admin {
             vec!["read".into(), "write".into(), "admin".into()]
         } else {
@@ -864,7 +864,7 @@ mod task_catalog_tests {
             tenant_id: None,
             customer_support_grant_id: None,
             iss: "keylo-test".to_owned(),
-            aud: "admin-backend".to_owned(),
+            aud: crate::models::KEYLO_API_AUDIENCE.to_owned(),
             scope: vec!["admin".to_owned()],
             role: vec!["admin".to_owned()],
             token_type: "access".to_owned(),

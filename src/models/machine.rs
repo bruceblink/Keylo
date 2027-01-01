@@ -7,7 +7,7 @@ pub const MACHINE_SCOPE_ORGANIZATION: &str = "organization";
 pub const MACHINE_CREDENTIAL_STATUS_ACTIVE: &str = "active";
 pub const MACHINE_CREDENTIAL_STATUS_REVOKED: &str = "revoked";
 pub const MACHINE_AUTHORIZATION_SCOPE: &str = "authorization";
-pub const MACHINE_AUTHORIZATION_AUDIENCE: &str = "admin-backend";
+pub const MACHINE_AUTHORIZATION_AUDIENCE: &str = crate::models::KEYLO_API_AUDIENCE;
 
 /// Stable device Principal metadata and its immutable authorization boundary.
 #[derive(Debug, Clone, Serialize, FromRow)]

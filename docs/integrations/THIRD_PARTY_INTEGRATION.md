@@ -202,7 +202,9 @@ Keylo 2.0 中，这两个白名单仍用于服务 token 签发边界；服务能
 - `token_ttl_seconds`：单服务 token TTL。高敏或外部集成服务建议配置更短 TTL。
 - `owner` / `contact`：服务归属和故障联系人，便于审计、轮换和事故处理。
 
-用户/管理 access token 的全局可接受 audience 由 `JWT_AUDIENCES` 配置，默认值为 `admin-backend,crawler`。新增内部资源服务时，应明确它消费哪类 token：
+用户/管理 access token 的全局可接受 audience 由 `JWT_AUDIENCES` 配置，默认值为 `keylo,crawler`。新增内部资源服务时，应明确它消费哪类 token：
+
+Keylo API 签发的 access、refresh 和客户支持令牌使用 `keylo`。旧默认值 `admin-backend` 已移除。显式配置 `JWT_AUDIENCES` 时需保留 `keylo`，并更新资源服务的受众校验。已有令牌需重新登录获取。服务客户端的 `allowed_audiences` 和机器凭据的受众限制需由管理员按需更新。OIDC 令牌的受众仍为对应客户端 ID。
 
 - 消费用户/管理 access token：将资源服务标识加入 `JWT_AUDIENCES`，并在服务端校验 `aud`。
 - 消费服务间 `service_access` token：在服务客户端上维护 `allowed_audiences`，申请 token 时指定目标 `audience`。

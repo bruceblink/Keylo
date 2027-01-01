@@ -23,7 +23,7 @@ static DOTENV_INIT: Once = Once::new();
 
 const DEFAULT_JWT_ISSUER: &str = "keylo";
 const DEFAULT_JWT_KEY_ID: &str = "keylo-rs256-1";
-const DEFAULT_JWT_AUDIENCES: &str = "admin-backend,crawler";
+const DEFAULT_JWT_AUDIENCES: [&str; 2] = [crate::models::KEYLO_API_AUDIENCE, "crawler"];
 const DEFAULT_CORS_ALLOWED_ORIGINS: &str =
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173";
 const DEFAULT_ADMIN_CLIENT_ID: &str = "cli-admin-root";
@@ -779,9 +779,9 @@ impl Config {
             DEFAULT_JWT_KEY_ID_PATH,
             DEFAULT_JWT_KEY_ID,
         );
-        let jwt_audiences = parse_csv_env(
-            &env::var("JWT_AUDIENCES").unwrap_or_else(|_| DEFAULT_JWT_AUDIENCES.to_string()),
-        );
+        let jwt_audiences = env::var("JWT_AUDIENCES")
+            .map(|value| parse_csv_env(&value))
+            .unwrap_or_else(|_| DEFAULT_JWT_AUDIENCES.map(str::to_owned).to_vec());
         let (jwt_private_key_pem, jwt_public_key_pem, jwt_keys_generated) =
             load_or_generate_jwt_keys(allow_generated_jwt_keys);
         let jwt_private_key_path =
@@ -1460,7 +1460,7 @@ mod tests {
             jwt_issuer: "keylo".to_string(),
             jwt_key_id: "keylo-rs256-1".to_string(),
             jwt_inline_key_overrides: false,
-            jwt_audiences: vec!["admin-backend".to_string(), "crawler".to_string()],
+            jwt_audiences: DEFAULT_JWT_AUDIENCES.map(str::to_owned).to_vec(),
             jwt_private_key_pem: "private-key".to_string(),
             jwt_public_key_pem: "public-key".to_string(),
             jwt_private_key_path: "./keys/private.pem".to_string(),

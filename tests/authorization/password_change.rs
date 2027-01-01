@@ -484,7 +484,7 @@ async fn service_and_machine_authorization_preserve_existing_permission_decision
             description: None,
             organization_id: None,
             allowed_scopes: &["read".to_string()],
-            allowed_audiences: &["admin-backend".to_string()],
+            allowed_audiences: &["keylo".to_string()],
             integration_type: "custom",
             introspection_allowed: false,
             token_ttl_seconds: None,
@@ -507,7 +507,7 @@ async fn service_and_machine_authorization_preserve_existing_permission_decision
         .json(&json!({
             "service_id": service_id,
             "service_secret": SERVICE_SECRET,
-            "audience": "admin-backend",
+            "audience": "keylo",
             "scope": "read"
         }))
         .await;

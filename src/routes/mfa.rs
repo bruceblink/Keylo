@@ -449,7 +449,7 @@ mod tests {
             customer_support_grant_id: None,
             password_change_required: false,
             iss: "keylo".to_string(),
-            aud: "admin-backend".to_string(),
+            aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
             scope: vec![],
             role: vec![],
             token_type: "access".to_string(),

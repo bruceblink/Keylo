@@ -1720,7 +1720,7 @@ mod database_tests {
         let organization_service_id = format!("service-scope-org-{suffix}");
         let platform_service_id = format!("service-scope-platform-{suffix}");
         let scopes = vec!["read".to_string()];
-        let audiences = vec!["admin-backend".to_string()];
+        let audiences = vec!["keylo".to_string()];
 
         db::create_service_client(
             &pool,

@@ -461,7 +461,7 @@ mod tests {
 
         let introspection_service_id = format!("customer-support-introspection-{suffix}");
         let service_scopes = vec!["read".to_string()];
-        let service_audiences = vec!["admin-backend".to_string()];
+        let service_audiences = vec!["keylo".to_string()];
         db::create_service_client(
             &pool,
             db::CreateServiceClientParams {
@@ -486,7 +486,7 @@ mod tests {
             .json(&json!({
                 "service_id": introspection_service_id,
                 "service_secret": "CustomerSupportIntrospection#123",
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;

@@ -60,6 +60,10 @@ wwIDAQAB
 
 #[cfg(test)]
 mod tests {
+    mod default_token_audience {
+        include!("authentication/default_token_audience.rs");
+    }
+
     use super::*;
     use axum::{extract::State as AxumState, response::Json as AxumJson, routing::get, Router};
     use keylo::models::{Claims, Keys};
@@ -337,7 +341,7 @@ mod tests {
             .json(&json!({
                 "service_id": service_id,
                 "service_secret": service_secret,
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await
@@ -4433,7 +4437,7 @@ mod tests {
                 "name": "AgileBoot Admin",
                 "description": "integration test service",
                 "allowed_scopes": ["read"],
-                "allowed_audiences": ["admin-backend"]
+                "allowed_audiences": ["keylo"]
             }))
             .await;
         create_service_resp.assert_status_ok();
@@ -4443,7 +4447,7 @@ mod tests {
             .json(&json!({
                 "service_id": service_id,
                 "service_secret": "service-secret",
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;
@@ -4487,7 +4491,7 @@ mod tests {
 
         assert_eq!(introspect_body["active"], true);
         assert_eq!(introspect_body["sub"], format!("user:{}", username));
-        assert_eq!(introspect_body["aud"], "admin-backend");
+        assert_eq!(introspect_body["aud"], "keylo");
         assert_eq!(introspect_body["role"], json!(["user"]));
         assert_eq!(introspect_body["token_type"], "access");
 
@@ -4698,7 +4702,7 @@ mod tests {
                 "service_secret": "service-secret",
                 "name": "No Introspect Service",
                 "allowed_scopes": ["read"],
-                "allowed_audiences": ["admin-backend"],
+                "allowed_audiences": ["keylo"],
                 "introspection_allowed": false
             }))
             .await;
@@ -4709,7 +4713,7 @@ mod tests {
             .json(&json!({
                 "service_id": service_id,
                 "service_secret": "service-secret",
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;
@@ -4761,7 +4765,7 @@ mod tests {
                 "service_secret": "RotateSvc#Old1",
                 "name": "Rotate Service",
                 "allowed_scopes": ["read"],
-                "allowed_audiences": ["admin-backend"]
+                "allowed_audiences": ["keylo"]
             }))
             .await;
         create_service_resp.assert_status_ok();
@@ -5092,7 +5096,7 @@ mod tests {
                     "service_secret": "service-secret",
                     "name": name,
                     "allowed_scopes": ["read"],
-                    "allowed_audiences": ["admin-backend"],
+                    "allowed_audiences": ["keylo"],
                     "introspection_allowed": true
                 }))
                 .await;
@@ -5104,7 +5108,7 @@ mod tests {
             .json(&json!({
                 "service_id": caller_id,
                 "service_secret": "service-secret",
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;
@@ -5116,7 +5120,7 @@ mod tests {
             .json(&json!({
                 "service_id": target_id,
                 "service_secret": "service-secret",
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;
@@ -6634,7 +6638,7 @@ mod tests {
                 "name": "Override service",
                 "organization_id": organization_b.id,
                 "allowed_scopes": ["read"],
-                "allowed_audiences": ["admin-backend"]
+                "allowed_audiences": ["keylo"]
             }))
             .await;
         assert_eq!(
@@ -6649,7 +6653,7 @@ mod tests {
                 "service_secret": "DelegatedService#123",
                 "name": "Delegated service",
                 "allowed_scopes": ["read"],
-                "allowed_audiences": ["admin-backend"],
+                "allowed_audiences": ["keylo"],
                 "integration_type": "job"
             }))
             .await;
@@ -6689,7 +6693,7 @@ mod tests {
             .json(&json!({
                 "name": "Delegated service updated",
                 "allowed_scopes": ["read", "write"],
-                "allowed_audiences": ["admin-backend"]
+                "allowed_audiences": ["keylo"]
             }))
             .await;
         updated.assert_status_ok();
@@ -6718,7 +6722,7 @@ mod tests {
             .json(&json!({
                 "service_id": service_id,
                 "service_secret": rotated_secret,
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;
@@ -6744,7 +6748,7 @@ mod tests {
                 "service_secret": "ForbiddenService#123",
                 "name": "Forbidden service",
                 "allowed_scopes": ["read"],
-                "allowed_audiences": ["admin-backend"]
+                "allowed_audiences": ["keylo"]
             }))
             .await;
         assert_eq!(cross_organization.status_code(), StatusCode::FORBIDDEN);
@@ -6773,7 +6777,7 @@ mod tests {
             .add_header("Authorization", format!("Bearer {organization_token}"))
             .json(&json!({
                 "allowed_scopes": ["authorization"],
-                "allowed_audiences": ["admin-backend"]
+                "allowed_audiences": ["keylo"]
             }))
             .await;
         delegated_key.assert_status_ok();
@@ -6821,7 +6825,7 @@ mod tests {
             .add_header("Authorization", format!("Bearer {organization_token}"))
             .json(&json!({
                 "allowed_scopes": ["authorization"],
-                "allowed_audiences": ["admin-backend"]
+                "allowed_audiences": ["keylo"]
             }))
             .await;
         assert_eq!(cross_organization_key.status_code(), StatusCode::FORBIDDEN);
@@ -6836,7 +6840,7 @@ mod tests {
                 description: None,
                 organization_id: Some(&organization_b.id),
                 allowed_scopes: &["read".to_string()],
-                allowed_audiences: &["admin-backend".to_string()],
+                allowed_audiences: &["keylo".to_string()],
                 integration_type: "job",
                 introspection_allowed: false,
                 token_ttl_seconds: None,
@@ -7250,7 +7254,7 @@ mod tests {
                 "name": "Tenant authorization service",
                 "organization_id": organization_a.id,
                 "allowed_scopes": ["read"],
-                "allowed_audiences": ["admin-backend"],
+                "allowed_audiences": ["keylo"],
                 "integration_type": "job",
                 "introspection_allowed": true
             }))
@@ -7369,7 +7373,7 @@ mod tests {
             .json(&json!({
                 "service_id": service_id,
                 "service_secret": service_secret,
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;
@@ -7482,7 +7486,7 @@ mod tests {
             .json(&json!({
                 "service_id": service_id,
                 "service_secret": service_secret,
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;
@@ -7597,7 +7601,7 @@ mod tests {
             .json(&json!({
                 "organization_id": organization_a.id,
                 "allowed_scopes": ["authorization"],
-                "allowed_audiences": ["admin-backend"],
+                "allowed_audiences": ["keylo"],
             }))
             .await;
         created.assert_status_ok();
@@ -8113,7 +8117,7 @@ mod tests {
                 customer_support_grant_id: None,
                 password_change_required: false,
                 iss: test_config().jwt_issuer,
-                aud: "admin-backend".to_string(),
+                aud: "keylo".to_string(),
                 scope: vec!["read".to_string(), "write".to_string(), "admin".to_string()],
                 role: vec!["admin".to_string()],
                 iat: now,
@@ -8138,7 +8142,7 @@ mod tests {
 
         let service_id = format!("introspection-guard-{suffix}");
         let service_scopes = vec!["read".to_string()];
-        let service_audiences = vec!["admin-backend".to_string()];
+        let service_audiences = vec!["keylo".to_string()];
         db::create_service_client(
             &pool,
             db::CreateServiceClientParams {
@@ -8163,7 +8167,7 @@ mod tests {
             .json(&json!({
                 "service_id": service_id,
                 "service_secret": "IntrospectionGuard#123",
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;
@@ -8378,7 +8382,7 @@ mod tests {
             .json(&json!({
                 "service_id": "missing-agileboot-client",
                 "service_secret": "missing-secret",
-                "audience": "admin-backend",
+                "audience": "keylo",
                 "scope": "read"
             }))
             .await;
@@ -8399,7 +8403,7 @@ mod tests {
         let server = setup_database_test_server_with_config(config).await;
         let service_id = format!("service-lockout-{}", uuid::Uuid::new_v4().simple());
         let allowed_scopes = vec!["read".to_string()];
-        let allowed_audiences = vec!["admin-backend".to_string()];
+        let allowed_audiences = vec!["keylo".to_string()];
 
         db::create_service_client(
             &pool,
@@ -8467,7 +8471,7 @@ mod tests {
         let service_a = format!("service-rate-a-{suffix}");
         let service_b = format!("service-rate-b-{suffix}");
         let allowed_scopes = vec!["read".to_string()];
-        let allowed_audiences = vec!["admin-backend".to_string()];
+        let allowed_audiences = vec!["keylo".to_string()];
 
         for service_id in [&service_a, &service_b] {
             db::create_service_client(
@@ -9139,7 +9143,7 @@ mod tests {
                 server_addr: "127.0.0.1".to_string(),
                 server_port: 3456,
                 oidc_public_issuer: Some("https://identity.example.com".to_string()),
-                jwt_audiences: vec!["admin-backend".to_string(), "inventory-svc".to_string()],
+                jwt_audiences: vec!["keylo".to_string(), "inventory-svc".to_string()],
                 ..test_config()
             };
             let server = setup_memory_test_server_with_config(config).await;
@@ -9177,7 +9181,7 @@ mod tests {
             );
             assert_eq!(
                 body["supported_audiences"],
-                json!(["admin-backend", "inventory-svc"])
+                json!(["keylo", "inventory-svc"])
             );
             assert!(body["supported_claims"]
                 .as_array()
@@ -9356,7 +9360,7 @@ mod tests {
                 tenant_id: None,
                 customer_support_grant_id: None,
                 iss: "keylo".to_string(),
-                aud: "admin-backend".to_string(),
+                aud: "keylo".to_string(),
                 scope: vec!["admin".to_string()],
                 role: vec!["admin".to_string()],
                 token_type: "access".to_string(),

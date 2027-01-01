@@ -48,7 +48,7 @@ async fn service(pool: &PgPool) -> Result<String> {
             description: None,
             organization_id: None,
             allowed_scopes: &["authorization".into()],
-            allowed_audiences: &["admin-backend".into()],
+            allowed_audiences: &["keylo".into()],
             integration_type: "internal",
             introspection_allowed: true,
             token_ttl_seconds: None,

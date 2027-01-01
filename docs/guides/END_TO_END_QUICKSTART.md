@@ -401,7 +401,7 @@ curl -s -X POST http://127.0.0.1:2345/v1/admin/services \
     "name":"AgileBoot Admin",
     "description":"agileboot backend service client",
     "allowed_scopes":["read","user.read"],
-    "allowed_audiences":["admin-backend"],
+    "allowed_audiences":["keylo"],
     "integration_type":"internal",
     "introspection_allowed":true,
     "token_ttl_seconds":900,
@@ -443,7 +443,7 @@ curl -s -X POST http://127.0.0.1:2345/v1/service/token \
   -d '{
     "service_id":"agileboot-admin",
     "service_secret":"AgileBootSvc#123",
-    "audience":"admin-backend",
+    "audience":"keylo",
     "scope":"read"
   }'
 ```

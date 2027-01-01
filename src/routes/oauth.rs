@@ -907,7 +907,7 @@ async fn complete_oauth_login(
         customer_support_grant_id: None,
         password_change_required,
         iss: state.config.jwt_issuer.clone(),
-        aud: "admin-backend".to_string(),
+        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
         scope: vec!["read".into(), "write".into()],
         role: vec!["user".into()],
         iat: now,

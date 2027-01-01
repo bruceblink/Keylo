@@ -175,7 +175,7 @@ fn ensure_customer_support_access_claims(claims: &Claims) -> Result<(), AuthErro
     if !claims.has_role("customer_support") {
         return Err(AuthError::InsufficientRole);
     }
-    if !claims.has_audience("admin-backend") {
+    if !claims.has_audience(crate::models::KEYLO_API_AUDIENCE) {
         return Err(AuthError::InvalidAudience);
     }
 
@@ -404,9 +404,12 @@ pub async fn admin_authorization_middleware(
         None => return Ok(AuthError::Unauthorized.into_response()),
     };
 
-    if let Err(err) =
-        ensure_access_claims(claims, Some("admin"), Some("admin"), Some("admin-backend"))
-    {
+    if let Err(err) = ensure_access_claims(
+        claims,
+        Some("admin"),
+        Some("admin"),
+        Some(crate::models::KEYLO_API_AUDIENCE),
+    ) {
         return Ok(err.into_response());
     }
 
@@ -837,7 +840,7 @@ pub async fn user_authorization_middleware(
         claims,
         Some(required_role),
         Some("write"),
-        Some("admin-backend"),
+        Some(crate::models::KEYLO_API_AUDIENCE),
     ) {
         return Ok(err.into_response());
     }
@@ -904,7 +907,7 @@ pub async fn service_auth_middleware(
 }
 
 /// 面向授权中心集成的服务鉴权：
-/// 在 JWT 层严格校验 audience = "admin-backend"（防御纵深），
+/// 在 JWT 层严格校验 audience = "keylo"（防御纵深），
 /// 同时注入 ServiceClaims 供后续 service_integration_authorization_middleware 使用
 pub async fn service_integration_auth_middleware(
     State(state): State<AppState>,
@@ -920,7 +923,7 @@ pub async fn service_integration_auth_middleware(
     let claims = match crate::handlers::service::decode_service_token_for_audience(
         &state,
         &token,
-        "admin-backend",
+        crate::models::KEYLO_API_AUDIENCE,
     ) {
         Ok(c) => c,
         Err(err) => return Ok(err.into_response()),
@@ -947,7 +950,7 @@ pub async fn service_integration_auth_middleware(
     Ok(next.run(request).await)
 }
 
-/// 面向授权中心集成的服务鉴权：需要 service 角色、read scope、admin-backend audience
+/// 面向授权中心集成的服务鉴权：需要 service 角色、read scope、keylo audience
 pub async fn service_integration_authorization_middleware(
     State(state): State<AppState>,
     request: Request<Body>,
@@ -958,7 +961,11 @@ pub async fn service_integration_authorization_middleware(
         None => return Ok(AuthError::Unauthorized.into_response()),
     };
 
-    if let Err(err) = ensure_service_claims(claims, Some("read"), Some("admin-backend")) {
+    if let Err(err) = ensure_service_claims(
+        claims,
+        Some("read"),
+        Some(crate::models::KEYLO_API_AUDIENCE),
+    ) {
         return Ok(err.into_response());
     }
 

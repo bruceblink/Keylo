@@ -117,7 +117,7 @@ fn machine_token(config: &Config) -> Result<String> {
         tenant_id: None,
         customer_support_grant_id: None,
         iss: config.jwt_issuer.clone(),
-        aud: "admin-backend".to_owned(),
+        aud: "keylo".to_owned(),
         scope: vec!["admin".to_owned()],
         role: vec!["admin".to_owned()],
         token_type: "access".to_owned(),
