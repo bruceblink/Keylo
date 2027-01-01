@@ -435,10 +435,10 @@ fn duplicate_method_path_pairs_are_explicit_and_limited() {
     assert_eq!(protected.len(), 2);
     assert!(protected
         .iter()
-        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 309 }));
+        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 311 }));
     assert!(protected
         .iter()
-        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 353 }));
+        .any(|route| { route.source_path == "src/startup.rs" && route.line_number == 355 }));
 
     let token = matching(&routes, "POST", "/v1/auth/token");
     assert_eq!(token.len(), 2);

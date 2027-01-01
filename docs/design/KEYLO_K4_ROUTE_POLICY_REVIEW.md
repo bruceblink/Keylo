@@ -18,7 +18,7 @@
 ## 当前切片
 
 `docs/design/fixtures/K4_ROUTE_POLICY_REVIEW.json` 根据
-`K4_ROUTE_SOURCE_INVENTORY.json` 生成。文件包含 314 条记录，每条记录保留一个
+`K4_ROUTE_SOURCE_INVENTORY.json` 生成。文件包含 309 条记录，每条记录保留一个
 `source_path` 与 `line` 源码身份。顶层 `entry_count` 为 314，顶层和每条记录的
 `status` 都是 `review_required`。
 

@@ -1495,37 +1495,37 @@
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 293,
+      "line_number": 295,
       "declaration_text": ".route(\"/healthz\", get(healthz))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 294,
+      "line_number": 296,
       "declaration_text": ".route(\"/metrics\", get(metrics))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 295,
+      "line_number": 297,
       "declaration_text": ".route(\"/readyz\", get(readyz))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 296,
+      "line_number": 298,
       "declaration_text": ".route(\"/favicon.ico\", get(favicon))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 297,
+      "line_number": 299,
       "declaration_text": ".route(\"/\", get(index));"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 309,
+      "line_number": 311,
       "declaration_text": ".route(\"/protected\", get(protected))"
     },
     {
       "source_path": "src/startup.rs",
-      "line_number": 353,
+      "line_number": 355,
       "declaration_text": ".route(\"/protected\", get(protected))"
     },
     {

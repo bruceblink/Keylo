@@ -12,7 +12,7 @@
 
 `tests/k4_route_method_path_review.rs` 读取
 `docs/design/fixtures/K4_ROUTE_SOURCE_INVENTORY.json`，然后读取登记中的源码文件。
-测试覆盖清单中的 314 条 `.route(` 声明。每条声明检查登记行和后续最多 8 行，要求窗口中的
+测试覆盖清单中的 309 条 `.route(` 声明。每条声明检查登记行和后续最多 8 行，要求窗口中的
 `.route(` 调用前缀包含至少一个 Axum 方法标识符（`get(`、`post(`、`put(`、`patch(` 或
 `delete(`）和一个带引号的路径字符串。
 
@@ -29,15 +29,15 @@
 
 | 项目 | 数量 | 说明 |
 | --- | ---: | --- |
-| 路由源码登记 | 314 | 来自 `K4_ROUTE_SOURCE_INVENTORY.json` |
-| 方法和路径声明 | 342 | 允许一个 `.route(...)` 调用包含多个方法 |
-| 唯一方法和路径组合 | 340 | 按大小写规范化的 HTTP 方法和路径统计 |
+| 路由源码登记 | 309 | 来自 `K4_ROUTE_SOURCE_INVENTORY.json` |
+| 方法和路径声明 | 338 | 允许一个 `.route(...)` 调用包含多个方法 |
+| 唯一方法和路径组合 | 336 | 按大小写规范化的 HTTP 方法和路径统计 |
 
 重复组合只有以下两项，并且测试会检查其源码身份：
 
-- `GET /protected` 出现在 `src/startup.rs:346` 和 `src/startup.rs:390`。
+- `GET /protected` 出现在 `src/startup.rs:311` 和 `src/startup.rs:355`。
 - `POST /v1/auth/token` 出现在 `src/routes/auth.rs:100`，以及 OAuth 隔离测试中的
-  `src/routes/oauth.rs:2394`。后一项是测试专用路由，声明文本为
+  `src/routes/oauth.rs:2221`。后一项是测试专用路由，声明文本为
   `.route("/v1/auth/token", post(crate::handlers::auth_token))`。
 
 ## 验收命令
