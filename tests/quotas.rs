@@ -4,6 +4,8 @@
 //! one conditional PostgreSQL statement, so concurrent consumers cannot exceed
 //! the configured limit.
 
+#[path = "support/platform_admin_http.rs"]
+mod platform_admin;
 #[path = "support/application_registration.rs"]
 mod support;
 
@@ -176,11 +178,19 @@ async fn quotas_enforce_atomic_lifecycle_tenant_boundaries_and_rls() -> Result<(
             "Tenant B scope must expose only Tenant B quotas"
         );
 
-        let server = test_server(&database_url).await?;
-        let owner_a_token = login_user(&server, &owner_a.username, &organization_a).await?;
-        let member_a_token = login_user(&server, &member_a.username, &organization_a).await?;
-        let owner_b_token = login_user(&server, &owner_b.username, &organization_b).await?;
-        let platform_token = login_platform_admin(&server).await?;
+        let machine_server = test_server(&database_url).await?;
+        let machine_token = login_platform_admin(&machine_server).await?;
+        assert_eq!(machine_server.get("/v1/admin/quotas")
+            .add_header("Authorization", format!("Bearer {machine_token}"))
+            .await.status_code(), 200);
+        drop(machine_server);
+        let admin = platform_admin::setup(&database_url).await?;
+        let server = &admin.server;
+        let owner_a_token = login_user(server, &owner_a.username, &organization_a).await?;
+        let member_a_token = login_user(server, &member_a.username, &organization_a).await?;
+        let owner_b_token = login_user(server, &owner_b.username, &organization_b).await?;
+        let platform_token = &admin.token;
+        admin.prepare_write("/v1/admin/quotas").await?;
 
         assert_eq!(server.get("/v1/admin/quotas").await.status_code(), 401);
         let user_admin = server

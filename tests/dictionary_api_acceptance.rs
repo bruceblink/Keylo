@@ -4,9 +4,11 @@
 //! global-scope lifecycle/version checks, platform-admin authorization, audit
 //! records, and database constraints.
 
+#[path = "support/platform_admin_http.rs"]
+mod platform_admin;
+
 use axum_test::TestServer;
 use keylo::{
-    config::Config,
     db::{
         create_dictionary_data_for_platform, create_dictionary_type_for_platform,
         create_organization, create_user, get_principal_by_ref, init_db_pool, run_migrations,
@@ -16,14 +18,11 @@ use keylo::{
         CreateDictionaryDataRequest, CreateDictionaryTypeRequest, DictionaryTypeListQuery,
         UpdateDictionaryTypeRequest,
     },
-    startup,
 };
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-const ADMIN_CLIENT_ID: &str = "enterprise-dictionary-admin";
-const ADMIN_CLIENT_SECRET: &str = "K7DictionaryAdmin#123";
 const MANAGER_PASSWORD: &str = "K7DictionaryManager#123";
 
 async fn test_pool() -> PgPool {
@@ -36,25 +35,6 @@ async fn test_pool() -> PgPool {
         .await
         .expect("apply PostgreSQL acceptance migrations");
     pool
-}
-
-async fn test_server() -> TestServer {
-    let database_url = std::env::var("TEST_DATABASE_URL")
-        .expect("TEST_DATABASE_URL must be set for Enterprise HTTP acceptance");
-    let config = Config {
-        environment: "test".to_string(),
-        database_url: database_url.clone(),
-        ..Config::default()
-    };
-    let app = startup::init_app_router_with_db_and_admin(
-        config,
-        &database_url,
-        ADMIN_CLIENT_ID,
-        ADMIN_CLIENT_SECRET,
-    )
-    .await
-    .expect("initialize database-backed Enterprise router");
-    TestServer::new(app)
 }
 
 async fn login_user(server: &TestServer, username: &str, organization_id: &str) -> String {
@@ -74,25 +54,6 @@ async fn login_user(server: &TestServer, username: &str, organization_id: &str) 
     response.json::<Value>()["access_token"]
         .as_str()
         .expect("organization access token")
-        .to_string()
-}
-
-async fn login_platform_admin(server: &TestServer) -> String {
-    let response = server
-        .post("/v1/admin/token")
-        .json(&json!({
-            "client_id": ADMIN_CLIENT_ID,
-            "client_secret": ADMIN_CLIENT_SECRET,
-        }))
-        .await;
-    assert_eq!(
-        response.status_code(),
-        200,
-        "platform admin login must succeed"
-    );
-    response.json::<Value>()["access_token"]
-        .as_str()
-        .expect("platform access token")
         .to_string()
 }
 
@@ -486,10 +447,17 @@ async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
     )
     .await
     .expect("activate dictionary manager membership");
-
-    let server = test_server().await;
-    let manager_token = login_user(&server, &manager.username, &organization.id).await;
-    let platform_token = login_platform_admin(&server).await;
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("test database required");
+    let admin = platform_admin::setup(&database_url)
+        .await
+        .expect("platform admin setup");
+    let server = &admin.server;
+    let manager_token = login_user(server, &manager.username, &organization.id).await;
+    let platform_token = &admin.token;
+    admin
+        .prepare_write("/v1/admin/dictionaries/types")
+        .await
+        .expect("recent admin MFA");
 
     let manager_read = server
         .get("/v1/admin/dictionaries/types")
@@ -526,7 +494,6 @@ async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
         .await;
     assert_eq!(listed_types.status_code(), 200);
     assert!(listed_types.json::<Value>()["data"].as_array().is_some());
-
     let updated_type = server
         .put(&format!("/v1/admin/dictionaries/types/{type_id}"))
         .add_header("Authorization", format!("Bearer {platform_token}"))
@@ -537,7 +504,6 @@ async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
         200,
         "platform admin can update dictionary type"
     );
-
     let created_data = server
         .post("/v1/admin/dictionaries/data")
         .add_header("Authorization", format!("Bearer {platform_token}"))
@@ -558,7 +524,6 @@ async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
         .as_str()
         .expect("created dictionary data id")
         .to_string();
-
     let listed_data = server
         .get(&format!("/v1/admin/dictionaries/data?type_id={type_id}"))
         .add_header("Authorization", format!("Bearer {platform_token}"))
@@ -571,7 +536,6 @@ async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
             .len(),
         1
     );
-
     let type_delete_with_data = server
         .delete(&format!("/v1/admin/dictionaries/types/{type_id}"))
         .add_header("Authorization", format!("Bearer {platform_token}"))
@@ -581,7 +545,6 @@ async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
         409,
         "type deletion must protect values"
     );
-
     let deactivated_data = server
         .post(&format!("/v1/admin/dictionaries/data/{data_id}/deactivate"))
         .add_header("Authorization", format!("Bearer {platform_token}"))
@@ -592,7 +555,6 @@ async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
         .add_header("Authorization", format!("Bearer {platform_token}"))
         .await;
     assert_eq!(deleted_data.status_code(), 200);
-
     let refreshed = server
         .post("/v1/admin/dictionaries/cache/refresh")
         .add_header("Authorization", format!("Bearer {platform_token}"))
@@ -603,7 +565,6 @@ async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
         .add_header("Authorization", format!("Bearer {platform_token}"))
         .await;
     assert_eq!(deleted_type.status_code(), 200);
-
     let mut transaction = pool.begin().await.expect("begin dictionary audit read");
     set_global_scope(&mut transaction)
         .await
@@ -625,7 +586,6 @@ async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
         audit_count >= 4,
         "dictionary writes must produce audit events"
     );
-
     sqlx::query("DELETE FROM refresh_sessions WHERE organization_id = $1")
         .bind(&organization.id)
         .execute(&pool)

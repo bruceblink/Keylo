@@ -4,21 +4,18 @@
 //! reruns, organization/Tenant scope, manager and platform authorization, and
 //! cross-organization target rejection.
 
+#[path = "support/platform_admin_http.rs"]
+mod platform_admin;
+
 use axum_test::TestServer;
-use keylo::{
-    config::Config,
-    db::{
-        create_organization, create_post_for_platform, create_user, get_principal_by_ref,
-        init_db_pool, run_migrations, update_post_for_platform, upsert_organization_membership,
-    },
-    startup,
+use keylo::db::{
+    create_organization, create_post_for_platform, create_user, get_principal_by_ref, init_db_pool,
+    run_migrations, update_post_for_platform, upsert_organization_membership,
 };
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-const ADMIN_CLIENT_ID: &str = "enterprise-post-admin";
-const ADMIN_CLIENT_SECRET: &str = "K7PostAdmin#123";
 const MANAGER_PASSWORD: &str = "K7PostManager#123";
 
 async fn test_pool() -> PgPool {
@@ -31,25 +28,6 @@ async fn test_pool() -> PgPool {
         .await
         .expect("apply PostgreSQL acceptance migrations");
     pool
-}
-
-async fn test_server() -> TestServer {
-    let database_url = std::env::var("TEST_DATABASE_URL")
-        .expect("TEST_DATABASE_URL must be set for Enterprise HTTP acceptance");
-    let config = Config {
-        environment: "test".to_string(),
-        database_url: database_url.clone(),
-        ..Config::default()
-    };
-    let app = startup::init_app_router_with_db_and_admin(
-        config,
-        &database_url,
-        ADMIN_CLIENT_ID,
-        ADMIN_CLIENT_SECRET,
-    )
-    .await
-    .expect("initialize database-backed Enterprise router");
-    TestServer::new(app)
 }
 
 async fn login_user(server: &TestServer, username: &str, organization_id: &str) -> String {
@@ -69,25 +47,6 @@ async fn login_user(server: &TestServer, username: &str, organization_id: &str) 
     response.json::<Value>()["access_token"]
         .as_str()
         .expect("organization access token")
-        .to_string()
-}
-
-async fn login_platform_admin(server: &TestServer) -> String {
-    let response = server
-        .post("/v1/admin/token")
-        .json(&json!({
-            "client_id": ADMIN_CLIENT_ID,
-            "client_secret": ADMIN_CLIENT_SECRET,
-        }))
-        .await;
-    assert_eq!(
-        response.status_code(),
-        200,
-        "platform admin login must succeed"
-    );
-    response.json::<Value>()["access_token"]
-        .as_str()
-        .expect("platform access token")
         .to_string()
 }
 
@@ -226,9 +185,18 @@ async fn post_http_boundaries_cover_manager_platform_and_cross_organization_deni
     .await
     .expect("activate organization manager");
 
-    let server = test_server().await;
-    let manager_token = login_user(&server, &manager.username, &organization_a.id).await;
-    let platform_token = login_platform_admin(&server).await;
+    let database_url = std::env::var("TEST_DATABASE_URL").expect("test database required");
+    let admin = platform_admin::setup(&database_url)
+        .await
+        .expect("platform admin setup");
+    let server = &admin.server;
+    let manager_token = login_user(server, &manager.username, &organization_a.id).await;
+    let platform_token = &admin.token;
+    let admin_post_path = format!("/v1/admin/organizations/{}/posts", organization_a.id);
+    admin
+        .prepare_write(&admin_post_path)
+        .await
+        .expect("recent admin MFA");
 
     let created = server
         .post(&format!("/v1/organizations/{}/posts", organization_a.id))

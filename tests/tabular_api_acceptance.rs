@@ -1,16 +1,15 @@
 //! Enterprise Excel-compatible CSV user import/export acceptance against PostgreSQL 17.
 
 use anyhow::Context;
-use axum_test::TestServer;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
-use keylo::{config::Config, db, startup};
+use keylo::db;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-const ADMIN_CLIENT_ID: &str = "enterprise-tabular-admin";
-const ADMIN_CLIENT_SECRET: &str = "K7TabularAdmin#123";
+#[path = "support/platform_admin_http.rs"]
+mod platform_admin;
 
 fn database_url_for_name(database_url: &str, database_name: &str) -> anyhow::Result<String> {
     let mut url = url::Url::parse(database_url)?;
@@ -63,37 +62,6 @@ async fn fresh_database() -> anyhow::Result<(String, String, PgPool)> {
     Ok((maintenance_url, database_name, pool))
 }
 
-async fn test_server(database_url: &str) -> anyhow::Result<TestServer> {
-    let config = Config {
-        environment: "test".to_string(),
-        database_url: database_url.to_string(),
-        ..Config::default()
-    };
-    let app = startup::init_app_router_with_db_and_admin(
-        config,
-        database_url,
-        ADMIN_CLIENT_ID,
-        ADMIN_CLIENT_SECRET,
-    )
-    .await?;
-    Ok(TestServer::new(app))
-}
-
-async fn admin_token(server: &TestServer) -> anyhow::Result<String> {
-    let response = server
-        .post("/v1/admin/token")
-        .json(&json!({
-            "client_id": ADMIN_CLIENT_ID,
-            "client_secret": ADMIN_CLIENT_SECRET,
-        }))
-        .await;
-    assert_eq!(response.status_code(), 200);
-    Ok(response.json::<Value>()["access_token"]
-        .as_str()
-        .context("admin access token")?
-        .to_string())
-}
-
 #[tokio::test]
 #[ignore = "requires a fresh PostgreSQL 17 database; run in the Enterprise Rust acceptance step"]
 async fn tabular_user_csv_round_trip_is_bounded_audited_and_atomic() -> anyhow::Result<()> {
@@ -119,9 +87,13 @@ async fn tabular_user_csv_round_trip_is_bounded_audited_and_atomic() -> anyhow::
             &std::env::var("TEST_DATABASE_URL")?,
             &database_name,
         )?;
-        let server = test_server(&database_url).await?;
-        let token = admin_token(&server).await?;
-        let auth = format!("Bearer {token}");
+        let admin = platform_admin::setup(&database_url).await?;
+        let server = &admin.server;
+        let auth = format!("Bearer {}", admin.token);
+        let machine_read = server.get("/v1/admin/users/tabular/export")
+            .add_header("Authorization", format!("Bearer {}", admin.machine_token)).await;
+        assert_eq!(machine_read.status_code(), 403);
+        admin.prepare_write("/v1/admin/users/tabular/import").await?;
 
         let exported = server
             .get("/v1/admin/users/tabular/export")
