@@ -97,61 +97,7 @@ pub(super) async fn operation(
         Ok(Err(error)) => return business_write::access_error(&id, error),
         Err(_) => return database_failure(&id),
     };
-    if matches!(
-        location.permission.as_str(),
-        "organization.roles.create" | "organization.roles.write"
-    ) && !access
-        .permissions
-        .iter()
-        .any(|p| p == "organization.roles.read")
-    {
-        return routes::forbidden(&id);
-    }
-    if location.permission == "organization.roles.write"
-        && ![
-            "organization.members.read",
-            "organization.members.roles.read",
-            "organization.members.roles.write",
-        ]
-        .iter()
-        .all(|permission| access.permissions.iter().any(|p| p == permission))
-    {
-        return routes::forbidden(&id);
-    }
-    if location.permission == "organization.departments.write"
-        && !access
-            .permissions
-            .iter()
-            .any(|p| p == "organization.departments.read")
-    {
-        return routes::forbidden(&id);
-    }
-    if location.permission == "organization.applications.write"
-        && !access
-            .permissions
-            .iter()
-            .any(|p| p == "organization.applications.read")
-    {
-        return routes::forbidden(&id);
-    }
-    if location.permission == "organization.oidc_clients.write"
-        && ![
-            "organization.oidc_clients.read",
-            "organization.applications.read",
-        ]
-        .iter()
-        .all(|permission| access.permissions.iter().any(|p| p == permission))
-    {
-        return routes::forbidden(&id);
-    }
-    if location.permission == "organization.dictionary_job_results.delete"
-        && ![
-            "organization.dictionaries.read",
-            "organization.dictionaries.export",
-        ]
-        .iter()
-        .all(|permission| access.permissions.iter().any(|p| p == permission))
-    {
+    if !additional_receipt_permissions(&location.permission, &access.permissions) {
         return routes::forbidden(&id);
     }
     match operations::read(
@@ -165,6 +111,13 @@ pub(super) async fn operation(
         Ok(Some(row)) => {
             if row.permission != location.permission {
                 return routes::forbidden(&id);
+            }
+            if location.permission == "platform.private_ca.profiles.write" {
+                match profile_receipt_allowed(&mut access, row.audit_event_id.as_deref()).await {
+                    Ok(true) => {}
+                    Ok(false) => return routes::forbidden(&id),
+                    Err(_) => return database_failure(&id),
+                }
             }
             if row.expired {
                 return routes::error(
@@ -182,6 +135,52 @@ pub(super) async fn operation(
         Ok(None) => not_found(&id),
         Err(_) => database_failure(&id),
     }
+}
+
+// Check additional permissions required to view the original operation.
+fn additional_receipt_permissions(permission: &str, permissions: &[String]) -> bool {
+    let required: &[&str] = match permission {
+        "organization.roles.create" => &["organization.roles.read"],
+        "organization.roles.write" => &[
+            "organization.roles.read",
+            "organization.members.read",
+            "organization.members.roles.read",
+            "organization.members.roles.write",
+        ],
+        "organization.departments.write" => &["organization.departments.read"],
+        "organization.applications.write" => &["organization.applications.read"],
+        "organization.oidc_clients.write" => &[
+            "organization.oidc_clients.read",
+            "organization.applications.read",
+        ],
+        "organization.dictionary_job_results.delete" => &[
+            "organization.dictionaries.read",
+            "organization.dictionaries.export",
+        ],
+        _ => &[],
+    };
+    required
+        .iter()
+        .all(|p| permissions.iter().any(|value| value == p))
+}
+
+async fn profile_receipt_allowed(
+    access: &mut business_write::BusinessReadAccess<'_>,
+    audit_event_id: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    if access
+        .permissions
+        .iter()
+        .any(|p| p == "platform.private_ca.trust_domains.read")
+    {
+        return Ok(true);
+    }
+    let action: Option<String> =
+        sqlx::query_scalar("SELECT action FROM console_platform_audit_events WHERE id = $1")
+            .bind(audit_event_id)
+            .fetch_optional(&mut *access.tx)
+            .await?;
+    Ok(action.as_deref() == Some("certificate_profile.activate"))
 }
 
 // A nested option distinguishes an invalid session from an invisible key.

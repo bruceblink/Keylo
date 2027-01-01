@@ -159,10 +159,10 @@ fn platform_trust_domain_page_limits_fields_and_statuses() {
             .iter()
             .map(|value| resolve(&spec, value)["name"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["page", "page_size", "status"]
+        ["page", "page_size", "q", "status"]
     );
     assert_eq!(
-        resolve(&spec, &parameters[2]["schema"])["enum"],
+        resolve(&spec, &parameters[3]["schema"])["enum"],
         serde_json::json!(["active", "disabled", "retired"])
     );
     let response = &endpoint["responses"]["200"]["content"]["application/json"];

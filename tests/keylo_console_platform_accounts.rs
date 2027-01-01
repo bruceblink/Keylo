@@ -180,10 +180,22 @@ async fn platform_trust_domains_acceptance() -> Result<()> {
     .await
 }
 
+#[path = "support/keylo_console_ca_creation.rs"]
+mod ca_creation;
 #[path = "support/keylo_console_certificate_profiles.rs"]
 mod certificate_profiles;
 #[path = "support/keylo_console_profile_activation.rs"]
 mod profile_activation;
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_ca_creation_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let f = business::BusinessFixture::create(&admin, &runtime).await?;
+        ca_creation::check(&f).await
+    })
+    .await
+}
 
 #[tokio::test]
 #[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]

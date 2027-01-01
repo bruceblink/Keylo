@@ -384,6 +384,8 @@ POST 只接受空 JSON 对象。请求须包含来源、防伪令牌、`If-Match
 
 ## 平台信任域目录
 
+创建信任域和证书签发策略的接口、权限及冲突处理见[平台信任域与证书签发策略创建](03-platform-ca-creation.md)。
+
 `GET /platform/trust-domains` 要求 `platform.private_ca.trust_domains.read`。模式和模块门禁与
 平台证书目录一致。全新安装向内置平台管理员授予此权限，组织角色不会授予访问权限。撤权在下一次请求生效。
 

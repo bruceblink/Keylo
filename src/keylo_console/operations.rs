@@ -40,7 +40,7 @@ pub(super) struct OperationRow {
     response_body: Option<Value>,
     response_etag: Option<String>,
     resource_id: Option<String>,
-    audit_event_id: Option<String>,
+    pub audit_event_id: Option<String>,
     pub expired: bool,
 }
 

@@ -26,10 +26,10 @@ pub(super) fn allowed_actions(
         actions.extend(["certificate.revoke", "certificate.renewal_recover"]);
     }
     if matches!(scope, BusinessScope::Platform) && has("platform.private_ca.trust_domains.read") {
-        actions.push("trust_domain.disable");
+        actions.extend(["trust_domain.create", "trust_domain.disable"]);
     }
     if matches!(scope, BusinessScope::Platform) && has("platform.private_ca.profiles.read") {
-        actions.push("certificate_profile.activate");
+        actions.extend(["certificate_profile.create", "certificate_profile.activate"]);
     }
     if matches!(scope, BusinessScope::Platform) && has("platform.workload_identities.read") {
         actions.extend(["workload_identity.disable", "workload_identity.revoke"]);

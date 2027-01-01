@@ -84,6 +84,8 @@ async fn directory(f: &BusinessFixture) -> Result<()> {
         ("?status=retired", &[2][..], 1, 20, 1),
         ("?status=revoked", &[3][..], 1, 20, 1),
         ("?status=active&page=2&page_size=1", &[][..], 2, 1, 1),
+        ("?q=ALPHA", &[0, 1][..], 1, 20, 2),
+        ("?q=delta.example.test", &[2, 3][..], 1, 20, 2),
     ] {
         let response = read(f, query).await?;
         http::expect(&response, 200, None)?;
@@ -106,7 +108,8 @@ async fn directory(f: &BusinessFixture) -> Result<()> {
         "?page_size=101",
         "?organization_id=foreign",
         "?tenant_id=foreign",
-        "?q=example.test",
+        "?q=",
+        "?q=one&q=two",
     ] {
         http::expect(&read(f, query).await?, 400, Some("validation_failed"))?;
     }

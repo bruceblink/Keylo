@@ -376,6 +376,12 @@ const RESOURCE_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformIdentitySourceStatus),
     },
     ProductRoute {
+        id: "createPlatformTrustDomain",
+        path: "/api/v1/platform/trust-domains",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformTrustDomainCreate),
+    },
+    ProductRoute {
         id: "listPlatformTrustDomains",
         path: "/api/v1/platform/trust-domains",
         method: ProductMethod::Get,
@@ -392,6 +398,12 @@ const RESOURCE_ROUTES: &[ProductRoute] = &[
         path: "/api/v1/platform/trust-domains/{trust_domain_id}/status",
         method: ProductMethod::Put,
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformTrustDomainStatus),
+    },
+    ProductRoute {
+        id: "createPlatformCertificateProfile",
+        path: "/api/v1/platform/certificate-profiles",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformCertificateProfileCreate),
     },
     ProductRoute {
         id: "listPlatformCertificateProfiles",
