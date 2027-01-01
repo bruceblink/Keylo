@@ -12,6 +12,8 @@ use uuid::Uuid;
 mod input;
 #[path = "installation_platform.rs"]
 mod platform;
+#[path = "installation_platform_grants.rs"]
+mod platform_grants;
 pub use input::{Administrator, InstallationRequest, TotpEnrollment};
 pub use platform::{bootstrap_settings, BootstrapSettings};
 
@@ -220,6 +222,9 @@ async fn install_transaction(
     sqlx::query("INSERT INTO system_settings (key, value) VALUES ('console.installation.completed', 'true'::jsonb)
                  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()")
         .execute(&mut *tx).await?;
+    if request.is_platform() {
+        platform_grants::create(&mut tx, &user_id).await?;
+    }
     tx.commit().await?;
     tracing::info!(
         request_id,

@@ -271,11 +271,16 @@ pub(super) async fn platform_permissions(
             JOIN effective_roles e ON e.id = i.child_role_id WHERE i.scope = 'platform'
          ) SELECT permission FROM unnest($2::text[]) AS permission
          WHERE EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND u.active AND u.user_class = 'internal_employee')
-           AND EXISTS (SELECT 1 FROM effective_roles e JOIN roles r ON r.id = e.id
+           AND (EXISTS (SELECT 1 FROM effective_roles e JOIN roles r ON r.id = e.id
              LEFT JOIN role_permissions rp ON rp.role_id = r.id
              LEFT JOIN permissions p ON p.id = rp.permission_id
              WHERE r.scope = 'platform' AND (r.name = 'super_admin'
                 OR p.name IN (permission, '*:*:*', 'admin.full')))
+             OR EXISTS (SELECT 1 FROM console_installation_platform_grants g
+               JOIN permissions p ON p.id = g.permission_id
+               JOIN user_roles ur ON ur.user_id = g.user_id
+                 AND ur.role_id = 'keylo-console-platform-admin'
+               WHERE g.user_id = $1 AND p.name = permission))
          ORDER BY permission",
     )
     .bind(user_id)

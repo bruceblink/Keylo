@@ -166,6 +166,11 @@ async fn check_rollback(
         counts == (0, 0, 0, 0, 0),
         "failed platform installation left partial records"
     );
+    let grants: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM console_installation_platform_grants")
+            .fetch_one(admin)
+            .await?;
+    ensure!(grants == 0, "failed platform installation left permissions");
     sqlx::raw_sql(sqlx::AssertSqlSafe(
         "DROP TRIGGER keylo_test_platform_reject ON system_settings; DROP FUNCTION keylo_test_platform_reject();"
     )).execute(admin).await?;

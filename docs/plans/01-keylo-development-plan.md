@@ -9,6 +9,8 @@ PostgreSQL 内发布和重放。旧版本不复用新模板或数据库。各版
 
 ## 当前基线与执行顺序
 
+- 平台安装管理员的资源写权限调整见[平台安装管理员的资源权限](02-platform-installation-permissions.md)。该项需单独完成隔离验收。
+
 - 已发布的 Keylo `v3.0.1` 对应 `601d289c389d52c79fbbd14a3ca53e75d5156002`。
   PostgreSQL-only 版本需要全新安装。Keylo `v3.0.0` 和 Console `v1.0.0`
   保留各自的发布记录。Console `v1.0.0` 对应 `b50b3b5`，配对 Keylo `v3.0.0`。
