@@ -163,6 +163,30 @@ async fn check_member(f: &Fixture, member: &str, user: &str, username: &str) -> 
         .await?;
     http::expect(&login, 200, None)?;
     let browser = http::Browser::from_reply(&login)?;
+    // 普通邀请只证明收件人能加入该组织，不授予接管权或密码恢复资格。
+    let memberships = fixture::count(
+        &f.admin,
+        "SELECT count(*) FROM organization_memberships WHERE principal_id=$1",
+        &[member],
+    )
+    .await?;
+    let ordinary = fixture::count(
+        &f.admin,
+        "SELECT count(*) FROM organization_memberships
+         WHERE principal_id=$1 AND organization_id=$2 AND status='active' AND management_role='member'",
+        &[member, &f.organization],
+    )
+    .await?;
+    ensure!(
+        memberships == 1 && ordinary == 1,
+        "ordinary invitation must create only the intended non-admin membership"
+    );
+    let email = browser.get(&f.router, "/api/v1/account/email").await?;
+    http::expect(&email, 200, None)?;
+    ensure!(
+        email.body["email_verified"] == true && email.body["recovery_eligible"] == false,
+        "invitation delivery must not count as personal recovery verification"
+    );
     let denied = browser
         .write_with_headers(
             &f.router,
