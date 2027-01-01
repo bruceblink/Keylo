@@ -1,7 +1,7 @@
 //! Product API routes. Browser credentials and request bodies are never logged.
 
 use super::{
-    account_totp_recovery_routes, account_totp_routes, announcement_routes,
+    account_email_routes, account_totp_recovery_routes, account_totp_routes, announcement_routes,
     application_oidc_routes, application_routes, application_write_routes, approval_routes,
     approval_store::ApprovalKind,
     approval_workflow_routes, browser, dashboard, dashboard_health, dashboard_insights,
@@ -56,6 +56,10 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
         BrowserBoundary::SessionActivity => on(filter, session_routes::activity),
         BrowserBoundary::SessionPolicyGet => on(filter, session_policy_routes::get),
         BrowserBoundary::SessionPolicyReplace => on(filter, session_policy_routes::replace),
+        BrowserBoundary::AccountEmailGet => on(filter, account_email_routes::get),
+        BrowserBoundary::AccountEmailRequest => on(filter, account_email_routes::request),
+        BrowserBoundary::AccountEmailResend => on(filter, account_email_routes::resend),
+        BrowserBoundary::AccountEmailCancel => on(filter, account_email_routes::cancel),
         BrowserBoundary::AccountTotpGet => on(filter, account_totp_routes::get),
         BrowserBoundary::AccountTotpEnroll => on(filter, account_totp_routes::enroll),
         BrowserBoundary::AccountTotpVerify => on(filter, account_totp_routes::verify),
@@ -271,6 +275,7 @@ struct Bootstrap {
     public_url: Option<String>,
     mfa_setup_available: bool,
     mfa_setup_required: bool,
+    account_email_enabled: bool,
     modules: Vec<&'static str>,
     login_methods: Vec<&'static str>,
     api_version: &'static str,
@@ -339,6 +344,7 @@ async fn bootstrap(
         public_url: settings.public_url,
         mfa_setup_available: settings.mfa_setup_available,
         mfa_setup_required: settings.mfa_setup_required,
+        account_email_enabled: state.config.account_email_available(),
         modules: manifest
             .modules
             .into_iter()

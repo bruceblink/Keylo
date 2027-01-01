@@ -10,6 +10,7 @@ use std::time::Duration;
 use uuid::Uuid;
 
 pub mod abac_policy;
+pub mod account_email;
 pub mod application;
 mod client_seed;
 pub mod config_entry;
@@ -75,6 +76,7 @@ pub mod trust_bundle_version;
 pub mod user;
 
 pub use abac_policy::*;
+pub use account_email::*;
 pub use application::*;
 pub use client_seed::*;
 pub use config_entry::*;

@@ -61,6 +61,7 @@ fn postgres_config(database_url: &str, namespace: &str) -> Config {
         environment: "test".to_owned(),
         security_state_namespace: namespace.to_owned(),
         mail_provider: "disabled".to_owned(),
+        account_email_enabled: false,
         enable_setup_wizard: false,
         enable_super_admin_bootstrap: false,
         ..Config::default()

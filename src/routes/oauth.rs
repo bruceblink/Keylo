@@ -1859,6 +1859,7 @@ mod authorization_url_tests {
             crate::config::Config {
                 environment: "test".to_owned(),
                 mail_provider: "disabled".to_owned(),
+                account_email_enabled: false,
                 provider_credential_keyring: Some(provider_keyring.clone()),
                 ..Default::default()
             },
@@ -2128,6 +2129,7 @@ mod authorization_url_tests {
         let config = crate::config::Config {
             environment: "test".to_owned(),
             mail_provider: "disabled".to_owned(),
+            account_email_enabled: false,
             provider_credential_keyring: Some(provider_keyring.clone()),
             session_policy: "multi_session".to_owned(),
             enable_super_admin_bootstrap: true,

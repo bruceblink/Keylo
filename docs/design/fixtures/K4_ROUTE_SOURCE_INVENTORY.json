@@ -690,32 +690,32 @@
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 1872,
+      "line_number": 1873,
       "declaration_text": ".route(\"/v1/auth/oauth/login/{provider}\", get(oauth_login))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 1873,
+      "line_number": 1874,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2181,
+      "line_number": 2183,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2185,
+      "line_number": 2187,
       "declaration_text": ".route(\"/api/oauth/accounts\", get(get_user_oauth_accounts_handler))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2186,
+      "line_number": 2188,
       "declaration_text": ".route("
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2216,
+      "line_number": 2218,
       "declaration_text": ".route(\"/v1/auth/token\", post(crate::handlers::auth_token))"
     },
     {

@@ -10,6 +10,7 @@ use rsa::pkcs8::{EncodePrivateKey, EncodePublicKey, LineEnding};
 use rsa::rand_core::OsRng;
 use rsa::RsaPrivateKey;
 use std::env;
+mod account_email;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -644,6 +645,8 @@ pub struct Config {
     pub auth_global_rate_limit_max_requests: u32,
     /// Account email delivery mode: disabled or smtp.
     pub mail_provider: String,
+    /// Explicitly enable self-service account email and password recovery.
+    pub account_email_enabled: bool,
     /// SMTP server hostname used by the configured mail provider.
     pub smtp_host: Option<String>,
     /// SMTP server port.
@@ -873,6 +876,7 @@ impl Config {
             .unwrap_or_else(|_| "disabled".to_string())
             .trim()
             .to_ascii_lowercase();
+        let account_email_enabled = parse_bool_env("ACCOUNT_EMAIL_ENABLED", false);
         let smtp_host = env::var("SMTP_HOST")
             .ok()
             .filter(|value| !value.trim().is_empty());
@@ -973,6 +977,7 @@ impl Config {
             auth_rate_limit_max_requests,
             auth_global_rate_limit_max_requests,
             mail_provider,
+            account_email_enabled,
             smtp_host,
             smtp_port,
             smtp_username,
@@ -1103,6 +1108,9 @@ impl Config {
         }
 
         self.validate_mail_provider(&mut errors);
+        if self.account_email_enabled && !self.account_email_available() {
+            errors.push("ACCOUNT_EMAIL_ENABLED requires a configured mail provider and an explicit HTTPS OIDC_PUBLIC_ISSUER".to_string());
+        }
 
         self.validate_setup_wizard_startup(&mut errors);
 
@@ -1497,6 +1505,7 @@ mod tests {
             auth_rate_limit_max_requests: 30,
             auth_global_rate_limit_max_requests: 300,
             mail_provider: "disabled".to_string(),
+            account_email_enabled: false,
             smtp_host: None,
             smtp_port: 587,
             smtp_username: None,

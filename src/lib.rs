@@ -5,6 +5,7 @@ mod abac_policy_eval;
 pub mod abac_policy_lifecycle;
 pub mod abac_policy_service;
 pub mod abac_runtime;
+pub(crate) mod account_email_mail;
 pub mod admin_guard;
 pub mod api_registry;
 pub mod certificate_bound_token;

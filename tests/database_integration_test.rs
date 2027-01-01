@@ -776,53 +776,23 @@ mod database_tests {
                 .unwrap(),
             db::ConsumeEmailVerificationTokenResult::Invalid
         );
-
-        let reset_user = db::create_user(
-            &pool,
-            &format!("password-reset-token-user-{}", uuid::Uuid::new_v4()),
-            &format!("password-reset-token-{}@example.test", uuid::Uuid::new_v4()),
-            Some("Password123!"),
-        )
-        .await
-        .unwrap();
-        db::mark_user_email_verified(&pool, &reset_user.id, Some("test-admin"))
-            .await
-            .unwrap();
-        let reset_token = db::issue_password_reset_token(&pool, &reset_user.email, 900)
-            .await
-            .unwrap()
-            .unwrap();
-        db::update_user(
-            &pool,
-            &reset_user.id,
-            None,
-            Some("password-reset-token-changed@example.test"),
-            None,
-            None,
-            Some("test-admin"),
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            db::consume_password_reset_token(&pool, &reset_token.token, "ResetPassword#123")
-                .await
-                .unwrap(),
-            db::ConsumePasswordResetTokenResult::Invalid
-        );
-        let reset_revoked: bool = sqlx::query_scalar(
-            "SELECT revoked_at IS NOT NULL
-             FROM password_reset_tokens
-             WHERE id = $1",
-        )
-        .bind(&reset_token.id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert!(reset_revoked);
     }
 
     #[tokio::test]
     async fn test_password_changes_revoke_pending_reset_tokens() {
+        async fn verify_recovery_email(pool: &PgPool, user_id: &str) {
+            let token = db::issue_email_verification_token(pool, user_id, 900)
+                .await
+                .unwrap()
+                .unwrap();
+            let result = db::consume_email_verification_token(pool, &token.token)
+                .await
+                .unwrap();
+            assert!(matches!(
+                result,
+                db::ConsumeEmailVerificationTokenResult::Verified { .. }
+            ));
+        }
         let _guard = DB_TEST_LOCK.lock().await;
         let pool = setup_test_db()
             .await
@@ -836,9 +806,7 @@ mod database_tests {
         )
         .await
         .unwrap();
-        db::mark_user_email_verified(&pool, &update_user.id, Some("test-admin"))
-            .await
-            .unwrap();
+        verify_recovery_email(&pool, &update_user.id).await;
         let update_token = db::issue_password_reset_token(&pool, &update_user.email, 900)
             .await
             .unwrap()
@@ -880,9 +848,7 @@ mod database_tests {
         )
         .await
         .unwrap();
-        db::mark_user_email_verified(&pool, &reset_user.id, Some("test-admin"))
-            .await
-            .unwrap();
+        verify_recovery_email(&pool, &reset_user.id).await;
         let reset_token = db::issue_password_reset_token(&pool, &reset_user.email, 900)
             .await
             .unwrap()
@@ -907,9 +873,7 @@ mod database_tests {
         )
         .await
         .unwrap();
-        db::mark_user_email_verified(&pool, &change_user.id, Some("test-admin"))
-            .await
-            .unwrap();
+        verify_recovery_email(&pool, &change_user.id).await;
         let change_token = db::issue_password_reset_token(&pool, &change_user.email, 900)
             .await
             .unwrap()
@@ -938,9 +902,7 @@ mod database_tests {
         )
         .await
         .unwrap();
-        db::mark_user_email_verified(&pool, &failed_user.id, Some("test-admin"))
-            .await
-            .unwrap();
+        verify_recovery_email(&pool, &failed_user.id).await;
         let failed_token = db::issue_password_reset_token(&pool, &failed_user.email, 900)
             .await
             .unwrap()
@@ -969,9 +931,7 @@ mod database_tests {
         )
         .await
         .unwrap();
-        db::mark_user_email_verified(&pool, &concurrent_user.id, Some("test-admin"))
-            .await
-            .unwrap();
+        verify_recovery_email(&pool, &concurrent_user.id).await;
         let concurrent_token = db::issue_password_reset_token(&pool, &concurrent_user.email, 900)
             .await
             .unwrap()

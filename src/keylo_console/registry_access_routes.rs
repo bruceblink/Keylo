@@ -38,6 +38,30 @@ pub(super) const ACCESS_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::SessionPolicyReplace,
     },
     ProductRoute {
+        id: "getAccountEmail",
+        path: "/api/v1/account/email",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::AccountEmailGet,
+    },
+    ProductRoute {
+        id: "requestAccountEmail",
+        path: "/api/v1/account/email/requests",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::AccountEmailRequest,
+    },
+    ProductRoute {
+        id: "resendAccountEmail",
+        path: "/api/v1/account/email/requests/{id}/resend",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::AccountEmailResend,
+    },
+    ProductRoute {
+        id: "cancelAccountEmail",
+        path: "/api/v1/account/email/requests/{id}",
+        method: ProductMethod::Delete,
+        boundary: BrowserBoundary::AccountEmailCancel,
+    },
+    ProductRoute {
         id: "getAccountTotp",
         path: "/api/v1/account/totp",
         method: ProductMethod::Get,

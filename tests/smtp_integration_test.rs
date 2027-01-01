@@ -33,6 +33,7 @@ fn smtp_test_config() -> Config {
     Config {
         environment: "test".to_string(),
         mail_provider: "smtp".to_string(),
+        account_email_enabled: false,
         smtp_host: Some(required_env("SMTP_TEST_HOST")),
         smtp_port: configured_port(),
         smtp_from: Some("Keylo Test <no-reply@example.test>".to_string()),

@@ -9,9 +9,9 @@ use chrono::Utc;
 use keylo::db::{
     consume_email_verification_token, consume_password_reset_token, create_browser_session,
     create_user, get_principal_by_ref, init_db_pool, issue_email_verification_token,
-    issue_password_reset_token, mark_user_email_verified, revoke_email_verification_token,
-    revoke_password_reset_token, run_migrations, upsert_organization_membership,
-    ConsumeEmailVerificationTokenResult, ConsumePasswordResetTokenResult,
+    issue_password_reset_token, revoke_email_verification_token, revoke_password_reset_token,
+    run_migrations, upsert_organization_membership, ConsumeEmailVerificationTokenResult,
+    ConsumePasswordResetTokenResult,
 };
 use keylo::models::OidcBrowserSession;
 use sqlx::PgPool;
@@ -98,9 +98,16 @@ async fn legacy_security_tokens_use_verified_tenant_scope_and_clear_pool_context
     .await
     .expect("read revoked email verification token");
     assert!(verification_revoked);
-    assert!(mark_user_email_verified(&pool, &user.id, Some("k3-test"))
+    let verification = issue_email_verification_token(&pool, &user.id, 900)
         .await
-        .expect("restore verified email for password reset"));
+        .expect("issue fresh verification")
+        .expect("active unverified user");
+    assert!(matches!(
+        consume_email_verification_token(&pool, &verification.token)
+            .await
+            .unwrap(),
+        ConsumeEmailVerificationTokenResult::Verified { .. }
+    ));
     let browser_cookie = format!("k3-legacy-security-browser-{suffix}");
     create_browser_session(
         &pool,
@@ -122,6 +129,7 @@ async fn legacy_security_tokens_use_verified_tenant_scope_and_clear_pool_context
             .expect("consume password reset token"),
         ConsumePasswordResetTokenResult::Reset {
             user_id: user.id.clone(),
+            email: email.clone(),
             revoked_refresh_sessions: 0,
             revoked_browser_sessions: 1,
         }

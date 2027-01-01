@@ -53,6 +53,7 @@ pub(crate) fn configuration(credential: &str, origin: &str) -> Result<Config> {
         auth_rate_limit_max_requests: 100,
         auth_global_rate_limit_max_requests: 1000,
         mail_provider: "disabled".into(),
+        account_email_enabled: false,
         smtp_host: None,
         smtp_port: 587,
         smtp_username: None,

@@ -7,6 +7,29 @@ type Operation = (
     &'static str,
 );
 
+const ACCOUNT_EMAIL_GET: Operation = ("/account/email", "get", "getAccountEmail", "session", "");
+const ACCOUNT_EMAIL_REQUEST: Operation = (
+    "/account/email/requests",
+    "post",
+    "requestAccountEmail",
+    "session",
+    "",
+);
+const ACCOUNT_EMAIL_RESEND: Operation = (
+    "/account/email/requests/{id}/resend",
+    "post",
+    "resendAccountEmail",
+    "session",
+    "",
+);
+const ACCOUNT_EMAIL_CANCEL: Operation = (
+    "/account/email/requests/{id}",
+    "delete",
+    "cancelAccountEmail",
+    "session",
+    "",
+);
+
 const TOTP_ENROLL: Operation = (
     "/account/totp/enroll",
     "post",

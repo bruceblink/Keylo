@@ -132,7 +132,7 @@ pub(super) async fn regenerate(
     }))
 }
 
-async fn consume_totp(
+pub(super) async fn consume_totp(
     tx: &mut Transaction<'_, Postgres>,
     user: &str,
     code: &str,

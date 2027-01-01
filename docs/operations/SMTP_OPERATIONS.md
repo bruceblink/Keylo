@@ -10,6 +10,18 @@
 
 ## 生产配置
 
+本人邮箱和密码恢复默认关闭。完成邮件、公共页面和数据库迁移验收后，设置
+`ACCOUNT_EMAIL_ENABLED=true`。启动时须配置明确的 HTTPS `OIDC_PUBLIC_ISSUER` 和非禁用的邮件提供方。
+开发和测试环境可使用 `ALLOW_INSECURE_INTERNAL_HTTP` 开关访问本机回环 HTTP 地址。生产环境始终要求 HTTPS。浏览器访问公开地址的
+`/account/email-verification`、`/account/password-reset` 页面，并将
+`/api/v1`、`/v1/auth` 请求转发至 Keylo。核对允许的浏览器来源和 Cookie、CSRF 配置。
+链接凭据放在 URL 片段中。页面须清除地址栏片段，禁止第三方脚本和引用来源泄露，用户明确确认后才提交。
+
+关闭开关并重启所有实例可停止新申请及密码重置确认。回退前撤销未完成的待验证请求和邮件令牌，
+保留已生效邮箱、凭据版本及会话撤销结果。回退到无法识别新字段和撤销规则的旧版本前，须停止相关写入，
+核对数据兼容性。已签发的自包含 OIDC access token 由接收方按原期限处理。
+密码变更立即使原生访问令牌失效，并撤销刷新会话、OIDC 浏览器会话和未消费授权码。
+
 生产环境必须使用 `MAIL_PROVIDER=smtp`、`SMTP_TLS_MODE=starttls` 或 `tls`，并将认证密码配置为 AES-256-GCM 密文来源：
 
 ```env
@@ -27,6 +39,27 @@ SMTP_TIMEOUT_SECONDS=10
 服务启动时会检查主机、发送地址、端口、TLS 模式、超时和凭据成对关系。生产环境拒绝明文
 `SMTP_PASSWORD`、`SMTP_PASSWORD_FILE` 和 `SMTP_TLS_MODE=plain`。配置错误会阻止启动，
 避免服务在无法发送账户安全邮件时继续接受恢复请求。
+
+### Resend SMTP 示例
+
+在 Resend 添加并验证事务邮件子域后，将发件地址设为该子域下的地址。按
+[SMTP 设置](https://resend.com/docs/send-with-smtp)和[域名说明](https://resend.com/docs/dashboard/domains/introduction)
+配置。下面的域名仅作示例。
+
+```env
+MAIL_PROVIDER=smtp
+SMTP_HOST=smtp.resend.com
+SMTP_PORT=587
+SMTP_TLS_MODE=starttls
+SMTP_FROM=Keylo <security@auth.example.com>
+SMTP_USERNAME=resend
+SMTP_TIMEOUT_SECONDS=10
+```
+
+SMTP 密码使用 Resend API key。通过部署凭据系统注入 `SMTP_PASSWORD_ENC` 和
+`SMTP_PASSWORD_KEY`，也可使用对应的 `_FILE` 变量。优先使用限制到发件域的发送权限。
+在 Resend 域名配置中关闭点击跟踪，避免验证和密码重置链接经过跟踪跳转。
+完成真实收信和链接验收后再启用账户邮件功能。此配置示例不代表已完成 Resend 投递验收。
 
 ## 密文轮换
 
@@ -59,6 +92,8 @@ Keylo 进程只在内存中持有解密后的 SMTP 密码。日志、metrics、�
 
 投递失败后，邮箱验证或密码重置请求产生的 token 会立即撤销。恢复步骤是修复配置、证书或
 relay 可用性后重新发起用户请求；系统不在适配器内自动重试，也不把未确认的消息加入 outbox。
+公开密码恢复请求对未知账号、未取得恢复资格的账号和投递失败返回相同结果。后台同时处理的账户邮件任务上限为 16，
+容量耗尽时不投递并记录告警。用户可稍后重新请求。安全通知失败不撤销已经提交的凭据变更。
 
 ## 本机 Docker 验收
 

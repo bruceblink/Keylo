@@ -1,6 +1,7 @@
+use crate::account_email_mail;
 use crate::db::{
-    consume_email_verification_token, issue_email_verification_token,
-    revoke_email_verification_token, ConsumeEmailVerificationTokenResult,
+    issue_email_verification_token, revoke_email_verification_token,
+    ConsumeEmailVerificationTokenResult,
 };
 use crate::handlers::{extract_client_ip, PeerAddr};
 use crate::mail::{MailDeliveryError, MailMessage};
@@ -17,11 +18,7 @@ const EMAIL_VERIFICATION_SUBJECT: &str = "Verify your Keylo email address";
 /// Build a same-origin verification URL without putting the one-time proof in
 /// a request-visible query string; the frontend removes the fragment on load.
 fn email_verification_link(state: &AppState, token: &str) -> String {
-    format!(
-        "{}/account/email-verification#token={}",
-        state.config.oidc_issuer(),
-        urlencoding::encode(token)
-    )
+    account_email_mail::link(state, "/account/email-verification", token)
 }
 
 fn error_response(
@@ -112,6 +109,13 @@ pub async fn request_email_verification(
     headers: HeaderMap,
 ) -> ApiResponse {
     let db = require_db(&state)?;
+    if !state.config.account_email_available() {
+        return Err(error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "email_delivery_unavailable",
+            "Email verification service is unavailable",
+        ));
+    }
     let user = current_user(db, &claims)
         .await?
         .ok_or_else(|| error_response(StatusCode::UNAUTHORIZED, "unauthorized", "Unauthorized"))?;
@@ -187,7 +191,7 @@ pub async fn request_email_verification(
             email_verification_link(&state, &issued.token)
         ),
     );
-    if let Err(error) = state.deliver_mail(message).await {
+    if let Err(error) = account_email_mail::deliver(&state, message).await {
         let error_code = error.code();
         if let Err(revoke_error) = revoke_email_verification_token(db, &issued.id).await {
             tracing::warn!(%revoke_error, "Failed to revoke undelivered email verification token");
@@ -258,7 +262,7 @@ pub async fn confirm_email_verification(
     }
 
     let token = request.token.trim();
-    if token.is_empty() {
+    if token.is_empty() || token.len() > 256 {
         return Err(error_response(
             StatusCode::BAD_REQUEST,
             "invalid_email_verification_token",
@@ -266,7 +270,12 @@ pub async fn confirm_email_verification(
         ));
     }
 
-    match consume_email_verification_token(db, token)
+    let session = if state.config.account_email_available() {
+        crate::keylo_console::email_confirmation_session(&state, &headers).await
+    } else {
+        None
+    };
+    match crate::db::consume_email_verification_token_with_session(db, token, session.as_deref())
         .await
         .map_err(|error| {
             tracing::warn!(%error, "Failed to consume email verification token");
@@ -282,6 +291,20 @@ pub async fn confirm_email_verification(
                 "email_verified": true,
             },
         }))),
+        ConsumeEmailVerificationTokenResult::AddressChanged {
+            previous_email,
+            email,
+            ..
+        } => {
+            account_email_mail::notify(
+                &state,
+                vec![previous_email, email],
+                "Your Keylo email address changed",
+            );
+            Ok(Json(
+                json!({ "success": true, "data": { "email_verified": true } }),
+            ))
+        }
         ConsumeEmailVerificationTokenResult::Invalid => Err(error_response(
             StatusCode::BAD_REQUEST,
             "invalid_email_verification_token",

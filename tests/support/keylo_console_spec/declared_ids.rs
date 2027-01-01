@@ -154,4 +154,8 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "startAccountTotpRebind",
     "confirmAccountTotpRebind",
     "getAccountTotpNotifications",
+    "getAccountEmail",
+    "requestAccountEmail",
+    "resendAccountEmail",
+    "cancelAccountEmail",
 ];

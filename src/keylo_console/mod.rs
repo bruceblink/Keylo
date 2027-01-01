@@ -1,3 +1,4 @@
+mod account_email_routes;
 mod account_query;
 mod account_totp;
 mod account_totp_recovery;
@@ -148,6 +149,7 @@ mod workbench;
 mod workbench_activity;
 mod workspace_tabs;
 mod workspace_tabs_routes;
+pub(crate) use account_email_routes::confirmation_session as email_confirmation_session;
 pub use routes::routes;
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ mod prefix;
 use anyhow::{ensure, Context, Result};
 use keylo::{db, keylo_console, models, state::AppState};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use std::sync::Arc;
 use totp_rs::{Algorithm, Secret, TOTP};
@@ -22,7 +23,8 @@ use uuid::Uuid;
 const V302_LAST: i64 = 20261230190000;
 const V303_LAST: i64 = 20270101030000;
 const V304_LAST: i64 = 20270101110000;
-const CURRENT_LAST: i64 = 20270101120000;
+const V31_RECOVERY_LAST: i64 = 20270101120000;
+const CURRENT_LAST: i64 = 20270101130000;
 const USER: &str = "upgrade-prefix-admin";
 const PRINCIPAL: &str = "upgrade-prefix-principal";
 
@@ -100,9 +102,13 @@ async fn snapshot(pool: &PgPool) -> Result<Value> {
     let mut tx = pool.begin().await?;
     db::set_global_scope(&mut tx).await?;
     let snapshot = sqlx::query_scalar("SELECT jsonb_build_object(
-        'user', (SELECT to_jsonb(u) - 'credential_version' FROM users u WHERE u.id = $1),
+        'user', (SELECT to_jsonb(u) - 'credential_version' - 'email_version'
+            - 'recovery_email_verified_version' - 'recovery_email_verified_at'
+            - 'recovery_email_verification_method' FROM users u WHERE u.id = $1),
         'principal', (SELECT to_jsonb(p) FROM principals p WHERE p.id = $2),
         'totp', (SELECT to_jsonb(t) FROM mfa_totp_credentials t WHERE t.user_id = $1),
+        'recovery_codes', (SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY c.id), '[]'::jsonb)
+            FROM mfa_recovery_codes c WHERE c.user_id = $1),
         'audit', (SELECT to_jsonb(a) FROM audit_logs a WHERE a.id = 'upgrade-prefix-install-audit'),
         'installed', (SELECT value FROM system_settings WHERE key = 'console.installation.completed'))")
         .bind(USER).bind(PRINCIPAL).fetch_one(&mut *tx).await?;
@@ -175,6 +181,9 @@ async fn exercise(last: i64, count: usize, grants_exist: bool) -> Result<()> {
         let seed = models::generate_totp_seed();
         let key = Uuid::new_v4().simple().to_string();
         seed_installation(&pool, &password, &seed, &key, grants_exist).await?;
+        if last == V31_RECOVERY_LAST {
+            seed_legacy_email_and_recovery_code(&pool).await?;
+        }
         let before = snapshot(&pool).await?;
         ensure!(before["user"].is_object() && before["totp"].is_object() && before["audit"].is_object(), "seed incomplete");
         db::run_migrations(&pool).await?;
@@ -187,13 +196,34 @@ async fn exercise(last: i64, count: usize, grants_exist: bool) -> Result<()> {
                 to_regclass('public.user_roles') IS NULL AND to_regclass('public.sessions') IS NULL
                 AND to_regclass('public.refresh_tokens') IS NULL")
             .bind(USER).bind(PRINCIPAL).bind(CURRENT_LAST).fetch_one(&pool).await?;
-        ensure!((migrations, grants, roles, retired) == (166, 4, 1, true), "upgrade ledger or role grants mismatch");
+        ensure!((migrations, grants, roles, retired) == (167, 4, 1, true), "upgrade ledger or role grants mismatch");
+        let email_state: (i64, Option<i64>, bool, Option<String>) = sqlx::query_as(
+            "SELECT email_version, recovery_email_verified_version, recovery_email_verified_at IS NULL,
+             recovery_email_verification_method FROM users WHERE id = $1"
+        ).bind(USER).fetch_one(&pool).await?;
+        ensure!(email_state == (0, None, true, None), "upgrade inferred email recovery eligibility");
+        ensure!(db::issue_password_reset_token(&pool, "prefix-admin", 900).await?.is_none(),
+            "legacy email flag granted recovery eligibility");
         check_login(&pool, &password, &seed, &key).await
     }.await;
     pool.close().await;
     let cleanup = database::drop_database(&maintenance, &name).await;
     cleanup?;
     result
+}
+
+/// 166 已有的离线码和管理员标记必须原样保留，标记不能成为恢复证据。
+async fn seed_legacy_email_and_recovery_code(pool: &PgPool) -> Result<()> {
+    let set = db::mfa::prepare_recovery_set().await?;
+    let mut tx = pool.begin().await?;
+    db::set_global_scope(&mut tx).await?;
+    db::mfa::replace_recovery_set(&mut tx, USER, &set).await?;
+    sqlx::query("UPDATE users SET email_verified = TRUE WHERE id = $1")
+        .bind(USER)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 #[tokio::test]
@@ -213,6 +243,59 @@ async fn installed_v304_upgrade_to_current() -> Result<()> {
     exercise(V304_LAST, 165, true)
         .await
         .context("v3.0.4 upgrade")
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test server in TEST_DATABASE_URL"]
+async fn installed_v31_recovery_upgrade_to_current() -> Result<()> {
+    exercise(V31_RECOVERY_LAST, 166, true)
+        .await
+        .context("K31-01 upgrade")
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test server in TEST_DATABASE_URL"]
+async fn email_collision_stops_upgrade_and_legacy_tokens_cannot_recover() -> Result<()> {
+    let (maintenance, name, _, pool) = database::fresh_database().await?;
+    let result = async {
+        prefix::migrate_prefix(&pool, V31_RECOVERY_LAST, 166).await?;
+        let key = Uuid::new_v4().simple().to_string();
+        seed_installation(&pool, "Synthetic#12345", &models::generate_totp_seed(), &key, true).await?;
+        let mut tx = pool.begin().await?;
+        db::set_global_scope(&mut tx).await?;
+        sqlx::query("INSERT INTO users (id, username, email, user_class, active)
+            VALUES ('collision-user', 'collision-user', 'PREFIX-ADMIN@example.test', 'internal_employee', TRUE)")
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        ensure!(db::run_migrations(&pool).await.is_err(), "normalized collision must stop migration");
+        let collision_count: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE lower(email) = 'prefix-admin@example.test'")
+            .fetch_one(&pool).await?;
+        ensure!(collision_count == 2, "failed migration modified identities");
+        let mut tx = pool.begin().await?;
+        db::set_global_scope(&mut tx).await?;
+        sqlx::query("DELETE FROM users WHERE id = 'collision-user'").execute(&mut *tx).await?;
+        let verification = Uuid::new_v4().simple().to_string();
+        let reset = Uuid::new_v4().simple().to_string();
+        let digest = |value: &str| hex::encode(Sha256::digest(value.as_bytes()));
+        sqlx::query("INSERT INTO email_verification_tokens (id, user_id, email_snapshot, token_hash, expires_at)
+            VALUES ('legacy-email', $1, 'prefix-admin@example.test', $2, NOW() + INTERVAL '1 hour')")
+            .bind(USER).bind(digest(&verification)).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO password_reset_tokens (id, user_id, email_snapshot, token_hash, expires_at)
+            VALUES ('legacy-reset', $1, 'prefix-admin@example.test', $2, NOW() + INTERVAL '1 hour')")
+            .bind(USER).bind(digest(&reset)).execute(&mut *tx).await?;
+        tx.commit().await?;
+        db::run_migrations(&pool).await?;
+        ensure!(matches!(db::consume_email_verification_token(&pool, &verification).await?,
+            db::ConsumeEmailVerificationTokenResult::Verified { .. }), "legacy email verification compatibility");
+        ensure!(db::consume_password_reset_token(&pool, &reset, "NewSynthetic#12345").await?
+            == db::ConsumePasswordResetTokenResult::Invalid, "legacy reset must be rejected");
+        ensure!(db::issue_password_reset_token(&pool, "prefix-admin", 900).await?.is_none(),
+            "legacy verification must not grant recovery eligibility");
+        Ok(())
+    }.await;
+    pool.close().await;
+    database::drop_database(&maintenance, &name).await?;
+    result
 }
 
 /// 历史补授必须尊重撤权审计及安装者身份的唯一性。

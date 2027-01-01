@@ -37,7 +37,7 @@
 
 - `GET /protected` 出现在 `src/startup.rs:311` 和 `src/startup.rs:355`。
 - `POST /v1/auth/token` 出现在 `src/routes/auth.rs:100`，以及 OAuth 隔离测试中的
-  `src/routes/oauth.rs:2216`。后一项是测试专用路由，声明文本为
+  `src/routes/oauth.rs:2218`。后一项是测试专用路由，声明文本为
   `.route("/v1/auth/token", post(crate::handlers::auth_token))`。
 
 ## 验收命令

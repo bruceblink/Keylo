@@ -3,6 +3,10 @@ include!("declared_ids.rs");
 include!("account_session_operations.rs");
 
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
+    ACCOUNT_EMAIL_GET,
+    ACCOUNT_EMAIL_REQUEST,
+    ACCOUNT_EMAIL_RESEND,
+    ACCOUNT_EMAIL_CANCEL,
     ("/account/totp", "get", "getAccountTotp", "session", ""),
     TOTP_ENROLL,
     TOTP_VERIFY,

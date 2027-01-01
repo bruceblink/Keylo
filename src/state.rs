@@ -38,6 +38,8 @@ pub struct AppState {
     /// token validity, persistence, rate limits, audit redaction, and rollback
     /// after delivery failure.
     pub mail_provider: Arc<dyn MailProvider>,
+    /// Bound outstanding account-security mail tasks across cloned request states.
+    pub(crate) account_mail_slots: Arc<tokio::sync::Semaphore>,
 
     /// Process-local OAuth transactions for explicitly enabled database-free development.
     oauth_states: Arc<RwLock<HashMap<String, OAuthAuthorizationTransaction>>>,
@@ -115,6 +117,7 @@ impl AppState {
             .map_err(|err| anyhow::anyhow!("Failed to initialize JWT keys: {}", err))?;
 
         Ok(Self {
+            account_mail_slots: Arc::new(tokio::sync::Semaphore::new(16)),
             jwt_keys,
             clients: Arc::new(clients),
             audiences: Arc::new(audiences),
@@ -306,6 +309,7 @@ mod tests {
                 environment: environment.to_owned(),
                 allow_in_memory_fallback: true,
                 mail_provider: "disabled".to_owned(),
+                account_email_enabled: false,
                 ..Config::default()
             },
             None,

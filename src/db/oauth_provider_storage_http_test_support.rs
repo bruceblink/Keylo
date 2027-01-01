@@ -50,6 +50,7 @@ async fn start_storage_http_fixture(url: &str) -> StorageHttpFixture {
         environment: "test".to_owned(),
         database_url: url.to_owned(),
         mail_provider: "disabled".to_owned(),
+        account_email_enabled: false,
         enable_super_admin_bootstrap: true,
         super_admin_username: Some(human_username.clone()),
         super_admin_email: Some(format!("{human_username}@example.test")),

@@ -178,6 +178,7 @@ fn test_config(mode: KeyloMode) -> Config {
         environment: "test".to_string(),
         database_url: "postgres://mode-user:mode-password@127.0.0.1/keylo-mode-fixture".to_string(),
         mail_provider: "disabled".to_string(),
+        account_email_enabled: false,
         admin_client_id: Some("mode-fixture-admin".to_string()),
         admin_client_secret: Some("mode-fixture-secret".to_string()),
         smtp_password: Some("mode-fixture-smtp-secret".to_string()),

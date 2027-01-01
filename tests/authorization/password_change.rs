@@ -12,6 +12,9 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use std::sync::LazyLock;
 
+#[path = "password_change_revocation.rs"]
+mod revocation;
+
 const INITIAL_PASSWORD: &str = "InitialPassword#123";
 const TEMPORARY_PASSWORD: &str = "TemporaryPassword#123";
 const FINAL_PASSWORD: &str = "FinalPassword#123";
@@ -355,9 +358,14 @@ async fn password_change_required_blocks_all_authorization_endpoints_until_passw
         .expect("Updated employee must exist");
     assert!(!changed_employee.password_change_required);
 
-    // The signed restriction survives the database flag being cleared. The
-    // caller must obtain a new unrestricted access token by authenticating.
-    assert_restricted_authorization(&context.server, &restricted_token, &granted, &resource).await;
+    // Password change revokes the old credential version. A new login is required.
+    revocation::assert_revoked_authorization(
+        &context.server,
+        &restricted_token,
+        &granted,
+        &resource,
+    )
+    .await;
     let final_login = context.login(&employee.username, FINAL_PASSWORD).await;
     assert_ne!(final_login["password_change_required"], true);
     assert_normal_authorization(

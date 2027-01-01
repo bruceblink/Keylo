@@ -1,3 +1,4 @@
+use crate::account_email_mail;
 use crate::db::{
     consume_password_reset_token, issue_password_reset_token, revoke_password_reset_token,
     ConsumePasswordResetTokenResult,
@@ -20,11 +21,7 @@ const PASSWORD_RESET_ACCEPTED_MESSAGE: &str =
 /// Build a same-origin recovery URL without putting the one-time proof in a
 /// request-visible query string; the frontend removes the fragment on load.
 fn password_reset_link(state: &AppState, token: &str) -> String {
-    format!(
-        "{}/account/password-reset#token={}",
-        state.config.oidc_issuer(),
-        urlencoding::encode(token)
-    )
+    account_email_mail::link(state, "/account/password-reset", token)
 }
 
 fn error_response(
@@ -80,7 +77,7 @@ pub async fn request_password_reset(
     headers: HeaderMap,
     Json(request): Json<PasswordResetRequest>,
 ) -> ApiResponse {
-    let db = require_db(&state)?;
+    let db = require_db(&state)?.clone();
     let identifier = request.identifier.trim();
     let client_ip = extract_client_ip(&headers, peer_addr, state.config.trust_proxy_headers);
     let identifier_key = identifier_rate_key(identifier);
@@ -109,22 +106,36 @@ pub async fn request_password_reset(
         ));
     }
 
-    if identifier.is_empty() {
+    if identifier.is_empty() || identifier.len() > 320 || !state.config.account_email_available() {
         return Ok(accepted_response());
     }
 
-    let issued = issue_password_reset_token(db, identifier, state.config.token_expiry_seconds)
-        .await
-        .map_err(|error| {
-            tracing::warn!(%error, "Failed to issue password reset token");
-            error_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "database_error",
-                "Database error",
-            )
-        })?;
-    let Some(issued) = issued else {
+    // Eligibility checks and delivery run after the identical public response.
+    // A saturated queue drops the request without exposing account state.
+    let Ok(permit) = state.account_mail_slots.clone().try_acquire_owned() else {
+        tracing::warn!("Password reset delivery capacity exhausted");
         return Ok(accepted_response());
+    };
+    let task_state = state.clone();
+    let identifier = identifier.to_owned();
+    tokio::spawn(async move {
+        let _permit = permit;
+        deliver_reset(&task_state, &db, &identifier).await;
+    });
+    Ok(accepted_response())
+}
+
+async fn deliver_reset(state: &AppState, db: &sqlx::PgPool, identifier: &str) {
+    let issued =
+        match issue_password_reset_token(db, identifier, state.config.token_expiry_seconds).await {
+            Ok(issued) => issued,
+            Err(_) => {
+                tracing::warn!("Failed to issue password reset token");
+                return;
+            }
+        };
+    let Some(issued) = issued else {
+        return;
     };
 
     let message = MailMessage::new(
@@ -132,30 +143,29 @@ pub async fn request_password_reset(
         PASSWORD_RESET_SUBJECT,
         format!(
             "Open this one-time Keylo password reset link to choose a new password:\n{}\n\nThe link expires soon and can only be used once.",
-            password_reset_link(&state, &issued.token)
+            password_reset_link(state, &issued.token)
         ),
     );
-    if let Err(error) = state.deliver_mail(message).await {
+    if let Err(error) = account_email_mail::deliver(state, message).await {
         let error_code = error.code();
-        if let Err(revoke_error) = revoke_password_reset_token(db, &issued.id).await {
-            tracing::warn!(%revoke_error, "Failed to revoke undelivered password reset token");
+        if revoke_password_reset_token(db, &issued.id).await.is_err() {
+            tracing::warn!("Failed to revoke undelivered password reset token");
         }
         audit_event(
-            &state,
+            state,
             "user.password_reset.delivery_failed",
             &format!("reason={error_code}"),
         )
         .await;
-        return Ok(accepted_response());
+        return;
     }
 
     audit_event(
-        &state,
+        state,
         "user.password_reset.requested",
         &format!("expires_at={}", issued.expires_at),
     )
     .await;
-    Ok(accepted_response())
 }
 
 /// Replace a local password using one atomically consumed recovery proof.
@@ -196,7 +206,14 @@ pub async fn confirm_password_reset(
         ));
     }
 
-    if request.token.trim().is_empty() {
+    if !state.config.account_email_available() {
+        return Err(error_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "password_reset_unavailable",
+            "Password reset is unavailable",
+        ));
+    }
+    if request.token.trim().is_empty() || request.token.len() > 256 {
         return Err(error_response(
             StatusCode::BAD_REQUEST,
             "invalid_password_reset_token",
@@ -221,13 +238,16 @@ pub async fn confirm_password_reset(
                 "Database error",
             )
         })? {
-        ConsumePasswordResetTokenResult::Reset { .. } => Ok(Json(json!({
-            "success": true,
-            "data": {
-                "password_reset": true,
-                "password_change_required": true,
-            },
-        }))),
+        ConsumePasswordResetTokenResult::Reset { email, .. } => {
+            account_email_mail::notify(&state, vec![email], "Your Keylo password changed");
+            Ok(Json(json!({
+                "success": true,
+                "data": {
+                    "password_reset": true,
+                    "password_change_required": false,
+                },
+            })))
+        }
         ConsumePasswordResetTokenResult::Invalid => Err(error_response(
             StatusCode::BAD_REQUEST,
             "invalid_password_reset_token",

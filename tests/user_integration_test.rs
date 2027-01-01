@@ -126,7 +126,7 @@ wwIDAQAB
     }
 
     async fn setup_email_verification_test_server() -> (TestServer, RecordingMailProvider) {
-        let config = test_config();
+        let config = email_test_config();
         let db_url = test_database_url();
         let provider = RecordingMailProvider::default();
         let router = init_app_router_with_db_and_admin_and_mail_provider(
@@ -141,6 +141,8 @@ wwIDAQAB
         (TestServer::new(router), provider)
     }
 
+    include!("support/user_account_email.rs");
+
     fn smtp_test_config(host: &str, port: u16, timeout_seconds: i64) -> Config {
         let from = "Keylo Test <no-reply@example.test>".to_string();
         Config {
@@ -150,7 +152,7 @@ wwIDAQAB
             smtp_from: Some(from),
             smtp_tls_mode: "plain".to_string(),
             smtp_timeout_seconds: timeout_seconds,
-            ..test_config()
+            ..email_test_config()
         }
     }
 
@@ -309,7 +311,7 @@ wwIDAQAB
             .await;
         reset_login.assert_status_ok();
         let reset_login_body: serde_json::Value = reset_login.json::<serde_json::Value>();
-        assert_eq!(reset_login_body["password_change_required"], true);
+        assert!(reset_login_body.get("password_change_required").is_none());
         let reset_access_token = reset_login_body["access_token"]
             .as_str()
             .unwrap()
@@ -360,23 +362,14 @@ wwIDAQAB
             .to_string();
         let database_url = test_database_url();
         let pool = db::init_db_pool(&database_url).await.unwrap();
-        db::mark_user_email_verified(&pool, &user_id, Some("test"))
-            .await
-            .unwrap();
+        verify_recovery_email(&pool, &user_id).await;
 
         let response = server
             .post("/v1/auth/password-reset/request")
             .json(&json!({ "identifier": email }))
             .await;
         response.assert_status_ok();
-        let revoked_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM password_reset_tokens
-             WHERE user_id = $1 AND revoked_at IS NOT NULL",
-        )
-        .bind(&user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let revoked_count = wait_for_revoked_reset(&pool, &user_id).await;
         assert_eq!(revoked_count, 1);
         pool.close().await;
     }
@@ -416,23 +409,14 @@ wwIDAQAB
             .to_string();
         let database_url = test_database_url();
         let pool = db::init_db_pool(&database_url).await.unwrap();
-        db::mark_user_email_verified(&pool, &user_id, Some("test"))
-            .await
-            .unwrap();
+        verify_recovery_email(&pool, &user_id).await;
 
         let response = server
             .post("/v1/auth/password-reset/request")
             .json(&json!({ "identifier": email }))
             .await;
         response.assert_status_ok();
-        let revoked_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM password_reset_tokens
-             WHERE user_id = $1 AND revoked_at IS NOT NULL",
-        )
-        .bind(&user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let revoked_count = wait_for_revoked_reset(&pool, &user_id).await;
         assert_eq!(revoked_count, 1);
         pool.close().await;
         accept_task.abort();
@@ -581,9 +565,7 @@ wwIDAQAB
 
         let database_url = test_database_url();
         let pool = db::init_db_pool(&database_url).await.unwrap();
-        assert!(db::mark_user_email_verified(&pool, &user_id, Some("test"))
-            .await
-            .unwrap());
+        verify_recovery_email(&pool, &user_id).await;
 
         let login = server
             .post("/v1/auth/token")
@@ -614,7 +596,8 @@ wwIDAQAB
         known.assert_status_ok();
         let known_body: serde_json::Value = known.json::<serde_json::Value>();
         assert_eq!(known_body["data"]["status"], "accepted");
-        let token = provider.deliveries()[0]
+        let token = wait_for_reset_message(&provider)
+            .await
             .text_body
             .split("http://127.0.0.1:2345/account/password-reset#token=")
             .nth(1)
@@ -647,7 +630,7 @@ wwIDAQAB
         confirmation.assert_status_ok();
         let confirmation_body: serde_json::Value = confirmation.json::<serde_json::Value>();
         assert_eq!(confirmation_body["data"]["password_reset"], true);
-        assert_eq!(confirmation_body["data"]["password_change_required"], true);
+        assert_eq!(confirmation_body["data"]["password_change_required"], false);
         assert!(db::resolve_browser_session(&pool, &browser_cookie)
             .await
             .unwrap()
@@ -676,10 +659,10 @@ wwIDAQAB
             }))
             .await;
         new_login.assert_status_ok();
-        assert_eq!(
-            new_login.json::<serde_json::Value>()["password_change_required"],
-            true
-        );
+        assert!(new_login
+            .json::<serde_json::Value>()
+            .get("password_change_required")
+            .is_none());
 
         let replay = server
             .post("/v1/auth/password-reset/confirm")
@@ -691,7 +674,7 @@ wwIDAQAB
         assert_eq!(replay.status_code(), 400);
 
         let user = db::get_user_by_id(&pool, &user_id).await.unwrap().unwrap();
-        assert!(user.password_change_required);
+        assert!(!user.password_change_required);
         let stored_hash: String =
             sqlx::query_scalar("SELECT token_hash FROM password_reset_tokens WHERE user_id = $1")
                 .bind(&user_id)
@@ -723,9 +706,7 @@ wwIDAQAB
             .to_string();
         let database_url = test_database_url();
         let pool = db::init_db_pool(&database_url).await.unwrap();
-        db::mark_user_email_verified(&pool, &user_id, Some("test"))
-            .await
-            .unwrap();
+        verify_recovery_email(&pool, &user_id).await;
 
         provider.set_failure(Some(MailDeliveryError::Timeout));
         let response = server
@@ -734,14 +715,7 @@ wwIDAQAB
             .await;
         response.assert_status_ok();
         assert!(provider.deliveries().is_empty());
-        let revoked_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM password_reset_tokens
-             WHERE user_id = $1 AND revoked_at IS NOT NULL",
-        )
-        .bind(&user_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let revoked_count = wait_for_revoked_reset(&pool, &user_id).await;
         assert_eq!(revoked_count, 1);
         pool.close().await;
     }

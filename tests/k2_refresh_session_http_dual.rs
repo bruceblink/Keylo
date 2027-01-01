@@ -71,6 +71,7 @@ fn postgres_config(database_url: &str) -> Config {
         database_url: database_url.to_owned(),
         environment: "test".to_owned(),
         mail_provider: "disabled".to_owned(),
+        account_email_enabled: false,
         enable_setup_wizard: false,
         enable_super_admin_bootstrap: false,
         provider_credential_keyring: Some(fixture_provider_keyring()),

@@ -1312,6 +1312,7 @@ wwIDAQAB
             auth_rate_limit_max_requests: 30,
             auth_global_rate_limit_max_requests: 300,
             mail_provider: "disabled".to_string(),
+            account_email_enabled: false,
             smtp_host: None,
             smtp_port: 587,
             smtp_username: None,
