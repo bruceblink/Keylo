@@ -45,6 +45,7 @@ fn workspace_tabs_only_accept_static_page_paths() {
     for value in [
         json!({"tabs":[]}),
         json!({"tabs":[{"path":"/inbox","pinned":true},{"path":"/setup/account","pinned":false}]}),
+        json!({"tabs":[{"path":"/dictionaries/jobs","pinned":true},{"path":"/audit/platform","pinned":false}]}),
     ] {
         assert!(matches_schema(&spec, schema, &value));
     }
@@ -52,6 +53,7 @@ fn workspace_tabs_only_accept_static_page_paths() {
         json!({}),
         json!({"tabs":[{"path":"/inbox?token=secret","pinned":true}]}),
         json!({"tabs":[{"path":"/setup/admin","pinned":true}]}),
+        json!({"tabs":[{"path":"/organization/dictionary-jobs","pinned":true}]}),
         json!({"tabs":[{"path":"https://example.test","pinned":true}]}),
         json!({"tabs":[{"path":"/inbox"}]}),
         json!({"tabs":[{"path":"/inbox","pinned":true},{"path":"/inbox","pinned":false}]}),

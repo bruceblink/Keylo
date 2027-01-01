@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Keylo 产品管理 API",
-    "version": "1.16.1",
+    "version": "1.17.0",
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
   "x-status": "implemented",
@@ -514,7 +514,7 @@
       "get": {
         "operationId": "getMyWorkspaceTabs", "summary": "读取个人工作区页面标签", "tags": ["个人账户"],
         "x-access-scope": "session", "security": [{ "sessionCookie": [] }],
-        "description": "读取本人跨会话保存的页面标签。管理概览始终固定，且不包含在列表中。页面访问权限仍由当前会话决定。",
+        "description": "读取本人跨会话保存的页面标签。读取时过滤未登记路径，保留有效项顺序和固定状态，不修改数据库。管理概览始终固定，且不包含在列表中。页面访问权限仍由当前会话决定。",
         "responses": {
           "200": { "$ref": "#/components/responses/MyWorkspaceTabs" },
           "400": { "$ref": "#/components/responses/InvalidInput" },
@@ -527,7 +527,7 @@
       "put": {
         "operationId": "replaceMyWorkspaceTabs", "summary": "保存个人工作区页面标签", "tags": ["个人账户"],
         "x-access-scope": "session", "security": [{ "sessionCookie": [], "csrfToken": [] }],
-        "description": "完整替换本人页面标签及固定状态。列表顺序为页面标签顺序。仅接受已登记的静态页面路径，不保存查询参数或详情标识。操作 ID 绑定请求和版本。版本冲突后重新读取并由用户核对。",
+        "description": "完整替换本人页面标签及固定状态。列表顺序为页面标签顺序。仅接受已登记的静态页面路径，拒绝旧路径、查询参数和详情标识。操作 ID 绑定请求和版本。版本冲突后重新读取并由用户核对。",
         "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }, { "$ref": "#/components/parameters/IfMatch" }, { "$ref": "#/components/parameters/IdempotencyKey" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MyWorkspaceTabs" }, "example": { "tabs": [{ "path": "/inbox", "pinned": true }] } } } },
         "responses": {
@@ -1915,7 +1915,7 @@
         "id": { "type": "string", "minLength": 1 }, "read_at": { "$ref": "#/components/schemas/NullableUtcTimestamp" }, "starred": { "type": "boolean" } } },
       "MyWorkspaceTabs": { "type": "object", "additionalProperties": false, "required": ["tabs"], "properties": {
         "tabs": { "type": "array", "maxItems": 24, "x-unique-by": "path", "items": { "type": "object", "additionalProperties": false, "required": ["path", "pinned"], "properties": {
-          "path": { "type": "string", "enum": ["/setup/account", "/inbox", "/announcements", "/organization/applications", "/organization/departments", "/organization/members", "/organization/roles", "/organization/audit", "/organization/dictionaries", "/organization/files", "/organization/dictionary-jobs", "/organization/approvals", "/organization/approval-workflow", "/organization/parameters", "/organization/announcements", "/platform/accounts", "/platform/identity-sources", "/platform/certificates", "/platform/trust-domains", "/platform/certificate-profiles", "/platform/workload-identities", "/platform/dictionaries", "/platform/parameters", "/platform/announcements", "/platform/audit"] },
+          "path": { "type": "string", "enum": ["/setup/account", "/inbox", "/inbox/announcements", "/organization/applications", "/organization/departments", "/organization/members", "/organization/roles", "/audit", "/dictionaries", "/organization/files", "/dictionaries/jobs", "/organization/approvals", "/organization/approvals/workflow", "/parameters", "/announcement-management", "/platform/accounts", "/platform/identity-sources", "/platform/certificates", "/platform/certificates/trust-domains", "/platform/certificates/profiles", "/platform/certificates/workload-identities", "/dictionaries/platform", "/parameters/platform", "/announcement-management/platform", "/audit/platform"] },
           "pinned": { "type": "boolean" } } } } } },
       "MyProfile": { "type": "object", "additionalProperties": false, "required": ["user_id", "username", "display_name", "email_verified", "totp_enabled", "passkey_enabled", "created_at"], "properties": {
         "user_id": { "type": "string", "minLength": 1 }, "username": { "type": "string", "minLength": 1 },

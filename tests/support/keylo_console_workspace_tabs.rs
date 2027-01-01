@@ -88,6 +88,7 @@ async fn boundaries(f: &OrganizationFixture, version: &str) -> Result<()> {
     for invalid in [
         json!({}),
         json!({"tabs":[{"path":"/setup/admin","pinned":true}]}),
+        json!({"tabs":[{"path":"/organization/dictionaries","pinned":true}]}),
         json!({"tabs":[{"path":"/inbox?token=secret","pinned":false}]}),
         json!({"tabs":[{"path":"https://example.test","pinned":true}]}),
         json!({"tabs":[{"path":"/inbox","pinned":true},{"path":"/inbox","pinned":false}]}),
@@ -97,6 +98,70 @@ async fn boundaries(f: &OrganizationFixture, version: &str) -> Result<()> {
         let reply = write(f, &f.browser, version, &operation, &invalid).await?;
         http::expect(&reply, 400, Some("validation_failed"))?;
     }
+    Ok(())
+}
+
+/// 直接写入历史偏好，检查读取只过滤返回值，显式写入才更新记录。
+async fn retired_paths(f: &OrganizationFixture) -> Result<()> {
+    let user: String = sqlx::query_scalar("SELECT ref_id FROM principals WHERE id = $1")
+        .bind(&f.actor)
+        .fetch_one(&f.admin)
+        .await?;
+    let original = read(f, &f.browser).await?;
+    let seed = json!([
+        {"path":"/inbox","pinned":false},
+        {"path":"/announcements","pinned":true},
+        {"path":"/dictionaries","pinned":true},
+        {"path":"/platform/trust-domains","pinned":false},
+        {"path":"/setup/account","pinned":false}
+    ]);
+    let version: i64 = sqlx::query_scalar(
+        "UPDATE users SET console_workspace_tabs = $2 WHERE id = $1 RETURNING console_workspace_tabs_version",
+    )
+    .bind(&user)
+    .bind(sqlx::types::Json(&seed))
+    .fetch_one(&f.admin)
+    .await?;
+    let filtered = read(f, &f.browser).await?;
+    let expected = json!({"tabs":[
+        {"path":"/inbox","pinned":false},
+        {"path":"/dictionaries","pinned":true},
+        {"path":"/setup/account","pinned":false}
+    ]});
+    ensure!(filtered.body == expected, "retired paths were not filtered");
+    ensure!(
+        tag(&filtered)? != tag(&original)?,
+        "seed did not change ETag"
+    );
+    let (stored, stored_version): (sqlx::types::Json<Value>, i64) = sqlx::query_as(
+        "SELECT console_workspace_tabs, console_workspace_tabs_version FROM users WHERE id = $1",
+    )
+    .bind(&user)
+    .fetch_one(&f.admin)
+    .await?;
+    ensure!(
+        stored.0 == seed && stored_version == version,
+        "read changed stored preferences"
+    );
+    let stale = write(f, &f.browser, &tag(&original)?, &key(), &expected).await?;
+    http::expect(&stale, 412, Some("version_conflict"))?;
+    let invalid = write(
+        f,
+        &f.browser,
+        &tag(&filtered)?,
+        &key(),
+        &json!({"tabs":[{"path":"/announcements","pinned":true}]}),
+    )
+    .await?;
+    http::expect(&invalid, 400, Some("validation_failed"))?;
+    let saved = write(f, &f.browser, &tag(&filtered)?, &key(), &expected).await?;
+    http::expect(&saved, 200, None)?;
+    ensure!(
+        saved.body == expected && tag(&saved)? != tag(&filtered)?,
+        "filtered write did not advance ETag"
+    );
+    let cleared = write(f, &f.browser, &tag(&saved)?, &key(), &json!({"tabs":[]})).await?;
+    http::expect(&cleared, 200, None)?;
     Ok(())
 }
 
@@ -116,7 +181,7 @@ async fn lifecycle(f: &OrganizationFixture, other: &Browser) -> Result<()> {
     let body = json!({"tabs":[
         {"path":"/inbox","pinned":true},
         {"path":"/organization/applications","pinned":true},
-        {"path":"/platform/workload-identities","pinned":true},
+        {"path":"/platform/certificates/workload-identities","pinned":true},
         {"path":"/setup/account","pinned":false}
     ]});
     let operation = key();
@@ -173,6 +238,7 @@ async fn lifecycle(f: &OrganizationFixture, other: &Browser) -> Result<()> {
 }
 
 pub(crate) async fn check(f: &OrganizationFixture) -> Result<()> {
+    retired_paths(f).await?;
     let initial = read(f, &f.browser).await?;
     boundaries(f, &tag(&initial)?).await?;
     let (other, _, _) = mfa::sign_in(f).await?;

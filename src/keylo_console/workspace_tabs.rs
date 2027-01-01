@@ -44,29 +44,29 @@ impl Tabs {
 const PAGE_PATHS: &[&str] = &[
     "/setup/account",
     "/inbox",
-    "/announcements",
+    "/inbox/announcements",
     "/organization/applications",
     "/organization/departments",
     "/organization/members",
     "/organization/roles",
-    "/organization/audit",
-    "/organization/dictionaries",
+    "/audit",
+    "/dictionaries",
     "/organization/files",
-    "/organization/dictionary-jobs",
+    "/dictionaries/jobs",
     "/organization/approvals",
-    "/organization/approval-workflow",
-    "/organization/parameters",
-    "/organization/announcements",
+    "/organization/approvals/workflow",
+    "/parameters",
+    "/announcement-management",
     "/platform/accounts",
     "/platform/identity-sources",
     "/platform/certificates",
-    "/platform/trust-domains",
-    "/platform/certificate-profiles",
-    "/platform/workload-identities",
-    "/platform/dictionaries",
-    "/platform/parameters",
-    "/platform/announcements",
-    "/platform/audit",
+    "/platform/certificates/trust-domains",
+    "/platform/certificates/profiles",
+    "/platform/certificates/workload-identities",
+    "/dictionaries/platform",
+    "/parameters/platform",
+    "/announcement-management/platform",
+    "/audit/platform",
 ];
 
 fn allowed(path: &str) -> bool {
@@ -108,8 +108,10 @@ pub(super) async fn read(pool: &PgPool, token: &str) -> Result<Option<(Tabs, Str
     let Some(session) = sessions::lookup_session(&mut tx, token, false).await? else {
         return Ok(None);
     };
-    let snapshot = load(&mut tx, &session.user_id).await?;
+    let mut snapshot = load(&mut tx, &session.user_id).await?;
+    // 版本绑定原始记录，读取只过滤失效路径，不修改数据库。
     let etag = snapshot.etag(&session.user_id);
+    snapshot.value.tabs.retain(|tab| allowed(&tab.path));
     tx.commit().await?;
     Ok(Some((snapshot.value, etag)))
 }
