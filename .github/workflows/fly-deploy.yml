@@ -2,6 +2,16 @@ name: Fly Deployment Acceptance
 
 on:
   workflow_dispatch:
+    inputs:
+      build_only:
+        description: Build and verify a candidate without accessing Fly
+        type: boolean
+        default: false
+      prepared_run_id:
+        description: Successful build-only run ID for this exact main commit
+        type: string
+        required: false
+        default: ''
 
 concurrency:
   group: keylo-fly-release
@@ -11,10 +21,10 @@ permissions: {}
 
 jobs:
   deploy:
-    name: Deploy And Verify Keylo On Fly
+    name: ${{ inputs.build_only && 'Build Keylo Candidate' || 'Deploy And Verify Keylo On Fly' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment: fly-acceptance
+    environment: ${{ inputs.build_only && 'keylo-candidate-build' || 'fly-acceptance' }}
     permissions:
       actions: read
       contents: read
@@ -29,14 +39,20 @@ jobs:
 
       - name: Require successful CI for the current main commit
         id: gate
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
+          if [[ "$BUILD_ONLY" == true && -n "$PREPARED_RUN_ID" ]]; then
+            echo 'A build-only run cannot reuse a prepared candidate' >&2
+            exit 1
+          fi
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
           python3 scripts/release_gate.py --pre-deploy "v$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ONLY: ${{ inputs.build_only }}
+          PREPARED_RUN_ID: ${{ inputs.prepared_run_id }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -56,6 +72,7 @@ jobs:
           echo "tag=candidate-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
       - name: Build and push the candidate with SBOM and provenance
+        if: ${{ inputs.prepared_run_id == '' }}
         id: build
         uses: docker/build-push-action@v6
         with:
@@ -80,6 +97,7 @@ jobs:
 
       - name: Resolve the Linux AMD64 manifest
         id: platform
+        if: ${{ inputs.prepared_run_id == '' }}
         env:
           IMAGE: ${{ steps.candidate.outputs.image }}
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -92,16 +110,107 @@ jobs:
           [[ "$platform_digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "digest=$platform_digest" >> "$GITHUB_OUTPUT"
 
+      - name: Verify and load the prepared candidate
+        id: prepared
+        if: ${{ inputs.prepared_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREPARED_RUN_ID: ${{ inputs.prepared_run_id }}
+          VERSION: ${{ steps.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$PREPARED_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions/runs"
+          gh api "$api/$PREPARED_RUN_ID" > "$RUNNER_TEMP/prepared-run.json"
+          gh api "$api/$GITHUB_RUN_ID" > "$RUNNER_TEMP/current-run.json"
+          gh api --paginate --slurp "$api/$PREPARED_RUN_ID/artifacts?per_page=100" \
+            | jq '[.[].artifacts[]]' > "$RUNNER_TEMP/prepared-artifacts.json"
+          attempt=$(python3 scripts/fly_prepared_candidate.py verify-run \
+            --run "$RUNNER_TEMP/prepared-run.json" --current "$RUNNER_TEMP/current-run.json" \
+            --artifacts "$RUNNER_TEMP/prepared-artifacts.json" --sha "$GITHUB_SHA" --run-id "$PREPARED_RUN_ID")
+          gh run download "$PREPARED_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "keylo-candidate-$PREPARED_RUN_ID-$attempt" --dir "$RUNNER_TEMP/prepared"
+          python3 scripts/fly_prepared_candidate.py validate --file "$RUNNER_TEMP/prepared/candidate.json" \
+            --sha "$GITHUB_SHA" --version "$VERSION" --repository "$GITHUB_REPOSITORY" \
+            --run-id "$PREPARED_RUN_ID" --run-attempt "$attempt" >> "$GITHUB_OUTPUT"
+
+      - name: Verify candidate registry identity
+        id: resolved
+        env:
+          IMAGE: ${{ steps.prepared.outputs.image || steps.candidate.outputs.image }}
+          TAG: ${{ steps.prepared.outputs.candidate_tag || steps.candidate.outputs.tag }}
+          DIGEST: ${{ steps.prepared.outputs.index_digest || steps.build.outputs.digest }}
+          PLATFORM_DIGEST: ${{ steps.prepared.outputs.amd64_digest || steps.platform.outputs.digest }}
+          VERSION: ${{ steps.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ && "$PLATFORM_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          tag_digest=$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{.Manifest.Digest}}')
+          test "$tag_digest" = "$DIGEST"
+          actual=$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | \
+            jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64")]
+              | if length == 1 then .[0].digest else error("Expected one Linux AMD64 manifest") end')
+          test "$actual" = "$PLATFORM_DIGEST"
+          docker pull --platform linux/amd64 "$IMAGE@$PLATFORM_DIGEST"
+          labels=$(docker image inspect "$IMAGE@$PLATFORM_DIGEST" --format '{{json .Config.Labels}}')
+          jq -e --arg sha "$GITHUB_SHA" --arg version "$VERSION" \
+            '."org.opencontainers.image.revision" == $sha and ."org.opencontainers.image.version" == $version' \
+            <<< "$labels" > /dev/null
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "platform_digest=$PLATFORM_DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Write candidate provenance
+        if: ${{ inputs.build_only }}
+        env:
+          VERSION: ${{ steps.gate.outputs.version }}
+          INDEX_DIGEST: ${{ steps.resolved.outputs.digest }}
+          AMD64_DIGEST: ${{ steps.resolved.outputs.platform_digest }}
+        run: |
+          set -euo pipefail
+          python3 scripts/fly_prepared_candidate.py create --file "$RUNNER_TEMP/candidate.json" \
+            --sha "$GITHUB_SHA" --version "$VERSION" --repository "$GITHUB_REPOSITORY" \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --index-digest "$INDEX_DIGEST" --amd64-digest "$AMD64_DIGEST"
+
+      - name: Save prepared candidate
+        if: ${{ inputs.build_only }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: keylo-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate.json
+          if-no-files-found: error
+
+      - name: Alias the verified candidate for this deployment run
+        if: ${{ inputs.prepared_run_id != '' }}
+        env:
+          IMAGE: ${{ steps.resolved.outputs.image }}
+          DIGEST: ${{ steps.resolved.outputs.digest }}
+          DEPLOY_TAG: ${{ steps.candidate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if existing=$(docker buildx imagetools inspect "$IMAGE:$DEPLOY_TAG" --format '{{.Manifest.Digest}}' 2>&1); then
+            test "$existing" = "$DIGEST"
+          else
+            grep -Eiq 'not found|manifest unknown' <<< "$existing"
+            docker buildx imagetools create --tag "$IMAGE:$DEPLOY_TAG" "$IMAGE@$DIGEST"
+          fi
+          actual=$(docker buildx imagetools inspect "$IMAGE:$DEPLOY_TAG" --format '{{.Manifest.Digest}}')
+          test "$actual" = "$DIGEST"
+
       - name: Install Fly CLI
+        if: ${{ !inputs.build_only }}
         uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
         with:
           version: '0.5.19'
 
       - name: Deploy the candidate digest to Fly
+        if: ${{ !inputs.build_only }}
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          IMAGE: ${{ steps.candidate.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ steps.resolved.outputs.image }}
+          DIGEST: ${{ steps.resolved.outputs.digest }}
         run: |
           set -euo pipefail
           flyctl config validate --strict --config fly.toml
@@ -109,10 +218,11 @@ jobs:
             --ha=false --yes --wait-timeout 5m
 
       - name: Verify Fly and the Cloudflare public endpoint
+        if: ${{ !inputs.build_only }}
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          DIGEST: ${{ steps.build.outputs.digest }}
-          PLATFORM_DIGEST: ${{ steps.platform.outputs.digest }}
+          DIGEST: ${{ steps.resolved.outputs.digest }}
+          PLATFORM_DIGEST: ${{ steps.resolved.outputs.platform_digest }}
           CANDIDATE_TAG: ${{ steps.candidate.outputs.tag }}
         run: |
           set -euo pipefail
@@ -121,6 +231,7 @@ jobs:
             --output "$RUNNER_TEMP/fly-acceptance.json"
 
       - name: Save deployment acceptance evidence
+        if: ${{ !inputs.build_only }}
         uses: actions/upload-artifact@v7
         with:
           name: fly-acceptance-${{ github.run_attempt }}

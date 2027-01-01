@@ -17,7 +17,8 @@ def check(condition, message):
         raise RuntimeError(message)
 
 
-def request(base, path, payload=None, token=None, status=200, cookie=None, method=None):
+def request(base, path, payload=None, token=None, status=200, cookie=None, method=None,
+            origin=None, csrf=None):
     headers = {"Accept": "application/json"}
     body = None
     if payload is not None:
@@ -27,6 +28,10 @@ def request(base, path, payload=None, token=None, status=200, cookie=None, metho
         headers["Authorization"] = "Bearer " + token
     if cookie is not None:
         headers["Cookie"] = cookie
+    if origin is not None:
+        headers["Origin"] = origin
+    if csrf is not None:
+        headers["X-CSRF-Token"] = csrf
     req = urllib.request.Request(base + path, data=body, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=15) as res:
@@ -40,6 +45,21 @@ def request(base, path, payload=None, token=None, status=200, cookie=None, metho
     allowed = status if isinstance(status, tuple) else (status,)
     check(actual in allowed, f"{req.get_method()} {public_path}: expected {status}, got {actual}")
     return json.loads(response) if response and (content_type == "application/json" or content_type.endswith("+json")) else {}
+
+
+def anonymous_browser(base, origin):
+    """Return the browser cookie and CSRF value in memory for a protected console write."""
+    req = urllib.request.Request(base + "/api/v1/bootstrap", headers={"Origin": origin})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(req, timeout=15) as response:
+        check(response.status == 200, "Console bootstrap failed")
+        body = json.load(response)
+        jar = SimpleCookie()
+        for value in response.headers.get_all("Set-Cookie", []):
+            jar.load(value)
+    session = jar.get("__Host-keylo-session")
+    check(session is not None and bool(body.get("csrf_token")), "Console browser state missing")
+    return session.key + "=" + session.value, body["csrf_token"]
 
 
 def public_error_code(body):

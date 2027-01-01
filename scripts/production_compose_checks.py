@@ -10,7 +10,7 @@ import secrets
 
 from production_compose_http import (
     check, request, ready, keys, current_totp, next_totp, public_error_code,
-    issue_oauth_state, oauth_callback_result,
+    issue_oauth_state, oauth_callback_result, anonymous_browser,
 )
 from production_compose_state import check_shared_state
 from production_oauth_contract import check_oauth_http_contract
@@ -79,21 +79,35 @@ def verify_signing(base, admin_fixture, human_admin_username, human_admin_passwo
                             payload={"code": human_code})["data"]
     check(human_enabled["enabled"] is True and len(human_enabled["recovery_codes"]) == 10,
           "Named admin MFA enrollment failed")
+    # Enrollment advances the credential version and invalidates the old token.
+    request(base, "/v1/admin/security/jwt-keys/rotate", token=human,
+            payload={"key_id": next_kid, "overlap_seconds": 900}, status=401)
+    check(keys(base) == before, "Revoked named admin token changed the signing key set")
+    missing_factor = request(base, "/v1/auth/token", payload={
+        "client_id": human_admin_username, "client_secret": human_admin_password,
+    }, status=403)
+    check(public_error_code(missing_factor) == "mfa_required",
+          "Enabled named admin must provide a current TOTP at login")
+    login_step, login_code = next_totp(human_enrollment["manual_entry_key"], human_step)
+    signed_in = request(base, "/v1/auth/token", payload={
+        "client_id": human_admin_username, "client_secret": human_admin_password,
+        "totp_code": login_code,
+    })
+    # Refresh creates a new access-token JTI without a recent MFA proof.
+    refreshed = request(base, "/v1/auth/refresh", payload={"refresh_token": signed_in["refresh_token"]})
+    human = refreshed["access_token"]
+    separate = request(base, "/v1/auth/refresh", payload={"refresh_token": refreshed["refresh_token"]})
+    other_human = separate["access_token"]
     pending_mfa_denied = request(base, "/v1/admin/security/jwt-keys/rotate", token=human,
-                                 payload={"key_id": next_kid, "overlap_seconds": 900},
-                                 status=403)
-    check(pending_mfa_denied.get("error") == "mfa_required",
+                                 payload={"key_id": next_kid, "overlap_seconds": 900}, status=403)
+    check(public_error_code(pending_mfa_denied) == "mfa_required",
           "Enabled but unverified named admin must be denied")
     check(keys(base) == before, "Unverified named admin changed the signing key set")
-    human_proof_step, fresh_human_code = next_totp(
-        human_enrollment["manual_entry_key"], human_step)
+    _, fresh_human_code = next_totp(human_enrollment["manual_entry_key"], login_step)
     recent_mfa = request(base, "/v1/user/mfa/verify", token=human,
                          payload={"totp_code": fresh_human_code})["data"]
     check(recent_mfa["method"] == "totp", "Named admin recent MFA verification failed")
 
-    other_human = request(base, "/v1/auth/token", payload={
-        "client_id": human_admin_username, "client_secret": human_admin_password,
-    })["access_token"]
     unbound_denied = request(base, "/v1/admin/security/jwt-keys/rotate", token=other_human,
                              payload={"key_id": next_kid, "overlap_seconds": 900},
                              status=403)
@@ -128,6 +142,7 @@ def verify_signing(base, admin_fixture, human_admin_username, human_admin_passwo
     check(set(rotated) == {initial_kid, next_kid}, "Wrong rotated JWKS")
     check(rotated[initial_kid] == before[initial_kid], "Passive public key changed")
     return {"admin": admin, "human": human, "username": username, "user": user,
+            "user_password": user_fixture,
             "enrollment": enrollment, "step": step, "enabled": enabled,
             "next_kid": next_kid, "rotated": rotated}
 
@@ -213,15 +228,35 @@ def verify_restart(cmd, base_url, run, compose, work, env, base, admin_fixture, 
     check(kid == next_kid, "Recovered signer did not issue with the active kid")
     request(base, "/protected", token=recovered_admin)
     print("Production process restarts after operator rollback with restored active and passive keys", flush=True)
-    # Verify the enabled factor from its persisted encrypted seed,
-    # without replaying the enrollment's TOTP time step.
+    # The enrollment invalidated the old access token. Verify the persisted
+    # seed with a fresh password+TOTP login after the process restart.
+    request(base, "/v1/auth/me", token=user, status=401)
     fresh_step, fresh_code = next_totp(enrollment["manual_entry_key"], step)
-    proof = request(base, "/v1/user/mfa/verify", token=user,
-                    payload={"totp_code": fresh_code})["data"]
-    check(proof["method"] == "totp", "Persisted MFA seed verification failed")
-    proof = request(base, "/v1/user/mfa/verify", token=user,
-                    payload={"recovery_code": enabled["recovery_codes"][0]})["data"]
-    check(proof["method"] == "recovery_code", "Recovery verification failed")
+    logged_in = request(base, "/v1/auth/token", payload={
+        "client_id": signing["username"], "client_secret": signing["user_password"],
+        "totp_code": fresh_code,
+    })
+    request(base, "/v1/auth/me", token=logged_in["access_token"])
+    # Recovery codes are accepted only by the restricted rebind flow.
+    origin = "http://127.0.0.1:5173"
+    cookie, csrf = anonymous_browser(base, origin)
+    rebind_input = {"username": signing["username"], "password": signing["user_password"],
+                    "recovery_code": enabled["recovery_codes"][0]}
+    pending = request(base, "/api/v1/account/totp/rebind", payload=rebind_input,
+                      cookie=cookie, origin=origin, csrf=csrf)
+    replay = request(base, "/api/v1/account/totp/rebind", payload=rebind_input,
+                     cookie=cookie, origin=origin, csrf=csrf, status=403)
+    check(replay.get("code") == "invalid_credentials", "Recovery code replay was not rejected")
+    _, replacement_code = current_totp(pending["secret"])
+    replacement = request(base, "/api/v1/account/totp/rebind/confirm", payload={
+        "enrollment_id": pending["enrollment_id"], "code": replacement_code,
+    }, cookie=cookie, origin=origin, csrf=csrf)
+    check(replacement["enabled"] is True and len(replacement["recovery_codes"]) == 10,
+          "Restricted recovery did not replace the factor")
+    request(base, "/v1/auth/me", token=logged_in["access_token"], status=401)
+    request(base, "/v1/auth/token", payload={
+        "client_id": signing["username"], "client_secret": signing["user_password"],
+    }, status=403)
     print("Restart, persisted MFA seed, recovery codes and restored JWT key set passed", flush=True)
     return base, recovered_admin
 
@@ -321,7 +356,14 @@ def verify_shared_state(cmd, base, recovered_admin, human, username, user_fixtur
     check(peer_address.startswith("127.0.0.1:"), "Peer port must be isolated")
     peer_base = "http://" + peer_address
     ready(peer_base)
-    user_credentials = {"client_id": username, "client_secret": user_fixture}
+    # The prior fixture has TOTP enabled. Use a separate password-only account
+    # for the shared password-lockout contract.
+    lockout_user = "compose-fixture-" + uuid.uuid4().hex[:12]
+    request(base, "/v1/auth/register", payload={
+        "username": lockout_user, "email": lockout_user + "@example.test",
+        "password": user_fixture,
+    })
+    user_credentials = {"client_id": lockout_user, "client_secret": user_fixture}
     check_shared_state(base, peer_base, oauth_provider, postgres_query,
                        user_credentials=user_credentials)
     check_oauth_http_contract(base, postgres_query, recovered_admin, human)

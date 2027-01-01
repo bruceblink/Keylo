@@ -1,7 +1,8 @@
 # Keylo 部署手册
 
 本手册包含 Keylo v3.0.4 和 Console v1.0.3 的发布基线。正式资产以各自发行页为准。
-Keylo 3.0.4 特例的历史部署评估见本页末尾。当前 3.1 开发工作树须单独核对迁移与配对规格。
+Keylo 3.0.4 特例的历史部署评估见本页末尾。当前候选 v3.1.0-rc.1 包含 K31-01 和 K31-02。
+候选部署须核对迁移与配对规格。发布和生产验收状态以各自记录为准。
 已发布的 Keylo [v3.0.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.2)
 配对 Console [v1.0.1](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.1)。
 部署该版本时使用 [v3.0.2 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.2/docs/operations/DEPLOYMENT.md)
@@ -13,6 +14,30 @@ Keylo 3.0.4 特例的历史部署评估见本页末尾。当前 3.1 开发工作
 已运行的 3.0.2 使用本节的同系列升级流程，保留数据库、管理员及 TOTP。
 
 ## Fly.io 部署与发布顺序
+
+### v3.1.0-rc.1 候选升级
+
+候选使用 OpenAPI 1.25.0，共 158 项操作。配对 Console 须按精确提交和规格摘要核对。
+在停止旧实例及其他写入方后，备份数据库并验证恢复方案。使用迁移身份执行迁移，
+再用受限运行身份启动候选。迁移会检查规范化邮箱碰撞。发现碰撞时须由账号所有者分别处理，
+不得合并账号。旧邮箱标记和历史链接不会自动授予恢复资格。
+
+账户邮件默认关闭。启用前按 [SMTP 运维说明](SMTP_OPERATIONS.md)核对 HTTPS 公共地址、
+SMTP 加密凭据、配对 Console 页面、来源及 CSRF 设置，并验证真实收信。完成获准验收后，
+设置 `ACCOUNT_EMAIL_ENABLED=true` 并重启所有实例。配置须同时包含 `MAIL_PROVIDER=smtp`
+和有效的 `OIDC_PUBLIC_ISSUER`。未完成真实投递验收时保持关闭。
+
+Fly 配置保留 `ACCOUNT_EMAIL_ENABLED=false`，并设置 Resend SMTP 的非敏感参数。
+部署前通过 Fly 凭据配置 `SMTP_PASSWORD_ENC` 和 `SMTP_PASSWORD_KEY`，禁止记录凭据值。
+在精确 main 提交的 CI 通过后，可先运行 Fly 工作流并选择 `build_only=true`。该运行生成
+`keylo-candidate-<run_id>-<attempt>` 产物，不访问 Fly。维护窗口内在同一 main 提交运行工作流，
+将成功的预构建运行 ID 填入 `prepared_run_id`。工作流核对运行、产物、镜像标签与摘要后部署。
+默认不填写该参数时，工作流仍直接构建并部署。完成后端与配对 Console 验收后，另行通过
+Fly secret 将 `ACCOUNT_EMAIL_ENABLED` 设为 `true`，核对重启、公开页面及真实收信。
+
+回退先关闭账户邮件并重启，撤销未完成的邮箱请求和重置链接。保留已生效邮箱、凭据版本、
+TOTP、恢复码及会话撤销结果。旧版本若无法识别这些状态，须保持维护并按备份恢复方案处理，
+不得直接回退数据库。已签发的自包含 OIDC 访问令牌由接收方按原有效期处理。
 
 ### 3.0.4 临时维护模式
 

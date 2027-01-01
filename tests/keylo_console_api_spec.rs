@@ -447,15 +447,15 @@ fn installation_and_invitation_require_distinct_credentials_and_results() {
             "organization_name":"Org", "administrator":{"username":"admin","password":"example"}
         })
     ));
-    assert!(!matches_schema(
-        &spec,
-        &schemas["Bootstrap"],
-        &serde_json::json!({
-            "installation":"setup_required", "mode":"standalone-admin", "site_name":"Keylo",
-            "modules":[], "login_methods":["password"], "api_version":"1", "csrf_token":"token",
-            "installation_credential":"example"
-        })
-    ));
+    let mut bootstrap = serde_json::json!({
+        "installation":"setup_required", "mode":"standalone-admin", "site_name":"Keylo",
+        "public_url":null, "mfa_setup_available":true, "mfa_setup_required":false,
+        "account_email_enabled":false, "modules":[], "login_methods":["password"],
+        "api_version":"1", "csrf_token":"token"
+    });
+    assert!(matches_schema(&spec, &schemas["Bootstrap"], &bootstrap));
+    bootstrap["installation_credential"] = serde_json::json!("example");
+    assert!(!matches_schema(&spec, &schemas["Bootstrap"], &bootstrap));
     let accept = &schemas["AcceptInvitation"];
     assert!(!matches_schema(
         &spec,

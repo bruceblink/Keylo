@@ -121,9 +121,30 @@ fn check_bootstrap(reply: &Reply, installation: &str, credential: &str) -> Resul
             .is_some_and(|s| !s.is_empty()),
         "missing CSRF token"
     );
+    let fields = [
+        "installation",
+        "mode",
+        "site_name",
+        "public_url",
+        "mfa_setup_available",
+        "mfa_setup_required",
+        "account_email_enabled",
+        "modules",
+        "login_methods",
+        "api_version",
+        "csrf_token",
+    ];
     ensure!(
-        reply.body.as_object().is_some_and(|body| body.len() == 10),
+        reply
+            .body
+            .as_object()
+            .is_some_and(|body| body.len() == fields.len()
+                && fields.iter().all(|field| body.contains_key(*field))),
         "unexpected bootstrap fields"
+    );
+    ensure!(
+        reply.body["account_email_enabled"] == false,
+        "unexpected account email availability"
     );
     ensure!(
         reply.body["site_name"]

@@ -100,6 +100,7 @@ def prepare_fixture(work, project, image):
         ENABLE_SETUP_WIZARD="true",
         SERVER_PORT="18435",
         POSTGRES_PORT="18432",
+        CORS_ALLOWED_ORIGINS="http://127.0.0.1:5173",
         JWT_KEYS_DIR="./keys",
         LOG_TO_FILE="false",
         KEYLO_RUST_LOG="keylo=info",
