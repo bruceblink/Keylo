@@ -213,6 +213,8 @@ mod dashboard_health_contract;
 mod department_contract;
 #[path = "support/keylo_console_spec/dictionary_job_health_contract.rs"]
 mod dictionary_job_health_contract;
+#[path = "support/keylo_console_spec/directory_query_contract.rs"]
+mod directory_query_contract;
 #[path = "support/keylo_console_spec/identity_sources_contract.rs"]
 mod identity_sources_contract;
 #[path = "support/keylo_console_spec/inbox_contract.rs"]
@@ -242,7 +244,7 @@ mod workspace_tabs_contract;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.17.0");
+    assert_eq!(spec["info"]["version"], "1.18.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],

@@ -164,18 +164,6 @@ pub(super) async fn catalog(
         .collect()
 }
 
-/// Read effective values inside an already authorized organization transaction.
-pub(super) async fn effective_values(
-    tx: &mut Transaction<'_, Postgres>,
-    org: &str,
-) -> Result<Vec<ParameterView>> {
-    Ok(catalog(tx, BusinessScope::Organization(org))
-        .await?
-        .iter()
-        .map(ParameterState::view)
-        .collect())
-}
-
 pub(super) async fn update_platform(
     tx: &mut Transaction<'_, Postgres>,
     key: ParameterKey,

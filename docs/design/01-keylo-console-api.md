@@ -6,6 +6,24 @@ Keylo 后端负责身份验证、授权、组织数据、审计和操作结果�
 
 本设计使用唯一的产品接口前缀 `/api/v1`。当前操作和字段以 [OpenAPI](keylo.openapi.json) 的版本及 `x-implemented-operations` 为准。产品领域见[领域设计](02-keylo-product-domains.md)。接口挂载不代表环境验收通过。各阶段验收见[统一开发计划](../plans/01-keylo-development-plan.md)。
 
+## 成员、角色和业务目录查询
+
+以下列表支持 `page`、`page_size` 和可选的 `q`。页码默认 1，页大小默认 20，最大 100。后端先筛选，再计算总数和分页。无筛选条件时保留原有范围和排序。空页的 `total_pages` 为 0 时表示没有匹配记录，超出末页时保留实际总数。
+
+`q` 先拒绝控制字符，再去除两端空白。结果须为 1 至 100 个 Unicode 字符。后端按指定字段做不区分大小写的字面子串匹配。百分号和下划线按普通字符匹配。重复、未知或无效参数返回 400。筛选不会扩大原有权限或组织范围。
+
+| 列表 | `q` 匹配字段 | 可选 `status` |
+| --- | --- | --- |
+| `/organizations/{organization_id}/members` | 用户名 | `active`、`disabled` |
+| `/organizations/{organization_id}/roles` | 角色显示名。两个内置角色也匹配中英文界面名称。 | `active`、`disabled` |
+| `/organizations/{organization_id}/roles/{role_id}/members` | 直接绑定角色的成员用户名 | `active`、`disabled` |
+| `/organizations/{organization_id}/files` | 文件名 | 不接受 |
+| `/platform/announcements` 和 `/organizations/{organization_id}/announcements` | 公告标题 | `draft`、`published`、`withdrawn`、`archived` |
+| `/published-announcements` 和 `/organizations/{organization_id}/published-announcements` | 公告标题 | 不接受 |
+| `/platform/parameters` 和 `/organizations/{organization_id}/parameters` | 参数键名 | 不接受 |
+
+状态和查询词同时提供时取交集。成员状态使用列表显示状态。已移除成员不返回。已发布公告仍须满足发布时间、起止时间和受众权限要求。参数目录须包含全部三个预置键，后端核验目录后再筛选。
+
 ## 组织字典导入任务
 
 管理员先上传 UTF-8 `text/csv` 组织文件，读取目标字典详情，再通过 `POST /organizations/{organization_id}/jobs/import-preview` 提交 `file_id` 和 `dictionary_code`。预检须携带目标字典的强 `If-Match`、来源和防伪令牌。预检只返回当前和导入后的字典摘要、增删改项数量及共有项顺序是否变化。预检不写入数据。
@@ -692,7 +710,7 @@ UserInfo 请求和证书仍按各自现有有效期与校验规则处理。此�
 
 `permissions` 按名称列出角色包含的当前产品可执行组织权限。其它权限不显示，含其它权限的角色不可委派。内置组织管理员和普通成员角色沿用现有管理规则。可委派的自定义角色须为非系统用户角色，包含至少一项已知组织权限，且不得包含 `organization.members.roles.write`、`organization.roles.create` 或 `organization.roles.write`。会话不会从自定义角色获得这些权限。主体须具有角色分配写权限并拥有角色的全部权限，才能授予或撤销角色。历史共享角色保持只读。创建自定义角色后，使用成员角色接口分配。
 
-成员角色读取需要 `organization.members.roles.read`。没有角色查看权限时不返回角色标识。`has_protected_roles` 表示存在受保护分配，`protected_roles` 仅列出可见的受保护角色。强 `ETag` 使用带双引号的小写 SHA-256 十六进制值，覆盖组织、成员和完整角色分配状态。读取列表仅接受 `page` 和 `page_size`。重复或未知参数返回 400。页码范围为 1 至 1000000，每页范围为 1 至 100。空列表的 `total_pages` 为 0。
+成员角色读取需要 `organization.members.roles.read`。没有角色查看权限时不返回角色标识。`has_protected_roles` 表示存在受保护分配，`protected_roles` 仅列出可见的受保护角色。强 `ETag` 使用带双引号的小写 SHA-256 十六进制值，覆盖组织、成员和完整角色分配状态。成员和角色列表的筛选条件见上文。重复或未知参数返回 400。页码范围为 1 至 1000000，每页范围为 1 至 100。空列表的 `total_pages` 为 0。
 
 `GET /organizations/{organization_id}/roles/{role_id}` 使用
 `organization.roles.read` 读取角色详情。响应与角色列表中的单个角色一致，保留可见的只读角色。
@@ -701,8 +719,8 @@ UserInfo 请求和证书仍按各自现有有效期与校验规则处理。此�
 `GET /organizations/{organization_id}/roles/{role_id}/members` 要求同时持有
 `organization.roles.read`、`organization.members.read` 和 `organization.members.roles.read`。
 接口只返回当前组织直接绑定此角色的用户成员，字段和排序与成员列表一致。已移除成员不返回，
-暂停或待处理成员显示 `disabled`。可见角色没有关联成员时返回空页。仅接受
-`page` 和 `page_size`，重复或未知参数返回 400。两个接口都检查当前会话、选中组织和角色可见范围。
+暂停或待处理成员显示 `disabled`。可见角色没有关联成员时返回空页。列表支持
+`page`、`page_size`、`q` 和 `status`，重复或未知参数返回 400。两个接口都检查当前会话、选中组织和角色可见范围。
 缺少权限返回 403，会话失效返回 401，组织不匹配返回 404，路径含控制字符返回 400。
 修改成员角色仍使用成员角色接口，并按当前权限重新核验。
 

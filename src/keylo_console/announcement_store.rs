@@ -3,6 +3,7 @@
 use super::{
     announcement_input::{AnnouncementStatus, AnnouncementWrite},
     business_write::{BusinessReadAccess, BusinessScope},
+    directory_query::DirectoryQuery,
     organization_pagination::{Page, PageResult},
     sessions,
 };
@@ -146,41 +147,43 @@ pub(super) async fn load(
 pub(super) async fn management_list(
     tx: &mut Transaction<'_, Postgres>,
     scope: BusinessScope<'_>,
-    page: Page,
+    query: &DirectoryQuery,
 ) -> Result<PageResult<serde_json::Value>> {
-    let (rows, total): (Vec<AnnouncementRow>, i64) = match scope {
-        BusinessScope::Platform => {
-            let sql = format!("SELECT {FIELDS} FROM console_platform_announcements ORDER BY updated_at DESC, id DESC LIMIT $1 OFFSET $2");
-            let rows = sqlx::query_as(sqlx::AssertSqlSafe(sql))
-                .bind(i64::from(page.size))
-                .bind(page.offset())
-                .fetch_all(&mut **tx)
-                .await?;
-            let count = sqlx::query_scalar("SELECT count(*) FROM console_platform_announcements")
-                .fetch_one(&mut **tx)
-                .await?;
-            (rows, count)
-        }
-        BusinessScope::Organization(org) => {
-            let sql = format!("SELECT {FIELDS} FROM console_organization_announcements WHERE organization_id = $1
-                AND tenant_id = current_setting('keylo.tenant_id') ORDER BY updated_at DESC, id DESC LIMIT $2 OFFSET $3");
-            let rows = sqlx::query_as(sqlx::AssertSqlSafe(sql))
-                .bind(org)
-                .bind(i64::from(page.size))
-                .bind(page.offset())
-                .fetch_all(&mut **tx)
-                .await?;
-            let count = sqlx::query_scalar("SELECT count(*) FROM console_organization_announcements WHERE organization_id = $1 AND tenant_id = current_setting('keylo.tenant_id')")
-                .bind(org).fetch_one(&mut **tx).await?;
-            (rows, count)
-        }
+    let (table, scope_filter) = match scope {
+        BusinessScope::Platform => ("console_platform_announcements", "$1::text IS NULL"),
+        BusinessScope::Organization(_) => (
+            "console_organization_announcements",
+            "organization_id = $1 AND tenant_id = current_setting('keylo.tenant_id')",
+        ),
     };
+    let from = format!(
+        "FROM {table} WHERE {scope_filter}
+        AND ($2::text IS NULL OR strpos(lower(title), lower($2)) > 0)
+        AND ($3::text IS NULL OR status = $3)"
+    );
+    let count = format!("SELECT count(*) {from}");
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
+        .bind(scope.organization_id())
+        .bind(query.q.as_deref())
+        .bind(query.status)
+        .fetch_one(&mut **tx)
+        .await?;
+    let sql =
+        format!("SELECT {FIELDS} {from} ORDER BY updated_at DESC, id DESC LIMIT $4 OFFSET $5");
+    let rows: Vec<AnnouncementRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(scope.organization_id())
+        .bind(query.q.as_deref())
+        .bind(query.status)
+        .bind(i64::from(query.page.size))
+        .bind(query.page.offset())
+        .fetch_all(&mut **tx)
+        .await?;
     Ok(PageResult {
         items: rows
             .iter()
             .map(|row| serde_json::to_value(row.view(scope)))
             .collect::<std::result::Result<_, _>>()?,
-        pagination: page.pagination(total as u64),
+        pagination: query.page.pagination(total as u64),
     })
 }
 
@@ -309,19 +312,22 @@ const VISIBLE: &str = "WITH visible AS (
       AND (audience = 'all' OR $3::boolean)
 )";
 
+const TITLE_FILTER: &str = "WHERE ($4::text IS NULL OR strpos(lower(title), lower($4)) > 0)";
+
 pub(super) async fn published_list(
     tx: &mut Transaction<'_, Postgres>,
     organization: Option<&str>,
     platform_manager: bool,
     organization_manager: bool,
-    page: Page,
+    query: &DirectoryQuery,
 ) -> Result<PageResult<PublishedAnnouncement>> {
     set_publisher(tx, platform_manager).await?;
-    let count = format!("{VISIBLE} SELECT count(*) FROM visible");
+    let count = format!("{VISIBLE} SELECT count(*) FROM visible {TITLE_FILTER}");
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
         .bind(organization)
         .bind(platform_manager)
         .bind(organization_manager)
+        .bind(query.q.as_deref())
         .fetch_one(&mut **tx)
         .await?;
     let items = visible_items(
@@ -329,12 +335,13 @@ pub(super) async fn published_list(
         organization,
         platform_manager,
         organization_manager,
-        page,
+        query.page,
+        query.q.as_deref(),
     )
     .await?;
     Ok(PageResult {
         items,
-        pagination: page.pagination(total as u64),
+        pagination: query.page.pagination(total as u64),
     })
 }
 
@@ -353,6 +360,7 @@ pub(super) async fn published_items(
         platform_manager,
         organization_manager,
         page,
+        None,
     )
     .await
 }
@@ -372,15 +380,17 @@ async fn visible_items(
     platform_manager: bool,
     organization_manager: bool,
     page: Page,
+    q: Option<&str>,
 ) -> Result<Vec<PublishedAnnouncement>> {
     let sql = format!(
         "{VISIBLE} SELECT id, scope, title, body, published_at, starts_at, ends_at
-        FROM visible ORDER BY published_at DESC, id DESC, scope DESC LIMIT $4 OFFSET $5"
+        FROM visible {TITLE_FILTER} ORDER BY published_at DESC, id DESC, scope DESC LIMIT $5 OFFSET $6"
     );
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(organization)
         .bind(platform_manager)
         .bind(organization_manager)
+        .bind(q)
         .bind(i64::from(page.size))
         .bind(page.offset())
         .fetch_all(&mut **tx)

@@ -65,7 +65,7 @@ fn role_detail_and_members_require_distinct_permissions_and_paths() {
         .iter()
         .map(|p| resolve(&spec, p)["name"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(pagination, ["page", "page_size"]);
+    assert_eq!(pagination, ["page", "page_size", "q", "status"]);
     for (operation, schema) in [(detail, "Role"), (members, "MemberPage")] {
         let response = resolve(&spec, &operation["get"]["responses"]["200"]);
         assert_eq!(

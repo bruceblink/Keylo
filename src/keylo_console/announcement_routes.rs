@@ -6,7 +6,7 @@ use super::{
     announcement_write::{self, AnnouncementChange, AnnouncementMutation},
     business_request,
     business_write::{self, BusinessScope},
-    organization_pagination::Page,
+    directory_query::{DirectoryQuery, ANNOUNCEMENT_STATUSES},
     routes::{self, RequestId},
 };
 use crate::state::AppState;
@@ -45,11 +45,11 @@ async fn list(
             Ok(a) => a,
             Err(r) => return *r,
         };
-    let page = match Page::parse(query.as_deref()) {
-        Ok(p) => p,
+    let query = match DirectoryQuery::parse(query.as_deref(), ANNOUNCEMENT_STATUSES) {
+        Ok(query) => query,
         Err(e) => return routes::invalid(id, Some(e)),
     };
-    match announcement_store::management_list(&mut access.tx, scope, page).await {
+    match announcement_store::management_list(&mut access.tx, scope, &query).await {
         Ok(result) => Json(result).into_response(),
         Err(_) => routes::unavailable(id),
     }
@@ -166,8 +166,8 @@ async fn published(
         Ok(a) => a,
         Err(r) => return *r,
     };
-    let page = match Page::parse(query.as_deref()) {
-        Ok(p) => p,
+    let query = match DirectoryQuery::parse(query.as_deref(), &[]) {
+        Ok(query) => query,
         Err(e) => return routes::invalid(id, Some(e)),
     };
     let (platform_manager, organization_manager) =
@@ -180,7 +180,7 @@ async fn published(
         scope.organization_id(),
         platform_manager,
         organization_manager,
-        page,
+        &query,
     )
     .await
     {

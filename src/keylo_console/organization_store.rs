@@ -1,7 +1,8 @@
 //! Organization reads share one authenticated, tenant-scoped transaction.
 
 use super::{
-    organization_pagination::{Page, PageResult},
+    directory_query::DirectoryQuery,
+    organization_pagination::PageResult,
     organization_policy::{
         assignment_view, role_view, AssignmentView, RolePolicy, RoleRecord, RoleView,
     },
@@ -80,6 +81,51 @@ pub(super) const MEMBERS_FROM: &str = "FROM organization_memberships m
 const ACTIVE_MEMBER: &str = "m.status = 'active' AND p.active AND a.active
     AND (a.user_class = 'internal_employee' OR (a.user_class = 'external_customer' AND o.kind = 'customer'))";
 
+// 使用列表显示的成员状态，并限定直接角色绑定。查询词只匹配用户名。
+fn member_filter() -> String {
+    format!(
+        "AND ($2::text IS NULL OR strpos(lower(a.username), lower($2)) > 0)
+        AND ($3::text IS NULL OR (CASE WHEN {ACTIVE_MEMBER} THEN 'active' ELSE 'disabled' END) = $3)
+        AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM organization_role_bindings b
+             WHERE b.organization_id = $1 AND b.principal_id = p.id
+               AND b.role_id = $4 AND b.scope = 'organization'))"
+    )
+}
+
+pub(super) async fn member_list(
+    tx: &mut Transaction<'_, Postgres>,
+    organization: &str,
+    role: Option<&str>,
+    query: &DirectoryQuery,
+) -> Result<PageResult<MemberView>> {
+    let filter = member_filter();
+    let count = format!("SELECT COUNT(*) {MEMBERS_FROM} {filter}");
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
+        .bind(organization)
+        .bind(query.q.as_deref())
+        .bind(query.status)
+        .bind(role)
+        .fetch_one(&mut **tx)
+        .await?;
+    let sql = format!(
+        "SELECT {} {MEMBERS_FROM} {filter} ORDER BY p.id LIMIT $5 OFFSET $6",
+        member_fields()
+    );
+    let items = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(organization)
+        .bind(query.q.as_deref())
+        .bind(query.status)
+        .bind(role)
+        .bind(i64::from(query.page.size))
+        .bind(query.page.offset())
+        .fetch_all(&mut **tx)
+        .await?;
+    Ok(PageResult {
+        items,
+        pagination: query.page.pagination(total as u64),
+    })
+}
+
 /// Keep list and detail projections identical; never select the account record.
 pub(super) fn member_fields() -> String {
     format!("p.id, a.id AS user_id, a.username AS name, CASE WHEN {ACTIVE_MEMBER} THEN 'active' ELSE 'disabled' END AS status")
@@ -124,28 +170,6 @@ pub(super) const VISIBLE_ROLES_FROM: &str = "FROM roles r WHERE r.scope = 'organ
                       WHERE b.organization_id = $1 AND b.role_id = r.id))))";
 
 impl OrganizationAccess<'_> {
-    pub async fn members(&mut self, page: Page) -> Result<PageResult<MemberView>> {
-        let count_query = format!("SELECT COUNT(*) {MEMBERS_FROM}");
-        let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count_query))
-            .bind(&self.organization)
-            .fetch_one(&mut *self.tx)
-            .await?;
-        let query = format!(
-            "SELECT {} {MEMBERS_FROM} ORDER BY p.id LIMIT $3 OFFSET $2",
-            member_fields()
-        );
-        let items = sqlx::query_as(sqlx::AssertSqlSafe(query))
-            .bind(&self.organization)
-            .bind(page.offset())
-            .bind(i64::from(page.size))
-            .fetch_all(&mut *self.tx)
-            .await?;
-        Ok(PageResult {
-            items,
-            pagination: page.pagination(total as u64),
-        })
-    }
-
     pub async fn member(&mut self, member: &str) -> Result<Option<MemberView>> {
         let query = format!("SELECT {} {MEMBERS_FROM} AND p.id = $2", member_fields());
         Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
@@ -155,20 +179,34 @@ impl OrganizationAccess<'_> {
             .await?)
     }
 
-    pub async fn roles(&mut self, page: Page) -> Result<PageResult<RoleView>> {
-        let count_query = format!("SELECT COUNT(*) {VISIBLE_ROLES_FROM}");
+    pub async fn roles(&mut self, query: &DirectoryQuery) -> Result<PageResult<RoleView>> {
+        // 内置角色在界面上有中英文名称，仅对固定系统角色匹配这些名称。
+        let filter = "AND ($2::text IS NULL
+            OR strpos(lower(COALESCE(r.organization_role_name, r.name)), lower($2)) > 0
+            OR (r.system AND r.owner_organization_id IS NULL AND (
+                (r.id = 'keylo-console-org-admin' AND
+                    (strpos('组织管理员', $2) > 0 OR strpos('organization administrator', lower($2)) > 0))
+                OR (r.id = 'keylo-console-org-member' AND
+                    (strpos('普通成员', $2) > 0 OR strpos('standard member', lower($2)) > 0))
+            )))
+                      AND ($3::text IS NULL OR r.organization_role_status = $3)";
+        let count_query = format!("SELECT COUNT(*) {VISIBLE_ROLES_FROM} {filter}");
         let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count_query))
             .bind(&self.organization)
+            .bind(query.q.as_deref())
+            .bind(query.status)
             .fetch_one(&mut *self.tx)
             .await?;
-        let query = format!(
-            "SELECT {ROLE_FIELDS} {VISIBLE_ROLES_FROM}
-            ORDER BY COALESCE(r.organization_role_name, r.name), r.id LIMIT $3 OFFSET $2"
+        let sql = format!(
+            "SELECT {ROLE_FIELDS} {VISIBLE_ROLES_FROM} {filter}
+            ORDER BY COALESCE(r.organization_role_name, r.name), r.id LIMIT $4 OFFSET $5"
         );
-        let records: Vec<RoleRecord> = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        let records: Vec<RoleRecord> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(&self.organization)
-            .bind(page.offset())
-            .bind(i64::from(page.size))
+            .bind(query.q.as_deref())
+            .bind(query.status)
+            .bind(i64::from(query.page.size))
+            .bind(query.page.offset())
             .fetch_all(&mut *self.tx)
             .await?;
         let items = records
@@ -177,7 +215,7 @@ impl OrganizationAccess<'_> {
             .collect();
         Ok(PageResult {
             items,
-            pagination: page.pagination(total as u64),
+            pagination: query.page.pagination(total as u64),
         })
     }
 

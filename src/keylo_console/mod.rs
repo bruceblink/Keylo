@@ -44,6 +44,7 @@ mod dictionary_job_store;
 pub mod dictionary_job_worker;
 mod dictionary_job_write;
 mod dictionary_routes;
+mod directory_query;
 mod export_csv;
 mod file_delete;
 mod file_input;

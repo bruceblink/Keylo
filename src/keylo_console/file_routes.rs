@@ -3,11 +3,11 @@
 use super::{
     business_request,
     business_write::{self, BusinessReadAccess, BusinessScope},
+    directory_query::DirectoryQuery,
     file_delete,
     file_input::FileInput,
     file_store,
     file_write::{self, FileCreate},
-    organization_pagination::Page,
     routes::{self, RequestId},
 };
 use crate::state::AppState;
@@ -53,11 +53,11 @@ pub(super) async fn list(
         Ok(access) => access,
         Err(response) => return *response,
     };
-    let page = match Page::parse(query.as_deref()) {
-        Ok(page) => page,
+    let query = match DirectoryQuery::parse(query.as_deref(), &[]) {
+        Ok(query) => query,
         Err(field) => return routes::invalid(&id, Some(field)),
     };
-    match file_store::list(&mut access.tx, &organization, page).await {
+    match file_store::list(&mut access.tx, &organization, &query).await {
         Ok(files) => Json(files).into_response(),
         Err(_) => routes::unavailable(&id),
     }

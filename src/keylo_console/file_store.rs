@@ -1,8 +1,9 @@
 //! Store organization file metadata and content in the authorized transaction.
 
 use super::{
+    directory_query::DirectoryQuery,
     file_input::{FileInput, FileMetadata},
-    organization_pagination::{Page, PageResult},
+    organization_pagination::PageResult,
 };
 use anyhow::Result;
 use sha2::{Digest, Sha256};
@@ -71,26 +72,29 @@ pub(super) async fn delete(
 pub(super) async fn list(
     tx: &mut Transaction<'_, Postgres>,
     organization: &str,
-    page: Page,
+    query: &DirectoryQuery,
 ) -> Result<PageResult<FileMetadata>> {
-    let query = format!(
+    let filter = "AND ($2::text IS NULL OR strpos(lower(name), lower($2)) > 0)";
+    let sql = format!(
         "SELECT {METADATA} FROM console_files WHERE {SCOPE}
-         ORDER BY console_files.created_at DESC, id DESC LIMIT $2 OFFSET $3"
+         {filter} ORDER BY console_files.created_at DESC, id DESC LIMIT $3 OFFSET $4"
     );
-    let items = sqlx::query_as(sqlx::AssertSqlSafe(query))
+    let items = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(organization)
-        .bind(i64::from(page.size))
-        .bind(page.offset())
+        .bind(query.q.as_deref())
+        .bind(i64::from(query.page.size))
+        .bind(query.page.offset())
         .fetch_all(&mut **tx)
         .await?;
-    let count_query = format!("SELECT count(*) FROM console_files WHERE {SCOPE}");
+    let count_query = format!("SELECT count(*) FROM console_files WHERE {SCOPE} {filter}");
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count_query))
         .bind(organization)
+        .bind(query.q.as_deref())
         .fetch_one(&mut **tx)
         .await?;
     Ok(PageResult {
         items,
-        pagination: page.pagination(total as u64),
+        pagination: query.page.pagination(total as u64),
     })
 }
 

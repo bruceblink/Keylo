@@ -2,7 +2,7 @@
 
 use super::{
     browser,
-    organization_pagination::Page,
+    directory_query::{DirectoryQuery, MEMBER_STATUSES, ROLE_STATUSES},
     organization_store::{self, AccessError, OrganizationAccess},
     routes::{self, RequestId},
     session_routes,
@@ -93,11 +93,13 @@ pub(super) async fn members(
         Ok(access) => access,
         Err(response) => return *response,
     };
-    let page = match Page::parse(query.as_deref()) {
-        Ok(page) => page,
+    let query = match DirectoryQuery::parse(query.as_deref(), MEMBER_STATUSES) {
+        Ok(query) => query,
         Err(field) => return routes::invalid(&id, Some(field)),
     };
-    match access.members(page).await {
+    match super::organization_store::member_list(&mut access.tx, &access.organization, None, &query)
+        .await
+    {
         Ok(result) => Json(result).into_response(),
         Err(_) => database_failure(&id),
     }
@@ -158,11 +160,11 @@ pub(super) async fn roles(
         Ok(access) => access,
         Err(response) => return *response,
     };
-    let page = match Page::parse(query.as_deref()) {
-        Ok(page) => page,
+    let query = match DirectoryQuery::parse(query.as_deref(), ROLE_STATUSES) {
+        Ok(query) => query,
         Err(field) => return routes::invalid(&id, Some(field)),
     };
-    match access.roles(page).await {
+    match access.roles(&query).await {
         Ok(result) => Json(result).into_response(),
         Err(_) => database_failure(&id),
     }

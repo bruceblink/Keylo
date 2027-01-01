@@ -3,7 +3,8 @@
 use super::{
     business_request,
     business_write::{self, BusinessScope},
-    organization_pagination::{Page, PageResult},
+    directory_query::DirectoryQuery,
+    organization_pagination::PageResult,
     parameter_input::{OrganizationParameterUpdate, ParameterKey, PlatformParameterUpdate},
     parameter_store::{self, ParameterLock},
     parameter_write::{self, ParameterChange},
@@ -50,29 +51,32 @@ async fn list(
             Ok(access) => access,
             Err(response) => return *response,
         };
-    let page = match Page::parse(query.as_deref()) {
-        Ok(page) => page,
+    let query = match DirectoryQuery::parse(query.as_deref(), &[]) {
+        Ok(query) => query,
         Err(field) => return routes::invalid(id, Some(field)),
     };
-    let values = match scope {
-        BusinessScope::Platform => parameter_store::catalog(&mut access.tx, scope)
-            .await
-            .map(|rows| rows.iter().map(|row| row.view()).collect()),
-        BusinessScope::Organization(org) => {
-            parameter_store::effective_values(&mut access.tx, org).await
-        }
-    };
+    // 固定目录仅有三条；先核验完整目录，再筛选键名和分页。
+    let values = parameter_store::catalog(&mut access.tx, scope).await;
     match values {
         Ok(values) => {
+            let q = query.q.as_ref().map(|value| value.to_lowercase());
+            let values: Vec<_> = values
+                .into_iter()
+                .filter(|row| {
+                    q.as_ref()
+                        .is_none_or(|q| row.key.name().to_lowercase().contains(q))
+                })
+                .map(|row| row.view())
+                .collect();
             let total = values.len() as u64;
             let items = values
                 .into_iter()
-                .skip(page.offset() as usize)
-                .take(page.size as usize)
+                .skip(query.page.offset() as usize)
+                .take(query.page.size as usize)
                 .collect();
             Json(PageResult {
                 items,
-                pagination: page.pagination(total),
+                pagination: query.page.pagination(total),
             })
             .into_response()
         }

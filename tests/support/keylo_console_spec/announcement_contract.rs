@@ -192,7 +192,7 @@ fn published_announcement_lists_are_scoped_and_do_not_return_management_fields()
             .iter()
             .map(|param| resolve(&spec, param)["name"].as_str().unwrap())
             .collect();
-        assert_eq!(query, ["page", "page_size"]);
+        assert_eq!(query, ["page", "page_size", "q"]);
         let response = resolve(&spec, &op["responses"]["200"]);
         assert_eq!(
             response["content"]["application/json"]["schema"]["$ref"],
