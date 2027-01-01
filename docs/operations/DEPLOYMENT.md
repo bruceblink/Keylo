@@ -1,12 +1,12 @@
 # Keylo 部署手册
 
-本手册适用于计划发布的 Keylo v3.0.3，配对 Console v1.0.2。正式资产以各自发行页为准。
+本手册包含 Keylo v3.0.3 和 Console v1.0.2 的发布基线。正式资产以各自发行页为准。
 已发布的 Keylo [v3.0.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.2)
 配对 Console [v1.0.1](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.1)。
 部署该版本时使用 [v3.0.2 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.2/docs/operations/DEPLOYMENT.md)
-及同一标签的脚本，并按发行清单核验镜像签名和摘要。当前源码使用 OpenAPI 1.21.0，
-共 142 项操作。SHA-256 为
-`4a84df7fc154d5fc393978b2a59bee154c6c9781961ee9ded84ed014a39c10c7`。
+及同一标签的脚本，并按发行清单核验镜像签名和摘要。当前源码使用 OpenAPI 1.22.0，
+共 145 项操作。SHA-256 为
+`91827e4c37a438eddefd810694097e1c5c2186333252fc78177b31855c443611`。
 配对 Console 的接口和验收须单独核对。主线 Keylo 为 AGPL，v3.0.2 已发布版本保持 MIT。
 从 2.x 等旧版本进入 PostgreSQL-only 的 3.0 时须全新安装。旧版本恢复使用对应标签的手册和备份。
 已运行的 3.0.2 使用本节的同系列升级流程，保留数据库、管理员及 TOTP。

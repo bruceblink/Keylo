@@ -1,12 +1,15 @@
 //! Browser sessions use native accounts and current organization memberships.
 
-use super::browser::{random_token, token_digest, BrowserState};
+use super::browser::{random_token, token_digest};
 use super::organization_policy::{PLATFORM_PERMISSIONS, PRODUCT_PERMISSIONS};
 use crate::db;
 use anyhow::Result;
 use serde::Serialize;
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
+
+#[path = "session_lifetime.rs"]
+pub(in crate::keylo_console) mod lifetime;
 
 #[cfg(test)]
 #[path = "sessions_factor_tests.rs"]
@@ -137,7 +140,10 @@ impl SessionUser {
 }
 
 #[derive(Serialize)]
-pub struct SessionView {
+pub(super) struct SessionView {
+    pub session_id: String,
+    pub lifetime: lifetime::SessionLifetime,
+    pub is_platform_admin: bool,
     pub user: SessionUser,
     pub organizations: Vec<NamedResource>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -158,18 +164,26 @@ pub struct LiveSession {
     pub browser_auth_version: i64,
     pub mfa_verified: bool,
     pub expires_at: i64,
+    pub idle_expires_at: i64,
+    pub idle_timeout_seconds: i64,
+    pub server_time: i64,
+    pub login_session_id: String,
 }
 
 const LIVE_QUERY: &str =
     "SELECT s.id, s.user_id, p.id AS principal_id, a.username, a.console_display_name,
     s.organization_id, s.tenant_id, s.browser_auth_version, s.mfa_verified,
-    EXTRACT(EPOCH FROM s.expires_at)::bigint AS expires_at
+    FLOOR(EXTRACT(EPOCH FROM s.expires_at))::bigint AS expires_at,
+    FLOOR(EXTRACT(EPOCH FROM s.idle_expires_at))::bigint AS idle_expires_at,
+    FLOOR(EXTRACT(EPOCH FROM clock_timestamp()))::bigint AS server_time,
+    s.idle_timeout_seconds, s.login_session_id
     FROM console_browser_sessions s JOIN users a ON a.id = s.user_id
     JOIN principals p ON p.ref_id = a.id AND p.principal_type = 'user'
     LEFT JOIN organizations o ON o.id = s.organization_id AND o.tenant_id = s.tenant_id
     LEFT JOIN tenants t ON t.id = s.tenant_id
     LEFT JOIN organization_memberships m ON m.organization_id = o.id AND m.principal_id = p.id
-    WHERE s.token_hash = $1 AND s.expires_at > NOW() AND a.active AND p.active
+    WHERE s.token_hash = $1 AND s.expires_at > clock_timestamp()
+      AND s.idle_expires_at > clock_timestamp() AND a.active AND p.active
       AND NOT a.password_change_required AND a.browser_auth_version = s.browser_auth_version
       AND (s.organization_id IS NULL OR (o.status = 'active' AND t.status = 'active'
            AND m.status = 'active' AND (a.user_class = 'internal_employee'
@@ -186,10 +200,24 @@ pub(super) async fn lookup_session(
     } else {
         LIVE_QUERY.to_owned()
     };
-    Ok(sqlx::query_as(sqlx::AssertSqlSafe(query))
+    let session: Option<LiveSession> = sqlx::query_as(sqlx::AssertSqlSafe(query))
         .bind(token_digest(token))
         .fetch_optional(&mut **tx)
-        .await?)
+        .await?;
+    if let Some(session) = session.as_ref().filter(|_| lock) {
+        // 等待行锁期间可能跨过截止时间，取得锁后重新检查。
+        let live: bool = sqlx::query_scalar(
+            "SELECT idle_expires_at > clock_timestamp()
+            AND expires_at > clock_timestamp() FROM console_browser_sessions WHERE id = $1",
+        )
+        .bind(&session.id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if !live {
+            return Ok(None);
+        }
+    }
+    Ok(session)
 }
 
 /// Used by bootstrap to preserve a valid browser session.
@@ -224,14 +252,17 @@ pub(super) async fn memberships(
 }
 
 /// Recompute organization permissions for every response under a verified tenant scope.
-pub(super) async fn view(
+async fn view(
     tx: &mut Transaction<'_, Postgres>,
     user: SessionUser,
     principal: &str,
     selected: Option<&str>,
     memberships: Vec<Membership>,
     organization_management: bool,
+    timing: &lifetime::SessionTiming,
 ) -> Result<SessionView> {
+    let factors = factor_policies(tx, std::slice::from_ref(&user.id)).await?;
+    let is_platform_admin = factors.first().is_some_and(|factor| factor.admin);
     let organizations = memberships
         .into_iter()
         .map(|m| NamedResource {
@@ -251,6 +282,9 @@ pub(super) async fn view(
         Vec::new()
     };
     Ok(SessionView {
+        session_id: timing.login_session_id.clone(),
+        lifetime: timing.lifetime,
+        is_platform_admin,
         user,
         organizations,
         active_organization_id: selected.map(str::to_owned),
@@ -318,7 +352,7 @@ pub(super) async fn organization_permissions(
 pub(super) struct IssuedSession {
     pub token: String,
     pub expires_at: i64,
-    pub view: SessionView,
+    pub view: Box<SessionView>,
 }
 
 /// Bound cleanup to one user's expired rows on writes; active rows are untouched.
@@ -351,18 +385,19 @@ pub(super) async fn cleanup(tx: &mut Transaction<'_, Postgres>, user_id: &str) -
 }
 
 /// Insert a new token digest; rotation calls this before revoking the old session in the same transaction.
-pub(super) async fn insert_session(
+async fn insert_session(
     tx: &mut Transaction<'_, Postgres>,
     account: &Account,
     selected: Option<&Membership>,
-    expires_at: i64,
+    timing: &lifetime::SessionTiming,
     mfa_verified: bool,
 ) -> Result<String> {
     let token = random_token();
     sqlx::query(
         "INSERT INTO console_browser_sessions
-        (id, token_hash, user_id, browser_auth_version, organization_id, tenant_id, expires_at, mfa_verified)
-        VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7), $8)",
+        (id, token_hash, user_id, browser_auth_version, organization_id, tenant_id, expires_at, mfa_verified,
+         idle_expires_at, idle_timeout_seconds, login_session_id)
+        VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7), $8, to_timestamp($9), $10, $11)",
     )
     .bind(Uuid::new_v4().to_string())
     .bind(token_digest(&token))
@@ -370,8 +405,11 @@ pub(super) async fn insert_session(
     .bind(account.browser_auth_version)
     .bind(selected.map(|m| &m.id))
     .bind(selected.map(|m| &m.tenant_id))
-    .bind(expires_at)
+    .bind(timing.lifetime.absolute_expires_at)
     .bind(mfa_verified)
+    .bind(timing.lifetime.idle_expires_at)
+    .bind(timing.idle_timeout_seconds)
+    .bind(&timing.login_session_id)
     .execute(&mut **tx)
     .await?;
     Ok(token)
@@ -394,11 +432,20 @@ pub(super) async fn create_session(
     }
     let memberships = memberships(tx, &account.principal_id).await?;
     let selected = (memberships.len() == 1).then(|| &memberships[0]);
-    let expires_at: i64 = sqlx::query_scalar("SELECT EXTRACT(EPOCH FROM NOW())::bigint + $1")
-        .bind(BrowserState::SESSION_TTL_SECONDS)
-        .fetch_one(&mut **tx)
-        .await?;
-    let token = insert_session(tx, account, selected, expires_at, mfa_verified).await?;
+    let (_, _, platform_admin) = factor_policy(tx, account).await?;
+    let admin = platform_admin || lifetime::organization_admin(tx, &account.principal_id).await?;
+    let policy = lifetime::read_policy(tx).await?;
+    let now: i64 =
+        sqlx::query_scalar("SELECT FLOOR(EXTRACT(EPOCH FROM clock_timestamp()))::bigint")
+            .fetch_one(&mut **tx)
+            .await?;
+    let (lifetime, idle_timeout_seconds) = policy.issue(now, admin);
+    let timing = lifetime::SessionTiming {
+        login_session_id: Uuid::new_v4().to_string(),
+        lifetime,
+        idle_timeout_seconds,
+    };
+    let token = insert_session(tx, account, selected, &timing, mfa_verified).await?;
     let selected_id = selected.map(|m| m.id.clone());
     let view = view(
         tx,
@@ -411,12 +458,13 @@ pub(super) async fn create_session(
         selected_id.as_deref(),
         memberships,
         organization_management,
+        &timing,
     )
     .await?;
     Ok(IssuedSession {
         token,
-        expires_at,
-        view,
+        expires_at: lifetime.absolute_expires_at,
+        view: Box::new(view),
     })
 }
 
@@ -442,6 +490,7 @@ pub(super) async fn read(
         session.organization_id.as_deref(),
         memberships,
         organization_management,
+        &session.timing(),
     )
     .await?;
     tx.commit().await?;
@@ -477,7 +526,7 @@ pub(super) async fn select(
         &mut tx,
         &account,
         Some(selected),
-        session.expires_at,
+        &session.timing(),
         session.mfa_verified,
     )
     .await?;
@@ -497,13 +546,14 @@ pub(super) async fn select(
         Some(organization),
         memberships,
         organization_management,
+        &session.timing(),
     )
     .await?;
     tx.commit().await?;
     Ok(Selection::Issued(IssuedSession {
         token: new_token,
         expires_at: session.expires_at,
-        view,
+        view: Box::new(view),
     }))
 }
 

@@ -45,6 +45,8 @@ fn session_separates_platform_and_organization_permissions() {
     for name in ["Session", "SelectedSession"] {
         let schema = &spec["components"]["schemas"][name];
         let session = json!({
+            "session_id":"00000000-0000-4000-8000-000000000001", "is_platform_admin":true,
+            "lifetime":{"server_time":1000,"idle_expires_at":1900,"absolute_expires_at":29800},
             "user":{"id":"user-1","name":"admin"}, "organizations":[],
             "active_organization_id":"org-1", "permissions":["organization.dictionaries.read"],
             "platform_permissions":["platform.dictionaries.read"], "csrf_token":"token"

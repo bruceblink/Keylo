@@ -20,6 +20,24 @@ pub(super) const ACCESS_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::SessionRead,
     },
     ProductRoute {
+        id: "recordSessionActivity",
+        path: "/api/v1/session/activity",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::SessionActivity,
+    },
+    ProductRoute {
+        id: "getPlatformSessionPolicy",
+        path: "/api/v1/platform/session-policy",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::SessionPolicyGet,
+    },
+    ProductRoute {
+        id: "replacePlatformSessionPolicy",
+        path: "/api/v1/platform/session-policy",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::SessionPolicyReplace,
+    },
+    ProductRoute {
         id: "getMyProfile",
         path: "/api/v1/account/profile",
         method: ProductMethod::Get,

@@ -2,6 +2,63 @@ use super::{matches_schema, resolve, specification};
 use serde_json::json;
 
 #[test]
+fn session_policy_and_activity_contracts() {
+    let spec = specification();
+    let policy = &spec["paths"]["/platform/session-policy"];
+    assert_eq!(
+        policy["get"]["x-required-permission"],
+        "platform.parameters.read"
+    );
+    assert_eq!(
+        policy["put"]["x-required-permission"],
+        "platform.parameters.write"
+    );
+    assert_eq!(policy["get"]["x-platform-admin-required"], true);
+    assert_eq!(policy["put"]["x-platform-admin-required"], true);
+    let headers: Vec<_> = policy["put"]["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| resolve(&spec, p))
+        .collect();
+    for name in ["Origin", "If-Match", "Idempotency-Key", "X-Step-Up-Proof"] {
+        assert!(headers.iter().any(|p| p["name"] == name));
+    }
+    for status in [
+        "400", "401", "403", "409", "410", "412", "428", "429", "503",
+    ] {
+        assert!(policy["put"]["responses"].get(status).is_some(), "{status}");
+    }
+    let update = &spec["components"]["schemas"]["SessionPolicyUpdate"];
+    let valid = json!({"admin_idle_minutes":15,"admin_absolute_minutes":480,
+        "user_idle_minutes":30,"user_absolute_minutes":1440});
+    assert!(matches_schema(&spec, update, &valid));
+    for (field, value) in [
+        ("admin_idle_minutes", json!(4)),
+        ("user_idle_minutes", json!(121)),
+        ("admin_absolute_minutes", json!(14)),
+        ("user_absolute_minutes", json!(1441)),
+    ] {
+        let mut invalid = valid.clone();
+        invalid[field] = value;
+        assert!(!matches_schema(&spec, update, &invalid));
+    }
+    let activity = &spec["paths"]["/session/activity"]["post"];
+    assert_eq!(activity["operationId"], "recordSessionActivity");
+    assert!(activity["responses"].get("401").is_some());
+    assert!(matches_schema(
+        &spec,
+        &spec["components"]["schemas"]["SessionActivityRequest"],
+        &json!({})
+    ));
+    assert!(!matches_schema(
+        &spec,
+        &spec["components"]["schemas"]["SessionActivityRequest"],
+        &json!({"extra":1})
+    ));
+}
+
+#[test]
 fn session_writes_require_origin_and_bound_browser_state() {
     let spec = specification();
     for (path, method) in [

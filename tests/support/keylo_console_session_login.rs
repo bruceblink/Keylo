@@ -212,7 +212,7 @@ pub(crate) async fn check_account_invalidation(fixture: &SessionFixture) -> Resu
     )?;
     let browser = sign_in(fixture, &replacement).await?;
     let digest = keylo::keylo_console::browser::token_digest(&browser.token(&fixture.config)?);
-    let expired = sqlx::query("UPDATE console_browser_sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE token_hash = $1")
+    let expired = sqlx::query("UPDATE console_browser_sessions SET expires_at = NOW() - INTERVAL '1 second', idle_expires_at = NOW() - INTERVAL '1 second' WHERE token_hash = $1")
         .bind(digest).execute(&fixture.admin).await?.rows_affected();
     ensure!(expired == 1, "could not expire the current test session");
     expect(

@@ -43,8 +43,8 @@ docker compose -f compose.quick.yml up -d --build
 已有本地候选镜像时，设置 `KEYLO_IMAGE` 和 `KEYLO_CONSOLE_IMAGE`，然后执行
 `docker compose -f compose.quick.yml up -d --no-build`。两个镜像须与当前源码配对。
 
-- 本次计划发布 Keylo v3.0.3，配对 Console v1.0.2。发布状态和资产以各自发行页为准。
-  当前源码的 [OpenAPI](docs/design/keylo.openapi.json) 为 1.21.0，共 142 项操作。
+- Keylo v3.0.3 配对 Console v1.0.2。发布状态和资产以各自发行页为准。
+  当前源码的 [OpenAPI](docs/design/keylo.openapi.json) 为 1.22.0，共 145 项操作。
   已有 3.0.2 数据库须先按[部署手册](docs/operations/DEPLOYMENT.md)执行迁移，保留管理员和 TOTP。
 - 已发布的 [Keylo v3.0.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.2)
   （`5c36b463`）配对 [Console v1.0.1](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.1)
@@ -53,7 +53,7 @@ docker compose -f compose.quick.yml up -d --build
   [校验和](https://github.com/bruceblink/Keylo/releases/download/v3.0.2/SHA256SUMS)和签名清单
   位于对应发行页。按[发布规范](docs/operations/RELEASE_POLICY.md)核验镜像签名及来源。
 - 当前源码的 OpenAPI SHA-256 为
-  `4a84df7fc154d5fc393978b2a59bee154c6c9781961ee9ded84ed014a39c10c7`。
+  `91827e4c37a438eddefd810694097e1c5c2186333252fc78177b31855c443611`。
   Console 配对版本见[主线版本说明](https://github.com/bruceblink/keylo-console/blob/main/docs/versions.md)。
   当前源码采用 AGPL，已发布的 v3.0.2 保持 MIT 许可。
 - **容器部署**：Keylo 后端和 Console 分别使用 GHCR 镜像。Console

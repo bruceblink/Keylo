@@ -255,6 +255,7 @@ pub(crate) async fn migration(pool: &PgPool) -> Result<()> {
             include_str!("../../migrations/20270101010000_add_console_platform_ca_creation_audit.sql"),
             include_str!("../../migrations/20270101020000_add_console_platform_workload_creation_audit.sql"),
             include_str!("../../migrations/20270101030000_add_console_platform_identity_source_management.sql"),
+            include_str!("../../migrations/20270101050000_add_console_session_policy_audit.sql"),
         ],
         "certificate.renewal_recover",
         "certificate",

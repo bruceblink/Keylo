@@ -17,7 +17,7 @@ use super::{
     platform_renewal_recovery_routes, platform_trust_domain_routes, platform_trust_domains,
     platform_workload_create_routes, platform_workload_identities, platform_workload_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
-    session_routes, sessions, workbench, workspace_tabs_routes,
+    session_policy_routes, session_routes, sessions, workbench, workspace_tabs_routes,
 };
 use crate::{config::KeyloMode, state::AppState};
 use axum::{
@@ -53,6 +53,9 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
         BrowserBoundary::Bootstrap => on(filter, bootstrap),
         BrowserBoundary::Installation => on(filter, install),
         BrowserBoundary::SessionRead => on(filter, session_routes::read),
+        BrowserBoundary::SessionActivity => on(filter, session_routes::activity),
+        BrowserBoundary::SessionPolicyGet => on(filter, session_policy_routes::get),
+        BrowserBoundary::SessionPolicyReplace => on(filter, session_policy_routes::replace),
         BrowserBoundary::Login => on(filter, session_routes::login),
         BrowserBoundary::Logout => on(filter, session_routes::logout),
         BrowserBoundary::LoginVerification => on(filter, session_routes::verify_login),

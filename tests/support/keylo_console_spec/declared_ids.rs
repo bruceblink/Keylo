@@ -142,4 +142,7 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "createApplicationOidcClient",
     "replaceApplicationOidcClient",
     "rotateApplicationOidcClientSecret",
+    "recordSessionActivity",
+    "getPlatformSessionPolicy",
+    "replacePlatformSessionPolicy",
 ];

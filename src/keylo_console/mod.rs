@@ -134,6 +134,8 @@ pub mod registry;
 mod registry_routes;
 mod routes;
 mod sensitive_write;
+mod session_policy_routes;
+mod session_policy_write;
 mod session_routes;
 pub mod sessions;
 pub mod step_up;

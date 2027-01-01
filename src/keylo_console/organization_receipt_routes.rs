@@ -89,12 +89,14 @@ async fn business_receipt(
     operation_id: &str,
     location: operations::OperationLocation,
 ) -> Response {
-    if !session_routes::organization_management(state) {
+    let policy_permission =
+        location.organization_id.is_none() && location.permission == "platform.parameters.write";
+    if !session_routes::organization_management(state) && !policy_permission {
         return not_found(id);
     }
     let scope = match location.organization_id.as_deref() {
         Some(org) => BusinessScope::Organization(org),
-        None if business_write::enabled(state) => BusinessScope::Platform,
+        None if business_write::enabled(state) || policy_permission => BusinessScope::Platform,
         None => return not_found(id),
     };
     let mut access = match business_write::read_authorize(
@@ -123,6 +125,22 @@ async fn business_receipt(
         Ok(Some(row)) => {
             if row.permission != location.permission {
                 return routes::forbidden(id);
+            }
+            if policy_permission {
+                match session_policy_receipt_allowed(&mut access, row.audit_event_id.as_deref())
+                    .await
+                {
+                    Ok(Some(true)) => {}
+                    Ok(Some(false)) => return routes::forbidden(id),
+                    Ok(None)
+                        if !session_routes::organization_management(state)
+                            || !business_write::enabled(state) =>
+                    {
+                        return not_found(id)
+                    }
+                    Ok(None) => {}
+                    Err(_) => return database_failure(id),
+                }
             }
             if matches!(
                 location.permission.as_str(),
@@ -156,6 +174,32 @@ async fn business_receipt(
         Ok(None) => not_found(id),
         Err(_) => database_failure(id),
     }
+}
+
+/// A session-policy receipt retains the same named administrator and read
+/// permission checks as its original write. Other parameter receipts use
+/// their existing authorization rules.
+async fn session_policy_receipt_allowed(
+    access: &mut business_write::BusinessReadAccess<'_>,
+    audit_id: Option<&str>,
+) -> anyhow::Result<Option<bool>> {
+    let action: Option<String> =
+        sqlx::query_scalar("SELECT action FROM console_platform_audit_events WHERE id = $1")
+            .bind(audit_id)
+            .fetch_optional(&mut *access.tx)
+            .await?;
+    if action.as_deref() != Some("session_policy.replace") {
+        return Ok(None);
+    }
+    let user = access.session.user_id.clone();
+    let admin = super::session_policy_routes::can_manage(&mut access.tx, &user).await?;
+    Ok(Some(
+        admin
+            && access
+                .permissions
+                .iter()
+                .any(|p| p == "platform.parameters.read"),
+    ))
 }
 
 // Check additional permissions required to view the original operation.

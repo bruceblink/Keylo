@@ -278,9 +278,10 @@ async fn migration_repeat(f: &BusinessFixture) -> Result<()> {
         include_str!("../../migrations/20270101010000_add_console_platform_ca_creation_audit.sql"),
         "console_platform_audit_actions_v15_check",
         MIGRATION,
-        &[include_str!(
-            "../../migrations/20270101030000_add_console_platform_identity_source_management.sql"
-        )],
+        &[
+            include_str!("../../migrations/20270101030000_add_console_platform_identity_source_management.sql"),
+            include_str!("../../migrations/20270101050000_add_console_session_policy_audit.sql"),
+        ],
         "workload_identity.create",
         "workload_identity",
     )

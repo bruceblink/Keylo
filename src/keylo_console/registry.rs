@@ -37,6 +37,9 @@ pub enum BrowserBoundary {
     /// Anonymous cookie, exact origin, CSRF and deployment credential.
     Installation,
     SessionRead,
+    SessionActivity,
+    SessionPolicyGet,
+    SessionPolicyReplace,
     MyProfileGet,
     MyProfileReplace,
     MyWorkspaceTabsGet,

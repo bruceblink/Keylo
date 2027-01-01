@@ -2,6 +2,27 @@
 include!("declared_ids.rs");
 
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
+    (
+        "/session/activity",
+        "post",
+        "recordSessionActivity",
+        "session",
+        "",
+    ),
+    (
+        "/platform/session-policy",
+        "get",
+        "getPlatformSessionPolicy",
+        "platform",
+        "platform.parameters.read",
+    ),
+    (
+        "/platform/session-policy",
+        "put",
+        "replacePlatformSessionPolicy",
+        "platform",
+        "platform.parameters.write",
+    ),
     ("/account/profile", "get", "getMyProfile", "session", ""),
     ("/account/profile", "put", "replaceMyProfile", "session", ""),
     (

@@ -39,6 +39,32 @@ pub(super) struct OrganizationRequest {
     organization_id: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ActivityRequest {}
+
+/// 可选的登录标识用于阻止旧标签页操作另一次登录。
+fn expected_session(headers: &HeaderMap) -> Result<Option<&str>, ()> {
+    let mut values = headers.get_all("x-session-id").iter();
+    let Some(value) = values.next() else {
+        return Ok(None);
+    };
+    let value = value.to_str().map_err(|_| ())?;
+    if values.next().is_some() || value.is_empty() || value.len() > 128 {
+        return Err(());
+    }
+    Ok(Some(value))
+}
+
+fn session_changed(id: &RequestId) -> Response {
+    routes::error(
+        id,
+        StatusCode::CONFLICT,
+        "session_changed",
+        "登录会话已变更，请刷新会话。",
+    )
+}
+
 #[derive(Serialize)]
 struct SessionResponse {
     #[serde(flatten)]
@@ -157,7 +183,7 @@ fn response_with_cookie(
     tracing::info!(request_id = %id.0, user_id = %issued.view.user.id,
         organization_id = ?issued.view.active_organization_id, "Console browser session issued");
     let mut response = Json(SessionResponse {
-        session: issued.view,
+        session: *issued.view,
         csrf_token: browser.csrf,
     })
     .into_response();
@@ -404,13 +430,17 @@ pub(super) async fn logout(
     let Some(pool) = state.db.as_deref() else {
         return routes::unavailable(&id);
     };
-    match sessions::revoke(
+    let Ok(expected) = expected_session(&headers) else {
+        return routes::invalid(&id, None);
+    };
+    match sessions::lifetime::revoke(
         pool,
         browser.session_token().expect("authenticated browser"),
+        expected,
     )
     .await
     {
-        Ok(true) => {
+        Ok(sessions::lifetime::Mutation::Applied(())) => {
             tracing::info!(request_id = %id.0, "Console browser session revoked");
             let mut response = StatusCode::NO_CONTENT.into_response();
             response.headers_mut().insert(
@@ -421,7 +451,47 @@ pub(super) async fn logout(
             );
             response
         }
-        Ok(false) => unauthenticated(&id),
+        Ok(sessions::lifetime::Mutation::InvalidSession) => unauthenticated(&id),
+        Ok(sessions::lifetime::Mutation::SessionChanged) => session_changed(&id),
+        Err(_) => routes::unavailable(&id),
+    }
+}
+
+/// 只有明确的用户活动请求可以延长空闲截止时间。
+pub(super) async fn activity(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    headers: HeaderMap,
+    payload: Result<Json<ActivityRequest>, JsonRejection>,
+) -> Response {
+    if let Some(response) =
+        routes::rate_failure(&state, &id, "console:session:activity", true).await
+    {
+        return response;
+    }
+    let browser = match write_browser(&state, &headers, true) {
+        Ok(browser) => browser,
+        Err(error) => return error.response(&id),
+    };
+    let Ok(Json(_)) = payload else {
+        return routes::invalid(&id, None);
+    };
+    let Ok(expected) = expected_session(&headers) else {
+        return routes::invalid(&id, None);
+    };
+    let Some(pool) = state.db.as_deref() else {
+        return routes::unavailable(&id);
+    };
+    match sessions::lifetime::activity(
+        pool,
+        browser.session_token().expect("authenticated browser"),
+        expected,
+    )
+    .await
+    {
+        Ok(sessions::lifetime::Mutation::Applied(lifetime)) => Json(lifetime).into_response(),
+        Ok(sessions::lifetime::Mutation::InvalidSession) => unauthenticated(&id),
+        Ok(sessions::lifetime::Mutation::SessionChanged) => session_changed(&id),
         Err(_) => routes::unavailable(&id),
     }
 }

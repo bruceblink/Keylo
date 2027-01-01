@@ -10,6 +10,8 @@ const PATH: &str = "/api/v1/platform/identity-sources";
 const MIGRATION: &str = include_str!(
     "../../migrations/20270101030000_add_console_platform_identity_source_management.sql"
 );
+const POLICY_AUDIT_MIGRATION: &str =
+    include_str!("../../migrations/20270101050000_add_console_session_policy_audit.sql");
 const SECRET: &str = "synthetic-create-credential";
 const ROTATED: &str = "synthetic-rotated-credential";
 
@@ -459,8 +461,39 @@ async fn check_storage(f: &BusinessFixture, id: &str, operations: [&str; 2]) -> 
     sqlx::query("ROLLBACK TO SAVEPOINT source_guard")
         .execute(&mut *tx)
         .await?;
-    sqlx::raw_sql(MIGRATION).execute(&mut *tx).await?;
-    sqlx::raw_sql(MIGRATION).execute(&mut *tx).await?;
+    // The superseded migration must reject the newer constraint. A savepoint
+    // preserves the surrounding storage checks after the expected error.
+    sqlx::query("SAVEPOINT old_source_migration")
+        .execute(&mut *tx)
+        .await?;
+    let error = sqlx::raw_sql(MIGRATION)
+        .execute(&mut *tx)
+        .await
+        .expect_err("older audit migration accepted the latest constraint");
+    ensure!(
+        error
+            .to_string()
+            .contains("platform audit constraint has an incompatible definition"),
+        "unexpected migration error: {error}"
+    );
+    sqlx::query("ROLLBACK TO SAVEPOINT old_source_migration")
+        .execute(&mut *tx)
+        .await?;
+    let definition = "SELECT pg_get_expr(conbin, conrelid) FROM pg_constraint
+        WHERE conrelid = 'public.console_platform_audit_events'::regclass
+          AND conname = 'console_platform_audit_actions_check' AND convalidated";
+    let before: String = sqlx::query_scalar(definition).fetch_one(&mut *tx).await?;
+    sqlx::raw_sql(POLICY_AUDIT_MIGRATION)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(POLICY_AUDIT_MIGRATION)
+        .execute(&mut *tx)
+        .await?;
+    let after: String = sqlx::query_scalar(definition).fetch_one(&mut *tx).await?;
+    ensure!(
+        before == after,
+        "current audit migration changed its constraint"
+    );
     tx.rollback().await?;
     Ok(())
 }

@@ -189,7 +189,35 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 | `POST /session/step-up` | 提交写入失败响应中的 `verification_id` 和验证码。后端核验主体与原请求绑定，返回短时一次性证明。 |
 | `DELETE /session` | 后端撤销当前会话及其复验证明并清除 Cookie。前端清除用户、组织、权限和业务缓存，返回登录页。 |
 
-读取请求可以不带 `Origin`。提供时必须与允许列表中的一项完全相同。写请求必须带一个允许的 `Origin` 和一个匹配 Cookie 状态的 `X-CSRF-Token`。后端拒绝跨站请求。会话 Cookie 使用与入口相同的名称和安全属性。登录会话固定有效 8 小时。浏览器须保存响应中的新 Cookie，并使用新返回的防伪令牌。
+读取请求可以不带 `Origin`。提供时必须与允许列表中的一项完全相同。写请求必须带一个允许的 `Origin` 和一个匹配 Cookie 状态的 `X-CSRF-Token`。后端拒绝跨站请求。会话 Cookie 使用与入口相同的名称和安全属性。浏览器须保存响应中的新 Cookie，并使用新返回的防伪令牌。
+
+登录、登录验证、会话读取和组织切换返回 `session_id`、`lifetime` 和 `is_platform_admin`。
+`session_id` 是非凭据标识，组织切换时保持不变。`lifetime` 包含 `server_time`、
+`idle_expires_at` 和 `absolute_expires_at`，单位均为 Unix 秒。
+`is_platform_admin` 表示具名平台管理员身份，具体操作仍须检查当前权限。
+具名平台管理员和拥有有效组织系统管理员角色的用户使用管理员时限。
+组织管理员身份不会授予平台策略读取或修改权限。
+`POST /session/activity` 接受空 JSON 对象，返回更新后的 `lifetime` 对象。
+管理台只在明确的用户活动时调用此接口。空闲期限不能超过绝对期限。
+活动和退出可携带 `X-Session-ID`。标识与 Cookie 对应的登录不一致时返回 409
+`session_changed`，退出接口保留新 Cookie。过期会话返回 401。
+
+### 平台会话策略
+
+`GET /platform/session-policy` 需要 `platform.parameters.read` 和具名平台管理员身份。
+响应为 `admin_idle_minutes`、`admin_absolute_minutes`、`user_idle_minutes`、
+`user_absolute_minutes`、`version` 五个整数字段，并返回强 `ETag`。
+默认管理员空闲 15 分钟、绝对 480 分钟。普通用户空闲 30 分钟、绝对 1440 分钟。
+
+`PUT /platform/session-policy` 还需要 `platform.parameters.write`。正文仅包含前四字段。
+空闲时间范围为 5–120 分钟，绝对时间范围为 15–1440 分钟。每类账号的空闲时间不得超过绝对时间。
+请求须携带读取时的 `If-Match`、`Idempotency-Key` 和浏览器防伪信息。管理员必须先登记 TOTP。
+首次提交返回 428 `step_up_required` 和 `verification_id`。通过 `POST /session/step-up` 完成验证后，
+使用原正文、原操作 ID、原 ETag 和 `X-Step-Up-Proof` 重试。证明与请求绑定并只能消费一次。
+成功返回 200、更新后的策略和 ETag。相同操作的重试返回原结果。操作 ID 用于不同请求返回 409，
+版本变化返回 412，回执过期返回 410。权限不足或未登记 TOTP 返回 403，依赖不可用返回 503。
+策略、版本、平台审计和操作回执在同一事务保存。通用平台参数接口不提供此策略。
+策略仅对新登录生效。已有会话保留登录时的空闲时长和绝对截止时间，组织切换也保留这些期限。
 
 登录提交 `username` 和 `password`。用户名须非空，最多 255 个 UTF-8 字节，不能含首尾空白或控制字符。密码须非空，最多 72 个 UTF-8 字节。登录不要求已有密码符合新建账号的复杂度规则。
 
