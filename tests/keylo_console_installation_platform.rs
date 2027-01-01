@@ -475,3 +475,43 @@ async fn tenant_admin_binding_requires_exact_membership_and_is_closed_to_runtime
         Ok(())
     }).await
 }
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_markers_and_tenant_memberships_are_mutually_exclusive() -> Result<()> {
+    database::with_database(|admin, _| async move {
+        let mut tx = admin.begin().await?;
+        keylo::db::set_global_scope(&mut tx).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(
+            "INSERT INTO tenants (id,slug,name) VALUES ('ta','ta','A');
+             INSERT INTO users (id,username,email,user_class)
+             SELECT id,id,id || '@example.test','external_customer' FROM (VALUES ('one'),('two'),('three')) AS u(id);
+             INSERT INTO principals (id,principal_type,subject,ref_id,display_name)
+             SELECT 'p-' || id,'user','user:' || id,id,id FROM users WHERE id IN ('one','two','three');
+             INSERT INTO tenant_memberships (tenant_id,principal_id) VALUES ('ta','p-one');
+             INSERT INTO platform_account_markers (user_id) VALUES ('two');"
+        )).execute(&mut *tx).await?;
+        tx.commit().await?;
+        for statement in [
+            "INSERT INTO platform_account_markers (user_id) VALUES ('one')",
+            "INSERT INTO tenant_memberships (tenant_id,principal_id) VALUES ('ta','p-two')",
+        ] {
+            let err = sqlx::query(sqlx::AssertSqlSafe(statement)).execute(&admin).await
+                .expect_err("an account cannot belong to both scopes");
+            ensure!(err.as_database_error().and_then(|e| e.code()).as_deref() == Some("23514"));
+        }
+        let (platform, customer) = tokio::join!(
+            sqlx::query("INSERT INTO platform_account_markers (user_id) VALUES ('three')").execute(&admin),
+            sqlx::query("INSERT INTO tenant_memberships (tenant_id,principal_id) VALUES ('ta','p-three')").execute(&admin),
+        );
+        let conflict = match (platform, customer) {
+            (Ok(_), Err(err)) | (Err(err), Ok(_)) => err,
+            _ => anyhow::bail!("exactly one concurrent classification must commit"),
+        };
+        ensure!(conflict.as_database_error().and_then(|e| e.code()).as_deref() == Some("23514"));
+        let err = sqlx::query("UPDATE tenant_memberships SET member_user_id='two' WHERE principal_id='p-one'")
+            .execute(&admin).await.expect_err("membership cannot reference a different user");
+        ensure!(err.as_database_error().and_then(|e| e.code()).as_deref() == Some("23503"));
+        Ok(())
+    }).await
+}
