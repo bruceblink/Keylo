@@ -1,13 +1,15 @@
 # Keylo 部署手册
 
-本手册适用于当前开发主线。已发布的 Keylo [v3.0.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.2)
+本手册适用于计划发布的 Keylo v3.0.3，配对 Console v1.0.2。正式资产以各自发行页为准。
+已发布的 Keylo [v3.0.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.2)
 配对 Console [v1.0.1](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.1)。
 部署该版本时使用 [v3.0.2 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.2/docs/operations/DEPLOYMENT.md)
-及同一标签的脚本，并按发行清单核验镜像签名和摘要。当前开发基线为 Keylo `6ba29e25`，
-使用 OpenAPI 1.21.0，共 142 项操作。SHA-256 为
+及同一标签的脚本，并按发行清单核验镜像签名和摘要。当前源码使用 OpenAPI 1.21.0，
+共 142 项操作。SHA-256 为
 `4a84df7fc154d5fc393978b2a59bee154c6c9781961ee9ded84ed014a39c10c7`。
 配对 Console 的接口和验收须单独核对。主线 Keylo 为 AGPL，v3.0.2 已发布版本保持 MIT。
-PostgreSQL-only 的 3.0 版本须全新安装。旧版本恢复使用对应标签的手册和备份。
+从 2.x 等旧版本进入 PostgreSQL-only 的 3.0 时须全新安装。旧版本恢复使用对应标签的手册和备份。
+已运行的 3.0.2 使用本节的同系列升级流程，保留数据库、管理员及 TOTP。
 
 ## Fly.io 部署与发布顺序
 
@@ -16,6 +18,29 @@ PostgreSQL-only 的 3.0 版本须全新安装。旧版本恢复使用对应标�
 为 Fly 应用 `keylo` 分配公开 IPv6 地址。将 `keylo.likanug.top` 的 Cloudflare 代理 AAAA 记录指向该地址。完成 Fly 域名证书签发，设置该主机名的 Cloudflare 回源模式为 Full (strict)。保留 Fly 域名验证所需的 DNS 记录。
 
 在 main 提交的完整 CI 成功后，手动运行 [Fly 部署验收](../../.github/workflows/fly-deploy.yml)。工作流使用 `fly-acceptance` 环境的应用专用 `FLY_API_TOKEN`。限制该环境只允许 main 部署，定期轮换令牌。工作流按提交构建候选镜像，部署后检查 Fly 机器、地址和 Cloudflare 公开入口，并保存验收证据。首次安装尚未完成时，健康检查可通过，readiness 返回 `setup_incomplete`。管理员须在安装向导中绑定验证器，完成后再核对 readiness 和双因素登录。
+
+### 已安装的 3.0.2 升级
+
+部署前备份 PostgreSQL、迁移账本、JWT、MFA 和数据库连接密钥及部署配置。
+在隔离环境核验恢复能力。确认连接的是原数据库，安装状态为 `ready`，原管理员可用 TOTP 登录。
+不要重新运行安装向导、生成密钥或执行管理员引导。保留原有用户和验证器记录。
+
+使用本次候选二进制及独立迁移身份执行 `keylo migrate`。按下文配置迁移连接，
+设 `RUN_DATABASE_MIGRATIONS=true` 和 `ENABLE_SUPER_ADMIN_BOOTSTRAP=false`。
+迁移身份须有目标 schema 的迁移权限。运行身份须在迁移后获得新增表的所需权限，
+并保持对迁移账本只读。可设置 `DATABASE_RUNTIME_ROLE` 让迁移命令授予这些权限。
+完成后恢复运行身份和 `RUN_DATABASE_MIGRATIONS=false`。Fly 工作流不执行数据库迁移。
+迁移失败时保留原库和账本，检查错误后修复并重试，暂不部署新镜像。
+
+新增安装权限仅在能确认原始安装者且无相应撤权记录时补授。核查平台权限时不要手工重建管理员。
+部署后须确认 `/readyz` 为 200、bootstrap 为 `ready`，并由原管理员完成密码和新 TOTP 登录。
+核对平台敏感操作的权限与审计。仅健康检查或 `setup_required` 不能证明升级成功。
+需要回退时先核对旧程序与已迁移数据库的兼容性。无法兼容时，按已验证的恢复方案同时恢复
+数据库、密钥和原版本配置，评估升级后的写入影响。禁止直接降低迁移版本或重置 TOTP。
+
+原生令牌默认受众为 `keylo`。如显式设置 `JWT_AUDIENCES`，须包含 `keylo`。
+检查原生客户端的受众配置并重新登录。旧 `admin-backend` 用户令牌不能用于要求 `keylo` 的接口。
+机器客户端若仍约定使用 `admin-backend`，须单独核对其签发和接收配置。
 
 同一提交的 Fly 验收成功后，按 [Release 规范](RELEASE_POLICY.md)创建 Tag。发布工作流读取该次验收的 digest，核验并签名同一个镜像。验收失败时检查工作流和服务状态，修复后重新运行验收。
 
