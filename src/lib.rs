@@ -108,6 +108,7 @@ pub mod provider_credentials;
 pub mod provider_keyring_file;
 pub mod provider_migration_cli;
 pub mod rbac_role_graph;
+pub mod release_maintenance;
 pub mod routes;
 pub mod scheduler_backoff;
 pub mod scheduler_runtime;

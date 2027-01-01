@@ -14,6 +14,22 @@ Keylo 3.0.4 特例候选的部署评估见本页末尾。该候选尚未发布�
 
 ## Fly.io 部署与发布顺序
 
+### 3.0.4 临时维护模式
+
+在停止旧实例和业务写入后，通过 Fly 暂存环境设置 `KEYLO_MAINTENANCE_MODE=true`，
+再部署验收镜像。未设置或设置为 `false` 时关闭。其他值会使服务启动失败。
+开启时仅允许无查询参数的 GET `/healthz`、`/readyz` 和 `/api/v1/bootstrap`。
+其余请求返回 503，并禁止缓存。直接访问 Fly 地址也受此限制。
+维护模式暂停本进程的 Console 作业、撤权发布和安全状态清理。它只控制 HTTP 入口和这些后台任务，
+无法阻止其他进程、数据库连接或单独运行的迁移命令写入。运行实例须设置
+`RUN_DATABASE_MIGRATIONS=false`，并单独停止旧实例及其他写入方。
+
+核对公网探针、安装状态、服务提交和镜像摘要。维护期间无法通过普通业务接口验收登录。
+配对业务验收应在隔离环境完成。生产开放后再进行获准的账号和权限核查。
+验收失败时保持维护，按备份恢复方案处理数据库并回退对应版本。
+验收通过并获准开放后，移除该环境设置，确认服务重启、探针和业务入口恢复。
+同时移除 Cloudflare 临时维护路由，核对原路由和缓存行为。
+
 在目标环境准备独立 PostgreSQL 数据库，执行迁移并限制运行角色权限。通过受保护的渠道设置 Fly 应用密钥 `DATABASE_URL`、`DATABASE_PASSWORD_ENC`、`DATABASE_PASSWORD_KEY`、`KEYLO_JWT_PRIVATE_B64`、`KEYLO_JWT_PUBLIC_B64`、`MFA_SECRET_KEY` 和 `KEYLO_INSTALLATION_CREDENTIAL`。JWT 密钥的文件挂载见 [fly.toml](../../fly.toml)。首次安装完成前，保留安装凭据供管理员私下使用。安装完成后按部署流程撤销一次性凭据。
 
 为 Fly 应用 `keylo` 分配公开 IPv6 地址。将 `keylo.likanug.top` 的 Cloudflare 代理 AAAA 记录指向该地址。完成 Fly 域名证书签发，设置该主机名的 Cloudflare 回源模式为 Full (strict)。保留 Fly 域名验证所需的 DNS 记录。

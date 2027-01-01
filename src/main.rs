@@ -86,6 +86,7 @@ use keylo::machine_revocation_stream_runtime::MachineRevocationStreamRuntime;
 use keylo::mtls::{MtlsConfig, MtlsSettings};
 use keylo::mtls_trust_bundle_watch_runtime::MachineTrustBundleWatchConfig;
 use keylo::private_acme::PrivateAcmeServiceConfig;
+use keylo::release_maintenance::MaintenanceMode;
 use keylo::startup;
 use keylo::tls::{TlsConfig, TlsListener, TlsRemoteAddr};
 use std::net::SocketAddr;
@@ -217,6 +218,7 @@ fn machine_listener_enabled(mtls_config: &MtlsConfig, machine_router_present: bo
 struct MachineListenerConfig {
     tls: MtlsConfig,
     watcher: Option<MachineTrustBundleWatchConfig>,
+    maintenance: MaintenanceMode,
 }
 
 async fn serve_machine_app(
@@ -278,12 +280,13 @@ async fn serve_trusted_machine_proxy(
     machine_router: Router,
     runtime: MachineConnectionRuntime,
     database: std::sync::Arc<sqlx::PgPool>,
+    maintenance: MaintenanceMode,
 ) -> Result<(), anyhow::Error> {
     let address = config.listen_addr();
     // The physical connection authenticates the proxy. Request identities get
     // independent lifetimes after the forwarded certificate is verified.
     let listener = MachineMtlsListener::bind(address, config.server_config()).await?;
-    let router = config.wrap(machine_router, runtime, database);
+    let router = maintenance.wrap(config.wrap(machine_router, runtime, database));
     tracing::info!(%address, "Trusted machine proxy listener started");
     axum::serve(
         listener,
@@ -306,7 +309,9 @@ async fn serve_app(
     let MachineListenerConfig {
         tls: mtls_config,
         watcher,
+        maintenance,
     } = machine_config;
+    let app = maintenance.wrap(app);
     let proxy_config = keylo::machine_trusted_proxy::TrustedMachineProxyConfig::from_env()?;
     if proxy_config.is_some() && machine_router.is_none() {
         anyhow::bail!("Trusted machine proxy requires the database-backed machine router");
@@ -326,7 +331,7 @@ async fn serve_app(
                 .map_err(|error| {
                 anyhow::anyhow!("Failed to start machine revocation stream: {error}")
             })?;
-        let native_router = machine_router.clone();
+        let native_router = maintenance.wrap(machine_router.clone());
         let native_runtime = machine_runtime.clone();
         let native = async move {
             if native_enabled {
@@ -343,6 +348,7 @@ async fn serve_app(
                     machine_router,
                     machine_runtime,
                     database,
+                    maintenance,
                 )
                 .await?;
             }
@@ -376,13 +382,13 @@ async fn main() -> Result<(), anyhow::Error> {
         Some(argument) if argument == "healthcheck" => return healthcheck().await,
         Some(argument) if argument == "bootstrap-secrets" => return deployment::bootstrap(),
         Some(argument) if argument == "provision-migrate" => {
-            return deployment::provision_and_migrate().await
+            return deployment::provision_and_migrate().await;
         }
         Some(argument) if argument == "init" => return installation_cli::initialize().await,
         Some(argument) if argument == "serve" => {}
         Some(argument) if argument == "migrate" => return startup::run_database_migrations().await,
         Some(argument) if argument == "seed-admin" => {
-            return startup::run_admin_client_seed().await
+            return startup::run_admin_client_seed().await;
         }
         Some(argument) if argument == "private-ca-crl-worker" => {
             #[cfg(unix)]
@@ -459,6 +465,7 @@ fn initialize_service_logging(
 async fn run_service() -> Result<(), anyhow::Error> {
     keylo::config::load_dotenv();
 
+    let maintenance = MaintenanceMode::from_env()?;
     let config = Config::from_env_checked()?;
     let tls_config = TlsConfig::from_env()?;
     let trust_watch = MachineTrustBundleWatchConfig::from_env()?;
@@ -473,6 +480,9 @@ async fn run_service() -> Result<(), anyhow::Error> {
     PrivateAcmeServiceConfig::validate_tls_enabled(private_acme_enabled, tls_config.is_enabled())?;
 
     let _log_guard = initialize_service_logging(&config)?;
+    if maintenance.is_enabled() {
+        tracing::warn!("HTTP maintenance mode enabled");
+    }
 
     if config.allow_in_memory_fallback {
         config
@@ -510,8 +520,8 @@ async fn run_service() -> Result<(), anyhow::Error> {
                 );
                 if mtls_config.is_enabled() {
                     tracing::warn!(
-                    "Machine mTLS listener is not started because database initialization failed"
-                );
+                        "Machine mTLS listener is not started because database initialization failed"
+                    );
                 }
                 (
                     startup::init_app_router_with_config(config.clone()),
@@ -522,21 +532,32 @@ async fn run_service() -> Result<(), anyhow::Error> {
             }
         };
 
-    let publisher = machine_db.as_ref().map(|pool| {
-        keylo::machine_revocation_outbox::MachineRevocationPublisher::start(std::sync::Arc::clone(
-            pool,
-        ))
-    });
-    let security_state_cleanup = machine_db.as_ref().map(|pool| {
-        keylo::security_state_cleanup::SecurityStateCleanup::start(std::sync::Arc::clone(pool))
-    });
-    let workers = console_workers::ConsoleWorkers::start(&config.mode, machine_db.as_ref());
+    let publisher = machine_db
+        .as_ref()
+        .filter(|_| !maintenance.is_enabled())
+        .map(|pool| {
+            keylo::machine_revocation_outbox::MachineRevocationPublisher::start(
+                std::sync::Arc::clone(pool),
+            )
+        });
+    let security_state_cleanup = machine_db
+        .as_ref()
+        .filter(|_| !maintenance.is_enabled())
+        .map(|pool| {
+            keylo::security_state_cleanup::SecurityStateCleanup::start(std::sync::Arc::clone(pool))
+        });
+    let workers = if maintenance.is_enabled() {
+        None
+    } else {
+        console_workers::ConsoleWorkers::start(&config.mode, machine_db.as_ref())
+    };
     let result = serve_app(
         &config,
         tls_config,
         MachineListenerConfig {
             tls: mtls_config,
             watcher: trust_watch,
+            maintenance,
         },
         app,
         machine_router,
