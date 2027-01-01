@@ -129,6 +129,11 @@ async fn scenario(
         .as_str()
         .context("missing administrator")?;
     check_records(admin, user, seed).await?;
+    let rows = inventory(admin).await?;
+    ensure!(rows.len() == 1 && rows[0]["user_id"] == user);
+    ensure!(rows[0]["organization_id"].is_null());
+    ensure!(rows[0]["independent_admin_candidates"].is_null());
+    ensure!(rows[0]["platform_login_candidate"] == true);
     let ready = http::get(&router, "/api/v1/bootstrap").await?;
     ensure!(
         ready.body["installation"] == "ready" && ready.body["site_name"] == "Test site",
@@ -259,4 +264,116 @@ async fn check_login(
         "platform login did not return permissions"
     );
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn inventory_detects_platform_admin_as_only_saas_admin() -> Result<()> {
+    let credential = models::generate_totp_seed();
+    let password = format!("Aa1!{}", uuid::Uuid::new_v4().simple());
+    let seed = models::generate_totp_seed();
+    let mut config = config::configuration(&credential, ORIGIN)?;
+    config.mode = keylo::config::KeyloMode::SaasPlatform;
+    config.oidc_public_issuer = Some("https://keylo.example.test".into());
+    config.mfa_secret_key = Some("01234567890123456789012345678901".into());
+    config.mfa_require_for_admins = true;
+    database::with_database(move |admin, runtime| async move {
+        let router = app(config, &runtime)?;
+        let browser = Browser::from_bootstrap(&bootstrap(&router).await?)?;
+        let totp = totp(&seed)?;
+        let now = chrono::Utc::now().timestamp() as u64;
+        let mut body = request(&credential, &password, &seed, &totp.generate(now));
+        body["deployment_mode"] = json!("saas-platform");
+        body["organization_name"] = json!("Inventory customer");
+        let reply = browser.post(&router, "/api/v1/installation", body).await?;
+        ensure!(reply.status.as_u16() == 201, "SaaS installation failed");
+        let org = reply.body["organization_id"]
+            .as_str()
+            .context("missing customer organization")?;
+        let user = reply.body["administrator_id"]
+            .as_str()
+            .context("missing administrator")?;
+        let denied = inventory(&runtime)
+            .await
+            .expect_err("runtime must not run inventory");
+        ensure!(denied.to_string().contains("expected schema owner"));
+        let rows = inventory(&admin).await?;
+        ensure!(rows.len() == 1, "expected one customer overlap");
+        let row = &rows[0];
+        ensure!(row["user_id"] == user && row["organization_id"] == org);
+        ensure!(row["platform_sources"] == json!(["keylo-console-platform-admin"]));
+        ensure!(row["management_role"] == "admin" && row["console_admin"] == true);
+        ensure!(
+            row["independent_admin_candidates"] == 0 && row["platform_login_candidate"] == true
+        );
+        ensure!(inventory(&admin).await? == rows);
+        check_login(&router, &browser, &totp, now, &password).await
+    })
+    .await
+}
+
+async fn inventory(pool: &PgPool) -> Result<Vec<Value>> {
+    use sqlx::Row;
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SELECT set_config('keylo.preflight_expected_role', current_user, true)")
+        .execute(&mut *tx)
+        .await?;
+    let rows = sqlx::raw_sql(sqlx::AssertSqlSafe(include_str!(
+        "../scripts/keylo_31_install_inventory.sql"
+    )))
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.rollback().await?;
+    rows.iter()
+        .map(|row| Ok(row.try_get("inventory")?))
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn inventory_tracks_inherited_roles_and_separates_organizations() -> Result<()> {
+    database::with_database(|admin, _| async move {
+        // Synthetic credential shape only. The candidate is not a verified successor.
+        let mut tx = admin.begin().await?;
+        keylo::db::set_global_scope(&mut tx).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(
+            "INSERT INTO tenants (id, slug, name) VALUES ('test', 'test', 'Test');
+             INSERT INTO organizations (id, slug, name, kind, tenant_id) VALUES
+               ('a', 'a', 'A', 'customer', 'test'), ('b', 'b', 'B', 'customer', 'test');
+             INSERT INTO users (id, username, email, user_class, password_hash) VALUES
+               ('staff', 'staff', 'staff@example.test', 'internal_employee', NULL),
+               ('customer', 'customer', 'customer@example.test', 'external_customer', '$2b$12$' || repeat('a', 53));
+             INSERT INTO mfa_totp_credentials (user_id, encrypted_seed, enabled_at)
+               VALUES ('customer', 'synthetic', NOW());
+             INSERT INTO principals (id, principal_type, subject, ref_id, display_name) VALUES
+               ('p1', 'user', 'user:staff', 'staff', 'Staff'),
+               ('p2', 'user', 'user:customer', 'customer', 'Customer');
+             INSERT INTO roles (id, name, assignable_to, system, scope)
+               VALUES ('delegate', 'delegate', 'user', false, 'platform');
+             INSERT INTO role_inheritances (parent_role_id, child_role_id)
+               VALUES ('keylo-console-platform-admin', 'delegate');
+             INSERT INTO principal_roles (principal_id, role_id) VALUES ('p1', 'delegate');
+             INSERT INTO organization_memberships (organization_id, principal_id, status, management_role) VALUES
+               ('org-internal', 'p1', 'active', 'owner'), ('a', 'p1', 'active', 'admin'),
+               ('b', 'p1', 'active', 'admin'), ('a', 'p2', 'active', 'admin');
+             INSERT INTO organization_role_bindings (organization_id, principal_id, role_id)
+               VALUES ('a', 'p2', 'keylo-console-org-admin');",
+        )).execute(&mut *tx).await?;
+        tx.commit().await?;
+
+        let rows = inventory(&admin).await?;
+        ensure!(rows.len() == 2, "internal org must not appear");
+        ensure!(rows[0]["platform_sources"] == json!(["delegate"]));
+        ensure!(rows[0]["effective_admin_roles"] == json!(["keylo_console_platform_admin"]));
+        ensure!(rows[0]["platform_login_candidate"] == false);
+        ensure!(rows[0]["management_role"] == "admin" && rows[0]["console_admin"] == false);
+        ensure!(rows[0]["organization_id"] == "a" && rows[0]["independent_admin_candidates"] == 1);
+        ensure!(rows[1]["organization_id"] == "b" && rows[1]["independent_admin_candidates"] == 0);
+        sqlx::query("UPDATE users SET active = false WHERE id = 'customer'").execute(&admin).await?;
+        ensure!(inventory(&admin).await?[0]["independent_admin_candidates"] == 0);
+        Ok(())
+    }).await
 }
