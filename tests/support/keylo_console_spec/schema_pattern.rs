@@ -21,6 +21,12 @@ pub(super) fn matches_pattern(pattern: &str, value: &Value) -> bool {
                 && text.bytes().all(|byte| byte.is_ascii_digit())
         }
         "^[0-9]{6}$" => text.len() == 6 && text.bytes().all(|byte| byte.is_ascii_digit()),
+        "^[A-Za-z0-9_-]{43}$" => {
+            text.len() == 43
+                && text
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+        }
         "^[a-z][a-z0-9_]{0,47}$" => {
             (1..=48).contains(&text.len())
                 && text.as_bytes()[0].is_ascii_lowercase()

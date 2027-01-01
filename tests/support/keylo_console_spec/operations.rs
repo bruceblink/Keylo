@@ -1,44 +1,19 @@
 // 固定产品操作顺序，便于检查规格增删。
 include!("declared_ids.rs");
+include!("account_session_operations.rs");
 
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
-    (
-        "/session/activity",
-        "post",
-        "recordSessionActivity",
-        "session",
-        "",
-    ),
-    (
-        "/platform/session-policy",
-        "get",
-        "getPlatformSessionPolicy",
-        "platform",
-        "platform.parameters.read",
-    ),
-    (
-        "/platform/session-policy",
-        "put",
-        "replacePlatformSessionPolicy",
-        "platform",
-        "platform.parameters.write",
-    ),
+    ("/account/totp", "get", "getAccountTotp", "session", ""),
+    TOTP_ENROLL,
+    TOTP_VERIFY,
+    TOTP_DISABLE,
+    SESSION_ACTIVITY,
+    SESSION_POLICY_GET,
+    SESSION_POLICY_REPLACE,
     ("/account/profile", "get", "getMyProfile", "session", ""),
     ("/account/profile", "put", "replaceMyProfile", "session", ""),
-    (
-        "/account/workspace-tabs",
-        "get",
-        "getMyWorkspaceTabs",
-        "session",
-        "",
-    ),
-    (
-        "/account/workspace-tabs",
-        "put",
-        "replaceMyWorkspaceTabs",
-        "session",
-        "",
-    ),
+    WORKSPACE_TABS_GET,
+    WORKSPACE_TABS_REPLACE,
     (
         "/organizations/{organization_id}/approval-workflows/announcement-publication",
         "get",

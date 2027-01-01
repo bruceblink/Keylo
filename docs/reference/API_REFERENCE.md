@@ -3,8 +3,8 @@
 # Keylo API 接口文档（完整）
 
 > 本文依据当前代码路由整理，覆盖认证、用户、RBAC、OAuth、服务间认证与系统健康检查。
-> 当前工作树基于 Keylo `116b23d2`，OpenAPI 1.22.0，共 145 项操作。
-> SHA-256 为 `91827e4c37a438eddefd810694097e1c5c2186333252fc78177b31855c443611`。
+> 当前工作树基于 Keylo `116ce737`，OpenAPI 1.23.0，共 149 项操作。
+> SHA-256 为 `6415d7761cbd55f92a2c27c36aa54fed33f215ba09ab20a5cf9d646a517f064d`。
 > 已发布版本请使用对应标签的接口文档。部署和验收边界见[主线计划](../plans/01-keylo-development-plan.md)。
 
 > 从初始化到用户/RBAC/服务客户端的完整实操流程，请参考：[端到端快速开始](../guides/END_TO_END_QUICKSTART.md)

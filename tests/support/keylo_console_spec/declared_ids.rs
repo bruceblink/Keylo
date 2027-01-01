@@ -145,4 +145,8 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "recordSessionActivity",
     "getPlatformSessionPolicy",
     "replacePlatformSessionPolicy",
+    "getAccountTotp",
+    "enrollAccountTotp",
+    "verifyAccountTotp",
+    "disableAccountTotp",
 ];

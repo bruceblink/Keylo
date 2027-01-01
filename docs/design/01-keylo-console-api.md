@@ -235,6 +235,27 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 
 运行模式说明产品部署能力，模块说明当前启用能力。两者均不授予权限。后端按当前主体、组织成员关系和操作权限检查每次请求。前端隐藏或禁用无权操作只用于改善体验。跨组织资源不可见时返回 404，明确无操作权时返回 403。权限撤销后后端立即拒绝后续请求，前端清除对应数据。
 
+### 本人 TOTP 设置
+
+`GET /account/totp` 返回 `enabled`、`required` 和 `available`。接口只读取当前登录人的状态。
+`required` 表示管理员 MFA 策略要求 TOTP，或停用后会因 Passkey 登录限制而无法登录。
+`available` 表示服务已配置 TOTP 加密密钥，且账号具有可用的密码登录条件。
+
+`POST /account/totp/enroll` 接受 `{"password":"…"}`。验证当前密码后返回 `enrollment_id`、
+`provisioning_uri`、`secret` 和 `expires_at`。期限为五分钟。密钥和 URI 仅在本次响应返回，
+不得写入日志或浏览器持久存储。服务只保存密文和登记标识摘要，登记绑定当前会话。
+再次登记会替换本会话尚未完成的登记。已启用的因子不能通过此接口覆盖。
+
+`POST /account/totp/verify` 接受 `enrollment_id` 和六位 ASCII `code`。登记过期、跨会话或因子已启用时
+返回 409。每次登记最多允许五次失败。`POST /account/totp/disable` 接受 `password` 和 `code`。
+管理员强制 MFA 或停用后无法登录的账号不能停用。验证码只能使用一次。
+
+启用和停用成功返回 `{"enabled":true}` 或 `{"enabled":false}`，撤销本人已有 Console、OIDC 浏览器和
+原生刷新会话，作废未消费的 OIDC 授权码及近期 MFA 证明。响应清除 Console Cookie，用户须重新登录。
+已签发的短期访问令牌仍按原有效期处理。所有写请求须带允许的 `Origin` 和匹配的 `X-CSRF-Token`。
+输入无效返回 400，会话失效返回 401，密码或验证码错误及禁停返回 403，限流返回 429，
+依赖不可用返回 503。响应禁止缓存。审计记录账号和请求标识，不保存密码、密钥或验证码。
+
 ## 个人资料
 
 `GET /account/profile` 读取当前登录账号的用户名、显示名称、邮箱验证状态、

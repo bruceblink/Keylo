@@ -1,8 +1,8 @@
 //! Product API routes. Browser credentials and request bodies are never logged.
 
 use super::{
-    announcement_routes, application_oidc_routes, application_routes, application_write_routes,
-    approval_routes,
+    account_totp_routes, announcement_routes, application_oidc_routes, application_routes,
+    application_write_routes, approval_routes,
     approval_store::ApprovalKind,
     approval_workflow_routes, browser, dashboard, dashboard_health, dashboard_insights,
     department_routes, dictionary_delete_routes, dictionary_job_health,
@@ -56,6 +56,10 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
         BrowserBoundary::SessionActivity => on(filter, session_routes::activity),
         BrowserBoundary::SessionPolicyGet => on(filter, session_policy_routes::get),
         BrowserBoundary::SessionPolicyReplace => on(filter, session_policy_routes::replace),
+        BrowserBoundary::AccountTotpGet => on(filter, account_totp_routes::get),
+        BrowserBoundary::AccountTotpEnroll => on(filter, account_totp_routes::enroll),
+        BrowserBoundary::AccountTotpVerify => on(filter, account_totp_routes::verify),
+        BrowserBoundary::AccountTotpDisable => on(filter, account_totp_routes::disable),
         BrowserBoundary::Login => on(filter, session_routes::login),
         BrowserBoundary::Logout => on(filter, session_routes::logout),
         BrowserBoundary::LoginVerification => on(filter, session_routes::verify_login),

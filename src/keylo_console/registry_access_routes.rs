@@ -38,6 +38,30 @@ pub(super) const ACCESS_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::SessionPolicyReplace,
     },
     ProductRoute {
+        id: "getAccountTotp",
+        path: "/api/v1/account/totp",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::AccountTotpGet,
+    },
+    ProductRoute {
+        id: "enrollAccountTotp",
+        path: "/api/v1/account/totp/enroll",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::AccountTotpEnroll,
+    },
+    ProductRoute {
+        id: "verifyAccountTotp",
+        path: "/api/v1/account/totp/verify",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::AccountTotpVerify,
+    },
+    ProductRoute {
+        id: "disableAccountTotp",
+        path: "/api/v1/account/totp/disable",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::AccountTotpDisable,
+    },
+    ProductRoute {
         id: "getMyProfile",
         path: "/api/v1/account/profile",
         method: ProductMethod::Get,

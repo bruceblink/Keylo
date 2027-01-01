@@ -195,6 +195,8 @@ mod session_contract;
 #[path = "support/keylo_console_spec/workbench_contract.rs"]
 mod workbench_contract;
 
+#[path = "support/keylo_console_spec/account_totp_contract.rs"]
+mod account_totp_contract;
 #[path = "support/keylo_console_spec/accounts_contract.rs"]
 mod accounts_contract;
 #[path = "support/keylo_console_spec/accounts_status_contract.rs"]
@@ -248,7 +250,7 @@ mod workspace_tabs_contract;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.22.0");
+    assert_eq!(spec["info"]["version"], "1.23.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],

@@ -1,4 +1,6 @@
 mod account_query;
+mod account_totp;
+mod account_totp_routes;
 mod announcement_input;
 mod announcement_routes;
 mod announcement_store;

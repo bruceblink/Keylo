@@ -1,0 +1,65 @@
+// 账号和会话操作的路径、方法、标识、范围及权限。
+type Operation = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+const TOTP_ENROLL: Operation = (
+    "/account/totp/enroll",
+    "post",
+    "enrollAccountTotp",
+    "session",
+    "",
+);
+const TOTP_VERIFY: Operation = (
+    "/account/totp/verify",
+    "post",
+    "verifyAccountTotp",
+    "session",
+    "",
+);
+const TOTP_DISABLE: Operation = (
+    "/account/totp/disable",
+    "post",
+    "disableAccountTotp",
+    "session",
+    "",
+);
+const SESSION_ACTIVITY: Operation = (
+    "/session/activity",
+    "post",
+    "recordSessionActivity",
+    "session",
+    "",
+);
+const SESSION_POLICY_GET: Operation = (
+    "/platform/session-policy",
+    "get",
+    "getPlatformSessionPolicy",
+    "platform",
+    "platform.parameters.read",
+);
+const SESSION_POLICY_REPLACE: Operation = (
+    "/platform/session-policy",
+    "put",
+    "replacePlatformSessionPolicy",
+    "platform",
+    "platform.parameters.write",
+);
+const WORKSPACE_TABS_GET: Operation = (
+    "/account/workspace-tabs",
+    "get",
+    "getMyWorkspaceTabs",
+    "session",
+    "",
+);
+const WORKSPACE_TABS_REPLACE: Operation = (
+    "/account/workspace-tabs",
+    "put",
+    "replaceMyWorkspaceTabs",
+    "session",
+    "",
+);
