@@ -59,6 +59,8 @@ WITH RECURSIVE effective(principal_id, source_id, role_id) AS (
       AND a.user_class = 'external_customer' AND a.login_candidate
       AND NOT EXISTS (SELECT 1 FROM admins d WHERE d.principal_id = a.principal_id)
       AND NOT EXISTS (SELECT 1 FROM public.platform_account_markers m WHERE m.user_id = a.user_id)
+      AND NOT EXISTS (SELECT 1 FROM public.account_scope_claims scope_claim
+                      WHERE scope_claim.user_id = a.user_id AND scope_claim.account_scope = 'platform')
     GROUP BY c.organization_id
 )
 SELECT to_jsonb(report) AS inventory
