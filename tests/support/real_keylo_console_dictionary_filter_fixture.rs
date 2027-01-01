@@ -13,8 +13,8 @@ pub(crate) async fn seed(pool: &PgPool, organization: &str, principal: &str) -> 
         let code = format!("filter_match_{number:02}");
         let name = format!("Filter Match {number:02}");
         sqlx::query(
-            "INSERT INTO console_platform_dictionaries (code, name, enabled, is_public)
-             VALUES ($1, $2, true, true)",
+            "INSERT INTO console_dictionaries (scope_type, scope_id, code, name, enabled, is_public)
+             VALUES ('platform', '', $1, $2, true, true)",
         )
         .bind(code)
         .bind(name)
@@ -22,8 +22,8 @@ pub(crate) async fn seed(pool: &PgPool, organization: &str, principal: &str) -> 
         .await?;
     }
     sqlx::query(
-        "INSERT INTO console_platform_dictionaries (code, name, enabled, is_public)
-         VALUES ('filter_other', 'Filter Other', false, false)",
+        "INSERT INTO console_dictionaries (scope_type, scope_id, code, name, enabled, is_public)
+         VALUES ('platform', '', 'filter_other', 'Filter Other', false, false)",
     )
     .execute(&mut *tx)
     .await?;
@@ -91,9 +91,9 @@ async fn insert_dictionary(
     enabled: bool,
 ) -> Result<()> {
     sqlx::query(
-        "INSERT INTO console_organization_dictionaries
-         (tenant_id, organization_id, code, name, enabled, is_public)
-         VALUES (current_setting('keylo.tenant_id'), $1, $2, $3, $4, $4)",
+        "INSERT INTO console_dictionaries
+         (scope_type, scope_id, tenant_id, code, name, enabled, is_public)
+         VALUES ('organization', $1, current_setting('keylo.tenant_id'), $2, $3, $4, $4)",
     )
     .bind(organization)
     .bind(code)

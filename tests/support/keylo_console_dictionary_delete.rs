@@ -92,10 +92,6 @@ async fn permissions(admin: &PgPool, platform: bool, grant: bool) -> Result<()> 
 }
 
 pub(crate) async fn check(f: &BusinessFixture, admin: &PgPool, runtime: &PgPool) -> Result<()> {
-    let migration =
-        include_str!("../../migrations/20261228080000_add_console_dictionary_deletion.sql");
-    sqlx::raw_sql(migration).execute(admin).await?;
-    sqlx::raw_sql(migration).execute(admin).await?;
     lifecycle(f, admin, false).await?;
     lifecycle(f, admin, true).await?;
     jobs_and_history(f, runtime).await?;
@@ -250,14 +246,14 @@ async fn verify_records(
     let mut tx = admin.begin().await?;
     db::set_global_scope(&mut tx).await?;
     if platform {
-        let row: (bool, i64, String) = sqlx::query_as("SELECT deleted_at IS NOT NULL, version, name FROM console_platform_dictionaries WHERE code = $1")
+        let row: (bool, i64, String) = sqlx::query_as("SELECT deleted_at IS NOT NULL, version, name FROM console_dictionaries WHERE scope_type = 'platform' AND scope_id = '' AND code = $1")
             .bind(code).fetch_one(&mut *tx).await?;
         ensure!(
             row == (true, 3, "Example".into()),
             "incorrect platform tombstone"
         );
     } else {
-        let row: (bool, i64, String) = sqlx::query_as("SELECT deleted_at IS NOT NULL, version, name FROM console_organization_dictionaries WHERE organization_id = $1 AND code = $2")
+        let row: (bool, i64, String) = sqlx::query_as("SELECT deleted_at IS NOT NULL, version, name FROM console_dictionaries WHERE scope_type = 'organization' AND scope_id = $1 AND code = $2")
             .bind(&f.org.organization).bind(code).fetch_one(&mut *tx).await?;
         ensure!(
             row == (true, 3, "Example".into()),

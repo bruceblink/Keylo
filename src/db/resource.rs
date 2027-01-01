@@ -19,19 +19,24 @@ async fn begin_resource_scope_transaction<'a>(
         Some(organization_id) => {
             if allow_global_for_organization {
                 crate::db::set_global_scope(&mut transaction).await?;
-                return Ok(transaction);
+            } else {
+                let principal_id = principal_id
+                    .ok_or_else(|| anyhow::anyhow!("resource_tenant_scope_requires_principal"))?;
+                let organization_membership =
+                    crate::db::set_tenant_context_for_organization_if_member(
+                        &mut transaction,
+                        Some(principal_id),
+                        organization_id,
+                    )
+                    .await?;
+                if organization_membership.is_none() {
+                    anyhow::bail!("resource_organization_membership_required");
+                }
             }
-            let principal_id = principal_id
-                .ok_or_else(|| anyhow::anyhow!("resource_tenant_scope_requires_principal"))?;
-            let organization_membership = crate::db::set_tenant_context_for_organization_if_member(
-                &mut transaction,
-                Some(principal_id),
-                organization_id,
-            )
-            .await?;
-            if organization_membership.is_none() {
-                anyhow::bail!("resource_organization_membership_required");
-            }
+            sqlx::query("SELECT set_config('keylo.resource_organization_id', $1, true)")
+                .bind(organization_id)
+                .execute(&mut *transaction)
+                .await?;
         }
         None => crate::db::set_global_scope(&mut transaction).await?,
     }
@@ -352,9 +357,9 @@ pub async fn create_resource_change_history(
     let mut transaction = begin_resource_scope_transaction(pool, None, None, false).await?;
     sqlx::query(
         r#"
-        INSERT INTO resource_change_history
-            (id, resource_id, version, actor, change_reason, before_state, after_state)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO object_change_history
+            (object_type, id, object_id, version, actor, change_reason, before_state, after_state)
+        VALUES ('resource', $1, $2, $3, $4, $5, $6, $7)
         "#,
     )
     .bind(Uuid::new_v4().to_string())
@@ -398,9 +403,9 @@ pub async fn create_resource_change_history_in_scope(
         anyhow::bail!("resource_scope_mismatch");
     }
     sqlx::query(
-        "INSERT INTO resource_change_history
-            (id, resource_id, version, actor, change_reason, before_state, after_state)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO object_change_history
+            (object_type, id, object_id, version, actor, change_reason, before_state, after_state)
+         VALUES ('resource', $1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(Uuid::new_v4().to_string())
     .bind(&after.id)
@@ -425,10 +430,10 @@ pub async fn list_resource_change_history(
     let mut transaction = begin_resource_scope_transaction(pool, None, None, false).await?;
     let changes = sqlx::query_as::<_, ResourceChangeHistory>(
         r#"
-        SELECT id, resource_id, version, actor, change_reason, before_state, after_state,
+        SELECT id, object_id AS resource_id, version, actor, change_reason, before_state, after_state,
                created_at
-        FROM resource_change_history
-        WHERE resource_id = $1
+        FROM object_change_history
+        WHERE object_type = 'resource' AND object_id = $1
         ORDER BY version DESC
         LIMIT $2 OFFSET $3
         "#,
@@ -460,11 +465,11 @@ pub async fn list_resource_change_history_in_scope(
     )
     .await?;
     let changes = sqlx::query_as::<_, ResourceChangeHistory>(
-        "SELECT h.id, h.resource_id, h.version, h.actor, h.change_reason,
+        "SELECT h.id, h.object_id AS resource_id, h.version, h.actor, h.change_reason,
                 h.before_state, h.after_state, h.created_at
-         FROM resource_change_history h
-         INNER JOIN resources r ON r.id = h.resource_id
-         WHERE h.resource_id = $1 AND ($2::text IS NULL OR r.organization_id = $2)
+         FROM object_change_history h
+         INNER JOIN resources r ON r.id = h.object_id
+         WHERE h.object_type = 'resource' AND h.object_id = $1 AND ($2::text IS NULL OR r.organization_id = $2)
          ORDER BY h.version DESC LIMIT $3 OFFSET $4",
     )
     .bind(resource_id)
@@ -486,10 +491,10 @@ pub async fn get_resource_change_history(
     let mut transaction = begin_resource_scope_transaction(pool, None, None, false).await?;
     let change = sqlx::query_as::<_, ResourceChangeHistory>(
         r#"
-        SELECT id, resource_id, version, actor, change_reason, before_state, after_state,
+        SELECT id, object_id AS resource_id, version, actor, change_reason, before_state, after_state,
                created_at
-        FROM resource_change_history
-        WHERE resource_id = $1 AND version = $2
+        FROM object_change_history
+        WHERE object_type = 'resource' AND object_id = $1 AND version = $2
         "#,
     )
     .bind(resource_id)
@@ -517,11 +522,11 @@ pub async fn get_resource_change_history_in_scope(
     )
     .await?;
     let change = sqlx::query_as::<_, ResourceChangeHistory>(
-        "SELECT h.id, h.resource_id, h.version, h.actor, h.change_reason,
+        "SELECT h.id, h.object_id AS resource_id, h.version, h.actor, h.change_reason,
                 h.before_state, h.after_state, h.created_at
-         FROM resource_change_history h
-         INNER JOIN resources r ON r.id = h.resource_id
-         WHERE h.resource_id = $1 AND h.version = $2
+         FROM object_change_history h
+         INNER JOIN resources r ON r.id = h.object_id
+         WHERE h.object_type = 'resource' AND h.object_id = $1 AND h.version = $2
            AND ($3::text IS NULL OR r.organization_id = $3)",
     )
     .bind(resource_id)

@@ -177,11 +177,9 @@ async fn verify_role(
     );
     let exclusive: bool = checked(
         sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM user_roles WHERE role_id = $1) = 1
-              AND EXISTS (SELECT 1 FROM user_roles WHERE role_id = $1 AND user_id = $2)
-              AND (SELECT count(*) FROM principal_roles WHERE role_id = $1) = 1
+            "SELECT (SELECT count(*) FROM principal_roles WHERE role_id = $1) = 1
+              AND EXISTS (SELECT 1 FROM principals WHERE id = $3 AND principal_type = 'user' AND ref_id = $2)
               AND EXISTS (SELECT 1 FROM principal_roles WHERE role_id = $1 AND principal_id = $3)
-              AND (SELECT count(*) FROM user_roles WHERE user_id = $2) = 1
               AND (SELECT count(*) FROM principal_roles WHERE principal_id = $3) = 1
               AND NOT EXISTS (SELECT 1 FROM role_inheritances
                               WHERE parent_role_id = $1 OR child_role_id = $1)

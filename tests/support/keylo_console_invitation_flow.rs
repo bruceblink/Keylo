@@ -142,7 +142,8 @@ async fn check_member(f: &Fixture, member: &str, user: &str, username: &str) -> 
         &[user]).await?;
     let platform_roles = fixture::count(
         &f.admin,
-        "SELECT count(*) FROM user_roles WHERE user_id=$1",
+        "SELECT count(*) FROM principal_roles pr JOIN principals p ON p.id = pr.principal_id
+         WHERE p.principal_type = 'user' AND p.ref_id = $1",
         &[user],
     )
     .await?;

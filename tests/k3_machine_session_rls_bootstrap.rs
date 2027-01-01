@@ -5,12 +5,12 @@
 //! then narrow tenant writes after the persisted organization is verified.
 
 use keylo::db::{
-    create_device, create_machine_credential, create_session, create_user, get_principal_by_id,
-    get_principal_by_ref, init_db_pool, machine_principal_context_is_active,
-    revoke_machine_credential_in_scope, revoke_session, rotate_machine_credential, run_migrations,
-    update_device_in_scope, upsert_organization_membership, verify_machine_credential,
-    CreateDeviceParams, CreateMachineCredentialParams, MachineCredentialVerification,
-    RotateMachineCredentialParams,
+    create_device, create_machine_credential, create_refresh_session, create_user,
+    get_principal_by_id, get_principal_by_ref, init_db_pool, machine_principal_context_is_active,
+    revoke_machine_credential_in_scope, revoke_refresh_session, rotate_machine_credential,
+    run_migrations, update_device_in_scope, upsert_organization_membership,
+    verify_machine_credential, CreateDeviceParams, CreateMachineCredentialParams,
+    CreateRefreshSessionParams, MachineCredentialVerification, RotateMachineCredentialParams,
 };
 use keylo::models::Organization;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -351,31 +351,45 @@ async fn machine_and_session_entry_points_bootstrap_scope_under_forced_rls() {
 
     let session_a = format!("k3-machine-bootstrap-session-a-{suffix}");
     let session_b = format!("k3-machine-bootstrap-session-b-{suffix}");
-    create_session(
-        &fixture,
-        &session_a,
-        &user_a.id,
-        "session-a-token",
-        4_102_444_800,
-    )
-    .await
-    .expect("create Tenant A session");
-    create_session(
-        &fixture,
-        &session_b,
-        &user_b.id,
-        "session-b-token",
-        4_102_444_800,
-    )
-    .await
-    .expect("create Tenant B session");
-    revoke_session(&fixture, &session_a)
+    for (id, principal, org, token) in [
+        (
+            &session_a,
+            &principal_a.id,
+            &organization_a.id,
+            "session-a-token",
+        ),
+        (
+            &session_b,
+            &principal_b.id,
+            &organization_b.id,
+            "session-b-token",
+        ),
+    ] {
+        create_refresh_session(
+            &fixture,
+            CreateRefreshSessionParams {
+                session_id: id,
+                principal_id: principal,
+                client_id: "k3-client",
+                organization_id: Some(org),
+                refresh_token_id: id,
+                refresh_token: token,
+                access_jti: id,
+                login_ip: None,
+                user_agent: None,
+                expires_at: 4_102_444_800,
+            },
+        )
         .await
-        .expect("revoke_session must bootstrap Global lookup scope");
+        .expect("create scoped refresh session");
+    }
+    revoke_refresh_session(&fixture, &session_a, Some("test"))
+        .await
+        .expect("revoke_refresh_session must bootstrap Global lookup scope");
     let remaining_sessions: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE id = $1 AND user_id = $2")
+        sqlx::query_scalar("SELECT COUNT(*) FROM refresh_sessions WHERE id = $1 AND principal_id = $2 AND revoked_at IS NULL")
             .bind(&session_b)
-            .bind(&user_b.id)
+            .bind(&principal_b.id)
             .fetch_one(&pool)
             .await
             .expect("inspect Tenant B session");
@@ -386,7 +400,7 @@ async fn machine_and_session_entry_points_bootstrap_scope_under_forced_rls() {
     assert_pool_scope_is_clear(&fixture).await;
     fixture.close().await;
 
-    sqlx::query("DELETE FROM sessions WHERE id = ANY($1)")
+    sqlx::query("DELETE FROM refresh_sessions WHERE id = ANY($1)")
         .bind(vec![session_a, session_b])
         .execute(&pool)
         .await

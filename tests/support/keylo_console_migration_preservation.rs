@@ -15,7 +15,8 @@ async fn snapshot(pool: &PgPool, user: &str) -> Result<Value> {
                        WHERE c.id IN ('web', 'migration-test-admin')),
            'user', (SELECT to_jsonb(u) FROM users u WHERE u.id = $1),
            'totp', (SELECT to_jsonb(t) FROM mfa_totp_credentials t WHERE t.user_id = $1),
-           'roles', (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.role_id) FROM user_roles r WHERE r.user_id = $1),
+           'roles', (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.role_id) FROM principal_roles r
+                     JOIN principals p ON p.id = r.principal_id AND p.principal_type = 'user' WHERE p.ref_id = $1),
            'grants', (SELECT jsonb_agg(to_jsonb(g) ORDER BY g.permission_id)
                       FROM console_installation_platform_grants g WHERE g.user_id = $1)
          )",

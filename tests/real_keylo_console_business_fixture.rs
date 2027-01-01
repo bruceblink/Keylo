@@ -229,7 +229,6 @@ async fn installed_account(
            AND EXISTS (SELECT 1 FROM tenants WHERE id = 'tenant-default')
            AND (SELECT count(*) FROM organization_memberships) = 1
            AND (SELECT count(*) FROM organization_role_bindings) = 1
-           AND NOT EXISTS (SELECT 1 FROM user_roles)
            AND NOT EXISTS (SELECT 1 FROM principal_roles)
            AND NOT EXISTS (SELECT 1 FROM mfa_totp_credentials)
            AND EXISTS (SELECT 1 FROM system_settings

@@ -6,10 +6,10 @@
 use chrono::Utc;
 use keylo::db::{
     create_audit_log, create_authorization_audit_log_in_organization, create_browser_session,
-    create_organization, create_session, create_user, current_tenant_context, delete_user,
-    get_principal_by_ref, get_user_sessions, init_db_pool, require_tenant_context,
-    resolve_browser_session, revoke_browser_session, revoke_session, run_migrations,
-    set_tenant_context_for_user, set_user_active, upsert_organization_membership,
+    create_organization, create_refresh_session, create_user, current_tenant_context, delete_user,
+    get_principal_by_ref, init_db_pool, require_tenant_context, resolve_browser_session,
+    revoke_browser_session, revoke_refresh_session, run_migrations, set_tenant_context_for_user,
+    set_user_active, upsert_organization_membership, CreateRefreshSessionParams,
 };
 use keylo::models::OidcBrowserSession;
 use sqlx::PgPool;
@@ -24,14 +24,7 @@ async fn test_pool() -> PgPool {
     run_migrations(&pool)
         .await
         .expect("apply PostgreSQL acceptance migrations");
-    // SQLx records a migration once. Execute this body again to verify that
-    // backfill, constraints, indexes, and trigger creation are rerunnable.
-    sqlx::raw_sql(sqlx::AssertSqlSafe(include_str!(
-        "../migrations/20261222120000_add_tenant_scope_to_sessions_and_audit.sql"
-    )))
-    .execute(&pool)
-    .await
-    .expect("rerun sessions and audit Tenant migration");
+    // 旧 sessions 的迁移重放在 keylo_legacy_session_retirement 的历史结构测试中执行。
     pool
 }
 
@@ -103,17 +96,25 @@ async fn sessions_and_audit_objects_keep_tenant_scope_and_context_boundary() {
     .expect("create platform user");
 
     let tenant_session_id = format!("k3-tenant-session-{suffix}");
-    create_session(
+    create_refresh_session(
         &pool,
-        &tenant_session_id,
-        &tenant_user.id,
-        &format!("k3-session-token-{suffix}"),
-        Utc::now().timestamp() + 3_600,
+        CreateRefreshSessionParams {
+            session_id: &tenant_session_id,
+            principal_id: &tenant_principal.id,
+            client_id: "k3-tenant",
+            organization_id: Some(&organization.id),
+            refresh_token_id: &tenant_session_id,
+            refresh_token: &format!("k3-session-token-{suffix}"),
+            access_jti: &tenant_session_id,
+            login_ip: None,
+            user_agent: None,
+            expires_at: Utc::now().timestamp() + 3_600,
+        },
     )
     .await
     .expect("create tenant session");
     let tenant_session_scope: String =
-        sqlx::query_scalar("SELECT tenant_id FROM sessions WHERE id = $1")
+        sqlx::query_scalar("SELECT tenant_id FROM refresh_sessions WHERE id = $1")
             .bind(&tenant_session_id)
             .fetch_one(&pool)
             .await
@@ -121,17 +122,29 @@ async fn sessions_and_audit_objects_keep_tenant_scope_and_context_boundary() {
     assert_eq!(tenant_session_scope, "tenant-default");
 
     let platform_session_id = format!("k3-platform-session-{suffix}");
-    create_session(
+    let platform_principal = get_principal_by_ref(&pool, "user", &platform_user.id)
+        .await
+        .expect("read platform principal")
+        .expect("platform principal exists");
+    create_refresh_session(
         &pool,
-        &platform_session_id,
-        &platform_user.id,
-        &format!("k3-platform-session-token-{suffix}"),
-        Utc::now().timestamp() + 3_600,
+        CreateRefreshSessionParams {
+            session_id: &platform_session_id,
+            principal_id: &platform_principal.id,
+            client_id: "k3-platform",
+            organization_id: None,
+            refresh_token_id: &platform_session_id,
+            refresh_token: &format!("k3-platform-session-token-{suffix}"),
+            access_jti: &platform_session_id,
+            login_ip: None,
+            user_agent: None,
+            expires_at: Utc::now().timestamp() + 3_600,
+        },
     )
     .await
     .expect("create platform session");
     let platform_session_scope: Option<String> =
-        sqlx::query_scalar("SELECT tenant_id FROM sessions WHERE id = $1")
+        sqlx::query_scalar("SELECT tenant_id FROM refresh_sessions WHERE id = $1")
             .bind(&platform_session_id)
             .fetch_one(&pool)
             .await
@@ -244,7 +257,7 @@ async fn sessions_and_audit_objects_keep_tenant_scope_and_context_boundary() {
 
     // Direct scope changes cannot move a persisted record to another Tenant.
     assert!(
-        sqlx::query("UPDATE sessions SET tenant_id = $1 WHERE id = $2")
+        sqlx::query("UPDATE refresh_sessions SET tenant_id = $1 WHERE id = $2")
             .bind(&other_tenant_id)
             .bind(&tenant_session_id)
             .execute(&pool)
@@ -299,7 +312,7 @@ async fn sessions_and_audit_objects_keep_tenant_scope_and_context_boundary() {
         .await
         .expect("rollback reused transaction");
 
-    sqlx::query("DELETE FROM sessions WHERE id IN ($1, $2)")
+    sqlx::query("DELETE FROM refresh_sessions WHERE id IN ($1, $2)")
         .bind(&tenant_session_id)
         .bind(&platform_session_id)
         .execute(&pool)
@@ -415,26 +428,33 @@ async fn legacy_session_resolve_revoke_and_cleanup_use_tenant_scope() {
         .is_none());
 
     let session_id = format!("k3-session-path-{suffix}");
-    create_session(
+    create_refresh_session(
         &pool,
-        &session_id,
-        &user.id,
-        &format!("k3-session-path-token-{suffix}"),
-        Utc::now().timestamp() + 3_600,
+        CreateRefreshSessionParams {
+            session_id: &session_id,
+            principal_id: &principal.id,
+            client_id: "k3-path",
+            organization_id: Some(&organization.id),
+            refresh_token_id: &session_id,
+            refresh_token: &format!("k3-session-path-token-{suffix}"),
+            access_jti: &session_id,
+            login_ip: None,
+            user_agent: None,
+            expires_at: Utc::now().timestamp() + 3_600,
+        },
     )
     .await
     .expect("create scoped legacy session");
-    assert!(get_user_sessions(&pool, &user.id)
+    assert!(revoke_refresh_session(&pool, &session_id, Some("test"))
         .await
-        .expect("list scoped legacy sessions")
-        .contains(&session_id));
-    revoke_session(&pool, &session_id)
-        .await
-        .expect("revoke scoped legacy session");
-    assert!(!get_user_sessions(&pool, &user.id)
-        .await
-        .expect("list revoked legacy sessions")
-        .contains(&session_id));
+        .expect("revoke scoped refresh session"));
+    let revoked: bool =
+        sqlx::query_scalar("SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id = $1")
+            .bind(&session_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read revoked session");
+    assert!(revoked);
 
     let cleanup_cookie = format!("k3-session-path-cleanup-{suffix}");
     create_browser_session(

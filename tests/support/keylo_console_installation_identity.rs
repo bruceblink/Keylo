@@ -32,11 +32,9 @@ pub(super) async fn check_identity(admin: &PgPool, result: &Value, password: &st
     .await?;
     ensure!(linked, "installed identity and organization are not linked");
     let platform_roles: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-                  WHERE ur.user_id = $1 AND r.scope = 'platform') +
-                (SELECT count(*) FROM principal_roles pr JOIN principals p ON p.id = pr.principal_id
+        "SELECT count(*) FROM principal_roles pr JOIN principals p ON p.id = pr.principal_id
                   JOIN roles r ON r.id = pr.role_id
-                  WHERE p.principal_type = 'user' AND p.ref_id = $1 AND r.scope = 'platform')",
+                  WHERE p.principal_type = 'user' AND p.ref_id = $1 AND r.scope = 'platform'",
     )
     .bind(user)
     .fetch_one(admin)

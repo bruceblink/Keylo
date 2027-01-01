@@ -64,9 +64,7 @@ async fn cleanup_fixture(
             .await?;
     }
     for user_id in user_ids {
-        // user_roles has an ON DELETE CASCADE foreign key. Deleting the user
-        // lets PostgreSQL remove both the fixture role and the seeded
-        // ordinary_user binding without violating its immutable permissions.
+        // 删除用户后清理测试账号，主体角色已在上方清理。
         sqlx::query("DELETE FROM users WHERE id = $1")
             .bind(user_id)
             .execute(&mut *transaction)

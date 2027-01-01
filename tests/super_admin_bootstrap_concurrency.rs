@@ -27,48 +27,49 @@ impl Drop for ChildGuard {
 }
 
 fn start(config: &process::RuntimeConfig, port: u16) -> Result<ChildGuard> {
-    Ok(ChildGuard(
-        Command::new(&config.binary)
-            .current_dir(&config.runtime_dir)
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("HOME", &config.runtime_dir)
-            .env("ENVIRONMENT", "test")
-            .env("KEYLO_MODE", "standalone-admin")
-            .env("SERVER_ADDR", "127.0.0.1")
-            .env("SERVER_PORT", port.to_string())
-            .env("DATABASE_URL", &config.database_url)
-            .env("RUN_DATABASE_MIGRATIONS", "true")
-            .env("ALLOW_IN_MEMORY_FALLBACK", "false")
-            .env("ENABLE_SETUP_WIZARD", "false")
-            .env("ENABLE_SUPER_ADMIN_BOOTSTRAP", "true")
-            .env("SUPER_ADMIN_USERNAME", &config.username)
-            .env(
-                "SUPER_ADMIN_EMAIL",
-                format!("{}@example.test", config.username),
-            )
-            .env("SUPER_ADMIN_PASSWORD", process::ADMIN_PASSWORD)
-            .env("ADMIN_CLIENT_ID", "bootstrap-race-test")
-            .env("ADMIN_CLIENT_SECRET", "BootstrapRaceTest#123456")
-            .env("MFA_REQUIRE_FOR_ADMINS", "false")
-            .env("JWT_ISSUER", "bootstrap-race.test")
-            .env("JWT_KEY_ID", &config.run_id)
-            .env(
-                "JWT_PRIVATE_KEY_PATH",
-                config.runtime_dir.join("jwt-private.pem"),
-            )
-            .env(
-                "JWT_PUBLIC_KEY_PATH",
-                config.runtime_dir.join("jwt-public.pem"),
-            )
-            .env("LOG_TO_FILE", "false")
-            .env("MAIL_PROVIDER", "disabled")
-            .env("RUST_LOG", "error")
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .context("start Keylo")?,
-    ))
+    let mut command = Command::new(&config.binary);
+    command
+        .current_dir(&config.runtime_dir)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", &config.runtime_dir)
+        .env("ENVIRONMENT", "test")
+        .env("KEYLO_MODE", "standalone-admin")
+        .env("SERVER_ADDR", "127.0.0.1")
+        .env("SERVER_PORT", port.to_string())
+        .env("DATABASE_URL", &config.database_url)
+        .env("RUN_DATABASE_MIGRATIONS", "true")
+        .env("ALLOW_IN_MEMORY_FALLBACK", "false")
+        .env("ENABLE_SETUP_WIZARD", "false")
+        .env("ENABLE_SUPER_ADMIN_BOOTSTRAP", "true")
+        .env("SUPER_ADMIN_USERNAME", &config.username)
+        .env(
+            "SUPER_ADMIN_EMAIL",
+            format!("{}@example.test", config.username),
+        )
+        .env("SUPER_ADMIN_PASSWORD", process::ADMIN_PASSWORD)
+        .env("ADMIN_CLIENT_ID", "bootstrap-race-test")
+        .env("ADMIN_CLIENT_SECRET", "BootstrapRaceTest#123456")
+        .env("MFA_REQUIRE_FOR_ADMINS", "false")
+        .env("JWT_ISSUER", "bootstrap-race.test")
+        .env("JWT_KEY_ID", &config.run_id)
+        .env(
+            "JWT_PRIVATE_KEY_PATH",
+            config.runtime_dir.join("jwt-private.pem"),
+        )
+        .env(
+            "JWT_PUBLIC_KEY_PATH",
+            config.runtime_dir.join("jwt-public.pem"),
+        )
+        .env("LOG_TO_FILE", "false")
+        .env("MAIL_PROVIDER", "disabled")
+        .env("RUST_LOG", "error")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    if let Some(password) = std::env::var_os("PGPASSWORD") {
+        command.env("PGPASSWORD", password);
+    }
+    Ok(ChildGuard(command.spawn().context("start Keylo")?))
 }
 
 async fn wait_for_blocked_bootstraps(pool: &PgPool) -> Result<()> {
@@ -150,7 +151,8 @@ async fn simultaneous_first_startup_preserves_bootstrap_identity() -> Result<()>
             "SELECT
                 (SELECT count(*) FROM roles WHERE name = 'super_admin'),
                 (SELECT count(*) FROM users WHERE username = $1 AND user_class = 'internal_employee'),
-                (SELECT count(*) FROM user_roles ur JOIN users u ON u.id = ur.user_id
+                (SELECT count(*) FROM principal_roles ur JOIN principals p ON p.id = ur.principal_id AND p.principal_type = 'user'
+                 JOIN users u ON u.id = p.ref_id
                  JOIN roles r ON r.id = ur.role_id WHERE u.username = $1 AND r.name = 'super_admin')",
         ).bind(&config.username).fetch_one(&pool).await?;
         ensure!(counts == (1, 1, 1), "bootstrap identity or role binding duplicated");

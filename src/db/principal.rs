@@ -396,15 +396,6 @@ pub async fn assign_role_to_principal(
         )?;
     }
 
-    if principal_type == "user" {
-        sqlx::query(
-            "INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        )
-        .bind(&principal_ref_id)
-        .bind(role_id)
-        .execute(&mut *transaction)
-        .await?;
-    }
     sqlx::query(
         "INSERT INTO principal_roles (principal_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
     )
@@ -414,51 +405,6 @@ pub async fn assign_role_to_principal(
     .await?;
 
     transaction.commit().await?;
-    Ok(())
-}
-
-pub async fn sync_user_roles_to_principal(pool: &PgPool, user_id: &str) -> Result<()> {
-    let Some(principal) = ensure_user_principal(pool, user_id).await? else {
-        return Ok(());
-    };
-
-    let mut transaction = pool.begin().await?;
-    crate::db::set_global_scope(&mut transaction).await?;
-    // Follow the user-first lock order of grant and revoke. Synchronization
-    // must not recreate a revoked binding or race a role type change.
-    let user_class: Option<String> =
-        sqlx::query_scalar("SELECT user_class FROM users WHERE id = $1 FOR UPDATE")
-            .bind(user_id)
-            .fetch_optional(&mut *transaction)
-            .await?;
-    if user_class.as_deref() != Some(crate::models::USER_CLASS_INTERNAL_EMPLOYEE) {
-        transaction.commit().await?;
-        return Ok(());
-    }
-
-    sqlx::query(
-        r#"
-        WITH compatible_roles AS (
-            SELECT ur.role_id, ur.assigned_at
-            FROM user_roles ur
-            INNER JOIN roles r ON r.id = ur.role_id
-            WHERE ur.user_id = $2
-              AND r.assignable_to IN ('all', 'user')
-              AND r.scope = 'platform'
-            ORDER BY r.id
-            FOR SHARE OF r
-        )
-        INSERT INTO principal_roles (principal_id, role_id, assigned_at)
-        SELECT $1, role_id, assigned_at FROM compatible_roles
-        ON CONFLICT DO NOTHING
-        "#,
-    )
-    .bind(&principal.id)
-    .bind(user_id)
-    .execute(&mut *transaction)
-    .await?;
-    transaction.commit().await?;
-
     Ok(())
 }
 
@@ -503,19 +449,9 @@ pub async fn revoke_role_from_principal(
             .bind(role_id)
             .execute(&mut *transaction)
             .await?;
-    let user_rows_affected = if principal_type == "user" {
-        sqlx::query("DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2")
-            .bind(&ref_id)
-            .bind(role_id)
-            .execute(&mut *transaction)
-            .await?
-            .rows_affected()
-    } else {
-        0
-    };
     transaction.commit().await?;
 
-    Ok(principal_result.rows_affected() > 0 || user_rows_affected > 0)
+    Ok(principal_result.rows_affected() > 0)
 }
 
 pub async fn get_principal_roles(pool: &PgPool, principal_id: &str) -> Result<Vec<Role>> {

@@ -63,6 +63,13 @@ async fn install_global_resource_scope_guards(pool: &PgPool) {
         LANGUAGE plpgsql
         AS $function$
         BEGIN
+            IF TG_TABLE_NAME = 'object_change_history' THEN
+                IF TG_OP = 'DELETE' THEN
+                    IF OLD.object_type <> 'resource' THEN RETURN OLD; END IF;
+                ELSE
+                    IF NEW.object_type <> 'resource' THEN RETURN NEW; END IF;
+                END IF;
+            END IF;
             IF current_setting('keylo.scope', true) IS DISTINCT FROM 'global' THEN
                 RAISE EXCEPTION 'k3_resource_compat_global_scope_required';
             END IF;
@@ -90,7 +97,7 @@ async fn install_global_resource_scope_guards(pool: &PgPool) {
         ),
         (
             "k3_resource_compat_history_scope",
-            "resource_change_history",
+            "object_change_history",
             "BEFORE INSERT OR UPDATE OR DELETE",
         ),
     ] {
@@ -117,10 +124,7 @@ async fn remove_global_resource_scope_guards(pool: &PgPool) {
             "k3_resource_compat_permissions_scope",
             "resource_permissions",
         ),
-        (
-            "k3_resource_compat_history_scope",
-            "resource_change_history",
-        ),
+        ("k3_resource_compat_history_scope", "object_change_history"),
     ] {
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "DROP TRIGGER IF EXISTS {trigger} ON {table}"
@@ -352,15 +356,22 @@ async fn resource_compatibility_helpers_keep_global_scope_and_filters() {
     assert_pool_scope_is_clear(&pool).await;
 
     remove_global_resource_scope_guards(&pool).await;
-    sqlx::query("DELETE FROM resource_change_history WHERE resource_id = ANY($1)")
-        .bind(vec![
-            platform.id.clone(),
-            resource_a.id.clone(),
-            resource_b.id.clone(),
-        ])
-        .execute(&pool)
+    let mut cleanup = pool.begin().await.expect("start history cleanup");
+    keylo::db::set_global_scope(&mut cleanup)
         .await
-        .expect("clean resource compatibility history");
+        .expect("select global history cleanup scope");
+    sqlx::query(
+        "DELETE FROM object_change_history WHERE object_type = 'resource' AND object_id = ANY($1)",
+    )
+    .bind(vec![
+        platform.id.clone(),
+        resource_a.id.clone(),
+        resource_b.id.clone(),
+    ])
+    .execute(&mut *cleanup)
+    .await
+    .expect("clean resource compatibility history");
+    cleanup.commit().await.expect("commit history cleanup");
     sqlx::query("DELETE FROM resource_permissions WHERE resource_id = ANY($1)")
         .bind(vec![
             platform.id.clone(),

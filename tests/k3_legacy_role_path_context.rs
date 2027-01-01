@@ -1,15 +1,14 @@
 //! K3 legacy platform-role binding scope acceptance.
 //!
-//! `user_roles` and `principal_roles` are compatibility tables for platform
-//! roles. Every writer must select explicit Global scope before touching them.
+//! 平台角色统一使用主体绑定。所有写入须先选择全局范围。
 
 use keylo::db::{
     assign_permission_to_role, assign_role_to_principal, assign_role_to_user, create_permission,
     create_permission_change_history, create_role, create_role_change_history, delete_permission,
-    delete_role, delete_user, get_principal_by_ref, init_db_pool,
+    delete_role, delete_user, get_effective_permissions, get_principal_by_ref, init_db_pool,
     provision_user_with_roles_as_class, restore_permission, restore_role,
     revoke_permission_from_role, revoke_role_from_principal, revoke_role_from_user, run_migrations,
-    sync_user_roles_to_principal, update_permission, update_role,
+    update_permission, update_role,
 };
 use keylo::models::USER_CLASS_INTERNAL_EMPLOYEE;
 use sqlx::PgPool;
@@ -34,6 +33,13 @@ async fn install_global_scope_role_triggers(pool: &PgPool) {
         LANGUAGE plpgsql
         AS $function$
         BEGIN
+            IF TG_TABLE_NAME = 'object_change_history' THEN
+                IF TG_OP = 'DELETE' THEN
+                    IF OLD.object_type NOT IN ('role', 'permission') THEN RETURN OLD; END IF;
+                ELSE
+                    IF NEW.object_type NOT IN ('role', 'permission') THEN RETURN NEW; END IF;
+                END IF;
+            END IF;
             IF current_setting('keylo.scope', true) IS DISTINCT FROM 'global' THEN
                 RAISE EXCEPTION 'k3_legacy_role_scope_required';
             END IF;
@@ -49,13 +55,11 @@ async fn install_global_scope_role_triggers(pool: &PgPool) {
     .await
     .expect("create role scope trigger function");
     for table in [
-        "user_roles",
         "principal_roles",
         "roles",
         "permissions",
         "role_permissions",
-        "role_change_history",
-        "permission_change_history",
+        "object_change_history",
     ] {
         let sql = format!(
             "CREATE TRIGGER k3_require_global_{table}_scope
@@ -71,13 +75,11 @@ async fn install_global_scope_role_triggers(pool: &PgPool) {
 
 async fn remove_global_scope_role_triggers(pool: &PgPool) {
     for table in [
-        "user_roles",
         "principal_roles",
         "roles",
         "permissions",
         "role_permissions",
-        "role_change_history",
-        "permission_change_history",
+        "object_change_history",
     ] {
         let sql = format!("DROP TRIGGER IF EXISTS k3_require_global_{table}_scope ON {table}");
         sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
@@ -166,12 +168,13 @@ async fn legacy_platform_role_writers_select_explicit_global_scope() {
     assign_role_to_user(&pool, &user.id, &role.id)
         .await
         .expect("user role writer must select Global scope");
-    sync_user_roles_to_principal(&pool, &user.id)
-        .await
-        .expect("role synchronization must select Global scope");
     assert!(revoke_role_from_principal(&pool, &principal.id, &role.id)
         .await
         .expect("principal role revoke must select Global scope"));
+    let (roles, _) = get_effective_permissions(&pool, &user.id)
+        .await
+        .expect("read revoked roles");
+    assert!(!roles.iter().any(|r| r.id == role.id));
     assign_role_to_principal(&pool, &principal.id, &role.id)
         .await
         .expect("principal role writer must select Global scope");

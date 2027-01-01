@@ -365,6 +365,7 @@ pub async fn issue_external_user_session(
     let principal = crate::db::ensure_user_principal(db, &user.id)
         .await
         .map_err(|_| AuthError::DatabaseError("Failed to resolve user principal".to_string()))?
+        .filter(|principal| principal.active)
         .ok_or(AuthError::InvalidToken)?;
     let tenant_id = if let Some(organization_id) = organization_id {
         Some(
@@ -692,35 +693,25 @@ pub async fn auth_token(
         false
     };
 
-    let principal = match user_id.as_deref() {
-        Some(user_id) => crate::db::ensure_user_principal(db, user_id)
+    let principal =
+        crate::db::ensure_user_principal(db, user_id.as_deref().ok_or(AuthError::InvalidToken)?)
             .await
-            .map_err(|_| AuthError::DatabaseError("Failed to resolve principal".to_string()))?,
-        None => None,
-    };
-    let organization_id = match principal.as_ref() {
-        Some(principal) => {
-            resolve_requested_organization_session_scope(
-                db,
-                payload.organization_id.as_deref(),
-                principal,
-            )
-            .await?
-        }
-        None if payload.organization_id.is_some() => return Err(AuthError::InvalidToken),
-        None => None,
-    };
-    let tenant_id = match (organization_id.as_deref(), principal.as_ref()) {
-        (Some(organization_id), Some(principal)) => {
+            .map_err(|_| AuthError::DatabaseError("Failed to resolve principal".to_string()))?
+            .filter(|principal| principal.active)
+            .ok_or(AuthError::InvalidToken)?;
+    let organization_id = resolve_requested_organization_session_scope(
+        db,
+        payload.organization_id.as_deref(),
+        &principal,
+    )
+    .await?;
+    let tenant_id = match organization_id.as_deref() {
+        Some(organization_id) => {
             Some(resolve_tenant_for_organization(db, organization_id, &principal.id).await?)
         }
-        (None, _) => None,
-        (Some(_), None) => return Err(AuthError::InvalidToken),
+        None => None,
     };
-    if let Some(principal) = principal.as_ref() {
-        enforce_refresh_session_policy(&state, db, principal, payload.force.unwrap_or(false))
-            .await?;
-    }
+    enforce_refresh_session_policy(&state, db, &principal, payload.force.unwrap_or(false)).await?;
 
     if let Some(snapshot) = verified_user.as_ref() {
         recheck_password_login(&state, snapshot, &payload.client_id).await?;
@@ -741,7 +732,7 @@ pub async fn auth_token(
     let access_claims = Claims {
         sub: format!("{}:{}", subject_prefix, payload.client_id),
         uid: user_id.clone(),
-        principal_id: principal.as_ref().map(|value| value.id.clone()),
+        principal_id: Some(principal.id.clone()),
         principal_type: Some("user".to_string()),
         organization_id: organization_id.clone(),
         tenant_id: tenant_id.clone(),
@@ -762,7 +753,7 @@ pub async fn auth_token(
     let refresh_claims = Claims {
         sub: format!("{}:{}", subject_prefix, payload.client_id),
         uid: user_id.clone(),
-        principal_id: principal.as_ref().map(|value| value.id.clone()),
+        principal_id: Some(principal.id.clone()),
         principal_type: Some("user".to_string()),
         organization_id: organization_id.clone(),
         tenant_id,
@@ -779,27 +770,25 @@ pub async fn auth_token(
         token_type: "refresh".to_string(),
     };
     let refresh_token = state.jwt_keys.sign_token(&refresh_claims)?;
-    if let Some(principal) = principal.as_ref() {
-        let session_id = utils::generate_jti();
-        let refresh_client_id = format!("user:{}", payload.client_id);
-        crate::db::create_refresh_session(
-            db,
-            crate::db::CreateRefreshSessionParams {
-                session_id: &session_id,
-                principal_id: &principal.id,
-                client_id: &refresh_client_id,
-                organization_id: organization_id.as_deref(),
-                refresh_token_id: &refresh_claims.jti,
-                refresh_token: &refresh_token,
-                access_jti: &access_claims.jti,
-                login_ip: Some(&client_ip),
-                user_agent: user_agent.as_deref(),
-                expires_at: refresh_claims.exp,
-            },
-        )
-        .await
-        .map_err(map_refresh_session_creation_error)?;
-    }
+    let session_id = utils::generate_jti();
+    let refresh_client_id = format!("user:{}", payload.client_id);
+    crate::db::create_refresh_session(
+        db,
+        crate::db::CreateRefreshSessionParams {
+            session_id: &session_id,
+            principal_id: &principal.id,
+            client_id: &refresh_client_id,
+            organization_id: organization_id.as_deref(),
+            refresh_token_id: &refresh_claims.jti,
+            refresh_token: &refresh_token,
+            access_jti: &access_claims.jti,
+            login_ip: Some(&client_ip),
+            user_agent: user_agent.as_deref(),
+            expires_at: refresh_claims.exp,
+        },
+    )
+    .await
+    .map_err(map_refresh_session_creation_error)?;
 
     // Send the authorized tokens
     Ok(Json(
@@ -904,15 +893,14 @@ pub async fn admin_token(
     let subject_prefix = "client";
     let principal = crate::db::ensure_client_principal(db, &payload.client_id)
         .await
-        .map_err(|_| AuthError::DatabaseError("Failed to resolve principal".to_string()))?;
-    if let Some(principal) = principal.as_ref() {
-        enforce_refresh_session_policy(&state, db, principal, payload.force.unwrap_or(false))
-            .await?;
-    }
+        .map_err(|_| AuthError::DatabaseError("Failed to resolve principal".to_string()))?
+        .filter(|principal| principal.active)
+        .ok_or(AuthError::InvalidToken)?;
+    enforce_refresh_session_policy(&state, db, &principal, payload.force.unwrap_or(false)).await?;
     let access_claims = Claims {
         sub: format!("{}:{}", subject_prefix, payload.client_id),
         uid: None,
-        principal_id: principal.as_ref().map(|value| value.id.clone()),
+        principal_id: Some(principal.id.clone()),
         principal_type: Some("client".to_string()),
         organization_id: None,
         tenant_id: None,
@@ -931,7 +919,7 @@ pub async fn admin_token(
     let refresh_claims = Claims {
         sub: format!("{}:{}", subject_prefix, payload.client_id),
         uid: None,
-        principal_id: principal.as_ref().map(|value| value.id.clone()),
+        principal_id: Some(principal.id.clone()),
         principal_type: Some("client".to_string()),
         organization_id: None,
         tenant_id: None,
@@ -951,36 +939,24 @@ pub async fn admin_token(
     let access_token = state.jwt_keys.sign_token(&access_claims)?;
     let refresh_token = state.jwt_keys.sign_token(&refresh_claims)?;
 
-    if let Some(principal) = principal.as_ref() {
-        let session_id = utils::generate_jti();
-        crate::db::create_refresh_session(
-            db,
-            crate::db::CreateRefreshSessionParams {
-                session_id: &session_id,
-                principal_id: &principal.id,
-                client_id: &payload.client_id,
-                organization_id: None,
-                refresh_token_id: &refresh_claims.jti,
-                refresh_token: &refresh_token,
-                access_jti: &access_claims.jti,
-                login_ip: Some(&client_ip),
-                user_agent: user_agent.as_deref(),
-                expires_at: refresh_claims.exp,
-            },
-        )
-        .await
-        .map_err(|_| AuthError::DatabaseError("Failed to create refresh session".to_string()))?;
-    }
-
-    crate::db::create_refresh_token(
+    let session_id = utils::generate_jti();
+    crate::db::create_refresh_session(
         db,
-        &refresh_claims.jti,
-        &payload.client_id,
-        &refresh_token,
-        refresh_claims.exp,
+        crate::db::CreateRefreshSessionParams {
+            session_id: &session_id,
+            principal_id: &principal.id,
+            client_id: &payload.client_id,
+            organization_id: None,
+            refresh_token_id: &refresh_claims.jti,
+            refresh_token: &refresh_token,
+            access_jti: &access_claims.jti,
+            login_ip: Some(&client_ip),
+            user_agent: user_agent.as_deref(),
+            expires_at: refresh_claims.exp,
+        },
     )
     .await
-    .map_err(|_| AuthError::DatabaseError("Failed to create refresh token".to_string()))?;
+    .map_err(|_| AuthError::DatabaseError("Failed to create refresh session".to_string()))?;
 
     audit_event_background(
         &state,
@@ -1276,11 +1252,6 @@ pub async fn auth_rotate_client_secret(
 
     let revoke_refresh_tokens = payload.revoke_refresh_tokens.unwrap_or(true);
     if revoke_refresh_tokens {
-        crate::db::revoke_client_refresh_tokens(db, &client_id)
-            .await
-            .map_err(|_| {
-                AuthError::DatabaseError("Failed to revoke existing refresh tokens".to_string())
-            })?;
         crate::db::revoke_client_refresh_sessions(db, &client_id, Some("client_secret_rotated"))
             .await
             .map_err(|_| {
@@ -1454,9 +1425,11 @@ pub async fn auth_update_client(
     }
 
     if payload.active == Some(false) {
-        let _ = crate::db::revoke_client_refresh_tokens(db, &client_id).await;
-        let _ = crate::db::revoke_client_refresh_sessions(db, &client_id, Some("client_disabled"))
-            .await;
+        crate::db::revoke_client_refresh_sessions(db, &client_id, Some("client_disabled"))
+            .await
+            .map_err(|_| {
+                AuthError::DatabaseError("Failed to revoke existing refresh sessions".to_string())
+            })?;
     }
 
     audit_event(
@@ -2117,14 +2090,14 @@ pub async fn auth_refresh(
             )
             .await;
 
-            return Ok(Json(
+            Ok(Json(
                 AuthBody::new(
                     access_token,
                     Some(new_refresh_token),
                     state.config.token_expiry_seconds,
                 )
                 .with_password_change_required(access_claims.password_change_required),
-            ));
+            ))
         }
         ConsumeRefreshSessionResult::Replayed { session_id } => {
             state.runtime_metrics.refresh_replay_observed();
@@ -2135,7 +2108,7 @@ pub async fn auth_refresh(
                 Some(&format!("session_id={}", session_id)),
             )
             .await;
-            return Err(AuthError::InvalidToken);
+            Err(AuthError::InvalidToken)
         }
         ConsumeRefreshSessionResult::OrganizationScopeMismatch => {
             audit_event(
@@ -2145,7 +2118,7 @@ pub async fn auth_refresh(
                 Some("Refresh session organization scope does not match token"),
             )
             .await;
-            return Err(AuthError::InvalidToken);
+            Err(AuthError::InvalidToken)
         }
         ConsumeRefreshSessionResult::OrganizationContextInactive => {
             audit_event(
@@ -2155,80 +2128,10 @@ pub async fn auth_refresh(
                 Some("Refresh session organization context is inactive"),
             )
             .await;
-            return Err(AuthError::InvalidToken);
+            Err(AuthError::InvalidToken)
         }
-        ConsumeRefreshSessionResult::NotFound if refresh_claims.organization_id.is_some() => {
-            return Err(AuthError::InvalidToken);
-        }
-        ConsumeRefreshSessionResult::NotFound => {}
+        ConsumeRefreshSessionResult::NotFound => Err(AuthError::InvalidToken),
     }
-
-    // Compatibility path for refresh tokens issued before refresh_sessions existed.
-    let client_id = match crate::db::consume_refresh_token(db, &payload.refresh_token).await {
-        Ok(Some((_id, client_id))) => client_id,
-        _ => return Err(AuthError::InvalidToken),
-    };
-
-    let principal = crate::db::ensure_client_principal(db, &client_id)
-        .await
-        .map_err(|_| AuthError::DatabaseError("Failed to resolve principal".to_string()))?
-        .ok_or(AuthError::InvalidToken)?;
-    let access_claims =
-        access_claims_for_principal(&state, db, &principal, now, access_jti).await?;
-    let access_token = state.jwt_keys.sign_token(&access_claims)?;
-
-    let migrated_refresh_claims = Claims {
-        sub: format!("client:{}", client_id),
-        uid: None,
-        principal_id: Some(principal.id.clone()),
-        principal_type: Some("client".to_string()),
-        organization_id: None,
-        tenant_id: None,
-        customer_support_grant_id: None,
-        password_change_required: false,
-        iss: state.config.jwt_issuer.clone(),
-        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
-        scope: vec!["refresh".into()],
-        // Refresh tokens are not authorization artifacts and never carry roles.
-        role: Vec::new(),
-        iat: now,
-        exp: now + state.config.refresh_token_expiry_seconds,
-        jti: refresh_jti,
-        token_type: "refresh".to_string(),
-    };
-    let migrated_refresh_token = state.jwt_keys.sign_token(&migrated_refresh_claims)?;
-    let session_id = utils::generate_jti();
-    crate::db::create_refresh_session(
-        db,
-        crate::db::CreateRefreshSessionParams {
-            session_id: &session_id,
-            principal_id: &principal.id,
-            client_id: &client_id,
-            organization_id: None,
-            refresh_token_id: &migrated_refresh_claims.jti,
-            refresh_token: &migrated_refresh_token,
-            access_jti: &access_claims.jti,
-            login_ip: None,
-            user_agent: None,
-            expires_at: migrated_refresh_claims.exp,
-        },
-    )
-    .await
-    .map_err(|_| AuthError::DatabaseError("Failed to create refresh session".to_string()))?;
-
-    audit_event(
-        &state,
-        "auth.refresh.migrated",
-        Some(&principal.subject),
-        Some(&format!("session_id={}", session_id)),
-    )
-    .await;
-
-    Ok(Json(AuthBody::new(
-        access_token,
-        Some(migrated_refresh_token),
-        state.config.token_expiry_seconds,
-    )))
 }
 
 pub async fn auth_logout_refresh_token(
@@ -2251,12 +2154,6 @@ pub async fn auth_logout_refresh_token(
             .map_err(|_| {
                 AuthError::DatabaseError("Failed to revoke refresh session".to_string())
             })?;
-
-    if revoked_session.is_none() {
-        let _ = crate::db::revoke_refresh_token_by_token(db, &payload.refresh_token)
-            .await
-            .map_err(|_| AuthError::DatabaseError("Failed to revoke refresh token".to_string()))?;
-    }
 
     audit_event(
         &state,

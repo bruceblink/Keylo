@@ -112,7 +112,7 @@ async fn seed_pre_upgrade_rows(pool: &PgPool, suffix: &str) -> Result<PreUpgrade
         .await?;
     sqlx::query(
         "INSERT INTO sessions (id, user_id, token_hash, expires_at)
-         VALUES ($1, $2, $3, NOW() + INTERVAL '1 hour')",
+         VALUES ($1, $2, $3, NOW() - INTERVAL '1 hour')",
     )
     .bind(&rows.session_id)
     .bind(&rows.user_id)
@@ -266,6 +266,11 @@ async fn upgrade_backup_restores_pre_upgrade_state_and_data_loss_boundary() -> R
                 .fetch_one(&upgraded)
                 .await?;
         assert!(post_schema_exists);
+        let (legacy_absent, user_preserved, audit_preserved): (bool, bool, bool) = sqlx::query_as(
+            "SELECT to_regclass('public.sessions') IS NULL AND to_regclass('public.refresh_tokens') IS NULL,
+             EXISTS(SELECT 1 FROM users WHERE id = $1), EXISTS(SELECT 1 FROM audit_logs WHERE id = $2)",
+        ).bind(&rows.user_id).bind(&rows.audit_id).fetch_one(&upgraded).await?;
+        assert!(legacy_absent && user_preserved && audit_preserved);
         upgraded.close().await;
 
         let maintenance = db::init_db_pool(&maintenance_url).await?;

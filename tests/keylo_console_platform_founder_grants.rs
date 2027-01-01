@@ -11,7 +11,6 @@ use anyhow::{ensure, Context, Result};
 use axum::{http::Method, Router};
 use keylo::{db, keylo_console, models, state::AppState};
 use serde_json::{json, Value};
-use sqlx::PgPool;
 use std::sync::Arc;
 
 const ROLE: &str = "keylo-console-platform-admin";
@@ -64,45 +63,30 @@ async fn installation_grants_are_personal_and_remain_revoked() -> Result<()> {
         ).bind(&other.id).bind(PERMISSIONS[0]).execute(&admin).await;
         ensure!(copied.is_err(), "another user received an installation grant");
 
-        reset_upgrade(&admin).await?;
-        sqlx::query("INSERT INTO audit_logs (id, event_type, detail)
-                     SELECT $1, 'rbac.role.permission_revoked', 'role_id=unrelated, permission_id=' || id
-                     FROM permissions WHERE name = $2")
-            .bind(uuid::Uuid::new_v4().to_string()).bind(PERMISSIONS[0]).execute(&admin).await?;
-        replay_migration(&admin).await?;
-        check_permissions(&router, &founder_browser, &PERMISSIONS).await?;
-        check_permissions(&router, &other_browser, &[]).await?;
-
-        reset_upgrade(&admin).await?;
-        sqlx::query("INSERT INTO audit_logs (id, event_type, detail)
-                     SELECT $1, 'rbac.role.permission_revoked', 'role_id=' || $3 || ', permission_id=' || id
-                     FROM permissions WHERE name = $2")
-            .bind(uuid::Uuid::new_v4().to_string()).bind(PERMISSIONS[0]).bind(ROLE).execute(&admin).await?;
-        replay_migration(&admin).await?;
+        // 当前结构只核对授权撤销。旧迁移的补授场景在历史前缀库验证。
+        sqlx::query("DELETE FROM console_installation_platform_grants WHERE user_id = $1
+                     AND permission_id = (SELECT id FROM permissions WHERE name = $2)")
+            .bind(founder).bind(PERMISSIONS[0]).execute(&admin).await?;
+        db::run_migrations(&admin).await?;
         check_permissions(&router, &founder_browser, &PERMISSIONS[1..]).await?;
+        check_permissions(&router, &other_browser, &[]).await?;
 
         sqlx::query("DELETE FROM console_installation_platform_grants WHERE user_id = $1
                      AND permission_id = (SELECT id FROM permissions WHERE name = $2)")
             .bind(founder).bind(PERMISSIONS[1]).execute(&admin).await?;
-        replay_migration(&admin).await?;
+        db::run_migrations(&admin).await?;
         check_permissions(&router, &founder_browser, &PERMISSIONS[2..]).await?;
         ensure!(db::revoke_role_from_user(&admin, founder, ROLE).await?);
         check_permissions(&router, &founder_browser, &[]).await?;
         db::assign_role_to_user(&admin, founder, ROLE).await?;
-        replay_migration(&admin).await?;
+        db::run_migrations(&admin).await?;
         check_permissions(&router, &founder_browser, &[]).await?;
-        reset_upgrade(&admin).await?;
-        sqlx::query("INSERT INTO audit_logs (id, event_type, detail)
-                     VALUES ($1, 'rbac.user.role_revoked', $2)")
-            .bind(uuid::Uuid::new_v4().to_string())
-            .bind(format!("target_user_id={founder}, role_id={ROLE}"))
-            .execute(&admin).await?;
-        replay_migration(&admin).await?;
-        check_permissions(&router, &founder_browser, &[]).await?;
-        reset_upgrade(&admin).await?;
         sqlx::query("INSERT INTO audit_logs (id, event_type) VALUES ($1, 'console.installation')")
             .bind(uuid::Uuid::new_v4().to_string()).execute(&admin).await?;
-        replay_migration(&admin).await?;
+        let duplicate = sqlx::query("INSERT INTO console_installation_platform_grants (user_id, permission_id)
+            SELECT $1, id FROM permissions WHERE name = $2")
+            .bind(founder).bind(PERMISSIONS[0]).execute(&admin).await;
+        ensure!(duplicate.is_err(), "ambiguous installation received a grant");
         check_permissions(&router, &founder_browser, &[]).await?;
         Ok(())
     }).await
@@ -130,26 +114,18 @@ async fn saas_installation_uses_tenant_scoped_audit_for_upgrade() -> Result<()> 
             "SELECT tenant_id IS NOT NULL FROM audit_logs WHERE event_type = 'console.installation'",
         ).fetch_one(&admin).await?;
         ensure!(tenant_scoped, "installation audit should have a tenant");
-        reset_upgrade(&admin).await?;
-        replay_migration(&admin).await?;
+        let founder: String = sqlx::query_scalar("SELECT p.ref_id FROM audit_logs a JOIN principals p ON p.id = a.actor
+            WHERE a.event_type = 'console.installation'").fetch_one(&admin).await?;
+        sqlx::query("DELETE FROM console_installation_platform_grants WHERE user_id = $1
+            AND permission_id = (SELECT id FROM permissions WHERE name = $2)")
+            .bind(&founder).bind(PERMISSIONS[0]).execute(&admin).await?;
+        let restored = sqlx::query("INSERT INTO console_installation_platform_grants (user_id, permission_id)
+            SELECT $1, id FROM permissions WHERE name = $2")
+            .bind(&founder).bind(PERMISSIONS[0]).execute(&admin).await?;
+        ensure!(restored.rows_affected() == 1, "tenant-scoped installation audit was not recognized");
         let founder = login(&router, "founder", &password).await?;
         check_permissions(&router, &founder, &PERMISSIONS).await
     }).await
-}
-
-/// Simulate an installed database just before the new migration.
-async fn reset_upgrade(pool: &PgPool) -> Result<()> {
-    let mut tx = pool.begin().await?;
-    sqlx::query("DELETE FROM console_installation_platform_grants")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "DELETE FROM system_settings WHERE key = 'console.installation.platform_grants_migrated'",
-    )
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
-    Ok(())
 }
 
 async fn login(router: &Router, username: &str, password: &str) -> Result<http::Browser> {
@@ -198,14 +174,4 @@ async fn check_sensitive_requires_totp(router: &Router, browser: &http::Browser)
         )
         .await?;
     http::expect(&reply, 403, Some("permission_denied"))
-}
-
-async fn replay_migration(pool: &PgPool) -> Result<()> {
-    let migration = std::fs::read_to_string(
-        "migrations/20270101000000_add_console_installation_platform_grants.sql",
-    )?;
-    sqlx::raw_sql(sqlx::AssertSqlSafe(migration))
-        .execute(pool)
-        .await?;
-    Ok(())
 }

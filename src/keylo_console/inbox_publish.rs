@@ -33,7 +33,8 @@ async fn platform(tx: &mut Transaction<'_, Postgres>, announcement: &str) -> Res
     // Platform permission inheritance and super-admin handling match sessions::platform_permissions.
     let sql = format!(
         "WITH RECURSIVE effective(user_id, role_id) AS (
-            SELECT user_id, role_id FROM user_roles
+            SELECT p.ref_id, pr.role_id FROM principal_roles pr
+            JOIN principals p ON p.id = pr.principal_id AND p.principal_type = 'user'
             UNION SELECT e.user_id, i.parent_role_id FROM effective e
             JOIN role_inheritances i ON i.child_role_id = e.role_id AND i.scope = 'platform'
          ), eligible AS (

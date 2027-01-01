@@ -1408,13 +1408,6 @@ pub async fn promote_user_to_internal_employee(
             r#"
             SELECT EXISTS (
                 SELECT 1
-                FROM user_roles ur
-                INNER JOIN roles r ON r.id = ur.role_id
-                WHERE ur.user_id = $1
-                  AND r.scope = 'platform'
-                  AND r.name <> $2
-            ) OR EXISTS (
-                SELECT 1
                 FROM principals p
                 INNER JOIN principal_roles pr ON pr.principal_id = p.id
                 INNER JOIN roles r ON r.id = pr.role_id
@@ -1433,13 +1426,6 @@ pub async fn promote_user_to_internal_employee(
             anyhow::bail!("cannot_promote_user_with_existing_platform_roles");
         }
         // 普通用户的默认角色只用于外部账户，提升后应移除，避免权限残留。
-        sqlx::query(
-            "DELETE FROM user_roles WHERE user_id = $1 AND role_id IN (SELECT id FROM roles WHERE name = $2)",
-        )
-        .bind(user_id)
-        .bind(ORDINARY_USER_ROLE_NAME)
-        .execute(&mut *transaction)
-        .await?;
         sqlx::query(
             "DELETE FROM principal_roles WHERE principal_id IN (SELECT id FROM principals WHERE principal_type = 'user' AND ref_id = $1) AND role_id IN (SELECT id FROM roles WHERE name = $2)",
         )

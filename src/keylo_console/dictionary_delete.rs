@@ -216,14 +216,25 @@ async fn mark_deleted(
 ) -> Result<()> {
     let changed = match scope {
         BusinessScope::Platform => sqlx::query(
-            "UPDATE console_platform_dictionaries SET deleted_at = clock_timestamp(), version = version + 1
-             WHERE code = $1 AND deleted_at IS NULL AND NOT enabled",
-        ).bind(code).execute(&mut **tx).await?.rows_affected(),
-        BusinessScope::Organization(org) => sqlx::query(
-            "UPDATE console_organization_dictionaries SET deleted_at = clock_timestamp(), version = version + 1
-             WHERE organization_id = $1 AND code = $2 AND tenant_id = current_setting('keylo.tenant_id')
+            "UPDATE console_dictionaries SET deleted_at = clock_timestamp(), version = version + 1
+             WHERE scope_type = 'platform' AND scope_id = '' AND code = $1
                AND deleted_at IS NULL AND NOT enabled",
-        ).bind(org).bind(code).execute(&mut **tx).await?.rows_affected(),
+        )
+        .bind(code)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected(),
+        BusinessScope::Organization(org) => sqlx::query(
+            "UPDATE console_dictionaries SET deleted_at = clock_timestamp(), version = version + 1
+             WHERE scope_type = 'organization' AND scope_id = $1 AND code = $2
+               AND tenant_id = current_setting('keylo.tenant_id')
+               AND deleted_at IS NULL AND NOT enabled",
+        )
+        .bind(org)
+        .bind(code)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected(),
     };
     anyhow::ensure!(
         changed == 1,

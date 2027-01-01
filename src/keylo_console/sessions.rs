@@ -85,7 +85,9 @@ pub(super) async fn factor_policies(
 ) -> Result<Vec<FactorPolicy>> {
     Ok(sqlx::query_as(
         "WITH RECURSIVE platform_roles(user_id, id) AS (
-            SELECT user_id, role_id FROM user_roles WHERE user_id = ANY($1)
+            SELECT p.ref_id, pr.role_id FROM principal_roles pr
+            JOIN principals p ON p.id = pr.principal_id AND p.principal_type = 'user'
+            WHERE p.ref_id = ANY($1)
             UNION SELECT r.user_id, i.parent_role_id FROM role_inheritances i
             JOIN platform_roles r ON r.id = i.child_role_id WHERE i.scope = 'platform'
          ) SELECT a.id AS user_id,
@@ -300,7 +302,9 @@ pub(super) async fn platform_permissions(
 ) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "WITH RECURSIVE effective_roles(id) AS (
-            SELECT role_id FROM user_roles WHERE user_id = $1
+            SELECT pr.role_id FROM principal_roles pr
+            JOIN principals principal ON principal.id = pr.principal_id AND principal.principal_type = 'user'
+            WHERE principal.ref_id = $1
             UNION SELECT i.parent_role_id FROM role_inheritances i
             JOIN effective_roles e ON e.id = i.child_role_id WHERE i.scope = 'platform'
          ) SELECT permission FROM unnest($2::text[]) AS permission
@@ -312,8 +316,9 @@ pub(super) async fn platform_permissions(
                 OR p.name IN (permission, '*:*:*', 'admin.full')))
              OR EXISTS (SELECT 1 FROM console_installation_platform_grants g
                JOIN permissions p ON p.id = g.permission_id
-               JOIN user_roles ur ON ur.user_id = g.user_id
-                 AND ur.role_id = 'keylo-console-platform-admin'
+               JOIN principals principal ON principal.ref_id = g.user_id AND principal.principal_type = 'user'
+               JOIN principal_roles pr ON pr.principal_id = principal.id
+                 AND pr.role_id = 'keylo-console-platform-admin'
                WHERE g.user_id = $1 AND p.name = permission))
          ORDER BY permission",
     )

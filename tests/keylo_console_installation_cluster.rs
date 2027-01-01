@@ -323,7 +323,7 @@ async fn wait_for_installers(pool: &PgPool) -> Result<()> {
 async fn check_records(pool: &PgPool, winner: &Candidate) -> Result<()> {
     let counts: (i64, i64, i64, i64, bool) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM users),
-         (SELECT count(*) FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+         (SELECT count(*) FROM principal_roles ur JOIN roles r ON r.id = ur.role_id
           WHERE r.name = 'keylo_console_platform_admin'),
          (SELECT count(*) FROM mfa_totp_credentials WHERE enabled_at IS NOT NULL),
          (SELECT count(*) FROM audit_logs WHERE event_type = 'console.installation'),

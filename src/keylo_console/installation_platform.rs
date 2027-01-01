@@ -100,8 +100,14 @@ pub(super) async fn create_platform_role(
         AND name = 'keylo_console_platform_admin' AND scope = 'platform' AND assignable_to = 'user' AND system")
         .fetch_optional(&mut **tx).await?;
     let role = role.ok_or_else(|| anyhow::anyhow!("incompatible platform administrator role"))?;
-    sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)")
-        .bind(user_id)
+    let principal: String = sqlx::query_scalar(
+        "SELECT id FROM principals WHERE principal_type = 'user' AND ref_id = $1",
+    )
+    .bind(user_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    sqlx::query("INSERT INTO principal_roles (principal_id, role_id) VALUES ($1, $2)")
+        .bind(principal)
         .bind(role)
         .execute(&mut **tx)
         .await?;

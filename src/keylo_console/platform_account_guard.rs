@@ -90,7 +90,8 @@ async fn platform_admins_safe(
     // Count accounts that can actually use the platform account management permission.
     let candidates: Vec<String> = sqlx::query_scalar(
         "WITH RECURSIVE roles_for_user(user_id, role_id) AS (
-           SELECT user_id, role_id FROM user_roles
+           SELECT p.ref_id, pr.role_id FROM principal_roles pr
+           JOIN principals p ON p.id = pr.principal_id AND p.principal_type = 'user'
            UNION
            SELECT r.user_id, i.parent_role_id FROM roles_for_user r
            JOIN role_inheritances i ON i.child_role_id = r.role_id AND i.scope = 'platform'

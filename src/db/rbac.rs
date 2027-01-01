@@ -45,7 +45,7 @@ pub fn ensure_role_assignable_to_principal_type(
     Ok(())
 }
 
-/// Validates the platform-only storage used by `user_roles` and `principal_roles`.
+/// Validates the platform-only storage used by `principal_roles`.
 /// Organization roles deliberately use `organization_role_bindings` so they never
 /// become global permissions by accident.
 pub fn ensure_platform_role_assignment(
@@ -202,10 +202,6 @@ async fn ensure_role_assignable_to_update_is_compatible(
         r#"
         SELECT principal_type
         FROM (
-            SELECT 'user'::TEXT AS principal_type
-            FROM user_roles
-            WHERE role_id = $1
-            UNION ALL
             SELECT p.principal_type
             FROM principal_roles pr
             INNER JOIN principals p ON p.id = pr.principal_id
@@ -446,9 +442,9 @@ pub async fn create_role_change_history(
     let mut transaction = begin_platform_scope_transaction(pool).await?;
     sqlx::query(
         r#"
-        INSERT INTO role_change_history
-            (id, role_id, version, actor, change_reason, before_state, after_state)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO object_change_history
+            (object_type, id, object_id, version, actor, change_reason, before_state, after_state)
+        VALUES ('role', $1, $2, $3, $4, $5, $6, $7)
         "#,
     )
     .bind(Uuid::new_v4().to_string())
@@ -475,9 +471,9 @@ pub async fn list_role_change_history(
     let mut transaction = begin_platform_scope_transaction(pool).await?;
     let history = sqlx::query_as::<_, RoleChangeHistory>(
         r#"
-        SELECT id, role_id, version, actor, change_reason, before_state, after_state, created_at
-        FROM role_change_history
-        WHERE role_id = $1
+        SELECT id, object_id AS role_id, version, actor, change_reason, before_state, after_state, created_at
+        FROM object_change_history
+        WHERE object_type = 'role' AND object_id = $1
         ORDER BY version DESC
         LIMIT $2 OFFSET $3
         "#,
@@ -500,9 +496,9 @@ pub async fn get_role_change_history(
     let mut transaction = begin_platform_scope_transaction(pool).await?;
     let history = sqlx::query_as::<_, RoleChangeHistory>(
         r#"
-        SELECT id, role_id, version, actor, change_reason, before_state, after_state, created_at
-        FROM role_change_history
-        WHERE role_id = $1 AND version = $2
+        SELECT id, object_id AS role_id, version, actor, change_reason, before_state, after_state, created_at
+        FROM object_change_history
+        WHERE object_type = 'role' AND object_id = $1 AND version = $2
         "#,
     )
     .bind(role_id)
@@ -730,9 +726,9 @@ pub async fn create_permission_change_history(
     let mut transaction = begin_platform_scope_transaction(pool).await?;
     sqlx::query(
         r#"
-        INSERT INTO permission_change_history
-            (id, permission_id, version, actor, change_reason, before_state, after_state)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        INSERT INTO object_change_history
+            (object_type, id, object_id, version, actor, change_reason, before_state, after_state)
+        VALUES ('permission', $1, $2, $3, $4, $5, $6, $7)
         "#,
     )
     .bind(Uuid::new_v4().to_string())
@@ -759,10 +755,10 @@ pub async fn list_permission_change_history(
     let mut transaction = begin_platform_scope_transaction(pool).await?;
     let history = sqlx::query_as::<_, PermissionChangeHistory>(
         r#"
-        SELECT id, permission_id, version, actor, change_reason, before_state, after_state,
+        SELECT id, object_id AS permission_id, version, actor, change_reason, before_state, after_state,
                created_at
-        FROM permission_change_history
-        WHERE permission_id = $1
+        FROM object_change_history
+        WHERE object_type = 'permission' AND object_id = $1
         ORDER BY version DESC
         LIMIT $2 OFFSET $3
         "#,
@@ -785,10 +781,10 @@ pub async fn get_permission_change_history(
     let mut transaction = begin_platform_scope_transaction(pool).await?;
     let history = sqlx::query_as::<_, PermissionChangeHistory>(
         r#"
-        SELECT id, permission_id, version, actor, change_reason, before_state, after_state,
+        SELECT id, object_id AS permission_id, version, actor, change_reason, before_state, after_state,
                created_at
-        FROM permission_change_history
-        WHERE permission_id = $1 AND version = $2
+        FROM object_change_history
+        WHERE object_type = 'permission' AND object_id = $1 AND version = $2
         "#,
     )
     .bind(permission_id)
@@ -868,8 +864,7 @@ pub async fn assign_roles_to_user_batch(
     }
 
     let mut transaction = pool.begin().await?;
-    // user_roles and principal_roles are platform-scope compatibility tables.
-    // Select Global explicitly before any legacy binding is read or written.
+    // 平台角色写入主体绑定，组织角色由独立入口处理。
     crate::db::set_global_scope(&mut transaction).await?;
     // Lock the user before checking class and writing roles so a concurrent
     // demotion cannot race a platform-role assignment.
@@ -915,13 +910,6 @@ pub async fn assign_roles_to_user_batch(
 
     for role_id in &normalized_role_ids {
         sqlx::query(
-            "INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        )
-        .bind(user_id)
-        .bind(role_id)
-        .execute(&mut *transaction)
-        .await?;
-        sqlx::query(
             "INSERT INTO principal_roles (principal_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         )
         .bind(&principal.id)
@@ -955,13 +943,7 @@ pub async fn revoke_role_from_user(pool: &PgPool, user_id: &str, role_id: &str) 
         return Ok(false);
     }
 
-    // User and Principal role rows are one logical assignment. Remove both
-    // under one transaction so authorization cannot observe a half-revoked role.
-    let user_result = sqlx::query("DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2")
-        .bind(user_id)
-        .bind(role_id)
-        .execute(&mut *transaction)
-        .await?;
+    // 撤销统一主体绑定，数据库同步撤销安装者专属授权。
     let principal_result = sqlx::query(
         "DELETE FROM principal_roles WHERE principal_id IN (SELECT id FROM principals WHERE principal_type = 'user' AND ref_id = $1) AND role_id = $2",
     )
@@ -971,7 +953,7 @@ pub async fn revoke_role_from_user(pool: &PgPool, user_id: &str, role_id: &str) 
     .await?;
     transaction.commit().await?;
 
-    Ok(user_result.rows_affected() > 0 || principal_result.rows_affected() > 0)
+    Ok(principal_result.rows_affected() > 0)
 }
 
 /// 获取用户的所有角色
@@ -980,7 +962,9 @@ pub async fn get_user_roles(pool: &PgPool, user_id: &str) -> Result<Vec<Role>> {
     let roles = sqlx::query_as::<_, Role>(
         r#"
         WITH RECURSIVE effective_roles(role_id) AS (
-            SELECT ur.role_id FROM user_roles ur WHERE ur.user_id = $1
+            SELECT pr.role_id FROM principal_roles pr
+            JOIN principals principal ON principal.id = pr.principal_id
+            WHERE principal.principal_type = 'user' AND principal.ref_id = $1
             UNION
             SELECT inheritance.parent_role_id
             FROM role_inheritances inheritance
@@ -1008,7 +992,8 @@ pub async fn get_user_roles(pool: &PgPool, user_id: &str) -> Result<Vec<Role>> {
 /// 获取角色的所有用户
 pub async fn get_role_users(pool: &PgPool, role_id: &str) -> Result<Vec<String>> {
     let mut transaction = begin_platform_scope_transaction(pool).await?;
-    let rows = sqlx::query("SELECT user_id FROM user_roles WHERE role_id = $1")
+    let rows = sqlx::query("SELECT p.ref_id AS user_id FROM principal_roles pr
+        JOIN principals p ON p.id = pr.principal_id AND p.principal_type = 'user' WHERE pr.role_id = $1")
         .bind(role_id)
         .fetch_all(&mut *transaction)
         .await?;
@@ -1023,7 +1008,9 @@ pub async fn user_has_role(pool: &PgPool, user_id: &str, role_name: &str) -> Res
     let row = sqlx::query(
         r#"
         WITH RECURSIVE effective_roles(role_id) AS (
-            SELECT ur.role_id FROM user_roles ur WHERE ur.user_id = $1
+            SELECT pr.role_id FROM principal_roles pr
+            JOIN principals principal ON principal.id = pr.principal_id
+            WHERE principal.principal_type = 'user' AND principal.ref_id = $1
             UNION
             SELECT inheritance.parent_role_id
             FROM role_inheritances inheritance
@@ -1058,7 +1045,9 @@ pub async fn user_is_platform_admin(pool: &PgPool, user_id: &str) -> Result<bool
     let row = sqlx::query(
         r#"
         WITH RECURSIVE effective_roles(role_id) AS (
-            SELECT ur.role_id FROM user_roles ur WHERE ur.user_id = $1
+            SELECT pr.role_id FROM principal_roles pr
+            JOIN principals principal ON principal.id = pr.principal_id
+            WHERE principal.principal_type = 'user' AND principal.ref_id = $1
             UNION
             SELECT inheritance.parent_role_id
             FROM role_inheritances inheritance
@@ -1109,8 +1098,8 @@ pub(crate) async fn enforce_last_platform_admin_guard(
     let row = sqlx::query(
         r#"
         WITH RECURSIVE effective_roles(user_id, role_id) AS (
-            SELECT ur.user_id, ur.role_id
-            FROM user_roles ur
+            SELECT p.ref_id, pr.role_id FROM principal_roles pr
+            JOIN principals p ON p.id = pr.principal_id AND p.principal_type = 'user'
             UNION
             SELECT effective.user_id, inheritance.parent_role_id
             FROM effective_roles effective
@@ -1151,10 +1140,9 @@ pub(crate) async fn enforce_last_platform_admin_guard(
         let target_remains_admin = sqlx::query_scalar::<_, bool>(
             r#"
             WITH RECURSIVE effective_roles(role_id) AS (
-                SELECT ur.role_id
-                FROM user_roles ur
-                WHERE ur.user_id = $1
-                  AND ur.role_id <> $2
+                SELECT pr.role_id FROM principal_roles pr
+                JOIN principals p ON p.id = pr.principal_id AND p.principal_type = 'user'
+                WHERE p.ref_id = $1 AND pr.role_id <> $2
                 UNION
                 SELECT inheritance.parent_role_id
                 FROM role_inheritances inheritance
@@ -1280,7 +1268,9 @@ pub async fn user_has_permission(
     let row = sqlx::query(
         r#"
         WITH RECURSIVE effective_roles(role_id) AS (
-            SELECT ur.role_id FROM user_roles ur WHERE ur.user_id = $1
+            SELECT pr.role_id FROM principal_roles pr
+            JOIN principals principal ON principal.id = pr.principal_id
+            WHERE principal.principal_type = 'user' AND principal.ref_id = $1
             UNION
             SELECT inheritance.parent_role_id
             FROM role_inheritances inheritance
@@ -1315,7 +1305,9 @@ pub async fn get_user_permissions(pool: &PgPool, user_id: &str) -> Result<Vec<Pe
     let permissions = sqlx::query_as::<_, Permission>(
         r#"
         WITH RECURSIVE effective_roles(role_id) AS (
-            SELECT ur.role_id FROM user_roles ur WHERE ur.user_id = $1
+            SELECT pr.role_id FROM principal_roles pr
+            JOIN principals principal ON principal.id = pr.principal_id
+            WHERE principal.principal_type = 'user' AND principal.ref_id = $1
             UNION
             SELECT inheritance.parent_role_id
             FROM role_inheritances inheritance

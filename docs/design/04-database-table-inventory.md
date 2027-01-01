@@ -2,11 +2,11 @@
 
 ## 1. 范围与读法
 
-本文按模块列出 PostgreSQL `public` schema 中的 116 张表和 2 个序列。表数包含 SQLx 迁移账本。目录来自隔离测试库的结构核对，清单只记录结构，不包含业务记录或凭据。迁移编号链接指向仓库中的首次建表 SQL。后续迁移仍可修改该表。
+本文按模块列出 PostgreSQL `public` schema 的候选结构。候选结构有 109 张表和 2 个序列，表数包含 SQLx 迁移账本。清单只记录结构，不包含业务记录或凭据。迁移编号链接指向表的首次建表 SQL。后续迁移仍可修改该表。
 
 RLS 是 PostgreSQL 行级安全策略。表中“启用且强制”表示目录中的 `relrowsecurity` 和 `relforcerowsecurity` 均为真。强制 RLS 也约束普通表所有者，超级用户和具有 `BYPASSRLS` 的角色仍可绕过。策略可能要求租户、组织或全局上下文，须结合具体迁移检查。`未启用` 不表示允许公开访问。运行身份的数据库权限、应用层授权和事务上下文仍须分别检查。
 
-本清单有 78 张启用且强制 RLS 的表，38 张未启用。序列另列，不计入表数。表的存在不证明接口可用或数据迁移已通过。
+候选结构有 76 张启用且强制 RLS 的表，33 张未启用。序列另列，不计入表数。两套 Neon 隔离测试库均从 159 条迁移升级到 164 条迁移并提交成功。目录核对得到 189 条外键、175 对外键列和 84 个非内部触发器。逐项比较升级前后的合成账号、TOTP、授权和审计记录，结果一致。此证据限于隔离测试库，各业务接口仍须分别验收。
 
 ### 版本变化
 
@@ -19,12 +19,22 @@ v3.0.2 对应 153 条迁移、115 张表。v3.0.3 对应 157 条迁移、116 张
 
 后三条迁移不新增表。字典任务表在更早的迁移中由导出任务表改名，清单使用现名和首次建表迁移。
 
+当前候选在 v3.0.3 之后增加以下迁移，合计预计 164 条。
+
+- [20270101040000](../../migrations/20270101040000_add_console_session_lifetime.sql) 保存管理台会话空闲截止、固定时限和登录标识。
+- [20270101050000](../../migrations/20270101050000_add_console_session_policy_audit.sql) 扩展会话策略审计约束。
+- [20270101060000](../../migrations/20270101060000_drop_legacy_sessions.sql) 核对过期状态后删除旧原生会话表。
+- [20270101070000](../../migrations/20270101070000_drop_legacy_refresh_tokens.sql) 核对刷新会话链后删除旧刷新令牌表。
+- [20270101080000](../../migrations/20270101080000_use_principal_roles.sql) 将平台角色统一到主体绑定，删除 `user_roles`。
+- [20270101090000](../../migrations/20270101090000_consolidate_object_change_history.sql) 合并角色、权限和资源变更历史。
+- [20270101100000](../../migrations/20270101100000_consolidate_console_dictionaries.sql) 合并平台和组织管理台字典及字典项，保留范围限制。
+
 ### 易混名称
 
 - 用户保存人类账号，主体提供统一授权标识。平台角色分配和组织成员角色分配使用不同记录。
 - 原生客户端、服务客户端和 OIDC 客户端各有用途。组织应用是目录记录，可关联 OIDC 客户端。
-- 原生会话、刷新会话、OIDC 浏览器会话和 Console 浏览器会话分别保存不同协议的状态。
-- 传统字典与配置表和 Console 产品字典与参数表分别服务不同接口。平台与组织记录各自限定范围。
+- 原生刷新会话、OIDC 浏览器会话和 Console 浏览器会话分别保存不同协议的状态。
+- 传统字典与配置表和 Console 产品字典与参数表分别服务不同接口。统一后的管理台字典仍区分平台和组织范围。
 - 通用审计、授权审计和 Console 产品审计分别记录各自操作。审计记录不能代替当前权限检查。
 
 ## 2. 表清单
@@ -55,8 +65,7 @@ v3.0.2 对应 153 条迁移、115 张表。v3.0.3 对应 157 条迁移、116 张
 | `roles` | 保存角色定义、范围、可分配对象及组织所有权。 | [20260405120000](../../migrations/20260405120000_create_schema.sql) | 未启用 |
 | `permissions` | 保存权限代码和说明。权限定义与角色授予分开。 | [20260405120000](../../migrations/20260405120000_create_schema.sql) | 未启用 |
 | `role_permissions` | 关联角色与权限，定义角色包含的动作。 | [20260405120000](../../migrations/20260405120000_create_schema.sql) | 未启用 |
-| `user_roles` | 关联用户与角色，供用户的平台角色分配等路径使用。 | [20260405120000](../../migrations/20260405120000_create_schema.sql) | 未启用 |
-| `principal_roles` | 关联统一主体与角色，支持非人类主体的角色分配。 | [20260606090000](../../migrations/20260606090000_keylo_2_0_principals_resources.sql) | 未启用 |
+| `principal_roles` | 关联统一主体与平台角色，覆盖用户和非人类主体。组织角色仍由组织成员绑定管理。 | [20260606090000](../../migrations/20260606090000_keylo_2_0_principals_resources.sql) | 未启用 |
 | `role_inheritances` | 保存平台角色继承关系，阻止继承环。 | [20261222150000](../../migrations/20261222150000_add_platform_role_inheritance.sql) | 未启用 |
 | `resources` | 保存授权检查使用的资源定义和所属范围。应用目录单独保存。 | [20260606090000](../../migrations/20260606090000_keylo_2_0_principals_resources.sql) | 启用且强制 |
 | `resource_permissions` | 关联资源与允许使用的权限定义。 | [20260606090000](../../migrations/20260606090000_keylo_2_0_principals_resources.sql) | 未启用 |
@@ -69,9 +78,7 @@ v3.0.2 对应 153 条迁移、115 张表。v3.0.3 对应 157 条迁移、116 张
 
 | 表 | 用途与边界 | 首次建表迁移 | RLS |
 | --- | --- | --- | --- |
-| `sessions` | 保存原生会话记录及其状态，不等同于 Console 浏览器会话。 | [20260405120000](../../migrations/20260405120000_create_schema.sql) | 启用且强制 |
-| `refresh_tokens` | 保存原生刷新令牌记录。当前签发仍写入此表；刷新会话不存在且未绑定组织时，兼容路径可消费旧记录。与刷新会话令牌链分开。 | [20260405120000](../../migrations/20260405120000_create_schema.sql) | 未启用 |
-| `refresh_sessions` | 保存原生刷新会话及撤销状态。 | [20260606100000](../../migrations/20260606100000_add_refresh_sessions.sql) | 启用且强制 |
+| `refresh_sessions` | 保存原生刷新会话及撤销状态。旧原生会话和刷新令牌表已由后续迁移删除。 | [20260606100000](../../migrations/20260606100000_add_refresh_sessions.sql) | 启用且强制 |
 | `refresh_session_tokens` | 保存刷新会话中的令牌轮换记录，支持重复使用检测。 | [20260606100000](../../migrations/20260606100000_add_refresh_sessions.sql) | 未启用 |
 | `blacklisted_tokens` | 保存已列入黑名单的令牌记录及有效期限。 | [20260405120000](../../migrations/20260405120000_create_schema.sql) | 未启用 |
 | `oidc_clients` | 保存 OIDC 客户端注册、回调地址、授权方式和应用关联。 | [20260727090000](../../migrations/20260727090000_add_oidc_clients.sql) | 启用且强制 |
@@ -98,9 +105,7 @@ v3.0.2 对应 153 条迁移、115 张表。v3.0.3 对应 157 条迁移、116 张
 | `customer_support_access_grant_operations` | 保存支持访问授权允许执行的具体操作。 | [20260809150000](../../migrations/20260809150000_add_customer_support_access.sql) | 启用且强制 |
 | `customer_support_audit_logs` | 记录客户支持访问及操作审计。 | [20260809150000](../../migrations/20260809150000_add_customer_support_access.sql) | 启用且强制 |
 | `console_login_attempts` | 保存管理台登录尝试和相关限制状态。 | [20261227180000](../../migrations/20261227180000_add_console_login_attempts.sql) | 启用且强制 |
-| `role_change_history` | 保存角色定义的变更历史，供检查和恢复操作使用。 | [20260731130000](../../migrations/20260731130000_add_role_change_history.sql) | 未启用 |
-| `permission_change_history` | 保存权限定义的变更历史。 | [20260731140000](../../migrations/20260731140000_add_permission_change_history.sql) | 未启用 |
-| `resource_change_history` | 保存资源定义的变更历史。 | [20260731150000](../../migrations/20260731150000_add_resource_change_history.sql) | 未启用 |
+| `object_change_history` | 按对象类型和标识保存角色、权限及资源变更历史。资源历史保留租户范围，角色和权限历史限平台访问。 | [20270101090000](../../migrations/20270101090000_consolidate_object_change_history.sql) | 启用且强制 |
 
 ### 机器身份与证书
 
@@ -155,7 +160,7 @@ v3.0.2 对应 153 条迁移、115 张表。v3.0.3 对应 157 条迁移、116 张
 
 | 表 | 用途与边界 | 首次建表迁移 | RLS |
 | --- | --- | --- | --- |
-| `console_browser_sessions` | 保存管理台浏览器会话及选定组织。 | [20261227070000](../../migrations/20261227070000_add_console_installation.sql) | 启用且强制 |
+| `console_browser_sessions` | 保存管理台浏览器会话、选定组织和固定的空闲及绝对时限。仅活动请求延长空闲时限。 | [20261227070000](../../migrations/20261227070000_add_console_installation.sql) | 启用且强制 |
 | `console_browser_verifications` | 保存短期登录或敏感操作验证请求。 | [20261227080000](../../migrations/20261227080000_add_console_session_verification.sql) | 启用且强制 |
 | `console_step_up_proofs` | 保存绑定会话和操作的短期一次性验证证明。 | [20261227080000](../../migrations/20261227080000_add_console_session_verification.sql) | 启用且强制 |
 | `console_installation_platform_grants` | 保存经安装证据确认的个人平台专用权限，不参与角色继承。 | [20270101000000](../../migrations/20270101000000_add_console_installation_platform_grants.sql) | 未启用 |
@@ -175,10 +180,8 @@ v3.0.2 对应 153 条迁移、115 张表。v3.0.3 对应 157 条迁移、116 张
 
 | 表 | 用途与边界 | 首次建表迁移 | RLS |
 | --- | --- | --- | --- |
-| `console_platform_dictionaries` | 保存平台字典定义和状态。 | [20261227111000](../../migrations/20261227111000_add_console_dictionaries.sql) | 启用且强制 |
-| `console_platform_dictionary_items` | 保存平台字典项，归属于平台字典定义。 | [20261227111000](../../migrations/20261227111000_add_console_dictionaries.sql) | 启用且强制 |
-| `console_organization_dictionaries` | 保存组织字典定义和状态。 | [20261227111000](../../migrations/20261227111000_add_console_dictionaries.sql) | 启用且强制 |
-| `console_organization_dictionary_items` | 保存组织字典项，限定在所属组织和字典内。 | [20261227111000](../../migrations/20261227111000_add_console_dictionaries.sql) | 启用且强制 |
+| `console_dictionaries` | 保存平台和组织字典定义及状态。范围类型和标识区分平台与组织。 | [20270101100000](../../migrations/20270101100000_consolidate_console_dictionaries.sql) | 启用且强制 |
+| `console_dictionary_items` | 保存字典项及顺序，限定在对应范围的字典内。 | [20270101100000](../../migrations/20270101100000_consolidate_console_dictionaries.sql) | 启用且强制 |
 | `console_platform_parameters` | 保存平台参数定义、类型和值。 | [20261227120000](../../migrations/20261227120000_add_console_parameters.sql) | 启用且强制 |
 | `console_organization_parameter_values` | 保存组织允许覆盖的平台参数值。 | [20261227120000](../../migrations/20261227120000_add_console_parameters.sql) | 启用且强制 |
 | `console_platform_announcements` | 保存平台公告及发布状态。 | [20261227130000](../../migrations/20261227130000_add_console_announcements.sql) | 启用且强制 |
@@ -193,7 +196,7 @@ v3.0.2 对应 153 条迁移、115 张表。v3.0.3 对应 157 条迁移、116 张
 | `scheduler_claims` | 保存任务领取锁和处理期限，协调执行者。 | [20261224090000](../../migrations/20261224090000_add_scheduler_claims.sql) | 启用且强制 |
 | `scheduler_task_effects` | 保存任务执行效果及去重记录。 | [20261224100000](../../migrations/20261224100000_add_scheduler_effects.sql) | 启用且强制 |
 | `_sqlx_migrations` | 由 SQLx 维护迁移版本、校验和与执行结果，不存放业务数据。 | SQLx 自动创建 | 未启用 |
-| `system_settings` | 保存系统级设置和安装完成等状态标记。 | [20260516113000](../../migrations/20260516113000_add_system_settings.sql) | 未启用 |
+| `system_settings` | 保存系统级设置、安装完成标记和管理台会话安全策略。 | [20260516113000](../../migrations/20260516113000_add_system_settings.sql) | 未启用 |
 
 ## 3. 序列
 

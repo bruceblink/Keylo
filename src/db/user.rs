@@ -353,13 +353,6 @@ pub async fn set_user_class(
             r#"
             SELECT EXISTS (
                 SELECT 1
-                FROM user_roles ur
-                INNER JOIN roles r ON r.id = ur.role_id
-                WHERE ur.user_id = $1
-                  AND r.scope = 'platform'
-                  AND r.name <> $2
-            ) OR EXISTS (
-                SELECT 1
                 FROM principals p
                 INNER JOIN principal_roles pr ON pr.principal_id = p.id
                 INNER JOIN roles r ON r.id = pr.role_id
@@ -382,13 +375,6 @@ pub async fn set_user_class(
         }
         if user_class == crate::models::USER_CLASS_INTERNAL_EMPLOYEE {
             // 提升为内部员工时移除外部用户的默认角色，避免角色残留。
-            sqlx::query(
-                "DELETE FROM user_roles WHERE user_id = $1 AND role_id IN (SELECT id FROM roles WHERE name = $2)",
-            )
-            .bind(user_id)
-            .bind(ORDINARY_USER_ROLE_NAME)
-            .execute(&mut *transaction)
-            .await?;
             sqlx::query(
                 "DELETE FROM principal_roles WHERE principal_id IN (SELECT id FROM principals WHERE principal_type = 'user' AND ref_id = $1) AND role_id IN (SELECT id FROM roles WHERE name = $2)",
             )
@@ -1256,13 +1242,6 @@ pub async fn provision_user_with_roles_as_class(
 
     for role_id in &normalized_role_ids {
         sqlx::query(
-            "INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        )
-        .bind(&user_id)
-        .bind(role_id)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
             "INSERT INTO principal_roles (principal_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
         )
         .bind(format!("user-{}", user_id))
@@ -1284,8 +1263,6 @@ pub async fn get_effective_permissions(
     pool: &PgPool,
     user_id: &str,
 ) -> Result<(Vec<crate::models::Role>, Vec<crate::models::Permission>)> {
-    crate::db::sync_user_roles_to_principal(pool, user_id).await?;
-
     let Some(principal) = crate::db::get_principal_by_ref(pool, "user", user_id).await? else {
         return Ok((Vec::new(), Vec::new()));
     };

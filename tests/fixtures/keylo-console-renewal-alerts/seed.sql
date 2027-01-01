@@ -87,7 +87,7 @@ JOIN organization_memberships m ON m.principal_id = p.id AND m.status = 'active'
 JOIN organizations o ON o.id = m.organization_id AND o.kind = 'customer' AND o.status = 'active'
 JOIN organization_role_bindings b ON b.organization_id = o.id AND b.principal_id = p.id
     AND b.role_id = 'keylo-console-org-admin'
-JOIN user_roles r ON r.user_id = u.id AND r.role_id = 'keylo-console-platform-admin'
+JOIN principal_roles r ON r.principal_id = p.id AND r.role_id = 'keylo-console-platform-admin'
 WHERE i.username ~ '^renewal-alert-admin-[a-z0-9_-]+$'
   AND u.password_hash ~ '^[$]2[aby][$][0-9]{2}[$][./A-Za-z0-9]{53}$'
   AND (SELECT count(*) FROM organizations WHERE kind = 'customer') = 1;
@@ -104,7 +104,6 @@ DO $$ BEGIN
                             JOIN renewal_admin_source s ON s.user_id = source.id)))
        OR EXISTS (SELECT 1 FROM principals WHERE id = 'user-renewal-alerts-org-admin-user'
                   AND (principal_type <> 'user' OR ref_id <> 'renewal-alerts-org-admin-user' OR NOT active))
-       OR EXISTS (SELECT 1 FROM user_roles WHERE user_id = 'renewal-alerts-org-admin-user')
        OR EXISTS (SELECT 1 FROM principal_roles WHERE principal_id = 'user-renewal-alerts-org-admin-user')
        OR EXISTS (SELECT 1 FROM organization_role_bindings
                   WHERE principal_id = 'user-renewal-alerts-org-admin-user'

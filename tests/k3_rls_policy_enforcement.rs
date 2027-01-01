@@ -16,7 +16,6 @@ const TENANT_TABLES: &[&str] = &[
     "device_principal_scopes",
     "machine_credentials",
     "refresh_sessions",
-    "sessions",
     "oidc_browser_sessions",
     "audit_logs",
     "authorization_audit_logs",

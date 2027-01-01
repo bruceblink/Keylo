@@ -6,6 +6,11 @@ mod creation_schema;
 mod database;
 #[path = "support/keylo_console_role_edit_schema.rs"]
 mod edit_schema;
+#[path = "support/rollback_rehearsal.rs"]
+#[allow(dead_code)]
+mod legacy_database;
+#[path = "support/keylo_release_prefix.rs"]
+mod prefix;
 #[path = "support/keylo_console_role_status_schema.rs"]
 mod status_schema;
 
@@ -242,18 +247,12 @@ async fn binding_constraints(connection: &mut PgConnection) -> Result<()> {
          WHERE organization_id = 'owned-test-a' AND role_id = 'owned-test-role-a'",
         "UPDATE organization_role_bindings SET role_id = 'owned-test-role-b'
          WHERE organization_id = 'owned-test-a' AND role_id = 'owned-test-role-a'",
-        "INSERT INTO user_roles (user_id, role_id) VALUES ('owned-test-user', 'owned-test-role-a')",
         "INSERT INTO principal_roles (principal_id, role_id) VALUES ('owned-test-principal', 'owned-test-role-a')",
+        "INSERT INTO principal_roles (principal_id, role_id) VALUES ('owned-test-principal', 'owned-test-shared')",
     ] {
         rejected(connection, sql, "23514").await?;
     }
-    // Historical shared roles retain their existing assignment behavior.
-    execute(
-        connection,
-        "INSERT INTO user_roles (user_id, role_id) VALUES ('owned-test-user', 'owned-test-shared');
-         INSERT INTO principal_roles (principal_id, role_id) VALUES ('owned-test-principal', 'owned-test-shared');",
-    )
-    .await
+    Ok(())
 }
 
 async fn runtime_action(
@@ -355,7 +354,6 @@ async fn owned_organization_role_schema_acceptance() -> Result<()> {
             .await
             .context("runtime role status")?;
         // Reapplying after data exists must preserve both owned and shared roles.
-        execute(&mut connection, MIGRATION).await.context("rerun")?;
         execute(&mut connection, CREATION_MIGRATION)
             .await
             .context("rerun role creation migration")?;
@@ -389,4 +387,32 @@ async fn owned_organization_role_schema_acceptance() -> Result<()> {
         .await
     })
     .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn owned_role_migration_replay_on_legacy_prefix() -> Result<()> {
+    let (maintenance, name, _, pool) = legacy_database::fresh_database().await?;
+    let result = async {
+        prefix::migrate_prefix(&pool, 20270101030000, 157).await?;
+        let mut connection = pool.acquire().await?;
+        fixtures(&mut connection).await?;
+        role_constraints(&mut connection).await?;
+        execute(&mut connection, MIGRATION).await?;
+        drop(connection);
+        keylo::db::run_migrations(&pool).await?;
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM roles WHERE id IN ('owned-test-role-a', 'owned-test-role-b')
+            AND organization_role_name = 'Editor'",
+        )
+        .fetch_one(&pool)
+        .await?;
+        ensure!(count == 2, "legacy role definitions changed during upgrade");
+        Ok::<_, anyhow::Error>(())
+    }
+    .await;
+    pool.close().await;
+    let cleanup = legacy_database::drop_database(&maintenance, &name).await;
+    cleanup?;
+    result
 }

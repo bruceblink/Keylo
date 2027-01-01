@@ -40,15 +40,18 @@ pub(crate) async fn same_tenant_isolation(f: &BusinessFixture, runtime: &PgPool)
         .bind(&f.org.organization)
         .execute(&mut *tx)
         .await?;
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM console_organization_dictionaries")
-        .fetch_one(&mut *tx)
-        .await?;
-    let platform_count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM console_platform_dictionaries")
-            .fetch_one(&mut *tx)
-            .await?;
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM console_dictionaries WHERE scope_type = 'organization'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let platform_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM console_dictionaries WHERE scope_type = 'platform'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
     let other = sqlx::query(
-        "UPDATE console_organization_dictionaries SET enabled = false WHERE organization_id = $1",
+        "UPDATE console_dictionaries SET enabled = false WHERE scope_type = 'organization' AND scope_id = $1",
     )
     .bind(&f.org.same_tenant)
     .execute(&mut *tx)
@@ -145,7 +148,7 @@ pub(crate) async fn atomicity(f: &BusinessFixture) -> Result<()> {
     .fetch_one(&mut *tx)
     .await?;
     let rows: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM console_platform_dictionaries WHERE code = 'atomic'",
+        "SELECT count(*) FROM console_dictionaries WHERE scope_type = 'platform' AND scope_id = '' AND code = 'atomic'",
     )
     .fetch_one(&mut *tx)
     .await?;

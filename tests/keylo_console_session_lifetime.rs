@@ -267,6 +267,13 @@ async fn upgrade_legacy_browser_sessions() -> Result<()> {
         let mut tx = admin.begin().await?;
         keylo::db::set_global_scope(&mut tx).await?;
         // 重建升级前的表结构，并保留原有绝对截止时间。
+        sqlx::raw_sql("CREATE TABLE user_roles (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            role_id TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE, assigned_at TIMESTAMP NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (user_id, role_id));
+            INSERT INTO user_roles (user_id, role_id, assigned_at)
+            SELECT p.ref_id, pr.role_id, pr.assigned_at FROM principal_roles pr
+            JOIN principals p ON p.id = pr.principal_id AND p.principal_type = 'user';")
+            .execute(&mut *tx).await?;
         sqlx::query("ALTER TABLE console_browser_sessions DROP COLUMN idle_expires_at, DROP COLUMN idle_timeout_seconds, DROP COLUMN login_session_id")
             .execute(&mut *tx).await?;
         sqlx::query("UPDATE console_browser_sessions SET expires_at = clock_timestamp() + INTERVAL '4 hours' WHERE token_hash IN ($1, $2)")
@@ -280,6 +287,7 @@ async fn upgrade_legacy_browser_sessions() -> Result<()> {
             .execute(&mut *tx).await?;
         sqlx::raw_sql(include_str!("../migrations/20270101040000_add_console_session_lifetime.sql"))
             .execute(&mut *tx).await?;
+        sqlx::query("DROP TABLE user_roles").execute(&mut *tx).await?;
         let preserved: bool = sqlx::query_scalar("SELECT bool_and(s.expires_at = old.expires_at AND s.id = s.login_session_id AND s.idle_expires_at <= s.expires_at)
             FROM console_browser_sessions s JOIN legacy_console_expiries old ON old.id = s.id")
             .fetch_one(&mut *tx).await?;

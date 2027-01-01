@@ -95,15 +95,14 @@ mod database_tests {
                 user_oauth_accounts,
                 oauth_providers,
                 role_permissions,
-                user_roles,
                 principal_roles,
                 principals,
                 permissions,
                 roles,
                 audit_logs,
                 blacklisted_tokens,
-                refresh_tokens,
-                sessions,
+                refresh_session_tokens,
+                refresh_sessions,
                 users,
                 clients
              RESTART IDENTITY CASCADE",
@@ -207,11 +206,13 @@ mod database_tests {
             .expect("clients table count query must succeed");
         assert_eq!(clients_count, 0);
 
-        let refresh_tokens_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM refresh_tokens")
+        let retired_tables_absent: bool = sqlx::query_scalar(
+            "SELECT to_regclass('public.refresh_tokens') IS NULL AND to_regclass('public.sessions') IS NULL",
+        )
             .fetch_one(&pool)
             .await
-            .expect("refresh_tokens table count query must succeed");
-        assert_eq!(refresh_tokens_count, 0);
+            .expect("check retired session tables");
+        assert!(retired_tables_absent);
 
         let blacklisted_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM blacklisted_tokens")
             .fetch_one(&pool)
@@ -2325,16 +2326,11 @@ mod database_tests {
             .unwrap()
             .unwrap();
 
-        // Exercise each platform binding representation independently, including
-        // a legacy row that has not yet been copied into principal_roles.
-        for principal_binding in [false, true] {
-            let role = db::create_role(
-                &pool,
-                &format!("grant-race-{principal_binding}-{suffix}"),
-                None,
-            )
-            .await
-            .unwrap();
+        // 角色类型更新须看到并发提交的主体绑定。
+        {
+            let role = db::create_role(&pool, &format!("grant-race-{suffix}"), None)
+                .await
+                .unwrap();
             let mut grant = pool.begin().await.unwrap();
             let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
                 .fetch_one(&mut *grant)
@@ -2345,21 +2341,12 @@ mod database_tests {
                 .fetch_one(&mut *grant)
                 .await
                 .unwrap();
-            if principal_binding {
-                sqlx::query("INSERT INTO principal_roles (principal_id, role_id) VALUES ($1, $2)")
-                    .bind(&principal.id)
-                    .bind(&role.id)
-                    .execute(&mut *grant)
-                    .await
-                    .unwrap();
-            } else {
-                sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)")
-                    .bind(&user.id)
-                    .bind(&role.id)
-                    .execute(&mut *grant)
-                    .await
-                    .unwrap();
-            }
+            sqlx::query("INSERT INTO principal_roles (principal_id, role_id) VALUES ($1, $2)")
+                .bind(&principal.id)
+                .bind(&role.id)
+                .execute(&mut *grant)
+                .await
+                .unwrap();
             let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
                 tokio::join!(
                     db::update_role(
@@ -2505,14 +2492,6 @@ mod database_tests {
         assert!(principal_assignment_error
             .to_string()
             .starts_with("external_customer_cannot_receive_platform_role"));
-        let denied_user_role_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM user_roles WHERE user_id = $1 AND role_id = $2",
-        )
-        .bind(&external.id)
-        .bind(&platform_role.id)
-        .fetch_one(&pool)
-        .await
-        .expect("Failed to count denied user roles");
         let denied_principal_role_count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM principal_roles WHERE principal_id = $1 AND role_id = $2",
         )
@@ -2521,17 +2500,10 @@ mod database_tests {
         .fetch_one(&pool)
         .await
         .expect("Failed to count denied principal roles");
-        assert_eq!(denied_user_role_count, 0);
         assert_eq!(denied_principal_role_count, 0);
 
         // Simulate a pre-bound legacy customer account: read paths must deny it
         // even though the old rows still exist for administrators to inspect.
-        sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, $2)")
-            .bind(&external.id)
-            .bind(&platform_role.id)
-            .execute(&pool)
-            .await
-            .expect("Failed to seed legacy user role");
         sqlx::query("INSERT INTO principal_roles (principal_id, role_id) VALUES ($1, $2)")
             .bind(&external_principal.id)
             .bind(&platform_role.id)
@@ -3278,94 +3250,125 @@ mod database_tests {
         );
     }
 
+    async fn refresh_test_principal(pool: &PgPool) -> String {
+        db::create_client(pool, "test-client", "test-secret", "Test Client", None)
+            .await
+            .expect("create client");
+        db::ensure_client_principal(pool, "test-client")
+            .await
+            .expect("resolve client principal")
+            .expect("client principal exists")
+            .id
+    }
+
+    async fn create_test_refresh(
+        pool: &PgPool,
+        principal: &str,
+        id: &str,
+        token: &str,
+        expires_at: i64,
+    ) {
+        db::create_refresh_session(
+            pool,
+            db::CreateRefreshSessionParams {
+                session_id: id,
+                principal_id: principal,
+                client_id: "test-client",
+                organization_id: None,
+                refresh_token_id: id,
+                refresh_token: token,
+                access_jti: id,
+                login_ip: None,
+                user_agent: None,
+                expires_at,
+            },
+        )
+        .await
+        .expect("create refresh session");
+    }
+
     #[tokio::test]
     async fn test_refresh_token_operations() {
         let _guard = DB_TEST_LOCK.lock().await;
-        let pool = setup_test_db()
-            .await
-            .expect("TEST_DATABASE_URL must point to a working PostgreSQL test database");
-
-        let token_id = "test-jti";
-        let client_id = "test-client";
-        let token = "test.jwt.token";
-        let expires_at = chrono::Utc::now().timestamp() + 3600;
-
-        db::create_client(
+        let pool = setup_test_db().await.expect("set up database");
+        let principal = refresh_test_principal(&pool).await;
+        create_test_refresh(
             &pool,
-            client_id,
-            "test-secret",
-            "Test Client",
-            Some("Test client"),
+            &principal,
+            "test-session",
+            "test.jwt.token",
+            chrono::Utc::now().timestamp() + 3600,
+        )
+        .await;
+        assert!(
+            db::revoke_refresh_session(&pool, "test-session", Some("test_revoked"))
+                .await
+                .expect("revoke session")
+        );
+        let result = db::consume_and_rotate_refresh_session(
+            &pool,
+            "test.jwt.token",
+            None,
+            "replacement",
+            "new.token",
+            "new-access",
         )
         .await
-        .expect("Failed to create client");
-
-        // 创建refresh token
-        db::create_refresh_token(&pool, token_id, client_id, token, expires_at)
-            .await
-            .expect("Failed to create refresh token");
-
-        // 验证token存在
-        let token_data = db::validate_refresh_token(&pool, token)
-            .await
-            .expect("Failed to validate refresh token");
-
-        assert_eq!(
-            token_data,
-            Some((token_id.to_string(), client_id.to_string()))
-        );
-
-        // 撤销token
-        db::revoke_refresh_token(&pool, token_id)
-            .await
-            .expect("Failed to revoke refresh token");
-
-        // 验证token已被撤销
-        let revoked_token = db::validate_refresh_token(&pool, token)
-            .await
-            .expect("Failed to validate revoked token");
-
-        assert_eq!(revoked_token, None);
+        .expect("check revoked token");
+        assert!(matches!(
+            result,
+            db::ConsumeRefreshSessionResult::Replayed { .. }
+        ));
     }
 
     #[tokio::test]
     async fn test_consume_refresh_token_is_one_time_use() {
         let _guard = DB_TEST_LOCK.lock().await;
-        let pool = setup_test_db()
-            .await
-            .expect("TEST_DATABASE_URL must point to a working PostgreSQL test database");
-
-        let token_id = "test-consume-jti";
-        let client_id = "test-client";
-        let token = "test.consume.jwt.token";
-        let expires_at = chrono::Utc::now().timestamp() + 3600;
-
-        db::create_client(
+        let pool = setup_test_db().await.expect("set up database");
+        let principal = refresh_test_principal(&pool).await;
+        create_test_refresh(
             &pool,
-            client_id,
-            "test-secret",
-            "Test Client",
-            Some("Test client"),
+            &principal,
+            "test-session",
+            "test.consume.token",
+            chrono::Utc::now().timestamp() + 3600,
+        )
+        .await;
+        let consumed = db::consume_and_rotate_refresh_session(
+            &pool,
+            "test.consume.token",
+            None,
+            "replacement",
+            "new.token",
+            "new-access",
         )
         .await
-        .expect("Failed to create client");
-
-        db::create_refresh_token(&pool, token_id, client_id, token, expires_at)
-            .await
-            .expect("Failed to create refresh token");
-
-        let consumed = db::consume_refresh_token(&pool, token)
-            .await
-            .expect("Failed to consume refresh token");
-        assert_eq!(
+        .expect("rotate refresh token");
+        assert!(matches!(
             consumed,
-            Some((token_id.to_string(), client_id.to_string()))
-        );
-
-        let replay = db::consume_refresh_token(&pool, token)
-            .await
-            .expect("Failed to check consumed refresh token");
-        assert_eq!(replay, None);
+            db::ConsumeRefreshSessionResult::Consumed(_)
+        ));
+        let replay = db::consume_and_rotate_refresh_session(
+            &pool,
+            "test.consume.token",
+            None,
+            "second",
+            "second.token",
+            "second-access",
+        )
+        .await
+        .expect("check replay");
+        assert!(matches!(
+            replay,
+            db::ConsumeRefreshSessionResult::Replayed { .. }
+        ));
+        let revoked: bool = sqlx::query_scalar(
+            "SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE id = 'test-session'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("read replay revocation");
+        assert!(revoked);
     }
 
     #[tokio::test]
@@ -3414,27 +3417,17 @@ mod database_tests {
             .await
             .expect("TEST_DATABASE_URL must point to a working PostgreSQL test database");
 
-        db::create_client(
-            &pool,
-            "test-client",
-            "test-secret",
-            "Test Client",
-            Some("Test client"),
-        )
-        .await
-        .expect("Failed to create client");
-
-        // 创建一个过期的refresh token
+        let principal = refresh_test_principal(&pool).await;
+        // 已过期的刷新会话不能轮换。
         let expired_time = 1577836800; // 2020-01-01 (过去的时间)
-        db::create_refresh_token(
+        create_test_refresh(
             &pool,
+            &principal,
             "expired-jti",
-            "test-client",
             "expired.token",
             expired_time,
         )
-        .await
-        .expect("Failed to create expired refresh token");
+        .await;
 
         // 创建一个过期的黑名单token
         db::blacklist_token(
@@ -3447,10 +3440,20 @@ mod database_tests {
         .expect("Failed to create expired blacklisted token");
 
         // 验证它们存在
-        let expired_refresh = db::validate_refresh_token(&pool, "expired.token")
-            .await
-            .expect("Failed to check expired refresh token");
-        assert_eq!(expired_refresh, None); // 应该因为过期而返回None
+        let expired_refresh = db::consume_and_rotate_refresh_session(
+            &pool,
+            "expired.token",
+            None,
+            "replacement",
+            "new.token",
+            "new-access",
+        )
+        .await
+        .expect("check expired refresh token");
+        assert!(matches!(
+            expired_refresh,
+            db::ConsumeRefreshSessionResult::NotFound
+        ));
 
         let expired_blacklisted = db::is_token_blacklisted(&pool, "expired.blacklisted.token")
             .await
@@ -3458,16 +3461,11 @@ mod database_tests {
         assert!(!expired_blacklisted); // 应该因为过期而返回false
 
         // 运行清理
-        let refresh_cleaned = db::cleanup_expired_refresh_tokens(&pool)
-            .await
-            .expect("Failed to cleanup refresh tokens");
-
         let blacklist_cleaned = db::cleanup_expired_blacklisted_tokens(&pool)
             .await
             .expect("Failed to cleanup blacklisted tokens");
 
         // 验证清理函数可执行（u64 类型总是 >= 0）
-        let _ = refresh_cleaned;
         let _ = blacklist_cleaned;
     }
 

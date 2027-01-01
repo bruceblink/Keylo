@@ -158,7 +158,7 @@ async fn check_rollback(
         "injected failure did not reject installation"
     );
     let counts: (i64, i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM user_roles),
+        "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM principal_roles),
          (SELECT count(*) FROM mfa_totp_credentials),
          (SELECT count(*) FROM system_settings WHERE key LIKE 'console.installation.%'),
          (SELECT count(*) FROM audit_logs WHERE event_type = 'console.installation')",
@@ -183,7 +183,8 @@ async fn check_rollback(
 async fn check_records(admin: &PgPool, user: &str, seed: &str) -> Result<()> {
     let (class, role, organizations, encrypted): (String, String, i64, String) = sqlx::query_as(
         "SELECT u.user_class, r.name, (SELECT count(*) FROM organizations WHERE kind = 'customer'), t.encrypted_seed
-         FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
+         FROM users u JOIN principals p ON p.principal_type = 'user' AND p.ref_id = u.id
+         JOIN principal_roles ur ON ur.principal_id = p.id JOIN roles r ON r.id = ur.role_id
          JOIN mfa_totp_credentials t ON t.user_id = u.id AND t.enabled_at IS NOT NULL WHERE u.id = $1")
         .bind(user).fetch_one(admin).await?;
     ensure!(
@@ -203,9 +204,10 @@ async fn check_records(admin: &PgPool, user: &str, seed: &str) -> Result<()> {
         memberships == 0,
         "platform account unexpectedly belongs to an organization"
     );
-    let permission: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM user_roles ur
+    let permission: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM principal_roles ur
+        JOIN principals principal ON principal.id = ur.principal_id AND principal.principal_type = 'user'
         JOIN role_permissions rp ON rp.role_id = ur.role_id JOIN permissions p ON p.id = rp.permission_id
-        WHERE ur.user_id = $1 AND p.name = 'platform.accounts.read')")
+        WHERE principal.ref_id = $1 AND p.name = 'platform.accounts.read')")
         .bind(user).fetch_one(admin).await?;
     ensure!(permission, "platform role lacks its expected permission");
     Ok(())
