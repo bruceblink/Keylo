@@ -11,6 +11,9 @@ use keylo::{db, models::CreateTrustDomainParams};
 use rcgen::{CertificateParams, KeyPair, SanType};
 use serde_json::{json, Value};
 
+#[path = "keylo_console_audit_migration.rs"]
+mod audit_migration;
+
 const PATH: &str = "/api/v1/platform/workload-identities";
 const CANDIDATES: &str = "/api/v1/platform/workload-identity-candidates";
 const WRITE: &str = "keylo-console-platform-workload-identities-write";
@@ -270,22 +273,22 @@ async fn seed_principals(f: &BusinessFixture) -> Result<(String, String)> {
 }
 
 async fn migration_repeat(f: &BusinessFixture) -> Result<()> {
-    let mut tx = global(&f.org.admin).await?;
-    sqlx::raw_sql(MIGRATION).execute(&mut *tx).await?;
-    sqlx::raw_sql(MIGRATION).execute(&mut *tx).await?;
-    sqlx::raw_sql(
-        "ALTER TABLE console_platform_audit_events DROP CONSTRAINT console_platform_audit_actions_check;
-         ALTER TABLE console_platform_audit_events ADD CONSTRAINT console_platform_audit_actions_check
-             CHECK (action IS NOT NULL);",
+    audit_migration::check(
+        &f.org.admin,
+        include_str!("../../migrations/20270101010000_add_console_platform_ca_creation_audit.sql"),
+        "console_platform_audit_actions_v15_check",
+        MIGRATION,
+        &[include_str!(
+            "../../migrations/20270101030000_add_console_platform_identity_source_management.sql"
+        )],
+        "workload_identity.create",
+        "workload_identity",
     )
-    .execute(&mut *tx)
-    .await?;
-    ensure!(sqlx::raw_sql(MIGRATION).execute(&mut *tx).await.is_err());
-    tx.rollback().await?;
-    Ok(())
+    .await
 }
 
 pub(crate) async fn check(f: &BusinessFixture) -> Result<()> {
+    migration_repeat(f).await?;
     db::assign_permission_to_role(&f.org.admin, PLATFORM_ADMIN, WRITE).await?;
     db::create_trust_domain(
         &f.org.admin,
@@ -396,6 +399,5 @@ pub(crate) async fn check(f: &BusinessFixture) -> Result<()> {
         403,
         Some("permission_denied"),
     )?;
-    migration_repeat(f).await?;
     Ok(())
 }

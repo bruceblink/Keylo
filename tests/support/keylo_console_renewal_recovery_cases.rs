@@ -12,6 +12,9 @@ use keylo::db;
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
 
+#[path = "keylo_console_audit_migration.rs"]
+mod audit_migration;
+
 const READ: &str = "keylo-console-platform-certificates-read";
 const WRITE: &str = "keylo-console-platform-certificates-write";
 const MIGRATION: &str =
@@ -243,20 +246,20 @@ async fn fault(pool: &PgPool, receipt: bool, enabled: bool) -> Result<()> {
 }
 
 pub(crate) async fn migration(pool: &PgPool) -> Result<()> {
-    let mut tx = global(pool).await?;
-    for _ in 0..2 {
-        sqlx::raw_sql(MIGRATION).execute(&mut *tx).await?;
-    }
-    tx.commit().await?;
-    let mut tx = global(pool).await?;
-    sqlx::raw_sql("ALTER TABLE console_platform_audit_events DROP CONSTRAINT console_platform_audit_actions_check; ALTER TABLE console_platform_audit_events ADD CONSTRAINT console_platform_audit_actions_check CHECK (action = 'incompatible')")
-        .execute(&mut *tx).await?;
-    ensure!(
-        sqlx::raw_sql(MIGRATION).execute(&mut *tx).await.is_err(),
-        "incompatible constraint accepted"
-    );
-    tx.rollback().await?;
-    Ok(())
+    audit_migration::check(
+        pool,
+        include_str!("../../migrations/20261229110000_add_console_platform_workload_status.sql"),
+        "console_platform_audit_actions_v13_check",
+        MIGRATION,
+        &[
+            include_str!("../../migrations/20270101010000_add_console_platform_ca_creation_audit.sql"),
+            include_str!("../../migrations/20270101020000_add_console_platform_workload_creation_audit.sql"),
+            include_str!("../../migrations/20270101030000_add_console_platform_identity_source_management.sql"),
+        ],
+        "certificate.renewal_recover",
+        "certificate",
+    )
+    .await
 }
 
 async fn state_changes(f: &BusinessFixture, browser: &http::Browser) -> Result<()> {

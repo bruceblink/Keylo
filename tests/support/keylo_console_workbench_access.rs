@@ -201,8 +201,17 @@ pub(crate) async fn dependency_failure(f: &BusinessFixture) -> Result<()> {
 
 pub(crate) async fn rate_limit(f: &BusinessFixture) -> Result<()> {
     let mut config = config::configuration(&w::key(), http::ORIGIN)?;
-    config.allow_in_memory_fallback = true;
+    // The product uses PostgreSQL whenever a pool is present. A new router
+    // alone shares the existing workbench bucket with earlier requests.
+    config.security_state_namespace = format!("console-workbench-{}", w::key());
     config.auth_global_rate_limit_max_requests = 1;
+    let now = chrono::Utc::now().timestamp();
+    config.auth_rate_limit_window_seconds = if 3600 - now.rem_euclid(3600) > 60 {
+        3600
+    } else {
+        3601
+    };
+    let namespace = config.security_state_namespace.clone();
     let router = app(config, &f.org.admin)?;
     let first = http::anonymous_get(&router, &w::path(None)).await?;
     http::expect(&first, 401, Some("unauthenticated"))?;
@@ -211,6 +220,17 @@ pub(crate) async fn rate_limit(f: &BusinessFixture) -> Result<()> {
     ensure!(
         limited.headers.get("retry-after").is_some(),
         "rate limit missing retry delay"
+    );
+    let stored: (i64, i64) = sqlx::query_as(
+        "SELECT count(*), COALESCE(sum(\"count\"), 0)::bigint FROM security_rate_buckets
+         WHERE key_namespace = $1 AND key_logical_key = 'console.business.read' AND scope = 'source'",
+    )
+    .bind(&namespace)
+    .fetch_one(&f.org.admin)
+    .await?;
+    ensure!(
+        stored == (1, 2),
+        "workbench rate decisions were not recorded in one bucket"
     );
     Ok(())
 }
