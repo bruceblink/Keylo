@@ -9,6 +9,7 @@
 
 - [Keylo Console 后端接口设计](design/01-keylo-console-api.md)与[产品 API OpenAPI](design/keylo.openapi.json)记录产品接口定义。实际实现与验收状态见统一开发计划。
 - [Keylo 产品领域设计](design/02-keylo-product-domains.md)说明管理任务和权限边界。
+- [数据库表清单](design/04-database-table-inventory.md)按模块列出表、创建迁移和 RLS 状态。
 - [Keylo 与 Console 主线开发计划](plans/01-keylo-development-plan.md)记录 3.0.x、Console 的执行顺序和验收边界。
 - [应用接入与实时授权设计及分阶段开发计划](plans/03-application-realtime-authorization.md)目前仅完成设计，实施须另行授权。
 
