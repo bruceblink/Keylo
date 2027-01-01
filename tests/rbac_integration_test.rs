@@ -1,8 +1,11 @@
+#[path = "support/native_totp_login.rs"]
+mod native_totp;
+
 #[cfg(test)]
 mod tests {
+    use super::native_totp;
     use axum::http::StatusCode;
     use axum_test::TestServer;
-    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
     use keylo::startup::init_app_router_with_db_and_admin;
     use keylo::{config::Config, db};
     use serde_json::json;
@@ -67,22 +70,6 @@ mod tests {
         body["access_token"].as_str().unwrap().to_string()
     }
 
-    fn token_jti(token: &str) -> String {
-        let payload = token
-            .split('.')
-            .nth(1)
-            .expect("JWT must contain a payload segment");
-        let payload = URL_SAFE_NO_PAD
-            .decode(payload)
-            .expect("JWT payload must be URL-safe base64");
-        let claims: serde_json::Value =
-            serde_json::from_slice(&payload).expect("JWT payload must be JSON");
-        claims["jti"]
-            .as_str()
-            .expect("JWT must contain jti")
-            .to_owned()
-    }
-
     async fn setup_human_boundary_server() -> (TestServer, sqlx::PgPool, String, String) {
         let suffix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -96,6 +83,8 @@ mod tests {
             super_admin_email: Some(format!("{username}@example.test")),
             super_admin_password: Some(password.clone()),
             mfa_require_for_admins: true,
+            mfa_secret_key: Some(native_totp::key()),
+            security_state_namespace: format!("test-{username}"),
             ..Config::default()
         };
         let db_url = std::env::var("TEST_DATABASE_URL")
@@ -124,30 +113,6 @@ mod tests {
             .as_str()
             .expect("human access token should be returned")
             .to_owned()
-    }
-
-    async fn enable_recent_mfa(pool: &sqlx::PgPool, username: &str, token: &str) {
-        let user = db::get_user_by_username(pool, username)
-            .await
-            .expect("RBAC boundary user lookup should succeed")
-            .expect("RBAC boundary user should exist");
-        db::save_pending_totp_credential(pool, &user.id, "rbac-boundary-test-seed")
-            .await
-            .expect("RBAC boundary TOTP enrollment should save");
-        assert!(db::enable_totp_credential(pool, &user.id, 0)
-            .await
-            .expect("RBAC boundary TOTP enrollment should enable"));
-        sqlx::query(
-            "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
-             VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
-             ON CONFLICT (user_id, token_jti) DO UPDATE
-             SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
-        )
-        .bind(&user.id)
-        .bind(token_jti(token))
-        .execute(pool)
-        .await
-        .expect("RBAC boundary recent MFA should save");
     }
 
     #[tokio::test]
@@ -185,7 +150,8 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa(&pool, &username, &human_token).await;
+        let (human_token, _) =
+            native_totp::enroll_and_login(&server, &human_token, &username, &password).await;
         let created = server
             .post("/api/rbac/roles")
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -259,7 +225,8 @@ mod tests {
         let (server, pool, username, password) = setup_human_boundary_server().await;
         let machine_token = get_machine_access_token(&server).await;
         let human_token = human_login(&server, &username, &password).await;
-        enable_recent_mfa(&pool, &username, &human_token).await;
+        let (human_token, _) =
+            native_totp::enroll_and_login(&server, &human_token, &username, &password).await;
         let suffix = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("system clock must be valid")

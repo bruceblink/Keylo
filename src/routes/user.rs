@@ -942,6 +942,7 @@ mod tests {
 
     fn claims(sub: &str, uid: Option<&str>, principal_type: Option<&str>) -> Claims {
         Claims {
+            credential_version: None,
             sub: sub.to_string(),
             uid: uid.map(str::to_string),
             principal_id: Some("principal-1".to_string()),

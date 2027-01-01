@@ -1,14 +1,11 @@
 use crate::config::Config;
 use crate::errors::AuthError;
+#[cfg(test)]
 use crate::state::AppState;
+#[cfg(test)]
 use axum::extract::FromRequestParts;
-use axum::RequestPartsExt;
-use axum_extra::headers::authorization::Bearer;
-use axum_extra::headers::Authorization;
-use axum_extra::TypedHeader;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use http::request::Parts;
 use jsonwebtoken::errors::ErrorKind;
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use rsa::pkcs1::DecodeRsaPrivateKey;
@@ -30,6 +27,9 @@ fn is_false(value: &bool) -> bool {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
+    /// 本地用户凭据版本。旧令牌缺少此字段时按版本 0 处理。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential_version: Option<i64>,
     /// Subject：身份主体
     /// user:xxx | client:xxx
     pub sub: String,
@@ -137,25 +137,8 @@ where
     })
 }
 
-impl FromRequestParts<AppState> for Claims {
-    type Rejection = AuthError;
-
-    async fn from_request_parts(
-        parts: &mut Parts,
-        state: &AppState,
-    ) -> Result<Self, Self::Rejection> {
-        if let Some(claims) = parts.extensions.get::<Claims>() {
-            return Ok(claims.clone());
-        }
-
-        let TypedHeader(Authorization(bearer)) = parts
-            .extract::<TypedHeader<Authorization<Bearer>>>()
-            .await
-            .map_err(|_| AuthError::InvalidToken)?;
-
-        state.jwt_keys.decode_token(bearer.token())
-    }
-}
+#[path = "jwt_request.rs"]
+mod jwt_request;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Jwk {
@@ -647,6 +630,7 @@ mod tests {
 
     fn sample_claims(state: &AppState) -> Claims {
         Claims {
+            credential_version: None,
             sub: "user:rotation-test".to_string(),
             uid: Some("rotation-user".to_string()),
             principal_id: Some("user-rotation-user".to_string()),
@@ -818,6 +802,7 @@ mod tests {
             AppState::default()
         };
         let claims = Claims {
+            credential_version: None,
             sub: "user:alice".to_string(),
             uid: Some("user-1".to_string()),
             principal_id: Some("user-user-1".to_string()),

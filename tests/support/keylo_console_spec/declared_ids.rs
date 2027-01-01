@@ -149,4 +149,9 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "enrollAccountTotp",
     "verifyAccountTotp",
     "disableAccountTotp",
+    "getAccountTotpRecoveryCodes",
+    "regenerateAccountTotpRecoveryCodes",
+    "startAccountTotpRebind",
+    "confirmAccountTotpRebind",
+    "getAccountTotpNotifications",
 ];

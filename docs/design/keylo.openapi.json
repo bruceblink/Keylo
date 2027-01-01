@@ -2,17 +2,82 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Keylo 产品管理 API",
-    "version": "1.23.0",
+    "version": "1.24.0",
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
   "x-status": "implemented",
-"x-implemented-operations": ["getBootstrap","install","getSession","getMyProfile","replaceMyProfile","getMyWorkspaceTabs","replaceMyWorkspaceTabs","listInboxMessages","getInboxMessage","replaceInboxMessageState","login","logout","verifyLogin","verifyStepUp","selectOrganization","listOrganizationInvitations","inviteMember","acceptInvitation","listOrganizationMembers","getOrganizationMember","listOrganizationRoles","listOrganizationRolePermissions","createOrganizationRole","getOrganizationRoleEditContext","replaceOrganizationRole","replaceOrganizationRoleStatus","listOrganizationDepartments","createOrganizationDepartment","getOrganizationDepartment","replaceOrganizationDepartment","replaceOrganizationDepartmentStatus","getOrganizationRole","listOrganizationRoleMembers","getMemberRoles","replaceMemberRoles","listOrganizationAuditEvents","getOperation","listPlatformAuditEvents","listPlatformDictionaries","createPlatformDictionary","getPlatformDictionary","replacePlatformDictionary","deletePlatformDictionary","listOrganizationDictionaries","createOrganizationDictionary","getOrganizationDictionary","replaceOrganizationDictionary","deleteOrganizationDictionary","getPublicDictionary","getPublishedOrganizationDictionary","listPlatformParameters","getPlatformParameter","replacePlatformParameter","listOrganizationParameters","getOrganizationParameter","replaceOrganizationParameter","listPlatformAnnouncements","createPlatformAnnouncement","getPlatformAnnouncement","replacePlatformAnnouncement","setPlatformAnnouncementStatus","listOrganizationAnnouncements","createOrganizationAnnouncement","getOrganizationAnnouncement","replaceOrganizationAnnouncement","setOrganizationAnnouncementStatus","listPublishedAnnouncements","listPublishedOrganizationAnnouncements","getWorkbench","getOrganizationWorkbench","getOrganizationDashboardMetrics","getPlatformDashboardMetrics","getPlatformDashboardInsights","getOrganizationDashboardInsights","getPlatformDashboardLoginStatistics","getOrganizationDashboardLoginStatistics","getOrganizationDashboardDictionaryJobHealth","getOrganizationDashboardHealth","getPlatformDashboardHealth","listOrganizationFiles","createOrganizationFile","getOrganizationFile","deleteOrganizationFile","downloadOrganizationFile","getOrganizationJobCatalog","listOrganizationJobs","createOrganizationJob","getOrganizationJob","cancelOrganizationJob","downloadOrganizationJobResult","deleteOrganizationJobResult","previewOrganizationDictionaryImport","getAnnouncementApprovalWorkflow","getAnnouncementArchiveApprovalWorkflow","replaceAnnouncementApprovalDraft","replaceAnnouncementArchiveApprovalDraft","publishAnnouncementApprovalWorkflow","publishAnnouncementArchiveApprovalWorkflow","deactivateAnnouncementApprovalWorkflow","deactivateAnnouncementArchiveApprovalWorkflow","listOrganizationApprovals","submitOrganizationApproval","getOrganizationApproval","decideOrganizationApproval","withdrawOrganizationApproval","executeOrganizationApproval","listPlatformAccounts","getPlatformAccount","replacePlatformAccountStatus","listPlatformIdentitySources","createPlatformIdentitySource","getPlatformIdentitySource","replacePlatformIdentitySource","replacePlatformIdentitySourceStatus","listPlatformCertificates","listPlatformCertificateRenewalAlerts","getPlatformCertificate","revokePlatformCertificate","getPlatformCertificateRenewalRecovery","queuePlatformCertificateRenewalRecovery","createPlatformTrustDomain","listPlatformTrustDomains","getPlatformTrustDomain","disablePlatformTrustDomain","createPlatformCertificateProfile","listPlatformCertificateProfiles","getPlatformCertificateProfile","activatePlatformCertificateProfile","listPlatformWorkloadIdentities","createPlatformWorkloadIdentity","listPlatformWorkloadIdentityCandidates","getPlatformWorkloadIdentity","replacePlatformWorkloadIdentityStatus","listOrganizationApplications","createOrganizationApplication","getOrganizationApplication","replaceOrganizationApplication","replaceOrganizationApplicationStatus","getApplicationOidcClient","createApplicationOidcClient","replaceApplicationOidcClient","rotateApplicationOidcClientSecret","recordSessionActivity","getPlatformSessionPolicy","replacePlatformSessionPolicy","getAccountTotp","enrollAccountTotp","verifyAccountTotp","disableAccountTotp"],
+"x-implemented-operations": ["getBootstrap","install","getSession","getMyProfile","replaceMyProfile","getMyWorkspaceTabs","replaceMyWorkspaceTabs","listInboxMessages","getInboxMessage","replaceInboxMessageState","login","logout","verifyLogin","verifyStepUp","selectOrganization","listOrganizationInvitations","inviteMember","acceptInvitation","listOrganizationMembers","getOrganizationMember","listOrganizationRoles","listOrganizationRolePermissions","createOrganizationRole","getOrganizationRoleEditContext","replaceOrganizationRole","replaceOrganizationRoleStatus","listOrganizationDepartments","createOrganizationDepartment","getOrganizationDepartment","replaceOrganizationDepartment","replaceOrganizationDepartmentStatus","getOrganizationRole","listOrganizationRoleMembers","getMemberRoles","replaceMemberRoles","listOrganizationAuditEvents","getOperation","listPlatformAuditEvents","listPlatformDictionaries","createPlatformDictionary","getPlatformDictionary","replacePlatformDictionary","deletePlatformDictionary","listOrganizationDictionaries","createOrganizationDictionary","getOrganizationDictionary","replaceOrganizationDictionary","deleteOrganizationDictionary","getPublicDictionary","getPublishedOrganizationDictionary","listPlatformParameters","getPlatformParameter","replacePlatformParameter","listOrganizationParameters","getOrganizationParameter","replaceOrganizationParameter","listPlatformAnnouncements","createPlatformAnnouncement","getPlatformAnnouncement","replacePlatformAnnouncement","setPlatformAnnouncementStatus","listOrganizationAnnouncements","createOrganizationAnnouncement","getOrganizationAnnouncement","replaceOrganizationAnnouncement","setOrganizationAnnouncementStatus","listPublishedAnnouncements","listPublishedOrganizationAnnouncements","getWorkbench","getOrganizationWorkbench","getOrganizationDashboardMetrics","getPlatformDashboardMetrics","getPlatformDashboardInsights","getOrganizationDashboardInsights","getPlatformDashboardLoginStatistics","getOrganizationDashboardLoginStatistics","getOrganizationDashboardDictionaryJobHealth","getOrganizationDashboardHealth","getPlatformDashboardHealth","listOrganizationFiles","createOrganizationFile","getOrganizationFile","deleteOrganizationFile","downloadOrganizationFile","getOrganizationJobCatalog","listOrganizationJobs","createOrganizationJob","getOrganizationJob","cancelOrganizationJob","downloadOrganizationJobResult","deleteOrganizationJobResult","previewOrganizationDictionaryImport","getAnnouncementApprovalWorkflow","getAnnouncementArchiveApprovalWorkflow","replaceAnnouncementApprovalDraft","replaceAnnouncementArchiveApprovalDraft","publishAnnouncementApprovalWorkflow","publishAnnouncementArchiveApprovalWorkflow","deactivateAnnouncementApprovalWorkflow","deactivateAnnouncementArchiveApprovalWorkflow","listOrganizationApprovals","submitOrganizationApproval","getOrganizationApproval","decideOrganizationApproval","withdrawOrganizationApproval","executeOrganizationApproval","listPlatformAccounts","getPlatformAccount","replacePlatformAccountStatus","listPlatformIdentitySources","createPlatformIdentitySource","getPlatformIdentitySource","replacePlatformIdentitySource","replacePlatformIdentitySourceStatus","listPlatformCertificates","listPlatformCertificateRenewalAlerts","getPlatformCertificate","revokePlatformCertificate","getPlatformCertificateRenewalRecovery","queuePlatformCertificateRenewalRecovery","createPlatformTrustDomain","listPlatformTrustDomains","getPlatformTrustDomain","disablePlatformTrustDomain","createPlatformCertificateProfile","listPlatformCertificateProfiles","getPlatformCertificateProfile","activatePlatformCertificateProfile","listPlatformWorkloadIdentities","createPlatformWorkloadIdentity","listPlatformWorkloadIdentityCandidates","getPlatformWorkloadIdentity","replacePlatformWorkloadIdentityStatus","listOrganizationApplications","createOrganizationApplication","getOrganizationApplication","replaceOrganizationApplication","replaceOrganizationApplicationStatus","getApplicationOidcClient","createApplicationOidcClient","replaceApplicationOidcClient","rotateApplicationOidcClientSecret","recordSessionActivity","getPlatformSessionPolicy","replacePlatformSessionPolicy","getAccountTotp","enrollAccountTotp","verifyAccountTotp","disableAccountTotp","getAccountTotpRecoveryCodes","regenerateAccountTotpRecoveryCodes","startAccountTotpRebind","confirmAccountTotpRebind","getAccountTotpNotifications"],
   "servers": [{ "url": "/api/v1" }],
   "paths": {
     "/account/totp": {"get":{"operationId":"getAccountTotp","summary":"读取本人 TOTP 状态","tags":["账号"],"x-access-scope":"session","security":[{"sessionCookie":[]}],"description":"仅返回当前账号状态。required 表示策略或登录方式要求保留 TOTP。","responses":{"200":{"description":"当前状态","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AccountTotpStatus"}}}},"400":{"$ref":"#/components/responses/InvalidInput"},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"409":{"description":"TOTP 状态或登记已变更","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/Unavailable"}}}},
     "/account/totp/enroll": {"post":{"operationId":"enrollAccountTotp","summary":"登记本人 TOTP","tags":["账号"],"x-access-scope":"session","security":[{"sessionCookie":[],"csrfToken":[]}],"description":"验证当前密码后创建绑定当前会话的五分钟登记。密钥和 URI 只在本次响应返回。","parameters":[{"$ref":"#/components/parameters/BrowserOrigin"}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AccountTotpPassword"},"example":{"password":"example-password"}}}},"responses":{"200":{"description":"一次性登记信息","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AccountTotpEnrollment"}}}},"400":{"$ref":"#/components/responses/InvalidInput"},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"409":{"description":"TOTP 状态或登记已变更","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/Unavailable"}}}},
-    "/account/totp/verify": {"post":{"operationId":"verifyAccountTotp","summary":"验证并启用本人 TOTP","tags":["账号"],"x-access-scope":"session","security":[{"sessionCookie":[],"csrfToken":[]}],"description":"验证登记标识和六位验证码。成功撤销旧登录并清除 Cookie。","parameters":[{"$ref":"#/components/parameters/BrowserOrigin"}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AccountTotpVerify"},"example":{"enrollment_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","code":"123456"}}}},"responses":{"200":{"description":"启用结果","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AccountTotpEnabled"}}}},"400":{"$ref":"#/components/responses/InvalidInput"},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"409":{"description":"TOTP 状态或登记已变更","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/Unavailable"}}}},
+    "/account/totp/verify": {"post":{"operationId":"verifyAccountTotp","summary":"验证并启用本人 TOTP","tags":["账号"],"x-access-scope":"session","security":[{"sessionCookie":[],"csrfToken":[]}],"description":"验证登记标识和六位验证码。须声明 recovery_codes=true。成功返回一次性恢复码并清除旧登录；未声明时在写入前返回 409 client_upgrade_required。","parameters":[{"$ref":"#/components/parameters/BrowserOrigin"}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AccountTotpEnable"},"example":{"enrollment_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","code":"123456","recovery_codes":true}}}},"responses":{"200":{"description":"启用结果","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AccountTotpVerified"}}}},"400":{"$ref":"#/components/responses/InvalidInput"},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"409":{"description":"TOTP 状态或登记已变更","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/Unavailable"}}}},
     "/account/totp/disable": {"post":{"operationId":"disableAccountTotp","summary":"停用本人 TOTP","tags":["账号"],"x-access-scope":"session","security":[{"sessionCookie":[],"csrfToken":[]}],"description":"验证当前密码和未使用的验证码。强制 MFA 或停用后无法登录时拒绝。成功撤销旧登录并清除 Cookie。","parameters":[{"$ref":"#/components/parameters/BrowserOrigin"}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AccountTotpDisable"},"example":{"password":"example-password","code":"123456"}}}},"responses":{"200":{"description":"停用结果","content":{"application/json":{"schema":{"$ref":"#/components/schemas/AccountTotpEnabled"}}}},"400":{"$ref":"#/components/responses/InvalidInput"},"401":{"$ref":"#/components/responses/Unauthenticated"},"403":{"$ref":"#/components/responses/Forbidden"},"409":{"description":"TOTP 状态或登记已变更","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Error"}}}},"429":{"$ref":"#/components/responses/RateLimited"},"503":{"$ref":"#/components/responses/Unavailable"}}}},
+    "/account/totp/notifications": {
+      "get": {
+        "operationId": "getAccountTotpNotifications", "summary": "读取本人验证器安全通知", "tags": ["账号"], "x-access-scope": "session",
+        "security": [{ "sessionCookie": [] }],
+        "description": "仅返回当前账号最近的验证器安全事件，最多 20 条，不含凭据。",
+        "responses": {
+          "200": { "description": "本人安全通知", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountTotpNotifications" } } } },
+          "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/account/totp/recovery-codes": {
+      "get": {
+        "operationId": "getAccountTotpRecoveryCodes", "summary": "读取本人恢复码剩余数量", "tags": ["账号"], "x-access-scope": "session",
+        "security": [{ "sessionCookie": [] }],
+        "description": "仅返回未使用的恢复码数量，不返回明文。",
+        "responses": {
+          "200": { "description": "剩余数量", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountTotpRecoveryCount" } } } },
+          "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" },
+          "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      },
+      "post": {
+        "operationId": "regenerateAccountTotpRecoveryCodes", "summary": "重新生成本人恢复码", "tags": ["账号"], "x-access-scope": "session",
+        "security": [{ "sessionCookie": [], "csrfToken": [] }], "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }],
+        "description": "验证当前密码和未使用的 TOTP 验证码，原子替换全部恢复码。仅本次响应返回明文，用户须确认已离线保存。",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountTotpDisable" }, "example": { "password": "example-password", "code": "123456" } } } },
+        "responses": {
+          "200": { "description": "仅本次返回的新恢复码", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountTotpRecoveryCodes" } } } },
+          "400": { "$ref": "#/components/responses/InvalidInput" }, "401": { "$ref": "#/components/responses/Unauthenticated" }, "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "description": "TOTP 状态已变更", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/account/totp/rebind": {
+      "post": {
+        "operationId": "startAccountTotpRebind", "summary": "申请换绑验证器", "tags": ["账号"], "x-access-scope": "preauth",
+        "security": [{ "preauthCookie": [], "csrfToken": [] }, { "sessionCookie": [], "csrfToken": [] }], "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }],
+        "description": "匿名请求验证密码及当前验证码或单枚恢复码。已登录请求仅能为本人使用密码和当前验证码。登记绑定发起时的浏览器状态。恢复码核验成功即消耗。",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountTotpRebind" }, "example": { "username": "example-user", "password": "example-password", "code": "123456" } } } },
+        "responses": {
+          "200": { "description": "一次性新验证器登记信息", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountTotpEnrollment" } } } },
+          "400": { "$ref": "#/components/responses/InvalidInput" }, "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "description": "账号或验证器状态已变更", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
+    "/account/totp/rebind/confirm": {
+      "post": {
+        "operationId": "confirmAccountTotpRebind", "summary": "确认换绑验证器", "tags": ["账号"], "x-access-scope": "preauth",
+        "security": [{ "preauthCookie": [], "csrfToken": [] }, { "sessionCookie": [], "csrfToken": [] }], "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }],
+        "description": "验证新密钥验证码后原子替换旧密钥、恢复码和会话。新恢复码仅本次返回，不建立登录会话。",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountTotpVerify" }, "example": { "enrollment_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "code": "123456" } } } },
+        "responses": {
+          "200": { "description": "换绑完成及一次性恢复码", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AccountTotpVerified" } } } },
+          "400": { "$ref": "#/components/responses/InvalidInput" }, "403": { "$ref": "#/components/responses/Forbidden" },
+          "409": { "description": "登记或验证器状态已变更", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "410": { "description": "换绑登记已过期", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "429": { "$ref": "#/components/responses/RateLimited" }, "503": { "$ref": "#/components/responses/Unavailable" }
+        }
+      }
+    },
     "/session/activity": {
       "post": {
         "operationId": "recordSessionActivity", "summary": "更新会话空闲截止时间", "tags": ["会话"], "x-access-scope": "session",
@@ -1841,7 +1906,7 @@
         "lastAdmin": { "summary": "保留最后管理员", "value": { "code": "last_admin", "message": "必须保留至少一名组织管理员。", "request_id": "req-4" } },
         "keyConflict": { "summary": "操作 ID 已用于其他请求", "value": { "code": "idempotency_conflict", "message": "操作 ID 已用于其他请求。", "request_id": "req-9" } }
       } } } },
-      "InstallationConflict": { "description": "系统已初始化", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "already_installed", "message": "系统已完成初始化，请登录。", "request_id": "req-8" } } } },
+      "InstallationConflict": { "description": "系统已初始化，或带 TOTP 的请求未声明 recovery_codes=true。后者返回 client_upgrade_required，写入前拒绝。", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "already_installed", "message": "系统已完成初始化，请登录。", "request_id": "req-8" } } } },
       "InvitationConflict": { "description": "邀请请求的操作 ID 已用于不同内容", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "idempotency_conflict", "message": "操作 ID 已用于其他请求。", "request_id": "req-9" } } } },
       "InvitationAccountConflict": { "description": "账号已存在，不能通过邀请合并账号", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "account_exists", "message": "账号已存在，请联系组织管理员。", "request_id": "req-10" } } } },
       "StepUpRequired": { "description": "敏感操作需要二次验证，业务尚未执行", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StepUpRequired" }, "example": { "code": "step_up_required", "message": "请完成二次验证。", "request_id": "req-6", "verification_id": "verification-2" } } } },
@@ -1978,12 +2043,16 @@
             { "not": { "required": ["organization_name"] }, "properties": { "deployment_mode": { "enum": ["standalone-iam", "standalone-pki"] } } }
           ]
         }
+      ] }, { "oneOf": [
+        { "not": { "required": ["totp"] } },
+        { "required": ["totp", "recovery_codes"], "properties": { "recovery_codes": { "const": true } } }
       ] }], "properties": {
         "mode": { "type": "string", "const": "platform" },
         "deployment_mode": { "type": "string", "enum": ["standalone-admin", "standalone-iam", "saas-platform", "standalone-pki"] },
         "site_name": { "type": "string", "minLength": 1, "maxLength": 200, "x-non-blank": true, "x-no-control-characters": true },
         "public_url": { "type": "string", "format": "uri", "description": "无路径、查询、凭据或片段的公开地址。必须匹配部署配置。" },
         "totp": { "$ref": "#/components/schemas/InstallationTotp" },
+        "recovery_codes": { "type": "boolean", "writeOnly": true, "description": "带 TOTP 的安装须显式传 true。缺失或为 false 时，在写入前返回 409 client_upgrade_required。无 TOTP 时忽略。" },
         "installation_credential": { "type": "string", "minLength": 1, "writeOnly": true }, "organization_name": { "type": "string", "minLength": 1, "maxLength": 200, "x-non-blank": true, "x-no-control-characters": true, "description": "去除首尾空白后必须非空。原值最多 200 个 Unicode 字符，不允许控制字符。" },
         "administrator": { "$ref": "#/components/schemas/InstallationAdministrator" }
       } },
@@ -1996,7 +2065,8 @@
         "password": { "type": "string", "minLength": 1, "writeOnly": true, "x-utf8-byte-length": { "min": 8, "max": 72 }, "x-required-character-classes": ["ascii-uppercase", "ascii-lowercase", "ascii-digit", "password-special"], "description": "至少 8 个且最多 72 个 UTF-8 字节。必须包含 ASCII 大写字母、小写字母、数字，以及 !@#$%^&*()_+-=[]{}|;':\",./<>? 中的至少一个字符。" }
       } },
       "InstallationResult": { "type": "object", "additionalProperties": false, "required": ["organization_id", "administrator_id"], "properties": {
-        "organization_id": { "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] }, "administrator_id": { "type": "string", "minLength": 1 }
+        "organization_id": { "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] }, "administrator_id": { "type": "string", "minLength": 1 },
+        "recovery_codes": { "$ref": "#/components/schemas/AccountTotpRecoveryCodeList", "description": "仅带 TOTP 的成功安装返回。用户须确认离线保存；不可再次读取。" }
       } },
       "InvitationRequest": { "type": "object", "additionalProperties": false, "required": ["recipient"], "properties": {
         "recipient": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254, "description": "去除首尾空白并将 ASCII 字母转为小写。仅接受 ASCII 邮箱，域名至少包含两段。规范后最多 254 字节，本地部分最多 64 字节。" }
@@ -2089,6 +2159,38 @@
       } },
       "AccountTotpVerify": { "type": "object", "additionalProperties": false, "required": ["enrollment_id", "code"], "properties": {
         "enrollment_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" }, "code": { "type": "string", "pattern": "^[0-9]{6}$", "writeOnly": true }
+      } },
+      "AccountTotpEnable": { "type": "object", "additionalProperties": false, "required": ["enrollment_id", "code", "recovery_codes"], "properties": {
+        "enrollment_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" }, "code": { "type": "string", "pattern": "^[0-9]{6}$", "writeOnly": true },
+        "recovery_codes": { "type": "boolean", "const": true, "description": "声明客户端能展示并要求用户确认离线保存恢复码。" }
+      } },
+      "AccountTotpRebind": { "type": "object", "additionalProperties": false, "required": ["username", "password"],
+        "allOf": [{ "oneOf": [{ "required": ["code"], "not": { "required": ["recovery_code"] } }, { "required": ["recovery_code"], "not": { "required": ["code"] } }] }],
+        "properties": {
+          "username": { "type": "string", "minLength": 1, "x-utf8-byte-length": { "max": 255 } },
+          "password": { "type": "string", "minLength": 1, "x-utf8-byte-length": { "max": 72 }, "writeOnly": true },
+          "code": { "type": "string", "pattern": "^[0-9]{6}$", "writeOnly": true },
+          "recovery_code": { "type": "string", "minLength": 1, "maxLength": 64, "writeOnly": true }
+        }
+      },
+      "AccountTotpRecoveryCodeList": { "type": "array", "minItems": 10, "maxItems": 10, "uniqueItems": true,
+        "items": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}$" },
+        "description": "单次展示的恢复码。每枚只能使用一次，服务端仅存摘要。"
+      },
+      "AccountTotpRecoveryCodes": { "type": "object", "additionalProperties": false, "required": ["recovery_codes"], "properties": {
+        "recovery_codes": { "$ref": "#/components/schemas/AccountTotpRecoveryCodeList" }
+      } },
+      "AccountTotpRecoveryCount": { "type": "object", "additionalProperties": false, "required": ["remaining"], "properties": {
+        "remaining": { "type": "integer", "minimum": 0, "maximum": 10 }
+      } },
+      "AccountTotpNotifications": { "type": "object", "additionalProperties": false, "required": ["events"], "properties": {
+        "events": { "type": "array", "maxItems": 20, "items": { "type": "object", "additionalProperties": false, "required": ["type", "created_at"], "properties": {
+          "type": { "type": "string", "enum": ["totp_enabled", "totp_disabled", "totp_rebound", "recovery_codes_replaced"] },
+          "created_at": { "$ref": "#/components/schemas/UtcTimestamp" }
+        } } }
+      } },
+      "AccountTotpVerified": { "type": "object", "additionalProperties": false, "required": ["enabled", "recovery_codes"], "properties": {
+        "enabled": { "type": "boolean", "const": true }, "recovery_codes": { "$ref": "#/components/schemas/AccountTotpRecoveryCodeList" }
       } },
       "AccountTotpDisable": { "type": "object", "additionalProperties": false, "required": ["password", "code"], "properties": {
         "password": { "type": "string", "minLength": 1, "maxLength": 72, "x-utf8-byte-length": { "min": 1, "max": 72 }, "writeOnly": true }, "code": { "type": "string", "pattern": "^[0-9]{6}$", "writeOnly": true }

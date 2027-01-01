@@ -176,6 +176,12 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 平台管理员要求多因素认证时必须提供 `totp`。未配置密钥时，入口返回 `unavailable`。
 验证码在绑定时已使用，登录时须等待新的验证码。后端不记录密钥、密码或安装凭据。
 
+带 `totp` 的安装请求须在顶层声明 `recovery_codes: true`。未声明时返回
+409 `client_upgrade_required`，不会创建账号或消耗安装机会。成功响应包含
+`recovery_codes`，共十枚单次恢复码。页面须展示并要求用户确认已离线保存，再进入登录页。
+响应禁止缓存。恢复码不可再次读取。响应丢失时先读取入口状态，确认已安装后正常登录，
+再按本人复验流程重新生成。未使用 TOTP 的安装保留原响应形状。
+
 ## 会话
 
 | 请求 | 处理与结果 |
@@ -250,17 +256,37 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 返回 409。每次登记最多允许五次失败。`POST /account/totp/disable` 接受 `password` 和 `code`。
 管理员强制 MFA 或停用后无法登录的账号不能停用。验证码只能使用一次。
 
-启用和停用成功返回 `{"enabled":true}` 或 `{"enabled":false}`，撤销本人已有 Console、OIDC 浏览器和
+启用请求须在顶层声明 `recovery_codes: true`。缺少该声明或为 false 时，后端在变更前返回
+409 `client_upgrade_required`。成功返回 `enabled: true` 和仅展示一次的 `recovery_codes`。
+页面须要求用户确认已离线保存，再进入登录页。停用成功返回 `{"enabled":false}`，
+启用和停用均撤销本人已有 Console、OIDC 浏览器和
 原生刷新会话，作废未消费的 OIDC 授权码及近期 MFA 证明。响应清除 Console Cookie，用户须重新登录。
-已签发的短期访问令牌仍按原有效期处理。所有写请求须带允许的 `Origin` 和匹配的 `X-CSRF-Token`。
+TOTP 因子变更推进账号凭据版本。原生访问令牌须匹配当前版本，旧令牌随即失效。
+所有写请求须带允许的 `Origin` 和匹配的 `X-CSRF-Token`。
 输入无效返回 400，会话失效返回 401，密码或验证码错误及禁停返回 403，限流返回 429，
-依赖不可用返回 503。响应禁止缓存。审计记录账号和请求标识，不保存密码、密钥或验证码。
+依赖不可用返回 503。响应禁止缓存。审计记录账号和请求标识，不保存密码、密钥、验证码或恢复码。
 
-### 3.1 计划：单一 TOTP 绑定与换绑
+### 3.1 单一 TOTP 绑定与换绑
 
-本节是后续设计要求，相关恢复和换绑接口在 3.0.4 中不可用。
+以下恢复和换绑接口在 3.0.4 中不可用。客户端应先核对接口能力，不能将缺失的恢复码视为已保存。
 `mfa_totp_credentials.user_id` 是主键。每个 Keylo 账号（含首位管理员）同时只允许一套有效密钥，
 同一账号在不同组织和租户中共享此限制。TOTP 只能验证密钥，无法区分持有同一密钥副本的设备。
+
+| 接口 | 请求和结果 |
+| --- | --- |
+| `GET /account/totp/recovery-codes` | 通过本人会话返回 `{remaining}`，范围为 0 至 10。不会返回恢复码。 |
+| `GET /account/totp/notifications` | 通过本人会话返回最近 20 条以内的安全事件。每条包含 `type` 和 `created_at`，不包含凭据。 |
+| `POST /account/totp/recovery-codes` | 通过本人会话提交 `{password,code}`。核验当前密码和未使用的 TOTP 后，原子替换旧码，返回 `{recovery_codes}`。页面须要求确认离线保存。 |
+| `POST /account/totp/rebind` | 通过匿名入口提交 `{username,password,code}` 或 `{username,password,recovery_code}`。只允许其中一种证明。成功返回 `enrollment_id`、`provisioning_uri`、`secret`、`expires_at`。 |
+| `POST /account/totp/rebind/confirm` | 提交 `{enrollment_id,code}`，验证新密钥后返回 `{enabled:true,recovery_codes}`。页面须要求确认离线保存，再返回登录。 |
+
+以上路径均以 `/api/v1` 为前缀。换绑使用匿名入口或本人会话 Cookie、允许的 `Origin` 和匹配的
+`X-CSRF-Token`。确认请求须使用发起登记时的浏览器状态。已登录请求仅能为本人使用密码和当前验证码。
+匿名请求可使用密码和当前验证码或单枚恢复码。换绑不创建普通会话。密码和验证凭据错误返回 403，
+且不区分账号是否存在。
+输入无效返回 400，状态变化返回 409，登记到期返回 410，限流返回 429，依赖不可用返回 503。
+登记期限为五分钟，最多允许五次验证码尝试。页面只在内存保留密钥、登记凭据和恢复码，
+离开页面时清除。禁止写入日志、浏览器持久存储或 URL。
 
 换绑须生成全新密钥。待验证密钥不能用于登录。新验证器验证成功后，在同一事务内替换有效密钥，
 立即拒绝旧密钥、旧恢复码、旧版本请求和旧会话。旧密钥的所有副本同时失效，不设宽限期，也不回退。

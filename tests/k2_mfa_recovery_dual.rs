@@ -1,13 +1,11 @@
 //! K2 MFA 恢复码双实例并发验收。
 //!
 //! 测试使用两个独立 PostgreSQL 连接池。两个实例同时消费同一
-//! 恢复码，数据库事务必须只确认一方消费成功，并创建对应的 token 绑定验证记录。
+//! 恢复码，数据库只确认一方消费成功，不创建普通登录验证记录。
 
-use chrono::Utc;
 use keylo::db::{
-    consume_recovery_code_and_record_recent_verification, create_user, delete_user,
-    enable_totp_credential_with_recovery_codes, init_db_pool,
-    save_pending_totp_credential_with_version,
+    consume_recovery_code, create_user, delete_user, enable_totp_credential_with_recovery_codes,
+    init_db_pool, save_pending_totp_credential_with_version,
 };
 use keylo::models::generate_recovery_codes;
 use sqlx::PgPool;
@@ -65,7 +63,7 @@ impl Drop for FixtureGuard {
 
 #[tokio::test]
 #[ignore = "requires an isolated PostgreSQL 17 database; run in the K2 Rust acceptance step"]
-async fn concurrent_mfa_recovery_consumption_has_one_winner_and_one_recent_proof() {
+async fn concurrent_mfa_recovery_consumption_has_one_winner_without_recent_proof() {
     let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL must be set");
     let pool_a = test_pool().await;
     let pool_b = init_db_pool(&database_url)
@@ -102,23 +100,9 @@ async fn concurrent_mfa_recovery_consumption_has_one_winner_and_one_recent_proof
         .first()
         .cloned()
         .expect("generated recovery code");
-    let token_jti = format!("k2-mfa-token-{suffix}");
-    let expires_at = Utc::now().timestamp() + 300;
     let (result_a, result_b) = tokio::join!(
-        consume_recovery_code_and_record_recent_verification(
-            &pool_a,
-            &user.id,
-            &recovery_code,
-            &token_jti,
-            expires_at,
-        ),
-        consume_recovery_code_and_record_recent_verification(
-            &pool_b,
-            &user.id,
-            &recovery_code,
-            &token_jti,
-            expires_at,
-        ),
+        consume_recovery_code(&pool_a, &user.id, &recovery_code),
+        consume_recovery_code(&pool_b, &user.id, &recovery_code),
     );
     let result_a = result_a.expect("first MFA recovery consumption should complete");
     let result_b = result_b.expect("second MFA recovery consumption should complete");
@@ -135,14 +119,13 @@ async fn concurrent_mfa_recovery_consumption_has_one_winner_and_one_recent_proof
     assert_eq!(used_count, 1);
     let recent_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM mfa_recent_verifications
-         WHERE user_id = $1 AND token_jti = $2 AND expires_at > NOW()",
+         WHERE user_id = $1 AND expires_at > NOW()",
     )
     .bind(&user.id)
-    .bind(&token_jti)
     .fetch_one(&pool_b)
     .await
     .expect("read token-bound MFA verification count");
-    assert_eq!(recent_count, 1);
+    assert_eq!(recent_count, 0);
 
     // 关闭第一连接池后，第二实例仍能读取已提交的恢复码消费和验证结果。
     pool_a.close().await;

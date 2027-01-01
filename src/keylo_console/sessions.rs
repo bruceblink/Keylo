@@ -362,6 +362,10 @@ pub(super) struct IssuedSession {
 
 /// Bound cleanup to one user's expired rows on writes; active rows are untouched.
 pub(super) async fn cleanup(tx: &mut Transaction<'_, Postgres>, user_id: &str) -> Result<()> {
+    sqlx::query("DELETE FROM console_totp_rebindings WHERE user_id = $1 AND expires_at <= clock_timestamp()")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
     sqlx::query(
         "DELETE FROM console_browser_verifications WHERE id_hash IN (
         SELECT id_hash FROM console_browser_verifications WHERE user_id = $1 AND expires_at <= NOW()

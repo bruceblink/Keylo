@@ -44,7 +44,7 @@ fn request(credential: &str, password: &str, seed: &str, code: &str) -> Value {
         "deployment_mode": "standalone-admin", "site_name": "Test site",
         "public_url": "https://keylo.example.test", "administrator": {
             "username": "platform-admin", "password": password
-        }, "totp": {"secret": seed, "code": code}})
+        }, "totp": {"secret": seed, "code": code}, "recovery_codes": true})
 }
 
 #[tokio::test]

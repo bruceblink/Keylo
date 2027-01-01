@@ -191,7 +191,7 @@ fn response_with_cookie(
     response
 }
 
-fn valid_username(value: &str) -> bool {
+pub(super) fn valid_username(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 255
         && value.trim() == value

@@ -1,12 +1,12 @@
 # Keylo 部署手册
 
-本手册包含 Keylo v3.0.3 和 Console v1.0.2 的发布基线。正式资产以各自发行页为准。
-Keylo 3.0.4 特例候选的部署评估见本页末尾。该候选尚未发布。
+本手册包含 Keylo v3.0.4 和 Console v1.0.3 的发布基线。正式资产以各自发行页为准。
+Keylo 3.0.4 特例的历史部署评估见本页末尾。当前 3.1 开发工作树须单独核对迁移与配对规格。
 已发布的 Keylo [v3.0.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.2)
 配对 Console [v1.0.1](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.1)。
 部署该版本时使用 [v3.0.2 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.2/docs/operations/DEPLOYMENT.md)
-及同一标签的脚本，并按发行清单核验镜像签名和摘要。当前源码使用 OpenAPI 1.23.0，
-共 149 项操作。SHA-256 为
+及同一标签的脚本，并按发行清单核验镜像签名和摘要。已发布的 v3.0.4 使用 OpenAPI 1.23.0，
+共 149 项操作。该版本规格的 SHA-256 为
 `6415d7761cbd55f92a2c27c36aa54fed33f215ba09ab20a5cf9d646a517f064d`。
 配对 Console 的接口和验收须单独核对。主线 Keylo 为 AGPL，v3.0.2 已发布版本保持 MIT。
 从 2.x 等旧版本进入 PostgreSQL-only 的 3.0 时须全新安装。旧版本恢复使用对应标签的手册和备份。
@@ -451,9 +451,9 @@ P5 核对平台和组织字典、软删除记录及明细顺序。迁移检查�
 
 ## v3.0.4 特例候选的部署评估
 
-本节仅评估从已安装的 Keylo v3.0.3 升级到源码 `4cf8a797`。配对 Console 源码为
-`adcc7ef`，拟定版本为 `1.0.3`。两者均须按精确提交核对配对规格和产物。此处不授权发布或部署。
-先完成 3.0.4 的独立上线评估，再开展 3.1 租户管理工作。其他起点须单独验证。
+本节保留从已安装的 Keylo v3.0.3 升级到冻结功能源码 `4cf8a797` 的历史评估。配对 Console
+冻结功能源码为 `adcc7ef`。Keylo v3.0.4 和 Console v1.0.3 已发布。部署时须按对应标签核对规格和产物。
+其他起点及 3.1 开发版本须单独验证。
 
 ### 迁移与阻断条件
 

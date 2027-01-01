@@ -2,8 +2,8 @@
 
 //! Real two-process installation and MFA acceptance against isolated PostgreSQL.
 
-#[path = "support/keylo_test_process.rs"]
-pub mod process;
+#[path = "support/keylo_cluster_process.rs"]
+mod process;
 #[path = "support/test_database.rs"]
 mod test_database;
 
@@ -234,7 +234,7 @@ impl Candidate {
         json!({"installation_credential": credential, "mode": "platform",
             "deployment_mode": "standalone-admin", "site_name": "Cluster test",
             "public_url": ORIGIN, "administrator": {"username": self.username, "password": self.password},
-            "totp": {"secret": self.seed, "code": self.totp.generate(self.step * 30)}})
+            "totp": {"secret": self.seed, "code": self.totp.generate(self.step * 30)}, "recovery_codes": true})
     }
 }
 
@@ -242,6 +242,8 @@ fn start_server(
     config: &process::RuntimeConfig,
     port: u16,
     database: &str,
+    database_user: &str,
+    database_password: &str,
     credential: &str,
     mfa: &str,
 ) -> Result<Server> {
@@ -255,6 +257,8 @@ fn start_server(
         .env("SERVER_ADDR", "127.0.0.1")
         .env("SERVER_PORT", port.to_string())
         .env("DATABASE_URL", database)
+        .env("PGUSER", database_user)
+        .env("PGPASSWORD", database_password)
         .env("RUN_DATABASE_MIGRATIONS", "false")
         .env("ALLOW_IN_MEMORY_FALLBACK", "false")
         .env("ENABLE_SETUP_WIZARD", "true")
@@ -265,14 +269,8 @@ fn start_server(
         .env("MFA_REQUIRE_FOR_ADMINS", "true")
         .env("MFA_SECRET_KEY", mfa)
         .env("JWT_KEY_ID", format!("cluster-{}", config.run_id))
-        .env(
-            "JWT_PRIVATE_KEY_PATH",
-            config.runtime_dir.join("jwt-private.pem"),
-        )
-        .env(
-            "JWT_PUBLIC_KEY_PATH",
-            config.runtime_dir.join("jwt-public.pem"),
-        )
+        .env("JWT_PRIVATE_KEY_PEM", &config.private_pem)
+        .env("JWT_PUBLIC_KEY_PEM", &config.public_pem)
         .env("LOG_TO_FILE", "false")
         .env("MAIL_PROVIDER", "disabled")
         .env("RUST_LOG", "error")
@@ -419,8 +417,13 @@ async fn check_mfa_login(
     Ok(())
 }
 
-async fn scenario(pool: &PgPool, database: &str) -> Result<()> {
-    let config = process::runtime_config_for_local_database(database.to_owned(), PREFIX);
+async fn scenario(
+    pool: &PgPool,
+    database: &str,
+    database_user: &str,
+    database_password: &str,
+) -> Result<()> {
+    let config = process::RuntimeConfig::new()?;
     let credential = models::generate_totp_seed();
     let mfa = Uuid::new_v4().simple().to_string();
     let client = Client::builder()
@@ -433,8 +436,24 @@ async fn scenario(pool: &PgPool, database: &str) -> Result<()> {
         second_port = process::reserve_loopback_port();
     }
     println!("initial_admin_keylo_ports={first_port},{second_port}");
-    let mut first = start_server(&config, first_port, database, &credential, &mfa)?;
-    let mut second = start_server(&config, second_port, database, &credential, &mfa)?;
+    let mut first = start_server(
+        &config,
+        first_port,
+        database,
+        database_user,
+        database_password,
+        &credential,
+        &mfa,
+    )?;
+    let mut second = start_server(
+        &config,
+        second_port,
+        database,
+        database_user,
+        database_password,
+        &credential,
+        &mfa,
+    )?;
     wait_for_server(&mut first, &client, first_port).await?;
     wait_for_server(&mut second, &client, second_port).await?;
     let a = Browser::open(&client, first_port).await?;
@@ -489,9 +508,9 @@ async fn concurrent_console_installation_across_real_instances() -> Result<()> {
         created = true;
         db::grant_runtime_database_permissions(&pool, &role).await?;
         let mut runtime = Url::parse(&url)?;
-        runtime.set_username(&role).map_err(|_| anyhow::anyhow!("invalid runtime role"))?;
-        runtime.set_password(Some(&password)).map_err(|_| anyhow::anyhow!("invalid runtime password"))?;
-        scenario(&pool, runtime.as_str()).await
+        runtime.set_password(None).map_err(|_| anyhow::anyhow!("invalid runtime URL"))?;
+        runtime.set_username("").map_err(|_| anyhow::anyhow!("invalid runtime URL"))?;
+        scenario(&pool, runtime.as_str(), &role, &password).await
     }).catch_unwind().await;
     pool.close().await;
     let cleanup = async {

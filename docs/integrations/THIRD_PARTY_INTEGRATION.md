@@ -61,6 +61,8 @@ GET /.well-known/keylo-configuration
 
 - 如果系统本身是管理后台，优先使用管理客户端调用 Keylo 管理接口
 - 如果系统需要用户登录态，则让用户通过 `/v1/auth/token` 获取用户 Token
+- 本地账号启用 TOTP 后，登录请求须提供当前未使用的 `totp_code`。缺失或无效返回
+  `403 mfa_required`。恢复码仅用于 Console 本人换绑，不能用于登录或敏感操作复验。
 - 如需菜单、按钮、API 或服务能力权限，优先消费 Keylo 2.0 的 Principal + RBAC 授权结果
 - 前端可用 `/v1/principals/me/resource-tree?app=<app>&type=menu` 渲染菜单，但后端仍必须调用授权检查或本地策略
 

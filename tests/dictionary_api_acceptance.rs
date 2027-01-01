@@ -453,8 +453,7 @@ async fn dictionary_http_boundaries_cover_platform_permission_and_audit() {
         .expect("platform admin setup");
     let server = &admin.server;
     let manager_token = login_user(server, &manager.username, &organization.id).await;
-    let platform_token = &admin.token;
-    admin
+    let platform_token = admin
         .prepare_write("/v1/admin/dictionaries/types")
         .await
         .expect("recent admin MFA");

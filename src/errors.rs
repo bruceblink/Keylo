@@ -30,6 +30,7 @@ pub enum AuthError {
     InvalidAudience,
     TokenTypeInvalid,
     PasswordChangeRequired,
+    MfaRequired,
     PermissionNotBound,
     RoleNotBound,
     ServiceClientNotAuthorized,
@@ -67,6 +68,7 @@ impl fmt::Display for AuthError {
             AuthError::InvalidAudience => write!(f, "Invalid audience"),
             AuthError::TokenTypeInvalid => write!(f, "Token type invalid"),
             AuthError::PasswordChangeRequired => write!(f, "Password change required"),
+            AuthError::MfaRequired => write!(f, "TOTP verification required"),
             AuthError::PermissionNotBound => write!(f, "Permission not bound"),
             AuthError::RoleNotBound => write!(f, "Role not bound"),
             AuthError::ServiceClientNotAuthorized => {
@@ -86,6 +88,19 @@ struct ErrorResponse {
     code: u16,
     error: &'static str,
     message: String,
+}
+
+fn forbidden_details(mfa_required: bool) -> (StatusCode, u16, &'static str, String) {
+    if mfa_required {
+        (
+            StatusCode::FORBIDDEN,
+            1024,
+            "mfa_required",
+            "Provide a current TOTP code or continue through Keylo Console".into(),
+        )
+    } else {
+        (StatusCode::FORBIDDEN, 1009, "forbidden", "Forbidden".into())
+    }
 }
 
 impl IntoResponse for AuthError {
@@ -139,12 +154,9 @@ impl IntoResponse for AuthError {
                 "unauthorized",
                 "Unauthorized".to_string(),
             ),
-            AuthError::Forbidden => (
-                StatusCode::FORBIDDEN,
-                1009,
-                "forbidden",
-                "Forbidden".to_string(),
-            ),
+            error @ (AuthError::Forbidden | AuthError::MfaRequired) => {
+                forbidden_details(matches!(error, AuthError::MfaRequired))
+            }
             AuthError::InsufficientScope => (
                 StatusCode::FORBIDDEN,
                 1012,

@@ -102,6 +102,7 @@ impl<'a> PostgresSecurityStateStore<'a> {
                 failure_threshold,
                 None,
                 self.fixed_now,
+                AuditScope::Existing,
             ),
         )
         .await
@@ -130,6 +131,37 @@ impl<'a> PostgresSecurityStateStore<'a> {
                 failure_threshold,
                 Some(key),
                 self.fixed_now,
+                AuditScope::Existing,
+            ),
+        )
+        .await
+        {
+            Ok(Ok(decision)) => decision,
+            _ => LoginRecheckDecision::Unavailable,
+        }
+    }
+
+    /// 原生无组织上下文登录可将多租户账号的复核事件记录为全局账号事件。
+    pub async fn recheck_account_login_typed(
+        &self,
+        snapshot: &crate::models::User,
+        key: &SecurityStateKey,
+        failure_threshold: i64,
+        organization: Option<&str>,
+    ) -> LoginRecheckDecision {
+        if key.family() != SecurityStateKeyFamily::Lock || failure_threshold <= 0 {
+            return LoginRecheckDecision::Unavailable;
+        }
+        match tokio::time::timeout(
+            Duration::from_secs(3),
+            recheck_verified_user_transaction(
+                self.pool,
+                snapshot,
+                key.digest(),
+                failure_threshold,
+                Some(key),
+                self.fixed_now,
+                AuditScope::AccountLogin(organization),
             ),
         )
         .await
@@ -140,14 +172,13 @@ impl<'a> PostgresSecurityStateStore<'a> {
     }
 }
 
-async fn record_login_failure_in_transaction(
-    mut transaction: Transaction<'_, Postgres>,
+/// 在持有事务锁前建立登录状态行，供失败计数和凭据复核共用。
+async fn materialize_login_state(
+    transaction: &mut Transaction<'_, Postgres>,
     key_digest: &[u8],
-    threshold: i64,
-    ttl_seconds: i64,
     typed_key: Option<&SecurityStateKey>,
     fixed_now: Option<DateTime<Utc>>,
-) -> Result<Option<LoginFailureDecision>, sqlx::Error> {
+) -> Result<(), sqlx::Error> {
     let insert_state = if let Some(key) = typed_key {
         if let Some(now) = fixed_now {
             sqlx::query(
@@ -163,7 +194,7 @@ async fn record_login_failure_in_transaction(
             .bind(key.namespace())
             .bind(key.logical_key())
             .bind(now)
-            .execute(&mut *transaction)
+            .execute(&mut **transaction)
             .await
         } else {
             sqlx::query(
@@ -177,7 +208,7 @@ async fn record_login_failure_in_transaction(
             .bind(i16::from(key.family() as u8))
             .bind(key.namespace())
             .bind(key.logical_key())
-            .execute(&mut *transaction)
+            .execute(&mut **transaction)
             .await
         }
     } else if let Some(now) = fixed_now {
@@ -190,7 +221,7 @@ async fn record_login_failure_in_transaction(
         )
         .bind(key_digest)
         .bind(now)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await
     } else {
         sqlx::query(
@@ -200,10 +231,22 @@ async fn record_login_failure_in_transaction(
              ON CONFLICT (key_digest) DO NOTHING",
         )
         .bind(key_digest)
-        .execute(&mut *transaction)
+        .execute(&mut **transaction)
         .await
     };
     insert_state?;
+    Ok(())
+}
+
+async fn record_login_failure_in_transaction(
+    mut transaction: Transaction<'_, Postgres>,
+    key_digest: &[u8],
+    threshold: i64,
+    ttl_seconds: i64,
+    typed_key: Option<&SecurityStateKey>,
+    fixed_now: Option<DateTime<Utc>>,
+) -> Result<Option<LoginFailureDecision>, sqlx::Error> {
+    materialize_login_state(&mut transaction, key_digest, typed_key, fixed_now).await?;
 
     let row = sqlx::query_as::<
         _,
@@ -291,22 +334,17 @@ async fn record_login_failure_in_transaction(
 // candidate never hashes a password or signs credentials inside this scope.
 // Existing session writers and other identity types require separate lock-order
 // review before any handler can use this method.
-async fn recheck_verified_user_transaction(
-    pool: &PgPool,
-    snapshot: &crate::models::User,
-    key_digest: &[u8],
-    failure_threshold: i64,
-    typed_key: Option<&SecurityStateKey>,
-    fixed_now: Option<DateTime<Utc>>,
-) -> Result<LoginRecheckDecision, sqlx::Error> {
-    let Some(verified_hash) = snapshot.password_hash.as_deref() else {
-        return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
-    };
-    if !snapshot.active || verified_hash.is_empty() {
-        return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
-    }
+enum AuditScope<'a> {
+    Existing,
+    AccountLogin(Option<&'a str>),
+}
 
-    let mut transaction = begin_security_transaction(pool, fixed_now).await?;
+/// 在同一事务中锁定用户与主体，确认密码核验时的账号状态仍然有效。
+async fn recheck_login_subject(
+    transaction: &mut Transaction<'_, Postgres>,
+    snapshot: &crate::models::User,
+    verified_hash: &str,
+) -> Result<Option<String>, sqlx::Error> {
     let current = sqlx::query_as::<
         _,
         (
@@ -322,12 +360,12 @@ async fn recheck_verified_user_transaction(
          FROM public.users WHERE id = $1 FOR UPDATE",
     )
     .bind(&snapshot.id)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await?;
     let Some((active, password_hash, updated_at, username, user_class, password_change_required)) =
         current
     else {
-        return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
+        return Ok(None);
     };
     if !active
         || password_hash.as_deref() != Some(verified_hash)
@@ -336,75 +374,48 @@ async fn recheck_verified_user_transaction(
         || user_class != snapshot.user_class
         || password_change_required != snapshot.password_change_required
     {
-        return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
+        return Ok(None);
     }
 
-    let principal_active = sqlx::query_scalar::<_, bool>(
-        "SELECT active FROM public.principals
+    let principal = sqlx::query_as::<_, (String, bool)>(
+        "SELECT id, active FROM public.principals
          WHERE principal_type = 'user' AND ref_id = $1 FOR UPDATE",
     )
     .bind(&snapshot.id)
-    .fetch_optional(&mut *transaction)
+    .fetch_optional(&mut **transaction)
     .await?;
-    if principal_active != Some(true) {
+    let Some((principal_id, true)) = principal else {
+        return Ok(None);
+    };
+
+    Ok(Some(principal_id))
+}
+
+async fn recheck_verified_user_transaction(
+    pool: &PgPool,
+    snapshot: &crate::models::User,
+    key_digest: &[u8],
+    failure_threshold: i64,
+    typed_key: Option<&SecurityStateKey>,
+    fixed_now: Option<DateTime<Utc>>,
+    audit_scope: AuditScope<'_>,
+) -> Result<LoginRecheckDecision, sqlx::Error> {
+    let Some(verified_hash) = snapshot.password_hash.as_deref() else {
+        return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
+    };
+    if !snapshot.active || verified_hash.is_empty() {
         return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
     }
 
-    // Materialize an absent row so a concurrent failure cannot bypass the
-    // lock by inserting the same digest between the check and completion.
-    if let (Some(key), Some(now)) = (typed_key, fixed_now) {
-        sqlx::query(
-            "INSERT INTO public.security_login_states
-                 (key_digest, key_version, key_family, key_namespace, key_logical_key,
-                  created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $6)
-             ON CONFLICT (key_digest) DO NOTHING",
-        )
-        .bind(key_digest)
-        .bind(i16::from(key.version()))
-        .bind(i16::from(key.family() as u8))
-        .bind(key.namespace())
-        .bind(key.logical_key())
-        .bind(now)
-        .execute(&mut *transaction)
-        .await?;
-    } else if let Some(key) = typed_key {
-        sqlx::query(
-            "INSERT INTO public.security_login_states
-                 (key_digest, key_version, key_family, key_namespace, key_logical_key)
-             VALUES ($1, $2, $3, $4, $5)
-             ON CONFLICT (key_digest) DO NOTHING",
-        )
-        .bind(key_digest)
-        .bind(i16::from(key.version()))
-        .bind(i16::from(key.family() as u8))
-        .bind(key.namespace())
-        .bind(key.logical_key())
-        .execute(&mut *transaction)
-        .await?;
-    } else if let Some(now) = fixed_now {
-        sqlx::query(
-            "INSERT INTO public.security_login_states
-                 (key_digest, key_version, key_family, key_namespace, key_logical_key,
-                  created_at, updated_at)
-             VALUES ($1, NULL, NULL, NULL, NULL, $2, $2)
-             ON CONFLICT (key_digest) DO NOTHING",
-        )
-        .bind(key_digest)
-        .bind(now)
-        .execute(&mut *transaction)
-        .await?;
-    } else {
-        sqlx::query(
-            "INSERT INTO public.security_login_states
-                 (key_digest, key_version, key_family, key_namespace, key_logical_key)
-             VALUES ($1, NULL, NULL, NULL, NULL)
-             ON CONFLICT (key_digest) DO NOTHING",
-        )
-        .bind(key_digest)
-        .execute(&mut *transaction)
-        .await?;
-    }
+    let mut transaction = begin_security_transaction(pool, fixed_now).await?;
+    let Some(principal_id) =
+        recheck_login_subject(&mut transaction, snapshot, verified_hash).await?
+    else {
+        return Ok(LoginRecheckDecision::StaleCredentialOrSubject);
+    };
+
+    // 先建立状态行，防止并发失败在复核完成前插入同一摘要。
+    materialize_login_state(&mut transaction, key_digest, typed_key, fixed_now).await?;
     let (failed_count, failure_expires_at, locked_until, version, family, namespace, logical_key) =
         sqlx::query_as::<
             _,
@@ -457,16 +468,37 @@ async fn recheck_verified_user_transaction(
         .bind(key_digest)
         .execute(&mut *transaction)
         .await?;
-    // The audit trigger derives the row Tenant from the user Principal. Select
-    // that verified Tenant (or explicit Global for a platform-only user) before
-    // inserting the RLS-protected audit row. Ambiguous membership fails closed
-    // as an unavailable security-state decision.
-    if crate::db::set_tenant_context_for_user(&mut transaction, &snapshot.id)
+    if record_recheck_audit(&mut transaction, &snapshot.id, &principal_id, audit_scope)
         .await
         .is_err()
     {
         return Ok(LoginRecheckDecision::Unavailable);
     }
+    transaction.commit().await?;
+    Ok(LoginRecheckDecision::Cleared)
+}
+
+/// 按账号或已验证组织选择审计范围，写入同一复核事务。
+async fn record_recheck_audit(
+    transaction: &mut Transaction<'_, Postgres>,
+    user: &str,
+    principal: &str,
+    audit_scope: AuditScope<'_>,
+) -> anyhow::Result<()> {
+    let scope = match audit_scope {
+        AuditScope::AccountLogin(Some(organization)) => {
+            crate::db::set_tenant_context_for_organization(transaction, principal, organization)
+                .await
+                .map(|_| ())
+        }
+        AuditScope::AccountLogin(None) => {
+            crate::db::set_auth_audit_scope_for_user(transaction, user).await
+        }
+        AuditScope::Existing => crate::db::set_tenant_context_for_user(transaction, user)
+            .await
+            .map(|_| ()),
+    };
+    scope?;
     // This event acknowledges the isolated storage recheck, not a login,
     // a delivered token, a session creation, or a production cutover.
     sqlx::query(
@@ -474,9 +506,8 @@ async fn recheck_verified_user_transaction(
          VALUES ($1, 'auth.login.recheck', $2, NULL)",
     )
     .bind(uuid::Uuid::new_v4().to_string())
-    .bind(&snapshot.id)
-    .execute(&mut *transaction)
+    .bind(user)
+    .execute(&mut **transaction)
     .await?;
-    transaction.commit().await?;
-    Ok(LoginRecheckDecision::Cleared)
+    Ok(())
 }

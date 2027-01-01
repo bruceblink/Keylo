@@ -140,6 +140,8 @@ curl -s http://127.0.0.1:2345/.well-known/keylo-configuration
 
 > `POST /v1/auth/token` 是用户登录。
 > 管理客户端必须使用 `POST /v1/admin/token`。
+> 已启用 TOTP 的本地用户登录时须在请求中提供当前 `totp_code`。缺失或无效返回
+> `403 mfa_required`。恢复码仅用于 Console 换绑。
 
 ```bash
 curl -s -X POST http://127.0.0.1:2345/v1/admin/token \

@@ -1,3 +1,6 @@
+#[path = "support/native_totp_login.rs"]
+mod native_totp;
+
 use axum_test::TestServer;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use keylo::{config::Config, db, startup};
@@ -33,6 +36,8 @@ async fn setup_fixture() -> SchedulerBoundaryFixture {
         super_admin_email: Some(format!("{username}@example.test")),
         super_admin_password: Some(password.clone()),
         mfa_require_for_admins: true,
+        mfa_secret_key: Some(native_totp::key()),
+        security_state_namespace: format!("test-{username}"),
         ..Config::default()
     };
     let app = startup::init_app_router_with_db_and_admin(
@@ -93,33 +98,9 @@ fn token_jti(token: &str) -> String {
     payload["jti"].as_str().expect("JWT jti claim").to_owned()
 }
 
-async fn enable_recent_mfa(fixture: &SchedulerBoundaryFixture, token: &str) {
-    let user = db::get_user_by_username(&fixture.pool, &fixture.username)
+async fn enable_recent_mfa(fixture: &SchedulerBoundaryFixture, token: &str) -> (String, String) {
+    native_totp::enroll_and_login(&fixture.server, token, &fixture.username, &fixture.password)
         .await
-        .expect("scheduler boundary user lookup")
-        .expect("scheduler boundary user exists");
-    let totp = db::get_totp_credential(&fixture.pool, &user.id)
-        .await
-        .expect("scheduler boundary TOTP lookup");
-    if !totp.is_some_and(|credential| credential.enabled_at.is_some()) {
-        db::save_pending_totp_credential(&fixture.pool, &user.id, "scheduler-boundary-seed")
-            .await
-            .expect("scheduler boundary TOTP enrollment");
-        assert!(db::enable_totp_credential(&fixture.pool, &user.id, 0)
-            .await
-            .expect("scheduler boundary TOTP enablement"));
-    }
-    sqlx::query(
-        "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
-         VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
-         ON CONFLICT (user_id, token_jti) DO UPDATE
-         SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
-    )
-    .bind(&user.id)
-    .bind(token_jti(token))
-    .execute(&fixture.pool)
-    .await
-    .expect("scheduler boundary recent MFA");
 }
 
 fn enqueue_payload(key: &str) -> Value {
@@ -158,7 +139,7 @@ async fn scheduler_enqueue_requires_human_recent_factor_and_is_idempotent() {
         "mfa_enrollment_required"
     );
 
-    enable_recent_mfa(&fixture, &human).await;
+    let (human, _) = enable_recent_mfa(&fixture, &human).await;
     let created = fixture
         .server
         .post("/v1/admin/scheduler/tasks")
@@ -192,7 +173,7 @@ async fn scheduler_cancel_requires_human_recent_factor_and_audits_actor() {
     let fixture = setup_fixture().await;
     let machine = machine_token(&fixture.server).await;
     let human = human_token(&fixture.server, &fixture.username, &fixture.password).await;
-    enable_recent_mfa(&fixture, &human).await;
+    let (human, seed) = enable_recent_mfa(&fixture, &human).await;
     let key = format!("scheduler-cancel-boundary-{}", Uuid::new_v4().simple());
     let created = fixture
         .server
@@ -213,7 +194,19 @@ async fn scheduler_cancel_requires_human_recent_factor_and_audits_actor() {
         .await;
     assert_eq!(machine_cancel.status_code(), 403);
 
-    let no_factor = human_token(&fixture.server, &fixture.username, &fixture.password).await;
+    let no_factor = native_totp::login(
+        &fixture.server,
+        &fixture.username,
+        &fixture.password,
+        &seed,
+        30,
+    )
+    .await;
+    sqlx::query("DELETE FROM mfa_recent_verifications WHERE token_jti = $1")
+        .bind(token_jti(&no_factor))
+        .execute(&fixture.pool)
+        .await
+        .expect("remove recent proof");
     let no_factor_cancel = fixture
         .server
         .post(&format!("/v1/admin/scheduler/tasks/{task_id}/cancel"))
@@ -222,7 +215,15 @@ async fn scheduler_cancel_requires_human_recent_factor_and_audits_actor() {
     assert_eq!(no_factor_cancel.status_code(), 403);
     assert_eq!(no_factor_cancel.json::<Value>()["error"], "mfa_required");
 
-    enable_recent_mfa(&fixture, &no_factor).await;
+    sqlx::query(
+        "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
+        SELECT id, $2, NOW() + INTERVAL '10 minutes' FROM users WHERE username = $1",
+    )
+    .bind(&fixture.username)
+    .bind(token_jti(&no_factor))
+    .execute(&fixture.pool)
+    .await
+    .expect("record recent proof");
     let cancelled = fixture
         .server
         .post(&format!("/v1/admin/scheduler/tasks/{task_id}/cancel"))

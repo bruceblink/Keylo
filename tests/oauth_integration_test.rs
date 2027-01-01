@@ -1,7 +1,8 @@
+#[path = "support/native_totp_login.rs"]
+mod native_totp;
 #[cfg(test)]
 mod tests {
     use axum_test::TestServer;
-    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
     use keylo::config::Config;
     use keylo::db;
     use keylo::startup::init_app_router_with_db_and_admin;
@@ -54,6 +55,7 @@ wwIDAQAB
             jwt_public_key_pem: TEST_JWT_PUBLIC_KEY_PEM.to_string(),
             jwt_keys_generated: false,
             environment: "test".to_string(),
+            mfa_secret_key: Some(super::native_totp::key()),
             ..Default::default()
         }
     }
@@ -119,52 +121,6 @@ wwIDAQAB
             .as_str()
             .expect("human admin login should return an access token")
             .to_string()
-    }
-
-    fn token_jti(token: &str) -> String {
-        let payload = token.split('.').nth(1).expect("JWT payload segment");
-        let payload = URL_SAFE_NO_PAD
-            .decode(payload)
-            .expect("JWT payload must decode");
-        let claims: serde_json::Value =
-            serde_json::from_slice(&payload).expect("JWT payload must be JSON");
-        claims["jti"]
-            .as_str()
-            .expect("JWT must contain jti")
-            .to_string()
-    }
-
-    async fn enable_recent_mfa_for_human_token(username: &str, token: &str) {
-        let database_url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
-        let pool = db::init_db_pool(&database_url)
-            .await
-            .expect("OAuth MFA test pool should connect");
-        let user = db::get_user_by_username(&pool, username)
-            .await
-            .expect("human admin lookup should succeed")
-            .expect("human admin should exist");
-        let totp = db::get_totp_credential(&pool, &user.id)
-            .await
-            .expect("human admin TOTP lookup should succeed");
-        if !totp.is_some_and(|credential| credential.enabled_at.is_some()) {
-            db::save_pending_totp_credential(&pool, &user.id, "oauth-human-test-seed")
-                .await
-                .expect("human admin TOTP enrollment should be saved");
-            assert!(db::enable_totp_credential(&pool, &user.id, 0)
-                .await
-                .expect("human admin TOTP enrollment should be enabled"));
-        }
-        sqlx::query(
-            "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
-             VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
-             ON CONFLICT (user_id, token_jti) DO UPDATE
-             SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
-        )
-        .bind(&user.id)
-        .bind(token_jti(token))
-        .execute(&pool)
-        .await
-        .expect("human admin recent MFA proof should be recorded");
     }
 
     #[tokio::test]
@@ -322,7 +278,13 @@ wwIDAQAB
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let (human_token, _) = super::native_totp::enroll_and_login(
+            &server,
+            &human_token,
+            &human_username,
+            &human_password,
+        )
+        .await;
         let changed = server
             .put(&format!("/api/oauth/providers/{provider_id}"))
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -435,7 +397,13 @@ wwIDAQAB
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let (human_token, _) = super::native_totp::enroll_and_login(
+            &server,
+            &human_token,
+            &human_username,
+            &human_password,
+        )
+        .await;
         let deleted = server
             .delete(&format!("/api/oauth/providers/{provider_id}"))
             .add_header("Authorization", format!("Bearer {human_token}"))

@@ -191,9 +191,8 @@ async fn post_http_boundaries_cover_manager_platform_and_cross_organization_deni
         .expect("platform admin setup");
     let server = &admin.server;
     let manager_token = login_user(server, &manager.username, &organization_a.id).await;
-    let platform_token = &admin.token;
     let admin_post_path = format!("/v1/admin/organizations/{}/posts", organization_a.id);
-    admin
+    let platform_token = admin
         .prepare_write(&admin_post_path)
         .await
         .expect("recent admin MFA");

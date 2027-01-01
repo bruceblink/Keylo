@@ -3,8 +3,10 @@
 # Keylo API 接口文档（完整）
 
 > 本文依据当前代码路由整理，覆盖认证、用户、RBAC、OAuth、服务间认证与系统健康检查。
-> 当前工作树基于 Keylo `116ce737`，OpenAPI 1.23.0，共 149 项操作。
-> SHA-256 为 `6415d7761cbd55f92a2c27c36aa54fed33f215ba09ab20a5cf9d646a517f064d`。
+> K31-01 工作树候选使用 OpenAPI 1.24.0，共 154 项操作。
+> SHA-256 为 `61d30c48cace6de2a14841c3bb5641be06f76d0be78f8425e80562c3def12a51`。
+> 3.0.4 基线使用 OpenAPI 1.23.0，共 149 项操作，SHA-256 为
+> `6415d7761cbd55f92a2c27c36aa54fed33f215ba09ab20a5cf9d646a517f064d`。
 > 已发布版本请使用对应标签的接口文档。部署和验收边界见[主线计划](../plans/01-keylo-development-plan.md)。
 
 > 从初始化到用户/RBAC/服务客户端的完整实操流程，请参考：[端到端快速开始](../guides/END_TO_END_QUICKSTART.md)
@@ -194,6 +196,14 @@ Console 的 OIDC 页面通过 `/api/v1/bootstrap`、`/api/v1/session` 和
   "expires_in": 900
 }
 ```
+
+本地密码账号已启用 TOTP 时，请在请求中增加 `totp_code`，值为当前未使用的六位验证码。
+缺失或无效时返回 403 `mfa_required`，不会签发访问或刷新令牌。未启用 TOTP 的账号和机器客户端
+保持原请求方式。旧客户端须升级登录表单；恢复码只用于账号换绑，不能作为登录验证码。
+同一时间步的验证码只能使用一次。需要后续敏感操作复验时须等待新的验证码。
+用户令牌绑定账号凭据版本。TOTP 启用、停用或换绑后，旧版本访问及刷新令牌失效。
+原生登录支持指定组织，也支持不指定组织的多租户账号。全局登录审计仅供平台读取，
+指定组织的登录审计按该组织所属租户保存。OIDC 浏览器会话仍须绑定唯一租户。
 
 管理员重置密码后的用户首次使用新密码登录时，响应会额外返回 `password_change_required: true`。该 access token 仅能访问 `/v1/auth/me`、`/v1/auth/logout`、`/v1/user/mfa/verify` 和 `/v1/user/change-password`；普通登录不会返回该字段。修改密码成功后，服务端清除该标记并撤销本次登录产生的 refresh session，客户端必须使用新密码重新登录。
 
@@ -439,8 +449,8 @@ Console 的 OIDC 页面通过 `/api/v1/bootstrap`、`/api/v1/session` 和
 | POST | `/v1/user/change-password` | user access token | 修改当前用户密码 |
 | POST | `/v1/user/mfa/totp/enroll` | user access token | 创建待确认的 TOTP enrollment |
 | POST | `/v1/user/mfa/totp/verify` | user access token | 用验证码确认并启用待确认的 TOTP |
-| POST | `/v1/user/mfa/totp/reset` | user access token + recent MFA | 删除当前 TOTP 与全部恢复码 |
-| POST | `/v1/user/mfa/verify` | user access token | 验证 TOTP 或恢复码，创建短时 MFA 凭据 |
+| POST | `/v1/user/mfa/totp/reset` | user access token | 拒绝删除已启用因子，请使用本人换绑流程 |
+| POST | `/v1/user/mfa/verify` | user access token | 验证当前 TOTP，创建短时 MFA 凭据 |
 
 `GET /v1/user/profile` 和 `PUT /v1/user/profile` 只使用已验证 access token 中的 `uid` 定位当前用户。响应的 `data` 只包含 `id`、`username`、`email`、`email_verified`、`user_class` 和 `active`。响应不会包含 `password_hash`、角色或权限。
 
@@ -458,7 +468,7 @@ Console 的 OIDC 页面通过 `/api/v1/bootstrap`、`/api/v1/session` 和
 
 到 `POST /v1/user/mfa/totp/verify`。Keylo 采用 6 位、30 秒、SHA-1 的 RFC 6238 兼容配置，并允许相邻一个时间步来兼容轻微时钟误差。验证成功后才启用凭据、原子生成 10 个恢复码并写入审计日志；恢复码只在该响应的 `recovery_codes` 中返回一次，服务端仅保存 bcrypt hash，客户端不得记录明文。无效或已启用的 enrollment 不会产生部分状态变更。
 
-`POST /v1/user/mfa/verify` 请求体必须且只能提交 `totp_code` 或 `recovery_code` 其中之一。验证成功后，Keylo 将最近 MFA 凭据绑定到当前 access token 的 `jti`，有效期为 10 分钟；TOTP 的同一时间步只能成功一次，恢复码成功后立即作废。该接口为改密和管理敏感操作提供二次认证前置条件，审计记录仅保存验证方式。
+`POST /v1/user/mfa/verify` 请求体须提交 `totp_code`，不能提交 `recovery_code`。验证成功后，Keylo 将最近 MFA 凭据绑定到当前 access token 的 `jti`，有效期为 10 分钟。TOTP 的同一时间步只能成功一次。该接口为改密和管理敏感操作提供二次认证前置条件，审计记录仅保存验证方式。使用旧恢复码调用的客户端须改用当前验证器。
 
 `POST /v1/user/mfa/verify` 和 `POST /v1/user/mfa/totp/verify` 共用账号及来源 IP 请求额度，在读取待验证凭据、解密 TOTP seed 或比较恢复码 bcrypt hash 前检查。账号额度按稳定 `uid` 计数，切换 access token 或在 TOTP、恢复码、enrollment 之间切换不会重置额度；每次只提交一种因子的请求都会计数，包括成功提交。限额复用 `AUTH_RATE_LIMIT_MAX_REQUESTS`、`AUTH_GLOBAL_RATE_LIMIT_MAX_REQUESTS` 和 `AUTH_RATE_LIMIT_WINDOW_SECONDS`，超限返回 HTTP `429` 与 `too_many_requests`。来源地址遵循 `TRUST_PROXY_HEADERS`；连接同一 PostgreSQL 数据库的服务实例共享额度。仅显式启用无数据库回退的非生产环境使用进程内计数。
 
@@ -472,7 +482,7 @@ Console 的 OIDC 页面通过 `/api/v1/bootstrap`、`/api/v1/session` 和
 
 管理员重置密码也遵循同一撤销规则，并写入 `user.password_reset` 审计事件。
 
-`POST /v1/user/mfa/totp/reset` 必须先使用同一 access token 调用 `/v1/user/mfa/verify`。成功后会删除 TOTP seed、所有未使用恢复码和该用户的近期 MFA 凭据，并写入 `mfa.totp.reset` 审计事件；用户随后可重新 enrollment。该接口不接受验证码或恢复码明文。
+`POST /v1/user/mfa/totp/reset` 不再删除验证器。请使用 [Console 本人换绑流程](../design/01-keylo-console-api.md#31-单一-totp-绑定与换绑)。已登录用户须提供密码和当前验证码。丢失手机时可通过匿名换绑入口提供密码和一枚未使用的恢复码。原生客户端可引导用户进入 Console。外部身份源直接签发遇到本地 TOTP 时返回 `mfa_required`，须通过支持交互验证的 Console 或 OIDC 浏览器流程登录。
 
 管理端由已启用 TOTP 的用户 access token 发起的写操作同样要求近期 MFA；范围包括 `POST`、`PUT`、`DELETE`。设置 `MFA_REQUIRE_FOR_ADMINS=true` 后，所有人类管理员必须先 enrollment 再执行写操作。管理员客户端 access token 面向受控自动化，不适用交互式 MFA 校验。管理端查询接口不要求重复验证。
 

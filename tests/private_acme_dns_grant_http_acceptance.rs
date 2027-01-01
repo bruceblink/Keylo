@@ -109,6 +109,7 @@ async fn human_token(server: &TestServer, username: &str) -> String {
 fn machine_token(config: &Config) -> Result<String> {
     let now = chrono::Utc::now().timestamp();
     let claims = Claims {
+        credential_version: None,
         sub: format!("client:{ADMIN_CLIENT_ID}"),
         uid: None,
         principal_id: None,
@@ -138,6 +139,10 @@ fn machine_token(config: &Config) -> Result<String> {
 }
 
 fn totp_code(seed: &str) -> Result<String> {
+    totp_code_at_offset(seed, 0)
+}
+
+fn totp_code_at_offset(seed: &str, offset: u64) -> Result<String> {
     let secret = Secret::Encoded(seed.to_owned())
         .to_bytes()
         .context("TOTP seed from enrollment must be valid Base32")?;
@@ -155,7 +160,7 @@ fn totp_code(seed: &str) -> Result<String> {
         .duration_since(UNIX_EPOCH)
         .context("system clock must be after the Unix epoch")?
         .as_secs();
-    Ok(totp.generate(now))
+    Ok(totp.generate(now + offset))
 }
 
 async fn audit_rows(pool: &PgPool, actor: &str) -> Result<Vec<(String, String)>> {
@@ -166,6 +171,63 @@ async fn audit_rows(pool: &PgPool, actor: &str) -> Result<Vec<(String, String)>>
     .bind(actor)
     .fetch_all(pool)
     .await?)
+}
+
+/// 登记因子后验证旧令牌和恢复码不能用于敏感操作。
+async fn enroll_and_check_recovery(
+    server: &TestServer,
+    config: &Config,
+    token: &str,
+    path: &str,
+    payload: &Value,
+) -> Result<String> {
+    let enrollment = server
+        .post("/v1/user/mfa/totp/enroll")
+        .add_header("Authorization", format!("Bearer {token}"))
+        .await;
+    ensure!(enrollment.status_code() == StatusCode::OK);
+    let enrollment_body = enrollment.json::<Value>();
+    let seed = enrollment_body["data"]["manual_entry_key"]
+        .as_str()
+        .context("TOTP enrollment must return its user-owned seed")?;
+    let code = totp_code(seed)?;
+    let enabled = server
+        .post("/v1/user/mfa/totp/verify")
+        .add_header("Authorization", format!("Bearer {token}"))
+        .json(&json!({"code": code}))
+        .await;
+    ensure!(enabled.status_code() == StatusCode::OK);
+    let recovery_code = enabled.json::<Value>()["data"]["recovery_codes"][0]
+        .as_str()
+        .context("TOTP verification must return recovery codes")?
+        .to_owned();
+    let no_recent_factor = server
+        .post(path)
+        .add_header("Authorization", format!("Bearer {token}"))
+        .json(payload)
+        .await;
+    ensure!(no_recent_factor.status_code() == StatusCode::UNAUTHORIZED);
+    let login = server
+        .post("/v1/auth/token")
+        .json(&json!({
+            "client_id": config.super_admin_username.as_deref().unwrap(),
+            "client_secret": config.super_admin_password.as_deref().unwrap(),
+            "totp_code": totp_code_at_offset(seed, 30)?
+        }))
+        .await;
+    ensure!(login.status_code() == StatusCode::OK);
+    let token = login.json::<Value>()["access_token"]
+        .as_str()
+        .context("missing TOTP login")?
+        .to_owned();
+    let recent_factor = server
+        .post("/v1/user/mfa/verify")
+        .add_header("Authorization", format!("Bearer {token}"))
+        .json(&json!({"recovery_code": recovery_code}))
+        .await;
+    ensure!(recent_factor.status_code() == StatusCode::BAD_REQUEST);
+
+    Ok(token)
 }
 
 async fn exercise_enabled_routes(database_url: &str, suffix: &str) -> Result<()> {
@@ -220,39 +282,7 @@ async fn exercise_enabled_routes(database_url: &str, suffix: &str) -> Result<()>
     ensure!(no_factor.status_code() == StatusCode::FORBIDDEN);
     ensure!(no_factor.json::<Value>()["error"] == "mfa_enrollment_required");
 
-    let enrollment = server
-        .post("/v1/user/mfa/totp/enroll")
-        .add_header("Authorization", format!("Bearer {token}"))
-        .await;
-    ensure!(enrollment.status_code() == StatusCode::OK);
-    let enrollment_body = enrollment.json::<Value>();
-    let seed = enrollment_body["data"]["manual_entry_key"]
-        .as_str()
-        .context("TOTP enrollment must return its user-owned seed")?;
-    let code = totp_code(seed)?;
-    let enabled = server
-        .post("/v1/user/mfa/totp/verify")
-        .add_header("Authorization", format!("Bearer {token}"))
-        .json(&json!({"code": code}))
-        .await;
-    ensure!(enabled.status_code() == StatusCode::OK);
-    let recovery_code = enabled.json::<Value>()["data"]["recovery_codes"][0]
-        .as_str()
-        .context("TOTP verification must return recovery codes")?
-        .to_owned();
-    let no_recent_factor = server
-        .post(&path)
-        .add_header("Authorization", format!("Bearer {token}"))
-        .json(&payload)
-        .await;
-    ensure!(no_recent_factor.status_code() == StatusCode::FORBIDDEN);
-    ensure!(no_recent_factor.json::<Value>()["error"] == "mfa_required");
-    let recent_factor = server
-        .post("/v1/user/mfa/verify")
-        .add_header("Authorization", format!("Bearer {token}"))
-        .json(&json!({"recovery_code": recovery_code}))
-        .await;
-    ensure!(recent_factor.status_code() == StatusCode::OK);
+    let token = enroll_and_check_recovery(&server, &config, &token, &path, &payload).await?;
 
     let machine_write = server
         .post(&path)

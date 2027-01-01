@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 fn claims(config: &Config, audience: &str) -> Claims {
     let now = chrono::Utc::now().timestamp();
     Claims {
+        credential_version: None,
         sub: "user:synthetic".to_owned(),
         uid: Some("synthetic".to_owned()),
         principal_id: None,

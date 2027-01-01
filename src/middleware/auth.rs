@@ -14,6 +14,9 @@ use axum_extra::headers::Authorization;
 use axum_extra::TypedHeader;
 use serde_json::json;
 
+#[path = "auth_request_credentials.rs"]
+mod auth_request_credentials;
+
 fn bearer_token(auth: Option<TypedHeader<Authorization<Bearer>>>) -> Result<String, AuthError> {
     auth.map(|TypedHeader(Authorization(bearer))| bearer.token().to_string())
         .ok_or(AuthError::Unauthorized)
@@ -288,25 +291,8 @@ pub async fn auth_middleware(
         return Ok(AuthError::TokenTypeInvalid.into_response());
     }
 
-    // 检查token是否在黑名单中
     if let Some(db) = &state.db {
-        match crate::db::is_token_blacklisted(db, &token).await {
-            Ok(true) => {
-                // Token在黑名单中，返回401
-                let error_response = AuthError::InvalidToken;
-                return Ok(error_response.into_response());
-            }
-            Ok(false) => {
-                // Token不在黑名单中，继续处理
-            }
-            Err(_) => {
-                // 数据库错误，返回500
-                let error_response =
-                    AuthError::DatabaseError("Database error during token validation".to_string());
-                return Ok(error_response.into_response());
-            }
-        }
-        if let Err(error) = ensure_claim_principal_active(db, &claims).await {
+        if let Err(error) = auth_request_credentials::validate(db, &claims, &token).await {
             return Ok(error.into_response());
         }
     }

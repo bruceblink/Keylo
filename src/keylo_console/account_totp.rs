@@ -41,6 +41,7 @@ pub(super) enum Outcome<T> {
     Conflict,
     InvalidCode,
     Locked,
+    Expired,
 }
 
 /// 读取身份快照。密码核验后，写入前必须再次核对会话和身份版本。
@@ -63,7 +64,7 @@ pub(super) async fn snapshot(pool: &PgPool, token: &str) -> Result<Option<Snapsh
     }))
 }
 
-async fn live(
+pub(super) async fn live(
     tx: &mut Transaction<'_, Postgres>,
     token: &str,
     snapshot: &Snapshot,
@@ -86,7 +87,7 @@ async fn live(
     Ok(Some((session, account)))
 }
 
-async fn transaction(pool: &PgPool) -> Result<Transaction<'_, Postgres>> {
+pub(super) async fn transaction(pool: &PgPool) -> Result<Transaction<'_, Postgres>> {
     let mut tx = pool.begin().await?;
     db::set_global_scope(&mut tx).await?;
     Ok(tx)
@@ -167,7 +168,7 @@ pub(super) async fn verify(
     code: &str,
     key: &[u8],
     request_id: &str,
-) -> Result<Outcome<()>> {
+) -> Result<Outcome<Vec<String>>> {
     let mut tx = transaction(pool).await?;
     let Some((session, account)) = live(&mut tx, token, snapshot).await? else {
         return Ok(Outcome::InvalidSession);
@@ -237,15 +238,13 @@ pub(super) async fn verify(
     if changed != 1 {
         return Ok(Outcome::Conflict);
     }
-    // 旧因子的恢复码不能继续用于新登记的因子。
-    sqlx::query("DELETE FROM mfa_recovery_codes WHERE user_id = $1")
-        .bind(&account.id)
-        .execute(&mut *tx)
-        .await?;
-    revoke_sessions(&mut tx, &account, "totp_enabled").await?;
+    let recovery = db::mfa::prepare_recovery_set().await?;
+    db::mfa::replace_recovery_set(&mut tx, &account.id, &recovery).await?;
+    db::mfa::record_security_notice(&mut tx, &account.id, "totp_enabled").await?;
+    clear_console_factor_state(&mut tx, &account.id).await?;
     audit(&mut tx, "account.totp.enable", &account.id, request_id).await?;
     tx.commit().await?;
-    Ok(Outcome::Applied(()))
+    Ok(Outcome::Applied(recovery.codes))
 }
 
 /// 停用须消费尚未使用的验证码。强制 MFA 和仅剩 Passkey 的账号不能停用。
@@ -304,45 +303,31 @@ pub(super) async fn disable(
         .bind(&account.id)
         .execute(&mut *tx)
         .await?;
-    revoke_sessions(&mut tx, &account, "totp_disabled").await?;
+    clear_console_factor_state(&mut tx, &account.id).await?;
+    db::mfa::record_security_notice(&mut tx, &account.id, "totp_disabled").await?;
     audit(&mut tx, "account.totp.disable", &account.id, request_id).await?;
     tx.commit().await?;
     Ok(Outcome::Applied(()))
 }
 
-/// 因子变化后撤销可继续登录或换取令牌的旧状态。已签发的短期访问令牌按原期限失效。
-async fn revoke_sessions(
+/// 因子触发器撤销原生和 OIDC 凭据。这里清除 Console 的会话和待验证记录。
+pub(super) async fn clear_console_factor_state(
     tx: &mut Transaction<'_, Postgres>,
-    account: &sessions::Account,
-    reason: &str,
+    user_id: &str,
 ) -> Result<()> {
-    sqlx::query(
-        "UPDATE refresh_sessions SET revoked_at = COALESCE(revoked_at, NOW()),
-        revoke_reason = COALESCE(revoke_reason, $2) WHERE principal_id = $1 AND revoked_at IS NULL",
-    )
-    .bind(&account.principal_id)
-    .bind(reason)
-    .execute(&mut **tx)
-    .await?;
-    sqlx::query("UPDATE oidc_browser_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL")
-        .bind(&account.id).execute(&mut **tx).await?;
-    sqlx::query("DELETE FROM oidc_authorization_codes WHERE user_id = $1 AND consumed_at IS NULL")
-        .bind(&account.id)
-        .execute(&mut **tx)
-        .await?;
-    sqlx::query("DELETE FROM mfa_recent_verifications WHERE user_id = $1")
-        .bind(&account.id)
+    sqlx::query("DELETE FROM console_browser_verifications WHERE user_id = $1")
+        .bind(user_id)
         .execute(&mut **tx)
         .await?;
     sqlx::query("DELETE FROM console_browser_sessions WHERE user_id = $1")
-        .bind(&account.id)
+        .bind(user_id)
         .execute(&mut **tx)
         .await?;
     Ok(())
 }
 
 /// 全局审计的 actor 触发器不支持跨租户成员；在详情中记录用户和请求标识。
-async fn audit(
+pub(super) async fn audit(
     tx: &mut Transaction<'_, Postgres>,
     action: &str,
     user: &str,

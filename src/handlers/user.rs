@@ -666,40 +666,39 @@ pub async fn jit_register_user(
                 "failed to resolve principal",
             )
         })?;
-    let now = Utc::now().timestamp();
-    let claims = Claims {
-        sub: format!("user:{}", user.username),
-        uid: Some(user.id.clone()),
-        principal_id: principal.as_ref().map(|value| value.id.clone()),
-        principal_type: Some("user".to_string()),
-        organization_id: None,
-        tenant_id: None,
-        customer_support_grant_id: None,
-        password_change_required: false,
-        iss: state.config.jwt_issuer.clone(),
-        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
-        scope: if is_admin {
-            vec!["read".into(), "write".into(), "admin".into()]
-        } else {
-            vec!["read".into(), "write".into()]
-        },
-        role: vec![if is_admin {
-            "admin".to_string()
-        } else {
-            "user".to_string()
-        }],
-        iat: now,
-        exp: now + state.config.token_expiry_seconds,
-        jti: crate::utils::generate_jti(),
-        token_type: "access".to_string(),
+    let (scope, role) = if is_admin {
+        (
+            vec!["read".into(), "write".into(), "admin".into()],
+            vec!["admin".into()],
+        )
+    } else {
+        (vec!["read".into(), "write".into()], vec!["user".into()])
     };
-
-    let access_token = state.jwt_keys.sign_token(&claims).map_err(|_| {
-        migration_error_response(
+    let access_token = super::native_totp_login::external_user_token(
+        &state,
+        db,
+        super::native_totp_login::ExternalToken {
+            user_id: &user.id,
+            subject: format!("user:{}", user.username),
+            principal_id: principal.as_ref().map(|value| value.id.clone()),
+            password_change_required: false,
+            scope,
+            role,
+            lifetime: state.config.token_expiry_seconds,
+        },
+    )
+    .await
+    .map_err(|error| match error {
+        crate::errors::AuthError::MfaRequired => migration_error_response(
+            StatusCode::FORBIDDEN,
+            MigrationErrorCode::InvalidInput,
+            "TOTP verification required through Keylo Console",
+        ),
+        _ => migration_error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             MigrationErrorCode::InternalError,
             "failed to mint access token",
-        )
+        ),
     })?;
 
     Ok(Json(json!({
@@ -856,6 +855,7 @@ mod task_catalog_tests {
 
     fn admin_claims() -> Claims {
         Claims {
+            credential_version: None,
             sub: "client:test-admin".to_owned(),
             uid: None,
             principal_id: Some("principal-test-admin".to_owned()),

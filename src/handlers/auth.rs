@@ -27,6 +27,15 @@ use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use uuid::Uuid;
 
+#[path = "management_token_claims.rs"]
+mod management_token_claims;
+
+#[path = "refresh_context.rs"]
+mod refresh_context;
+
+#[path = "native_token_issuance.rs"]
+mod native_token_issuance;
+
 fn access_scope(_subject_prefix: &str, is_admin_client: bool) -> Vec<String> {
     if is_admin_client {
         vec!["read".into(), "write".into(), "admin".into()]
@@ -258,6 +267,11 @@ async fn access_claims_for_principal(
                 .ok_or(AuthError::InvalidToken)?;
             let is_admin_user = is_user_admin(db, &user.id).await;
             Ok(Claims {
+                credential_version: Some(
+                    crate::db::mfa::credential_version(db, &user.id)
+                        .await
+                        .map_err(|_| AuthError::InvalidToken)?,
+                ),
                 sub: format!("user:{}", user.username),
                 uid: Some(user.id),
                 principal_id: Some(principal.id.clone()),
@@ -286,6 +300,7 @@ async fn access_claims_for_principal(
                 return Err(AuthError::InsufficientRole);
             }
             Ok(Claims {
+                credential_version: None,
                 sub: format!("client:{}", principal.ref_id),
                 uid: None,
                 principal_id: Some(principal.id.clone()),
@@ -361,6 +376,10 @@ pub async fn issue_external_user_session(
     if !user.active {
         return Err(AuthError::Forbidden);
     }
+    let version = crate::db::mfa::credential_version(db, &user.id)
+        .await
+        .map_err(|_| AuthError::InvalidToken)?;
+    super::native_totp_login::require_no_local_totp(db, &user.id).await?;
 
     let principal = crate::db::ensure_user_principal(db, &user.id)
         .await
@@ -386,6 +405,7 @@ pub async fn issue_external_user_session(
     let now = Utc::now().timestamp();
     let is_admin_user = is_user_admin(db, &user.id).await;
     let access_claims = Claims {
+        credential_version: Some(version),
         sub: format!("user:{}", user.username),
         uid: Some(user.id.clone()),
         principal_id: Some(principal.id.clone()),
@@ -404,6 +424,7 @@ pub async fn issue_external_user_session(
         token_type: "access".to_string(),
     };
     let refresh_claims = Claims {
+        credential_version: Some(version),
         sub: access_claims.sub.clone(),
         uid: access_claims.uid.clone(),
         principal_id: Some(principal.id.clone()),
@@ -625,7 +646,11 @@ pub(crate) async fn recheck_password_login(
     snapshot: &User,
     principal: &str,
 ) -> Result<(), AuthError> {
-    match state.recheck_verified_user(snapshot, principal).await {
+    recheck_decision(state.recheck_verified_user(snapshot, principal).await)
+}
+
+fn recheck_decision(decision: crate::db::LoginRecheckDecision) -> Result<(), AuthError> {
+    match decision {
         crate::db::LoginRecheckDecision::Cleared => Ok(()),
         crate::db::LoginRecheckDecision::Locked => Err(AuthError::TooManyRequests),
         crate::db::LoginRecheckDecision::StaleCredentialOrSubject => {
@@ -641,164 +666,39 @@ pub async fn auth_token(
     headers: HeaderMap,
     Json(payload): Json<AuthPayload>,
 ) -> Result<Json<AuthBody>, AuthError> {
-    // Check if the user sent the credentials
     if payload.client_id.is_empty() || payload.client_secret.is_empty() {
         return Err(AuthError::MissingCredentials);
     }
-
     let client_ip = extract_client_ip(&headers, peer_addr, state.config.trust_proxy_headers);
     let user_agent = extract_user_agent(&headers);
     enforce_password_login_limits(&state, &payload.client_id, &client_ip, "auth.token").await?;
-
     let db = require_db(&state)?;
-
-    // First try to authenticate as a user
-    let user_result = get_user_by_username(db, &payload.client_id).await;
-    let (is_user_valid, verified_user, user_id, password_change_required) = match user_result {
-        Ok(Some(user)) => {
-            if !user.active {
-                (false, None, None, false)
-            } else if let Some(ref password_hash) = user.password_hash {
-                let result = verify(&payload.client_secret, password_hash)
-                    .map_err(|_| AuthError::WrongCredentials)?;
-                let user_id = Some(user.id.clone());
-                let password_change_required = user.password_change_required;
-                let snapshot = result.then_some(user);
-                (result, snapshot, user_id, password_change_required)
-            } else {
-                tracing::debug!("User has no password hash: {}", payload.client_id);
-                (false, None, None, false)
-            }
+    let user = get_user_by_username(db, &payload.client_id)
+        .await
+        .map_err(|_| AuthError::DatabaseError("Failed to get user".into()))?;
+    let verified = match user {
+        Some(user) if user.active => {
+            let accepted = user
+                .password_hash
+                .as_deref()
+                .is_some_and(|hash| verify(&payload.client_secret, hash).unwrap_or(false));
+            accepted.then_some(user)
         }
-        Ok(None) => {
-            tracing::debug!("User not found: {}", payload.client_id);
-            (false, None, None, false)
-        }
-        Err(e) => {
-            tracing::warn!("Database error getting user: {:?}", e);
-            return Err(AuthError::DatabaseError("Failed to get user".to_string()));
-        }
+        _ => None,
     };
-
-    if !is_user_valid {
+    let Some(user) = verified else {
         record_password_login_failure(&state, &payload.client_id, "auth.token").await?;
         return Err(AuthError::WrongCredentials);
-    }
-
-    let now = Utc::now().timestamp();
-    let subject_prefix = "user";
-    let is_admin_user = if let Some(user_id) = user_id.as_deref() {
-        is_user_admin(db, user_id).await
-    } else {
-        false
     };
-
-    let principal =
-        crate::db::ensure_user_principal(db, user_id.as_deref().ok_or(AuthError::InvalidToken)?)
-            .await
-            .map_err(|_| AuthError::DatabaseError("Failed to resolve principal".to_string()))?
-            .filter(|principal| principal.active)
-            .ok_or(AuthError::InvalidToken)?;
-    let organization_id = resolve_requested_organization_session_scope(
-        db,
-        payload.organization_id.as_deref(),
-        &principal,
-    )
-    .await?;
-    let tenant_id = match organization_id.as_deref() {
-        Some(organization_id) => {
-            Some(resolve_tenant_for_organization(db, organization_id, &principal.id).await?)
-        }
-        None => None,
-    };
-    enforce_refresh_session_policy(&state, db, &principal, payload.force.unwrap_or(false)).await?;
-
-    if let Some(snapshot) = verified_user.as_ref() {
-        recheck_password_login(&state, snapshot, &payload.client_id).await?;
-    }
-    let audit_detail = organization_id.as_deref().map_or_else(
-        || "Access token issued".to_string(),
-        |organization_id| format!("Access token issued; organization_id={organization_id}"),
-    );
-    audit_event(
+    native_token_issuance::issue(
         &state,
-        "auth.token.success",
-        Some(&payload.client_id),
-        Some(&audit_detail),
-    )
-    .await;
-
-    // Create access token claims
-    let access_claims = Claims {
-        sub: format!("{}:{}", subject_prefix, payload.client_id),
-        uid: user_id.clone(),
-        principal_id: Some(principal.id.clone()),
-        principal_type: Some("user".to_string()),
-        organization_id: organization_id.clone(),
-        tenant_id: tenant_id.clone(),
-        customer_support_grant_id: None,
-        password_change_required,
-        iss: state.config.jwt_issuer.clone(),
-        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
-        scope: access_scope(subject_prefix, is_admin_user),
-        role: claim_role(subject_prefix, is_admin_user),
-        iat: now,
-        exp: now + state.config.token_expiry_seconds,
-        jti: utils::generate_jti(),
-        token_type: "access".to_string(),
-    };
-
-    let access_token = state.jwt_keys.sign_token(&access_claims)?;
-
-    let refresh_claims = Claims {
-        sub: format!("{}:{}", subject_prefix, payload.client_id),
-        uid: user_id.clone(),
-        principal_id: Some(principal.id.clone()),
-        principal_type: Some("user".to_string()),
-        organization_id: organization_id.clone(),
-        tenant_id,
-        customer_support_grant_id: None,
-        password_change_required,
-        iss: state.config.jwt_issuer.clone(),
-        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
-        scope: vec!["refresh".into()],
-        // Refresh tokens are not authorization artifacts and never carry roles.
-        role: Vec::new(),
-        iat: now,
-        exp: now + state.config.refresh_token_expiry_seconds,
-        jti: utils::generate_jti(),
-        token_type: "refresh".to_string(),
-    };
-    let refresh_token = state.jwt_keys.sign_token(&refresh_claims)?;
-    let session_id = utils::generate_jti();
-    let refresh_client_id = format!("user:{}", payload.client_id);
-    crate::db::create_refresh_session(
         db,
-        crate::db::CreateRefreshSessionParams {
-            session_id: &session_id,
-            principal_id: &principal.id,
-            client_id: &refresh_client_id,
-            organization_id: organization_id.as_deref(),
-            refresh_token_id: &refresh_claims.jti,
-            refresh_token: &refresh_token,
-            access_jti: &access_claims.jti,
-            login_ip: Some(&client_ip),
-            user_agent: user_agent.as_deref(),
-            expires_at: refresh_claims.exp,
-        },
+        &payload,
+        &user,
+        &client_ip,
+        user_agent.as_deref(),
     )
     .await
-    .map_err(map_refresh_session_creation_error)?;
-
-    // Send the authorized tokens
-    Ok(Json(
-        AuthBody::new(
-            access_token,
-            Some(refresh_token),
-            state.config.token_expiry_seconds,
-        )
-        .with_password_change_required(password_change_required),
-    ))
 }
 
 pub async fn admin_token(
@@ -890,51 +790,18 @@ pub async fn admin_token(
     state.clear_login_failures(&payload.client_id).await?;
 
     let now = Utc::now().timestamp();
-    let subject_prefix = "client";
     let principal = crate::db::ensure_client_principal(db, &payload.client_id)
         .await
         .map_err(|_| AuthError::DatabaseError("Failed to resolve principal".to_string()))?
         .filter(|principal| principal.active)
         .ok_or(AuthError::InvalidToken)?;
     enforce_refresh_session_policy(&state, db, &principal, payload.force.unwrap_or(false)).await?;
-    let access_claims = Claims {
-        sub: format!("{}:{}", subject_prefix, payload.client_id),
-        uid: None,
-        principal_id: Some(principal.id.clone()),
-        principal_type: Some("client".to_string()),
-        organization_id: None,
-        tenant_id: None,
-        customer_support_grant_id: None,
-        password_change_required: false,
-        iss: state.config.jwt_issuer.clone(),
-        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
-        scope: access_scope(subject_prefix, true),
-        role: claim_role(subject_prefix, true),
-        iat: now,
-        exp: now + state.config.token_expiry_seconds,
-        jti: utils::generate_jti(),
-        token_type: "access".to_string(),
-    };
-
-    let refresh_claims = Claims {
-        sub: format!("{}:{}", subject_prefix, payload.client_id),
-        uid: None,
-        principal_id: Some(principal.id.clone()),
-        principal_type: Some("client".to_string()),
-        organization_id: None,
-        tenant_id: None,
-        customer_support_grant_id: None,
-        password_change_required: false,
-        iss: state.config.jwt_issuer.clone(),
-        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
-        scope: vec!["refresh".into()],
-        // Refresh tokens are not authorization artifacts and never carry roles.
-        role: Vec::new(),
-        iat: now,
-        exp: now + state.config.refresh_token_expiry_seconds,
-        jti: utils::generate_jti(),
-        token_type: "refresh".to_string(),
-    };
+    let (access_claims, refresh_claims) = management_token_claims::management_claims(
+        &state.config,
+        &principal.id,
+        &payload.client_id,
+        now,
+    );
 
     let access_token = state.jwt_keys.sign_token(&access_claims)?;
     let refresh_token = state.jwt_keys.sign_token(&refresh_claims)?;
@@ -1645,6 +1512,9 @@ pub async fn auth_introspect(
                 if crate::db::is_token_blacklisted(db, &payload.token)
                     .await
                     .unwrap_or(true)
+                    || !crate::db::mfa::user_credential_is_current(db, &claims)
+                        .await
+                        .unwrap_or(false)
                     || !introspected_claims_are_active(db, &claims).await
                 {
                     return Json(TokenIntrospectResponse::inactive());
@@ -1990,55 +1860,14 @@ pub async fn auth_refresh(
     };
 
     let db = require_db(&state)?;
-    let mut resolved_tenant_id = None;
-    if let Some(organization_id) = refresh_claims.organization_id.as_deref() {
-        if refresh_claims.principal_type.as_deref() != Some("user") {
-            return Err(AuthError::InvalidToken);
-        }
-        let principal_id = refresh_claims
-            .principal_id
-            .as_deref()
-            .ok_or(AuthError::InvalidToken)?;
-        let active_membership =
-            crate::db::get_active_organization_membership(db, organization_id, principal_id)
-                .await
-                .map_err(|_| {
-                    AuthError::DatabaseError(
-                        "Failed to resolve organization membership".to_string(),
-                    )
-                })?;
-        if active_membership.is_none() {
-            let _ = crate::db::revoke_refresh_session_by_token(
-                db,
-                &payload.refresh_token,
-                Some("organization_membership_inactive"),
-            )
-            .await;
-            return Err(AuthError::InvalidToken);
-        }
-        let tenant_id = resolve_tenant_for_organization(db, organization_id, principal_id).await?;
-        if refresh_claims
-            .tenant_id
-            .as_deref()
-            .is_some_and(|claimed| claimed != tenant_id)
-        {
-            let _ = crate::db::revoke_refresh_session_by_token(
-                db,
-                &payload.refresh_token,
-                Some("tenant_context_mismatch"),
-            )
-            .await;
-            return Err(AuthError::InvalidToken);
-        }
-        resolved_tenant_id = Some(tenant_id);
-    } else if refresh_claims.tenant_id.is_some() {
-        // A Tenant claim without its organization binding cannot be checked.
-        return Err(AuthError::InvalidToken);
-    }
+    let resolved_tenant_id =
+        refresh_context::resolve_refresh_context(db, &refresh_claims, &payload.refresh_token)
+            .await?;
     let now = Utc::now().timestamp();
     let access_jti = utils::generate_jti();
     let refresh_jti = utils::generate_jti();
     let new_refresh_claims = Claims {
+        credential_version: refresh_claims.credential_version,
         sub: refresh_claims.sub.clone(),
         uid: refresh_claims.uid.clone(),
         principal_id: refresh_claims.principal_id.clone(),
@@ -2078,6 +1907,7 @@ pub async fn auth_refresh(
                 .ok_or(AuthError::InvalidToken)?;
             let mut access_claims =
                 access_claims_for_principal(&state, db, &principal, now, access_jti).await?;
+            access_claims.credential_version = refresh_claims.credential_version;
             access_claims.organization_id = refresh_claims.organization_id.clone();
             access_claims.tenant_id = resolved_tenant_id.clone();
             let access_token = state.jwt_keys.sign_token(&access_claims)?;

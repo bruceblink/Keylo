@@ -89,11 +89,11 @@ async fn tabular_user_csv_round_trip_is_bounded_audited_and_atomic() -> anyhow::
         )?;
         let admin = platform_admin::setup(&database_url).await?;
         let server = &admin.server;
-        let auth = format!("Bearer {}", admin.token);
         let machine_read = server.get("/v1/admin/users/tabular/export")
             .add_header("Authorization", format!("Bearer {}", admin.machine_token)).await;
         assert_eq!(machine_read.status_code(), 403);
-        admin.prepare_write("/v1/admin/users/tabular/import").await?;
+        let token = admin.prepare_write("/v1/admin/users/tabular/import").await?;
+        let auth = format!("Bearer {token}");
 
         let exported = server
             .get("/v1/admin/users/tabular/export")

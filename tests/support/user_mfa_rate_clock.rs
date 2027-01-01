@@ -18,7 +18,7 @@ pub(super) fn fixed_database_url(database_url: &str) -> String {
     url.to_string()
 }
 
-/// Check that all five requests used the same persisted account and source buckets.
+/// 检查登记和五次验证请求使用同一组持久化限流桶。
 pub(super) async fn check_account_window(database_url: &str, namespace: &str) {
     let pool = db::init_db_pool(database_url)
         .await
@@ -38,8 +38,8 @@ pub(super) async fn check_account_window(database_url: &str, namespace: &str) {
     assert_eq!(
         buckets,
         vec![
-            ("principal".into(), start, start + 60, 5),
-            ("source".into(), start, start + 60, 5),
+            ("principal".into(), start, start + 60, 6),
+            ("source".into(), start, start + 60, 6),
         ]
     );
     pool.close().await;

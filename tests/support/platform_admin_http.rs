@@ -12,6 +12,8 @@ pub(crate) struct PlatformAdminFixture {
     pub(crate) server: TestServer,
     pub(crate) token: String,
     pub(crate) machine_token: String,
+    username: String,
+    password: String,
 }
 
 /// 引导独立的内部管理员和机器客户端。凭据仅在测试进程内生成和使用。
@@ -47,6 +49,8 @@ pub(crate) async fn setup(database_url: &str) -> Result<PlatformAdminFixture> {
         server,
         token,
         machine_token,
+        username,
+        password,
     })
 }
 
@@ -64,7 +68,7 @@ async fn login(server: &TestServer, path: &str, id: &str, secret: &str) -> Resul
 
 impl PlatformAdminFixture {
     /// 写入口必须拒绝机器和未完成 MFA 的管理员，随后完成真实 MFA。
-    pub(crate) async fn prepare_write(&self, path: &str) -> Result<()> {
+    pub(crate) async fn prepare_write(&self, path: &str) -> Result<String> {
         let machine = self
             .server
             .post(path)
@@ -86,8 +90,8 @@ impl PlatformAdminFixture {
         self.verify_recent_mfa().await
     }
 
-    /// 通过真实的注册和恢复码接口，为当前用户令牌记录近期 MFA。
-    pub(crate) async fn verify_recent_mfa(&self) -> Result<()> {
+    /// 通过真实 TOTP 登录取得新令牌，再验证当前令牌的近期 MFA。
+    pub(crate) async fn verify_recent_mfa(&self) -> Result<String> {
         let enrollment = self
             .server
             .post("/v1/user/mfa/totp/enroll")
@@ -120,24 +124,41 @@ impl PlatformAdminFixture {
             .server
             .post("/v1/user/mfa/totp/verify")
             .add_header("Authorization", format!("Bearer {}", self.token))
-            .json(&json!({"code": totp.generate(now)}))
+            .json(&json!({"code": totp.generate(now.saturating_sub(30))}))
             .await;
         assert_eq!(enabled.status_code(), 200, "TOTP verification must succeed");
         let enabled_body: Value = enabled.json();
-        let recovery_code = enabled_body["data"]["recovery_codes"][0]
+        assert_eq!(
+            enabled_body["data"]["recovery_codes"]
+                .as_array()
+                .map(Vec::len),
+            Some(10)
+        );
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let login = self
+            .server
+            .post("/v1/auth/token")
+            .json(
+                &json!({"client_id":self.username, "client_secret":self.password,
+                "totp_code":totp.generate(now)}),
+            )
+            .await;
+        assert_eq!(login.status_code(), 200, "TOTP login must succeed");
+        let token = login.json::<Value>()["access_token"]
             .as_str()
-            .context("TOTP enrollment must return recovery codes")?;
+            .context("TOTP login token")?
+            .to_owned();
         let verified = self
             .server
             .post("/v1/user/mfa/verify")
-            .add_header("Authorization", format!("Bearer {}", self.token))
-            .json(&json!({"recovery_code": recovery_code}))
+            .add_header("Authorization", format!("Bearer {token}"))
+            .json(&json!({"totp_code": totp.generate(now + 30)}))
             .await;
         assert_eq!(
             verified.status_code(),
             200,
             "recent MFA verification must succeed"
         );
-        Ok(())
+        Ok(token)
     }
 }

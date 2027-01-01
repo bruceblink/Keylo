@@ -129,6 +129,7 @@ pub(super) async fn save_totp(
     .bind(enrollment.step)
     .execute(&mut **tx)
     .await?;
+    db::mfa::record_security_notice(tx, user_id, "totp_enabled").await?;
     Ok(())
 }
 

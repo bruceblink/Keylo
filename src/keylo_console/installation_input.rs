@@ -20,6 +20,7 @@ pub struct InstallationRequest {
     pub site_name: Option<String>,
     pub public_url: Option<String>,
     pub totp: Option<TotpEnrollment>,
+    pub recovery_codes: Option<bool>,
 }
 
 #[derive(Deserialize)]

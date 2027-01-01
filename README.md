@@ -23,7 +23,7 @@ Keylo 是基于 Rust 的统一身份、访问与信任服务，为应用和服�
 
 从 Keylo 2.x 等旧版本进入 3.0 时，须使用独立空 PostgreSQL 数据库及新部署配置。
 不要将旧版本数据库直接连接或迁移至 3.0。旧数据和密钥备份仅用于恢复原版本。
-已安装的 3.0.2 升级至本次候选版本时，按部署手册迁移现有数据库。
+已安装的 3.0 系列升级时，按目标发布版本的部署手册核对迁移和恢复条件。
 
 ### 本机快速安装
 
@@ -43,9 +43,11 @@ docker compose -f compose.quick.yml up -d --build
 已有本地候选镜像时，设置 `KEYLO_IMAGE` 和 `KEYLO_CONSOLE_IMAGE`，然后执行
 `docker compose -f compose.quick.yml up -d --no-build`。两个镜像须与当前源码配对。
 
-- 拟准备 Keylo v3.0.4，配对 Console v1.0.3。冻结功能提交分别为 `4cf8a797` 和 `adcc7ef`。
-  配对 [OpenAPI](docs/design/keylo.openapi.json) 为 1.23.0，共 149 项操作。
-  两个版本尚未发布。升级须停止旧实例，按[部署手册](docs/operations/DEPLOYMENT.md)备份和迁移。
+- 已发布的 [Keylo v3.0.4](https://github.com/bruceblink/Keylo/releases/tag/v3.0.4)
+  配对 [Console v1.0.3](https://github.com/bruceblink/Keylo-console/releases/tag/v1.0.3)。
+  发布配对 OpenAPI 为 1.23.0，共 149 项操作。升级须停止旧实例，按[部署手册](docs/operations/DEPLOYMENT.md)备份和迁移。
+- 当前主线开发 Keylo 3.1 和 Console 1.1。工作树 [OpenAPI](docs/design/keylo.openapi.json) 为
+  1.24.0，共 154 项操作。开发构建须按精确提交和规格摘要配对，发布版本使用对应标签。
 - 已发布的 [Keylo v3.0.3](https://github.com/bruceblink/Keylo/releases/tag/v3.0.3)
   配对 [Console v1.0.2](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.2)。
   发布配对 OpenAPI 为 1.21.0，共 142 项操作。
@@ -56,8 +58,8 @@ docker compose -f compose.quick.yml up -d --build
   [linux/amd64 二进制](https://github.com/bruceblink/Keylo/releases/download/v3.0.2/keylo-3.0.2-linux-amd64)、
   [校验和](https://github.com/bruceblink/Keylo/releases/download/v3.0.2/SHA256SUMS)和签名清单
   位于对应发行页。按[发布规范](docs/operations/RELEASE_POLICY.md)核验镜像签名及来源。
-- 当前源码的 OpenAPI SHA-256 为
-  `6415d7761cbd55f92a2c27c36aa54fed33f215ba09ab20a5cf9d646a517f064d`。
+- 当前工作树的 OpenAPI SHA-256 为
+  `61d30c48cace6de2a14841c3bb5641be06f76d0be78f8425e80562c3def12a51`。
   Console 配对版本见[主线版本说明](https://github.com/bruceblink/keylo-console/blob/main/docs/versions.md)。
   当前源码采用 AGPL，已发布的 v3.0.2 保持 MIT 许可。
 - **容器部署**：Keylo 后端和 Console 分别使用 GHCR 镜像。Console

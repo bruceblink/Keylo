@@ -1,3 +1,5 @@
+#[path = "support/native_totp_login.rs"]
+mod native_totp;
 #[path = "authorization/password_change.rs"]
 mod password_change_authorization;
 
@@ -188,6 +190,7 @@ mod tests {
     }
 
     async fn setup_database_test_server_with_config(mut config: Config) -> TestServer {
+        config.mfa_secret_key = Some(super::native_totp::key());
         config.jwt_private_key_pem = TEST_JWT_PRIVATE_KEY_PEM.to_string();
         config.jwt_public_key_pem = TEST_JWT_PUBLIC_KEY_PEM.to_string();
         config.environment = "test".to_string();
@@ -229,85 +232,7 @@ mod tests {
         response
     }
 
-    fn token_jti(token: &str) -> String {
-        let payload = token
-            .split('.')
-            .nth(1)
-            .expect("JWT must contain a payload segment");
-        let payload = URL_SAFE_NO_PAD
-            .decode(payload)
-            .expect("JWT payload must use URL-safe base64 without padding");
-        let claims: serde_json::Value =
-            serde_json::from_slice(&payload).expect("JWT payload must be valid JSON");
-        claims["jti"]
-            .as_str()
-            .expect("JWT must contain a jti")
-            .to_string()
-    }
-
-    async fn enable_recent_mfa_for_human_token(username: &str, token: &str) {
-        let pool = db::init_db_pool(&required_test_database_url())
-            .await
-            .expect("human admin MFA test pool should connect");
-        let user = db::get_user_by_username(&pool, username)
-            .await
-            .expect("human admin user lookup should succeed")
-            .expect("human admin user should exist");
-        let totp = db::get_totp_credential(&pool, &user.id)
-            .await
-            .expect("human admin TOTP lookup should succeed");
-        let totp_enabled = totp.is_some_and(|credential| credential.enabled_at.is_some());
-        if !totp_enabled {
-            db::save_pending_totp_credential(&pool, &user.id, "human-admin-test-seed")
-                .await
-                .expect("human admin TOTP enrollment should be saved");
-            assert!(db::enable_totp_credential(&pool, &user.id, 0)
-                .await
-                .expect("human admin TOTP enrollment should be enabled"));
-        }
-        sqlx::query(
-            "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
-             VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
-             ON CONFLICT (user_id, token_jti) DO UPDATE
-             SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
-        )
-        .bind(&user.id)
-        .bind(token_jti(token))
-        .execute(&pool)
-        .await
-        .expect("human admin recent MFA proof should be recorded");
-    }
-
-    async fn human_admin_login(server: &TestServer, username: &str, password: &str) -> String {
-        let response = server
-            .post("/v1/auth/token")
-            .json(&json!({
-                "client_id": username,
-                "client_secret": password
-            }))
-            .await;
-        response.assert_status_ok();
-        response.json::<serde_json::Value>()["access_token"]
-            .as_str()
-            .expect("human admin login should return an access token")
-            .to_string()
-    }
-
-    async fn setup_human_admin_database_server(label: &str) -> (TestServer, String) {
-        let suffix = uuid::Uuid::new_v4().simple().to_string();
-        let username = format!("{label}-{suffix}");
-        let password = format!("HumanAdmin{suffix}#123");
-        let mut config = test_config();
-        config.enable_super_admin_bootstrap = true;
-        config.super_admin_username = Some(username.clone());
-        config.super_admin_email = Some(format!("{username}@example.test"));
-        config.super_admin_password = Some(password.clone());
-        config.mfa_require_for_admins = true;
-        let server = setup_database_test_server_with_config(config).await;
-        let token = human_admin_login(&server, &username, &password).await;
-        enable_recent_mfa_for_human_token(&username, &token).await;
-        (server, token)
-    }
+    include!("support/integration_native_totp.rs");
 
     #[tokio::test]
     #[ignore = "failure probe; run only against a disposable PostgreSQL database named keylo_fault_*"]
@@ -1209,7 +1134,7 @@ mod tests {
             .unwrap()
             .to_owned();
         let human_token = human_admin_login(&server, &human_username, human_password).await;
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
         let jwks_before: serde_json::Value = server.get("/.well-known/jwks.json").await.json();
         assert_eq!(jwks_before["keys"].as_array().unwrap().len(), 2);
         assert_eq!(jwks_before["keys"][0]["kid"], "fixture-fixed-active");
@@ -1295,7 +1220,7 @@ mod tests {
             human_without_factor.json::<serde_json::Value>()["error"],
             "mfa_enrollment_required"
         );
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
         let machine_rotate = server
             .post("/v1/admin/security/jwt-keys/rotate")
             .add_header("Authorization", format!("Bearer {old_token}"))
@@ -1315,21 +1240,8 @@ mod tests {
         }
         let human_without_factor_lifecycle =
             human_admin_login(&server, &human_username, human_password).await;
-        for endpoint in ["rollback", "retire"] {
-            let human_lifecycle = server
-                .post(&format!("/v1/admin/security/jwt-keys/{endpoint}"))
-                .add_header(
-                    "Authorization",
-                    format!("Bearer {human_without_factor_lifecycle}"),
-                )
-                .json(&json!({"key_id": old_key_id}))
-                .await;
-            assert_eq!(human_lifecycle.status_code(), StatusCode::FORBIDDEN);
-            assert_eq!(
-                human_lifecycle.json::<serde_json::Value>()["error"],
-                "mfa_required"
-            );
-        }
+        assert_lifecycle_requires_recent_mfa(&server, &human_without_factor_lifecycle, &old_key_id)
+            .await;
         let rotated = server
             .post("/v1/admin/security/jwt-keys/rotate")
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -1560,7 +1472,13 @@ mod tests {
 
         let lifecycle_human_token =
             human_admin_login(&server, &human_username, human_password).await;
-        enable_recent_mfa_for_human_token(&human_username, &lifecycle_human_token).await;
+        let lifecycle_human_token = with_mfa(
+            &server,
+            &human_username,
+            human_password,
+            &lifecycle_human_token,
+        )
+        .await;
         let rollback = server
             .post("/v1/admin/security/jwt-keys/rollback")
             .add_header("Authorization", format!("Bearer {lifecycle_human_token}"))
@@ -1647,7 +1565,8 @@ mod tests {
         // key. The shared management lock must permit exactly one transition.
         let race_id = format!("cross-operation-{suffix}");
         let race_human_token = human_admin_login(&server, &human_username, human_password).await;
-        enable_recent_mfa_for_human_token(&human_username, &race_human_token).await;
+        let race_human_token =
+            with_mfa(&server, &human_username, human_password, &race_human_token).await;
         server
             .post("/v1/admin/security/jwt-keys/rotate")
             .add_header("Authorization", format!("Bearer {race_human_token}"))
@@ -1655,7 +1574,7 @@ mod tests {
             .await
             .assert_status_ok();
         let race_token = human_admin_login(&server, &human_username, human_password).await;
-        enable_recent_mfa_for_human_token(&human_username, &race_token).await;
+        let race_token = with_mfa(&server, &human_username, human_password, &race_token).await;
         let (rolled, retired) = tokio::join!(
             async {
                 server
@@ -1752,7 +1671,7 @@ mod tests {
             .unwrap()
             .to_owned();
         let human_token = human_admin_login(&server, &human_username, human_password).await;
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
 
         // Restrict the real database fault to audit rows belonging to this
         // generated fixture; remove the constraint before asserting outcomes.
@@ -2610,7 +2529,7 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
         let reset = server
             .post(&format!("/v1/admin/users/{}/reset-password", user.id))
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -2753,7 +2672,7 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
         let verified = server
             .post(&format!("/v1/admin/users/{}/verify-email", target.id))
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -2780,6 +2699,8 @@ mod tests {
         }));
     }
 
+    const CONFIG_ENTRY_TEST_PASSWORD: &str = "ConfigEntryAdmin#123";
+
     async fn setup_config_entry_admin_test() -> (
         TestServer,
         sqlx::PgPool,
@@ -2790,7 +2711,7 @@ mod tests {
         serde_json::Value,
     ) {
         let human_username = format!("config-entry-admin-{}", uuid::Uuid::new_v4());
-        let human_password = "ConfigEntryAdmin#123";
+        let human_password = CONFIG_ENTRY_TEST_PASSWORD;
         let mut config = test_config();
         config.enable_super_admin_bootstrap = true;
         config.super_admin_username = Some(human_username.clone());
@@ -2849,7 +2770,13 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(
+            &server,
+            &human_username,
+            CONFIG_ENTRY_TEST_PASSWORD,
+            &human_token,
+        )
+        .await;
         let created = server
             .post("/v1/admin/config/entries")
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -2915,7 +2842,13 @@ mod tests {
             human_without_factor.json::<serde_json::Value>()["error"],
             "mfa_enrollment_required"
         );
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(
+            &server,
+            &human_username,
+            CONFIG_ENTRY_TEST_PASSWORD,
+            &human_token,
+        )
+        .await;
         let created = server
             .post("/v1/admin/config/entries")
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -2990,6 +2923,8 @@ mod tests {
         }
     }
 
+    const DICTIONARY_TEST_PASSWORD: &str = "DictionaryAdmin#123";
+
     async fn setup_dictionary_admin_test() -> (
         TestServer,
         sqlx::PgPool,
@@ -2999,7 +2934,7 @@ mod tests {
         serde_json::Value,
     ) {
         let human_username = format!("dictionary-admin-{}", uuid::Uuid::new_v4());
-        let human_password = "DictionaryAdmin#123";
+        let human_password = DICTIONARY_TEST_PASSWORD;
         let mut config = test_config();
         config.enable_super_admin_bootstrap = true;
         config.super_admin_username = Some(human_username.clone());
@@ -3052,7 +2987,13 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(
+            &server,
+            &human_username,
+            DICTIONARY_TEST_PASSWORD,
+            &human_token,
+        )
+        .await;
         let created = server
             .post("/v1/admin/dictionaries/types")
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -3217,7 +3158,13 @@ mod tests {
             human_without_factor.json::<serde_json::Value>()["error"],
             "mfa_enrollment_required"
         );
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(
+            &server,
+            &human_username,
+            DICTIONARY_TEST_PASSWORD,
+            &human_token,
+        )
+        .await;
         let created_type = server
             .post("/v1/admin/dictionaries/types")
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -3282,10 +3229,12 @@ mod tests {
         }
     }
 
+    const PLATFORM_FILE_TEST_PASSWORD: &str = "PlatformFileAdmin#123";
+
     async fn setup_platform_file_admin_test() -> (TestServer, sqlx::PgPool, String, String, String)
     {
         let human_username = format!("platform-file-admin-{}", uuid::Uuid::new_v4());
-        let human_password = "PlatformFileAdmin#123";
+        let human_password = PLATFORM_FILE_TEST_PASSWORD;
         let mut config = test_config();
         config.enable_super_admin_bootstrap = true;
         config.super_admin_username = Some(human_username.clone());
@@ -3336,7 +3285,13 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(
+            &server,
+            &human_username,
+            PLATFORM_FILE_TEST_PASSWORD,
+            &human_token,
+        )
+        .await;
         let created = server
             .post("/v1/admin/files")
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -3380,7 +3335,13 @@ mod tests {
             setup_platform_file_admin_test().await;
         let content = b"platform file delete content";
         let payload = platform_file_payload("human-delete.txt", content);
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(
+            &server,
+            &human_username,
+            PLATFORM_FILE_TEST_PASSWORD,
+            &human_token,
+        )
+        .await;
         let created = server
             .post("/v1/admin/files")
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -3410,7 +3371,13 @@ mod tests {
             "mfa_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &no_factor_token).await;
+        let no_factor_token = with_mfa(
+            &server,
+            &human_username,
+            PLATFORM_FILE_TEST_PASSWORD,
+            &no_factor_token,
+        )
+        .await;
         let deleted = server
             .delete(&format!("/v1/admin/files/{file_id}"))
             .add_header("Authorization", format!("Bearer {no_factor_token}"))
@@ -3437,9 +3404,11 @@ mod tests {
         }));
     }
 
+    const TABULAR_TEST_PASSWORD: &str = "TabularAdmin#123";
+
     async fn setup_tabular_admin_test() -> (TestServer, sqlx::PgPool, String, String, String) {
         let human_username = format!("tabular-admin-{}", uuid::Uuid::new_v4());
-        let human_password = "TabularAdmin#123";
+        let human_password = TABULAR_TEST_PASSWORD;
         let mut config = test_config();
         config.enable_super_admin_bootstrap = true;
         config.super_admin_username = Some(human_username.clone());
@@ -3497,7 +3466,13 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(
+            &server,
+            &human_username,
+            TABULAR_TEST_PASSWORD,
+            &human_token,
+        )
+        .await;
         let imported = server
             .post("/v1/admin/users/tabular/import")
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -3556,7 +3531,13 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(
+            &server,
+            &human_username,
+            TABULAR_TEST_PASSWORD,
+            &human_token,
+        )
+        .await;
         let exported = server
             .get("/v1/admin/users/tabular/export")
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -3846,6 +3827,7 @@ mod tests {
 
         let database_url = required_test_database_url();
         let mut config = test_config();
+        config.mfa_secret_key = Some(super::native_totp::key());
         config.enable_super_admin_bootstrap = true;
         config.super_admin_username = Some(human_username.clone());
         config.super_admin_email = Some(format!("{human_username}@example.test"));
@@ -3903,7 +3885,13 @@ mod tests {
         let human_error: serde_json::Value = human_without_factor.json();
         assert_eq!(human_error["error"], "mfa_enrollment_required");
 
-        enable_recent_mfa_for_human_token(&human_username, &human_access_token).await;
+        let human_access_token = with_mfa(
+            &server,
+            &human_username,
+            human_password,
+            &human_access_token,
+        )
+        .await;
         let rotate_resp = server
             .post(&format!(
                 "/v1/admin/clients/{}/rotate-secret",
@@ -3943,31 +3931,14 @@ mod tests {
         };
         assert_eq!(audit_actor, format!("user:{human_username}"));
 
-        let old_login = server
-            .post("/v1/admin/token")
-            .json(&json!({
-                "client_id": rotate_client_id,
-                "client_secret": rotate_client_secret
-            }))
-            .await;
-        assert_eq!(old_login.status_code(), StatusCode::UNAUTHORIZED);
-
-        let new_login = server
-            .post("/v1/admin/token")
-            .json(&json!({
-                "client_id": rotate_client_id,
-                "client_secret": new_secret
-            }))
-            .await;
-        new_login.assert_status_ok();
-
-        let refresh_resp = server
-            .post("/v1/auth/refresh")
-            .json(&json!({
-                "refresh_token": admin_refresh_token
-            }))
-            .await;
-        assert_eq!(refresh_resp.status_code(), StatusCode::UNAUTHORIZED);
+        assert_rotated_client_revokes_refresh(
+            &server,
+            &rotate_client_id,
+            rotate_client_secret,
+            new_secret,
+            admin_refresh_token,
+        )
+        .await;
     }
 
     #[tokio::test]
@@ -3986,7 +3957,7 @@ mod tests {
         config.mfa_require_for_admins = true;
         let server = setup_database_test_server_with_config(config).await;
         let access_token = human_admin_login(&server, &human_username, human_password).await;
-        enable_recent_mfa_for_human_token(&human_username, &access_token).await;
+        let access_token = with_mfa(&server, &human_username, human_password, &access_token).await;
 
         let client_id = format!("managed-rotate-{}", ts);
         let supplied_secret = format!("ManagedRotate#{}!", ts);
@@ -4071,7 +4042,7 @@ mod tests {
             human_without_factor.json::<serde_json::Value>()["error"],
             "mfa_enrollment_required"
         );
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
         let rotated = server
             .post(&format!("/v1/admin/oidc/clients/{client_id}/rotate-secret"))
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -4752,7 +4723,13 @@ mod tests {
         let admin_body: serde_json::Value = admin_login_resp.json();
         let admin_access_token = admin_body["access_token"].as_str().unwrap();
         let create_human_token = human_admin_login(&server, &human_username, human_password).await;
-        enable_recent_mfa_for_human_token(&human_username, &create_human_token).await;
+        let create_human_token = with_mfa(
+            &server,
+            &human_username,
+            human_password,
+            &create_human_token,
+        )
+        .await;
 
         let service_id = format!("rotate-service-{}", ts);
         let supplied_secret = format!("RotateSvc#{}!", ts);
@@ -4791,7 +4768,7 @@ mod tests {
             "mfa_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
         let rotate_resp = server
             .post(&format!("/v1/admin/services/{}/rotate-secret", service_id))
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -4916,7 +4893,7 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
         let update_resp = server
             .put(&format!("/v1/admin/identity-sources/{source_id}"))
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -5309,7 +5286,7 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
         let unlinked = server
             .delete(&format!(
                 "/v1/admin/identity-sources/{source_id}/links/{}",
@@ -5659,7 +5636,7 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
         let update = server
             .put(&format!("/v1/admin/identity-sources/{source_id}"))
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -5817,7 +5794,7 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
         let reconfigure = server
             .put(&format!("/v1/admin/identity-sources/{source_id}"))
             .add_header("Authorization", format!("Bearer {human_token}"))
@@ -5968,7 +5945,7 @@ mod tests {
         })
         .await;
         let admin_token = human_admin_login(&server, &human_username, human_password).await;
-        enable_recent_mfa_for_human_token(&human_username, &admin_token).await;
+        let admin_token = with_mfa(&server, &human_username, human_password, &admin_token).await;
 
         let invalid_create = server
             .post("/v1/admin/organizations")
@@ -7706,7 +7683,7 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        enable_recent_mfa_for_human_token(&human_username, &human_token).await;
+        let human_token = with_mfa(&server, &human_username, human_password, &human_token).await;
         let rotated = server
             .post(&format!(
                 "{key_path}/{key_id}/rotate?organization_id={}",
@@ -7876,7 +7853,7 @@ mod tests {
         .expect("Failed to activate refresh-session membership");
 
         let admin_token = human_admin_login(&server, &human_username, human_password).await;
-        enable_recent_mfa_for_human_token(&human_username, &admin_token).await;
+        let admin_token = with_mfa(&server, &human_username, human_password, &admin_token).await;
 
         let platform_login = server
             .post("/v1/auth/token")
@@ -8108,6 +8085,7 @@ mod tests {
         let token = Keys::from_config(&test_config())
             .unwrap()
             .sign_token(&Claims {
+                credential_version: None,
                 sub: format!("user:{}", user.username),
                 uid: Some(user.id),
                 principal_id: Some(principal.id),
@@ -8929,7 +8907,13 @@ mod tests {
         })
         .await;
         let admin_access_token = human_admin_login(&server, &human_username, human_password).await;
-        enable_recent_mfa_for_human_token(&human_username, &admin_access_token).await;
+        let admin_access_token = with_mfa(
+            &server,
+            &human_username,
+            human_password,
+            &admin_access_token,
+        )
+        .await;
 
         let username = format!("agileboot-migrated-{}", ts);
         let updated_username = format!("agileboot-migrated-updated-{}", ts);
@@ -9039,7 +9023,13 @@ mod tests {
         })
         .await;
         let admin_access_token = human_admin_login(&server, &human_username, human_password).await;
-        enable_recent_mfa_for_human_token(&human_username, &admin_access_token).await;
+        let admin_access_token = with_mfa(
+            &server,
+            &human_username,
+            human_password,
+            &admin_access_token,
+        )
+        .await;
 
         let create_job_resp = server
             .post("/v1/admin/users/migrations/jobs")
@@ -9352,6 +9342,7 @@ mod tests {
             let state = keylo::state::AppState::new(config, None)
                 .expect("Standalone IAM mode state should initialize");
             let claims = Claims {
+                credential_version: None,
                 sub: "client:mode-boundary".to_string(),
                 uid: None,
                 principal_id: None,

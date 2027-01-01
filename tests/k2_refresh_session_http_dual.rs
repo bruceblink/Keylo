@@ -81,6 +81,7 @@ fn postgres_config(database_url: &str) -> Config {
 fn refresh_claims(config: &Config, principal_id: &str, username: &str, token_id: &str) -> Claims {
     let now = Utc::now().timestamp();
     Claims {
+        credential_version: None,
         sub: format!("user:{username}"),
         uid: Some(format!("k2-http-user-{principal_id}")),
         principal_id: Some(principal_id.to_owned()),

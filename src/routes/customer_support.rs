@@ -280,6 +280,7 @@ async fn mint_customer_support_context(
         .map_err(support_db_error)?
         .ok_or(AuthError::Forbidden)?;
     let support_claims = Claims {
+        credential_version: claims.credential_version,
         sub: claims.sub,
         uid: claims.uid,
         principal_id: Some(context.support_principal_id.clone()),

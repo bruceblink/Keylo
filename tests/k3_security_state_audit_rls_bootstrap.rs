@@ -125,42 +125,13 @@ async fn recheck_audit_count(pool: &PgPool, user_id: &str) -> i64 {
     .expect("read security-state recheck audit count")
 }
 
-#[tokio::test]
-#[ignore = "requires an isolated PostgreSQL 17 database; run in the K3 Rust acceptance step"]
-async fn security_state_recheck_bootstraps_audit_scope_under_forced_rls() -> anyhow::Result<()> {
-    let pool = admin_pool().await;
-    let suffix = Uuid::new_v4().simple().to_string();
-    let (tenant_a, organization_a) = create_isolated_organization(&pool, &suffix, "a").await;
-    let (tenant_b, organization_b) = create_isolated_organization(&pool, &suffix, "b").await;
-
-    let tenant_user = create_user(
-        &pool,
-        &format!("k3-security-audit-tenant-user-{suffix}"),
-        &format!("k3-security-audit-tenant-user-{suffix}@example.test"),
-        Some("K3-Security-Audit-Password-42!"),
-    )
-    .await?;
-    let platform_user = create_user(
-        &pool,
-        &format!("k3-security-audit-platform-user-{suffix}"),
-        &format!("k3-security-audit-platform-user-{suffix}@example.test"),
-        Some("K3-Security-Audit-Password-42!"),
-    )
-    .await?;
-    let ambiguous_user = create_user(
-        &pool,
-        &format!("k3-security-audit-ambiguous-user-{suffix}"),
-        &format!("k3-security-audit-ambiguous-user-{suffix}@example.test"),
-        Some("K3-Security-Audit-Password-42!"),
-    )
-    .await?;
-
-    let tenant_principal = get_principal_by_ref(&pool, "user", &tenant_user.id)
-        .await?
-        .expect("Tenant security audit Principal exists");
-    let ambiguous_principal = get_principal_by_ref(&pool, "user", &ambiguous_user.id)
-        .await?
-        .expect("ambiguous security audit Principal exists");
+async fn attach_recheck_memberships(
+    pool: &PgPool,
+    organization_a: &keylo::models::Organization,
+    organization_b: &keylo::models::Organization,
+    tenant_principal: &keylo::models::Principal,
+    ambiguous_principal: &keylo::models::Principal,
+) -> anyhow::Result<()> {
     sqlx::query(
         "INSERT INTO organization_memberships
             (organization_id, principal_id, status, management_role)
@@ -172,7 +143,68 @@ async fn security_state_recheck_bootstraps_audit_scope_under_forced_rls() -> any
     .bind(&tenant_principal.id)
     .bind(&ambiguous_principal.id)
     .bind(&organization_b.id)
-    .execute(&pool)
+    .execute(pool)
+    .await?;
+
+    Ok(())
+}
+
+async fn create_recheck_users(
+    pool: &PgPool,
+    suffix: &str,
+) -> anyhow::Result<(
+    keylo::models::User,
+    keylo::models::User,
+    keylo::models::User,
+)> {
+    let tenant_user = create_user(
+        pool,
+        &format!("k3-security-audit-tenant-user-{suffix}"),
+        &format!("k3-security-audit-tenant-user-{suffix}@example.test"),
+        Some("K3-Security-Audit-Password-42!"),
+    )
+    .await?;
+    let platform_user = create_user(
+        pool,
+        &format!("k3-security-audit-platform-user-{suffix}"),
+        &format!("k3-security-audit-platform-user-{suffix}@example.test"),
+        Some("K3-Security-Audit-Password-42!"),
+    )
+    .await?;
+    let ambiguous_user = create_user(
+        pool,
+        &format!("k3-security-audit-ambiguous-user-{suffix}"),
+        &format!("k3-security-audit-ambiguous-user-{suffix}@example.test"),
+        Some("K3-Security-Audit-Password-42!"),
+    )
+    .await?;
+
+    Ok((tenant_user, platform_user, ambiguous_user))
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated PostgreSQL 17 database; run in the K3 Rust acceptance step"]
+async fn security_state_recheck_bootstraps_audit_scope_under_forced_rls() -> anyhow::Result<()> {
+    let pool = admin_pool().await;
+    let suffix = Uuid::new_v4().simple().to_string();
+    let (tenant_a, organization_a) = create_isolated_organization(&pool, &suffix, "a").await;
+    let (tenant_b, organization_b) = create_isolated_organization(&pool, &suffix, "b").await;
+
+    let (tenant_user, platform_user, ambiguous_user) = create_recheck_users(&pool, &suffix).await?;
+
+    let tenant_principal = get_principal_by_ref(&pool, "user", &tenant_user.id)
+        .await?
+        .expect("Tenant security audit Principal exists");
+    let ambiguous_principal = get_principal_by_ref(&pool, "user", &ambiguous_user.id)
+        .await?
+        .expect("ambiguous security audit Principal exists");
+    attach_recheck_memberships(
+        &pool,
+        &organization_a,
+        &organization_b,
+        &tenant_principal,
+        &ambiguous_principal,
+    )
     .await?;
 
     let role = format!("k3_security_audit_rls_{}", Uuid::new_v4().simple());
@@ -213,6 +245,17 @@ async fn security_state_recheck_bootstraps_audit_scope_under_forced_rls() -> any
     );
     assert_eq!(recheck_audit_count(&pool, &ambiguous_user.id).await, 0);
     assert_pool_scope_is_clear(&fixture).await;
+
+    check_account_login_scopes(
+        &store,
+        &pool,
+        &fixture,
+        &ambiguous_user,
+        &ambiguous_principal,
+        &organization_a,
+        &suffix,
+    )
+    .await?;
     fixture.close().await;
 
     sqlx::query("DELETE FROM audit_logs WHERE actor = ANY($1)")
@@ -254,5 +297,76 @@ async fn security_state_recheck_bootstraps_audit_scope_under_forced_rls() -> any
         .await?;
     drop_fixture_role(&pool, &role).await;
     pool.close().await;
+    Ok(())
+}
+
+/// 验证账号级和组织级登录审计的读取范围及撤权。
+async fn check_account_login_scopes(
+    store: &PostgresSecurityStateStore<'_>,
+    pool: &PgPool,
+    fixture: &PgPool,
+    ambiguous_user: &keylo::models::User,
+    ambiguous_principal: &keylo::models::Principal,
+    organization_a: &Organization,
+    suffix: &str,
+) -> anyhow::Result<()> {
+    // 仅账号登录入口允许无组织的多租户复核。租户读取不能看到全局事件。
+    let global_key = keylo::security_state_key::SecurityStateKey::lock(suffix, "account-login")
+        .map_err(|_| anyhow::anyhow!("invalid test security key"))?;
+    assert_eq!(
+        store
+            .recheck_account_login_typed(ambiguous_user, &global_key, 3, None)
+            .await,
+        LoginRecheckDecision::Cleared
+    );
+    let global_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE event_type = 'auth.login.recheck'
+         AND actor = $1 AND tenant_id IS NULL",
+    )
+    .bind(&ambiguous_user.id)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(global_count, 1);
+    let scoped_key =
+        keylo::security_state_key::SecurityStateKey::lock(suffix, "organization-login")
+            .map_err(|_| anyhow::anyhow!("invalid test security key"))?;
+    assert_eq!(
+        store
+            .recheck_account_login_typed(ambiguous_user, &scoped_key, 3, Some(&organization_a.id))
+            .await,
+        LoginRecheckDecision::Cleared
+    );
+    let mut tx = fixture.begin().await?;
+    keylo::db::set_tenant_context_for_organization(
+        &mut tx,
+        &ambiguous_principal.id,
+        &organization_a.id,
+    )
+    .await?;
+    let visible: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE event_type = 'auth.login.recheck' AND actor = $1",
+    )
+    .bind(&ambiguous_user.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    assert_eq!(visible, 1, "tenant may see only its own scoped login event");
+    tx.commit().await?;
+    sqlx::query(
+        "UPDATE organization_memberships SET status = 'removed'
+        WHERE organization_id = $1 AND principal_id = $2",
+    )
+    .bind(&organization_a.id)
+    .bind(&ambiguous_principal.id)
+    .execute(pool)
+    .await?;
+    let revoked_key = keylo::security_state_key::SecurityStateKey::lock(suffix, "revoked-login")
+        .map_err(|_| anyhow::anyhow!("invalid test security key"))?;
+    assert_eq!(
+        store
+            .recheck_account_login_typed(ambiguous_user, &revoked_key, 3, Some(&organization_a.id))
+            .await,
+        LoginRecheckDecision::Unavailable
+    );
+    assert_pool_scope_is_clear(fixture).await;
     Ok(())
 }

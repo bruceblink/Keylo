@@ -28,6 +28,41 @@ const TOTP_DISABLE: Operation = (
     "session",
     "",
 );
+const TOTP_RECOVERY_GET: Operation = (
+    "/account/totp/recovery-codes",
+    "get",
+    "getAccountTotpRecoveryCodes",
+    "session",
+    "",
+);
+const TOTP_NOTIFICATIONS: Operation = (
+    "/account/totp/notifications",
+    "get",
+    "getAccountTotpNotifications",
+    "session",
+    "",
+);
+const TOTP_RECOVERY_POST: Operation = (
+    "/account/totp/recovery-codes",
+    "post",
+    "regenerateAccountTotpRecoveryCodes",
+    "session",
+    "",
+);
+const TOTP_REBIND: Operation = (
+    "/account/totp/rebind",
+    "post",
+    "startAccountTotpRebind",
+    "preauth",
+    "",
+);
+const TOTP_REBIND_CONFIRM: Operation = (
+    "/account/totp/rebind/confirm",
+    "post",
+    "confirmAccountTotpRebind",
+    "preauth",
+    "",
+);
 const SESSION_ACTIVITY: Operation = (
     "/session/activity",
     "post",

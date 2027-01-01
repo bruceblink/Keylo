@@ -98,12 +98,7 @@ async fn principal_from_bearer(
     if let Ok(claims) = state.jwt_keys.decode_token(token) {
         if claims.token_type == "access" {
             if let Some(db) = &state.db {
-                if crate::db::is_token_blacklisted(db, token)
-                    .await
-                    .map_err(|_| AuthError::DatabaseError("Token validation failed".to_string()))?
-                {
-                    return Err(AuthError::InvalidToken);
-                }
+                authorization_token_state::validate(db, &claims, token).await?;
             }
 
             let principal = resolve_access_principal(state, &claims).await?;
@@ -174,6 +169,9 @@ async fn principal_from_bearer(
         machine_credential_key_id: None,
     })
 }
+
+#[path = "authorization_token_state.rs"]
+mod authorization_token_state;
 
 /// Authenticates a direct machine call only for the explicit authorization APIs.
 ///

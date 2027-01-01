@@ -560,22 +560,22 @@
     },
     {
       "source_path": "src/routes/mfa.rs",
-      "line_number": 33,
+      "line_number": 31,
       "declaration_text": ".route(\"/v1/user/mfa/totp/enroll\", post(start_totp_enrollment))"
     },
     {
       "source_path": "src/routes/mfa.rs",
-      "line_number": 34,
+      "line_number": 32,
       "declaration_text": ".route(\"/v1/user/mfa/totp/verify\", post(verify_totp_enrollment))"
     },
     {
       "source_path": "src/routes/mfa.rs",
-      "line_number": 35,
+      "line_number": 33,
       "declaration_text": ".route(\"/v1/user/mfa/totp/reset\", post(reset_totp_enrollment))"
     },
     {
       "source_path": "src/routes/mfa.rs",
-      "line_number": 36,
+      "line_number": 34,
       "declaration_text": ".route(\"/v1/user/mfa/verify\", post(verify_recent_mfa))"
     },
     {
@@ -690,13 +690,23 @@
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 1877,
+      "line_number": 1872,
       "declaration_text": ".route(\"/v1/auth/oauth/login/{provider}\", get(oauth_login))"
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 1878,
+      "line_number": 1873,
       "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 2181,
+      "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/oauth.rs",
+      "line_number": 2185,
+      "declaration_text": ".route(\"/api/oauth/accounts\", get(get_user_oauth_accounts_handler))"
     },
     {
       "source_path": "src/routes/oauth.rs",
@@ -705,17 +715,7 @@
     },
     {
       "source_path": "src/routes/oauth.rs",
-      "line_number": 2190,
-      "declaration_text": ".route(\"/api/oauth/accounts\", get(get_user_oauth_accounts_handler))"
-    },
-    {
-      "source_path": "src/routes/oauth.rs",
-      "line_number": 2191,
-      "declaration_text": ".route("
-    },
-    {
-      "source_path": "src/routes/oauth.rs",
-      "line_number": 2221,
+      "line_number": 2216,
       "declaration_text": ".route(\"/v1/auth/token\", post(crate::handlers::auth_token))"
     },
     {
@@ -1042,6 +1042,11 @@
       "source_path": "src/routes/private_acme.rs",
       "line_number": 45,
       "declaration_text": ".route("
+    },
+    {
+      "source_path": "src/routes/private_acme.rs",
+      "line_number": 52,
+      "declaration_text": "routes = routes.route("
     },
     {
       "source_path": "src/routes/private_acme_admin.rs",
@@ -1527,11 +1532,6 @@
       "source_path": "src/startup.rs",
       "line_number": 355,
       "declaration_text": ".route(\"/protected\", get(protected))"
-    },
-    {
-      "source_path": "src/routes/private_acme.rs",
-      "line_number": 52,
-      "declaration_text": "routes = routes.route("
     },
     {
       "source_path": "src/routes/private_ca_crl_publication.rs",

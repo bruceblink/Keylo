@@ -1,5 +1,6 @@
+#[path = "support/native_totp_login.rs"]
+mod native_totp;
 use axum_test::TestServer;
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use keylo::{config::Config, db, startup};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -33,7 +34,7 @@ async fn setup_fixture() -> ServiceBoundaryFixture {
         super_admin_username: Some(username.clone()),
         super_admin_email: Some(format!("{username}@example.test")),
         super_admin_password: Some(password.clone()),
-        mfa_secret_key: Some(Uuid::new_v4().simple().to_string()),
+        mfa_secret_key: Some(native_totp::key()),
         mfa_require_for_admins: true,
         ..Config::default()
     };
@@ -89,44 +90,6 @@ async fn machine_token(fixture: &ServiceBoundaryFixture) -> String {
         .to_owned()
 }
 
-fn token_jti(token: &str) -> String {
-    let payload = token.split('.').nth(1).expect("JWT payload segment");
-    let payload = URL_SAFE_NO_PAD
-        .decode(payload)
-        .expect("JWT payload must be base64url");
-    let payload: Value = serde_json::from_slice(&payload).expect("JWT payload must be JSON");
-    payload["jti"].as_str().expect("JWT jti claim").to_owned()
-}
-
-async fn enable_recent_mfa(fixture: &ServiceBoundaryFixture, token: &str) {
-    let user = db::get_user_by_username(&fixture.pool, &fixture.username)
-        .await
-        .expect("service client boundary lookup")
-        .expect("service client boundary user exists");
-    let totp = db::get_totp_credential(&fixture.pool, &user.id)
-        .await
-        .expect("service client boundary TOTP lookup");
-    if !totp.is_some_and(|credential| credential.enabled_at.is_some()) {
-        db::save_pending_totp_credential(&fixture.pool, &user.id, "service-client-boundary-seed")
-            .await
-            .expect("service client boundary TOTP enrollment");
-        assert!(db::enable_totp_credential(&fixture.pool, &user.id, 0)
-            .await
-            .expect("service client boundary TOTP enablement"));
-    }
-    sqlx::query(
-        "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
-         VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
-         ON CONFLICT (user_id, token_jti) DO UPDATE
-         SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
-    )
-    .bind(&user.id)
-    .bind(token_jti(token))
-    .execute(&fixture.pool)
-    .await
-    .expect("service client boundary recent MFA");
-}
-
 fn totp_code_at_step(seed: &str, step: u64) -> String {
     let secret = Secret::Encoded(seed.to_owned())
         .to_bytes()
@@ -180,7 +143,13 @@ async fn service_client_mutations_require_human_recent_factor_and_audit_actor() 
         "mfa_enrollment_required"
     );
 
-    enable_recent_mfa(&fixture, &human).await;
+    let (human, _) = native_totp::enroll_and_login(
+        &fixture.server,
+        &human,
+        &fixture.username,
+        &fixture.password,
+    )
+    .await;
     let created = fixture
         .server
         .post("/v1/admin/services")
@@ -289,7 +258,7 @@ async fn human_admin_can_enroll_and_verify_own_totp_without_changing_machine_aut
         .as_str()
         .expect("TOTP enrollment should return its one-time seed")
         .to_owned();
-    let enrollment_step = chrono::Utc::now().timestamp() as u64 / 30;
+    let enrollment_step = (chrono::Utc::now().timestamp() as u64 / 30).saturating_sub(1);
     let enrollment_verify = fixture
         .server
         .post("/v1/user/mfa/totp/verify")
@@ -305,11 +274,20 @@ async fn human_admin_can_enroll_and_verify_own_totp_without_changing_machine_aut
         .add_header("Authorization", format!("Bearer {human}"))
         .json(&service_payload)
         .await;
-    assert_eq!(missing_recent_proof.status_code(), 403);
-    assert_eq!(
-        missing_recent_proof.json::<Value>()["error"],
-        "mfa_required"
-    );
+    assert_eq!(missing_recent_proof.status_code(), 401);
+    let login = fixture
+        .server
+        .post("/v1/auth/token")
+        .json(
+            &json!({"client_id": fixture.username, "client_secret": fixture.password,
+            "totp_code": totp_code_at_step(&seed, enrollment_step + 1)}),
+        )
+        .await;
+    login.assert_status_ok();
+    let human = login.json::<Value>()["access_token"]
+        .as_str()
+        .expect("TOTP login token")
+        .to_owned();
 
     let machine_write = fixture
         .server
@@ -319,15 +297,20 @@ async fn human_admin_can_enroll_and_verify_own_totp_without_changing_machine_aut
         .await;
     assert_eq!(machine_write.status_code(), 403);
 
-    let current_step = chrono::Utc::now().timestamp() as u64 / 30;
-    let proof_step = current_step.max(enrollment_step + 1);
     let recent_verification = fixture
         .server
         .post("/v1/user/mfa/verify")
         .add_header("Authorization", format!("Bearer {human}"))
-        .json(&json!({ "totp_code": totp_code_at_step(&seed, proof_step) }))
+        .json(&json!({ "recovery_code": enrollment_verify.json::<Value>()["data"]["recovery_codes"][0] }))
         .await;
-    recent_verification.assert_status_ok();
+    assert_eq!(recent_verification.status_code(), 400);
+    let valid = fixture
+        .server
+        .post("/v1/user/mfa/verify")
+        .add_header("Authorization", format!("Bearer {human}"))
+        .json(&json!({"totp_code": totp_code_at_step(&seed, enrollment_step + 2)}))
+        .await;
+    valid.assert_status_ok();
 
     let created = fixture
         .server

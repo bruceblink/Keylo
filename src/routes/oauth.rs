@@ -896,34 +896,29 @@ async fn complete_oauth_login(
         .map(|user| user.password_change_required)
         .ok_or_else(|| oauth_err(StatusCode::UNAUTHORIZED, "User is not active"))?;
     let token_expires_in = 3600; // 1小时
-    let now = chrono::Utc::now().timestamp();
-    let access_claims = crate::models::Claims {
-        sub: user_id.clone(),
-        uid: Some(user_id.clone()),
-        principal_id: principal.as_ref().map(|value| value.id.clone()),
-        principal_type: Some("user".to_string()),
-        organization_id: None,
-        tenant_id: None,
-        customer_support_grant_id: None,
-        password_change_required,
-        iss: state.config.jwt_issuer.clone(),
-        aud: crate::models::KEYLO_API_AUDIENCE.to_string(),
-        scope: vec!["read".into(), "write".into()],
-        role: vec!["user".into()],
-        iat: now,
-        exp: now + token_expires_in,
-        jti: uuid::Uuid::new_v4().to_string(),
-        token_type: "access".to_string(),
-    };
-
-    let token = state.jwt_keys.sign_token(&access_claims).map_err(|e| {
-        (
+    let token = crate::handlers::native_totp_login::external_user_token(
+        &state,
+        db,
+        crate::handlers::native_totp_login::ExternalToken {
+            user_id: &user_id,
+            subject: user_id.clone(),
+            principal_id: principal.as_ref().map(|value| value.id.clone()),
+            password_change_required,
+            scope: vec!["read".into(), "write".into()],
+            role: vec!["user".into()],
+            lifetime: token_expires_in,
+        },
+    )
+    .await
+    .map_err(|error| match error {
+        crate::errors::AuthError::MfaRequired => oauth_err(
+            StatusCode::FORBIDDEN,
+            "请通过 Keylo Console 完成 TOTP 验证。",
+        ),
+        _ => oauth_err(
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({
-                "success": false,
-                "error": format!("Failed to generate token: {}", e)
-            })),
-        )
+            "Failed to issue access token",
+        ),
     })?;
 
     // 获取用户的关联提供商列表

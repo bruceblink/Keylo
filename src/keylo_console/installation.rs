@@ -23,6 +23,8 @@ const ADMIN_ROLE: &str = "keylo-console-org-admin";
 pub struct InstallationResult {
     pub organization_id: Option<String>,
     pub administrator_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery_codes: Option<Vec<String>>,
 }
 
 /// Apply the same new-account policy to installation and invitation acceptance.
@@ -45,6 +47,7 @@ pub enum InstallError {
     Forbidden,
     Unavailable,
     Invalid(&'static str),
+    ClientUpgradeRequired,
 }
 
 /// Existing users or an old completed setup also close the new installation route.
@@ -76,6 +79,9 @@ pub async fn install(
     request
         .validate_for(config)
         .map_err(InstallError::Invalid)?;
+    if request.totp.is_some() && request.recovery_codes != Some(true) {
+        return Err(InstallError::ClientUpgradeRequired);
+    }
     if is_installed(pool).await.map_err(|error| {
         log_database_failure(request_id, "preflight", &error);
         InstallError::Unavailable
@@ -91,6 +97,15 @@ pub async fn install(
         return Err(InstallError::Forbidden);
     }
     let enrollment = platform::prepare_totp(config, request.totp.as_ref())?;
+    let recovery = if enrollment.is_some() {
+        Some(
+            db::mfa::prepare_recovery_set()
+                .await
+                .map_err(|_| InstallError::Unavailable)?,
+        )
+    } else {
+        None
+    };
     let password = std::mem::take(&mut request.administrator.password);
     let password_hash =
         tokio::task::spawn_blocking(move || bcrypt::hash(password, bcrypt::DEFAULT_COST))
@@ -101,12 +116,16 @@ pub async fn install(
         pool,
         &request,
         enrollment.as_ref(),
+        recovery.as_ref(),
         &password_hash,
         request_id,
     )
     .await;
     match result {
-        Ok(result) => Ok(result),
+        Ok(mut result) => {
+            result.recovery_codes = recovery.map(|set| set.codes);
+            Ok(result)
+        }
         Err(TransactionError::AlreadyInstalled) => Err(InstallError::AlreadyInstalled),
         Err(TransactionError::Database { stage, error }) => {
             log_database_failure(request_id, stage, &error);
@@ -167,6 +186,7 @@ async fn install_transaction(
     pool: &PgPool,
     request: &InstallationRequest,
     enrollment: Option<&platform::PreparedTotp>,
+    recovery: Option<&db::mfa::RecoverySet>,
     password_hash: &str,
     request_id: &str,
 ) -> Result<InstallationResult, TransactionError> {
@@ -199,6 +219,8 @@ async fn install_transaction(
     }
     if let Some(enrollment) = enrollment {
         platform::save_totp(&mut tx, &user_id, enrollment).await?;
+        let recovery = recovery.ok_or_else(|| anyhow::anyhow!("missing recovery set"))?;
+        db::mfa::replace_recovery_set(&mut tx, &user_id, recovery).await?;
     }
     let organization_id = if let Some(name) = request.organization_name.as_deref() {
         let organization_id = Uuid::new_v4().to_string();
@@ -235,6 +257,7 @@ async fn install_transaction(
     Ok(InstallationResult {
         organization_id,
         administrator_id: user_id,
+        recovery_codes: None,
     })
 }
 

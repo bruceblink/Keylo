@@ -39,6 +39,8 @@ pub struct AuthPayload {
     /// Optional signed-session scope requested by a human password login.
     /// The server revalidates it against live membership and never trusts it as authority by itself.
     pub organization_id: Option<String>,
+    /// 已启用 TOTP 的本地用户登录必须提供当前验证码。
+    pub totp_code: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

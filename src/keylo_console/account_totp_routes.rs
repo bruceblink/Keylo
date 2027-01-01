@@ -25,6 +25,7 @@ pub(super) struct PasswordRequest {
 pub(super) struct VerifyRequest {
     enrollment_id: String,
     code: String,
+    recovery_codes: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -39,7 +40,7 @@ struct Enabled {
     enabled: bool,
 }
 
-type BrowserResult<T> = Result<T, Box<Response>>;
+pub(super) type BrowserResult<T> = Result<T, Box<Response>>;
 
 fn token(
     state: &AppState,
@@ -62,7 +63,7 @@ fn token(
     Ok(token.to_owned())
 }
 
-fn respond<T: Serialize>(
+pub(super) fn respond<T: Serialize>(
     result: anyhow::Result<totp::Outcome<T>>,
     state: &AppState,
     id: &RequestId,
@@ -97,6 +98,12 @@ fn respond<T: Serialize>(
         ),
         Ok(Outcome::InvalidCode) => invalid_credentials(id),
         Ok(Outcome::Locked) => routes::rate_limited(id, state),
+        Ok(Outcome::Expired) => routes::error(
+            id,
+            StatusCode::GONE,
+            "enrollment_expired",
+            "登记已过期，请重新开始。",
+        ),
         Err(_) => routes::unavailable(id),
     }
 }
@@ -110,7 +117,7 @@ fn invalid_credentials(id: &RequestId) -> Response {
     )
 }
 
-async fn prepare(
+pub(super) async fn prepare(
     state: &AppState,
     id: &RequestId,
     headers: &HeaderMap,
@@ -151,7 +158,7 @@ fn lock_error(state: &AppState, id: &RequestId, error: LoginLockoutError) -> Res
 }
 
 /// 密码计算在事务外执行，写事务会重新核对账号版本和密码摘要。
-async fn password(
+pub(super) async fn password(
     state: &AppState,
     id: &RequestId,
     snapshot: &totp::Snapshot,
@@ -297,6 +304,14 @@ pub(super) async fn verify(
     let Ok(Json(input)) = payload else {
         return routes::invalid(&id, None);
     };
+    if input.recovery_codes != Some(true) {
+        return routes::error(
+            &id,
+            StatusCode::CONFLICT,
+            "client_upgrade_required",
+            "请升级客户端后再启用 TOTP。",
+        );
+    }
     if !totp::valid_code(&input.code) || !totp::valid_enrollment_id(&input.enrollment_id) {
         return routes::invalid(&id, None);
     }
@@ -319,7 +334,42 @@ pub(super) async fn verify(
         &id.0,
     )
     .await;
-    finish_verification(&state, &id, &snapshot, result, true).await
+    match result {
+        Ok(totp::Outcome::Applied(recovery_codes)) => {
+            #[derive(Serialize)]
+            struct Verified {
+                enabled: bool,
+                recovery_codes: Vec<String>,
+            }
+            respond(
+                Ok(totp::Outcome::Applied(Verified {
+                    enabled: true,
+                    recovery_codes,
+                })),
+                &state,
+                &id,
+                true,
+            )
+        }
+        other => {
+            finish_verification(
+                &state,
+                &id,
+                &snapshot,
+                other.map(|outcome| match outcome {
+                    totp::Outcome::InvalidSession => totp::Outcome::InvalidSession,
+                    totp::Outcome::Forbidden => totp::Outcome::Forbidden,
+                    totp::Outcome::Conflict => totp::Outcome::Conflict,
+                    totp::Outcome::InvalidCode => totp::Outcome::InvalidCode,
+                    totp::Outcome::Locked => totp::Outcome::Locked,
+                    totp::Outcome::Expired => totp::Outcome::Expired,
+                    totp::Outcome::Applied(_) => unreachable!(),
+                }),
+                true,
+            )
+            .await
+        }
+    }
 }
 
 pub(super) async fn disable(
@@ -373,7 +423,7 @@ pub(super) async fn disable(
     finish_verification(&state, &id, &snapshot, result, false).await
 }
 
-async fn otp_allowed(
+pub(super) async fn otp_allowed(
     state: &AppState,
     id: &RequestId,
     snapshot: &totp::Snapshot,
@@ -430,6 +480,7 @@ async fn finish_verification(
                 totp::Outcome::Conflict => totp::Outcome::Conflict,
                 totp::Outcome::InvalidCode => totp::Outcome::InvalidCode,
                 totp::Outcome::Locked => totp::Outcome::Locked,
+                totp::Outcome::Expired => totp::Outcome::Expired,
             }),
             state,
             id,

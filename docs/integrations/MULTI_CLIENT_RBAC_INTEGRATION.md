@@ -77,6 +77,8 @@
 
 - `POST /v1/admin/token`：返回 `access_token + refresh_token`
 - 调用 `POST /v1/auth/token` 返回 `access_token + refresh_token`。
+- 已启用 TOTP 的本地账号须同时提交六位 `totp_code`。缺失或无效返回
+  `403 mfa_required`，客户端应提示用户输入新的验证码。
 
 每次 `POST /v1/auth/refresh` 会原子消费旧 `refresh_token`，调用方必须保存响应中的新
 `refresh_token`，旧值不可重复或并发复用。

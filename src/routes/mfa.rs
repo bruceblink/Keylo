@@ -11,9 +11,7 @@ use std::net::SocketAddr;
 
 use crate::{
     db::{
-        consume_recovery_code_and_record_recent_verification,
-        consume_totp_step_and_record_recent_verification, create_audit_log, delete_totp_credential,
-        enable_totp_credential_with_recovery_codes, get_totp_credential,
+        create_audit_log, enable_totp_credential_with_recovery_codes, get_totp_credential,
         has_recent_mfa_verification, save_pending_totp_credential_with_version,
     },
     handlers::{extract_client_ip, PeerAddr},
@@ -149,8 +147,8 @@ async fn verify_recent_mfa(
     let user_id = require_user_id(&claims)?;
     let has_totp = request.totp_code.is_some();
     let has_recovery = request.recovery_code.is_some();
-    if has_totp == has_recovery {
-        return Err(bad_request_response("Provide exactly one MFA factor"));
+    if !has_totp || has_recovery {
+        return Err(bad_request_response("A current TOTP code is required"));
     }
     enforce_mfa_verification_rate_limit(&state, &user_id, &headers, peer_addr).await?;
     let credential = match get_totp_credential(db, &user_id).await {
@@ -178,9 +176,10 @@ async fn verify_recent_mfa(
         };
         (
             "totp",
-            consume_totp_step_and_record_recent_verification(
+            crate::db::mfa::consume_login_totp(
                 db,
                 &user_id,
+                &credential.encrypted_seed,
                 step,
                 &claims.jti,
                 verified_until,
@@ -188,17 +187,7 @@ async fn verify_recent_mfa(
             .await,
         )
     } else {
-        (
-            "recovery_code",
-            consume_recovery_code_and_record_recent_verification(
-                db,
-                &user_id,
-                request.recovery_code.as_deref().unwrap_or_default(),
-                &claims.jti,
-                verified_until,
-            )
-            .await,
-        )
+        return Err(bad_request_response("A current TOTP code is required"));
     };
     match accepted {
         Ok(true) => {}
@@ -222,29 +211,12 @@ async fn verify_recent_mfa(
     })))
 }
 
-/// Reset enabled TOTP only after a proof from the same access token was recently verified.
-async fn reset_totp_enrollment(claims: Claims, State(state): State<AppState>) -> ApiResponse {
-    let db = require_db(&state)?;
-    let user_id = require_user_id(&claims)?;
-    require_recent_mfa_for_enabled_user(&state, &user_id, &claims.jti).await?;
-    match delete_totp_credential(db, &user_id).await {
-        Ok(true) => {}
-        Ok(false) => return Err(not_found_response("TOTP is not enabled")),
-        Err(error) => return Err(internal_error_response("Failed to reset TOTP", &error)),
-    }
-    if let Err(error) = create_audit_log(
-        db,
-        "mfa.totp.reset",
-        Some(&claims.sub),
-        Some(&format!("user_id={user_id}")),
-    )
-    .await
-    {
-        tracing::warn!(error = %error, "Failed to write TOTP reset audit log");
-    }
-
-    Ok(Json(
-        json!({ "success": true, "data": { "enabled": false } }),
+/// 旧接口不能删除已绑定因子。换绑必须通过密码和当前因子或离线恢复码。
+async fn reset_totp_enrollment(claims: Claims) -> ApiResponse {
+    require_user_id(&claims)?;
+    Err((
+        StatusCode::FORBIDDEN,
+        Json(json!({ "success": false, "error": "Use the protected TOTP rebind flow" })),
     ))
 }
 
@@ -440,6 +412,7 @@ mod tests {
 
     fn claims(uid: Option<&str>, principal_type: Option<&str>) -> Claims {
         Claims {
+            credential_version: None,
             sub: "user:alice".to_string(),
             uid: uid.map(str::to_string),
             principal_id: Some("principal-1".to_string()),
@@ -472,6 +445,7 @@ mod tests {
     #[test]
     fn sensitive_actions_require_mfa_for_user_claims_only() {
         let user = Claims {
+            credential_version: None,
             sub: "user:alice".to_string(),
             uid: Some("user-1".to_string()),
             principal_id: Some("principal-1".to_string()),
@@ -490,6 +464,7 @@ mod tests {
             token_type: "access".to_string(),
         };
         let client = Claims {
+            credential_version: None,
             sub: "client:automation".to_string(),
             uid: None,
             principal_id: Some("principal-2".to_string()),

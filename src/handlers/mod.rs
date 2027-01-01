@@ -8,6 +8,7 @@ pub mod file;
 pub mod identity;
 pub mod machine_oauth;
 pub mod monitoring;
+pub(crate) mod native_totp_login;
 pub mod notice;
 pub mod oidc;
 pub mod passkey;

@@ -88,6 +88,7 @@ fn access_claims(
 ) -> Claims {
     let now = Utc::now().timestamp();
     Claims {
+        credential_version: None,
         sub: format!("user:{username}"),
         uid: Some(user_id.to_owned()),
         principal_id: Some(principal_id.to_owned()),

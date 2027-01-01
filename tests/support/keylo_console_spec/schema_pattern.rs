@@ -21,6 +21,16 @@ pub(super) fn matches_pattern(pattern: &str, value: &Value) -> bool {
                 && text.bytes().all(|byte| byte.is_ascii_digit())
         }
         "^[0-9]{6}$" => text.len() == 6 && text.bytes().all(|byte| byte.is_ascii_digit()),
+        "^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}$" => {
+            let groups: Vec<_> = text.split('-').collect();
+            groups.len() == 4
+                && groups.iter().all(|group| {
+                    group.len() == 8
+                        && group
+                            .bytes()
+                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                })
+        }
         "^[A-Za-z0-9_-]{43}$" => {
             text.len() == 43
                 && text

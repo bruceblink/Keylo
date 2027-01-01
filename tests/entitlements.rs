@@ -202,8 +202,7 @@ async fn entitlements_enforce_lifecycle_tenant_boundaries_and_rls() -> Result<()
         let owner_a_token = login_user(server, &owner_a.username, &organization_a).await?;
         let member_a_token = login_user(server, &member_a.username, &organization_a).await?;
         let owner_b_token = login_user(server, &owner_b.username, &organization_b).await?;
-        let platform_token = &admin.token;
-        admin.prepare_write("/v1/admin/entitlements").await?;
+        let platform_token = admin.prepare_write("/v1/admin/entitlements").await?;
 
         assert_eq!(
             server.get("/v1/admin/entitlements").await.status_code(),

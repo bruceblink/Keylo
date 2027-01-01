@@ -21,7 +21,8 @@ use uuid::Uuid;
 
 const V302_LAST: i64 = 20261230190000;
 const V303_LAST: i64 = 20270101030000;
-const CURRENT_LAST: i64 = 20270101110000;
+const V304_LAST: i64 = 20270101110000;
+const CURRENT_LAST: i64 = 20270101120000;
 const USER: &str = "upgrade-prefix-admin";
 const PRINCIPAL: &str = "upgrade-prefix-principal";
 
@@ -55,12 +56,21 @@ async fn seed_installation(
     .bind(USER)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
-        "INSERT INTO user_roles (user_id, role_id) VALUES ($1, 'keylo-console-platform-admin')",
-    )
-    .bind(USER)
-    .execute(&mut *tx)
-    .await?;
+    let legacy_roles: bool =
+        sqlx::query_scalar("SELECT to_regclass('public.user_roles') IS NOT NULL")
+            .fetch_one(&mut *tx)
+            .await?;
+    if legacy_roles {
+        sqlx::query(
+            "INSERT INTO user_roles (user_id, role_id) VALUES ($1, 'keylo-console-platform-admin')",
+        )
+        .bind(USER)
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        sqlx::query("INSERT INTO principal_roles (principal_id, role_id) VALUES ($1, 'keylo-console-platform-admin')")
+            .bind(PRINCIPAL).execute(&mut *tx).await?;
+    }
     sqlx::query("INSERT INTO mfa_totp_credentials (user_id, encrypted_seed, enabled_at) VALUES ($1, $2, NOW())")
         .bind(USER).bind(encrypted).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO audit_logs (id, event_type, actor, detail)
@@ -90,7 +100,7 @@ async fn snapshot(pool: &PgPool) -> Result<Value> {
     let mut tx = pool.begin().await?;
     db::set_global_scope(&mut tx).await?;
     let snapshot = sqlx::query_scalar("SELECT jsonb_build_object(
-        'user', (SELECT to_jsonb(u) FROM users u WHERE u.id = $1),
+        'user', (SELECT to_jsonb(u) - 'credential_version' FROM users u WHERE u.id = $1),
         'principal', (SELECT to_jsonb(p) FROM principals p WHERE p.id = $2),
         'totp', (SELECT to_jsonb(t) FROM mfa_totp_credentials t WHERE t.user_id = $1),
         'audit', (SELECT to_jsonb(a) FROM audit_logs a WHERE a.id = 'upgrade-prefix-install-audit'),
@@ -177,7 +187,7 @@ async fn exercise(last: i64, count: usize, grants_exist: bool) -> Result<()> {
                 to_regclass('public.user_roles') IS NULL AND to_regclass('public.sessions') IS NULL
                 AND to_regclass('public.refresh_tokens') IS NULL")
             .bind(USER).bind(PRINCIPAL).bind(CURRENT_LAST).fetch_one(&pool).await?;
-        ensure!((migrations, grants, roles, retired) == (165, 4, 1, true), "upgrade ledger or role grants mismatch");
+        ensure!((migrations, grants, roles, retired) == (166, 4, 1, true), "upgrade ledger or role grants mismatch");
         check_login(&pool, &password, &seed, &key).await
     }.await;
     pool.close().await;
@@ -195,6 +205,14 @@ async fn installed_v302_and_v303_upgrade_to_current() -> Result<()> {
     exercise(V303_LAST, 157, true)
         .await
         .context("v3.0.3 upgrade")
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test server in TEST_DATABASE_URL"]
+async fn installed_v304_upgrade_to_current() -> Result<()> {
+    exercise(V304_LAST, 165, true)
+        .await
+        .context("v3.0.4 upgrade")
 }
 
 /// 历史补授必须尊重撤权审计及安装者身份的唯一性。

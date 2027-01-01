@@ -1,5 +1,6 @@
 use axum_test::TestServer;
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+#[path = "support/native_totp_login.rs"]
+mod native_totp;
 use keylo::{config::Config, db, startup};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -33,6 +34,7 @@ async fn setup_fixture() -> AuthAdminBoundaryFixture {
         super_admin_email: Some(format!("{username}@example.test")),
         super_admin_password: Some(password.clone()),
         mfa_require_for_admins: true,
+        mfa_secret_key: Some(native_totp::key()),
         ..Config::default()
     };
     let app = startup::init_app_router_with_db_and_admin(
@@ -87,44 +89,6 @@ async fn machine_token(fixture: &AuthAdminBoundaryFixture) -> String {
         .to_owned()
 }
 
-fn token_jti(token: &str) -> String {
-    let payload = token.split('.').nth(1).expect("JWT payload segment");
-    let payload = URL_SAFE_NO_PAD
-        .decode(payload)
-        .expect("JWT payload must be base64url");
-    let payload: Value = serde_json::from_slice(&payload).expect("JWT payload must be JSON");
-    payload["jti"].as_str().expect("JWT jti claim").to_owned()
-}
-
-async fn enable_recent_mfa(fixture: &AuthAdminBoundaryFixture, token: &str) {
-    let user = db::get_user_by_username(&fixture.pool, &fixture.username)
-        .await
-        .expect("auth admin boundary user lookup")
-        .expect("auth admin boundary user exists");
-    let totp = db::get_totp_credential(&fixture.pool, &user.id)
-        .await
-        .expect("auth admin boundary TOTP lookup");
-    if !totp.is_some_and(|credential| credential.enabled_at.is_some()) {
-        db::save_pending_totp_credential(&fixture.pool, &user.id, "auth-admin-boundary-seed")
-            .await
-            .expect("auth admin boundary TOTP enrollment");
-        assert!(db::enable_totp_credential(&fixture.pool, &user.id, 0)
-            .await
-            .expect("auth admin boundary TOTP enablement"));
-    }
-    sqlx::query(
-        "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
-         VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
-         ON CONFLICT (user_id, token_jti) DO UPDATE
-         SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
-    )
-    .bind(&user.id)
-    .bind(token_jti(token))
-    .execute(&fixture.pool)
-    .await
-    .expect("auth admin boundary recent MFA");
-}
-
 #[tokio::test]
 async fn auth_admin_mutations_require_human_recent_factor_and_audit_actor() {
     let fixture = setup_fixture().await;
@@ -162,7 +126,13 @@ async fn auth_admin_mutations_require_human_recent_factor_and_audit_actor() {
         "mfa_enrollment_required"
     );
 
-    enable_recent_mfa(&fixture, &human).await;
+    let (human, _) = native_totp::enroll_and_login(
+        &fixture.server,
+        &human,
+        &fixture.username,
+        &fixture.password,
+    )
+    .await;
     let created = fixture
         .server
         .post("/v1/admin/clients")
@@ -231,6 +201,10 @@ async fn auth_admin_mutations_require_human_recent_factor_and_audit_actor() {
         .await;
     cleanup.assert_status_ok();
 
+    assert_admin_audit_actors(&fixture).await;
+}
+
+async fn assert_admin_audit_actors(fixture: &AuthAdminBoundaryFixture) {
     let actor = format!("user:{}", fixture.username);
     let logs = db::get_recent_audit_logs(&fixture.pool, 100)
         .await

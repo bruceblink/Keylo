@@ -1,8 +1,8 @@
 //! Product API routes. Browser credentials and request bodies are never logged.
 
 use super::{
-    account_totp_routes, announcement_routes, application_oidc_routes, application_routes,
-    application_write_routes, approval_routes,
+    account_totp_recovery_routes, account_totp_routes, announcement_routes,
+    application_oidc_routes, application_routes, application_write_routes, approval_routes,
     approval_store::ApprovalKind,
     approval_workflow_routes, browser, dashboard, dashboard_health, dashboard_insights,
     department_routes, dictionary_delete_routes, dictionary_job_health,
@@ -60,6 +60,17 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
         BrowserBoundary::AccountTotpEnroll => on(filter, account_totp_routes::enroll),
         BrowserBoundary::AccountTotpVerify => on(filter, account_totp_routes::verify),
         BrowserBoundary::AccountTotpDisable => on(filter, account_totp_routes::disable),
+        BrowserBoundary::AccountTotpRecoveryGet => on(filter, account_totp_recovery_routes::get),
+        BrowserBoundary::RegenerateAccountTotpRecoveryCodes => {
+            on(filter, account_totp_recovery_routes::regenerate)
+        }
+        BrowserBoundary::StartAccountTotpRebind => on(filter, account_totp_recovery_routes::start),
+        BrowserBoundary::ConfirmAccountTotpRebind => {
+            on(filter, account_totp_recovery_routes::confirm)
+        }
+        BrowserBoundary::AccountTotpNotifications => {
+            on(filter, account_totp_recovery_routes::notifications)
+        }
         BrowserBoundary::Login => on(filter, session_routes::login),
         BrowserBoundary::Logout => on(filter, session_routes::logout),
         BrowserBoundary::LoginVerification => on(filter, session_routes::verify_login),
@@ -449,6 +460,12 @@ async fn install(
         ),
         Err(installation::InstallError::Forbidden) => forbidden(&id),
         Err(installation::InstallError::Invalid(field)) => invalid(&id, Some(field)),
+        Err(installation::InstallError::ClientUpgradeRequired) => error(
+            &id,
+            StatusCode::CONFLICT,
+            "client_upgrade_required",
+            "请升级客户端后再启用 TOTP。",
+        ),
         Err(installation::InstallError::Unavailable) => unavailable(&id),
     }
 }

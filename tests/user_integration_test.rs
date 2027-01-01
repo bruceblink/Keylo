@@ -746,21 +746,7 @@ wwIDAQAB
         pool.close().await;
     }
 
-    /// Generate the code expected by the enrollment endpoint using the same fixed RFC 6238 profile.
-    fn current_totp_code(seed: &str) -> String {
-        let secret = Secret::Encoded(seed.to_string()).to_bytes().unwrap();
-        let totp = TOTP::new(
-            Algorithm::SHA1,
-            6,
-            0,
-            30,
-            secret,
-            Some("Keylo".to_string()),
-            "verification".to_string(),
-        )
-        .unwrap();
-        totp.generate(chrono::Utc::now().timestamp() as u64)
-    }
+    include!("support/user_totp_login.rs");
 
     async fn setup_test_server() -> TestServer {
         let config = test_config();
@@ -815,31 +801,6 @@ wwIDAQAB
             .expect("User login must return an access token")
             .to_string();
         (username, token)
-    }
-
-    async fn enroll_totp_and_return_recovery_code(
-        server: &TestServer,
-        access_token: &str,
-    ) -> String {
-        let enrollment = server
-            .post("/v1/user/mfa/totp/enroll")
-            .add_header("Authorization", format!("Bearer {access_token}"))
-            .await;
-        assert_eq!(enrollment.status_code(), 200);
-        let enrollment_data: serde_json::Value = enrollment.json::<serde_json::Value>();
-        let seed = enrollment_data["data"]["manual_entry_key"]
-            .as_str()
-            .expect("Enrollment must return the synthetic TOTP seed");
-        let confirmation = server
-            .post("/v1/user/mfa/totp/verify")
-            .add_header("Authorization", format!("Bearer {access_token}"))
-            .json(&json!({"code": current_totp_code(seed)}))
-            .await;
-        assert_eq!(confirmation.status_code(), 200);
-        confirmation.json::<serde_json::Value>()["data"]["recovery_codes"][0]
-            .as_str()
-            .expect("Enrollment must return one synthetic recovery code")
-            .to_string()
     }
 
     #[tokio::test]
@@ -1315,94 +1276,76 @@ wwIDAQAB
         let blocked_change = server
             .post("/v1/user/change-password")
             .add_header("Authorization", format!("Bearer {access_token}"))
+            .json(&json!({"current_password":"OldPassword123!","new_password":"NewPassword123!"}))
+            .await;
+        assert_eq!(blocked_change.status_code(), 401);
+
+        let password_only = server
+            .post("/v1/auth/token")
+            .json(&json!({"client_id":username,"client_secret":"OldPassword123!"}))
+            .await;
+        assert_eq!(password_only.status_code(), 403);
+        assert_eq!(
+            password_only.json::<serde_json::Value>()["error"],
+            "mfa_required"
+        );
+        let login = server
+            .post("/v1/auth/token")
             .json(&json!({
-                "current_password": "OldPassword123!",
-                "new_password": "NewPassword123!"
+                "client_id":username,"client_secret":"OldPassword123!",
+                "totp_code":totp_code_at_offset(&seed, 30)
             }))
             .await;
-        assert_eq!(blocked_change.status_code(), 403);
-        let blocked_data: serde_json::Value = blocked_change.json::<serde_json::Value>();
-        assert_eq!(blocked_data["mfa_required"], true);
+        assert_eq!(login.status_code(), 200);
+        let token = login.json::<serde_json::Value>()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
 
-        let recent_mfa = server
+        let recovery_attempt = server
             .post("/v1/user/mfa/verify")
-            .add_header("Authorization", format!("Bearer {access_token}"))
-            .json(&json!({"recovery_code": recovery_code}))
+            .add_header("Authorization", format!("Bearer {token}"))
+            .json(&json!({"recovery_code":recovery_code}))
             .await;
-        assert_eq!(recent_mfa.status_code(), 200);
-        let recent_data: serde_json::Value = recent_mfa.json::<serde_json::Value>();
-        assert_eq!(recent_data["data"]["method"], "recovery_code");
-
-        let replay = server
-            .post("/v1/user/mfa/verify")
-            .add_header("Authorization", format!("Bearer {access_token}"))
-            .json(&json!({"recovery_code": recovery_code}))
-            .await;
-        assert_eq!(replay.status_code(), 400);
-
-        let changed = server
-            .post("/v1/user/change-password")
-            .add_header("Authorization", format!("Bearer {access_token}"))
-            .json(&json!({
-                "current_password": "OldPassword123!",
-                "new_password": "NewPassword123!"
-            }))
-            .await;
-        assert_eq!(changed.status_code(), 200);
-
+        assert_eq!(recovery_attempt.status_code(), 400);
         let reset = server
             .post("/v1/user/mfa/totp/reset")
-            .add_header("Authorization", format!("Bearer {access_token}"))
+            .add_header("Authorization", format!("Bearer {token}"))
             .await;
-        assert_eq!(reset.status_code(), 200);
-        let reset_data: serde_json::Value = reset.json::<serde_json::Value>();
-        assert_eq!(reset_data["data"]["enabled"], false);
-
-        let reset_again = server
-            .post("/v1/user/mfa/totp/reset")
-            .add_header("Authorization", format!("Bearer {access_token}"))
+        assert_eq!(reset.status_code(), 403);
+        let changed = server
+            .post("/v1/user/change-password")
+            .add_header("Authorization", format!("Bearer {token}"))
+            .json(&json!({"current_password":"OldPassword123!","new_password":"NewPassword123!"}))
             .await;
-        assert_eq!(reset_again.status_code(), 404);
+        assert_eq!(changed.status_code(), 200);
     }
 
     #[tokio::test]
     async fn test_mfa_account_quota_is_shared_across_factor_routes_and_access_tokens() {
         let mut config = test_config();
-        config.auth_rate_limit_max_requests = 3;
+        config.auth_rate_limit_max_requests = 4;
         config.auth_global_rate_limit_max_requests = 100;
         config.auth_rate_limit_window_seconds = 60;
         let namespace = config.security_state_namespace.clone();
         let server = setup_mfa_rate_limit_server(config).await;
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let (username, first_token) = register_and_login_user(&server, &suffix).await;
-        let recovery_code = enroll_totp_and_return_recovery_code(&server, &first_token).await;
+        let seed = enroll_totp_and_return_seed(&server, &first_token).await;
+        let first_token = login_with_totp(&server, &username, &seed, 0).await;
+        let second_token = login_with_totp(&server, &username, &seed, 30).await;
 
-        for _ in 0..2 {
-            let invalid = server
-                .post("/v1/user/mfa/verify")
-                .add_header("Authorization", format!("Bearer {first_token}"))
-                .json(&json!({"totp_code": "abcdef"}))
-                .await;
-            assert_eq!(invalid.status_code(), 400);
-        }
-
-        let second_login = server
-            .post("/v1/auth/token")
-            .json(&json!({
-                "client_id": username,
-                "client_secret": "MfaRateProtection#123",
-            }))
+        let invalid = server
+            .post("/v1/user/mfa/verify")
+            .add_header("Authorization", format!("Bearer {first_token}"))
+            .json(&json!({"totp_code": "abcdef"}))
             .await;
-        assert_eq!(second_login.status_code(), 200);
-        let second_token = second_login.json::<serde_json::Value>()["access_token"]
-            .as_str()
-            .expect("Second login must return a fresh access token")
-            .to_string();
+        assert_eq!(invalid.status_code(), 400);
 
         let limited_valid_factor = server
             .post("/v1/user/mfa/verify")
             .add_header("Authorization", format!("Bearer {second_token}"))
-            .json(&json!({"recovery_code": recovery_code}))
+            .json(&json!({"totp_code": totp_code_at_offset(&seed, 30)}))
             .await;
         assert_eq!(limited_valid_factor.status_code(), 429);
         let limited_body: serde_json::Value = limited_valid_factor.json::<serde_json::Value>();
@@ -1420,19 +1363,21 @@ wwIDAQAB
     async fn test_mfa_source_quota_is_shared_between_accounts() {
         let mut config = test_config();
         config.auth_rate_limit_max_requests = 10;
-        config.auth_global_rate_limit_max_requests = 2;
+        config.auth_global_rate_limit_max_requests = 3;
         config.auth_rate_limit_window_seconds = 600;
         let server = setup_mfa_rate_limit_server(config).await;
         let suffix = uuid::Uuid::new_v4().simple().to_string();
-        let (_, first_token) = register_and_login_user(&server, &format!("{suffix}-one")).await;
-        let first_recovery = enroll_totp_and_return_recovery_code(&server, &first_token).await;
+        let (first_user, first_token) =
+            register_and_login_user(&server, &format!("{suffix}-one")).await;
+        let first_seed = enroll_totp_and_return_seed(&server, &first_token).await;
+        let first_token = login_with_totp(&server, &first_user, &first_seed, 0).await;
         let (_, second_token) = register_and_login_user(&server, &format!("{suffix}-two")).await;
-        let _second_recovery = enroll_totp_and_return_recovery_code(&server, &second_token).await;
+        let _second_seed = enroll_totp_and_return_seed(&server, &second_token).await;
 
         let limited = server
             .post("/v1/user/mfa/verify")
             .add_header("Authorization", format!("Bearer {first_token}"))
-            .json(&json!({"recovery_code": first_recovery}))
+            .json(&json!({"totp_code": totp_code_at_offset(&first_seed, 30)}))
             .await;
         assert_eq!(limited.status_code(), 429);
     }

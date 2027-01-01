@@ -1,6 +1,6 @@
 //! Passkey registration MFA acceptance through the real app router and PostgreSQL 17.
 //!
-//! A synthetic TOTP factor and token-bound recovery proofs exercise the
+//! A synthetic TOTP factor and token-bound verification exercise the
 //! registration boundary. Invalid WebAuthn credentials stay on the failure path.
 
 use anyhow::{ensure, Context};
@@ -10,7 +10,6 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use keylo::{config::Config, db, startup};
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use std::time::{SystemTime, UNIX_EPOCH};
 use totp_rs::{Algorithm as TotpAlgorithm, Secret, TOTP};
 use uuid::Uuid;
 
@@ -93,7 +92,7 @@ async fn human_token(
         .context("human access token must be returned")
 }
 
-fn totp_code(seed: &str) -> anyhow::Result<String> {
+fn totp_code(seed: &str, step: u64) -> anyhow::Result<String> {
     let secret = Secret::Encoded(seed.to_owned())
         .to_bytes()
         .context("TOTP seed must be valid Base32")?;
@@ -106,11 +105,37 @@ fn totp_code(seed: &str) -> anyhow::Result<String> {
         Some("Keylo".to_owned()),
         "verification".to_owned(),
     )?;
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .context("system clock must be after the Unix epoch")?
-        .as_secs();
-    Ok(totp.generate(now))
+    Ok(totp.generate(step * 30))
+}
+
+/// 每个登录令牌消费不同的验证码时间步。
+async fn human_token_with_totp(
+    server: &TestServer,
+    username: &str,
+    password: &str,
+    seed: &str,
+    last: &mut u64,
+) -> anyhow::Result<String> {
+    loop {
+        let current = chrono::Utc::now().timestamp() as u64 / 30;
+        let step = current.max(*last + 1);
+        if step > current + 1 {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            continue;
+        }
+        let response = server
+            .post("/v1/auth/token")
+            .json(&json!({
+                "client_id":username,"client_secret":password,"totp_code":totp_code(seed, step)?
+            }))
+            .await;
+        ensure!(response.status_code() == StatusCode::OK);
+        *last = step;
+        return response.json::<Value>()["access_token"]
+            .as_str()
+            .map(str::to_owned)
+            .context("missing TOTP login token");
+    }
 }
 
 fn invalid_registration_payload(challenge_id: &str) -> Value {
@@ -299,10 +324,11 @@ async fn exercise_totp_registration_checks(
     let seed = enrollment_body["data"]["manual_entry_key"]
         .as_str()
         .context("TOTP enrollment must return a synthetic seed")?;
+    let mut last_step = (chrono::Utc::now().timestamp() as u64 / 30).saturating_sub(1);
     let enabled = server
         .post("/v1/user/mfa/totp/verify")
         .add_header("Authorization", format!("Bearer {bootstrap_token}"))
-        .json(&json!({"code": totp_code(seed)?}))
+        .json(&json!({"code": totp_code(seed, last_step)?}))
         .await;
     ensure!(enabled.status_code() == StatusCode::OK);
     let enabled_body = enabled.json::<Value>();
@@ -313,32 +339,25 @@ async fn exercise_totp_registration_checks(
         .as_str()
         .context("first synthetic recovery code must exist")?
         .to_owned();
-    let verified_recovery_code = recovery_codes[1]
-        .as_str()
-        .context("second synthetic recovery code must exist")?
-        .to_owned();
-
-    let missing_token = human_token(server, username, password).await?;
+    let missing_token =
+        human_token_with_totp(server, username, password, seed, &mut last_step).await?;
+    expire_recent_verification(pool, user_id, &token_jti(&missing_token)?).await?;
     deny_registration_without_consuming(server, pool, user_id, &missing_token, &challenge_id)
         .await?;
 
-    let stale_token = human_token(server, username, password).await?;
+    let stale_token =
+        human_token_with_totp(server, username, password, seed, &mut last_step).await?;
     let stale_proof = server
         .post("/v1/user/mfa/verify")
         .add_header("Authorization", format!("Bearer {stale_token}"))
         .json(&json!({"recovery_code": stale_recovery_code}))
         .await;
-    ensure!(stale_proof.status_code() == StatusCode::OK);
+    ensure!(stale_proof.status_code() == StatusCode::BAD_REQUEST);
     expire_recent_verification(pool, user_id, &token_jti(&stale_token)?).await?;
     deny_registration_without_consuming(server, pool, user_id, &stale_token, &challenge_id).await?;
 
-    let verified_token = human_token(server, username, password).await?;
-    let current_proof = server
-        .post("/v1/user/mfa/verify")
-        .add_header("Authorization", format!("Bearer {verified_token}"))
-        .json(&json!({"recovery_code": verified_recovery_code}))
-        .await;
-    ensure!(current_proof.status_code() == StatusCode::OK);
+    let verified_token =
+        human_token_with_totp(server, username, password, seed, &mut last_step).await?;
     let current_options = server
         .post("/v1/user/passkeys/registration/options")
         .add_header("Authorization", format!("Bearer {verified_token}"))
@@ -348,7 +367,9 @@ async fn exercise_totp_registration_checks(
         .as_str()
         .context("recently verified Passkey options must return a challenge id")?
         .to_owned();
-    let different_token = human_token(server, username, password).await?;
+    let different_token =
+        human_token_with_totp(server, username, password, seed, &mut last_step).await?;
+    expire_recent_verification(pool, user_id, &token_jti(&different_token)?).await?;
     deny_registration_without_consuming(
         server,
         pool,
@@ -377,7 +398,14 @@ async fn exercise_passkey_only_registration_check(
         .post("/v1/user/mfa/totp/reset")
         .add_header("Authorization", format!("Bearer {verified_token}"))
         .await;
-    ensure!(reset.status_code() == StatusCode::OK);
+    ensure!(reset.status_code() == StatusCode::FORBIDDEN);
+    let mut tx = pool.begin().await?;
+    db::set_global_scope(&mut tx).await?;
+    sqlx::query("DELETE FROM mfa_totp_credentials WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     insert_synthetic_passkey(pool, user_id).await?;
     ensure!(db::has_enabled_passkey(pool, user_id).await?);
     let passkey_only_token = human_token(server, username, password).await?;

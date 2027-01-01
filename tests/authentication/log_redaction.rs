@@ -271,7 +271,12 @@ async fn enroll_and_verify(
         "verification".to_string(),
     )
     .unwrap();
-    let code = totp.generate(chrono::Utc::now().timestamp() as u64);
+    let seconds = chrono::Utc::now().timestamp().rem_euclid(30) as u64;
+    if seconds >= 25 {
+        tokio::time::sleep(std::time::Duration::from_secs(31 - seconds)).await;
+    }
+    let now = chrono::Utc::now().timestamp() as u64;
+    let code = totp.generate((now / 30 - 1) * 30);
     let confirmed = app
         .post_json(
             "/v1/user/mfa/totp/verify",
@@ -291,6 +296,25 @@ async fn enroll_and_verify(
     }
     assert!(confirmed.log.contains(r#""recovery_codes":"***""#));
 
+    let old = app
+        .post_json(
+            "/v1/user/mfa/verify",
+            Some(&token),
+            json!({"totp_code": code}),
+        )
+        .await;
+    assert_eq!(old.status, StatusCode::UNAUTHORIZED);
+    let login = app
+        .post_json(
+            "/v1/auth/token",
+            None,
+            json!({"client_id": username, "client_secret": password,
+                "totp_code": totp.generate(now)}),
+        )
+        .await;
+    assert_eq!(login.status, StatusCode::OK);
+    let token = login.json()["access_token"].as_str().unwrap().to_owned();
+    login.hides(&token);
     let recovery = recovery_codes[0].as_str().unwrap();
     let recent = app
         .post_json(
@@ -299,8 +323,7 @@ async fn enroll_and_verify(
             json!({"recovery_code": recovery}),
         )
         .await;
-    assert_eq!(recent.status, StatusCode::OK);
-    assert_eq!(recent.json()["data"]["method"], "recovery_code");
+    assert_eq!(recent.status, StatusCode::BAD_REQUEST);
     recent.hides(recovery);
     assert!(recent.log.contains(r#""recovery_code":"***""#));
 
@@ -427,7 +450,7 @@ async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
         jwt_public_key_pem: super::TEST_JWT_PUBLIC_KEY_PEM.to_string(),
         jwt_keys_generated: false,
         environment: "test".to_string(),
-        mfa_secret_key: Some("01234567890123456789012345678901".to_string()),
+        mfa_secret_key: Some(super::native_totp::key()),
         cors_allowed_origins: vec![CONSOLE_ORIGIN.to_string()],
         enable_setup_wizard: false,
         enable_super_admin_bootstrap: false,
@@ -468,10 +491,10 @@ async fn test_real_authentication_router_redacts_mfa_and_oidc_credentials() {
     let body = std::str::from_utf8(&metrics.body).unwrap();
     assert!(body
         .lines()
-        .any(|line| line == "keylo_http_requests_total 13"));
+        .any(|line| line == "keylo_http_requests_total 15"));
     assert!(body
         .lines()
-        .any(|line| line == "keylo_http_request_duration_milliseconds_count 12"));
+        .any(|line| line == "keylo_http_request_duration_milliseconds_count 14"));
     assert!(body
         .lines()
         .any(|line| line == "keylo_http_requests_in_flight 1"));

@@ -314,7 +314,7 @@ async fn exhaust_enrollment(
             owner,
             router,
             VERIFY,
-            json!({"enrollment_id":old_id,"code":wrong}),
+            json!({"enrollment_id":old_id,"code":wrong,"recovery_codes":true}),
         )
         .await?;
         expect(&reply, if attempt == 5 { 429 } else { 403 }, None)?;
@@ -325,7 +325,7 @@ async fn exhaust_enrollment(
             owner,
             router,
             VERIFY,
-            json!({"enrollment_id":old_id,"code":old_code}),
+            json!({"enrollment_id":old_id,"code":old_code,"recovery_codes":true}),
         )
         .await?,
         429,
@@ -348,7 +348,7 @@ async fn exhaust_enrollment(
             owner,
             router,
             VERIFY,
-            json!({"enrollment_id":old_id,"code":old_code}),
+            json!({"enrollment_id":old_id,"code":old_code,"recovery_codes":true}),
         )
         .await?,
         409,
@@ -394,7 +394,7 @@ async fn attempts_and_renewal_revocation_are_account_scoped() -> Result<()> {
                 &owner,
                 router,
                 VERIFY,
-                json!({"enrollment_id":old_id,"code":old_code}),
+                json!({"enrollment_id":old_id,"code":old_code,"recovery_codes":true}),
             )
             .await?,
             409,
@@ -406,7 +406,7 @@ async fn attempts_and_renewal_revocation_are_account_scoped() -> Result<()> {
                 &owner,
                 router,
                 VERIFY,
-                json!({"enrollment_id":id,"code":code}),
+                json!({"enrollment_id":id,"code":code,"recovery_codes":true}),
             )
             .await?,
             200,
@@ -485,13 +485,13 @@ async fn personal_totp_enroll_login_disable() -> Result<()> {
         ensure!(changed == 1, "test enrollment was not expired");
         tx.commit().await?;
         let (expired_code, _) = stable_code(&expired_seed, None).await?;
-        expect(&post(&first, router, VERIFY, json!({"enrollment_id":expired_id,"code":expired_code})).await?, 409, None)?;
+        expect(&post(&first, router, VERIFY, json!({"enrollment_id":expired_id,"code":expired_code,"recovery_codes":true})).await?, 409, None)?;
         let (id, seed) = enrollment(&post(&first, router, ENROLL, json!({"password":password})).await?)?;
         let (code, step) = stable_code(&seed, None).await?;
-        expect(&post(&second, router, VERIFY, json!({"enrollment_id":id,"code":code})).await?, 409, None)?;
+        expect(&post(&second, router, VERIFY, json!({"enrollment_id":id,"code":code,"recovery_codes":true})).await?, 409, None)?;
         let wrong = invalid_code(&seed)?;
-        expect(&post(&first, router, VERIFY, json!({"enrollment_id":id,"code":wrong})).await?, 403, None)?;
-        let enabled = post(&first, router, VERIFY, json!({"enrollment_id":id,"code":code})).await?;
+        expect(&post(&first, router, VERIFY, json!({"enrollment_id":id,"code":wrong,"recovery_codes":true})).await?, 403, None)?;
+        let enabled = post(&first, router, VERIFY, json!({"enrollment_id":id,"code":code,"recovery_codes":true})).await?;
         expect(&enabled, 200, None)?;
         ensure!(enabled.headers.get(header::SET_COOKIE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.contains("Max-Age=0")), "enable did not clear the cookie");
         ensure!(enabled.body["enabled"] == true, "TOTP was not enabled");

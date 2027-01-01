@@ -1,3 +1,5 @@
+#[path = "support/native_totp_login.rs"]
+mod native_totp;
 #[cfg(test)]
 mod tests {
     use axum::http::StatusCode;
@@ -31,6 +33,7 @@ mod tests {
     fn support_test_config(username: String, email: String) -> Config {
         Config {
             environment: "test".to_string(),
+            mfa_secret_key: Some(super::native_totp::key()),
             auth_rate_limit_max_requests: 1_000,
             auth_global_rate_limit_max_requests: 10_000,
             enable_setup_wizard: false,
@@ -52,27 +55,6 @@ mod tests {
             .decode(encoded_payload)
             .expect("JWT payload must use URL-safe base64 without padding");
         serde_json::from_slice(&payload).expect("JWT payload must be JSON")
-    }
-
-    /// Persist a test-only recent MFA proof after the normal MFA checks are covered elsewhere.
-    async fn enable_recent_mfa_for_token(pool: &PgPool, user_id: &str, token_jti: &str) {
-        db::save_pending_totp_credential(pool, user_id, "customer-support-test-seed")
-            .await
-            .expect("Test administrator MFA enrollment should be saved");
-        assert!(db::enable_totp_credential(pool, user_id, 0)
-            .await
-            .expect("Test administrator MFA enrollment should be enabled"));
-        sqlx::query(
-            "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
-             VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
-             ON CONFLICT (user_id, token_jti) DO UPDATE
-             SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
-        )
-        .bind(user_id)
-        .bind(token_jti)
-        .execute(pool)
-        .await
-        .expect("Test administrator MFA proof should be recorded");
     }
 
     struct SupportGrantBoundaryFixture {
@@ -242,7 +224,7 @@ mod tests {
 
     #[tokio::test]
     async fn customer_support_grant_mutations_require_human_recent_factor() {
-        let fixture = setup_support_grant_boundary_fixture().await;
+        let mut fixture = setup_support_grant_boundary_fixture().await;
         let payload = support_grant_payload(&fixture);
         let machine_create = fixture
             .server
@@ -264,15 +246,18 @@ mod tests {
             "mfa_enrollment_required"
         );
 
-        let human_claims = jwt_payload(&fixture.human_token);
-        let human_jti = human_claims["jti"]
-            .as_str()
-            .expect("human token should contain jti");
         let admin_user = db::get_user_by_username(&fixture.pool, &fixture.admin_username)
             .await
-            .expect("boundary administrator lookup should succeed")
-            .expect("boundary administrator should exist");
-        enable_recent_mfa_for_token(&fixture.pool, &admin_user.id, human_jti).await;
+            .unwrap()
+            .unwrap();
+        let (token, seed) = super::native_totp::enroll_and_login(
+            &fixture.server,
+            &fixture.human_token,
+            &fixture.admin_username,
+            &fixture.admin_password,
+        )
+        .await;
+        fixture.human_token = token;
         let created = fixture
             .server
             .post("/v1/admin/customer-support-grants")
@@ -285,19 +270,24 @@ mod tests {
             .expect("grant creation should return id")
             .to_string();
 
-        let no_factor_login = fixture
-            .server
-            .post("/v1/auth/token")
-            .json(&json!({
-                "client_id": fixture.admin_username,
-                "client_secret": fixture.admin_password
-            }))
-            .await;
-        no_factor_login.assert_status_ok();
-        let no_factor_token = no_factor_login.json::<Value>()["access_token"]
+        let no_factor_token = super::native_totp::login(
+            &fixture.server,
+            &fixture.admin_username,
+            &fixture.admin_password,
+            &seed,
+            30,
+        )
+        .await;
+        let jti = jwt_payload(&no_factor_token)["jti"]
             .as_str()
-            .expect("new human token should be returned")
-            .to_string();
+            .unwrap()
+            .to_owned();
+        sqlx::query("DELETE FROM mfa_recent_verifications WHERE user_id = $1 AND token_jti = $2")
+            .bind(&admin_user.id)
+            .bind(jti)
+            .execute(&fixture.pool)
+            .await
+            .unwrap();
         let machine_revoke = fixture
             .server
             .delete(&format!("/v1/admin/customer-support-grants/{grant_id}"))
@@ -345,16 +335,15 @@ mod tests {
 
     #[tokio::test]
     async fn customer_support_grant_context_rejects_other_organization() {
-        let fixture = setup_support_grant_boundary_fixture().await;
-        let human_claims = jwt_payload(&fixture.human_token);
-        let human_jti = human_claims["jti"]
-            .as_str()
-            .expect("human token should contain jti");
-        let admin_user = db::get_user_by_username(&fixture.pool, &fixture.admin_username)
-            .await
-            .expect("boundary administrator lookup should succeed")
-            .expect("boundary administrator should exist");
-        enable_recent_mfa_for_token(&fixture.pool, &admin_user.id, human_jti).await;
+        let mut fixture = setup_support_grant_boundary_fixture().await;
+        let (token, _) = super::native_totp::enroll_and_login(
+            &fixture.server,
+            &fixture.human_token,
+            &fixture.admin_username,
+            &fixture.admin_password,
+        )
+        .await;
+        fixture.human_token = token;
         let created = fixture
             .server
             .post("/v1/admin/customer-support-grants")
@@ -449,15 +438,13 @@ mod tests {
             .as_str()
             .expect("human administrator login must return an access token")
             .to_string();
-        let admin_user = db::get_user_by_username(&pool, &admin_username)
-            .await
-            .expect("bootstrap administrator should be queryable")
-            .expect("bootstrap administrator should exist");
-        let admin_jti = jwt_payload(&admin_token)["jti"]
-            .as_str()
-            .expect("administrator access token should contain jti")
-            .to_string();
-        enable_recent_mfa_for_token(&pool, &admin_user.id, &admin_jti).await;
+        let (admin_token, _) = super::native_totp::enroll_and_login(
+            &server,
+            &admin_token,
+            &admin_username,
+            "CustomerSupportAdmin#123",
+        )
+        .await;
 
         let introspection_service_id = format!("customer-support-introspection-{suffix}");
         let service_scopes = vec!["read".to_string()];

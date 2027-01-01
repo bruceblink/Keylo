@@ -1,5 +1,7 @@
+#[path = "support/native_totp_login.rs"]
+mod native_totp;
+
 use axum_test::TestServer;
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use keylo::{config::Config, db, startup};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -33,6 +35,8 @@ async fn setup_fixture() -> PrincipalBoundaryFixture {
         super_admin_email: Some(format!("{username}@example.test")),
         super_admin_password: Some(password.clone()),
         mfa_require_for_admins: true,
+        mfa_secret_key: Some(native_totp::key()),
+        security_state_namespace: format!("test-{username}"),
         ..Config::default()
     };
     let app = startup::init_app_router_with_db_and_admin(
@@ -87,42 +91,9 @@ async fn machine_token(server: &TestServer) -> String {
         .to_owned()
 }
 
-fn token_jti(token: &str) -> String {
-    let payload = token.split('.').nth(1).expect("JWT payload segment");
-    let payload = URL_SAFE_NO_PAD
-        .decode(payload)
-        .expect("JWT payload must be base64url");
-    let payload: Value = serde_json::from_slice(&payload).expect("JWT payload must be JSON");
-    payload["jti"].as_str().expect("JWT jti claim").to_owned()
-}
-
-async fn enable_recent_mfa(fixture: &PrincipalBoundaryFixture, token: &str) {
-    let user = db::get_user_by_username(&fixture.pool, &fixture.username)
+async fn enable_recent_mfa(fixture: &PrincipalBoundaryFixture, token: &str) -> (String, String) {
+    native_totp::enroll_and_login(&fixture.server, token, &fixture.username, &fixture.password)
         .await
-        .expect("principal boundary user lookup")
-        .expect("principal boundary user exists");
-    let totp = db::get_totp_credential(&fixture.pool, &user.id)
-        .await
-        .expect("principal boundary TOTP lookup");
-    if !totp.is_some_and(|credential| credential.enabled_at.is_some()) {
-        db::save_pending_totp_credential(&fixture.pool, &user.id, "principal-boundary-seed")
-            .await
-            .expect("principal boundary TOTP enrollment");
-        assert!(db::enable_totp_credential(&fixture.pool, &user.id, 0)
-            .await
-            .expect("principal boundary TOTP enablement"));
-    }
-    sqlx::query(
-        "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
-         VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
-         ON CONFLICT (user_id, token_jti) DO UPDATE
-         SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
-    )
-    .bind(&user.id)
-    .bind(token_jti(token))
-    .execute(&fixture.pool)
-    .await
-    .expect("principal boundary recent MFA");
 }
 
 async fn principal_id(server: &TestServer, token: &str) -> String {
@@ -178,7 +149,7 @@ async fn principal_role_mutations_require_human_recent_factor_and_audit_actor() 
         "mfa_enrollment_required"
     );
 
-    enable_recent_mfa(&fixture, &human).await;
+    let (human, _) = enable_recent_mfa(&fixture, &human).await;
     let assigned = fixture
         .server
         .post(&format!("/v1/admin/principals/{principal_id}/roles"))
@@ -272,7 +243,23 @@ async fn principal_session_mutations_require_human_recent_factor_and_cleanup() {
         "mfa_enrollment_required"
     );
 
-    enable_recent_mfa(&fixture, &no_factor).await;
+    let (no_factor, _) = enable_recent_mfa(&fixture, &no_factor).await;
+    // 启用 TOTP 已撤销旧会话，选择登录后新建的有效刷新会话。
+    let sessions = fixture
+        .server
+        .get(&format!(
+            "/v1/admin/principals/{principal_id}/refresh-sessions"
+        ))
+        .add_header("Authorization", format!("Bearer {no_factor}"))
+        .await;
+    sessions.assert_status_ok();
+    let session_id = sessions.json::<Value>()["data"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["revoked_at"].is_null()))
+        .expect("new active refresh session")["id"]
+        .as_str()
+        .expect("session id")
+        .to_owned();
     let revoked = fixture
         .server
         .delete(&format!("/v1/admin/refresh-sessions/{session_id}"))

@@ -449,7 +449,7 @@ fn duplicate_method_path_pairs_are_explicit_and_limited() {
     }));
     assert!(token.iter().any(|route| {
         route.source_path == "src/routes/oauth.rs"
-            && route.line_number == 2221
+            && route.line_number == 2216
             && route.declaration_text
                 == ".route(\"/v1/auth/token\", post(crate::handlers::auth_token))"
     }));

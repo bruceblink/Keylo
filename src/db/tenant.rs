@@ -429,6 +429,27 @@ pub async fn set_tenant_context_for_user(
     Ok(Some(verified))
 }
 
+/// 账号登录没有租户上下文。多租户账号的登录审计保留全局范围。
+pub async fn set_auth_audit_scope_for_user(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<()> {
+    set_global_scope(transaction).await?;
+    let tenant_count: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT o.tenant_id) FROM principals p
+         JOIN organization_memberships m ON m.principal_id = p.id AND m.status = 'active'
+         JOIN organizations o ON o.id = m.organization_id AND o.status = 'active'
+         WHERE p.principal_type = 'user' AND p.ref_id = $1 AND p.active",
+    )
+    .bind(user_id)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if tenant_count <= 1 {
+        set_tenant_context_for_user(transaction, user_id).await?;
+    }
+    Ok(())
+}
+
 /// Set the Tenant context when an actor value resolves to one active Tenant.
 /// Unknown actors remain platform-scoped because an audit event may be emitted
 /// before authentication or by a global platform client.

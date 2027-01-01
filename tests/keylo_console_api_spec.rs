@@ -223,6 +223,8 @@ mod directory_query_contract;
 mod identity_sources_contract;
 #[path = "support/keylo_console_spec/inbox_contract.rs"]
 mod inbox_contract;
+#[path = "support/keylo_console_spec/installation_recovery_contract.rs"]
+mod installation_recovery_contract;
 #[path = "support/keylo_console_spec/login_statistics_contract.rs"]
 mod login_statistics_contract;
 #[path = "support/keylo_console_spec/profile_activation_contract.rs"]
@@ -250,7 +252,7 @@ mod workspace_tabs_contract;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.23.0");
+    assert_eq!(spec["info"]["version"], "1.24.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -293,6 +295,12 @@ fn product_operations_have_one_route_and_explicit_access() {
             assert_eq!(operation["x-required-permission"], permission);
         }
         let security = match scope {
+            "preauth" if matches!(id, "startAccountTotpRebind" | "confirmAccountTotpRebind") => {
+                serde_json::json!([
+                    {"preauthCookie":[], "csrfToken":[]},
+                    {"sessionCookie":[], "csrfToken":[]}
+                ])
+            }
             "public" => serde_json::json!([]),
             "preauth" | "installation" => serde_json::json!([{"preauthCookie":[],"csrfToken":[]}]),
             _ if method != "get" => serde_json::json!([{"sessionCookie":[],"csrfToken":[]}]),
@@ -400,27 +408,6 @@ fn bootstrap_example_uses_enabled_mode_manifest_keys() {
         .collect();
     assert_eq!(example["mode"], manifest.mode);
     assert_eq!(example["modules"], serde_json::json!(modules));
-}
-
-#[test]
-fn installation_contract_requires_origin_and_excludes_credentials_from_results() {
-    let spec = specification();
-    let operation = &spec["paths"]["/installation"]["post"];
-    let origin = resolve(&spec, &operation["parameters"][0]);
-    assert_eq!(origin["name"], "Origin");
-    assert_eq!(origin["in"], "header");
-    assert_eq!(origin["required"], true);
-    for status in ["201", "400", "403", "409", "429", "503"] {
-        assert!(operation["responses"].get(status).is_some());
-    }
-    let result = &spec["components"]["schemas"]["InstallationResult"];
-    assert!(!matches_schema(
-        &spec,
-        result,
-        &serde_json::json!({
-            "organization_id":"org-1", "administrator_id":"user-1", "password":"unexpected"
-        })
-    ));
 }
 
 #[test]

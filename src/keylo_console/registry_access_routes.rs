@@ -62,6 +62,36 @@ pub(super) const ACCESS_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::AccountTotpDisable,
     },
     ProductRoute {
+        id: "getAccountTotpRecoveryCodes",
+        path: "/api/v1/account/totp/recovery-codes",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::AccountTotpRecoveryGet,
+    },
+    ProductRoute {
+        id: "regenerateAccountTotpRecoveryCodes",
+        path: "/api/v1/account/totp/recovery-codes",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::RegenerateAccountTotpRecoveryCodes,
+    },
+    ProductRoute {
+        id: "startAccountTotpRebind",
+        path: "/api/v1/account/totp/rebind",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::StartAccountTotpRebind,
+    },
+    ProductRoute {
+        id: "confirmAccountTotpRebind",
+        path: "/api/v1/account/totp/rebind/confirm",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::ConfirmAccountTotpRebind,
+    },
+    ProductRoute {
+        id: "getAccountTotpNotifications",
+        path: "/api/v1/account/totp/notifications",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::AccountTotpNotifications,
+    },
+    ProductRoute {
         id: "getMyProfile",
         path: "/api/v1/account/profile",
         method: ProductMethod::Get,

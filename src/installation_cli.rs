@@ -3,7 +3,7 @@
 use anyhow::{Context, Result};
 use keylo::config::{build_database_url, database_password_from_env_result, Config};
 use keylo::keylo_console::installation::{self, InstallationRequest};
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 
 /// Read the installation request from stdin. The configured credential can be
 /// omitted from the input when its protected file is already available.
@@ -14,6 +14,12 @@ pub async fn initialize() -> Result<()> {
         .validate_for_database_startup()
         .map_err(anyhow::Error::msg)?;
     let request = read_request(config.installation_credential.as_deref())?;
+    if request.totp.is_some() {
+        anyhow::ensure!(
+            std::io::stdout().is_terminal(),
+            "TOTP installation requires an interactive terminal for one-time recovery codes"
+        );
+    }
     let url = build_database_url(
         config.database_url.clone(),
         database_password_from_env_result().map_err(anyhow::Error::msg)?,
@@ -40,7 +46,13 @@ pub async fn initialize() -> Result<()> {
         installation::InstallError::Unavailable => {
             anyhow::anyhow!("Installation service unavailable")
         }
+        installation::InstallError::ClientUpgradeRequired => {
+            anyhow::anyhow!("Set recovery_codes to true to display the one-time recovery codes")
+        }
     })?;
+    if result.recovery_codes.is_some() {
+        eprintln!("Recovery codes are displayed once. Save them offline now.");
+    }
     println!("{}", serde_json::to_string(&result)?);
     Ok(())
 }

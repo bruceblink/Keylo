@@ -173,6 +173,30 @@ impl AppState {
         }
     }
 
+    /// 原生账号登录使用专用的全局审计规则。通用复核仍拒绝不明确的租户范围。
+    pub async fn recheck_account_login(
+        &self,
+        snapshot: &User,
+        principal: &str,
+        organization: Option<&str>,
+    ) -> LoginRecheckDecision {
+        let Ok(key) = SecurityStateKey::lock(&self.config.security_state_namespace, principal)
+        else {
+            return LoginRecheckDecision::Unavailable;
+        };
+        let Ok(store) = self.security_state_store() else {
+            return LoginRecheckDecision::Unavailable;
+        };
+        store
+            .recheck_account_login_typed(
+                snapshot,
+                &key,
+                i64::from(self.config.max_failed_login_attempts),
+                organization,
+            )
+            .await
+    }
+
     pub async fn allow_auth_request(
         &self,
         principal: &str,
