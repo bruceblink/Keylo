@@ -62,7 +62,11 @@ fn workload_status_requires_permissions_and_strict_input() {
 fn workload_status_is_platform_activity() {
     let spec = specification();
     let schemas = &spec["components"]["schemas"];
-    for action in ["workload_identity.disable", "workload_identity.revoke"] {
+    for action in [
+        "workload_identity.create",
+        "workload_identity.disable",
+        "workload_identity.revoke",
+    ] {
         let event = json!({"id":"event-1","action":action,"module":"workload_identities","result":"success","occurred_at":"2026-12-27T12:00:00Z"});
         assert!(matches_schema(
             &spec,

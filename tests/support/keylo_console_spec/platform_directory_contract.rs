@@ -61,10 +61,10 @@ fn platform_workload_identity_page_exposes_only_binding_metadata() {
             .iter()
             .map(|p| resolve(&spec, p)["name"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["page", "page_size", "status"]
+        ["page", "page_size", "q", "status"]
     );
     assert_eq!(
-        resolve(&spec, &parameters[2]["schema"])["enum"],
+        resolve(&spec, &parameters[3]["schema"])["enum"],
         serde_json::json!(["active", "revoked", "disabled"])
     );
     let response = &endpoint["responses"]["200"]["content"]["application/json"];

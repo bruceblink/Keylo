@@ -438,6 +438,36 @@ POST 只接受空 JSON 对象。请求须包含来源、防伪令牌、`If-Match
 工作台按读取权限显示本人操作。平台看板将 `certificate_profile.activate` 归入 `certificate_profiles`。
 激活不签发证书，也不修改其他版本。
 
+### 平台工作负载身份绑定创建与查询
+
+`POST /platform/workload-identities` 接受 `certificate_pem` 和 `principal`。
+主体必须明确选择 `{"type":"existing","principal_id":"…"}` 或
+`{"type":"new_device","display_name":"…"}`。新设备 ID 由服务端生成。
+新设备与绑定在同一事务创建，不生成密钥或额外权限。已有主体必须是启用中的平台设备或服务。
+
+证书须为单张当前有效的公共叶证书，最多 32768 个 UTF-8 字节。
+后端拒绝私钥、证书链、CA 证书、无效证书和不符合严格 SPIFFE URI SAN 约定的证书。
+后端从证书计算 SHA-256，读取有效期、信任域和路径。信任域必须与启用中的平台信任域匹配。
+管理员建立绑定。实际 mTLS 认证独立核验证书链的可信性和主体状态。
+PEM 和私钥不进入持久化记录、日志、审计、回执或响应。
+
+创建和候选查询均要求 `platform.workload_identities.read`、
+`platform.workload_identities.write` 和 `platform.private_ca.trust_domains.read`。
+创建须提供来源、防伪令牌和 `Idempotency-Key`，并完成本人 TOTP 验证。
+成功返回 201、详情和强 `ETag`。重复绑定返回 409，错误码为
+`workload_identity_conflict`。信任域停用返回 409，错误码为 `trust_domain_inactive`。
+组织主体和不存在的主体返回 404。相同操作和内容重放原回执。
+创建回执仍需上述三项权限，状态变更回执沿用原读写权限。
+业务审计、系统审计和回执与绑定在同一事务提交。
+
+`GET /platform/workload-identity-candidates` 返回活动平台主体的
+`principal_id`、`principal_type` 和 `display_name`。支持 `page`、`page_size`、`q`。
+空候选列表允许选择新建设备。接口不返回组织主体、凭据或密钥。
+
+目录 `GET /platform/workload-identities` 支持 `page`、`page_size`、`status` 和 `q`。
+`q` 按绑定 ID、主体 ID、主体名称、信任域和路径进行不区分大小写的字面子串查询。
+筛选条件取交集。未知、重复或无效参数返回 400。
+
 ### 平台工作负载身份绑定停用与撤销
 
 `GET /platform/workload-identities/{binding_id}` 需要 `platform.workload_identities.read`。

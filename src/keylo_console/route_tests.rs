@@ -236,6 +236,8 @@ fn product_route_requires_organization_management(id: &str) -> bool {
             | "getPlatformCertificateProfile"
             | "activatePlatformCertificateProfile"
             | "listPlatformWorkloadIdentities"
+            | "createPlatformWorkloadIdentity"
+            | "listPlatformWorkloadIdentityCandidates"
             | "getPlatformWorkloadIdentity"
             | "replacePlatformWorkloadIdentityStatus"
             | "listPlatformDictionaries"

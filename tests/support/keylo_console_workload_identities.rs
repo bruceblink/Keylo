@@ -167,6 +167,23 @@ async fn directory(f: &BusinessFixture, expected: &[Value]) -> Result<()> {
         ("?status=active", json!([status("active")]), 1, 20, 1, 1),
         ("?status=revoked", json!([status("revoked")]), 1, 20, 1, 1),
         ("?status=disabled", json!([status("disabled")]), 1, 20, 1, 1),
+        (
+            "?q=ROTATED&status=active",
+            json!([status("active")]),
+            1,
+            20,
+            1,
+            1,
+        ),
+        (
+            "?q=WORKLOAD%20TEST%20SERVICE",
+            json!([status("disabled")]),
+            1,
+            20,
+            1,
+            1,
+        ),
+        ("?q=scoped", json!([]), 1, 20, 0, 0),
     ];
     for (query, items, page, size, total, pages) in cases {
         let response = read(f, query).await?;
@@ -188,7 +205,8 @@ async fn directory(f: &BusinessFixture, expected: &[Value]) -> Result<()> {
         "?page_size=101",
         "?organization_id=foreign",
         "?tenant_id=foreign",
-        "?q=test",
+        "?q=",
+        "?q=test&q=other",
     ] {
         http::expect(&read(f, query).await?, 400, Some("validation_failed"))?;
     }

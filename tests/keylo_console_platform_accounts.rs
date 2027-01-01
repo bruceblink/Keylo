@@ -186,6 +186,8 @@ mod ca_creation;
 mod certificate_profiles;
 #[path = "support/keylo_console_profile_activation.rs"]
 mod profile_activation;
+#[path = "support/keylo_console_workload_creation.rs"]
+mod workload_creation;
 
 #[tokio::test]
 #[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
@@ -193,6 +195,16 @@ async fn platform_ca_creation_acceptance() -> Result<()> {
     database::with_database(|admin, runtime| async move {
         let f = business::BusinessFixture::create(&admin, &runtime).await?;
         ca_creation::check(&f).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_workload_creation_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let f = business::BusinessFixture::create(&admin, &runtime).await?;
+        workload_creation::check(&f).await
     })
     .await
 }

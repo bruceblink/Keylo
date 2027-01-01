@@ -77,13 +77,25 @@ pub(super) async fn operation(
         }
         return inbox_routes::receipt(pool, token, &operation_id, &id).await;
     }
-    if !session_routes::organization_management(&state) {
-        return not_found(&id);
+    business_receipt(&state, &id, pool, token, &operation_id, location).await
+}
+
+/// Reauthorize the original business scope before returning its receipt.
+async fn business_receipt(
+    state: &AppState,
+    id: &RequestId,
+    pool: &sqlx::PgPool,
+    token: &str,
+    operation_id: &str,
+    location: operations::OperationLocation,
+) -> Response {
+    if !session_routes::organization_management(state) {
+        return not_found(id);
     }
     let scope = match location.organization_id.as_deref() {
         Some(org) => BusinessScope::Organization(org),
-        None if business_write::enabled(&state) => BusinessScope::Platform,
-        None => return not_found(&id),
+        None if business_write::enabled(state) => BusinessScope::Platform,
+        None => return not_found(id),
     };
     let mut access = match business_write::read_authorize(
         pool,
@@ -94,15 +106,15 @@ pub(super) async fn operation(
     .await
     {
         Ok(Ok(access)) => access,
-        Ok(Err(error)) => return business_write::access_error(&id, error),
-        Err(_) => return database_failure(&id),
+        Ok(Err(error)) => return business_write::access_error(id, error),
+        Err(_) => return database_failure(id),
     };
     if !additional_receipt_permissions(&location.permission, &access.permissions) {
-        return routes::forbidden(&id);
+        return routes::forbidden(id);
     }
     match operations::read(
         &mut access.tx,
-        &operation_id,
+        operation_id,
         scope.organization_id(),
         &access.session.user_id,
     )
@@ -110,18 +122,27 @@ pub(super) async fn operation(
     {
         Ok(Some(row)) => {
             if row.permission != location.permission {
-                return routes::forbidden(&id);
+                return routes::forbidden(id);
             }
-            if location.permission == "platform.private_ca.profiles.write" {
-                match profile_receipt_allowed(&mut access, row.audit_event_id.as_deref()).await {
+            if matches!(
+                location.permission.as_str(),
+                "platform.private_ca.profiles.write" | "platform.workload_identities.write"
+            ) {
+                match platform_receipt_allowed(
+                    &mut access,
+                    &location.permission,
+                    row.audit_event_id.as_deref(),
+                )
+                .await
+                {
                     Ok(true) => {}
-                    Ok(false) => return routes::forbidden(&id),
-                    Err(_) => return database_failure(&id),
+                    Ok(false) => return routes::forbidden(id),
+                    Err(_) => return database_failure(id),
                 }
             }
             if row.expired {
                 return routes::error(
-                    &id,
+                    id,
                     StatusCode::GONE,
                     "operation_expired",
                     "操作回执已过期。",
@@ -129,11 +150,11 @@ pub(super) async fn operation(
             }
             match row.receipt() {
                 Ok(receipt) => Json(receipt).into_response(),
-                Err(_) => database_failure(&id),
+                Err(_) => database_failure(id),
             }
         }
-        Ok(None) => not_found(&id),
-        Err(_) => database_failure(&id),
+        Ok(None) => not_found(id),
+        Err(_) => database_failure(id),
     }
 }
 
@@ -164,23 +185,31 @@ fn additional_receipt_permissions(permission: &str, permissions: &[String]) -> b
         .all(|p| permissions.iter().any(|value| value == p))
 }
 
-async fn profile_receipt_allowed(
+/// Creation receipts require trust-domain read access. Status receipts retain
+/// their existing permissions. Unknown or missing audit actions fail closed.
+async fn platform_receipt_allowed(
     access: &mut business_write::BusinessReadAccess<'_>,
+    permission: &str,
     audit_event_id: Option<&str>,
 ) -> Result<bool, sqlx::Error> {
-    if access
-        .permissions
-        .iter()
-        .any(|p| p == "platform.private_ca.trust_domains.read")
-    {
-        return Ok(true);
-    }
     let action: Option<String> =
         sqlx::query_scalar("SELECT action FROM console_platform_audit_events WHERE id = $1")
             .bind(audit_event_id)
             .fetch_optional(&mut *access.tx)
             .await?;
-    Ok(action.as_deref() == Some("certificate_profile.activate"))
+    Ok(match (permission, action.as_deref()) {
+        ("platform.private_ca.profiles.write", Some("certificate_profile.create"))
+        | ("platform.workload_identities.write", Some("workload_identity.create")) => access
+            .permissions
+            .iter()
+            .any(|p| p == "platform.private_ca.trust_domains.read"),
+        ("platform.private_ca.profiles.write", Some("certificate_profile.activate"))
+        | (
+            "platform.workload_identities.write",
+            Some("workload_identity.disable" | "workload_identity.revoke"),
+        ) => true,
+        _ => false,
+    })
 }
 
 // A nested option distinguishes an invalid session from an invisible key.

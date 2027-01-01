@@ -32,7 +32,11 @@ pub(super) fn allowed_actions(
         actions.extend(["certificate_profile.create", "certificate_profile.activate"]);
     }
     if matches!(scope, BusinessScope::Platform) && has("platform.workload_identities.read") {
-        actions.extend(["workload_identity.disable", "workload_identity.revoke"]);
+        actions.extend([
+            "workload_identity.create",
+            "workload_identity.disable",
+            "workload_identity.revoke",
+        ]);
     }
     let (dictionary, parameter, announcement) = match scope {
         BusinessScope::Platform => (

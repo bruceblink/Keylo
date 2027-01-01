@@ -14,8 +14,8 @@ use super::{
     platform_ca_create_routes, platform_certificate_profiles, platform_certificate_routes,
     platform_certificates, platform_identity_source_routes, platform_identity_sources,
     platform_profile_routes, platform_renewal_alerts, platform_renewal_recovery_routes,
-    platform_trust_domain_routes, platform_trust_domains, platform_workload_identities,
-    platform_workload_routes,
+    platform_trust_domain_routes, platform_trust_domains, platform_workload_create_routes,
+    platform_workload_identities, platform_workload_routes,
     registry::{BrowserBoundary, BusinessBoundary, ProductMethod, PRODUCT_ROUTES},
     session_routes, sessions, workbench, workspace_tabs_routes,
 };
@@ -205,6 +205,10 @@ fn business_handler(boundary: BusinessBoundary, method: ProductMethod) -> Method
         PlatformCertificateProfileGet => on(filter, platform_profile_routes::get),
         PlatformCertificateProfileStatus => on(filter, platform_profile_routes::activate),
         PlatformWorkloadIdentityList => on(filter, platform_workload_identities::list),
+        PlatformWorkloadIdentityCreate => on(filter, platform_workload_create_routes::create),
+        PlatformWorkloadIdentityCandidates => {
+            on(filter, platform_workload_create_routes::candidates)
+        }
         PlatformWorkloadIdentityGet => on(filter, platform_workload_routes::get),
         PlatformWorkloadIdentityStatus => on(filter, platform_workload_routes::change),
         PlatformDictionaryList => on(filter, dictionary_routes::platform_list),
