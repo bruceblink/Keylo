@@ -46,7 +46,8 @@ def verify_package_mode(rootfs: Path, binary_output: Path | None = None) -> None
         binary = members.get("app/keylo")
         if binary is None or not binary.isfile() or not binary.mode & 0o111:
             raise ValueError("rootfs is missing an executable app/keylo")
-        for required in ("etc/ssl/certs/ca-certificates.crt", "etc/localtime"):
+        for required in ("etc/ssl/certs/ca-certificates.crt", "etc/localtime",
+                         "usr/share/licenses/keylo/LICENSE"):
             if required not in members or not members[required].isfile():
                 raise ValueError(f"rootfs is missing required runtime file: {required}")
 

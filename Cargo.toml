@@ -2,6 +2,7 @@
 name = "keylo"
 version = "3.0.2"
 edition = "2021"
+license = "AGPL-3.0-or-later"
 
 [[bin]]
 path = "src/main.rs"

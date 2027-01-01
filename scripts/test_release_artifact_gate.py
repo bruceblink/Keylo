@@ -140,7 +140,11 @@ class ReleaseArtifactGateTests(unittest.TestCase):
         self.assertIn('gh release download "$TAG"', workflow)
         self.assertIn('cmp "$RUNNER_TEMP/release-assets/SHA256SUMS"', workflow)
         self.assertIn('sha256sum --check SHA256SUMS', workflow)
-        self.assertIn('length == 6', workflow)
+        self.assertIn('length == 7', workflow)
+        self.assertIn('cp LICENSE "$assets/"', workflow)
+        self.assertIn('"$assets/LICENSE"', workflow)
+        self.assertIn('"LICENSE"] | sort', workflow)
+        self.assertIn('Corresponding source: https://github.com/%s/tree/%s', workflow)
         self.assertIn('keylo-artifact-manifest.json', workflow)
         self.assertIn('cosign verify --certificate-identity', workflow)
         self.assertIn('Recovery must use the accepted Fly candidate', workflow)
@@ -159,7 +163,8 @@ class ReleaseArtifactGateTests(unittest.TestCase):
         assets.mkdir()
         download.mkdir()
         names = ["keylo-3.0.0-linux-amd64", "keylo-artifact-manifest.json",
-                 "keylo-sbom.json", "keylo-provenance.json", "keylo-signature.json"]
+                 "keylo-sbom.json", "keylo-provenance.json", "keylo-signature.json",
+                 "LICENSE"]
         for name in names:
             (assets / name).write_bytes(name.encode())
             shutil.copyfile(assets / name, download / name)
@@ -178,6 +183,9 @@ class ReleaseArtifactGateTests(unittest.TestCase):
         (download / names[0]).write_bytes(b"modified binary")
         self.assertNotEqual(verify(), 0)
         shutil.copyfile(assets / names[0], download / names[0])
+        (download / "LICENSE").write_bytes(b"modified license")
+        self.assertNotEqual(verify(), 0)
+        shutil.copyfile(assets / "LICENSE", download / "LICENSE")
         (download / "SHA256SUMS").write_text("modified checksums\n", encoding="utf-8")
         self.assertNotEqual(verify(), 0)
 

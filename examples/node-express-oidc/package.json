@@ -1,6 +1,7 @@
 {
   "name": "keylo-node-express-oidc-example",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {
     "node": ">=20"

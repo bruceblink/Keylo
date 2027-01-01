@@ -30,6 +30,7 @@ class PackageModeTests(unittest.TestCase):
             "app/keylo": (b"ELF", 0o755),
             "etc/ssl/certs/ca-certificates.crt": (b"certificates", 0o644),
             "etc/localtime": (b"timezone", 0o644),
+            "usr/share/licenses/keylo/LICENSE": (b"AGPL", 0o644),
         }
         files.update(extra or {})
         with tarfile.open(self.rootfs, "w") as archive:
@@ -53,6 +54,22 @@ class PackageModeTests(unittest.TestCase):
     def test_requires_executable_and_runtime_files(self) -> None:
         self.write_rootfs({"app/keylo": (b"ELF", 0o644)})
         with self.assertRaisesRegex(ValueError, "executable app/keylo"):
+            package_mode.verify_package_mode(self.rootfs)
+
+    def test_requires_project_license_file(self) -> None:
+        self.write_rootfs()
+        with tarfile.open(self.rootfs, "r") as archive:
+            files = {member.name: archive.extractfile(member).read()
+                     for member in archive.getmembers()}
+        with tarfile.open(self.rootfs, "w") as archive:
+            for name, data in files.items():
+                if name == "usr/share/licenses/keylo/LICENSE":
+                    continue
+                member = tarfile.TarInfo(name)
+                member.mode = 0o755 if name == "app/keylo" else 0o644
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+        with self.assertRaisesRegex(ValueError, "missing required runtime file"):
             package_mode.verify_package_mode(self.rootfs)
 
     def test_extracts_only_verified_binary_without_overwriting(self) -> None:

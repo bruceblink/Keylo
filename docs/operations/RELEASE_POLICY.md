@@ -46,14 +46,14 @@ git push origin "refs/tags/v$VERSION"
    PostgreSQL、启动、readiness、重启和 OAuth/MFA/JWT 等既有用例。任一检查失败时停止发布。
 4. 对镜像 index digest 执行 Cosign keyless 签名与验签。限制 GitHub OIDC issuer 为 `https://token.actions.githubusercontent.com`，证书身份为 `https://github.com/bruceblink/Keylo/.github/workflows/release.yml@refs/tags/<tag>`。不得使用宽泛正则替代身份约束。
 5. 校验 amd64 运行 manifest 及 SBOM/provenance 数据存在。使用[发布产物检查](RELEASE_ARTIFACT_GATE.md)生成并核对本地候选产物清单，确认版本、源码 SHA、镜像 digest、架构、签名身份和辅助文件摘要一致。
-   为二进制和四个 JSON 证据文件生成 `SHA256SUMS`，执行 `sha256sum --check SHA256SUMS`。
+   从已核验的 Tag 源码读取 `LICENSE`，为二进制、四个 JSON 证据文件和许可文件生成 `SHA256SUMS`，执行 `sha256sum --check SHA256SUMS`。
    检查通过后，按同一 digest 提升正式 v 版本、无 v 版本和完整 SHA 标签，确认远端解析一致。
    已有版本标签不得覆盖。稳定版本继续提升 major.minor 与 latest，预发布不提升浮动稳定标签。
-6. 生成 GitHub Release，上传二进制、`SHA256SUMS` 和
+6. 生成 GitHub Release，上传二进制、`SHA256SUMS`、`LICENSE` 和
    `keylo-artifact-manifest.json`、`keylo-sbom.json`、`keylo-provenance.json`、`keylo-signature.json` 四个证据资产。
-   记录版本、源码 SHA、CI run、Fly 验收运行、镜像 digest、签名身份、发布流水线和文件摘要。
-   核验 GitHub Release 已公开（非 draft）、标签、预发布状态、六个资产和证据字段。
-   将资产下载到新目录，比较发布前后的 `SHA256SUMS`，核对其中五个文件并复查 JSON 产物清单。
+   记录版本、源码 SHA、对应提交的源码链接、CI run、Fly 验收运行、镜像 digest、签名身份、发布流水线和文件摘要。
+   核验 GitHub Release 已公开（非 draft）、标签、预发布状态、七个资产和证据字段。
+   将资产下载到新目录，比较发布前后的 `SHA256SUMS`，核对其中六个文件并复查 JSON 产物清单。
    重新核验正式镜像 digest 和签名。镜像签名覆盖镜像 digest，裸二进制未单独签名。
    Git Tag 自身的签名状态与镜像签名是两种证据。
 
@@ -65,7 +65,7 @@ git push origin "refs/tags/v$VERSION"
 - PR 与独立 main CI 的 run URL、四个 job 结论、专项验收与未覆盖项。
 - GHCR 正式 Tag 与 digest、linux/amd64 运行 manifest、版本输出；镜像签名验证通过。
 - SBOM/provenance 可读取且对应同一镜像；其存在不等于通过独立内容审计。
-- GitHub Release URL、日期、版本、变更记录、六个资产和镜像证据一致。下载的校验和与发布前一致，五个文件摘要均匹配。部署说明指向已验收 digest。`keylo-artifact-manifest.json` 的存在不等于 GHCR、签名链或生产部署已重新验收。
+- GitHub Release URL、日期、版本、变更记录、七个资产和镜像证据一致。下载的校验和与发布前一致，六个文件摘要均匹配。部署说明指向已验收 digest。`keylo-artifact-manifest.json` 的存在不等于 GHCR、签名链或生产部署已重新验收。历史 Release 保留其原有资产和验收记录。
 - 核对 Fly 验收运行、实际机器和公开入口，按 [部署手册](DEPLOYMENT.md) 处理首次管理员安装。部署后的持续健康状态须单独检查。
 
 无容器的未来交付物也必须核对构建产物、校验和与签名；当前 Keylo 有 GHCR 镜像，镜像步骤全部适用。

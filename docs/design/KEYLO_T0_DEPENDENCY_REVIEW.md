@@ -54,7 +54,8 @@
 | `redis` | 1.2.0 | BSD-3-Clause | T0 基线的 Redis 后端和 Compose 故障矩阵 | 历史依赖的 TLS、ACL 和连接恢复由当时的配置负责 | 仅对应 T0 基线 |
 | `tokio` / `tokio-util` | 1.51.0 / 0.7.18 | MIT | HTTP、数据库、任务运行和取消 | 使用 full/rt feature；取消、处理期限、任务锁和资源上限由业务代码负责 | 已核实当前使用 |
 
-许可证字段是本地 metadata 结果，不是法律意见。`keylo` 包自身没有填写 license 字段，发布前仍需补齐项目许可证决策和依赖清单审查。
+许可证字段是本地 metadata 结果，不是法律意见。T0 时 `keylo` 包自身没有填写 license 字段。
+当前项目已在 `Cargo.toml` 声明 `AGPL-3.0-or-later`。依赖许可证清单仍需单独审查。
 
 ## 3. 开发和测试依赖
 

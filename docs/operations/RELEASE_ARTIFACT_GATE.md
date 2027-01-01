@@ -74,13 +74,14 @@ Release workflow 会将已生成并再次验证的清单作为 `keylo-artifact-m
 - `keylo-sbom.json`
 - `keylo-signature.json`
 
-Release 还包含 `keylo-${VERSION}-linux-amd64` 和 `SHA256SUMS`，资产总数必须为六。
+新发布的 Release 还包含 `keylo-${VERSION}-linux-amd64`、`SHA256SUMS` 和 `LICENSE`，
+资产总数必须为七。许可来自 Tag 对应的源码提交。历史 Release 保留原有资产。
 二进制从按 digest 拉取的 linux/amd64 镜像导出的 rootfs 中提取。提取前检查文件为可执行文件，
 并检查运行依赖和前端资源。指定 `--binary-output` 时只创建新文件，不覆盖已有路径。
 提取失败时不保留成品。发布工作流检查提取文件的版本，并在提升镜像标签前生成和核对校验和。
 
 从 Release 下载后，工作流比较下载的 `SHA256SUMS` 与发布前文件，再执行
-`sha256sum --check SHA256SUMS` 核对二进制及四个 JSON 文件。工作流还会复查 JSON 产物清单，
+`sha256sum --check SHA256SUMS` 核对二进制、四个 JSON 文件和许可文件。工作流还会复查 JSON 产物清单，
 核验镜像 digest 和签名。镜像签名覆盖镜像 digest，裸二进制未单独签名。
 单独获得校验和与二进制不能证明来源，须结合已验签镜像及提取过程核对。
 

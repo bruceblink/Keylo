@@ -70,4 +70,14 @@ docker compose -f compose.quick.yml up -d --build
 
 ## 开源协议
 
-[MIT License](LICENSE)。
+Keylo 采用 GNU Affero General Public License 第 3 版或任何后续版本（`AGPL-3.0-or-later`）。
+完整条款见 [LICENSE](LICENSE)。
+
+Copyright (c) 2026 likanug
+
+第三方组件继续适用各自的许可。
+
+分发程序时，请按 AGPL 提供对应源码。修改 Keylo 并允许用户通过网络与其交互时，
+还须按 AGPL 第 13 条向这些用户提供显著的对应源码获取方式。可从
+[Keylo 源码仓库](https://github.com/bruceblink/Keylo)取得公开源码。部署修改版时，
+请提供与实际运行版本一致的源码和构建所需材料。

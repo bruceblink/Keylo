@@ -70,6 +70,7 @@ jobs:
             org.opencontainers.image.description=Unified authentication and authorization service built with Rust and Axum
             org.opencontainers.image.vendor=bruceblink
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=${{ steps.gate.outputs.version }}
           sbom: true

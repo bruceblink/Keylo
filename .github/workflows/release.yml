@@ -223,10 +223,11 @@ jobs:
           assets="$RUNNER_TEMP/release-assets"
           cp "$RUNNER_TEMP/keylo-artifact-manifest.json" "$RUNNER_TEMP/keylo-sbom.json" \
             "$RUNNER_TEMP/keylo-provenance.json" "$RUNNER_TEMP/keylo-signature.json" "$assets/"
+          cp LICENSE "$assets/"
           cd "$assets"
           binary="keylo-${VERSION}-linux-amd64"
           sha256sum "$binary" keylo-artifact-manifest.json keylo-sbom.json \
-            keylo-provenance.json keylo-signature.json > SHA256SUMS
+            keylo-provenance.json keylo-signature.json LICENSE > SHA256SUMS
           sha256sum --check SHA256SUMS
 
       - name: Promote verified digest and check every alias
@@ -277,6 +278,7 @@ jobs:
           {
             printf '\n## Release evidence\n\n'
             printf -- '- Source commit: %s\n' "$SHA"
+            printf -- '- Corresponding source: https://github.com/%s/tree/%s\n' "$GITHUB_REPOSITORY" "$SHA"
             printf -- '- Main CI: https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$CI_RUN"
             printf -- '- Fly deployment acceptance: https://github.com/%s/actions/runs/%s/attempts/%s\n' "$GITHUB_REPOSITORY" "$DEPLOY_RUN" "$DEPLOY_ATTEMPT"
             printf -- '- Release run: https://github.com/%s/actions/runs/%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
@@ -286,7 +288,7 @@ jobs:
             printf -- '- Artifact manifest asset: keylo-artifact-manifest.json\n'
             printf -- '- Linux amd64 binary extracted from the verified image digest.\n'
             printf -- '- The standalone binary is not separately signed.\n'
-            printf -- '- SHA256SUMS covers the binary and four JSON evidence files.\n\n'
+            printf -- '- SHA256SUMS covers the binary, four JSON evidence files, and the license file.\n\n'
             printf '~~~text\n'
             cat "$RUNNER_TEMP/release-assets/SHA256SUMS"
             printf '~~~\n'
@@ -306,7 +308,8 @@ jobs:
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file release-notes.md "${flags[@]}" \
             "$assets/keylo-${VERSION}-linux-amd64" "$assets/SHA256SUMS" \
             "$assets/keylo-artifact-manifest.json" "$assets/keylo-sbom.json" \
-            "$assets/keylo-provenance.json" "$assets/keylo-signature.json"
+            "$assets/keylo-provenance.json" "$assets/keylo-signature.json" \
+            "$assets/LICENSE"
 
       - name: Verify public Release and immutable image again
         env:
@@ -323,8 +326,8 @@ jobs:
             .tagName == $tag and .isDraft == false and .isPrerelease == $pre and
             (.body | contains($sha) and contains($image)) and
             ([.assets[] | select(.name | endswith(".json")) | .name] | sort == ["keylo-artifact-manifest.json","keylo-provenance.json","keylo-sbom.json","keylo-signature.json"]) and
-            ([.assets[].name] | length == 6) and
-            ([.assets[].name] | sort == ([$binary,"SHA256SUMS","keylo-artifact-manifest.json","keylo-provenance.json","keylo-sbom.json","keylo-signature.json"] | sort))'
+            ([.assets[].name] | length == 7) and
+            ([.assets[].name] | sort == ([$binary,"SHA256SUMS","keylo-artifact-manifest.json","keylo-provenance.json","keylo-sbom.json","keylo-signature.json","LICENSE"] | sort))'
           download="$RUNNER_TEMP/release-download"
           mkdir "$download"
           gh release download "$TAG" --dir "$download"

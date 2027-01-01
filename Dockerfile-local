@@ -62,6 +62,7 @@ RUN set -eu; \
         echo "Keylo is not fully statically linked" >&2; exit 1; \
     fi; \
     install -D -m 0755 "$binary" /runtime/app/keylo; \
+    install -D -m 0644 LICENSE /runtime/usr/share/licenses/keylo/LICENSE; \
     strip --strip-unneeded /runtime/app/keylo; \
     install -D -m 0644 /etc/ssl/certs/ca-certificates.crt /runtime/etc/ssl/certs/ca-certificates.crt; \
     install -D -m 0644 /usr/share/zoneinfo/Etc/UTC /runtime/etc/localtime; \
@@ -73,6 +74,7 @@ RUN set -eu; \
 
 # ---------- Backend-only runtime image ----------
 FROM scratch AS backend
+LABEL org.opencontainers.image.licenses="AGPL-3.0-or-later"
 WORKDIR /app
 COPY --from=builder /runtime/ /
 ENV APP_ENV=production \
