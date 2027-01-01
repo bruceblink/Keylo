@@ -24,16 +24,23 @@ test('serves Console pages and public entry points with static security headers'
   })
   const binding = assets()
   for (const path of [
-    '/', '/setup', '/setup/admin', '/setup/account', '/sign-in?return=%2Fsetup%2Fadmin',
-    '/accept-invitation', '/announcements', '/inbox', '/oidc/authorize',
+    '/', '/setup', '/dashboard', '/setup/account', '/sign-in?return=%2Fdashboard',
+    '/accept-invitation', '/inbox', '/inbox/announcements', '/oidc/authorize',
     '/account/password-reset', '/account/email-verification', '/organization/applications',
-    '/platform/workload-identities',
+    '/organization/departments', '/organization/members', '/organization/roles', '/audit',
+    '/dictionaries', '/organization/files', '/dictionaries/jobs', '/organization/approvals',
+    '/organization/approvals/workflow', '/parameters', '/announcement-management', '/platform/accounts',
+    '/platform/certificates', '/platform/certificates/trust-domains', '/platform/certificates/profiles',
+    '/platform/identity-sources', '/platform/certificates/workload-identities', '/dictionaries/platform',
+    '/parameters/platform', '/announcement-management/platform', '/audit/platform',
   ]) {
-    const response = await worker.fetch(new Request(origin + path), { ASSETS: binding })
-    assert.equal(response.status, 200, path)
-    assert.equal(await response.text(), '<html>Console</html>', path)
-    assert.equal(response.headers.get('X-Frame-Options'), 'DENY')
-    assert.match(response.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/)
+    for (const method of ['GET', 'HEAD']) {
+      const response = await worker.fetch(new Request(origin + path, { method }), { ASSETS: binding })
+      assert.equal(response.status, 200, path)
+      assert.equal(await response.text(), method === 'HEAD' ? '' : '<html>Console</html>', path)
+      assert.equal(response.headers.get('X-Frame-Options'), 'DENY')
+      assert.match(response.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/)
+    }
   }
   const head = await worker.fetch(new Request(origin + '/setup', { method: 'HEAD' }), { ASSETS: binding })
   assert.equal(await head.text(), '')
@@ -90,23 +97,32 @@ test('preserves backend requests, credentials, query and body with manual redire
 })
 
 test('forwards backend and unknown paths unchanged without SPA fallback', async (t) => {
+  const forwarded = []
   const paths = [
     '/api/v1/bootstrap', '/api/v1/installation', '/api/unknown', '/v1/oidc/authorize?state=test',
     '/.well-known/openid-configuration', '/.well-known/jwks.json', '/healthz', '/readyz',
     '/setup/status', '/setup/initialize', '/metrics', '/future/backend',
+    '/setup/admin', '/announcements', '/organization/audit', '/organization/dictionaries',
+    '/organization/dictionary-jobs', '/organization/approval-workflow', '/organization/parameters',
+    '/organization/announcements', '/platform/trust-domains', '/platform/certificate-profiles',
+    '/platform/workload-identities', '/platform/dictionaries', '/platform/parameters',
+    '/platform/announcements', '/platform/audit',
   ]
   const upstream = t.mock.method(globalThis, 'fetch', async (request) => {
-    assert.equal(request.method, 'GET')
+    forwarded.push([request.method, request.url])
     assert.equal(request.cache, 'no-store')
     return new Response(request.url, { status: 404 })
   })
   const binding = assets()
   for (const path of paths) {
-    const response = await worker.fetch(new Request(origin + path), { ASSETS: binding })
-    assert.equal(response.status, 404, path)
-    assert.equal(await response.text(), origin + path)
+    for (const method of ['GET', 'HEAD']) {
+      const response = await worker.fetch(new Request(origin + path, { method }), { ASSETS: binding })
+      assert.deepEqual(forwarded.at(-1), [method, origin + path])
+      assert.equal(response.status, 404, path)
+      assert.equal(await response.text(), origin + path)
+    }
   }
-  assert.equal(upstream.mock.callCount(), paths.length)
+  assert.equal(upstream.mock.callCount(), paths.length * 2)
   assert.deepEqual(binding.paths, [])
 })
 

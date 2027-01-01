@@ -88,6 +88,7 @@ async fn boundaries(f: &OrganizationFixture, version: &str) -> Result<()> {
     for invalid in [
         json!({}),
         json!({"tabs":[{"path":"/setup/admin","pinned":true}]}),
+        json!({"tabs":[{"path":"/dashboard","pinned":true}]}),
         json!({"tabs":[{"path":"/organization/dictionaries","pinned":true}]}),
         json!({"tabs":[{"path":"/inbox?token=secret","pinned":false}]}),
         json!({"tabs":[{"path":"https://example.test","pinned":true}]}),

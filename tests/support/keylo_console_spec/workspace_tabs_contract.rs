@@ -53,6 +53,7 @@ fn workspace_tabs_only_accept_static_page_paths() {
         json!({}),
         json!({"tabs":[{"path":"/inbox?token=secret","pinned":true}]}),
         json!({"tabs":[{"path":"/setup/admin","pinned":true}]}),
+        json!({"tabs":[{"path":"/dashboard","pinned":true}]}),
         json!({"tabs":[{"path":"/organization/dictionary-jobs","pinned":true}]}),
         json!({"tabs":[{"path":"https://example.test","pinned":true}]}),
         json!({"tabs":[{"path":"/inbox"}]}),
