@@ -1,8 +1,7 @@
 //! Bounded account mail delivery. Tokens and addresses never enter logs.
 
-use crate::mail::{MailDeliveryError, MailMessage};
+use crate::mail::{delivery_timeout, MailDeliveryError, MailMessage};
 use crate::state::AppState;
-use std::time::Duration;
 
 pub(crate) fn link(state: &AppState, path: &str, token: &str) -> String {
     format!(
@@ -17,7 +16,7 @@ pub(crate) async fn deliver(
     state: &AppState,
     message: MailMessage,
 ) -> Result<(), MailDeliveryError> {
-    let timeout = Duration::from_secs(state.config.smtp_timeout_seconds.clamp(1, 60) as u64);
+    let timeout = delivery_timeout(&state.config);
     tokio::time::timeout(timeout, state.deliver_mail(message))
         .await
         .unwrap_or(Err(MailDeliveryError::Timeout))

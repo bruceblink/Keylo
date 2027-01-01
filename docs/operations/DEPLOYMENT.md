@@ -22,18 +22,23 @@ Keylo 3.0.4 特例的历史部署评估见本页末尾。当前候选 v3.1.0-rc.
 再用受限运行身份启动候选。迁移会检查规范化邮箱碰撞。发现碰撞时须由账号所有者分别处理，
 不得合并账号。旧邮箱标记和历史链接不会自动授予恢复资格。
 
-账户邮件默认关闭。启用前按 [SMTP 运维说明](SMTP_OPERATIONS.md)核对 HTTPS 公共地址、
-SMTP 加密凭据、配对 Console 页面、来源及 CSRF 设置，并验证真实收信。完成获准验收后，
-设置 `ACCOUNT_EMAIL_ENABLED=true` 并重启所有实例。配置须同时包含 `MAIL_PROVIDER=smtp`
-和有效的 `OIDC_PUBLIC_ISSUER`。未完成真实投递验收时保持关闭。
+账户邮件开关默认为启用。邮件提供方为 `disabled` 或配置不可用时，不提供邮件恢复能力。
+按[账户邮件运维说明](SMTP_OPERATIONS.md)核对 HTTPS 公共地址、Resend API 凭据、配对 Console 页面、
+来源及 CSRF 设置，并在获准的测试环境验证真实收信。生产部署期间使用维护模式阻止业务请求。
+配置与验收通过后开放服务，无须单独设置启用开关。需要关闭账户邮件时设置
+`ACCOUNT_EMAIL_ENABLED=false` 并重启所有实例。开放前核对 Fly 环境中没有遗留的关闭设置。
+配置须包含 `MAIL_PROVIDER=resend` 和有效的
+`OIDC_PUBLIC_ISSUER`。
 
-Fly 配置保留 `ACCOUNT_EMAIL_ENABLED=false`，并设置 Resend SMTP 的非敏感参数。
-部署前通过 Fly 凭据配置 `SMTP_PASSWORD_ENC` 和 `SMTP_PASSWORD_KEY`，禁止记录凭据值。
+Fly 配置省略 `ACCOUNT_EMAIL_ENABLED`。配置设置 `MAIL_PROVIDER=resend`、`RESEND_FROM` 和
+`RESEND_API_URL`，后者为完整投递端点 `https://api.resend.com/emails`。
+部署前通过受保护的 Fly secret 设置 `RESEND_API_KEY`。Keylo 使用该值调用 Resend HTTPS API。
+禁止记录凭据值。此配置不需要 SMTP 凭据或密文文件挂载。请求超时使用提供方默认值。
 在精确 main 提交的 CI 通过后，可先运行 Fly 工作流并选择 `build_only=true`。该运行生成
 `keylo-candidate-<run_id>-<attempt>` 产物，不访问 Fly。维护窗口内在同一 main 提交运行工作流，
 将成功的预构建运行 ID 填入 `prepared_run_id`。工作流核对运行、产物、镜像标签与摘要后部署。
 默认不填写该参数时，工作流仍直接构建并部署。完成后端与配对 Console 验收后，另行通过
-Fly secret 将 `ACCOUNT_EMAIL_ENABLED` 设为 `true`，核对重启、公开页面及真实收信。
+解除维护模式并核对公开页面及真实收信。
 
 回退先关闭账户邮件并重启，撤销未完成的邮箱请求和重置链接。保留已生效邮箱、凭据版本、
 TOTP、恢复码及会话撤销结果。旧版本若无法识别这些状态，须保持维护并按备份恢复方案处理，

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Regression checks for Fly deployment acceptance responses."""
 
+import tomllib
 import unittest
+from pathlib import Path
 
 from verify_fly_deployment import ORIGIN, verify_addresses, verify_machine, verify_responses
 
@@ -25,6 +27,18 @@ def responses(installed=False):
 
 
 class FlyDeploymentVerificationTest(unittest.TestCase):
+    def test_resend_https_uses_fly_secret_without_smtp_credentials(self):
+        with (Path(__file__).resolve().parents[1] / "fly.toml").open("rb") as source:
+            config = tomllib.load(source)
+        env = config["env"]
+        self.assertEqual(env["MAIL_PROVIDER"], "resend")
+        self.assertEqual(env["RESEND_FROM"], "Keylo <no-reply@accounts.likanug.top>")
+        self.assertEqual(env["RESEND_API_URL"], "https://api.resend.com/emails")
+        self.assertNotIn("ACCOUNT_EMAIL_ENABLED", env)
+        self.assertNotIn("RESEND_API_KEY", env)
+        self.assertFalse(any(name.startswith("SMTP_") for name in env))
+        self.assertNotIn("RESEND_API_KEY", [entry["secret_name"] for entry in config["files"]])
+
     def test_public_ipv6_only(self):
         verify_addresses([{"Address": "2a09:8280:1::27a:6c9f:0"}])
         for addresses in ([], [{"Address": "fd00::1"}], [

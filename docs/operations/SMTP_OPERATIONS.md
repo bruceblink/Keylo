@@ -1,6 +1,6 @@
-# SMTP 账户邮件运维
+# 账户邮件运维
 
-本文说明 Keylo 账户邮箱验证和密码重置使用 SMTP relay 时的配置、轮换、故障恢复和本机验收边界。
+本文说明 Keylo 账户邮箱验证和密码重置的邮件配置、轮换、故障恢复和本机验收边界。
 
 ## 术语
 
@@ -10,8 +10,9 @@
 
 ## 生产配置
 
-本人邮箱和密码恢复默认关闭。完成邮件、公共页面和数据库迁移验收后，设置
-`ACCOUNT_EMAIL_ENABLED=true`。启动时须配置明确的 HTTPS `OIDC_PUBLIC_ISSUER` 和非禁用的邮件提供方。
+本人邮箱和密码恢复的开关默认为启用。邮件提供方默认为 `disabled`，未配置时不提供邮件恢复能力。
+需要关闭账户邮件时设置 `ACCOUNT_EMAIL_ENABLED=false` 并重启。启动时须配置明确的 HTTPS
+`OIDC_PUBLIC_ISSUER` 和可用的邮件提供方，才能提供账户邮件功能。
 开发和测试环境可使用 `ALLOW_INSECURE_INTERNAL_HTTP` 开关访问本机回环 HTTP 地址。生产环境始终要求 HTTPS。浏览器访问公开地址的
 `/account/email-verification`、`/account/password-reset` 页面，并将
 `/api/v1`、`/v1/auth` 请求转发至 Keylo。核对允许的浏览器来源和 Cookie、CSRF 配置。
@@ -22,7 +23,8 @@
 核对数据兼容性。已签发的自包含 OIDC access token 由接收方按原期限处理。
 密码变更立即使原生访问令牌失效，并撤销刷新会话、OIDC 浏览器会话和未消费授权码。
 
-生产环境必须使用 `MAIL_PROVIDER=smtp`、`SMTP_TLS_MODE=starttls` 或 `tls`，并将认证密码配置为 AES-256-GCM 密文来源：
+使用 SMTP 的生产环境须配置 `MAIL_PROVIDER=smtp`、`SMTP_TLS_MODE=starttls` 或 `tls`，
+并将认证密码配置为 AES-256-GCM 密文来源：
 
 ```env
 MAIL_PROVIDER=smtp
@@ -40,26 +42,24 @@ SMTP_TIMEOUT_SECONDS=10
 `SMTP_PASSWORD`、`SMTP_PASSWORD_FILE` 和 `SMTP_TLS_MODE=plain`。配置错误会阻止启动，
 避免服务在无法发送账户安全邮件时继续接受恢复请求。
 
-### Resend SMTP 示例
+### Resend HTTPS API
 
-在 Resend 添加并验证事务邮件子域后，将发件地址设为该子域下的地址。按
-[SMTP 设置](https://resend.com/docs/send-with-smtp)和[域名说明](https://resend.com/docs/dashboard/domains/introduction)
-配置。下面的域名仅作示例。
+在 Resend 添加并验证事务邮件子域后，将发件地址设为该子域下的地址。参见
+[域名说明](https://resend.com/docs/dashboard/domains/introduction)。Fly 候选配置使用以下参数。
 
 ```env
-MAIL_PROVIDER=smtp
-SMTP_HOST=smtp.resend.com
-SMTP_PORT=587
-SMTP_TLS_MODE=starttls
-SMTP_FROM=Keylo <security@auth.example.com>
-SMTP_USERNAME=resend
-SMTP_TIMEOUT_SECONDS=10
+MAIL_PROVIDER=resend
+RESEND_FROM=Keylo <no-reply@accounts.likanug.top>
+RESEND_API_URL=https://api.resend.com/emails
 ```
 
-SMTP 密码使用 Resend API key。通过部署凭据系统注入 `SMTP_PASSWORD_ENC` 和
-`SMTP_PASSWORD_KEY`，也可使用对应的 `_FILE` 变量。优先使用限制到发件域的发送权限。
+通过获准的凭据渠道将 `RESEND_API_KEY` 设置为 Fly secret。Keylo 使用该值调用 Resend HTTPS API，
+请求超时使用提供方默认值。`RESEND_API_URL` 为完整投递端点，生产环境须使用无凭据和查询参数的
+HTTPS 地址。优先使用限制到发件域的发送权限。禁止在命令参数或日志中记录凭据值。
 在 Resend 域名配置中关闭点击跟踪，避免验证和密码重置链接经过跟踪跳转。
-完成真实收信和链接验收后再启用账户邮件功能。此配置示例不代表已完成 Resend 投递验收。
+在获准的测试环境完成真实收信和链接验收。生产部署期间保持维护模式，验收通过后开放服务。
+轮换时通过获准的凭据渠道更新 `RESEND_API_KEY`，重启后核对投递，再撤销旧密钥。
+此配置示例不代表已完成 Resend 投递验收。
 
 ## 密文轮换
 
@@ -85,7 +85,7 @@ Keylo 进程只在内存中持有解密后的 SMTP 密码。日志、metrics、�
 | --- | --- | --- |
 | `success` | relay 接受消息 | 观察正常投递和队列状态。 |
 | `not_configured` | 邮件 provider 被禁用 | 检查 `MAIL_PROVIDER` 和部署环境是否符合预期。 |
-| `timeout` | 单次投递超时 | 检查 relay 延迟、网络路径和 `SMTP_TIMEOUT_SECONDS`。 |
+| `timeout` | 单次投递超时 | 检查提供方延迟和网络路径。SMTP 另检查 `SMTP_TIMEOUT_SECONDS`。 |
 | `temporarily_unavailable` | relay 暂时不可用或 TLS/证书握手失败 | 检查 relay 状态、主机名、证书链、CA bundle 和网络策略。 |
 | `rejected` | relay 永久拒绝消息 | 检查发送地址、收件人策略、relay 授权和账号状态。 |
 | `invalid_message` | 消息在 provider 边界校验失败 | 检查服务版本和调用方构造逻辑，不重放原 token。 |

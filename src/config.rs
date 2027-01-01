@@ -11,6 +11,7 @@ use rsa::rand_core::OsRng;
 use rsa::RsaPrivateKey;
 use std::env;
 mod account_email;
+mod resend;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -24,6 +25,7 @@ static DOTENV_INIT: Once = Once::new();
 
 const DEFAULT_JWT_ISSUER: &str = "keylo";
 const DEFAULT_JWT_KEY_ID: &str = "keylo-rs256-1";
+const DEFAULT_RESEND_API_URL: &str = "https://api.resend.com/emails";
 const DEFAULT_JWT_AUDIENCES: [&str; 2] = [crate::models::KEYLO_API_AUDIENCE, "crawler"];
 const DEFAULT_CORS_ALLOWED_ORIGINS: &str =
     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173";
@@ -466,6 +468,13 @@ pub fn smtp_password_from_env_result() -> Result<Option<String>, String> {
     Ok(read_env_or_file("SMTP_PASSWORD", "SMTP_PASSWORD_FILE"))
 }
 
+fn smtp_password_for_provider(provider: &str) -> Result<Option<String>, String> {
+    if provider != "smtp" {
+        return Ok(None);
+    }
+    smtp_password_from_env_result()
+}
+
 pub fn database_password_source_is_plaintext() -> bool {
     env_value_is_non_empty("DATABASE_PASSWORD") || env_value_is_non_empty("DATABASE_PASSWORD_FILE")
 }
@@ -643,9 +652,9 @@ pub struct Config {
     pub auth_rate_limit_max_requests: u32,
     /// 全局认证接口限流窗口内最大请求数
     pub auth_global_rate_limit_max_requests: u32,
-    /// Account email delivery mode: disabled or smtp.
+    /// Account email delivery mode: disabled, smtp, or resend.
     pub mail_provider: String,
-    /// Explicitly enable self-service account email and password recovery.
+    /// Allow self-service account email when a provider and public issuer are available.
     pub account_email_enabled: bool,
     /// SMTP server hostname used by the configured mail provider.
     pub smtp_host: Option<String>,
@@ -661,6 +670,12 @@ pub struct Config {
     pub smtp_tls_mode: String,
     /// Maximum time allowed for one SMTP send operation.
     pub smtp_timeout_seconds: i64,
+    /// Resend API credential. Never include its value in logs or errors.
+    pub resend_api_key: Option<String>,
+    /// Sender mailbox configured in Resend.
+    pub resend_from: Option<String>,
+    /// Full Resend delivery endpoint. Credentials, query strings and fragments are forbidden.
+    pub resend_api_url: String,
     /// 是否信任代理转发头（X-Forwarded-For/X-Real-IP）
     pub trust_proxy_headers: bool,
     /// Allowed browser origins for credentialed CORS requests.
@@ -726,6 +741,18 @@ impl fmt::Debug for Config {
             .field("smtp_from", &self.smtp_from)
             .field("smtp_tls_mode", &self.smtp_tls_mode)
             .field("smtp_timeout_seconds", &self.smtp_timeout_seconds)
+            .field(
+                "resend_api_key",
+                &self.resend_api_key.as_ref().map(|_| "[redacted]"),
+            )
+            .field(
+                "resend_from",
+                &self.resend_from.as_ref().map(|_| "[configured]"),
+            )
+            .field(
+                "resend_api_url_valid",
+                &self.resend_api_endpoint().is_some(),
+            )
             .field(
                 "provider_keyring_configured",
                 &self.provider_credential_keyring.is_some(),
@@ -876,7 +903,7 @@ impl Config {
             .unwrap_or_else(|_| "disabled".to_string())
             .trim()
             .to_ascii_lowercase();
-        let account_email_enabled = parse_bool_env("ACCOUNT_EMAIL_ENABLED", false);
+        let account_email_enabled = parse_bool_env("ACCOUNT_EMAIL_ENABLED", true);
         let smtp_host = env::var("SMTP_HOST")
             .ok()
             .filter(|value| !value.trim().is_empty());
@@ -887,7 +914,8 @@ impl Config {
         let smtp_username = env::var("SMTP_USERNAME")
             .ok()
             .filter(|value| !value.trim().is_empty());
-        let smtp_password = smtp_password_from_env_result()
+        // Only SMTP uses this credential. Other providers ignore stale SMTP secrets.
+        let smtp_password = smtp_password_for_provider(&mail_provider)
             .unwrap_or_else(|err| panic!("Failed to load SMTP password: {err}"));
         let smtp_from = env::var("SMTP_FROM")
             .ok()
@@ -897,6 +925,14 @@ impl Config {
             .trim()
             .to_ascii_lowercase();
         let smtp_timeout_seconds = parse_i64_env("SMTP_TIMEOUT_SECONDS", 10);
+        let resend_api_key = env::var("RESEND_API_KEY")
+            .ok()
+            .filter(|value| !value.trim().is_empty());
+        let resend_from = env::var("RESEND_FROM")
+            .ok()
+            .filter(|value| !value.trim().is_empty());
+        let resend_api_url =
+            env::var("RESEND_API_URL").unwrap_or_else(|_| DEFAULT_RESEND_API_URL.into());
         let trust_proxy_headers = parse_bool_env("TRUST_PROXY_HEADERS", false);
         let cors_allowed_origins = env::var("CORS_ALLOWED_ORIGINS").map_or_else(
             |_| default_cors_allowed_origins(),
@@ -985,6 +1021,9 @@ impl Config {
             smtp_from,
             smtp_tls_mode,
             smtp_timeout_seconds,
+            resend_api_key,
+            resend_from,
+            resend_api_url,
             trust_proxy_headers,
             cors_allowed_origins,
             installation_credential,
@@ -1108,9 +1147,6 @@ impl Config {
         }
 
         self.validate_mail_provider(&mut errors);
-        if self.account_email_enabled && !self.account_email_available() {
-            errors.push("ACCOUNT_EMAIL_ENABLED requires a configured mail provider and an explicit HTTPS OIDC_PUBLIC_ISSUER".to_string());
-        }
 
         self.validate_setup_wizard_startup(&mut errors);
 
@@ -1199,6 +1235,7 @@ impl Config {
     fn validate_mail_provider(&self, errors: &mut Vec<String>) {
         match self.mail_provider.as_str() {
             "disabled" => {}
+            "resend" => self.validate_resend_provider(errors),
             "smtp" => {
                 require_non_empty_option(errors, "SMTP_HOST", self.smtp_host.as_deref());
                 require_non_empty_option(errors, "SMTP_FROM", self.smtp_from.as_deref());
@@ -1233,7 +1270,7 @@ impl Config {
                     );
                 }
             }
-            _ => errors.push("MAIL_PROVIDER must be disabled or smtp".to_string()),
+            _ => errors.push("MAIL_PROVIDER must be disabled, smtp, or resend".to_string()),
         }
     }
 
@@ -1505,7 +1542,7 @@ mod tests {
             auth_rate_limit_max_requests: 30,
             auth_global_rate_limit_max_requests: 300,
             mail_provider: "disabled".to_string(),
-            account_email_enabled: false,
+            account_email_enabled: true,
             smtp_host: None,
             smtp_port: 587,
             smtp_username: None,
@@ -1513,6 +1550,9 @@ mod tests {
             smtp_from: None,
             smtp_tls_mode: "starttls".to_string(),
             smtp_timeout_seconds: 10,
+            resend_api_key: None,
+            resend_from: None,
+            resend_api_url: DEFAULT_RESEND_API_URL.into(),
             trust_proxy_headers: false,
             cors_allowed_origins: default_cors_allowed_origins(),
             installation_credential: None,
@@ -1960,6 +2000,21 @@ mod tests {
         let err = config.validate_for_database_startup().unwrap_err();
         assert!(err.contains("SMTP_PORT"));
         assert!(err.contains("SMTP_TLS_MODE"));
+    }
+
+    #[test]
+    fn resend_ignores_invalid_smtp_password_configuration() {
+        let _guard = test_process_env_lock();
+        let previous =
+            ["SMTP_PASSWORD_ENC", "SMTP_PASSWORD_KEY"].map(|name| (name, std::env::var(name).ok()));
+        std::env::set_var("SMTP_PASSWORD_ENC", "invalid");
+        std::env::set_var("SMTP_PASSWORD_KEY", "invalid");
+        assert!(smtp_password_for_provider("resend").unwrap().is_none());
+        assert!(smtp_password_for_provider("disabled").unwrap().is_none());
+        assert!(smtp_password_for_provider("smtp").is_err());
+        for (name, value) in previous {
+            restore_env(name, value);
+        }
     }
 
     #[test]

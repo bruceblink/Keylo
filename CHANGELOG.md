@@ -27,7 +27,8 @@ Keylo 3.1.0-rc.1
 ### 🧰 维护、文档与测试 / Maintenance, Docs & Tests
 
 - 增加邮箱版本、待验证请求和恢复证据迁移。规范化地址发生碰撞时迁移停止，须先处理账号地址。
-- 账户邮件默认关闭。启用前须核对 HTTPS 公共地址、SMTP 投递和配对 Console 的真实收信流程。
+- 账户邮件开关默认启用，须配置可用的邮件提供方和 HTTPS 公共地址。Fly 使用 Resend HTTPS API，
+  完整投递端点由 `RESEND_API_URL` 配置。生产开放前须单独核验真实投递和配对 Console 流程。
 - OpenAPI 为 1.25.0，共 158 项操作。升级和回退边界见[部署手册](docs/operations/DEPLOYMENT.md)。
 
 ## [3.0.4] - 2027-01-01

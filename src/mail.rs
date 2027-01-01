@@ -17,6 +17,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
+mod resend;
+pub use resend::ResendMailProvider;
+
 /// A text-only message passed from an account workflow to a mail provider.
 ///
 /// The message body may contain a one-time token, so this type deliberately
@@ -127,6 +130,11 @@ pub enum MailProviderConfigError {
     InvalidTlsMode,
     PlainProduction,
     InvalidTransport,
+    MissingResendKey,
+    InvalidResendKey,
+    MissingResendSender,
+    InvalidResendSender,
+    InvalidResendTransport,
 }
 
 impl MailProviderConfigError {
@@ -135,7 +143,7 @@ impl MailProviderConfigError {
         match self {
             Self::UnsupportedProvider => (
                 "unsupported_provider",
-                "set MAIL_PROVIDER to disabled or smtp",
+                "set MAIL_PROVIDER to disabled, smtp, or resend",
             ),
             Self::MissingHost => ("missing_host", "set SMTP_HOST to the relay hostname"),
             Self::MissingSender => ("missing_sender", "set SMTP_FROM to a valid sender"),
@@ -161,6 +169,17 @@ impl MailProviderConfigError {
                 "invalid_transport",
                 "verify SMTP_HOST and the selected TLS mode",
             ),
+            Self::MissingResendKey | Self::InvalidResendKey => {
+                ("invalid_resend_key", "configure a valid RESEND_API_KEY")
+            }
+            Self::MissingResendSender | Self::InvalidResendSender => (
+                "invalid_resend_sender",
+                "configure RESEND_FROM as a valid verified sender",
+            ),
+            Self::InvalidResendTransport => (
+                "invalid_resend_transport",
+                "verify RESEND_API_URL and the HTTPS client configuration",
+            ),
         }
     }
 }
@@ -168,7 +187,7 @@ impl MailProviderConfigError {
 impl fmt::Display for MailProviderConfigError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self {
-            Self::UnsupportedProvider => "MAIL_PROVIDER must be disabled or smtp",
+            Self::UnsupportedProvider => "MAIL_PROVIDER must be disabled, smtp, or resend",
             Self::MissingHost => "SMTP_HOST must not be empty when MAIL_PROVIDER=smtp",
             Self::MissingSender => "SMTP_FROM must not be empty when MAIL_PROVIDER=smtp",
             Self::InvalidSender => "SMTP_FROM must be a valid mailbox",
@@ -180,6 +199,11 @@ impl fmt::Display for MailProviderConfigError {
             Self::InvalidTlsMode => "SMTP_TLS_MODE must be starttls, tls, or plain",
             Self::PlainProduction => "Plain SMTP is disabled in production",
             Self::InvalidTransport => "SMTP transport configuration is invalid",
+            Self::MissingResendKey => "RESEND_API_KEY must be set when using Resend",
+            Self::InvalidResendKey => "RESEND_API_KEY is invalid",
+            Self::MissingResendSender => "RESEND_FROM must be set when using Resend",
+            Self::InvalidResendSender => "RESEND_FROM must be a valid mailbox",
+            Self::InvalidResendTransport => "Resend HTTPS transport configuration is invalid",
         };
         formatter.write_str(message)
     }
@@ -202,6 +226,14 @@ pub type MailDeliveryFuture<'a> =
 /// resolves or is cancelled.
 pub trait MailProvider: Send + Sync {
     fn send<'a>(&'a self, message: MailMessage) -> MailDeliveryFuture<'a>;
+}
+
+/// Bound the whole account delivery independently of the selected transport.
+pub(crate) fn delivery_timeout(config: &Config) -> Duration {
+    match config.mail_provider.as_str() {
+        "smtp" => Duration::from_secs(config.smtp_timeout_seconds.clamp(1, 60) as u64),
+        _ => resend::SEND_TIMEOUT,
+    }
 }
 
 /// SMTP adapter that owns the transport configuration and no account state.
@@ -349,7 +381,7 @@ fn log_smtp_failure(error_category: &'static str, next_action: &'static str) {
 
 /// Select the configured delivery adapter once during application startup.
 ///
-/// A disabled provider preserves the no-delivery default. SMTP initialization
+/// A disabled provider preserves the no-delivery default. Provider initialization
 /// is explicit and fallible so a malformed sender or transport cannot leave a
 /// production process accepting account-security requests it can never deliver.
 pub fn provider_from_config(
@@ -358,16 +390,19 @@ pub fn provider_from_config(
     let result: Result<Arc<dyn MailProvider>, MailProviderConfigError> =
         match config.mail_provider.as_str() {
             "disabled" => Ok(Arc::new(DisabledMailProvider) as Arc<dyn MailProvider>),
-            "smtp" => Ok(Arc::new(SmtpMailProvider::from_config(config)?)),
+            "smtp" => SmtpMailProvider::from_config(config)
+                .map(|provider| Arc::new(provider) as Arc<dyn MailProvider>),
+            "resend" => ResendMailProvider::from_config(config)
+                .map(|provider| Arc::new(provider) as Arc<dyn MailProvider>),
             _ => Err(MailProviderConfigError::UnsupportedProvider),
         };
     if let Err(error) = result.as_ref() {
         let (error_category, next_action) = error.classification();
         tracing::error!(
-            component = "smtp",
+            component = "mail",
             error_category,
             next_action,
-            "SMTP provider startup check failed"
+            "Mail provider startup check failed"
         );
     }
     result
