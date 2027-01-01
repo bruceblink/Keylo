@@ -129,6 +129,13 @@ async fn scenario(
         .as_str()
         .context("missing administrator")?;
     check_records(admin, user, seed).await?;
+    let markers: Vec<String> = sqlx::query_scalar("SELECT user_id FROM platform_account_markers")
+        .fetch_all(admin)
+        .await?;
+    ensure!(
+        markers == [user],
+        "fresh platform administrator missing isolation marker"
+    );
     let rows = inventory(admin).await?;
     ensure!(rows.len() == 1 && rows[0]["user_id"] == user);
     ensure!(rows[0]["organization_id"].is_null());
@@ -174,6 +181,10 @@ async fn check_rollback(
         counts == (0, 0, 0, 0, 0),
         "failed platform installation left partial records"
     );
+    let markers: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_account_markers")
+        .fetch_one(admin)
+        .await?;
+    ensure!(markers == 0, "failed installation left an account marker");
     let grants: i64 =
         sqlx::query_scalar("SELECT count(*) FROM console_installation_platform_grants")
             .fetch_one(admin)

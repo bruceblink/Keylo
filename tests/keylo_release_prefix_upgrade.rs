@@ -24,7 +24,7 @@ const V302_LAST: i64 = 20261230190000;
 const V303_LAST: i64 = 20270101030000;
 const V304_LAST: i64 = 20270101110000;
 const V31_RECOVERY_LAST: i64 = 20270101120000;
-const CURRENT_LAST: i64 = 20270102090000;
+const CURRENT_LAST: i64 = 20270102091000;
 const USER: &str = "upgrade-prefix-admin";
 const PRINCIPAL: &str = "upgrade-prefix-principal";
 
@@ -200,7 +200,7 @@ async fn exercise(last: i64, count: usize, grants_exist: bool) -> Result<()> {
             "SELECT EXISTS (SELECT 1 FROM public.platform_account_markers WHERE user_id = $1)"
         ).bind(USER).fetch_one(&pool).await?;
         ensure!(classified, "installed administrator was not classified");
-        ensure!((migrations, grants, roles, retired) == (168, 4, 1, true), "upgrade ledger or role grants mismatch");
+        ensure!((migrations, grants, roles, retired) == (169, 4, 1, true), "upgrade ledger or role grants mismatch");
         let email_state: (i64, Option<i64>, bool, Option<String>) = sqlx::query_as(
             "SELECT email_version, recovery_email_verified_version, recovery_email_verified_at IS NULL,
              recovery_email_verification_method FROM users WHERE id = $1"
