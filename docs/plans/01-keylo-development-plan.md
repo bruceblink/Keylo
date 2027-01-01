@@ -222,11 +222,16 @@ Unreleased，保留历史证据。当时计划上线后单独评估 `v3.1`，第
 
 ## 10. Keylo v3.1 后续计划
 
-以已发布的 `v3.0.4` 为基线，配对 Console `v1.0.3`。本节记录 3.1 的开发顺序和退出验收。
-当前工作树 [OpenAPI](../design/keylo.openapi.json) 为 `1.24.0`，共 115 条路径和 154 项唯一操作。
-K31-01 已实现恢复码与换绑接口、安装和登录保护。定向验收记录见 §10.1。
-先完成恢复码和恢复邮箱，再实施管理员隔离、接管与支持审批。各项通过验收后才进入依赖它的下一项。
-任务编号在 Keylo 和 Console 两仓保持一致。实现和上线均须另行授权。
+正式版目标为 Keylo 3.1.0 与 Keylo Console 1.1.0。已发布的基线仍为 3.0.4 与 1.0.3。
+两个 rc.1 只覆盖账号恢复，不代表正式版已达到发布条件。两仓共用以下任务编号，不另排前端队列。
+
+- K31-01 已实现，安装、恢复码和验证器换绑的定向结果见 §10.1。
+- K31-02 已实现，隔离数据库和配对浏览器验证见 §10.2。外部邮件投递未验收。
+- 下一项 K31-03：先为全新安装验证平台管理员不自动成为客户成员，并保留可用的平台管理入口；
+  同时核对 Console 安装流程、客户接管提示及受影响的权限测试。未完成独立接管前不移除历史授权。
+- 隔离成立后再推进 K31-04 接管和 K31-05 组织授权，二者联合验收。K31-06 限时支持依赖 K31-05。
+- K31-07 必须重新固定最终候选，不能用本轮局部证据替代全流程、安装、迁移、回退与发布检查。
+  未经单独授权不发布、部署或迁移生产数据。
 
 ### 10.1 首项：首位管理员和普通用户的恢复码与换绑
 
@@ -281,6 +286,26 @@ UserInfo 流程通过定向联调。完整 Rust 与跨仓全部功能的验收�
 [账户邮件运维](../operations/SMTP_OPERATIONS.md)。迁移前须解决规范化邮箱碰撞。
 旧邮箱验证标志不能授予恢复资格。密码恢复保留 TOTP 和恢复码，撤销原生会话与 OIDC 浏览器会话。
 已签发的自包含 OIDC 访问令牌按原有效期处理。完整验收结果以本轮最终验证记录为准。
+
+#### 本机配对验证（2027-01-02，北京时间）
+
+Keylo 代码为 [fbacb90b67ae8c4d830af670a6ed29ae9b181f47](https://github.com/bruceblink/Keylo/commit/fbacb90b67ae8c4d830af670a6ed29ae9b181f47)，Console 代码基于
+[b2eb48efe1024b4c38e9fb9a1bebfd44e43b847b](https://github.com/bruceblink/Keylo-console/commit/b2eb48efe1024b4c38e9fb9a1bebfd44e43b847b)，构建前将配对清单和版本说明指向该 Keylo 提交。
+[OpenAPI](../design/keylo.openapi.json) 为 1.25.0，119 条路径、158 个唯一操作。
+SHA-256 为 `3926c676b72b6f4bac2433bd8e88a7e070841994504913c6d2f023c1a999fc3a`。
+
+macOS ARM64、Rust 1.101.0、Docker Desktop Engine 29.10.1。使用独立 PostgreSQL 17.12，
+在内存中向测试进程提供 TEST_DATABASE_URL。执行以下命令，6 项邮箱事务、1 项密码恢复和
+1 项 HTTP 路由测试通过。路由测试使用测试邮箱，不等同于实际 SMTP。
+
+```sh
+cargo test --locked --offline --test account_email_recovery --test account_password_recovery --test keylo_console_account_email -- --ignored --test-threads=1
+```
+
+另起空库执行 167 项迁移，使用独立运行角色、本机 Keylo、Console 构建产物、回环同源代理和
+Mailpit v1.21.8。真实无头 Chromium 的 `real email binding` 场景通过：完成安装和邮箱验证，
+密码重置后旧会话与旧密码失效，原验证器仍可登录，离线恢复码可换绑。已清理专属容器。
+本机显式允许回环 HTTP，未验证公网 HTTPS、外部收信、生产迁移或正式发行。
 
 ### 10.3 平台与租户管理员隔离
 
