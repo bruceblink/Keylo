@@ -14,14 +14,14 @@ mod prefix;
 use anyhow::{ensure, Context, Result};
 use keylo::{db, keylo_console, models, state::AppState};
 use serde_json::{json, Value};
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 use std::sync::Arc;
 use totp_rs::{Algorithm, Secret, TOTP};
 use uuid::Uuid;
 
 const V302_LAST: i64 = 20261230190000;
 const V303_LAST: i64 = 20270101030000;
-const CURRENT_LAST: i64 = 20270101100000;
+const CURRENT_LAST: i64 = 20270101110000;
 const USER: &str = "upgrade-prefix-admin";
 const PRINCIPAL: &str = "upgrade-prefix-principal";
 
@@ -177,7 +177,7 @@ async fn exercise(last: i64, count: usize, grants_exist: bool) -> Result<()> {
                 to_regclass('public.user_roles') IS NULL AND to_regclass('public.sessions') IS NULL
                 AND to_regclass('public.refresh_tokens') IS NULL")
             .bind(USER).bind(PRINCIPAL).bind(CURRENT_LAST).fetch_one(&pool).await?;
-        ensure!((migrations, grants, roles, retired) == (164, 4, 1, true), "upgrade ledger or role grants mismatch");
+        ensure!((migrations, grants, roles, retired) == (165, 4, 1, true), "upgrade ledger or role grants mismatch");
         check_login(&pool, &password, &seed, &key).await
     }.await;
     pool.close().await;
@@ -253,4 +253,95 @@ async fn historical_installation_grants_respect_revocations() -> Result<()> {
             .context(scenario)?;
     }
     Ok(())
+}
+
+/// 在同一连接设置预期角色，运行生产预检 SQL 并清理连接状态。
+async fn preflight(pool: &PgPool, expected_role: &str) -> Result<Value> {
+    let mut connection = pool.acquire().await?;
+    sqlx::query("SELECT set_config('keylo.preflight_expected_role', $1, false)")
+        .bind(expected_role)
+        .execute(&mut *connection)
+        .await?;
+    let result = sqlx::raw_sql(include_str!("../scripts/keylo_304_preflight.sql"))
+        .fetch_all(&mut *connection)
+        .await;
+    // 失败会使显式事务进入中止状态。先回滚，再归还连接。
+    if result.is_err() {
+        sqlx::query("ROLLBACK").execute(&mut *connection).await?;
+    }
+    sqlx::query("RESET keylo.preflight_expected_role")
+        .execute(&mut *connection)
+        .await?;
+    let rows = result?;
+    ensure!(
+        rows.len() == 1,
+        "preflight did not return one aggregate row"
+    );
+    Ok(rows[0].try_get("aggregate_counts")?)
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn deployment_preflight_accepts_legacy_and_rejects_conflicts() -> Result<()> {
+    let (maintenance, name, _, pool) = database::fresh_database().await?;
+    let result = async {
+        prefix::migrate_prefix(&pool, V303_LAST, 157).await?;
+        let key = Uuid::new_v4().simple().to_string();
+        seed_installation(&pool, &format!("Aa1!{}", Uuid::new_v4()), &models::generate_totp_seed(), &key, true).await?;
+        let role: String = sqlx::query_scalar("SELECT current_user::text").fetch_one(&pool).await?;
+        let counts = preflight(&pool, &role).await?;
+        ensure!(counts["applied_migrations"] == 157 && counts["platform_admins_with_totp"] == 1,
+            "preflight did not see the installed administrator");
+        ensure!(preflight(&pool, "wrong-test-role").await.is_err(), "incorrect role passed preflight");
+
+        // 仅在隔离测试库模拟损坏账本，随后恢复以继续检查。
+        let changed = sqlx::query("UPDATE _sqlx_migrations SET success = false WHERE version = $1")
+            .bind(V303_LAST).execute(&pool).await?.rows_affected();
+        ensure!(changed == 1, "could not simulate invalid migration ledger");
+        ensure!(preflight(&pool, &role).await.is_err(), "failed migration ledger passed preflight");
+        sqlx::query("UPDATE _sqlx_migrations SET success = true WHERE version = $1")
+            .bind(V303_LAST).execute(&pool).await?;
+
+        let mut tx = pool.begin().await?;
+        db::set_global_scope(&mut tx).await?;
+        sqlx::query("INSERT INTO users (id, username, email, user_class)
+            VALUES ('preflight-orphan', 'preflight-orphan', 'preflight-orphan@example.test', 'internal_employee')")
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ('preflight-orphan', 'keylo-console-platform-admin')")
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        ensure!(preflight(&pool, &role).await.is_err(), "missing principal mapping passed preflight");
+
+        let mut tx = pool.begin().await?;
+        db::set_global_scope(&mut tx).await?;
+        sqlx::query("INSERT INTO principals (id, principal_type, subject, ref_id, display_name)
+            VALUES ('preflight-orphan-principal', 'user', 'user:preflight-orphan', 'preflight-orphan', 'Test')")
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO principal_roles (principal_id, role_id)
+            VALUES ('preflight-orphan-principal', 'keylo-console-platform-admin')")
+            .execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM user_roles WHERE user_id = 'preflight-orphan'")
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        ensure!(preflight(&pool, &role).await.is_err(), "principal-only authority passed preflight");
+
+        let mut tx = pool.begin().await?;
+        db::set_global_scope(&mut tx).await?;
+        sqlx::query("DELETE FROM principal_roles WHERE principal_id = 'preflight-orphan-principal'")
+            .execute(&mut *tx).await?;
+        sqlx::query("DELETE FROM user_roles WHERE user_id = $1").bind(USER).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO organization_memberships (organization_id, principal_id, status, management_role)
+            VALUES ('org-internal', $1, 'active', 'admin')")
+            .bind(PRINCIPAL).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO organization_role_bindings (organization_id, principal_id, role_id)
+            VALUES ('org-internal', $1, 'keylo-console-org-admin')")
+            .bind(PRINCIPAL).execute(&mut *tx).await?;
+        tx.commit().await?;
+        ensure!(preflight(&pool, &role).await.is_err(), "organization-only administrator passed platform preflight");
+        Ok::<_, anyhow::Error>(())
+    }.await;
+    pool.close().await;
+    let cleanup = database::drop_database(&maintenance, &name).await;
+    cleanup?;
+    result
 }

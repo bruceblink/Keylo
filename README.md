@@ -43,8 +43,12 @@ docker compose -f compose.quick.yml up -d --build
 已有本地候选镜像时，设置 `KEYLO_IMAGE` 和 `KEYLO_CONSOLE_IMAGE`，然后执行
 `docker compose -f compose.quick.yml up -d --no-build`。两个镜像须与当前源码配对。
 
-- Keylo v3.0.3 配对 Console v1.0.2。发布状态和资产以各自发行页为准。
-  当前源码的 [OpenAPI](docs/design/keylo.openapi.json) 为 1.23.0，共 149 项操作。
+- 拟准备 Keylo v3.0.4，配对 Console v1.0.3。冻结功能提交分别为 `4cf8a797` 和 `adcc7ef`。
+  配对 [OpenAPI](docs/design/keylo.openapi.json) 为 1.23.0，共 149 项操作。
+  两个版本尚未发布。升级须停止旧实例，按[部署手册](docs/operations/DEPLOYMENT.md)备份和迁移。
+- 已发布的 [Keylo v3.0.3](https://github.com/bruceblink/Keylo/releases/tag/v3.0.3)
+  配对 [Console v1.0.2](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.2)。
+  发布配对 OpenAPI 为 1.21.0，共 142 项操作。
   已有 3.0.2 数据库须先按[部署手册](docs/operations/DEPLOYMENT.md)执行迁移，保留管理员和 TOTP。
 - 已发布的 [Keylo v3.0.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.2)
   （`5c36b463`）配对 [Console v1.0.1](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.1)
