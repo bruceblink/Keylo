@@ -93,6 +93,31 @@
 
 验收必须证明平台账号无法通过任何写入路径加入客户范围，独立客户管理员可接管且旧平台账号不再具备客户身份。验证最后管理员并发移除、同一人自批、过期和撤销支持、跨租户和跨组织访问、配额越权、历史审计与 TOTP 保留。未执行的真实邮件、生产迁移和上线检查单独记录，不作为已通过证据。
 
+### K31-03 安装身份只读盘点
+
+在获准的隔离测试库中，使用数据库对象所有者运行
+[安装身份只读盘点](../../scripts/keylo_31_install_inventory.sql)。从仓库根目录启动独立的
+`psql -X -v ON_ERROR_STOP=1` 会话，预先核对目标库并用预期角色名替换示例中的占位符。
+脚本要求只读事务，临时设置全局范围。失败时回滚或关闭连接，不要继续操作。
+输出含内部标识，仅供本地核对。
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL keylo.preflight_expected_role = 'expected_owner';
+\i scripts/keylo_31_install_inventory.sql
+ROLLBACK;
+```
+
+- 按主体及客户组织逐行列出直接绑定来源和继承后的管理角色。范围为
+  `super_admin`、`admin`、`keylo_console_platform_admin`。不按邮箱或员工分类推断平台权限。
+  没有客户成员关系的主体仍保留一行，组织和候选人数为空。内部组织不计入客户范围。
+- `management_role` 与 `console_admin` 分开列示。后者表示存在对应的有效角色绑定，不等于能登录。
+  `independent_admin_candidates` 仅统计本组织内活跃且具备对应角色、密码格式符合要求、已启用 TOTP、
+  不要求修改密码且未命中上述平台管理员角色的独立外部客户。停用的组织或租户不计候选。
+- `platform_login_candidate` 只反映内部账号、主体、密码格式和 TOTP 登记条件。
+  候选数不是接管确认。空结果也不是隔离通过。自定义权限、历史已撤销角色、会话、登录策略和
+  实际接管须另行核对。禁止据此自动撤权或迁移。尚未启用新安装隔离。
+
 ### 定向验收
 
 以下命令使用获准的隔离测试数据库。需要 PostgreSQL 的测试按各自说明配置
@@ -102,6 +127,7 @@
 cargo fmt --all -- --check
 cargo check --workspace --all-targets --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --locked --test keylo_console_installation_platform -- --ignored --test-threads=1
 cargo test --locked --test keylo_console_installation -- --ignored --test-threads=1
 cargo test --locked --test keylo_console_organization -- --ignored --test-threads=1
 cargo test --locked --test keylo_console_platform_account_status -- --ignored --test-threads=1
