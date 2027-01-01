@@ -317,6 +317,13 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
     ("/installation", "post", "install", "installation", ""),
     (
         "/organizations/{organization_id}/invitations",
+        "get",
+        "listOrganizationInvitations",
+        "organization",
+        "organization.invitations.create",
+    ),
+    (
+        "/organizations/{organization_id}/invitations",
         "post",
         "inviteMember",
         "organization",

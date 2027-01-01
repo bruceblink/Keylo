@@ -2,6 +2,48 @@ use super::{matches_schema, resolve, specification};
 use serde_json::json;
 
 #[test]
+fn invitation_history_documents_own_scope_filters_and_safe_fields() {
+    let spec = specification();
+    let operation = &spec["paths"]["/organizations/{organization_id}/invitations"]["get"];
+    assert_eq!(operation["operationId"], "listOrganizationInvitations");
+    assert_eq!(
+        operation["x-required-permission"],
+        "organization.invitations.create"
+    );
+    for code in ["200", "400", "401", "403", "404", "429", "503"] {
+        assert!(operation["responses"].get(code).is_some());
+    }
+    let parameters: Vec<_> = operation["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| resolve(&spec, parameter)["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(parameters, ["page", "page_size", "q", "status"]);
+    let schema = &spec["components"]["schemas"]["InvitationHistoryItem"];
+    let item = json!({"id":"inv-1", "recipient":"member@example.test", "status":"sent",
+        "created_at":"2026-12-27T12:00:00Z", "expires_at":"2026-12-28T12:00:00Z"});
+    assert!(matches_schema(&spec, schema, &item));
+    for (field, value) in [
+        ("credential_hash", json!("secret")),
+        ("created_by", json!("user")),
+        ("invitation_credential", json!("secret")),
+        ("status", json!("unknown")),
+    ] {
+        let mut invalid = item.clone();
+        invalid[field] = value;
+        assert!(!matches_schema(&spec, schema, &invalid));
+    }
+    let page =
+        json!({"items":[item], "pagination":{"page":1,"page_size":20,"total":1,"total_pages":1}});
+    assert!(matches_schema(
+        &spec,
+        &spec["components"]["schemas"]["InvitationHistoryPage"],
+        &page
+    ));
+}
+
+#[test]
 fn invitation_writes_require_browser_state_and_document_failure_modes() {
     let spec = specification();
     for (path, statuses, headers) in [

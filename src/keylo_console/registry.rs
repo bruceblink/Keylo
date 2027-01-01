@@ -50,6 +50,7 @@ pub enum BrowserBoundary {
     StepUp,
     OrganizationSelection,
     InviteMember,
+    InvitationHistory,
     AcceptInvitation,
     OrganizationMembers,
     OrganizationMember,
@@ -183,6 +184,7 @@ impl BrowserBoundary {
             Self::OrganizationMembers
                 | Self::OrganizationMember
                 | Self::InviteMember
+                | Self::InvitationHistory
                 | Self::AcceptInvitation
                 | Self::OrganizationRoles
                 | Self::OrganizationRolePermissions

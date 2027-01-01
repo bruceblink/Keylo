@@ -70,6 +70,7 @@ fn handler(boundary: BrowserBoundary, method: ProductMethod) -> MethodRouter<App
         BrowserBoundary::DepartmentReplace => on(filter, department_routes::replace),
         BrowserBoundary::DepartmentStatus => on(filter, department_routes::status),
         BrowserBoundary::InviteMember => on(filter, invitation_routes::create),
+        BrowserBoundary::InvitationHistory => on(filter, invitation_routes::list),
         BrowserBoundary::AcceptInvitation => on(filter, invitation_accept_routes::accept),
         BrowserBoundary::OrganizationMembers => on(filter, organization_routes::members),
         BrowserBoundary::OrganizationMember => on(filter, organization_routes::member),

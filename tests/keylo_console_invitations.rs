@@ -11,6 +11,8 @@ mod database;
 mod fixture;
 #[path = "support/keylo_console_invitation_flow.rs"]
 mod flow;
+#[path = "support/keylo_console_invitation_history.rs"]
+mod history;
 #[path = "support/keylo_console_org_http.rs"]
 mod http;
 #[path = "support/keylo_console_invitation_mail.rs"]
@@ -27,6 +29,9 @@ async fn organization_invitations_acceptance() -> Result<()> {
         let fixture = fixture::Fixture::create(admin, runtime)
             .await
             .context("prepare invitation environment")?;
+        history::acceptance(&fixture)
+            .await
+            .context("check invitation history")?;
         boundaries::browser_and_permissions(&fixture)
             .await
             .context("check browser and permission boundaries")?;

@@ -3,9 +3,9 @@
 use super::{
     invitation_create::{self, CreateInput, Decision, PERMISSION},
     invitation_create_input::InvitationRequest,
-    invitation_delivery,
+    invitation_delivery, invitation_history,
     organization_role_input::{operation_key, step_up_proof},
-    organization_write,
+    organization_routes, organization_write,
     routes::{self, RequestId},
     session_routes, step_up,
 };
@@ -20,6 +20,49 @@ use axum::{
     Json,
 };
 use serde_json::json;
+
+/// 通过当前组织的权限检查后，读取当前用户发出的邀请。
+pub(super) async fn list(
+    State(state): State<AppState>,
+    Extension(id): Extension<RequestId>,
+    path: Result<Path<String>, PathRejection>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Response {
+    let Ok(Path(organization)) = path else {
+        return routes::invalid(&id, Some("path"));
+    };
+    if organization.contains('\0') {
+        return routes::invalid(&id, Some("path"));
+    }
+    let mut access = match organization_routes::access(
+        &state,
+        &id,
+        &headers,
+        Some(&organization),
+        Some(PERMISSION),
+    )
+    .await
+    {
+        Ok(access) => access,
+        Err(response) => return *response,
+    };
+    let filters = match invitation_history::Filters::parse(query.as_deref()) {
+        Ok(filters) => filters,
+        Err(field) => return routes::invalid(&id, Some(field)),
+    };
+    match invitation_history::list(
+        &mut access.tx,
+        &access.organization,
+        &access.user_id,
+        &filters,
+    )
+    .await
+    {
+        Ok(result) => Json(result).into_response(),
+        Err(_) => organization_routes::database_failure(&id),
+    }
+}
 
 pub(super) async fn create(
     State(state): State<AppState>,

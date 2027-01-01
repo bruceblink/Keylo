@@ -15,6 +15,7 @@ pub(super) const DECLARED_IDS: &[&str] = &[
     "verifyLogin",
     "verifyStepUp",
     "selectOrganization",
+    "listOrganizationInvitations",
     "inviteMember",
     "acceptInvitation",
     "listOrganizationMembers",

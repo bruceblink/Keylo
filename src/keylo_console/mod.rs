@@ -62,6 +62,7 @@ mod invitation_accept_routes;
 mod invitation_create;
 mod invitation_create_input;
 mod invitation_delivery;
+mod invitation_history;
 mod invitation_routes;
 mod login_attempts;
 mod login_statistics;

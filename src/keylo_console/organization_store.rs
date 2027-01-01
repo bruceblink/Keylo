@@ -21,6 +21,7 @@ pub(super) enum AccessError {
 pub(super) struct OrganizationAccess<'a> {
     pub tx: Transaction<'a, Postgres>,
     pub organization: String,
+    pub user_id: String,
     pub policy: RolePolicy,
 }
 
@@ -56,6 +57,7 @@ pub(super) async fn authorize<'a>(
     Ok(Ok(OrganizationAccess {
         tx,
         organization,
+        user_id: session.user_id,
         policy,
     }))
 }

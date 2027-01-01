@@ -92,6 +92,12 @@ pub(super) const ACCESS_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::OrganizationSelection,
     },
     ProductRoute {
+        id: "listOrganizationInvitations",
+        path: "/api/v1/organizations/{organization_id}/invitations",
+        method: ProductMethod::Get,
+        boundary: BrowserBoundary::InvitationHistory,
+    },
+    ProductRoute {
         id: "inviteMember",
         path: "/api/v1/organizations/{organization_id}/invitations",
         method: ProductMethod::Post,

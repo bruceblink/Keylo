@@ -143,7 +143,8 @@ fn product_registry_matches_every_implemented_openapi_operation() {
 fn product_route_requires_organization_management(id: &str) -> bool {
     matches!(
         id,
-        "inviteMember"
+        "listOrganizationInvitations"
+            | "inviteMember"
             | "getAnnouncementApprovalWorkflow"
             | "getAnnouncementArchiveApprovalWorkflow"
             | "replaceAnnouncementApprovalDraft"
@@ -496,6 +497,29 @@ async fn invitation_routes_require_browser_state() {
             .await
             .unwrap();
         assert_eq!(response.status(), status, "{path}");
+        assert_eq!(response.headers()["cache-control"], "no-store");
+    }
+}
+
+#[tokio::test]
+async fn invitation_history_is_a_protected_get_only() {
+    for (method, status) in [
+        ("GET", StatusCode::UNAUTHORIZED),
+        ("HEAD", StatusCode::METHOD_NOT_ALLOWED),
+        ("PUT", StatusCode::METHOD_NOT_ALLOWED),
+        ("DELETE", StatusCode::METHOD_NOT_ALLOWED),
+    ] {
+        let response = router()
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri("/api/v1/organizations/org-1/invitations?q=private")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
         assert_eq!(response.headers()["cache-control"], "no-store");
     }
 }
