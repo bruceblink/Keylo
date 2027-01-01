@@ -1,5 +1,10 @@
 #[cfg(test)]
+#[path = "support/user_mfa_rate_clock.rs"]
+mod mfa_rate_clock;
+
+#[cfg(test)]
 mod tests {
+    use super::mfa_rate_clock;
     use axum::{extract::ConnectInfo, Extension};
     use axum_test::TestServer;
     use keylo::config::Config;
@@ -772,7 +777,7 @@ wwIDAQAB
     }
 
     async fn setup_mfa_rate_limit_server(config: Config) -> TestServer {
-        let db_url = test_database_url();
+        let db_url = mfa_rate_clock::fixed_database_url(&test_database_url());
         let router = init_app_router_with_db_and_admin(
             config,
             &db_url,
@@ -1366,6 +1371,7 @@ wwIDAQAB
         config.auth_rate_limit_max_requests = 3;
         config.auth_global_rate_limit_max_requests = 100;
         config.auth_rate_limit_window_seconds = 60;
+        let namespace = config.security_state_namespace.clone();
         let server = setup_mfa_rate_limit_server(config).await;
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let (username, first_token) = register_and_login_user(&server, &suffix).await;
@@ -1407,6 +1413,7 @@ wwIDAQAB
             .json(&json!({"code": "abcdef"}))
             .await;
         assert_eq!(limited_enrollment.status_code(), 429);
+        mfa_rate_clock::check_account_window(&test_database_url(), &namespace).await;
     }
 
     #[tokio::test]
