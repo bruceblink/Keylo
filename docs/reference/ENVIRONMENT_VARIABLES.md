@@ -2,13 +2,15 @@
 
 以下是常用配置。完整配置以当前版本的 [环境变量示例](../../.env.example)、配置实现和[部署手册](../operations/DEPLOYMENT.md)为准。不要将真实凭据写入仓库。
 
+Keylo 原生 API 令牌使用 `keylo`。显式配置 `JWT_AUDIENCES` 时须包含 `keylo`。
+旧默认值 `admin-backend` 不再自动加入白名单。旧会话和服务凭据的处理见
+[令牌兼容计划](../plans/03-application-realtime-authorization.md)。
+
 | 变量 | 默认值 | 说明 |
 | ------ | -------- | ------ |
 | `JWT_ISSUER` | `keylo` | JWT 签发方 |
 | `JWT_KEY_ID` | `keylo-rs256-1`（未配置时的初始回退值） | 显式设置时覆盖文件中的 active kid，仅用于固定密钥部署；不允许管理轮换 |
-| `JWT_AUDIENCES` | `keylo,crawler` | 用户/管理 access token 可接受的 audience 白名单 |
-
-Keylo API 令牌使用 `keylo`。显式配置此变量时须包含 `keylo`，以便 Keylo 验证新签发的令牌。旧默认值 `admin-backend` 不再自动加入白名单。部署更新后需重新登录，并更新使用旧受众的资源服务、服务客户端和机器凭据配置。
+| `JWT_AUDIENCES` | `keylo,crawler` | 原生 JWT 解码时接受的受众白名单，不改变签发受众 |
 | `JWT_PRIVATE_KEY_PATH` | `./keys/private.pem` | RSA 私钥文件路径 |
 | `JWT_PUBLIC_KEY_PATH` | `./keys/public.pem` | RSA 公钥文件路径 |
 | `JWT_PRIVATE_KEY_PEM` | `` | RSA 私钥 PEM 内容，可替代路径 |

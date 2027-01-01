@@ -1,6 +1,7 @@
-# Keystone 接入 Keylo 2.0 迁移方案
+# Keystone 接入 Keylo 的边界
 
-本文档描述 Keystone 从“Keylo bearer token 验签通过即临时全权限”的过渡模式，迁移到 Keylo 2.0 Principal + RBAC 授权模型的推荐路径。
+本文记录消费者接入约束。实际迁移须取得独立授权、消费者清单和回退证据。
+以下历史示例须按当前 API 和消费者版本核对。
 
 ## 1. 目标状态
 
@@ -27,7 +28,7 @@ GET /.well-known/jwks.json
 对用户 access token 和 service access token 执行本地验签，并校验：
 
 - `iss=keylo`
-- `aud` 匹配 Keystone 后端或 `keylo`
+- `aud` 精确匹配令牌的预期接收方。原生令牌默认面向 `keylo`，不能据此证明令牌面向 Keystone。
 - `token_type=access` 或 `service_access`
 - `exp` / `iat` 有效
 
@@ -161,7 +162,7 @@ Keystone 调用 Keylo 或其他内部服务时，应使用 `/v1/service/token` �
 
 ## 4. Refresh Session 和单会话策略
 
-Keylo 2.0 用户登录会返回 refresh token。Keystone Web/BFF 需要：
+Keylo 原生用户登录会返回 refresh token。Keystone Web/BFF 需要执行以下操作。
 
 - 保存刷新响应中的最新 refresh token。
 - 避免并发刷新同一个 refresh token。
@@ -171,9 +172,9 @@ Keylo 2.0 用户登录会返回 refresh token。Keystone Web/BFF 需要：
 
 ## 5. 回退策略
 
-如果 Keylo 授权检查暂时不可用，Keystone 可以短时间回退到本地权限模型，但必须：
+如果 Keylo 授权检查暂时不可用，受保护操作须拒绝执行。恢复前核对授权服务和会话状态。
 
-- 写入降级审计日志。
+- 写入依赖不可用的审计日志。
 - 不把未知 Keylo service token 视为管理员。
 - 不把验签成功或授权检查失败直接升级为 `*:*:*`。
 - 在恢复后重新切回 Keylo 授权结果。

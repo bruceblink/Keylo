@@ -29,7 +29,8 @@ PostgreSQL 备份恢复、迁移和升级回滚专项见 §7.35。
 私有 CA 快照恢复演练见 §7.37。
 
 机器证书撤销的跨集群恢复和真实 HAProxy 可信机器代理的本机结果见
-[主线开发计划](../plans/01-keylo-development-plan.md)的 08.33 和 08.34。
+[当时的候选计划 08.33](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#0833-机器证书撤销跨集群恢复验收)和
+[08.34](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#0834-haproxy-可信机器代理验收)记录对应验收证据。
 
 现有模式的源代码见 [KeyloMode](../../src/config.rs#L85)、[模式路由过滤](../../src/middleware/mode.rs#L11)、[模块清单](../../src/mode_manifest.rs#L118)、[任务清单](../../src/task_catalog.rs#L1)、[private CA 路由](../../src/routes/private_ca.rs#L12)和[服务路由组装](../../src/startup.rs#L1016)。
 
@@ -85,8 +86,8 @@ T7 的身份、证书、授权和调度持久状态以 PostgreSQL 17 作为唯�
 
 - 每个模式使用单个 Keylo 进程连接隔离 PostgreSQL 17。记录启动、readiness、模式路由和当前许可任务。
 - 双实例验收启动两个真实 Keylo 进程，并让两者连接同一个真实隔离 PostgreSQL 17。检查并发写入、同一请求重复提交、租户范围和现有任务领取结果。
-- 两个续期进程处理六张合成源证书的批量扫描、签发和重复扫描结果见[主线开发计划](../plans/01-keylo-development-plan.md)的 08.36。测试使用同一签发策略和 CSR。
-- 不同租户的续期策略、签发结果和未批准主题对照见[主线开发计划](../plans/01-keylo-development-plan.md)的 08.37。
+- 两个续期进程处理六张合成源证书的批量扫描、签发和重复扫描结果见[当时的候选计划 08.36](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#0836-双进程证书续期批量验收)。测试使用同一签发策略和 CSR。
+- 不同租户的续期策略、签发结果和未批准主题对照见[当时的候选计划 08.37](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#0837-双进程续期策略隔离验收)。
 - 机器撤销测试单独记录 PostgreSQL 发布、各实例重放和失败恢复。PostgreSQL 故障切换另行验收。
 - PostgreSQL HA、节点切换和生产恢复指标需要对应的多节点环境和运行结果。
 
@@ -101,11 +102,12 @@ T7 的身份、证书、授权和调度持久状态以 PostgreSQL 17 作为唯�
 | 备份、恢复、升级或回滚 | 使用合成数据检查恢复后的 schema、记录、权限和迁移结果。记录运行时间和数据范围。 |
 
 四模式本机 PostgreSQL 正常停服和恢复、原 Console 会话继续使用的结果见
-[主线开发计划](../plans/01-keylo-development-plan.md)的 08.40。
+[当时的候选计划 08.40](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#0840-四模式-postgresql-停服与恢复验收)记录对应结果。
 本项使用同一容器和数据集群。跨主机切换及生产恢复目标仍需单独验收。
 首个管理员的 TOTP 绑定在独立 PostgreSQL 集群恢复后继续生效的结果见
-[主线开发计划](../plans/01-keylo-development-plan.md)的 08.42。该项使用原认证器和原 MFA 密钥。
-Keylo `v3.0.1` 的 Fly.io 单机部署、Cloudflare 代理和 Neon 数据库检查见同一计划的 08.43。
+[当时的候选计划 08.42](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#0842-首个管理员双因素认证的跨集群恢复验收)。该项使用原认证器和原 MFA 密钥。
+Keylo `v3.0.1` 的 Fly.io 单机部署、Cloudflare 代理和 Neon 数据库检查见
+[当时的候选计划 08.43](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#0843-keylo-v301-在线部署与发布验收)。
 在线首位管理员尚未完成绑定，真实账号登录仍待验证。
 
 ### 3.3 已记录的测量值与待确定目标
@@ -113,14 +115,14 @@ Keylo `v3.0.1` 的 Fly.io 单机部署、Cloudflare 代理和 Neon 数据库检�
 | 类别 | 当前记录 | 仍待确定 |
 | --- | --- | --- |
 | 本机负载 | T0 记录 `load_test` 通过 3/3。T0 给 p95、p99 设了 1000 ms 隔离诊断预算，给最大值设了 2000 ms 隔离诊断预算。 | health、error 和 mixed 场景的 p50、p95、p99、最大值见[历史计划记录](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_DEVELOPMENT_PLAN.md)。该预算只适用于本机隔离诊断。 |
-| 续期持续负载 | 双进程分批处理合成源证书，运行结果见[主线开发计划](../plans/01-keylo-development-plan.md)的 08.38。 | 大规模负载、长期运行和生产签发服务的性能目标需分别验收。 |
+| 续期持续负载 | 双进程分批处理合成源证书，运行结果见[当时的候选计划 08.38](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#0838-双进程持续续期负载与锁顺序修复)。 | 大规模负载、长期运行和生产签发服务的性能目标需分别验收。 |
 | RPO / RTO | T0 没有给出生产 RPO 或 RTO 数值。 | 产品目标、备份/恢复测量、数据丢失范围和故障切换时间仍需实际证据。通过阈值须按身份与信任计划冻结。 |
 | PostgreSQL HA | 本机双 Keylo 进程共享一个 PostgreSQL 17 实例，可证明应用层并发和共享数据行为。 | 数据库 HA、跨节点恢复及其 RPO/RTO 需要获准的多节点环境。 |
 
 ## 4. 浏览器、客户端与发布证据
 
-- 当前双仓候选的本机回归、安装 MFA 专项和真实 Chromium 结果见[主线开发计划](../plans/01-keylo-development-plan.md)的 08.39。普通测试、显式数据库专项、模拟浏览器和真实服务浏览器结果分别记录。
-- 首个管理员在 MFA 验证前后的双实例 HTTP 会话检查见[主线开发计划](../plans/01-keylo-development-plan.md)的 08.41。
+- 当时双仓候选的本机回归、安装 MFA 专项和真实 Chromium 结果见[候选计划 08.39](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#0839-双仓当前候选本机验证)。普通测试、显式数据库专项、模拟浏览器和真实服务浏览器结果分别记录。
+- 首个管理员在 MFA 验证前后的双实例 HTTP 会话检查见[当时的候选计划 08.41](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#0841-首个管理员双因素登录会话验收)。
 - 本机 UI 验收使用运行中的 Keylo 服务和真实浏览器。检查具名管理员登录、PKI 生命周期操作、跨租户拒绝、错误提示和权限边界。模拟 API 结果单独记录。真实服务结果引用浏览器对实际 HTTP 服务的请求。
 - 硬件 Passkey 验收使用真实兼容浏览器、实际硬件验证器和用户交互。记录浏览器、操作系统、RP ID、origin 和结果。
 - Go、Rust 和 Java 客户端连接真实 Keylo 进程。记录客户端版本、服务端 SHA、TLS/mTLS 配置、请求结果和拒绝例。

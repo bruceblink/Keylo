@@ -4,21 +4,25 @@
 
 ## 当前主线
 
+当前接口以 [OpenAPI](design/keylo.openapi.json) 为准。双仓配对版本、摘要和验收状态见
+[主线开发计划](plans/01-keylo-development-plan.md)。已发布版本使用各自标签中的接口和部署文档。
+
 - [Keylo Console 后端接口设计](design/01-keylo-console-api.md)与[产品 API OpenAPI](design/keylo.openapi.json)记录产品接口定义。实际实现与验收状态见统一开发计划。
 - [Keylo 产品领域设计](design/02-keylo-product-domains.md)说明管理任务和权限边界。
-- [Keylo 统一开发计划](plans/01-keylo-development-plan.md)
+- [Keylo 与 Console 主线开发计划](plans/01-keylo-development-plan.md)记录 3.0.x、Console 的执行顺序和验收边界。
+- [应用接入与实时授权设计及分阶段开发计划](plans/03-application-realtime-authorization.md)目前仅完成设计，实施须另行授权。
 
 - [Keylo Platform 3.0 总体架构设计规范](design/KEYLO_PLATFORM_3_ARCHITECTURE.md)
 - [Keylo 统一身份、访问与信任架构规范](design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)
-- [Keylo T0 安全架构与可复现基线](design/KEYLO_T0_BASELINE.md)：源码盘点、威胁模型和 T0 退出条件；不代表新功能已实现。
-- [Keylo T0 依赖候选审查矩阵](design/KEYLO_T0_DEPENDENCY_REVIEW.md)：锁定依赖、许可证字段和 TLS/PKI 候选边界；不代表候选已选择。
+- [PostgreSQL 安全状态边界](design/KEYLO_K1_STORAGE_BOUNDARY_CONTRACT.md)与
+  [数据库角色边界](design/KEYLO_K1_DEPLOYMENT_ROLE_BOUNDARY.md)说明状态、权限和验收要求。
 - [T7 产品验收矩阵](acceptance/07-t7-product-acceptance-matrix.md)：保留各候选的真实验收证据和未验证边界。
 
 身份与信任、Keylo Console 和迁移工作的当前顺序见统一开发计划。生产部署与消费者迁移仍需独立验收和授权。
 
-### 其他设计
+### 安装与账户
 
-- [安装向导设计](design/SETUP_WIZARD_DESIGN.md)
+产品安装页面由独立 Console 提供。安装接口和管理员授权见[产品 API 设计](design/01-keylo-console-api.md)与[主线计划](plans/01-keylo-development-plan.md)。
 
 ### 接口与客户端参考
 

@@ -1,6 +1,6 @@
 # K0 消费者、数据库与历史安全缺口清单（部分证据）
 
-日期：2026-12-15（北京时间）。本文件补充 [K0 基线证据](KEYLO_K0_BASELINE_EVIDENCE.md) 与 [迁移计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)，不改变现行接口或授权生产迁移。以下包含已检出干净源码的只读检查，以及 Keylo 和 Keystone 真实隔离数据库聚合结果。未运行外部客户端或访问生产数据，不把源码声明或 catalog 元数据等同完整集成验收。
+记录日期为 2026-12-15（北京时间）。本文件补充 [K0 基线证据](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/design/KEYLO_K0_BASELINE_EVIDENCE.md) 与 [迁移计划](https://github.com/bruceblink/Keylo/blob/673c7275b462ee6eb811790c8d6607e9fa24018a/docs/plans/KEYLO_KEYSTONE_MIGRATION_PLAN.md)，不改变现行接口或授权生产迁移。以下包含已检出干净源码的只读检查，以及 Keylo 和 Keystone 真实隔离数据库聚合结果。未运行外部客户端或访问生产数据，不把源码声明或 catalog 元数据等同完整集成验收。
 
 > **历史执行器说明**：本文保留历史 catalog 证据和结果。文中 `scripts/check_k0_*.py` 及其专用工作流已经移除，不再提供可执行的 Python 验收入口。当前 K0/K1 验收只使用 Rust 测试和真实 PostgreSQL 集成测试；本文中的 Python 命令仅用于说明历史证据来源。
 
@@ -73,7 +73,7 @@ Keystone 精确 SHA 的 `priv/repo/migrations` 下有 58 个跟踪文件，其�
 - 0 张表启用或强制 RLS，0 项 RLS policy（仅本次实际新建 public schema；不是生产配置证明）。K3 必须新增真实角色、RLS 与连接池复用负例；不得把目标多租户隔离当作现有能力。
 - 未盘点角色授权、非 public schema、trigger/sequence 定义及替代运行角色实际 RLS 行为。静态 metadata 不代替权限/迁移行为测试。
 
-复跑在[基线依赖](KEYLO_K0_BASELINE_EVIDENCE.md)准备完成的独立环境执行（输出路径须不存在）：
+以下命令仅记录[固定版本基线](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/design/KEYLO_K0_BASELINE_EVIDENCE.md)使用的独立环境。历史执行器已退役，不能作为当前验收入口。
 
 ```bash
 git worktree add --detach /tmp/keylo-k0-schema-source 55b7ea758d1892a84533fc4485d16e11a7ebec2f

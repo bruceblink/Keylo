@@ -1,6 +1,6 @@
-# Keylo 2.0 客户端 Token 与会话指南
+# Keylo 客户端 Token 与会话指南
 
-本文档面向 Web、桌面客户端、BFF 和服务端集成方，说明 Keylo 2.0 中 access token、refresh token、refresh session 和单会话策略的使用规则。
+本文档面向 Web、桌面客户端、BFF 和服务端集成方，说明 access token、refresh token、refresh session 和单会话策略的使用规则。
 
 ## 1. Token 职责
 
@@ -10,11 +10,13 @@
 | `refresh` | 换取新的 access token | 安全持久保存 |
 | `service_access` | 服务间调用 | 服务进程内短期保存 |
 
-Access token 用于证明“是谁”和“面向哪个 audience”。Refresh token 用于维持会话，不应传给资源服务。
+原生 access token 用于访问 Keylo，默认受众为 `keylo`。Refresh token 用于维持会话，不应传给资源服务。
+OIDC access token 与 ID Token 使用客户端受众，遵循各自的验证规则。
+业务资源令牌与实时授权方案见[应用接入设计](../plans/03-application-realtime-authorization.md)，尚未实现。
 
 ## 2. Refresh Token 轮换
 
-Keylo 2.0 固定启用 refresh token rotation：
+原生会话使用 refresh token 轮换。
 
 1. 客户端使用旧 refresh token 调用 `POST /v1/auth/refresh`。
 2. Keylo 原子消费旧 token。

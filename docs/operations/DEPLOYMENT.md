@@ -1,6 +1,13 @@
 # Keylo 部署手册
 
-本手册适用于 Keylo v3.0.2 发布候选。当前源码使用 PostgreSQL 保存安全状态。发布完成后按 Release 中的镜像摘要核验产物。已发布的 v3.0.1 请使用 [v3.0.1 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.1/docs/operations/DEPLOYMENT.md)及同一 Tag 的脚本。v3.0.1 需要全新安装。已发布的 v3.0.0 保持原有依赖和模板，请使用 [v3.0.0 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.0/docs/operations/DEPLOYMENT.md)及同一 Tag 的脚本。当前 Console 候选须配对验证 OIDC 登录和双因素认证，接口版本为 OpenAPI 1.16.1。
+本手册适用于当前开发主线。已发布的 Keylo [v3.0.2](https://github.com/bruceblink/Keylo/releases/tag/v3.0.2)
+配对 Console [v1.0.1](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.1)。
+部署该版本时使用 [v3.0.2 部署手册](https://github.com/bruceblink/Keylo/blob/v3.0.2/docs/operations/DEPLOYMENT.md)
+及同一标签的脚本，并按发行清单核验镜像签名和摘要。当前开发基线为 Keylo `6ba29e25`，
+使用 OpenAPI 1.21.0，共 142 项操作。SHA-256 为
+`4a84df7fc154d5fc393978b2a59bee154c6c9781961ee9ded84ed014a39c10c7`。
+配对 Console 的接口和验收须单独核对。主线 Keylo 为 AGPL，v3.0.2 已发布版本保持 MIT。
+PostgreSQL-only 的 3.0 版本须全新安装。旧版本恢复使用对应标签的手册和备份。
 
 ## Fly.io 部署与发布顺序
 
@@ -216,7 +223,9 @@ export RUN_DATABASE_MIGRATIONS=false
 
 Compose 包含 `postgres`、`keylo-migrate` 和 `keylo`。PostgreSQL 首次初始化创建迁移身份和受限运行身份。迁移服务执行 SQLx 迁移并授予运行身份所需的表和序列权限。Keylo 使用运行身份启动，不执行迁移。
 
-本手册提供源码构建和隔离验收步骤。生产使用前，须完成目标环境的镜像、网络、权限、备份恢复和安全验收。当前源码没有已签名的发布镜像。不要将本地构建结果标记为已发布产物。
+本手册提供源码构建和隔离验收步骤。生产使用前，须完成目标环境的镜像、网络、权限、备份恢复和安全验收。
+已发布 v3.0.2 的镜像及签名见[发行清单](https://github.com/bruceblink/Keylo/releases/tag/v3.0.2)。
+当前开发主线的本地构建不构成已签名的发布产物。
 
 ## 2. 准备配置
 

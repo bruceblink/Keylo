@@ -15,13 +15,9 @@
 
 命名规则：使用 IAM、PKI、CA、PEP、PDP、TLS、mTLS、SPIFFE、ACME 的标准缩写；使用 `Principal` 表示稳定主体，使用 `certificate` 表示可轮换凭据，使用 `TrustDomain` 表示信任范围。文中“控制平面”只表示注册、策略和审计职责，“数据平面”只表示连接和业务请求处理职责。
 
-日期：2026-12-23。审查基线：文档审查基线 `117f756`；源码功能基线 `c170230`；`main` 与 `origin/main` 已同步到 `117f756`。状态：T0–T4.2 和 T5.1–T5.39 已有代码与本机证据记录；T5.40/T5.41 已完成，T5.42 核心失败/事务矩阵已完成本机验收；T5.43 因续期 signer input/order/replay contract 缺口而设计阻塞，T5.44、T6、T7 和 K11 未开始。
-
-本文顶部状态和第 2.1 节路线属于 `117f756` 的历史设计快照。当前阶段和下一步见[统一开发计划](../plans/01-keylo-development-plan.md)。
-
-私有 CA 证书库存列表复用具名管理员的 `platform.private_ca.certificates.read` 权限，只返回公开证书元数据。分页与筛选的本机证据见[验收矩阵 §7.51](../acceptance/07-t7-product-acceptance-matrix.md#751-私有-ca-证书库存接口验收)。外部 ACME 客户端恢复原订单前核验公开链、CSR 和名称，过期链不会输出。相关证据见[§7.52](../acceptance/07-t7-product-acceptance-matrix.md#752-外部-acme-签发结果恢复修复)。
-
-提交 [`69458a4`](https://github.com/bruceblink/Keylo/commit/69458a4d70d2b7be98d6f9c986610e3f9ae5455a) 已提供独立的外部 ACME 客户端。构建选项 `external-acme` 默认关闭。操作员通过 `keylo external-acme` 使用显式目录和信任配置，读取外部 CSR，通过 HTTP-01 webroot 申请证书并输出公开链。命令保存订单状态以支持恢复和续期。普通 Keylo 服务不加载 ACME 账户密钥。该实现支持非通配 DNS 名称。生产 CA、公网域名、DNS-01 和证书自动部署仍需独立验收。操作方式见[外部 ACME 客户端说明](../operations/EXTERNAL_ACME_CLIENT.md)，本机证据见[验收矩阵 §7.42](../acceptance/07-t7-product-acceptance-matrix.md#742-外部-acme-客户端本机验收)。
+当前开发顺序和版本状态见[主线计划](../plans/01-keylo-development-plan.md)。
+本规范定义安全职责。各能力的实际验收范围见[产品验收矩阵](../acceptance/07-t7-product-acceptance-matrix.md)。
+外部 ACME 客户端默认不编入服务，使用方式见[运行手册](../operations/EXTERNAL_ACME_CLIENT.md)。
 
 ## 1. 产品定位和非目标
 
@@ -31,48 +27,22 @@ Keylo 是 Unified Identity, Access and Trust Platform（统一身份、访问与
 
 非目标包括成为浏览器默认信任的公有 CA、默认在线保存根 CA 私钥、通用密钥或秘密保险库、自研密码算法或 TLS 协议。Keylo 不强制接管业务流量，不替代服务网格或 API 网关，不承诺支持所有企业 PKI 协议，也不为旧 Keystone 接口构建服务端兼容层。公网 HTTPS 证书由受信任外部 CA 签发。Keylo 提供可选的外部 ACME 客户端，不能自行授予公有信任。
 
-## 2. 当前事实与设计边界
+## 2. 当前实现与验证边界
 
-源码审查基线 main：`c170230`；当前文档 HEAD：`117f756`。v3.0.0-rc.2 已通过预发布验收，不等同生产部署。源码观察：
+Keylo 3.0 使用 PostgreSQL 保存安全状态。生产部署使用独立迁移角色和受限运行角色。
+现有应用、组织、租户和主体关系由数据库约束与在线检查共同保护。
+独立 Keylo Console 通过产品 API 操作，敏感写入要求具名管理员和近期验证。
 
-- [服务启动](../../src/main.rs#L204-L224) 使用 TCP listener 和 axum::serve；[Cargo.toml](../../Cargo.toml) 存在 Rustls 相关依赖，但依赖存在不能证明入站 TLS 或 mTLS。
-- [机器主体模型](../../src/models/machine.rs)、[机器路由](../../src/routes/machine.rs) 与 [API 参考](../reference/API_REFERENCE.md) 覆盖机器凭据和服务 Token；不能据此声明证书身份或 RFC 8705 已实现。
-- [Discovery 注册](../../src/startup.rs#L1162-L1163) 当前声明 client secret 方法；证书客户端认证和证书绑定 Token 只在独立 machine listener opt-in slice 中提供，不改变公开 Discovery 或普通 service token 行为。`src/certificate_bound_token.rs` 提供严格的 `x5t#S256` 计算、解析和 leaf DER 比较工具；实际 JWT 绑定由 machine service-token handler 和 resource helper 完成。
-- [管理控制台](https://github.com/bruceblink/Keylo/blob/85ddd858dabf7ee5309d571ea1a214e77fdd123e/web/src/main.tsx#L432-L439) 当前通过管理客户端凭据获取 Token；[认证 handler](../../src/handlers/auth.rs#L912-L929) 创建 client principal。后续改为具名操作者、人类身份与 step-up，不将该凭据模式扩大至 CA 管理。
-
-上述为源码盘点，不是运行/生产测试。当前新增的 `src/mtls.rs`、`src/mtls_trust_bundle.rs`、`src/mtls_identity.rs`、`src/machine_mtls_listener.rs`、`src/machine_connection_runtime.rs`、`machine_certificate_bindings`、`trust_bundle_versions` 和 `machine_certificate_application_constraints` 提供独立的 mTLS 配置、listener、transport-only `VerifiedPeerContext`、严格 URI SAN candidate 解析、candidate→stable Principal/application resolver、不含证书材料的信任 bundle 元数据以及 machine identity state 的服务层 fail-closed 检查。`MtlsConfig` 通过 `mtls_trust_bundle` 从显式 PEM client CA bundle 加载 Rustls `RootCertStore`；helper 校验 bundle 非空、PEM 解析、证书数量、raw PEM SHA-256、重复 DER 摘要和 RootCertStore 写入，不读取私钥；`trust_bundle_versions` 元数据仍不自动驱动该加载，也不定义 CA 签发或跨主机撤销事件传播。`src/startup.rs` 构造 public/machine 分离的 `RuntimeRouters`，`src/main.rs` 仅在 `MTLS_ENABLED=true` 且数据库初始化成功时启动独立 machine listener；in-memory fallback 不启动该 listener。当前代码已接入 machine route、逐 operation PDP、connection-info middleware 和连接状态撤销传播：每个已接受连接有 UUID、连接句柄和单调撤销 epoch；machine handler 每次请求继续查询数据库，只有匹配 binding/constraint lifecycle revoked、disabled 或 expired 时才发布证书撤销信号，错误 scope/audience 不触发证书撤销。runtime-bound `MachineMtlsListener` 还在所有 `ConnectInfo` 地址副本释放后使用 Arc lifetime guard 调用 `runtime.close`；该行为由 listener lifecycle test 验证。真实跨进程业务验收已完成单机证据，但跨主机事件总线、连接排空集成和撤销延迟上界仍未完成。以下仍是目标设计约定；不得提前写入已支持功能清单、Discovery 或 Release 能力声明。启动、配置、API 路径、库选择和部署细节须在相应阶段通过最小实现与互操作评审冻结。
-
-`src/mtls_trust_bundle_runtime.rs` 提供显式的运行时 trust bundle 版本容器。调用方必须提交递增版本、scope、TrustDomain 和 PEM bundle；组件先复用 `mtls_trust_bundle` 的 hash、数量、PEM、重复证书和 RootCertStore 校验，再以原子 snapshot 替换 `Arc<RootCertStore>`。发布失败时保留旧 bundle。该容器不接入数据库、文件监视或跨进程分发。
-
-`src/certificate_bound_token.rs` 只处理 RFC 8705 `cnf.x5t#S256` 的基础绑定值：从调用方已经验证的 leaf DER 计算 SHA-256 并使用无填充 base64url 编码，严格解析 32 字节摘要，并比较实际 leaf DER；也提供对 `VerifiedPeerContext`/`MachineMtlsConnectionInfo` 已记录的 64 位小写十六进制 leaf 摘要的严格比较。比较使用固定长度字节累积，错误不包含证书内容或摘要值。当前 T3 已增加一个明确 opt-in 的 machine listener slice：`POST /v1/machine/service-token` 只接受握手注入的 `MachineMtlsConnectionInfo`，复用 service credential、service scope、organization/status 检查，并在 service JWT 写入 `cnf.x5t#S256`；`GET /v1/machine/bound-resource` 要求同一 verified leaf、固定 audience、scope、JWT 签名、有效期、黑名单和 service context。公开 `/v1/service/token` 继续签发不带 `cnf` 的普通 service token，不能作为 certificate-required client 的回退入口。该 slice 不改变公开 service route，不信任请求 header 或 token payload 中的证书指纹，也不自动扩大其他 service route 的 certificate-bound 要求。
-
-该 slice 已有纯 Rust claims 测试和 ignored 的本机 HTTP 验收 fixture（`tests/certificate_bound_service_token_acceptance.rs`）。fixture 使用 Docker PostgreSQL 17 和临时 OpenSSL CA，在独立 public/machine loopback listener 上验证合法 mTLS token/resource 200、public token 无 `cnf`、无证书握手拒绝、同 CA 另一证书和错误 cnf 拒绝、错误 audience/scope 拒绝。跨主机、两个 OS、生产 CA/信任分发、真实撤销事件传播和完整 T3 互操作仍未验收；该 fixture 也不替代生产 CA 与多进程部署验收。
-
-service client 的 `certificate_auth_required` 是显式的发行策略。默认值为 false；启用后，公开 client-secret 发行入口 fail closed，machine 发行入口必须在同一 service client、Principal、organization/Tenant scope 下找到 active、未过期且未撤销/禁用的 `machine_certificate_bindings`，并将真实握手 leaf digest 与 URI SAN candidate 传入绑定查询。匹配失败不会签发 Token。该策略只约束启用它的 service client，不改变 legacy client 或公开 service route 的普通行为。
-
-资源验证对 required client 不缓存签发时的绑定结果。每次访问都会使用当前 verified leaf 与 URI SAN candidate 执行 binding/service 查询，因此同一旧 Token 在 binding revoke、disable 或 expiry 后不能继续访问资源。legacy client 只执行现有 cnf、JWT、黑名单和 live service context 检查，不自动获得新的 binding 生命周期约束。
-
-machine listener 的 OAuth 入口与公开 OIDC 入口分离。`POST /v1/machine/oauth/token` 使用 URL encoded client-credentials 请求，不读取或接受 `client_secret`；`GET /.well-known/oauth-authorization-server` 必须先通过 mTLS binding，返回实际支持的 token endpoint、grant type、`tls_client_auth` 和当前 service scope/audience。该 Discovery 不挂载到 public router，也不改变 `/.well-known/openid-configuration` 的 client-secret 元数据。
-
-证书轮换使用独立 binding 记录。两个 active leaf 可以为同一 required service 分别签发 sender-constrained Token；每个 Token 只能由其对应 verified leaf 使用。撤销旧 binding 只使旧 Token 的资源访问失败，保留新 binding 和 Token 的访问能力。
-
-内省继续使用现有 `/v1/service/introspect` 及 service Bearer middleware。合法 certificate-bound Token 的内省响应保留 `active` 和 `cnf.x5t#S256`；Token 加入 blacklist 后，内省返回 inactive，资源侧也拒绝同一 Token。该行为只增加 T3 验收证据，不扩展 public/OIDC Discovery 能力。
-
-T4.1 已增加私有 CA 核心的 metadata-only 持久边界：`trust_domains`、`certificate_profiles`、`issuer_providers`、`certificate_enrollments`、`certificate_orders`、`issued_certificates` 和 `certificate_revocations` 使用显式 platform/Organization scope、Tenant RLS、profile version、请求摘要、序列号、证书摘要和单向生命周期。触发器拒绝跨 TrustDomain scope、重复或不一致 idempotency、非法状态回退、删除和 revoked/retired 复活。该切片不保存 PEM、CSR、私钥或 signer 凭据；`src/private_ca_signer.rs` 只定义 `RestrictedCertificateSigner` 请求/结果边界，真实 CA signer、根证书、中间证书、RootCertStore、KMS/HSM 和签发流程仍未接入。
-
-T4.1 已接入独立的 human admin private CA HTTP 路由组：`human_admin_private_ca_routes` 提供 TrustDomain、CertificateProfile、IssuerProvider、Enrollment、CertificateOrder、IssuedCertificate 和 revocation 的创建、读取、激活、撤销入口。路由同时经过普通 admin 权限检查和具名人类 platform admin 边界；machine admin token 不能调用这些入口。HTTP 响应只返回 metadata 和生命周期状态，不返回 PEM、CSR、私钥、签名材料或 KMS/HSM 凭据。fresh PostgreSQL 17 Docker HTTP 验收 `tests/private_ca_http_acceptance.rs` 1/1 通过，覆盖 machine token 403、人类管理员完整创建到撤销 200、重复 enrollment 返回相同 ID，以及跨 TrustDomain/Organization enrollment 拒绝。真实 signer、PEM 交付、根/中间 CA、RootCertStore、KMS/HSM 和生产证书签发仍未接入。
-
-## 2.1 T5 signer 与 CRL execution 历史设计快照（基线 `117f756`）
-
-本节状态记录固定于 `117f756`。当前阶段和下一步见[统一开发计划](../plans/01-keylo-development-plan.md)。
-
-源码功能基线 `c170230` 已实现 T5.33–T5.40 的 Unix signer client、peer UID 检查、CRL execution/worker 接线、freshness policy，以及 certificate signer client 到 verified issuance metadata 的适配器。`submit_verified_certificate_issuance_with_signer_client` 先执行 subject/SPKI request binding，再调用受保护的 `PrivateCaSignerClient`，最后复用已有的 `submit_verified_certificate_issuance` 完成 policy、CSR extension、public artifact、validity 和 external-provider metadata transaction。适配器只传递 metadata；它不读取或持有 CSR、DER、PEM、private key 或 signer credentials。
-
-T5.40 当前状态是“实现与验收完成”，T5.41 已完成验收。`tests/private_ca_signer_execution.rs` 普通目标测试 6/6 通过，覆盖 IPC round-trip、binding preflight、missing socket retryability 和 wrong peer UID；`tests/private_ca_signer_issuance_acceptance.rs` 的显式 ignored fresh PostgreSQL 17 acceptance 在隔离 `postgres:17-alpine`（宿主端口 `55441`）中通过 1/1，覆盖 pending→issued、exact replay 单行/单 audit、serial/digest mismatch、wrong peer UID 和 public metadata allowlist。已运行 `cargo fmt --all -- --check`、目标 Clippy、普通测试 6/6 和 fresh PostgreSQL 17 ignored acceptance 1/1。该证据只覆盖本机隔离 Docker、Unix socket 和 test-only signer；provider/policy/extension failure 矩阵及数据库事务边界属于下一步 T5.42，生产 signer/CA/KMS/HSM 和跨主机能力仍未验收。
-
-T5.42 核心失败/事务矩阵已完成本机验收，commit outcome failure 与完整 adapter I/O 组合仍是收口边界。T5.43 当前为设计阻塞：`CertificateRenewalCandidate`/renewal task 只有 `trust_domain_id`、`profile_id`、`order_id`、subject、serial、`certificate_sha256` 和 validity（另有候选 ID/租户组织范围），没有 TrustDomain 名称、SPKI `public_key_sha256`、CSR `request_sha256`、批准的 CSR extensions 或可核验 public certificate artifact。`certificate_sha256` 只表示 leaf certificate digest，禁止把它当作或替代 SPKI digest；原 renewal order 已是 `issued`，禁止直接复用 `record_verified_issued_certificate`。必须先完成 renewal signer input contract、新 renewal order/persistence API 和确定性的 replay identity，再接 worker signer client。T5.44、T6、T7 和 K11 未开始。任何拒绝改变 order/issued 状态、replay 产生重复记录、错误分类允许不安全重试、peer UID/owner-only socket 未通过、敏感材料进入结果或日志，均停止当前切片。不得把 test-only OpenSSL、Unix socket 或本机 Docker 证据写成生产 signer/CA/KMS/HSM 能力。
-
-T6.1 已有外部 SPIRE 的本机身份与信任包轮换证据。T6.2 私有 ACME 服务端和外部 ACME 客户端分别配置和验收。外部客户端的当前范围见本节开头。T7 依赖 T5 收口和至少一个标准接入路径，需按四种运行模式分别记录本机 Docker/PostgreSQL 17、真实浏览器和客户端、双实例与高可用、发布产物和生产环境证据。K11 依赖 T7 核心验收、消费者清单和单独迁移授权。ForgeLab 继续延期，未知消费者继续人工评审。上述路线不授予生产访问、生产密钥、CA 信任修改或消费者迁移权限。
+- [机器路由](../../src/routes/machine.rs)使用独立 mTLS 入口。握手证明证书身份，服务层继续核对
+  当前证书绑定、主体、应用、组织、租户和能力。证书不直接授予业务权限。
+- [机器令牌签发](../../src/handlers/service_token.rs)支持证书绑定令牌。公开服务令牌与机器入口
+  分别校验。要求证书认证的客户端不能退回公开凭据签发。
+- 机器撤销使用 PostgreSQL outbox 和重放序列。各实例读取已提交事件并处理连接撤销。
+  事件失败保留上次成功位置。跨主机传播和生产恢复仍需单独验收。
+- 私有 CA 管理使用受限签发器和独立管理权限。签发结果须核对请求、证书和策略，
+  未知结果须先核查，不能盲目重试。外部 ACME 客户端为可选构建功能，使用显式目录和信任配置。
+- [验收矩阵](../acceptance/07-t7-product-acceptance-matrix.md)记录各候选的实际结果。
+  本机测试不能证明生产 CA、硬件、跨主机和灾备已通过验收。
 
 ## 3. 体系结构与信任边界
 
@@ -121,37 +91,9 @@ TLS 是加密与服务端身份验证；mTLS 在此基础上验证客户端持�
 
 启用机器监听或可信代理时，每个实例独立读取已提交的 stream。消费失败保留上次成功位置并重试。进程重启后从起点重放。数据库运行角色需要对应表和序列权限。当前没有自动清理 stream 的功能。运行 `scripts/machine_revocation_outbox_acceptance.sh` 检查发布失败、迟提交、消费者重启和双进程 TLS 关闭。跨主机传播和生产故障恢复需单独验收。
 
-## 历史机器撤销传输验收
-
-以下记录对应当时的 Redis 实现。当前源码使用 PostgreSQL outbox 和独立重放序列。运行 `scripts/machine_revocation_outbox_acceptance.sh` 验证当前实现。旧记录不能证明当前版本或跨主机环境已通过验收。
-
-`tests/machine_revocation_redis_acceptance.rs` 是 ignored 的本机 Redis transport 验收。使用 Docker `redis:8.6.2-alpine`、`REDIS_URL=redis://127.0.0.1:56346/` 和命令 `cargo test --locked --test machine_revocation_redis_acceptance -- --ignored --nocapture`，结果为 1/1。测试确认 publish 事件进入 subscribe runtime，匹配证书先进入 `Draining` 再变为 `Revoked`，其他证书保持隔离，重复或旧 epoch 不改变状态，`CancellationToken` 能使订阅正常退出；验收容器已清理。该证据只覆盖单机 Redis transport，不等同跨主机或多实例延迟、断线恢复、事件源接入和完整撤销传播矩阵。
-
-`src/machine_revocation_stream.rs` 提供可选 Redis Streams replay transport，固定 stream key 为 `keylo:machine-revocation-stream:v1`，每条记录只使用 `payload` 字段。`append` 使用 `XADD` 写入已验证事件；`read_after` 使用显式 `<u64>-<u64>` cursor 和 1 至 256 的读取上限，返回下一游标与事件。entry ID、字段集合、UTF-8、JSON、证书摘要和 epoch 任一校验失败都会 fail fast，并且错误信息不包含 payload。该适配器不自动启动消费者、不查询数据库、不改变事件来源，也不替代本地 runtime 的单调 epoch 处理。
-
-`apply_page` 和 `replay_page` 只处理一个有界页面。调用方负责 cursor、读取数量、排空超时和重试；运行时错误会在返回下一游标前停止，调用方可以从上一个游标重试。返回报告区分总事件数、实际推进的事件数和 stale/duplicate 事件数。上述函数不启动后台任务、不查询数据库，也不替调用方决定消费进度。
-
-`tests/machine_revocation_stream_replay_consumer.rs` 的纯 Rust 页面应用测试 2/2 通过；其中 ignored Redis 验收 1/1 通过，覆盖断线后从上一个 cursor 继续读取、重复和旧 epoch 只产生 stale 结果、匹配证书进入排空并在请求结束后撤销，以及其他证书保持 active。
-
-`MachineRevocationStreamConsumer` 提供显式的 Tokio 消费状态。`new` 只校验 cursor、count、排空超时和 idle interval，不连接 Redis，也不启动任务；调用方显式调用 `poll_once` 或 `run_until_cancel`，并负责重试、取消和消费进度。空页按 idle interval 等待；Redis 或 runtime 错误立即返回，并保留最后成功 cursor。累计报告包含 page、event、applied 和 stale 计数。该消费者不自动启动，不使用 watcher、数据库查询或 Supervisor。
-
-`tests/machine_revocation_stream_consumer.rs` 的 consumer constructor 纯 Rust 测试 1/1 通过，Redis Docker ignored 验收 1/1 通过。该证据只覆盖本机显式消费、取消和 cursor 保留，不覆盖跨主机、多实例、真实网络故障或固定性能 SLA。
-
-`tests/machine_revocation_stream_acceptance.rs` 是 ignored 的本机 Redis Streams 验收。使用 Docker `redis:8.6.2-alpine` 和 `REDIS_URL=redis://127.0.0.1:56379/` 运行 `cargo test --locked --test machine_revocation_stream_acceptance -- --ignored --nocapture`，结果为 1/1。测试使用两个独立 runtime，覆盖独立 cursor、断线后从游标重放、重复事件与旧 epoch 幂等处理，以及匹配证书和其他证书的状态隔离。该证据只覆盖单机 replay adapter，不等同跨主机、多实例、延迟/故障矩阵、自动消费者、事件源接入或完整撤销传播矩阵。
-
-`tests/machine_revocation_stream_multi_instance_matrix.rs` 使用两个独立 Redis client、runtime 和 consumer，并用 `tokio::join!` 并发消费。纯 Rust 测试 1/1 通过，Redis Docker ignored 验收 1/1 通过；本机观测 `multi_instance_propagation_ms=1.38`。测试覆盖 `Draining`/`Active` 隔离、duplicate/stale 幂等、request lease 结束后进入 `Revoked`，以及保存 cursor 后 drop/reconnect 的空页结果。该证据只覆盖同一 Redis 服务上的本机多实例模拟，不覆盖跨主机、两个 OS、真实网络故障或固定性能 SLA。
-
-`tests/machine_connection_drain_latency_matrix.rs` 的 5/5 本机测试覆盖 idle close、in-flight drain、正常排空、超时强制撤销和 8 个连接并发 close/revoke。测试记录实际耗时毫秒，但不设置或冻结性能 SLA。测试使用合成连接和本地 tokio 调度，不证明跨主机、多实例、真实网络故障或完整运行时延迟上界。
-
-`tests/machine_revocation_redis_fault_matrix.rs` 的纯 Rust cursor 边界测试 1 项通过，Redis ignored 验收 1/1 通过。测试覆盖多客户端 append/read/reconnect、重复和旧 epoch 幂等、未知字段与非法 payload fail-fast、不可达 Redis 返回错误以及空页保持 cursor；本机观测 append/read/reconnect 约 1ms，仅作为运行记录。该证据不覆盖跨主机、多实例、真实网络故障、自动消费者或性能 SLA。
-
-`tests/machine_runtime_negative_matrix.rs` 使用 fresh PostgreSQL 17、OpenSSL、`MachineMtlsListener`、machine router 和数据库 resolver，ignored 验收 1/1 通过，耗时约 1.42 秒。测试确认合法 mTLS 下伪造 header 不改变身份；缺少 active application constraint、跨组织路径和未注册 workload 返回 403；错误 CA 和无客户端证书在握手阶段失败；同一 keep-alive 连接撤销后第二个请求返回 403，新连接也返回 403。该证据仍未覆盖真实跨主机/两个 OS、数据库中断和完整 PEP/PDP 退出矩阵。
-
-`tests/machine_certificate_lifecycle_negative_matrix.rs` 使用真实 `MachineMtlsListener`、OpenSSL 和合成证书，ignored 验收 1/1 通过。错误 EKU（`serverAuth`）、过期证书、not-yet-valid 证书、错误 DNS SAN 和缺失 SAN 都在 TLS 握手或 identity boundary fail closed；每次拒绝后，listener 仍能接受合法 `clientAuth` 和 SPIFFE URI SAN 客户端。该证据只覆盖本机 listener 的证书生命周期负例，不覆盖跨主机、两个 OS 或真实网络故障。
-
-`mtls_trust_bundle_runtime` 的替换动作只由受控调用方显式触发。当前没有文件监视、数据库版本选择、自动热加载或跨主机分发。RootCertStore snapshot 不能单独证明 listener 已切换或旧连接已经排空。
-
-`MachineMtlsListener::replace_server_config` 提供显式的 listener 配置替换。调用方必须先构造并校验新的 `ServerConfig`；方法只替换内存中的 TLS acceptor，后续握手使用新配置，已完成握手的连接继续使用原连接。该方法不读取文件、不查询数据库、不启动 watcher 或后台任务，也不关闭旧连接。`tests/machine_mtls_listener_reload.rs` 的 1/1 验收覆盖两个客户端 CA、未来握手切换和旧连接保持可用。该证据不表示已完成文件监视、数据库驱动版本选择、RootCertStore 自动热加载或跨主机分发。
+当前机器撤销使用 PostgreSQL outbox 和独立重放序列。各实例读取已提交事件并按证书处理连接。
+运行 `scripts/machine_revocation_outbox_acceptance.sh` 检查发布失败、迟提交、重启和双进程关闭。
+跨主机传播和生产网络故障仍须在目标环境验收。历史 Redis 测量见[固定版本记录](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/design/KEYLO_IDENTITY_TRUST_ARCHITECTURE.md)。
 
 - 新建受控机器接口使用 TLS 1.3；公众浏览器/API 的 TLS 1.3 为优先配置，确有互操作需求才显式支持安全 TLS 1.2 配置，独立验收；拒绝更早版本。使用 Rustls 等经审查的库，不自行实现握手或验证。禁止关闭主机名、有效期、签名、链路验证；服务器 DNS/IP SAN 与预期服务名匹配，禁止 CN fallback。
 - 公开 TLS 与严格 mTLS 使用独立 listener/authority，机器入口在握手阶段要求经过指定信任域验证的客户端证书；不使用 optional client-auth 后根据 header 猜测身份。限制握手/连接/读写超时、并发、证书链长度和输入大小。初期关闭 0-RTT 和严格 mTLS 会话恢复，后续只有证明身份、证书状态、重放边界正确才启用。

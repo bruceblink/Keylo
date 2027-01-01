@@ -24,8 +24,9 @@
 应用停用会删除未消费的授权码。依据为
 [应用迁移](../../migrations/20261225080000_add_applications.sql)和
 [客户端绑定迁移](../../migrations/20261230150000_add_application_oidc_clients.sql)。
-[主线计划](01-keylo-development-plan.md)记录现有客户端接入与产品权限委派边界。
-历史 08.3 记录客户端接入，08.19 记录产品权限目录与数据库允许名单的一致性修复。
+[主线计划](01-keylo-development-plan.md)记录当前开发顺序和验收范围。
+[当时的候选计划 08.3](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#083-oidc-客户端与首个应用接入)记录客户端接入。
+[当时的候选计划 08.19](https://github.com/bruceblink/Keylo/blob/3afc0abc7d5d98cd7df5df3ef6792e9e2039d268/docs/plans/01-keylo-development-plan.md#0819-组织应用权限委派修复)记录产品权限目录与数据库允许名单的一致性修复。
 
 现有 `/v1/authorize/check` 根据当前主体和组织角色查询权限，但按权限名称查询时没有绑定业务应用和受众。
 平台 RBAC 写接口与组织角色分配各有边界，不能把平台角色直接分配给客户成员。

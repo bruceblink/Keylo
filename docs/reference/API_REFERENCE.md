@@ -2,13 +2,16 @@
 
 # Keylo API 接口文档（完整）
 
-> 基于当前代码路由整理，覆盖认证、用户、RBAC、OAuth、服务间认证与系统健康检查。原 `v3.0.0-rc.1` 发布冻结已解除，当前为研发收敛阶段；与稳定 v2.2.0 的原 OAuth 不兼容变更见 [历史候选版升级说明](https://github.com/bruceblink/Keylo/blob/v3.0.0/docs/operations/UPGRADE_3_0_0_RC_1.md)，不适用于当前 main 的部署。下文“已合并，未发布”等阶段记录描述稳定发行边界，不表示预发布候选已发布或已部署。
+> 本文依据当前代码路由整理，覆盖认证、用户、RBAC、OAuth、服务间认证与系统健康检查。
+> 当前对接基线为 Keylo `6ba29e25`，OpenAPI 1.21.0，共 142 项操作。
+> SHA-256 为 `4a84df7fc154d5fc393978b2a59bee154c6c9781961ee9ded84ed014a39c10c7`。
+> 已发布版本请使用对应标签的接口文档。部署和验收边界见[主线计划](../plans/01-keylo-development-plan.md)。
 
 > 从初始化到用户/RBAC/服务客户端的完整实操流程，请参考：[端到端快速开始](../guides/END_TO_END_QUICKSTART.md)
 
 > 多客户端统一用户池与权限模型落地步骤请参考：[多客户端 RBAC 集成](../integrations/MULTI_CLIENT_RBAC_INTEGRATION.md)
 
-> Keylo 2.0 Keystone 迁移与客户端 refresh/session 保存策略请参考：[Keystone 迁移方案](../integrations/keystone.md) 和 [客户端 Token 指南](KEYLO_2_0_CLIENT_GUIDE.md)
+> 消费者接入边界和客户端会话保存策略见[Keystone 接入说明](../integrations/keystone.md)和[客户端 Token 指南](KEYLO_2_0_CLIENT_GUIDE.md)。
 
 ## 1. 鉴权约定
 
@@ -1081,7 +1084,7 @@ OAuth state 现在对应版本化授权事务记录，包含提供商 ID、配�
 
 授权跳转地址采用结构化 URL 构造。提供商 authorization_url 必须为包含主机的 HTTPS URL，不允许 URL 凭据或 fragment。允许保留合法固定查询及普通请求附加参数；名称必须由非空 ASCII unreserved 字符组成（字母、数字、连字符、点、下划线、波浪号）。固定查询与附加查询之间及各自内部均不允许重名（ASCII 不区分大小写），也不得提供由服务端控制的 OAuth/OIDC 协议字段。所有参数值按表单规则严格解码并重新编码，拒绝非法百分号编码、非法 UTF-8 和控制字符。校验在创建 state 之前完成；错误返回 HTTP 400，错误消息为 Invalid OAuth authorization URL 或 Invalid OAuth authorization parameters，不返回原始参数值。原来使用重复参数、保留字段或非规范参数名的调用方需要调整。两个授权开始 handler 的内部签发错误响应同样设置 Cache-Control: no-store 与 Referrer-Policy: no-referrer；失败不签发重定向或事务 Cookie，也不清除其他事务 Cookie。此规则不改变鉴权中间件自身的拒绝响应。该契约已在 R15 约定验收范围内通过。
 
-R16-A 响应契约（已合并，未发布）：公开 OAuth 登录响应的 access_token 是 Keylo 自身签发的 access token，refresh_token 保留 JSON 字段但当前固定为 null。该旧登录流程尚未创建 Keylo refresh session，不返回或接受上游提供商的 refresh token 作为 Keylo 刷新凭据。调用方不得依赖该字段返回上游 token。现有用户信息、token_type、expires_in 及 access token 签发行为不变。
+R16-A 的响应格式如下。公开 OAuth 登录响应的 access_token 是 Keylo 自身签发的 access token，refresh_token 保留 JSON 字段但当前固定为 null。该旧登录流程尚未创建 Keylo refresh session，不返回或接受上游提供商的 refresh token 作为 Keylo 刷新凭据。调用方不得依赖该字段返回上游 token。现有用户信息、token_type、expires_in 及 access token 签发行为不变。
 
 ### 8.2 OAuth 管理接口（admin）
 
@@ -1099,13 +1102,13 @@ R16-A 响应契约（已合并，未发布）：公开 OAuth 登录响应的 acc
 | POST | `/api/oauth/link` |
 | DELETE | `/api/oauth/unlink/{provider}` |
 
-账户关联使用独立的 `POST /api/oauth/link/start/{provider}`，仍受现有 admin 权限及人类用户 uid 要求保护，并在启用 MFA 时沿用已有中间件校验。调用成功返回 `data.authorization_url`，同时设置该事务 Cookie。浏览器应在 Keylo HTTPS origin 接收 Cookie，再导航到授权 URL；返回后由已配置的账户关联回调客户端将 provider、code 和 state 提交到 `POST /api/oauth/link`，并携带同一浏览器 Cookie 和开始关联时使用的同一 access token。事务与用户、Principal、组织上下文和 access token JTI 绑定，且有效期不超过该 token 的有效期。公开登录事务不能用于账户关联，关联事务不能用于公开登录。原先直接使用公开登录 state 进行关联的调用方式不再支持。隔离环境中的真实 HTTPS 提供商交换、Chromium 跨站公开登录及账户关联正向流程已经通过专项验收。补充跨账户、不同 access token 和跨用途的负向端到端测试按维护者决定不作为 R15 退出条件，仍属明确未覆盖项。启用 MFA 的账户关联浏览器 UI、真实第三方 IdP 和生产混合版本部署未获专项验收。上述 R15 变更已合并，尚未正式发布。
+账户关联使用独立的 `POST /api/oauth/link/start/{provider}`，仍受现有 admin 权限及人类用户 uid 要求保护，并在启用 MFA 时沿用已有中间件校验。调用成功返回 `data.authorization_url`，同时设置该事务 Cookie。浏览器应在 Keylo HTTPS origin 接收 Cookie，再导航到授权 URL。返回后由已配置的账户关联回调客户端将 provider、code 和 state 提交到 `POST /api/oauth/link`，并携带同一浏览器 Cookie 和开始关联时使用的同一 access token。事务与用户、Principal、组织上下文和 access token JTI 绑定，且有效期不超过该 token 的有效期。公开登录事务不能用于账户关联，关联事务不能用于公开登录。原先直接使用公开登录 state 进行关联的调用方式不再支持。隔离环境中的真实 HTTPS 提供商交换、Chromium 跨站公开登录及账户关联正向流程已经通过专项验收。补充跨账户、不同 access token 和跨用途的负向端到端测试按维护者决定不作为 R15 退出条件，仍属明确未覆盖项。启用 MFA 的账户关联浏览器 UI、真实第三方 IdP 和生产混合版本部署未获专项验收。
 
-R16-A 响应契约（已合并，未发布）：GET /api/oauth/accounts 的 data 数组元素及 POST /api/oauth/link 成功响应的 data 对象均使用独立账户元数据模型，保留 id、user_id、provider_id、provider_user_id、provider_username、provider_email、token_expires_at、linked_at 和 last_login_at，不再包含上游 access_token 或 refresh_token 字段。token_expires_at 为可空的历史上游凭据到期元数据，不表示 Keylo 会话有效期。依赖被移除字段的客户端须调整；仓库外部调用方兼容性尚未验证。
+R16-A 的响应格式如下。GET /api/oauth/accounts 的 data 数组元素及 POST /api/oauth/link 成功响应的 data 对象均使用独立账户元数据模型，保留 id、user_id、provider_id、provider_user_id、provider_username、provider_email、token_expires_at、linked_at 和 last_login_at，不再包含上游 access_token 或 refresh_token 字段。token_expires_at 为可空的历史上游凭据到期元数据，不表示 Keylo 会话有效期。依赖被移除字段的客户端须调整。仓库外部调用方兼容性尚未验证。
 
-R16-B1 存储契约（已合并，未发布）：公开 OAuth 登录和独立账户关联仅在当前 userinfo 请求中使用提供商 access token，不再持久化新签发的上游 access token 或 refresh token。新账户的 token_expires_at 为 null；历史账户保留原有凭据及其历史到期元数据，重复登录仅更新 last_login_at。正常账户数据库查询不再载入已保存的上游 token。原数据库列仍保留，本次不迁移、删除或加密历史凭据，不改变 provider client secret 的存储策略。外部客户端不得将历史 token_expires_at 当作当前可用凭据或会话有效性的证明。回滚旧运行时可能恢复旧留存行为，须在部署决策中明确此边界。
+R16-B1 的存储规则如下。公开 OAuth 登录和独立账户关联仅在当前 userinfo 请求中使用提供商 access token，不再持久化新签发的上游 access token 或 refresh token。新账户的 token_expires_at 为 null。历史账户保留原有凭据及其历史到期元数据，重复登录仅更新 last_login_at。正常账户数据库查询不再载入已保存的上游 token。原数据库列仍保留，本次不迁移、删除或加密历史凭据，不改变 provider client secret 的存储策略。外部客户端不得将历史 token_expires_at 当作当前可用凭据或会话有效性的证明。回滚旧运行时可能恢复旧留存行为，须在部署决策中明确此边界。
 
-[PR #36](https://github.com/bruceblink/Keylo/pull/36) 已合并且独立 main CI 通过，尚未发布：传统 OAuth Provider 的创建、更新、列表与详情继续返回原 11 个元数据字段，不包含 client_secret。普通读取、授权签发及取消关联不再选择该列。完成合法授权事务及回调结果校验后才按 provider ID、当前 updated_at 和 active 状态单独读取交换凭据；在读取前发生配置变化则拒绝，不保证读取后与外部 HTTP 请求之间的跨系统原子性。创建/更新/读取错误不返回数据库原始错误或无效 URL。内部公开 Rust OAuthProvider 变为无凭据模型，外部 Rust 调用方需调整。该前置切片不改变存储格式。[PR #39](https://github.com/bruceblink/Keylo/pull/39) 加密持久化已通过四项 PR CI 并 Rebase 合并，在配置有效密钥环时加密新建或显式替换的传统 OAuth Provider 凭据，并保留旧值的明确格式标记。首次成功加密写入后必须保留密钥环；普通管理接口保持 11 字段，不返回密文或格式标识。升级和回退边界见 [传统 OAuth Provider 凭据加密持久化](../operations/OAUTH_PROVIDER_CREDENTIAL_STORAGE.md)。加密持久化及 [显式历史凭据事务迁移](../operations/OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 已合并且独立 main CI 通过，不自动迁移历史明文。[事务轮换](../operations/OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 为离线维护候选，不改变 HTTP API。OIDC upstream 独立处理。
+[PR #36](https://github.com/bruceblink/Keylo/pull/36) 的接口行为如下。传统 OAuth Provider 的创建、更新、列表与详情继续返回原 11 个元数据字段，不包含 client_secret。普通读取、授权签发及取消关联不再选择该列。完成合法授权事务及回调结果校验后才按 provider ID、当前 updated_at 和 active 状态单独读取交换凭据。在读取前发生配置变化则拒绝，不保证读取后与外部 HTTP 请求之间的跨系统原子性。创建/更新/读取错误不返回数据库原始错误或无效 URL。内部公开 Rust OAuthProvider 变为无凭据模型，外部 Rust 调用方需调整。该前置切片不改变存储格式。[PR #39](https://github.com/bruceblink/Keylo/pull/39) 加密持久化已通过四项 PR CI 并 Rebase 合并，在配置有效密钥环时加密新建或显式替换的传统 OAuth Provider 凭据，并保留旧值的明确格式标记。首次成功加密写入后必须保留密钥环。普通管理接口保持 11 字段，不返回密文或格式标识。升级和回退边界见 [传统 OAuth Provider 凭据加密持久化](../operations/OAUTH_PROVIDER_CREDENTIAL_STORAGE.md)。加密持久化及 [显式历史凭据事务迁移](../operations/OAUTH_PROVIDER_CREDENTIAL_MIGRATION.md) 已合并且独立 main CI 通过，不自动迁移历史明文。[事务轮换](../operations/OAUTH_PROVIDER_CREDENTIAL_ROTATION.md) 为离线维护候选，不改变 HTTP API。OIDC upstream 独立处理。
 
 ### 8.3 统一身份源注册中心（admin）
 
@@ -1362,9 +1365,14 @@ Keylo 后续可能在 token 中增加更多字段。第三方服务应忽略未�
 
 ### 11.2 Audience 配置
 
-Keylo 使用 `JWT_AUDIENCES` 配置用户/管理 access token 可接受的 audience 白名单，默认值为 `keylo,crawler`。新增资源服务时，建议先把服务标识加入 `JWT_AUDIENCES` 或通过服务客户端的 `allowed_audiences` 管理服务 token 的目标 audience。
+Keylo 使用 `JWT_AUDIENCES` 配置原生 JWT 解码时可接受的受众，默认值为 `keylo,crawler`。
+此配置不改变原生用户令牌的签发受众。将业务服务标识加入白名单不会签发面向该服务的用户令牌。
+服务令牌使用服务客户端的 `allowed_audiences` 限制签发目标，接收端须核验自己的受众和令牌类型。
 
-Keylo 签发的 API access、refresh 和客户支持令牌使用 `aud=keylo`。默认配置不再接受旧值 `admin-backend`，旧令牌需要重新登录获取。显式设置 `JWT_AUDIENCES` 的部署须加入 `keylo`，并同步更新资源服务、服务客户端和机器凭据的目标受众配置。已有服务客户端和机器凭据的授权范围不会自动改变。OIDC 令牌仍使用对应的客户端 ID 作为受众。
+原生登录签发的 API access、refresh 和客户支持令牌使用 `aud=keylo`。默认配置不再接受旧值
+`admin-backend`。显式设置 `JWT_AUDIENCES` 的部署须包含 `keylo`。服务客户端和机器凭据的授权范围
+不会自动改变，须按实际目标核对并更新。OIDC 令牌仍使用对应的客户端 ID 作为受众。
+旧会话的处理见[应用接入设计中的兼容计划](../plans/03-application-realtime-authorization.md)。
 
 ## 12. 后端校验建议顺序（推荐）
 

@@ -73,30 +73,21 @@
 
 ### Refresh Token 说明（重要）
 
-当前实现中，`refresh_token` 主要来自管理客户端链路：
+原生登录返回访问令牌和刷新令牌。
 
 - `POST /v1/admin/token`：返回 `access_token + refresh_token`
-- `POST /v1/auth/token`：当前仅返回 `access_token`
+- 调用 `POST /v1/auth/token` 返回 `access_token + refresh_token`。
 
-即 `POST /v1/auth/refresh` 使用的 `refresh_token`，主要来源于管理客户端登录流程。
-每次刷新会原子消费旧 `refresh_token`，调用方必须保存响应中的新 `refresh_token`，旧值不可重复或并发复用。
+每次 `POST /v1/auth/refresh` 会原子消费旧 `refresh_token`，调用方必须保存响应中的新
+`refresh_token`，旧值不可重复或并发复用。
 
 ---
 
 ## 5. 多客户端 audience 建模
 
-### 方案 A（推荐）
-
-- 单 `aud`（如 `ssc-backend`）
-- 用 `scope` 前缀隔离客户端能力（`clientA.*` / `clientB.*`）
-
-优点：策略统一、网关与后端校验实现更简单。
-
-### 方案 B
-
-- 多 `aud`（每客户端独立受众）
-
-适合：资源服务器边界天然强隔离的场景。
+原生用户与管理令牌使用 `aud=keylo`。接口权限由实际角色和授权记录决定。
+独立资源服务的用户令牌受众和实时授权方案见[应用接入设计](../plans/03-application-realtime-authorization.md)，
+该方案尚未实现。服务间令牌按服务客户端的 `allowed_audiences` 单独登记。
 
 ---
 

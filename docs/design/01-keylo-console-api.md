@@ -1,8 +1,8 @@
-# Keylo Console 产品管理 API 设计
+# Keylo Console 产品管理 API 说明
 
 ## 术语和范围
 
-Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体是当前登录的用户。业务操作 ID 用于识别一次写入，不授予访问权限。
+Keylo 后端负责身份验证、授权、组织数据、审计和操作结果。Keylo Console 管理台负责显示状态并发起操作。前端仓库为 [keylo-console](https://github.com/bruceblink/keylo-console)。组织是成员和角色的隔离边界。主体表示用户或服务身份。业务操作 ID 用于识别一次写入，不授予访问权限。
 
 本设计使用唯一的产品接口前缀 `/api/v1`。当前操作和字段以 [OpenAPI](keylo.openapi.json) 的版本及 `x-implemented-operations` 为准。产品领域见[领域设计](02-keylo-product-domains.md)。接口挂载不代表环境验收通过。各阶段验收见[统一开发计划](../plans/01-keylo-development-plan.md)。
 
@@ -150,6 +150,22 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 旧请求不含 `mode`，继续创建仅有组织角色的客户账号。平台安装未创建组织时，
 响应的 `organization_id` 为 `null`。
 
+平台安装还向已核实的安装用户单独授予以下四项写权限。授权记录绑定用户和权限，
+不加入共享角色，也不由角色继承。用户必须是有效的内部员工，并直接持有内置平台管理员角色。
+
+- `platform.identity_sources.write`
+- `platform.private_ca.trust_domains.write`
+- `platform.private_ca.profiles.write`
+- `platform.workload_identities.write`
+
+这些授权不包含证书撤销权限。敏感操作仍要求本人启用 TOTP，并按操作完成二次验证。
+读取权限和其他权限仍按现有角色规则检查。
+
+升级已有 3.0.x 安装时，迁移只根据唯一的 `console.installation` 审计、
+安装完成记录、有效内部用户与主体关系及直接角色绑定识别安装用户。无法唯一确认时不授权。
+历史审计已记录的角色或对应权限撤销会阻止补授。撤销直接平台角色会删除该用户的安装授权。
+重新分配角色或重跑迁移不会恢复已撤销的安装授权。单项授权也可单独撤销。
+
 入口返回 `public_url`、`mfa_setup_available` 和 `mfa_setup_required`。公开地址必须是无路径、
 查询、片段和凭据的 HTTPS 地址。仅在启用 `ALLOW_INSECURE_INTERNAL_HTTP` 时允许 HTTP。
 配置了 `OIDC_PUBLIC_ISSUER` 时，地址须与其一致。未配置时，地址须匹配允许的来源之一。
@@ -212,7 +228,9 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 ## 个人工作区页面标签
 
 `GET /account/workspace-tabs` 读取当前账号保存的页面标签，无需选择组织。
-管理概览始终固定显示，不包含在返回列表中。列表顺序为标签显示顺序。
+安装入口为 `/setup`。受保护的默认首页为 `/dashboard`，个人账号页面为 `/setup/account`。
+首页始终固定显示，不作为可持久化标签保存。刷新时先读取会话状态，读取完成前不显示登录表单。
+列表顺序为标签显示顺序。
 每项包含 `path` 和 `pinned`。路径须为已登记的静态产品页面路径。
 服务不保存查询参数、详情标识或页面内容。最多保存 24 项，每个路径只出现一次。
 读取时过滤未登记的路径，保留有效项的顺序和固定状态。读取不修改数据库。
@@ -251,7 +269,7 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 状态变更、`inbox.state.replace` 审计和回执在同一事务提交。结果未知时查询原操作回执。
 回执仅对本人当前仍可见的消息开放。平台与组织管理审计列表不展示个人消息状态。
 
-## 平台身份源目录
+## 平台身份源管理
 
 `GET /platform/identity-sources` 使用当前浏览器会话的 `platform.identity_sources.read` 权限。
 接口只在 `standalone-admin` 或 `saas-platform` 模式，且同时启用 `organization-management` 和
@@ -322,7 +340,7 @@ identity 服务的登录与回调路由，并要求上游登记相同回调地�
 `identity_source`。工作台仅在当前人持有身份源读取权限时显示其本人操作。平台看板将这些动作归入
 `identity_sources`，组织看板和工作台不显示这些动作。
 
-## 平台证书目录
+## 平台证书管理
 
 `GET /platform/certificates` 要求 `platform.private_ca.certificates.read`。模式和模块门禁与
 平台身份源目录一致。全新安装向内置平台管理员授予读取权限。接口从 `issued_certificates`
@@ -393,7 +411,7 @@ POST 只接受空 JSON 对象。请求须包含来源、防伪令牌、`If-Match
 平台工作台按证书读取权限显示本人操作。平台看板将 `certificate.renewal_recover` 归入
 `certificates`。组织工作台和看板不显示此动作。
 
-## 平台工作负载身份目录
+## 平台工作负载身份管理
 
 `GET /platform/workload-identities` 要求 `platform.workload_identities.read`，全新安装只向内置平台管理员授予。
 接口仅在 `standalone-admin` 或 `saas-platform` 模式且启用 `organization-management` 和 `resources` 模块时提供。
@@ -404,17 +422,17 @@ POST 只接受空 JSON 对象。请求须包含来源、防伪令牌、`If-Match
 按创建时间和 ID 降序分页。目录不核验主体是否可认证，也不根据有效期改写状态。未知、重复或无效参数返回
 400。授权与读取使用同一事务，查询超时返回 503。工作区可以保存该页面标签，保存标签不会授予目录读取权限。
 
-## 平台证书签发策略目录
+## 平台证书签发策略管理
 
 `GET /platform/certificate-profiles` 要求既有 `platform.private_ca.profiles.read`，全新安装只向内置平台管理员授予。
 模式、模块、鉴权、分页与平台信任域目录相同。仅返回平台范围的证书配置及其平台信任域：
 `id`、`name`、`trust_domain_id`、`trust_domain`、`version`（十进制字符串）、`profile_type`、`status`。
 状态只能为 draft、active、retired、revoked；按名称升序、数值版本降序及 ID 升序分页。不返回签名凭据，
-不创建、启用或执行签发策略。不推断配置是否可签发，状态只代表数据库记录。
+列表不执行创建、激活或签发。列表不推断配置是否可签发，状态只代表数据库记录。
 
-## 平台信任域目录
+## 平台信任域管理
 
-创建信任域和证书签发策略的接口、权限及冲突处理见[平台信任域与证书签发策略创建](03-platform-ca-creation.md)。
+创建信任域和证书签发策略的接口、权限及冲突处理见[平台信任域与证书签发策略管理](03-platform-ca-creation.md)。
 
 `GET /platform/trust-domains` 要求 `platform.private_ca.trust_domains.read`。模式和模块门禁与
 平台证书目录一致。全新安装向内置平台管理员授予此权限，组织角色不会授予访问权限。撤权在下一次请求生效。
@@ -593,7 +611,7 @@ IP 地址，不接受凭据、片段、查询参数、重复地址或无效主�
 如果响应丢失，先查询原操作回执。确认操作完成后，由管理员明确发起新的轮换。轮换会使旧凭据失效。
 公开客户端不生成凭据，使用 PKCE 完成授权码流程。
 
-## 组织应用只读目录
+## 组织应用目录与管理
 
 `GET /organizations/{organization_id}/applications` 仅在启用 `organization-management` 和
 `resources` 的模式下提供。目前对应 `standalone-admin` 和 `saas-platform`。
@@ -764,7 +782,7 @@ UserInfo 请求和证书仍按各自现有有效期与校验规则处理。此�
 
 ## 成员角色变更
 
-组织只读接口仅在启用 `organization-management` 的模式提供。管理台通过同源 `/api/v1` 读取接口和响应中的 `ETag`。组织路径必须与会话当前选中的组织一致。未选中、跨组织或成员不可见时返回 404。会话无效时返回 401。缺少操作权限时返回 403。每次请求重新检查成员关系和当前权限。
+组织接口仅在启用 `organization-management` 的模式提供。管理台通过同源 `/api/v1` 读取或提交数据，并读取响应中的 `ETag`。组织路径必须与会话当前选中的组织一致。未选中、跨组织或成员不可见时返回 404。会话无效时返回 401。缺少操作权限时返回 403。每次请求重新检查成员关系和当前权限。
 
 成员列表需要 `organization.members.read`。响应的 `id` 为本组织成员的 `principal_id`，`user_id` 为用户标识，`name` 为用户名。有效成员显示 `active`，暂停或待处理成员显示 `disabled`。已移除成员不返回。成员详情使用 `GET /organizations/{organization_id}/members/{member_id}`，需要同一 `organization.members.read` 权限，路径使用 principal_id。响应严格复用列表的四个字段，不包含角色分配、安全因子、密码或全局账号数据；未知查询参数返回 400，已移除或其他组织的成员返回 404。
 
