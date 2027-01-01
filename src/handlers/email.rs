@@ -4,7 +4,7 @@ use crate::db::{
     ConsumeEmailVerificationTokenResult,
 };
 use crate::handlers::{extract_client_ip, PeerAddr};
-use crate::mail::{MailDeliveryError, MailMessage};
+use crate::mail::MailDeliveryError;
 use crate::models::{Claims, EmailVerificationConfirmRequest, User};
 use crate::state::AppState;
 use crate::utils::{require_db, ApiResponse};
@@ -12,8 +12,6 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use serde_json::{json, Value};
-
-const EMAIL_VERIFICATION_SUBJECT: &str = "Verify your Keylo email address";
 
 /// Build a same-origin verification URL without putting the one-time proof in
 /// a request-visible query string; the frontend removes the fragment on load.
@@ -183,13 +181,10 @@ pub async fn request_email_verification(
         ));
     };
 
-    let message = MailMessage::new(
-        issued.email.clone(),
-        EMAIL_VERIFICATION_SUBJECT,
-        format!(
-            "Open this one-time Keylo email verification link to verify your email address:\n{}\n\nThe link expires soon and can only be used once.",
-            email_verification_link(&state, &issued.token)
-        ),
+    let message = account_email_mail::verification_message(
+        issued.email,
+        &email_verification_link(&state, &issued.token),
+        issued.expires_at,
     );
     if let Err(error) = account_email_mail::deliver(&state, message).await {
         let error_code = error.code();

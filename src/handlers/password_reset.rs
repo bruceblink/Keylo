@@ -4,7 +4,6 @@ use crate::db::{
     ConsumePasswordResetTokenResult,
 };
 use crate::handlers::{extract_client_ip, PeerAddr};
-use crate::mail::MailMessage;
 use crate::models::{PasswordResetConfirmRequest, PasswordResetRequest};
 use crate::state::AppState;
 use crate::utils::{require_db, validate_password_complexity, ApiResponse};
@@ -14,7 +13,6 @@ use axum::Json;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-const PASSWORD_RESET_SUBJECT: &str = "Reset your Keylo password";
 const PASSWORD_RESET_ACCEPTED_MESSAGE: &str =
     "If the account can be recovered, a password reset message will be sent";
 
@@ -138,13 +136,10 @@ async fn deliver_reset(state: &AppState, db: &sqlx::PgPool, identifier: &str) {
         return;
     };
 
-    let message = MailMessage::new(
+    let message = account_email_mail::password_reset_message(
         issued.email,
-        PASSWORD_RESET_SUBJECT,
-        format!(
-            "Open this one-time Keylo password reset link to choose a new password:\n{}\n\nThe link expires soon and can only be used once.",
-            password_reset_link(state, &issued.token)
-        ),
+        &password_reset_link(state, &issued.token),
+        issued.expires_at,
     );
     if let Err(error) = account_email_mail::deliver(state, message).await {
         let error_code = error.code();

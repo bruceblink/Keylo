@@ -3,6 +3,9 @@
 use crate::mail::{delivery_timeout, MailDeliveryError, MailMessage};
 use crate::state::AppState;
 
+mod templates;
+pub(crate) use templates::{password_reset_message, verification_message};
+
 pub(crate) fn link(state: &AppState, path: &str, token: &str) -> String {
     format!(
         "{}{}#token={}",
@@ -33,11 +36,7 @@ pub(crate) fn notify(state: &AppState, recipients: Vec<String>, subject: &'stati
     tokio::spawn(async move {
         let _permit = permit;
         for recipient in recipients {
-            let message = MailMessage::new(
-                recipient,
-                subject,
-                "A change was made to your Keylo account. If you did not make this change, contact your administrator.",
-            );
+            let message = templates::security_message(recipient, subject);
             if let Err(error) = deliver(&state, message).await {
                 tracing::warn!(
                     reason = error.code(),

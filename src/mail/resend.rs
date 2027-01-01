@@ -28,6 +28,8 @@ struct EmailRequest<'a> {
     to: [&'a str; 1],
     subject: &'a str,
     text: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    html: Option<&'a str>,
 }
 
 #[derive(Deserialize)]
@@ -144,6 +146,7 @@ impl ResendMailProvider {
             to: [&recipient],
             subject: &message.subject,
             text: &message.text_body,
+            html: message.html_body.as_deref(),
         };
         let response = self
             .client

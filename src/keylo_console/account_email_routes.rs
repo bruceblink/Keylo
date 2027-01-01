@@ -5,7 +5,7 @@ use super::{
     routes::{self, RequestId},
     session_routes, sessions,
 };
-use crate::{account_email_mail, db, mail::MailMessage, state::AppState};
+use crate::{account_email_mail, db, state::AppState};
 use axum::{
     extract::{rejection::JsonRejection, Extension, Path, RawQuery, State},
     http::{HeaderMap, StatusCode},
@@ -385,13 +385,10 @@ async fn send(
         Ok(db::account_email::AccountEmailRequestResult::Conflict) => return conflict(id),
         Err(_) => return routes::unavailable(id),
     };
-    let message = MailMessage::new(
+    let message = account_email_mail::verification_message(
         issued.email,
-        "Verify your Keylo email address",
-        format!(
-            "Open this one-time Keylo email verification link:\n{}\n\nThe link expires soon.",
-            account_email_mail::link(state, "/account/email-verification", &issued.token),
-        ),
+        &account_email_mail::link(state, "/account/email-verification", &issued.token),
+        issued.expires_at,
     );
     if account_email_mail::deliver(state, message).await.is_err() {
         if db::revoke_email_verification_token(pool, &issued.id)

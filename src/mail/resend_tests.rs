@@ -106,6 +106,27 @@ async fn sends_expected_payload_and_sensitive_authorization() {
 }
 
 #[tokio::test]
+async fn sends_html_and_text_alternatives_together() {
+    let (provider, state, task) = server(
+        StatusCode::OK,
+        json!({ "id": ID }).to_string(),
+        Duration::ZERO,
+    )
+    .await;
+    assert_eq!(
+        provider
+            .send(message().with_html("<p>one-time-token</p>"))
+            .await,
+        Ok(())
+    );
+    let requests = state.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].1["text"], "one-time-token");
+    assert_eq!(requests[0].1["html"], "<p>one-time-token</p>");
+    task.abort();
+}
+
+#[tokio::test]
 async fn rejects_unexpected_responses_without_retry_or_redirect() {
     let cases = [
         (
