@@ -335,7 +335,7 @@ async fn inventory(pool: &PgPool) -> Result<Vec<Value>> {
 #[tokio::test]
 #[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
 async fn inventory_tracks_inherited_roles_and_separates_organizations() -> Result<()> {
-    database::with_database(|admin, _| async move {
+    database::with_database(|admin, runtime| async move {
         // Synthetic credential shape only. The candidate is not a verified successor.
         let mut tx = admin.begin().await?;
         keylo::db::set_global_scope(&mut tx).await?;
@@ -365,6 +365,29 @@ async fn inventory_tracks_inherited_roles_and_separates_organizations() -> Resul
         tx.commit().await?;
 
         let rows = inventory(&admin).await?;
+        // Simulate an upgrade with an inherited administrator and an unrelated employee.
+        sqlx::query("INSERT INTO users (id, username, email, user_class)
+            VALUES ('peer', 'peer', 'peer@example.test', 'internal_employee')")
+            .execute(&admin).await?;
+        let migration = include_str!("../migrations/20270102090000_classify_existing_platform_accounts.sql");
+        let mut tx = admin.begin().await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(migration)).execute(&mut *tx).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(migration)).execute(&mut *tx).await?;
+        tx.commit().await?;
+        let markers: Vec<String> = sqlx::query_scalar("SELECT user_id FROM platform_account_markers")
+            .fetch_all(&admin).await?;
+        ensure!(markers == ["staff"], "classification did not match inherited platform roles");
+        ensure!(inventory(&admin).await? == rows, "classification changed authorization");
+        let mut tx = runtime.begin().await?;
+        keylo::db::set_global_scope(&mut tx).await?;
+        let visible: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_account_markers")
+            .fetch_one(&mut *tx).await?;
+        ensure!(visible == 0);
+        ensure!(sqlx::query("DELETE FROM platform_account_markers").execute(&mut *tx).await?.rows_affected() == 0);
+        let error = sqlx::query("INSERT INTO platform_account_markers (user_id) VALUES ('peer')")
+            .execute(&mut *tx).await.expect_err("runtime cannot assign platform classification");
+        ensure!(error.as_database_error().and_then(|e| e.code()).as_deref() == Some("42501"));
+        tx.rollback().await?;
         ensure!(rows.len() == 2, "internal org must not appear");
         ensure!(rows[0]["platform_sources"] == json!(["delegate"]));
         ensure!(rows[0]["effective_admin_roles"] == json!(["keylo_console_platform_admin"]));
@@ -374,6 +397,13 @@ async fn inventory_tracks_inherited_roles_and_separates_organizations() -> Resul
         ensure!(rows[1]["organization_id"] == "b" && rows[1]["independent_admin_candidates"] == 0);
         sqlx::query("UPDATE users SET active = false WHERE id = 'customer'").execute(&admin).await?;
         ensure!(inventory(&admin).await?[0]["independent_admin_candidates"] == 0);
+        sqlx::query("DELETE FROM principal_roles WHERE principal_id = 'p1' AND role_id = 'delegate'")
+            .execute(&admin).await?;
+        ensure!(inventory(&admin).await?.is_empty());
+        let retained: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM platform_account_markers WHERE user_id = 'staff')"
+        ).fetch_one(&admin).await?;
+        ensure!(retained, "revocation must not remove the isolation marker");
         Ok(())
     }).await
 }
