@@ -20,6 +20,8 @@ mod dual_sign_in;
 mod fixture;
 #[path = "support/keylo_console_org_http.rs"]
 mod http;
+#[path = "support/keylo_console_identity_source_dual.rs"]
+mod identity_source_dual;
 #[path = "support/keylo_console_identity_source_management.rs"]
 mod identity_source_management;
 #[path = "support/keylo_console_identity_sources.rs"]
@@ -103,6 +105,16 @@ async fn platform_identity_source_management_acceptance() -> Result<()> {
         let mut fixture = business::BusinessFixture::create(&admin, &runtime).await?;
         identity_source_management::check(&fixture).await?;
         identity_source_management::without_keyring(&mut fixture, &runtime).await
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn platform_identity_source_dual_identity_acceptance() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let fixture = business::BusinessFixture::create(&admin, &runtime).await?;
+        identity_source_dual::check(&fixture).await
     })
     .await
 }

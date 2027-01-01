@@ -130,14 +130,26 @@ async fn decide(
         StepUpDecision::Forbidden => return Ok(Decision::Forbidden),
         StepUpDecision::Unavailable => return Ok(Decision::Unavailable),
     }
-    let updated =
-        store::update(&mut access.tx, &current, input.update.active, ctx.actor_id).await?;
+    let (updated, invalidation) =
+        store::update(&mut access.tx, &current, input.update.active).await?;
     let response = StoredResponse {
         status: 200,
         etag: Some(updated.etag()),
         body: serde_json::to_value(updated.entry)?,
     };
-    business_write::finish(&mut access.tx, ctx, &input.event(), &response).await?;
+    if let Some(counts) = invalidation {
+        business_write::finish_with_system_audit_detail(
+            &mut access.tx,
+            ctx,
+            &input.event(),
+            &response,
+            "identity_source.disabled",
+            &counts.detail(input.source_id),
+        )
+        .await?;
+    } else {
+        business_write::finish(&mut access.tx, ctx, &input.event(), &response).await?;
+    }
     Ok(Decision::Response(response))
 }
 

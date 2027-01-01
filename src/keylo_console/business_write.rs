@@ -279,11 +279,23 @@ pub(super) async fn finish_with_system_audit(
     response: &StoredResponse,
     system_event: &str,
 ) -> Result<()> {
+    finish_with_system_audit_detail(tx, ctx, event, response, system_event, event.target_id).await
+}
+
+/// Link a global system event to the human event and its completed receipt.
+pub(super) async fn finish_with_system_audit_detail(
+    tx: &mut Transaction<'_, Postgres>,
+    ctx: &OperationContext<'_>,
+    event: &BusinessEvent<'_>,
+    response: &StoredResponse,
+    system_event: &str,
+    detail: &str,
+) -> Result<()> {
     let id = finish_with_audit_id(tx, ctx, event, response).await?;
     sqlx::query("INSERT INTO audit_logs (id, event_type, detail) VALUES ($1, $2, $3)")
         .bind(id)
         .bind(system_event)
-        .bind(event.target_id)
+        .bind(detail)
         .execute(&mut **tx)
         .await?;
     Ok(())

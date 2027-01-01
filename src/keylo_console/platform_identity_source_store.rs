@@ -112,24 +112,18 @@ pub(super) async fn edit(
     id: &str,
     display_name: &str,
     encrypted: Option<&str>,
-    actor: &str,
-) -> Result<()> {
+) -> Result<Option<invalidation::InvalidationCounts>> {
     sqlx::query("UPDATE identity_sources SET display_name = $2,
         config = CASE WHEN $3::text IS NULL THEN config ELSE
           config || jsonb_build_object('client_secret', $3::text, 'keylo_credential_format', 'provider-secret:v1') END,
         updated_at = clock_timestamp() WHERE id = $1 AND organization_id IS NULL")
         .bind(id).bind(display_name).bind(encrypted).execute(&mut **tx).await?;
     if encrypted.is_some() {
-        invalidation::invalidate(
-            tx,
-            id,
-            Some(actor),
-            "identity_source_credential_rotated",
-            "identity_source.credential_rotated",
-        )
-        .await?;
+        return Ok(Some(
+            invalidation::invalidate_state(tx, id, "identity_source_credential_rotated").await?,
+        ));
     }
-    Ok(())
+    Ok(None)
 }
 
 pub(super) async fn get(
@@ -160,8 +154,7 @@ pub(super) async fn update(
     tx: &mut Transaction<'_, Postgres>,
     current: &SourceVersion,
     active: bool,
-    actor: &str,
-) -> Result<SourceVersion> {
+) -> Result<(SourceVersion, Option<invalidation::InvalidationCounts>)> {
     sqlx::query(
         "UPDATE identity_sources SET active = $2, updated_at = clock_timestamp()
          WHERE id = $1 AND organization_id IS NULL",
@@ -170,17 +163,16 @@ pub(super) async fn update(
     .bind(active)
     .execute(&mut **tx)
     .await?;
-    if !active && current.entry.source_type == "oidc_upstream" {
-        invalidation::invalidate(
-            tx,
-            &current.entry.id,
-            Some(actor),
-            "identity_source_disabled",
-            "identity_source.disabled",
+    let counts = if !active && current.entry.source_type == "oidc_upstream" {
+        Some(
+            invalidation::invalidate_state(tx, &current.entry.id, "identity_source_disabled")
+                .await?,
         )
-        .await?;
-    }
-    get(tx, &current.entry.id, false)
+    } else {
+        None
+    };
+    let updated = get(tx, &current.entry.id, false)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("updated identity source disappeared"))
+        .ok_or_else(|| anyhow::anyhow!("updated identity source disappeared"))?;
+    Ok((updated, counts))
 }

@@ -19,7 +19,7 @@ fn body() -> Value {
         "redirect_uri":format!("{}/v1/upstream/oidc/callback", http::ORIGIN)})
 }
 
-async fn request(
+pub(crate) async fn request(
     f: &BusinessFixture,
     browser: &http::Browser,
     method: Method,
@@ -40,7 +40,7 @@ async fn request(
         .await
 }
 
-async fn verify(
+pub(crate) async fn verify(
     f: &BusinessFixture,
     actor: (&http::Browser, &str, &str),
     reply: http::Reply,

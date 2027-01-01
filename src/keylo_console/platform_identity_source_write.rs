@@ -154,7 +154,7 @@ async fn decide(
         StepUpDecision::Forbidden => return Ok(Decision::Forbidden),
         StepUpDecision::Unavailable => return Ok(Decision::Unavailable),
     }
-    let result = match &input.change {
+    let (result, invalidation) = match &input.change {
         SourceChange::Create(source) => {
             let encrypted = input
                 .keyring
@@ -173,7 +173,7 @@ async fn decide(
             {
                 return duplicate(access, ctx, input, &id).await;
             }
-            201
+            (201, None)
         }
         SourceChange::Edit { input: edit, .. } => {
             let encrypted = edit
@@ -181,15 +181,14 @@ async fn decide(
                 .as_deref()
                 .map(|secret| input.keyring.encrypt(OidcUpstream, &id, secret))
                 .transpose()?;
-            store::edit(
+            let invalidation = store::edit(
                 &mut access.tx,
                 &id,
                 &edit.display_name,
                 encrypted.as_deref(),
-                ctx.actor_id,
             )
             .await?;
-            200
+            (200, invalidation)
         }
     };
     let updated = store::get(&mut access.tx, &id, false)
@@ -200,7 +199,20 @@ async fn decide(
         etag: Some(updated.etag()),
         body: updated.public_body(),
     };
-    business_write::finish(&mut access.tx, ctx, &event(input, &id), &response).await?;
+    let event = event(input, &id);
+    if let Some(counts) = invalidation {
+        business_write::finish_with_system_audit_detail(
+            &mut access.tx,
+            ctx,
+            &event,
+            &response,
+            "identity_source.credential_rotated",
+            &counts.detail(&id),
+        )
+        .await?;
+    } else {
+        business_write::finish(&mut access.tx, ctx, &event, &response).await?;
+    }
     Ok(Decision::Response(response))
 }
 

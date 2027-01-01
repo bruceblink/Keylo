@@ -4,6 +4,24 @@ use anyhow::Result;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
+/// Counts of state invalidated in the same transaction as the source change.
+pub(crate) struct InvalidationCounts {
+    sessions: u64,
+    authorizations: u64,
+}
+
+impl InvalidationCounts {
+    /// Keep the global system event free of human identifiers and credentials.
+    pub(crate) fn detail(&self, source_id: &str) -> String {
+        serde_json::json!({
+            "source_id": source_id,
+            "revoked_sessions": self.sessions,
+            "invalidated_authorizations": self.authorizations
+        })
+        .to_string()
+    }
+}
+
 pub(crate) async fn invalidate(
     tx: &mut Transaction<'_, Postgres>,
     source_id: &str,
@@ -11,6 +29,27 @@ pub(crate) async fn invalidate(
     reason: &str,
     event: &str,
 ) -> Result<()> {
+    let counts = invalidate_state(tx, source_id, reason).await?;
+    sqlx::query("INSERT INTO audit_logs (id, event_type, actor, detail) VALUES ($1, $2, $3, $4)")
+        .bind(Uuid::new_v4().to_string())
+        .bind(event)
+        .bind(actor)
+        .bind(format!(
+            "source_id={source_id}; revoked_sessions={}; invalidated_authorizations={}",
+            counts.sessions, counts.authorizations
+        ))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Revoke source state. Platform callers record a linked system and human audit
+/// when they complete the business operation in this transaction.
+pub(crate) async fn invalidate_state(
+    tx: &mut Transaction<'_, Postgres>,
+    source_id: &str,
+    reason: &str,
+) -> Result<InvalidationCounts> {
     let provider = format!("oidc_upstream:{source_id}");
     let sessions = sqlx::query(
         "UPDATE refresh_sessions SET revoked_at = COALESCE(revoked_at, NOW()),
@@ -28,12 +67,8 @@ pub(crate) async fn invalidate(
     .execute(&mut **tx)
     .await?
     .rows_affected();
-    sqlx::query("INSERT INTO audit_logs (id, event_type, actor, detail) VALUES ($1, $2, $3, $4)")
-        .bind(Uuid::new_v4().to_string())
-        .bind(event)
-        .bind(actor)
-        .bind(format!("source_id={source_id}; revoked_sessions={sessions}; invalidated_authorizations={authorizations}"))
-        .execute(&mut **tx)
-        .await?;
-    Ok(())
+    Ok(InvalidationCounts {
+        sessions,
+        authorizations,
+    })
 }
