@@ -17,6 +17,9 @@ use std::time::Duration;
 use tokio::time::sleep;
 use tower_http::cors::{AllowHeaders, AllowMethods, AllowOrigin, CorsLayer};
 
+#[path = "startup_migrations.rs"]
+mod migrations;
+
 const STARTUP_RETRY_ATTEMPTS: u32 = 30;
 const STARTUP_RETRY_DELAY: Duration = Duration::from_secs(1);
 
@@ -168,17 +171,11 @@ async fn initialize_database(pool: &sqlx::PgPool, config: &Config) -> Result<(),
         return Ok(());
     }
 
-    crate::db::run_migrations(pool).await?;
-    if let Ok(runtime_role) = std::env::var("DATABASE_RUNTIME_ROLE") {
-        if !runtime_role.trim().is_empty() {
-            crate::db::grant_runtime_database_permissions(pool, runtime_role.trim()).await?;
-            tracing::info!(runtime_role = %runtime_role, "Database runtime role permissions applied");
-        }
-    }
-    crate::db::require_oauth_provider_keyring(pool, config.provider_credential_keyring.as_deref())
-        .await?;
-    tracing::info!("Database migrations completed");
+    migrations::apply(pool, config).await?;
+    seed_after_migration(pool, config).await
+}
 
+async fn seed_after_migration(pool: &sqlx::PgPool, config: &Config) -> Result<(), anyhow::Error> {
     crate::db::seed_default_clients(pool, config).await?;
     tracing::info!("Default clients seeded");
 
@@ -213,7 +210,12 @@ pub async fn run_database_migrations() -> Result<(), anyhow::Error> {
     let database_url = resolve_database_url(&config.database_url)?;
     validate_database_startup_config(&config, &database_url)?;
     let db = connect_postgres_with_retry(&database_url).await?;
-    initialize_database(&db, &config).await?;
+    migrations::apply(&db, &config).await?;
+    if crate::db::installation_completed(&db).await? {
+        tracing::info!("Installed database migrated; initialization skipped");
+    } else {
+        seed_after_migration(&db, &config).await?;
+    }
     db.close().await;
     Ok(())
 }

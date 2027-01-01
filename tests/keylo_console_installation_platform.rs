@@ -6,6 +6,8 @@ mod config;
 mod database;
 #[path = "support/keylo_console_http.rs"]
 mod http;
+#[path = "support/keylo_console_migration_preservation.rs"]
+mod migration_preservation;
 
 use anyhow::{ensure, Context, Result};
 use axum::Router;
@@ -69,7 +71,7 @@ async fn scenario(
     password: &str,
     seed: &str,
 ) -> Result<()> {
-    let router = app(config, runtime)?;
+    let router = app(config.clone(), runtime)?;
     let initial = bootstrap(&router).await?;
     ensure!(
         initial.body["public_url"] == "https://keylo.example.test"
@@ -132,6 +134,7 @@ async fn scenario(
         ready.body["installation"] == "ready" && ready.body["site_name"] == "Test site",
         "installation settings did not persist"
     );
+    migration_preservation::check(admin, &config, user).await?;
     check_login(&router, &browser, &totp, now, password).await
 }
 
