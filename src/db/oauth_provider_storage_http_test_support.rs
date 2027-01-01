@@ -1,7 +1,9 @@
 use super::*;
 use axum_test::TestServer;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use std::sync::Arc;
+
+#[path = "../../tests/support/native_totp_login.rs"]
+mod native_totp;
 
 const HTTP_FIRST_SECRET: &str = "synthetic-http-first";
 const HTTP_REPLACEMENT_SECRET: &str = "synthetic-http-replacement";
@@ -34,6 +36,7 @@ pub(super) async fn exercise_authenticated_http_storage(
         pool,
         keyring,
         &fixture.human_username,
+        &fixture.human_password,
         &human_bearer,
         &id,
     )
@@ -56,6 +59,7 @@ async fn start_storage_http_fixture(url: &str) -> StorageHttpFixture {
         super_admin_email: Some(format!("{human_username}@example.test")),
         super_admin_password: Some(human_password.clone()),
         mfa_require_for_admins: true,
+        mfa_secret_key: Some(native_totp::key()),
         provider_credential_keyring: None,
         ..Default::default()
     };
@@ -109,12 +113,10 @@ async fn human_bearer(server: &TestServer, username: &str, password: &str) -> St
         }))
         .await;
     response.assert_status_ok();
-    format!(
-        "Bearer {}",
-        response.json::<serde_json::Value>()["access_token"]
-            .as_str()
-            .expect("named human login returns an access token")
-    )
+    response.json::<serde_json::Value>()["access_token"]
+        .as_str()
+        .expect("named human login returns an access token")
+        .to_owned()
 }
 
 async fn create_http_provider(
@@ -176,12 +178,13 @@ async fn replace_http_secret_as_human(
     pool: &PgPool,
     keyring: &ProviderKeyring,
     username: &str,
-    human_bearer: &str,
+    human_password: &str,
+    human_token: &str,
     id: &str,
 ) -> serde_json::Value {
     let without_factor = server
         .put(&format!("/api/oauth/providers/{id}"))
-        .add_header("Authorization", human_bearer)
+        .add_header("Authorization", format!("Bearer {human_token}"))
         .json(&serde_json::json!({"client_secret":HTTP_REPLACEMENT_SECRET}))
         .await;
     assert_eq!(without_factor.status_code(), 403);
@@ -189,10 +192,17 @@ async fn replace_http_secret_as_human(
         without_factor.json::<serde_json::Value>()["error"],
         "mfa_enrollment_required"
     );
-    record_test_only_recent_mfa(pool, username, human_bearer).await;
+    let (current_token, _) =
+        native_totp::enroll_and_login(server, human_token, username, human_password).await;
+    let stale = server
+        .put(&format!("/api/oauth/providers/{id}"))
+        .add_header("Authorization", format!("Bearer {human_token}"))
+        .json(&serde_json::json!({"client_secret":HTTP_REPLACEMENT_SECRET}))
+        .await;
+    assert_eq!(stale.status_code(), 401);
     let response = server
         .put(&format!("/api/oauth/providers/{id}"))
-        .add_header("Authorization", human_bearer)
+        .add_header("Authorization", format!("Bearer {current_token}"))
         .json(&serde_json::json!({"client_secret":HTTP_REPLACEMENT_SECRET}))
         .await;
     response.assert_status_ok();
@@ -206,51 +216,6 @@ async fn replace_http_secret_as_human(
         HTTP_REPLACEMENT_SECRET
     );
     updated
-}
-
-/// Mirrors the existing OAuth integration helper: synthetic TOTP enrollment
-/// and recent-MFA state bound to the signed human token JTI. It does not run
-/// the end-user TOTP verification endpoint.
-async fn record_test_only_recent_mfa(pool: &PgPool, username: &str, bearer: &str) {
-    let user = crate::db::get_user_by_username(pool, username)
-        .await
-        .expect("OAuth storage human lookup succeeds")
-        .expect("OAuth storage human exists");
-    let totp = crate::db::get_totp_credential(pool, &user.id)
-        .await
-        .expect("OAuth storage TOTP lookup succeeds");
-    if !totp.is_some_and(|credential| credential.enabled_at.is_some()) {
-        crate::db::save_pending_totp_credential(pool, &user.id, "oauth-storage-test-seed")
-            .await
-            .expect("OAuth storage synthetic TOTP enrollment saves");
-        assert!(crate::db::enable_totp_credential(pool, &user.id, 0)
-            .await
-            .expect("OAuth storage synthetic TOTP enrollment enables"));
-    }
-    sqlx::query(
-        "INSERT INTO mfa_recent_verifications (user_id, token_jti, expires_at)
-         VALUES ($1, $2, NOW() + INTERVAL '10 minutes')
-         ON CONFLICT (user_id, token_jti) DO UPDATE
-         SET verified_at = NOW(), expires_at = EXCLUDED.expires_at",
-    )
-    .bind(&user.id)
-    .bind(token_jti(bearer))
-    .execute(pool)
-    .await
-    .expect("OAuth storage synthetic recent MFA records");
-}
-
-fn token_jti(bearer: &str) -> String {
-    let token = bearer.strip_prefix("Bearer ").expect("Bearer token");
-    let payload = token.split('.').nth(1).expect("JWT payload segment");
-    let payload = URL_SAFE_NO_PAD
-        .decode(payload)
-        .expect("JWT payload decodes");
-    let claims: serde_json::Value = serde_json::from_slice(&payload).expect("JWT payload is JSON");
-    claims["jti"]
-        .as_str()
-        .expect("signed human token contains jti")
-        .to_owned()
 }
 
 async fn assert_http_readback(
