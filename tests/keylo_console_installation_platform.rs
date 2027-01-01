@@ -406,6 +406,11 @@ async fn inventory_tracks_inherited_roles_and_separates_organizations() -> Resul
         ensure!(rows[0]["management_role"] == "admin" && rows[0]["console_admin"] == false);
         ensure!(rows[0]["organization_id"] == "a" && rows[0]["independent_admin_candidates"] == 1);
         ensure!(rows[1]["organization_id"] == "b" && rows[1]["independent_admin_candidates"] == 0);
+        ensure!(inventory(&admin).await?[0]["independent_admin_candidates"] == 1);
+        sqlx::query("UPDATE users SET active = false WHERE id = 'customer'").execute(&admin).await?;
+        ensure!(inventory(&admin).await?[0]["independent_admin_candidates"] == 0);
+        sqlx::query("UPDATE users SET active = true WHERE id = 'customer'").execute(&admin).await?;
+        ensure!(inventory(&admin).await?[0]["independent_admin_candidates"] == 1);
         // A former platform identity is not an independent successor.
         sqlx::query("INSERT INTO platform_account_markers (user_id) VALUES ('customer')")
             .execute(&admin).await?;
@@ -413,9 +418,8 @@ async fn inventory_tracks_inherited_roles_and_separates_organizations() -> Resul
             "marked account counted as independent");
         sqlx::query("DELETE FROM platform_account_markers WHERE user_id = 'customer'")
             .execute(&admin).await?;
-        ensure!(inventory(&admin).await?[0]["independent_admin_candidates"] == 1);
-        sqlx::query("UPDATE users SET active = false WHERE id = 'customer'").execute(&admin).await?;
-        ensure!(inventory(&admin).await?[0]["independent_admin_candidates"] == 0);
+        ensure!(inventory(&admin).await?[0]["independent_admin_candidates"] == 0,
+            "retained platform scope counted as an independent successor");
         sqlx::query("DELETE FROM principal_roles WHERE principal_id = 'p1' AND role_id = 'delegate'")
             .execute(&admin).await?;
         ensure!(inventory(&admin).await?.is_empty());
