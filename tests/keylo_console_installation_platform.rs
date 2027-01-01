@@ -426,3 +426,52 @@ async fn inventory_tracks_inherited_roles_and_separates_organizations() -> Resul
         Ok(())
     }).await
 }
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn tenant_admin_binding_requires_exact_membership_and_is_closed_to_runtime() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        let mut tx = admin.begin().await?;
+        keylo::db::set_global_scope(&mut tx).await?;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(
+            "INSERT INTO tenants (id, slug, name) VALUES ('ta','ta','A'), ('tb','tb','B');
+             INSERT INTO users (id, username, email, user_class)
+             VALUES ('customer','customer','customer@example.test','external_customer');
+             INSERT INTO principals (id, principal_type, subject, ref_id, display_name)
+             VALUES ('cp','user','user:customer','customer','Customer');
+             INSERT INTO tenant_memberships (tenant_id, principal_id) VALUES ('ta','cp');
+             INSERT INTO tenant_administrator_bindings (tenant_id, principal_id, granted_by, grant_source)
+             VALUES ('ta','cp','cp','fixture');"
+        )).execute(&mut *tx).await?;
+        tx.commit().await?;
+        let repeated = sqlx::query("INSERT INTO tenant_administrator_bindings
+            (tenant_id,principal_id,granted_by,grant_source) VALUES ('ta','cp','cp','fixture')")
+            .execute(&admin).await.expect_err("only one current grant");
+        ensure!(repeated.as_database_error().and_then(|e| e.code()).as_deref() == Some("23505"));
+        sqlx::query("UPDATE tenant_administrator_bindings SET revoked_at=NOW(), revoked_by='cp'
+            WHERE tenant_id='ta' AND principal_id='cp'").execute(&admin).await?;
+        sqlx::query("INSERT INTO tenant_administrator_bindings
+            (tenant_id,principal_id,granted_by,grant_source) VALUES ('ta','cp','cp','fixture')")
+            .execute(&admin).await?;
+        let retained: i64 = sqlx::query_scalar("SELECT count(*) FROM tenant_administrator_bindings
+            WHERE tenant_id='ta' AND principal_id='cp'").fetch_one(&admin).await?;
+        ensure!(retained == 2, "old grant must survive revocation");
+        let wrong = sqlx::query("INSERT INTO tenant_administrator_bindings
+            (tenant_id,principal_id,granted_by,grant_source) VALUES ('tb','cp','cp','fixture')")
+            .execute(&admin).await.expect_err("cross-tenant membership cannot authorize a binding");
+        ensure!(wrong.as_database_error().and_then(|e| e.code()).as_deref() == Some("23503"));
+        let duplicate = sqlx::query("INSERT INTO tenant_memberships (tenant_id,principal_id)
+            VALUES ('ta','cp')").execute(&admin).await.expect_err("duplicate member");
+        ensure!(duplicate.as_database_error().and_then(|e| e.code()).as_deref() == Some("23505"));
+        let mut tx = runtime.begin().await?;
+        keylo::db::set_global_scope(&mut tx).await?;
+        let visible: i64 = sqlx::query_scalar("SELECT (SELECT count(*) FROM tenant_memberships)
+            + (SELECT count(*) FROM tenant_administrator_bindings)").fetch_one(&mut *tx).await?;
+        ensure!(visible == 0);
+        let denied = sqlx::query("INSERT INTO tenant_memberships (tenant_id,principal_id)
+            VALUES ('tb','cp')").execute(&mut *tx).await.expect_err("runtime cannot self-enroll");
+        ensure!(denied.as_database_error().and_then(|e| e.code()).as_deref() == Some("42501"));
+        tx.rollback().await?;
+        Ok(())
+    }).await
+}
