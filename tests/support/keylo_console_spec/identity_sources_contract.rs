@@ -3,6 +3,20 @@ use serde_json::json;
 
 pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
     (
+        "/platform/identity-sources",
+        "post",
+        "createPlatformIdentitySource",
+        "platform",
+        "platform.identity_sources.write",
+    ),
+    (
+        "/platform/identity-sources/{source_id}",
+        "put",
+        "replacePlatformIdentitySource",
+        "platform",
+        "platform.identity_sources.write",
+    ),
+    (
         "/platform/identity-sources/{source_id}",
         "get",
         "getPlatformIdentitySource",
@@ -21,13 +35,19 @@ pub(super) const OPERATIONS: &[(&str, &str, &str, &str, &str)] = &[
 #[test]
 fn status_requires_both_permissions_and_strict_boolean() {
     let spec = specification();
-    let read = &spec["paths"][OPERATIONS[0].0]["get"];
-    let write = &spec["paths"][OPERATIONS[1].0]["put"];
+    let read = &spec["paths"][OPERATIONS[2].0]["get"];
+    let write = &spec["paths"][OPERATIONS[3].0]["put"];
     assert_eq!(
         write["x-additional-required-permissions"],
         json!(["platform.identity_sources.read"])
     );
-    for operation in [read, write] {
+    for (operation, schema) in [
+        (
+            read,
+            "#/components/schemas/PlatformIdentitySourcePublicDetail",
+        ),
+        (write, "#/components/schemas/PlatformIdentitySource"),
+    ] {
         let response = resolve(&spec, &operation["responses"]["200"]);
         assert_eq!(response["headers"]["ETag"]["required"], true);
         assert_eq!(
@@ -36,7 +56,7 @@ fn status_requires_both_permissions_and_strict_boolean() {
         );
         assert_eq!(
             response["content"]["application/json"]["schema"]["$ref"],
-            "#/components/schemas/PlatformIdentitySource"
+            schema
         );
     }
     let headers: Vec<_> = write["parameters"]
@@ -146,4 +166,56 @@ fn platform_identity_source_list_is_strict_and_exposes_its_permission() {
             &json!("platform.identity_sources.read")
         ));
     }
+}
+
+#[test]
+fn creation_and_edit_require_proof_and_never_return_credentials() {
+    let spec = specification();
+    let create = &spec["paths"][OPERATIONS[0].0]["post"];
+    let edit = &spec["paths"][OPERATIONS[1].0]["put"];
+    for (operation, version, status) in [(create, false, "201"), (edit, true, "200")] {
+        assert_eq!(
+            operation["x-additional-required-permissions"],
+            json!(["platform.identity_sources.read"])
+        );
+        let headers: Vec<_> = operation["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| resolve(&spec, p))
+            .collect();
+        for name in ["Origin", "Idempotency-Key", "X-Step-Up-Proof"] {
+            assert!(headers.iter().any(|p| p["name"] == name));
+        }
+        assert_eq!(headers.iter().any(|p| p["name"] == "If-Match"), version);
+        let response = resolve(&spec, &operation["responses"][status]);
+        assert_eq!(response["headers"]["ETag"]["required"], true);
+        let payload = &response["content"]["application/json"];
+        assert!(matches_schema(
+            &spec,
+            &payload["schema"],
+            &payload["example"]
+        ));
+        let mut leaked = payload["example"].clone();
+        leaked["connection"]["client_secret"] = json!("synthetic");
+        assert!(!matches_schema(&spec, &payload["schema"], &leaked));
+    }
+    let create_schema = &create["requestBody"]["content"]["application/json"]["schema"];
+    let valid = json!({"name":"staff","display_name":"Staff","issuer":"https://idp.example.test",
+        "client_id":"client","client_secret":"synthetic","redirect_uri":"https://keylo.example.test/v1/upstream/oidc/callback"});
+    assert!(matches_schema(&spec, create_schema, &valid));
+    let mut invalid = valid;
+    invalid["active"] = json!(true);
+    assert!(!matches_schema(&spec, create_schema, &invalid));
+    let edit_schema = &edit["requestBody"]["content"]["application/json"]["schema"];
+    assert!(matches_schema(
+        &spec,
+        edit_schema,
+        &json!({"display_name":"Staff"})
+    ));
+    assert!(!matches_schema(
+        &spec,
+        edit_schema,
+        &json!({"display_name":"Staff","issuer":"https://other.example.test"})
+    ));
 }

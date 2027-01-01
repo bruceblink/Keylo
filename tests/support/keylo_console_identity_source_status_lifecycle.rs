@@ -54,7 +54,7 @@ pub(crate) async fn check(f: &BusinessFixture) -> Result<()> {
     let reply = read(f, &browser, SOURCE).await?;
     ensure!(
         reply.body
-            == json!({"id":SOURCE,"name":"status-source","display_name":"Status source","source_type":"local_password","active":true}),
+            == json!({"id":SOURCE,"name":"status-source","display_name":"Status source","source_type":"local_password","active":true,"connection":null}),
         "private fields exposed"
     );
     let p = proof(

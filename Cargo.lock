@@ -2155,6 +2155,7 @@ dependencies = [
  "hickory-net",
  "hickory-proto",
  "hickory-server",
+ "hmac 0.12.1",
  "http",
  "http-body-util",
  "hyper-util",

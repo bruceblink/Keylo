@@ -198,6 +198,18 @@ async fn platform_receipt_allowed(
             .fetch_optional(&mut *access.tx)
             .await?;
     Ok(match (permission, action.as_deref()) {
+        (
+            "platform.identity_sources.write",
+            Some(
+                "identity_source.create"
+                | "identity_source.replace"
+                | "identity_source.enable"
+                | "identity_source.disable",
+            ),
+        ) => access
+            .permissions
+            .iter()
+            .any(|p| p == "platform.identity_sources.read"),
         ("platform.private_ca.profiles.write", Some("certificate_profile.create"))
         | ("platform.workload_identities.write", Some("workload_identity.create")) => access
             .permissions

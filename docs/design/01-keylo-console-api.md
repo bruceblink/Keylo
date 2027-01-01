@@ -270,8 +270,37 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 ### 平台身份源状态
 
 `GET /platform/identity-sources/{source_id}` 需要 `platform.identity_sources.read`。
-仅返回未绑定组织的身份源目录五字段和强 `ETag`。身份源属于组织或不存在时返回 404。
+返回未绑定组织的身份源目录五字段、`connection` 和强 `ETag`。有效的 OIDC 连接包含
+`issuer`、`client_id`、`redirect_uri` 和 `credential_configured`。其他类型或连接信息不完整时
+`connection` 为 `null`。响应不包含凭据。身份源属于组织或不存在时返回 404。
 版本覆盖记录的每次更新；状态改回原值后，旧版本仍不可使用。旧管理接口更新记录也会增加版本。
+
+`POST /platform/identity-sources` 使用 `name`、`display_name`、`issuer`、`client_id`、
+`client_secret` 和 `redirect_uri` 创建全局 OIDC 身份源。名称去除首尾空白并转为小写，
+首字符为 ASCII 字母或数字，其余允许 `-_.`。显示名称去除首尾空白。地址、客户端标识和
+凭据拒绝控制字符。`issuer` 须为不含凭据、查询和片段的 HTTPS 绝对地址。
+回调地址须与安装公共地址加 `/v1/upstream/oidc/callback` 完全一致。HTTPS 可用，本地
+HTTP 仅允许 `localhost`、`127.0.0.1` 或 `[::1]`。接口不访问上游服务。
+创建结果返回 201 和强 `ETag`。新源默认停用，自动关联和自动供应关闭，用户类别为
+`external_customer`，组织策略为 `none`。现有显式关联和登录流程仍执行各自的校验。
+
+`PUT /platform/identity-sources/{source_id}` 接受 `display_name` 和可选 `client_secret`。
+省略凭据时保留原值。仅 OIDC 源支持轮换凭据。名称、类型、issuer、客户端标识、回调及
+身份绑定策略不能通过此接口修改。轮换时将旧格式的 OIDC 凭据转为加密格式，并在同一事务中
+撤销该源的刷新会话、删除尚未消费的授权。仅修改显示名称时保留现有会话和授权。
+成功返回 200、公开详情和新强 `ETag`。数据库拒绝修改已受管源的身份绑定字段或写入明文凭据。
+
+创建和维护要求当前有效内部员工持有 `platform.identity_sources.read` 和
+`platform.identity_sources.write`，并已启用本人 TOTP。请求须包含来源、防伪令牌和
+`Idempotency-Key`。维护还须提供 `If-Match`。缺少一次性证明返回 428，验证后使用原正文、
+版本和操作 ID 重试。证明与内容绑定。版本变化返回 412，名称重复返回 409。相同操作重放原结果。
+请求、审计和回执不保存明文凭据。服务使用 `PROVIDER_CREDENTIAL_KEYRING_FILE` 配置的
+密钥环加密凭据，并使用独立用途的 HMAC 绑定请求。缺少密钥环返回 503
+`credential_keyring_required`。缺少安装公共地址返回 503 `public_url_required`。
+密钥环轮换会使尚未完成的验证和旧操作重放失效。部署时须保留可解密旧凭据的密钥。
+管理接口仅保存配置，不新增管理台登录方式。实际 OIDC 登录依赖外部应用的代理转发到
+identity 服务的登录与回调路由，并要求上游登记相同回调地址。Console 代理未开放 `/v1/`
+时，不能据此认定登录已可用。当前新源仅适用于 `external_customer` 类别的显式关联账号。
 
 `PUT /platform/identity-sources/{source_id}/status` 要求当前有效内部员工同时持有
 `platform.identity_sources.read` 和 `platform.identity_sources.write`。迁移登记写权限，
@@ -288,7 +317,8 @@ TOTP 和通行密钥启用状态及创建时间。接口无需选择组织。响
 刷新会话，删除该源尚未消费的授权，并保存原身份源安全审计。启用不会恢复旧会话。
 状态、平台审计和回执一并提交；任何写入失败时全部回滚。配置和凭据不进入响应或操作回执。
 
-平台审计动作是 `identity_source.enable` 和 `identity_source.disable`，目标类型为
+平台审计动作包括 `identity_source.create`、`identity_source.replace`、
+`identity_source.enable` 和 `identity_source.disable`，目标类型为
 `identity_source`。工作台仅在当前人持有身份源读取权限时显示其本人操作。平台看板将这些动作归入
 `identity_sources`，组织看板和工作台不显示这些动作。
 

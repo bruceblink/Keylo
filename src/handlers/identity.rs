@@ -1016,7 +1016,14 @@ pub async fn discover_oidc_upstream(
             "An active oidc_upstream identity source is required".to_string(),
         ));
     }
-    let config = parse_oidc_upstream_config(&source.config).map_err(AuthError::InvalidRequest)?;
+    let config = crate::oidc_upstream_credentials::resolve(
+        &source.id,
+        &source.config,
+        state.config.provider_credential_keyring.as_deref(),
+    )
+    .map_err(|_| {
+        AuthError::InvalidRequest("OIDC credential configuration is unavailable".into())
+    })?;
     let client = oidc_upstream_http_client()?;
     let discovery = fetch_cached_oidc_discovery(&state, &source, &config, &client).await?;
     Ok(Json(discovery))
@@ -1035,7 +1042,14 @@ pub async fn begin_oidc_upstream_login(
         .map_err(|e| AuthError::DatabaseError(e.to_string()))?
         .filter(|source| source.source_type == "oidc_upstream")
         .ok_or(AuthError::NotFound)?;
-    let config = parse_oidc_upstream_config(&source.config).map_err(AuthError::InvalidRequest)?;
+    let config = crate::oidc_upstream_credentials::resolve(
+        &source.id,
+        &source.config,
+        state.config.provider_credential_keyring.as_deref(),
+    )
+    .map_err(|_| {
+        AuthError::InvalidRequest("OIDC credential configuration is unavailable".into())
+    })?;
     let client = oidc_upstream_http_client()?;
     let discovery = fetch_cached_oidc_discovery(&state, &source, &config, &client).await?;
     let transaction = crate::models::new_oidc_upstream_authorization_state();
@@ -1128,7 +1142,14 @@ pub async fn complete_oidc_upstream_login(
         .map_err(|e| AuthError::DatabaseError(e.to_string()))?
         .filter(|source| source.active && source.source_type == "oidc_upstream")
         .ok_or(AuthError::NotFound)?;
-    let config = parse_oidc_upstream_config(&source.config).map_err(AuthError::InvalidRequest)?;
+    let config = crate::oidc_upstream_credentials::resolve(
+        &source.id,
+        &source.config,
+        state.config.provider_credential_keyring.as_deref(),
+    )
+    .map_err(|_| {
+        AuthError::InvalidRequest("OIDC credential configuration is unavailable".into())
+    })?;
     let key = state.config.mfa_secret_key_bytes().map_err(|_| {
         AuthError::DatabaseError("MFA_SECRET_KEY is required for upstream OIDC login".to_string())
     })?;

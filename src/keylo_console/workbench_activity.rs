@@ -20,7 +20,12 @@ pub(super) fn allowed_actions(
         ]);
     }
     if matches!(scope, BusinessScope::Platform) && has("platform.identity_sources.read") {
-        actions.extend(["identity_source.enable", "identity_source.disable"]);
+        actions.extend([
+            "identity_source.create",
+            "identity_source.replace",
+            "identity_source.enable",
+            "identity_source.disable",
+        ]);
     }
     if matches!(scope, BusinessScope::Platform) && has("platform.private_ca.certificates.read") {
         actions.extend(["certificate.revoke", "certificate.renewal_recover"]);

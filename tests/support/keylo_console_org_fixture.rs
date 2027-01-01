@@ -17,6 +17,15 @@ pub(crate) const CUSTOM_ROLE: &str = "org-acceptance-custom";
 pub(crate) const HIDDEN_ROLE: &str = "org-acceptance-service";
 pub(crate) const MFA_KEY: [u8; 32] = [42; 32];
 
+/// Synthetic provider keyring for local Console integration tests only.
+pub(crate) fn provider_keyring() -> keylo::provider_credentials::ProviderKeyring {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    let value = json!({"version":1,"active_key_id":"test",
+        "keys":[{"key_id":"test","key":URL_SAFE_NO_PAD.encode([7_u8;32])}]});
+    keylo::provider_credentials::ProviderKeyring::parse(&serde_json::to_vec(&value).unwrap())
+        .unwrap()
+}
+
 pub(crate) struct OrganizationFixture {
     pub(crate) admin: PgPool,
     pub(crate) router: Router,
@@ -39,6 +48,7 @@ impl OrganizationFixture {
         let mut config = config::configuration(&credential, http::ORIGIN)?;
         use base64::{engine::general_purpose::STANDARD, Engine};
         config.mfa_secret_key = Some(STANDARD.encode(MFA_KEY));
+        config.provider_credential_keyring = Some(std::sync::Arc::new(provider_keyring()));
         config.auth_rate_limit_max_requests = 1000;
         config.auth_global_rate_limit_max_requests = 5000;
         let router = app(config, runtime)?;

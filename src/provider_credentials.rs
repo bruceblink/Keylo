@@ -11,7 +11,9 @@ use aes_gcm::{
     Aes256Gcm, Nonce,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use hmac::{Hmac, Mac};
 use serde::Deserialize;
+use sha2::Sha256;
 use std::{collections::BTreeMap, fmt};
 
 pub(crate) const MAX_CONFIG_BYTES: usize = 8192;
@@ -222,6 +224,20 @@ impl ProviderKeyring {
     /// Only a nonsecret identifier, for explicit rotation planning.
     pub fn active_key_id(&self) -> &str {
         &self.active
+    }
+
+    /// Bind an OIDC management operation without storing a guessable secret hash.
+    /// The dedicated domain separates this use from credential encryption.
+    pub(crate) fn oidc_operation_digest(&self, content: &[u8]) -> String {
+        let key = self.keys.get(&self.active).expect("validated active key");
+        let mut derivation =
+            <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC accepts any key");
+        derivation.update(b"keylo/oidc-upstream/console-operation-key/v1");
+        let derived_key = derivation.finalize().into_bytes();
+        let mut mac =
+            <Hmac<Sha256> as Mac>::new_from_slice(&derived_key).expect("HMAC accepts any key");
+        mac.update(content);
+        hex::encode(mac.finalize().into_bytes())
     }
 
     /// Encrypt with the active key and a fresh 96-bit OS-random nonce.

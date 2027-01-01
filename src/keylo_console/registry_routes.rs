@@ -376,6 +376,18 @@ const RESOURCE_ROUTES: &[ProductRoute] = &[
         boundary: BrowserBoundary::Business(BusinessBoundary::PlatformIdentitySourceList),
     },
     ProductRoute {
+        id: "createPlatformIdentitySource",
+        path: "/api/v1/platform/identity-sources",
+        method: ProductMethod::Post,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformIdentitySourceCreate),
+    },
+    ProductRoute {
+        id: "replacePlatformIdentitySource",
+        path: "/api/v1/platform/identity-sources/{source_id}",
+        method: ProductMethod::Put,
+        boundary: BrowserBoundary::Business(BusinessBoundary::PlatformIdentitySourceEdit),
+    },
+    ProductRoute {
         id: "getPlatformIdentitySource",
         path: "/api/v1/platform/identity-sources/{source_id}",
         method: ProductMethod::Get,

@@ -83,6 +83,7 @@ url = "2.5.9"
 x509-parser = { version = "=0.18.1", default-features = false, features = ["verify"] }
 bcrypt = "0.19"
 sha2 = "0.10"
+hmac = "0.12"
 hex = "0.4"
 hickory-net = { version = "=0.26.4", default-features = false, features = ["tokio"] }
 hickory-proto = { version = "=0.26.4", default-features = false, features = ["std"] }
