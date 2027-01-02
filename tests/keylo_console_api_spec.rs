@@ -39,12 +39,15 @@ fn matches_schema(spec: &Value, schema: &Value, value: &Value) -> bool {
     {
         return false;
     }
-    if let Some(variants) = schema["oneOf"].as_array() {
-        return variants
+    // A matching alternative must still satisfy sibling constraints.
+    if schema["oneOf"].as_array().is_some_and(|variants| {
+        variants
             .iter()
             .filter(|variant| matches_schema(spec, variant, value))
             .count()
-            == 1;
+            != 1
+    }) {
+        return false;
     }
     let matches_type = match schema["type"].as_str() {
         Some("object") => value.is_object(),
@@ -252,7 +255,7 @@ mod workspace_tabs_contract;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.25.0");
+    assert_eq!(spec["info"]["version"], "1.26.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],
@@ -421,8 +424,10 @@ fn platform_installation_schema_matches_deployment_modes() {
     });
     assert!(matches_schema(&spec, schema, &request));
     request["deployment_mode"] = "saas-platform".into();
-    assert!(!matches_schema(&spec, schema, &request));
+    assert!(matches_schema(&spec, schema, &request));
     request["organization_name"] = "Example organization".into();
+    assert!(!matches_schema(&spec, schema, &request));
+    request["deployment_mode"] = "standalone-admin".into();
     assert!(matches_schema(&spec, schema, &request));
     for mode in ["standalone-iam", "standalone-pki"] {
         request["deployment_mode"] = mode.into();

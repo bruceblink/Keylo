@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Keylo 产品管理 API",
-    "version": "1.25.0",
+    "version": "1.26.0",
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
   "x-status": "implemented",
@@ -582,7 +582,7 @@
       } },
     "/installation": {
       "post": {
-        "operationId": "install", "summary": "初始化平台管理员或组织管理员", "tags": ["入口与安装"], "x-access-scope": "installation", "security": [{ "preauthCookie": [], "csrfToken": [] }], "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }], "description": "仅在未初始化时接受部署端提供的安装凭据。请求必须携带匿名入口 Cookie、允许的 Origin 和对应的 X-CSRF-Token。mode 为 platform 时创建平台管理员，按 deployment_mode 创建所需组织。saas-platform 必须提供组织名称，standalone-admin 可提供，standalone-iam 和 standalone-pki 不接受。未提供 mode 时创建仅有组织角色的管理员。后端在事务中保存账号、角色、安装设置和审计记录，成功后关闭安装入口，不建立登录会话。超时后先重新读取入口状态。",
+        "operationId": "install", "summary": "初始化平台管理员或组织管理员", "tags": ["入口与安装"], "x-access-scope": "installation", "security": [{ "preauthCookie": [], "csrfToken": [] }], "parameters": [{ "$ref": "#/components/parameters/BrowserOrigin" }], "description": "仅在未初始化时接受部署端提供的安装凭据。请求必须携带匿名入口 Cookie、允许的 Origin 和对应的 X-CSRF-Token。mode 为 platform 时创建平台管理员，按 deployment_mode 创建所需组织。saas-platform 仅以 site_name 初始化运营方，不创建客户，不接受 organization_name。standalone-admin 可提供组织名称，standalone-iam 和 standalone-pki 不接受。未提供 mode 的旧组织安装不适用于 saas-platform；旧 SaaS 请求返回 409 client_upgrade_required。后端在事务中保存账号、角色、安装设置和审计记录，成功后关闭安装入口，不建立登录会话。超时后先重新读取入口状态。",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstallationRequest" }, "example": { "installation_credential": "<deployment-credential>", "organization_name": "示例组织", "administrator": { "username": "example-admin", "password": "<PASSWORD-example-1>" } } } } },
         "responses": {
           "201": { "description": "初始化完成，请登录", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InstallationResult" }, "example": { "organization_id": "org-1", "administrator_id": "user-1" } } } }, "400": { "description": "JSON 或安装字段无效，返回 validation_failed。字段错误可包含 issues。", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" }, "example": { "code": "validation_failed", "message": "请检查输入。", "request_id": "req-1", "issues": [{ "path": ["administrator", "username"], "code": "invalid", "message": "输入无效。" }] } } } },
@@ -2047,8 +2047,7 @@
         { "required": ["mode", "deployment_mode", "site_name", "public_url"], "properties": { "mode": { "const": "platform" } },
           "oneOf": [
             { "properties": { "deployment_mode": { "const": "standalone-admin" } } },
-            { "required": ["organization_name"], "properties": { "deployment_mode": { "const": "saas-platform" } } },
-            { "not": { "required": ["organization_name"] }, "properties": { "deployment_mode": { "enum": ["standalone-iam", "standalone-pki"] } } }
+            { "not": { "required": ["organization_name"] }, "properties": { "deployment_mode": { "enum": ["saas-platform", "standalone-iam", "standalone-pki"] } } }
           ]
         }
       ] }, { "oneOf": [

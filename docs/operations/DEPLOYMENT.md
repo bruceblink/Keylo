@@ -289,10 +289,10 @@ export RUN_DATABASE_MIGRATIONS=false
 
 开启管理员多因素认证时，平台请求还须包含 `totp`，其中 `secret` 为 32 字符无填充大写 Base32，
 `code` 为该密钥当前的一次性验证码。请保护输入文件并在安装后按安全要求处理。
-其他模式使用对应的 `deployment_mode`。`saas-platform` 必须填写组织名称。
+其他模式使用对应的 `deployment_mode`。`saas-platform` 使用 `site_name` 作为运营方名称，不传 `organization_name`，不创建客户。
 `standalone-iam` 和 `standalone-pki` 不得填写组织名称。`standalone-admin` 可按需填写。
 输入无效、安装码错误或数据库已安装时，命令会失败并保留现有数据。
-`init` 与浏览器安装使用相同服务。安装成功输出管理员及组织标识符。
+`init` 与浏览器安装使用相同服务。安装成功输出管理员标识符，只有创建客户组织时才有对应组织标识符。
 
 需要浏览器安装时，完成运行目录和环境变量配置后，跳过 `init`，直接执行
 `"$KEYLO_BIN" serve`，保留安装码文件配置。
@@ -343,7 +343,7 @@ docker compose build keylo keylo-migrate
 
 首次启动 Keylo 前，先准备下方安装覆盖配置和第 4 节的 Console 覆盖配置。第 4 节的启动命令会先等待 PostgreSQL 健康和迁移服务成功退出。失败时检查脱敏日志、数据库角色和迁移账本。
 
-首次安装完成前，`/readyz` 可返回 `setup_incomplete`。限制安装期间的访问。将一次性安装凭据放在仓库外的受限文件中，通过 Compose 覆盖配置将文件挂载为 secret，并将 `KEYLO_INSTALLATION_CREDENTIAL_FILE` 设置为容器内路径。不要在命令参数或日志中写入凭据。通过同源 Console 的 `/setup` 填写站点、公开地址和管理员信息。使用 `saas-platform` 时还须填写初始组织名称。安装后撤下凭据挂载，重建 Keylo，并核验 `/readyz` 返回 200。
+首次安装完成前，`/readyz` 可返回 `setup_incomplete`。限制安装期间的访问。将一次性安装凭据放在仓库外的受限文件中，通过 Compose 覆盖配置将文件挂载为 secret，并将 `KEYLO_INSTALLATION_CREDENTIAL_FILE` 设置为容器内路径。不要在命令参数或日志中写入凭据。通过同源 Console 的 `/setup` 填写站点、公开地址和管理员信息。使用 `saas-platform` 时只建立运营方和平台管理员，不传客户组织名称。须使用配对 OpenAPI 1.26.0 的 Console；旧安装表单收到 409 时先升级客户端。安装后撤下凭据挂载，重建 Keylo，并核验 `/readyz` 返回 200。
 
 首次安装可使用以下覆盖配置。将文件保存为部署目录中的 `compose.install.yml`，通过受保护的环境提供凭据文件的绝对路径。
 

@@ -122,7 +122,7 @@ pub(super) async fn seed(pool: &PgPool) -> Result<Enrollment> {
         .context("installation credential required")?;
     let response = post(&app, "/api/v1/installation", &browser_cookie, csrf, json!({
         "installation_credential": credential, "mode": "platform", "deployment_mode": "saas-platform",
-        "site_name": "Restore test", "public_url": app.base, "organization_name": "Restore initial organization",
+        "site_name": "Restore test", "public_url": app.base, "recovery_codes": true,
         "administrator": {"username": USERNAME, "password": password()?},
         "totp": {"secret": seed, "code": totp(&seed)?.generate(now)}
     })).await?;
