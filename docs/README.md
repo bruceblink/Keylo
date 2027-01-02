@@ -9,6 +9,7 @@
 
 - [Keylo Console 后端接口设计](design/01-keylo-console-api.md)与[产品 API OpenAPI](design/keylo.openapi.json)记录产品接口定义。实际实现与验收状态见统一开发计划。
 - [Keylo 产品领域设计](design/02-keylo-product-domains.md)说明管理任务和权限边界。
+- [Keylo 3.1 普通用户、注册与 GitHub 登录](design/08-keylo-31-personal-identity.md)是 K31-F2 增补。
 - [Keylo 3.1 账户恢复设计](design/06-keylo-31-account-recovery.md)和[管理员分层设计](design/07-keylo-31-administrator-boundaries.md)说明恢复与管理员隔离计划。
 - [数据库表清单](design/04-database-table-inventory.md)按模块列出表、创建迁移和 RLS 状态。
 - [Keylo 与 Console 主线开发计划](plans/01-keylo-development-plan.md)记录 3.0.x、Console 的执行顺序和验收边界。
