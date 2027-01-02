@@ -532,3 +532,63 @@ async fn managed_account_writers_reject_individual() -> Result<()> {
     database::drop_database(&maintenance, &name).await?;
     result
 }
+
+/// U1：真实导入经过邮箱版本触发器，试运行和失败批次不应消耗版本。
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test server in TEST_DATABASE_URL"]
+async fn csv_email_version_round_trip() -> Result<()> {
+    let (maintenance, name, _, pool) = database::fresh_database().await?;
+    let result = async {
+        db::run_migrations(&pool).await?;
+        let mut tx = pool.begin().await?;
+        db::set_global_scope(&mut tx).await?;
+        sqlx::query(
+            "INSERT INTO users(id,username,email,email_verified,user_class,active)
+            VALUES ('csv-probe','csv-probe','first@example.test',true,'external_customer',true)",
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let row = |name: &str| models::TabularUserRow {
+            id: "csv-probe".into(),
+            username: "csv-probe".into(),
+            email: format!("{name}@example.test"),
+            active: true,
+        };
+        let mut missing = row("missing");
+        missing.id = "csv-absent".into();
+        let error = db::import_users_csv(&pool, &[row("other"), missing], false, "csv-probe")
+            .await
+            .err();
+        ensure!(
+            error.context("missing user accepted")?.to_string()
+                == "tabular_user_not_found:csv-absent"
+        );
+        for (email, dry, expected, version, verified) in [
+            ("other", true, "first", 0, true),
+            ("first", false, "first", 0, true),
+            ("other", false, "other", 1, false),
+            ("first", false, "first", 2, false),
+        ] {
+            let summary = db::import_users_csv(&pool, &[row(email)], dry, "csv-probe").await?;
+            ensure!(summary.updated == 1 && summary.dry_run == dry);
+            let mut tx = pool.begin().await?;
+            db::set_global_scope(&mut tx).await?;
+            let state: (String, i64, bool) = sqlx::query_as(
+                "SELECT email,email_version,email_verified FROM users WHERE id='csv-probe'",
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            ensure!(
+                state == (row(expected).email, version, verified),
+                "unexpected email version or verification state"
+            );
+            tx.rollback().await?;
+        }
+        Ok(())
+    }
+    .await;
+    pool.close().await;
+    database::drop_database(&maintenance, &name).await?;
+    result
+}
