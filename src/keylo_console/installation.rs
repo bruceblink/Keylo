@@ -83,6 +83,11 @@ pub async fn install(
         {
             return Err(InstallError::ClientUpgradeRequired)
         }
+        Err("organization_name")
+            if matches!(config.mode, crate::config::KeyloMode::SaasPlatform) =>
+        {
+            return Err(InstallError::ClientUpgradeRequired)
+        }
         Err(field) => return Err(InstallError::Invalid(field)),
         Ok(()) => {}
     }
@@ -253,6 +258,14 @@ async fn install_transaction(
         .execute(&mut *tx).await?;
     if request.is_platform() {
         platform_grants::create(&mut tx, &user_id).await?;
+        if request.deployment_mode.as_deref() == Some("saas-platform") {
+            sqlx::query(
+                "INSERT INTO system_settings (key, value)
+                         VALUES ('console.installation.saas_operator', 'true'::jsonb)",
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
     }
     tx.commit().await?;
     tracing::info!(

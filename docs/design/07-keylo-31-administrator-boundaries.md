@@ -83,9 +83,11 @@
 4. 分别验证整体停用、恢复、最后管理员保护、旧安装移交和支持到期。逐项核对界面、接口、
    数据库及审计。使用隔离合成数据、测试邮箱和无头浏览器。未执行项目不记通过。
 
-## 当前实现（冻结前的安装行为）
+## 安装行为与历史基线
 
-- [安装入口](../../src/keylo_console/installation.rs)在同一事务中创建用户与主体。平台模式创建 `internal_employee`，绑定 `keylo_console_platform_admin`。SaaS 安装要求填写组织名称，创建租户和客户组织，并将同一主体写入该组织的活跃成员、`management_role=admin` 和 `keylo-console-org-admin` 角色。独立 IAM/PKI 模式不创建客户组织。旧安装请求的身份分类与平台模式不同，迁移时须按实际记录核查。
+新 SaaS 安装以运营方名称建立独立根记录，平台管理员不再兼任客户管理员。新迁移不重写旧客户关系。以下保留冻结前行为用于核对旧安装。
+
+- [安装入口](../../src/keylo_console/installation.rs)在同一事务中创建用户与主体。平台模式创建 `internal_employee`，绑定 `keylo_console_platform_admin`。旧版 SaaS 安装要求填写组织名称，创建租户和客户组织，并将同一主体写入该组织的活跃成员、`management_role=admin` 和 `keylo-console-org-admin` 角色。独立 IAM/PKI 模式不创建客户组织。旧安装请求的身份分类与平台模式不同，迁移时须按实际记录核查。
 - 旧迁移将 `tenant-default` 与 `org-internal` 用作内部默认范围。[内部员工提升](../../src/db/organization.rs)会在 `org-internal` 写入 `owner` 成员关系。默认内部组织不等于客户租户，也不能据此判断所有历史账号的归属。
 - 用户类目前为 `internal_employee` 和 `external_customer`。组织管理路径禁止外部客户进入内部组织，但部分路径允许内部员工进入客户组织。平台角色与组织角色分别保存在 `principal_roles` 和 `organization_role_bindings`。组织角色绑定要求对应成员关系存在，角色范围必须为 `organization`。组织成员的 `management_role` 与 Console 的 `organization_admin` 角色是不同记录，不能互相替代。
 - Console 的角色替换和部分账户状态操作检查可登录的最后一名组织管理员。[角色替换检查](../../src/keylo_console/organization_role_changes.rs)依赖活跃成员、管理员角色和当前登录条件。平台保护 [enforce_last_platform_admin_guard](../../src/db/rbac.rs) 锁定活跃内部用户并检查继承后的 `super_admin`、`admin`。该名称集合与 Console 平台角色并不相同。各旧写入路径的保护范围须逐项核对，不能据此认定全部路径均防并发移除。

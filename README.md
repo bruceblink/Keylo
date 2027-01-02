@@ -47,7 +47,7 @@ docker compose -f compose.quick.yml up -d --build
   配对 [Console v1.0.3](https://github.com/bruceblink/Keylo-console/releases/tag/v1.0.3)。
   发布配对 OpenAPI 为 1.23.0，共 149 项操作。升级须停止旧实例，按[部署手册](docs/operations/DEPLOYMENT.md)备份和迁移。
 - 当前 Keylo 候选为 **v3.1.0-rc.1**，范围为 K31-01 和 K31-02。候选发布与部署须完成独立验收。
-  工作树 [OpenAPI](docs/design/keylo.openapi.json) 为 1.25.0，共 158 项操作。
+  工作树 [OpenAPI](docs/design/keylo.openapi.json) 为 1.26.0，共 158 项操作。SaaS 零客户安装是候选之后的开发变更，不适用旧安装表单。
   Console 1.1 开发构建须按精确提交和规格摘要配对。启用账户邮件前请阅读[部署手册](docs/operations/DEPLOYMENT.md)。
 - 已发布的 [Keylo v3.0.3](https://github.com/bruceblink/Keylo/releases/tag/v3.0.3)
   配对 [Console v1.0.2](https://github.com/bruceblink/keylo-console/releases/tag/v1.0.2)。

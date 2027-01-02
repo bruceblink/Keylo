@@ -129,6 +129,7 @@ async fn scenario(
         .as_str()
         .context("missing administrator")?;
     check_records(admin, user, seed).await?;
+    saas_operator::reject_late_operator(admin).await?;
     let markers: Vec<String> = sqlx::query_scalar("SELECT user_id FROM platform_account_markers")
         .fetch_all(admin)
         .await?;
@@ -277,6 +278,9 @@ async fn check_login(
     Ok(())
 }
 
+#[path = "support/keylo_console_saas_operator.rs"]
+mod saas_operator;
+
 #[tokio::test]
 #[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
 async fn inventory_detects_platform_admin_as_only_saas_admin() -> Result<()> {
@@ -284,26 +288,28 @@ async fn inventory_detects_platform_admin_as_only_saas_admin() -> Result<()> {
     let password = format!("Aa1!{}", uuid::Uuid::new_v4().simple());
     let seed = models::generate_totp_seed();
     let mut config = config::configuration(&credential, ORIGIN)?;
-    config.mode = keylo::config::KeyloMode::SaasPlatform;
+    // Seed historical overlap through the remaining organization-bearing setup path.
     config.oidc_public_issuer = Some("https://keylo.example.test".into());
     config.mfa_secret_key = Some("01234567890123456789012345678901".into());
     config.mfa_require_for_admins = true;
     database::with_database(move |admin, runtime| async move {
-        let router = app(config, &runtime)?;
+        let router = app(config.clone(), &runtime)?;
         let browser = Browser::from_bootstrap(&bootstrap(&router).await?)?;
         let totp = totp(&seed)?;
         let now = chrono::Utc::now().timestamp() as u64;
         let mut body = request(&credential, &password, &seed, &totp.generate(now));
-        body["deployment_mode"] = json!("saas-platform");
         body["organization_name"] = json!("Inventory customer");
         let reply = browser.post(&router, "/api/v1/installation", body).await?;
-        ensure!(reply.status.as_u16() == 201, "SaaS installation failed");
+        ensure!(reply.status.as_u16() == 201, "legacy overlap setup failed");
         let org = reply.body["organization_id"]
             .as_str()
             .context("missing customer organization")?;
         let user = reply.body["administrator_id"]
             .as_str()
             .context("missing administrator")?;
+        config.mode = keylo::config::KeyloMode::SaasPlatform;
+        let router = app(config, &runtime)?;
+        let browser = Browser::from_bootstrap(&bootstrap(&router).await?)?;
         let denied = inventory(&runtime)
             .await
             .expect_err("runtime must not run inventory");

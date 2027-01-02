@@ -144,10 +144,10 @@ CSV 使用 UTF-8、双引号转义和 CRLF 换行。列顺序为 `dictionary_cod
 
 平台安装使用 `mode: "platform"`，并提交 `deployment_mode`、`site_name`、
 `public_url`、`installation_credential` 和 `administrator`。`deployment_mode` 必须与
-运行中的 `KEYLO_MODE` 一致。`saas-platform` 必须提供 `organization_name`。
+运行中的 `KEYLO_MODE` 一致。`saas-platform` 从 `site_name` 建立平台运营方，禁止提交 `organization_name`，不创建客户租户、组织或客户成员。旧版 SaaS 表单须升级，响应为 409 `client_upgrade_required`。
 `standalone-admin` 可创建首个组织。`standalone-iam` 和 `standalone-pki` 不接受组织名称。
 平台账号属于内部员工，后端只分配内置平台角色。提供组织时，后端另行分配该组织的管理员角色。
-旧请求不含 `mode`，继续创建仅有组织角色的客户账号。平台安装未创建组织时，
+非 SaaS 模式的旧请求不含 `mode`，继续创建仅有组织角色的客户账号。平台安装未创建组织时，
 响应的 `organization_id` 为 `null`。
 
 平台安装还向已核实的安装用户单独授予以下四项写权限。授权记录绑定用户和权限，

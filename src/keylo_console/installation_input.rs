@@ -111,8 +111,9 @@ impl InstallationRequest {
         }
         let organization = self.organization_name.is_some();
         match config.mode {
-            KeyloMode::SaasPlatform if !organization => return Err("organization_name"),
-            KeyloMode::StandaloneIam | KeyloMode::StandalonePki if organization => {
+            KeyloMode::SaasPlatform | KeyloMode::StandaloneIam | KeyloMode::StandalonePki
+                if organization =>
+            {
                 return Err("organization_name");
             }
             _ => {}

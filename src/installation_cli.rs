@@ -47,7 +47,7 @@ pub async fn initialize() -> Result<()> {
             anyhow::anyhow!("Installation service unavailable")
         }
         installation::InstallError::ClientUpgradeRequired => {
-            anyhow::anyhow!("Set recovery_codes to true to display the one-time recovery codes")
+            anyhow::anyhow!("Use platform mode without organization_name for SaaS; set recovery_codes to true when enrolling TOTP")
         }
     })?;
     if result.recovery_codes.is_some() {
@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn cli_request_uses_configured_credential_and_shared_validation() {
-        let input = r#"{"mode":"platform","deployment_mode":"saas-platform","site_name":"Site","public_url":"http://localhost:8080","organization_name":"Org","administrator":{"username":"admin","password":"Example1!"}}"#;
+        let input = r#"{"mode":"platform","deployment_mode":"saas-platform","site_name":"Site","public_url":"http://localhost:8080","administrator":{"username":"admin","password":"Example1!"}}"#;
         let request = parse_request(input, Some("synthetic")).unwrap();
         assert!(request.installation_credential == "synthetic");
         assert!(request.validate().is_ok());

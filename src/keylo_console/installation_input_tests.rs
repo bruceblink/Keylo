@@ -58,3 +58,24 @@ async fn legacy_saas_client_needs_upgrade_before_database_access() {
         ));
     }
 }
+
+#[test]
+fn k31_saas_install_uses_only_operator_name() {
+    let mut config = test_config();
+    config.mode = crate::config::KeyloMode::SaasPlatform;
+    config.oidc_public_issuer = Some("https://keylo.example.test".into());
+    let mut request = input(true, true);
+    request.deployment_mode = Some("saas-platform".into());
+    request.organization_name = None;
+    assert_eq!(request.validate_for(&config), Ok(()));
+}
+
+#[test]
+fn k31_saas_install_does_not_reinterpret_old_customer_field() {
+    let mut config = test_config();
+    config.mode = crate::config::KeyloMode::SaasPlatform;
+    config.oidc_public_issuer = Some("https://keylo.example.test".into());
+    let mut request = input(true, true);
+    request.deployment_mode = Some("saas-platform".into());
+    assert_eq!(request.validate_for(&config), Err("organization_name"));
+}

@@ -98,18 +98,21 @@ async fn saas_installation_uses_tenant_scoped_audit_for_upgrade() -> Result<()> 
     database::with_database(|admin, runtime| async move {
         let credential = models::generate_totp_seed();
         let mut config = config::configuration(&credential, http::ORIGIN)?;
-        config.mode = keylo::config::KeyloMode::SaasPlatform;
+        // Recreate the old tenant-scoped audit through standalone-admin, then test SaaS reads.
         config.oidc_public_issuer = Some(http::ORIGIN.into());
-        let state = AppState::new(config, Some(Arc::new(runtime)))?;
+        let state = AppState::new(config.clone(), Some(Arc::new(runtime.clone())))?;
         let router = keylo_console::routes().with_state(state);
         let browser = http::bootstrap(&router).await?;
         let password = format!("Aa1!{}", uuid::Uuid::new_v4().simple());
         let reply = browser.post(&router, "/api/v1/installation", &json!({
-            "installation_credential":credential,"mode":"platform","deployment_mode":"saas-platform",
+            "installation_credential":credential,"mode":"platform","deployment_mode":"standalone-admin",
             "site_name":"Test","public_url":http::ORIGIN,"organization_name":"Test organization",
             "administrator":{"username":"founder","password":password}
         })).await?;
         http::expect(&reply, 201, None)?;
+        config.mode = keylo::config::KeyloMode::SaasPlatform;
+        let state = AppState::new(config, Some(Arc::new(runtime)))?;
+        let router = keylo_console::routes().with_state(state);
         let tenant_scoped: bool = sqlx::query_scalar(
             "SELECT tenant_id IS NOT NULL FROM audit_logs WHERE event_type = 'console.installation'",
         ).fetch_one(&admin).await?;
