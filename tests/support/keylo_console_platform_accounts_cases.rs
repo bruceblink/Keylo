@@ -157,6 +157,7 @@ pub(crate) async fn directory(f: &BusinessFixture) -> Result<()> {
     for path in [
         query(&[("q", id), ("status", "active")]),
         query(&[("q", id), ("user_class", "internal_employee")]),
+        query(&[("q", id), ("user_class", "individual")]),
     ] {
         ensure!(
             items(f, &path).await?.is_empty(),

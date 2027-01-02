@@ -26,7 +26,7 @@ impl AccountQuery {
                     user_class = Some(choice(
                         &value,
                         "user_class",
-                        &["internal_employee", "external_customer"],
+                        &["internal_employee", "external_customer", "individual"],
                     )?)
                 }
                 _ => return Err("query"),
@@ -80,6 +80,13 @@ mod tests {
     }
 
     #[test]
+    fn individual_is_filterable_but_not_admin_assignable() {
+        let query = AccountQuery::parse(Some("user_class=individual")).unwrap();
+        assert_eq!(query.user_class, Some("individual"));
+        assert!(!crate::models::is_valid_user_class("individual"));
+    }
+
+    #[test]
     fn rejects_ambiguous_invalid_and_unbounded_filters() {
         for query in [
             "q=",
@@ -90,6 +97,8 @@ mod tests {
             "status=active&status=disabled",
             "status=unknown",
             "user_class=admin",
+            "user_class=individual&user_class=external_customer",
+            "user_class=Individual",
             "page=0",
             "page_size=101",
             "page=2&page=1",

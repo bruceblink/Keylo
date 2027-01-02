@@ -635,7 +635,7 @@ PEM 和私钥不进入持久化记录、日志、审计、回执或响应。
 
 两个接口只在 `standalone-admin` 或 `saas-platform` 模式，且启用 `organization-management` 和 `resources` 模块时提供。后端每次请求检查当前有效的内部员工身份和平台权限。仅内置平台管理员角色授予此权限，沿用平台角色继承和通配规则。组织角色不会授予平台权限。
 
-响应只包含 `id`、`name`、`user_class` 和 `status`。前两个字段分别来自 `users.id` 和 `users.username`。账号类别为 `internal_employee` 或 `external_customer`。状态 `active` 和 `disabled` 只反映 `users.active`，不能用于判断登录是否可用。账号查询独立于组织成员和主体状态。
+响应只包含 `id`、`name`、`user_class` 和 `status`。前两个字段分别来自 `users.id` 和 `users.username`。查询和筛选支持 `internal_employee`、`external_customer` 和 `individual`。个人账号类型只用于读取和筛选，不开放个人注册、托管写入或授予平台权限。状态 `active` 和 `disabled` 只反映 `users.active`，不能用于判断登录是否可用。账号查询独立于组织成员和主体状态。
 
 列表返回 `items` 和 `pagination`，按 `username`、`id` 稳定排序。分页规则与其他列表相同。可选 `q` 先拒绝控制字符，再去除两端空白，结果须为 1–128 个字符。查询按用户名不区分大小写的字面子串或用户 ID 精确匹配。可选 `status`、`user_class` 使用上述枚举，与 `q` 取交集。详情不接受查询参数。未知、重复或无效参数返回 400。
 

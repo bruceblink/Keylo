@@ -343,7 +343,7 @@ docker compose build keylo keylo-migrate
 
 首次启动 Keylo 前，先准备下方安装覆盖配置和第 4 节的 Console 覆盖配置。第 4 节的启动命令会先等待 PostgreSQL 健康和迁移服务成功退出。失败时检查脱敏日志、数据库角色和迁移账本。
 
-首次安装完成前，`/readyz` 可返回 `setup_incomplete`。限制安装期间的访问。将一次性安装凭据放在仓库外的受限文件中，通过 Compose 覆盖配置将文件挂载为 secret，并将 `KEYLO_INSTALLATION_CREDENTIAL_FILE` 设置为容器内路径。不要在命令参数或日志中写入凭据。通过同源 Console 的 `/setup` 填写站点、公开地址和管理员信息。使用 `saas-platform` 时只建立运营方和平台管理员，不传客户组织名称。须使用配对 OpenAPI 1.26.0 的 Console；旧安装表单收到 409 时先升级客户端。安装后撤下凭据挂载，重建 Keylo，并核验 `/readyz` 返回 200。
+首次安装完成前，`/readyz` 可返回 `setup_incomplete`。限制安装期间的访问。将一次性安装凭据放在仓库外的受限文件中，通过 Compose 覆盖配置将文件挂载为 secret，并将 `KEYLO_INSTALLATION_CREDENTIAL_FILE` 设置为容器内路径。不要在命令参数或日志中写入凭据。通过同源 Console 的 `/setup` 填写站点、公开地址和管理员信息。使用 `saas-platform` 时只建立运营方和平台管理员，不传客户组织名称。零客户安装至少需要兼容 OpenAPI 1.26.0 的 Console。首次写入个人账号前，还须确认 Console 已适配 OpenAPI 1.27.0 的三类账号列表和详情；旧安装表单收到 409 时先升级客户端。安装后撤下凭据挂载，重建 Keylo，并核验 `/readyz` 返回 200。
 
 首次安装可使用以下覆盖配置。将文件保存为部署目录中的 `compose.install.yml`，通过受保护的环境提供凭据文件的绝对路径。
 
