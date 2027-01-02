@@ -263,8 +263,32 @@ mod unix {
         assert!(!stderr.contains("postgres://"));
     }
 
+    #[test]
+    fn maintenance_failure_reports_status_without_child_output() {
+        use std::os::unix::process::ExitStatusExt;
+        let output = Output {
+            status: std::process::ExitStatus::from_raw(7 << 8),
+            stdout: b"synthetic-sensitive-output".to_vec(),
+            stderr: b"synthetic-sensitive-diagnostic".to_vec(),
+        };
+        let failure = std::panic::catch_unwind(|| report(output)).unwrap_err();
+        let message = failure
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| failure.downcast_ref::<&str>().copied())
+            .unwrap();
+        assert!(message.contains("exit status: 7"));
+        assert!(!message.contains("synthetic-sensitive"));
+    }
+
+    // Identify the failing maintenance step without logging either child stream.
+    #[track_caller]
     fn report(output: Output) -> Value {
-        assert!(output.status.success(), "maintenance command failed");
+        assert!(
+            output.status.success(),
+            "maintenance command failed: {}",
+            output.status
+        );
         assert!(
             output.stderr.is_empty(),
             "unexpected maintenance diagnostics"
