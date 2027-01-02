@@ -137,6 +137,7 @@ fn role_assignment_error_response(err: &anyhow::Error) -> (StatusCode, Json<serd
     if message.starts_with("role_not_assignable_to_principal_type")
         || message.starts_with("invalid_role_assignable_to")
         || message.starts_with("external_customer_cannot_receive_platform_role")
+        || message.starts_with("platform_role_requires_managed_account")
         || message.starts_with("organization_role_requires_organization_binding")
     {
         return error_response(StatusCode::BAD_REQUEST, "invalid_role_assignment", &message);
