@@ -75,7 +75,10 @@ pub fn ensure_user_can_receive_platform_role(
 ) -> Result<()> {
     ensure_platform_role_assignment(role_id, assignable_to, scope, "user")?;
 
-    // 普通用户只允许接收迁移创建的只读默认角色。
+    // 客户托管账号的只读默认角色不适用于个人账号或未知类型。
+    if !is_managed_user_class(user_class) {
+        anyhow::bail!("platform_role_requires_managed_account: role={}", role_id);
+    }
     if user_class != USER_CLASS_INTERNAL_EMPLOYEE && role_name != ORDINARY_USER_ROLE_NAME {
         anyhow::bail!(
             "external_customer_cannot_receive_platform_role: role={}",
