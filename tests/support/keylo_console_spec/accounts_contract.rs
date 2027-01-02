@@ -14,6 +14,9 @@ fn platform_accounts_expose_only_user_identity_class_and_status() {
     customer["user_class"] = json!("external_customer");
     customer["status"] = json!("disabled");
     assert!(matches_schema(&spec, schema, &customer));
+    let mut individual = account.clone();
+    individual["user_class"] = json!("individual");
+    assert!(matches_schema(&spec, schema, &individual));
     for (field, value) in [
         ("user_class", json!("service")),
         ("status", json!("invited")),
@@ -60,7 +63,7 @@ fn platform_account_queries_and_responses_are_explicit() {
     );
     assert_eq!(
         parameters[4]["schema"]["enum"],
-        json!(["internal_employee", "external_customer"])
+        json!(["internal_employee", "external_customer", "individual"])
     );
     assert!(detail.get("parameters").is_none());
     let path_parameter = resolve(

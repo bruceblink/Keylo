@@ -255,7 +255,7 @@ mod workspace_tabs_contract;
 fn product_operations_have_one_route_and_explicit_access() {
     let spec = specification();
     assert_eq!(spec["openapi"], "3.1.0");
-    assert_eq!(spec["info"]["version"], "1.26.0");
+    assert_eq!(spec["info"]["version"], "1.27.0");
     assert_eq!(spec["x-status"], "implemented");
     assert_eq!(
         spec["x-implemented-operations"],

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Keylo 产品管理 API",
-    "version": "1.26.0",
+    "version": "1.27.0",
     "description": "Keylo Console 首批产品接口。x-implemented-operations 列出已挂载的操作。挂载不代表完成环境验收。"
   },
   "x-status": "implemented",
@@ -1462,7 +1462,8 @@
               "type": "string",
               "enum": [
                 "internal_employee",
-                "external_customer"
+                "external_customer",
+                "individual"
               ]
             }
           }
@@ -2284,7 +2285,7 @@
         "total": { "type": "integer", "minimum": 0 }, "total_pages": { "type": "integer", "minimum": 0 }
       } },
       "PlatformPermission": {"type":"string","enum":["platform.audit.read","platform.login_statistics.read","platform.dictionaries.delete","platform.dictionaries.read","platform.dictionaries.write","platform.parameters.read","platform.parameters.write","platform.announcements.read","platform.announcements.write","platform.announcements.publish","platform.accounts.read","platform.accounts.write","platform.identity_sources.read","platform.identity_sources.write","platform.private_ca.certificates.read","platform.private_ca.certificates.write","platform.private_ca.trust_domains.read","platform.private_ca.trust_domains.write","platform.private_ca.profiles.read","platform.workload_identities.read"]},
-      "PlatformAccount": {"type":"object","additionalProperties":false,"required":["id","name","user_class","status"],"properties":{"id":{"type":"string","minLength":1,"description":"users.id"},"name":{"type":"string","minLength":1,"description":"users.username"},"user_class":{"type":"string","enum":["internal_employee","external_customer"]},"status":{"type":"string","enum":["active","disabled"],"description":"仅表示 users.active，不表示登录可用性。"}}},
+      "PlatformAccount": {"type":"object","additionalProperties":false,"required":["id","name","user_class","status"],"properties":{"id":{"type":"string","minLength":1,"description":"users.id"},"name":{"type":"string","minLength":1,"description":"users.username"},"user_class":{"type":"string","enum":["internal_employee","external_customer","individual"]},"status":{"type":"string","enum":["active","disabled"],"description":"仅表示 users.active，不表示登录可用性。"}}},
       "PlatformAccountPage": {"type":"object","additionalProperties":false,"required":["items","pagination"],"properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/PlatformAccount"}},"pagination":{"$ref":"#/components/schemas/Pagination"}}},
       "PlatformWorkloadIdentityCreate": {
         "type": "object", "additionalProperties": false, "required": ["certificate_pem", "principal"], "properties": {
