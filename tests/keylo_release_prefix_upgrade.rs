@@ -455,3 +455,41 @@ async fn deployment_preflight_accepts_legacy_and_rejects_conflicts() -> Result<(
     cleanup?;
     result
 }
+
+/// U1：同址撤销不能只看版本号；地址改回后也不能复用原来的验证。
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test server in TEST_DATABASE_URL"]
+async fn email_proof_revocation_and_address_round_trip() -> Result<()> {
+    let (maintenance, name, _, pool) = database::fresh_database().await?;
+    let result = async {
+        db::run_migrations(&pool).await?;
+        let mut tx = pool.begin().await?;
+        db::set_global_scope(&mut tx).await?;
+        sqlx::query("INSERT INTO users (id, username, email, email_verified, user_class, active)
+                     VALUES ('proof-user','proof-user','first@example.test',TRUE,'external_customer',TRUE)")
+            .execute(&mut *tx).await?;
+        sqlx::query("UPDATE users SET recovery_email_verified_version=email_version,
+            recovery_email_verified_at=now(), recovery_email_verification_method='email_link'
+            WHERE id='proof-user'").execute(&mut *tx).await?;
+        let initial: Option<i64> = sqlx::query_scalar("SELECT recovery_email_verified_version
+            FROM users WHERE id='proof-user'").fetch_one(&mut *tx).await?;
+        ensure!(initial == Some(0), "missing initial email proof");
+        for (email, verified, expected) in [
+            ("first@example.test", false, (0_i64,false,None::<i64>)),
+            ("first@example.test", true, (0,true,None)),
+            ("second@example.test", true, (1,false,None)),
+            ("first@example.test", true, (2,false,None)),
+        ] {
+            let state: (i64,bool,Option<i64>) = sqlx::query_as(
+                "UPDATE users SET email=$1, email_verified=$2 WHERE id='proof-user'
+                 RETURNING email_version,email_verified,recovery_email_verified_version")
+                .bind(email).bind(verified).fetch_one(&mut *tx).await?;
+            ensure!(state == expected, "email proof state mismatch: {state:?}");
+        }
+        tx.rollback().await?;
+        Ok(())
+    }.await;
+    pool.close().await;
+    database::drop_database(&maintenance, &name).await?;
+    result
+}
