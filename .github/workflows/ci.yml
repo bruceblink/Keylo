@@ -21,6 +21,7 @@ on:
       - '.dockerignore'
       - 'docker-compose.yml'
       - '.env.example'
+      - 'fly.toml'
       - 'scripts/**'
       - 'examples/**'
       - '!scripts/install-hooks.sh'
