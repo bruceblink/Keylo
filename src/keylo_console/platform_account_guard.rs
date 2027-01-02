@@ -40,6 +40,10 @@ pub(super) async fn check(
     let Some((current, class, principal)) = account else {
         return Ok(GuardResult::NotFound);
     };
+    // 全局目录可读取普通用户，但本状态写入入口只管理既有两类账号。
+    if !crate::models::is_managed_user_class(&class) {
+        return Ok(GuardResult::NotFound);
+    }
     if current == active {
         return Ok(GuardResult::Unchanged);
     }
