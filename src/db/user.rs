@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::db::password_reset::revoke_pending_password_reset_tokens;
 use crate::models::User;
-use crate::models::{is_valid_user_class, ORDINARY_USER_ROLE_NAME, USER_CLASS_EXTERNAL_CUSTOMER};
+use crate::models::{is_managed_user_class, ORDINARY_USER_ROLE_NAME, USER_CLASS_EXTERNAL_CUSTOMER};
 
 const PASSWORD_COST: u32 = DEFAULT_COST;
 
@@ -283,7 +283,7 @@ pub async fn create_user_with_email_verified_as_class(
     email_verified: bool,
     user_class: &str,
 ) -> Result<User> {
-    if !is_valid_user_class(user_class) {
+    if !is_managed_user_class(user_class) {
         anyhow::bail!("invalid_user_class");
     }
     let id = Uuid::new_v4().to_string();
@@ -328,7 +328,7 @@ pub async fn set_user_class(
     actor: Option<&str>,
 ) -> Result<Option<User>> {
     let user_class = user_class.trim();
-    if !is_valid_user_class(user_class) {
+    if !is_managed_user_class(user_class) {
         anyhow::bail!("invalid_user_class");
     }
 
@@ -348,6 +348,10 @@ pub async fn set_user_class(
         transaction.commit().await?;
         return Ok(None);
     };
+    // 加入租户只增加成员关系，不能把个人账号改成客户或运营方托管账号。
+    if !is_managed_user_class(&current_user_class) {
+        anyhow::bail!("invalid_user_class");
+    }
     if current_user_class != user_class {
         let has_non_ordinary_platform_role = sqlx::query_scalar::<_, bool>(
             r#"
@@ -1110,7 +1114,7 @@ pub async fn provision_user_with_roles_as_class(
     Vec<crate::models::Permission>,
 )> {
     let user_class = user_class.trim();
-    if !is_valid_user_class(user_class) {
+    if !is_managed_user_class(user_class) {
         anyhow::bail!("invalid_user_class");
     }
     let mut tx = pool.begin().await?;
