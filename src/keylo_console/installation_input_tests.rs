@@ -33,3 +33,28 @@ fn administrator_mfa_policy_applies_to_each_installation_format() {
     assert_eq!(input(true, false).validate_for(&config), Err("totp"));
     assert_eq!(input(true, true).validate_for(&config), Ok(()));
 }
+
+#[test]
+fn k31_saas_install_rejects_legacy_organization_only_request() {
+    let mut config = test_config();
+    config.mode = crate::config::KeyloMode::SaasPlatform;
+    config.mfa_require_for_admins = false;
+    assert_eq!(input(false, false).validate_for(&config), Err("mode"));
+}
+
+#[tokio::test]
+async fn legacy_saas_client_needs_upgrade_before_database_access() {
+    let mut config = test_config();
+    config.mode = crate::config::KeyloMode::SaasPlatform;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new());
+    pool.close().await;
+    for require_mfa in [false, true] {
+        config.mfa_require_for_admins = require_mfa;
+        let result = super::super::install(&pool, &config, input(false, false), "legacy").await;
+        assert!(matches!(
+            result,
+            Err(super::super::InstallError::ClientUpgradeRequired)
+        ));
+    }
+}
