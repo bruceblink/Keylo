@@ -522,3 +522,62 @@ async fn platform_markers_and_tenant_memberships_are_mutually_exclusive() -> Res
 
 #[path = "support/takeover_lifecycle.rs"]
 mod takeover_lifecycle;
+
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test database in TEST_DATABASE_URL"]
+async fn operator_root_is_unique_private_and_not_a_customer() -> Result<()> {
+    database::with_database(|admin, runtime| async move {
+        const COUNT: &str = "SELECT COUNT(*) FROM platform_operator_root";
+        ensure!(
+            sqlx::query_scalar::<_, i64>(COUNT)
+                .fetch_one(&admin)
+                .await?
+                == 0
+        );
+        const INSERT: &str =
+            "INSERT INTO platform_operator_root (id,name) VALUES (gen_random_uuid(),$1)";
+        sqlx::query(INSERT).bind("Operator").execute(&admin).await?;
+        for (name, code) in [("Operator B", "23505"), ("   ", "23514")] {
+            let err = sqlx::query(INSERT)
+                .bind(name)
+                .execute(&admin)
+                .await
+                .unwrap_err();
+            ensure!(err.as_database_error().and_then(|e| e.code()).as_deref() == Some(code));
+        }
+        let mut tx = runtime.begin().await?;
+        keylo::db::set_global_scope(&mut tx).await?;
+        ensure!(
+            sqlx::query_scalar::<_, i64>(COUNT)
+                .fetch_one(&mut *tx)
+                .await?
+                == 0
+        );
+        ensure!(
+            sqlx::query("DELETE FROM platform_operator_root")
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+                == 0
+        );
+        let err = sqlx::query(INSERT)
+            .bind("Customer")
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        ensure!(err.as_database_error().and_then(|e| e.code()).as_deref() == Some("42501"));
+        tx.rollback().await?;
+        let mut check = admin.begin().await?;
+        keylo::db::set_global_scope(&mut check).await?;
+        ensure!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM tenants WHERE id <> 'tenant-default'"
+            )
+            .fetch_one(&mut *check)
+            .await?
+                == 0
+        );
+        Ok(())
+    })
+    .await
+}
