@@ -9,6 +9,7 @@ pub const ORGANIZATION_STATUS_DISABLED: &str = "disabled";
 pub const ORGANIZATION_STATUS_ARCHIVED: &str = "archived";
 
 /// Human account classes stay separate from machine Principal types.
+pub const USER_CLASS_INDIVIDUAL: &str = "individual";
 pub const USER_CLASS_INTERNAL_EMPLOYEE: &str = "internal_employee";
 pub const USER_CLASS_EXTERNAL_CUSTOMER: &str = "external_customer";
 pub const ROLE_SCOPE_PLATFORM: &str = "platform";
@@ -81,7 +82,17 @@ pub fn is_valid_organization_status(status: &str) -> bool {
     )
 }
 
+/// 仅识别账号类型，不推断组织成员关系、登录资格或角色。
+pub fn is_known_user_class(user_class: &str) -> bool {
+    user_class == USER_CLASS_INDIVIDUAL || is_managed_user_class(user_class)
+}
+
+/// 保留现有调用方的写入范围。个人账号不走管理员分配类型的流程。
 pub fn is_valid_user_class(user_class: &str) -> bool {
+    is_managed_user_class(user_class)
+}
+
+pub(crate) fn is_managed_user_class(user_class: &str) -> bool {
     matches!(
         user_class,
         USER_CLASS_INTERNAL_EMPLOYEE | USER_CLASS_EXTERNAL_CUSTOMER
@@ -123,6 +134,24 @@ pub struct OrganizationRoleBinding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn individual_is_recognized_but_not_a_managed_or_identity_source_class() {
+        assert!(is_known_user_class("individual"));
+        assert!(!is_valid_user_class("individual"));
+        assert!(!is_managed_user_class("individual"));
+        assert!(!crate::models::is_valid_identity_source_user_class(
+            "individual"
+        ));
+        for class in ["internal_employee", "external_customer"] {
+            assert!(is_known_user_class(class));
+            assert!(is_managed_user_class(class));
+        }
+        for invalid in ["", "Individual", " individual ", "tenant_member", "device"] {
+            assert!(!is_known_user_class(invalid));
+            assert!(!is_managed_user_class(invalid));
+        }
+    }
 
     #[test]
     fn organization_and_user_class_values_are_closed_sets() {

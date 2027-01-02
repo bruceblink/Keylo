@@ -493,3 +493,42 @@ async fn email_proof_revocation_and_address_round_trip() -> Result<()> {
     database::drop_database(&maintenance, &name).await?;
     result
 }
+
+/// U1：识别个人账号类型不表示旧的管理接口可以创建或改类。
+#[tokio::test]
+#[ignore = "requires the dedicated PostgreSQL test server in TEST_DATABASE_URL"]
+async fn managed_account_writers_reject_individual() -> Result<()> {
+    let (maintenance, name, _, pool) = database::fresh_database().await?;
+    let result = async {
+        db::run_migrations(&pool).await?;
+        let username = "individual-probe";
+        let email = "individual@example.test";
+        let class = models::USER_CLASS_INDIVIDUAL;
+        let errors = [
+            db::create_user_with_email_verified_as_class(&pool, username, email, None, true, class)
+                .await
+                .err(),
+            db::provision_user_with_roles_as_class(&pool, username, email, None, class, &[], &[])
+                .await
+                .err(),
+            db::set_user_class(&pool, username, class, None).await.err(),
+        ];
+        for error in errors {
+            ensure!(
+                error.context("unexpected managed write")?.to_string() == "invalid_user_class",
+                "expected rejection before storage"
+            );
+        }
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE username=$1)")
+                .bind(username)
+                .fetch_one(&pool)
+                .await?;
+        ensure!(!exists, "partial account created");
+        Ok(())
+    }
+    .await;
+    pool.close().await;
+    database::drop_database(&maintenance, &name).await?;
+    result
+}
