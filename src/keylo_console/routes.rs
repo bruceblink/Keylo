@@ -470,7 +470,7 @@ async fn install(
             &id,
             StatusCode::CONFLICT,
             "client_upgrade_required",
-            "请升级客户端后再启用 TOTP。",
+            "请升级客户端后再完成初始化。",
         ),
         Err(installation::InstallError::Unavailable) => unavailable(&id),
     }

@@ -76,9 +76,16 @@ pub async fn install(
     mut request: InstallationRequest,
     request_id: &str,
 ) -> Result<InstallationResult, InstallError> {
-    request
-        .validate_for(config)
-        .map_err(InstallError::Invalid)?;
+    match request.validate_for(config) {
+        Err("mode")
+            if request.mode.is_none()
+                && matches!(config.mode, crate::config::KeyloMode::SaasPlatform) =>
+        {
+            return Err(InstallError::ClientUpgradeRequired)
+        }
+        Err(field) => return Err(InstallError::Invalid(field)),
+        Ok(()) => {}
+    }
     if request.totp.is_some() && request.recovery_codes != Some(true) {
         return Err(InstallError::ClientUpgradeRequired);
     }

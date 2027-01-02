@@ -96,6 +96,10 @@ impl InstallationRequest {
     /// Match the requested mode and public origin against the running deployment.
     pub fn validate_for(&self, config: &Config) -> Result<(), &'static str> {
         self.validate()?;
+        // Legacy setup only creates an organization administrator, never a platform owner.
+        if self.mode.is_none() && matches!(config.mode, KeyloMode::SaasPlatform) {
+            return Err("mode");
+        }
         if config.mfa_require_for_admins && self.totp.is_none() {
             return Err("totp");
         }
